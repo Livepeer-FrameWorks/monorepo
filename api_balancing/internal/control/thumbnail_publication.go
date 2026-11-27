@@ -1083,10 +1083,13 @@ func RecoverStuckThumbnailAttempts(ctx context.Context, dbh *sql.DB, now time.Ti
 		return redriven, failed, gced, phaseError("superseded", "select", qErr3)
 	}
 	for _, id := range superseded {
-		if gcErr := gcSupersededThumbnailAttempt(ctx, dbh, id, supersededHorizon); gcErr != nil {
+		collected, gcErr := gcSupersededThumbnailAttempt(ctx, dbh, id, supersededHorizon)
+		if gcErr != nil {
 			return redriven, failed, gced, phaseError("superseded", "settle", gcErr)
 		}
-		gced++
+		if collected {
+			gced++
+		}
 	}
 
 	// Re-driving published-but-UNPROJECTED attempts (a crash between the publish CAS and the deterministic copy, or an
@@ -1124,16 +1127,18 @@ func StuckIncompleteThumbnailAttemptIDs(ctx context.Context, dbh *sql.DB, now, s
 // attempt's objects are never queued for deletion. The UPDATE re-checks `expiry <= NOW()` (DB-owned lease
 // boundary) so a still-live attempt selected under a fast replica clock is NOT failed out from under a completion
 // that is legitimately promoting it.
+//
+// The sweep is background recovery, so it does not wait for the asset fence: when a live completion or another
+// replica holds it, the attempt is skipped (false, nil) and a later pass settles it.
 func failAndSweepThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID string) (bool, error) {
 	var swept bool
 	err := database.WithRetryablePostgresTx(ctx, dbh, nil, func(tx *sql.Tx) error {
 		swept = false
 		q := foghorndb.New(tx)
-		if lErr := q.LockThumbnailAttemptAsset(ctx, foghorndb.LockThumbnailAttemptAssetParams{
-			LockNamespace: artifacts.ThumbnailAssetLockNamespace,
-			AttemptID:     attemptID,
-		}); lErr != nil {
+		if locked, lErr := tryLockThumbnailAttemptAsset(ctx, q, attemptID); lErr != nil {
 			return lErr
+		} else if !locked {
+			return errTxRollbackNoop
 		}
 		n, uErr := q.FailExpiredThumbnailAttempt(ctx, attemptID)
 		if uErr != nil {
@@ -1168,14 +1173,17 @@ func failAndSweepThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID st
 // gcSupersededThumbnailAttempt atomically deletes a superseded published attempt and enqueues its version
 // objects. The guarded DELETE (still superseded past the horizon) runs FIRST; the enqueue happens in the SAME
 // transaction ONLY if the DELETE won — so a version that (impossibly) became active again is never queued.
-func gcSupersededThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID string, supersededHorizon time.Time) error {
+// It reports whether it settled the attempt: a held asset fence skips it for a later pass, like a row that is no
+// longer eligible.
+func gcSupersededThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID string, supersededHorizon time.Time) (bool, error) {
+	var collected bool
 	err := database.WithRetryablePostgresTx(ctx, dbh, nil, func(tx *sql.Tx) error {
+		collected = false
 		q := foghorndb.New(tx)
-		if lErr := q.LockThumbnailAttemptAsset(ctx, foghorndb.LockThumbnailAttemptAssetParams{
-			LockNamespace: artifacts.ThumbnailAssetLockNamespace,
-			AttemptID:     attemptID,
-		}); lErr != nil {
+		if locked, lErr := tryLockThumbnailAttemptAsset(ctx, q, attemptID); lErr != nil {
 			return lErr
+		} else if !locked {
+			return errTxRollbackNoop
 		}
 		keys, kErr := txObjectKeys(ctx, tx, attemptID, "version_key")
 		if kErr != nil {
@@ -1190,10 +1198,24 @@ func gcSupersededThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID st
 		if n != 1 {
 			return errTxRollbackNoop // no longer eligible (re-activated / already gone); enqueue nothing
 		}
-		return EnqueueThumbnailCleanup(ctx, tx, keys)
+		if eErr := EnqueueThumbnailCleanup(ctx, tx, keys); eErr != nil {
+			return eErr
+		}
+		collected = true
+		return nil
 	})
 	if errors.Is(err, errTxRollbackNoop) {
-		return nil
+		return false, nil
 	}
-	return err
+	if err != nil {
+		return false, err
+	}
+	return collected, nil
+}
+
+func tryLockThumbnailAttemptAsset(ctx context.Context, q *foghorndb.Queries, attemptID string) (bool, error) {
+	return q.TryLockThumbnailAttemptAsset(ctx, foghorndb.TryLockThumbnailAttemptAssetParams{
+		LockNamespace: artifacts.ThumbnailAssetLockNamespace,
+		AttemptID:     attemptID,
+	})
 }

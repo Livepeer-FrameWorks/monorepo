@@ -563,6 +563,9 @@ type StreamStateManager struct {
 	artifactPublishMu          sync.Mutex
 	lastPublishedArtifactOrder map[string]incOrder
 
+	// inventoryWriter persists accepted inventory snapshots to the durable placement table.
+	inventoryWriter *inventoryWriter
+
 	// Virtual Viewer Tracking (Option B: per-session)
 	virtualViewers map[string]*VirtualViewer // viewerID -> viewer (for full session tracking)
 	viewersByNode  map[string][]string       // nodeID -> []viewerIDs (for fast per-node lookups)
@@ -673,6 +676,11 @@ func NewStreamStateManager() *StreamStateManager {
 
 		dnsDelta: newDNSDeltaTracker(),
 	}
+	sm.inventoryWriter = newInventoryWriter(func() ArtifactRepository {
+		sm.mu.RLock()
+		defer sm.mu.RUnlock()
+		return sm.repos.Artifacts
+	}, sm.checkAndTriggerDtshSync)
 
 	// Start staleness detection background goroutine
 	go sm.runStalenessChecker()
@@ -2894,7 +2902,8 @@ func (sm *StreamStateManager) SetNodeArtifacts(nodeID string, artifacts []*ipcpb
 		return supersededErr
 	}
 
-	// Persist to database (outside lock to avoid blocking)
+	// Durable placement is written by the bounded per-node inventory writer, which keeps only this
+	// node's latest snapshot pending and runs the .dtsh follow-up after a full write.
 	if artifactRepo != nil {
 		if len(artifacts) > 0 {
 			records := make([]ArtifactRecord, 0, len(artifacts))
@@ -2920,22 +2929,16 @@ func (sm *StreamStateManager) SetNodeArtifacts(nodeID string, artifacts []*ipcpb
 					ReportSeq:             reportOrder.Seq,
 				})
 			}
-			go func() {
-				if err := artifactRepo.UpsertArtifacts(context.Background(), nodeID, records); err != nil && stateLogger != nil {
-					stateLogger.WithError(err).WithField("node_id", nodeID).Warn("Failed to upsert node artifacts (placement telemetry may be missing)")
-				}
-			}()
+			snapshot := make([]*ipcpb.StoredArtifact, len(artifacts))
+			copy(snapshot, artifacts)
+			sm.inventoryWriter.submit(nodeID, inventoryJob{records: records, fence: reportOrder.Fence, artifacts: snapshot})
 		} else {
 			// An empty report asserts no presence; it does NOT negatively diff. The node's rows converge
 			// through the stale sweep / cordon / fenced-takeover (explicit eviction/disconnect orphans via
-			// its own path).
-			_ = reportedAtMs
+			// its own path). Its next nonempty snapshot is written in full.
+			sm.inventoryWriter.forget(nodeID)
 		}
 	}
-
-	// Check for .dtsh files that appeared after initial sync
-	// If an artifact has HasDtsh=true but was synced without it, trigger incremental sync
-	go sm.checkAndTriggerDtshSync(nodeID, artifacts)
 
 	// A superseded report already returned above (before these side effects), so this report won the CAS
 	// (or there is no Redis tier): success.
@@ -3700,6 +3703,7 @@ func (sm *StreamStateManager) evictDisconnectedNode(nodeID string) error {
 		// node that never carried a fence orphans unversioned (0,0). A returning node's higher
 		// fence still supersedes the tombstone.
 		tomb := fenced
+		sm.inventoryWriter.forget(nodeID)
 		go func(nid string, t incOrder) {
 			if err := artifactRepo.MarkNodeArtifactsOrphaned(context.Background(), nid, evictedAtMs, t.fence, t.seq); err != nil && stateLogger != nil {
 				stateLogger.WithError(err).WithField("node_id", nid).Warn("Failed to orphan artifacts for evicted node (placement may stay present)")
@@ -3789,6 +3793,7 @@ func (sm *StreamStateManager) Shutdown() {
 		sm.redisCancel()
 		sm.redisWg.Wait()
 	}
+	sm.inventoryWriter.stop()
 }
 
 // ConfigurePolicies applies policies and repos, then optionally rehydrates and starts reconciler
@@ -4399,6 +4404,11 @@ const (
 type ArtifactRepository interface {
 	// UpsertArtifacts inserts or updates artifacts for a node, and marks stale artifacts as orphaned
 	UpsertArtifacts(ctx context.Context, nodeID string, artifacts []ArtifactRecord) error
+	// WriteNodeInventory persists one full versioned inventory snapshot for a node.
+	WriteNodeInventory(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (NodeInventoryWrite, error)
+	// RefreshNodeArtifactPresence refreshes presence for an unchanged snapshot's copies without
+	// rewriting them, and runs the node's stale-copy sweep.
+	RefreshNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (NodeInventoryWrite, error)
 
 	// Sync tracking methods for dual-storage architecture
 	// GetArtifactSyncInfo retrieves sync status for an artifact (across all nodes)

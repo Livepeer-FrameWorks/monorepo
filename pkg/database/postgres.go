@@ -91,6 +91,27 @@ func DefaultConfig() Config {
 	}
 }
 
+// backgroundPoolConns is the share of DefaultConfig's connections that
+// BulkheadConfigs gives the background pool.
+const backgroundPoolConns = 8
+
+// BulkheadConfigs splits DefaultConfig's connection budget into a foreground
+// pool for request paths and a background pool for periodic jobs, outbox
+// drains, and recovery loops. Background work that holds every background
+// connection then makes only other background work wait, never a request.
+// Both pools keep DefaultConfig's warm-connection settings (MaxIdleConns
+// equals MaxOpenConns), and together they open at most DefaultConfig's
+// MaxOpenConns against the database.
+func BulkheadConfigs() (foreground, background Config) {
+	foreground = DefaultConfig()
+	background = DefaultConfig()
+	foreground.MaxOpenConns -= backgroundPoolConns
+	foreground.MaxIdleConns = foreground.MaxOpenConns
+	background.MaxOpenConns = backgroundPoolConns
+	background.MaxIdleConns = backgroundPoolConns
+	return foreground, background
+}
+
 func configurePool(db *sql.DB, cfg Config) {
 	db.SetMaxOpenConns(cfg.MaxOpenConns)
 	db.SetMaxIdleConns(cfg.MaxIdleConns)

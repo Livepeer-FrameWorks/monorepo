@@ -163,7 +163,7 @@ func main() {
 	// Register DB connection-pool stats (open/in-use/idle gauges +
 	// wait_count/wait_duration counters) sourced from db.Stats() at
 	// scrape time.
-	metricsCollector.RegisterDBStats(db)
+	metricsCollector.RegisterDBStats(monitoring.DBPool{Name: monitoring.DBPoolPrimary, DB: db})
 
 	// Per-method counts + duration are captured by GRPCMetricsInterceptor on
 	// the GRPCRequests / GRPCDuration vectors; separate per-domain counters

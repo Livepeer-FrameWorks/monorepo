@@ -16,6 +16,19 @@ func expectPlacementParentLock(mock sqlmock.Sqlmock) {
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}).AddRow("locked"))
 }
 
+func expectReportPlacementParentLock(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = \\$1 FOR KEY SHARE").
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}).AddRow("locked"))
+}
+
+// expectReportStats sets up the post-commit access-statistics update a full inventory write runs.
+func expectReportStats(mock sqlmock.Sqlmock) {
+	mock.ExpectExec("UPDATE foghorn.artifacts AS a SET").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+}
+
 func expectArtifactDeletionWatermarkLock(mock sqlmock.Sqlmock, hash string, _ int64, nodeIDs ...string) {
 	nodeID := "node-1"
 	if len(nodeIDs) > 0 {
@@ -273,10 +286,7 @@ func TestUpsertArtifacts_ReconnectEmitsGained(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE foghorn.artifacts SET").
-		WithArgs("hash-1", "", int64(0), int64(0)).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	expectPlacementParentLock(mock)
+	expectReportPlacementParentLock(mock)
 	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
 	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
 		WithArgs("hash-1", "node-1").
@@ -290,6 +300,7 @@ func TestUpsertArtifacts_ReconnectEmitsGained(t *testing.T) {
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
 	mock.ExpectCommit()
+	expectReportStats(mock)
 
 	if err := repo.UpsertArtifacts(context.Background(), "node-1", []state.ArtifactRecord{{ArtifactHash: "hash-1"}}); err != nil {
 		t.Fatal(err)
@@ -310,12 +321,9 @@ func TestUpsertArtifacts_VersionedReportDefersNegativeDiffToStaleSweep(t *testin
 	mock.ExpectQuery("INSERT INTO foghorn.node_artifact_report_watermark").
 		WithArgs("node-1", int64(5), int64(3)).
 		WillReturnRows(sqlmock.NewRows([]string{"connection_fence"}).AddRow(int64(5)))
-	// Present artifact A: meta update, FOR UPDATE re-read (already present+complete, unchanged → no
-	// emit), upsert returns unchanged.
-	mock.ExpectExec("UPDATE foghorn.artifacts SET").
-		WithArgs("hash-a", "", int64(0), int64(0)).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	expectPlacementParentLock(mock)
+	// Present artifact A: parent KEY SHARE lock, FOR UPDATE re-read (already present+complete,
+	// unchanged → no emit), upsert returns unchanged.
+	expectReportPlacementParentLock(mock)
 	expectArtifactDeletionWatermarkLock(mock, "hash-a", 0)
 	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
 		WithArgs("hash-a", "node-1").
@@ -331,6 +339,7 @@ func TestUpsertArtifacts_VersionedReportDefersNegativeDiffToStaleSweep(t *testin
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
 	mock.ExpectCommit()
+	expectReportStats(mock)
 
 	if err := repo.UpsertArtifacts(context.Background(), "node-1", []state.ArtifactRecord{
 		{ArtifactHash: "hash-a", ReportConnectionFence: 5, ReportSeq: 3},

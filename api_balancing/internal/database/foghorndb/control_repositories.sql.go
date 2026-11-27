@@ -674,6 +674,21 @@ func (q *Queries) LockArtifactPlacementParent(ctx context.Context, artifactHash 
 	return artifact_hash, err
 }
 
+const lockArtifactPlacementParentForReport = `-- name: LockArtifactPlacementParentForReport :one
+SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = $1 FOR KEY SHARE
+`
+
+// KEY SHARE conflicts with the FOR UPDATE that node-copy deletion, origin
+// registration and cache-fill take, so a report cannot insert a copy those
+// writers are removing or emitting; reports from different nodes holding the
+// same artifact do not block each other or plain artifact updates.
+func (q *Queries) LockArtifactPlacementParentForReport(ctx context.Context, artifactHash string) (string, error) {
+	row := q.db.QueryRowContext(ctx, lockArtifactPlacementParentForReport, artifactHash)
+	var artifact_hash string
+	err := row.Scan(&artifact_hash)
+	return artifact_hash, err
+}
+
 const lockDVRProgressArtifact = `-- name: LockDVRProgressArtifact :one
 SELECT status,
        tenant_id::text AS tenant_id,
@@ -909,6 +924,49 @@ func (q *Queries) OrphanStaleReportedArtifactNodes(ctx context.Context, nodeID s
 	return items, nil
 }
 
+const raiseArtifactReportStats = `-- name: RaiseArtifactReportStats :exec
+UPDATE foghorn.artifacts AS a SET
+    stream_internal_name = COALESCE(a.stream_internal_name, r.stream_internal_name),
+    access_count = GREATEST(COALESCE(a.access_count, 0), r.access_count),
+    last_accessed_at = CASE
+        WHEN r.last_accessed = 0 THEN a.last_accessed_at
+        WHEN a.last_accessed_at IS NULL THEN to_timestamp(r.last_accessed)
+        ELSE GREATEST(a.last_accessed_at, to_timestamp(r.last_accessed))
+    END
+FROM (SELECT unnest($1::text[]) AS artifact_hash,
+             unnest($2::text[]) AS stream_internal_name,
+             unnest($3::bigint[]) AS access_count,
+             unnest($4::bigint[]) AS last_accessed) AS r
+WHERE a.artifact_hash = r.artifact_hash
+  AND a.status <> 'deleted'
+  AND (
+    a.stream_internal_name IS NULL
+    OR COALESCE(a.access_count, 0) < r.access_count
+    OR (r.last_accessed > 0 AND (a.last_accessed_at IS NULL OR a.last_accessed_at < to_timestamp(r.last_accessed)))
+  )
+`
+
+type RaiseArtifactReportStatsParams struct {
+	ArtifactHashes      []string `db:"artifact_hashes" json:"artifact_hashes"`
+	StreamInternalNames []string `db:"stream_internal_names" json:"stream_internal_names"`
+	AccessCounts        []int64  `db:"access_counts" json:"access_counts"`
+	LastAccessed        []int64  `db:"last_accessed" json:"last_accessed"`
+}
+
+// Raises report-carried access statistics in one statement, touching only
+// rows whose values grow. It runs outside the placement transaction and does
+// not bump updated_at: the deleted-artifact re-drive and recovery sweeps age
+// rows by updated_at.
+func (q *Queries) RaiseArtifactReportStats(ctx context.Context, arg RaiseArtifactReportStatsParams) error {
+	_, err := q.db.ExecContext(ctx, raiseArtifactReportStats,
+		pq.Array(arg.ArtifactHashes),
+		pq.Array(arg.StreamInternalNames),
+		pq.Array(arg.AccessCounts),
+		pq.Array(arg.LastAccessed),
+	)
+	return err
+}
+
 const recordDVRCompletion = `-- name: RecordDVRCompletion :exec
 UPDATE foghorn.artifacts
 SET status = $1::text,
@@ -991,6 +1049,43 @@ func (q *Queries) RecordDVRStartTime(ctx context.Context, arg RecordDVRStartTime
 		arg.NodeID,
 	)
 	return err
+}
+
+const refreshReportedArtifactNodePresence = `-- name: RefreshReportedArtifactNodePresence :execrows
+UPDATE foghorn.artifact_nodes AS an SET
+    last_seen_at = NOW(),
+    inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, $1::bigint)
+WHERE an.node_id = $2
+  AND an.artifact_hash = ANY($3::text[])
+  AND an.is_orphaned = false
+  AND (
+    $1::bigint <= 0
+    OR NOT EXISTS (
+      SELECT 1
+      FROM foghorn.artifact_node_deletion_watermark deletion
+      WHERE deletion.artifact_hash = an.artifact_hash
+        AND deletion.node_id = an.node_id
+        AND deletion.deleted_at_ms >= $1::bigint
+    )
+  )
+`
+
+type RefreshReportedArtifactNodePresenceParams struct {
+	ReportedAtMs   int64    `db:"reported_at_ms" json:"reported_at_ms"`
+	NodeID         string   `db:"node_id" json:"node_id"`
+	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
+}
+
+// Refreshes presence for copies an unchanged inventory snapshot still
+// asserts. It never inserts or restores a row and honors the node-clock
+// deletion watermark, so a copy deleted or orphaned since the last full write
+// is absent from the count and the caller falls back to the full write.
+func (q *Queries) RefreshReportedArtifactNodePresence(ctx context.Context, arg RefreshReportedArtifactNodePresenceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, refreshReportedArtifactNodePresence, arg.ReportedAtMs, arg.NodeID, pq.Array(arg.ArtifactHashes))
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const resolveClipInternalNameByRequestID = `-- name: ResolveClipInternalNameByRequestID :one
@@ -1292,8 +1387,8 @@ WHERE EXISTS (SELECT 1 FROM foghorn.artifacts WHERE artifact_hash = $1)
 ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     file_path = EXCLUDED.file_path,
     size_bytes = EXCLUDED.size_bytes,
-    segment_count = EXCLUDED.segment_count,
-    segment_bytes = EXCLUDED.segment_bytes,
+    -- segment_count/segment_bytes stay as stored: inventory reports carry no DVR
+    -- segment progress, which RefreshDVRArtifactNodeProgress owns.
     access_count = GREATEST(COALESCE(foghorn.artifact_nodes.access_count, 0), EXCLUDED.access_count),
     last_accessed = CASE
         WHEN EXCLUDED.last_accessed IS NULL THEN foghorn.artifact_nodes.last_accessed

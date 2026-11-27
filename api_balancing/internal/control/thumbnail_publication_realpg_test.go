@@ -1048,3 +1048,61 @@ SELECT EXISTS (
 		t.Fatal("control-row deletion did not complete after assignment release")
 	}
 }
+
+// Background recovery never waits on an asset fence another transaction holds: the expired-attempt sweep and the
+// superseded-version GC skip a fenced asset at once, so they hold no connection while a live completion or another
+// replica owns it, and settle the attempt on the next pass once the fence clears.
+func TestThumbnailRecoverySkipsAFencedAssetInsteadOfWaiting_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	ctx := context.Background()
+	asset, attempt := "stream-fenced", "att-fenced"
+	if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", asset, "node-1", "cluster-a", []string{"poster.jpg"}, time.Now().Add(time.Hour)); err != nil || !ok {
+		t.Fatalf("claim: ok=%v err=%v", ok, err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE foghorn.thumbnail_task_assignment SET expiry = NOW() - INTERVAL '1 minute' WHERE attempt_id = $1`, attempt); err != nil {
+		t.Fatal(err)
+	}
+
+	holder, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := foghorndb.New(holder).LockThumbnailAsset(ctx, foghorndb.LockThumbnailAssetParams{
+		LockNamespace: artifacts.ThumbnailAssetLockNamespace, AssetKey: asset,
+	}); err != nil {
+		_ = holder.Rollback()
+		t.Fatal(err)
+	}
+
+	started := time.Now()
+	swept, err := failAndSweepThumbnailAttempt(ctx, conn, attempt)
+	elapsed := time.Since(started)
+	if err != nil || swept {
+		_ = holder.Rollback()
+		t.Fatalf("sweep under a held asset fence: swept=%v err=%v, want a skip", swept, err)
+	}
+	if elapsed > 2*time.Second {
+		_ = holder.Rollback()
+		t.Fatalf("sweep waited %s on the held asset fence, want an immediate skip", elapsed.Round(time.Millisecond))
+	}
+	collected, err := gcSupersededThumbnailAttempt(ctx, conn, attempt, time.Now())
+	if err != nil || collected {
+		_ = holder.Rollback()
+		t.Fatalf("superseded GC under a held asset fence: collected=%v err=%v, want a skip", collected, err)
+	}
+	if err := holder.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	swept, err = failAndSweepThumbnailAttempt(ctx, conn, attempt)
+	if err != nil || !swept {
+		t.Fatalf("sweep after the fence cleared: swept=%v err=%v, want the expired attempt failed", swept, err)
+	}
+	var status string
+	if err := conn.QueryRowContext(ctx, `SELECT status FROM foghorn.thumbnail_task_assignment WHERE attempt_id = $1`, attempt).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" {
+		t.Fatalf("attempt status = %q after the sweep, want failed", status)
+	}
+}

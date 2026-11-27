@@ -154,13 +154,25 @@ The control plane enforces a single minimum control-protocol version; there is n
   `report_seq`) is applied as an authoritative snapshot (an empty slice clears); an incomplete-scan report cordons the
   node; a `report_seq <= 0` report from an authoritative session is a protocol violation and is dropped (never
   applied under weaker semantics).
+- **Durable inventory writes.** Accepted reports update routing state in memory at once; the durable placement table
+  follows through a per-replica writer that holds at most one write per node and keeps only the node's latest
+  snapshot pending, with a fixed worker count on the background database pool. A snapshot whose placement fields
+  (hash, path, size, role, completeness, `.dtsh`, stream) match the last full write skips SQL; at most every 30 s it
+  refreshes `last_seen_at` and the capture time in one statement plus the node's stale-copy sweep, and every 5 min it
+  is written in full. A refresh that finds fewer copies than the last full write (a copy deleted or orphaned
+  elsewhere) falls back to the full write. Reports take the parent artifact row `FOR KEY SHARE`, so reports from
+  different nodes holding the same artifact do not serialize; deletion, origin registration and cache-fill keep
+  `FOR UPDATE` and still exclude them. Access statistics are applied after commit by one set-based statement that
+  touches only rows whose values grow and never bumps `artifacts.updated_at`.
 
 ## Recovery
 
 The thumbnail recovery reconciler (I6) is a load-safe worker over the assignment rows: leased/keyset claims with a
 fencing token, per-item deadlines (not one shared context), poison-row backoff, fair ordering across the
 publish/fail/GC phases, and backlog/lease metrics. The token fences settlement; `Complete` is a guarded idempotent CAS,
-so even a (now-prevented) lease overrun could at worst duplicate work, never corrupt.
+so even a (now-prevented) lease overrun could at worst duplicate work, never corrupt. The unleased expired-attempt
+sweep and superseded-version GC try the asset fence instead of waiting for it: a fence held by a live completion or
+another replica's pass skips the attempt until a later pass, so background recovery never queues behind live work.
 
 ## Testing posture
 

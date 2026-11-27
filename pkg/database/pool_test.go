@@ -120,3 +120,60 @@ func TestConnectionLifetimeSpreadsRetirementWithinTheLastQuarter(t *testing.T) {
 		t.Fatalf("unlimited lifetime became %s", got)
 	}
 }
+
+func TestBulkheadConfigsSplitDefaultBudget(t *testing.T) {
+	base := DefaultConfig()
+	foreground, background := BulkheadConfigs()
+	if got := foreground.MaxOpenConns + background.MaxOpenConns; got != base.MaxOpenConns {
+		t.Fatalf("foreground+background MaxOpenConns = %d, want DefaultConfig's %d", got, base.MaxOpenConns)
+	}
+	if foreground.MaxOpenConns != 17 || background.MaxOpenConns != 8 {
+		t.Fatalf("split = %d/%d, want 17/8", foreground.MaxOpenConns, background.MaxOpenConns)
+	}
+	for name, cfg := range map[string]Config{"foreground": foreground, "background": background} {
+		if cfg.MaxIdleConns != cfg.MaxOpenConns {
+			t.Fatalf("%s MaxIdleConns = %d, want MaxOpenConns %d so the pool stays warm", name, cfg.MaxIdleConns, cfg.MaxOpenConns)
+		}
+		if cfg.ConnMaxLifetime != base.ConnMaxLifetime || cfg.ConnMaxIdleTime != base.ConnMaxIdleTime || cfg.PingTimeout != base.PingTimeout {
+			t.Fatalf("%s lifetimes = %+v, want DefaultConfig's %+v", name, cfg, base)
+		}
+	}
+}
+
+// Background work that holds every background connection must not make a
+// foreground caller wait for one.
+func TestBulkheadBackgroundSaturationLeavesForegroundAvailable(t *testing.T) {
+	foregroundCfg, backgroundCfg := BulkheadConfigs()
+	open := func(cfg Config) *sql.DB {
+		db := sql.OpenDB(burstConnector{driver: &burstDriver{}})
+		t.Cleanup(func() { _ = db.Close() })
+		configurePool(db, cfg)
+		return db
+	}
+	foreground := open(foregroundCfg)
+	background := open(backgroundCfg)
+
+	ctx := context.Background()
+	for range backgroundCfg.MaxOpenConns {
+		conn, err := background.Conn(ctx)
+		if err != nil {
+			t.Fatalf("reserve background connection: %v", err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+	}
+
+	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if conn, err := background.Conn(waitCtx); err == nil {
+		_ = conn.Close()
+		t.Fatal("background pool handed out a connection beyond its MaxOpenConns")
+	}
+
+	fgCtx, fgCancel := context.WithTimeout(ctx, time.Second)
+	defer fgCancel()
+	conn, err := foreground.Conn(fgCtx)
+	if err != nil {
+		t.Fatalf("foreground connection while background is saturated: %v", err)
+	}
+	_ = conn.Close()
+}

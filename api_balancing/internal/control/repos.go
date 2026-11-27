@@ -68,7 +68,7 @@ func (r *clipRepositoryDB) NeedsDtshSync(ctx context.Context, clipHash string) b
 	if db == nil {
 		return false
 	}
-	needsSync, err := foghorndb.New(db).ClipNeedsDtshSync(ctx, clipHash)
+	needsSync, err := foghorndb.New(backgroundDB()).ClipNeedsDtshSync(ctx, clipHash)
 	if err != nil {
 		return false
 	}
@@ -425,15 +425,22 @@ type artifactRepositoryDB struct{}
 func NewArtifactRepository() state.ArtifactRepository { return &artifactRepositoryDB{} }
 
 func (r *artifactRepositoryDB) UpsertArtifacts(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) error {
+	_, err := r.WriteNodeInventory(ctx, nodeID, artifacts)
+	return err
+}
+
+// WriteNodeInventory persists one full inventory snapshot and reports how many of its copies are
+// present afterwards, or that a newer (fence, seq) report was already applied.
+func (r *artifactRepositoryDB) WriteNodeInventory(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
 	if db == nil {
-		return sql.ErrConnDone
+		return state.NodeInventoryWrite{}, sql.ErrConnDone
 	}
 	if len(artifacts) == 0 {
-		return nil
+		return state.NodeInventoryWrite{}, nil
 	}
 
-	// Concurrent reports can overlap; stable row order keeps transactions from
-	// locking the same artifact set in opposite sequences.
+	// Reports from different nodes lock shared artifact rows; a stable row order keeps
+	// two transactions from locking the same artifact set in opposite sequences.
 	records := append([]state.ArtifactRecord(nil), artifacts...)
 	sort.SliceStable(records, func(i, j int) bool {
 		if records[i].ArtifactHash != records[j].ArtifactHash {
@@ -442,7 +449,79 @@ func (r *artifactRepositoryDB) UpsertArtifacts(ctx context.Context, nodeID strin
 		return records[i].FilePath < records[j].FilePath
 	})
 
-	return r.upsertArtifacts(ctx, nodeID, records)
+	result, err := r.upsertArtifacts(ctx, nodeID, records)
+	if err != nil || result.Stale {
+		return result, err
+	}
+	raiseArtifactReportStats(ctx, nodeID, records)
+	return result, nil
+}
+
+// RefreshNodeArtifactPresence refreshes last_seen_at and the inventory capture time for the copies
+// an unchanged snapshot still asserts, advances the report watermark, and runs the node's stale
+// sweep, in one short transaction. Present counts the refreshed copies; the caller compares it with
+// the last full write and falls back to UpsertArtifacts when a copy was deleted or orphaned since.
+func (r *artifactRepositoryDB) RefreshNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
+	if db == nil {
+		return state.NodeInventoryWrite{}, sql.ErrConnDone
+	}
+	if len(artifacts) == 0 {
+		return state.NodeInventoryWrite{}, nil
+	}
+	hashes := make([]string, 0, len(artifacts))
+	for _, a := range artifacts {
+		hashes = append(hashes, a.ArtifactHash)
+	}
+	sort.Strings(hashes)
+	head := artifacts[0]
+
+	var result state.NodeInventoryWrite
+	err := database.WithRetryablePostgresTx(ctx, backgroundDB(), nil, func(tx *sql.Tx) error {
+		result = state.NodeInventoryWrite{}
+		if stale, gerr := applyReportRevisionGuard(ctx, tx, nodeID, head.ReportConnectionFence, head.ReportSeq); gerr != nil {
+			return gerr
+		} else if stale {
+			result.Stale = true
+			return errTxRollbackNoop
+		}
+		qtx := foghorndb.New(tx)
+		touched, uerr := qtx.RefreshReportedArtifactNodePresence(ctx, foghorndb.RefreshReportedArtifactNodePresenceParams{
+			ReportedAtMs: head.ReportedAtMs, NodeID: nodeID, ArtifactHashes: hashes,
+		})
+		if uerr != nil {
+			return uerr
+		}
+		result.Present = int(touched)
+		return sweepStaleReportedArtifactNodes(ctx, tx, nodeID, head.ReportedAtMs)
+	})
+	if errors.Is(err, errTxRollbackNoop) {
+		return result, nil
+	}
+	if err != nil {
+		return state.NodeInventoryWrite{}, err
+	}
+	raiseArtifactReportStats(ctx, nodeID, artifacts)
+	return result, nil
+}
+
+// raiseArtifactReportStats applies report-carried access statistics after the placement
+// transaction committed. They feed operator views only, so a failure is logged, not returned.
+func raiseArtifactReportStats(ctx context.Context, nodeID string, records []state.ArtifactRecord) {
+	params := foghorndb.RaiseArtifactReportStatsParams{
+		ArtifactHashes:      make([]string, 0, len(records)),
+		StreamInternalNames: make([]string, 0, len(records)),
+		AccessCounts:        make([]int64, 0, len(records)),
+		LastAccessed:        make([]int64, 0, len(records)),
+	}
+	for _, a := range records {
+		params.ArtifactHashes = append(params.ArtifactHashes, a.ArtifactHash)
+		params.StreamInternalNames = append(params.StreamInternalNames, a.StreamName)
+		params.AccessCounts = append(params.AccessCounts, a.AccessCount)
+		params.LastAccessed = append(params.LastAccessed, a.LastAccessed)
+	}
+	if err := foghorndb.New(backgroundDB()).RaiseArtifactReportStats(ctx, params); err != nil {
+		controlLogger().WithError(err).WithField("node_id", nodeID).Warn("Failed to raise reported artifact access statistics")
+	}
 }
 
 // applyReportRevisionGuard atomically advances the node's report ordering watermark and reports
@@ -484,8 +563,10 @@ func AllocateNodeControlFence(ctx context.Context, nodeID string) (int64, error)
 	return fence, err
 }
 
-func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) error {
-	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
+	var result state.NodeInventoryWrite
+	err := database.WithRetryablePostgresTx(ctx, backgroundDB(), nil, func(tx *sql.Tx) error {
+		result = state.NodeInventoryWrite{}
 		qtx := foghorndb.New(tx)
 
 		var reportFence, reportSeq int64
@@ -496,6 +577,7 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 		if stale, gerr := applyReportRevisionGuard(ctx, tx, nodeID, reportFence, reportSeq); gerr != nil {
 			return gerr
 		} else if stale {
+			result.Stale = true
 			return errTxRollbackNoop // a newer report already applied; roll back this stale one
 		}
 
@@ -515,12 +597,6 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 			reportedAtMs = artifacts[0].ReportedAtMs
 		}
 		for _, a := range artifacts {
-			if errExec := qtx.UpdateArtifactReportMetadata(ctx, foghorndb.UpdateArtifactReportMetadataParams{
-				ArtifactHash: a.ArtifactHash, StreamInternalName: a.StreamName,
-				AccessCount: a.AccessCount, LastAccessed: a.LastAccessed,
-			}); errExec != nil {
-				return errExec
-			}
 			role := a.Role
 			if role == "" {
 				role = "cache"
@@ -529,7 +605,7 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 			var priorRole string
 			var priorOrphaned, priorComplete bool
 			priorExisted := true
-			writable, lockErr := lockPlacementWriteAgainstDeletion(ctx, qtx, a.ArtifactHash, nodeID, a.ReportedAtMs)
+			writable, lockErr := lockReportPlacementAgainstDeletion(ctx, qtx, a.ArtifactHash, nodeID, a.ReportedAtMs)
 			if errors.Is(lockErr, sql.ErrNoRows) {
 				// Inventory can include files whose authoritative artifact row is absent.
 				continue
@@ -566,6 +642,7 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 				a.SizeBytes, !priorExisted, priorExisted, priorOrphaned, priorComplete, priorRole, reportedAtMs); err != nil {
 				return err
 			}
+			result.Present++
 		}
 
 		// A report asserts PRESENCE only: it never negatively diffs a present row that is absent from the
@@ -573,22 +650,30 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 		// reconnect/disconnect, and the stale sweep below — so a copy the node dropped is orphaned within the
 		// stale window rather than immediately.
 		//
-		// Orphan rows unseen for >10 min, emitting a durable LOST for each in this transaction. Also covers
-		// disconnects and any unversioned/eviction path.
-		swept, sweepErr := qtx.OrphanStaleReportedArtifactNodes(ctx, nodeID)
-		if sweepErr != nil {
-			return sweepErr
-		}
-		orphaned := make([]lostRow, 0, len(swept))
-		for _, row := range swept {
-			orphaned = append(orphaned, lostRow{hash: row.ArtifactHash, role: row.Role})
-		}
-		return emitLost(ctx, tx, nodeID, orphaned, reportedAtMs)
+		return sweepStaleReportedArtifactNodes(ctx, tx, nodeID, reportedAtMs)
 	})
 	if errors.Is(err, errTxRollbackNoop) {
-		return nil
+		return result, nil
 	}
-	return err
+	if err != nil {
+		return state.NodeInventoryWrite{}, err
+	}
+	return result, nil
+}
+
+// sweepStaleReportedArtifactNodes orphans the node's copies unseen for more than 10 minutes and
+// emits a durable LOST for each in tx. Both the full write and the presence refresh run it, so it
+// also covers disconnects and any unversioned or eviction path.
+func sweepStaleReportedArtifactNodes(ctx context.Context, tx *sql.Tx, nodeID string, reportedAtMs int64) error {
+	swept, sweepErr := foghorndb.New(tx).OrphanStaleReportedArtifactNodes(ctx, nodeID)
+	if sweepErr != nil {
+		return sweepErr
+	}
+	orphaned := make([]lostRow, 0, len(swept))
+	for _, row := range swept {
+		orphaned = append(orphaned, lostRow{hash: row.ArtifactHash, role: row.Role})
+	}
+	return emitLost(ctx, tx, nodeID, orphaned, reportedAtMs)
 }
 
 // Invariant: the lifecycle writers below (origin register, cache-fill, orphan, delete) enqueue
@@ -876,6 +961,20 @@ func lockPlacementWriteAgainstDeletion(ctx context.Context, qtx *foghorndb.Queri
 	if _, err := qtx.LockArtifactPlacementParent(ctx, artifactHash); err != nil {
 		return false, err
 	}
+	return placementPermittedByDeletionWatermark(ctx, qtx, artifactHash, nodeID, nodeClockObservedAtMs)
+}
+
+// lockReportPlacementAgainstDeletion is the inventory-report form of lockPlacementWriteAgainstDeletion.
+// Its KEY SHARE parent lock still serializes against the deletion, origin and cache-fill writers'
+// FOR UPDATE, while reports from different nodes holding the same artifact proceed concurrently.
+func lockReportPlacementAgainstDeletion(ctx context.Context, qtx *foghorndb.Queries, artifactHash, nodeID string, nodeClockObservedAtMs int64) (bool, error) {
+	if _, err := qtx.LockArtifactPlacementParentForReport(ctx, artifactHash); err != nil {
+		return false, err
+	}
+	return placementPermittedByDeletionWatermark(ctx, qtx, artifactHash, nodeID, nodeClockObservedAtMs)
+}
+
+func placementPermittedByDeletionWatermark(ctx context.Context, qtx *foghorndb.Queries, artifactHash, nodeID string, nodeClockObservedAtMs int64) (bool, error) {
 	deletionWatermark, err := qtx.GetArtifactNodeDeletionWatermark(ctx, foghorndb.GetArtifactNodeDeletionWatermarkParams{
 		ArtifactHash: artifactHash,
 		NodeID:       nodeID,
@@ -1068,13 +1167,13 @@ func (r *artifactRepositoryDB) ReconcileNodeCopies(ctx context.Context) (int, er
 	// pass so a large un-emitted set is not loaded at once — the next pass picks up the
 	// remainder.
 	const seedBatch = 1000
-	keys, err := foghorndb.New(db).ListUnemittedArtifactNodeKeys(ctx, seedBatch)
+	keys, err := foghorndb.New(backgroundDB()).ListUnemittedArtifactNodeKeys(ctx, seedBatch)
 	if err != nil {
 		return emitted, err
 	}
 
 	for _, k := range keys {
-		did, rerr := r.reconcileOne(ctx, k.ArtifactHash, k.NodeID)
+		did, rerr := r.reconcileOne(ctx, backgroundDB(), k.ArtifactHash, k.NodeID)
 		if rerr != nil {
 			return emitted, rerr
 		}
@@ -1091,7 +1190,7 @@ func (r *artifactRepositoryDB) ReconcileNodeCopies(ctx context.Context) (int, er
 // even newer version — no lost update.
 func (r *artifactRepositoryDB) sweepStalePresent(ctx context.Context) (int, error) {
 	var orphanedCount int
-	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, backgroundDB(), nil, func(tx *sql.Tx) error {
 		orphanedCount = 0
 		qtx := foghorndb.New(tx)
 
@@ -1140,16 +1239,17 @@ func (r *artifactRepositoryDB) RefreshNodeCopy(ctx context.Context, artifactHash
 	if db == nil {
 		return sql.ErrConnDone
 	}
-	_, err := r.reconcileOne(ctx, artifactHash, nodeID)
+	_, err := r.reconcileOne(ctx, db, artifactHash, nodeID)
 	return err
 }
 
 // reconcileOne emits GAINED for one still-present, still-unemitted copy under FOR UPDATE
 // SKIP LOCKED (so a concurrent replica's lock doesn't block or double-emit). Returns
 // whether it actually emitted (false when the row raced away or was already emitted).
-func (r *artifactRepositoryDB) reconcileOne(ctx context.Context, artifactHash, nodeID string) (bool, error) {
+// conn is the caller's pool: the periodic reconcile runs on the background pool.
+func (r *artifactRepositoryDB) reconcileOne(ctx context.Context, conn *sql.DB, artifactHash, nodeID string) (bool, error) {
 	var emitted bool
-	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, conn, nil, func(tx *sql.Tx) error {
 		emitted = false
 		row, err := foghorndb.New(tx).LockUnemittedArtifactNode(ctx, foghorndb.LockUnemittedArtifactNodeParams{
 			ArtifactHash: artifactHash, NodeID: nodeID,
@@ -1249,7 +1349,7 @@ func (r *artifactRepositoryDB) MarkNodeArtifactsOrphaned(ctx context.Context, no
 		return sql.ErrConnDone
 	}
 
-	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, backgroundDB(), nil, func(tx *sql.Tx) error {
 		// Reject a stale empty report: without this, a delayed older "node holds nothing" report could
 		// orphan copies a newer report already restored (the described corruption).
 		if stale, gerr := applyReportRevisionGuard(ctx, tx, nodeID, reportFence, reportSeq); gerr != nil {
@@ -1280,7 +1380,7 @@ func (r *artifactRepositoryDB) NeedsVODDtshSync(ctx context.Context, artifactHas
 	if db == nil {
 		return false
 	}
-	needsSync, err := foghorndb.New(db).VODNeedsDtshSync(ctx, artifactHash)
+	needsSync, err := foghorndb.New(backgroundDB()).VODNeedsDtshSync(ctx, artifactHash)
 	if err != nil {
 		return false
 	}

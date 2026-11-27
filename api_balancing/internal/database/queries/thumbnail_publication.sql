@@ -45,6 +45,13 @@ SELECT pg_advisory_xact_lock(
     sqlc.arg(lock_namespace)::integer,
     hashtext((SELECT asset_key FROM foghorn.thumbnail_task_assignment WHERE attempt_id = sqlc.arg(attempt_id)))
 );
+-- name: TryLockThumbnailAttemptAsset :one
+-- Background recovery takes the asset fence without waiting: a held fence means a live completion or another
+-- replica's pass owns the asset, and the row is picked up on a later pass. A missing attempt locks nothing.
+SELECT COALESCE(pg_try_advisory_xact_lock(
+    sqlc.arg(lock_namespace)::integer,
+    hashtext((SELECT asset_key FROM foghorn.thumbnail_task_assignment WHERE attempt_id = sqlc.arg(attempt_id)))
+), true)::boolean AS locked;
 -- name: LockPublishableThumbnailAttempt :one
 SELECT asset_key, tenant_id FROM foghorn.thumbnail_task_assignment
 WHERE attempt_id = $1 AND status = 'publishing' AND expiry>NOW() AND publish_lease_token = $2 FOR UPDATE;

@@ -212,42 +212,70 @@ func (mc *MetricsCollector) NewSummary(name, help string, labels []string, objec
 // GaugeFunc / CounterFunc, which avoids sampling drift and goroutine
 // lifecycle management entirely.
 //
-// Series registered:
+// Series registered, each labelled pool=<DBPool.Name>:
 //   - <service>_db_open_connections          (GaugeFunc)
 //   - <service>_db_in_use_connections        (GaugeFunc)
 //   - <service>_db_idle_connections          (GaugeFunc)
 //   - <service>_db_wait_count_total          (CounterFunc, monotonic)
 //   - <service>_db_wait_duration_seconds_total (CounterFunc, monotonic)
-func (mc *MetricsCollector) RegisterDBStats(db *sql.DB) {
-	if db == nil {
-		return
+//
+// Every pool of a service is registered in one call; the pool label keeps
+// their series apart under the same metric names.
+func (mc *MetricsCollector) RegisterDBStats(pools ...DBPool) {
+	for _, pool := range pools {
+		if pool.DB == nil {
+			continue
+		}
+		mc.registerDBPoolStats(pool.Name, pool.DB)
 	}
+}
+
+// DBPool names one database/sql pool for RegisterDBStats.
+type DBPool struct {
+	Name string
+	DB   *sql.DB
+}
+
+// Pool label values for RegisterDBStats.
+const (
+	DBPoolPrimary    = "primary"
+	DBPoolForeground = "foreground"
+	DBPoolBackground = "background"
+)
+
+func (mc *MetricsCollector) registerDBPoolStats(pool string, db *sql.DB) {
+	labels := prometheus.Labels{"pool": pool}
 	openConns := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: mc.serviceName + "_db_open_connections",
-		Help: "Currently open database connections (in-use + idle)",
+		Name:        mc.serviceName + "_db_open_connections",
+		Help:        "Currently open database connections (in-use + idle)",
+		ConstLabels: labels,
 	}, func() float64 { return float64(db.Stats().OpenConnections) })
 	inUse := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: mc.serviceName + "_db_in_use_connections",
-		Help: "Database connections currently in use",
+		Name:        mc.serviceName + "_db_in_use_connections",
+		Help:        "Database connections currently in use",
+		ConstLabels: labels,
 	}, func() float64 { return float64(db.Stats().InUse) })
 	idle := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: mc.serviceName + "_db_idle_connections",
-		Help: "Database connections currently idle",
+		Name:        mc.serviceName + "_db_idle_connections",
+		Help:        "Database connections currently idle",
+		ConstLabels: labels,
 	}, func() float64 { return float64(db.Stats().Idle) })
 	waitCount := prometheus.NewCounterFunc(prometheus.CounterOpts{
-		Name: mc.serviceName + "_db_wait_count_total",
-		Help: "Total times a connection request had to wait for a free connection",
+		Name:        mc.serviceName + "_db_wait_count_total",
+		Help:        "Total times a connection request had to wait for a free connection",
+		ConstLabels: labels,
 	}, func() float64 { return float64(db.Stats().WaitCount) })
 	waitDuration := prometheus.NewCounterFunc(prometheus.CounterOpts{
-		Name: mc.serviceName + "_db_wait_duration_seconds_total",
-		Help: "Total time spent waiting for a database connection",
+		Name:        mc.serviceName + "_db_wait_duration_seconds_total",
+		Help:        "Total time spent waiting for a database connection",
+		ConstLabels: labels,
 	}, func() float64 { return db.Stats().WaitDuration.Seconds() })
 
-	mc.RegisterCustomMetric("db_open_connections", openConns)
-	mc.RegisterCustomMetric("db_in_use_connections", inUse)
-	mc.RegisterCustomMetric("db_idle_connections", idle)
-	mc.RegisterCustomMetric("db_wait_count_total", waitCount)
-	mc.RegisterCustomMetric("db_wait_duration_seconds_total", waitDuration)
+	mc.RegisterCustomMetric("db_open_connections:"+pool, openConns)
+	mc.RegisterCustomMetric("db_in_use_connections:"+pool, inUse)
+	mc.RegisterCustomMetric("db_idle_connections:"+pool, idle)
+	mc.RegisterCustomMetric("db_wait_count_total:"+pool, waitCount)
+	mc.RegisterCustomMetric("db_wait_duration_seconds_total:"+pool, waitDuration)
 }
 
 // CreateKafkaMetrics creates standard Kafka metrics

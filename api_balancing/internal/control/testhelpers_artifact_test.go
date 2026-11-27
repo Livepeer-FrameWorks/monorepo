@@ -267,6 +267,14 @@ func (m *mockArtifactRepo) UpsertArtifacts(_ context.Context, _ string, _ []stat
 	return nil
 }
 
+func (m *mockArtifactRepo) WriteNodeInventory(_ context.Context, _ string, records []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
+	return state.NodeInventoryWrite{Present: len(records)}, nil
+}
+
+func (m *mockArtifactRepo) RefreshNodeArtifactPresence(_ context.Context, _ string, records []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
+	return state.NodeInventoryWrite{Present: len(records)}, nil
+}
+
 func (m *mockArtifactRepo) GetArtifactSyncInfo(ctx context.Context, hash string) (*state.ArtifactSyncInfo, error) {
 	if m.getArtifactSyncInfoFn != nil {
 		return m.getArtifactSyncInfoFn(ctx, hash)

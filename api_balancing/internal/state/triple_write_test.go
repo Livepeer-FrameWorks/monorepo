@@ -39,6 +39,17 @@ func (r *tripleWriteArtifactRepo) UpsertArtifacts(ctx context.Context, nodeID st
 	return nil
 }
 
+func (r *tripleWriteArtifactRepo) WriteNodeInventory(ctx context.Context, nodeID string, records []ArtifactRecord) (NodeInventoryWrite, error) {
+	if err := r.UpsertArtifacts(ctx, nodeID, records); err != nil {
+		return NodeInventoryWrite{}, err
+	}
+	return NodeInventoryWrite{Present: len(records)}, nil
+}
+
+func (r *tripleWriteArtifactRepo) RefreshNodeArtifactPresence(_ context.Context, _ string, records []ArtifactRecord) (NodeInventoryWrite, error) {
+	return NodeInventoryWrite{Present: len(records)}, nil
+}
+
 func (r *tripleWriteArtifactRepo) GetArtifactSyncInfo(_ context.Context, _ string) (*ArtifactSyncInfo, error) {
 	return nil, nil
 }

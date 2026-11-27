@@ -640,6 +640,11 @@ type Querier interface {
 	LockArtifactNodeRole(ctx context.Context, arg LockArtifactNodeRoleParams) (string, error)
 	LockArtifactNodeState(ctx context.Context, arg LockArtifactNodeStateParams) (LockArtifactNodeStateRow, error)
 	LockArtifactPlacementParent(ctx context.Context, artifactHash string) (string, error)
+	// KEY SHARE conflicts with the FOR UPDATE that node-copy deletion, origin
+	// registration and cache-fill take, so a report cannot insert a copy those
+	// writers are removing or emitting; reports from different nodes holding the
+	// same artifact do not block each other or plain artifact updates.
+	LockArtifactPlacementParentForReport(ctx context.Context, artifactHash string) (string, error)
 	LockChapterFinalizeArtifact(ctx context.Context, chapterID string) (LockChapterFinalizeArtifactRow, error)
 	// Locks the chapter's parent recording before the chapter and its playback
 	// artifact. The chapter's domain event advances the parent's revision, and the
@@ -787,6 +792,11 @@ type Querier interface {
 	PurgeTerminalProcessingJobs(ctx context.Context, arg PurgeTerminalProcessingJobsParams) (int64, error)
 	QuarantineCatalogProjection(ctx context.Context, arg QuarantineCatalogProjectionParams) error
 	QuarantineInvalidConfigSeedApplyAck(ctx context.Context, arg QuarantineInvalidConfigSeedApplyAckParams) (int64, error)
+	// Raises report-carried access statistics in one statement, touching only
+	// rows whose values grow. It runs outside the placement transaction and does
+	// not bump updated_at: the deleted-artifact re-drive and recovery sweeps age
+	// rows by updated_at.
+	RaiseArtifactReportStats(ctx context.Context, arg RaiseArtifactReportStatsParams) error
 	// A new restore invalidates confirmations begun before this raise.
 	RaiseMediaAuthorityRestoreFence(ctx context.Context) error
 	ReadAdmissionLegsLocked(ctx context.Context, arg ReadAdmissionLegsLockedParams) (ReadAdmissionLegsLockedRow, error)
@@ -823,6 +833,11 @@ type Querier interface {
 	// counts as an attempt and the asset is not reconsidered every pass.
 	RecordSkippedThumbnailJob(ctx context.Context, arg RecordSkippedThumbnailJobParams) error
 	RefreshDVRArtifactNodeProgress(ctx context.Context, arg RefreshDVRArtifactNodeProgressParams) error
+	// Refreshes presence for copies an unchanged inventory snapshot still
+	// asserts. It never inserts or restores a row and honors the node-clock
+	// deletion watermark, so a copy deleted or orphaned since the last full write
+	// is absent from the count and the caller falls back to the full write.
+	RefreshReportedArtifactNodePresence(ctx context.Context, arg RefreshReportedArtifactNodePresenceParams) (int64, error)
 	RejectArtifactCreationCommand(ctx context.Context, arg RejectArtifactCreationCommandParams) (int64, error)
 	ReleaseAdmissionEffectNotOwner(ctx context.Context, arg ReleaseAdmissionEffectNotOwnerParams) error
 	ReleaseConfigSeedApplyAckLease(ctx context.Context, arg ReleaseConfigSeedApplyAckLeaseParams) (int64, error)
@@ -923,6 +938,9 @@ type Querier interface {
 	TouchStartedDVR(ctx context.Context, arg TouchStartedDVRParams) (int64, error)
 	TouchVodOriginalCatalog(ctx context.Context, arg TouchVodOriginalCatalogParams) error
 	TryAcquireRestreamCapacityRearmLock(ctx context.Context) (bool, error)
+	// Background recovery takes the asset fence without waiting: a held fence means a live completion or another
+	// replica's pass owns the asset, and the row is picked up on a later pass. A missing attempt locks nothing.
+	TryLockThumbnailAttemptAsset(ctx context.Context, arg TryLockThumbnailAttemptAssetParams) (bool, error)
 	UnprojectedThumbnailEligible(ctx context.Context, attemptID string) (bool, error)
 	UnprojectedThumbnailRecoveryBacklog(ctx context.Context, updatedAt time.Time) (int32, error)
 	UpdateArtifactReportMetadata(ctx context.Context, arg UpdateArtifactReportMetadataParams) error

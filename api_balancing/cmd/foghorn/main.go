@@ -348,18 +348,26 @@ func main() {
 	// Service token for service-to-service authentication
 	serviceToken := cfg.ServiceToken
 
-	// Connect to database
-	dbConfig := database.DefaultConfig()
+	// Connect to database. db serves request paths (publisher admission,
+	// playback routing, node control, federation); bgDB serves periodic jobs,
+	// outbox drains, and recovery loops, so background work that holds all of
+	// its connections cannot make a request path wait for one.
+	dbConfig, bgDBConfig := database.BulkheadConfigs()
 	dbConfig.ServiceName = "foghorn"
-	dbURL := cfg.DatabaseURL
-	dbConfig.URL = dbURL
+	dbConfig.URL = cfg.DatabaseURL
+	bgDBConfig.ServiceName = "foghorn"
+	bgDBConfig.URL = cfg.DatabaseURL
 	db := database.MustConnect(dbConfig, logger)
 	defer db.Close()
+	bgDB := database.MustConnect(bgDBConfig, logger)
+	defer bgDB.Close()
 	migrationCtx, stopMigrations := context.WithCancel(context.Background())
 	defer stopMigrations()
-	go foghornmigrations.RunBackground(migrationCtx, db, logger)
+	go foghornmigrations.RunBackground(migrationCtx, bgDB, logger)
 	control.SetDB(db)
 	defer control.SetDB(nil)
+	control.SetBackgroundDB(bgDB)
+	defer control.SetBackgroundDB(nil)
 
 	// Create load balancer instance
 	lb := balancer.NewLoadBalancer(logger)
@@ -424,7 +432,7 @@ func main() {
 		healthChecker.AddCheck("redis", redisHealthCheck(redisClient))
 	}
 	healthChecker.AddCheck("config", monitoring.ConfigurationHealthCheck(map[string]string{
-		"DATABASE_URL": dbURL,
+		"DATABASE_URL": cfg.DatabaseURL,
 	}))
 	healthChecker.AddCheck("state_rehydrate", func() monitoring.CheckResult {
 		at, errMsg := state.DefaultManager().RehydrateStatus()
@@ -598,6 +606,18 @@ func main() {
 			rehydrateDur.WithLabelValues(labels["entity"]).Observe(seconds)
 		},
 	)
+	inventoryWrites := metricsCollector.NewCounter("node_inventory_writes_total", "Durable node inventory writes by outcome", []string{"outcome"})
+	inventoryWriteDur := metricsCollector.NewHistogram("node_inventory_write_duration_seconds", "Durable node inventory write duration", []string{"outcome"}, nil)
+	inventoryPending := metricsCollector.NewGauge("node_inventory_pending_nodes", "Nodes with an inventory snapshot waiting for a durable write", nil)
+	state.SetInventoryWriterMetricsHooks(
+		func(outcome string, seconds float64) {
+			inventoryWrites.WithLabelValues(outcome).Inc()
+			if seconds > 0 {
+				inventoryWriteDur.WithLabelValues(outcome).Observe(seconds)
+			}
+		},
+		func(pending int) { inventoryPending.WithLabelValues().Set(float64(pending)) },
+	)
 
 	// Cache metrics and factory
 	cacheHits := metricsCollector.NewCounter("cache_hits_total", "Cache hits", []string{"cache"})
@@ -614,7 +634,10 @@ func main() {
 	// Register DB connection-pool stats (open/in-use/idle gauges +
 	// wait_count/wait_duration counters) sourced from db.Stats() at
 	// scrape time.
-	metricsCollector.RegisterDBStats(db)
+	metricsCollector.RegisterDBStats(
+		monitoring.DBPool{Name: monitoring.DBPoolForeground, DB: db},
+		monitoring.DBPool{Name: monitoring.DBPoolBackground, DB: bgDB},
+	)
 
 	// --- Initialize Clients (Lifted from Handlers) ---
 
@@ -637,7 +660,7 @@ func main() {
 	// Artifact-lifecycle + federation events enqueue into
 	// foghorn.artifact_event_outbox; the drain worker dispatches to
 	// Decklog with exponential backoff.
-	artifactoutbox.Init(db, logger, decklogClient)
+	artifactoutbox.Init(bgDB, logger, decklogClient)
 	go artifactoutbox.RunWorker(context.Background())
 
 	// Domain events commit into foghorn.domain_event_outbox with the state changes they
@@ -646,7 +669,7 @@ func main() {
 	domainEventCtx, cancelDomainEvents := context.WithCancel(context.Background())
 	var domainEventWG sync.WaitGroup
 	if decklogClient != nil {
-		domainEventRelay, relayErr := eventsoutbox.NewRelay(db, domainevents.Schema, decklogClient, logger)
+		domainEventRelay, relayErr := eventsoutbox.NewRelay(bgDB, domainevents.Schema, decklogClient, logger)
 		if relayErr != nil {
 			logger.WithError(relayErr).Fatal("Failed to create the domain event relay")
 		}
@@ -785,7 +808,7 @@ func main() {
 		})
 	}
 	startConfigSeedAckOutboxLoop(func(ctx context.Context) {
-		configseedackoutbox.RunMetrics(ctx, db, configSeedApplyAckMetrics, logger)
+		configseedackoutbox.RunMetrics(ctx, bgDB, configSeedApplyAckMetrics, logger)
 	})
 
 	// Navigator is optional; dev compose does not run it, and the client
@@ -809,7 +832,7 @@ func main() {
 		} else {
 			defer navigatorClient.Close()
 			control.SetNavigatorClient(navigatorClient)
-			configSeedAckWorker := configseedackoutbox.NewWorker(db, navigatorClient, logger, configSeedApplyAckMetrics)
+			configSeedAckWorker := configseedackoutbox.NewWorker(bgDB, navigatorClient, logger, configSeedApplyAckMetrics)
 			startConfigSeedAckOutboxLoop(configSeedAckWorker.Run)
 		}
 	}
@@ -1184,7 +1207,7 @@ func main() {
 	defer cancelRestreamRenewal()
 	go triggerProcessor.RunRestreamCapacityRenewal(restreamRenewalCtx)
 	control.SetManagedStreamPlacementWriter(managedplacementoutbox.NewWriter(db))
-	signingKeyUseWriter := signingkeyuseoutbox.NewWriter(db)
+	signingKeyUseWriter := signingkeyuseoutbox.NewWriter(bgDB)
 	signingKeyUseRecorder := signingkeyuseoutbox.NewAsyncRecorder(signingKeyUseWriter, logger)
 	go signingKeyUseRecorder.Run(context.Background())
 	triggerProcessor.SetSigningKeyUseRecorder(signingKeyUseRecorder)
@@ -1717,9 +1740,9 @@ func main() {
 					return current.ReportMediaAuthorityUse(ctx, mediaAuthorityCellID, reported)
 				}, logger)
 			}
-			go pushstatusoutbox.NewWorker(db, client, logger, pushStatusMetrics).Run(context.Background())
-			go managedplacementoutbox.NewWorker(db, client, logger).Run(context.Background())
-			go signingkeyuseoutbox.NewWorker(db, client, logger).Run(context.Background())
+			go pushstatusoutbox.NewWorker(bgDB, client, logger, pushStatusMetrics).Run(context.Background())
+			go managedplacementoutbox.NewWorker(bgDB, client, logger).Run(context.Background())
+			go signingkeyuseoutbox.NewWorker(bgDB, client, logger).Run(context.Background())
 		})
 	}
 	onCommodoreConnected(commodoreClient)
@@ -2079,7 +2102,7 @@ func main() {
 	// Start retention job (marks expired assets as deleted)
 	retentionJob := jobs.NewRetentionJob(jobs.RetentionConfig{
 		RecoveryClient: purserClient,
-		DB:             db,
+		DB:             bgDB,
 		Logger:         logger,
 		Interval:       1 * time.Hour,
 		RetentionDays:  30, // Failed-artifact cleanup horizon
@@ -2092,7 +2115,7 @@ func main() {
 	// DVR: closes the current chapter when its end_ms has passed (the
 	// closed row enters the finalization queue) and opens the next.
 	chapterSweeper := jobs.NewChapterSweeper(jobs.ChapterSweeperConfig{
-		DB:       db,
+		DB:       bgDB,
 		Logger:   logger,
 		Interval: 1 * time.Minute,
 	})
@@ -2107,7 +2130,7 @@ func main() {
 	// processes_json and the STREAM_PROCESS trigger that fires when
 	// Mist boots processing+<hash> finds the cached config.
 	chapterFinalizer := jobs.NewChapterFinalizationQueue(jobs.ChapterFinalizationQueueConfig{
-		DB:              db,
+		DB:              bgDB,
 		Logger:          logger,
 		GatewayResolver: triggerProcessor,
 		ConfigCacher:    triggerProcessor,
@@ -2121,7 +2144,7 @@ func main() {
 	// bridge S3 objects directly.
 	if s3ForFederation != nil {
 		chapterReclaimCfg := jobs.ChapterReclaimSweepConfig{
-			DB:       db,
+			DB:       bgDB,
 			Logger:   logger,
 			S3Delete: chapterReclaimS3Adapter{client: s3ForFederation},
 		}
@@ -2137,7 +2160,7 @@ func main() {
 	// attempt's staging object into foghorn.staging_cleanup_queue (transactionally with the reset); the
 	// StagingCleanupJob below is what deletes them from S3 with retries.
 	staleFreezeJob := jobs.NewStaleFreezeCleanupJob(jobs.StaleFreezeCleanupConfig{
-		DB:         db,
+		DB:         bgDB,
 		Logger:     logger,
 		Interval:   1 * time.Minute,
 		StaleAfter: 30 * time.Minute,
@@ -2149,7 +2172,7 @@ func main() {
 	// 'publishing' (idempotent pointer CAS) and fails + sweeps attempts abandoned past their lease (their
 	// staging/version objects go to the staging-cleanup queue below). DB-only.
 	thumbnailRecoveryJob := jobs.NewThumbnailRecoveryJob(jobs.ThumbnailRecoveryConfig{
-		DB:       db,
+		DB:       bgDB,
 		Logger:   logger,
 		Interval: 1 * time.Minute,
 		// Re-drive completions whose ThumbnailUploaded confirmation was lost (verify -> promote -> publish
@@ -2177,7 +2200,7 @@ func main() {
 	// staging objects; without S3 it does not run.
 	if s3ForFederation != nil {
 		stagingCleanupJob := jobs.NewStagingCleanupJob(jobs.StagingCleanupConfig{
-			DB:             db,
+			DB:             bgDB,
 			S3:             s3ForFederation,
 			Logger:         logger,
 			LocalBackendID: localBackendFingerprint(s3ForFederation),
@@ -2193,7 +2216,7 @@ func main() {
 	// touched. This is the sole writer that terminalizes strands; the status read path
 	// only reads.
 	creationCommandExpiryJob := jobs.NewCreationCommandExpiryJob(jobs.CreationCommandExpiryConfig{
-		DB:       db,
+		DB:       bgDB,
 		Logger:   logger,
 		Interval: 1 * time.Minute,
 		Deadline: 15 * time.Minute,
@@ -2201,11 +2224,11 @@ func main() {
 	creationCommandExpiryJob.Start()
 	defer creationCommandExpiryJob.Stop()
 
-	historyRetentionJob := jobs.NewHistoryRetentionJob(db, logger)
+	historyRetentionJob := jobs.NewHistoryRetentionJob(bgDB, logger)
 	historyRetentionJob.Start()
 	defer historyRetentionJob.Stop()
 
-	thumbnailBackfillJob := jobs.NewThumbnailBackfillJob(db, logger)
+	thumbnailBackfillJob := jobs.NewThumbnailBackfillJob(bgDB, logger)
 	thumbnailBackfillJob.Start()
 	defer thumbnailBackfillJob.Stop()
 
@@ -2214,7 +2237,7 @@ func main() {
 	// no S3 is configured. Uses s3ForFederation (a *storage.S3Client with Exists + BuildS3URL).
 	if s3ForFederation != nil {
 		completingVodRecoveryJob := jobs.NewCompletingVodRecoveryJob(jobs.CompletingVodRecoveryConfig{
-			DB:             db,
+			DB:             bgDB,
 			S3:             s3ForFederation,
 			Logger:         logger,
 			Interval:       2 * time.Minute,
@@ -2229,7 +2252,7 @@ func main() {
 		// AbortVodUpload — see AbortVodUpload). Needs S3 to re-run the multipart abort idempotently;
 		// skipped when no S3 is configured. Uses the same s3ForFederation *storage.S3Client.
 		abortingVodRecoveryJob := jobs.NewAbortingVodRecoveryJob(jobs.AbortingVodRecoveryConfig{
-			DB:             db,
+			DB:             bgDB,
 			S3:             s3ForFederation,
 			Logger:         logger,
 			Interval:       2 * time.Minute,
@@ -2244,7 +2267,7 @@ func main() {
 	// ack — see StartDVR). Reads the persisted dvr_start_dispatch descriptor to idempotently re-dispatch
 	// the start (or drain a compensating stop / finalize failed) with no external routing dependency.
 	dvrStartingRecoveryJob := jobs.NewDVRStartingRecoveryJob(jobs.DVRStartingRecoveryConfig{
-		DB:         db,
+		DB:         bgDB,
 		Logger:     logger,
 		Interval:   1 * time.Minute,
 		StaleAfter: 2 * time.Minute,
@@ -2346,7 +2369,7 @@ func main() {
 
 	// Start orphan reconciliation job (retries failed deletions)
 	orphanCleanupJob := jobs.NewOrphanCleanupJob(jobs.OrphanCleanupConfig{
-		DB:       db,
+		DB:       bgDB,
 		Logger:   logger,
 		Interval: 5 * time.Minute,
 		MaxAge:   30 * time.Minute,
@@ -2361,7 +2384,7 @@ func main() {
 	// resolve the recorded backend identically (nil when no S3/delegate).
 	purgeCleaner := artifactCleaner
 	purgeDeletedJob := jobs.NewPurgeDeletedJob(jobs.PurgeDeletedConfig{
-		DB:                      db,
+		DB:                      bgDB,
 		Logger:                  logger,
 		Interval:                24 * time.Hour,
 		RetentionAge:            30 * 24 * time.Hour, // 30 days
@@ -2375,7 +2398,7 @@ func main() {
 	// purge/GC never reach it) and drops the control rows, retried from the durable tombstone until confirmed gone.
 	// Reuses the purge cleaner so cross-cluster bytes route through the same federation delegate.
 	streamCleanupJob := jobs.NewStreamCleanupJob(jobs.StreamCleanupConfig{
-		DB:       db,
+		DB:       bgDB,
 		Cleaner:  purgeCleaner,
 		Logger:   logger,
 		Interval: 1 * time.Minute,
@@ -2385,7 +2408,7 @@ func main() {
 
 	// Start artifact reconciler (retries failed syncs, advances pending, onboards orphaned)
 	artifactReconciler := jobs.NewArtifactReconciler(jobs.ArtifactReconcilerConfig{
-		DB:              db,
+		DB:              bgDB,
 		S3Client:        s3ForReconciler,
 		CommodoreClient: commodoreClient,
 		SendFreeze:      control.SendFreezeRequest,
@@ -2433,7 +2456,7 @@ func main() {
 
 	// Start processing job dispatcher (routes VOD processing jobs to edge nodes)
 	processingDispatcher := jobs.NewProcessingDispatcher(jobs.ProcessingDispatcherConfig{
-		DB:             db,
+		DB:             bgDB,
 		Logger:         logger,
 		OnCatalogDirty: control.NotifyCatalogDirty,
 	})
@@ -2442,7 +2465,7 @@ func main() {
 
 	// Initialize VOD processing pipeline. Completed/failed results are handled atomically in
 	// control.processProcessingJobResult — there is no duplicate result callback.
-	foghorngrpc.InitVodPipeline(db, logger, decklogClient)
+	foghorngrpc.InitVodPipeline(bgDB, logger, decklogClient)
 	control.SetProcessConfigCacheUpdater(triggerProcessor.CacheProcessConfig)
 	// Exhaustion (max retries) marks the artifact failed + emits lifecycle directly in the
 	// dispatcher's recoverStale (failVODArtifact / failClipArtifact) — no separate callback that

@@ -1237,13 +1237,31 @@ func RelayRequestID(req *foghornrelaypb.ForwardCommandRequest) string {
 	}
 }
 
-// SetDB sets the shared database connection for control-plane repositories and lifecycle ledgers.
+// SetDB sets the foreground pool for control-plane repositories and lifecycle ledgers.
 func SetDB(database *sql.DB) {
 	db = database
 }
 
 // GetDB returns the package-level DB for cross-package queries.
 func GetDB() *sql.DB {
+	return db
+}
+
+var bgDB *sql.DB
+
+// SetBackgroundDB sets the pool that periodic recovery and inventory work uses,
+// kept apart from SetDB's pool so that work cannot take the connections
+// publisher admission, playback, and node control need.
+func SetBackgroundDB(database *sql.DB) {
+	bgDB = database
+}
+
+// backgroundDB returns the background pool, or SetDB's pool when no
+// background pool is set.
+func backgroundDB() *sql.DB {
+	if bgDB != nil {
+		return bgDB
+	}
 	return db
 }
 
@@ -12442,7 +12460,7 @@ func thumbnailObjectsFromToken(assetKey, publishToken string, fileNames []string
 // tombstoned attempt returns progressed=false with no error (the fence rejected it). No local S3 client → nothing to
 // project (not progress).
 func ReprojectPublishedThumbnailAttempt(ctx context.Context, attemptID string) (bool, error) {
-	dbh := GetDB()
+	dbh := backgroundDB()
 	a, objs, found, err := LoadThumbnailAttempt(ctx, dbh, attemptID)
 	if err != nil {
 		return false, err
@@ -12466,7 +12484,7 @@ func ReprojectPublishedThumbnailAttempt(ctx context.Context, attemptID string) (
 // the clock was cleared this pass (converged) so the recovery worker settles it; a failed re-copy leaves the clock set
 // for a later retry (progressed=false → backoff). No local S3 client → nothing to do.
 func ReassertThumbnailProjection(ctx context.Context, attemptID string) (bool, error) {
-	dbh := GetDB()
+	dbh := backgroundDB()
 	if dbh == nil || s3Client == nil {
 		return false, nil
 	}
@@ -12508,7 +12526,7 @@ func ReassertThumbnailProjection(ctx context.Context, attemptID string) (bool, e
 // — so the reconciler counts real completions, not attempts still stuck (a not-yet-uploaded / poison row leaves
 // the attempt unchanged and returns false, and must not be reported as completed).
 func CompleteThumbnailAttemptForRecovery(ctx context.Context, attemptID string, logger logging.Logger) (progressed bool, err error) {
-	dbh := GetDB()
+	dbh := backgroundDB()
 	a, objs, found, lErr := LoadThumbnailAttempt(ctx, dbh, attemptID)
 	if lErr != nil {
 		return false, lErr

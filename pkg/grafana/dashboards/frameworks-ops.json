@@ -3586,7 +3586,7 @@
               "editorMode": "code",
               "expr": "foghorn_db_open_connections{region=~\"$region\", cluster=~\"$cluster\"}",
               "format": "time_series",
-              "legendFormat": "open",
+              "legendFormat": "open {{pool}}",
               "range": true,
               "refId": "A"
             },
@@ -3598,7 +3598,7 @@
               "editorMode": "code",
               "expr": "foghorn_db_in_use_connections{region=~\"$region\", cluster=~\"$cluster\"}",
               "format": "time_series",
-              "legendFormat": "in use",
+              "legendFormat": "in use {{pool}}",
               "range": true,
               "refId": "B"
             },
@@ -3610,7 +3610,7 @@
               "editorMode": "code",
               "expr": "foghorn_db_idle_connections{region=~\"$region\", cluster=~\"$cluster\"}",
               "format": "time_series",
-              "legendFormat": "idle",
+              "legendFormat": "idle {{pool}}",
               "range": true,
               "refId": "C"
             }

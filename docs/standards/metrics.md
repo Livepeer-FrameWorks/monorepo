@@ -531,6 +531,8 @@ Do not remove a metric simply because production has not exercised the code path
 
 For Go `database/sql` connection-pool stats, register `prometheus.NewGaugeFunc` / `NewCounterFunc` that read `db.Stats()` at scrape time. Do not start a background goroutine + ticker — that introduces sampling drift, a context lifecycle, and a goroutine to leak.
 
+Register every pool of a service in one `RegisterDBStats` call. Each series carries a `pool` label: `primary` for a service with one pool, `foreground` and `background` for a service that splits request paths from periodic work (Foghorn). Dashboards and alerts select by metric name and sum or split by `pool`.
+
 Standard names:
 
 | Metric                                     | Type        | Source                              |

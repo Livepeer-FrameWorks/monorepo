@@ -162,6 +162,60 @@ WHERE artifact_hash = $1
 -- name: LockArtifactPlacementParent :one
 SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = $1 FOR UPDATE;
 
+-- name: LockArtifactPlacementParentForReport :one
+-- KEY SHARE conflicts with the FOR UPDATE that node-copy deletion, origin
+-- registration and cache-fill take, so a report cannot insert a copy those
+-- writers are removing or emitting; reports from different nodes holding the
+-- same artifact do not block each other or plain artifact updates.
+SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = $1 FOR KEY SHARE;
+
+-- name: RaiseArtifactReportStats :exec
+-- Raises report-carried access statistics in one statement, touching only
+-- rows whose values grow. It runs outside the placement transaction and does
+-- not bump updated_at: the deleted-artifact re-drive and recovery sweeps age
+-- rows by updated_at.
+UPDATE foghorn.artifacts AS a SET
+    stream_internal_name = COALESCE(a.stream_internal_name, r.stream_internal_name),
+    access_count = GREATEST(COALESCE(a.access_count, 0), r.access_count),
+    last_accessed_at = CASE
+        WHEN r.last_accessed = 0 THEN a.last_accessed_at
+        WHEN a.last_accessed_at IS NULL THEN to_timestamp(r.last_accessed)
+        ELSE GREATEST(a.last_accessed_at, to_timestamp(r.last_accessed))
+    END
+FROM (SELECT unnest(sqlc.arg(artifact_hashes)::text[]) AS artifact_hash,
+             unnest(sqlc.arg(stream_internal_names)::text[]) AS stream_internal_name,
+             unnest(sqlc.arg(access_counts)::bigint[]) AS access_count,
+             unnest(sqlc.arg(last_accessed)::bigint[]) AS last_accessed) AS r
+WHERE a.artifact_hash = r.artifact_hash
+  AND a.status <> 'deleted'
+  AND (
+    a.stream_internal_name IS NULL
+    OR COALESCE(a.access_count, 0) < r.access_count
+    OR (r.last_accessed > 0 AND (a.last_accessed_at IS NULL OR a.last_accessed_at < to_timestamp(r.last_accessed)))
+  );
+
+-- name: RefreshReportedArtifactNodePresence :execrows
+-- Refreshes presence for copies an unchanged inventory snapshot still
+-- asserts. It never inserts or restores a row and honors the node-clock
+-- deletion watermark, so a copy deleted or orphaned since the last full write
+-- is absent from the count and the caller falls back to the full write.
+UPDATE foghorn.artifact_nodes AS an SET
+    last_seen_at = NOW(),
+    inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, sqlc.arg(reported_at_ms)::bigint)
+WHERE an.node_id = sqlc.arg(node_id)
+  AND an.artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
+  AND an.is_orphaned = false
+  AND (
+    sqlc.arg(reported_at_ms)::bigint <= 0
+    OR NOT EXISTS (
+      SELECT 1
+      FROM foghorn.artifact_node_deletion_watermark deletion
+      WHERE deletion.artifact_hash = an.artifact_hash
+        AND deletion.node_id = an.node_id
+        AND deletion.deleted_at_ms >= sqlc.arg(reported_at_ms)::bigint
+    )
+  );
+
 -- name: LockArtifactNodeState :one
 SELECT role, is_orphaned, is_complete
 FROM foghorn.artifact_nodes
@@ -197,8 +251,8 @@ WHERE EXISTS (SELECT 1 FROM foghorn.artifacts WHERE artifact_hash = sqlc.arg(art
 ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     file_path = EXCLUDED.file_path,
     size_bytes = EXCLUDED.size_bytes,
-    segment_count = EXCLUDED.segment_count,
-    segment_bytes = EXCLUDED.segment_bytes,
+    -- segment_count/segment_bytes stay as stored: inventory reports carry no DVR
+    -- segment progress, which RefreshDVRArtifactNodeProgress owns.
     access_count = GREATEST(COALESCE(foghorn.artifact_nodes.access_count, 0), EXCLUDED.access_count),
     last_accessed = CASE
         WHEN EXCLUDED.last_accessed IS NULL THEN foghorn.artifact_nodes.last_accessed

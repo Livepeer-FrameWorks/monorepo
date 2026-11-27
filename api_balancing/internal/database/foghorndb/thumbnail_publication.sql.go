@@ -772,6 +772,27 @@ func (q *Queries) ThumbnailProjectionEligible(ctx context.Context, attemptID str
 	return exists, err
 }
 
+const tryLockThumbnailAttemptAsset = `-- name: TryLockThumbnailAttemptAsset :one
+SELECT COALESCE(pg_try_advisory_xact_lock(
+    $1::integer,
+    hashtext((SELECT asset_key FROM foghorn.thumbnail_task_assignment WHERE attempt_id = $2))
+), true)::boolean AS locked
+`
+
+type TryLockThumbnailAttemptAssetParams struct {
+	LockNamespace int32  `db:"lock_namespace" json:"lock_namespace"`
+	AttemptID     string `db:"attempt_id" json:"attempt_id"`
+}
+
+// Background recovery takes the asset fence without waiting: a held fence means a live completion or another
+// replica's pass owns the asset, and the row is picked up on a later pass. A missing attempt locks nothing.
+func (q *Queries) TryLockThumbnailAttemptAsset(ctx context.Context, arg TryLockThumbnailAttemptAssetParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, tryLockThumbnailAttemptAsset, arg.LockNamespace, arg.AttemptID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
 const unprojectedThumbnailEligible = `-- name: UnprojectedThumbnailEligible :one
 SELECT EXISTS (SELECT 1 FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key AND p.active_version = a.attempt_id
 WHERE a.attempt_id = $1 AND a.status = 'published' AND a.deterministic_projected_at IS NULL)
