@@ -32,7 +32,11 @@ query GetTenantUsage($timeRange: TimeRangeInput) {
   }
 }
 
-query ListUsageRecords($page: ConnectionInput, $timeRange: TimeRangeInput) {
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
+query ListUsageRecords(
+  $page: ConnectionInput
+  $timeRange: TimeRangeInput
+) {
   usageRecordsConnection(page: $page, timeRange: $timeRange) {
     nodes {
       id
@@ -68,7 +72,10 @@ query GetUsageAggregates(
   }
 }
 
-query ListDeveloperTokens($page: ConnectionInput) {
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
+query ListDeveloperTokens(
+  $page: ConnectionInput
+) {
   developerTokensConnection(page: $page) {
     nodes {
       ...DeveloperTokenFields
@@ -80,7 +87,11 @@ query ListDeveloperTokens($page: ConnectionInput) {
   }
 }
 
-query ListSigningKeys($status: String, $page: ConnectionInput) {
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
+query ListSigningKeys(
+  $status: String
+  $page: ConnectionInput
+) {
   signingKeysConnection(status: $status, page: $page) {
     nodes {
       ...SigningKeyFields

@@ -86,7 +86,13 @@ query GetVodUploadStatus($uploadId: ID!) {
   }
 }
 
-query ListArtifacts($input: StorageArtifactsInput) {
+# @genqlient(for: "StorageArtifactsInput.direction", omitempty: true)
+# @genqlient(for: "StorageArtifactsInput.first", omitempty: true)
+# @genqlient(for: "StorageArtifactsInput.offset", omitempty: true)
+# @genqlient(for: "StorageArtifactsInput.sort", omitempty: true)
+query ListArtifacts(
+  $input: StorageArtifactsInput
+) {
   storageArtifactsConnection(input: $input) {
     nodes {
       ...StorageArtifactFields
@@ -99,7 +105,11 @@ query ListArtifacts($input: StorageArtifactsInput) {
 }
 
 # @target query.stream.recordings
-query ListStreamRecordings($id: ID!, $page: ConnectionInput) {
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
+query ListStreamRecordings(
+  $id: ID!
+  $page: ConnectionInput
+) {
   stream(id: $id) {
     recordings(page: $page) {
       edges {
@@ -117,7 +127,11 @@ query ListStreamRecordings($id: ID!, $page: ConnectionInput) {
 }
 
 # @target query.stream.clips
-query ListStreamClips($id: ID!, $page: ConnectionInput) {
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
+query ListStreamClips(
+  $id: ID!
+  $page: ConnectionInput
+) {
   stream(id: $id) {
     clips(page: $page) {
       edges {
@@ -135,6 +149,7 @@ query ListStreamClips($id: ID!, $page: ConnectionInput) {
 }
 
 # @target query.dvrRecording.chapters
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
 query ListRecordingChapters(
   $id: ID!
   $page: ConnectionInput

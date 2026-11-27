@@ -1,4 +1,8 @@
-query ListStreams($page: ConnectionInput, $search: String) {
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
+query ListStreams(
+  $page: ConnectionInput
+  $search: String
+) {
   streamsConnection(page: $page, search: $search) {
     nodes {
       ...StreamFields
@@ -40,7 +44,11 @@ query GetStreamMetrics($id: ID!) {
 # Viewer and quality metrics for the same page and search as ListStreams.
 # Viewer and quality metrics require analytics:read. Ingest state uses streams:read.
 # @target query.streamsConnection.nodes.metrics
-query ListStreamMetrics($page: ConnectionInput, $search: String) {
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
+query ListStreamMetrics(
+  $page: ConnectionInput
+  $search: String
+) {
   streamsConnection(page: $page, search: $search) {
     nodes {
       id
@@ -84,7 +92,11 @@ query GetStreamIngest($id: ID!) {
 }
 
 # @target query.streamsConnection.nodes.ingest
-query ListStreamIngest($page: ConnectionInput, $search: String) {
+# @genqlient(for: "ConnectionInput.first", omitempty: true)
+query ListStreamIngest(
+  $page: ConnectionInput
+  $search: String
+) {
   streamsConnection(page: $page, search: $search) {
     nodes {
       id

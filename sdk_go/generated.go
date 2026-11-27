@@ -16392,7 +16392,7 @@ func (v *ConnectionEventInNodeDefaultFieldsStreamThumbnailAssets) GetAssetKey() 
 // ```
 type ConnectionInput struct {
 	// Number of items to fetch (forward pagination). Default: 50, Max: 500.
-	First *int `json:"first"`
+	First *int `json:"first,omitempty"`
 	// Cursor to start fetching after (forward pagination).
 	After *string `json:"after"`
 	// Number of items to fetch (backward pagination).
@@ -22168,7 +22168,7 @@ type CreatePushTargetInput struct {
 	// User-friendly label for this target.
 	Name string `json:"name"`
 	// AUTO, SOURCE_VIDEO, or PROCESSED_VIDEO for RTMP targets.
-	VideoChoice *string `json:"videoChoice"`
+	VideoChoice *string `json:"videoChoice,omitempty"`
 	// Full target URI including stream key (e.g., rtmp://live.twitch.tv/app/live_xxxx).
 	TargetUri string `json:"targetUri"`
 }
@@ -23211,11 +23211,11 @@ type CreateStreamInput struct {
 	// Optional description for the stream.
 	Description *string `json:"description"`
 	// Enable DVR recording (default: false).
-	Record *bool `json:"record"`
+	Record *bool `json:"record,omitempty"`
 	// Live video renditions: INHERIT uses the tier policy; OFF keeps source video and audio conversion.
-	LiveVideoAbr *string `json:"liveVideoAbr"`
+	LiveVideoAbr *string `json:"liveVideoAbr,omitempty"`
 	// Source ingest model. Defaults to PUSH.
-	IngestMode *IngestMode `json:"ingestMode"`
+	IngestMode *IngestMode `json:"ingestMode,omitempty"`
 	// Pull-source configuration. Required when ingestMode is PULL.
 	PullSource *PullSourceInput `json:"pullSource"`
 	// Where the source may be ingested. Omitted means ANY. Required for private and multicast pull sources.
@@ -87569,7 +87569,7 @@ type PullSourceInput struct {
 	// Upstream RTSP, SRT, RIST, HLS, DTSC, or TS source URI. Required when creating or replacing a pull source.
 	SourceUri *string `json:"sourceUri"`
 	// Whether the media plane may pull from the source.
-	Enabled *bool `json:"enabled"`
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // GetSourceUri returns PullSourceInput.SourceUri, and is useful for accessing the field via an interface.
@@ -104823,7 +104823,7 @@ var AllSortOrder = []SortOrder{
 type SourceLocationClusterInput struct {
 	ClusterId string `json:"clusterId"`
 	// Nodes of this cluster the source may run on. Empty means any node of the cluster. Only nodes of clusters the tenant owns are accepted.
-	NodeIds []string `json:"nodeIds"`
+	NodeIds []string `json:"nodeIds,omitempty"`
 }
 
 // GetClusterId returns SourceLocationClusterInput.ClusterId, and is useful for accessing the field via an interface.
@@ -104838,9 +104838,9 @@ type SourceLocationInput struct {
 	// ANY or RESTRICTED. CUSTOM is rejected.
 	Mode SourceLocationMode `json:"mode"`
 	// Required and non-empty for RESTRICTED; must be empty for ANY.
-	Clusters []SourceLocationClusterInput `json:"clusters"`
+	Clusters []SourceLocationClusterInput `json:"clusters,omitempty"`
 	// Nodes the source must never run on. Only nodes of clusters the tenant owns are accepted.
-	AvoidNodeIds []string `json:"avoidNodeIds"`
+	AvoidNodeIds []string `json:"avoidNodeIds,omitempty"`
 }
 
 // GetMode returns SourceLocationInput.Mode, and is useful for accessing the field via an interface.
@@ -106031,8 +106031,8 @@ var AllStorageArtifactSortField = []StorageArtifactSortField{
 }
 
 type StorageArtifactsInput struct {
-	First    *int                  `json:"first"`
-	Offset   *int                  `json:"offset"`
+	First    *int                  `json:"first,omitempty"`
+	Offset   *int                  `json:"offset,omitempty"`
 	StreamId *string               `json:"streamId"`
 	Kinds    []StorageArtifactKind `json:"kinds"`
 	Search   *string               `json:"search"`
@@ -106042,8 +106042,8 @@ type StorageArtifactsInput struct {
 	// Takes precedence over `search`; combine with `first: 1` to fetch a single artifact
 	// without a fuzzy scan or page cap.
 	ArtifactHash *string                   `json:"artifactHash"`
-	Sort         *StorageArtifactSortField `json:"sort"`
-	Direction    *SortDirection            `json:"direction"`
+	Sort         *StorageArtifactSortField `json:"sort,omitempty"`
+	Direction    *SortDirection            `json:"direction,omitempty"`
 }
 
 // GetFirst returns StorageArtifactsInput.First, and is useful for accessing the field via an interface.

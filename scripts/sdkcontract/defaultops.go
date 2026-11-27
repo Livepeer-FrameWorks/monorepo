@@ -63,6 +63,10 @@ import (
 // It may retain a generated fragment name to preserve SDK type names. A shared
 // handwritten fragment must exactly match the generated selection; it is emitted
 // only at the handwritten source, while conflicting definitions are rejected.
+// Every operation, hand-written included, carries the genqlient for: directive
+// of each defaulted field of the input types its variables reach
+// (inputDirectiveProblems), since genqlient takes an input type's field options
+// from whichever operation it reads first.
 //
 // Names. Query operations are Get<Field>, mutations and subscriptions
 // <Field>, in PascalCase. A nested query target is Get<Field> when no other
@@ -762,6 +766,67 @@ func inputDefaults(schema *ast.Schema, vars []opVariable, shipped map[string]boo
 	return fields
 }
 
+// directive is the genqlient comment directive, without its "#", that sets the field's Go options.
+// A sent zero value replaces the schema default; omitempty leaves an unset field out.
+func (f inputDefault) directive() string {
+	if f.Pointer {
+		return fmt.Sprintf("@genqlient(for: %q, omitempty: true, pointer: true)", f.Field)
+	}
+	return fmt.Sprintf("@genqlient(for: %q, omitempty: true)", f.Field)
+}
+
+// inputDirectiveProblems checks that every operation in sources carries, in the comments directly
+// above it, exactly the input-field directives inputDefaults derives from its variables.
+// genqlient generates an input type once, with the for: options of the first operation that uses
+// it, and reads operation files in map order, so an operation that differed would make the Go
+// field's tag and type change from one run to the next.
+func inputDirectiveProblems(schema *ast.Schema, sources []*ast.Source, shipped map[string]bool) ([]string, error) {
+	var problems []string
+	for _, src := range sources {
+		doc, err := parser.ParseQuery(src)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", src.Name, err)
+		}
+		for _, op := range doc.Operations {
+			var vars []opVariable
+			sameLine := false
+			for _, v := range op.VariableDefinitions {
+				vars = append(vars, opVariable{Name: v.Variable, Type: v.Type})
+				sameLine = sameLine || v.Position.Line == op.Position.Line
+			}
+			want := map[string]bool{}
+			for _, field := range inputDefaults(schema, vars, shipped) {
+				want[field.directive()] = true
+			}
+			if len(want) > 0 && sameLine {
+				// genqlient reads the comments above a variable's line as that variable's directives,
+				// and rejects for: there.
+				problems = append(problems, fmt.Sprintf("%s (%s): put each variable on its own line below the operation name", op.Name, src.Name))
+			}
+			have := map[string]bool{}
+			if op.Comment != nil {
+				for _, c := range op.Comment.List {
+					if text := strings.TrimSpace(c.Text()); strings.HasPrefix(text, "@genqlient(for:") {
+						have[text] = true
+					}
+				}
+			}
+			for _, d := range sortedKeys(want) {
+				if !have[d] {
+					problems = append(problems, fmt.Sprintf("%s (%s): missing # %s", op.Name, src.Name, d))
+				}
+			}
+			for _, d := range sortedKeys(have) {
+				if !want[d] {
+					problems = append(problems, fmt.Sprintf("%s (%s): unexpected # %s", op.Name, src.Name, d))
+				}
+			}
+		}
+	}
+	sort.Strings(problems)
+	return problems, nil
+}
+
 // shippedInputTypes returns the input types reachable from the operations of every released line.
 func shippedInputTypes(schema *ast.Schema, m *manifest, current string) (map[string]bool, error) {
 	var names []string
@@ -793,12 +858,7 @@ func printOperation(w *strings.Builder, op defaultOp) {
 		w.WriteString("# " + targetAnnotation + " " + op.Target.key() + "\n")
 	}
 	for _, field := range op.InputDefaults {
-		// A sent zero value replaces the schema default; omitempty leaves an unset field out.
-		if field.Pointer {
-			fmt.Fprintf(w, "# @genqlient(for: %q, omitempty: true, pointer: true)\n", field.Field)
-		} else {
-			fmt.Fprintf(w, "# @genqlient(for: %q, omitempty: true)\n", field.Field)
-		}
+		w.WriteString("# " + field.directive() + "\n")
 	}
 	w.WriteString(string(op.Target.Kind) + " " + op.Name)
 	if len(op.Vars) > 0 {
@@ -900,12 +960,20 @@ func buildDefaultOps(repo string) (map[string]string, []defaultOp, []operation, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	all, err := parseOperations(schema, append(handSources, generatedSources(files)...))
+	sources := append(handSources, generatedSources(files)...)
+	all, err := parseOperations(schema, sources)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	if problems := lintOperations(schema, all); len(problems) > 0 {
 		return nil, nil, nil, failList("default operations violate the contract", problems)
+	}
+	problems, err := inputDirectiveProblems(schema, sources, shipped)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(problems) > 0 {
+		return nil, nil, nil, failList("operations disagree on input-field options; every operation using an input type carries the same directives", problems)
 	}
 	targets, err := renderTargets(all)
 	if err != nil {
