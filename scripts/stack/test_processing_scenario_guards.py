@@ -220,7 +220,8 @@ finish() { exit 1; }
 
     def test_vod_multipart_upload_sends_each_source_byte_once(self):
         lib = (ROOT / "lib.sh").read_text()
-        upload = re.search(r"^upload_vod\(\) \{\n.*?^\}", lib, re.M | re.S).group(0)
+        upload = "\n".join(re.search(r"^" + name + r"\(\) \{.*?^\}", lib, re.M | re.S).group(0)
+                           for name in ("vod_part_size", "upload_vod"))
         for size in (4, 8, 16, 20):
             with self.subTest(size=size), tempfile.TemporaryDirectory() as tmp:
                 directory = Path(tmp)
