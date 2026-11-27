@@ -91,12 +91,12 @@ func TestRenderCaddyfile_RedactsPublishingCredentialsFromAllLogs(t *testing.T) {
 		t.Fatalf("RenderCaddyfile: %v", err)
 	}
 
-	// The global logger covers runtime and upstream-error events. The site logger covers access
-	// events. Both must apply the same filter because either event class can carry the publishing
+	// The global loggers cover runtime and handler-error events. The site logger covers access
+	// events. All must apply the same filter because each event class can carry the publishing
 	// credential in its request URI.
 	filters := caddyURIRegexpFilters(t, out)
-	if len(filters) != 2 {
-		t.Fatalf("publishing credential filter count = %d, want 2; rendered:\n%s", len(filters), out)
+	if len(filters) != 3 {
+		t.Fatalf("publishing credential filter count = %d, want 3; rendered:\n%s", len(filters), out)
 	}
 	for _, f := range filters {
 		for uri, want := range map[string]string{
@@ -556,4 +556,98 @@ func caddyURIRegexpFilters(t *testing.T, caddyfile string) []caddyURIFilter {
 		filters = append(filters, caddyURIFilter{re: regexp.MustCompile(m[1]), replacement: m[2]})
 	}
 	return filters
+}
+
+// A request that carries a client-streamed body cannot be replayed, so a pooled
+// upstream connection that a shutting-down Mist output closes under it fails
+// the request with 502. Every route that proxies such a request to Mist must
+// dial a fresh connection; reads keep their pool.
+func TestRenderCaddyfile_MistRequestsWithBodyNeverReusePooledConnections(t *testing.T) {
+	out, err := RenderCaddyfile(baseParams())
+	if err != nil {
+		t.Fatalf("RenderCaddyfile: %v", err)
+	}
+	const withBody = "not method GET HEAD OPTIONS"
+
+	snippet := caddyBlock(t, out, "(mist_view_proxy) {")
+	if !strings.Contains(snippet, "reverse_proxy mistserver:8080 {") || !strings.Contains(snippet, "keepalive {args[0]}") {
+		t.Fatalf("mist_view_proxy must take the upstream keepalive as its argument:\n%s", snippet)
+	}
+
+	view := caddyBlock(t, out, "handle_path /view/* {")
+	if !strings.Contains(view, "@view_with_body "+withBody) {
+		t.Fatalf("/view route must match requests with a body as %q:\n%s", withBody, view)
+	}
+	if got := caddyBlock(t, view, "handle @view_with_body {"); strings.TrimSpace(got) != "import mist_view_proxy off" {
+		t.Fatalf("/view requests with a body proxy with %q, want keepalive off", strings.TrimSpace(got))
+	}
+	if got := caddyBlock(t, view, "handle {"); strings.TrimSpace(got) != "import mist_view_proxy 64s" {
+		t.Fatalf("/view reads proxy with %q, want the 64s keepalive pool", strings.TrimSpace(got))
+	}
+	if strings.Contains(view, "reverse_proxy") {
+		t.Fatalf("/view route proxies to Mist outside mist_view_proxy:\n%s", view)
+	}
+
+	common := caddyBlock(t, out, "(common_handlers) {")
+	if !strings.Contains(common, "\t@mist_with_body "+withBody+"\n") {
+		t.Fatalf("site fallback must match requests with a body as %q:\n%s", withBody, common)
+	}
+	fallback := caddyBlock(t, common, "reverse_proxy @mist_with_body mistserver:8080 {")
+	if !strings.Contains(fallback, "keepalive off") {
+		t.Fatalf("site fallback proxies requests with a body over pooled connections:\n%s", fallback)
+	}
+	if !strings.Contains(common, "\treverse_proxy mistserver:8080\n") {
+		t.Fatalf("site fallback for reads is missing:\n%s", common)
+	}
+	for line := range strings.SplitSeq(common, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "reverse_proxy mistserver:8080") && strings.Count(line, "\t") != 1 {
+			t.Fatalf("Mist is proxied from a nested route that bypasses the body guard: %q\n%s", line, common)
+		}
+	}
+}
+
+// Caddy logs a handler error that handle_errors answers at DEBUG, so without a
+// DEBUG logger for http.log.error a 502 served as the maintenance page records
+// no transport error.
+func TestRenderCaddyfile_LogsHandledUpstreamErrors(t *testing.T) {
+	out, err := RenderCaddyfile(baseParams())
+	if err != nil {
+		t.Fatalf("RenderCaddyfile: %v", err)
+	}
+	global := caddyBlock(t, out, "{")
+	errLog := caddyBlock(t, global, "log handler_errors {")
+	for _, want := range []string{"output stdout", "level DEBUG", "include http.log.error", "format filter {"} {
+		if !strings.Contains(errLog, want) {
+			t.Fatalf("handler error logger lacks %q:\n%s", want, errLog)
+		}
+	}
+	if defaultLog := caddyBlock(t, global, "log {"); !strings.Contains(defaultLog, "exclude http.log.error") {
+		t.Fatalf("default logger must leave http.log.error to the handler error logger:\n%s", defaultLog)
+	}
+}
+
+// caddyBlock returns the body of the first block in caddyfile whose opening
+// line, trimmed, is header.
+func caddyBlock(t *testing.T, caddyfile, header string) string {
+	t.Helper()
+	lines := strings.Split(caddyfile, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != header {
+			continue
+		}
+		depth := 1
+		for j := i + 1; j < len(lines); j++ {
+			trimmed := strings.TrimSpace(lines[j])
+			if strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+			if depth == 0 {
+				return strings.Join(lines[i+1:j], "\n")
+			}
+		}
+		t.Fatalf("block %q is not closed:\n%s", header, caddyfile)
+	}
+	t.Fatalf("block %q not found:\n%s", header, caddyfile)
+	return ""
 }

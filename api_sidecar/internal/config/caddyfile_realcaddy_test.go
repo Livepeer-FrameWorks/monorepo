@@ -5,6 +5,7 @@ package config
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -417,4 +418,186 @@ func dialTLS(t *testing.T, addr, serverName string) (*tls.Conn, error) {
 		return nil, err
 	}
 	return conn.(*tls.Conn), nil
+}
+
+// A Mist output whose session the controller stops closes its connection,
+// even one idle in Caddy's upstream pool. A publish whose body the client
+// streams cannot be replayed, so if Caddy sends it over such a pooled
+// connection the publish fails with 502. Every publish route must reach Mist
+// over a connection no earlier request used, and the 502 of a publish that
+// still fails must record its transport error.
+func TestEdgeCaddyfile_PublishAfterPooledReadSurvivesClosingOutput_RealCaddy(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker not available")
+	}
+	image := pinnedCaddyImage(t)
+	mist := startClosingMist(t)
+	dir := t.TempDir()
+	writeSelfSignedPair(t, dir, "cluster", "*.media-test.frameworks.test")
+	params := realCaddyParams("127.0.0.1:9", []CaddyfileBundle{
+		{SiteAddress: "*.media-test.frameworks.test", TLSCertPath: "/fw/cluster.crt", TLSKeyPath: "/fw/cluster.key"},
+	})
+	params.MistUpstream = mist.upstream
+	addr, name := startRealCaddy(t, image, dir, params, "")
+	client := h2Client(addr)
+
+	for _, tc := range []struct {
+		name, read, method, publish string
+	}{
+		{"Matroska PUT under /view", "/view/hls/vod+old/index.m3u8", http.MethodPut, "/view/sk_live_rc.mkv"},
+		{"Matroska POST on the site root", "/hls/vod+old/index.m3u8", http.MethodPost, "/sk_live_rc.mkv"},
+		{"WHIP offer on the site root", "/hls/vod+old/index.m3u8", http.MethodPost, "/webrtc/sk_live_rc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if status, _ := h2Do(t, client, http.MethodGet, tc.read, nil); status != http.StatusOK {
+				t.Fatalf("GET %s = %d, want 200", tc.read, status)
+			}
+			// Let the read's connection settle idle in Caddy's pool.
+			time.Sleep(200 * time.Millisecond)
+			status, body := h2Do(t, client, tc.method, tc.publish, streamedBody(64<<10))
+			if status != http.StatusOK || body != closingMistAccepted {
+				t.Fatalf("%s %s after a pooled read = %d %q, want 200 %q from Mist", tc.method, tc.publish, status, body, closingMistAccepted)
+			}
+		})
+	}
+
+	t.Run("a failed publish logs its transport error", func(t *testing.T) {
+		if status, _ := h2Do(t, client, http.MethodPut, "/view/sk_live_rc_fail.mkv", streamedBody(64<<10)); status != http.StatusBadGateway {
+			t.Fatalf("PUT that Mist drops = %d, want 502", status)
+		}
+		var logs string
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			logs, _ = dockerpg.CLI("logs", name)
+			if strings.Contains(logs, `"logger":"http.log.error`) || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		var found bool
+		for line := range strings.SplitSeq(logs, "\n") {
+			if strings.Contains(line, `"logger":"http.log.error`) && strings.Contains(line, `"status":502`) && strings.Contains(line, `"uri":"/view/REDACTED.mkv"`) {
+				found = true
+				t.Logf("handler error log: %s", line)
+			}
+		}
+		if !found {
+			t.Fatalf("caddy logged no handler error for the 502 publish:\n%s", logs)
+		}
+		if strings.Contains(logs, "sk_live_rc") {
+			t.Fatalf("caddy logs carry the stream key:\n%s", logs)
+		}
+	})
+}
+
+const closingMistAccepted = "push-accepted"
+
+type closingMist struct{ upstream string }
+
+// startClosingMist answers reads with keep-alive and accepts a request with a
+// body only on a connection that served nothing before it. On a connection an
+// earlier request used, it reads part of the body and closes, the way a Mist
+// output that its controller is shutting down drops the connection. A path
+// containing "_fail" is dropped on any connection.
+func startClosingMist(t *testing.T) closingMist {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			wg.Go(func() { serveClosingMistConn(conn) })
+		}
+	})
+	t.Cleanup(func() {
+		_ = listener.Close()
+		wg.Wait()
+	})
+	return closingMist{upstream: fmt.Sprintf("host.docker.internal:%d", listener.Addr().(*net.TCPAddr).Port)}
+}
+
+func serveClosingMistConn(conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+	reader := bufio.NewReader(conn)
+	for served := 0; ; served++ {
+		_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+		req, err := http.ReadRequest(reader)
+		if err != nil {
+			return
+		}
+		switch req.Method {
+		case http.MethodGet, http.MethodHead:
+			const playlist = "#EXTM3U\n"
+			if _, err = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: %d\r\n\r\n%s", len(playlist), playlist); err != nil {
+				return
+			}
+		default:
+			if served > 0 || strings.Contains(req.URL.Path, "_fail") {
+				_, _ = io.CopyN(io.Discard, req.Body, 4096)
+				return
+			}
+			if _, err = io.Copy(io.Discard, req.Body); err != nil {
+				return
+			}
+			_, _ = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(closingMistAccepted), closingMistAccepted)
+			return
+		}
+	}
+}
+
+// h2Client speaks HTTP/2 to the Caddy at addr for any host, like the curl and
+// browser publishers do.
+func h2Client(addr string) *http.Client {
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	return &http.Client{
+		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			ForceAttemptHTTP2: true,
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // fixture certificates are self-signed
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, network, addr)
+			},
+		},
+	}
+}
+
+func h2Do(t *testing.T, client *http.Client, method, path string, body io.Reader) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, "https://"+realCaddyEdgeDomain+path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.ProtoMajor != 2 {
+		t.Fatalf("%s %s used %s, want HTTP/2", method, path, resp.Proto)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, strings.TrimSpace(string(raw))
+}
+
+// streamedBody returns a body of size bytes with no known length, so it
+// reaches Caddy as a stream it cannot replay.
+func streamedBody(size int) io.Reader {
+	reader, writer := io.Pipe()
+	go func() {
+		chunk := bytes.Repeat([]byte{0x1a}, 4096)
+		for written := 0; written < size; written += len(chunk) {
+			if _, err := writer.Write(chunk); err != nil {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		_ = writer.Close()
+	}()
+	return reader
 }

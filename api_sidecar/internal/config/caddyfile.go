@@ -64,6 +64,21 @@ const caddyfileTmpl = `{
 	# Matroska publishes and the ingest front door carries the stream key.
 	log {
 		output stdout
+		exclude http.log.error
+		format filter {
+			wrap json
+			fields {
+				{{.CredentialURILogField}}
+			}
+		}
+	}
+	# A handler error that handle_errors answers (an upstream 502 served as the
+	# maintenance page) is logged at DEBUG only, so the request's transport
+	# error would never reach the journal without this logger.
+	log handler_errors {
+		output stdout
+		level DEBUG
+		include http.log.error
 		format filter {
 			wrap json
 			fields {
@@ -73,6 +88,27 @@ const caddyfileTmpl = `{
 	}
 	servers {
 		protocols h1 h2 h3
+	}
+}
+
+# Proxies a /view/ request to Mist; the argument is the upstream keepalive.
+(mist_view_proxy) {
+	reverse_proxy {{.MistUpstream}} {
+		header_down -Access-Control-Allow-Origin
+		header_down -Access-Control-Allow-Methods
+		header_down -Access-Control-Allow-Headers
+		header_down -Access-Control-Expose-Headers
+		header_down -Access-Control-Allow-Credentials
+		header_down -Access-Control-Max-Age
+		header_down -Access-Control-Request-Headers
+		header_down -Access-Control-Request-Method
+		flush_interval -1
+		transport http {
+			read_timeout 0
+			write_timeout 0
+			keepalive {args[0]}
+		}
+		header_up X-Mst-Path {scheme}://{host}/view/
 	}
 }
 
@@ -154,25 +190,25 @@ const caddyfileTmpl = `{
 		handle @view_options {
 			respond "" 204
 		}
-		reverse_proxy {{.MistUpstream}} {
-			header_down -Access-Control-Allow-Origin
-			header_down -Access-Control-Allow-Methods
-			header_down -Access-Control-Allow-Headers
-			header_down -Access-Control-Expose-Headers
-			header_down -Access-Control-Allow-Credentials
-			header_down -Access-Control-Max-Age
-			header_down -Access-Control-Request-Headers
-			header_down -Access-Control-Request-Method
-			flush_interval -1
-			transport http {
-				read_timeout 0
-				write_timeout 0
-				keepalive 64s
-			}
-			header_up X-Mst-Path {scheme}://{host}/view/
+		@view_with_body not method GET HEAD OPTIONS
+		handle @view_with_body {
+			import mist_view_proxy off
+		}
+		handle {
+			import mist_view_proxy 64s
 		}
 	}
 
+	# A request body streamed from the client (a Matroska/WebM push, a WHIP or
+	# WHEP offer) cannot be replayed, so neither Caddy nor Go's transport retries
+	# it when a pooled connection turns out dead: a Mist output that is shutting
+	# down closes it under the request. Such requests always dial Mist afresh.
+	@mist_with_body not method GET HEAD OPTIONS
+	reverse_proxy @mist_with_body {{.MistUpstream}} {
+		transport http {
+			keepalive off
+		}
+	}
 	reverse_proxy {{.MistUpstream}}
 
 	handle_errors {

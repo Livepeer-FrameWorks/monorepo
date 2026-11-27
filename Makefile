@@ -914,11 +914,12 @@ verify-mist-hls-realtime:
 
 # The release-pinned Caddy serving the Caddyfile Helmsman renders: a TLS client
 # without SNI (the Cloudflare origin monitor) gets the edge domain's certificate
-# and reaches Helmsman's /health, and a request MistServer cannot answer gets
-# the maintenance page. Needs Docker.
+# and reaches Helmsman's /health, a request MistServer cannot answer gets the
+# maintenance page, and a publish after a pooled read reaches MistServer over a
+# fresh connection. Needs Docker.
 .PHONY: verify-edge-caddy-tls
 verify-edge-caddy-tls:
-	@$(MAKE) --no-print-directory test-helmsman GO_TAG_FLAGS=-tags=caddy_verify GO_TEST_PACKAGES=./internal/config GO_TEST_FLAGS='-run TestEdgeCaddyfile_NoSNIHandshake_RealCaddy -v -timeout 300s'
+	@$(MAKE) --no-print-directory test-helmsman GO_TAG_FLAGS=-tags=caddy_verify GO_TEST_PACKAGES=./internal/config GO_TEST_FLAGS='-run TestEdgeCaddyfile_.*_RealCaddy -v -timeout 300s'
 
 # Two real cells on the dev compose stack (profiles edge and two-cell): publish into
 # cell A, resolve viewers through cell B, assert media at B, then private-only
