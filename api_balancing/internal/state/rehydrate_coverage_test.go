@@ -589,3 +589,7 @@ func (r *resolvingDVRRepo) UpdateDVRCompletionByHash(_ context.Context, _, _ str
 	r.completionCalls++
 	return nil
 }
+
+func (r *rehydrateArtifactRepo) WarmNodeArtifactPresence(_ context.Context, _ string, records []ArtifactRecord) (int, error) {
+	return len(records), nil
+}

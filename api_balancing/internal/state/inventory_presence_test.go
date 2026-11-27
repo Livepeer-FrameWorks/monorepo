@@ -103,3 +103,45 @@ func TestInventoryPresenceRefreshNeverWaitsBehindFullWrites(t *testing.T) {
 			worstNode, worst.Round(time.Millisecond), maxAge)
 	}
 }
+
+func (r *presenceRepo) WarmNodeArtifactPresence(_ context.Context, nodeID string, records []ArtifactRecord) (int, error) {
+	r.stamp(nodeID)
+	return len(records), nil
+}
+
+// A replica that takes over nodes after a failover has no memo for any of them, so each node's first
+// snapshot is written in full, and the full writes of many nodes queue behind each other. Their copies
+// were fresh when the previous replica lost them; the new replica keeps them fresh while that backlog
+// drains, so no copy ages past one refresh interval plus its node's own write.
+func TestInventoryPresenceSurvivesAFailoverBacklog(t *testing.T) {
+	prevRefresh, prevFull := presenceRefreshInterval, fullRefreshInterval
+	presenceRefreshInterval, fullRefreshInterval = 100*time.Millisecond, time.Hour
+	t.Cleanup(func() { presenceRefreshInterval, fullRefreshInterval = prevRefresh, prevFull })
+
+	const nodes = 30
+	repo := &presenceRepo{fullWriteCost: 300 * time.Millisecond, lastSeen: make(map[string]time.Time)}
+	// The previous replica refreshed every copy just before the failover.
+	for i := 0; i < nodes; i++ {
+		repo.lastSeen[fmt.Sprintf("node-%02d", i)] = time.Now()
+	}
+	w := newInventoryWriter(func() ArtifactRepository { return repo }, nil)
+	defer w.stop()
+
+	maxAge := presenceRefreshInterval + repo.fullWriteCost + 50*time.Millisecond
+	var worst time.Duration
+	var worstNode string
+	// The full-write backlog is 30 x 300 ms over two workers, about 4.5 s.
+	for seq, end := int64(1), time.Now().Add(3*time.Second); time.Now().Before(end); seq++ {
+		for i := 0; i < nodes; i++ {
+			w.submit(fmt.Sprintf("node-%02d", i), inventoryJobAt(seq, "vod-a", "vod-b", "clip-c"))
+		}
+		time.Sleep(25 * time.Millisecond)
+		if node, age := repo.oldest(time.Now()); age > worst {
+			worst, worstNode = age, node
+		}
+	}
+	if worst > maxAge {
+		t.Fatalf("node %s went %s without a presence refresh while its first full write waited behind the failover backlog (want <= %s)",
+			worstNode, worst.Round(time.Millisecond), maxAge)
+	}
+}

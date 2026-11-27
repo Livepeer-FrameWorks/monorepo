@@ -4406,6 +4406,9 @@ type ArtifactRepository interface {
 	// RefreshNodeArtifactPresence refreshes presence for an unchanged snapshot's copies without
 	// rewriting them, and runs the node's stale-copy sweep.
 	RefreshNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (NodeInventoryWrite, error)
+	// WarmNodeArtifactPresence refreshes presence of a snapshot's existing copies without advancing
+	// the report watermark, for a node whose first write on this replica has not run yet.
+	WarmNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (int, error)
 	// RaiseNodeArtifactStats applies a node's reported access statistics to its artifacts.
 	RaiseNodeArtifactStats(ctx context.Context, nodeID string, artifacts []ArtifactRecord) error
 	// ArtifactsNeedingDtshSync returns, by artifact type, the given artifacts whose .dtsh index

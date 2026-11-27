@@ -428,3 +428,36 @@ func TestRecordPrintsCoverPlacementFieldsOnly(t *testing.T) {
 		}
 	}
 }
+
+func (r *writerRepo) WarmNodeArtifactPresence(_ context.Context, nodeID string, records []ArtifactRecord) (int, error) {
+	r.begin(nodeID, "warm", records)
+	defer r.end(nodeID, "warm")
+	return len(records), nil
+}
+
+// A node whose first write is still waiting is warmed only while it keeps reporting; once it stops, its copies
+// age out instead of being kept live by the replica.
+func TestInventoryWriterStopsWarmingANodeThatStoppedReporting(t *testing.T) {
+	fastIntervals(t, 30*time.Millisecond, time.Hour, time.Hour)
+	repo := newWriterRepo()
+	repo.gate = make(chan struct{})
+	w := newTestWriter(t, repo)
+	defer close(repo.gate)
+
+	// node-0 holds the only write worker slots busy so node-1's first write waits.
+	w.submit("node-0", inventoryJobAt(1, "a"))
+	w.submit("node-x", inventoryJobAt(1, "a"))
+	waitForCalls(t, repo, "write", inventoryWriteWorkers)
+	w.submit("node-1", inventoryJobAt(1, "a"))
+	waitForCalls(t, repo, "warm", 1)
+	time.Sleep(200 * time.Millisecond)
+	var node1 int
+	for _, c := range repo.snapshot("warm") {
+		if c.nodeID == "node-1" {
+			node1++
+		}
+	}
+	if node1 != 1 {
+		t.Fatalf("node-1 reported once and was warmed %d times, want 1", node1)
+	}
+}

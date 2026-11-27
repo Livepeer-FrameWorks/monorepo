@@ -628,6 +628,8 @@ func main() {
 		}
 	}
 	inventoryWrites.WithLabelValues(state.InventoryWriteRefresh, state.InventoryResultMismatch).Add(0)
+	inventoryWrites.WithLabelValues(state.InventoryWriteWarm, state.InventoryResultOK).Add(0)
+	inventoryWrites.WithLabelValues(state.InventoryWriteWarm, state.InventoryResultFailed).Add(0)
 	state.SetInventoryWriterMetrics(state.InventoryWriterMetrics{
 		Snapshot: func(outcome string) { inventorySnapshots.WithLabelValues(outcome).Inc() },
 		Write: func(kind, result string, seconds float64) {

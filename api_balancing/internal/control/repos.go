@@ -501,6 +501,29 @@ func (r *artifactRepositoryDB) RefreshNodeArtifactPresence(ctx context.Context, 
 	return result, nil
 }
 
+// WarmNodeArtifactPresence refreshes last_seen_at and the capture time of the existing copies a
+// snapshot asserts, for a node whose snapshot this replica accepted but has not written yet: after a
+// failover or reconnect, its full write can wait behind other nodes'. It neither advances the report
+// watermark, so the full write of the same report still applies, nor inserts, restores or sweeps
+// copies, and it honors the node-clock deletion watermark.
+func (r *artifactRepositoryDB) WarmNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (int, error) {
+	if db == nil {
+		return 0, sql.ErrConnDone
+	}
+	if len(artifacts) == 0 {
+		return 0, nil
+	}
+	records := sortedArtifactRecords(artifacts)
+	hashes := make([]string, 0, len(records))
+	for _, a := range records {
+		hashes = append(hashes, a.ArtifactHash)
+	}
+	touched, err := foghorndb.New(inventoryDB()).RefreshReportedArtifactNodePresence(ctx, foghorndb.RefreshReportedArtifactNodePresenceParams{
+		ReportedAtMs: records[0].ReportedAtMs, NodeID: nodeID, ArtifactHashes: hashes,
+	})
+	return int(touched), err
+}
+
 // RaiseNodeArtifactStats applies a node's reported access statistics to its artifacts.
 func (r *artifactRepositoryDB) RaiseNodeArtifactStats(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) error {
 	if db == nil {

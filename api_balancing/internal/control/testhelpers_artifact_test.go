@@ -497,3 +497,7 @@ func (cs *captureStream) lastSent() *ipcpb.ControlMessage {
 	}
 	return cs.sent[len(cs.sent)-1]
 }
+
+func (m *mockArtifactRepo) WarmNodeArtifactPresence(_ context.Context, _ string, records []state.ArtifactRecord) (int, error) {
+	return len(records), nil
+}

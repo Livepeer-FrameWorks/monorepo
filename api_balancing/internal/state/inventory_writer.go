@@ -32,6 +32,10 @@ import (
 //     latest snapshot in one short transaction, which also runs the node's stale-copy sweep. It
 //     never waits behind full writes. A refresh that finds fewer copies than the memo expects (one
 //     was deleted or orphaned elsewhere) re-verifies the node with a full write.
+//   - Until a node has a memo for its current connection fence (its first report on this replica,
+//     after a failover or a reconnect), the refresh lane warms its existing copies instead: the
+//     same presence refresh, without advancing the report watermark, so a backlog of first full
+//     writes never lets copies that were live on the previous replica age out.
 //
 // A node's copies therefore age at most presenceRefreshInterval plus its own write's deadline, 60 s,
 // inside the 90 s origin-liveness window that relay and federation read from last_seen_at and the
@@ -70,6 +74,7 @@ const (
 	InventoryWriteFull    = "full"
 	InventoryWriteDiff    = "diff"
 	InventoryWriteRefresh = "refresh"
+	InventoryWriteWarm    = "warm"
 
 	InventoryResultOK       = "ok"
 	InventoryResultStale    = "stale"
@@ -125,6 +130,13 @@ type inventoryMemo struct {
 	latest inventoryJob
 }
 
+// inventoryWarm tracks a node whose snapshot has no memo for its connection fence yet.
+type inventoryWarm struct {
+	latest      inventoryJob
+	lastSeen    time.Time
+	lastAttempt time.Time
+}
+
 func (m *inventoryMemo) clone() *inventoryMemo {
 	c := *m
 	return &c
@@ -141,6 +153,7 @@ type inventoryWriter struct {
 	processing map[string]bool
 	queue      []string
 	memo       map[string]*inventoryMemo
+	warm       map[string]*inventoryWarm
 	// gen counts forget calls per node; a write or refresh stores its result only when the node's
 	// generation is unchanged since it started.
 	gen     map[string]uint64
@@ -161,6 +174,7 @@ func newInventoryWriter(repo func() ArtifactRepository, onDtsh func(context.Cont
 		queued:     make(map[string]bool),
 		processing: make(map[string]bool),
 		memo:       make(map[string]*inventoryMemo),
+		warm:       make(map[string]*inventoryWarm),
 		gen:        make(map[string]uint64),
 		ctx:        ctx,
 		cancel:     cancel,
@@ -191,6 +205,13 @@ func (w *inventoryWriter) submit(nodeID string, job inventoryJob) {
 		}
 	}
 	_, waiting := w.pending[nodeID]
+	if m := w.memo[nodeID]; m == nil || m.fence != job.fence {
+		if wm := w.warm[nodeID]; wm != nil {
+			wm.latest = job
+		} else {
+			w.warm[nodeID] = &inventoryWarm{latest: job}
+		}
+	}
 	if m := w.memo[nodeID]; m != nil {
 		m.lastReportAt = now
 		if m.fence == job.fence && samePrints(m.prints, job.prints) {
@@ -230,6 +251,7 @@ func (w *inventoryWriter) forget(nodeID string) {
 	w.mu.Lock()
 	w.gen[nodeID]++
 	delete(w.memo, nodeID)
+	delete(w.warm, nodeID)
 	w.mu.Unlock()
 }
 
@@ -286,6 +308,9 @@ func (w *inventoryWriter) runWrites() {
 					}
 				}
 				w.memo[nodeID] = next
+				if wm := w.warm[nodeID]; wm != nil && wm.latest.fence == next.fence {
+					delete(w.warm, nodeID)
+				}
 			} else {
 				delete(w.memo, nodeID)
 			}
@@ -449,6 +474,22 @@ func (w *inventoryWriter) dueRefreshes() []string {
 		}
 		candidates = append(candidates, due{nodeID: nodeID, lastSeen: m.lastSeen})
 	}
+	for nodeID, wm := range w.warm {
+		if !wm.latest.receivedAt.After(wm.lastSeen) {
+			continue // the node stopped reporting; its copies age out
+		}
+		if !wm.lastSeen.IsZero() {
+			if age := now.Sub(wm.lastSeen); age > oldest {
+				oldest = age
+			}
+		}
+		if w.processing[nodeID] || now.Before(wm.lastSeen.Add(jittered(nodeID, presenceRefreshInterval, 0.8, 0.2))) ||
+			now.Before(wm.lastAttempt.Add(presenceRefreshInterval/5)) {
+			continue
+		}
+		// A warm-up is due before any regular refresh: its copies have not been refreshed on this replica.
+		candidates = append(candidates, due{nodeID: nodeID, lastSeen: wm.lastSeen})
+	}
 	if inventoryMetrics.OldestPresence != nil {
 		inventoryMetrics.OldestPresence(oldest.Seconds())
 	}
@@ -476,6 +517,13 @@ func (w *inventoryWriter) refreshableLocked(nodeID string, m *inventoryMemo) boo
 
 func (w *inventoryWriter) refresh(nodeID string) {
 	w.mu.Lock()
+	if wm := w.warm[nodeID]; wm != nil && !w.processing[nodeID] && !w.stopped {
+		if m := w.memo[nodeID]; m == nil || m.fence != wm.latest.fence {
+			w.mu.Unlock()
+			w.warmUp(nodeID)
+			return
+		}
+	}
 	m := w.memo[nodeID]
 	if m == nil || w.stopped || !w.refreshableLocked(nodeID, m) {
 		w.mu.Unlock()
@@ -544,6 +592,43 @@ func (w *inventoryWriter) refresh(nodeID string) {
 		if raiseStats {
 			cur.stats = stats
 		}
+	}
+	w.requeueLocked(nodeID)
+}
+
+// warmUp refreshes the existing copies of a node that has no memo for its connection fence yet.
+func (w *inventoryWriter) warmUp(nodeID string) {
+	w.mu.Lock()
+	wm := w.warm[nodeID]
+	if wm == nil || w.processing[nodeID] || w.stopped {
+		w.mu.Unlock()
+		return
+	}
+	now := w.now()
+	wm.lastAttempt = now
+	w.processing[nodeID] = true
+	gen := w.gen[nodeID]
+	latest := wm.latest
+	w.mu.Unlock()
+
+	var err error
+	if repo := w.repo(); repo != nil && len(latest.records) > 0 {
+		ctx, cancel := context.WithTimeout(w.ctx, inventoryRefreshTimeout)
+		_, err = repo.WarmNodeArtifactPresence(ctx, nodeID, latest.records)
+		cancel()
+		result := InventoryResultOK
+		if err != nil {
+			result = InventoryResultFailed
+			logInventoryWriteFailure(nodeID, err)
+		}
+		observeInventoryWrite(InventoryWriteWarm, result, w.now().Sub(now).Seconds())
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.processing, nodeID)
+	if cur := w.warm[nodeID]; cur != nil && w.gen[nodeID] == gen && err == nil {
+		cur.lastSeen = now
 	}
 	w.requeueLocked(nodeID)
 }

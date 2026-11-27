@@ -894,3 +894,7 @@ func TestTripleWrite_TypeInference(t *testing.T) {
 		t.Fatalf("expected inferred type 'dvr', got %q", states[0].ArtifactType)
 	}
 }
+
+func (r *tripleWriteArtifactRepo) WarmNodeArtifactPresence(_ context.Context, _ string, records []ArtifactRecord) (int, error) {
+	return len(records), nil
+}

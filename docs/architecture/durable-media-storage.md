@@ -168,6 +168,11 @@ The control plane enforces a single minimum control-protocol version; there is n
     inside the 90 s origin-liveness window. A refresh may re-assert the stored `(fence, seq)`; only an older pair is
     stale. A refresh that finds fewer copies than expected re-verifies the node in full. A node that stops reporting is
     not refreshed, so its copies age out.
+  - Until a node has been written on this replica for its current connection fence (its first report after a
+    failover or reconnect), the refresh lane warms its existing copies every refresh interval with the same
+    presence statement, without advancing the report watermark and without inserting, restoring or sweeping
+    copies. A backlog of first full writes after many nodes move replicas therefore never lets copies that were
+    live on the previous replica age past the origin-liveness window.
   - Reports take the parent artifact row `FOR KEY SHARE`, so reports from different nodes holding the same artifact do
     not serialize; deletion, origin registration and cache-fill keep `FOR UPDATE` and still exclude them. After each
     write and refresh, access statistics are raised by one set-based statement only when they changed, reported
