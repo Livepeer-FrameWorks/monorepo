@@ -58,6 +58,16 @@ run_source_case() {
       *,mp4,*) ;;
       *) rm -f "$file"; return 1 ;;
     esac
+    # A requested duration bounds the media: one keyframe interval of slack at each end.
+    local want got
+    want=$(printf '%s\n' "$query" | sed -n 's/.*[?&]duration=\([0-9][0-9]*\).*/\1/p')
+    if [ -n "$want" ]; then
+      got=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$file" 2>/dev/null)
+      if ! awk -v got="$got" -v want="$want" 'BEGIN { exit !(got != "" && got + 0 <= want + 4) }'; then
+        echo "    MP4 holds ${got:-no}s for duration=$want; evidence: $file"
+        return 1
+      fi
+    fi
     frames=$(ffmpeg -hide_banner -loglevel error -xerror -i "$file" -map 0:v:0 -frames:v 3 -f framemd5 - 2>/dev/null)
     rc=$?
     rm -f "$file"
