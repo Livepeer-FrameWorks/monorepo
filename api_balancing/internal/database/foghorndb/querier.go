@@ -39,6 +39,9 @@ type Querier interface {
 	// deletes older than the window outstanding, which its re-drive sends.
 	AdvanceCaughtUpNodeRelayDeleteCursors(ctx context.Context, arg AdvanceCaughtUpNodeRelayDeleteCursorsParams) error
 	AdvanceNodeArtifactReportWatermark(ctx context.Context, arg AdvanceNodeArtifactReportWatermarkParams) (int64, error)
+	// A presence refresh re-asserts the latest written snapshot, so it may carry the
+	// stored (fence, seq) itself; only an older pair is stale.
+	AdvanceNodeArtifactReportWatermarkForRefresh(ctx context.Context, arg AdvanceNodeArtifactReportWatermarkForRefreshParams) (int64, error)
 	AdvanceNodeRelayDeleteCursor(ctx context.Context, arg AdvanceNodeRelayDeleteCursorParams) error
 	AdvanceVodToProcessing(ctx context.Context, arg AdvanceVodToProcessingParams) (int64, error)
 	AllocateArtifactNodeCopyVersion(ctx context.Context, arg AllocateArtifactNodeCopyVersionParams) (int64, error)
@@ -502,6 +505,9 @@ type Querier interface {
 	// or published thumbnail attempt and no active processing job. Each asset gets at most max_attempts thumbnail
 	// jobs inside the processing-job retention window, spaced by retry_after_seconds.
 	ListArtifactsMissingThumbnails(ctx context.Context, arg ListArtifactsMissingThumbnailsParams) ([]ListArtifactsMissingThumbnailsRow, error)
+	// The batched form of ClipNeedsDtshSync and VODNeedsDtshSync for one node's
+	// reported .dtsh-bearing artifacts.
+	ListArtifactsNeedingDtshSync(ctx context.Context, artifactHashes []string) ([]ListArtifactsNeedingDtshSyncRow, error)
 	ListAssetThumbnailObjectKeys(ctx context.Context, arg ListAssetThumbnailObjectKeysParams) ([]ListAssetThumbnailObjectKeysRow, error)
 	ListCapacityPendingPushTargetEffectsForRearm(ctx context.Context) ([]ListCapacityPendingPushTargetEffectsForRearmRow, error)
 	ListClaimedIngestStopTargets(ctx context.Context, arg ListClaimedIngestStopTargetsParams) ([]ListClaimedIngestStopTargetsRow, error)
@@ -793,9 +799,9 @@ type Querier interface {
 	QuarantineCatalogProjection(ctx context.Context, arg QuarantineCatalogProjectionParams) error
 	QuarantineInvalidConfigSeedApplyAck(ctx context.Context, arg QuarantineInvalidConfigSeedApplyAckParams) (int64, error)
 	// Raises report-carried access statistics in one statement, touching only
-	// rows whose values grow. It runs outside the placement transaction and does
-	// not bump updated_at: the deleted-artifact re-drive and recovery sweeps age
-	// rows by updated_at.
+	// rows whose values grow, and locks them in artifact_hash order so two nodes
+	// raising the same artifacts cannot deadlock. It runs outside the placement
+	// transaction and does not bump updated_at.
 	RaiseArtifactReportStats(ctx context.Context, arg RaiseArtifactReportStatsParams) error
 	// A new restore invalidates confirmations begun before this raise.
 	RaiseMediaAuthorityRestoreFence(ctx context.Context) error
@@ -935,6 +941,11 @@ type Querier interface {
 	ThumbnailResourceProducedByNode(ctx context.Context, arg ThumbnailResourceProducedByNodeParams) (sql.NullBool, error)
 	TombstoneFederatedArtifact(ctx context.Context, arg TombstoneFederatedArtifactParams) (int64, error)
 	TouchDVRRecordingNode(ctx context.Context, arg TouchDVRRecordingNodeParams) error
+	// A node still reporting an artifact that is not yet ready keeps its
+	// updated_at fresh, as the DVR start, DVR finalization and VOD completion
+	// recovery sweeps expect; ready and deleted artifacts are never touched.
+	// Rows are locked in artifact_hash order so concurrent nodes cannot deadlock.
+	TouchReportedInProgressArtifacts(ctx context.Context, artifactHashes []string) error
 	TouchStartedDVR(ctx context.Context, arg TouchStartedDVRParams) (int64, error)
 	TouchVodOriginalCatalog(ctx context.Context, arg TouchVodOriginalCatalogParams) error
 	TryAcquireRestreamCapacityRearmLock(ctx context.Context) (bool, error)

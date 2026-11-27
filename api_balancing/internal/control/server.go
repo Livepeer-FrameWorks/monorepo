@@ -1256,6 +1256,22 @@ func SetBackgroundDB(database *sql.DB) {
 	bgDB = database
 }
 
+var invDB *sql.DB
+
+// SetInventoryDB sets the pool node inventory persistence uses, so its presence refresh never waits
+// behind background jobs or request paths.
+func SetInventoryDB(database *sql.DB) {
+	invDB = database
+}
+
+// inventoryDB returns the inventory pool, or backgroundDB's pool when no inventory pool is set.
+func inventoryDB() *sql.DB {
+	if invDB != nil {
+		return invDB
+	}
+	return backgroundDB()
+}
+
 // backgroundDB returns the background pool, or SetDB's pool when no
 // background pool is set.
 func backgroundDB() *sql.DB {

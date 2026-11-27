@@ -490,6 +490,20 @@ Periscope Ingest inserts each Kafka poll batch's rows with one ClickHouse INSERT
 
 `periscope_ingest_kafka_consumer_lag` remains the backlog in records; `ingest_delay_seconds` is the same lag in time.
 
+### Foghorn node inventory persistence
+
+Foghorn writes each node's reported inventory to the placement table through a per-node writer with a write lane and a presence-refresh lane (see [durable-media-storage.md](../architecture/durable-media-storage.md), "Durable inventory writes").
+
+| Metric                                  | Type      | Labels           | Meaning                                                                                                                                                                                  |
+| --------------------------------------- | --------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node_inventory_snapshots_total`        | Counter   | `outcome`        | Accepted snapshots: `unchanged` (no write needed), `queued` for the write lane, or `coalesced` into a snapshot already waiting                                                           |
+| `node_inventory_writes_total`           | Counter   | `kind`, `result` | Database writes: `kind` is `full`, `diff` or `refresh`; `result` is `ok`, `stale` (a newer report owns the node), `failed`, or `mismatch` (a refresh found fewer copies and re-verifies) |
+| `node_inventory_write_duration_seconds` | Histogram | `kind`           | Duration of one database write, including its follow-up statistics and in-progress updates                                                                                               |
+| `node_inventory_pending_nodes`          | Gauge     | none             | Nodes with a snapshot waiting for the write lane                                                                                                                                         |
+| `node_inventory_presence_age_seconds`   | Gauge     | none             | Age of the oldest presence refresh among still-reporting nodes; relay and federation stop serving an origin copy older than 90 s                                                         |
+
+Alert on `node_inventory_presence_age_seconds` above 60 and on sustained `failed` or `mismatch` writes.
+
 ## Prometheus Metric Wiring Policy
 
 These rules govern how service-side Prometheus metrics are declared, updated, and cleaned up. They apply to every `*_total` counter, `*_seconds` histogram, and gauge exposed on a service's `/metrics` endpoint.
@@ -531,7 +545,7 @@ Do not remove a metric simply because production has not exercised the code path
 
 For Go `database/sql` connection-pool stats, register `prometheus.NewGaugeFunc` / `NewCounterFunc` that read `db.Stats()` at scrape time. Do not start a background goroutine + ticker — that introduces sampling drift, a context lifecycle, and a goroutine to leak.
 
-Register every pool of a service in one `RegisterDBStats` call. Each series carries a `pool` label: `primary` for a service with one pool, `foreground` and `background` for a service that splits request paths from periodic work (Foghorn). Dashboards and alerts select by metric name and sum or split by `pool`.
+Register every pool of a service in one `RegisterDBStats` call. Each series carries a `pool` label: `primary` for a service with one pool; Foghorn splits its budget into `foreground` (request paths), `background` (periodic jobs, outbox drains, recovery loops) and `inventory` (node inventory persistence). Dashboards and alerts select by metric name and sum or split by `pool`.
 
 Standard names:
 

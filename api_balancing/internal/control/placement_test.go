@@ -22,10 +22,19 @@ func expectReportPlacementParentLock(mock sqlmock.Sqlmock) {
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}).AddRow("locked"))
 }
 
-// expectReportStats sets up the post-commit access-statistics update a full inventory write runs.
+// expectReportStats sets up the statements an inventory write runs after commit: the access-statistics
+// raise and the in-progress artifact touch.
 func expectReportStats(mock sqlmock.Sqlmock) {
-	mock.ExpectExec("UPDATE foghorn.artifacts AS a SET").
+	mock.ExpectExec("UPDATE foghorn.artifacts AS a SET\\s+stream_internal_name").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	expectInProgressTouch(mock)
+}
+
+// expectInProgressTouch sets up the post-commit updated_at touch of reported in-progress artifacts.
+func expectInProgressTouch(mock sqlmock.Sqlmock) {
+	mock.ExpectExec("UPDATE foghorn.artifacts AS a SET updated_at = NOW\\(\\)").
+		WithArgs(sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 }
 

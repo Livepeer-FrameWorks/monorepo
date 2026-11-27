@@ -3041,45 +3041,42 @@ func storedArtifactRoleToString(role ipcpb.StoredArtifact_Role) string {
 	return "cache"
 }
 
-// checkAndTriggerDtshSync checks for artifacts that have .dtsh locally but weren't synced with it
-// This catches the race condition where .dtsh is created after the initial sync.
-// Recordings are absent: their replay index is produced per chapter.
-func (sm *StreamStateManager) checkAndTriggerDtshSync(nodeID string, artifacts []*ipcpb.StoredArtifact) {
+// checkAndTriggerDtshSync checks, in one query, which of the node's .dtsh-bearing clips and VODs
+// were synced without their .dtsh index, and asks the node to upload just that index. This catches
+// a .dtsh created after the initial sync. Recordings are absent: their replay index is produced per
+// chapter. The inventory writer runs it after each write and presence refresh of the node.
+func (sm *StreamStateManager) checkAndTriggerDtshSync(ctx context.Context, nodeID string, artifacts []*ipcpb.StoredArtifact) {
 	sm.mu.RLock()
-	clipsRepo := sm.repos.Clips
 	artifactsRepo := sm.repos.Artifacts
 	sm.mu.RUnlock()
-
-	if clipsRepo == nil && artifactsRepo == nil {
+	if artifactsRepo == nil {
 		return
 	}
 
-	ctx := context.Background()
-
+	paths := make(map[string]string)
+	hashes := make([]string, 0)
 	for _, artifact := range artifacts {
 		if !artifact.GetHasDtsh() {
 			continue // No .dtsh locally, nothing to sync
 		}
-
-		artifactType := artifactTypeToString(artifact.GetArtifactType())
-		if artifactType == "" {
-			artifactType = inferArtifactType(artifact.GetFilePath())
-		}
 		hash := artifact.GetClipHash()
-
-		var needsSync bool
-
-		switch {
-		case artifactType == "clip" && clipsRepo != nil:
-			needsSync = clipsRepo.NeedsDtshSync(ctx, hash)
-		case artifactType == "vod" && artifactsRepo != nil:
-			needsSync = artifactsRepo.NeedsVODDtshSync(ctx, hash)
+		if _, seen := paths[hash]; !seen {
+			hashes = append(hashes, hash)
 		}
-
-		if needsSync {
-			// Trigger incremental .dtsh sync for this artifact
-			go triggerIncrementalDtshSync(nodeID, hash, artifactType, artifact.GetFilePath())
+		paths[hash] = artifact.GetFilePath()
+	}
+	if len(hashes) == 0 {
+		return
+	}
+	needing, err := artifactsRepo.ArtifactsNeedingDtshSync(ctx, hashes)
+	if err != nil {
+		if stateLogger != nil {
+			stateLogger.WithError(err).WithField("node_id", nodeID).Warn("Failed to check reported artifacts for a pending .dtsh sync")
 		}
+		return
+	}
+	for hash, artifactType := range needing {
+		go triggerIncrementalDtshSync(nodeID, hash, artifactType, paths[hash])
 	}
 }
 
@@ -4409,6 +4406,11 @@ type ArtifactRepository interface {
 	// RefreshNodeArtifactPresence refreshes presence for an unchanged snapshot's copies without
 	// rewriting them, and runs the node's stale-copy sweep.
 	RefreshNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (NodeInventoryWrite, error)
+	// RaiseNodeArtifactStats applies a node's reported access statistics to its artifacts.
+	RaiseNodeArtifactStats(ctx context.Context, nodeID string, artifacts []ArtifactRecord) error
+	// ArtifactsNeedingDtshSync returns, by artifact type, the given artifacts whose .dtsh index
+	// still has to be synced.
+	ArtifactsNeedingDtshSync(ctx context.Context, artifactHashes []string) (map[string]string, error)
 
 	// Sync tracking methods for dual-storage architecture
 	// GetArtifactSyncInfo retrieves sync status for an artifact (across all nodes)

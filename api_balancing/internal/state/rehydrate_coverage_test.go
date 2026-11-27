@@ -90,6 +90,12 @@ func (r *rehydrateArtifactRepo) WriteNodeInventory(_ context.Context, _ string, 
 func (r *rehydrateArtifactRepo) RefreshNodeArtifactPresence(_ context.Context, _ string, records []ArtifactRecord) (NodeInventoryWrite, error) {
 	return NodeInventoryWrite{Present: len(records)}, nil
 }
+func (r *rehydrateArtifactRepo) RaiseNodeArtifactStats(_ context.Context, _ string, _ []ArtifactRecord) error {
+	return nil
+}
+func (r *rehydrateArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ []string) (map[string]string, error) {
+	return nil, nil
+}
 func (r *rehydrateArtifactRepo) GetArtifactSyncInfo(_ context.Context, _ string) (*ArtifactSyncInfo, error) {
 	return nil, nil
 }

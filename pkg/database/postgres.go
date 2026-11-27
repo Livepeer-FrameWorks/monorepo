@@ -91,25 +91,32 @@ func DefaultConfig() Config {
 	}
 }
 
-// backgroundPoolConns is the share of DefaultConfig's connections that
-// BulkheadConfigs gives the background pool.
-const backgroundPoolConns = 8
+// The shares of DefaultConfig's connections that BulkheadConfigs gives the
+// background and inventory pools; the foreground pool keeps the rest.
+const (
+	backgroundPoolConns = 7
+	inventoryPoolConns  = 3
+)
 
-// BulkheadConfigs splits DefaultConfig's connection budget into a foreground
-// pool for request paths and a background pool for periodic jobs, outbox
-// drains, and recovery loops. Background work that holds every background
-// connection then makes only other background work wait, never a request.
-// Both pools keep DefaultConfig's warm-connection settings (MaxIdleConns
+// BulkheadConfigs splits DefaultConfig's connection budget into three pools:
+// foreground for request paths, background for periodic jobs, outbox drains
+// and recovery loops, and inventory for node inventory persistence, whose
+// presence refresh keeps origin copies live for relay and federation. Work
+// that holds every connection of one pool makes only work on that pool wait.
+// Each pool keeps DefaultConfig's warm-connection settings (MaxIdleConns
 // equals MaxOpenConns), and together they open at most DefaultConfig's
 // MaxOpenConns against the database.
-func BulkheadConfigs() (foreground, background Config) {
+func BulkheadConfigs() (foreground, background, inventory Config) {
 	foreground = DefaultConfig()
 	background = DefaultConfig()
-	foreground.MaxOpenConns -= backgroundPoolConns
+	inventory = DefaultConfig()
+	foreground.MaxOpenConns -= backgroundPoolConns + inventoryPoolConns
 	foreground.MaxIdleConns = foreground.MaxOpenConns
 	background.MaxOpenConns = backgroundPoolConns
 	background.MaxIdleConns = backgroundPoolConns
-	return foreground, background
+	inventory.MaxOpenConns = inventoryPoolConns
+	inventory.MaxIdleConns = inventoryPoolConns
+	return foreground, background, inventory
 }
 
 func configurePool(db *sql.DB, cfg Config) {

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -10,11 +11,13 @@ import (
 
 type writerCall struct {
 	nodeID  string
-	refresh bool
+	kind    string // "write", "refresh" or "stats"
 	seq     int64
+	hashes  []string
+	written time.Time
 }
 
-// writerRepo records inventory writes and can hold them until released.
+// writerRepo records inventory writes and can hold or fail them.
 type writerRepo struct {
 	tripleWriteArtifactRepo
 	mu         sync.Mutex
@@ -24,130 +27,191 @@ type writerRepo struct {
 	active     int
 	maxActive  int
 	gate       chan struct{}
-	present    func(records []ArtifactRecord, refresh bool) int
-	failNext   bool
+	failWrites int
+	// missing marks hashes the database cannot place; refreshPresent overrides the refresh count.
+	missing        map[string]bool
+	refreshPresent func(records []ArtifactRecord) int
 }
 
 func newWriterRepo() *writerRepo {
-	return &writerRepo{inFlight: make(map[string]int)}
+	return &writerRepo{inFlight: make(map[string]int), missing: make(map[string]bool)}
 }
 
-func (r *writerRepo) record(nodeID string, records []ArtifactRecord, refresh bool) (NodeInventoryWrite, error) {
+func hashesOf(records []ArtifactRecord) []string {
+	out := make([]string, 0, len(records))
+	for _, r := range records {
+		out = append(out, r.ArtifactHash)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (r *writerRepo) begin(nodeID, kind string, records []ArtifactRecord) (gate chan struct{}) {
 	r.mu.Lock()
-	r.calls = append(r.calls, writerCall{nodeID: nodeID, refresh: refresh, seq: records[0].ReportSeq})
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, writerCall{nodeID: nodeID, kind: kind, seq: records[0].ReportSeq, hashes: hashesOf(records), written: time.Now()})
 	r.inFlight[nodeID]++
 	if r.inFlight[nodeID] > r.maxPerNode {
 		r.maxPerNode = r.inFlight[nodeID]
 	}
-	r.active++
-	if r.active > r.maxActive {
-		r.maxActive = r.active
+	if kind == "write" {
+		r.active++
+		if r.active > r.maxActive {
+			r.maxActive = r.active
+		}
 	}
-	gate := r.gate
-	fail := r.failNext
-	r.failNext = false
-	r.mu.Unlock()
-	if gate != nil {
+	return r.gate
+}
+
+func (r *writerRepo) end(nodeID, kind string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inFlight[nodeID]--
+	if kind == "write" {
+		r.active--
+	}
+}
+
+func (r *writerRepo) WriteNodeInventory(_ context.Context, nodeID string, records []ArtifactRecord) (NodeInventoryWrite, error) {
+	if gate := r.begin(nodeID, "write", records); gate != nil {
 		<-gate
 	}
+	defer r.end(nodeID, "write")
 	r.mu.Lock()
-	r.inFlight[nodeID]--
-	r.active--
-	present := len(records)
-	if r.present != nil {
-		present = r.present(records, refresh)
-	}
-	r.mu.Unlock()
-	if fail {
+	defer r.mu.Unlock()
+	if r.failWrites > 0 {
+		r.failWrites--
 		return NodeInventoryWrite{}, errors.New("injected write failure")
+	}
+	result := NodeInventoryWrite{}
+	for _, rec := range records {
+		if r.missing[rec.ArtifactHash] {
+			result.Missing = append(result.Missing, rec.ArtifactHash)
+		} else {
+			result.Present++
+		}
+	}
+	return result, nil
+}
+
+func (r *writerRepo) RefreshNodeArtifactPresence(_ context.Context, nodeID string, records []ArtifactRecord) (NodeInventoryWrite, error) {
+	r.begin(nodeID, "refresh", records)
+	defer r.end(nodeID, "refresh")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	present := len(records)
+	if r.refreshPresent != nil {
+		present = r.refreshPresent(records)
 	}
 	return NodeInventoryWrite{Present: present}, nil
 }
 
-func (r *writerRepo) WriteNodeInventory(_ context.Context, nodeID string, records []ArtifactRecord) (NodeInventoryWrite, error) {
-	return r.record(nodeID, records, false)
-}
-
-func (r *writerRepo) RefreshNodeArtifactPresence(_ context.Context, nodeID string, records []ArtifactRecord) (NodeInventoryWrite, error) {
-	return r.record(nodeID, records, true)
-}
-
-func (r *writerRepo) snapshot() []writerCall {
+func (r *writerRepo) RaiseNodeArtifactStats(_ context.Context, nodeID string, records []ArtifactRecord) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]writerCall(nil), r.calls...)
+	r.calls = append(r.calls, writerCall{nodeID: nodeID, kind: "stats", seq: records[0].ReportSeq, hashes: hashesOf(records), written: time.Now()})
+	return nil
+}
+
+func (r *writerRepo) snapshot(kind string) []writerCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []writerCall
+	for _, c := range r.calls {
+		if kind == "" || c.kind == kind {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func inventoryJobAt(seq int64, hashes ...string) inventoryJob {
 	records := make([]ArtifactRecord, 0, len(hashes))
 	for _, h := range hashes {
-		records = append(records, ArtifactRecord{ArtifactHash: h, FilePath: "/data/vod/" + h, ReportConnectionFence: 7, ReportSeq: seq, AccessCount: seq})
+		records = append(records, ArtifactRecord{ArtifactHash: h, FilePath: "/data/vod/" + h, ReportConnectionFence: 7, ReportSeq: seq})
 	}
 	return inventoryJob{records: records, fence: 7}
 }
 
-func waitForCalls(t *testing.T, repo *writerRepo, want int) []writerCall {
+func waitForCalls(t *testing.T, repo *writerRepo, kind string, want int) []writerCall {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		calls := repo.snapshot()
+		calls := repo.snapshot(kind)
 		if len(calls) >= want {
 			return calls
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("got %d inventory writes, want %d: %+v", len(calls), want, calls)
+			t.Fatalf("got %d %s calls, want %d: %+v", len(calls), kind, want, repo.snapshot(""))
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 }
 
+// fastIntervals shrinks the writer's intervals for a test and restores them afterwards.
+func fastIntervals(t *testing.T, refresh, full, missing time.Duration) {
+	t.Helper()
+	prevRefresh, prevFull, prevMissing := presenceRefreshInterval, fullRefreshInterval, missingRetryInterval
+	presenceRefreshInterval, fullRefreshInterval, missingRetryInterval = refresh, full, missing
+	t.Cleanup(func() {
+		presenceRefreshInterval, fullRefreshInterval, missingRetryInterval = prevRefresh, prevFull, prevMissing
+	})
+}
+
+func newTestWriter(t *testing.T, repo *writerRepo) *inventoryWriter {
+	t.Helper()
+	w := newInventoryWriter(func() ArtifactRepository { return repo }, nil)
+	t.Cleanup(w.stop)
+	return w
+}
+
 // Reports that arrive while a node's write is held replace one another: the node never has two writes in
-// flight, and the write after the held one carries the newest snapshot.
+// flight, and the write after the held one carries the newest snapshot and only what changed.
 func TestInventoryWriterCoalescesWhileANodeWriteIsHeld(t *testing.T) {
+	fastIntervals(t, time.Hour, time.Hour, time.Hour)
 	repo := newWriterRepo()
 	repo.gate = make(chan struct{})
-	w := newInventoryWriter(func() ArtifactRepository { return repo }, nil)
-	defer w.stop()
+	w := newTestWriter(t, repo)
 
 	w.submit("node-1", inventoryJobAt(1, "a"))
-	waitForCalls(t, repo, 1)
+	waitForCalls(t, repo, "write", 1)
 	for seq := int64(2); seq <= 40; seq++ {
 		w.submit("node-1", inventoryJobAt(seq, "a", "b"))
 	}
 	close(repo.gate)
 
-	waitForCalls(t, repo, 2)
+	waitForCalls(t, repo, "write", 2)
 	time.Sleep(50 * time.Millisecond)
-	calls := repo.snapshot()
-	if len(calls) != 2 {
-		t.Fatalf("got %d writes for 40 reports, want 2 (the held one and the newest): %+v", len(calls), calls)
+	writes := repo.snapshot("write")
+	if len(writes) != 2 {
+		t.Fatalf("got %d writes for 40 reports, want 2 (the held one and the newest): %+v", len(writes), writes)
 	}
-	if calls[1].seq != 40 || calls[1].refresh {
-		t.Fatalf("second write = %+v, want a full write of seq 40", calls[1])
+	if writes[1].seq != 40 || len(writes[1].hashes) != 1 || writes[1].hashes[0] != "b" {
+		t.Fatalf("second write = %+v, want seq 40 writing only the added artifact b", writes[1])
 	}
 	if repo.maxPerNode != 1 {
 		t.Fatalf("node had %d concurrent writes, want 1", repo.maxPerNode)
 	}
 }
 
-// However many nodes report at once, no more than the fixed worker count writes concurrently.
+// However many nodes report at once, no more than the write lane's worker count writes concurrently.
 func TestInventoryWriterBoundsConcurrentWritesAcrossNodes(t *testing.T) {
+	fastIntervals(t, time.Hour, time.Hour, time.Hour)
 	repo := newWriterRepo()
 	repo.gate = make(chan struct{})
-	w := newInventoryWriter(func() ArtifactRepository { return repo }, nil)
-	defer w.stop()
+	w := newTestWriter(t, repo)
 
 	const nodes = 50
 	for i := 0; i < nodes; i++ {
 		w.submit(nodeName(i), inventoryJobAt(1, "a"))
 	}
-	waitForCalls(t, repo, inventoryWriteWorkers)
+	waitForCalls(t, repo, "write", inventoryWriteWorkers)
 	time.Sleep(50 * time.Millisecond)
-	if got := len(repo.snapshot()); got != inventoryWriteWorkers {
+	if got := len(repo.snapshot("write")); got != inventoryWriteWorkers {
 		t.Fatalf("%d writes started while all were held, want %d", got, inventoryWriteWorkers)
 	}
 	close(repo.gate)
-	waitForCalls(t, repo, nodes)
+	waitForCalls(t, repo, "write", nodes)
 	if repo.maxActive > inventoryWriteWorkers {
 		t.Fatalf("%d concurrent writes, want <= %d", repo.maxActive, inventoryWriteWorkers)
 	}
@@ -157,118 +221,200 @@ func nodeName(i int) string {
 	return "node-" + string(rune('A'+i/26)) + string(rune('a'+i%26))
 }
 
-// An unchanged snapshot skips SQL until the presence-refresh interval, then refreshes presence; a full write
-// follows once the full-refresh interval passes, and a changed snapshot is written in full at once.
-func TestInventoryWriterWritesOnlyChangesAndRefreshesPresence(t *testing.T) {
+// An unchanged snapshot writes nothing; the refresh lane refreshes presence for a node that keeps
+// reporting; a changed snapshot writes only its changed artifacts; the re-verify writes it in full.
+func TestInventoryWriterWritesChangesAndRefreshesPresence(t *testing.T) {
+	fastIntervals(t, 60*time.Millisecond, 600*time.Millisecond, time.Hour)
 	repo := newWriterRepo()
-	w := newInventoryWriter(func() ArtifactRepository { return repo }, nil)
-	defer w.stop()
-	var mu sync.Mutex
-	now := time.Unix(1_800_000_000, 0)
-	w.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
-	submit := func(job inventoryJob) {
-		w.submit("node-1", job)
-		// The worker drains each submit before the clock moves on.
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			w.mu.Lock()
-			idle := len(w.pending) == 0 && !w.processing["node-1"]
-			w.mu.Unlock()
-			if idle {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("writer did not drain")
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}
-
-	submit(inventoryJobAt(1, "a", "b"))
-	advance(10 * time.Second)
-	submit(inventoryJobAt(2, "a", "b"))
-	advance(10 * time.Second)
-	submit(inventoryJobAt(3, "a", "b"))
-	if got := repo.snapshot(); len(got) != 1 {
-		t.Fatalf("unchanged snapshots inside the refresh interval wrote %d times, want 1 (the first full write): %+v", len(got), got)
-	}
-
-	advance(presenceRefreshInterval)
-	submit(inventoryJobAt(4, "a", "b"))
-	calls := repo.snapshot()
-	if len(calls) != 2 || !calls[1].refresh || calls[1].seq != 4 {
-		t.Fatalf("after the refresh interval: %+v, want a presence refresh of seq 4", calls)
-	}
-
-	submit(inventoryJobAt(5, "a", "b", "c"))
-	calls = repo.snapshot()
-	if len(calls) != 3 || calls[2].refresh || calls[2].seq != 5 {
-		t.Fatalf("changed snapshot: %+v, want a full write of seq 5", calls)
-	}
-
-	advance(fullRefreshInterval)
-	submit(inventoryJobAt(6, "a", "b", "c"))
-	calls = repo.snapshot()
-	if len(calls) != 4 || calls[3].refresh {
-		t.Fatalf("after the full-refresh interval: %+v, want a full write", calls)
-	}
-}
-
-// A refresh that finds fewer copies than the last full write (one was deleted or orphaned elsewhere) falls
-// back to the full write in the same pass.
-func TestInventoryWriterFallsBackToFullWriteOnPresenceMismatch(t *testing.T) {
-	repo := newWriterRepo()
-	repo.present = func(records []ArtifactRecord, refresh bool) int {
-		if refresh {
-			return len(records) - 1
-		}
-		return len(records)
-	}
-	w := newInventoryWriter(func() ArtifactRepository { return repo }, nil)
-	defer w.stop()
-	var mu sync.Mutex
-	now := time.Unix(1_800_000_000, 0)
-	w.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	w := newTestWriter(t, repo)
 
 	w.submit("node-1", inventoryJobAt(1, "a", "b"))
-	waitForCalls(t, repo, 1)
-	mu.Lock()
-	now = now.Add(presenceRefreshInterval)
-	mu.Unlock()
-	w.submit("node-1", inventoryJobAt(2, "a", "b"))
-	calls := waitForCalls(t, repo, 3)
-	if !calls[1].refresh || calls[2].refresh || calls[2].seq != 2 {
-		t.Fatalf("calls = %+v, want refresh then full write of seq 2", calls)
+	waitForCalls(t, repo, "write", 1)
+	for seq := int64(2); seq <= 6; seq++ {
+		w.submit("node-1", inventoryJobAt(seq, "a", "b"))
+		time.Sleep(30 * time.Millisecond)
+	}
+	if writes := repo.snapshot("write"); len(writes) != 1 {
+		t.Fatalf("unchanged snapshots wrote %d times, want only the first full write: %+v", len(writes), writes)
+	}
+	refreshes := waitForCalls(t, repo, "refresh", 1)
+	if got := refreshes[len(refreshes)-1]; got.seq < 2 || len(got.hashes) != 2 {
+		t.Fatalf("refresh = %+v, want the latest snapshot's two placed artifacts", got)
+	}
+
+	w.submit("node-1", inventoryJobAt(7, "a", "b", "c"))
+	writes := waitForCalls(t, repo, "write", 2)
+	if got := writes[1]; got.seq != 7 || len(got.hashes) != 1 || got.hashes[0] != "c" {
+		t.Fatalf("changed snapshot wrote %+v, want seq 7 writing only c", got)
+	}
+
+	time.Sleep(fullRefreshInterval)
+	w.submit("node-1", inventoryJobAt(8, "a", "b", "c"))
+	writes = waitForCalls(t, repo, "write", 3)
+	if got := writes[2]; len(got.hashes) != 3 {
+		t.Fatalf("re-verify wrote %+v, want all three artifacts", got)
 	}
 }
 
-// A failed write keeps no memo, so the next unchanged snapshot is written in full instead of being skipped.
-func TestInventoryWriterRewritesInFullAfterAFailure(t *testing.T) {
+// A refresh that finds fewer copies than the memo expects re-verifies the node with a full write.
+func TestInventoryWriterReverifiesOnPresenceMismatch(t *testing.T) {
+	fastIntervals(t, 40*time.Millisecond, time.Hour, time.Hour)
 	repo := newWriterRepo()
-	repo.failNext = true
-	w := newInventoryWriter(func() ArtifactRepository { return repo }, nil)
-	defer w.stop()
+	repo.refreshPresent = func(records []ArtifactRecord) int { return len(records) - 1 }
+	w := newTestWriter(t, repo)
+
+	w.submit("node-1", inventoryJobAt(1, "a", "b"))
+	waitForCalls(t, repo, "write", 1)
+	time.Sleep(10 * time.Millisecond)
+	w.submit("node-1", inventoryJobAt(2, "a", "b"))
+	waitForCalls(t, repo, "refresh", 1)
+	writes := waitForCalls(t, repo, "write", 2)
+	if got := writes[1]; len(got.hashes) != 2 {
+		t.Fatalf("write after a refresh mismatch = %+v, want a full write of both artifacts", got)
+	}
+}
+
+// An artifact the database could not place is left out of presence refreshes and retried on its own once the
+// retry interval passes, so a parent row created after the file landed is picked up.
+func TestInventoryWriterRetriesUnplacedArtifacts(t *testing.T) {
+	fastIntervals(t, 40*time.Millisecond, time.Hour, 150*time.Millisecond)
+	repo := newWriterRepo()
+	repo.missing["b"] = true
+	w := newTestWriter(t, repo)
+
+	w.submit("node-1", inventoryJobAt(1, "a", "b"))
+	waitForCalls(t, repo, "write", 1)
+	time.Sleep(10 * time.Millisecond)
+	w.submit("node-1", inventoryJobAt(2, "a", "b"))
+	refreshes := waitForCalls(t, repo, "refresh", 1)
+	if got := refreshes[0].hashes; len(got) != 1 || got[0] != "a" {
+		t.Fatalf("refresh covered %v, want only the placed artifact a", got)
+	}
+
+	repo.mu.Lock()
+	delete(repo.missing, "b")
+	repo.mu.Unlock()
+	time.Sleep(missingRetryInterval)
+	w.submit("node-1", inventoryJobAt(3, "a", "b"))
+	writes := waitForCalls(t, repo, "write", 2)
+	if got := writes[1]; len(got.hashes) != 1 || got.hashes[0] != "b" {
+		t.Fatalf("retry wrote %+v, want only the unplaced artifact b", got)
+	}
+	time.Sleep(10 * time.Millisecond)
+	w.submit("node-1", inventoryJobAt(4, "a", "b"))
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		refreshes = repo.snapshot("refresh")
+		if last := refreshes[len(refreshes)-1]; len(last.hashes) == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("refreshes after the retry placed b: %+v, want both artifacts", refreshes)
+		}
+		w.submit("node-1", inventoryJobAt(5, "a", "b"))
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// forget during an in-flight write wins: the write's memo is discarded and the node's next snapshot is written
+// in full even though it matches what the held write wrote.
+func TestInventoryWriterForgetWinsOverAnInFlightWrite(t *testing.T) {
+	fastIntervals(t, time.Hour, time.Hour, time.Hour)
+	repo := newWriterRepo()
+	repo.gate = make(chan struct{})
+	w := newTestWriter(t, repo)
+
+	w.submit("node-1", inventoryJobAt(1, "a", "b"))
+	waitForCalls(t, repo, "write", 1)
+	w.forget("node-1")
+	close(repo.gate)
+	time.Sleep(20 * time.Millisecond)
+
+	w.submit("node-1", inventoryJobAt(2, "a", "b"))
+	writes := waitForCalls(t, repo, "write", 2)
+	if got := writes[1]; len(got.hashes) != 2 {
+		t.Fatalf("write after forget = %+v, want a full write of both artifacts", got)
+	}
+}
+
+// A failed write keeps the node's previous memo, so its copies stay refreshed while the next report retries the
+// change.
+func TestInventoryWriterKeepsRefreshingAfterAFailedWrite(t *testing.T) {
+	fastIntervals(t, 40*time.Millisecond, time.Hour, time.Hour)
+	repo := newWriterRepo()
+	w := newTestWriter(t, repo)
 
 	w.submit("node-1", inventoryJobAt(1, "a"))
-	waitForCalls(t, repo, 1)
-	time.Sleep(20 * time.Millisecond)
+	waitForCalls(t, repo, "write", 1)
+	repo.mu.Lock()
+	repo.failWrites = 1
+	repo.mu.Unlock()
+	w.submit("node-1", inventoryJobAt(2, "a", "b"))
+	waitForCalls(t, repo, "write", 2)
+	time.Sleep(10 * time.Millisecond)
+	w.submit("node-1", inventoryJobAt(3, "a", "b"))
+
+	writes := waitForCalls(t, repo, "write", 3)
+	if got := writes[2]; got.seq != 3 || len(got.hashes) != 1 || got.hashes[0] != "b" {
+		t.Fatalf("retry after a failed write = %+v, want seq 3 writing only b", got)
+	}
+	time.Sleep(10 * time.Millisecond)
+	w.submit("node-1", inventoryJobAt(4, "a", "b"))
+	waitForCalls(t, repo, "refresh", 1)
+}
+
+// A node that stops reporting is not refreshed: its copies age out through the stale sweep.
+func TestInventoryWriterStopsRefreshingANodeThatStoppedReporting(t *testing.T) {
+	fastIntervals(t, 30*time.Millisecond, time.Hour, time.Hour)
+	repo := newWriterRepo()
+	w := newTestWriter(t, repo)
+
+	w.submit("node-1", inventoryJobAt(1, "a"))
+	waitForCalls(t, repo, "write", 1)
+	time.Sleep(10 * time.Millisecond)
 	w.submit("node-1", inventoryJobAt(2, "a"))
-	calls := waitForCalls(t, repo, 2)
-	if calls[1].refresh || calls[1].seq != 2 {
-		t.Fatalf("write after failure = %+v, want a full write of seq 2", calls[1])
+	waitForCalls(t, repo, "refresh", 1)
+	time.Sleep(200 * time.Millisecond)
+	if got := len(repo.snapshot("refresh")); got != 1 {
+		t.Fatalf("%d refreshes for a node that reported once after its write, want 1", got)
 	}
 }
 
-// The digest ignores per-report noise (sequence, access statistics, capture time) but covers placement fields.
-func TestInventoryDigestCoversPlacementFieldsOnly(t *testing.T) {
+// Access statistics are raised only when the snapshot's statistics changed since they were last raised.
+func TestInventoryWriterRaisesStatsOnlyWhenTheyChange(t *testing.T) {
+	fastIntervals(t, 30*time.Millisecond, time.Hour, time.Hour)
+	repo := newWriterRepo()
+	w := newTestWriter(t, repo)
+
+	job := func(seq, access int64) inventoryJob {
+		j := inventoryJobAt(seq, "a")
+		j.records[0].AccessCount = access
+		return j
+	}
+	w.submit("node-1", job(1, 5))
+	waitForCalls(t, repo, "write", 1)
+	for seq := int64(2); seq <= 6; seq++ {
+		w.submit("node-1", job(seq, 5))
+		time.Sleep(20 * time.Millisecond)
+	}
+	waitForCalls(t, repo, "refresh", 2)
+	if got := len(repo.snapshot("stats")); got != 0 {
+		t.Fatalf("%d stats writes for unchanged statistics, want 0", got)
+	}
+	w.submit("node-1", job(7, 9))
+	waitForCalls(t, repo, "stats", 1)
+}
+
+// The placement fingerprint ignores per-report noise (sequence, access statistics, capture time) but covers
+// placement fields.
+func TestRecordPrintsCoverPlacementFieldsOnly(t *testing.T) {
 	base := []ArtifactRecord{{ArtifactHash: "a", FilePath: "/a", SizeBytes: 1}, {ArtifactHash: "b", FilePath: "/b", SizeBytes: 2}}
 	noisy := []ArtifactRecord{
 		{ArtifactHash: "b", FilePath: "/b", SizeBytes: 2, ReportSeq: 9, AccessCount: 4, ReportedAtMs: 99},
 		{ArtifactHash: "a", FilePath: "/a", SizeBytes: 1, LastAccessed: 5},
 	}
-	if inventoryDigest(1, base) != inventoryDigest(1, noisy) {
-		t.Fatal("digest changed with report order, sequence or access statistics")
+	if !samePrints(recordPrints(base), recordPrints(noisy)) {
+		t.Fatal("prints changed with report order, sequence or access statistics")
 	}
 	for name, changed := range map[string][]ArtifactRecord{
 		"size":     {{ArtifactHash: "a", FilePath: "/a", SizeBytes: 3}, base[1]},
@@ -277,11 +423,8 @@ func TestInventoryDigestCoversPlacementFieldsOnly(t *testing.T) {
 		"path":     {{ArtifactHash: "a", FilePath: "/a2", SizeBytes: 1}, base[1]},
 		"removed":  base[:1],
 	} {
-		if inventoryDigest(1, base) == inventoryDigest(1, changed) {
-			t.Errorf("digest unchanged when %s changed", name)
+		if samePrints(recordPrints(base), recordPrints(changed)) {
+			t.Errorf("prints unchanged when %s changed", name)
 		}
-	}
-	if inventoryDigest(1, base) == inventoryDigest(2, base) {
-		t.Error("digest unchanged across connection fences")
 	}
 }

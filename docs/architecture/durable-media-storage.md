@@ -155,15 +155,25 @@ The control plane enforces a single minimum control-protocol version; there is n
   node; a `report_seq <= 0` report from an authoritative session is a protocol violation and is dropped (never
   applied under weaker semantics).
 - **Durable inventory writes.** Accepted reports update routing state in memory at once; the durable placement table
-  follows through a per-replica writer that holds at most one write per node and keeps only the node's latest
-  snapshot pending, with a fixed worker count on the background database pool. A snapshot whose placement fields
-  (hash, path, size, role, completeness, `.dtsh`, stream) match the last full write skips SQL; at most every 30 s it
-  refreshes `last_seen_at` and the capture time in one statement plus the node's stale-copy sweep, and every 5 min it
-  is written in full. A refresh that finds fewer copies than the last full write (a copy deleted or orphaned
-  elsewhere) falls back to the full write. Reports take the parent artifact row `FOR KEY SHARE`, so reports from
-  different nodes holding the same artifact do not serialize; deletion, origin registration and cache-fill keep
-  `FOR UPDATE` and still exclude them. Access statistics are applied after commit by one set-based statement that
-  touches only rows whose values grow and never bumps `artifacts.updated_at`.
+  follows through a per-replica writer on its own three-connection database pool. The writer keeps, per node, a
+  placement fingerprint per artifact (hash, path, size, role, completeness, `.dtsh`, stream), the artifacts the
+  database could not place (no artifact row yet, or a newer node-clock deletion), and when the node's copies were last
+  refreshed. A node never has two writes in flight, and a report that arrives while one is queued replaces it.
+  - The write lane (two workers) writes only added or changed artifacts, so a growing recording or a new clip writes
+    one row. It writes a node in full on its first report, after a connection-fence change, and once per jittered
+    25–35 min as a re-verify, and retries unplaced artifacts every minute.
+  - The refresh lane (one worker) refreshes `last_seen_at` and the capture time of a still-reporting node's placed
+    copies in one short transaction every 24–30 s, together with the node's stale-copy sweep, and never waits behind
+    other nodes' writes. A node's copies therefore age at most one refresh interval plus its own write deadline (30 s),
+    inside the 90 s origin-liveness window. A refresh may re-assert the stored `(fence, seq)`; only an older pair is
+    stale. A refresh that finds fewer copies than expected re-verifies the node in full. A node that stops reporting is
+    not refreshed, so its copies age out.
+  - Reports take the parent artifact row `FOR KEY SHARE`, so reports from different nodes holding the same artifact do
+    not serialize; deletion, origin registration and cache-fill keep `FOR UPDATE` and still exclude them. After each
+    write and refresh, access statistics are raised by one set-based statement only when they changed, reported
+    artifacts that are not yet `ready` get a fresh `updated_at` for the DVR and VOD recovery sweeps, and one query
+    checks the node's `.dtsh`-bearing clips and VODs for a pending incremental sync. All three lock rows in
+    `artifact_hash` order.
 
 ## Recovery
 

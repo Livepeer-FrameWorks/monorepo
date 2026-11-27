@@ -50,6 +50,14 @@ func (r *tripleWriteArtifactRepo) RefreshNodeArtifactPresence(_ context.Context,
 	return NodeInventoryWrite{Present: len(records)}, nil
 }
 
+func (r *tripleWriteArtifactRepo) RaiseNodeArtifactStats(_ context.Context, _ string, _ []ArtifactRecord) error {
+	return nil
+}
+
+func (r *tripleWriteArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ []string) (map[string]string, error) {
+	return nil, nil
+}
+
 func (r *tripleWriteArtifactRepo) GetArtifactSyncInfo(_ context.Context, _ string) (*ArtifactSyncInfo, error) {
 	return nil, nil
 }

@@ -35,6 +35,29 @@ func (q *Queries) AdvanceNodeArtifactReportWatermark(ctx context.Context, arg Ad
 	return connection_fence, err
 }
 
+const advanceNodeArtifactReportWatermarkForRefresh = `-- name: AdvanceNodeArtifactReportWatermarkForRefresh :one
+INSERT INTO foghorn.node_artifact_report_watermark AS w (node_id, connection_fence, seq)
+VALUES ($1, $2, $3)
+ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence, seq = EXCLUDED.seq
+WHERE (w.connection_fence, w.seq) <= (EXCLUDED.connection_fence, EXCLUDED.seq)
+RETURNING connection_fence
+`
+
+type AdvanceNodeArtifactReportWatermarkForRefreshParams struct {
+	NodeID          string `db:"node_id" json:"node_id"`
+	ConnectionFence int64  `db:"connection_fence" json:"connection_fence"`
+	Seq             int64  `db:"seq" json:"seq"`
+}
+
+// A presence refresh re-asserts the latest written snapshot, so it may carry the
+// stored (fence, seq) itself; only an older pair is stale.
+func (q *Queries) AdvanceNodeArtifactReportWatermarkForRefresh(ctx context.Context, arg AdvanceNodeArtifactReportWatermarkForRefreshParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, advanceNodeArtifactReportWatermarkForRefresh, arg.NodeID, arg.ConnectionFence, arg.Seq)
+	var connection_fence int64
+	err := row.Scan(&connection_fence)
+	return connection_fence, err
+}
+
 const allocateArtifactNodeCopyVersion = `-- name: AllocateArtifactNodeCopyVersion :one
 INSERT INTO foghorn.artifact_node_copy_version_counter (artifact_hash, node_id, value)
 VALUES ($1, $2, 4503599627370497)
@@ -513,6 +536,47 @@ func (q *Queries) ListArtifactCachedNodes(ctx context.Context, artifactHash stri
 	return items, nil
 }
 
+const listArtifactsNeedingDtshSync = `-- name: ListArtifactsNeedingDtshSync :many
+SELECT artifact_hash, artifact_type::text AS artifact_type
+FROM foghorn.artifacts
+WHERE artifact_hash = ANY($1::text[])
+  AND artifact_type IN ('clip', 'vod')
+  AND status = 'ready'
+  AND sync_status = 'synced'
+  AND COALESCE(sync_object_key, '') <> ''
+  AND COALESCE(dtsh_synced, false) = false
+`
+
+type ListArtifactsNeedingDtshSyncRow struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	ArtifactType string `db:"artifact_type" json:"artifact_type"`
+}
+
+// The batched form of ClipNeedsDtshSync and VODNeedsDtshSync for one node's
+// reported .dtsh-bearing artifacts.
+func (q *Queries) ListArtifactsNeedingDtshSync(ctx context.Context, artifactHashes []string) ([]ListArtifactsNeedingDtshSyncRow, error) {
+	rows, err := q.db.QueryContext(ctx, listArtifactsNeedingDtshSync, pq.Array(artifactHashes))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListArtifactsNeedingDtshSyncRow{}
+	for rows.Next() {
+		var i ListArtifactsNeedingDtshSyncRow
+		if err := rows.Scan(&i.ArtifactHash, &i.ArtifactType); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeMaintenance = `-- name: ListNodeMaintenance :many
 SELECT node_id, mode, set_at, COALESCE(set_by, '')::text AS set_by
 FROM foghorn.node_maintenance
@@ -925,6 +989,28 @@ func (q *Queries) OrphanStaleReportedArtifactNodes(ctx context.Context, nodeID s
 }
 
 const raiseArtifactReportStats = `-- name: RaiseArtifactReportStats :exec
+WITH r AS (
+    SELECT unnest($1::text[]) AS artifact_hash,
+           unnest($2::text[]) AS stream_internal_name,
+           unnest($3::bigint[]) AS access_count,
+           unnest($4::bigint[]) AS last_accessed
+), grow AS (
+    SELECT cur.artifact_hash
+    FROM foghorn.artifacts AS cur
+    JOIN r ON r.artifact_hash = cur.artifact_hash
+    WHERE cur.status <> 'deleted'
+      AND (
+        cur.stream_internal_name IS NULL
+        OR COALESCE(cur.access_count, 0) < r.access_count
+        OR (r.last_accessed > 0 AND (cur.last_accessed_at IS NULL OR cur.last_accessed_at < to_timestamp(r.last_accessed)))
+      )
+), locked AS (
+    SELECT l.artifact_hash
+    FROM foghorn.artifacts AS l
+    WHERE l.artifact_hash IN (SELECT grow.artifact_hash FROM grow)
+    ORDER BY l.artifact_hash
+    FOR NO KEY UPDATE
+)
 UPDATE foghorn.artifacts AS a SET
     stream_internal_name = COALESCE(a.stream_internal_name, r.stream_internal_name),
     access_count = GREATEST(COALESCE(a.access_count, 0), r.access_count),
@@ -933,17 +1019,10 @@ UPDATE foghorn.artifacts AS a SET
         WHEN a.last_accessed_at IS NULL THEN to_timestamp(r.last_accessed)
         ELSE GREATEST(a.last_accessed_at, to_timestamp(r.last_accessed))
     END
-FROM (SELECT unnest($1::text[]) AS artifact_hash,
-             unnest($2::text[]) AS stream_internal_name,
-             unnest($3::bigint[]) AS access_count,
-             unnest($4::bigint[]) AS last_accessed) AS r
-WHERE a.artifact_hash = r.artifact_hash
+FROM r, locked
+WHERE a.artifact_hash = locked.artifact_hash
+  AND r.artifact_hash = locked.artifact_hash
   AND a.status <> 'deleted'
-  AND (
-    a.stream_internal_name IS NULL
-    OR COALESCE(a.access_count, 0) < r.access_count
-    OR (r.last_accessed > 0 AND (a.last_accessed_at IS NULL OR a.last_accessed_at < to_timestamp(r.last_accessed)))
-  )
 `
 
 type RaiseArtifactReportStatsParams struct {
@@ -954,9 +1033,9 @@ type RaiseArtifactReportStatsParams struct {
 }
 
 // Raises report-carried access statistics in one statement, touching only
-// rows whose values grow. It runs outside the placement transaction and does
-// not bump updated_at: the deleted-artifact re-drive and recovery sweeps age
-// rows by updated_at.
+// rows whose values grow, and locks them in artifact_hash order so two nodes
+// raising the same artifacts cannot deadlock. It runs outside the placement
+// transaction and does not bump updated_at.
 func (q *Queries) RaiseArtifactReportStats(ctx context.Context, arg RaiseArtifactReportStatsParams) error {
 	_, err := q.db.ExecContext(ctx, raiseArtifactReportStats,
 		pq.Array(arg.ArtifactHashes),
@@ -1148,6 +1227,29 @@ type SetArtifactSyncStatusParams struct {
 
 func (q *Queries) SetArtifactSyncStatus(ctx context.Context, arg SetArtifactSyncStatusParams) error {
 	_, err := q.db.ExecContext(ctx, setArtifactSyncStatus, arg.ArtifactHash, arg.SyncStatus, arg.S3Url)
+	return err
+}
+
+const touchReportedInProgressArtifacts = `-- name: TouchReportedInProgressArtifacts :exec
+WITH locked AS (
+    SELECT l.artifact_hash
+    FROM foghorn.artifacts AS l
+    WHERE l.artifact_hash = ANY($1::text[])
+      AND l.status NOT IN ('ready', 'deleted')
+    ORDER BY l.artifact_hash
+    FOR NO KEY UPDATE
+)
+UPDATE foghorn.artifacts AS a SET updated_at = NOW()
+FROM locked
+WHERE a.artifact_hash = locked.artifact_hash
+`
+
+// A node still reporting an artifact that is not yet ready keeps its
+// updated_at fresh, as the DVR start, DVR finalization and VOD completion
+// recovery sweeps expect; ready and deleted artifacts are never touched.
+// Rows are locked in artifact_hash order so concurrent nodes cannot deadlock.
+func (q *Queries) TouchReportedInProgressArtifacts(ctx context.Context, artifactHashes []string) error {
+	_, err := q.db.ExecContext(ctx, touchReportedInProgressArtifacts, pq.Array(artifactHashes))
 	return err
 }
 

@@ -429,8 +429,11 @@ func (r *artifactRepositoryDB) UpsertArtifacts(ctx context.Context, nodeID strin
 	return err
 }
 
-// WriteNodeInventory persists one full inventory snapshot and reports how many of its copies are
-// present afterwards, or that a newer (fence, seq) report was already applied.
+// WriteNodeInventory persists inventory records for one node in one transaction: the report
+// watermark advances, each record's copy is made present (emitting GAINED/UPDATED), and the node's
+// stale sweep runs. The records may be the whole snapshot or only the ones that changed since the
+// last write. Missing lists the records that could not be made present (no artifact row, or a newer
+// node-clock deletion); Stale reports that a newer (fence, seq) report was already applied.
 func (r *artifactRepositoryDB) WriteNodeInventory(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
 	if db == nil {
 		return state.NodeInventoryWrite{}, sql.ErrConnDone
@@ -441,26 +444,20 @@ func (r *artifactRepositoryDB) WriteNodeInventory(ctx context.Context, nodeID st
 
 	// Reports from different nodes lock shared artifact rows; a stable row order keeps
 	// two transactions from locking the same artifact set in opposite sequences.
-	records := append([]state.ArtifactRecord(nil), artifacts...)
-	sort.SliceStable(records, func(i, j int) bool {
-		if records[i].ArtifactHash != records[j].ArtifactHash {
-			return records[i].ArtifactHash < records[j].ArtifactHash
-		}
-		return records[i].FilePath < records[j].FilePath
-	})
-
+	records := sortedArtifactRecords(artifacts)
 	result, err := r.upsertArtifacts(ctx, nodeID, records)
 	if err != nil || result.Stale {
 		return result, err
 	}
 	raiseArtifactReportStats(ctx, nodeID, records)
+	touchReportedInProgressArtifacts(ctx, nodeID, records)
 	return result, nil
 }
 
 // RefreshNodeArtifactPresence refreshes last_seen_at and the inventory capture time for the copies
 // an unchanged snapshot still asserts, advances the report watermark, and runs the node's stale
 // sweep, in one short transaction. Present counts the refreshed copies; the caller compares it with
-// the last full write and falls back to UpsertArtifacts when a copy was deleted or orphaned since.
+// the copies it last made present and writes the snapshot again when one was deleted or orphaned.
 func (r *artifactRepositoryDB) RefreshNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
 	if db == nil {
 		return state.NodeInventoryWrite{}, sql.ErrConnDone
@@ -468,17 +465,17 @@ func (r *artifactRepositoryDB) RefreshNodeArtifactPresence(ctx context.Context, 
 	if len(artifacts) == 0 {
 		return state.NodeInventoryWrite{}, nil
 	}
-	hashes := make([]string, 0, len(artifacts))
-	for _, a := range artifacts {
+	records := sortedArtifactRecords(artifacts)
+	hashes := make([]string, 0, len(records))
+	for _, a := range records {
 		hashes = append(hashes, a.ArtifactHash)
 	}
-	sort.Strings(hashes)
-	head := artifacts[0]
+	head := records[0]
 
 	var result state.NodeInventoryWrite
-	err := database.WithRetryablePostgresTx(ctx, backgroundDB(), nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, inventoryDB(), nil, func(tx *sql.Tx) error {
 		result = state.NodeInventoryWrite{}
-		if stale, gerr := applyReportRevisionGuard(ctx, tx, nodeID, head.ReportConnectionFence, head.ReportSeq); gerr != nil {
+		if stale, gerr := applyRefreshRevisionGuard(ctx, tx, nodeID, head.ReportConnectionFence, head.ReportSeq); gerr != nil {
 			return gerr
 		} else if stale {
 			result.Stale = true
@@ -500,13 +497,61 @@ func (r *artifactRepositoryDB) RefreshNodeArtifactPresence(ctx context.Context, 
 	if err != nil {
 		return state.NodeInventoryWrite{}, err
 	}
-	raiseArtifactReportStats(ctx, nodeID, artifacts)
+	touchReportedInProgressArtifacts(ctx, nodeID, records)
 	return result, nil
+}
+
+// RaiseNodeArtifactStats applies a node's reported access statistics to its artifacts.
+func (r *artifactRepositoryDB) RaiseNodeArtifactStats(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) error {
+	if db == nil {
+		return sql.ErrConnDone
+	}
+	if len(artifacts) == 0 {
+		return nil
+	}
+	return raiseArtifactReportStatsErr(ctx, sortedArtifactRecords(artifacts))
+}
+
+// ArtifactsNeedingDtshSync returns, by type, the given artifacts whose .dtsh index this cell has
+// not synced yet although the artifact itself is frozen and synced.
+func (r *artifactRepositoryDB) ArtifactsNeedingDtshSync(ctx context.Context, artifactHashes []string) (map[string]string, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	if len(artifactHashes) == 0 {
+		return nil, nil
+	}
+	rows, err := foghorndb.New(inventoryDB()).ListArtifactsNeedingDtshSync(ctx, artifactHashes)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		out[row.ArtifactHash] = row.ArtifactType
+	}
+	return out, nil
+}
+
+func sortedArtifactRecords(artifacts []state.ArtifactRecord) []state.ArtifactRecord {
+	records := append([]state.ArtifactRecord(nil), artifacts...)
+	sort.SliceStable(records, func(i, j int) bool {
+		if records[i].ArtifactHash != records[j].ArtifactHash {
+			return records[i].ArtifactHash < records[j].ArtifactHash
+		}
+		return records[i].FilePath < records[j].FilePath
+	})
+	return records
 }
 
 // raiseArtifactReportStats applies report-carried access statistics after the placement
 // transaction committed. They feed operator views only, so a failure is logged, not returned.
 func raiseArtifactReportStats(ctx context.Context, nodeID string, records []state.ArtifactRecord) {
+	if err := raiseArtifactReportStatsErr(ctx, records); err != nil {
+		controlLogger().WithError(err).WithField("node_id", nodeID).Warn("Failed to raise reported artifact access statistics")
+	}
+}
+
+func raiseArtifactReportStatsErr(ctx context.Context, records []state.ArtifactRecord) error {
 	params := foghorndb.RaiseArtifactReportStatsParams{
 		ArtifactHashes:      make([]string, 0, len(records)),
 		StreamInternalNames: make([]string, 0, len(records)),
@@ -519,8 +564,19 @@ func raiseArtifactReportStats(ctx context.Context, nodeID string, records []stat
 		params.AccessCounts = append(params.AccessCounts, a.AccessCount)
 		params.LastAccessed = append(params.LastAccessed, a.LastAccessed)
 	}
-	if err := foghorndb.New(backgroundDB()).RaiseArtifactReportStats(ctx, params); err != nil {
-		controlLogger().WithError(err).WithField("node_id", nodeID).Warn("Failed to raise reported artifact access statistics")
+	return foghorndb.New(inventoryDB()).RaiseArtifactReportStats(ctx, params)
+}
+
+// touchReportedInProgressArtifacts keeps updated_at fresh on reported artifacts that are not yet
+// ready, which the DVR and VOD recovery sweeps age by. A failure is logged: the next write or
+// presence refresh touches them again well inside those sweeps' thresholds.
+func touchReportedInProgressArtifacts(ctx context.Context, nodeID string, records []state.ArtifactRecord) {
+	hashes := make([]string, 0, len(records))
+	for _, a := range records {
+		hashes = append(hashes, a.ArtifactHash)
+	}
+	if err := foghorndb.New(inventoryDB()).TouchReportedInProgressArtifacts(ctx, hashes); err != nil {
+		controlLogger().WithError(err).WithField("node_id", nodeID).Warn("Failed to refresh reported in-progress artifacts")
 	}
 }
 
@@ -548,6 +604,24 @@ func applyReportRevisionGuard(ctx context.Context, tx *sql.Tx, nodeID string, co
 	return false, nil
 }
 
+// applyRefreshRevisionGuard is applyReportRevisionGuard for a presence refresh, which re-asserts the latest written
+// snapshot: an equal (connectionFence, seq) applies, only an older pair is stale.
+func applyRefreshRevisionGuard(ctx context.Context, tx *sql.Tx, nodeID string, connectionFence, seq int64) (stale bool, err error) {
+	if connectionFence == 0 || seq == 0 {
+		return false, nil
+	}
+	_, qerr := foghorndb.New(tx).AdvanceNodeArtifactReportWatermarkForRefresh(ctx, foghorndb.AdvanceNodeArtifactReportWatermarkForRefreshParams{
+		NodeID: nodeID, ConnectionFence: connectionFence, Seq: seq,
+	})
+	if errors.Is(qerr, sql.ErrNoRows) {
+		return true, nil
+	}
+	if qerr != nil {
+		return false, qerr
+	}
+	return false, nil
+}
+
 // AllocateNodeControlFence issues a fresh monotonic ownership fence for one node.
 // The durable per-node counter matches the comparison domain and survives Redis restarts.
 func AllocateNodeControlFence(ctx context.Context, nodeID string) (int64, error) {
@@ -565,7 +639,7 @@ func AllocateNodeControlFence(ctx context.Context, nodeID string) (int64, error)
 
 func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
 	var result state.NodeInventoryWrite
-	err := database.WithRetryablePostgresTx(ctx, backgroundDB(), nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, inventoryDB(), nil, func(tx *sql.Tx) error {
 		result = state.NodeInventoryWrite{}
 		qtx := foghorndb.New(tx)
 
@@ -608,12 +682,14 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 			writable, lockErr := lockReportPlacementAgainstDeletion(ctx, qtx, a.ArtifactHash, nodeID, a.ReportedAtMs)
 			if errors.Is(lockErr, sql.ErrNoRows) {
 				// Inventory can include files whose authoritative artifact row is absent.
+				result.Missing = append(result.Missing, a.ArtifactHash)
 				continue
 			}
 			if lockErr != nil {
 				return lockErr
 			}
 			if !writable {
+				result.Missing = append(result.Missing, a.ArtifactHash)
 				continue
 			}
 			prior, perr := qtx.LockArtifactNodeState(ctx, foghorndb.LockArtifactNodeStateParams{ArtifactHash: a.ArtifactHash, NodeID: nodeID})
@@ -633,7 +709,8 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 				Role: role, IsComplete: a.IsComplete,
 			})
 			if errors.Is(uerr, sql.ErrNoRows) {
-				continue // FK guard: artifact unknown, nothing upserted
+				result.Missing = append(result.Missing, a.ArtifactHash) // FK guard: artifact unknown, nothing upserted
+				continue
 			}
 			if uerr != nil {
 				return uerr

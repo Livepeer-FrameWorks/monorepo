@@ -114,8 +114,8 @@ func TestUpsertArtifacts_UnknownFileDoesNotPoisonInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Present != 1 || result.Stale {
-		t.Fatalf("write result = %+v, want one present copy (the unknown file has no artifact row)", result)
+	if result.Present != 1 || result.Stale || len(result.Missing) != 1 || result.Missing[0] != "hash-0" {
+		t.Fatalf("write result = %+v, want one present copy and hash-0 missing (the unknown file has no artifact row)", result)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -184,7 +184,8 @@ func TestUpsertArtifacts_RollbackOnError(t *testing.T) {
 }
 
 // An unchanged snapshot refreshes presence in one short transaction: the watermark advances, one UPDATE
-// refreshes the asserted copies, the node's stale sweep runs, and the access statistics follow the commit.
+// refreshes the asserted copies, and the node's stale sweep runs; reported in-progress artifacts are touched
+// after the commit.
 func TestRefreshNodeArtifactPresence_RefreshesWithoutRewritingCopies(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
@@ -199,7 +200,7 @@ func TestRefreshNodeArtifactPresence_RefreshesWithoutRewritingCopies(t *testing.
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
 	mock.ExpectCommit()
-	expectReportStats(mock)
+	expectInProgressTouch(mock)
 
 	result, err := repo.RefreshNodeArtifactPresence(context.Background(), "node-1", []state.ArtifactRecord{
 		{ArtifactHash: "hash-b", ReportConnectionFence: 5, ReportSeq: 9, ReportedAtMs: 90000},

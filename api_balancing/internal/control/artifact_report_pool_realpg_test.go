@@ -308,43 +308,70 @@ func pqStringArray(values []string) any {
 	return pq.Array(values)
 }
 
-// TestArtifactReportsAtFleetScaleStayBounded_RealYugabyte reconnects 100 nodes to one Foghorn replica at once. Every
-// node holds the same 200 artifacts, so their reports contend on the same parent rows, and every node reports in
-// lockstep. Background inventory persistence must stay inside its fixed worker budget whatever the node count, the
-// publisher preflight must answer within its budget throughout, and every node's copies must become present.
+// TestArtifactReportsAtFleetScaleStayBounded_RealYugabyte reconnects 100 nodes to one Foghorn replica at once, on
+// the production three-pool split. Every node holds the same 200 artifacts, so their reports contend on the same
+// parent rows, every node reports in lockstep, and five nodes are recording a DVR whose size grows every report.
+// Inventory persistence must stay inside the inventory pool, the publisher preflight on the foreground pool must
+// answer within its budget throughout, every copy must become present, a growing recording must be written as a
+// one-row change rather than a full rewrite, and after convergence every copy's last_seen_at must stay inside the
+// 90 s origin-liveness window while the nodes keep reporting an unchanged inventory.
 func TestArtifactReportsAtFleetScaleStayBounded_RealYugabyte(t *testing.T) {
 	admin, dsn, ok := dockerpg.OpenSharedYugabyteBaselineWithDSN(t, "artifact_report_fleet", "foghorn")
 	if !ok {
 		t.Fatal("requires shared Yugabyte fixture")
 	}
 	const (
-		nodeCount          = 100
-		artifactCount      = 200
-		rounds             = 6
-		roundInterval      = time.Second
-		backgroundConnsMax = 4
-		connectionFence    = int64(4503599627370497)
-		tenantID           = "22222222-2222-2222-2222-222222222222"
-		convergeWithin     = 5 * time.Minute
+		nodeCount       = 100
+		artifactCount   = 200
+		recordingNodes  = 5
+		rounds          = 6
+		roundInterval   = time.Second
+		steadyFor       = 75 * time.Second
+		steadyInterval  = 2 * time.Second
+		maxPresenceAge  = 60 * time.Second
+		connectionFence = int64(4503599627370497)
+		tenantID        = "22222222-2222-2222-2222-222222222222"
+		convergeWithin  = 5 * time.Minute
 	)
 	ctx := context.Background()
 	prefix := "fleet-" + uuid.NewString()[:8]
 
-	cfg := database.DefaultConfig()
-	cfg.ServiceName = "foghorn"
-	cfg.URL = dsn
-	pool, err := database.Connect(cfg, logging.NewLogger())
-	if err != nil {
-		t.Fatalf("connect production-configured pool: %v", err)
+	foregroundCfg, backgroundCfg, inventoryCfg := database.BulkheadConfigs()
+	openPool := func(cfg database.Config) *sql.DB {
+		cfg.ServiceName = "foghorn"
+		cfg.URL = dsn
+		pool, err := database.Connect(cfg, logging.NewLogger())
+		if err != nil {
+			t.Fatalf("connect production-configured pool: %v", err)
+		}
+		return pool
 	}
-	previous := db
-	SetDB(pool)
-	t.Cleanup(func() { SetDB(previous) })
+	foregroundPool, backgroundPool, inventoryPool := openPool(foregroundCfg), openPool(backgroundCfg), openPool(inventoryCfg)
+	previousDB, previousBG, previousInv := db, bgDB, invDB
+	SetDB(foregroundPool)
+	SetBackgroundDB(backgroundPool)
+	SetInventoryDB(inventoryPool)
+	t.Cleanup(func() { SetDB(previousDB); SetBackgroundDB(previousBG); SetInventoryDB(previousInv) })
+
+	var writesMu sync.Mutex
+	writes := make(map[string]int)
+	state.SetInventoryWriterMetrics(state.InventoryWriterMetrics{Write: func(kind, result string, _ float64) {
+		writesMu.Lock()
+		writes[kind+"/"+result]++
+		writesMu.Unlock()
+	}})
+	t.Cleanup(func() { state.SetInventoryWriterMetrics(state.InventoryWriterMetrics{}) })
 
 	if _, err := admin.ExecContext(ctx, `
 INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, stream_internal_name)
 SELECT md5($3 || i), 'vod', $1::uuid, 'ready', 'stream-' || i
 FROM generate_series(1, $2::int) AS i`, tenantID, artifactCount, prefix); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.ExecContext(ctx, `
+INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, stream_internal_name, updated_at)
+SELECT md5($3 || '-dvr-' || i), 'dvr', $1::uuid, 'recording', 'live-' || i, NOW() - INTERVAL '1 hour'
+FROM generate_series(0, $2::int - 1) AS i`, tenantID, recordingNodes, prefix); err != nil {
 		t.Fatal(err)
 	}
 	hashes := make([]string, 0, artifactCount)
@@ -362,30 +389,70 @@ FROM generate_series(1, $2::int) AS i`, tenantID, artifactCount, prefix); err !=
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
+	dvrHashes := make([]string, recordingNodes)
+	for i := range dvrHashes {
+		if err := admin.QueryRowContext(ctx, `SELECT md5($1 || '-dvr-' || $2::int)`, prefix, i).Scan(&dvrHashes[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	nodes := make([]string, 0, nodeCount)
 	for i := 0; i < nodeCount; i++ {
 		nodes = append(nodes, fmt.Sprintf("%s-node-%03d", prefix, i))
 	}
-	report := func(seq int64) []*ipcpb.StoredArtifact {
-		artifacts := make([]*ipcpb.StoredArtifact, 0, len(hashes))
+	var sm *state.StreamStateManager
+	// Recording nodes report their DVR with a size that grows on every report, as a recording directory does.
+	report := func(nodeIndex int, seq int64, dvrGrows bool) []*ipcpb.StoredArtifact {
+		artifacts := make([]*ipcpb.StoredArtifact, 0, len(hashes)+1)
 		for i, hash := range hashes {
 			artifacts = append(artifacts, &ipcpb.StoredArtifact{
 				ClipHash: hash, StreamName: fmt.Sprintf("stream-%d", i+1), FilePath: "/data/vod/" + hash + ".mp4",
-				SizeBytes: 1048576, Format: "mp4", AccessCount: uint64(seq), ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_VOD,
+				SizeBytes: 1048576, Format: "mp4", AccessCount: 3, ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_VOD,
 				IsComplete: true,
+			})
+		}
+		if nodeIndex < recordingNodes {
+			size := uint64(1 << 20)
+			if dvrGrows {
+				size = uint64(seq) << 20
+			}
+			artifacts = append(artifacts, &ipcpb.StoredArtifact{
+				ClipHash: dvrHashes[nodeIndex], StreamName: fmt.Sprintf("live-%d", nodeIndex),
+				FilePath: "/data/dvr/" + dvrHashes[nodeIndex], SizeBytes: size, ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_DVR,
 			})
 		}
 		return artifacts
 	}
+	reportAll := func(seq int64, dvrGrows bool) {
+		var reporters sync.WaitGroup
+		for i, nodeID := range nodes {
+			reporters.Add(1)
+			go func(i int, nodeID string) {
+				defer reporters.Done()
+				order := state.ArtifactReportOrder{Fence: connectionFence, Seq: seq, ReportedAtMs: time.Now().UnixMilli()}
+				if err := sm.SetNodeArtifacts(nodeID, report(i, seq, dvrGrows), order); err != nil {
+					t.Errorf("node %s report seq %d not accepted: %v", nodeID, seq, err)
+				}
+			}(i, nodeID)
+		}
+		reporters.Wait()
+	}
 
-	sm := state.NewStreamStateManager()
+	sm = state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 
-	var foregroundInFlight, maxBackground atomic.Int64
+	var foregroundInFlight, maxForegroundBorrowed, maxInventory atomic.Int64
 	var foregroundMu sync.Mutex
 	var foregroundFailed, foregroundTotal int
 	var slowest time.Duration
 	var firstErr error
+	raise := func(v *atomic.Int64, n int64) {
+		for {
+			current := v.Load()
+			if n <= current || v.CompareAndSwap(current, n) {
+				return
+			}
+		}
+	}
 	stop := make(chan struct{})
 	var loops sync.WaitGroup
 	loops.Add(2)
@@ -398,13 +465,8 @@ FROM generate_series(1, $2::int) AS i`, tenantID, artifactCount, prefix); err !=
 			case <-stop:
 				return
 			case <-ticker.C:
-				background := int64(pool.Stats().InUse) - foregroundInFlight.Load()
-				for {
-					current := maxBackground.Load()
-					if background <= current || maxBackground.CompareAndSwap(current, background) {
-						break
-					}
-				}
+				raise(&maxInventory, int64(inventoryPool.Stats().InUse))
+				raise(&maxForegroundBorrowed, int64(foregroundPool.Stats().InUse)-foregroundInFlight.Load())
 			}
 		}
 	}()
@@ -419,7 +481,7 @@ FROM generate_series(1, $2::int) AS i`, tenantID, artifactCount, prefix); err !=
 			readCtx, cancel := context.WithTimeout(ctx, mist.PublisherResponseTimeout)
 			foregroundInFlight.Add(1)
 			started := time.Now()
-			_, readErr := foghorndb.New(pool).GetPublisherAuthorityPreflight(readCtx, foghorndb.GetPublisherAuthorityPreflightParams{
+			_, readErr := foghorndb.New(foregroundPool).GetPublisherAuthorityPreflight(readCtx, foghorndb.GetPublisherAuthorityPreflightParams{
 				CredentialDigest: []byte(uuid.NewString()), NodeID: nodes[0], TriggerUuid: uuid.NewString(),
 			})
 			elapsed := time.Since(started)
@@ -444,43 +506,65 @@ FROM generate_series(1, $2::int) AS i`, tenantID, artifactCount, prefix); err !=
 		}
 	}()
 
+	wantCopies := int64(nodeCount*artifactCount + recordingNodes)
 	started := time.Now()
 	var present int64
-	for seq := int64(1); ; seq++ {
-		var reporters sync.WaitGroup
-		for _, nodeID := range nodes {
-			reporters.Add(1)
-			go func(nodeID string) {
-				defer reporters.Done()
-				order := state.ArtifactReportOrder{Fence: connectionFence, Seq: seq, ReportedAtMs: time.Now().UnixMilli()}
-				if err := sm.SetNodeArtifacts(nodeID, report(seq), order); err != nil {
-					t.Errorf("node %s report seq %d not accepted: %v", nodeID, seq, err)
-				}
-			}(nodeID)
-		}
-		reporters.Wait()
+	seq := int64(0)
+	for {
+		seq++
+		reportAll(seq, false)
 		if err := admin.QueryRowContext(ctx, `
 SELECT count(*) FROM foghorn.artifact_nodes WHERE node_id LIKE $1 || '-node-%' AND NOT COALESCE(is_orphaned, false)`,
 			prefix).Scan(&present); err != nil {
 			t.Fatal(err)
 		}
-		if seq >= rounds && present == nodeCount*artifactCount {
+		if seq >= rounds && present == wantCopies {
 			break
 		}
 		if time.Since(started) > convergeWithin {
-			t.Errorf("fleet inventory did not converge within %s: %d of %d copies present", convergeWithin, present, nodeCount*artifactCount)
-			break
+			t.Fatalf("fleet inventory did not converge within %s: %d of %d copies present", convergeWithin, present, wantCopies)
 		}
 		time.Sleep(roundInterval)
 	}
-	t.Logf("%d nodes x %d shared artifacts converged in %s; max background connections %d",
-		nodeCount, artifactCount, time.Since(started).Round(time.Millisecond), maxBackground.Load())
+	t.Logf("%d nodes x %d shared artifacts converged in %s", nodeCount, artifactCount, time.Since(started).Round(time.Millisecond))
+	writesMu.Lock()
+	fullAtConvergence := writes[state.InventoryWriteFull+"/"+state.InventoryResultOK]
+	writesMu.Unlock()
+
+	// Steady state: the nodes keep reporting the same inventory while the recordings grow.
+	var worstAge float64
+	var growthRounds int
+	for steadyEnd := time.Now().Add(steadyFor); time.Now().Before(steadyEnd); {
+		seq++
+		growthRounds++
+		reportAll(seq, true)
+		var age sql.NullFloat64
+		if err := admin.QueryRowContext(ctx, `
+SELECT EXTRACT(EPOCH FROM NOW() - MIN(last_seen_at))::float8 FROM foghorn.artifact_nodes
+WHERE node_id LIKE $1 || '-node-%' AND NOT COALESCE(is_orphaned, false)`, prefix).Scan(&age); err != nil {
+			t.Fatal(err)
+		}
+		if age.Valid && age.Float64 > worstAge {
+			worstAge = age.Float64
+		}
+		time.Sleep(steadyInterval)
+	}
 	close(stop)
 	loops.Wait()
 
-	if got := maxBackground.Load(); got > backgroundConnsMax {
-		t.Errorf("background artifact inventory work held %d of %d pool connections with %d reporting nodes (want <= %d)",
-			got, cfg.MaxOpenConns, nodeCount, backgroundConnsMax)
+	writesMu.Lock()
+	fullWrites := writes[state.InventoryWriteFull+"/"+state.InventoryResultOK]
+	diffWrites := writes[state.InventoryWriteDiff+"/"+state.InventoryResultOK]
+	refreshes := writes[state.InventoryWriteRefresh+"/"+state.InventoryResultOK]
+	writesMu.Unlock()
+	t.Logf("steady state: worst presence age %.1fs, full writes %d (%d at convergence), diff writes %d, refreshes %d; max inventory connections %d, foreground connections borrowed %d",
+		worstAge, fullWrites, fullAtConvergence, diffWrites, refreshes, maxInventory.Load(), maxForegroundBorrowed.Load())
+
+	if got := maxInventory.Load(); got > int64(inventoryCfg.MaxOpenConns) {
+		t.Errorf("inventory persistence held %d connections, want <= the inventory pool's %d", got, inventoryCfg.MaxOpenConns)
+	}
+	if got := maxForegroundBorrowed.Load(); got > 0 {
+		t.Errorf("inventory persistence borrowed %d foreground connections, want 0", got)
 	}
 	if foregroundTotal == 0 {
 		t.Error("no publisher preflight read ran during the fleet reports")
@@ -489,8 +573,117 @@ SELECT count(*) FROM foghorn.artifact_nodes WHERE node_id LIKE $1 || '-node-%' A
 		t.Errorf("publisher authority preflight during fleet reports: %d of %d reads failed within %s, slowest %s, first error: %v",
 			foregroundFailed, foregroundTotal, mist.PublisherResponseTimeout, slowest.Round(time.Millisecond), firstErr)
 	}
+	if worstAge >= maxPresenceAge.Seconds() {
+		t.Errorf("a reporting node's copy went %.1fs without a presence refresh (want < %s)", worstAge, maxPresenceAge)
+	}
+	if fullWrites != fullAtConvergence {
+		t.Errorf("steady reporting with growing recordings ran %d more full writes, want 0 (changes are written as diffs)", fullWrites-fullAtConvergence)
+	}
+	if diffWrites < recordingNodes {
+		t.Errorf("growing recordings produced %d diff writes over %d rounds, want at least %d", diffWrites, growthRounds, recordingNodes)
+	}
+	if refreshes == 0 {
+		t.Error("no presence refresh ran during the steady state")
+	}
+	var staleRecordings int
+	if err := admin.QueryRowContext(ctx, `
+SELECT count(*) FROM foghorn.artifacts WHERE artifact_hash = ANY($1) AND updated_at < NOW() - INTERVAL '90 seconds'`,
+		pqStringArray(dvrHashes)).Scan(&staleRecordings); err != nil {
+		t.Fatal(err)
+	}
+	if staleRecordings > 0 {
+		t.Errorf("%d reported in-progress recordings kept an updated_at older than 90 s; recovery sweeps would treat them as abandoned", staleRecordings)
+	}
 
 	sm.Shutdown()
-	SetDB(previous)
-	_ = pool.Close()
+	SetDB(previousDB)
+	SetBackgroundDB(previousBG)
+	SetInventoryDB(previousInv)
+	_ = foregroundPool.Close()
+	_ = backgroundPool.Close()
+	_ = inventoryPool.Close()
+}
+
+// TestReportParentLockFencesNodeCopyDeletion_RealYugabyte proves the lock modes behind the report path on the real
+// engine: a report's FOR KEY SHARE on an artifact does not block another node's report on the same artifact, and
+// a node-copy deletion, which takes FOR UPDATE, waits for the report to commit instead of racing its insert.
+func TestReportParentLockFencesNodeCopyDeletion_RealYugabyte(t *testing.T) {
+	admin, dsn, ok := dockerpg.OpenSharedYugabyteBaselineWithDSN(t, "artifact_report_lock", "foghorn")
+	if !ok {
+		t.Fatal("requires shared Yugabyte fixture")
+	}
+	ctx := context.Background()
+	cfg := database.DefaultConfig()
+	cfg.ServiceName = "foghorn"
+	cfg.URL = dsn
+	pool, err := database.Connect(cfg, logging.NewLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := db
+	SetDB(pool)
+	t.Cleanup(func() { SetDB(previous); _ = pool.Close() })
+
+	hash := "lock-" + uuid.NewString()[:8]
+	nodeID := "lock-node-" + uuid.NewString()[:8]
+	if _, err := admin.ExecContext(ctx, `
+INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status) VALUES ($1, 'vod', '33333333-3333-3333-3333-333333333333', 'ready')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.ExecContext(ctx, `
+INSERT INTO foghorn.artifact_nodes (artifact_hash, node_id, file_path, size_bytes, is_complete, is_orphaned, role, inventory_reported_at_ms)
+VALUES ($1, $2, '/data/vod/x.mp4', 1, true, false, 'cache', 1)`, hash, nodeID); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := foghorndb.New(report).LockArtifactPlacementParentForReport(ctx, hash); err != nil {
+		_ = report.Rollback()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = report.Rollback() })
+
+	other, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCtx, cancelOther := context.WithTimeout(ctx, 2*time.Second)
+	_, otherErr := foghorndb.New(other).LockArtifactPlacementParentForReport(otherCtx, hash)
+	cancelOther()
+	_ = other.Rollback()
+	if otherErr != nil {
+		t.Fatalf("a second report's KEY SHARE on the same artifact waited or failed: %v", otherErr)
+	}
+
+	deleted := make(chan error, 1)
+	go func() {
+		_, derr := NewArtifactRepository().DeleteNodeArtifact(ctx, hash, nodeID, time.Now().UnixMilli())
+		deleted <- derr
+	}()
+	select {
+	case derr := <-deleted:
+		t.Fatalf("node-copy deletion finished while a report held the artifact's KEY SHARE lock (err=%v); it must wait", derr)
+	case <-time.After(1500 * time.Millisecond):
+	}
+	if err := report.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case derr := <-deleted:
+		if derr != nil {
+			t.Fatalf("deletion after the report committed: %v", derr)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("deletion did not finish within 20s of the report committing")
+	}
+	var remaining int
+	if err := admin.QueryRowContext(ctx, `SELECT count(*) FROM foghorn.artifact_nodes WHERE artifact_hash = $1 AND node_id = $2`, hash, nodeID).Scan(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 0 {
+		t.Fatalf("copy still present after the deletion committed")
+	}
 }

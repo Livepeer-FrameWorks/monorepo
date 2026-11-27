@@ -136,6 +136,15 @@ ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence
 WHERE (w.connection_fence, w.seq) < (EXCLUDED.connection_fence, EXCLUDED.seq)
 RETURNING connection_fence;
 
+-- name: AdvanceNodeArtifactReportWatermarkForRefresh :one
+-- A presence refresh re-asserts the latest written snapshot, so it may carry the
+-- stored (fence, seq) itself; only an older pair is stale.
+INSERT INTO foghorn.node_artifact_report_watermark AS w (node_id, connection_fence, seq)
+VALUES ($1, $2, $3)
+ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence, seq = EXCLUDED.seq
+WHERE (w.connection_fence, w.seq) <= (EXCLUDED.connection_fence, EXCLUDED.seq)
+RETURNING connection_fence;
+
 -- name: AllocateNodeControlFence :one
 INSERT INTO foghorn.node_control_fence_counter (node_id, value)
 VALUES (sqlc.arg(node_id), 4503599627370497)
@@ -171,9 +180,31 @@ SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = $1 FOR KEY SHA
 
 -- name: RaiseArtifactReportStats :exec
 -- Raises report-carried access statistics in one statement, touching only
--- rows whose values grow. It runs outside the placement transaction and does
--- not bump updated_at: the deleted-artifact re-drive and recovery sweeps age
--- rows by updated_at.
+-- rows whose values grow, and locks them in artifact_hash order so two nodes
+-- raising the same artifacts cannot deadlock. It runs outside the placement
+-- transaction and does not bump updated_at.
+WITH r AS (
+    SELECT unnest(sqlc.arg(artifact_hashes)::text[]) AS artifact_hash,
+           unnest(sqlc.arg(stream_internal_names)::text[]) AS stream_internal_name,
+           unnest(sqlc.arg(access_counts)::bigint[]) AS access_count,
+           unnest(sqlc.arg(last_accessed)::bigint[]) AS last_accessed
+), grow AS (
+    SELECT cur.artifact_hash
+    FROM foghorn.artifacts AS cur
+    JOIN r ON r.artifact_hash = cur.artifact_hash
+    WHERE cur.status <> 'deleted'
+      AND (
+        cur.stream_internal_name IS NULL
+        OR COALESCE(cur.access_count, 0) < r.access_count
+        OR (r.last_accessed > 0 AND (cur.last_accessed_at IS NULL OR cur.last_accessed_at < to_timestamp(r.last_accessed)))
+      )
+), locked AS (
+    SELECT l.artifact_hash
+    FROM foghorn.artifacts AS l
+    WHERE l.artifact_hash IN (SELECT grow.artifact_hash FROM grow)
+    ORDER BY l.artifact_hash
+    FOR NO KEY UPDATE
+)
 UPDATE foghorn.artifacts AS a SET
     stream_internal_name = COALESCE(a.stream_internal_name, r.stream_internal_name),
     access_count = GREATEST(COALESCE(a.access_count, 0), r.access_count),
@@ -182,17 +213,39 @@ UPDATE foghorn.artifacts AS a SET
         WHEN a.last_accessed_at IS NULL THEN to_timestamp(r.last_accessed)
         ELSE GREATEST(a.last_accessed_at, to_timestamp(r.last_accessed))
     END
-FROM (SELECT unnest(sqlc.arg(artifact_hashes)::text[]) AS artifact_hash,
-             unnest(sqlc.arg(stream_internal_names)::text[]) AS stream_internal_name,
-             unnest(sqlc.arg(access_counts)::bigint[]) AS access_count,
-             unnest(sqlc.arg(last_accessed)::bigint[]) AS last_accessed) AS r
-WHERE a.artifact_hash = r.artifact_hash
-  AND a.status <> 'deleted'
-  AND (
-    a.stream_internal_name IS NULL
-    OR COALESCE(a.access_count, 0) < r.access_count
-    OR (r.last_accessed > 0 AND (a.last_accessed_at IS NULL OR a.last_accessed_at < to_timestamp(r.last_accessed)))
-  );
+FROM r, locked
+WHERE a.artifact_hash = locked.artifact_hash
+  AND r.artifact_hash = locked.artifact_hash
+  AND a.status <> 'deleted';
+
+-- name: TouchReportedInProgressArtifacts :exec
+-- A node still reporting an artifact that is not yet ready keeps its
+-- updated_at fresh, as the DVR start, DVR finalization and VOD completion
+-- recovery sweeps expect; ready and deleted artifacts are never touched.
+-- Rows are locked in artifact_hash order so concurrent nodes cannot deadlock.
+WITH locked AS (
+    SELECT l.artifact_hash
+    FROM foghorn.artifacts AS l
+    WHERE l.artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
+      AND l.status NOT IN ('ready', 'deleted')
+    ORDER BY l.artifact_hash
+    FOR NO KEY UPDATE
+)
+UPDATE foghorn.artifacts AS a SET updated_at = NOW()
+FROM locked
+WHERE a.artifact_hash = locked.artifact_hash;
+
+-- name: ListArtifactsNeedingDtshSync :many
+-- The batched form of ClipNeedsDtshSync and VODNeedsDtshSync for one node's
+-- reported .dtsh-bearing artifacts.
+SELECT artifact_hash, artifact_type::text AS artifact_type
+FROM foghorn.artifacts
+WHERE artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
+  AND artifact_type IN ('clip', 'vod')
+  AND status = 'ready'
+  AND sync_status = 'synced'
+  AND COALESCE(sync_object_key, '') <> ''
+  AND COALESCE(dtsh_synced, false) = false;
 
 -- name: RefreshReportedArtifactNodePresence :execrows
 -- Refreshes presence for copies an unchanged inventory snapshot still

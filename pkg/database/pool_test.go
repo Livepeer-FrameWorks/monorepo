@@ -123,14 +123,14 @@ func TestConnectionLifetimeSpreadsRetirementWithinTheLastQuarter(t *testing.T) {
 
 func TestBulkheadConfigsSplitDefaultBudget(t *testing.T) {
 	base := DefaultConfig()
-	foreground, background := BulkheadConfigs()
-	if got := foreground.MaxOpenConns + background.MaxOpenConns; got != base.MaxOpenConns {
-		t.Fatalf("foreground+background MaxOpenConns = %d, want DefaultConfig's %d", got, base.MaxOpenConns)
+	foreground, background, inventory := BulkheadConfigs()
+	if got := foreground.MaxOpenConns + background.MaxOpenConns + inventory.MaxOpenConns; got != base.MaxOpenConns {
+		t.Fatalf("foreground+background+inventory MaxOpenConns = %d, want DefaultConfig's %d", got, base.MaxOpenConns)
 	}
-	if foreground.MaxOpenConns != 17 || background.MaxOpenConns != 8 {
-		t.Fatalf("split = %d/%d, want 17/8", foreground.MaxOpenConns, background.MaxOpenConns)
+	if foreground.MaxOpenConns != 15 || background.MaxOpenConns != 7 || inventory.MaxOpenConns != 3 {
+		t.Fatalf("split = %d/%d/%d, want 15/7/3", foreground.MaxOpenConns, background.MaxOpenConns, inventory.MaxOpenConns)
 	}
-	for name, cfg := range map[string]Config{"foreground": foreground, "background": background} {
+	for name, cfg := range map[string]Config{"foreground": foreground, "background": background, "inventory": inventory} {
 		if cfg.MaxIdleConns != cfg.MaxOpenConns {
 			t.Fatalf("%s MaxIdleConns = %d, want MaxOpenConns %d so the pool stays warm", name, cfg.MaxIdleConns, cfg.MaxOpenConns)
 		}
@@ -143,7 +143,7 @@ func TestBulkheadConfigsSplitDefaultBudget(t *testing.T) {
 // Background work that holds every background connection must not make a
 // foreground caller wait for one.
 func TestBulkheadBackgroundSaturationLeavesForegroundAvailable(t *testing.T) {
-	foregroundCfg, backgroundCfg := BulkheadConfigs()
+	foregroundCfg, backgroundCfg, _ := BulkheadConfigs()
 	open := func(cfg Config) *sql.DB {
 		db := sql.OpenDB(burstConnector{driver: &burstDriver{}})
 		t.Cleanup(func() { _ = db.Close() })

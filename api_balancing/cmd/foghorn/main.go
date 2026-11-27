@@ -350,17 +350,20 @@ func main() {
 
 	// Connect to database. db serves request paths (publisher admission,
 	// playback routing, node control, federation); bgDB serves periodic jobs,
-	// outbox drains, and recovery loops, so background work that holds all of
-	// its connections cannot make a request path wait for one.
-	dbConfig, bgDBConfig := database.BulkheadConfigs()
-	dbConfig.ServiceName = "foghorn"
-	dbConfig.URL = cfg.DatabaseURL
-	bgDBConfig.ServiceName = "foghorn"
-	bgDBConfig.URL = cfg.DatabaseURL
+	// outbox drains, and recovery loops; inventoryDB serves node inventory
+	// persistence. Work that holds every connection of one pool cannot make
+	// another pool's callers wait.
+	dbConfig, bgDBConfig, inventoryDBConfig := database.BulkheadConfigs()
+	for _, poolCfg := range []*database.Config{&dbConfig, &bgDBConfig, &inventoryDBConfig} {
+		poolCfg.ServiceName = "foghorn"
+		poolCfg.URL = cfg.DatabaseURL
+	}
 	db := database.MustConnect(dbConfig, logger)
 	defer db.Close()
 	bgDB := database.MustConnect(bgDBConfig, logger)
 	defer bgDB.Close()
+	inventoryDB := database.MustConnect(inventoryDBConfig, logger)
+	defer inventoryDB.Close()
 	migrationCtx, stopMigrations := context.WithCancel(context.Background())
 	defer stopMigrations()
 	go foghornmigrations.RunBackground(migrationCtx, bgDB, logger)
@@ -368,6 +371,8 @@ func main() {
 	defer control.SetDB(nil)
 	control.SetBackgroundDB(bgDB)
 	defer control.SetBackgroundDB(nil)
+	control.SetInventoryDB(inventoryDB)
+	defer control.SetInventoryDB(nil)
 
 	// Create load balancer instance
 	lb := balancer.NewLoadBalancer(logger)
@@ -428,6 +433,8 @@ func main() {
 
 	// Add health checks
 	healthChecker.AddCheck("database", monitoring.DatabaseHealthCheck(db))
+	healthChecker.AddCheck("database_background", monitoring.DatabaseHealthCheck(bgDB))
+	healthChecker.AddCheck("database_inventory", monitoring.DatabaseHealthCheck(inventoryDB))
 	if redisClient != nil {
 		healthChecker.AddCheck("redis", redisHealthCheck(redisClient))
 	}
@@ -606,18 +613,30 @@ func main() {
 			rehydrateDur.WithLabelValues(labels["entity"]).Observe(seconds)
 		},
 	)
-	inventoryWrites := metricsCollector.NewCounter("node_inventory_writes_total", "Durable node inventory writes by outcome", []string{"outcome"})
-	inventoryWriteDur := metricsCollector.NewHistogram("node_inventory_write_duration_seconds", "Durable node inventory write duration", []string{"outcome"}, nil)
+	inventorySnapshots := metricsCollector.NewCounter("node_inventory_snapshots_total", "Accepted node inventory snapshots by outcome", []string{"outcome"})
+	inventoryWrites := metricsCollector.NewCounter("node_inventory_writes_total", "Durable node inventory writes by kind and result", []string{"kind", "result"})
+	inventoryWriteDur := metricsCollector.NewHistogram("node_inventory_write_duration_seconds", "Durable node inventory write duration", []string{"kind"},
+		[]float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 45})
 	inventoryPending := metricsCollector.NewGauge("node_inventory_pending_nodes", "Nodes with an inventory snapshot waiting for a durable write", nil)
-	state.SetInventoryWriterMetricsHooks(
-		func(outcome string, seconds float64) {
-			inventoryWrites.WithLabelValues(outcome).Inc()
-			if seconds > 0 {
-				inventoryWriteDur.WithLabelValues(outcome).Observe(seconds)
-			}
+	inventoryPresenceAge := metricsCollector.NewGauge("node_inventory_presence_age_seconds", "Age of the oldest presence refresh among still-reporting nodes", nil)
+	for _, outcome := range []string{state.InventorySnapshotUnchanged, state.InventorySnapshotQueued, state.InventorySnapshotCoalesced} {
+		inventorySnapshots.WithLabelValues(outcome).Add(0)
+	}
+	for _, kind := range []string{state.InventoryWriteFull, state.InventoryWriteDiff, state.InventoryWriteRefresh} {
+		for _, result := range []string{state.InventoryResultOK, state.InventoryResultStale, state.InventoryResultFailed} {
+			inventoryWrites.WithLabelValues(kind, result).Add(0)
+		}
+	}
+	inventoryWrites.WithLabelValues(state.InventoryWriteRefresh, state.InventoryResultMismatch).Add(0)
+	state.SetInventoryWriterMetrics(state.InventoryWriterMetrics{
+		Snapshot: func(outcome string) { inventorySnapshots.WithLabelValues(outcome).Inc() },
+		Write: func(kind, result string, seconds float64) {
+			inventoryWrites.WithLabelValues(kind, result).Inc()
+			inventoryWriteDur.WithLabelValues(kind).Observe(seconds)
 		},
-		func(pending int) { inventoryPending.WithLabelValues().Set(float64(pending)) },
-	)
+		Pending:        func(nodes int) { inventoryPending.WithLabelValues().Set(float64(nodes)) },
+		OldestPresence: func(seconds float64) { inventoryPresenceAge.WithLabelValues().Set(seconds) },
+	})
 
 	// Cache metrics and factory
 	cacheHits := metricsCollector.NewCounter("cache_hits_total", "Cache hits", []string{"cache"})
@@ -637,6 +656,7 @@ func main() {
 	metricsCollector.RegisterDBStats(
 		monitoring.DBPool{Name: monitoring.DBPoolForeground, DB: db},
 		monitoring.DBPool{Name: monitoring.DBPoolBackground, DB: bgDB},
+		monitoring.DBPool{Name: monitoring.DBPoolInventory, DB: inventoryDB},
 	)
 
 	// --- Initialize Clients (Lifted from Handlers) ---
@@ -2465,7 +2485,8 @@ func main() {
 
 	// Initialize VOD processing pipeline. Completed/failed results are handled atomically in
 	// control.processProcessingJobResult — there is no duplicate result callback.
-	foghorngrpc.InitVodPipeline(bgDB, logger, decklogClient)
+	// CompleteVodUpload starts the pipeline on a user request, so it runs on the request pool.
+	foghorngrpc.InitVodPipeline(db, logger, decklogClient)
 	control.SetProcessConfigCacheUpdater(triggerProcessor.CacheProcessConfig)
 	// Exhaustion (max retries) marks the artifact failed + emits lifecycle directly in the
 	// dispatcher's recoverStale (failVODArtifact / failClipArtifact) — no separate callback that
