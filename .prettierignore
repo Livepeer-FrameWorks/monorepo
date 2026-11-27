@@ -31,6 +31,11 @@ pkg/graphql/public/generated/
 pkg/graphql/public/catalog.json
 sdk_conformance/operations.json
 website_docs/src/content/docs/builders/api-schema/
+# Public SDK operations keep each variable of an operation with genqlient for: directives on its own
+# line, which scripts/sdkcontract checks; Prettier would join them onto the operation line.
+pkg/graphql/public/queries/
+pkg/graphql/public/mutations/
+pkg/graphql/public/subscriptions/
 
 # Package manager
 pnpm-lock.yaml
