@@ -415,7 +415,7 @@ loop:
 	// The validated RECORDING_END's tracks are authoritative (present=true), and
 	// its measured muxed duration is the catalog duration.
 	h.sendCompletedResult(send, req.GetJobId(), outputs, outputPath, outputSizeBytes, recordingEnd.MediaDurationMs, recordingEnd.FullTracks, true)
-	log.Info("Chapter finalize result sent, artifact registered with Foghorn")
+	log.Info("Chapter finalize result ready; it is published after cleanup")
 
 	// Proactive DTSH generation, mirrored from the VOD processing path
 	// (api_sidecar/internal/handlers/processing.go). Boot vod+<hash> in

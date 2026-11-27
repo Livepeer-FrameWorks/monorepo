@@ -837,6 +837,40 @@ dtsh_generation_signals() {
   log_json "$1" "select(.msg == \"relay returning dtsh generation signal\" and .asset_hash == \"$2\") | .reason" "$3" | wc -l | tr -d ' '
 }
 
+# processing_commit_lags <since> <artifact hash>: "<job id> <seconds>" for each
+# processing job of the artifact an edge finished, from Helmsman's "Processing
+# completed" to the first Foghorn replica's "Processing job completed" for the
+# job, or "<job id> -" when no replica committed it. Both ends use the
+# services' whole-second .time, which journald targets carry as well.
+processing_commit_lags() {
+  local since=$1 hash=$2 edges=("$STACK_EDGE_A_SERVICE") finished committed
+  [ -n "${STACK_EDGE_B_SERVICE:-}" ] && edges+=("$STACK_EDGE_B_SERVICE")
+  finished=$(log_json "$since" "select(.msg == \"Processing completed\" and .artifact_hash == \"$hash\") |
+    {side: \"edge\", job: .job_id, at: .time}" "${edges[@]}") || return 1
+  [ -n "$finished" ] || return 0
+  committed=$(log_json "$since" 'select(.msg == "Processing job completed") | {side: "foghorn", job: .job_id, at: .time}' \
+    "${FOGHORN_SERVICES[@]}") || return 1
+  printf '%s\n%s\n' "$finished" "$committed" | processing_commit_lag_rows
+}
+# processing_commit_lag_rows: stdin the edge and Foghorn rows of
+# processing_commit_lags; stdout its "<job id> <seconds|->" lines.
+processing_commit_lag_rows() {
+  jq -rs 'def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
+    (map(select(.side == "foghorn")) | group_by(.job) | map({key: .[0].job, value: (map(.at | epoch) | min)}) | from_entries) as $commit |
+    map(select(.side == "edge"))[] | "\(.job) \(if $commit[.job] == null then "-" else $commit[.job] - (.at | epoch) end)"'
+}
+# processing_commits_within <seconds> <processing_commit_lags output>: at least
+# one job, and Foghorn committed every one within <seconds> of the edge
+# finishing it.
+processing_commits_within() {
+  local max=$1 rows=$2 job lag
+  [ -n "$rows" ] || return 1
+  while read -r job lag; do
+    [ -n "$job" ] || continue
+    [[ "$lag" =~ ^-?[0-9]+$ ]] && [ "$lag" -le "$max" ] || return 1
+  done <<<"$rows"
+}
+
 # ---- tracks -----------------------------------------------------------------
 
 # stream_origin_node <stream uuid>: the node of the stream's open ingest session,

@@ -9,7 +9,9 @@
 # Catches: N8 (only the PeerManager leader knew peer channels: non-leaders
 # refused every cross-cell origin with "not authorized"), cross-cell VOD relay,
 # rc8 (the index reached storage on the node's next artifact report, up to a
-# minute after the media, and a cold read in that window rebuilt it).
+# minute after the media, and a cold read in that window rebuilt it), a
+# processing result Helmsman held about 17 s, until Mist dropped the stopped
+# processing stream's session statistics.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg jq curl python3 || finish
@@ -41,6 +43,11 @@ ready_synced() {
   synced_with_index "$db" "$VHASH"
 }
 eventually 300 "VOD ready and synced with its .dtsh index in its origin cell" ready_synced
+# The edge publishes the result once its processing stream stopped; Mist lists
+# a stopped stream for about 17 s more while its session statistics expire.
+lags=$(processing_commit_lags "$LOG_SINCE" "$VHASH")
+check "Foghorn committed the edge's processing result within 8 s (job seconds: ${lags:-none})" \
+  processing_commits_within 8 "$lags"
 
 origin_a=$(pg "$FOGHORN_A_DB" "SELECT 1 FROM foghorn.artifacts WHERE artifact_hash='$VHASH' AND COALESCE(origin_cluster_id,'') IN ('', '${FOGHORN_A_CLUSTER:-}')")
 echo "    origin in cell A: ${origin_a:-no}"

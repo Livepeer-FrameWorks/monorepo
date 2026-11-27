@@ -339,7 +339,7 @@ loop:
 	log.WithFields(speedFields).Info("Clip processing completed")
 	// recordingEnd is guaranteed set on this path, so tracks are authoritative (present=true).
 	h.sendCompletedResult(send, req.GetJobId(), streamOutputs, outputPath, outputSizeBytes, recordingEnd.MediaDurationMs, recordingEnd.FullTracks, true)
-	log.Info("Clip processing result sent, artifact registered with Foghorn")
+	log.Info("Clip processing result ready; it is published after cleanup")
 
 	// Trigger storage check so the .mkv + .dtsh freeze to S3 promptly.
 	TriggerStorageCheck()

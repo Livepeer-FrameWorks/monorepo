@@ -547,7 +547,12 @@ that will run on the edge: Livepeer request buffers, local audio, thumbnails
 and any local video encoders. A Livepeer job reserves its local fallback only
 when that fallback is needed, before publishing or starting it. The reservation
 is persisted with the job's process override, survives a Helmsman restart and
-is released only after the processing stream stops.
+is released only after the processing stream stops. The job's terminal result is
+published to Foghorn after that release. A stream has stopped when `active_streams`
+no longer lists it, or lists it `Offline` with no input or pull PID: Mist keeps a
+stopped stream listed for about 17 s while its session statistics expire, and
+MistUtilNuke holds the state at "shutting down" until it has killed the stream's
+processes.
 
 The planner assigns explicit decoder and encoder thread counts within the
 node's memory budget. It retains the encoder preset's lookahead wherever it

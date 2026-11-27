@@ -75,6 +75,9 @@ if [ -n "$VID" ]; then
   if eventually 300 "Livepeer VOD reaches READY" ready_or_failed "$VID"; then
     P=$(job_processes "$VHASH")
     check "processing used Livepeer (no local fallback)" json_has "$P" 'map(.process) | index("Livepeer") != null'
+    lags=$(processing_commit_lags "$LOG_SINCE" "$VHASH")
+    check "Foghorn committed the edge's Livepeer processing result within 8 s (job seconds: ${lags:-none})" \
+      processing_commits_within 8 "$lags"
     every_replica "Livepeer VOD plays" "$VPB" media_at
     # An uploaded VOD has no stream: its viewers are recorded under its
     # artifact, which is what live analytics and prepaid holds read.

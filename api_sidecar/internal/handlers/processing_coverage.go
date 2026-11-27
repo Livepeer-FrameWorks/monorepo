@@ -126,8 +126,37 @@ func processingStreamPresence(resp map[string]interface{}, streamName string) (k
 	if !known {
 		return false, false
 	}
-	_, active = streams[streamName]
-	return true, active
+	entry, listed := streams[streamName]
+	if !listed {
+		return true, false
+	}
+	data, isObject := entry.(map[string]interface{})
+	return true, !isObject || !processingStreamEntryStopped(data)
+}
+
+// processingStreamEntryStopped reports a listed stream whose generation has
+// ended. Mist lists a stream in active_streams until its sessions' statistics
+// expire, about 17 s after its processes exit. MistUtilNuke holds the state
+// page at "shutting down" until it has killed the stream's inputs and users,
+// and an input removes its state and PID pages when it exits, so an "Offline"
+// state with no input or pull PID page means no process of the stream runs.
+func processingStreamEntryStopped(data map[string]interface{}) bool {
+	status, ok := streamAPIStatus(data["status"])
+	if !ok || (status != 0 && status != 6) {
+		return false
+	}
+	pids, listed := data["pid"]
+	if !listed {
+		return false
+	}
+	switch typed := pids.(type) {
+	case nil:
+		return true
+	case []interface{}:
+		return len(typed) == 0
+	default:
+		return false
+	}
 }
 
 // waitProcessingStreamStopped polls Mist until the stream is no longer active

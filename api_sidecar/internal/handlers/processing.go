@@ -1060,7 +1060,13 @@ func NewProcessingJobHandler(logger logging.Logger, mistServerURL, storagePath, 
 // starts a push to local disk as MKV, validates RECORDING_END, reports result.
 func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func(*ipcpb.ControlMessage)) {
 	send, flushTerminal := deferProcessingTerminalResult(send)
-	defer flushTerminal()
+	defer func() {
+		if status := flushTerminal(); status != "" {
+			h.logger.WithFields(logging.Fields{
+				"job_id": req.GetJobId(), "artifact_hash": req.GetArtifactHash(), "status": status,
+			}).Info("Processing job result published to Foghorn")
+		}
+	}()
 
 	if send != nil && req.GetTenantId() != "" {
 		forward := send
@@ -1726,7 +1732,7 @@ loop:
 		vodDurationMs = recordingEnd.MediaDurationMs // real output duration → catalog duration
 	}
 	h.sendCompletedResult(send, req.GetJobId(), outputs, outputPath, outputSizeBytes, vodDurationMs, vodTracks, vodTracksPresent)
-	log.Info("Processing job result sent, artifact registered with Foghorn")
+	log.Info("Processing job result ready; it is published after cleanup")
 
 	// Trigger storage check so the .mkv + .dtsh freeze to S3 promptly
 	TriggerStorageCheck()

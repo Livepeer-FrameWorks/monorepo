@@ -771,6 +771,42 @@ scenarios_read_foghorn_replicas_from_the_target() {
 }
 expect 'scenarios read Foghorn logs from the target replica names' scenarios_read_foghorn_replicas_from_the_target
 
+# Staging 2026-11-27: the edge finished job 3ef1f80e at 16:42:43 and Foghorn
+# committed it at 16:43:01, after Mist dropped the stopped processing stream's
+# session statistics. Lines are the services' own JSON as journald carries it.
+processing_commit_fixture() { # processing_commit_fixture <foghorn commit time>
+  local commit=$1
+  logs_since() {
+    shift
+    case " $* " in
+    *" edge "*)
+      printf '%s\n' '{"artifact_hash":"20261127164234e49f5db1b95d9331","job_id":"3ef1f80e","level":"info","msg":"Processing completed","time":"2026-11-27T16:42:43Z"}' \
+        '{"artifact_hash":"other","job_id":"other-job","level":"info","msg":"Processing completed","time":"2026-11-27T16:42:40Z"}' \
+        'not json' ;;
+    *)
+      printf '%s\n' '{"job_id":"other-job","level":"info","msg":"Processing job completed","time":"2026-11-27T16:42:41Z"}'
+      if [ -n "$commit" ]; then
+        printf '{"job_id":"3ef1f80e","level":"info","msg":"Processing job completed","time":"%s"}\n' "$commit"
+      fi ;;
+    esac
+  }
+  STACK_EDGE_A_SERVICE=edge STACK_EDGE_B_SERVICE=edge-b FOGHORN_SERVICES=(foghorn foghorn-2)
+  processing_commit_lags 2026-11-27T16:40:00Z 20261127164234e49f5db1b95d9331
+}
+processing_commit_lag_is_measured() (
+  local rows
+  rows=$(processing_commit_fixture 2026-11-27T16:43:01Z)
+  [ "$rows" = "3ef1f80e 18" ] || { echo "    got: $rows"; return 1; }
+  ! processing_commits_within 8 "$rows" || { echo "    an 18 s commit passed the 8 s bound"; return 1; }
+  rows=$(processing_commit_fixture 2026-11-27T16:42:44Z)
+  processing_commits_within 8 "$rows" || { echo "    a 1 s commit failed the bound: $rows"; return 1; }
+  rows=$(processing_commit_fixture '')
+  [ "$rows" = "3ef1f80e -" ] || { echo "    uncommitted job: $rows"; return 1; }
+  ! processing_commits_within 8 "$rows" || { echo "    an uncommitted job passed"; return 1; }
+  ! processing_commits_within 8 '' || { echo "    no finished job passed"; return 1; }
+)
+expect 'Foghorn commit lag of an edge processing result is measured and bounded' processing_commit_lag_is_measured
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1

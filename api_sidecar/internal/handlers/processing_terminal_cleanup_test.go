@@ -54,8 +54,12 @@ func TestProcessingTerminalCleanupKeepsNonterminalReportsImmediate(t *testing.T)
 	}
 	h.sendResult(send, "job", "completed", "", nil, "", 0)
 	h.sendProgress(send, "job", 2, 2, 100)
-	flush()
-	flush()
+	if published := flush(); published != "completed" {
+		t.Fatalf("flush reported %q, want the published completed status", published)
+	}
+	if published := flush(); published != "" {
+		t.Fatalf("a second flush reported %q after publishing nothing", published)
+	}
 	if len(statuses) != 3 || statuses[2] != "completed" {
 		t.Fatalf("terminal result must flush exactly once, with no later progress: %v", statuses)
 	}
