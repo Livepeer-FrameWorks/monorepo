@@ -40,7 +40,11 @@ analytics_signatures='Unknown event type|Dropping analytics event|Dropping (malf
 # "placement authority is inconsistent": a Foghorn refused an ingest or viewer
 # resolution because the tenant and object authorities it holds disagree on the
 # placement revision, which a placement change in flight must never cause.
-signatures="core dumped|dumped core|SIGSEGV|SIGABRT|terminate called|^panic:|goroutine [0-9]+ \\[running\\]|SQLSTATE|exhausted retries|Could not map process-controlled|unrecoverable error|Address already in use|is not a remote cluster|placement authority is inconsistent|$analytics_signatures"
+# "No gateway can authorize this cell's transcode job": Foghorn sent a job to
+# local AV although Quartermaster answered. Every cell runs a Livepeer gateway,
+# so unless that gateway was down in the window (drop_designed_refusals),
+# discovery dropped a gateway that can authorize the job.
+signatures="core dumped|dumped core|SIGSEGV|SIGABRT|terminate called|^panic:|goroutine [0-9]+ \\[running\\]|SQLSTATE|exhausted retries|Could not map process-controlled|unrecoverable error|Address already in use|is not a remote cluster|placement authority is inconsistent|No gateway can authorize this cell's transcode job|$analytics_signatures"
 case "$scenario" in
   # Thumbs giving up on a processing feed's data ends its sprite early and pins the recording.
   03-* | 04-* | 05-* | 24-* | 29-* | 39-*) scenario_signatures='PROCESS_TRACKS_CHANGED|Failed to load page|header.*not declared|Failed to claim thumbnail attempt|Thumbnail upload denied|freeze failed|MistProcThumbs.*EOP: data wait timeout' ;;
@@ -88,7 +92,7 @@ stream_names_logged_by() { # stream_names_logged_by <service regex> <fixed text>
 drop_designed_refusals() { # stdin: log lines; drops each allowlisted refusal of the streams named below
   ENDED_SESSION_STREAMS="$ended_session_streams" NO_ORCHESTRATOR_STREAMS="$no_orchestrator_streams" \
     ROUTED_ROTATION_STREAMS="$routed_rotation_streams" REPLACED_CODEC_STREAMS="$replaced_codec_streams" \
-    REPLACED_REFUSED_STREAMS="$replaced_refused_streams" awk '
+    REPLACED_REFUSED_STREAMS="$replaced_refused_streams" GATEWAY_HEALTH_CHANGED="$gateway_health_changed" awk '
     BEGIN {
       n403 = split(ENVIRON["ENDED_SESSION_STREAMS"], s403, "\n")
       n503 = split(ENVIRON["NO_ORCHESTRATOR_STREAMS"], s503, "\n")
@@ -104,6 +108,8 @@ drop_designed_refusals() { # stdin: log lines; drops each allowlisted refusal of
       for (i = 1; i <= n; i++) if (list[i] != "" && index(line, list[i] "→") + index(line, list[i] " (") + index(line, "|" list[i] "|") > 0) return 1
       return 0
     }
+    /No gateway can authorize this cell.s transcode job/ &&
+      (/"discovery_unreachable":true/ || ENVIRON["GATEWAY_HEALTH_CHANGED"] != "") { next }
     /Livepeer upload fatal HTTP status 403 Forbidden/ && names($0, s403, n403) { next }
     /Livepeer upload fatal HTTP status 503 Service Unavailable/ && names($0, s503, n503) { next }
     $0 ~ rotation && names($0, srot, nrot) &&
@@ -172,6 +178,15 @@ replaced_codec_streams="$(
 replaced_refused_streams="$(stream_names_logged_by '^edge' 'Livepeer rejected segment' \
   '"stream":"[A-Za-z0-9_+.-]+"' \
   'PROCESS_REPLACE: replacing failed Livepeer transcode with local MistProcAV renditions' | cut -d'"' -f4)"
+
+# A local-AV fallback with no authorizing gateway is expected only while a gateway
+# was down: Quartermaster saw one turn unhealthy or recover in the window.
+gateway_health_changed="$(
+  {
+    stream_names_logged_by '^quartermaster' 'Service instance became unhealthy' '"instance_id":"[^"]+"' '"service":"livepeer-gateway'
+    stream_names_logged_by '^quartermaster' 'Service instance recovered' '"instance_id":"[^"]+"' '"service":"livepeer-gateway'
+    stream_names_logged_by '^quartermaster' 'Livepeer gateway healthy again on discovery probe' '"instance_id":"[^"]+"'
+  } | sort -u)"
 
 for svc in ${read_services[@]+"${read_services[@]}"}; do
   hits="$(drop_designed_refusals <"$work/$svc.hits")"

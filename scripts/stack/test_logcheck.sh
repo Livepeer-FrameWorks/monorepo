@@ -27,8 +27,8 @@ version) echo amd64; exit 0 ;;
 esac
 args=" $* "
 case "$args" in
-*" config --services "*) echo edge; echo foghorn; exit 0 ;;
-*" ps --services "*) echo edge; echo foghorn; exit 0 ;;
+*" config --services "*) echo edge; echo foghorn; echo quartermaster; exit 0 ;;
+*" ps --services "*) echo edge; echo foghorn; echo quartermaster; exit 0 ;;
 *" logs "*)
   step=$(($(cat "$FIXTURE_DIR/clock" 2>/dev/null || echo 0) + 1))
   echo "$step" >"$FIXTURE_DIR/clock"
@@ -163,6 +163,24 @@ inconsistent='{"level":"warning","msg":"Ingest front door: resolution failed","c
 expect "a resolution refused on an inconsistent placement pair fails the check" \
   fails "0 foghorn $inconsistent"
 
+# The staging line of the gateway auth-cell defect: Quartermaster answered, every
+# gateway was healthy, and discovery still left the cell without an authorizing gateway.
+no_gateway='{"discovery_unreachable":false,"job_cell_id":"staging-media-eu","msg":"No gateway can authorize this cell'"'"'s transcode job; falling back to local MistProcAV"}'
+gateway_down='{"instance_id":"stack-livepeer-gateway-a","level":"warning","msg":"Service instance became unhealthy","probe":"http://livepeer-proxy-a:80/healthz","service":"livepeer-gateway"}'
+gateway_back='{"instance_id":"stack-livepeer-gateway-a","level":"info","msg":"Service instance recovered","probe":"http://livepeer-proxy-a:80/healthz","service":"livepeer-gateway"}'
+expect "a local-AV fallback while every gateway stayed healthy fails" fails "0 foghorn $no_gateway"
+expect "a local-AV fallback while a gateway was down passes" \
+  passes "0 quartermaster $gateway_down
+0 foghorn $no_gateway"
+expect "a local-AV fallback while a gateway was recovering passes" \
+  passes "0 quartermaster $gateway_back
+0 foghorn $no_gateway"
+expect "another service going down does not excuse a local-AV fallback" \
+  fails "0 quartermaster ${gateway_down//\"service\":\"livepeer-gateway\"/\"service\":\"periscope\"}
+0 foghorn $no_gateway"
+expect "a local-AV fallback with Quartermaster unreachable is left to the discovery outage checks" \
+  passes "0 foghorn ${no_gateway//\"discovery_unreachable\":false/\"discovery_unreachable\":true}"
+
 # A deployed target runs only scenarios that inject no faults, so a service
 # logging at error level during the run is a finding there; on the stack the
 # fault scenarios cause error lines on purpose and only signatures count.
@@ -184,6 +202,11 @@ $error_line"
 expect "info-level lines pass the staging run's check" staging_passes "$info_line"
 expect "a staging scenario's own check leaves error levels to the run's check" staging_passes "$error_line" 05-clip
 expect "an error-level line passes on the stack" passes "0 foghorn $error_line"
+staging_fails_naming_no_gateway() { ! run_staging_logcheck "$@" && grep -qF 'No gateway can authorize' "$work/out"; }
+expect "the staging line of a cell left without an authorizing gateway fails the run's check" \
+  staging_fails_naming_no_gateway "$no_gateway"
+expect "the staging line of a cell left without an authorizing gateway fails a scenario's check" \
+  staging_fails_naming_no_gateway "$no_gateway" 78-vod-upload-formats
 
 if [ "$failures" -gt 0 ]; then
   echo "logcheck checks: $failures failed"

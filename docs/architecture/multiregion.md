@@ -118,7 +118,11 @@ preferred-cluster metadata. Every selected gateway must send authorization to
 a Foghorn serving the owning cell's durable job state. Healthy gateway replicas
 in that cell form the broadcaster failover set. An instance in another cell is
 ineligible even when healthy: that cell's local database cannot validate this
-job's session. Missing eligible gateways retain the existing local AV fallback.
+job's session. A gateway's cell is the control cell of the media clusters it is
+assigned to serve, whose Foghorn its auth webhook targets, not the cluster of the
+host it runs on: a gateway on a regional or services host still serves its media
+cell. Quartermaster reports no cell for a gateway whose assignments span cells,
+so no Foghorn selects it. Missing eligible gateways retain the existing local AV fallback.
 Playback may still federate independently to another cell.
 
 Accepted generations retain their processing snapshot. Deploying a corrected

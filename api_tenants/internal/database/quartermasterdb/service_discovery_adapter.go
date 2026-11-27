@@ -49,11 +49,24 @@ func (q *Queries) DiscoverServicesPage(ctx context.Context, filter ServiceDiscov
 	metadataColumn := "COALESCE(si.metadata, '{}'::jsonb)"
 	if filter.Physical && filter.ServiceType == "livepeer-gateway" {
 		extraJoin += " LEFT JOIN quartermaster.infrastructure_clusters physical_cluster ON physical_cluster.cluster_id = si.cluster_id"
-		// Pool assignment is not physical ownership. These reserved facts replace
-		// registrant metadata and come only from canonical cluster inventory.
+		// These reserved facts replace registrant metadata and come only from
+		// canonical cluster inventory. physical_cluster_id is the host's cluster.
+		// The gateway's auth webhook goes to the Foghorn of the media cluster it
+		// serves, which may run on a regional or services host, so its auth cell
+		// is the one control cell all of its active media-cluster assignments
+		// share. Assignments spanning cells name no cell: a gateway authorizes
+		// jobs in one cell only, and discovery cannot tell which.
 		metadataColumn = `(COALESCE(si.metadata, '{}'::jsonb) - 'physical_cluster_id' - 'auth_control_cell_id') || jsonb_build_object(
 			'physical_cluster_id', COALESCE(physical_cluster.cluster_id, ''),
-			'auth_control_cell_id', COALESCE(NULLIF(physical_cluster.control_cell_id, ''), NULLIF(physical_cluster.cell_id, ''), physical_cluster.cluster_id, ''))`
+			'auth_control_cell_id', COALESCE((
+				SELECT CASE WHEN COUNT(DISTINCT served.cell_id) = 1 THEN MIN(served.cell_id) END
+				FROM (
+					SELECT COALESCE(NULLIF(served_cluster.control_cell_id, ''), NULLIF(served_cluster.cell_id, ''), served_cluster.cluster_id) AS cell_id
+					FROM quartermaster.service_cluster_assignments served_assignment
+					JOIN quartermaster.infrastructure_clusters served_cluster ON served_cluster.cluster_id = served_assignment.cluster_id
+					WHERE served_assignment.service_instance_id = si.id AND served_assignment.is_active = TRUE
+				) served
+			), ''))`
 	}
 	args := []any{filter.ServiceType}
 	where := "WHERE s.type = $1 AND si.status IN ('running','starting','active')"
