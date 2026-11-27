@@ -722,6 +722,15 @@ chapter_hole_check_accepts_reclaimed() (
 )
 expect 'the long recording hole check takes a reclaimed chapter as playable' chapter_hole_check_accepts_reclaimed
 
+# partSize is a GraphQL Float, which the gateway writes as %g, and jq 1.7+ prints a
+# number literal as it was read.
+vod_part_size_is_an_integer() {
+  local got
+  got=$(echo '{"data":{"createVodUpload":{"partSize":2.097152e+07}}}' | vod_part_size) || return 1
+  [ "$got" = 20971520 ] || { echo "    vod_part_size printed $got"; return 1; }
+}
+expect 'a createVodUpload part size in exponent form reads as an integer byte count' vod_part_size_is_an_integer
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1
