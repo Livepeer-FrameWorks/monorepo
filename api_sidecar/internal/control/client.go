@@ -2705,8 +2705,11 @@ func handleDVRStop(logger logging.Logger, req *ipcpb.DVRStopRequest, send func(*
 			"error":    err,
 		}).Error("Failed to stop DVR recording")
 
-		// Send failure notification
-		if send != nil {
+		// Only a recording this node holds no writer for gets a terminal report, and it names no
+		// writer binding: Foghorn settles the recording from its ledger and clears the stop
+		// obligation. Any other error leaves a job whose writer may still be live, so no report
+		// is sent and the obligation re-sends the stop.
+		if send != nil && errors.Is(err, errDVRRecordingNotFound) {
 			send(&ipcpb.ControlMessage{SentAt: timestamppb.Now(), Payload: &ipcpb.ControlMessage_DvrStopped{DvrStopped: &ipcpb.DVRStopped{
 				RequestId:       requestID,
 				DvrHash:         dvrHash,

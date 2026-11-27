@@ -1026,6 +1026,8 @@ def run(args):
     report.note("artifacts", "checked " + (", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "no artifacts"))
     report.note("dvr", f"checked the chapters of {recordings} ended recording(s)")
     deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120))
+    # Foghorn's recovery drain re-sends an owed stop once it is two minutes old.
+    dvr_stop_obligation_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 300))
 
     # ---- streams: round-trip captured before each deletion, plus live ones ----
     entries = ledger_entries(args.ledger, since)
@@ -1129,6 +1131,31 @@ def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline):
         entity = f"{d['kind']} {d['hash']}"
         report.check("artifacts", entity, left.get(entity, []), at=when[d["hash"]][1])
     report.note("artifacts", f"{len(deleted) - len(left)}/{len(deleted)} deleted artifacts left no file on {len(edges)} edge(s)")
+
+
+def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=10):
+    """Every recording created during the run ends owing its edge no stop. An owed
+    stop is re-sent until the edge's DVRStopped settles the recording, so one
+    still owed at the deadline is a recording that never settles."""
+    tenant = f" AND tenant_id::text = '{src.tenant}'" if re.fullmatch(r"[0-9a-f-]{36}", src.tenant or "") else ""
+    sql = f"""SELECT artifact_hash, COALESCE(status, ''), extract(epoch FROM created_at)::bigint
+        FROM foghorn.artifacts WHERE artifact_type = 'dvr' AND dvr_start_dispatch->>'state' = 'stop_pending'
+        AND created_at >= to_timestamp({int(since)}){tenant}"""
+    while True:
+        owed = {}
+        for db in foghorn_dbs:
+            rows = src.pg(db, sql)
+            if rows is None:
+                report.block("dvr", f"{db}: DVR stop obligations unreadable")
+                return
+            for h, status, at in rows:
+                owed.setdefault(h, (status, int(at)))
+        if not owed or time.time() >= deadline:
+            break
+        time.sleep(poll)
+    for h, (status, at) in sorted(owed.items()):
+        report.check("dvr", f"dvr {h}", [f"its edge is still owed a stop (status {status})"], at=at)
+    report.note("dvr", f"{len(owed)} recording(s) created during the run still owe their edge a stop")
 
 
 def list_stream_ids(src):

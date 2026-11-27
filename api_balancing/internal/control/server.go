@@ -5342,7 +5342,13 @@ func processDVRStopped(stopped *ipcpb.DVRStopped, session NodeSession, sentAt *t
 	// authoritative.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	ctx = dvrWriterReportContext(ctx, stopped.GetSourceRuntimeName())
+	// A stop report that names no writer is the owner node stating it holds no writer for the
+	// recording (Helmsman sends it only when it has neither a job nor an on-disk layout), so the
+	// writer fence has nothing to compare and the report settles the recording from the ledger.
+	// A named writer stays fenced: an old writer's report cannot finalize its replacement.
+	if runtime := stopped.GetSourceRuntimeName(); runtime != "" {
+		ctx = dvrWriterReportContext(ctx, runtime)
+	}
 	var unrecordedSession string
 	final, err := FinalizeDVR(ctx, dvrHash, FinalizeOptions{
 		ReportedStatus:         status,

@@ -723,6 +723,10 @@ var ErrDropRefusedByLease = fmt.Errorf("drop refused by active lease")
 // uploaded or leaving it pending), so the duplicate request does nothing.
 var ErrSegmentUploadInFlight = errors.New("segment upload already in flight")
 
+// errDVRRecordingNotFound means this node holds neither a job nor an on-disk layout for the
+// recording, so it runs no writer for it.
+var errDVRRecordingNotFound = errors.New("DVR recording not found")
+
 // DropLeaseChecker, if set, decides whether DropUnsyncedSegment may proceed
 // for a given reason. Returning true means "lease held" and the drop will be
 // refused for disk_pressure; for retention_expired / operator_cleanup the
@@ -1855,7 +1859,7 @@ func (dm *DVRManager) stopRecording(dvrHash string, sendFunc func(*ipcpb.Control
 func (dm *DVRManager) stopRecoveredRecording(dvrHash string, sendFunc func(*ipcpb.ControlMessage)) error {
 	segmentsDir := resolveDVRSegmentsDirByHash(dvrHash)
 	if segmentsDir == "" {
-		return fmt.Errorf("DVR recording not found for hash %s", dvrHash)
+		return fmt.Errorf("%w for hash %s", errDVRRecordingNotFound, dvrHash)
 	}
 	outputDir := filepath.Dir(segmentsDir)
 	streamID := filepath.Base(filepath.Dir(outputDir))

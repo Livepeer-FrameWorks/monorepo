@@ -373,6 +373,38 @@ PY
 }
 expect "an allowlist entry explains only its invariant, entity and detail; failures name the scenario" narrow
 
+# ---- dvr stop obligations -------------------------------------------------------
+# Staging's shape: a recording deleted while starting kept stop_pending for hours
+# because every "no writer" answer from its edge was refused.
+stop_obligations() { # stop_obligations <rows-json>
+  python3 - "$here" "$1" <<'PY'
+import io, json, sys, contextlib
+sys.path.insert(0, sys.argv[1])
+import sweep
+rows = json.loads(sys.argv[2])
+class Src:
+    tenant = "7a1f40f0-cb02-4a03-97e5-f5de1d641383"
+    sql = []
+    def pg(self, db, q):
+        self.sql.append(q)
+        return [list(r) for r in rows]
+src = Src()
+r = sweep.Report([], [("04-recording", 100, 200)])
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    sweep.dvr_stop_obligation_checks(r, src, ["foghorn"], 100, 0, poll=0)
+out = buf.getvalue()
+assert all("stop_pending" in q and src.tenant in q for q in src.sql), src.sql
+if rows:
+    assert r.fail == 1 and "dvr 20261127015307ed20ef08c1a7ee59" in out and "status deleted" in out and "(04-recording)" in out, out
+else:
+    assert r.fail == 0, out
+PY
+}
+expect "a recording still owed a stop at the deadline fails, naming it and its scenario" \
+  stop_obligations '[["20261127015307ed20ef08c1a7ee59", "deleted", "150"]]'
+expect "no owed stop passes" stop_obligations '[]'
+
 if [ "$failures" -gt 0 ]; then
   echo "sweep checks: $failures failed"
   exit 1

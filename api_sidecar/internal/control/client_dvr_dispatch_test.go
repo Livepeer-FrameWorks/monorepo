@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -110,6 +111,43 @@ func TestHandleDVRStopUnknownHashReportsFailure(t *testing.T) {
 	}
 	if got.GetStatus() != "failed" || got.GetDvrHash() != "dvr-nonexistent-xyz" || got.GetRequestId() != "req-2" {
 		t.Fatalf("failure notification mismatch: %+v", got)
+	}
+	if got.GetSourceRuntimeName() != "" {
+		t.Fatalf("a node holding no writer must not name one in its stop report, got %q", got.GetSourceRuntimeName())
+	}
+}
+
+// A stop that fails on a recording this node still holds leaves a writer that may be live, so
+// no terminal report is sent; Foghorn's stop obligation re-sends the stop.
+func TestHandleDVRStopErrorOnHeldRecordingSendsNoTerminalReport(t *testing.T) {
+	dm := &DVRManager{
+		logger:      logging.NewLogger(),
+		mistClient:  &fakeMistClient{},
+		storagePath: t.TempDir(),
+		metaWriter:  func(string, dvrJobMeta) error { return errors.New("disk full") },
+		jobs: map[string]*DVRJob{"dvr-held": {
+			DVRHash:           "dvr-held",
+			InternalName:      "stream-int",
+			SourceRuntimeName: "live+stream-int",
+			StreamName:        "live+stream-int",
+			OutputDir:         t.TempDir(),
+			Status:            "recording",
+			Logger:            logging.NewLogger(),
+			handoff:           &dvrSourceHandoff{OldRuntime: "live+stream-old", NewRuntime: "live+stream-int"},
+		}},
+	}
+	withTestDVRManager(t, dm)
+
+	var got []*ipcpb.DVRStopped
+	handleDVRStop(logging.NewLogger(), &ipcpb.DVRStopRequest{DvrHash: "dvr-held", RequestId: "req-3"},
+		func(m *ipcpb.ControlMessage) {
+			if stopped := m.GetDvrStopped(); stopped != nil {
+				got = append(got, stopped)
+			}
+		})
+
+	if len(got) != 0 {
+		t.Fatalf("a failed stop of a held recording must not report it terminal, got %+v", got)
 	}
 }
 
