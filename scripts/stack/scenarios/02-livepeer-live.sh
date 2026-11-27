@@ -54,7 +54,7 @@ log "gateway dies -> CPU fallback"
 if stack_ctl stop "$GATEWAY"; then
   is_degraded() { [ -n "$(degraded_at)" ]; }
   eventually 90 "Foghorn records the transcode degradation" is_degraded
-  eventually 30 "Foghorn logs the live CPU fallback" log_has "$SINCE" 'Stream transcode degraded to local processing' foghorn foghorn-2
+  eventually 30 "Foghorn logs the live CPU fallback" log_has "$SINCE" 'Stream transcode degraded to local processing' "${FOGHORN_A_SERVICES[@]}"
   # One segment window after the switch the CPU renditions carry the same ladder.
   eventually 60 "CPU fallback produces the same 360/480 ladder" ladder
   tallest=$(video_heights "$UUID" | tail -1)

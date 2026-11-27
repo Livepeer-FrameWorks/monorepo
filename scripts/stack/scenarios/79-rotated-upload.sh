@@ -12,9 +12,9 @@ no_upload_degradation() {
   evidence=$(log_json "$2" "select(.artifact_hash==$hash)" edge edge-b) || return 1
   [ -n "$evidence" ] || return 1
   quoted=$(jq -cn --arg stream "processing+$1" '$stream') || return 1
-  foghorn_evidence=$(log_json "$2" "select(.artifact_hash==$hash or .stream==$quoted)" foghorn foghorn-2 foghorn-b foghorn-b-2) || return 1
+  foghorn_evidence=$(log_json "$2" "select(.artifact_hash==$hash or .stream==$quoted)" "${FOGHORN_SERVICES[@]}") || return 1
   [ -n "$foghorn_evidence" ] || return 1
-  rows=$(log_json "$2" "select(.stream==$quoted and (.msg==\"Stream transcode degraded to local processing\" or .msg==\"Stream transcode failed; local replacement awaits job admission\" or .msg==\"Stream transcode failed; no local replacement was admitted\"))" foghorn foghorn-2 foghorn-b foghorn-b-2) || return 1
+  rows=$(log_json "$2" "select(.stream==$quoted and (.msg==\"Stream transcode degraded to local processing\" or .msg==\"Stream transcode failed; local replacement awaits job admission\" or .msg==\"Stream transcode failed; no local replacement was admitted\"))" "${FOGHORN_SERVICES[@]}") || return 1
   [ -z "$rows" ]
 }
 source_routed() {

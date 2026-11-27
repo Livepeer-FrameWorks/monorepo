@@ -205,7 +205,7 @@ for service in "${CONTROL_SERVICES[@]}"; do
 done
 lost_control() { logs_since "$CUT_TS" "$EDGE_SERVICE" | grep -q 'Helmsman control client disconnected'; }
 eventually 8 'edge observes the control disconnect' lost_control || finish
-server_lost_control() { logs_since "$CUT_TS" foghorn foghorn-2 | grep 'Helmsman disconnected' | grep -q "$EDGE_NODE"; }
+server_lost_control() { logs_since "$CUT_TS" "${FOGHORN_A_SERVICES[@]}" | grep 'Helmsman disconnected' | grep -q "$EDGE_NODE"; }
 eventually 8 'Foghorn observes the control disconnect' server_lost_control || finish
 for hash in "${hashes[@]}"; do
   pg_fixture "$FOGHORN_A_DB" "UPDATE foghorn.processing_jobs SET next_attempt_at=NULL
@@ -227,7 +227,7 @@ RESTORE_TS=$(utc_now)
 netfault_clear "$EDGE_SERVICE" || { fail 'restore control connection'; finish; }
 check 'control blip stays below thirty seconds' test "$(($(monotonic_ms)-CUT_START))" -lt 30000
 reconnected() {
-  logs_since "$RESTORE_TS" foghorn foghorn-2 | grep 'Reconciled node ingest sessions' | grep -q "$EDGE_NODE"
+  logs_since "$RESTORE_TS" "${FOGHORN_A_SERVICES[@]}" | grep 'Reconciled node ingest sessions' | grep -q "$EDGE_NODE"
 }
 eventually 30 'edge reconnects within the source grace period' reconnected || finish
 check 'publisher stays alive through the control blip' kill -0 "$PUB"

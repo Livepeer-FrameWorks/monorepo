@@ -72,7 +72,7 @@ registered_with() { [ -n "$(registrations "$2" "$1")" ]; } # registered_with <se
 holder_since() {
   local svc at latest=""
   HOLDER=""
-  for svc in foghorn foghorn-2; do
+  for svc in "${FOGHORN_A_SERVICES[@]}"; do
     at=$(registrations "$1" "$svc" | tail -1)
     if [ -n "$at" ] && [[ "$at" > "$latest" ]]; then latest=$at HOLDER=$svc; fi
   done

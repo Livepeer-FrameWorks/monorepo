@@ -30,6 +30,12 @@ fi
 : "${EDGE_A_RTMP:=rtmp://edge:1935/live}"
 : "${EDGE_B_RTMP:=rtmp://edge-b:1935/live}"
 : "${EDGE_A_HOST:=edge}"
+# Foghorn replica service names per cell, for log reads and service control. A deployed
+# target names its own (STACK_FOGHORN_A_SERVICES); these defaults are the compose stack's.
+read -r -a FOGHORN_A_SERVICES <<<"${STACK_FOGHORN_A_SERVICES:-foghorn foghorn-2}"
+read -r -a FOGHORN_B_SERVICES <<<"${STACK_FOGHORN_B_SERVICES:-foghorn-b foghorn-b-2}"
+# shellcheck disable=SC2034 # read by the scenarios that source this file
+FOGHORN_SERVICES=("${FOGHORN_A_SERVICES[@]}" "${FOGHORN_B_SERVICES[@]}")
 : "${WEBHOOK_RECEIVER_URL:=http://webhook-receiver:18777}"
 : "${WEBHOOK_TARGET_URL:=$WEBHOOK_RECEIVER_URL/hooks}"
 RECEIVER_URL=$WEBHOOK_RECEIVER_URL

@@ -39,6 +39,8 @@ echo 'media runtime guard covers both edges, orchestrators and gateways'
 
 
 eval "$(sed -n '/^no_upload_degradation() {/,/^}/p' "$here/scenarios/79-rotated-upload.sh")"
+# The replica names lib.sh supplies a scenario.
+FOGHORN_SERVICES=(foghorn foghorn-2 foghorn-b foghorn-b-2)
 EDGE_LOGS=''
 FOGHORN_LOGS=''
 log_json() {

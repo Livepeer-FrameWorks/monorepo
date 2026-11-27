@@ -78,7 +78,7 @@ native_matches() {
 counts_match() {
   local service
   native_matches "$STACK_EDGE_A_SERVICE" 0 && native_matches "$STACK_EDGE_B_SERVICE" 1 || return 1
-  for service in foghorn foghorn-2; do health_matches "$service" "$NODE_A" 0 || return 1; done
+  for service in "${FOGHORN_A_SERVICES[@]}"; do health_matches "$service" "$NODE_A" 0 || return 1; done
   for service in foghorn-b foghorn-b-2; do
     [ "$service" = "$STOPPED" ] || health_matches "$service" "$NODE_B" 1 || return 1
   done

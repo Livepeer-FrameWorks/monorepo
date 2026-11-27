@@ -761,6 +761,16 @@ https://edge.example/abc.vtt?tkn=t" ] || { echo "    got: $got" | head -3; retur
 }
 expect 'stored subtitle URLs keep the edge playback path prefix' subtitle_urls_keep_the_playback_prefix
 
+# A deployed target names its Foghorn replicas in STACK_FOGHORN_{A,B}_SERVICES; only the
+# compose stack calls them foghorn, foghorn-2, foghorn-b and foghorn-b-2.
+scenarios_read_foghorn_replicas_from_the_target() {
+  local bad
+  bad=$(grep -nE '((log_json|log_has|logs_since|stack_logs)[^#]* foghorn( |$|")|for [a-z_]+ in foghorn )' "$here"/scenarios/*.sh | grep -v 'STACK_FOGHORN_') || return 0
+  echo "$bad" | sed 's/^/    /'
+  return 1
+}
+expect 'scenarios read Foghorn logs from the target replica names' scenarios_read_foghorn_replicas_from_the_target
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1

@@ -189,7 +189,7 @@ dvr_gone() { [ -z "$(dvr_dir)" ]; }
 evicted_or_preempted() { dvr_gone || { [ "${others:-0}" -gt 0 ] && reached_target; }; }
 check "the durable recording's local copy is evicted, or lower-priority artifacts brought the pass below target first (others evicted: ${others:-0})" evicted_or_preempted
 check "Foghorn verified this recording's durable copy before eviction" pressure_dvr_durability_verified "$T1" "$DVR_HASH"
-missing=$(log_json "$T1" 'select(.reason == "s3_object_missing") | .asset_hash' foghorn foghorn-2 | sort -u | tr '\n' ' ')
+missing=$(log_json "$T1" 'select(.reason == "s3_object_missing") | .asset_hash' "${FOGHORN_A_SERVICES[@]}" | sort -u | tr '\n' ' ')
 check "Foghorn refused no eviction as s3_object_missing (refused: ${missing:-none})" [ -z "$missing" ]
 bogus=$(log_json "$T1" 'select((.msg // "") | test("not cataloged")) | .sample_hashes[]? | select(test("^[0-9a-f]+$") | not)' "$EDGE_SERVICE" | sort -u | tr '\n' ' ')
 check "every uncataloged candidate is an artifact hash (bogus: ${bogus:-none})" [ -z "$bogus" ]

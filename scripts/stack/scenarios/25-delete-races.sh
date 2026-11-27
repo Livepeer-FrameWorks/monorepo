@@ -87,7 +87,7 @@ for start in 1 5 9 13 17; do
   eventually 240 "child clips 1-$end are READY and synced" all_ready_and_synced
 done
 check "stream owns 20 ready child clips before deletion" [ "${#hashes[@]}" = 20 ]
-denials=$(logs_since "$since" foghorn foghorn-2 | grep 'Thumbnail upload denied' || true)
+denials=$(logs_since "$since" "${FOGHORN_A_SERVICES[@]}" | grep 'Thumbnail upload denied' || true)
 for hash in "${hashes[@]}"; do
   check "ready clip $hash had no thumbnail upload denial" bash -c '[[ "$1" != *"$2"* ]]' _ "$denials" "$hash"
 done
@@ -136,7 +136,7 @@ late_freeze=$(jq -cn --arg node "${STACK_EDGE_A_NODE:-edge-node-1}" --arg hash "
   '{targetNodeId:$node,freeze:{requestId:$request,assetType:"clip",assetHash:$hash,
     tenantId:$tenant,internalName:$internal,localPath:$path}}')
 late_delivered=false
-for svc in foghorn foghorn-2; do
+for svc in "${FOGHORN_A_SERVICES[@]}"; do
   result=$(printf '%s' "$late_freeze" | stack_exec "$svc" sh -c \
     'grpcurl -plaintext -max-time 8 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "localhost:$FOGHORN_INTERNAL_GRPC_PORT" foghorn_relay.FoghornRelay/ForwardCommand' 2>/dev/null) || continue
   if json_has "$result" '.delivered == true'; then late_delivered=true; break; fi

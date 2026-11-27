@@ -100,7 +100,7 @@ for target in "${REPLICAS_A[@]}"; do
   eventually 120 "$target answers /play again" up
   poll "$UP_SECONDS" "after $target returned:" "$(base_of "$target")" "${others[@]}"
   check "after $target returned, $POLL_BAD of $POLL_TOTAL resolves through every replica refused" [ "$POLL_BAD" = 0 ]
-  logs_since "$SINCE" foghorn foghorn-2 foghorn-b foghorn-b-2 |
+  logs_since "$SINCE" "${FOGHORN_SERVICES[@]}" |
     grep -E 'PeerManager leadership|PeerChannel (connected|disconnected|established|closed)|no permitted destination|STREAM_STARTING|source is (starting|offline)|Failed to resolve viewer endpoint' |
     cut -c1-400 | head -40
 done

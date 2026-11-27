@@ -360,7 +360,7 @@ check "hot: every cross-cell /play on two streams redirects to media ($(field ho
   [ "$(field hot '.play.ok')" -eq "$HOT_PLAYS" ]
 check "hot: every viewer is sent to its arrival cell's edge, which has room ($(field hot '.local') of $HOT_PLAYS; elsewhere $(field hot '.elsewhere | tojson'))" \
   [ "$(field hot '.local')" -eq "$HOT_PLAYS" ]
-contended=$(logs_since "$HOT_SINCE" foghorn foghorn-2 foghorn-b foghorn-b-2 | grep -c 'replication mutation contention')
+contended=$(logs_since "$HOT_SINCE" "${FOGHORN_SERVICES[@]}" | grep -c 'replication mutation contention')
 check "hot: no Foghorn replica exhausted its registry record retries (got $contended lines)" [ "${contended:-0}" -eq 0 ]
 
 # A sample of streams is fetched as a viewer would, so the redirects point at
