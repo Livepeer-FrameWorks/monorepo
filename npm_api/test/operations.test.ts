@@ -55,7 +55,14 @@ describe("generated operations (sdk_conformance/operations.json)", () => {
 
   for (const op of fixture.operations.filter((o) => o.kind === "subscription")) {
     it(`${op.name} subscribes with its document and yields a schema-shaped event`, async () => {
-      const wss = new WebSocketServer({ port: 0, handleProtocols: () => "graphql-transport-ws" });
+      // Bound to the address the client dials: a wildcard bind takes an
+      // ephemeral port free on IPv6 only, so 127.0.0.1 can reach another
+      // process's IPv4 listener on the same port.
+      const wss = new WebSocketServer({
+        host: "127.0.0.1",
+        port: 0,
+        handleProtocols: () => "graphql-transport-ws",
+      });
       let subscribed: { operationName?: string; query?: string } = {};
       wss.on("connection", (socket) => {
         socket.on("message", (raw) => {

@@ -424,7 +424,11 @@ describe("select: queries and mutations over the SDK transport", () => {
 describe("select: subscriptions", () => {
   it("runs a subscription selection on the SDK's subscription client", async () => {
     let received: { query: string; variables: unknown } | null = null;
+    // Bound to the address the client dials: a wildcard bind takes an
+    // ephemeral port free on IPv6 only, so 127.0.0.1 can reach another
+    // process's IPv4 listener on the same port.
     const wss = new WebSocketServer({
+      host: "127.0.0.1",
       port: 0,
       handleProtocols: (protocols) =>
         protocols.has("graphql-transport-ws") ? "graphql-transport-ws" : false,

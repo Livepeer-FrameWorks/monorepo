@@ -86,7 +86,11 @@ describe("subscriptions (sdk_conformance/subscriptions.json)", () => {
     it(tc.name, async () => {
       const authorization: Array<string | null> = [];
       let connections = 0;
+      // Bound to the address the client dials: a wildcard bind takes an
+      // ephemeral port free on IPv6 only, so 127.0.0.1 can reach another
+      // process's IPv4 listener on the same port.
       const wss = new WebSocketServer({
+        host: "127.0.0.1",
         port: 0,
         handleProtocols: (protocols) =>
           protocols.has("graphql-transport-ws") ? "graphql-transport-ws" : false,
