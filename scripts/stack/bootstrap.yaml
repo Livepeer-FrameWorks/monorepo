@@ -24,9 +24,11 @@ accounts:
         wallet: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"
 purser:
   customer_billing:
+    # The same tier as staging's QA tenant (gitops clusters/staging/bootstrap.yaml), so
+    # tenant: qa scenarios run with its entitlements, such as 24 s DVR segments.
     - tenant: { ref: "quartermaster.tenants[stack-qa]" }
       model: postpaid
-      tier: developer
+      tier: enterprise
       cluster_access: derived
       operator_grant:
         base_fee: "0"
