@@ -42,7 +42,7 @@ run_source_case() {
   # the publisher stops. Both HTTP errors and valid-but-wrong formats fail.
   mp4_at() {
     local base=$1 playback=$2 query=${3:-} file format code frames count rc
-    file=$(mktemp "$STACK_STATE_DIR/progressive-XXXXXX.mp4") || return 1
+    file=$(mktemp "$STACK_STATE_DIR/progressive-mp4.XXXXXX") || return 1
     code=$(curl -sS -fL --max-time 25 -o "$file" -w '%{http_code}' \
       "$base/play/$playback.mp4$query" 2>/dev/null)
     rc=$?

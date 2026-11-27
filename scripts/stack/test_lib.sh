@@ -731,6 +731,16 @@ vod_part_size_is_an_integer() {
 }
 expect 'a createVodUpload part size in exponent form reads as an integer byte count' vod_part_size_is_an_integer
 
+# BSD mktemp (the macOS host that drives staging runs) replaces only trailing Xs, so a
+# template with a suffix names one literal file and every later call fails.
+mktemp_templates_end_in_x() {
+  local bad
+  bad=$(grep -nE 'mktemp( -d)? "[^"]*X{3,}[^X"]+"' "$here"/*.sh "$here"/scenarios/*.sh) || return 0
+  echo "$bad" | sed 's/^/    /'
+  return 1
+}
+expect 'every stack mktemp template ends in its Xs' mktemp_templates_end_in_x
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1
