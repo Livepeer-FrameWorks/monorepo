@@ -741,6 +741,26 @@ mktemp_templates_end_in_x() {
 }
 expect 'every stack mktemp template ends in its Xs' mktemp_templates_end_in_x
 
+# Staging edges serve Mist's HTTP output under a path prefix (/view/hls/...), the stack
+# at the root; the WebVTT and stream-info URLs keep that prefix.
+subtitle_urls_keep_the_playback_prefix() {
+  local got
+  got=$(python3 - "$here/scenarios/78-vod-upload-formats.sh" <<'PY'
+import pathlib, sys, urllib.parse
+source = pathlib.Path(sys.argv[1]).read_text()
+start = source.index("url = urllib.parse.urlsplit(sys.argv[1])")
+end = source.index("\n", source.index("vtt = urllib.parse.urlunsplit"))
+for path in ("/view/hls/abc/index.m3u8", "/hls/abc/index.m3u8"):
+    scope = {"urllib": urllib, "sys": type("S", (), {"argv": ["", "https://edge.example" + path + "?tkn=t"]})}
+    exec(source[start:end], scope)
+    print(scope["vtt"])
+PY
+  ) || return 1
+  [ "$got" = "https://edge.example/view/abc.vtt?tkn=t
+https://edge.example/abc.vtt?tkn=t" ] || { echo "    got: $got" | head -3; return 1; }
+}
+expect 'stored subtitle URLs keep the edge playback path prefix' subtitle_urls_keep_the_playback_prefix
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1

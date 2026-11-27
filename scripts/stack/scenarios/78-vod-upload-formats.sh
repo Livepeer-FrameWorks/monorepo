@@ -44,10 +44,12 @@ subtitles_play() {
 from decimal import Decimal
 import json, subprocess, sys, urllib.parse, urllib.request
 url = urllib.parse.urlsplit(sys.argv[1])
-assert url.path.startswith('/hls/'), url.path
-stream = url.path[len('/hls/'):].split('/')[0]
+# An edge may serve Mist's HTTP output under a path prefix (/view/hls/...); its other outputs share it.
+prefix, marker, rest = url.path.partition('/hls/')
+assert marker, url.path
+stream = rest.split('/')[0]
 assert stream, url.path
-vtt = urllib.parse.urlunsplit((url.scheme, url.netloc, '/' + stream + '.vtt', url.query, ''))
+vtt = urllib.parse.urlunsplit((url.scheme, url.netloc, prefix + '/' + stream + '.vtt', url.query, ''))
 with urllib.request.urlopen(vtt, timeout=30) as response:
     assert response.headers.get_content_type() == 'text/vtt', response.headers
     body = response.read().decode()
@@ -61,7 +63,7 @@ def packets(kind):
 cue = next(packet for packet in packets('s') if int(packet['size']) > 2)
 source_offset = int((Decimal(cue['pts_time']) - min(Decimal(p['pts_time']) for p in packets('v'))) * 1000)
 duration = int(Decimal(cue['duration_time']) * 1000)
-info_url = urllib.parse.urlunsplit((url.scheme, url.netloc, '/json_' + stream + '.js', url.query, ''))
+info_url = urllib.parse.urlunsplit((url.scheme, url.netloc, prefix + '/json_' + stream + '.js', url.query, ''))
 with urllib.request.urlopen(info_url, timeout=30) as response:
     tracks = json.loads(response.read().decode())['meta']['tracks']
 video_first = min(t['firstms'] for t in tracks.values() if t.get('type') == 'video')
