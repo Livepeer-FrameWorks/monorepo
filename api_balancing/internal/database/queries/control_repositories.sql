@@ -12,11 +12,15 @@ FROM foghorn.artifacts
 WHERE request_id = $1 AND artifact_type = 'clip';
 
 -- name: ClipNeedsDtshSync :one
+-- Only a ready clip this cell froze under a persisted sync_object_key can take an incremental
+-- .dtsh sync; the sidecar key derives from that descriptor. A federated pointer has none.
 SELECT EXISTS (
     SELECT 1 FROM foghorn.artifacts
     WHERE artifact_hash = $1
       AND artifact_type = 'clip'
+      AND status = 'ready'
       AND sync_status = 'synced'
+      AND COALESCE(sync_object_key, '') <> ''
       AND COALESCE(dtsh_synced, false) = false
 );
 
@@ -412,11 +416,17 @@ WHERE node_id = $1 AND is_orphaned = false
 RETURNING artifact_hash, role;
 
 -- name: VODNeedsDtshSync :one
+-- An uploaded VOD reads sync_status='synced' from its source upload while the edge still
+-- processes it, and that output's .dtsh is uploaded by the freeze that follows readiness. Only
+-- a ready VOD this cell froze under a persisted sync_object_key can take an incremental .dtsh
+-- sync; a federated pointer has no descriptor.
 SELECT EXISTS (
     SELECT 1 FROM foghorn.artifacts
     WHERE artifact_hash = $1
       AND artifact_type = 'vod'
+      AND status = 'ready'
       AND sync_status = 'synced'
+      AND COALESCE(sync_object_key, '') <> ''
       AND COALESCE(dtsh_synced, false) = false
 );
 -- name: IsDVRRecordingSource :one

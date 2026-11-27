@@ -68,6 +68,10 @@ mist_fail_allow='Could not connect to|Connection refused|Connection reset|Broken
 # only while the gateway is down, so an unexpected give-up still fails there.
 # shellcheck disable=SC2016 # the backticks are literal Mist log text
 signature_allow='Process `Livepeer` \(PID [0-9]+\) exited with unrecoverable error \(code 2: too many upload failures\)'
+# "no persisted sync_object_key descriptor": Foghorn triggered an incremental
+# .dtsh sync for an artifact it never froze under a descriptor, so the index
+# has no key to go to. The heartbeat check selects only frozen ready artifacts.
+signatures="$signatures|Cannot dispatch (clip|vod) \\.dtsh sync: no persisted sync_object_key descriptor"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

@@ -163,6 +163,12 @@ inconsistent='{"level":"warning","msg":"Ingest front door: resolution failed","c
 expect "a resolution refused on an inconsistent placement pair fails the check" \
   fails "0 foghorn $inconsistent"
 
+undispatchable_dtsh='{"asset_hash":"20261127164234e49f5db1b95d9331","asset_type":"vod","level":"error","msg":"Cannot dispatch vod .dtsh sync: no persisted sync_object_key descriptor","node_id":"edge-1"}'
+expect "an incremental .dtsh sync triggered for an artifact without a descriptor fails the check" \
+  fails "0 foghorn $undispatchable_dtsh"
+expect "the same refusal for a clip fails the check" \
+  fails "0 foghorn ${undispatchable_dtsh//dispatch vod/dispatch clip}"
+
 # The staging line of the gateway auth-cell defect: Quartermaster answered, every
 # gateway was healthy, and discovery still left the cell without an authorizing gateway.
 no_gateway='{"discovery_unreachable":false,"job_cell_id":"staging-media-eu","msg":"No gateway can authorize this cell'"'"'s transcode job; falling back to local MistProcAV"}'

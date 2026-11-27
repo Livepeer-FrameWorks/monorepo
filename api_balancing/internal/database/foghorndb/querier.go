@@ -115,6 +115,8 @@ type Querier interface {
 	ClearFinishedProcessingReservations(ctx context.Context) error
 	ClearThumbnailReassert(ctx context.Context, attemptID string) error
 	ClearVodOriginal(ctx context.Context, arg ClearVodOriginalParams) (int64, error)
+	// Only a ready clip this cell froze under a persisted sync_object_key can take an incremental
+	// .dtsh sync; the sidecar key derives from that descriptor. A federated pointer has none.
 	ClipNeedsDtshSync(ctx context.Context, artifactHash string) (bool, error)
 	CloseCurrentDVRChapterForArtifact(ctx context.Context, artifactHash string) (int64, error)
 	CloseDVRChapter(ctx context.Context, chapterID string) (int64, error)
@@ -955,6 +957,10 @@ type Querier interface {
 	UpsertReportedArtifactNode(ctx context.Context, arg UpsertReportedArtifactNodeParams) (UpsertReportedArtifactNodeRow, error)
 	UpsertSyncedVODObjectKey(ctx context.Context, arg UpsertSyncedVODObjectKeyParams) error
 	UpsertTenantAuthorityProjection(ctx context.Context, arg UpsertTenantAuthorityProjectionParams) error
+	// An uploaded VOD reads sync_status='synced' from its source upload while the edge still
+	// processes it, and that output's .dtsh is uploaded by the freeze that follows readiness. Only
+	// a ready VOD this cell froze under a persisted sync_object_key can take an incremental .dtsh
+	// sync; a federated pointer has no descriptor.
 	VODNeedsDtshSync(ctx context.Context, artifactHash string) (bool, error)
 	VerifyThumbnailObject(ctx context.Context, arg VerifyThumbnailObjectParams) (int64, error)
 	// Capacity changes cannot resolve a dispatch error or its retry backoff.
