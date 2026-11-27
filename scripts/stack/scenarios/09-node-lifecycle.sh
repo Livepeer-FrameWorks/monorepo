@@ -4,14 +4,21 @@
 # Node lifecycle faults (slow and disruptive, so manual only):
 #   1. Helmsman restarts with a processing job in flight: the job finishes or is
 #      re-dispatched within minutes, never after the 30-min lease.
-#   2. Edge auto-update to a newly staged release while a stream is live:
-#      Foghorn's node_components reaches the target Helmsman and Mist versions,
-#      the update ends idle, the node returns to normal mode (no leftover
-#      update fence), and the stream keeps its publisher, its ingest
-#      generation and its media through the Helmsman restart and Mist reload.
+#   2. Edge auto-update to a newly staged release while a stream is live, from
+#      the previous Mist release: the edge first runs the Mist the stable
+#      channel ships, restarted so that release creates the shared memory
+#      pages, then rolls to its own build. Foghorn's node_components reaches
+#      the target Helmsman and Mist versions, the update ends idle, the node
+#      returns to normal mode (no leftover update fence), the stream keeps its
+#      publisher, its ingest generation and its media through the Helmsman
+#      restart and Mist reload, and a new publisher and a new viewer work on
+#      the rolled edge.
 # Catches: R3 (in-flight jobs orphaned until lease expiry), N3 (update fence
 # never lifted, node excluded from later updates), WS3b (Mist API wedged after
-# a rolling reload). F12 (.internal leaked to the LAN resolver while Privateer
+# a rolling reload), a Mist build that cannot use the shared pages the
+# previous release created (every new MistSession crashed on a statistics
+# field the older page lacks, so publishes and viewers were refused until a
+# full restart). F12 (.internal leaked to the LAN resolver while Privateer
 # restarts) needs systemd and resolved, so the privateer role's Molecule verify
 # covers it (molecule/default/dns_restart.yml).
 . "$(dirname "$0")/../lib.sh"
@@ -54,27 +61,39 @@ else
   fail "upload: $V"
 fi
 
-log "2. edge auto-update while live"
-# The stack stages the release itself: the edge's own image-baked Helmsman
-# binary and Mist tree, packed as release artifacts under new version labels,
-# served from this runner over HTTP and published as cell A's release target in
-# Quartermaster's catalog tables, which Foghorn's release reconciler reads. A
-# staging run stages its target with STACK_EDGE_UPDATE_CMD and names the
-# versions it rolls out in STACK_EDGE_UPDATE_HELMSMAN_VERSION and
+log "2. edge auto-update while live, rolling Mist from the previous release"
+# The stack stages each release itself, served from this runner over HTTP and
+# published as cell A's release target in Quartermaster's catalog tables, which
+# Foghorn's release reconciler reads. The previous release is the Mist the
+# stable channel ships, read from the gitops repository the CLI reads by
+# default (STACK_GITOPS_URL); the target is the edge's own image-baked
+# Helmsman binary and Mist tree, packed as release artifacts under new version
+# labels. A staging run stages its target with STACK_EDGE_UPDATE_CMD and names
+# the versions it rolls out in STACK_EDGE_UPDATE_HELMSMAN_VERSION and
 # STACK_EDGE_UPDATE_MIST_VERSION.
 UPDATE_CLUSTER=${FOGHORN_A_CLUSTER:-demo-media}
-UPDATE_SRV="" UPDATE_STAGED="" SID="" PUB=""
+UPDATE_DIR="$STACK_STATE_DIR/edge-release"
+: "${STACK_GITOPS_URL:=https://raw.githubusercontent.com/Livepeer-FrameWorks/gitops/main}"
+UPDATE_SRV="" UPDATE_BASE="" UPDATE_STAGED="" SID="" PUB="" NEW_SID="" NEW_PUB=""
+drop_release_target() {
+  pg_fixture quartermaster "DELETE FROM quartermaster.cluster_release_targets WHERE cluster_id='$UPDATE_CLUSTER'" >/dev/null
+}
 update_cleanup() {
+  local v
   [ -n "$PUB" ] && kill "$PUB" 2>/dev/null
+  [ -n "$NEW_PUB" ] && kill "$NEW_PUB" 2>/dev/null
   [ -n "$SID" ] && delete_stream "$SID"
+  [ -n "$NEW_SID" ] && delete_stream "$NEW_SID"
   [ -n "$UPDATE_SRV" ] && kill "$UPDATE_SRV" 2>/dev/null
   if [ -n "$UPDATE_STAGED" ]; then
-    # The target goes first so the reconciler cannot push the release again.
+    # The target goes first so the reconciler cannot push a release again.
     # The edge then reports its image-seeded version labels again: the edge
     # seed replaces an installed component on a later image only while its
     # label is the image-seeded one.
-    pg_fixture quartermaster "DELETE FROM quartermaster.cluster_release_targets WHERE cluster_id='$UPDATE_CLUSTER';
-      DELETE FROM quartermaster.edge_releases WHERE channel='stable' AND version='$UPDATE_STAGED'" >/dev/null
+    drop_release_target
+    for v in $UPDATE_STAGED; do
+      pg_fixture quartermaster "DELETE FROM quartermaster.edge_releases WHERE channel='stable' AND version='$v'" >/dev/null
+    done
     # shellcheck disable=SC2016 # expanded by the edge's shell
     stack_exec "$EDGE_SERVICE" sh -c 'f=/etc/frameworks/component-versions.env
       [ -e "$f.stack-update" ] || exit 0
@@ -83,39 +102,82 @@ update_cleanup() {
   fi
 }
 trap update_cleanup EXIT
-# stage_stack_release <version>: sets WANT_HELMSMAN and WANT_MIST.
-stage_stack_release() {
-  local v=$1 dir="$STACK_STATE_DIR/edge-release" arch hs ms base
+edge_arch() {
   case "$(stack_exec "$EDGE_SERVICE" uname -m | tr -d '\r')" in
-    x86_64) arch=amd64 ;;
-    aarch64) arch=arm64 ;;
-    *) echo "    unknown edge architecture"; return 1 ;;
+    x86_64) echo amd64 ;;
+    aarch64) echo arm64 ;;
+    *) echo "    unknown edge architecture" >&2; return 1 ;;
   esac
+}
+# serve_release_dir: serves UPDATE_DIR to the edge at UPDATE_BASE, once per run.
+serve_release_dir() {
+  [ -z "$UPDATE_SRV" ] || return 0
+  rm -rf "$UPDATE_DIR" && mkdir -p "$UPDATE_DIR" && touch "$UPDATE_DIR/ready" || return 1
+  python3 -m http.server 18990 --bind 0.0.0.0 --directory "$UPDATE_DIR" >"$UPDATE_DIR.log" 2>&1 &
+  UPDATE_SRV=$!
+  UPDATE_BASE="http://$(hostname -i | awk '{print $1}'):18990"
+  served() { stack_exec "$EDGE_SERVICE" curl -sf -o /dev/null -m 5 "$UPDATE_BASE/ready"; }
+  eventually 30 "the edge reaches the staged artifacts at $UPDATE_BASE" served
+}
+release_component() { # release_component <version> <arch> <artifact url> <checksum>: one components entry
+  printf '{"version":"%s","artifacts":{"linux/%s":{"artifact_url":"%s","checksum":"%s"}}}' "$1" "$2" "$3" "$4"
+}
+# stage_release <version> <components json>: publishes the release and makes
+# it cell A's release target.
+stage_release() {
   [ -z "$(pg quartermaster "SELECT 1 FROM quartermaster.cluster_release_targets WHERE cluster_id='$UPDATE_CLUSTER'")" ] ||
     { echo "    $UPDATE_CLUSTER already has a release target"; return 1; }
-  rm -rf "$dir" && mkdir -p "$dir" || return 1
-  stack_exec "$EDGE_SERVICE" tar -C /usr/share/frameworks/dist/helmsman -czf - helmsman >"$dir/helmsman.tar.gz" || return 1
+  # The first copy holds the image-seeded labels cleanup restores; Helmsman
+  # rewrites the file as it records each update.
+  # shellcheck disable=SC2016 # expanded by the edge's shell
+  stack_exec "$EDGE_SERVICE" sh -c 'f=/etc/frameworks/component-versions.env
+    [ -e "$f.stack-update" ] || cp -p "$f" "$f.stack-update"' || return 1
+  UPDATE_STAGED="$UPDATE_STAGED $1"
+  pg_fixture quartermaster "INSERT INTO quartermaster.edge_releases (channel, version, components) VALUES ('stable', '$1', '$2'::jsonb);
+    INSERT INTO quartermaster.cluster_release_targets (cluster_id, channel, target_version, rollout_plan, paused)
+      VALUES ('$UPDATE_CLUSTER', 'stable', '$1', '{}', false) RETURNING 1" | grep -q 1
+}
+# stage_previous_mist <version>: stages the stable channel's Mist release
+# artifact as the only component; sets PREV_MIST (its tag) and WANT_MIST.
+# Returns 2 when the channel or the artifact cannot be fetched.
+stage_previous_mist() {
+  local v=$1 arch manifest url sum got
+  arch=$(edge_arch) && serve_release_dir || return 1
+  manifest=$(curl -fsS -m 30 "$STACK_GITOPS_URL/channels/stable.yaml" | sed -n 's/^manifest: *//p')
+  [ -n "$manifest" ] || { echo "    no stable channel manifest at $STACK_GITOPS_URL"; return 2; }
+  read -r PREV_MIST url sum < <(curl -fsS -m 60 "$STACK_GITOPS_URL/$manifest" | awk -v arch="$arch" '
+    /^[^ #]/ { ext = ($0 ~ /^external_dependencies:/) }
+    ext && /^  - name: / { sel = ($3 == "mistserver") }
+    sel && /^    release_tag:/ { t = $2; gsub(/"/, "", t) }
+    sel && /^      - name: / { n = $3 }
+    sel && /^        url:/ { u = $2 }
+    sel && /^        checksum:/ && n == "mistserver-linux-" arch "-" t ".tar.gz" { url = u; sum = $2 }
+    END { print t, url, sum }')
+  [ -n "$PREV_MIST" ] && [ -n "$url" ] && [ -n "$sum" ] ||
+    { echo "    $manifest names no mistserver linux-$arch release artifact"; return 2; }
+  # The release tarball carries bin/MistController at its root, the layout
+  # Helmsman's Mist updater installs.
+  curl -fsSL -m 900 -o "$UPDATE_DIR/previous-mist.tar.gz" "$url" || { echo "    download $url failed"; return 2; }
+  got=sha256:$(sha256sum "$UPDATE_DIR/previous-mist.tar.gz" | cut -d' ' -f1)
+  [ "$got" = "$sum" ] || { echo "    $url is $got, $manifest names $sum"; return 1; }
+  WANT_HELMSMAN="" WANT_MIST="$v-$PREV_MIST"
+  stage_release "$v" "{\"mist\":$(release_component "$WANT_MIST" "$arch" "$UPDATE_BASE/previous-mist.tar.gz" "$sum")}"
+}
+# stage_stack_release <version>: sets WANT_HELMSMAN and WANT_MIST.
+stage_stack_release() {
+  local v=$1 arch hs ms
+  arch=$(edge_arch) && serve_release_dir || return 1
+  stack_exec "$EDGE_SERVICE" tar -C /usr/share/frameworks/dist/helmsman -czf - helmsman >"$UPDATE_DIR/helmsman.tar.gz" || return 1
   # Mist's updater wants bin/MistController at the archive root and keeps no
   # hard links.
-  stack_exec "$EDGE_SERVICE" tar --hard-dereference -C /usr/share/frameworks/dist/mistserver -czf - . >"$dir/mist.tar.gz" || return 1
-  hs=sha256:$(sha256sum "$dir/helmsman.tar.gz" | cut -d' ' -f1)
-  ms=sha256:$(sha256sum "$dir/mist.tar.gz" | cut -d' ' -f1)
-  python3 -m http.server 18990 --bind 0.0.0.0 --directory "$dir" >"$dir.log" 2>&1 &
-  UPDATE_SRV=$!
-  base="http://$(hostname -i | awk '{print $1}'):18990"
-  served() { stack_exec "$EDGE_SERVICE" curl -sf -o /dev/null -m 5 "$base/mist.tar.gz"; }
-  eventually 30 "the edge reaches the staged artifacts at $base" served || return 1
-  # Restored on cleanup; Helmsman rewrites the file as it records each update.
-  stack_exec "$EDGE_SERVICE" cp -p /etc/frameworks/component-versions.env /etc/frameworks/component-versions.env.stack-update || return 1
+  stack_exec "$EDGE_SERVICE" tar --hard-dereference -C /usr/share/frameworks/dist/mistserver -czf - . >"$UPDATE_DIR/mist.tar.gz" || return 1
+  hs=sha256:$(sha256sum "$UPDATE_DIR/helmsman.tar.gz" | cut -d' ' -f1)
+  ms=sha256:$(sha256sum "$UPDATE_DIR/mist.tar.gz" | cut -d' ' -f1)
   WANT_HELMSMAN="$v-helmsman" WANT_MIST="$v-mist"
-  UPDATE_STAGED=$v
-  pg_fixture quartermaster "INSERT INTO quartermaster.edge_releases (channel, version, components) VALUES ('stable', '$v',
-      '{\"helmsman\":{\"version\":\"$WANT_HELMSMAN\",\"artifacts\":{\"linux/$arch\":{\"artifact_url\":\"$base/helmsman.tar.gz\",\"checksum\":\"$hs\"}}},
-        \"mist\":{\"version\":\"$WANT_MIST\",\"artifacts\":{\"linux/$arch\":{\"artifact_url\":\"$base/mist.tar.gz\",\"checksum\":\"$ms\"}}}}'::jsonb);
-    INSERT INTO quartermaster.cluster_release_targets (cluster_id, channel, target_version, rollout_plan, paused)
-      VALUES ('$UPDATE_CLUSTER', 'stable', '$v', '{}', false) RETURNING 1" | grep -q 1
+  stage_release "$v" "{\"helmsman\":$(release_component "$WANT_HELMSMAN" "$arch" "$UPDATE_BASE/helmsman.tar.gz" "$hs"),
+    \"mist\":$(release_component "$WANT_MIST" "$arch" "$UPDATE_BASE/mist.tar.gz" "$ms")}"
 }
-WANT_HELMSMAN="" WANT_MIST="" STAGED=0
+WANT_HELMSMAN="" WANT_MIST="" STAGED=0 PREV_MIST="" FROM_STATE=skipped
 if [ "${STACK_TARGET:-stack}" = stack ]; then
   need python3 sha256sum && stage_ready=1 || stage_ready=0
 elif [ -n "${STACK_EDGE_UPDATE_CMD:-}" ] && [ -n "${STACK_EDGE_UPDATE_HELMSMAN_VERSION:-}" ] && [ -n "${STACK_EDGE_UPDATE_MIST_VERSION:-}" ]; then
@@ -124,8 +186,64 @@ else
   blocked "auto-update on $STACK_TARGET needs STACK_EDGE_UPDATE_CMD with STACK_EDGE_UPDATE_HELMSMAN_VERSION and STACK_EDGE_UPDATE_MIST_VERSION"
   stage_ready=0
 fi
-if [ "$stage_ready" = 1 ]; then
-  EDGE_NODE=${STACK_EDGE_A_NODE:-edge-node-1}
+EDGE_NODE=${STACK_EDGE_A_NODE:-edge-node-1}
+components_at_target() {
+  local got h m phase
+  got=$(pg "$FOGHORN_A_DB" "SELECT component || '=' || COALESCE(current_version, '') FROM foghorn.node_components
+      WHERE node_id='$EDGE_NODE' AND component IN ('helmsman', 'mist') ORDER BY component")
+  phase=$(pg "$FOGHORN_A_DB" "SELECT phase || ' ' || COALESCE(target_release, '') || ' ' || COALESCE(last_error, '')
+      FROM foghorn.node_update_state WHERE node_id='$EDGE_NODE'")
+  echo "    $(echo "$got" | tr '\n' ' ')| phase: $phase"
+  case "$phase" in failed*) return 2 ;; esac
+  h=$(echo "$got" | sed -n 's/^helmsman=//p')
+  m=$(echo "$got" | sed -n 's/^mist=//p')
+  { [ -z "$WANT_HELMSMAN" ] || [ "$h" = "$WANT_HELMSMAN" ]; } && [ "$m" = "$WANT_MIST" ] && [ "${phase%% *}" = idle ]
+}
+if [ "$stage_ready" = 1 ] && [ "${STACK_TARGET:-stack}" = stack ]; then
+  stage_previous_mist "stack-$(date +%s)-previous"
+  rc=$?
+  FROM_STATE=failed
+  if [ "$rc" = 2 ]; then
+    FROM_STATE=skipped
+    blocked "the stable channel's Mist release is unreachable from stack-runner"
+  elif [ "$rc" != 0 ]; then
+    fail "stage the stable channel's Mist release as the edge release target"
+  else
+    pass "edge release target staged (mist $WANT_MIST, the stable channel's $PREV_MIST)"
+    if eventually 900 "node_components reports mist at $PREV_MIST and the update ends idle" components_at_target; then
+      mist_pid() { stack_exec "$EDGE_SERVICE" pgrep -o -x MistController | tr -d '\r'; }
+      P0=$(mist_pid)
+      # s6 runs Mist's finish and run scripts, which remove /dev/shm/Mst*, so
+      # the restarted controller creates every shared page in the previous
+      # release's layout, as on an edge that has run that release since boot.
+      if stack_exec "$EDGE_SERVICE" /command/s6-svc -r /run/service/mistserver; then
+        previous_mist_serving() {
+          local p v
+          p=$(mist_pid)
+          [ -n "$p" ] && [ "$p" != "$P0" ] || return 1
+          # Root in the container lacks CAP_SYS_PTRACE, so only the
+          # controller's own user may open its /proc/<pid>/exe.
+          v=$(stack_exec "$EDGE_SERVICE" /command/s6-setuidgid frameworks "/proc/$p/exe" -v 2>&1 | head -1 | tr -d '\r')
+          echo "    MistController $p: $v"
+          case "$v" in "Version: $PREV_MIST,"*) ;; *) return 1 ;; esac
+          stack_exec "$EDGE_SERVICE" test -e /dev/shm/MstStat
+        }
+        eventually 120 "the edge's Mist restarted on $PREV_MIST with its own shared pages" previous_mist_serving && FROM_STATE=ready
+      else
+        fail "Mist restart command failed"
+      fi
+    fi
+  fi
+  drop_release_target
+elif [ "$stage_ready" = 1 ]; then
+  FROM_STATE=skipped
+  blocked "the previous-release roll stages Quartermaster fixtures, so it runs on the stack only"
+fi
+FROM="its own build"
+[ "$FROM_STATE" = ready ] && FROM=$PREV_MIST
+# A failed roll onto the previous release leaves the edge in an unknown state,
+# so the roll to the current build would prove nothing.
+if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
   S=$(create_stream "stack-update-$(date +%s)" false)
   SID=$(echo "$S" | jq -r '.id // empty')
   PB=$(echo "$S" | jq -r '.playbackId // empty')
@@ -148,18 +266,6 @@ if [ "$stage_ready" = 1 ]; then
   fi
   if [ "$STAGED" = 1 ]; then
     pass "edge release target staged (helmsman $WANT_HELMSMAN, mist $WANT_MIST)"
-    components_at_target() {
-      local got h m phase
-      got=$(pg "$FOGHORN_A_DB" "SELECT component || '=' || COALESCE(current_version, '') FROM foghorn.node_components
-          WHERE node_id='$EDGE_NODE' AND component IN ('helmsman', 'mist') ORDER BY component")
-      phase=$(pg "$FOGHORN_A_DB" "SELECT phase || ' ' || COALESCE(target_release, '') || ' ' || COALESCE(last_error, '')
-          FROM foghorn.node_update_state WHERE node_id='$EDGE_NODE'")
-      echo "    $(echo "$got" | tr '\n' ' ')| phase: $phase"
-      case "$phase" in failed*) return 2 ;; esac
-      h=$(echo "$got" | sed -n 's/^helmsman=//p')
-      m=$(echo "$got" | sed -n 's/^mist=//p')
-      [ "$h" = "$WANT_HELMSMAN" ] && [ "$m" = "$WANT_MIST" ] && [ "${phase%% *}" = idle ]
-    }
     eventually 900 "node_components reports helmsman and mist at the target and the update ends idle" components_at_target
     # The node's durable operational mode; the tenant API token cannot read
     # infrastructure nodes. No row is normal.
@@ -171,13 +277,38 @@ if [ "$stage_ready" = 1 ]; then
     }
     eventually 120 "the updated edge is back in normal mode (no leftover update fence)" mode_normal
     check "the publisher survived the update" kill -0 "$PUB"
-    eventually 60 "the live stream still serves media after the update" media_at "${FOGHORN_A_URLS%% *}" "$PB"
+    # media_at resolves a new viewer, so this is also a new viewer session on
+    # the rolled edge.
+    eventually 60 "the live stream still serves media to a new viewer after a rolling Mist update from $FROM" media_at "${FOGHORN_A_URLS%% *}" "$PB"
     G2=$(open_generation "$FOGHORN_A_DB" "$IN" | head -1)
     check "the stream kept ingest generation $G1 through the update (now $G2)" test -n "$G1" -a "$G2" = "$G1"
+    NS=$(create_stream "stack-update-new-$(date +%s)" false)
+    NEW_SID=$(echo "$NS" | jq -r '.id // empty')
+    NEW_PB=$(echo "$NS" | jq -r '.playbackId // empty')
+    NEW_IN=$(internal_name_of "$(echo "$NS" | jq -r '.streamId // empty')")
+    # Foghorn admits the push before Mist opens the input's session, so an
+    # admission alone does not prove Mist took the publish: a push Mist cannot
+    # open a session for is dropped right after, which ends the publisher.
+    new_publisher_holds() {
+      local i
+      for i in $(seq 20); do
+        sleep 1
+        kill -0 "$NEW_PUB" 2>/dev/null || { echo "    the new publisher was disconnected after ${i}s"; return 1; }
+      done
+      [ -n "$(open_generation "$FOGHORN_A_DB" "$NEW_IN" | head -1)" ] || { echo "    the new stream has no open ingest generation"; return 1; }
+    }
+    if [ -z "$NEW_SID" ]; then
+      fail "createStream: $NS"
+    elif NEW_PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$(echo "$NS" | jq -r '.streamKey')" 640x360 15 300 180) && new_publisher_holds; then
+      pass "a new publisher is admitted and keeps publishing after a rolling Mist update from $FROM"
+      eventually 90 "a new viewer of the new stream gets media after a rolling Mist update from $FROM" media_at "${FOGHORN_A_URLS%% *}" "$NEW_PB"
+    else
+      fail "a new publisher is admitted and keeps publishing after a rolling Mist update from $FROM"
+    fi
   elif [ -n "$SID" ] && [ -n "$PUB" ]; then
     fail "stage the edge release target"
   fi
 fi
 update_cleanup
-UPDATE_STAGED="" UPDATE_SRV="" SID="" PUB=""
+UPDATE_STAGED="" UPDATE_SRV="" SID="" PUB="" NEW_SID="" NEW_PUB=""
 finish
