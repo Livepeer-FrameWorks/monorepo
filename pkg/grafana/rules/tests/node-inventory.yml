@@ -1,0 +1,44 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: foghorn_node_inventory_presence_age_seconds{instance="foghorn-a"}
+        values: "28 30 45 62 75 80 29"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: frameworks.rules
+        alertname: FoghornNodeInventoryPresenceStale
+        exp_alerts: []
+      - eval_time: 4m
+        groupname: frameworks.rules
+        alertname: FoghornNodeInventoryPresenceStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: foghorn-a
+            exp_annotations:
+              summary: "Foghorn is not refreshing a reporting node's artifact presence"
+              description: "foghorn-a last refreshed the copies of a still-reporting node 75 seconds ago. At 90 seconds relay and federation stop serving those origin copies. Check node_inventory_writes_total for failed refreshes and the inventory database pool's wait counts."
+      - eval_time: 6m
+        groupname: frameworks.rules
+        alertname: FoghornNodeInventoryPresenceStale
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: foghorn_node_inventory_writes_total{instance="foghorn-a",kind="refresh",result="failed"}
+        values: "0+12x30"
+      - series: foghorn_node_inventory_writes_total{instance="foghorn-b",kind="refresh",result="ok"}
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 25m
+        groupname: frameworks.rules
+        alertname: FoghornNodeInventoryWritesFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: foghorn-a
+            exp_annotations:
+              summary: "Foghorn node inventory writes keep failing or re-verifying"
+              description: "foghorn-a has had 0.2 failed or mismatched inventory writes per second for ten minutes. Placement follows node inventories late; failed writes point at the database, repeated mismatches at copies another writer keeps removing."

@@ -156,6 +156,26 @@ groups:
           summary: "A cell is placing from unconfirmed cluster membership"
           description: "{{ $labels.instance }} has not had its placement membership confirmed by Quartermaster for {{ $value }} seconds. Placement continues from the held membership, so node drains, cluster deactivations and control-cell moves made since then are not applied in this cell until Quartermaster is reachable again."
 
+      # Relay and federation stop serving an origin copy whose last_seen_at is
+      # 90 seconds old; presence refreshes every 24-30 seconds.
+      - alert: FoghornNodeInventoryPresenceStale
+        expr: foghorn_node_inventory_presence_age_seconds > 60
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Foghorn is not refreshing a reporting node's artifact presence"
+          description: "{{ $labels.instance }} last refreshed the copies of a still-reporting node {{ $value }} seconds ago. At 90 seconds relay and federation stop serving those origin copies. Check node_inventory_writes_total for failed refreshes and the inventory database pool's wait counts."
+
+      - alert: FoghornNodeInventoryWritesFailing
+        expr: sum by (instance) (rate(foghorn_node_inventory_writes_total{result=~"failed|mismatch"}[10m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Foghorn node inventory writes keep failing or re-verifying"
+          description: "{{ $labels.instance }} has had {{ $value }} failed or mismatched inventory writes per second for ten minutes. Placement follows node inventories late; failed writes point at the database, repeated mismatches at copies another writer keeps removing."
+
       - alert: MediaAuthorityRefreshParked
         expr: commodore_media_authority_refresh_parked > 0
         for: 15m
