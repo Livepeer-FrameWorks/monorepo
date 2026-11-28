@@ -1,5 +1,16 @@
 # @livepeer-frameworks/player-react
 
+## 0.7.3
+
+### Patch Changes
+
+- player-core: an audio track that Mist reports as `EAC-3` maps to the `ec-3` codec string, so MSE and WebCodecs playback decode it. The stream info label shows `EAC-3` for E-AC-3 tracks instead of `AC3`. `WEBRTC_INCOMPATIBLE_CODECS.audio` includes `EAC-3`. Without `RTCRtpSender.getCapabilities()`, a codec on the incompatible list counts as unsupported for WebRTC even when its MIME type also matches the compatible list.
+
+  player-react: `IdleScreen` clears every pending bubble animation timer on unmount, not only the first one, so no state update runs after the component is gone.
+
+- Updated dependencies
+  - @livepeer-frameworks/player-core@0.7.3
+
 ## 0.7.2
 
 ### Patch Changes

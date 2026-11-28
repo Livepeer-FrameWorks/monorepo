@@ -1,5 +1,17 @@
 # @livepeer-frameworks/streamcrafter-react
 
+## 0.9.0
+
+### Minor Changes
+
+- Resolved ingest endpoints carry the HTTP Matroska (MKV) push URL. `IngestEndpoint` gains `mkvUrl`, and `IngestClient.getMkvUrl()` returns the primary endpoint's URL or `null`. React's `useIngestEndpoints` returns `mkvUrl`, and Svelte's `createIngestEndpointsStore()` exposes a derived `mkvUrl` store.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @livepeer-frameworks/streamcrafter-core@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

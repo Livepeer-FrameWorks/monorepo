@@ -1,5 +1,27 @@
 # @livepeer-frameworks/api
 
+## 0.6.0
+
+### Minor Changes
+
+- Start the 0.6 SDK line, which needs FrameWorks v0.3.16 or later: `minServerVersion` is `v0.3.16`, and the client rejects a stable gateway below it with `ServerTooOldError`. Use the 0.5 line against older releases.
+
+  Breaking: the `CreateStreamKey`, `DeleteStreamKey` and `ListStreamKeys` operations (`createStreamKey`, `deleteStreamKey` and `listStreamKeys` on `getSdk`) and the `StreamKeyFields` fragment are removed. A stream has exactly one key. The `createStreamKey` and `deleteStreamKey` mutations and the `streamKeysConnection` query are deprecated in the schema, and the server refuses creating or deleting a key. Read the key with `GetStreamKey` and rotate it with `RefreshStreamKey`.
+
+  Breaking: `Cluster` selections (`GetCluster`, the cluster connections and `CreateEdgeCluster`) no longer select `maxBandwidthMbps`, which is deprecated. They select `capacity` (`ClusterCapacity`) instead: `egressBudgetBytesPerSec`, `ingressBudgetBytesPerSec`, `egressUsableBytesPerSec`, `ingressUsableBytesPerSec` and `defaultBudgetNodes`. `InfrastructureNode` selections gain `capacity` (`NodeCapacity`: per-direction budget, its `CapacityBudgetSource`, `revision`, `appliedRevision` and `updatedAt`), and the new `SetNodeCapacity` mutation sets a node's budget against its `expectedRevision`. `NetworkStatus` cluster entries gain `egressUsableMbps` and `defaultBudgetNodes`.
+
+  `BootstrapEdgeResult` gains `BootstrapEdgePending` (`clusterId`, `phase`, `retryAfterSeconds`). The packaged `BootstrapEdge` operation does not select its fields, so a pending answer arrives with `__typename: "BootstrapEdgePending"` and no other fields. Select them in a custom document if you need them.
+
+  Stream ingest state: `GetStreamIngest` and `ListStreamIngest` read `Stream.ingest` (`StreamIngest`: `state` as `StreamIngestState` `IDLE`, `CONNECTED` or `LIVE`, plus `isLive`, `sessionId`, `connectedAt`, `liveSince`, `endedAt` and `resumableUntil`) with only `streams:read`. `DisconnectIngest` queues a stop for the current push publisher and returns `IngestDisconnectSuccess`. `RefreshStreamKey` takes `endActiveSession` (default `false`) to also end the publisher using the old key. `IngestEndpoint` gains `mkvUrl`, the HTTP Matroska push URL, and `MediaIngestProtocol` gains `MKV`.
+
+  Media: `ListStreamRecordings` and `ListStreamClips` page through `Stream.recordings` and `Stream.clips`. `GetDvrRecording` reads one `dvrRecording`, and `ListRecordingChapters` pages its `chapters`, optionally narrowed by `rangeStartMs` and `rangeEndMs`. `StorageArtifact` selections gain `originType` and `parentRecordingId`. `CreateVodOriginalDownload` returns a `VodOriginalDownload` URL for a retained upload original, valid for 15 minutes, and `DeleteVodOriginal` schedules the original's deletion while processed playback stays available. `SetVodOriginalPolicy` sets the account default for keeping originals of new uploads (null keeps them), which `MediaRetentionPolicy` reports as `keepVodOriginals` and `effectiveKeepVodOriginals`; `CreateVodUploadInput.keepOriginal` overrides it for one upload. `GetTranscodeLadderPolicy` and `SetTranscodeLadderPolicy` read and set the account's transcode ladder (`TranscodeLadderPolicy`: `ladders`, `planDefault`, `tenantLadder`, `effectiveLadder`), and `CreateStreamInput`, `UpdateStreamInput`, `CreateVodUploadInput` and `ImportVodAssetInput` take a per-resource `transcodeLadder`. `GetRecordingEventsConnection` reads a stream's recording lifecycle events.
+
+  Account security: `GetAuthSessionsConnection` lists the signed-in user's own sessions (`AuthSession`), `RenameAuthSession`, `RevokeAuthSession` and `RevokeOtherAuthSessions` manage them, `ChangePassword` changes the password and reports how many other sessions it revoked, and `GetSecurityActivityConnection` returns the last 90 days of `SecurityActivityEvent`s.
+
+  Billing: `GetAutomaticTopup` and `SetAutomaticTopup` read and set automatic prepaid top-ups (`AutomaticTopupSettings`). `EnablePrepaidUsage` turns on pay-as-you-go usage from the prepaid balance and keeps an existing paid monthly subscription. `PreviewFreeCancellation` quotes a move to Free (`FreeCancellationReview`), and `ConfirmFreeCancellation` applies it with that quote's `quotedAt` and `fingerprint`. `BillingStatus.subscription` gains `automaticPrepaidUsage`, and `PrepaidBalance` gains `paymentGrace` (`PaymentGrace`).
+
+  Events: `TenantEvents` and the webhook decoders add `stream.ended` (`StreamEnded`), `stream.ingest_disconnected` (`StreamIngestDisconnected`, with its reason as `disconnectReason`) and `recording.chapter_ready` (`RecordingChapterReady`). `StreamConnected`, `StreamLive` and `StreamIdle` carry `sessionId`.
+
 ## 0.5.1
 
 ### Patch Changes

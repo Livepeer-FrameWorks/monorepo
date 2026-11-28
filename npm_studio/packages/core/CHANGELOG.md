@@ -1,5 +1,17 @@
 # @livepeer-frameworks/streamcrafter-core
 
+## 0.9.0
+
+### Minor Changes
+
+- Resolved ingest endpoints carry the HTTP Matroska (MKV) push URL. `IngestEndpoint` gains `mkvUrl`, and `IngestClient.getMkvUrl()` returns the primary endpoint's URL or `null`. React's `useIngestEndpoints` returns `mkvUrl`, and Svelte's `createIngestEndpointsStore()` exposes a derived `mkvUrl` store.
+
+### Patch Changes
+
+- Destroying a studio no longer leaves capture or WHIP sessions behind. `WhipClient.disconnect()` and `destroy()` send the WHIP `DELETE`, also for a resource whose answer arrives after the client was disconnected or destroyed, or whose connect attempt failed, and a superseded `connect()` stops instead of applying a stale answer. The `Location` header is resolved against the WHIP URL. `DeviceManager.destroy()` removes its `devicechange` listener, and a camera or microphone permission prompt that resolves after `destroy()` has its tracks stopped and rejects with an `AbortError`. A device switch on a released stream, or one superseded by a later switch, stops its new track instead of adding it. `ScreenCapture` stops a display capture that resolves after `destroy()` and removes its `ended` listeners when a capture stops. `IngestControllerV2.destroy()` cancels a pending reconnect wait, and `startCamera()` and `startScreenShare()` reject with an `AbortError` after it. `ReconnectionManager.destroy()` stops a scheduled attempt. `AudioMixer` and `SceneManager` stop their output tracks on destroy.
+- Updated dependencies
+  - @livepeer-frameworks/api@0.6.0
+
 ## 0.8.1
 
 ### Patch Changes
