@@ -62,7 +62,7 @@ function browserWithOutcomes(outcomes, clock) {
   return browser;
 }
 
-test("a diagnosed bootstrap network change replays once on a fresh page with the remaining budget", async (t) => {
+test("a diagnosed bootstrap network change replays once on a fresh page with a full budget", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const browser = browserWithOutcomes(
     [
@@ -88,7 +88,7 @@ test("a diagnosed bootstrap network change replays once on a fresh page with the
   assert.match(originalFailures[0].diagnostics[0], /net::ERR_NETWORK_CHANGED/);
   assert.deepEqual(browser.pages[1].timeouts, [
     ["goto", 30_000],
-    ["output", 45_000],
+    ["output", 60_000],
   ]);
 });
 
@@ -110,7 +110,7 @@ test("a second network-change failure fails without a third attempt", async (t) 
   assert.ok(browser.pages.every((page) => page.closed));
 });
 
-test("navigation and fixture waiting consume the same original case budget", async (t) => {
+test("navigation and fixture waiting share one attempt's budget, and the replay gets its own", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const browser = browserWithOutcomes(
     [
@@ -131,8 +131,8 @@ test("navigation and fixture waiting consume the same original case budget", asy
     ["output", 40_000],
   ]);
   assert.deepEqual(browser.pages[1].timeouts, [
-    ["goto", 25_000],
-    ["output", 25_000],
+    ["goto", 30_000],
+    ["output", 60_000],
   ]);
 });
 
@@ -162,18 +162,26 @@ test("ordinary UI failures and unrelated transport failures are never retried", 
   }
 });
 
-test("an exhausted original case budget prevents even a diagnosed transport replay", async (t) => {
+// stream-test-lifecycle needs up to 30s to mount. A network change that aborts its bootstrap
+// leaves the first attempt waiting out its budget, so the replay must not inherit what is left.
+test("a network change that cost the whole first budget still gets a full replay", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const browser = browserWithOutcomes(
-    [{ status: "fail", requests: [networkChange], elapsed: 60_000 }],
+    [
+      { status: "timeout", requests: [networkChange], gotoElapsed: 1_400, elapsed: 58_600 },
+      { status: "pass" },
+    ],
     t.mock.timers
   );
-  const result = await runBrowserFixture(browser, fixtureUrl, () =>
-    assert.fail("budget exhausted")
-  );
-  assert.equal(result.status, "fail");
-  assert.equal(browser.pages.length, 1);
-  assert.ok(browser.pages[0].closed);
+  let retries = 0;
+  const result = await runBrowserFixture(browser, fixtureUrl, () => retries++);
+  assert.equal(retries, 1);
+  assert.equal(result.status, "pass");
+  assert.equal(browser.pages.length, 2);
+  assert.deepEqual(browser.pages[1].timeouts, [
+    ["goto", 30_000],
+    ["output", 60_000],
+  ]);
 });
 
 test("a passing case is not replayed even when an unrelated request changed networks", async (t) => {

@@ -37,14 +37,19 @@ async function runAttempt(browser, url, remaining) {
   return { status, report, diagnostics, networkChanged };
 }
 
-export async function runBrowserFixture(browser, url, onRetry) {
-  const deadline = Date.now() + 60_000;
-  const remaining = () => Math.max(1, deadline - Date.now());
-  const result = await runAttempt(browser, url, remaining);
-  if (result.status === "pass" || !result.networkChanged || Date.now() >= deadline) return result;
+export async function runBrowserFixture(browser, url, onRetry, { budgetMs = 60_000 } = {}) {
+  const budget = () => {
+    const deadline = Date.now() + budgetMs;
+    return () => Math.max(1, deadline - Date.now());
+  };
+  const result = await runAttempt(browser, url, budget());
+  if (result.status === "pass" || !result.networkChanged) return result;
 
-  // Chromium can abort local bootstrap modules when the host network changes.
-  // Dispose the interrupted document and replay once within the original case deadline.
+  // Chromium aborts in-flight local module loads whenever a host interface changes, which
+  // happens each time a Docker network is created or removed. Dispose the interrupted
+  // document and replay it once with a full budget: a fixture like stream-test-lifecycle
+  // needs most of one budget to mount, so a replay limited to what the interrupted load
+  // left over cannot pass.
   onRetry(result);
-  return runAttempt(browser, url, remaining);
+  return runAttempt(browser, url, budget());
 }
