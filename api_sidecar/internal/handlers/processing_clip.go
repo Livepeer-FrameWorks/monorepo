@@ -341,7 +341,8 @@ loop:
 	h.sendCompletedResult(send, req.GetJobId(), streamOutputs, outputPath, outputSizeBytes, recordingEnd.MediaDurationMs, recordingEnd.FullTracks, true)
 	log.Info("Clip processing result ready; it is published after cleanup")
 
-	// Trigger storage check so the .mkv + .dtsh freeze to S3 promptly.
+	// Foghorn requests the first freeze once the completed result records this node's
+	// copy; the storage check only reclaims space when the disk is under pressure.
 	TriggerStorageCheck()
 }
 
