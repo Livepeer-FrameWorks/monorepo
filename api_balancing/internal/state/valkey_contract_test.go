@@ -380,3 +380,49 @@ func TestTenantCapacityTargetReconciledBeyondBoundedCleanup_RealValkey(t *testin
 		})
 	}
 }
+
+// The fence-only artifact advance runs the same (fence, seq) compare-and-set as the full envelope write on the
+// release-pinned engine: it advances the watermark without touching the envelope or the changelog, refuses an
+// older or equal pair and a lower fence, and never lets a full write from an older report land after it.
+func TestArtifactFenceAdvance_RealValkey(t *testing.T) {
+	engine := dockervalkey.Start(t)
+	ctx := context.Background()
+	store := NewRedisStateStore(engine.Client, "artifact-fence")
+
+	envelope := []byte(`{"node_id":"node-1","fence":7,"seq":1,"ready":true}`)
+	if applied, err := store.SetNodeArtifactsFenced(ctx, "node-1", envelope, []byte(`{}`), 7, 1); err != nil || !applied {
+		t.Fatalf("first envelope applied=%v err=%v", applied, err)
+	}
+	before, err := engine.Client.XLen(ctx, store.changelog.Key()).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for seq := int64(2); seq <= 4; seq++ {
+		if applied, err := store.AdvanceNodeArtifactsFence(ctx, "node-1", 7, seq); err != nil || !applied {
+			t.Fatalf("advance to seq %d applied=%v err=%v", seq, applied, err)
+		}
+	}
+	if watermark, err := engine.Client.Get(ctx, store.keyArtifactWatermark("node-1")).Result(); err != nil || watermark != "7-4" {
+		t.Fatalf("watermark %q: %v", watermark, err)
+	}
+	if stored, err := engine.Client.Get(ctx, store.keyArtifact("node-1")).Result(); err != nil || stored != string(envelope) {
+		t.Fatalf("envelope changed by a fence advance: %q %v", stored, err)
+	}
+	if after, err := engine.Client.XLen(ctx, store.changelog.Key()).Result(); err != nil || after != before {
+		t.Fatalf("fence advance appended changelog: %d -> %d (%v)", before, after, err)
+	}
+	for _, tc := range []struct{ fence, seq int64 }{{7, 4}, {7, 3}, {6, 99}} {
+		if applied, err := store.AdvanceNodeArtifactsFence(ctx, "node-1", tc.fence, tc.seq); err != nil || applied {
+			t.Fatalf("advance (%d, %d) over 7-4 applied=%v err=%v, want refused", tc.fence, tc.seq, applied, err)
+		}
+	}
+	if applied, err := store.SetNodeArtifactsFenced(ctx, "node-1", []byte(`{"stale":true}`), []byte(`{}`), 7, 3); err != nil || applied {
+		t.Fatalf("older full envelope after a fence advance applied=%v err=%v, want refused", applied, err)
+	}
+	if applied, err := store.AdvanceNodeArtifactsFence(ctx, "node-1", 8, 1); err != nil || !applied {
+		t.Fatalf("higher fence advance applied=%v err=%v", applied, err)
+	}
+	if _, err := store.AdvanceNodeArtifactsFence(ctx, "node-1", 8, 0); !errors.Is(err, ErrUnversionedArtifactWrite) {
+		t.Fatalf("seq 0 advance err=%v, want ErrUnversionedArtifactWrite", err)
+	}
+}

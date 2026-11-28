@@ -370,6 +370,51 @@ redis.call('xadd', KEYS[3], 'MAXLEN', '~', ARGV[5], '*', 'data', ARGV[4])
 return 1
 `)
 
+// advanceNodeArtifactsFence is setNodeArtifactsFenced for a report whose envelope content the stored
+// envelope already holds: the same (fence, seq) compare-and-set, advancing only the watermark, with no
+// new envelope value and no changelog entry.
+var advanceNodeArtifactsFence = goredis.NewScript(`
+local fence = tonumber(ARGV[1])
+local seq = tonumber(ARGV[2])
+if fence == nil or seq == nil or fence <= 0 or seq < 1 then
+  return -1
+end
+local cur = redis.call('get', KEYS[1])
+if cur then
+  local sep = string.find(cur, '-')
+  if sep then
+    local cf = tonumber(string.sub(cur, 1, sep - 1))
+    local cs = tonumber(string.sub(cur, sep + 1))
+    if cf ~= nil and cs ~= nil then
+      if cf > fence or (cf == fence and cs >= seq) then
+        return 0
+      end
+    end
+  end
+end
+redis.call('set', KEYS[1], ARGV[3])
+return 1
+`)
+
+// AdvanceNodeArtifactsFence runs the fenced (fence, seq) compare-and-set for a report whose inventory the
+// stored envelope already holds, advancing only the watermark. applied is false when a newer report or a
+// higher fence already won, exactly as for SetNodeArtifactsFenced.
+func (r *RedisStateStore) AdvanceNodeArtifactsFence(ctx context.Context, nodeID string, fence, seq int64) (applied bool, err error) {
+	if fence <= 0 || seq < 1 {
+		return false, ErrUnversionedArtifactWrite
+	}
+	res, err := advanceNodeArtifactsFence.Run(ctx, r.client,
+		[]string{r.keyArtifactWatermark(nodeID)}, fence, seq, fmt.Sprintf("%d-%d", fence, seq),
+	).Int64()
+	if err != nil {
+		return false, err
+	}
+	if res == -1 {
+		return false, ErrUnversionedArtifactWrite
+	}
+	return res == 1, nil
+}
+
 func (r *RedisStateStore) keyArtifactWatermark(nodeID string) string {
 	return fmt.Sprintf("{%s}:artifacts_wm:%s", r.clusterID, nodeID)
 }

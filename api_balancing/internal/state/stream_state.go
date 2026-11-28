@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"math"
 	"net"
 	neturl "net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -562,6 +564,10 @@ type StreamStateManager struct {
 	// (SetNodeArtifactsFenced) and envelope-gated peer apply (cache.go) reject a stale owner's write.
 	artifactPublishMu          sync.Mutex
 	lastPublishedArtifactOrder map[string]incOrder
+	// lastPublishedArtifactContent records, under artifactPublishMu, the inventory of the Ready envelope this
+	// instance last published per node, so an unchanged report only advances the Redis fence. Every other
+	// envelope write (takeover marker, incomplete-scan cordon) clears it.
+	lastPublishedArtifactContent map[string]publishedArtifactContent
 
 	// inventoryWriter persists accepted inventory snapshots to the durable placement table.
 	inventoryWriter *inventoryWriter
@@ -640,16 +646,17 @@ type StreamStateManager struct {
 // NewStreamStateManager creates a new stream state manager
 func NewStreamStateManager() *StreamStateManager {
 	sm := &StreamStateManager{
-		bandwidthReservations:      newNodeBandwidthReservations(),
-		streams:                    make(map[string]*StreamState),
-		streamInstances:            make(map[string]map[string]*StreamInstanceState),
-		nodes:                      make(map[string]*NodeState),
-		evictedNodes:               make(map[string]nodeEvictionTombstone),
-		lastAcceptedArtifactOrder:  make(map[string]incOrder),
-		lastPublishedArtifactOrder: make(map[string]incOrder),
-		watermarks:                 pkgredis.NewWatermarks(),
-		stalenessChecker:           make(chan bool),
-		staleThreshold:             90 * time.Second,
+		bandwidthReservations:        newNodeBandwidthReservations(),
+		streams:                      make(map[string]*StreamState),
+		streamInstances:              make(map[string]map[string]*StreamInstanceState),
+		nodes:                        make(map[string]*NodeState),
+		evictedNodes:                 make(map[string]nodeEvictionTombstone),
+		lastAcceptedArtifactOrder:    make(map[string]incOrder),
+		lastPublishedArtifactOrder:   make(map[string]incOrder),
+		lastPublishedArtifactContent: make(map[string]publishedArtifactContent),
+		watermarks:                   pkgredis.NewWatermarks(),
+		stalenessChecker:             make(chan bool),
+		staleThreshold:               90 * time.Second,
 
 		// Virtual Viewer Tracking
 		virtualViewers: make(map[string]*VirtualViewer),
@@ -2597,6 +2604,7 @@ func (sm *StreamStateManager) RecordNodeArtifactFence(nodeID string, fence int64
 	if prev, known := sm.lastPublishedArtifactOrder[nodeID]; known && !marker.newerThan(prev) {
 		return nil // a newer publish already covers this fence
 	}
+	delete(sm.lastPublishedArtifactContent, nodeID)
 	env := &NodeArtifactSnapshot{NodeID: nodeID, Fence: fence, Seq: 0, Ready: false, Artifacts: nil}
 	envBytes, merr := json.Marshal(env)
 	if merr != nil {
@@ -2668,6 +2676,8 @@ func (sm *StreamStateManager) CordonNodeArtifactsIncomplete(nodeID string, order
 	}
 	sm.artifactPublishMu.Lock()
 	defer sm.artifactPublishMu.Unlock()
+	// The cordon replaces the stored Ready envelope, so the next complete report is published in full.
+	delete(sm.lastPublishedArtifactContent, nodeID)
 	if prev, known := sm.lastPublishedArtifactOrder[nodeID]; known && !incoming.newerThan(prev) {
 		// A newer publish already covers this order: this cordon was OVERTAKEN, so it is a drop, not an
 		// apply. Surface superseded (like the stale-at-entry and CAS-rejection paths) so the caller does
@@ -2834,6 +2844,27 @@ func (sm *StreamStateManager) SetNodeArtifacts(nodeID string, artifacts []*ipcpb
 		} else {
 			sm.lastPublishedArtifactOrder[nodeID] = accepted
 		}
+		content := artifactEnvelopeContent(artifactStates)
+		if published, ok := sm.lastPublishedArtifactContent[nodeID]; !skip && ok && published.fence == reportOrder.Fence && published.digest == content {
+			// The stored envelope already holds this inventory: run the same cross-instance CAS, advancing
+			// only the watermark, so peers decode nothing and the changelog does not grow.
+			skip = true
+			if applied, werr := redisStore.AdvanceNodeArtifactsFence(context.Background(), nodeID, reportOrder.Fence, reportOrder.Seq); werr != nil {
+				writeErr = fmt.Errorf("advance node artifact fence in redis: %w", werr)
+				delete(sm.lastPublishedArtifactContent, nodeID)
+				if stateLogger != nil {
+					stateLogger.WithError(werr).WithField("node_id", nodeID).Warn("Failed to advance node artifact fence in redis")
+				}
+			} else if applied {
+				inventoryReady = true
+			} else {
+				delete(sm.lastPublishedArtifactContent, nodeID)
+				supersededErr = ErrArtifactInventorySuperseded
+				if stateLogger != nil {
+					stateLogger.WithField("node_id", nodeID).Warn("Node artifact report lost the fenced CAS to a higher owner; keeping node cordoned")
+				}
+			}
+		}
 		if !skip {
 			// Ready=true: this is an accepted versioned complete inventory, so peers/rehydration lift the cordon.
 			envelope := &NodeArtifactSnapshot{NodeID: nodeID, Fence: reportOrder.Fence, Seq: reportOrder.Seq, Ready: true, Artifacts: artifactStates}
@@ -2855,13 +2886,16 @@ func (sm *StreamStateManager) SetNodeArtifacts(nodeID string, artifacts []*ipcpb
 					}
 				} else if applied, werr := redisStore.SetNodeArtifactsFenced(context.Background(), nodeID, envBytes, changeBytes, reportOrder.Fence, reportOrder.Seq); werr != nil {
 					writeErr = fmt.Errorf("write node artifact envelope to redis: %w", werr)
+					delete(sm.lastPublishedArtifactContent, nodeID)
 					if stateLogger != nil {
 						stateLogger.WithError(werr).WithField("node_id", nodeID).Warn("Failed to write node artifact envelope to redis")
 					}
 				} else if applied {
 					// This replica won cross-instance ownership of the inventory: it may serve from it.
 					inventoryReady = true
+					sm.lastPublishedArtifactContent[nodeID] = publishedArtifactContent{fence: reportOrder.Fence, digest: content}
 				} else {
+					delete(sm.lastPublishedArtifactContent, nodeID)
 					// A strictly-higher fence already owns this node's inventory on another replica. Keep the
 					// node cordoned locally and surface the loss so nothing routes to a stale local copy.
 					supersededErr = ErrArtifactInventorySuperseded
@@ -5440,4 +5474,30 @@ func (sm *StreamStateManager) UpdateRuntimeNodeStats(internal, node, runtime str
 }
 func (sm *StreamStateManager) ObserveRuntimeNodeSnapshotStream(internal, node, runtime string, total, inputs int, up, down int64, replicated bool) {
 	sm.updateNodeStats(internal, node, total, inputs, up, down, replicated, true, runtime)
+}
+
+// publishedArtifactContent is the inventory of the Ready envelope an instance last published for a node,
+// with the connection fence it was published under.
+type publishedArtifactContent struct {
+	fence  int64
+	digest [sha256.Size]byte
+}
+
+// artifactEnvelopeContent digests an envelope's inventory independent of report order.
+func artifactEnvelopeContent(states []*NodeArtifactState) [sha256.Size]byte {
+	sorted := append([]*NodeArtifactState(nil), states...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].ClipHash != sorted[j].ClipHash {
+			return sorted[i].ClipHash < sorted[j].ClipHash
+		}
+		return sorted[i].FilePath < sorted[j].FilePath
+	})
+	h := sha256.New()
+	if err := json.NewEncoder(h).Encode(sorted); err != nil {
+		// Marshalling these plain fields cannot fail; a digest no envelope matches forces a full publish.
+		return [sha256.Size]byte{0xff}
+	}
+	var out [sha256.Size]byte
+	copy(out[:], h.Sum(nil))
+	return out
 }

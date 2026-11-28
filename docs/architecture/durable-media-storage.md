@@ -154,6 +154,11 @@ The control plane enforces a single minimum control-protocol version; there is n
   `report_seq`) is applied as an authoritative snapshot (an empty slice clears); an incomplete-scan report cordons the
   node; a `report_seq <= 0` report from an authoritative session is a protocol violation and is dropped (never
   applied under weaker semantics).
+- **Replicated inventory.** Each accepted report runs the cross-replica `(fence, seq)` compare-and-set in Redis. A
+  report whose inventory matches the Ready envelope this replica last published for the connection advances only
+  the watermark key; a changed inventory, the takeover marker and the incomplete-scan cordon write the envelope and
+  append it to the peer changelog. Peers therefore decode an inventory only when it changes, while ownership is
+  still checked on every report.
 - **Durable inventory writes.** Accepted reports update routing state in memory at once; the durable placement table
   follows through a per-replica writer on its own three-connection database pool. The writer keeps, per node, a
   placement fingerprint per artifact (hash, path, size, role, completeness, `.dtsh`, stream), the artifacts the
