@@ -218,23 +218,6 @@ WHERE a.artifact_hash = locked.artifact_hash
   AND r.artifact_hash = locked.artifact_hash
   AND a.status <> 'deleted';
 
--- name: TouchReportedInProgressArtifacts :exec
--- A node still reporting an artifact that is not yet ready keeps its
--- updated_at fresh, as the DVR start, DVR finalization and VOD completion
--- recovery sweeps expect; ready and deleted artifacts are never touched.
--- Rows are locked in artifact_hash order so concurrent nodes cannot deadlock.
-WITH locked AS (
-    SELECT l.artifact_hash
-    FROM foghorn.artifacts AS l
-    WHERE l.artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
-      AND l.status NOT IN ('ready', 'deleted')
-    ORDER BY l.artifact_hash
-    FOR NO KEY UPDATE
-)
-UPDATE foghorn.artifacts AS a SET updated_at = NOW()
-FROM locked
-WHERE a.artifact_hash = locked.artifact_hash;
-
 -- name: ListArtifactsNeedingDtshSync :many
 -- The batched form of ClipNeedsDtshSync and VODNeedsDtshSync for one node's
 -- reported .dtsh-bearing artifacts.

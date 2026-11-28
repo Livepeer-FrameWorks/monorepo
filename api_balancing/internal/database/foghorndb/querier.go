@@ -593,6 +593,7 @@ type Querier interface {
 	// marker work before joining sessions, including executions that never minted.
 	ListPublisherAdmissionsToSettle(ctx context.Context, admissionWindowMs int64) ([]ListPublisherAdmissionsToSettleRow, error)
 	ListPublisherLeaseReleases(ctx context.Context) ([]ListPublisherLeaseReleasesRow, error)
+	// An attempt whose completion still holds its publish lease is in flight, not crashed.
 	ListPublishingThumbnailAttempts(ctx context.Context, limit int32) ([]ListPublishingThumbnailAttemptsRow, error)
 	ListPurgeableAdmissionEffectFences(ctx context.Context, fences json.RawMessage) ([]ListPurgeableAdmissionEffectFencesRow, error)
 	ListPurgeableArtifacts(ctx context.Context, retentionInterval string) ([]ListPurgeableArtifactsRow, error)
@@ -949,11 +950,6 @@ type Querier interface {
 	ThumbnailResourceProducedByNode(ctx context.Context, arg ThumbnailResourceProducedByNodeParams) (sql.NullBool, error)
 	TombstoneFederatedArtifact(ctx context.Context, arg TombstoneFederatedArtifactParams) (int64, error)
 	TouchDVRRecordingNode(ctx context.Context, arg TouchDVRRecordingNodeParams) error
-	// A node still reporting an artifact that is not yet ready keeps its
-	// updated_at fresh, as the DVR start, DVR finalization and VOD completion
-	// recovery sweeps expect; ready and deleted artifacts are never touched.
-	// Rows are locked in artifact_hash order so concurrent nodes cannot deadlock.
-	TouchReportedInProgressArtifacts(ctx context.Context, artifactHashes []string) error
 	TouchStartedDVR(ctx context.Context, arg TouchStartedDVRParams) (int64, error)
 	TouchVodOriginalCatalog(ctx context.Context, arg TouchVodOriginalCatalogParams) error
 	TryAcquireRestreamCapacityRearmLock(ctx context.Context) (bool, error)

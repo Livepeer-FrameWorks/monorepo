@@ -1319,29 +1319,6 @@ func (q *Queries) SetArtifactSyncStatus(ctx context.Context, arg SetArtifactSync
 	return err
 }
 
-const touchReportedInProgressArtifacts = `-- name: TouchReportedInProgressArtifacts :exec
-WITH locked AS (
-    SELECT l.artifact_hash
-    FROM foghorn.artifacts AS l
-    WHERE l.artifact_hash = ANY($1::text[])
-      AND l.status NOT IN ('ready', 'deleted')
-    ORDER BY l.artifact_hash
-    FOR NO KEY UPDATE
-)
-UPDATE foghorn.artifacts AS a SET updated_at = NOW()
-FROM locked
-WHERE a.artifact_hash = locked.artifact_hash
-`
-
-// A node still reporting an artifact that is not yet ready keeps its
-// updated_at fresh, as the DVR start, DVR finalization and VOD completion
-// recovery sweeps expect; ready and deleted artifacts are never touched.
-// Rows are locked in artifact_hash order so concurrent nodes cannot deadlock.
-func (q *Queries) TouchReportedInProgressArtifacts(ctx context.Context, artifactHashes []string) error {
-	_, err := q.db.ExecContext(ctx, touchReportedInProgressArtifacts, pq.Array(artifactHashes))
-	return err
-}
-
 const updateArtifactReportMetadata = `-- name: UpdateArtifactReportMetadata :exec
 UPDATE foghorn.artifacts SET
     stream_internal_name = COALESCE(stream_internal_name, $2::text),

@@ -450,7 +450,6 @@ func (r *artifactRepositoryDB) WriteNodeInventory(ctx context.Context, nodeID st
 		return result, err
 	}
 	raiseArtifactReportStats(ctx, nodeID, records)
-	touchReportedInProgressArtifacts(ctx, nodeID, records)
 	return result, nil
 }
 
@@ -497,7 +496,6 @@ func (r *artifactRepositoryDB) RefreshNodeArtifactPresence(ctx context.Context, 
 	if err != nil {
 		return state.NodeInventoryWrite{}, err
 	}
-	touchReportedInProgressArtifacts(ctx, nodeID, records)
 	return result, nil
 }
 
@@ -588,19 +586,6 @@ func raiseArtifactReportStatsErr(ctx context.Context, records []state.ArtifactRe
 		params.LastAccessed = append(params.LastAccessed, a.LastAccessed)
 	}
 	return foghorndb.New(inventoryDB()).RaiseArtifactReportStats(ctx, params)
-}
-
-// touchReportedInProgressArtifacts keeps updated_at fresh on reported artifacts that are not yet
-// ready, which the DVR and VOD recovery sweeps age by. A failure is logged: the next write or
-// presence refresh touches them again well inside those sweeps' thresholds.
-func touchReportedInProgressArtifacts(ctx context.Context, nodeID string, records []state.ArtifactRecord) {
-	hashes := make([]string, 0, len(records))
-	for _, a := range records {
-		hashes = append(hashes, a.ArtifactHash)
-	}
-	if err := foghorndb.New(inventoryDB()).TouchReportedInProgressArtifacts(ctx, hashes); err != nil {
-		controlLogger().WithError(err).WithField("node_id", nodeID).Warn("Failed to refresh reported in-progress artifacts")
-	}
 }
 
 // applyReportRevisionGuard atomically advances the node's report ordering watermark and reports

@@ -314,7 +314,8 @@ func pqStringArray(values []string) any {
 // Inventory persistence must stay inside the inventory pool, the publisher preflight on the foreground pool must
 // answer within its budget throughout, every copy must become present, a growing recording must be written as a
 // one-row change rather than a full rewrite, and after convergence every copy's last_seen_at must stay inside the
-// 90 s origin-liveness window while the nodes keep reporting an unchanged inventory.
+// 90 s origin-liveness window while the nodes keep reporting an unchanged inventory, and the reports leave the
+// recordings' updated_at, which their recovery flows own, alone.
 func TestArtifactReportsAtFleetScaleStayBounded_RealYugabyte(t *testing.T) {
 	admin, dsn, ok := dockerpg.OpenSharedYugabyteBaselineWithDSN(t, "artifact_report_fleet", "foghorn")
 	if !ok {
@@ -585,14 +586,14 @@ WHERE node_id LIKE $1 || '-node-%' AND NOT COALESCE(is_orphaned, false)`, prefix
 	if refreshes == 0 {
 		t.Error("no presence refresh ran during the steady state")
 	}
-	var staleRecordings int
+	var touchedRecordings int
 	if err := admin.QueryRowContext(ctx, `
-SELECT count(*) FROM foghorn.artifacts WHERE artifact_hash = ANY($1) AND updated_at < NOW() - INTERVAL '90 seconds'`,
-		pqStringArray(dvrHashes)).Scan(&staleRecordings); err != nil {
+SELECT count(*) FROM foghorn.artifacts WHERE artifact_hash = ANY($1) AND updated_at > NOW() - INTERVAL '30 minutes'`,
+		pqStringArray(dvrHashes)).Scan(&touchedRecordings); err != nil {
 		t.Fatal(err)
 	}
-	if staleRecordings > 0 {
-		t.Errorf("%d reported in-progress recordings kept an updated_at older than 90 s; recovery sweeps would treat them as abandoned", staleRecordings)
+	if touchedRecordings > 0 {
+		t.Errorf("inventory reports refreshed updated_at on %d reported recordings; it belongs to their own recovery flows", touchedRecordings)
 	}
 
 	sm.Shutdown()

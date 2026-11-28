@@ -227,8 +227,7 @@ func TestWriteNodeInventory_UnchangedCopiesSkipThePerCopyPath(t *testing.T) {
 }
 
 // An unchanged snapshot refreshes presence in one short transaction: the watermark advances, one UPDATE
-// refreshes the asserted copies, and the node's stale sweep runs; reported in-progress artifacts are touched
-// after the commit.
+// refreshes the asserted copies, and the node's stale sweep runs.
 func TestRefreshNodeArtifactPresence_RefreshesWithoutRewritingCopies(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
@@ -243,7 +242,6 @@ func TestRefreshNodeArtifactPresence_RefreshesWithoutRewritingCopies(t *testing.
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
 	mock.ExpectCommit()
-	expectInProgressTouch(mock)
 
 	result, err := repo.RefreshNodeArtifactPresence(context.Background(), "node-1", []state.ArtifactRecord{
 		{ArtifactHash: "hash-b", ReportConnectionFence: 5, ReportSeq: 9, ReportedAtMs: 90000},

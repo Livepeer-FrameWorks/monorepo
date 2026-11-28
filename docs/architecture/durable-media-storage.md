@@ -183,10 +183,11 @@ The control plane enforces a single minimum control-protocol version; there is n
     live on the previous replica age past the origin-liveness window.
   - Reports take the parent artifact row `FOR KEY SHARE`, so reports from different nodes holding the same artifact do
     not serialize; deletion, origin registration and cache-fill keep `FOR UPDATE` and still exclude them. After each
-    write and refresh, access statistics are raised by one set-based statement only when they changed, reported
-    artifacts that are not yet `ready` get a fresh `updated_at` for the DVR and VOD recovery sweeps, and one query
-    checks the node's `.dtsh`-bearing clips and VODs for a pending incremental sync. All three lock rows in
-    `artifact_hash` order.
+    write and refresh, access statistics are raised by one set-based statement only when they changed, locking rows
+    in `artifact_hash` order, and one query checks the node's `.dtsh`-bearing clips and VODs for a pending
+    incremental sync. Reports never touch `artifacts.updated_at`: the DVR start/stop, DVR finalization and VOD
+    completion recovery sweeps age a row by its own flow's writes, so a node that keeps reporting a recording cannot
+    hold off the recovery of a stalled handoff, stop or finalization.
 
 ## Recovery
 
