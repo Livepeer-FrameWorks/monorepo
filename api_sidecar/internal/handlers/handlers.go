@@ -2042,9 +2042,10 @@ func HandleRecordingEnd(c *gin.Context) {
 		incMistWebhook("RECORDING_END", "durably_enqueued")
 	}
 
-	if rec := mistTrigger.GetRecordingComplete(); rec != nil && rec.FilePath != "" {
-		go triggerRecordingArtifactSync(rec.FilePath, uint64(rec.BytesWritten))
-	}
+	// A recording end never starts a freeze. Every clip is a processing output,
+	// and its RECORDING_END arrives before Foghorn has committed the completed
+	// result that records this node's copy, so a freeze asked here would be
+	// refused. Foghorn dispatches the first freeze after that commit.
 	TriggerStorageCheck()
 
 	c.String(http.StatusOK, "OK")
@@ -2118,68 +2119,6 @@ func HandleRecordingSegment(c *gin.Context) {
 	TriggerStorageCheck()
 
 	c.String(http.StatusOK, "OK")
-}
-
-func triggerRecordingArtifactSync(filePath string, sizeBytes uint64) {
-	normalized := filepath.ToSlash(filePath)
-	if !strings.Contains(normalized, "/clips/") {
-		logger.WithField("file_path", filePath).Debug("Recording-end sync skipped for non-clip artifact")
-		return
-	}
-	triggerClipSync(filePath, sizeBytes)
-}
-
-// triggerClipSync initiates a background sync of a newly created clip to S3.
-func triggerClipSync(filePath string, sizeBytes uint64) {
-	sm := GetStorageManager()
-	if sm == nil {
-		logger.Debug("Storage manager not initialized, skipping clip sync")
-		return
-	}
-
-	// Extract clip hash from file path (filename without extension)
-	filename := filepath.Base(filePath)
-	ext := filepath.Ext(filename)
-	clipHash := filename[:len(filename)-len(ext)]
-
-	if clipHash == "" || len(clipHash) < 18 {
-		logger.WithField("file_path", filePath).Debug("Invalid clip hash, skipping sync")
-		return
-	}
-
-	// While the processing job for this clip is still in flight it owns
-	// publication: it validates the output and may delete it on failure.
-	// Syncing here would race that cleanup and freeze a half-judged file;
-	// the job triggers a storage check itself after a successful result.
-	if HasPendingJob("processing+" + clipHash) {
-		logger.WithFields(logging.Fields{
-			"clip_hash": clipHash,
-			"file_path": filePath,
-		}).Debug("Clip sync deferred: processing job still owns this output")
-		return
-	}
-
-	logger.WithFields(logging.Fields{
-		"clip_hash": clipHash,
-		"file_path": filePath,
-		"size_mb":   float64(sizeBytes) / (1024 * 1024),
-	}).Info("Triggering immediate sync for new clip")
-
-	// Create a freeze candidate and trigger sync
-	candidate := FreezeCandidate{
-		AssetType: AssetTypeClip,
-		AssetHash: clipHash,
-		FilePath:  filePath,
-		SizeBytes: sizeBytes,
-		CreatedAt: time.Now(),
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-
-	if err := sm.freezeAsset(ctx, candidate); err != nil {
-		logger.WithError(err).WithField("clip_hash", clipHash).Error("Failed to sync clip to S3")
-	}
 }
 
 // isMediaHealthTrack reports whether a track's buffer and jitter describe

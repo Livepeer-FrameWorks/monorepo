@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"frameworks/api_sidecar/internal/control"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -30,12 +34,8 @@ import (
 // processing+ prefix also exercises the local processing-end signal branch.
 const validRecordingEndBody = "processing+job1\n/tmp/out.mkv\nMistOutMKV\n4096\n12\n1700000000\n1700000012\n12000\n0\n12000\nCLEAN_EOF\nclean end-of-file\n{\"tracks\":[{\"idx\":0,\"id\":7,\"selected\":true,\"type\":\"video\",\"codec\":\"H264\",\"width\":1280,\"height\":720,\"firstms\":0,\"lastms\":12000,\"bps\":800000,\"rate\":30}]}"
 
-// recordingEndBodyNoPath is identical but with an empty file-path field. A
-// non-empty path makes HandleRecordingEnd spawn a fire-and-forget S3-sync
-// goroutine (background I/O, out of scope here) that reads the package-global
-// logger; the per-test harness rewrites that global, so leaving the goroutine
-// running would race it. The empty path skips the goroutine while still
-// exercising the durable forward and processing-end signal.
+// recordingEndBodyNoPath is identical but with an empty file-path field, which
+// still exercises the durable forward and processing-end signal.
 const recordingEndBodyNoPath = "processing+job1\n\nMistOutMKV\n4096\n12\n1700000000\n1700000012\n12000\n0\n12000\nCLEAN_EOF\nclean end-of-file\n{\"tracks\":[{\"idx\":0,\"id\":7,\"selected\":true,\"type\":\"video\",\"codec\":\"H264\",\"width\":1280,\"height\":720,\"firstms\":0,\"lastms\":12000,\"bps\":800000,\"rate\":30}]}"
 
 func TestNonBlockingDurableTriggersHappyPath(t *testing.T) {
@@ -131,6 +131,54 @@ func TestNonBlockingDurableTriggersHappyPath(t *testing.T) {
 				t.Fatalf("stream = %q, want %q", tt.streamField(got), tt.wantStream)
 			}
 		})
+	}
+}
+
+// A clip's RECORDING_END reaches Helmsman while its processing job is still
+// validating the output, and the job releases its claim before Foghorn has
+// committed the completed result that records this node's copy. A freeze asked
+// from RECORDING_END can therefore reach Foghorn first and be refused with
+// node_copy_absent. Foghorn starts the first freeze of a completed clip itself,
+// after that commit, so RECORDING_END never asks for one.
+func TestRecordingEndOfProcessedClipDoesNotRequestFreeze(t *testing.T) {
+	setupTriggerTest(t, "tenant-life")
+	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) {
+		return &control.MistTriggerResult{}, nil
+	})
+
+	sm := newTestStorageManager(t)
+	freezeAsked := make(chan string, 1)
+	sm.requestFreezePermission = func(_ context.Context, _, assetHash string, _ uint64) (*ipcpb.FreezePermissionResponse, error) {
+		select {
+		case freezeAsked <- assetHash:
+		default:
+		}
+		return &ipcpb.FreezePermissionResponse{AssetHash: assetHash, Reason: "node_copy_absent"}, nil
+	}
+	previous := storageManager
+	storageManager = sm
+	t.Cleanup(func() { storageManager = previous })
+
+	const clipHash = "202611281642231448d3f07920ff16"
+	clipPath := filepath.Join(sm.basePath, "clips", "stream-internal", clipHash+".mkv")
+	if err := os.MkdirAll(filepath.Dir(clipPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clipPath, []byte("mkv"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body := "processing+" + clipHash + "\n" + clipPath + "\nMistOutMKV\n4096\n4\n1700000000\n1700000004\n4000\n0\n4000\nCLEAN_EOF\nclean end-of-file\n{\"tracks\":[]}"
+
+	ctx, rec := newWebhookContext(body)
+	HandleRecordingEnd(ctx)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	select {
+	case hash := <-freezeAsked:
+		t.Fatalf("RECORDING_END of processed clip %s asked Foghorn for a freeze before the completed result was committed", hash)
+	case <-time.After(time.Second):
 	}
 }
 
