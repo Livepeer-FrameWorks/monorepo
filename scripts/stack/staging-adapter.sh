@@ -22,6 +22,16 @@ staging_target() {
 # pg <db> <sql> / ch <sql>: the same read-only queries as on the stack, run
 # over SSH with the credentials of the service that owns the database.
 pg() { printf '%s' "$2" | bash "$STACK_LIB_DIR/staging-access.sh" pg "$1" 2>/dev/null; }
+
+# need: psql runs on the target's client host (staging-access.sh), so the runner
+# needs only ssh for it.
+need() {
+  local tool
+  for tool in "$@"; do
+    [ "$tool" = psql ] && tool=ssh
+    command -v "$tool" >/dev/null 2>&1 || { blocked "stack-runner lacks $tool"; return 1; }
+  done
+}
 ch() { printf '%s' "$1" | bash "$STACK_LIB_DIR/staging-access.sh" ch; }
 
 stack_services() {

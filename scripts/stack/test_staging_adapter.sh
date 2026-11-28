@@ -121,6 +121,19 @@ first_plays_use_declared_services() (
 )
 expect "first cross-cell plays read the declared cells' logs" first_plays_use_declared_services
 
+psql_needs_only_ssh() ( # a runner without psql still runs pg scenarios on staging
+  mkdir -p "$work/nopsql"
+  ln -sf "$work/bin/ssh" "$work/nopsql/ssh"
+  BLOCKED=0
+  blocked() { BLOCKED=$((BLOCKED + 1)); }
+  eval "$(sed -n '/^need() {/,/^}/p' "$here/lib.sh")"
+  # shellcheck source=scripts/stack/staging-adapter.sh
+  . "$here/staging-adapter.sh"
+  PATH="$work/nopsql"
+  need psql && [ "$BLOCKED" = 0 ]
+)
+expect "a runner without psql runs staging pg queries over ssh" psql_needs_only_ssh
+
 if [ "$failures" -gt 0 ]; then
   echo "staging adapter checks: $failures failed"
   exit 1
