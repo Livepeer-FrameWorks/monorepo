@@ -113,7 +113,10 @@ SELECT staging_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1;
 -- name: ListThumbnailVersionKeys :many
 SELECT version_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1;
 -- name: ListPublishingThumbnailAttempts :many
-SELECT attempt_id, COALESCE(publish_lease_token, '') AS token FROM foghorn.thumbnail_task_assignment WHERE status = 'publishing' AND expiry>NOW() LIMIT $1;
+-- An attempt whose completion still holds its publish lease is in flight, not crashed.
+SELECT attempt_id, COALESCE(publish_lease_token, '') AS token FROM foghorn.thumbnail_task_assignment
+WHERE status = 'publishing' AND expiry>NOW() AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
+ORDER BY updated_at LIMIT $1;
 -- name: ListExpiredThumbnailAttemptIDs :many
 SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW() LIMIT $1;
 -- name: ListSupersededThumbnailAttemptIDs :many

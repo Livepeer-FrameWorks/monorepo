@@ -377,6 +377,12 @@ func settleFailedWithVersionCleanup(ctx context.Context, tx *sql.Tx, attemptID s
 // via a monotonic claim_seq CAS, marks 'published', and commits the durable side effects. A non-activating attempt
 // is settled 'failed' with its objects enqueued so it never leaks. asset_key is the identity; tenant_id attribution.
 func PublishThumbnailAttemptToken(ctx context.Context, dbh *sql.DB, attemptID, token string) (activated bool, err error) {
+	return publishThumbnailAttemptToken(ctx, dbh, attemptID, token, false)
+}
+
+// publishThumbnailAttemptToken is PublishThumbnailAttemptToken; with tryLock it skips the attempt (false, nil)
+// instead of waiting when another transaction holds the asset fence, as recovery does.
+func publishThumbnailAttemptToken(ctx context.Context, dbh *sql.DB, attemptID, token string, tryLock bool) (activated bool, err error) {
 	if dbh == nil || attemptID == "" || token == "" {
 		return false, nil
 	}
@@ -388,7 +394,13 @@ func PublishThumbnailAttemptToken(ctx context.Context, dbh *sql.DB, attemptID, t
 		// guarded row lock below then re-establishes eligibility. This common order
 		// prevents pointer finalization (asset -> assignments) from deadlocking with
 		// publication (assignments -> asset).
-		if lErr := q.LockThumbnailAttemptAsset(ctx, foghorndb.LockThumbnailAttemptAssetParams{
+		if tryLock {
+			if locked, lErr := tryLockThumbnailAttemptAsset(ctx, q, attemptID); lErr != nil {
+				return lErr
+			} else if !locked {
+				return errTxRollbackNoop
+			}
+		} else if lErr := q.LockThumbnailAttemptAsset(ctx, foghorndb.LockThumbnailAttemptAssetParams{
 			LockNamespace: artifacts.ThumbnailAssetLockNamespace,
 			AttemptID:     attemptID,
 		}); lErr != nil {
@@ -1043,11 +1055,17 @@ func RecoverStuckThumbnailAttempts(ctx context.Context, dbh *sql.DB, now time.Ti
 	for _, row := range pubRows {
 		publishing = append(publishing, publishingAttempt{id: row.AttemptID, token: row.Token})
 	}
+	// The selection leaves out attempts whose completion still holds its publish lease, and the re-drive skips an
+	// asset another transaction has fenced, so recovery never waits behind live publication. Only an attempt this
+	// pass published counts, so the caller's drain stops when nothing it can settle is left.
 	for _, pa := range publishing {
-		if _, pErr := PublishThumbnailAttemptToken(ctx, dbh, pa.id, pa.token); pErr != nil {
+		activated, pErr := publishThumbnailAttemptToken(ctx, dbh, pa.id, pa.token, true)
+		if pErr != nil {
 			return redriven, failed, gced, phaseError("publishing", "settle", pErr)
 		}
-		redriven++
+		if activated {
+			redriven++
+		}
 	}
 
 	// Phase 2: fail + sweep every non-terminal attempt past its lease — including 'publishing' (a completion

@@ -341,8 +341,12 @@ func TestThumbnailPublication_RealPG(t *testing.T) {
 		if _, err := MarkThumbnailObjectVerifiedToken(ctx, conn, attempt, "poster.jpg", ThumbnailVersionKey(asset, tok, "poster.jpg"), "etag", 10, tok); err != nil {
 			t.Fatal(err)
 		}
-		// Left in 'publishing' with a verified object but never published (crash between promote and commit).
+		// Left in 'publishing' with a verified object but never published (crash between promote and commit): the
+		// completion's publish lease lapses while the attempt itself has not expired.
 		if _, err := EnterThumbnailPublishingToken(ctx, conn, attempt, tok); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.ExecContext(ctx, `UPDATE foghorn.thumbnail_task_assignment SET publish_leased_until = NOW() - INTERVAL '1 second' WHERE attempt_id = $1`, attempt); err != nil {
 			t.Fatal(err)
 		}
 		redriven, _, _, err := RecoverStuckThumbnailAttempts(ctx, conn, time.Now(), 100)
@@ -1104,5 +1108,86 @@ func TestThumbnailRecoverySkipsAFencedAssetInsteadOfWaiting_RealPG(t *testing.T)
 	}
 	if status != "failed" {
 		t.Fatalf("attempt status = %q after the sweep, want failed", status)
+	}
+}
+
+// Recovery re-drives only 'publishing' attempts whose completion crashed: an attempt whose completion still holds a
+// live publish lease is in flight and is left to it, and a crashed attempt whose asset fence another transaction
+// holds is skipped without waiting, then published on a later pass. Only an attempt the pass actually published
+// counts as re-driven, so the drain loop stops instead of re-running against work it cannot settle.
+func TestThumbnailRecoveryRedrivesOnlyCrashedPublishes_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	ctx := context.Background()
+	publishing := func(asset, attempt string) string {
+		t.Helper()
+		if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", asset, "node-1", "cluster-a", []string{"poster.jpg"}, time.Now().Add(time.Hour)); err != nil || !ok {
+			t.Fatalf("claim %s: ok=%v err=%v", attempt, ok, err)
+		}
+		tok, err := AcquireThumbnailPublishLease(ctx, conn, attempt, 2*time.Minute)
+		if err != nil || tok == "" {
+			t.Fatalf("acquire lease %s: %q err=%v", attempt, tok, err)
+		}
+		if _, err := MarkThumbnailObjectVerifiedToken(ctx, conn, attempt, "poster.jpg", ThumbnailVersionKey(asset, tok, "poster.jpg"), "etag", 10, tok); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EnterThumbnailPublishingToken(ctx, conn, attempt, tok); err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	status := func(attempt string) string {
+		t.Helper()
+		var s string
+		if err := conn.QueryRowContext(ctx, `SELECT status FROM foghorn.thumbnail_task_assignment WHERE attempt_id = $1`, attempt).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	// In flight: the completion holds its publish lease and is about to commit.
+	publishing("stream-inflight", "att-inflight")
+	redriven, _, _, err := RecoverStuckThumbnailAttempts(ctx, conn, time.Now(), 10)
+	if err != nil || redriven != 0 || status("att-inflight") != "publishing" {
+		t.Fatalf("recovery over an in-flight publish: redriven=%d status=%q err=%v, want it left to its completion", redriven, status("att-inflight"), err)
+	}
+
+	// Crashed: the publish lease lapsed while the attempt was still 'publishing'.
+	publishing("stream-crashed", "att-crashed")
+	if _, err := conn.ExecContext(ctx, `UPDATE foghorn.thumbnail_task_assignment SET publish_leased_until = NOW() - INTERVAL '1 minute' WHERE attempt_id IN ('att-crashed', 'att-inflight')`); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := foghorndb.New(holder).LockThumbnailAsset(ctx, foghorndb.LockThumbnailAssetParams{
+		LockNamespace: artifacts.ThumbnailAssetLockNamespace, AssetKey: "stream-crashed",
+	}); err != nil {
+		_ = holder.Rollback()
+		t.Fatal(err)
+	}
+	started := time.Now()
+	redriven, _, _, err = RecoverStuckThumbnailAttempts(ctx, conn, time.Now(), 10)
+	elapsed := time.Since(started)
+	if err != nil || elapsed > 2*time.Second {
+		_ = holder.Rollback()
+		t.Fatalf("recovery under a held asset fence returned after %s (err=%v), want an immediate skip", elapsed.Round(time.Millisecond), err)
+	}
+	if redriven != 1 || status("att-crashed") != "publishing" || status("att-inflight") != "published" {
+		_ = holder.Rollback()
+		t.Fatalf("recovery under the fence: redriven=%d crashed=%q other=%q, want only the unfenced crashed attempt published",
+			redriven, status("att-crashed"), status("att-inflight"))
+	}
+	if err := holder.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	redriven, _, _, err = RecoverStuckThumbnailAttempts(ctx, conn, time.Now(), 10)
+	if err != nil || redriven != 1 || status("att-crashed") != "published" {
+		t.Fatalf("recovery after the fence cleared: redriven=%d status=%q err=%v, want the crashed attempt published", redriven, status("att-crashed"), err)
+	}
+	redriven, _, _, err = RecoverStuckThumbnailAttempts(ctx, conn, time.Now(), 10)
+	if err != nil || redriven != 0 {
+		t.Fatalf("recovery with nothing left to publish: redriven=%d err=%v, want 0 so the drain stops", redriven, err)
 	}
 }

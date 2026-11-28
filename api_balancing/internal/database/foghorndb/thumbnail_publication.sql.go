@@ -365,7 +365,9 @@ func (q *Queries) ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int3
 }
 
 const listPublishingThumbnailAttempts = `-- name: ListPublishingThumbnailAttempts :many
-SELECT attempt_id, COALESCE(publish_lease_token, '') AS token FROM foghorn.thumbnail_task_assignment WHERE status = 'publishing' AND expiry>NOW() LIMIT $1
+SELECT attempt_id, COALESCE(publish_lease_token, '') AS token FROM foghorn.thumbnail_task_assignment
+WHERE status = 'publishing' AND expiry>NOW() AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
+ORDER BY updated_at LIMIT $1
 `
 
 type ListPublishingThumbnailAttemptsRow struct {
@@ -373,6 +375,7 @@ type ListPublishingThumbnailAttemptsRow struct {
 	Token     string `db:"token" json:"token"`
 }
 
+// An attempt whose completion still holds its publish lease is in flight, not crashed.
 func (q *Queries) ListPublishingThumbnailAttempts(ctx context.Context, limit int32) ([]ListPublishingThumbnailAttemptsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPublishingThumbnailAttempts, limit)
 	if err != nil {

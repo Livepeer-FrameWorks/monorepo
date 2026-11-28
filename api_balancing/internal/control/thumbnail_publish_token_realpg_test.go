@@ -121,7 +121,11 @@ func TestThumbnailRecoveryRedrivesTokenizedPublishing_RealPG(t *testing.T) {
 	}
 
 	// Simulate a crash AFTER entering 'publishing' but BEFORE the pointer CAS: the row is 'publishing' with a
-	// persisted token and an unexpired lease. Recovery phase 1 must re-drive it under that token.
+	// persisted token, the attempt has not expired, and the dead completion's publish lease has lapsed. Recovery
+	// phase 1 must re-drive it under that token.
+	if _, err := conn.ExecContext(ctx, `UPDATE foghorn.thumbnail_task_assignment SET publish_leased_until = NOW() - INTERVAL '1 second' WHERE attempt_id = $1`, attempt); err != nil {
+		t.Fatal(err)
+	}
 	redriven, _, _, rErr := RecoverStuckThumbnailAttempts(ctx, conn, time.Now(), 100)
 	if rErr != nil {
 		t.Fatalf("recovery: %v", rErr)
