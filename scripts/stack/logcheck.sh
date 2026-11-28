@@ -47,7 +47,9 @@ analytics_signatures='Unknown event type|Dropping analytics event|Dropping (malf
 signatures="core dumped|dumped core|SIGSEGV|SIGABRT|terminate called|^panic:|goroutine [0-9]+ \\[running\\]|SQLSTATE|exhausted retries|Could not map process-controlled|unrecoverable error|Address already in use|is not a remote cluster|placement authority is inconsistent|No gateway can authorize this cell's transcode job|$analytics_signatures"
 case "$scenario" in
   # Thumbs giving up on a processing feed's data ends its sprite early and pins the recording.
-  03-* | 04-* | 05-* | 24-* | 29-* | 39-*) scenario_signatures='PROCESS_TRACKS_CHANGED|Failed to load page|header.*not declared|Failed to claim thumbnail attempt|Thumbnail upload denied|freeze failed|MistProcThumbs.*EOP: data wait timeout' ;;
+  # A refused freeze of a node's own processing output means a freeze was asked before Foghorn
+  # recorded the copy; Foghorn starts the first freeze only after the completion commit.
+  03-* | 04-* | 05-* | 24-* | 29-* | 39-*) scenario_signatures='PROCESS_TRACKS_CHANGED|Failed to load page|header.*not declared|Failed to claim thumbnail attempt|Thumbnail upload denied|freeze failed|freeze not approved|Denying freeze permission|MistProcThumbs.*EOP: data wait timeout' ;;
   25-*) scenario_signatures='PROCESS_TRACKS_CHANGED|Failed to load page|header.*not declared|Failed to claim thumbnail attempt|freeze failed|Freeze request: local path not found' ;;
   26-*) scenario_signatures='DUPLICATE_INGEST|duplicate ingest|admission.*abandoned.*active' ;;
   # The network-observation pipeline's degraded paths log at warning level.

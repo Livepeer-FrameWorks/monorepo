@@ -187,6 +187,22 @@ expect "another service going down does not excuse a local-AV fallback" \
 expect "a local-AV fallback with Quartermaster unreachable is left to the discovery outage checks" \
   passes "0 foghorn ${no_gateway//\"discovery_unreachable\":false/\"discovery_unreachable\":true}"
 
+# A clip scenario fails on a refused freeze of the node's own fresh clip, from
+# either side of the control stream.
+run_scenario_logcheck() { # run_scenario_logcheck <fixture lines> <scenario>
+  printf '%s\n' "$1" >"$work/lines"
+  rm -f "$work/clock"
+  PATH="$work/bin:$PATH" FIXTURE_DIR="$work" STACK_SLOT=$slot STACK_TARGET=stack \
+    bash "$here/logcheck.sh" '' "$2" >"$work/out" 2>&1
+}
+scenario_fails() { ! run_scenario_logcheck "$@"; }
+scenario_passes() { run_scenario_logcheck "$@"; }
+helmsman_refused='{"clip_hash":"202611281642231448d3f07920ff16","error":"freeze not approved: node_copy_absent","level":"error","msg":"Failed to sync clip to S3"}'
+foghorn_refused='{"asset_hash":"202611281642231448d3f07920ff16","level":"warning","msg":"Denying freeze permission: requesting node holds no complete, non-orphaned copy of the live artifact"}'
+expect "a clip scenario fails on Helmsman's refused freeze of a fresh clip" scenario_fails "0 edge $helmsman_refused" 05-clip
+expect "a clip scenario fails on Foghorn's refusal of a fresh clip's freeze" scenario_fails "0 foghorn $foghorn_refused" 24-clip-burst
+expect "a refused freeze is left to other scenarios' own checks" scenario_passes "0 foghorn $foghorn_refused" 25-delete-races
+
 # A deployed target runs only scenarios that inject no faults, so a service
 # logging at error level during the run is a finding there; on the stack the
 # fault scenarios cause error lines on purpose and only signatures count.
