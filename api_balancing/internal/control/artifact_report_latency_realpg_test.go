@@ -122,7 +122,9 @@ func (p *latencyProxy) dsn(t *testing.T, dsn string) string {
 // Foghorn replica, onto this replica at once, with every database round trip costing about 5 ms. Each node's first
 // snapshot on this replica is written in full, and those writes queue behind each other for minutes. Throughout the
 // backlog every copy's last_seen_at must stay inside the 90 s origin-liveness window, with margin, and the publisher
-// preflight on the foreground pool must answer within its budget.
+// preflight on the foreground pool must answer within its budget. The takeover itself must be quick: re-asserting
+// copies that already exist unchanged costs one statement per node, not a transaction per artifact, so this replica
+// writes every node within 30 s and changes made after the failover are not stuck behind the takeover.
 func TestArtifactReportsSurviveAFailoverUnderLatency_RealYugabyte(t *testing.T) {
 	admin, dsn, ok := dockerpg.OpenSharedYugabyteBaselineWithDSN(t, "artifact_report_failover", "foghorn")
 	if !ok {
@@ -135,6 +137,7 @@ func TestArtifactReportsSurviveAFailoverUnderLatency_RealYugabyte(t *testing.T) 
 		reportInterval  = 10 * time.Second
 		observeFor      = 150 * time.Second
 		maxPresenceAge  = 60 * time.Second
+		maxTakeover     = 30 * time.Second
 		previousFence   = int64(4503599627370497)
 		connectionFence = previousFence + 1
 		tenantID        = "44444444-4444-4444-4444-444444444444"
@@ -280,6 +283,7 @@ SELECT $2 || '-node-' || lpad(n::text, 3, '0'), $3, 1000 FROM generate_series(0,
 
 	started := time.Now()
 	var worstAge float64
+	var takeover time.Duration
 	for seq := int64(1); time.Since(started) < observeFor; seq++ {
 		for i := 0; i < nodeCount; i++ {
 			order := state.ArtifactReportOrder{Fence: connectionFence, Seq: seq, ReportedAtMs: time.Now().UnixMilli()}
@@ -297,6 +301,17 @@ WHERE node_id LIKE $1 || '-node-%' AND NOT COALESCE(is_orphaned, false)`, prefix
 			if age.Valid && age.Float64 > worstAge {
 				worstAge = age.Float64
 			}
+			if takeover == 0 {
+				var taken int
+				if err := admin.QueryRowContext(ctx, `
+SELECT count(*) FROM foghorn.node_artifact_report_watermark WHERE node_id LIKE $1 || '-node-%' AND connection_fence = $2`,
+					prefix, connectionFence).Scan(&taken); err != nil {
+					t.Fatal(err)
+				}
+				if taken == nodeCount {
+					takeover = time.Since(started)
+				}
+			}
 		}
 	}
 	close(stop)
@@ -309,10 +324,13 @@ SELECT count(*) FROM foghorn.node_artifact_report_watermark WHERE node_id LIKE $
 		t.Fatal(err)
 	}
 	writesMu.Lock()
-	t.Logf("after %s at %s per round trip: %d of %d nodes written by this replica, worst presence age %.1fs, writes %v, max inventory connections %d",
-		observeFor, 2*oneWayLatency, written, nodeCount, worstAge, writes, maxInventory.Load())
+	t.Logf("after %s at %s per round trip: %d of %d nodes written by this replica (all within %s), worst presence age %.1fs, writes %v, max inventory connections %d",
+		observeFor, 2*oneWayLatency, written, nodeCount, takeover.Round(time.Second), worstAge, writes, maxInventory.Load())
 	writesMu.Unlock()
 
+	if takeover == 0 || takeover > maxTakeover {
+		t.Errorf("this replica took %s to write every taken-over node (0 = not within %s), want <= %s", takeover.Round(time.Second), observeFor, maxTakeover)
+	}
 	if worstAge >= maxPresenceAge.Seconds() {
 		t.Errorf("a copy that was live before the failover went %.1fs without a presence refresh while first writes queued (want < %s)",
 			worstAge, maxPresenceAge)

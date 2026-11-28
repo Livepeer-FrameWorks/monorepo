@@ -52,6 +52,7 @@ func TestUpsertArtifacts_InsertsWithFKGuard(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
+	expectUnchangedCopyRefresh(mock)
 	// Prior read locks the row and drives transition detection (not present yet).
 	expectReportPlacementParentLock(mock)
 	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
@@ -86,6 +87,7 @@ func TestUpsertArtifacts_UnknownFileDoesNotPoisonInventory(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
+	expectUnchangedCopyRefresh(mock)
 	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = \\$1 FOR KEY SHARE").
 		WithArgs("hash-0").WillReturnError(sql.ErrNoRows)
 	// Prior read locks the row and drives transition detection (not present yet).
@@ -126,12 +128,12 @@ func TestUpsertArtifacts_RetriesDeadlock(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = \\$1 FOR KEY SHARE").
-		WithArgs("hash-1").
+	mock.ExpectQuery("UPDATE foghorn.artifact_nodes AS an SET.*RETURNING an.artifact_hash").
 		WillReturnError(&pq.Error{Code: "40P01", Message: "deadlock detected"})
 	mock.ExpectRollback()
 
 	mock.ExpectBegin()
+	expectUnchangedCopyRefresh(mock)
 	expectReportPlacementParentLock(mock)
 	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
 	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
@@ -162,6 +164,7 @@ func TestUpsertArtifacts_RollbackOnError(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
+	expectUnchangedCopyRefresh(mock)
 	expectReportPlacementParentLock(mock)
 	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
 	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
@@ -177,6 +180,46 @@ func TestUpsertArtifacts_RollbackOnError(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected error")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A whole inventory write refreshes the copies that already exist unchanged in one statement and sends only the
+// others through the per-copy transition path.
+func TestWriteNodeInventory_UnchangedCopiesSkipThePerCopyPath(t *testing.T) {
+	repo, mock := setupRepoTest(t)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("INSERT INTO foghorn.node_artifact_report_watermark").
+		WithArgs("node-1", int64(5), int64(4)).
+		WillReturnRows(sqlmock.NewRows([]string{"connection_fence"}).AddRow(int64(5)))
+	expectUnchangedCopyRefresh(mock, "hash-a")
+	// Only hash-b, which is new on the node, takes the per-copy path and emits GAINED.
+	expectReportPlacementParentLock(mock)
+	expectArtifactDeletionWatermarkLock(mock, "hash-b", 0)
+	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
+		WithArgs("hash-b", "node-1").
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes.*WHERE EXISTS.*RETURNING").
+		WillReturnRows(sqlmock.NewRows([]string{"role", "is_complete"}).AddRow("cache", false))
+	expectNodeCopyOutbox(mock, "hash-b")
+	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*SET is_orphaned = true.*RETURNING artifact_hash, role").
+		WithArgs("node-1").
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
+	mock.ExpectCommit()
+	expectReportStats(mock)
+
+	result, err := repo.WriteNodeInventory(context.Background(), "node-1", []state.ArtifactRecord{
+		{ArtifactHash: "hash-a", ReportConnectionFence: 5, ReportSeq: 4},
+		{ArtifactHash: "hash-b", ReportConnectionFence: 5, ReportSeq: 4},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Present != 2 || len(result.Missing) != 0 {
+		t.Fatalf("write result = %+v, want both copies present", result)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

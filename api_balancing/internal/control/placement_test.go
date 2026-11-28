@@ -38,6 +38,17 @@ func expectInProgressTouch(mock sqlmock.Sqlmock) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 }
 
+// expectUnchangedCopyRefresh sets up the set-based refresh a whole inventory write runs first; refreshed lists
+// the reported copies it finds unchanged.
+func expectUnchangedCopyRefresh(mock sqlmock.Sqlmock, refreshed ...string) {
+	rows := sqlmock.NewRows([]string{"artifact_hash"})
+	for _, h := range refreshed {
+		rows.AddRow(h)
+	}
+	mock.ExpectQuery("UPDATE foghorn.artifact_nodes AS an SET.*RETURNING an.artifact_hash").
+		WillReturnRows(rows)
+}
+
 func expectArtifactDeletionWatermarkLock(mock sqlmock.Sqlmock, hash string, _ int64, nodeIDs ...string) {
 	nodeID := "node-1"
 	if len(nodeIDs) > 0 {
@@ -295,6 +306,7 @@ func TestUpsertArtifacts_ReconnectEmitsGained(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
+	expectUnchangedCopyRefresh(mock)
 	expectReportPlacementParentLock(mock)
 	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
 	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
@@ -330,6 +342,7 @@ func TestUpsertArtifacts_VersionedReportDefersNegativeDiffToStaleSweep(t *testin
 	mock.ExpectQuery("INSERT INTO foghorn.node_artifact_report_watermark").
 		WithArgs("node-1", int64(5), int64(3)).
 		WillReturnRows(sqlmock.NewRows([]string{"connection_fence"}).AddRow(int64(5)))
+	expectUnchangedCopyRefresh(mock)
 	// Present artifact A: parent KEY SHARE lock, FOR UPDATE re-read (already present+complete,
 	// unchanged → no emit), upsert returns unchanged.
 	expectReportPlacementParentLock(mock)

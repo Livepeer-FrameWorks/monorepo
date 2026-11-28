@@ -247,6 +247,49 @@ WHERE artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
   AND COALESCE(sync_object_key, '') <> ''
   AND COALESCE(dtsh_synced, false) = false;
 
+-- name: RefreshUnchangedReportedArtifactNodes :many
+-- The set-based part of a whole inventory write: refreshes, in one statement,
+-- every reported copy that already exists and that the per-copy upsert would
+-- only refresh. It matches a present copy with the reported path and size
+-- whose role and completeness the report would not change (origin wins,
+-- completeness is sticky) and that no newer node-clock deletion fences. The
+-- caller writes every other reported copy through the per-copy transition
+-- path, which emits GAINED/UPDATED and applies the deletion guard.
+UPDATE foghorn.artifact_nodes AS an SET
+    last_seen_at = NOW(),
+    inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, sqlc.arg(reported_at_ms)::bigint),
+    access_count = GREATEST(COALESCE(an.access_count, 0), r.access_count),
+    last_accessed = CASE
+        WHEN r.last_accessed = 0 THEN an.last_accessed
+        WHEN an.last_accessed IS NULL THEN to_timestamp(r.last_accessed)
+        ELSE GREATEST(an.last_accessed, to_timestamp(r.last_accessed))
+    END
+FROM (SELECT unnest(sqlc.arg(artifact_hashes)::text[]) AS artifact_hash,
+             unnest(sqlc.arg(file_paths)::text[]) AS file_path,
+             unnest(sqlc.arg(size_bytes)::bigint[]) AS size_bytes,
+             unnest(sqlc.arg(roles)::text[]) AS role,
+             unnest(sqlc.arg(completes)::boolean[]) AS is_complete,
+             unnest(sqlc.arg(access_counts)::bigint[]) AS access_count,
+             unnest(sqlc.arg(last_accessed)::bigint[]) AS last_accessed) AS r
+WHERE an.node_id = sqlc.arg(node_id)
+  AND an.artifact_hash = r.artifact_hash
+  AND an.is_orphaned = false
+  AND an.file_path = r.file_path
+  AND an.size_bytes = r.size_bytes
+  AND (an.role = 'origin' OR an.role = r.role)
+  AND (an.role = 'origin' OR an.is_complete OR NOT r.is_complete)
+  AND (
+    sqlc.arg(reported_at_ms)::bigint <= 0
+    OR NOT EXISTS (
+      SELECT 1
+      FROM foghorn.artifact_node_deletion_watermark deletion
+      WHERE deletion.artifact_hash = an.artifact_hash
+        AND deletion.node_id = an.node_id
+        AND deletion.deleted_at_ms >= sqlc.arg(reported_at_ms)::bigint
+    )
+  )
+RETURNING an.artifact_hash;
+
 -- name: RefreshReportedArtifactNodePresence :execrows
 -- Refreshes presence for copies an unchanged inventory snapshot still
 -- asserts. It never inserts or restores a row and honors the node-clock

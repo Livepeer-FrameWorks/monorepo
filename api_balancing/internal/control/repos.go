@@ -693,7 +693,17 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 		if len(artifacts) > 0 {
 			reportedAtMs = artifacts[0].ReportedAtMs
 		}
+		// Copies that already exist unchanged only need their presence refreshed: one statement for
+		// all of them. Every other record goes through the per-copy transition path below.
+		refreshed, rerr := refreshUnchangedReportedCopies(ctx, qtx, nodeID, reportedAtMs, artifacts)
+		if rerr != nil {
+			return rerr
+		}
+		result.Present += len(refreshed)
 		for _, a := range artifacts {
+			if refreshed[a.ArtifactHash] {
+				continue
+			}
 			role := a.Role
 			if role == "" {
 				role = "cache"
@@ -759,6 +769,44 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 		return state.NodeInventoryWrite{}, err
 	}
 	return result, nil
+}
+
+// refreshUnchangedReportedCopies refreshes, in one statement, the reported copies the per-copy upsert would only
+// refresh, and returns their artifact hashes.
+func refreshUnchangedReportedCopies(ctx context.Context, qtx *foghorndb.Queries, nodeID string, reportedAtMs int64, records []state.ArtifactRecord) (map[string]bool, error) {
+	params := foghorndb.RefreshUnchangedReportedArtifactNodesParams{
+		ReportedAtMs:   reportedAtMs,
+		NodeID:         nodeID,
+		ArtifactHashes: make([]string, 0, len(records)),
+		FilePaths:      make([]string, 0, len(records)),
+		SizeBytes:      make([]int64, 0, len(records)),
+		Roles:          make([]string, 0, len(records)),
+		Completes:      make([]bool, 0, len(records)),
+		AccessCounts:   make([]int64, 0, len(records)),
+		LastAccessed:   make([]int64, 0, len(records)),
+	}
+	for _, a := range records {
+		role := a.Role
+		if role == "" {
+			role = "cache"
+		}
+		params.ArtifactHashes = append(params.ArtifactHashes, a.ArtifactHash)
+		params.FilePaths = append(params.FilePaths, a.FilePath)
+		params.SizeBytes = append(params.SizeBytes, a.SizeBytes)
+		params.Roles = append(params.Roles, role)
+		params.Completes = append(params.Completes, a.IsComplete)
+		params.AccessCounts = append(params.AccessCounts, a.AccessCount)
+		params.LastAccessed = append(params.LastAccessed, a.LastAccessed)
+	}
+	hashes, err := qtx.RefreshUnchangedReportedArtifactNodes(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(hashes))
+	for _, h := range hashes {
+		out[h] = true
+	}
+	return out, nil
 }
 
 // sweepStaleReportedArtifactNodes orphans the node's copies unseen for more than 10 minutes and

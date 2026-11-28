@@ -161,7 +161,10 @@ The control plane enforces a single minimum control-protocol version; there is n
   refreshed. A node never has two writes in flight, and a report that arrives while one is queued replaces it.
   - The write lane (two workers) writes only added or changed artifacts, so a growing recording or a new clip writes
     one row. It writes a node in full on its first report, after a connection-fence change, and once per jittered
-    25–35 min as a re-verify, and retries unplaced artifacts every minute.
+    25–35 min as a re-verify, and retries unplaced artifacts every minute. A full write refreshes every copy that
+    already exists unchanged in one statement and sends only new, changed, orphaned or deletion-fenced copies through
+    the per-copy transition path, so taking over a node after a failover costs a few statements, not a transaction
+    per artifact.
   - The refresh lane (one worker) refreshes `last_seen_at` and the capture time of a still-reporting node's placed
     copies in one short transaction every 24–30 s, together with the node's stale-copy sweep, and never waits behind
     other nodes' writes. A node's copies therefore age at most one refresh interval plus its own write deadline (30 s),

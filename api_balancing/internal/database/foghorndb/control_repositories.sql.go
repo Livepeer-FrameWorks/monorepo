@@ -1167,6 +1167,95 @@ func (q *Queries) RefreshReportedArtifactNodePresence(ctx context.Context, arg R
 	return result.RowsAffected()
 }
 
+const refreshUnchangedReportedArtifactNodes = `-- name: RefreshUnchangedReportedArtifactNodes :many
+UPDATE foghorn.artifact_nodes AS an SET
+    last_seen_at = NOW(),
+    inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, $1::bigint),
+    access_count = GREATEST(COALESCE(an.access_count, 0), r.access_count),
+    last_accessed = CASE
+        WHEN r.last_accessed = 0 THEN an.last_accessed
+        WHEN an.last_accessed IS NULL THEN to_timestamp(r.last_accessed)
+        ELSE GREATEST(an.last_accessed, to_timestamp(r.last_accessed))
+    END
+FROM (SELECT unnest($3::text[]) AS artifact_hash,
+             unnest($4::text[]) AS file_path,
+             unnest($5::bigint[]) AS size_bytes,
+             unnest($6::text[]) AS role,
+             unnest($7::boolean[]) AS is_complete,
+             unnest($8::bigint[]) AS access_count,
+             unnest($9::bigint[]) AS last_accessed) AS r
+WHERE an.node_id = $2
+  AND an.artifact_hash = r.artifact_hash
+  AND an.is_orphaned = false
+  AND an.file_path = r.file_path
+  AND an.size_bytes = r.size_bytes
+  AND (an.role = 'origin' OR an.role = r.role)
+  AND (an.role = 'origin' OR an.is_complete OR NOT r.is_complete)
+  AND (
+    $1::bigint <= 0
+    OR NOT EXISTS (
+      SELECT 1
+      FROM foghorn.artifact_node_deletion_watermark deletion
+      WHERE deletion.artifact_hash = an.artifact_hash
+        AND deletion.node_id = an.node_id
+        AND deletion.deleted_at_ms >= $1::bigint
+    )
+  )
+RETURNING an.artifact_hash
+`
+
+type RefreshUnchangedReportedArtifactNodesParams struct {
+	ReportedAtMs   int64    `db:"reported_at_ms" json:"reported_at_ms"`
+	NodeID         string   `db:"node_id" json:"node_id"`
+	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
+	FilePaths      []string `db:"file_paths" json:"file_paths"`
+	SizeBytes      []int64  `db:"size_bytes" json:"size_bytes"`
+	Roles          []string `db:"roles" json:"roles"`
+	Completes      []bool   `db:"completes" json:"completes"`
+	AccessCounts   []int64  `db:"access_counts" json:"access_counts"`
+	LastAccessed   []int64  `db:"last_accessed" json:"last_accessed"`
+}
+
+// The set-based part of a whole inventory write: refreshes, in one statement,
+// every reported copy that already exists and that the per-copy upsert would
+// only refresh. It matches a present copy with the reported path and size
+// whose role and completeness the report would not change (origin wins,
+// completeness is sticky) and that no newer node-clock deletion fences. The
+// caller writes every other reported copy through the per-copy transition
+// path, which emits GAINED/UPDATED and applies the deletion guard.
+func (q *Queries) RefreshUnchangedReportedArtifactNodes(ctx context.Context, arg RefreshUnchangedReportedArtifactNodesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, refreshUnchangedReportedArtifactNodes,
+		arg.ReportedAtMs,
+		arg.NodeID,
+		pq.Array(arg.ArtifactHashes),
+		pq.Array(arg.FilePaths),
+		pq.Array(arg.SizeBytes),
+		pq.Array(arg.Roles),
+		pq.Array(arg.Completes),
+		pq.Array(arg.AccessCounts),
+		pq.Array(arg.LastAccessed),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var artifact_hash string
+		if err := rows.Scan(&artifact_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, artifact_hash)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resolveClipInternalNameByRequestID = `-- name: ResolveClipInternalNameByRequestID :one
 SELECT COALESCE(stream_internal_name, '')::text
 FROM foghorn.artifacts

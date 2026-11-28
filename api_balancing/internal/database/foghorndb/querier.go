@@ -844,6 +844,14 @@ type Querier interface {
 	// deletion watermark, so a copy deleted or orphaned since the last full write
 	// is absent from the count and the caller falls back to the full write.
 	RefreshReportedArtifactNodePresence(ctx context.Context, arg RefreshReportedArtifactNodePresenceParams) (int64, error)
+	// The set-based part of a whole inventory write: refreshes, in one statement,
+	// every reported copy that already exists and that the per-copy upsert would
+	// only refresh. It matches a present copy with the reported path and size
+	// whose role and completeness the report would not change (origin wins,
+	// completeness is sticky) and that no newer node-clock deletion fences. The
+	// caller writes every other reported copy through the per-copy transition
+	// path, which emits GAINED/UPDATED and applies the deletion guard.
+	RefreshUnchangedReportedArtifactNodes(ctx context.Context, arg RefreshUnchangedReportedArtifactNodesParams) ([]string, error)
 	RejectArtifactCreationCommand(ctx context.Context, arg RejectArtifactCreationCommandParams) (int64, error)
 	ReleaseAdmissionEffectNotOwner(ctx context.Context, arg ReleaseAdmissionEffectNotOwnerParams) error
 	ReleaseConfigSeedApplyAckLease(ctx context.Context, arg ReleaseConfigSeedApplyAckLeaseParams) (int64, error)
