@@ -28,6 +28,12 @@ metadata_matches() {
     (if $subtitles then any($tracks[]; .codec=="subtitle") else true end)' >/dev/null
 }
 full_six() { full_length "$1" "$2" 6 1; }
+# The stored VOD plays only the given resolution: a retained source and no encoded rung.
+only_resolution() {
+  local spans
+  spans=$(variant_spans "$2" "$3") || return 1
+  [ "$(echo "$spans" | awk '{ print $1 }' | sort -u)" = "$1" ]
+}
 
 hls_audio_matches() {
   local url
@@ -204,8 +210,14 @@ PYSPS
 ffmpeg -v error -y -framerate 10 -f h264 -i "$work/unrestricted.h264" \
   -f lavfi -i 'anullsrc=channel_layout=5.1:sample_rate=48000' -i "$work/cue.srt" -t 6 \
   -map 0:v -map 1:a -map 2:s -c:v copy -c:a aac -b:a 384k -c:s srt "$work/unrestricted-sps.mkv" || { fail 'render unrestricted SPS MKV'; finish; }
+# A source exactly at the 360p rung, inside its bitrate band, retains that rung and every larger
+# rung is inhibited, so no rung is encoded and the stored VOD must keep the source as its video.
+ffmpeg -v error -y -f lavfi -i 'testsrc2=size=640x360:rate=10:duration=6' \
+  -f lavfi -i 'anullsrc=channel_layout=5.1:sample_rate=48000' -i "$work/cue.srt" -t 6 \
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 10 -bf 0 -b:v 750k -maxrate 750k -bufsize 750k \
+  -map 0:v -map 1:a -map 2:s -c:a aac -b:a 384k -c:s srt "$work/rung-360p.mkv" || { fail 'render 360p rung MKV'; finish; }
 
-for fixture in h264-surround.mp4 surround.mkv unrestricted-sps.mkv surround.ts surround.m2ts surround.mts surround-ac3.ts; do
+for fixture in h264-surround.mp4 surround.mkv unrestricted-sps.mkv rung-360p.mkv surround.ts surround.m2ts surround.mts surround-ac3.ts; do
   mime=video/mp4
   case "$fixture" in
     *.mkv) mime=video/x-matroska ;;
@@ -225,6 +237,9 @@ for fixture in h264-surround.mp4 surround.mkv unrestricted-sps.mkv surround.ts s
     every_replica "$fixture retains its full duration" "$playback" full_six
     if [ "$subtitles" = true ]; then
       every_replica "$fixture serves stored subtitles through WebVTT" "$playback" subtitles_play "$work/$fixture"
+    fi
+    if [ "$fixture" = rung-360p.mkv ]; then
+      every_replica 'a source at the 360p rung is stored as its own 360p rendition' "$playback" only_resolution 640x360
     fi
     if [ "$fixture" = surround-ac3.ts ]; then
       every_replica 'AC3 becomes six-channel AAC in HLS' "$playback" hls_audio_matches
