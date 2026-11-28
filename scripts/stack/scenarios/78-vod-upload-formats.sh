@@ -105,10 +105,110 @@ assert len(raw)%188==0
 Path(sys.argv[2]).write_bytes(b''.join(b'\0\0\0\0'+raw[offset:offset+188] for offset in range(0,len(raw),188)))
 PYMTS
 
-for fixture in h264-surround.mp4 surround.mkv surround.ts surround.m2ts surround.mts surround-ac3.ts; do
+# Some hardware encoders (Livepeer orchestrators among them) write an SPS without the VUI reorder
+# restriction, so Matroska input must infer the level's DPB capacity as the reorder bound. A
+# source below every ladder rung is stored as uploaded, so the stored VOD keeps that SPS too.
+ffmpeg -v error -y -f lavfi -i 'testsrc2=size=320x180:rate=10:duration=6' -c:v libx264 -preset ultrafast \
+  -pix_fmt yuv420p -g 10 -bf 0 -b:v 300k -f h264 "$work/restricted.h264" || { fail 'render 180p H264'; finish; }
+python3 - "$work/restricted.h264" "$work/unrestricted.h264" <<'PYSPS' || { fail 'strip the SPS reorder restriction'; finish; }
+from pathlib import Path
+import sys
+class Bits:
+    def __init__(self, data):
+        self.data, self.pos = data, 0
+    def u(self, n):
+        value = 0
+        for _ in range(n):
+            value = value << 1 | (self.data[self.pos >> 3] >> (7 - (self.pos & 7))) & 1
+            self.pos += 1
+        return value
+    def ue(self):
+        zeros = 0
+        while not self.u(1):
+            zeros += 1
+        return (1 << zeros) - 1 + self.u(zeros)
+def unescape(nal):
+    out, zeros = bytearray(), 0
+    for byte in nal:
+        if zeros >= 2 and byte == 3:
+            zeros = 0
+            continue
+        out.append(byte)
+        zeros = zeros + 1 if byte == 0 else 0
+    return bytes(out)
+def escape(rbsp):
+    out, zeros = bytearray(), 0
+    for byte in rbsp:
+        if zeros >= 2 and byte <= 3:
+            out.append(3)
+            zeros = 0
+        out.append(byte)
+        zeros = zeros + 1 if byte == 0 else 0
+    return bytes(out)
+def strip(nal):
+    # Walk the SPS (H.264 7.3.2.1.1, E.1.1) to bitstream_restriction_flag, the last VUI field.
+    rbsp = unescape(nal)
+    r = Bits(rbsp)
+    r.u(8)
+    profile = r.u(8)
+    r.u(16)
+    r.ue()
+    if profile in (100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135):
+        if r.ue() == 3:
+            r.u(1)
+        r.ue(); r.ue(); r.u(1)
+        assert not r.u(1), 'scaling matrices are not supported'
+    r.ue()
+    poc = r.ue()
+    if poc == 0:
+        r.ue()
+    elif poc == 1:
+        r.u(1); r.ue(); r.ue()
+        for _ in range(r.ue()):
+            r.ue()
+    r.ue(); r.u(1); r.ue(); r.ue()
+    if not r.u(1):
+        r.u(1)
+    r.u(1)
+    if r.u(1):
+        r.ue(); r.ue(); r.ue(); r.ue()
+    assert r.u(1), 'x264 writes a VUI'
+    if r.u(1) and r.u(8) == 255:
+        r.u(32)
+    if r.u(1):
+        r.u(1)
+    if r.u(1):
+        r.u(4)
+        if r.u(1):
+            r.u(24)
+    if r.u(1):
+        r.ue(); r.ue()
+    if r.u(1):
+        r.u(65)
+    assert not r.u(1) and not r.u(1), 'HRD parameters are not supported'
+    r.u(1)
+    assert r.u(1), 'x264 writes a reorder restriction'
+    bits = ''.join(format(byte, '08b') for byte in rbsp)[:r.pos - 1] + '01'
+    bits += '0' * (-len(bits) % 8)
+    return escape(int(bits, 2).to_bytes(len(bits) // 8, 'big'))
+parts = Path(sys.argv[1]).read_bytes().split(b'\x00\x00\x01')
+stripped = 0
+for i, part in enumerate(parts):
+    if part and part[0] & 0x1f == 7:
+        nal = part.rstrip(b'\x00')
+        parts[i] = strip(nal) + part[len(nal):]
+        stripped += 1
+assert stripped, 'no SPS found'
+Path(sys.argv[2]).write_bytes(b'\x00\x00\x01'.join(parts))
+PYSPS
+ffmpeg -v error -y -framerate 10 -f h264 -i "$work/unrestricted.h264" \
+  -f lavfi -i 'anullsrc=channel_layout=5.1:sample_rate=48000' -i "$work/cue.srt" -t 6 \
+  -map 0:v -map 1:a -map 2:s -c:v copy -c:a aac -b:a 384k -c:s srt "$work/unrestricted-sps.mkv" || { fail 'render unrestricted SPS MKV'; finish; }
+
+for fixture in h264-surround.mp4 surround.mkv unrestricted-sps.mkv surround.ts surround.m2ts surround.mts surround-ac3.ts; do
   mime=video/mp4
   case "$fixture" in
-    surround.mkv) mime=video/x-matroska ;;
+    *.mkv) mime=video/x-matroska ;;
     *.ts | *.m2ts | *.mts) mime=video/mp2t ;;
   esac
   options=$(jq -cn --arg mime "$mime" '{keepOriginal:false,transcodeLadder:"standard",contentType:$mime}')
@@ -118,7 +218,7 @@ for fixture in h264-surround.mp4 surround.mkv surround.ts surround.m2ts surround
   playback=$(echo "$result" | jq -r '.playbackId // empty')
   [ -n "$id" ] || { fail "upload $fixture: $result"; continue; }
   subtitles=false
-  case "$fixture" in h264-surround.mp4 | surround.mkv) subtitles=true ;; esac
+  case "$fixture" in h264-surround.mp4 | *.mkv) subtitles=true ;; esac
   if eventually 900 "$fixture becomes READY" ready_or_failed "$id"; then
     check "$fixture preserves requested tracks" metadata_matches "$hash" "$subtitles"
     every_replica "$fixture plays through both cells" "$playback" media_at
