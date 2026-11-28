@@ -181,6 +181,30 @@ func TestTranscodeSourceIndexIsMaxbpsOriginal(t *testing.T) {
 	}
 }
 
+// RetentionPending holds exactly while Mist's Util::retentionPending would: an
+// original continuous-video track lacks width, height or bitrate. Renditions
+// and images never hold a decision.
+func TestRetentionPendingMatchesMistDecisionInputs(t *testing.T) {
+	image := TrackInfo{Index: 2, Codec: "JPEG", Original: true, Image: true}
+	rendition := TrackInfo{Index: 3, Codec: "H264", Width: 640, Height: 360}
+	for _, tc := range []struct {
+		name   string
+		tracks []TrackInfo
+		want   bool
+	}{
+		{"known", []TrackInfo{h264(0, 640, 360, 93750), image, rendition}, false},
+		{"no bitrate", []TrackInfo{h264(0, 640, 360, 0)}, true},
+		{"no width", []TrackInfo{h264(0, 0, 360, 93750)}, true},
+		{"no height", []TrackInfo{h264(0, 640, 0, 93750)}, true},
+		{"second original pending", []TrackInfo{h264(0, 1920, 1080, mbit(5)), h264(1, 640, 360, 0)}, true},
+		{"none", nil, false},
+	} {
+		if got := RetentionPending(tc.tracks); got != tc.want {
+			t.Errorf("%s: RetentionPending = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func retainLadderConfig(t *testing.T) string {
 	t.Helper()
 	profiles := []map[string]any{}

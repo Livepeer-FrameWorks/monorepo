@@ -120,11 +120,22 @@ func processesMaskReplacedOriginals(processesJSON string) bool {
 // transcode source included; retained originals stay as renditions. Mist
 // re-applies the selector as process outputs appear, so it is fixed at push
 // start from the processing stream's original tracks.
+//
+// The push starts at the first source media, often before an original reports
+// its bitrate. Mist decides retention only once every original does, so an
+// original that reports no geometry or bitrate yet can still retain the rung
+// this prediction would transcode, and excluding it could leave the VOD
+// without video. The selector then records every track; Mist's own masks hide
+// the originals its decision replaces before the recording header is written.
 func processingRecordingVideoSelector(log *logrus.Entry, processesJSON string, videoTracks []processingMetaVideoTrack, source mist.SourceMediaInfo) string {
 	if !processesMaskReplacedOriginals(processesJSON) {
 		return "all"
 	}
 	infos, positions := retentionTracks(videoTracks, nil)
+	if mist.RetentionPending(infos) {
+		log.Info("Recording selector: an original reports no geometry or bitrate yet; relying on process visibility masks")
+		return "all"
+	}
 	expected, err := mist.ExpectedVideoRenditions(processesJSON, source, infos...)
 	if err != nil {
 		log.WithError(err).Warn("Recording selector: cannot determine requested rendition ladder; recording every video track")

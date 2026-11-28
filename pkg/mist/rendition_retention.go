@@ -93,6 +93,23 @@ func TranscodeSourceIndex(tracks []TrackInfo) int {
 	return best
 }
 
+// RetentionPending mirrors Mist's Util::retentionPending: an original
+// continuous-video track does not report its width, height or bitrate yet. Mist
+// makes no rendition decision while this holds (up to its decision window), so
+// a prediction from these tracks can retain a rung that Mist later retains
+// differently, or not at all.
+func RetentionPending(tracks []TrackInfo) bool {
+	for _, track := range tracks {
+		if !track.Original || track.Image {
+			continue
+		}
+		if track.Width <= 0 || track.Height <= 0 || track.Bps == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // PlanRetention applies the retention rule. A rung is retained by the
 // original its selector picks whose bitrate is closest to the rung's target
 // (the lowest index on a tie); otherwise it is transcoded when the source's

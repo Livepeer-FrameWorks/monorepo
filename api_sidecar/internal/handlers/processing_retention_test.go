@@ -7,6 +7,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/transcode/contract"
 	"github.com/sirupsen/logrus"
 )
 
@@ -157,6 +158,51 @@ func TestSingleSourceRetentionDecidesSourceMasking(t *testing.T) {
 	unmasked := strings.Replace(processes, `"mask_replaced_originals":true,`, "", 1)
 	if got := processingRecordingVideoSelector(quietLog(), unmasked, outOfBand, source); got != "all" {
 		t.Fatalf("VOD selector = %q, want all without mask_replaced_originals", got)
+	}
+}
+
+// A 640x360 upload sits exactly at the standard ladder's 360p rung, and every
+// larger rung is inhibited. The push starts at the first source media, before
+// Mist's health reports the track's bitrate. Mist decides retention once the
+// bitrate is known, so an in-band source retains 360p and no rung is encoded:
+// masking it at push start would store a VOD without video.
+func TestRecordingKeepsSourceAtRungWhileBitrateUnknown(t *testing.T) {
+	rungs := []contract.RenditionSpec{
+		{Name: "360p", Codec: "H264", Resolution: "x360", Bitrate: 900000, TrackInhibit: "video=<640x360"},
+		{Name: "480p", Codec: "H264", Resolution: "x480", Bitrate: 1600000, TrackInhibit: "video=<850x480"},
+		{Name: "720p", Codec: "H264", Resolution: "x720", Bitrate: 4500000, TrackInhibit: "video=<1280x720"},
+		{Name: "1080p", Codec: "H264", Resolution: "x1080", Bitrate: 7800000, TrackInhibit: "video=<1920x1080"},
+	}
+	processes, err := mist.SetTranscodeLadder(`[{"process":"Livepeer","source_track":"maxbps","track_select":"video=maxbps","track_inhibit":"video=<640x360"}]`, rungs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	processes = mist.ConstrainRenditionRetention(processes, mist.WorkloadVOD)
+	source := mist.SourceMediaInfo{VideoCodec: "H264", Width: 640, Height: 360}
+	health := func(kbits float64) map[string]interface{} {
+		track := map[string]interface{}{
+			"type": "video", "codec": "H264", "width": float64(640), "height": float64(360),
+			"idx": float64(0), "id": float64(1), "rotation": float64(0), "mirror": false,
+		}
+		if kbits > 0 {
+			track["kbits"] = kbits
+		}
+		return map[string]interface{}{"health": map[string]interface{}{"video_H264_640x360_0": track}}
+	}
+
+	unknown := inspectProcessingActiveStream(health(0)).videoTracks
+	if got := processingRecordingVideoSelector(quietLog(), processes, unknown, source); got != "all" {
+		t.Fatalf("selector = %q before the source reports its bitrate, want all: Mist may still retain 360p with this source", got)
+	}
+	// 750 kbps (Mist health kbits are 1024-bit) is inside the 360p band.
+	inBand := inspectProcessingActiveStream(health(732)).videoTracks
+	if got := processingRecordingVideoSelector(quietLog(), processes, inBand, source); got != "all" {
+		t.Fatalf("selector = %q for an in-band 360p source, want all: it retains its own rung", got)
+	}
+	// 3 Mbps is outside the band: Mist encodes 360p and replaces the source.
+	outOfBand := inspectProcessingActiveStream(health(2930)).videoTracks
+	if got := processingRecordingVideoSelector(quietLog(), processes, outOfBand, source); got != "all,!0" {
+		t.Fatalf("selector = %q for an out-of-band 360p source, want all,!0: the encoded 360p replaces it", got)
 	}
 }
 
