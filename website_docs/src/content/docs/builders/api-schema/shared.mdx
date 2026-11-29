@@ -928,7 +928,7 @@ Implements [Node](/builders/api-schema/shared/#node).
   - `limit`: `Int` (default `50`)
 - **thumbnailAssets**: `ThumbnailAssets` ([ThumbnailAssets](/builders/api-schema/shared/#thumbnailassets)) — Server-resolved Chandler URLs for the stream&#39;s poster and sprite thumbnails. Derived from active_ingest_cluster_id + stream_id at SELECT time. Null when the stream has never been live; the poster.jpg 404s until Helmsman uploads its first frame, which the player&#39;s fallback chain handles.
 - **retentionOverrides**: `StreamRetentionOverrides` ([StreamRetentionOverrides](/builders/api-schema/shared/#streamretentionoverrides)) — Per-stream retention overrides for DVR and clips. Null when the stream has no overrides set (inherits the tenant default). VOD uploads aren&#39;t stream-bound, so they don&#39;t appear here.
-- **transcodeLadder**: `String!` **Experimental until v0.3.17.** — Saved video ladder name; empty inherits the account, then plan default.
+- **transcodeLadder**: `String!` **Experimental until v0.4.0.** — Saved video ladder name; empty inherits the account, then plan default.
 
 ### StreamArtifactEdge
 

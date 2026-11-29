@@ -30964,7 +30964,7 @@ type Stream implements Node {
   retentionOverrides: StreamRetentionOverrides
   "Saved video ladder name; empty inherits the account, then plan default."
   transcodeLadder: String!
-    @experimental(reason: "Transcode ladders are new in this release.", until: "v0.3.17")
+    @experimental(reason: "Transcode ladders are new in this release.", until: "v0.4.0")
 }
 
 """
