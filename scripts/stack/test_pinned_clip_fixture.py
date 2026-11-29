@@ -110,36 +110,29 @@ log() { printf '%s\\n' "$*" >&2; }
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_fixture_is_funded_or_collectible_before_streaming(self):
+    def test_fixture_is_funded_before_streaming(self):
         source = (ROOT / "scripts/stack/scenarios/85-pinned-clip-reconnect.sh").read_text()
-        model = re.search(r"--billing-model (\w+)", source)[1]
         setup = source[:source.index('netfault_start "$EDGE_SERVICE"')]
-        if model == "prepaid":
-            self.assertIn("admin billing credit", setup)
-            self.assertIn("availableBalanceCents", setup)
-        else:
-            self.assertIn("admin billing grant set", setup,
-                          "a postpaid fixture needs confirmed collection or an invoice grant before rated work")
-            self.assertIn("--collection invoice", setup)
+        credit = setup.index("admin billing credit")
+        visible = setup.index("eventually 90 'paid DVR fixture tier is visible' paid_tier_visible || finish")
+        self.assertLess(credit, visible, "the paid tier is only there once its credit settled")
+        self.assertIn("availableBalanceCents>0", setup)
 
-    def test_fixture_billing_model_and_retention_match_catalog(self):
+    def test_fixture_tier_and_retention_match_catalog(self):
         source = (ROOT / "scripts/stack/scenarios/85-pinned-clip-reconnect.sh").read_text()
-        assignment = re.search(r"--tier (\w+) --billing-model (\w+)", source)
-        self.assertIsNotNone(assignment)
-        tier, model = assignment.groups()
+        tiers = set(re.findall(r'currentTier\.tierName=="(\w+)"', source))
+        self.assertEqual(len(tiers), 1, tiers)
+        tier = tiers.pop()
         catalog = (ROOT / "api_billing/internal/bootstrap/catalog/billing_tiers.yaml").read_text()
         block = re.search(r"^  - tier_name: " + re.escape(tier) + r"\n(.*?)(?=^  - tier_name:|\Z)",
                           catalog, re.M | re.S)
         self.assertIsNotNone(block)
-        level = int(re.search(r"tier_level: (\d+)", block[1])[1])
-        prepaid = "is_default_prepaid: true" in block[1] or level == 0
-        self.assertEqual(model, "prepaid" if prepaid else "postpaid")
+        self.assertIn("is_default_prepaid: true", block[1], "settled credit moves a Free tenant to the default prepaid tier")
         overrides = (ROOT / "scripts/stack/seed-purser.sql").read_text()
         self.assertNotRegex(overrides, r"\('" + re.escape(tier) + r"', 'dvr_(?:default|max)_window_seconds'",
                             "fixture inherits the stack's short DVR window and cannot cut historical media")
         window = int(re.search(r"dvr_default_window_seconds: (\d+)", block[1])[1])
         self.assertGreater(window, 150)
-        self.assertIn('tierName=="' + tier + '"', source)
 
 
 if __name__ == "__main__":

@@ -89,7 +89,7 @@ expect "the verified-owner fixture touches only its own tenant, and is undone" i
 # runs on the plan it meant to leave.
 only_reviewed_changes() {
   local direct
-  direct=$(grep -nE 'admin billing set-tier' "$here"/scenarios/*.sh | grep -v '/85-pinned-clip-reconnect\.sh:')
+  direct=$(grep -nE 'admin billing set-tier' "$here"/scenarios/*.sh)
   [ -z "$direct" ] || { printf '%s\n' "$direct" | sed 's/^.*\/scenarios\//    /' | cut -c1-120; return 1; }
 }
 expect "no scenario calls set-tier without confirming it" only_reviewed_changes

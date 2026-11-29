@@ -36,8 +36,7 @@ print(json.loads(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4)))['tenan
 PYTENANT
 ) || { fail 'resolve clip fixture tenant'; finish; }
 export STACK_API_TOKEN STACK_TENANT_ID
-"$STACK_REPO/bin/cli" admin billing set-tier --tenant-id "$STACK_TENANT_ID" --tier payg --billing-model prepaid \
-  --reason 'stack pinned clip reconnect fixture' --output json >/dev/null || { fail 'assign paid DVR fixture tier'; finish; }
+# Settled credit moves the new Free tenant to PAYG.
 "$STACK_REPO/bin/cli" admin billing credit --tenant-id "$STACK_TENANT_ID" --amount 10.00 \
   --reason 'stack pinned clip reconnect fixture credit' --output json >/dev/null || { fail 'fund prepaid clip fixture'; finish; }
 paid_tier_visible() {
