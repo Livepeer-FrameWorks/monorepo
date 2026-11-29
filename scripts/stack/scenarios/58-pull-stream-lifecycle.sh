@@ -48,7 +48,7 @@ create_pull() {
 }
 eventually 90 'create a private HTTP TS pull in its permitted cluster' create_pull || finish
 INTERNAL=$(internal_name_of "$UUID")
-open_pull() { MEDIA=$(hls_session_url "http://$EDGE_B_HOST:8082/hls/$PB/index.m3u8"); [ -n "$MEDIA" ]; }
+open_pull() { MEDIA=$(hls_session_url "$EDGE_B_URL/hls/$PB/index.m3u8"); [ -n "$MEDIA" ]; }
 eventually 120 'pull opens real HLS playback' open_pull || finish
 hls_poll "$MEDIA" >"$STACK_STATE_DIR/pull-lifecycle-player.log" &
 PLAYER=$!

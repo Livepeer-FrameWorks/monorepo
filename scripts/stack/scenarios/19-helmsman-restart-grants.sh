@@ -37,7 +37,7 @@ for pb in "${PBS[@]}"; do eventually 90 "stream $pb live" media_at "$FOGHORN_A_U
 SESSIONS=()
 for i in 0 1; do
   for _ in $(seq "$VIEWERS"); do
-    loc=$(hls_session_url "http://$EDGE_A_HOST:8082/hls/live+${INS[$i]}/index.m3u8")
+    loc=$(hls_session_url "$EDGE_A_URL/hls/live+${INS[$i]}/index.m3u8")
     [ -n "$loc" ] || { fail "open a viewer session on stream $((i + 1))"; finish; }
     SESSIONS+=("$loc")
   done

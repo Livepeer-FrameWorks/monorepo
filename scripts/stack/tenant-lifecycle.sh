@@ -72,11 +72,14 @@ preview_ready() {
     [ "$(echo "$preview" | jq -r '.data.previewMediaPlacement.selected.nodeId')" = "$3" ]
   fi
 }
+# private_media_at <foghorn> <playback id> <edge container>: every manifest and
+# segment comes from the private edge's own public domain.
 private_media_at() {
-  local location
+  local location domain
   location=$(location_at "$1" "$2")
   [ -n "$location" ] || return 1
-  python3 - "$location" "$3:8082" <<'PY'
+  domain=$(docker exec "$3" printenv EDGE_DOMAIN) || return 1
+  python3 - "$location" "$domain" <<'PY'
 import sys, urllib.parse, urllib.request
 
 url, expected_host = sys.argv[1:]

@@ -27,9 +27,13 @@ fi
 : "${BRIDGE_WS_URL:=${BRIDGE_URL/http/ws}/graphql/ws}"
 : "${FOGHORN_A_URLS:=http://foghorn:18008 http://foghorn-2:18018}"
 : "${FOGHORN_B_URLS:=http://foghorn-b:18008 http://foghorn-b-2:18008}"
-: "${EDGE_A_RTMP:=rtmp://edge:1935/live}"
-: "${EDGE_B_RTMP:=rtmp://edge-b:1935/live}"
-: "${EDGE_A_HOST:=edge}"
+: "${EDGE_A_HOST:=edge-node-1.demo-media.frameworks.network}"
+: "${EDGE_B_HOST:=edge-node-b.demo-media-us.frameworks.network}"
+: "${EDGE_A_RTMP:=rtmp://$EDGE_A_HOST:1935/live}"
+: "${EDGE_B_RTMP:=rtmp://$EDGE_B_HOST:1935/live}"
+# An edge's public playback base, as its EDGE_PUBLIC_URL advertises it.
+: "${EDGE_A_URL:=https://$EDGE_A_HOST/view}"
+: "${EDGE_B_URL:=https://$EDGE_B_HOST/view}"
 # Foghorn replica service names per cell, for log reads and service control. A deployed
 # target names its own (STACK_FOGHORN_A_SERVICES); these defaults are the compose stack's.
 read -r -a FOGHORN_A_SERVICES <<<"${STACK_FOGHORN_A_SERVICES:-foghorn foghorn-2}"
@@ -56,11 +60,10 @@ export MAILPIT_API=${MAILPIT_API_URL%/api/v1}
 : "${FOGHORN_A_CLUSTER:=${CELL_A_CLUSTER:-}}"
 : "${STACK_STATE_DIR:=/tmp/fw-stack}"
 # Wildcard listeners an edge container has in the stack and not in production,
-# as "<proto>/<port>" (sweep.py edge-listeners): 8082 is the stack edge proxy's
-# public HTTP port (80/443 in production), and Helmsman's 18007 binds every
+# as "<proto>/<port>" (sweep.py edge-listeners): Helmsman's 18007 binds every
 # interface because scenario 32 posts Mist webhooks to it from the runner
 # (production binds it to 127.0.0.1 through HELMSMAN_BIND_ADDR).
-export STACK_SWEEP_EDGE_INTERNAL_PORTS="${STACK_SWEEP_EDGE_INTERNAL_PORTS-tcp/8082 tcp/18007}"
+export STACK_SWEEP_EDGE_INTERNAL_PORTS="${STACK_SWEEP_EDGE_INTERNAL_PORTS-tcp/18007}"
 mkdir -p "$STACK_STATE_DIR"
 
 STACK_SCENARIO="$(basename "${0:-scenario}" .sh)"
@@ -629,7 +632,38 @@ media_at() { # media_at <foghorn> <playback id>: a resolved viewer gets real TS 
   got=$(segment_fetch "$loc")
   case "$got" in 200\ *) [ "${got#200 }" -gt 0 ] ;; *) return 1 ;; esac
 }
-edge_a_location() { [[ "$1" == "${STACK_EDGE_A_LOCATION_PREFIX:-http://$EDGE_A_HOST:}"* ]]; }
+edge_a_location() { [[ "$1" == "${STACK_EDGE_A_LOCATION_PREFIX:-https://$EDGE_A_HOST/}"* ]]; }
+# edge_node_domain <node id> <cluster id>: the node domain Foghorn seeds an
+# edge with (pkg/dns EdgeNodeFQDN): edge-<node>.<cluster>.<root domain>.
+edge_node_domain() {
+  local label cluster
+  label=$(printf '%s' "$1" | tr 'A-Z_' 'a-z-' | sed -E 's/[^a-z0-9-]/-/g; s/^-+//; s/-+$//')
+  cluster=$(printf '%s' "$2" | tr 'A-Z_' 'a-z-' | sed -E 's/[^a-z0-9-]/-/g; s/^-+//; s/-+$//')
+  case "$label" in edge-*) ;; *) label="edge-$label" ;; esac
+  printf '%s.%s.%s\n' "$label" "$cluster" "${STACK_ROOT_DOMAIN:-frameworks.network}"
+}
+# start_private_edge <container> <node id> <cluster id> <enrollment token>
+# <mist password>: a disposable edge bundle from the stack's edge image,
+# enrolling into a tenant's cluster through cell A. Like the stack's own edges
+# it serves HTTP through its Caddy on the node domain Foghorn seeds, which the
+# container carries as a network alias, and trusts the stack CA.
+start_private_edge() {
+  local edge=$1 node=$2 cluster=$3 domain network image
+  domain=$(edge_node_domain "$node" "$cluster")
+  network=$(docker inspect -f '{{range $name,$config := .NetworkSettings.Networks}}{{$name}}{{end}}' "$(container_of edge)") || return 1
+  image=$(docker inspect -f '{{.Image}}' "$(container_of edge)") || return 1
+  docker create --name "$edge" --hostname "$node" --network "$network" --network-alias "$edge" --network-alias "$domain" \
+    --shm-size 1g --memory 1536m --cpus 2 \
+    -e EDGE_DOMAIN="$domain" -e NODE_ID="$node" -e EDGE_ENROLLMENT_TOKEN="$4" \
+    -e FOGHORN_CONTROL_ADDR="${FOGHORN_A_CONTROL_ADDR:-foghorn.demo-media.frameworks.network:18029}" -e EDGE_PUBLIC_URL="https://$domain/view" \
+    -e MIST_API_USERNAME=frameworks -e MIST_API_PASSWORD="$5" -e PORT=18007 -e LOG_LEVEL=info \
+    -e GRPC_ALLOW_INSECURE=true \
+    -e MISTSERVER_URL=http://localhost:4242 -e MISTSERVER_HTTP_URL=http://localhost:8080 \
+    -e HELMSMAN_WEBHOOK_URL=http://localhost:18007 "$image" >/dev/null || return 1
+  docker cp "$STACK_REPO/infrastructure/two-cell/mistserver-b.conf" "$edge:/etc/frameworks/mistserver.seed.conf" >/dev/null || return 1
+  docker cp "$STACK_EDGE_TRUST_FILE" "$edge:/etc/ssl/certs/ca-certificates.crt" >/dev/null || return 1
+  docker start "$edge" >/dev/null
+}
 # hls_position <master url>: the index of the newest segment of the first
 # variant (media sequence + segment count), fetched from wherever the URL points
 # (an edge address serves without Foghorn). Empty when unreachable.

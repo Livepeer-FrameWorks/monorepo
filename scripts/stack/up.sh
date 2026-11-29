@@ -39,8 +39,8 @@ STACK_SERVICES=(
   quartermaster quartermaster-2 commodore commodore-2 purser bridge bridge-2 decklog signalman bosun lookout chandler skipper
   periscope-ingest periscope-query periscope-metering
   storage-init storage-init-b "s3-$STACK_S3" s3-proxy
-  foghorn foghorn-2 foghorn-redis foghorn-b foghorn-b-2 foghorn-redis-b foghorn-tls-a-1 foghorn-tls-a-2
-  edge edge-b edge-proxy-a edge-proxy-b
+  foghorn foghorn-2 foghorn-redis foghorn-b foghorn-b-2 foghorn-redis-b
+  edge edge-b stack-navigator
   livepeer-orch-a livepeer-gateway-a livepeer-proxy-a
   livepeer-orch-b livepeer-gateway-b livepeer-proxy-b
   livepeer-chain network-observer network-prober
@@ -75,10 +75,11 @@ if [ ! -s "$ENV_FILE" ]; then
     printf 'NETWORK_OBSERVER_SECRET=%s\n' "$(openssl rand -hex 32)"
     # Cross-cell placement and origin pull run over federation, which the dev
     # .env leaves off for cell A (cell B's compose service hardcodes it on).
-    # Edges advertise in-network addresses: the other cell's Mist pulls DTSC
-    # from the public URL's host, and the runner follows viewer redirects.
+    # Edges advertise their node domain, which resolves inside the slot
+    # network: the other cell's Mist pulls DTSC from the public URL's host,
+    # and the runner follows viewer redirects (docker-compose.stack.yml).
     printf 'CHANDLER_BASE_URL=http://chandler:18020\n'
-    printf 'EDGE_PUBLIC_URL=http://edge:8082\n'
+    printf 'EDGE_PUBLIC_URL=https://edge-node-1.demo-media.frameworks.network/view\n'
     printf 'FEDERATION_ENABLED=true\n'
     printf 'FEDERATION_ALLOW_INSECURE_DEV=true\n'
     printf 'CLICKHOUSE_PASSWORD=frameworks_dev\n'
@@ -112,7 +113,7 @@ mv "$ENV_FILE.tmp" "$ENV_FILE"
 log "go-livepeer image $GO_LIVEPEER_IMAGE"
 command -v openssl >/dev/null || fail "openssl is required for the gateway certificates"
 stack_ensure_gateway_certs
-stack_ensure_foghorn_control_certs
+stack_ensure_ca
 
 log "1/7 edge media stack (slot project $COMPOSE_PROJECT_NAME, subnet $STACK_SUBNET)"
 if [ -n "${MIST_SOURCE_DIR:-}" ]; then
@@ -145,6 +146,7 @@ fi
 make --no-print-directory edge-dev-dist
 stack_compose build edge
 exec 8>&-
+stack_write_edge_trust_bundle "$STACK_EDGE_IMAGE" || fail "could not write the edge CA bundle"
 
 log "2/7 databases and control plane"
 stack_compose up -d --build postgres foghorn-redis foghorn-redis-b quartermaster billing-provider purser commodore bridge decklog storage-init "s3-$STACK_S3" s3-proxy
@@ -198,9 +200,11 @@ stack_compose up -d --build --remove-orphans "${STACK_SERVICES[@]}"
 stack_compose restart purser commodore >/dev/null
 
 log "5/7 edge enrollment"
-# A freshly enrolled edge stays unroutable until Foghorn probes its HTTPS domain
-# (not possible in dev) or the node reconnects with its resolved fingerprint; the
-# Helmsman restart is that reconnect. Give first-boot enrollment time to land.
+# A freshly enrolled edge stays unroutable until Foghorn's activation probe
+# reaches its Caddy over HTTPS or the node reconnects with its resolved
+# fingerprint; the Helmsman restart is that reconnect, so a probe the Foghorn
+# restart cuts short cannot leave an edge unroutable. Give first-boot
+# enrollment time to land.
 sleep 20
 stack_compose restart foghorn foghorn-2 foghorn-b foghorn-b-2 >/dev/null
 sleep 15
@@ -271,16 +275,17 @@ stack_compose run --rm --no-deps -T --entrypoint bash stack-runner /repo/scripts
 
 log "7/7 Livepeer gateways discoverable"
 log "6c/7 edge public URLs answering"
-# Each edge's public URL (:8082) is served by an nginx proxy sharing the edge's
-# network namespace. An edge that restarted (first-boot seeding can be killed
-# under host memory pressure) has a new namespace the proxy is not in, so the
-# proxies are recreated against the running edges and each URL must answer.
-stack_compose up -d --no-deps --force-recreate edge-proxy-a edge-proxy-b >/dev/null
+# Each edge's public URL is its own Caddy, serving the production Caddyfile
+# Helmsman renders from the seeded cluster certificate. The bootstrap Caddyfile
+# Caddy starts with answers 503 under Caddy's internal CA, which the runner
+# does not trust, so only the activated edge passes.
 edge_public_answering() {
-  stack_compose exec -T "$1" curl -s -o /dev/null -m 5 http://127.0.0.1:8082/
+  local code
+  code=$(stack_compose exec -T stack-runner curl -s -o /dev/null -w '%{http_code}' -m 5 "https://$1/view/") || return 1
+  case "$code" in 000 | 502 | 503 | 504) return 1 ;; esac
 }
-for edge in edge edge-b; do
-  wait_for 60 "$edge public URL answering" edge_public_answering "$edge"
+for domain in edge-node-1.demo-media.frameworks.network edge-node-b.demo-media-us.frameworks.network; do
+  wait_for 120 "$domain serving the production Caddyfile over HTTPS" edge_public_answering "$domain"
 done
 
 # Foghorn fans out only to healthy, freshly probed gateway instances; the

@@ -28,6 +28,7 @@ for base in $FOGHORN_A_URLS $FOGHORN_B_URLS; do
   eventually 30 "stream available through $base" media_at "$base" "$PB"
   check "external browser decodes media through $base" timeout 50 \
     docker run --rm --name "$container" --network "$network" --cpus 2 --memory 1g --shm-size 256m \
+      -e NODE_EXTRA_CA_CERTS="/repo/.stack/slot-${STACK_SLOT}/certs/stack-ca.crt" \
       -v "$source_repo:/repo:ro" -w /repo "$image" node scripts/stack/playback-browser.mjs "$base" "$PB"
 done
 finish

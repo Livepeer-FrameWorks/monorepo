@@ -30,6 +30,16 @@ x-stack-gateway-telemetry: &stack-gateway-telemetry
   FRAMEWORKS_ENVIRONMENT: stack
   FRAMEWORKS_NETWORK_ID: "42161"
 
+# Edge HTTPS as production serves it: Foghorn seeds each edge with its media
+# cluster's wildcard certificate from Navigator (here stack-navigator, which
+# signs it with the slot's stack CA), and the edge's Helmsman renders the
+# production Caddyfile around it. Every client that reaches an edge over HTTPS
+# trusts that CA as production clients trust the ACME roots: Go services add it
+# through SSL_CERT_DIR, the edges and the runner carry it in their system bundle.
+x-stack-edge-tls: &stack-edge-tls
+  NAVIGATOR_GRPC_ADDR: stack-navigator:18011
+  SSL_CERT_DIR: /etc/ssl/certs:/etc/frameworks/stack-ca
+
 x-stack-logging: &stack-logging
   driver: "json-file"
   options:
@@ -127,11 +137,16 @@ services:
       service: foghorn-b
     profiles: ["stack"]
     environment:
-      <<: *stack-s3-cell-b
+      <<: [*stack-s3-cell-b, *stack-edge-tls]
       FOGHORN_RELAY_ADVERTISE_ADDR: foghorn-b-2:18019
       FOGHORN_INSTANCE_ID: foghorn-b-2
       FOGHORN_HOST: foghorn-b-2
       PLAYBACK_WEBHOOK_ALLOW_PRIVATE_DESTINATIONS: "true"
+    volumes:
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.crt:/etc/frameworks/stack-ca/stack-ca.crt:ro
+    networks:
+      frameworks:
+        aliases: [foghorn.demo-media-us.frameworks.network]
     depends_on:
       postgres:
         condition: service_healthy
@@ -277,40 +292,6 @@ services:
         aliases: [livepeer-gateway.stack-lp-b.infra.frameworks.network]
     logging: *stack-logging
 
-  # Cell A's public control name in front of each of its Foghorn instances,
-  # for the edge scenario 30 switches to TLS: the name resolves to both fronts,
-  # as a production cell's foghorn.<cluster>.<root> resolves to its instances.
-  # See scripts/stack/foghorn-control-tls.conf.template.
-  foghorn-tls-a-1:
-    image: nginx:1.30.1-alpine@sha256:c819f83c54b0361f5557601bf5eb4943d09360e7a7fdf426afc466570f45874d
-    profiles: ["stack"]
-    environment:
-      FOGHORN_CONTROL_FQDN: foghorn.demo-media.stack.frameworks.network
-      FOGHORN_UPSTREAM: foghorn:18029
-    volumes:
-      - ./scripts/stack/foghorn-control-tls.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/foghorn-a.crt:/etc/frameworks/certs/foghorn.crt:ro
-      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/foghorn-a.key:/etc/frameworks/certs/foghorn.key:ro
-    networks:
-      frameworks:
-        aliases: [foghorn.demo-media.stack.frameworks.network]
-    logging: *stack-logging
-
-  foghorn-tls-a-2:
-    image: nginx:1.30.1-alpine@sha256:c819f83c54b0361f5557601bf5eb4943d09360e7a7fdf426afc466570f45874d
-    profiles: ["stack"]
-    environment:
-      FOGHORN_CONTROL_FQDN: foghorn.demo-media.stack.frameworks.network
-      FOGHORN_UPSTREAM: foghorn-2:18029
-    volumes:
-      - ./scripts/stack/foghorn-control-tls.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/foghorn-a.crt:/etc/frameworks/certs/foghorn.crt:ro
-      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/foghorn-a.key:/etc/frameworks/certs/foghorn.key:ro
-    networks:
-      frameworks:
-        aliases: [foghorn.demo-media.stack.frameworks.network]
-    logging: *stack-logging
-
   webhook-receiver:
     image: python:3.13-alpine
     profiles: ["stack"]
@@ -373,9 +354,15 @@ services:
       SUPPLIER_VAT_NUMBER: ${SUPPLIER_VAT_NUMBER}
       SUPPLIER_REGISTRATION_NUMBER: ${SUPPLIER_REGISTRATION_NUMBER}
       SUPPLIER_COUNTRY: ${SUPPLIER_COUNTRY}
+      # Node keeps its own CA list; the system bundle covers curl, Python and Go.
+      NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates/stack-ca.crt
+    # The scenarios reach the edges over HTTPS, so the long-running runner
+    # installs the stack CA into its system bundle before it serves them.
+    command: ["-c", "update-ca-certificates >/dev/null && exec sleep infinity"]
     volumes:
       - ./:/repo:ro
       - /var/run/docker.sock:/var/run/docker.sock
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.crt:/usr/local/share/ca-certificates/stack-ca.crt:ro
     networks: [frameworks]
     logging: *stack-logging
 
@@ -387,40 +374,93 @@ services:
     build:
       args:
         EDGE_BASE_IMAGE: ubuntu:24.04
-    # Every Foghorn instance of the cell, as production renders the node's
-    # control address list: a node whose instance goes away fails over to the
-    # other one instead of staying without control.
+    # The cell's control name, as production renders it
+    # (foghorn.<cluster>.<root>:18029): it resolves to every Foghorn instance
+    # of the cell, so a node whose instance goes away fails over to another
+    # one. Helmsman dials a dotted name over TLS, and Foghorn's control listener
+    # serves the cluster certificate the Navigator double issues.
+    # The edge serves HTTP as a production edge does: its own Caddy on 443 for
+    # the node domain Foghorn seeds (edge-<node>.<cluster>.<root>), whose
+    # network alias stands in for its DNS record, and EDGE_PUBLIC_URL names
+    # that domain's /view base. NODE_ID is pinned because the domain derives
+    # from it.
     environment:
-      FOGHORN_CONTROL_ADDR: foghorn:18029,foghorn-2:18029
+      NODE_ID: edge-node-1
+      EDGE_DOMAIN: edge-node-1.demo-media.frameworks.network
+      EDGE_PUBLIC_URL: https://edge-node-1.demo-media.frameworks.network/view
+      FOGHORN_CONTROL_ADDR: foghorn.demo-media.frameworks.network:18029
       # Cross-cell fixtures push only within this isolated slot's network.
       RESTREAM_ALLOW_PRIVATE_DESTINATIONS: "false"
       RESTREAM_ALLOWED_PRIVATE_CIDRS: ${STACK_SUBNET:-10.231.1.0/24}
     # The dev edge serves the repo's demo recordings from a bind mount; a stack
     # edge must never write into the source tree, so it gets a slot volume.
+    # up.sh writes edge-trust.crt: the edge image's CA bundle plus the stack CA.
     volumes:
       - edge_a_storage:/data/storage
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/edge-trust.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    networks:
+      frameworks:
+        aliases: [edge-node-1.demo-media.frameworks.network]
   edge-b:
     image: ${STACK_EDGE_IMAGE:-frameworks-edge:dev}
     environment:
-      FOGHORN_CONTROL_ADDR: foghorn-b:18029,foghorn-b-2:18029
+      EDGE_DOMAIN: edge-node-b.demo-media-us.frameworks.network
+      EDGE_PUBLIC_URL: https://edge-node-b.demo-media-us.frameworks.network/view
+      FOGHORN_CONTROL_ADDR: foghorn.demo-media-us.frameworks.network:18029
       RESTREAM_ALLOW_PRIVATE_DESTINATIONS: "false"
       RESTREAM_ALLOWED_PRIVATE_CIDRS: ${STACK_SUBNET:-10.231.1.0/24}
+    volumes:
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/edge-trust.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    networks:
+      frameworks:
+        aliases: [edge-node-b.demo-media-us.frameworks.network]
+  # Each Foghorn answers its cell's control name (the edges' FOGHORN_CONTROL_ADDR).
   foghorn:
     environment:
-      <<: *stack-s3-cell-a
+      <<: [*stack-s3-cell-a, *stack-edge-tls]
+    volumes:
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.crt:/etc/frameworks/stack-ca/stack-ca.crt:ro
+    networks:
+      frameworks:
+        aliases: [foghorn.demo-media.frameworks.network]
   foghorn-2:
     environment:
-      <<: *stack-s3-cell-a
+      <<: [*stack-s3-cell-a, *stack-edge-tls]
       FOGHORN_INTERNAL_HTTP_BIND_ADDR: 0.0.0.0
       PLAYBACK_WEBHOOK_ALLOW_PRIVATE_DESTINATIONS: "true"
       # Mist's balancer source for the edges this replica controls. The dev
       # fallback is <FOGHORN_HOST>:18008, but this replica serves public HTTP
       # on 18018.
       FOGHORN_URL: http://foghorn-2:18018
+    volumes:
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.crt:/etc/frameworks/stack-ca/stack-ca.crt:ro
+    networks:
+      frameworks:
+        aliases: [foghorn.demo-media.frameworks.network]
   foghorn-b:
     environment:
-      <<: *stack-s3-cell-b
+      <<: [*stack-s3-cell-b, *stack-edge-tls]
       PLAYBACK_WEBHOOK_ALLOW_PRIVATE_DESTINATIONS: "true"
+    volumes:
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.crt:/etc/frameworks/stack-ca/stack-ca.crt:ro
+    networks:
+      frameworks:
+        aliases: [foghorn.demo-media-us.frameworks.network]
+  # Navigator double: the cluster TLS authority of both cells' Foghorns. See
+  # scripts/stack/navigator/main.go.
+  stack-navigator:
+    build:
+      context: .
+      dockerfile: scripts/stack/navigator/Dockerfile
+    profiles: ["stack"]
+    environment:
+      STACK_CA_CERT: /etc/frameworks/stack-ca/ca.crt
+      STACK_CA_KEY: /etc/frameworks/stack-ca/ca.key
+    volumes:
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.crt:/etc/frameworks/stack-ca/ca.crt:ro
+      - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.key:/etc/frameworks/stack-ca/ca.key:ro
+    networks: [frameworks]
+    logging: *stack-logging
   chandler:
     environment:
       <<: *stack-s3-cell-a

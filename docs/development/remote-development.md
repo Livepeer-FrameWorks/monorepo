@@ -223,17 +223,21 @@ that the update ends idle with the node in normal mode, and that the stream
 keeps its publisher, ingest generation and media. Cleanup removes the target
 and restores the edge's image-seeded version labels.
 
-The stack's edges reach Foghorn in plaintext by single-label service names.
-Scenario 30 switches edge A's Helmsman to the production shape: TLS to a
-dotted cell name, `foghorn.demo-media.stack.frameworks.network:18029`, verified
-with the slot's stack CA. That name resolves to both cell-A Foghorn instances.
-Foghorn's own external listener gets TLS certificates only from Navigator,
-which the stack does not run, so each instance has an nginx front
-(`foghorn-tls-a-*`). The front serves a stack-CA certificate for the cell
-wildcard and forwards the stream to its instance. The scenario asserts
-registration, failover when the holding instance and its front are killed,
-and that the connection and a live stream survive. At the end it restores the
-plaintext addresses.
+The stack's edges are reached the way production edges are. A Navigator
+double (`scripts/stack/navigator`) issues each media cluster's wildcard
+certificate, signed by the slot's stack CA. Foghorn seeds it to the cluster's
+edges, and their Helmsman renders the production Caddyfile around it: every
+HTTP(S) viewer and publisher path (`/view/*` playback, WHIP/WHEP, Matroska
+push, the peer artifact relay) goes through the edge's own Caddy on 443 at
+its node domain, for example
+`https://edge-node-1.demo-media.frameworks.network/view`. Foghorn's edge
+control listener serves the same certificates, so each edge dials its cell
+over TLS by the dotted control name (`foghorn.demo-media.frameworks.network:18029`),
+which resolves to every Foghorn instance of the cell. The edges, the Foghorns
+and the runner trust the stack CA. Scenario 30 asserts registration over that
+name, failover when the holding instance is killed, and that the connection
+and a live stream survive. Scenario 88 publishes through an edge's Caddy
+right after deleting a VOD that viewers held keep-alive connections to.
 
 Default scenarios 47 and 51 run the same stream lifecycle on two kinds of
 capacity. Each stream flow sets a placement policy through the user-facing

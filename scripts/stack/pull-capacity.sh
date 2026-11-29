@@ -67,7 +67,7 @@ done
 create_cap_stream PULL fourth || { fail 'create cap pull'; finish; }
 pull_uuid=$(jq -r '.streamId' <<<"$CREATED")
 pull_public=$(jq -r '.playbackId' <<<"$CREATED")
-pull_url="http://$EDGE_B_HOST:8082/hls/$pull_public/index.m3u8"
+pull_url="$EDGE_B_URL/hls/$pull_public/index.m3u8"
 # Trigger the native source dial; offline responses may be HTTP 200 in Mist.
 curl -s -m 15 "$pull_url" >/dev/null || true
 cap_refused() {
@@ -93,8 +93,17 @@ internal=$(internal_name_of_key "$key")
 since=$(utc_now)
 pid=$(publish "$EDGE_B_RTMP" "$key" 320x180 10 30)
 publishers+=("$pid")
+# Another refusal ends the wait with its code: the Free load gate refuses with
+# FREE_TIER_EXHAUSTED before the cap is reached when the edge's host-wide CPU
+# is at the redline, as a box shared with other heavy jobs makes it.
 push_cap_refused() {
-  logs_since "$since" "$STACK_EDGE_B_SERVICE" | grep 'INGEST_ERROR_TENANT_STREAM_CAP' >/dev/null
+  local aborts
+  aborts=$(logs_since "$since" "$STACK_EDGE_B_SERVICE" | grep 'PUSH_REWRITE aborted by Foghorn')
+  grep -q 'INGEST_ERROR_TENANT_STREAM_CAP' <<<"$aborts" && return 0
+  [ -z "$aborts" ] && return 1
+  printf '    other refusal: %s\n' "$aborts" | head -3
+  logs_since "$since" "${FOGHORN_B_SERVICES[@]}" | grep 'Rejecting ingest' | sed 's/^/    /' | head -3
+  return 2
 }
 eventually 45 'a pull consumes the slot and the next real push gets TENANT_STREAM_CAP' push_cap_refused || finish
 check 'over-cap push has no open generation' test -z "$(open_generation "$FOGHORN_B_DB" "$internal")"

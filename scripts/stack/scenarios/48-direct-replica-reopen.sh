@@ -183,11 +183,11 @@ assert_ts() {
 for direction in a-to-b b-to-a; do
   if [ "$direction" = a-to-b ]; then
     PB=$PB_A SOURCE=${FOGHORN_A_URLS%% *} INTERNAL=${FOGHORN_B_INTERNAL_URLS%% *}
-    DEST=$STACK_EDGE_B_SERVICE HOST=$EDGE_B_HOST SERVICES=(foghorn-b foghorn-b-2)
+    DEST=$STACK_EDGE_B_SERVICE BASE=$EDGE_B_URL SERVICES=(foghorn-b foghorn-b-2)
     REDIS=foghorn-redis-b
   else
     PB=$PB_B SOURCE=${FOGHORN_B_URLS%% *} INTERNAL=${FOGHORN_A_INTERNAL_URLS%% *}
-    DEST=$STACK_EDGE_A_SERVICE HOST=$EDGE_A_HOST SERVICES=(foghorn foghorn-2)
+    DEST=$STACK_EDGE_A_SERVICE BASE=$EDGE_A_URL SERVICES=(foghorn foghorn-2)
     REDIS=foghorn-redis
   fi
   IN=$(pg commodore "SELECT internal_name FROM commodore.streams WHERE tenant_id='$TENANT' AND playback_id='$PB'")
@@ -199,7 +199,7 @@ for direction in a-to-b b-to-a; do
   # Peer advertisements establish source visibility without preparing or
   # opening a viewer on the destination.
   eventually 45 "$direction: destination sees the remote origin" source_visible || continue
-  DIRECT="http://$HOST:8082/hls/$PB/index.m3u8"
+  DIRECT="$BASE/hls/$PB/index.m3u8"
   SEEN=$(utc_now)
   assert_ts "$direction: first direct alias playback has TS bytes" "$DIRECT" || continue
   OLD=$(replication)

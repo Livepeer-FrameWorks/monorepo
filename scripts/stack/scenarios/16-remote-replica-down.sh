@@ -16,7 +16,7 @@
 
 ROUNDS=${STACK_REPLICA_RESOLVES:-30}
 FOGHORNS_B=(foghorn-b foghorn-b-2)
-EDGE_B=(edge-b edge-proxy-b)
+EDGE_B=(edge-b)
 need ffmpeg jq curl || finish
 
 S=$(create_stream "stack-remote-replica-$(date +%s)" false)

@@ -182,7 +182,7 @@ probe_clip_source() {
   stop=$(jq -r '.source_stop_unix' <<<"$params")
   credential=$(jq -r '.source_credential' <<<"$params")
   path="$STACK_STATE_DIR/pinned-source-$hash.mkv"
-  curl -fsS -m 20 -G "http://$EDGE_A_HOST:8082/$stream.mkv" \
+  curl -fsS -m 20 -G "$EDGE_A_URL/$stream.mkv" \
     --data-urlencode "startunix=$start" --data-urlencode "stopunix=$stop" \
     --data-urlencode "token=$credential" --data-urlencode "tkn=fwproc-$(openssl rand -hex 16)" \
     --data-urlencode 'video=source' --data-urlencode 'audio=source' \

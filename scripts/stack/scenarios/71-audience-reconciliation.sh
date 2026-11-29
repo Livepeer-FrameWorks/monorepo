@@ -42,7 +42,7 @@ source_visible() {
 }
 eventually 90 'serving cell sees a playable remote origin without opening a viewer' source_visible || finish
 open_viewer() {
-  MEDIA=$(hls_session_url "http://$EDGE_B_HOST:8082/hls/live+$IN/index.m3u8")
+  MEDIA=$(hls_session_url "$EDGE_B_URL/hls/live+$IN/index.m3u8")
   [ -n "$MEDIA" ]
 }
 eventually 90 'one viewer opens directly on the serving edge' open_viewer || finish

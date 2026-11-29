@@ -22,7 +22,8 @@
 EDGE_SERVICE=${STACK_EDGE_A_SERVICE:-edge}
 STORE=/data/storage
 # Helmsman loads .env from its working directory over the process environment
-# at every start (see 30-edge-control-tls.sh).
+# at every start; the bundle's own environment cannot change without
+# recreating the container (S6_KEEP_ENV).
 EDGE_ENV=/opt/frameworks/helmsman/.env
 need ffmpeg jq curl docker || finish
 if [ "${STACK_TARGET:-stack}" = staging ]; then

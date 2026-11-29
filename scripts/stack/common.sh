@@ -172,27 +172,28 @@ stack_ensure_gateway_certs() {
   done
 }
 
-# Cell A's public control name, as production names a cell's Foghorn
-# (foghorn.<cluster>.<root>), and the stack CA that signs the cell wildcard its
-# TLS fronts serve. Unlike Mist, Helmsman verifies the chain and the name, so
-# the edge is given foghorn-ca.crt as GRPC_TLS_CA_PATH.
-stack_ensure_foghorn_control_certs() {
-  local dir="$STACK_STATE_DIR/certs" domain="demo-media.stack.frameworks.network" ext
+# The slot's stack CA. The Navigator double signs every media cluster's
+# wildcard certificate with it, which the edges' Caddy and Foghorn's edge
+# control listener serve; every client of those trusts it as production
+# clients trust the ACME roots.
+stack_ensure_ca() {
+  local dir="$STACK_STATE_DIR/certs"
   mkdir -p "$dir"
-  [ -s "$dir/foghorn-ca.crt" ] && [ -s "$dir/foghorn-a.crt" ] && [ -s "$dir/foghorn-a.key" ] && return 0
-  ext="$(mktemp)"
-  printf 'subjectAltName=DNS:*.%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
-    "$domain" >"$ext"
-  if ! openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=FrameWorks stack slot $STACK_SLOT CA" \
+  [ -s "$dir/stack-ca.crt" ] && [ -s "$dir/stack-ca.key" ] && return 0
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=FrameWorks stack slot $STACK_SLOT CA" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -keyout "$dir/foghorn-ca.key" -out "$dir/foghorn-ca.crt" >/dev/null 2>&1 ||
-    ! openssl req -newkey rsa:2048 -nodes -subj "/CN=*.$domain" \
-      -keyout "$dir/foghorn-a.key" -out "$dir/foghorn-a.csr" >/dev/null 2>&1 ||
-    ! openssl x509 -req -in "$dir/foghorn-a.csr" -CA "$dir/foghorn-ca.crt" -CAkey "$dir/foghorn-ca.key" \
-      -CAcreateserial -days 30 -extfile "$ext" -out "$dir/foghorn-a.crt" >/dev/null 2>&1; then
-    rm -f "$ext" "$dir"/foghorn-*
-    echo "ERROR: openssl could not create the Foghorn control certificates for *.$domain" >&2
-    return 1
-  fi
-  rm -f "$ext" "$dir/foghorn-a.csr"
+    -keyout "$dir/stack-ca.key" -out "$dir/stack-ca.crt" >/dev/null 2>&1 ||
+    { rm -f "$dir"/stack-ca.*; echo "ERROR: openssl could not create the stack CA" >&2; return 1; }
+}
+
+# The edges' system CA bundle (edge-trust.crt): the edge image's own bundle
+# plus the stack CA. Helmsman's control stream to Foghorn, its peer relay
+# reads and Mist's verified pulls all run over TLS under that CA, as production
+# edges' run under ACME certificates.
+stack_write_edge_trust_bundle() { # stack_write_edge_trust_bundle <edge image>
+  local dir="$STACK_STATE_DIR/certs"
+  docker run --rm --entrypoint cat "$1" /etc/ssl/certs/ca-certificates.crt >"$dir/edge-trust.crt.tmp" &&
+    cat "$dir/stack-ca.crt" >>"$dir/edge-trust.crt.tmp" &&
+    mv "$dir/edge-trust.crt.tmp" "$dir/edge-trust.crt" ||
+    { rm -f "$dir/edge-trust.crt.tmp"; echo "ERROR: could not write the edge CA bundle from $1" >&2; return 1; }
 }

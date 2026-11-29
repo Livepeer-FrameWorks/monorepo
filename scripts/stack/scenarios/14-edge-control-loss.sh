@@ -88,7 +88,7 @@ public_ingest_matches() {
 eventually 30 'the public ingest state identifies the publisher before control loss' public_ingest_matches "$SID" LIVE "$G1"
 # One viewer session on the publishing edge itself, opened before the cut: a
 # viewer redirect may name another cell's edge that relays the stream.
-MASTER="http://$EDGE_A_HOST:8082/hls/live+$IN/index.m3u8"
+MASTER="$EDGE_A_URL/hls/live+$IN/index.m3u8"
 edge_session() { LOC=$(hls_session_url "$MASTER") && [ -n "$LOC" ] && [ -n "$(hls_position "$LOC")" ]; }
 LOC=""
 eventually 30 "the publishing edge serves an HLS session" edge_session
@@ -184,7 +184,7 @@ PULL_PUBLIC=$(jq -r '.data.createStream.playbackId // empty' <<<"$response")
 [ -n "$PULL_ID" ] || { fail 'create edge-local pull'; finish; }
 STREAMS+=("$PULL_ID")
 sweep_ledger created "$PULL_ID" "$PULL_UUID"
-pull_opens() { PULL_MEDIA=$(hls_session_url "http://$EDGE_A_HOST:8082/hls/$PULL_PUBLIC/index.m3u8") && [ -n "$PULL_MEDIA" ]; }
+pull_opens() { PULL_MEDIA=$(hls_session_url "$EDGE_A_URL/hls/$PULL_PUBLIC/index.m3u8") && [ -n "$PULL_MEDIA" ]; }
 eventually 120 'edge-local pull starts before uplink loss' pull_opens || finish
 hls_poll "$PULL_MEDIA" >"$WORK/player.log" &
 PULL_PLAYER=$!

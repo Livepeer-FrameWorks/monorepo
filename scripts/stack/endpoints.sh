@@ -24,18 +24,26 @@ export FOGHORN_B_URL="http://foghorn-b:18008"
 export FOGHORN_A_INTERNAL_URLS="http://foghorn:18027 http://foghorn-2:18027"
 export FOGHORN_B_INTERNAL_URLS="http://foghorn-b:18027 http://foghorn-b-2:18027"
 
-# Edges (the bundle container: Caddy, Mist, Helmsman) and their cells
-export EDGE_A_HOST="edge"
-export EDGE_B_HOST="edge-b"
-export EDGE_A_RTMP="rtmp://edge:1935/live"
-export EDGE_B_RTMP="rtmp://edge-b:1935/live"
+# Edges (the bundle container: Caddy, Mist, Helmsman) and their cells. Each
+# host is the node domain Foghorn seeds, a network alias of the edge service;
+# its Caddy serves HTTPS on 443 and EDGE_<X>_URL is the public playback base
+# the edge advertises (EDGE_PUBLIC_URL).
+export EDGE_A_HOST="edge-node-1.demo-media.frameworks.network"
+export EDGE_B_HOST="edge-node-b.demo-media-us.frameworks.network"
+export EDGE_A_URL="https://$EDGE_A_HOST/view"
+export EDGE_B_URL="https://$EDGE_B_HOST/view"
+export EDGE_A_RTMP="rtmp://$EDGE_A_HOST:1935/live"
+export EDGE_B_RTMP="rtmp://$EDGE_B_HOST:1935/live"
 export CELL_A_CLUSTER="demo-media"
 export CELL_B_CLUSTER="demo-media-us"
-# Cell A's control name over TLS: resolves to the TLS front of every cell-A
-# Foghorn instance (foghorn-tls-a-*), verified with the slot's stack CA.
-export FOGHORN_A_CONTROL_TLS_ADDR="foghorn.demo-media.stack.frameworks.network:18029"
-export FOGHORN_A_CONTROL_TLS_FRONTS="foghorn=foghorn-tls-a-1 foghorn-2=foghorn-tls-a-2"
-export STACK_FOGHORN_CA_FILE="/repo/.stack/slot-${STACK_SLOT:-1}/certs/foghorn-ca.crt"
+# Each cell's control name, which the edges dial over TLS: it resolves to every
+# Foghorn instance of the cell (docker-compose.stack.yml).
+export FOGHORN_A_CONTROL_ADDR="foghorn.demo-media.frameworks.network:18029"
+export FOGHORN_B_CONTROL_ADDR="foghorn.demo-media-us.frameworks.network:18029"
+# The edges' system CA bundle, which trusts the stack CA (scripts/stack/common.sh).
+export STACK_EDGE_TRUST_FILE="/repo/.stack/slot-${STACK_SLOT:-1}/certs/edge-trust.crt"
+# The platform root domain Foghorn names edge nodes under (BRAND_DOMAIN).
+export STACK_ROOT_DOMAIN="frameworks.network"
 
 # Livepeer (offchain), per cell
 export LIVEPEER_GATEWAY_A_FQDN="livepeer-gateway.stack-lp-a.infra.frameworks.network"

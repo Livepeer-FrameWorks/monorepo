@@ -126,13 +126,13 @@ eventually 300 "all $N publishers are admitted" all_admitted || finish
 # first replica; "burst" sends the /play requests and per-edge USER_NEW
 # triggers at once; "user_end" ends the synthetic sessions.
 cat >"$WORK/burst.py" <<'PY'
-import collections, concurrent.futures, http.client, json, sys, time, urllib.parse, uuid
+import collections, concurrent.futures, http.client, json, os, sys, time, urllib.parse, uuid
 
 mode, streams_file, out = sys.argv[1], sys.argv[2], sys.argv[3]
 replicas = sys.argv[4].split()
 plays, user_news, concurrency = int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7])
 streams = [l.split() for l in open(streams_file) if l.strip()]
-edges = {"a": "edge", "b": "edge-b"}
+edges = {"a": os.environ["EDGE_A_HOST"], "b": os.environ["EDGE_B_HOST"]}
 cell_replicas = {"a": replicas[:2], "b": replicas[2:]}
 
 def request(base, method, path, body=None):

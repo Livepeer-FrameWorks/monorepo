@@ -18,7 +18,8 @@ private; the production-shaped stack (`scripts/stack`) runs `edge` and `edge-b`
 and no private edge.
 
 Each edge proxy shares its edge bundle's network namespace (`edge`, `edge-b`, `edge-private`) and
-listens on port 8082. Advertise that origin as `EDGE_PUBLIC_URL`: media goes to
+listens on port 8082. The production-shaped stack runs no edge proxy: its edges serve HTTPS
+through their own Caddy on the seeded node domain (`docker-compose.stack.yml`). Advertise that origin as `EDGE_PUBLIC_URL`: media goes to
 Mist's 8080 listener, while `/internal/artifact/` goes to Helmsman's authenticated
 relay on 18007. Advertising Mist's media-only listener breaks peer artifact reads.
 Sharing the namespace keeps the same hostname usable for DTSC on port 4200. Use

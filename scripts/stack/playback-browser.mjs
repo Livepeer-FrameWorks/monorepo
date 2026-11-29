@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { X509Certificate, createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import { createPlaybackBrowserPage } from "./playback-browser-context.mjs";
@@ -11,10 +12,18 @@ assert(base && playbackId, "usage: playback-browser.mjs <Foghorn origin> <playba
 const require = createRequire(new URL("./package.json", import.meta.url));
 const { chromium } = require("playwright");
 const hlsPath = require.resolve("hls.js");
-const browser = await chromium.launch({
-  headless: true,
-  args: ["--autoplay-policy=no-user-gesture-required"],
-});
+const args = ["--autoplay-policy=no-user-gesture-required"];
+// Chromium keeps its own trust store. On the compose stack the edges' HTTPS
+// chains to the stack CA (NODE_EXTRA_CA_CERTS), which it is told to accept by
+// its public key; a deployed target's edges carry publicly trusted certificates.
+if (process.env.NODE_EXTRA_CA_CERTS) {
+  const ca = new X509Certificate(await readFile(process.env.NODE_EXTRA_CA_CERTS));
+  const spki = ca.publicKey.export({ type: "spki", format: "der" });
+  args.push(
+    `--ignore-certificate-errors-spki-list=${createHash("sha256").update(spki).digest("base64")}`
+  );
+}
+const browser = await chromium.launch({ headless: true, args });
 try {
   const { context, page, origin } = await createPlaybackBrowserPage(browser);
   await page.addScriptTag({ content: await readFile(hlsPath, "utf8") });

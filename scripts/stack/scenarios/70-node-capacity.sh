@@ -16,7 +16,7 @@ cookies="$STACK_STATE_DIR/$run.cookies"
 tenant='' stream='' publisher='' dvr_hash=''
 fault_started=0
 other_mode_node='' other_mode=''
-edge="$COMPOSE_PROJECT_NAME-$run" proxy="$COMPOSE_PROJECT_NAME-$run-proxy"
+edge="$COMPOSE_PROJECT_NAME-$run"
 cleanup() {
   [ "${cleaned:-0}" = 0 ] || return 0
   cleaned=1
@@ -29,7 +29,7 @@ cleanup() {
   [ -z "$stream" ] || delete_stream "$stream"
   [ -z "$dvr_hash" ] || gql 'mutation($id:ID!){deleteDVR(dvrHash:$id){__typename}}' "$(jq -cn --arg id "$dvr_hash" '{id:$id}')" >/dev/null
   docker logs "$edge" >"$STACK_STATE_DIR/edge.log" 2>&1 || true
-  docker rm -fv "$proxy" "$edge" >/dev/null 2>&1 || true
+  docker rm -fv "$edge" >/dev/null 2>&1 || true
 }
 end_scenario() { cleanup; finish; }
 trap cleanup EXIT
@@ -64,29 +64,12 @@ cluster=$(echo "$created" | jq -r '.data.createEdgeCluster.cluster.clusterId // 
 enrollment=$(echo "$created" | jq -r '.data.createEdgeCluster.bootstrapToken.token // empty')
 [ -n "$cluster" ] && [ -n "$enrollment" ] || { fail "create private cluster: $(echo "$created" | jq -c 'del(.data.createEdgeCluster.bootstrapToken)')"; end_scenario; }
 check 'tenant-created cluster starts unknown' json_has "$created" '.data.createEdgeCluster.cluster.healthStatus == "unknown"'
-network=$(docker inspect -f '{{range $name,$config := .NetworkSettings.Networks}}{{$name}}{{end}}' "$(container_of edge)")
-image=$(docker inspect -f '{{.Image}}' "$(container_of edge)")
-proxy_image=$(docker inspect -f '{{.Image}}' "$(container_of edge-proxy-a)")
 node="$run-edge"
-# Use the official edge image and independent identity/config/state. The HTTP
-# proxy is the same loopback-Mist adapter as edge-proxy-a, since the stack does
-# not run public DNS/Navigator certificates.
+# The official edge image with independent identity/config/state.
 mist_password=$(openssl rand -hex 16)
-docker create --name "$edge" --hostname "$node" --network "$network" --network-alias "$edge" \
-  --shm-size 1g --memory 1536m --cpus 2 \
-  -e EDGE_DOMAIN=localhost -e NODE_ID="$node" -e EDGE_ENROLLMENT_TOKEN="$enrollment" \
-  -e FOGHORN_CONTROL_ADDR=foghorn:18029,foghorn-2:18029 -e EDGE_PUBLIC_URL="http://$edge:8082" \
-  -e MIST_API_USERNAME=frameworks -e MIST_API_PASSWORD="$mist_password" -e PORT=18007 -e LOG_LEVEL=info \
-  -e GRPC_ALLOW_INSECURE=true \
-  -e MISTSERVER_URL=http://localhost:4242 -e MISTSERVER_HTTP_URL=http://localhost:8080 \
-  -e HELMSMAN_WEBHOOK_URL=http://localhost:18007 "$image" >/dev/null || { fail 'create private edge'; end_scenario; }
-docker cp "$STACK_REPO/infrastructure/two-cell/mistserver-b.conf" "$edge:/etc/frameworks/mistserver.seed.conf" || { fail 'seed Mist protocols'; end_scenario; }
-docker create --name "$proxy" --network "container:$edge" --cpus 1 --memory 128m \
-  -e NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE=1 "$proxy_image" >/dev/null || { fail 'create private edge HTTP proxy'; end_scenario; }
-docker cp "$STACK_REPO/infrastructure/two-cell/edge-a.conf" "$proxy:/etc/nginx/conf.d/default.conf" || { fail 'configure private edge HTTP proxy'; end_scenario; }
-docker start "$edge" "$proxy" >/dev/null || { fail 'start private edge'; end_scenario; }
-# Match up.sh's enrollment transport: the stack has no public DNS/TLS issuer,
-# so reconnect the enrolled identity after ConfigSeed, before testing media.
+start_private_edge "$edge" "$node" "$cluster" "$enrollment" "$mist_password" || { fail 'start private edge'; end_scenario; }
+# Match up.sh's enrollment transport: reconnect the enrolled identity after
+# ConfigSeed, before testing media.
 private_seeded() { docker exec "$edge" test -s /data/state/config-seed.pb; }
 # Foghorn refreshes served-cluster assignments every five minutes; enrollment
 # retries and ConfigSeed delivery need another bounded window after that tick.
