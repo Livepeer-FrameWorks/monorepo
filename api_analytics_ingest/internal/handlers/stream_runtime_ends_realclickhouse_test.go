@@ -471,6 +471,54 @@ func TestStreamRuntimeLiveRowsOfPulledSource_RealClickHouse(t *testing.T) {
 	}
 }
 
+// A final that wrongly reached back into the previous session overwrote that
+// session's ledger cell. Correcting it restores the previous session's value.
+func TestStreamRuntimeCorrectionRestoresThePreviousSession_RealClickHouse(t *testing.T) {
+	base := newStreamRuntimeFixture(t, "fw-stream-runtime-restore")
+	for _, tc := range []struct {
+		name string
+		gap  time.Duration
+	}{
+		{"previous session minutes before", 10 * time.Minute},
+		// The previous final is far older than the corrected session's start.
+		{"previous session days before", 5 * 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := base.stream(t, "restore-"+uuid.NewString()[:8])
+			first, second := uuid.NewString(), uuid.NewString()
+			secondStart := f.startedAt
+			firstStart := secondStart.Add(-tc.gap)
+			insert := func(sessionID, ingest string, start, end, projectedAt time.Time) {
+				t.Helper()
+				if err := f.conn.Exec(f.ctx, `INSERT INTO periscope.stream_sessions_final
+					(tenant_id, node_id, stream_id, source_event_id, cluster_id, stream_name,
+					 source_started_at_ms, source_ended_at_ms, edge_received_at_ms, projection_version_ms, closed_reason, ingest_session_id)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'final', ?)`,
+					uuid.MustParse(f.tenantID), f.node, uuid.MustParse(f.streamID), ingestsession.EndEventID(sessionID), f.cluster,
+					"live+"+f.internal, start.UnixMilli(), end.UnixMilli(), projectedAt.UnixMilli(), ingest); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rebuild := func(at time.Time) {
+				t.Helper()
+				chunk := at.Truncate(5 * time.Minute)
+				if err := f.h.rebuildStreamRuntime5m(f.ctx, chunk, chunk.Add(5*time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			firstEnd, secondEnd := firstStart.Add(2*time.Minute), secondStart.Add(3*time.Minute)
+			insert(first, first, firstStart, firstEnd, firstEnd)
+			rebuild(firstEnd)
+			wrongAt, correctedAt := secondEnd.Add(time.Minute), secondEnd.Add(10*time.Minute)
+			insert(second, first, firstStart, secondEnd, wrongAt)
+			rebuild(wrongAt)
+			insert(second, second, secondStart, secondEnd, correctedAt)
+			rebuild(correctedAt)
+			f.requireLedger(120+180, f.cluster)
+		})
+	}
+}
+
 // Correcting a session's cluster also corrects the hourly and daily rollups.
 func TestStreamRuntimeRollupsFollowCorrectedSession_RealClickHouse(t *testing.T) {
 	f := newStreamRuntimeFixture(t, "fw-stream-runtime-rollups")

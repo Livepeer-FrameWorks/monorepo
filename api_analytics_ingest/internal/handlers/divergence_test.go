@@ -197,12 +197,15 @@ func TestCheckStreamSessionDivergence(t *testing.T) {
 		tenantID: uuid.New(), nodeID: "node-1", streamID: uuid.New(), sourceEventID: "evt-1",
 		clusterID: "c1", sourceStartedAtMS: 1000, sourceEndedAtMS: 61000, // 60s
 	}
-	// prior: cluster, started_ms, ended_ms → 60s runtime, same cluster.
-	matchingPrior := func() []any { return []any{"c1", int64(1000), int64(61000), int64(1000)} }
+	projected := func(clusterID string) *projectedStreamSession { // 60s runtime
+		return &projectedStreamSession{
+			clusterID: clusterID, start: streamStart{startedAtMS: 1000}, end: streamSessionEnd{endedAtMS: 61000}, versionMS: 1000,
+		}
+	}
 
 	t.Run("no prior records nothing", func(t *testing.T) {
 		h, batch := newDivergenceHandler(nil)
-		if err := h.checkStreamSessionDivergence(context.Background(), base); err != nil {
+		if err := h.checkStreamSessionDivergence(context.Background(), base, nil); err != nil {
 			t.Fatal(err)
 		}
 		if len(batch.rows) != 0 {
@@ -211,8 +214,8 @@ func TestCheckStreamSessionDivergence(t *testing.T) {
 	})
 
 	t.Run("matching runtime records nothing", func(t *testing.T) {
-		h, batch := newDivergenceHandler(matchingPrior())
-		if err := h.checkStreamSessionDivergence(context.Background(), base); err != nil {
+		h, batch := newDivergenceHandler(nil)
+		if err := h.checkStreamSessionDivergence(context.Background(), base, projected("c1")); err != nil {
 			t.Fatal(err)
 		}
 		if len(batch.rows) != 0 {
@@ -221,9 +224,8 @@ func TestCheckStreamSessionDivergence(t *testing.T) {
 	})
 
 	t.Run("cluster change recorded", func(t *testing.T) {
-		prior := []any{"old-cluster", int64(1000), int64(61000), int64(1000)}
-		h, batch := newDivergenceHandler(prior)
-		if err := h.checkStreamSessionDivergence(context.Background(), base); err != nil {
+		h, batch := newDivergenceHandler(nil)
+		if err := h.checkStreamSessionDivergence(context.Background(), base, projected("old-cluster")); err != nil {
 			t.Fatal(err)
 		}
 		assertDivergence(t, batch, "stream_sessions_final", "stream_runtime_seconds", "cluster_id")
@@ -232,8 +234,8 @@ func TestCheckStreamSessionDivergence(t *testing.T) {
 	t.Run("runtime delta recorded", func(t *testing.T) {
 		row := base
 		row.sourceEndedAtMS = 121000 // 120s vs prior 60s
-		h, batch := newDivergenceHandler(matchingPrior())
-		if err := h.checkStreamSessionDivergence(context.Background(), row); err != nil {
+		h, batch := newDivergenceHandler(nil)
+		if err := h.checkStreamSessionDivergence(context.Background(), row, projected("c1")); err != nil {
 			t.Fatal(err)
 		}
 		assertDivergence(t, batch, "stream_sessions_final", "stream_runtime_seconds", "runtime_seconds")

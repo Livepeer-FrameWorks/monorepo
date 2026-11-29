@@ -439,10 +439,8 @@ func (h *AnalyticsHandler) projectStreamSessionFinal(ctx context.Context, trigge
 		internalName: internalName,
 		endEventID:   sourceEventID,
 	}, sourceEndedAtMS)
-	if prior != nil && sessionStart.ingestSessionID == "" && prior.start.ingestSessionID != "" && prior.start.startedAtMS < sourceEndedAtMS {
-		// A repeated end resolves a start without its session only once the rows
-		// that named it are gone.
-		sessionStart = prior.start
+	if prior != nil {
+		sessionStart = prior.keepStart(sessionStart, sourceEndedAtMS)
 	}
 	sourceStartedAtMS := sessionStart.startedAtMS
 	if sourceStartedAtMS <= 0 || sourceStartedAtMS >= sourceEndedAtMS {
@@ -487,7 +485,7 @@ func (h *AnalyticsHandler) projectStreamSessionFinal(ctx context.Context, trigge
 		payloadRaw:          payloadRaw,
 		ingestSessionID:     sessionStart.ingestSessionID,
 	}
-	if divergenceErr := h.checkStreamSessionDivergence(ctx, row); divergenceErr != nil {
+	if divergenceErr := h.checkStreamSessionDivergence(ctx, row, prior); divergenceErr != nil {
 		return fmt.Errorf("stream_sessions_final divergence guardrail: %w", divergenceErr)
 	}
 
@@ -522,6 +520,8 @@ type streamSessionEnd struct {
 	inferred  bool
 	endedAtMS int64
 	payload   []byte
+	// undecodable marks a stored end whose kind is unknown. It outranks nothing.
+	undecodable bool
 }
 
 // outranks reports whether e, not other, is the session's end. The order is
@@ -536,6 +536,9 @@ type streamSessionEnd struct {
 // publisher replaced, while no later one can precede the session, so the later
 // end of one kind is the session's. Payload bytes break the remaining ties.
 func (e streamSessionEnd) outranks(other streamSessionEnd) bool {
+	if e.undecodable != other.undecodable {
+		return other.undecodable
+	}
 	if e.inferred != other.inferred {
 		return !e.inferred
 	}
@@ -545,14 +548,43 @@ func (e streamSessionEnd) outranks(other streamSessionEnd) bool {
 	return bytes.Compare(e.payload, other.payload) > 0
 }
 
-// projectedStreamSession is a stream session's current stream_sessions_final row.
+// streamClockSkew bounds how far an edge clock may run ahead of Periscope's.
+// Session times come from edges, projection versions from Periscope.
+const streamClockSkew = 24 * time.Hour
+
+// projectedStreamSession is a stream session's current stream_sessions_final
+// row and the version of its first one.
 type projectedStreamSession struct {
-	end   streamSessionEnd
-	start streamStart
+	end                       streamSessionEnd
+	start                     streamStart
+	clusterID                 string
+	versionMS, firstVersionMS int64
+}
+
+// keepStart returns the start of a repeated end: resolved, unless it cannot be
+// the session's. It has no ingest session when the rows naming it are gone.
+// And a session starts before its first end is projected, so a later start is
+// another's; the ledger rebuild relies on that to find a session's earlier
+// finals from its start on.
+func (p *projectedStreamSession) keepStart(resolved streamStart, endedAtMS int64) streamStart {
+	if p.start.startedAtMS <= 0 || p.start.startedAtMS >= endedAtMS {
+		return resolved
+	}
+	lostSession := resolved.ingestSessionID == "" && p.start.ingestSessionID != ""
+	afterFirstEnd := resolved.startedAtMS > p.firstVersionMS+streamClockSkew.Milliseconds()
+	if lostSession || afterFirstEnd {
+		return p.start
+	}
+	return resolved
 }
 
 // currentStreamSessionFinal returns the session's newest projection, nil when
 // it has none.
+//
+// A session's end can be delivered again at any time: the edge and Kafka both
+// hold ends with no age limit this lookup could use. It therefore reads every
+// retained final of the tenant, once per end, and only the columns it needs.
+// The payload is read by the projection's full sort key.
 func (h *AnalyticsHandler) currentStreamSessionFinal(ctx context.Context, tenantID uuid.UUID, nodeID string, streamID uuid.UUID, sourceEventID string) (*projectedStreamSession, error) {
 	if err := h.flushBeforeRead(ctx, "stream_sessions_final", func(pending any) bool {
 		row, ok := pending.(periscopeingestdb.StreamSessionFinalRow)
@@ -560,35 +592,67 @@ func (h *AnalyticsHandler) currentStreamSessionFinal(ctx context.Context, tenant
 	}); err != nil {
 		return nil, err
 	}
+	session, err := h.newestStreamSessionVersion(ctx, tenantID, nodeID, streamID, sourceEventID)
+	if err != nil || session == nil {
+		return nil, err
+	}
 	rows, err := h.clickhouse.Query(ctx, `
-		SELECT payload_raw, source_started_at_ms, source_ended_at_ms, ingest_session_id
+		SELECT payload_raw
+		FROM periscope.stream_sessions_final AS session_payload
+		WHERE tenant_id = ? AND projection_version_ms = ? AND node_id = ? AND stream_id = ? AND source_event_id = ?
+		LIMIT 1`,
+		tenantID, session.versionMS, nodeID, streamID, sourceEventID)
+	if err != nil {
+		return nil, fmt.Errorf("lookup current stream session payload: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return session, rows.Err()
+	}
+	var payload string
+	if scanErr := rows.Scan(&payload); scanErr != nil {
+		return nil, fmt.Errorf("scan current stream session payload: %w", scanErr)
+	}
+	var trigger ipcpb.MistTrigger
+	if unmarshalErr := proto.Unmarshal([]byte(payload), &trigger); unmarshalErr != nil {
+		// Retrying cannot repair a stored payload. Ranked below every end, the
+		// new end replaces it and is compared with it for billing.
+		h.logger.WithError(unmarshalErr).WithField("source_event_id", sourceEventID).Error("Stored stream session payload does not decode; projecting the new end over it")
+		session.end.undecodable = true
+		return session, rows.Err()
+	}
+	session.end.inferred = trigger.GetStreamEnd().GetInferred()
+	session.end.payload = []byte(payload)
+	return session, rows.Err()
+}
+
+func (h *AnalyticsHandler) newestStreamSessionVersion(ctx context.Context, tenantID uuid.UUID, nodeID string, streamID uuid.UUID, sourceEventID string) (*projectedStreamSession, error) {
+	rows, err := h.clickhouse.Query(ctx, `
+		SELECT
+			argMax(cluster_id,           projection_version_ms),
+			argMax(source_started_at_ms, projection_version_ms),
+			argMax(source_ended_at_ms,   projection_version_ms),
+			max(projection_version_ms),
+			min(projection_version_ms),
+			argMax(ingest_session_id,    projection_version_ms)
 		FROM periscope.stream_sessions_final AS current_session
 		WHERE tenant_id = ? AND node_id = ? AND stream_id = ? AND source_event_id = ?
-		ORDER BY projection_version_ms DESC
-		LIMIT 1`,
+		GROUP BY tenant_id, node_id, stream_id, source_event_id`,
 		tenantID, nodeID, streamID, sourceEventID)
 	if err != nil {
-		return nil, fmt.Errorf("lookup current stream session projection: %w", err)
+		return nil, fmt.Errorf("lookup prior stream session projection: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		return nil, rows.Err()
 	}
-	var payload string
 	var session projectedStreamSession
-	if scanErr := rows.Scan(&payload, &session.start.startedAtMS, &session.end.endedAtMS, &session.start.ingestSessionID); scanErr != nil {
-		return nil, fmt.Errorf("scan current stream session projection: %w", scanErr)
+	if scanErr := rows.Scan(&session.clusterID, &session.start.startedAtMS, &session.end.endedAtMS,
+		&session.versionMS, &session.firstVersionMS, &session.start.ingestSessionID); scanErr != nil {
+		return nil, fmt.Errorf("scan prior stream session projection: %w", scanErr)
 	}
-	var trigger ipcpb.MistTrigger
-	if unmarshalErr := proto.Unmarshal([]byte(payload), &trigger); unmarshalErr != nil {
-		// Retrying cannot repair a stored payload, so the new end replaces it.
-		h.logger.WithError(unmarshalErr).WithField("source_event_id", sourceEventID).Error("Stored stream session payload does not decode; projecting the new end over it")
-		return nil, nil //nolint:nilerr // See above.
-	}
-	session.end.inferred = trigger.GetStreamEnd().GetInferred()
-	session.end.payload = []byte(payload)
 	session.start.ingestSessionID = ingestSessionID(session.start.ingestSessionID)
-	return &session, nil
+	return &session, rows.Err()
 }
 
 func (h *AnalyticsHandler) projectStreamSessionAnomalous(
@@ -1035,41 +1099,12 @@ func (h *AnalyticsHandler) checkViewerSessionDivergence(ctx context.Context, row
 	return nil
 }
 
-func (h *AnalyticsHandler) checkStreamSessionDivergence(ctx context.Context, row streamSessionFinalRow) error {
-	if err := h.flushBeforeRead(ctx, "stream_sessions_final", func(pending any) bool {
-		prior, ok := pending.(periscopeingestdb.StreamSessionFinalRow)
-		return ok && prior.TenantID == row.tenantID && prior.NodeID == row.nodeID && prior.StreamID == row.streamID && prior.SourceEventID == row.sourceEventID
-	}); err != nil {
-		return err
-	}
-	rows, err := h.clickhouse.Query(ctx, `
-		SELECT
-			argMax(cluster_id,           projection_version_ms),
-			argMax(source_started_at_ms, projection_version_ms),
-			argMax(source_ended_at_ms,   projection_version_ms),
-			max(projection_version_ms)
-		FROM periscope.stream_sessions_final
-		WHERE tenant_id = ? AND node_id = ? AND stream_id = ? AND source_event_id = ?
-		GROUP BY tenant_id, node_id, stream_id, source_event_id`,
-		row.tenantID, row.nodeID, row.streamID, row.sourceEventID)
-	if err != nil {
-		return fmt.Errorf("lookup prior stream session projection: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if iterErr := rows.Err(); iterErr != nil {
-			return fmt.Errorf("iterate prior stream session projection: %w", iterErr)
-		}
+func (h *AnalyticsHandler) checkStreamSessionDivergence(ctx context.Context, row streamSessionFinalRow, projected *projectedStreamSession) error {
+	if projected == nil {
 		return nil
 	}
-
-	var priorCluster string
-	var priorStartedAtMS, priorEndedAtMS int64
-	var priorProjectionVersionMS int64
-	if scanErr := rows.Scan(&priorCluster, &priorStartedAtMS, &priorEndedAtMS, &priorProjectionVersionMS); scanErr != nil {
-		return fmt.Errorf("scan prior stream session projection: %w", scanErr)
-	}
+	priorCluster, priorProjectionVersionMS := projected.clusterID, projected.versionMS
+	priorStartedAtMS, priorEndedAtMS := projected.start.startedAtMS, projected.end.endedAtMS
 
 	priorSeconds := sourceRuntimeSeconds(priorStartedAtMS, priorEndedAtMS)
 	newSeconds := sourceRuntimeSeconds(row.sourceStartedAtMS, row.sourceEndedAtMS)
@@ -1540,64 +1575,40 @@ func (h *AnalyticsHandler) firstLiveEventInScope(ctx context.Context, lookup str
 // session's closed. A stream_start at that time makes it a real start.
 func (h *AnalyticsHandler) startsAtEndedSessionReport(ctx context.Context, lookup streamStartLookup, startedAtMS int64) (bool, error) {
 	rows, err := h.clickhouse.Query(ctx, `
-		SELECT DISTINCT event_type, JSONExtractString(event_data, 'ingest_generation') AS report_session_id
+		SELECT event_type, JSONExtractString(event_data, 'ingest_generation') AS report_session_id,
+			min(JSONExtractInt(event_data, 'started_at')) AS session_started_at
 		FROM periscope.stream_event_log
 		WHERE tenant_id = ? AND stream_id = ? AND timestamp = ?
 		  AND (event_type = 'stream_start'
-		       OR (event_type IN ('stream_lifecycle', 'stream_buffer', 'track_list_update') AND status = 'live'))`,
+		       OR (event_type IN ('stream_lifecycle', 'stream_buffer', 'track_list_update') AND status = 'live'))
+		GROUP BY event_type, report_session_id`,
 		lookup.tenantID, lookup.streamID, time.UnixMilli(startedAtMS).UTC())
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = rows.Close() }()
-	var reported []string
+	var reported []liveStreamSession
 	for rows.Next() {
 		var eventType, sessionID string
-		if scanErr := rows.Scan(&eventType, &sessionID); scanErr != nil {
+		var sessionStartedAt int64
+		if scanErr := rows.Scan(&eventType, &sessionID, &sessionStartedAt); scanErr != nil {
 			return false, scanErr
 		}
-		if eventType != "stream_lifecycle" || ingestSessionID(sessionID) == "" {
+		sessionID = ingestSessionID(sessionID)
+		if eventType != "stream_lifecycle" || sessionID == "" || ingestsession.EndEventID(sessionID) == lookup.endEventID {
 			return false, nil
 		}
-		reported = append(reported, ingestSessionID(sessionID))
+		// A report without a start (the epoch) searches all retained ends.
+		reported = append(reported, liveStreamSession{
+			tenantID: lookup.tenantID.String(), streamID: lookup.streamID.String(), nodeID: lookup.nodeID,
+			ingestSessionID: sessionID, startedAtMS: sessionStartedAt * 1000,
+		})
 	}
 	if rowsErr := rows.Err(); rowsErr != nil || len(reported) == 0 {
 		return false, rowsErr
 	}
-	for _, sessionID := range reported {
-		if ingestsession.EndEventID(sessionID) == lookup.endEventID {
-			return false, nil
-		}
-		ended, endedErr := h.ingestSessionEnded(ctx, lookup.tenantID, lookup.streamID, sessionID)
-		if endedErr != nil || !ended {
-			return false, endedErr
-		}
-	}
-	return true, nil
-}
-
-// ingestSessionEnded reports whether the end of ingest session sessionID
-// reached Periscope, as an event or as a final fact.
-func (h *AnalyticsHandler) ingestSessionEnded(ctx context.Context, tenantID, streamID uuid.UUID, sessionID string) (bool, error) {
-	endEventID := ingestsession.EndEventID(sessionID)
-	rows, err := h.clickhouse.Query(ctx, `
-		SELECT 1 FROM periscope.stream_event_log
-		WHERE tenant_id = ? AND stream_id = ? AND event_type = 'stream_end' AND event_id = toUUID(?)
-		LIMIT 1
-		UNION ALL
-		SELECT 1 FROM periscope.stream_sessions_final
-		WHERE tenant_id = ? AND stream_id = ? AND source_event_id = ?
-		LIMIT 1`,
-		tenantID, streamID, endEventID,
-		tenantID, streamID, endEventID)
-	if err != nil {
-		return false, fmt.Errorf("ended ingest session lookup: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	if rows.Next() {
-		return true, nil
-	}
-	return false, rows.Err()
+	ended, err := h.endedLiveSessions(ctx, reported)
+	return err == nil && len(ended) == len(reported), err
 }
 
 // ingestSessionID normalizes a Foghorn ingest session id, a UUID, and reads

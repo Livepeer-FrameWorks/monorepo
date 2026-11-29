@@ -195,3 +195,9 @@ func MustConnectClickHouseNative(cfg ClickHouseConfig, logger logging.Logger) Cl
 	logger.WithError(err).Fatal("Failed to connect to ClickHouse native")
 	return conn
 }
+
+// WithClickHouseSettings returns a context whose ClickHouse queries run with
+// the given query-level settings.
+func WithClickHouseSettings(ctx context.Context, settings map[string]any) context.Context {
+	return clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings(settings)))
+}
