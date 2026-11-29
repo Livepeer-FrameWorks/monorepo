@@ -22,6 +22,9 @@ EXPIRY_BOUND_S=240
 BILLING_REFUSAL_BOUND_S=120
 INGEST_STOP_BOUND_S=60
 READMISSION_BOUND_S=180
+# The trial's publisher stays live until its playback is refused, through
+# admission, playback, expiry and refusal; an offline stream is no refusal.
+TRIAL_PUBLISH_LIFETIME_S=$((60 + MEDIA_BOUND_S + EXPIRY_BOUND_S + BILLING_REFUSAL_BOUND_S))
 # Longer than admission, API probes and teardown observation combined.
 REVOCATION_PUBLISH_LIFETIME_S=600
 need jq curl python3 psql ffmpeg openssl || finish
@@ -233,7 +236,7 @@ internal=$(internal_name_of_key "$key")
   fail 'trial stream has no internal name'
   finish_trial
 }
-pid=$(publish_until_admitted "$EDGE_A_RTMP" "$key" 320x240 10 240 60) || {
+pid=$(publish_until_admitted "$EDGE_A_RTMP" "$key" 320x240 10 "$TRIAL_PUBLISH_LIFETIME_S" 60) || {
   fail 'trial ingest refused'
   finish_trial
 }

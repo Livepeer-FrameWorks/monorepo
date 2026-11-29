@@ -468,6 +468,19 @@ expect 'trial playback refusal rejects an unknown-route 404' trial_rejects_route
 expect 'trial playback refusal rejects an offline publisher' trial_rejects_offline
 expect 'trial playback refusal accepts a signed inactive-object response for an existing stream' trial_accepts_signed_denial
 
+# The billing refusal after the trial expires is only told apart from an
+# offline stream while the trial's publisher is still live.
+trial_publisher_outlasts_its_refusal_check() (
+  scenario="$here/scenarios/46-operator-grant-trial.sh"
+  eval "$(grep -E '^[A-Z_]+_S=' "$scenario")"
+  lifetime=$(sed -n 's/^pid=$(publish_until_admitted "$EDGE_A_RTMP" "$key" 320x240 10 \([^ ]*\) 60) .*/\1/p' "$scenario")
+  eval "lifetime=$lifetime"
+  # Playback, expiry and refusal each wait up to their bound after admission,
+  # which publish_until_admitted reports within 30 s of starting the publisher.
+  [ "$lifetime" -gt $((30 + MEDIA_BOUND_S + EXPIRY_BOUND_S + BILLING_REFUSAL_BOUND_S)) ] ||
+    { echo "    the trial publisher lives ${lifetime}s" >&2; return 1; }
+)
+expect 'the trial publisher outlasts expiry and the billing refusal check' trial_publisher_outlasts_its_refusal_check
 revocation_clock_precedes_auxiliary_calls() {
   python3 - "$here/scenarios/46-operator-grant-trial.sh" <<'CLOCK'
 import sys
