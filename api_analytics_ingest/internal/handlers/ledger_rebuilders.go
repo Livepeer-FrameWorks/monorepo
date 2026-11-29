@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"frameworks/api_analytics_ingest/internal/database/periscopeingestdb"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingestsession"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
@@ -971,20 +974,29 @@ func (h *AnalyticsHandler) rebuildStreamRuntime5m(ctx context.Context, windowSta
 	defer func() { _ = batch.Close() }()
 
 	rowsEmitted := 0
+	var changedSessions []streamRuntimeSession
+	// A chunk names the sessions whose finals it holds. Their rows come from
+	// each session's current final, which a later chunk may hold.
 	rows, err := h.clickhouse.Query(ctx, `
-		WITH s AS (
-			SELECT
-				tenant_id, node_id, stream_id, source_event_id,
-				max(projection_version_ms)                          AS source_version_ms,
-				argMax(cluster_id,           projection_version_ms) AS cluster_id,
-				argMax(stream_name,          projection_version_ms) AS stream_name,
-				argMax(source_started_at_ms, projection_version_ms) AS source_started_at_ms,
-				argMax(source_ended_at_ms,   projection_version_ms) AS source_ended_at_ms,
-				argMax(total_viewers,        projection_version_ms) AS peak_viewers,
-				argMax(closed_reason,        projection_version_ms) AS closed_reason,
-				argMax(ingest_session_id,    projection_version_ms) AS ingest_session_id
+		WITH changed AS (
+			SELECT DISTINCT tenant_id, node_id, stream_id, source_event_id
 			FROM periscope.stream_sessions_final
 			WHERE projection_version_ms >= ? AND projection_version_ms < ?
+		), s AS (
+			SELECT
+				tenant_id, node_id, stream_id, source_event_id,
+				max(final.projection_version_ms)                          AS source_version_ms,
+				argMax(final.cluster_id,           final.projection_version_ms) AS cluster_id,
+				argMax(final.stream_name,          final.projection_version_ms) AS stream_name,
+				argMax(final.source_started_at_ms, final.projection_version_ms) AS source_started_at_ms,
+				argMax(final.source_ended_at_ms,   final.projection_version_ms) AS source_ended_at_ms,
+				argMax(final.total_viewers,        final.projection_version_ms) AS peak_viewers,
+				argMax(final.closed_reason,        final.projection_version_ms) AS closed_reason,
+				argMax(final.ingest_session_id,    final.projection_version_ms) AS ingest_session_id
+			FROM periscope.stream_sessions_final AS final
+			WHERE tenant_id IN (SELECT tenant_id FROM changed)
+			  AND (tenant_id, node_id, stream_id, source_event_id) IN
+			      (SELECT tenant_id, node_id, stream_id, source_event_id FROM changed)
 			GROUP BY tenant_id, node_id, stream_id, source_event_id
 		)
 		SELECT
@@ -1036,23 +1048,25 @@ func (h *AnalyticsHandler) rebuildStreamRuntime5m(ctx context.Context, windowSta
 			}
 			continue
 		}
-		sourceEventID = streamRuntimeKey(tenantID, nodeID, streamID, sessionID, startMS)
-		emitted, appendErr := appendStreamRuntimeSpan(batch, tenantID, clusterID, streamID, sourceEventID, startMS, endMS, peakViewers, projectionVersionMS)
+		session := streamRuntimeSession{
+			tenantID: tenantID, nodeID: nodeID, clusterID: clusterID, streamID: streamID, endEventID: sourceEventID,
+			ingestSessionID: sessionID, startMS: startMS, endMS: endMS, versionMS: projectionVersionMS,
+		}
+		emitted, appendErr := appendStreamRuntimeSpan(batch, tenantID, clusterID, streamID, session.key(), startMS, endMS, peakViewers, projectionVersionMS)
 		if appendErr != nil {
 			return appendErr
 		}
 		rowsEmitted += emitted
-		if sessionID != "" {
-			cleared, clearErr := h.clearStartKeyedStreamRuntime(ctx, batch, tenantID, clusterID, streamID, streamRuntimeSessionKey(tenantID, nodeID, streamID, startMS), projectionVersionMS)
-			if clearErr != nil {
-				return clearErr
-			}
-			rowsEmitted += cleared
-		}
+		changedSessions = append(changedSessions, session)
 	}
 	if rowsErr := rows.Err(); rowsErr != nil {
 		return fmt.Errorf("stream_runtime_5m iterate: %w", rowsErr)
 	}
+	retracted, err := h.retractStreamRuntime(ctx, batch, changedSessions)
+	if err != nil {
+		return err
+	}
+	rowsEmitted += retracted
 
 	liveRows, err := h.clickhouse.Query(ctx, `
 		SELECT
@@ -1105,6 +1119,13 @@ func (h *AnalyticsHandler) rebuildStreamRuntime5m(ctx context.Context, windowSta
 			return fmt.Errorf("stream_runtime_5m live scan: %w", err)
 		}
 		if clusterID == "" || isArtifactRuntimeStream(streamName) {
+			continue
+		}
+		ended, endedErr := h.liveStreamSessionEnded(ctx, tenantID, nodeID, streamID, ingestSessionID(stateSessionID), startedAt)
+		if endedErr != nil {
+			return endedErr
+		}
+		if ended {
 			continue
 		}
 		// The session key must equal the one the session's final row gets, so
@@ -1166,49 +1187,362 @@ func streamRuntimeSessionKey(tenantID, nodeID, streamID string, sourceStartedAtM
 	return fmt.Sprintf("stream-runtime:%s:%s:%s:%d", tenantID, nodeID, streamID, sourceStartedAtMS)
 }
 
-// clearStartKeyedStreamRuntime zeroes the windows a session's live rows wrote
-// under its start key before the session's ingest session id was recorded, so
-// its final rows, keyed by the ingest session, are the only runtime it keeps.
-func (h *AnalyticsHandler) clearStartKeyedStreamRuntime(ctx context.Context, batch *periscopeingestdb.Writer[periscopeingestdb.StreamRuntime5mRow], tenantID, clusterID, streamID, startKey string, projectionVersionMS int64) (int, error) {
+// streamRuntimeSession is a stream session as one of its finals projects it.
+type streamRuntimeSession struct {
+	tenantID, nodeID, clusterID, streamID string
+	endEventID, ingestSessionID           string
+	startMS, endMS, versionMS             int64
+}
+
+func (s streamRuntimeSession) key() string {
+	return streamRuntimeKey(s.tenantID, s.nodeID, s.streamID, s.ingestSessionID, s.startMS)
+}
+
+func (s streamRuntimeSession) sameSession(other streamRuntimeSession) bool {
+	return s.tenantID == other.tenantID && s.nodeID == other.nodeID && s.streamID == other.streamID && s.endEventID == other.endEventID
+}
+
+type tenantStream struct{ tenantID, streamID string }
+
+func (s streamRuntimeSession) stream() tenantStream { return tenantStream{s.tenantID, s.streamID} }
+
+// streamRuntimeCell is the identity of one stream_runtime_5m value.
+type streamRuntimeCell struct {
+	windowStartMS       int64
+	tenantID, clusterID string
+	streamID, key       string
+}
+
+func (s streamRuntimeSession) cells() []streamRuntimeCell {
+	if s.clusterID == "" {
+		return nil
+	}
+	windows := orderedWindowsForSpan(s.startMS, s.endMS)
+	cells := make([]streamRuntimeCell, 0, len(windows))
+	for _, window := range windows {
+		cells = append(cells, streamRuntimeCell{window.windowStartMS, s.tenantID, s.clusterID, s.streamID, s.key()})
+	}
+	return cells
+}
+
+// streamRuntimeRetractStreams bounds the streams one retraction query names,
+// which keeps its text under ClickHouse's max_query_size.
+const streamRuntimeRetractStreams = 500
+
+// retractStreamRuntime zeroes the cells of the changed sessions that their
+// current finals do not cover:
+//
+//   - the cells of every earlier final of the session. They are zeroed even
+//     when the ledger does not hold them, because a replica that stalled on
+//     the earlier final's chunk can still write them, at a lower version.
+//   - the session's ledger rows under other keys, clusters and windows, such
+//     as live rows past an end that arrived late.
+//
+// A zero carries the version of the final that no longer covers its cell. A
+// cell that any session's current final covers is kept.
+func (h *AnalyticsHandler) retractStreamRuntime(ctx context.Context, batch *periscopeingestdb.Writer[periscopeingestdb.StreamRuntime5mRow], changed []streamRuntimeSession) (int, error) {
+	if len(changed) == 0 {
+		return 0, nil
+	}
+	// Every stream's changed sessions stay in one batch: each stream's cells
+	// are kept or zeroed against all of them.
+	changed = slices.Clone(changed)
+	slices.SortStableFunc(changed, func(a, b streamRuntimeSession) int {
+		return strings.Compare(a.tenantID+a.streamID, b.tenantID+b.streamID)
+	})
+	total := 0
+	changedByStream := make(map[tenantStream][]streamRuntimeSession)
+	for _, session := range changed {
+		stream := session.stream()
+		if _, seen := changedByStream[stream]; !seen && len(changedByStream) == streamRuntimeRetractStreams {
+			retracted, err := h.retractStreamRuntimeBatch(ctx, batch, changedByStream)
+			if err != nil {
+				return total, err
+			}
+			total += retracted
+			changedByStream = make(map[tenantStream][]streamRuntimeSession)
+		}
+		changedByStream[stream] = append(changedByStream[stream], session)
+	}
+	retracted, err := h.retractStreamRuntimeBatch(ctx, batch, changedByStream)
+	return total + retracted, err
+}
+
+func (h *AnalyticsHandler) retractStreamRuntimeBatch(ctx context.Context, batch *periscopeingestdb.Writer[periscopeingestdb.StreamRuntime5mRow], changedByStream map[tenantStream][]streamRuntimeSession) (int, error) {
+	tenantIDs, streamIDs := make([]string, 0, len(changedByStream)), make([]string, 0, len(changedByStream))
+	for stream := range changedByStream {
+		tenantIDs, streamIDs = append(tenantIDs, stream.tenantID), append(streamIDs, stream.streamID)
+	}
+	finals, err := h.streamRuntimeFinals(ctx, tenantIDs, streamIDs)
+	if err != nil {
+		return 0, err
+	}
+
+	covered := make(map[streamRuntimeCell]struct{})
+	cover := func(session streamRuntimeSession) {
+		for _, cell := range session.cells() {
+			covered[cell] = struct{}{}
+		}
+	}
+	for _, sessions := range changedByStream {
+		for _, session := range sessions {
+			cover(session)
+		}
+	}
+	for stream, history := range finals {
+		current := make(map[streamRuntimeSession]streamRuntimeSession)
+		for _, final := range history {
+			identity := streamRuntimeSession{tenantID: final.tenantID, nodeID: final.nodeID, streamID: final.streamID, endEventID: final.endEventID}
+			if newest, ok := current[identity]; !ok || final.versionMS > newest.versionMS {
+				current[identity] = final
+			}
+		}
+		for _, session := range changedByStream[stream] {
+			delete(current, streamRuntimeSession{tenantID: session.tenantID, nodeID: session.nodeID, streamID: session.streamID, endEventID: session.endEventID})
+		}
+		for _, final := range current {
+			cover(final)
+		}
+	}
+
+	retracted := make(map[streamRuntimeCell]int64)
+	retract := func(cell streamRuntimeCell, versionMS int64) {
+		if _, kept := covered[cell]; !kept {
+			retracted[cell] = max(retracted[cell], versionMS)
+		}
+	}
+	keysByStream := make(map[tenantStream]map[string]int64)
+	for stream, sessions := range changedByStream {
+		keys := make(map[string]int64)
+		keysByStream[stream] = keys
+		for _, session := range sessions {
+			own := func(projected streamRuntimeSession) {
+				for _, key := range []string{projected.key(), streamRuntimeSessionKey(projected.tenantID, projected.nodeID, projected.streamID, projected.startMS)} {
+					keys[key] = max(keys[key], session.versionMS)
+				}
+			}
+			own(session)
+			for _, final := range finals[stream] {
+				if !final.sameSession(session) {
+					continue
+				}
+				own(final)
+				for _, cell := range final.cells() {
+					retract(cell, session.versionMS)
+				}
+			}
+		}
+	}
+
+	ledger, err := h.streamRuntimeLedgerCells(ctx, tenantIDs, streamIDs)
+	if err != nil {
+		return 0, err
+	}
+	for _, cell := range ledger {
+		if _, kept := covered[cell]; kept {
+			continue
+		}
+		stream := tenantStream{cell.tenantID, cell.streamID}
+		versionMS, known := keysByStream[stream][cell.key]
+		if !known {
+			versionMS, err = h.streamRuntimeKeyOwnerVersion(ctx, cell.key, changedByStream[stream], finals[stream])
+			if err != nil {
+				return 0, err
+			}
+			keysByStream[stream][cell.key] = versionMS
+		}
+		if versionMS > 0 {
+			retract(cell, versionMS)
+		}
+	}
+
+	for cell, versionMS := range retracted {
+		tenantUUID, parseErr := uuid.Parse(cell.tenantID)
+		if parseErr != nil {
+			return 0, fmt.Errorf("stream_runtime_5m tenant_id %q: %w", cell.tenantID, parseErr)
+		}
+		streamUUID, parseErr := uuid.Parse(cell.streamID)
+		if parseErr != nil {
+			return 0, fmt.Errorf("stream_runtime_5m stream_id %q: %w", cell.streamID, parseErr)
+		}
+		if err := batch.Append(periscopeingestdb.StreamRuntime5mRow{
+			WindowStart: time.UnixMilli(cell.windowStartMS).UTC(), TenantID: tenantUUID, ClusterID: cell.clusterID,
+			StreamID: streamUUID, SourceEventID: cell.key, ProjectionVersionMS: versionMS,
+		}); err != nil {
+			return 0, fmt.Errorf("stream_runtime_5m append: %w", err)
+		}
+	}
+	return len(retracted), nil
+}
+
+// streamRuntimeFinals returns every projected final of the given streams,
+// where tenantIDs[i] owns streamIDs[i].
+func (h *AnalyticsHandler) streamRuntimeFinals(ctx context.Context, tenantIDs, streamIDs []string) (map[tenantStream][]streamRuntimeSession, error) {
+	rows, err := h.clickhouse.Query(ctx, `
+		SELECT toString(tenant_id), node_id, cluster_id, toString(stream_id), source_event_id, ingest_session_id,
+			source_started_at_ms, source_ended_at_ms, projection_version_ms
+		FROM periscope.stream_sessions_final AS final_history
+		WHERE tenant_id IN (SELECT toUUID(arrayJoin(?)))
+		  AND (tenant_id, stream_id) IN (SELECT toUUID(pair.1), toUUID(pair.2) FROM (SELECT arrayJoin(arrayZip(?, ?)) AS pair))
+		  AND closed_reason = 'final'`, tenantIDs, tenantIDs, streamIDs)
+	if err != nil {
+		return nil, fmt.Errorf("stream_runtime_5m final history query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[tenantStream][]streamRuntimeSession)
+	for rows.Next() {
+		var final streamRuntimeSession
+		if scanErr := rows.Scan(&final.tenantID, &final.nodeID, &final.clusterID, &final.streamID, &final.endEventID,
+			&final.ingestSessionID, &final.startMS, &final.endMS, &final.versionMS); scanErr != nil {
+			return nil, fmt.Errorf("stream_runtime_5m final history scan: %w", scanErr)
+		}
+		final.ingestSessionID = ingestSessionID(final.ingestSessionID)
+		out[final.stream()] = append(out[final.stream()], final)
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return nil, fmt.Errorf("stream_runtime_5m final history iterate: %w", rowsErr)
+	}
+	return out, nil
+}
+
+// streamRuntimeLedgerCells returns the nonzero ledger cells of the given
+// streams, where tenantIDs[i] owns streamIDs[i].
+func (h *AnalyticsHandler) streamRuntimeLedgerCells(ctx context.Context, tenantIDs, streamIDs []string) ([]streamRuntimeCell, error) {
+	rows, err := h.clickhouse.Query(ctx, `
+		SELECT toInt64(toUnixTimestamp(window_start)) * 1000, toString(tenant_id), cluster_id, toString(stream_id), source_event_id
+		FROM periscope.stream_runtime_5m_v
+		WHERE tenant_id IN (SELECT toUUID(arrayJoin(?)))
+		  AND (tenant_id, stream_id) IN (SELECT toUUID(pair.1), toUUID(pair.2) FROM (SELECT arrayJoin(arrayZip(?, ?)) AS pair))
+		  AND active_seconds > 0`, tenantIDs, tenantIDs, streamIDs)
+	if err != nil {
+		return nil, fmt.Errorf("stream_runtime_5m ledger query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var cells []streamRuntimeCell
+	for rows.Next() {
+		var cell streamRuntimeCell
+		if scanErr := rows.Scan(&cell.windowStartMS, &cell.tenantID, &cell.clusterID, &cell.streamID, &cell.key); scanErr != nil {
+			return nil, fmt.Errorf("stream_runtime_5m ledger scan: %w", scanErr)
+		}
+		cells = append(cells, cell)
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return nil, fmt.Errorf("stream_runtime_5m ledger iterate: %w", rowsErr)
+	}
+	return cells, nil
+}
+
+// streamRuntimeKeyOwnerVersion returns the version of the changed session
+// that owns a ledger key none of its finals carries, or 0 when none does. A
+// start key belongs to the session on its node that spans the start. An
+// ingest key belongs to the session its ingest session reconnected into.
+func (h *AnalyticsHandler) streamRuntimeKeyOwnerVersion(ctx context.Context, key string, changed, finals []streamRuntimeSession) (int64, error) {
+	for _, session := range changed {
+		startPrefix := strings.TrimSuffix(streamRuntimeSessionKey(session.tenantID, session.nodeID, session.streamID, 0), "0")
+		if suffix, ok := strings.CutPrefix(key, startPrefix); ok {
+			if startMS, err := strconv.ParseInt(suffix, 10, 64); err == nil && startMS >= session.startMS && startMS < session.endMS {
+				return session.versionMS, nil
+			}
+			continue
+		}
+		ingestPrefix := fmt.Sprintf("stream-runtime:%s:%s:ingest:", session.tenantID, session.streamID)
+		keyed, ok := strings.CutPrefix(key, ingestPrefix)
+		if !ok {
+			continue
+		}
+		if ingestsession.EndEventID(keyed) == session.endEventID {
+			return session.versionMS, nil
+		}
+		// Another session's end names this ingest session as its last.
+		if slices.ContainsFunc(finals, func(final streamRuntimeSession) bool {
+			return final.endEventID == ingestsession.EndEventID(keyed)
+		}) {
+			continue
+		}
+		reconnected, err := h.reconnectedIngestSessions(ctx, session)
+		if err != nil {
+			return 0, err
+		}
+		if slices.Contains(reconnected, keyed) {
+			return session.versionMS, nil
+		}
+	}
+	return 0, nil
+}
+
+// reconnectedIngestSessions returns the ingest sessions that opened on the
+// session's node between its start and its last ingest session, the one its
+// end event id names.
+func (h *AnalyticsHandler) reconnectedIngestSessions(ctx context.Context, session streamRuntimeSession) ([]string, error) {
+	tenantUUID, err := uuid.Parse(session.tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("stream_runtime_5m tenant_id %q: %w", session.tenantID, err)
+	}
+	streamUUID, err := uuid.Parse(session.streamID)
+	if err != nil {
+		return nil, fmt.Errorf("stream_runtime_5m stream_id %q: %w", session.streamID, err)
+	}
+	rows, err := h.clickhouse.Query(ctx, `
+		SELECT toString(event_id), min(timestamp) AS opened_at
+		FROM periscope.stream_event_log
+		WHERE tenant_id = ? AND stream_id = ? AND node_id = ? AND event_type = 'stream_start'
+		  AND timestamp >= ? AND timestamp <= ?
+		GROUP BY event_id
+		ORDER BY opened_at`,
+		tenantUUID, streamUUID, session.nodeID,
+		time.UnixMilli(session.startMS).UTC(), time.UnixMilli(session.endMS).UTC())
+	if err != nil {
+		return nil, fmt.Errorf("stream_runtime_5m reconnect query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var opened []string
+	for rows.Next() {
+		var sessionID string
+		var openedAt time.Time
+		if scanErr := rows.Scan(&sessionID, &openedAt); scanErr != nil {
+			return nil, fmt.Errorf("stream_runtime_5m reconnect scan: %w", scanErr)
+		}
+		opened = append(opened, sessionID)
+		if ingestsession.EndEventID(sessionID) == session.endEventID {
+			return opened, rows.Err()
+		}
+	}
+	return nil, rows.Err()
+}
+
+// liveStreamSessionEnded reports whether a stream's live state belongs to a
+// session that ended already: a report of that session reached Periscope
+// after its end. A push session ended when its own end arrived. A source
+// without an ingest session ended when the start Mist reports for it lies in
+// the first half of a final on its node. A final's end is stamped when the
+// edge received it, so a source that restarted at once can start before it.
+func (h *AnalyticsHandler) liveStreamSessionEnded(ctx context.Context, tenantID, nodeID, streamID, sessionID string, startedAt time.Time) (bool, error) {
 	tenantUUID, err := uuid.Parse(tenantID)
 	if err != nil {
-		return 0, fmt.Errorf("stream_runtime_5m tenant_id %q: %w", tenantID, err)
+		return false, fmt.Errorf("stream_runtime_5m tenant_id %q: %w", tenantID, err)
 	}
 	streamUUID, err := uuid.Parse(streamID)
 	if err != nil {
-		return 0, fmt.Errorf("stream_runtime_5m stream_id %q: %w", streamID, err)
+		return false, fmt.Errorf("stream_runtime_5m stream_id %q: %w", streamID, err)
+	}
+	if sessionID != "" {
+		return h.ingestSessionEnded(ctx, tenantUUID, streamUUID, sessionID)
 	}
 	rows, err := h.clickhouse.Query(ctx, `
-		SELECT window_start, cluster_id
-		FROM periscope.stream_runtime_5m_v
-		WHERE tenant_id = ? AND stream_id = ? AND source_event_id = ? AND active_seconds > 0`,
-		tenantUUID, streamUUID, startKey)
+		SELECT 1 FROM periscope.stream_sessions_final
+		WHERE tenant_id = ? AND stream_id = ? AND node_id = ?
+		  AND closed_reason = 'final' AND source_started_at_ms + source_ended_at_ms > 2 * ?
+		  AND source_ended_at_ms > ?
+		LIMIT 1`,
+		tenantUUID, streamUUID, nodeID, startedAt.UTC().UnixMilli(), startedAt.UTC().UnixMilli())
 	if err != nil {
-		return 0, fmt.Errorf("stream_runtime_5m start-keyed rows query: %w", err)
+		return false, fmt.Errorf("stream_runtime_5m ended source lookup: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	cleared := 0
-	for rows.Next() {
-		var windowStart time.Time
-		var rowClusterID string
-		if err := rows.Scan(&windowStart, &rowClusterID); err != nil {
-			return cleared, fmt.Errorf("stream_runtime_5m start-keyed rows scan: %w", err)
-		}
-		if rowClusterID == "" {
-			rowClusterID = clusterID
-		}
-		if err := batch.Append(periscopeingestdb.StreamRuntime5mRow{
-			WindowStart: windowStart.UTC(), TenantID: tenantUUID, ClusterID: rowClusterID, StreamID: streamUUID,
-			SourceEventID: startKey, ProjectionVersionMS: projectionVersionMS,
-		}); err != nil {
-			return cleared, fmt.Errorf("stream_runtime_5m append: %w", err)
-		}
-		cleared++
+	if rows.Next() {
+		return true, nil
 	}
-	if err := rows.Err(); err != nil {
-		return cleared, fmt.Errorf("stream_runtime_5m start-keyed rows iterate: %w", err)
-	}
-	return cleared, nil
+	return false, rows.Err()
 }
 
 func appendStreamRuntimeSpan(batch *periscopeingestdb.Writer[periscopeingestdb.StreamRuntime5mRow], tenantID, clusterID, streamID, sourceEventID string, startMS, endMS, peakViewers, projectionVersionMS int64) (int, error) {

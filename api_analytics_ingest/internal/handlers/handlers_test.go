@@ -2798,6 +2798,11 @@ func (f *fakeClickhouseConn) Query(ctx context.Context, query string, args ...an
 	if strings.Contains(query, "WITH changed AS") && strings.Contains(query, "FROM periscope.delivery_usage_5m") {
 		table = "periscope.delivery_usage_5m"
 	}
+	for _, alias := range []string{"final_history", "current_session"} {
+		if strings.Contains(query, "stream_sessions_final AS "+alias) {
+			table = "periscope.stream_sessions_final/" + alias
+		}
+	}
 	f.queries = append(f.queries, fakeQuery{table: table, query: query, args: append([]any(nil), args...)})
 	if rows, ok := f.queryRows[table]; ok {
 		return &fakeRows{rows: rows}, nil

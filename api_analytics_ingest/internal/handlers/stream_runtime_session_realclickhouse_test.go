@@ -201,8 +201,14 @@ func (f *streamRuntimeFixture) deliver(eventType string, at time.Time, trigger *
 // Mist's started_at and the push session's ingest generation.
 func (f *streamRuntimeFixture) lifecycle(mistStartedAt time.Time, sessionID string) {
 	f.t.Helper()
+	f.lifecycleAt(mistStartedAt, mistStartedAt, sessionID)
+}
+
+// lifecycleAt delivers a lifecycle report published at reportedAt.
+func (f *streamRuntimeFixture) lifecycleAt(reportedAt, mistStartedAt time.Time, sessionID string) {
+	f.t.Helper()
 	startedAtUnix := mistStartedAt.Unix()
-	f.deliver("stream_lifecycle_update", mistStartedAt, &ipcpb.MistTrigger{
+	f.deliver("stream_lifecycle_update", reportedAt, &ipcpb.MistTrigger{
 		TriggerType: "STREAM_LIFECYCLE_UPDATE", EventId: uuid.NewString(),
 		TriggerPayload: &ipcpb.MistTrigger_StreamLifecycleUpdate{StreamLifecycleUpdate: &ipcpb.StreamLifecycleUpdate{
 			NodeId: f.node, TenantId: proto.String(f.tenantID), InternalName: "live+" + f.internal, Status: "live",

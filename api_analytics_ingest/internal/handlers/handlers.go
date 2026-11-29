@@ -491,7 +491,7 @@ func (h *AnalyticsHandler) HandleRawMistTriggerMessage(ctx context.Context, msg 
 	}
 
 	if trigger.GetStreamEnd().GetInferred() {
-		superseded, err := h.inferredStreamEndSuperseded(ctx, nodeID, sourceRequestID, msg.Value)
+		superseded, err := h.inferredStreamEndSuperseded(ctx, tenantID, nodeID, sourceRequestID)
 		if err != nil {
 			return err
 		}
@@ -544,32 +544,43 @@ func (h *AnalyticsHandler) HandleRawMistTriggerMessage(ctx context.Context, msg 
 	return nil
 }
 
-// inferredStreamEndSuperseded reports whether raw_mist_triggers already journals a different
-// STREAM_END under an inferred end's source id: Mist's own STREAM_END for the session, which keeps
-// its payload and final projection. A journaled copy of this same inferred end does not count, so a
+// inferredStreamEndSuperseded reports whether raw_mist_triggers already journals Mist's own
+// STREAM_END under an inferred end's source id, which keeps its payload and final projection. Other
+// inferred ends of the session do not count: projectStreamSessionFinal decides between them, so a
 // redelivery after a failed projection still projects it.
-func (h *AnalyticsHandler) inferredStreamEndSuperseded(ctx context.Context, nodeID, sourceRequestID string, payload []byte) (bool, error) {
+func (h *AnalyticsHandler) inferredStreamEndSuperseded(ctx context.Context, tenantID, nodeID, sourceRequestID string) (bool, error) {
 	if err := h.flushBeforeRead(ctx, "raw_mist_triggers", func(pending any) bool {
 		row, ok := pending.(periscopeingestdb.RawMistTriggerRow)
 		return ok && row.NodeID == nodeID && row.TriggerType == "STREAM_END" && row.SourceRequestID == sourceRequestID
 	}); err != nil {
 		return false, err
 	}
-	rows, err := h.clickhouse.Query(ctx, `SELECT 1 FROM periscope.raw_mist_triggers
-		WHERE node_id = ? AND trigger_type = 'STREAM_END' AND source_request_id = ? AND payload != ?
-		LIMIT 1`, nodeID, sourceRequestID, string(payload))
+	rows, err := h.clickhouse.Query(ctx, `SELECT payload FROM periscope.raw_mist_triggers
+		WHERE node_id = ? AND trigger_type = 'STREAM_END' AND source_request_id = ? AND tenant_id = ?`,
+		nodeID, sourceRequestID, tenantID)
 	if err != nil {
 		return false, fmt.Errorf("inferred STREAM_END journal lookup: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	if !rows.Next() {
-		return false, rows.Err()
+	for rows.Next() {
+		var payload string
+		if scanErr := rows.Scan(&payload); scanErr != nil {
+			return false, fmt.Errorf("inferred STREAM_END journal scan: %w", scanErr)
+		}
+		var journaled ipcpb.MistTrigger
+		if unmarshalErr := proto.Unmarshal([]byte(payload), &journaled); unmarshalErr != nil {
+			h.logger.WithError(unmarshalErr).WithField("source_event_id", sourceRequestID).Error("Journaled STREAM_END does not decode; ignoring it")
+			continue
+		}
+		if journaled.GetStreamEnd() != nil && !journaled.GetStreamEnd().GetInferred() {
+			h.logger.WithFields(logging.Fields{
+				"node_id":         nodeID,
+				"source_event_id": sourceRequestID,
+			}).Debug("Dropping inferred STREAM_END: the session's STREAM_END is already journaled")
+			return true, nil
+		}
 	}
-	h.logger.WithFields(logging.Fields{
-		"node_id":         nodeID,
-		"source_event_id": sourceRequestID,
-	}).Debug("Dropping inferred STREAM_END: the session's STREAM_END is already journaled")
-	return true, nil
+	return false, rows.Err()
 }
 
 func (h *AnalyticsHandler) skipEvent(event kafka.AnalyticsEvent, reason string) error {

@@ -18,6 +18,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	dbqueries "github.com/Livepeer-FrameWorks/monorepo/pkg/database/queries"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingestsession"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
@@ -192,7 +193,8 @@ func (s *PeriscopeServer) queryStreamRuntimeSummary(ctx context.Context, tenantI
 					s.stream_id AS stream_id,
 					s.current_viewers AS current_viewers,
 					least(
-						ifNull(min(e.timestamp), if(ifNull(s.started_at, toDateTime(0)) > ifNull(last_end.ended_at, toDateTime(0)), ifNull(s.started_at, s.updated_at), s.updated_at)),
+						-- An unmatched join reads as the epoch, not NULL.
+						ifNull(nullIf(min(e.timestamp), toDateTime(0)), if(ifNull(s.started_at, toDateTime(0)) > ifNull(last_end.ended_at, toDateTime(0)), ifNull(s.started_at, s.updated_at), s.updated_at)),
 						if(ifNull(s.started_at, toDateTime(0)) > ifNull(last_end.ended_at, toDateTime(0)), ifNull(s.started_at, s.updated_at), s.updated_at)
 					) AS started_at
 				FROM periscope.stream_state_current AS s FINAL
@@ -216,6 +218,12 @@ func (s *PeriscopeServer) queryStreamRuntimeSummary(ctx context.Context, tenantI
 				   AND e.event_type IN ('stream_start', 'stream_lifecycle', 'stream_buffer', 'track_list_update')
 				WHERE s.tenant_id = ?
 				  AND s.status = 'live'
+				  -- A report that arrived after its push session's end leaves the
+				  -- state live without a live session.
+				  AND (s.ingest_session_id = '' OR `+ingestsession.EndEventIDSQL("s.ingest_session_id")+` NOT IN (
+					SELECT event_id FROM periscope.stream_event_log
+					WHERE tenant_id = ? AND event_type = 'stream_end'
+				  ))
 				GROUP BY s.stream_id, s.current_viewers, s.started_at, s.updated_at, last_end.ended_at
 				) AS live
 				LEFT JOIN (
@@ -231,7 +239,7 @@ func (s *PeriscopeServer) queryStreamRuntimeSummary(ctx context.Context, tenantI
 			WHERE started_at < ?
 			  AND now() >= ?
 		)
-	`, tenantID, startTime, endTime, startTime, endTime, tenantID, tenantID, tenantID, startTime, endTime, endTime, startTime).Scan(&streamHours, &peakConcurrent, &totalStreams)
+	`, tenantID, startTime, endTime, startTime, endTime, tenantID, tenantID, tenantID, tenantID, startTime, endTime, endTime, startTime).Scan(&streamHours, &peakConcurrent, &totalStreams)
 	return streamHours, peakConcurrent, totalStreams, err
 }
 
