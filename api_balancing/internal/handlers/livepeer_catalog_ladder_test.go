@@ -92,6 +92,8 @@ func TestCatalogABRLadderPerSource(t *testing.T) {
 		{"4:3", mist.SourceMediaInfo{Width: 1440, Height: 1080}, []int{360, 480, 720, 1080}},
 		{"ultrawide", mist.SourceMediaInfo{Width: 3840, Height: 1080}, []int{360, 480, 720, 1080}},
 		{"portrait 1080x1920", mist.SourceMediaInfo{Width: 1080, Height: 1920}, []int{360, 480, 720, 1080}},
+		// A 2:3 source's short side is above 720 while its area is below 1280x720.
+		{"portrait 768x1152", mist.SourceMediaInfo{Width: 768, Height: 1152, FPS: 24}, []int{360, 480, 720}},
 	}
 	// Foghorn stamps the workload contract before the config reaches Mist or
 	// the auth spec, so the test stamps it the same way.

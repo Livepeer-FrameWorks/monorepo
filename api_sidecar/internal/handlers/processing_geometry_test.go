@@ -26,6 +26,34 @@ func TestRenditionCheckAcceptsPortraitLadder(t *testing.T) {
 	}
 }
 
+// A 2:3 source's renditions are identified by their short sides, not by the
+// 540 and 720 pixel heights its 360 and 480 rungs have. The check reads video
+// tracks only, so it is the same for a source without audio.
+func TestRenditionCheckAcceptsTwoByThreePortraitLadder(t *testing.T) {
+	log := logrus.NewEntry(logrus.New())
+	profiles := `[{"name":"360p","height":360,"track_inhibit":"video=<0x360"},{"name":"480p","height":480,"track_inhibit":"video=<0x480"},{"name":"720p","height":720,"track_inhibit":"video=<0x720"},{"name":"1080p","height":1080,"track_inhibit":"video=<0x1080"}]`
+	livepeer := `[{"process":"Livepeer","target_profiles":` + profiles + `}]`
+	source := mist.SourceMediaInfo{Width: 768, Height: 1152, FPS: 24}
+	ladder := []processingMetaVideoTrack{
+		renditionTrack(2, 360, 540, 30013),
+		renditionTrack(3, 480, 720, 30013),
+		renditionTrack(4, 720, 1080, 30013),
+	}
+	for name, processes := range map[string]string{"livepeer": livepeer, "local": mist.ReplaceLivepeerWithLocal(livepeer)} {
+		// The source is masked from the recording, so only the live stream's
+		// end gives the span to compare.
+		if !renditionsComplete(log, processes, ladder, source, 30013, 0, 30013) {
+			t.Errorf("%s: complete 2:3 ladder refused", name)
+		}
+		for missing := range ladder {
+			partial := append(append([]processingMetaVideoTrack{}, ladder[:missing]...), ladder[missing+1:]...)
+			if renditionsComplete(log, processes, partial, source, 30013, 0, 30013) {
+				t.Errorf("%s: ladder missing %dx%d was accepted", name, ladder[missing].width, ladder[missing].height)
+			}
+		}
+	}
+}
+
 func TestChooseProcessingVideoSelectorSelectsPortraitLadder(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 	processes := `[{"process":"Livepeer","target_profiles":[{"height":360},{"height":720}]}]`
