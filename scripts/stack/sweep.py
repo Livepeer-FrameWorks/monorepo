@@ -546,6 +546,23 @@ def load_windows(path):
 
 # ---- collectors ---------------------------------------------------------------
 
+# The gateway limits each tenant's requests per minute, and the sweep reads
+# every object of a run. A rate-limited read is sent again within these bounds.
+RATE_LIMIT_ATTEMPTS = 5
+RATE_LIMIT_MAX_WAIT = 120
+RATE_LIMIT_DEFAULT_WAIT = 5
+
+
+def rate_limit_wait(headers, body):
+    """Seconds a 429 asks to wait: Retry-After, else the body's retry_after,
+    else the default."""
+    for value in (headers.get("Retry-After"), body.get("retry_after")):
+        try:
+            return max(1, int(value))
+        except (TypeError, ValueError):
+            continue
+    return RATE_LIMIT_DEFAULT_WAIT
+
 
 class Sources:
     def __init__(self, env):
@@ -561,19 +578,35 @@ class Sources:
             self.access_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "staging-access.sh")
 
     def gql(self, query, variables=None):
+        """The GraphQL response. A response that is not one becomes errors
+        naming its HTTP status. Only a read is sent again when rate-limited."""
         body = json.dumps({"query": query, "variables": variables or {}}).encode()
-        req = urllib.request.Request(self.bridge + "/graphql", data=body, headers={
-            "Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return json.loads(r.read().decode())
-        except urllib.error.HTTPError as e:
+        attempts = RATE_LIMIT_ATTEMPTS if query.lstrip().startswith(("query", "{")) else 1
+        waited = 0
+        for attempt in range(1, attempts + 1):
+            req = urllib.request.Request(self.bridge + "/graphql", data=body, headers={
+                "Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
             try:
-                return json.loads(e.read().decode())
-            except Exception:
-                return {"errors": [{"message": f"HTTP {e.code}"}]}
-        except Exception as e:
-            return {"errors": [{"message": f"{type(e).__name__}: {e}"}]}
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                try:
+                    answer = json.loads(e.read().decode())
+                except Exception:
+                    answer = None
+                if not isinstance(answer, dict):
+                    answer = {}
+                wait = rate_limit_wait(e.headers, answer)
+                if e.code == 429 and attempt < attempts and waited + wait <= RATE_LIMIT_MAX_WAIT:
+                    time.sleep(wait)
+                    waited += wait
+                    continue
+                if answer.get("errors"):
+                    return answer
+                said = gql_errors(answer)
+                return {"errors": [{"message": f"HTTP {e.code}" + (f" {said}" if said else "")}]}
+            except Exception as e:
+                return {"errors": [{"message": f"{type(e).__name__}: {e}"}]}
 
     def access(self, *args, stdin=""):
         """Output of staging-access.sh (a deployed target's SSH reads), or None."""
@@ -651,7 +684,11 @@ class Sources:
 
 
 def gql_errors(resp):
+    """The messages of a GraphQL response's errors, or the error of an answer
+    the gateway gave in place of one."""
     errs = resp.get("errors") or []
+    if not errs and resp.get("error"):
+        return ": ".join(str(resp[k]) for k in ("error", "message") if resp.get(k))[:300]
     return "; ".join(e.get("message", "?") for e in errs)[:300]
 
 

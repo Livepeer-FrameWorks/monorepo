@@ -405,6 +405,79 @@ expect "a recording still owed a stop at the deadline fails, naming it and its s
   stop_obligations '[["20261127015307ed20ef08c1a7ee59", "deleted", "150"]]'
 expect "no owed stop passes" stop_obligations '[]'
 
+# ---- API reads under the rate limit -----------------------------------------
+# api <responses JSON> <expected calls> <python assertion over r, said, slept> [query]:
+# runs Sources.gql against a server that answers with each [status, headers,
+# body] in turn, the last one repeatedly. Waits are recorded, not slept.
+api() {
+  python3 - "$here" "$@" <<'PY'
+import http.server, json, sys, threading
+sys.path.insert(0, sys.argv[1])
+import sweep
+answers, want_calls, assertion = json.loads(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+query = sys.argv[5] if len(sys.argv) > 5 else "query($id:ID!){node(id:$id){id}}"
+calls = []
+
+
+class Bridge(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        status, headers, body = answers[min(len(calls), len(answers) - 1)]
+        calls.append(status)
+        data = (body if isinstance(body, str) else json.dumps(body)).encode()
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Bridge)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+slept = []
+sweep.time.sleep = slept.append
+r = sweep.Sources({"BRIDGE_URL": f"http://127.0.0.1:{server.server_address[1]}"}).gql(query, {"id": "x"})
+said = sweep.gql_errors(r)
+assert len(calls) == want_calls, f"{len(calls)} calls, want {want_calls}; response {r}"
+assert eval(assertion), f"response {r}, said {said!r}, slept {slept}"
+PY
+}
+limited='{"error":"rate_limit_exceeded","message":"Too many requests.","limit":100,"retry_after":7}'
+found='[200,{},{"data":{"node":{"id":"x"}}}]'
+expect "a rate-limited read waits its Retry-After and succeeds" \
+  api "[[429,{\"Retry-After\":\"3\"},$limited],$found]" 2 'r["data"]["node"]["id"] == "x" and slept == [3]'
+expect "without the header it waits the body's retry_after" \
+  api "[[429,{},$limited],$found]" 2 'r["data"]["node"]["id"] == "x" and slept == [7]'
+expect "without either it waits the default" \
+  api "[[429,{},\"slow down\"],$found]" 2 'r["data"]["node"]["id"] == "x" and slept == [sweep.RATE_LIMIT_DEFAULT_WAIT]'
+expect "a read that stays rate-limited stops after its attempts and says so" \
+  api "[[429,{\"Retry-After\":\"1\"},$limited]]" 5 '"HTTP 429" in said and "rate_limit_exceeded" in said and "Too many requests." in said and len(slept) == 4'
+expect "a wait beyond the total limit is not taken" \
+  api "[[429,{\"Retry-After\":\"3600\"},$limited]]" 1 '"HTTP 429" in said and slept == []'
+expect "waits together stay within the total limit" \
+  api "[[429,{\"Retry-After\":\"60\"},$limited]]" 3 '"HTTP 429" in said and sum(slept) <= sweep.RATE_LIMIT_MAX_WAIT'
+expect "a rate-limited mutation is never sent again" \
+  api "[[429,{\"Retry-After\":\"1\"},$limited],$found]" 1 '"HTTP 429" in said and slept == []' ' mutation($id:ID!){deleteStream(id:$id){__typename}}'
+expect "another error is not retried, and its own error is reported" \
+  api '[[503,{"Retry-After":"1"},{"error":"unavailable","message":"Try later."}]]' 1 '"HTTP 503" in said and "unavailable" in said and "Try later." in said and slept == []'
+expect "a GraphQL error is reported unchanged" \
+  api '[[200,{},{"errors":[{"message":"not found"}],"data":null}]]' 1 'said == "not found" and slept == []'
+# An answer recorded before a stream was deleted holds the limiter's body itself.
+recorded_error() {
+  python3 - "$here" "$limited" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import sweep
+said = sweep.gql_errors(json.loads(sys.argv[2]))
+assert said == "rate_limit_exceeded: Too many requests.", said
+PY
+}
+expect "a recorded rate-limit answer is named, not reported as null" recorded_error
+
 if [ "$failures" -gt 0 ]; then
   echo "sweep checks: $failures failed"
   exit 1
