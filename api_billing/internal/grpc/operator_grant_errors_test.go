@@ -74,6 +74,30 @@ func TestOperatorGrantSetMapsLookupErrors(t *testing.T) {
 	}
 }
 
+// A reviewed tier assignment refuses a tenant with a grant, so the way out of
+// an expired one is grant revoke.
+func TestOperatorGrantSetNamesRevokeForAnExpiredGrant(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	expired := time.Now().Add(-time.Minute)
+	mock.ExpectQuery("GetSubscriptionOperatorGrant").WillReturnRows(sqlmock.NewRows([]string{
+		"subscription_id", "base_price", "waive_usage", "collection", "expires_at", "reason", "granted_by", "granted_at",
+		"fallback_tier_id", "assigned_tier_id", "fallback_tier_name", "active", "expiry_error", "expiry_failures",
+	}).AddRow("sub", nil, true, "invoice", expired, "trial", "operator", expired.Add(-time.Hour), "", "tier", "", false, nil, 0))
+	_, err = (&PurserServer{db: db, logger: logging.NewLogger()}).AdminSetBillingGrant(context.Background(), &purserpb.AdminSetBillingGrantRequest{
+		TenantId: "10000000-0000-0000-0000-000000000001", Collection: "invoice", Reason: "renew",
+	})
+	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "grant revoke") || strings.Contains(err.Error(), "set-tier") {
+		t.Fatalf("expired grant refusal = %v, want FailedPrecondition naming only grant revoke", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOperatorAssignMapsGrantReadFailure(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

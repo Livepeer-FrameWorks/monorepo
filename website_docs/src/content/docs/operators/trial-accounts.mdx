@@ -26,9 +26,9 @@ frameworks admin billing grant show --email trial@example.com
   checkout deadline; it is not a deadline for the grant. See
   [Checkout reservations](#checkout-reservations).
 - An existing Stripe or Mollie subscription must be cancelled before a base-fee override.
-- An expired grant that is still awaiting reconciliation must be ended with `grant revoke --tier`
-  or `set-tier` before you set another one. A refused replacement leaves the original grant and
-  billing phase unchanged.
+- An expired grant that is still awaiting reconciliation must be ended with `grant revoke` before
+  you set another one; add `--tier` with an active tier when its fallback is unavailable. A refused
+  replacement leaves the original grant and billing phase unchanged.
 
 ## Extend or change a trial
 
@@ -37,10 +37,10 @@ when `--tier` is omitted or unchanged, and keeps the current billing period open
 deadline or nothing changes. Changed prices apply from the change on: closing documents keep the
 charges from before the grant and waive only the granted phase.
 
-`frameworks admin billing set-tier` changes the granted tier through a billing boundary. An
-explicit `set-tier` clears the remembered fallback, and the arrangement continues on the assigned
-tier until it ends. An unchanged `set-tier` request is refused while a grant is outstanding: end
-the grant first, or assign a different tier.
+To change the granted tier, run `grant set` with the new `--tier` and all the terms the grant should
+keep. The change goes through a billing boundary and keeps the original fallback.
+`frameworks admin billing set-tier` refuses a tenant with a grant: end the grant first with
+`grant revoke`, then preview and confirm the new tier.
 
 To find trials that are about to end:
 
@@ -214,8 +214,8 @@ is deferred, healthy tenants commit, the bootstrap exits non-zero and release ap
 the accounts step. Fix the reported failure and rerun release apply. When expiry restored a
 different billing model, first run `frameworks admin billing set-tier` with the declared tier,
 `--billing-model` and a reason, so the normal transition handles balances and credits. An obsolete
-fallback can be recovered with `grant revoke --tier <active-tier>` or an explicit `set-tier`; both
-close the expired grant at its deadline.
+fallback can be recovered with `grant revoke --tier <active-tier>`, which closes the expired grant
+at its deadline.
 
 ## Recovery and internals
 

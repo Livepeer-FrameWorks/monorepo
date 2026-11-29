@@ -252,7 +252,7 @@ func runBillingSetTier(ctx context.Context, w io.Writer, p adminBillingClient, l
 		if outputJSON {
 			return writeProtoJSON(w, quote)
 		}
-		fmt.Fprintf(w, "Tenant: %s\nFinancial effects: %s\nQuoted at: %s\nExpires at: %s\nConfirm with --review %s --quoted-at %s and the same tenant, tier, model and reason.\n", tenantID, quote.GetEffectsJson(), quote.GetQuotedAt().AsTime().Format(time.RFC3339Nano), quote.GetExpiresAt().AsTime().Format(time.RFC3339Nano), quote.GetFingerprint(), quote.GetQuotedAt().AsTime().Format(time.RFC3339Nano))
+		fmt.Fprintf(w, "Preview only: the tenant's plan has not changed.\nTenant: %s\nFinancial effects: %s\nQuoted at: %s\nExpires at: %s\nTo apply it, run the same command (same tenant, tier, model and reason) with --review %s --quoted-at %s\n", tenantID, quote.GetEffectsJson(), quote.GetQuotedAt().AsTime().Format(time.RFC3339Nano), quote.GetExpiresAt().AsTime().Format(time.RFC3339Nano), quote.GetFingerprint(), quote.GetQuotedAt().AsTime().Format(time.RFC3339Nano))
 		return nil
 	}
 	quotedAt, parseErr := time.Parse(time.RFC3339Nano, req.QuotedAt)
@@ -370,7 +370,7 @@ func newAdminBillingSetTierCmd() *cobra.Command {
 		Use:   "set-tier",
 		Short: "Put a tenant on a billing tier as an operator decision",
 		Long: `Preview an immediate tier assignment for an existing tenant, addressed by
---tenant-id or --email. Review the closing invoice, wallet movement, carried
+--tenant-id or --email. The preview changes nothing. Review the closing invoice, wallet movement, carried
 charges and retained unused fee. Apply within five minutes with the returned
 --review and --quoted-at and the same tenant, tier, billing model and reason.
 Changed billing or usage requires another preview. No cash refund is issued.

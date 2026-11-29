@@ -99,7 +99,7 @@ func (s *PurserServer) AdminSetBillingGrant(ctx context.Context, req *purserpb.A
 			return nil, err
 		}
 		if previous != nil && previous.ExpiresAt.Valid && !previous.ExpiresAt.Time.After(time.Now()) {
-			return nil, status.Error(codes.FailedPrecondition, "end the expired grant with grant revoke --tier or set-tier before setting a new grant")
+			return nil, status.Error(codes.FailedPrecondition, "end the expired grant with grant revoke before setting a new grant; --tier names the active tier to restore when its fallback is unavailable")
 		}
 		tierName := strings.TrimSpace(req.GetTierName())
 		if tierName == "" {

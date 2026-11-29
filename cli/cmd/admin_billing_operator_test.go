@@ -253,6 +253,43 @@ func TestRunBillingSetTier(t *testing.T) {
 	}
 }
 
+func TestRunBillingSetTierPreviewChangesNothing(t *testing.T) {
+	fake := &fakeAdminBillingClient{}
+	req := billingSetTierRequest{Target: billingTenantTarget{TenantID: billingOperatorTenant}, Tier: "production", Reason: "r"}
+	var text bytes.Buffer
+	if err := runBillingSetTier(context.Background(), &text, fake, nil, "", req, false); err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if first, _, _ := strings.Cut(text.String(), "\n"); first != "Preview only: the tenant's plan has not changed." {
+		t.Errorf("preview starts with %q", first)
+	}
+	for _, want := range []string{"To apply it, run the same command", "--review " + strings.Repeat("a", 64), "--quoted-at "} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("preview missing %q:\n%s", want, text.String())
+		}
+	}
+
+	// Scripts confirm a preview with these two fields.
+	var out bytes.Buffer
+	if err := runBillingSetTier(context.Background(), &out, fake, nil, "", req, true); err != nil {
+		t.Fatalf("json preview: %v", err)
+	}
+	var quote map[string]any
+	if err := json.Unmarshal(out.Bytes(), &quote); err != nil {
+		t.Fatalf("json preview: %v", err)
+	}
+	quotedAt, ok := quote["quoted_at"].(string)
+	if !ok || quote["fingerprint"] != strings.Repeat("a", 64) || len(quote) != 4 {
+		t.Fatalf("json preview = %v", quote)
+	}
+	if _, err := time.Parse(time.RFC3339Nano, quotedAt); err != nil {
+		t.Errorf("quoted_at is not accepted by --quoted-at: %v", err)
+	}
+	if len(fake.assignCalls) != 0 {
+		t.Fatalf("a preview assigned a tier: %+v", fake.assignCalls)
+	}
+}
+
 func TestRunBillingSetTierResolvesEmail(t *testing.T) {
 	lookup := &fakeUserLookup{resp: &commodorepb.AdminLookupUserByEmailResponse{TenantId: billingOperatorTenant, Email: "owner@example.com"}}
 	fake := &fakeAdminBillingClient{assignResp: &purserpb.AdminAssignTierResponse{TierName: "payg", BillingModel: "prepaid", Changed: true}}

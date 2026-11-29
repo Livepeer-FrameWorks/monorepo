@@ -407,8 +407,9 @@ An operator grant is the current arrangement for one subscription, set with
   Provider subscriptions must be cancelled before overriding their base fee.
 - `waive_usage` rates metered usage at zero while preserving quantities and would-have-cost amounts.
 - Assigning a trial tier remembers the original tier as fallback. `--fallback-tier`
-  chooses another active fallback. Renewal preserves it; an explicit `set-tier`
-  change clears it. Ending the grant restores it only if the assigned tier is still current.
+  chooses another active fallback, and renewal preserves it. Ending the grant restores
+  it only if the assigned tier is still current. `grant set --tier` changes the tier
+  under the grant; `grant revoke --tier` ends the grant onto a named active tier.
 - Pricing changes close the preceding billing phase transactionally. Changing only
   a deadline or reason leaves the period open; an identical set is a no-op.
 - A minute sweep ends expired grants at their deadline, archives their arrangement,
@@ -461,9 +462,11 @@ as primary (most capable cluster the tier grants access to).
 - Tier-specific paid collection must be completed before selecting a non-Free
   postpaid tier, unless an operator grant stands in for it. Free activation
   remains provider-free.
-- `AdminAssignTier` (`set-tier`) changes tier and billing model while preserving
-  an active grant. A tier change clears its fallback. A paid postpaid tier
-  without collection or a grant is refused rated work.
+- `set-tier` refuses a tenant with an operator grant, also an expired one that
+  still awaits reconciliation; change or end the arrangement with the grant
+  commands. The unreviewed `AdminAssignTier` RPC keeps an active grant, and a tier
+  change through it clears the grant's fallback.
+- A paid postpaid tier without collection or a grant is refused rated work.
 - `PromoteToPaid` honors an explicit active, postpaid-eligible `tier_id`; an
   empty value selects the default postpaid tier.
 
