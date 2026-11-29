@@ -230,6 +230,19 @@ func dvrSegmentReportOwner(ctx context.Context, dvrHash, segmentName, nodeID, re
 	return tenantID, true, nil
 }
 
+// An edge sends its whole backlog of segment reports at once after a reconnect
+// or a chapter reclaim. Each lane bounds how many run, so a backlog leaves
+// foreground connections for playback and publishing. Uploads and drops have
+// separate lanes, so a reclaim does not delay the uploads of a live recording.
+// A report's deadline starts once it enters its lane; while it waits, the
+// delivery tracker collapses its resends and Helmsman keeps its row.
+const dvrSegmentReportLaneSize = 3
+
+var (
+	dvrSegmentUploadedLane = make(chan struct{}, dvrSegmentReportLaneSize)
+	dvrSegmentDroppedLane  = make(chan struct{}, dvrSegmentReportLaneSize)
+)
+
 // processMarkDVRSegmentUploaded transitions a ledger row to 'uploaded' after
 // the sidecar's S3 PUT confirmed. An error means the ledger was not updated
 // and the report must be delivered again.
@@ -239,6 +252,8 @@ func processMarkDVRSegmentUploaded(req *ipcpb.MarkDVRSegmentUploaded, nodeID str
 	if dvrHash == "" || segmentName == "" {
 		return nil
 	}
+	dvrSegmentUploadedLane <- struct{}{}
+	defer func() { <-dvrSegmentUploadedLane }()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	// Resolve the owning tenant from the hash, then gate the (tenant-scoped) ledger mutation on the
@@ -281,6 +296,8 @@ func processDVRSegmentDropped(req *ipcpb.DVRSegmentDropped, nodeID string, logge
 	if reason == "" {
 		reason = "unspecified"
 	}
+	dvrSegmentDroppedLane <- struct{}{}
+	defer func() { <-dvrSegmentDroppedLane }()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	// Same tenant-scoped owner gate as the uploaded path: the mutation keys on (artifact_hash,
