@@ -44,6 +44,11 @@ func TestQueuedNodeLifecycleOwnsPersistenceSnapshot(t *testing.T) {
 	timer := sm.nodeLifecycleBatchTimer
 	t.Cleanup(func() { timer.Stop() })
 
+	// The report's inventory is applied after it is queued, so queuing must leave it in place.
+	if len(update.GetArtifacts()) != 1 || update.GetArtifacts()[0].GetClipHash() != "before-artifact" {
+		t.Fatalf("queuing changed the caller's inventory: %v", update.GetArtifacts())
+	}
+
 	// Analytics enrichment and artifact stripping may proceed after queuing.
 	uuid = "after-uuid"
 	update.BwLimit = 200
@@ -58,8 +63,8 @@ func TestQueuedNodeLifecycleOwnsPersistenceSnapshot(t *testing.T) {
 	if err := json.Unmarshal(repo.lifecycleJSON, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.GetArtifacts()) != 1 || saved.GetArtifacts()[0].GetClipHash() != "before-artifact" {
-		t.Fatalf("queued inventory changed after analytics stripped it: %s", repo.lifecycleJSON)
+	if len(saved.GetArtifacts()) != 0 {
+		t.Fatalf("persisted node lifecycle carries the node's artifact inventory: %s", repo.lifecycleJSON)
 	}
 	if saved.GetNodeUuid() != "before-uuid" || saved.GetBwLimit() != 100 ||
 		saved.GetCapabilities().GetRoles()[0] != "ingest" || saved.GetStreams()["live+stream"].GetTotal() != 2 {

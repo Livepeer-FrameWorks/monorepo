@@ -4260,6 +4260,9 @@ func (sm *StreamStateManager) queueNodeLifecycleWrite(update *ipcpb.NodeLifecycl
 	// The processor enriches and strips this report after queuing it. Delayed
 	// persistence and its retries must own all mutable fields they serialize.
 	snapshot := proto.CloneOf(update)
+	// The inventory writer persists artifacts to foghorn.artifact_nodes. In the lifecycle row they
+	// would rewrite the node's whole inventory on every report, through the foreground pool.
+	snapshot.Artifacts = nil
 	sm.nodeLifecycleBatchMu.Lock()
 	sm.nodeLifecycleBatch = append(sm.nodeLifecycleBatch, snapshot)
 
