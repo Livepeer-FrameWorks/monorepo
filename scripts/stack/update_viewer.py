@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """One HLS viewer that stays on its playback session while its edge updates.
 
-watch:      follows a media playlist and prints one JSON sample per segment,
-            playlist read or failure.
+watch:      opens a playback session from a master playlist, follows its media
+            playlist and prints one JSON sample per segment, playlist read or
+            failure.
 continuity: checks that the viewer's media advanced across the update.
 accounting: checks the final session rows (JSONEachRow on stdin) against what
             the viewer received.
@@ -14,6 +15,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import uuid
 
 # A player holding a few 2 s segments plays through a gap of this length.
 MAX_GAP_SECONDS = 15
@@ -29,13 +31,18 @@ BYTES_LONG = 0.10
 
 
 class Viewer:
+    """A viewer with its own Mist session. Mist derives the token of a viewer
+    that brings none from its User-Agent and the serving process, and the edge's
+    Caddy shares those processes between viewers. So the viewer opens its
+    session itself, with a User-Agent no other viewer on its address sends."""
+
     def __init__(self, url):
         self.url = url
         self.last = None
+        self.agent = f"fw-stack-update-viewer/{uuid.uuid4()}"
 
-    @staticmethod
-    def get(url):
-        with urllib.request.urlopen(url, timeout=8) as r:
+    def get(self, url):
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": self.agent}), timeout=8) as r:
             return r.read()
 
     def poll(self):
@@ -45,6 +52,12 @@ class Viewer:
         try:
             body = self.get(self.url)
             out.append({"t": time.time(), "bytes": len(body)})
+            if b"#EXT-X-STREAM-INF" in body:
+                variant = next(line.strip() for line in body.decode("utf-8", "replace").splitlines()
+                               if line.strip() and not line.startswith("#"))
+                self.url = urllib.parse.urljoin(self.url, variant)
+                body = self.get(self.url)
+                out.append({"t": time.time(), "bytes": len(body)})
             first, segments = 0, []
             for line in body.decode("utf-8", "replace").splitlines():
                 if line.startswith("#EXT-X-MEDIA-SEQUENCE:"):
@@ -131,7 +144,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("watch")
-    p.add_argument("url")
+    p.add_argument("url", help="master playlist")
     for name in ("continuity", "accounting"):
         p = sub.add_parser(name)
         p.add_argument("samples")

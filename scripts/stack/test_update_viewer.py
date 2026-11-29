@@ -4,9 +4,14 @@ verdicts scenario 09 takes from its samples."""
 
 import http.server
 import os
+import ssl
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
+import urllib.request
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import update_viewer as uv  # noqa: E402
@@ -66,6 +71,93 @@ class Watch(unittest.TestCase):
         viewer = uv.Viewer("http://127.0.0.1:1/live.m3u8")
         self.assertIn("error", viewer.poll()[0])
         self.assertIsNone(viewer.last)
+
+
+class EdgeSession(unittest.TestCase):
+    """An edge's Caddy serves Mist under https://<node domain>/view. It keeps
+    its connections to Mist open, so viewers share Mist processes, and Mist
+    derives the token of a viewer without one from its User-Agent and process."""
+
+    def setUp(self):
+        # urllib reads the CA bundle when it builds its opener, once a process.
+        urllib.request.install_opener(None)
+        self.addCleanup(urllib.request.install_opener, None)
+
+    def edge(self, tls=False):
+        agents = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                agents.append(self.headers["User-Agent"])
+                path, _, query = self.path.partition("?")
+                if path == "/view/hls/live/index.m3u8":
+                    token = "tkn-of-" + self.headers["User-Agent"].replace("/", "-")
+                    body = f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n1/index.m3u8?tkn={token}\n".encode()
+                elif path == "/view/hls/live/1/index.m3u8" and query.startswith("tkn="):
+                    body = b"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:4\n#EXTINF:2,\n4.ts?" + query.encode() + b"\n"
+                elif path == "/view/hls/live/1/4.ts" and query.startswith("tkn="):
+                    body = TS
+                else:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.handle_error = lambda *args: None
+        scheme = "http"
+        if tls:
+            scheme, certs = "https", tempfile.TemporaryDirectory()
+            self.addCleanup(certs.cleanup)
+            self.ca = os.path.join(certs.name, "edge.crt")
+            key = os.path.join(certs.name, "edge.key")
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+                            "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", self.ca],
+                           check=True, capture_output=True)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(self.ca, key)
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"{scheme}://localhost:{server.server_address[1]}/view/hls/live/index.m3u8", agents
+
+    def test_opens_its_own_session_from_the_master_playlist(self):
+        master, agents = self.edge()
+        viewer = uv.Viewer(master)
+        out = viewer.poll()
+        self.assertEqual([s["seq"] for s in out if "seq" in s], [4], out)
+        self.assertEqual(len(set(agents)), 1, "one viewer is one User-Agent")
+        self.assertIn("/view/hls/live/1/index.m3u8?tkn=", viewer.url)
+        master_reads = len([s for s in out if s.get("bytes") and "seq" not in s])
+        self.assertEqual(master_reads, 2, "the master and the media playlist are both delivered bytes")
+        viewer.poll()
+        self.assertEqual(len(agents), 4, "later reads stay on the media playlist")
+
+    def test_never_shares_a_session_token_with_another_viewer(self):
+        master, agents = self.edge()
+        first, second = uv.Viewer(master), uv.Viewer(master)
+        first.poll()
+        second.poll()
+        self.assertNotEqual(first.url, second.url)
+        self.assertFalse([a for a in agents if a.startswith("Python-urllib")], "that is every other stack probe")
+
+    def test_trusts_an_edge_through_the_system_ca_bundle(self):
+        master, _ = self.edge(tls=True)
+        with mock.patch.dict(os.environ, {"SSL_CERT_FILE": self.ca}):
+            out = uv.Viewer(master).poll()
+        self.assertEqual([s["seq"] for s in out if "seq" in s], [4], out)
+
+    def test_refuses_an_edge_the_bundle_does_not_trust(self):
+        master, _ = self.edge(tls=True)
+        out = uv.Viewer(master).poll()
+        self.assertIn("CERTIFICATE_VERIFY_FAILED", out[-1]["error"])
+        self.assertFalse([s for s in out if "seq" in s])
 
 
 class Continuity(unittest.TestCase):

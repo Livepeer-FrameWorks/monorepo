@@ -263,15 +263,13 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
     G1=$(open_generation "$FOGHORN_A_DB" "$IN" | head -1)
     echo "    generation $G1"
     VIEWER_LOG="$STACK_STATE_DIR/update-viewer-$(date +%s).jsonl"
-    # One playback session on the edge that updates.
-    viewer_session() {
-      local master
-      master=$(location_at "${FOGHORN_A_URLS%% *}" "$PB")
-      edge_a_location "$master" || { echo "    resolved ${master:-nowhere}, not the updating edge"; return 1; }
-      MEDIA=$(hls_session_url "$master") && [ -n "$MEDIA" ]
+    viewer_resolved() {
+      MASTER=$(location_at "${FOGHORN_A_URLS%% *}" "$PB")
+      edge_a_location "$MASTER" || { echo "    resolved ${MASTER:-nowhere}, not the updating edge"; return 1; }
     }
-    if eventually 60 "a viewer opens a playback session on the edge before the update" viewer_session; then
-      python3 "$STACK_LIB_DIR/update_viewer.py" watch "$MEDIA" >"$VIEWER_LOG" &
+    if eventually 60 "a viewer resolves to the updating edge" viewer_resolved; then
+      # It opens the one playback session it keeps across the update.
+      python3 "$STACK_LIB_DIR/update_viewer.py" watch "$MASTER" >"$VIEWER_LOG" &
       VIEWER=$!
       viewer_playing() { [ "$(grep -c '"seq"' "$VIEWER_LOG")" -ge 3 ]; }
       eventually 60 "that viewer plays before the update" viewer_playing
