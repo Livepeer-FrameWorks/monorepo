@@ -158,7 +158,16 @@ func derefOrZero[T any](v *T) T {
 func (s *PeriscopeServer) queryStreamRuntimeSummary(ctx context.Context, tenantID string, startTime, endTime time.Time) (float64, int32, int32, error) {
 	var streamHours float64
 	var peakConcurrent, totalStreams int32
+	// stream_event_log is sorted by tenant and stream, so its reads name the live
+	// streams they are joined to. A session is active when its start is
+	// recorded, so its end is logged no earlier than that start. The margin
+	// covers the spread between the replicas and edges that record both.
 	err := periscopequerydb.QueryRow(ctx, s.clickhouse, `
+		WITH live_sessions AS (
+			SELECT stream_id, ifNull(started_at, updated_at) AS recorded_start
+			FROM periscope.stream_state_current FINAL
+			WHERE tenant_id = ? AND status = 'live'
+		)
 		SELECT
 			COALESCE(sum(active_seconds) / 3600.0, 0) AS stream_hours,
 			toInt32(COALESCE(max(peak_viewers), 0)) AS peak_concurrent,
@@ -202,13 +211,19 @@ func (s *PeriscopeServer) queryStreamRuntimeSummary(ctx context.Context, tenantI
 					SELECT stream_id, node_id, internal_name, max(timestamp) AS ended_at
 					FROM periscope.stream_event_log
 					WHERE tenant_id = ?
+					  AND stream_id IN (SELECT stream_id FROM live_sessions)
 					  AND event_type = 'stream_end'
 					GROUP BY stream_id, node_id, internal_name
 				) AS last_end
 					ON last_end.stream_id = s.stream_id
 				   AND last_end.node_id = s.node_id
 				   AND last_end.internal_name = s.internal_name
-				LEFT JOIN periscope.stream_event_log AS e
+				LEFT JOIN (
+					SELECT tenant_id, stream_id, node_id, internal_name, timestamp, status, event_type
+					FROM periscope.stream_event_log
+					WHERE tenant_id = ?
+					  AND stream_id IN (SELECT stream_id FROM live_sessions)
+				) AS e
 					ON e.tenant_id = s.tenant_id
 				   AND e.stream_id = s.stream_id
 				   AND e.node_id = s.node_id
@@ -222,7 +237,10 @@ func (s *PeriscopeServer) queryStreamRuntimeSummary(ctx context.Context, tenantI
 				  -- state live without a live session.
 				  AND (s.ingest_session_id = '' OR `+ingestsession.EndEventIDSQL("s.ingest_session_id")+` NOT IN (
 					SELECT event_id FROM periscope.stream_event_log
-					WHERE tenant_id = ? AND event_type = 'stream_end'
+					WHERE tenant_id = ?
+					  AND stream_id IN (SELECT stream_id FROM live_sessions)
+					  AND timestamp >= (SELECT min(recorded_start) FROM live_sessions) - INTERVAL 25 HOUR
+					  AND event_type = 'stream_end'
 				  ))
 				GROUP BY s.stream_id, s.current_viewers, s.started_at, s.updated_at, last_end.ended_at
 				) AS live
@@ -239,7 +257,7 @@ func (s *PeriscopeServer) queryStreamRuntimeSummary(ctx context.Context, tenantI
 			WHERE started_at < ?
 			  AND now() >= ?
 		)
-	`, tenantID, startTime, endTime, startTime, endTime, tenantID, tenantID, tenantID, tenantID, startTime, endTime, endTime, startTime).Scan(&streamHours, &peakConcurrent, &totalStreams)
+	`, tenantID, tenantID, startTime, endTime, startTime, endTime, tenantID, tenantID, tenantID, tenantID, tenantID, startTime, endTime, endTime, startTime).Scan(&streamHours, &peakConcurrent, &totalStreams)
 	return streamHours, peakConcurrent, totalStreams, err
 }
 
