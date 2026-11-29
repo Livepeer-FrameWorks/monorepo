@@ -5517,7 +5517,7 @@ const lostEndRetryWindow = 5 * time.Minute
 // session on the node has none active anywhere, endLostStream runs what that vanish would have run.
 // Each session is ended once per replica; a failure is retried on the next snapshots of the
 // connection's first lostEndRetryWindow.
-func (p *Processor) endStreamsLostAcrossReconnect(nodeID string, absent []state.AbsentNodeStream, now time.Time) {
+func (p *Processor) endStreamsLostAcrossReconnect(nodeID, clusterID string, absent []state.AbsentNodeStream, now time.Time) {
 	connectedSinceFn := p.nodeConnectedSince
 	if connectedSinceFn == nil {
 		connectedSinceFn = control.NodeConnectedSince
@@ -5537,7 +5537,7 @@ func (p *Processor) endStreamsLostAcrossReconnect(nodeID string, absent []state.
 		if listedAt.IsZero() || !listedAt.Before(connectedSince) || connectedSince.Sub(listedAt) > lostEndListingWindow {
 			continue
 		}
-		if err := p.endLostStream(nodeID, stream.InternalName, listedAt, now); err != nil {
+		if err := p.endLostStream(nodeID, clusterID, stream.InternalName, listedAt, now); err != nil {
 			p.logger.WithError(err).WithFields(logging.Fields{
 				"node_id": nodeID, "internal_name": stream.InternalName,
 			}).Warn("Failed to end a stream that ended between control connections; the next snapshot retries")
@@ -5553,7 +5553,16 @@ func (p *Processor) endStreamsLostAcrossReconnect(nodeID string, absent []state.
 // legs; the transition reruns them idempotently. A close does not claim the recording's stop, and
 // the restarted Helmsman recovers only recordings whose Mist push is still live, so without the
 // backstop a recording whose push ended in the gap would stay active.
-func (p *Processor) endLostStream(nodeID, internalName string, listedAt, now time.Time) error {
+//
+// clusterID is the node's cluster as its control connection stamped it on the snapshot, the one
+// Mist's own STREAM_END would carry. This Foghorn's cluster does not identify the node: one Foghorn
+// serves several clusters. The vanish keeps it in the durable transition, so the end carries it
+// even when the node disconnects before the transition is delivered.
+func (p *Processor) endLostStream(nodeID, clusterID, internalName string, listedAt, now time.Time) error {
+	clusterID = strings.TrimSpace(clusterID)
+	if clusterID == "" {
+		return errors.New("node snapshot carries no cluster")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	session, found, err := control.LatestEndedNodeIngestSession(ctx, nodeID, internalName, listedAt.UnixMilli())
@@ -5570,7 +5579,8 @@ func (p *Processor) endLostStream(nodeID, internalName string, listedAt, now tim
 	tenantID, streamID := session.TenantID, session.StreamID
 	lifecycle := &ipcpb.StreamLifecycleUpdate{TenantId: &tenantID, NodeId: nodeID, InternalName: internalName, Status: "offline"}
 	vanish := &ipcpb.MistTrigger{
-		TriggerType: "STREAM_LIFECYCLE_UPDATE", NodeId: nodeID, Timestamp: now.Unix(), TriggerUnixMillis: now.UnixMilli(),
+		TriggerType: "STREAM_LIFECYCLE_UPDATE", NodeId: nodeID, ClusterId: &clusterID,
+		Timestamp: now.Unix(), TriggerUnixMillis: now.UnixMilli(),
 		TriggerPayload: &ipcpb.MistTrigger_StreamLifecycleUpdate{StreamLifecycleUpdate: lifecycle},
 	}
 	if streamID != "" {
@@ -6818,7 +6828,7 @@ func (p *Processor) handleNodeLifecycleUpdate(trigger *ipcpb.MistTrigger) (strin
 		// or viewer hand-out since: the destination has not started such a pull
 		// yet, and a snapshot sampled before Mist asked for its source cannot list it.
 		if cleared := state.DefaultManager().ReconcileNodeStreamPresence(nu.GetNodeId(), observedStreams); len(cleared) > 0 {
-			p.endStreamsLostAcrossReconnect(nu.GetNodeId(), cleared, time.Now())
+			p.endStreamsLostAcrossReconnect(nu.GetNodeId(), trigger.GetClusterId(), cleared, time.Now())
 			for _, absent := range cleared {
 				if control.StreamRegistryInstance != nil && control.StreamRegistryInstance.ClearReplicatingForNode(absent.InternalName, nu.GetNodeId(), absent.SnapshotPresentAt) {
 					p.logger.WithFields(logging.Fields{

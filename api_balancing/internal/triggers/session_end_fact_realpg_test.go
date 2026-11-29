@@ -198,7 +198,8 @@ func TestStreamEndedAcrossHelmsmanRestartForwardsSessionEnd_RealPG(t *testing.T)
 	capture, client := startDecklogCapture(t)
 	p := newTestProcessor(t)
 	p.decklogClient = client
-	p.clusterID = "media-a"
+	// This Foghorn's own cluster is not the cluster of the nodes it serves.
+	p.clusterID = "platform-a"
 	p.sendDeactivatePushTargets = func(context.Context, string, *ipcpb.DeactivatePushTargets) error { return nil }
 	connectedSince := now.Add(-time.Hour)
 	p.nodeConnectedSince = func(nodeID string) (time.Time, bool) { return connectedSince, nodeID == node }
@@ -208,9 +209,13 @@ func TestStreamEndedAcrossHelmsmanRestartForwardsSessionEnd_RealPG(t *testing.T)
 		for _, name := range names {
 			streams["live+"+name] = &ipcpb.StreamData{Total: 1, Inputs: 1}
 		}
-		if _, _, err := p.handleNodeLifecycleUpdate(nodeLifecycleTrigger(&ipcpb.NodeLifecycleUpdate{
+		trigger := nodeLifecycleTrigger(&ipcpb.NodeLifecycleUpdate{
 			NodeId: node, IsHealthy: true, EventType: "node_lifecycle_update", Timestamp: time.Now().Unix(), Streams: streams,
-		})); err != nil {
+		})
+		// The control connection stamps its node's cluster on every trigger.
+		nodeCluster := "media-a"
+		trigger.ClusterId = &nodeCluster
+		if _, _, err := p.handleNodeLifecycleUpdate(trigger); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -247,6 +252,9 @@ func TestStreamEndedAcrossHelmsmanRestartForwardsSessionEnd_RealPG(t *testing.T)
 	if effects != 1 {
 		t.Fatalf("snapshots queued %d offline transition(s) carrying a Decklog trigger, want one for the restart-gap stream", effects)
 	}
+	// The end is delivered from the durable effect alone, also when the node is gone again.
+	sm.Shutdown()
+	state.ResetDefaultManagerForTests()
 	claimed, err := control.ClaimOfflineEffects(ctx, 10, time.Minute, "")
 	if err != nil {
 		t.Fatalf("claim offline transitions: %v", err)
