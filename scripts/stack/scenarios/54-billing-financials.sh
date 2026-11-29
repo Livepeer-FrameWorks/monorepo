@@ -3,6 +3,8 @@
 # staging: unsafe, creates isolated billing tenants and provider payments
 # Stripe/VIES/chain use a deployed simulator; Mollie is covered by real-PostgreSQL tests, without a deployed Mollie fake.
 . "$(dirname "$0")/../lib.sh"
+# shellcheck source=scripts/stack/billing.sh
+. "$STACK_LIB_DIR/billing.sh"
 need jq curl python3 openssl || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'billing fixtures are stack-only'; finish; }
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI missing'; finish; }
@@ -118,15 +120,34 @@ PY
 }
 grant_notice_tenants=()
 grant_notice_recipients=()
+# Tenants whose grant was set and not yet ended.
+open_grant_tenants=()
+end_grants_on_exit() {
+ local result=$? granted
+ for granted in "${open_grant_tenants[@]}"; do
+  end_open_grant operator_cli "$granted" 'stack tax invoice matrix cleanup' || {
+   fail "cleanup could not end the billing grant of $granted"
+   result=1
+  }
+ done
+ exit "$result"
+}
+trap end_grants_on_exit EXIT
 regular_invoice() {
  local country=$1 type=$2 vat=$3 rate=$4 result
  fresh_invoice_tenant "$country" || return 1
  json_has "$(profile "$type" "$country" "$vat")" '.errors == null' || return 1
  # A large invoice-only fixture fee makes two seconds of real proration worth
  # enough cents to verify VAT rounding, without rewriting issued documents.
+ open_grant_tenants+=("$tenant")
  operator_cli admin billing grant set --tenant-id "$tenant" --tier production --base-fee 1000000.00 --collection invoice --reason 'stack tax invoice matrix' --output json >/dev/null || return 1
  sleep 2
- operator_cli admin billing set-tier --tenant-id "$tenant" --tier payg --billing-model prepaid --reason 'stack closes taxed invoice phase' --output json >/dev/null || return 1
+ # Ending the grant onto PAYG closes the postpaid phase with its invoice. The
+ # tenant has no credit, so the fixture keeps it on PAYG for the check.
+ hold_empty_paid_plan "$tenant" || return 1
+ operator_cli admin billing grant revoke --tenant-id "$tenant" --tier payg --reason 'stack closes taxed invoice phase' --output json >/dev/null || return 1
+ unset 'open_grant_tenants[-1]'
+ saved_plan_is "$tenant" payg/prepaid || return 1
  result=$(pg purser "SELECT json_build_object('count',count(*),'net',min(net_eur_cents),'vat',min(vat_eur_cents),'gross',min(gross_eur_cents),'rate',min((tax_summary->0->>'rate_bps')::int),'treatment',min(tax_summary->0->>'treatment')) FROM purser.billing_invoices WHERE tenant_id='$tenant' AND document_kind='invoice' AND usage_details->>'closes_postpaid_phase'='true' AND net_eur_cents>0") || return 1
  python3 - "$result" "$rate" "$country" <<'PY' || return 1
 import json,sys
@@ -137,7 +158,6 @@ if rate:assert r['vat']>0,r
 if sys.argv[3]=='AT':assert 'reverse' in r['treatment'],r
 print('    deployed phase invoice:',r)
 PY
- operator_cli admin billing grant revoke --tenant-id "$tenant" --reason 'stack tax invoice matrix complete' --output json >/dev/null || return 1
  grant_notice_tenants+=("$tenant")
  grant_notice_recipients+=("$email")
 }

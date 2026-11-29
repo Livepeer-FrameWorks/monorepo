@@ -10,6 +10,8 @@
 # Catches: a spent balance that ends running sessions, or that still admits new
 # viewers or a re-publish; a suspension that leaves sessions running.
 . "$(dirname "$0")/../lib.sh"
+# shellcheck source=scripts/stack/billing.sh
+. "$STACK_LIB_DIR/billing.sh"
 
 need ffmpeg jq curl python3 psql openssl || finish
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
@@ -39,7 +41,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-log 'sign up, verify and move the tenant to prepaid with EUR 10'
+log 'sign up, verify and fund the tenant with EUR 10, which moves it to prepaid'
 email=$(test_email "$run")
 password="Stack-$(openssl rand -hex 8)"
 cookies="$STACK_STATE_DIR/cookies"
@@ -68,14 +70,12 @@ export STACK_API_TOKEN STACK_TENANT_ID
 tenant=$STACK_TENANT_ID
 refresh() { STACK_API_TOKEN=$(refresh_session_token "$cookies") && export STACK_API_TOKEN; }
 
-cli_json admin billing set-tier --tenant-id "$tenant" --tier payg --billing-model prepaid \
-  --reason 'stack spent prepaid test' --output json >/dev/null || { fail 'operator assigned prepaid tier'; finish; }
-pass 'operator assigned prepaid tier'
 cli_json admin billing credit --tenant-id "$tenant" --amount 10.00 --reason 'stack spent prepaid test credit' \
   --output json >/dev/null || { fail 'operator credited EUR 10'; finish; }
+eventually 90 'settled credit moves the tenant to prepaid' saved_plan_is "$tenant" payg/prepaid || finish
 # Verified eligible accounts return to Free at zero (scenario 87). This
 # fixture instead exercises the unchanged prepaid-only enforcement path.
-pg commodore "UPDATE commodore.users SET verified=false WHERE tenant_id='$tenant'" >/dev/null
+hold_empty_paid_plan "$tenant" || { fail 'prepaid-only fixture'; finish; }
 check 'fixture has no verified identity eligible for Free' [ "$(pg commodore "SELECT count(*) FROM commodore.users WHERE tenant_id='$tenant' AND verified AND is_active AND role IN ('owner','admin')")" = 0 ]
 balance() { pg purser "SELECT balance_cents FROM purser.prepaid_balances WHERE tenant_id='$tenant' AND currency='EUR'"; }
 check 'prepaid balance is EUR 10' [ "$(balance)" = 1000 ]

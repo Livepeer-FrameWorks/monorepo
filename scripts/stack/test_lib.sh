@@ -670,13 +670,18 @@ ladder_downgrade_uses_tier_model() (
   mkdir -p "$STACK_REPO/bin"
   cat >"$STACK_REPO/bin/cli" <<'TIERCLI'
 #!/usr/bin/env bash
-case "$*" in *'--tier free --billing-model prepaid'*) exit 1 ;; esac
+case "$*" in
+*'--billing-model'*) exit 1 ;;
+*'--tier free '*'--review '*'--quoted-at quoted'*) touch "$0.confirmed" ;;
+*) printf '{"fingerprint":"%064d","quoted_at":"quoted"}\n' 0 ;;
+esac
 TIERCLI
   chmod +x "$STACK_REPO/bin/cli"
-  eval "$(sed -n '/^set_tier() /p' "$here/scenarios/67-transcode-ladder-downgrade.sh")"
-  set_tier free
+  [ ! -f "$here/billing.sh" ] || . "$here/billing.sh"
+  eval "$(sed -n -e '/^cli() /p' -e '/^set_tier() /p' "$here/scenarios/67-transcode-ladder-downgrade.sh")"
+  set_tier free && [ -e "$STACK_REPO/bin/cli.confirmed" ]
 )
-expect 'ladder downgrade uses the tier model instead of forcing Free into prepaid' ladder_downgrade_uses_tier_model
+expect 'ladder downgrade confirms its plan change and leaves the billing model to the tier' ladder_downgrade_uses_tier_model
 
 original_attachment_uses_runner_tools() (
   local STACK_STATE_DIR="$work/attachment"

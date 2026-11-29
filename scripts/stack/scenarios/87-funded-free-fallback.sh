@@ -5,6 +5,8 @@
 # Free without losing its funding preference. Explicit Free retains credit
 # across later top-ups until the tenant enables PAYG again.
 . "$(dirname "$0")/../lib.sh"
+# shellcheck source=scripts/stack/billing.sh
+. "$STACK_LIB_DIR/billing.sh"
 
 need jq curl python3 psql || finish
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
@@ -105,7 +107,8 @@ cli_json admin billing credit --tenant-id "$tenant" --amount 10.00 \
   --reason 'stack funding after automatic Free fallback' --output json >/dev/null || { fail 'fund after automatic fallback'; finish; }
 eventually 90 'next settled funding restores canonical PAYG' funded_usage_active
 
-cli_json admin billing set-tier --tenant-id "$tenant" --tier free --billing-model postpaid --reason 'stack deliberate Free choice' --output json >/dev/null || { fail 'choose Free explicitly'; finish; }
+reviewed_set_tier cli_json --tenant-id "$tenant" --tier free --billing-model postpaid --reason 'stack deliberate Free choice' >/dev/null || { fail 'choose Free explicitly'; finish; }
+check 'the explicit Free choice is saved' saved_plan_is "$tenant" free/postpaid
 cli_json admin billing credit --tenant-id "$tenant" --amount 1.00 --reason 'stack credit after explicit Free choice' --output json >/dev/null || { fail 'credit explicit Free account'; finish; }
 check 'explicit Free remains active after later funding' free_usage_active
 check 'explicit Free retains wallet credit' [ "$(pg purser "SELECT balance_cents FROM purser.prepaid_balances WHERE tenant_id='$tenant' AND currency='EUR'")" = 1100 ]

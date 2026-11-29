@@ -6,6 +6,8 @@
 # recovery surfaces report no held downgrade for it, then name a held one and
 # preview what holds it.
 . "$(dirname "$0")/../lib.sh"
+# shellcheck source=scripts/stack/billing.sh
+. "$STACK_LIB_DIR/billing.sh"
 
 need jq curl python3 psql openssl || finish
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
@@ -66,14 +68,15 @@ PY
 details=$(gql 'mutation($input:UpdateBillingDetailsInput!){updateBillingDetails(input:$input){email}}' \
   "$(jq -cn --arg e "$email" '{input:{email:$e,name:"Stack Downgrade",address:{street:"1 Stack Street",city:"Amsterdam",postalCode:"1011AA",country:"NL"}}}')" "$jwt")
 check 'tenant completed its billing profile' json_has "$details" '.errors == null and .data.updateBillingDetails.email != null'
-if assigned=$(cli_json admin billing set-tier --tenant-id "$tenant" --tier developer --billing-model postpaid \
-  --reason 'stack downgrade test' --output json); then
+if assigned=$(reviewed_set_tier cli_json --tenant-id "$tenant" --tier developer --billing-model postpaid \
+  --reason 'stack downgrade test'); then
   pass 'operator assigned the developer tier'
 else
   fail 'operator assigned the developer tier'
   finish
 fi
 check 'developer assignment is postpaid' json_has "$assigned" '.tier_name == "developer" and .billing_model == "postpaid"'
+check 'the developer assignment is saved' saved_plan_is "$tenant" developer/postpaid
 # The stack has no Stripe account: a saved customer stands in for completed
 # setup. No provider subscription exists, so no provider price changes.
 pg_fixture purser "UPDATE purser.tenant_subscriptions SET payment_method='stripe', stripe_customer_id='cus_stack_downgrade'

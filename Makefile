@@ -779,6 +779,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	python3 scripts/stack/test_native_source.py
 	python3 scripts/stack/test_update_viewer.py
 	bash scripts/stack/test_node_lifecycle.sh
+	bash scripts/stack/test_billing_helpers.sh
 	bash scripts/stack/test_storage_pressure_fixture.sh
 	$(MAKE) --no-print-directory test-stack-lib
 	bash scripts/stack/test_managed_access_cleanup.sh

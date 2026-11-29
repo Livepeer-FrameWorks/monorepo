@@ -5,6 +5,8 @@
 # CLI while the tenant sees the resulting statements and invoices through
 # GraphQL and the billing document download API.
 . "$(dirname "$0")/../lib.sh"
+# shellcheck source=scripts/stack/billing.sh
+. "$STACK_LIB_DIR/billing.sh"
 
 need jq curl python3 psql || finish
 [ -x "$STACK_REPO/bin/stack-billing-runner" ] || { blocked 'billing driver missing; make build-stack-billing-runner'; finish; }
@@ -27,6 +29,18 @@ cli_json() {
     return 1
   fi
 }
+
+# A scenario that stops early still ends the grant it set.
+granted=0
+end_grant_on_exit() {
+  local result=$?
+  if [ "$granted" = 1 ] && ! end_open_grant cli_json "$tenant" 'stack billing test cleanup'; then
+    fail 'cleanup could not end the billing grant'
+    result=1
+  fi
+  exit "$result"
+}
+trap end_grant_on_exit EXIT
 
 email=$(test_email "billing-$(date +%s)-$RANDOM")
 password="Stack-$(openssl rand -hex 8)"
@@ -88,6 +102,7 @@ balance_before=$(pg purser "SELECT balance_cents FROM purser.prepaid_balances WH
 check 'prepaid credit is exactly EUR 10' [ "$balance_before" = 1000 ]
 period_end=$(pg purser "SELECT billing_period_end AT TIME ZONE 'UTC' FROM purser.tenant_subscriptions WHERE tenant_id='$tenant'")
 
+granted=1
 if grant=$(cli_json admin billing grant set --tenant-id "$tenant" --tier production --base-fee 1000.00 \
   --collection invoice --reason 'stack billing switch test' --output json); then
   pass 'operator granted paid postpaid tier'
@@ -97,6 +112,7 @@ else
 fi
 show=$(cli_json admin billing grant show --tenant-id "$tenant" --output json)
 check 'grant show returned JSON' [ "$?" = 0 ]
+check 'the grant remembers PAYG as its fallback' json_has "$show" '.grant.fallback_tier_name == "payg"'
 check 'grant show retains tier, model, and collection' json_has "$show" \
   '.tier.tier_name == "production" and .tier.billing_model == "postpaid" and .grant.collection == "invoice"'
 statement_count=$(pg purser "SELECT count(*) FROM purser.billing_invoices
@@ -140,14 +156,19 @@ draft_credit=$(pg purser "SELECT COALESCE(SUM(prepaid_credit_applied), 0)::numer
 check 'prepaid balance stays EUR 10 while the postpaid period runs' [ "$balance_postpaid" = 1000 ]
 check 'open postpaid draft holds no prepaid credit' [ "$draft_credit" = 0.00 ]
 
-if back=$(cli_json admin billing set-tier --tenant-id "$tenant" --tier payg --billing-model prepaid \
+# An operator grant is ended with grant revoke, which restores its fallback
+# through the same billing boundary as a plan change.
+if back=$(cli_json admin billing grant revoke --tenant-id "$tenant" \
   --reason 'stack billing switch test return' --output json); then
-  pass 'operator switched back to prepaid'
+  pass 'operator ended the grant'
+  granted=0
 else
-  fail 'operator switched back to prepaid'
+  fail "operator ended the grant: $back"
   finish
 fi
-check 'return assignment reports prepaid tier' json_has "$back" '.tier_name == "payg" and .billing_model == "prepaid"'
+check 'ending the grant reports the prepaid fallback and no grant' json_has "$back" \
+  '.tier.tier_name == "payg" and .tier.billing_model == "prepaid" and .grant == null'
+check 'ending the grant saved the prepaid fallback' saved_plan_is "$tenant" payg/prepaid
 invoice_count=$(pg purser "SELECT count(*) FROM purser.billing_invoices
   WHERE tenant_id='$tenant' AND document_kind='invoice' AND usage_details->>'closes_postpaid_phase'='true'
     AND usage_details->'tier_info'->>'tier_name'='production'")
@@ -211,13 +232,8 @@ download_document() {
 download_document prepaid_statement "$statement"
 download_document invoice "$invoice"
 
-if revoke=$(cli_json admin billing grant revoke --tenant-id "$tenant" --reason 'stack billing test complete' --output json); then
-  pass 'operator revoked billing grant'
-else
-  fail "operator revoke failed: $revoke"
-fi
 show=$(cli_json admin billing grant show --tenant-id "$tenant" --output json)
-check 'grant show retains the tier after revoke' json_has "$show" '.tier.tier_name == "payg" and .grant == null'
+check 'grant show keeps the restored tier' json_has "$show" '.tier.tier_name == "payg" and .grant == null'
 # Meter actual traffic in the returned prepaid phase. The driver makes this
 # fixture due at the last closed five-minute window and calls the production
 # finalizer twice. Issued switch documents and global metering stay intact.

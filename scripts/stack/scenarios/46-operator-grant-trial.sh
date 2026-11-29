@@ -4,6 +4,8 @@
 # A trial expires back to empty PAYG; user suspension is then tested under a
 # fresh admitted grant so billing denial cannot masquerade as user revocation.
 . "$(dirname "$0")/../lib.sh"
+# shellcheck source=scripts/stack/billing.sh
+. "$STACK_LIB_DIR/billing.sh"
 
 # Scenario 37 gives the event-driven session revocation path two seconds from
 # the mutation response; use the same bound for this existing-session check.
@@ -64,6 +66,11 @@ cleanup() {
     }
   fi
   [ -n "$tenant" ] || return 0
+  # The owner logs in again below.
+  release_empty_paid_plan "$tenant" || {
+    fail 'cleanup could not restore the owner verification'
+    failed=1
+  }
   # Media deletion can use the restored user's token on the successful path.
   if [ -n "$id" ] && [ "$tenant_closed" = 0 ]; then
     cli_json admin users activate --email "$email" --reason 'stack cleanup access' >/dev/null || {
@@ -155,10 +162,16 @@ trial_name=$(cli_json admin tenants get "$tenant" | jq -r '.tenant.name // empty
   fail "trial tenant name lookup failed"
   finish_trial
 }
-cli_json admin billing set-tier --tenant-id "$tenant" --tier payg --reason 'stack trial baseline' >/dev/null || {
+# The trial falls back to an empty PAYG plan, whose refusals are under test.
+hold_empty_paid_plan "$tenant" || {
+  fail 'empty PAYG fixture failed'
+  finish_trial
+}
+reviewed_set_tier cli_json --tenant-id "$tenant" --tier payg --reason 'stack trial baseline' >/dev/null || {
   fail 'set-tier failed'
   finish_trial
 }
+check 'the trial baseline is saved as PAYG' saved_plan_is "$tenant" payg/prepaid
 # A pre-call crash leaves a durable receipt without a provider object. Recover
 # that state through the operator API; no provider credentials or money are used.
 recovery_id=$(pg purser "WITH receipt AS (
@@ -262,6 +275,11 @@ done
 check 'empty PAYG refuses a new ingest session' publish_refused "$FOGHORN_A_DB" "$internal" "$EDGE_A_RTMP" "$key"
 cli_json admin billing grant set --tenant-id "$tenant" --tier enterprise --base-fee 0 --waive-usage --until "$(trial_until 15)" --reason 'stack user revocation fixture' >/dev/null || {
   fail 'stack user revocation fixture command failed'
+  finish_trial
+}
+# The grant now holds the plan, and the user logs in again below.
+release_empty_paid_plan "$tenant" || {
+  fail 'owner verification restore failed'
   finish_trial
 }
 credential_admitted() {
