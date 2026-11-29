@@ -198,3 +198,5 @@ releases:
       - quartermaster
       - foghorn
       - helmsman
+  - version: v0.3.17
+    min_cli_version: v0.3.17-rc1
