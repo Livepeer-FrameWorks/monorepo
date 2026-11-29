@@ -196,8 +196,9 @@ rm -f "$work/pids" "$work/polls" "$work/session-queries"
     case "$2" in
     *commodore.streams*) echo "internal-1" ;;
     *foghorn.ingest_sessions*)
+      [ -e "$work/pids" ] || return 0
       if [ "$(wc -l <"$work/pids" | tr -d ' ')" = 1 ]; then
-        kill "$(tail -n 1 "$work/pids")" 2>/dev/null
+        kill "$(tail -n 1 "$work/pids")" 2>/dev/null || true
       else
         echo "generation-2"
       fi
@@ -359,6 +360,71 @@ refusal_rejects_fc_publish_only() { ! refusal_backend_probe 'Invoking FCPublish'
 expect 'FCPublish negotiation alone does not prove the publish command was sent' refusal_rejects_fc_publish_only
 refusal_rejects_publish_response_only() { ! refusal_backend_probe 'NetStream.Publish.Start'; }
 expect 'a publish status response alone does not prove the publish command was sent' refusal_rejects_publish_response_only
+
+# The refused probe was admitted after all: its session stays open a while
+# after its publisher exits, and the next publish must not meet either.
+refusal_leaves_nothing_open() (
+  local mode=$1 n
+  echo 0 >"$work/closing-polls"
+  rm -f "$work/pids"
+  pg() {
+    case "$2" in
+    *"COUNT(*)"*) [ "$mode" = unreadable ] && [ -s "$work/pids" ] && return 1
+      [ -s "$work/pids" ] && echo 1 || echo 0 ;;
+    *"ended_at IS NULL"*)
+      n=$(($(cat "$work/closing-polls") + 1))
+      echo "$n" >"$work/closing-polls"
+      if [ "$n" -lt 3 ]; then echo open-session; fi
+      ;;
+    esac
+  }
+  ! publish_refused "$FOGHORN_A_DB" internal-1 "$EDGE_A_RTMP" key || return 1
+  kill -0 "$(tail -n 1 "$work/pids")" 2>/dev/null && return 1
+  [ "$mode" = unreadable ] || [ "$(cat "$work/closing-polls")" -ge 3 ]
+)
+expect 'an admitted refusal probe is gone, and its session closed, before the check returns' refusal_leaves_nothing_open admitted
+expect 'an unreadable session history also stops the refusal probe' refusal_leaves_nothing_open unreadable
+
+# A session opened just before this publish is not its admission.
+older_session_is_not_the_admission() (
+  rm -f "$work/pids" "$work/polls"
+  pg() {
+    case "$2" in
+    *commodore.streams*) echo internal-1 ;;
+    *foghorn.ingest_sessions*)
+      echo older-session
+      [ ! -s "$work/pids" ] || [ "$(wc -l <"$work/pids" | tr -d ' ')" -lt 2 ] || echo new-session
+      ;;
+    esac
+  }
+  got=$(publish_until_admitted "$EDGE_A_RTMP" sk_test 640x360 15 60 20 2>/dev/null) || return 1
+  [ "$got" = "$(sed -n 2p "$work/pids")" ]
+)
+expect 'a session that was open before the publish is never taken for its admission' older_session_is_not_the_admission
+# An earlier publisher's session can also turn active only after this publish.
+pending_session_is_not_the_admission() (
+  rm -f "$work/pids"
+  pg() {
+    case "$2" in
+    *commodore.streams*) echo internal-1 ;;
+    *"projection_state='active'"*)
+      [ -s "$work/pids" ] || return 0
+      echo pending-session
+      [ "$(wc -l <"$work/pids" | tr -d ' ')" -lt 2 ] || echo new-session
+      ;;
+    *foghorn.ingest_sessions*) echo pending-session ;;
+    esac
+  }
+  got=$(publish_until_admitted "$EDGE_A_RTMP" sk_test 640x360 15 60 20 2>/dev/null) || return 1
+  [ "$got" = "$(sed -n 2p "$work/pids")" ]
+)
+expect 'an earlier session admitted after the publish is never taken for its admission' pending_session_is_not_the_admission
+unreadable_sessions_fail_before_publishing() (
+  rm -f "$work/pids"
+  pg() { case "$2" in *commodore.streams*) echo internal-1 ;; *) return 1 ;; esac; }
+  ! publish_until_admitted "$EDGE_A_RTMP" sk_test 640x360 15 60 5 >/dev/null 2>&1 && [ ! -e "$work/pids" ]
+)
+expect 'unreadable sessions fail before anything is published' unreadable_sessions_fail_before_publishing
 
 operator_calls_refresh_auth() (
   # Read by the scenario function loaded through eval below.

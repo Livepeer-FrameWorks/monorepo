@@ -538,6 +538,11 @@ wait_publisher() { # wait_publisher <pid> [timeout_seconds]
     sleep 1
   done
 }
+# stop_publisher <pid>: stops a publisher and waits until it is gone.
+stop_publisher() {
+  kill "$1" 2>/dev/null
+  wait_publisher "$1" 10 || { kill -KILL "$1" 2>/dev/null; wait_publisher "$1" 10; }
+}
 # internal_name_of_key <stream key>: the internal name of the tenant's stream
 # that the key publishes to.
 internal_name_of_key() {
@@ -561,23 +566,28 @@ admitted_generation() {
 # connected publisher is not proof: Mist holds it while it retries a slow
 # PUSH_REWRITE and may still refuse it. Not for an admission under test.
 publish_until_admitted() {
-  local deadline=$(($(date +%s) + ${6:-120})) db=$FOGHORN_A_DB internal pid since
+  local deadline=$(($(date +%s) + ${6:-120})) db=$FOGHORN_A_DB internal pid since earlier admitted
   [ "$1" = "$EDGE_B_RTMP" ] && db=$FOGHORN_B_DB
   internal=$(internal_name_of_key "$2")
   [ -n "$internal" ] || { echo "publish_until_admitted: no stream for the key" >&2; return 1; }
   while [ "$(date +%s)" -lt "$deadline" ]; do
     since=$(($(date +%s) - 2))
+    # An earlier publisher's session can be within the two-second clock
+    # allowance, or turn active only after this publish. Only a session that
+    # did not exist yet, in any state, is this publish's admission.
+    earlier=$(pg "$db" "SELECT id FROM foghorn.ingest_sessions WHERE tenant_id='$STACK_TENANT_ID'
+        AND stream_internal_name IN ('$internal', 'live+$internal')") || return 1
     pid=$(publish "$1" "$2" "$3" "$4" "$5") || return 1
     # Mist's PUSH_REWRITE retries end well inside this window; a publisher
     # still unadmitted at its end is stopped and restarted.
     for _ in $(seq 30); do
       kill -0 "$pid" 2>/dev/null || break
-      if [ -n "$(admitted_generation "$db" "$internal" "$since")" ]; then echo "$pid"; return 0; fi
+      admitted=$(admitted_generation "$db" "$internal" "$since") &&
+        [ -n "$(grep -vxF -e "$earlier" <<<"$admitted" | grep .)" ] && { echo "$pid"; return 0; }
       sleep 1
     done
     # The next publisher or the caller must never overlap a refused one.
-    kill "$pid" 2>/dev/null
-    wait_publisher "$pid" 10 || { kill -KILL "$pid" 2>/dev/null; wait_publisher "$pid" 10; }
+    stop_publisher "$pid" || return 1
     sleep 3
   done
   return 1
@@ -1023,15 +1033,24 @@ saw_event() {
 # publish_refused checks durable admission history, including sessions which
 # ended before the observation. Publisher exit alone never proves refusal.
 publish_refused() {
-  local db=$1 internal=$2 rtmp=$3 key=$4 before after probe
+  local db=$1 internal=$2 rtmp=$3 key=$4 before after probe open
   before=$(pg "$db" "SELECT COUNT(*) FROM foghorn.ingest_sessions WHERE tenant_id='$STACK_TENANT_ID' AND stream_internal_name IN ('$internal','live+$internal')") || return 1
   probe=$(publish "$rtmp" "$key" 320x240 10 60 "" debug) || return 1
   for _ in $(seq 35); do
     sleep 1
-    after=$(pg "$db" "SELECT COUNT(*) FROM foghorn.ingest_sessions WHERE tenant_id='$STACK_TENANT_ID' AND stream_internal_name IN ('$internal','live+$internal')") || { kill "$probe" 2>/dev/null; return 1; }
-    if [ "$after" != "$before" ]; then kill "$probe" 2>/dev/null; return 1; fi
+    after=$(pg "$db" "SELECT COUNT(*) FROM foghorn.ingest_sessions WHERE tenant_id='$STACK_TENANT_ID' AND stream_internal_name IN ('$internal','live+$internal')") || { stop_publisher "$probe"; return 1; }
+    if [ "$after" != "$before" ]; then
+      # Admitted: the next publish must meet neither this one nor its session.
+      stop_publisher "$probe"
+      for _ in $(seq 60); do
+        open=$(open_generation "$db" "$internal") && [ -z "$open" ] && return 1
+        sleep 1
+      done
+      echo "publish_refused: the admitted probe's session is still open" >&2
+      return 1
+    fi
   done
-  kill "$probe" 2>/dev/null || true
+  stop_publisher "$probe" || return 1
   # createStream succeeded before ffmpeg sends publish: an unreachable edge
   # cannot satisfy this positive control for the refused attempt.
   # Native RTMP and librtmp use different outbound-command debug lines.
