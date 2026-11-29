@@ -40,12 +40,47 @@ negotiated per connection from the first message Foghorn sends on it:
   durable state (a thumbnail or sync attempt left for its recovery reconciler, a
   chapter finalize attempt). A handler whose database write did not commit
   answers `success=false`; Helmsman returns the row to pending and resends it
-  after 10 seconds. A Foghorn that dies without closing the socket never acks,
+  after a backoff. A Foghorn that dies without closing the socket never acks,
   so its rows survive until the next instance acknowledges them.
 - Any other first message means a Foghorn that predates acks: a heartbeat sent
   after the row confirms it, as before.
 - Until Foghorn's first message arrives, no row is confirmed. The decision rests
   on stream order, never on how long Foghorn takes to answer.
+
+The first refusal of a row waits a random 10 to 20 seconds. The range doubles
+with each further refusal, up to 150 to 300 seconds. Only the row's own success
+ends its backoff. A reconnect keeps the delay of a waiting row, and a previously
+refused row that was in flight waits again. Backoff is held in memory, so after a
+restart the send window limits how many old rows go at once. Due rows are sent on
+new durable messages, on acks that free space or release a waiting report, and
+on every 30-second heartbeat.
+
+On a connection with acks, each message class has at most 64 recently sent,
+unanswered rows that were never refused and 64 that were. A failing class
+therefore cannot hold back another class, and retries cannot hold back new rows.
+Acks refill the window. A row stops counting after a minute without an answer,
+but is not resent until the connection ends. Foghorns that confirm by heartbeat
+get every due row, because nothing refills a window between heartbeats.
+
+Reports about one DVR segment wait where Foghorn's result depends on their
+order. A deletion (`was_uploaded=true`) waits for every earlier report. A loss
+waits for an earlier upload, deletion or identical loss, but not for a different
+loss, so a report with media timing can pass one refused for lacking it. An
+upload report never waits.
+
+Repeated reclaim requests do not add a row each. A `DVRSegmentDropped` report is
+merged into the segment's newest stored report only when both state the same fact
+and that row is certain to be handled later: it was never sent, or Foghorn
+refused every send. Deletions are the same fact when their reason matches;
+Foghorn uses no other field of them. Losses must match in reason, path, timing
+and size. A row in flight, requeued by a reconnect or found at startup may
+already have been handled, and Foghorn would answer its resend from memory. The
+new report then gets its own row and id, waits for that row, and takes later
+duplicates. Startup removes older copies from runs of identical drop reports and
+keeps the newest, which Foghorn can only have handled after all of them were
+made. `helmsman_control_delivery_outcomes_total{class="durable",outcome="coalesced"}`
+counts both kinds of merge. Row names always increase, also when the clock steps
+back, so their order is the order they were stored in.
 
 A Helmsman that predates acks sends no delivery id and ignores
 `ControlCapabilities`; Foghorn handles its messages without acknowledging them.

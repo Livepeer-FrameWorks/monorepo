@@ -36,10 +36,6 @@ const (
 	durableContractAck
 )
 
-// durableOutboxNackRetryDelay holds back a row Foghorn could not apply, so
-// the drain run by every new durable message does not resend it at once.
-const durableOutboxNackRetryDelay = 10 * time.Second
-
 // durableDeliveryContract is shared by every streamConn value describing the
 // same connection.
 type durableDeliveryContract struct {
@@ -69,8 +65,8 @@ func (c *durableDeliveryContract) current() int32 {
 	return c.state.Load()
 }
 
-// durableOutboxRetryNotBefore is guarded by durableOutboxMu.
-var durableOutboxRetryNotBefore = make(map[string]time.Time)
+// durableOutboxNow is the outbox clock.
+var durableOutboxNow = time.Now
 
 // durableDeliveryIDForPath names a row by its file name without the .pb
 // suffix: unique per row and unchanged by the pending/in-flight renames, so
@@ -83,23 +79,10 @@ func validDurableDeliveryID(id string) bool {
 	return id != "" && safeOutboxID(id) == id
 }
 
-// durableOutboxRetryDeferredLocked reports whether a row Foghorn refused is
-// still waiting out its retry delay.
-func durableOutboxRetryDeferredLocked(id string, now time.Time) bool {
-	at, ok := durableOutboxRetryNotBefore[id]
-	if !ok {
-		return false
-	}
-	if !now.Before(at) {
-		delete(durableOutboxRetryNotBefore, id)
-		return false
-	}
-	return true
-}
-
 // handleDurableDeliveryAck applies Foghorn's answer for one row. A success
 // removes the row in whatever state it is in: Foghorn has handled it, so a
-// copy already queued for resend on a newer connection is redundant.
+// copy already queued for resend on a newer connection is redundant. An
+// answer can let stored rows go, which are then sent on the active connection.
 func handleDurableDeliveryAck(conn *streamConn, ack *ipcpb.DurableDeliveryAck) {
 	id := ack.GetDeliveryId()
 	if conn == nil || !validDurableDeliveryID(id) {
@@ -108,14 +91,36 @@ func handleDurableDeliveryAck(conn *streamConn, ack *ipcpb.DurableDeliveryAck) {
 		}
 		return
 	}
+	if !applyDurableDeliveryAck(conn, ack) {
+		return
+	}
+	active := getConnection()
+	if active == nil || active.stream == nil {
+		return
+	}
+	if err := drainDurableOutboxForConnection(active); err != nil && pkgLogger != nil {
+		pkgLogger.WithError(err).Warn("Durable control outbox remains pending")
+	}
+}
+
+func applyDurableDeliveryAck(conn *streamConn, ack *ipcpb.DurableDeliveryAck) (drain bool) {
+	id := ack.GetDeliveryId()
 	durableOutboxMu.Lock()
 	defer durableOutboxMu.Unlock()
 	dir := durableOutboxDir()
-	var err error
+	state, err := durableOutboxStateLocked(dir)
+	if err != nil {
+		if pkgLogger != nil {
+			pkgLogger.WithError(err).WithField("delivery_id", id).Warn("Failed to apply durable delivery ack")
+		}
+		return false
+	}
+	released := false
 	if ack.GetSuccess() {
-		err = removeAckedDurableRowLocked(dir, id)
+		_, released = state.releaseID[id]
+		err = removeAckedDurableRowLocked(state, id)
 	} else {
-		err = requeueRefusedDurableRowLocked(dir, id, conn.epoch, ack.GetError())
+		err = requeueRefusedDurableRowLocked(state, id, conn.epoch, ack.GetError())
 	}
 	if syncErr := syncDurableOutboxDir(dir); syncErr != nil {
 		err = errors.Join(err, syncErr)
@@ -124,9 +129,11 @@ func handleDurableDeliveryAck(conn *streamConn, ack *ipcpb.DurableDeliveryAck) {
 	if err != nil && pkgLogger != nil {
 		pkgLogger.WithError(err).WithField("delivery_id", id).Warn("Failed to apply durable delivery ack")
 	}
+	return state.ackNeedsDrain(released && err == nil, durableOutboxNow())
 }
 
-func removeAckedDurableRowLocked(dir, id string) error {
+func removeAckedDurableRowLocked(state *durableOutboxState, id string) error {
+	dir := state.dir
 	inflight, err := filepath.Glob(filepath.Join(dir, id+".pb.sent.*"))
 	if err != nil {
 		return err
@@ -141,14 +148,18 @@ func removeAckedDurableRowLocked(dir, id string) error {
 			errs = append(errs, removeErr)
 		}
 	}
-	delete(durableOutboxRetryNotBefore, id)
 	if removed {
 		ControlDeliveryOutcomes.WithLabelValues("durable", "acked").Inc()
 	}
-	return errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	state.forget(id)
+	return nil
 }
 
-func requeueRefusedDurableRowLocked(dir, id, epoch, reason string) error {
+func requeueRefusedDurableRowLocked(state *durableOutboxState, id, epoch, reason string) error {
+	dir := state.dir
 	ControlDeliveryOutcomes.WithLabelValues("durable", "refused").Inc()
 	if pkgLogger != nil {
 		pkgLogger.WithFields(logging.Fields{"delivery_id": id, "error": reason}).
@@ -172,6 +183,6 @@ func requeueRefusedDurableRowLocked(dir, id, epoch, reason string) error {
 	if err := os.Rename(inflightPath, pendingPath); err != nil {
 		return err
 	}
-	durableOutboxRetryNotBefore[id] = time.Now().Add(durableOutboxNackRetryDelay)
+	state.refused(id, durableOutboxNow())
 	return nil
 }

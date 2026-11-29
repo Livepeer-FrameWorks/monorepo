@@ -1265,59 +1265,36 @@ func drainOutbox(conn *streamConn) {
 }
 
 func enqueueDurableOutbox(msg *ipcpb.ControlMessage) error {
+	_, err := persistDurableControl(msg)
+	return err
+}
+
+// persistDurableControl stores msg, or reports it as coalesced when a stored
+// row already covers it.
+func persistDurableControl(msg *ipcpb.ControlMessage) (coalesced bool, err error) {
 	durableOutboxMu.Lock()
 	defer durableOutboxMu.Unlock()
-	return enqueueDurableOutboxLocked(msg)
+	state, err := durableOutboxStateLocked(durableOutboxDir())
+	if err != nil {
+		return false, err
+	}
+	if state.storedDuplicate(msg) {
+		return true, nil
+	}
+	return false, writeDurableOutboxRowLocked(state, msg)
 }
 
-// uploadedSegmentDropQueuedLocked reports whether the outbox already holds,
-// pending or in flight, the same deletion of an uploaded segment. Foghorn
-// repeats a chapter reclaim until its ledger records the deletion, and every
-// repeat reports the same outcome. A row that cannot be read does not count.
-func uploadedSegmentDropQueuedLocked(dir string, msg *ipcpb.ControlMessage) bool {
-	dropped := msg.GetDvrSegmentDropped()
-	if dropped == nil || !dropped.GetWasUploaded() {
-		return false
-	}
-	pending := filepath.Join(dir, "*-"+safeOutboxID(durableOutboxMessageID(msg))+".pb")
-	for _, pattern := range []string{pending, pending + ".sent.*"} {
-		rows, err := filepath.Glob(pattern)
-		if err != nil {
-			continue
-		}
-		for _, row := range rows {
-			payload, readErr := durableOutboxReadFile(row)
-			if readErr != nil {
-				continue
-			}
-			var queued ipcpb.ControlMessage
-			if proto.Unmarshal(payload, &queued) != nil {
-				continue
-			}
-			// File names omit some characters, so compare the segment itself.
-			if q := queued.GetDvrSegmentDropped(); q.GetWasUploaded() && q.GetDvrHash() == dropped.GetDvrHash() &&
-				q.GetSegmentName() == dropped.GetSegmentName() {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func enqueueDurableOutboxLocked(msg *ipcpb.ControlMessage) error {
-	dir := durableOutboxDir()
+func writeDurableOutboxRowLocked(state *durableOutboxState, msg *ipcpb.ControlMessage) error {
+	dir := state.dir
 	if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
 		return mkdirErr
-	}
-	if uploadedSegmentDropQueuedLocked(dir, msg) {
-		return nil
 	}
 	payload, marshalErr := proto.Marshal(msg)
 	if marshalErr != nil {
 		return marshalErr
 	}
-	name := fmt.Sprintf("%d-%s.pb", time.Now().UnixNano(), safeOutboxID(durableOutboxMessageID(msg)))
-	path := filepath.Join(dir, name)
+	id := fmt.Sprintf("%d-%s", state.nextNano(), safeOutboxID(durableOutboxMessageID(msg)))
+	path := filepath.Join(dir, id+".pb")
 	tmp := path + ".tmp"
 	file, createErr := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if createErr != nil {
@@ -1342,6 +1319,11 @@ func enqueueDurableOutboxLocked(msg *ipcpb.ControlMessage) error {
 	if renameErr := os.Rename(tmp, path); renameErr != nil {
 		return renameErr
 	}
+	state.addReport(id, msg)
+	// Until the directory is synced the row can still be lost, so no
+	// duplicate may rely on it.
+	row := state.row(id)
+	row.uncertain = true
 	dirHandle, openErr := os.Open(dir)
 	if openErr != nil {
 		return openErr
@@ -1354,6 +1336,7 @@ func enqueueDurableOutboxLocked(msg *ipcpb.ControlMessage) error {
 		return err
 	}
 	cleanup = false
+	row.uncertain = false
 	updateDurableOutboxMetricsLocked(dir)
 	return nil
 }
@@ -1395,7 +1378,7 @@ func durableOutboxMessageID(msg *ipcpb.ControlMessage) string {
 	return "message"
 }
 
-func drainDurableOutboxForConnection(conn *streamConn) error {
+func drainDurableOutboxForConnection(conn *streamConn) (err error) {
 	if conn == nil || conn.stream == nil || strings.TrimSpace(conn.epoch) == "" {
 		return errors.New("durable outbox drain requires a connection epoch")
 	}
@@ -1413,6 +1396,10 @@ func drainDurableOutboxForConnection(conn *streamConn) error {
 		return err
 	}
 	sort.Strings(files)
+	state, err := durableOutboxStateLocked(dir)
+	if err != nil {
+		return err
+	}
 	present := make(map[string]struct{}, len(files))
 	for _, path := range files {
 		present[path] = struct{}{}
@@ -1422,10 +1409,30 @@ func drainDurableOutboxForConnection(conn *streamConn) error {
 			delete(durableOutboxReadFailures, path)
 		}
 	}
-	now := time.Now()
+	now := durableOutboxNow()
+	// A Foghorn without acks confirms rows only at heartbeats, so nothing
+	// would refill a window between them.
+	windowed := conn.delivery.current() != durableContractHeartbeat
+	unanswered := state.unanswered(now)
+	clear(state.limited)
+	changed := false
+	defer func() {
+		if changed {
+			err = errors.Join(err, syncDurableOutboxDir(dir))
+			updateDurableOutboxMetricsLocked(dir)
+		}
+	}()
 	for _, path := range files {
 		deliveryID := durableDeliveryIDForPath(path)
-		if durableOutboxRetryDeferredLocked(deliveryID, now) {
+		if row := state.rows[deliveryID]; row != nil && now.Before(row.notBefore) {
+			continue
+		}
+		if state.mustWait(deliveryID) {
+			continue
+		}
+		lane := state.lane(deliveryID)
+		if windowed && unanswered[lane] >= durableOutboxLaneWindow {
+			state.limited[lane] = struct{}{}
 			continue
 		}
 		payload, readErr := durableOutboxReadFile(path)
@@ -1444,6 +1451,8 @@ func drainDurableOutboxForConnection(conn *streamConn) error {
 					return errors.Join(readErr, quarantineErr)
 				}
 				delete(durableOutboxReadFailures, path)
+				state.forget(deliveryID)
+				changed = true
 				continue
 			}
 			if pkgLogger != nil {
@@ -1464,12 +1473,18 @@ func drainDurableOutboxForConnection(conn *streamConn) error {
 				ControlOutboxScanErrors.WithLabelValues("quarantine_rename").Inc()
 				return errors.Join(unmarshalErr, quarantineErr)
 			}
+			state.forget(deliveryID)
+			changed = true
 			continue
 		}
 		if msg.GetSentAt() == nil {
 			msg.SentAt = timestamppb.Now()
 		}
 		msg.DurableDeliveryId = deliveryID
+		// A failed Send or rename leaves open whether Foghorn got the row.
+		row := state.row(deliveryID)
+		wasUncertain := row.uncertain
+		row.uncertain = true
 		if sendErr := conn.stream.Send(&msg); sendErr != nil {
 			if pkgLogger != nil {
 				pkgLogger.WithError(sendErr).WithField("path", path).Warn("Failed to drain durable control outbox")
@@ -1492,10 +1507,12 @@ func drainDurableOutboxForConnection(conn *streamConn) error {
 			}
 			return renameErr
 		}
+		changed = true
+		row.uncertain = wasUncertain
+		state.sent(deliveryID, lane, now)
+		unanswered[lane]++
 	}
-	err = syncDurableOutboxDir(dir)
-	updateDurableOutboxMetricsLocked(dir)
-	return err
+	return nil
 }
 
 func prepareDurableOutboxForReconnect() error {
@@ -1510,6 +1527,11 @@ func prepareDurableOutboxForEpoch(currentEpoch string) error {
 	durableOutboxMu.Lock()
 	defer durableOutboxMu.Unlock()
 	dir := durableOutboxDir()
+	state, err := durableOutboxStateLocked(dir)
+	if err != nil {
+		return err
+	}
+	now := durableOutboxNow()
 	files, err := filepath.Glob(filepath.Join(dir, "*.pb.sent*"))
 	if err != nil {
 		return err
@@ -1531,7 +1553,9 @@ func prepareDurableOutboxForEpoch(currentEpoch string) error {
 		if renameErr := os.Rename(path, pendingPath); renameErr != nil {
 			return renameErr
 		}
+		state.requeued(durableDeliveryIDForPath(pendingPath), now)
 	}
+	state.forgetMissingInflight(currentEpoch)
 	temps, err := filepath.Glob(filepath.Join(dir, "*.pb.tmp"))
 	if err != nil {
 		return err
@@ -1539,6 +1563,13 @@ func prepareDurableOutboxForEpoch(currentEpoch string) error {
 	for _, path := range temps {
 		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			return removeErr
+		}
+	}
+	if currentEpoch == "" {
+		// Every row is pending here, so duplicates left by repeated requests
+		// can be removed before anything is sent.
+		if collapseErr := state.collapseDuplicates(); collapseErr != nil {
+			return collapseErr
 		}
 	}
 	if sweepErr := sweepDurableOutboxQuarantineLocked(dir, time.Now()); sweepErr != nil && pkgLogger != nil {
@@ -1561,6 +1592,10 @@ func confirmDurableOutboxSendsForEpoch(epoch string) error {
 
 func confirmDurableOutboxSendsLocked(epoch string) error {
 	dir := durableOutboxDir()
+	state, err := durableOutboxStateLocked(dir)
+	if err != nil {
+		return err
+	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.pb.sent."+epoch))
 	if err != nil {
 		return err
@@ -1569,6 +1604,7 @@ func confirmDurableOutboxSendsLocked(epoch string) error {
 		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			return removeErr
 		}
+		state.forget(durableDeliveryIDForPath(strings.TrimSuffix(path, ".sent."+epoch)))
 		ControlDeliveryOutcomes.WithLabelValues("durable", "confirmed").Inc()
 	}
 	if sweepErr := sweepDurableOutboxQuarantineLocked(dir, time.Now()); sweepErr != nil && pkgLogger != nil {
@@ -1837,7 +1873,8 @@ func sendControlMessage(msg *ipcpb.ControlMessage) error {
 	case controlDeliveryBounded:
 		return sendOrEnqueue(msg)
 	case controlDeliveryDurable:
-		if err := enqueueDurableOutbox(msg); err != nil {
+		coalesced, err := persistDurableControl(msg)
+		if err != nil {
 			ControlDeliveryOutcomes.WithLabelValues("durable", "persist_failed").Inc()
 			// Preserve the bounded fallback if durable local storage is unavailable.
 			enqueueOutbox(msg)
@@ -1846,10 +1883,18 @@ func sendControlMessage(msg *ipcpb.ControlMessage) error {
 				fallbackQueued: true,
 			}
 		}
-		ControlDeliveryOutcomes.WithLabelValues("durable", "persisted").Inc()
+		outcome := "persisted"
+		if coalesced {
+			outcome = "coalesced"
+		}
+		ControlDeliveryOutcomes.WithLabelValues("durable", outcome).Inc()
 		conn := getConnection()
 		if conn == nil {
 			return &controlDeliveryError{err: errors.New("gRPC control stream not connected (persisted for reconnect)"), persisted: true}
+		}
+		if coalesced {
+			// Nothing new became sendable.
+			return nil
 		}
 		if err := drainDurableOutboxForConnection(conn); err != nil {
 			return &controlDeliveryError{err: fmt.Errorf("send durable control message (persisted for reconnect): %w", err), persisted: true}

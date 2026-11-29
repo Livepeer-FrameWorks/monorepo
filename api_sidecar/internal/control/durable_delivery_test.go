@@ -1,6 +1,7 @@
 package control
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -86,11 +87,9 @@ func TestRefusedDurableDeliveryIsResentAfterRetryDelay(t *testing.T) {
 	resetTestOutbox(t)
 	dir := t.TempDir()
 	appconfigtest.Setenv(t, "FRAMEWORKS_CONTROL_OUTBOX_DIR", dir)
-	t.Cleanup(func() {
-		durableOutboxMu.Lock()
-		clear(durableOutboxRetryNotBefore)
-		durableOutboxMu.Unlock()
-	})
+	now := time.Now()
+	durableOutboxNow = func() time.Time { return now }
+	t.Cleanup(func() { durableOutboxNow = time.Now })
 	conn := ackConn("refused")
 	id := sentDurableRow(t, dir, conn)
 
@@ -107,9 +106,7 @@ func TestRefusedDurableDeliveryIsResentAfterRetryDelay(t *testing.T) {
 		t.Fatal("refused row was resent before its retry delay")
 	}
 
-	durableOutboxMu.Lock()
-	durableOutboxRetryNotBefore[id] = time.Now().Add(-time.Second)
-	durableOutboxMu.Unlock()
+	now = now.Add(durableOutboxRetryBase)
 	if err := drainDurableOutboxForConnection(conn); err != nil {
 		t.Fatal(err)
 	}
@@ -158,9 +155,10 @@ func TestDurableDeliveryAckIgnoresIDsOutsideTheOutbox(t *testing.T) {
 }
 
 // Foghorn repeats a chapter reclaim until the ledger records the deletion.
-// Each repeat reports the same deletion, so it must not add another row while
-// the first report is pending or in flight.
-func TestRepeatedUploadedSegmentDropKeepsOneRow(t *testing.T) {
+// Each repeat reports the same deletion, so it joins a report that is still to
+// be sent. Foghorn may already have handled a report in flight, so the first
+// repeat after it gets its own row, which every further repeat joins.
+func TestRepeatedUploadedSegmentDropKeepsBoundedRows(t *testing.T) {
 	resetControlState(t)
 	resetTestOutbox(t)
 	dir := t.TempDir()
@@ -196,16 +194,27 @@ func TestRepeatedUploadedSegmentDropKeepsOneRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	dropped("inflight-repeat", "17_177.ts", true)
-	wantRows("repeat while in flight", 1)
+	wantRows("repeat while in flight", 2)
+	for i := range 20 {
+		dropped(fmt.Sprintf("further-repeat-%d", i), "17_177.ts", true)
+	}
+	wantRows("further repeats while in flight", 2)
 
 	dropped("other-segment", "18_187.ts", true)
-	wantRows("another segment", 2)
-	// A loss is a different outcome from a deletion after upload.
-	dropped("loss", "17_177.ts", false)
-	wantRows("the same segment reported lost", 3)
+	wantRows("another segment", 3)
 
+	// Every stored report is followed by a drain, which leaves the successor
+	// waiting for the first report's ack.
+	if err := drainDurableOutboxForConnection(conn); err != nil {
+		t.Fatal(err)
+	}
 	stream := conn.stream.(*fakeControlStream)
 	handleDurableDeliveryAck(conn, &ipcpb.DurableDeliveryAck{DeliveryId: stream.sent[0].GetDurableDeliveryId(), Success: true})
+	wantRows("the first report acknowledged, its successor sent", 2)
 	dropped("after-ack", "17_177.ts", true)
-	wantRows("a new report after the first was acknowledged", 3)
+	dropped("after-ack-repeat", "17_177.ts", true)
+	wantRows("repeats while the successor is in flight", 3)
+	// A loss is a different outcome from a deletion after upload.
+	dropped("loss", "17_177.ts", false)
+	wantRows("the same segment reported lost", 4)
 }
