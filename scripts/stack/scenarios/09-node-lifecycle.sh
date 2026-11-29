@@ -5,14 +5,16 @@
 #   1. Helmsman restarts with a processing job in flight: the job finishes or is
 #      re-dispatched within minutes, never after the 30-min lease.
 #   2. Edge auto-update to a newly staged release while a stream is live, from
-#      the previous Mist release: the edge first runs the Mist the stable
-#      channel ships, restarted so that release creates the shared memory
-#      pages, then rolls to its own build. Foghorn's node_components reaches
+#      the previous Mist release: the edge first runs the newest released Mist
+#      older than its own build, restarted so that release creates the shared
+#      memory pages, then rolls to its own build. Foghorn's node_components reaches
 #      the target Helmsman and Mist versions, the update ends idle, the node
 #      returns to normal mode (no leftover update fence), the stream keeps its
 #      publisher, its ingest generation and its media through the Helmsman
-#      restart and Mist reload, and a new publisher and a new viewer work on
-#      the rolled edge.
+#      restart and Mist reload, a viewer that joined before the update keeps
+#      reading every segment and ends as one session with its time and bytes,
+#      and a new publisher and a new viewer work on the rolled edge. On the
+#      stack, a previous release that cannot be staged is a failure.
 # Catches: R3 (in-flight jobs orphaned until lease expiry), N3 (update fence
 # never lifted, node excluded from later updates), WS3b (Mist API wedged after
 # a rolling reload), a Mist build that cannot use the shared pages the
@@ -64,9 +66,10 @@ fi
 log "2. edge auto-update while live, rolling Mist from the previous release"
 # The stack stages each release itself, served from this runner over HTTP and
 # published as cell A's release target in Quartermaster's catalog tables, which
-# Foghorn's release reconciler reads. The previous release is the Mist the
-# stable channel ships, read from the gitops repository the CLI reads by
-# default (STACK_GITOPS_URL); the target is the edge's own image-baked
+# Foghorn's release reconciler reads. The previous release is the newest
+# Mist older than the edge's own build among the platform releases up to the
+# stable channel's (mist_release.py), read from the gitops repository the CLI
+# reads by default (STACK_GITOPS_URL); the target is the edge's own image-baked
 # Helmsman binary and Mist tree, packed as release artifacts under new version
 # labels. A staging run stages its target with STACK_EDGE_UPDATE_CMD and names
 # the versions it rolls out in STACK_EDGE_UPDATE_HELMSMAN_VERSION and
@@ -74,12 +77,13 @@ log "2. edge auto-update while live, rolling Mist from the previous release"
 UPDATE_CLUSTER=${FOGHORN_A_CLUSTER:-demo-media}
 UPDATE_DIR="$STACK_STATE_DIR/edge-release"
 : "${STACK_GITOPS_URL:=https://raw.githubusercontent.com/Livepeer-FrameWorks/gitops/main}"
-UPDATE_SRV="" UPDATE_BASE="" UPDATE_STAGED="" SID="" PUB="" NEW_SID="" NEW_PUB=""
+UPDATE_SRV="" UPDATE_BASE="" UPDATE_STAGED="" SID="" PUB="" NEW_SID="" NEW_PUB="" VIEWER=""
 drop_release_target() {
   pg_fixture quartermaster "DELETE FROM quartermaster.cluster_release_targets WHERE cluster_id='$UPDATE_CLUSTER'" >/dev/null
 }
 update_cleanup() {
   local v
+  [ -n "$VIEWER" ] && kill "$VIEWER" 2>/dev/null
   [ -n "$PUB" ] && kill "$PUB" 2>/dev/null
   [ -n "$NEW_PUB" ] && kill "$NEW_PUB" 2>/dev/null
   [ -n "$SID" ] && delete_stream "$SID"
@@ -137,29 +141,28 @@ stage_release() {
     INSERT INTO quartermaster.cluster_release_targets (cluster_id, channel, target_version, rollout_plan, paused)
       VALUES ('$UPDATE_CLUSTER', 'stable', '$1', '{}', false) RETURNING 1" | grep -q 1
 }
-# stage_previous_mist <version>: stages the stable channel's Mist release
-# artifact as the only component; sets PREV_MIST (its tag) and WANT_MIST.
-# Returns 2 when the channel or the artifact cannot be fetched.
+# image_mist_version: the version of the Mist build the edge rolls to.
+image_mist_version() {
+  stack_exec "$EDGE_SERVICE" /command/s6-setuidgid frameworks /usr/share/frameworks/dist/mistserver/bin/MistController -v 2>&1 |
+    tr -d '\r' | sed -n 's/^Version: \([^,]*\),.*/\1/p' | head -1
+}
+# stage_previous_mist <version>: stages the previous Mist release's artifact as
+# the only component; sets PREV_MIST (its tag) and WANT_MIST. Fails before
+# staging when no release older than the edge's own build can be fetched.
 stage_previous_mist() {
-  local v=$1 arch manifest url sum got
-  arch=$(edge_arch) && serve_release_dir || return 1
-  manifest=$(curl -fsS -m 30 "$STACK_GITOPS_URL/channels/stable.yaml" | sed -n 's/^manifest: *//p')
-  [ -n "$manifest" ] || { echo "    no stable channel manifest at $STACK_GITOPS_URL"; return 2; }
-  read -r PREV_MIST url sum < <(curl -fsS -m 60 "$STACK_GITOPS_URL/$manifest" | awk -v arch="$arch" '
-    /^[^ #]/ { ext = ($0 ~ /^external_dependencies:/) }
-    ext && /^  - name: / { sel = ($3 == "mistserver") }
-    sel && /^    release_tag:/ { t = $2; gsub(/"/, "", t) }
-    sel && /^      - name: / { n = $3 }
-    sel && /^        url:/ { u = $2 }
-    sel && /^        checksum:/ && n == "mistserver-linux-" arch "-" t ".tar.gz" { url = u; sum = $2 }
-    END { print t, url, sum }')
-  [ -n "$PREV_MIST" ] && [ -n "$url" ] && [ -n "$sum" ] ||
-    { echo "    $manifest names no mistserver linux-$arch release artifact"; return 2; }
+  local v=$1 arch build release url sum got
+  arch=$(edge_arch) || return 1
+  build=$(image_mist_version)
+  release=$(python3 "$STACK_LIB_DIR/mist_release.py" previous --gitops "$STACK_GITOPS_URL" \
+    --catalog "$STACK_REPO/cli/internal/releases/catalog.yaml" --arch "$arch" --build "$build") || return 1
+  read -r PREV_MIST url sum <<<"$release"
+  echo "    rolling from Mist $PREV_MIST to the edge's build $build"
+  serve_release_dir || return 1
   # The release tarball carries bin/MistController at its root, the layout
   # Helmsman's Mist updater installs.
-  curl -fsSL -m 900 -o "$UPDATE_DIR/previous-mist.tar.gz" "$url" || { echo "    download $url failed"; return 2; }
+  curl -fsSL -m 900 -o "$UPDATE_DIR/previous-mist.tar.gz" "$url" || { echo "    download $url failed"; return 1; }
   got=sha256:$(sha256sum "$UPDATE_DIR/previous-mist.tar.gz" | cut -d' ' -f1)
-  [ "$got" = "$sum" ] || { echo "    $url is $got, $manifest names $sum"; return 1; }
+  [ "$got" = "$sum" ] || { echo "    $url is $got, its release manifest names $sum"; return 1; }
   WANT_HELMSMAN="" WANT_MIST="$v-$PREV_MIST"
   stage_release "$v" "{\"mist\":$(release_component "$WANT_MIST" "$arch" "$UPDATE_BASE/previous-mist.tar.gz" "$sum")}"
 }
@@ -179,7 +182,12 @@ stage_stack_release() {
 }
 WANT_HELMSMAN="" WANT_MIST="" STAGED=0 PREV_MIST="" FROM_STATE=skipped
 if [ "${STACK_TARGET:-stack}" = stack ]; then
-  need python3 sha256sum && stage_ready=1 || stage_ready=0
+  if need python3 sha256sum; then
+    stage_ready=1
+  else
+    fail "the rolling update from the previous release did not run"
+    stage_ready=0
+  fi
 elif [ -n "${STACK_EDGE_UPDATE_CMD:-}" ] && [ -n "${STACK_EDGE_UPDATE_HELMSMAN_VERSION:-}" ] && [ -n "${STACK_EDGE_UPDATE_MIST_VERSION:-}" ]; then
   stage_ready=1
 else
@@ -200,16 +208,11 @@ components_at_target() {
   { [ -z "$WANT_HELMSMAN" ] || [ "$h" = "$WANT_HELMSMAN" ]; } && [ "$m" = "$WANT_MIST" ] && [ "${phase%% *}" = idle ]
 }
 if [ "$stage_ready" = 1 ] && [ "${STACK_TARGET:-stack}" = stack ]; then
-  stage_previous_mist "stack-$(date +%s)-previous"
-  rc=$?
   FROM_STATE=failed
-  if [ "$rc" = 2 ]; then
-    FROM_STATE=skipped
-    blocked "the stable channel's Mist release is unreachable from stack-runner"
-  elif [ "$rc" != 0 ]; then
-    fail "stage the stable channel's Mist release as the edge release target"
+  if ! stage_previous_mist "stack-$(date +%s)-previous"; then
+    fail "stage an older Mist release than the edge's own build as the edge release target"
   else
-    pass "edge release target staged (mist $WANT_MIST, the stable channel's $PREV_MIST)"
+    pass "edge release target staged (mist $WANT_MIST, released Mist $PREV_MIST)"
     if eventually 900 "node_components reports mist at $PREV_MIST and the update ends idle" components_at_target; then
       mist_pid() { stack_exec "$EDGE_SERVICE" pgrep -o -x MistController | tr -d '\r'; }
       P0=$(mist_pid)
@@ -226,7 +229,7 @@ if [ "$stage_ready" = 1 ] && [ "${STACK_TARGET:-stack}" = stack ]; then
           v=$(stack_exec "$EDGE_SERVICE" /command/s6-setuidgid frameworks "/proc/$p/exe" -v 2>&1 | head -1 | tr -d '\r')
           echo "    MistController $p: $v"
           case "$v" in "Version: $PREV_MIST,"*) ;; *) return 1 ;; esac
-          stack_exec "$EDGE_SERVICE" test -e /dev/shm/MstStat
+          stack_exec "$EDGE_SERVICE" ls /dev/shm | tr -d '\r' | python3 "$STACK_LIB_DIR/mist_release.py" pages "$PREV_MIST"
         }
         eventually 120 "the edge's Mist restarted on $PREV_MIST with its own shared pages" previous_mist_serving && FROM_STATE=ready
       else
@@ -235,6 +238,7 @@ if [ "$stage_ready" = 1 ] && [ "${STACK_TARGET:-stack}" = stack ]; then
     fi
   fi
   drop_release_target
+  [ "$FROM_STATE" = ready ] || fail "the live rolling update did not run: the edge is not serving on an older Mist release"
 elif [ "$stage_ready" = 1 ]; then
   FROM_STATE=skipped
   blocked "the previous-release roll stages Quartermaster fixtures, so it runs on the stack only"
@@ -247,7 +251,8 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
   S=$(create_stream "stack-update-$(date +%s)" false)
   SID=$(echo "$S" | jq -r '.id // empty')
   PB=$(echo "$S" | jq -r '.playbackId // empty')
-  IN=$(internal_name_of "$(echo "$S" | jq -r '.streamId // empty')")
+  STREAM_UUID=$(echo "$S" | jq -r '.streamId // empty')
+  IN=$(internal_name_of "$STREAM_UUID")
   if [ -z "$SID" ]; then
     fail "createStream: $S"
   elif ! PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$(echo "$S" | jq -r '.streamKey')" 640x360 15 900); then
@@ -257,6 +262,21 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
     eventually 90 "stream live before the update" media_at "${FOGHORN_A_URLS%% *}" "$PB"
     G1=$(open_generation "$FOGHORN_A_DB" "$IN" | head -1)
     echo "    generation $G1"
+    VIEWER_LOG="$STACK_STATE_DIR/update-viewer-$(date +%s).jsonl"
+    # One playback session on the edge that updates.
+    viewer_session() {
+      local master
+      master=$(location_at "${FOGHORN_A_URLS%% *}" "$PB")
+      edge_a_location "$master" || { echo "    resolved ${master:-nowhere}, not the updating edge"; return 1; }
+      MEDIA=$(hls_session_url "$master") && [ -n "$MEDIA" ]
+    }
+    if eventually 60 "a viewer opens a playback session on the edge before the update" viewer_session; then
+      python3 "$STACK_LIB_DIR/update_viewer.py" watch "$MEDIA" >"$VIEWER_LOG" &
+      VIEWER=$!
+      viewer_playing() { [ "$(grep -c '"seq"' "$VIEWER_LOG")" -ge 3 ]; }
+      eventually 60 "that viewer plays before the update" viewer_playing
+    fi
+    UPDATE_FROM=$(date +%s)
     if [ "${STACK_TARGET:-stack}" = stack ]; then
       stage_stack_release "stack-$(date +%s)" && STAGED=1
     else
@@ -276,6 +296,7 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
       [ "$m" = normal ]
     }
     eventually 120 "the updated edge is back in normal mode (no leftover update fence)" mode_normal
+    UPDATE_TO=$(date +%s)
     check "the publisher survived the update" kill -0 "$PUB"
     # media_at resolves a new viewer, so this is also a new viewer session on
     # the rolled edge.
@@ -305,10 +326,31 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
     else
       fail "a new publisher is admitted and keeps publishing after a rolling Mist update from $FROM"
     fi
+    if [ -n "$VIEWER" ]; then
+      check "the viewer from before the update is still running" kill -0 "$VIEWER"
+      check "the viewer from before the update read every segment through it" \
+        python3 "$STACK_LIB_DIR/update_viewer.py" continuity "$VIEWER_LOG" --from "$UPDATE_FROM" --to "$UPDATE_TO"
+      kill "$VIEWER" 2>/dev/null
+      wait "$VIEWER" 2>/dev/null
+      VIEWER=""
+      viewer_accounted() {
+        local rows
+        rows=$(ch "SELECT session_id, node_id, duration_seconds, downloaded_bytes, intDiv(source_ended_at_ms, 1000) AS ended
+          FROM periscope.viewer_sessions_final_v
+          WHERE tenant_id = toUUID('$STACK_TENANT_ID') AND stream_id = toUUID('$STREAM_UUID') FORMAT JSONEachRow") || return 1
+        python3 "$STACK_LIB_DIR/update_viewer.py" accounting "$VIEWER_LOG" --node "$EDGE_NODE" \
+          --from "$UPDATE_FROM" --to "$UPDATE_TO" <<<"$rows"
+      }
+      # The session closes once its last report is 15 s old, then crosses the
+      # analytics pipeline.
+      eventually 180 "that viewer ends as one session with its watch time and bytes" viewer_accounted
+    else
+      fail "no viewer from before the update to check"
+    fi
   elif [ -n "$SID" ] && [ -n "$PUB" ]; then
     fail "stage the edge release target"
   fi
 fi
 update_cleanup
-UPDATE_STAGED="" UPDATE_SRV="" SID="" PUB="" NEW_SID="" NEW_PUB=""
+UPDATE_STAGED="" UPDATE_SRV="" SID="" PUB="" NEW_SID="" NEW_PUB="" VIEWER=""
 finish

@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Checks scenario 09's own release selection and shared-page check against
+# served fixtures, so they need no stack.
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/fw-node-lifecycle-test.XXXXXX")
+server=""
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
+scenario="$here/scenarios/09-node-lifecycle.sh"
+failures=0
+expect() { # expect <description> <command...>
+  local what=$1
+  shift
+  if "$@"; then printf 'ok    %s\n' "$what"; else printf 'FAIL  %s\n' "$what"; failures=$((failures + 1)); fi
+}
+
+# ---- a gitops tree: v9.0.1 ships Mist v1.0.0, v9.0.2 and v9.0.3 ship v1.1.0 --
+gitops="$work/gitops"
+mkdir -p "$gitops/channels" "$gitops/releases" "$gitops/dist" "$work/update"
+printf 'platform_version: v9.0.3\nmanifest: releases/v9.0.3.yaml\n' >"$gitops/channels/stable.yaml"
+python3 - "$gitops" "$work/port" <<'PY' >/dev/null 2>&1 &
+import functools, http.server, sys
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+with open(sys.argv[2], "w") as f:
+    f.write(str(server.server_address[1]))
+server.serve_forever()
+PY
+server=$!
+for _ in $(seq 100); do [ -s "$work/port" ] && break; sleep 0.05; done
+base="http://127.0.0.1:$(cat "$work/port")"
+manifest() { # manifest <platform version> <mist tag> <source revision>
+  local file="mistserver-linux-amd64-$2.tar.gz" sum
+  printf 'mist %s' "$2" >"$gitops/dist/$file"
+  sum=$(shasum -a 256 "$gitops/dist/$file" 2>/dev/null || sha256sum "$gitops/dist/$file")
+  cat >"$gitops/releases/$1.yaml" <<YAML
+platform_version: $1
+external_dependencies:
+  - name: mistserver
+    release_tag: "$2"
+    binaries:
+      - name: mistserver-linux-amd64-$2.tar.gz
+        url: $base/dist/$file
+        checksum: sha256:${sum%% *}
+    release_index: {"release_tag":"$2","source_revision":"$3"}
+  - name: go-livepeer
+    release_tag: "v7.7.7"
+YAML
+}
+manifest v9.0.1 v1.0.0 1111111111111111111111111111111111111111
+manifest v9.0.2 v1.1.0 2222222222222222222222222222222222222222
+manifest v9.0.3 v1.1.0 2222222222222222222222222222222222222222
+# v9.0.4 is declared but not released, so it has no manifest.
+mkdir -p "$work/repo/cli/internal/releases"
+printf 'releases:\n  - version: v9.0.1\n  - version: v9.0.2\n  - version: v9.0.3\n  - version: v9.0.4\n' \
+  >"$work/repo/cli/internal/releases/catalog.yaml"
+
+# stage <mist version of the build under test>: runs the scenario's
+# stage_previous_mist; prints the Mist it staged.
+stage() (
+  # Used by the function loaded through eval below.
+  # shellcheck disable=SC2034,SC2329
+  {
+  UPDATE_DIR="$work/update" UPDATE_BASE="http://runner" STACK_GITOPS_URL=${GITOPS_URL:-$base} STACK_LIB_DIR=$here STACK_REPO="$work/repo"
+  image_build=$1
+  edge_arch() { echo amd64; }
+  serve_release_dir() { :; }
+  image_mist_version() { echo "$image_build"; }
+  sha256sum() { if command -v sha256sum >/dev/null; then command sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+  release_component() { printf '"%s"' "$1"; }
+  stage_release() { echo "$PREV_MIST" >"$work/staged"; }
+  }
+  rm -f "$work/staged"
+  eval "$(sed -n '/^stage_previous_mist() {/,/^}$/p' "$scenario")"
+  stage_previous_mist test-previous >"$work/stage.log" 2>&1
+)
+stages() { stage "$1" && [ "$(cat "$work/staged" 2>/dev/null)" = "$2" ]; }
+refuses() { ! stage "$1" && [ ! -e "$work/staged" ]; }
+expect "a build newer than the stable channel's Mist rolls from that Mist" stages v1.2.0 v1.1.0
+expect "a build that is the stable channel's Mist rolls from the release before it" stages v1.1.0 v1.0.0
+expect "a source build of a released commit never rolls from that same commit" stages 2222222222222222222222222222222222222222 v1.0.0
+expect "a source build of another commit rolls from the stable channel's Mist" stages 3333333333333333333333333333333333333333 v1.1.0
+expect "a build with no older released Mist stages nothing and fails" refuses v1.0.0
+expect "an unknown build version stages nothing and fails" refuses ""
+GITOPS_URL="http://127.0.0.1:1" expect "an unreachable release repository stages nothing and fails" refuses v1.2.0
+unreachable_is_a_failure() {
+  GITOPS_URL="http://127.0.0.1:1" stage v1.2.0
+  [ "$?" = 1 ]
+}
+expect "an unreachable release repository is a failure, not a skip" unreachable_is_a_failure
+
+# ---- shared statistics pages ------------------------------------------------
+# pages <previous mist> <shared pages>: the scenario's previous_mist_serving
+# against an edge whose /dev/shm holds the named pages.
+pages() (
+  # Used by the function loaded through eval below; $present is a word list.
+  # shellcheck disable=SC2034,SC2329,SC2086
+  {
+  PREV_MIST=$1 P0=1 EDGE_SERVICE=edge STACK_LIB_DIR=$here
+  present=$2
+  mist_pid() { echo 2; }
+  stack_exec() {
+    local arg
+    shift
+    case "$1" in
+    */s6-setuidgid) echo "Version: $PREV_MIST, release Generic_x86_64" ;;
+    ls) printf '%s\n' $present ;;
+    test)
+      for arg in $present; do [ "/dev/shm/$arg" = "$3" ] && return 0; done
+      return 1
+      ;;
+    esac
+  }
+  }
+  eval "$(sed -n '/^ *previous_mist_serving() {$/,/^ *}$/p' "$scenario")"
+  previous_mist_serving >/dev/null 2>&1
+)
+rejects_pages() { ! pages "$@"; }
+expect "v0.3.40 serves with its single statistics page" pages v0.3.40 "MstStat MstUserlive"
+expect "v0.3.44 serves with a statistics index and segment" pages v0.3.44 "MstStatIdx MstStat.2"
+expect "v0.3.43 is the first release with a statistics index" pages v0.3.43 "MstStatIdx MstStat.2"
+expect "v0.3.44 without its index is not ready" rejects_pages v0.3.44 "MstStat.2"
+expect "v0.3.44 without a segment is not ready" rejects_pages v0.3.44 "MstStatIdx"
+expect "v0.3.44 on the older page is not ready" rejects_pages v0.3.44 "MstStat"
+expect "v0.3.40 with a newer release's pages is not ready" rejects_pages v0.3.40 "MstStat MstStatIdx MstStat.2"
+
+[ "$failures" = 0 ] || { printf '%d failed\n' "$failures"; exit 1; }
