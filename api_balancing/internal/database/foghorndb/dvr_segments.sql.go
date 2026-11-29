@@ -483,45 +483,6 @@ func (q *Queries) LookupDVRSegmentsByName(ctx context.Context, arg LookupDVRSegm
 	return items, nil
 }
 
-const markDVRSegmentDropped = `-- name: MarkDVRSegmentDropped :execrows
-UPDATE foghorn.dvr_segments
-SET status = $1::text, drop_reason = $2::text,
-    deleted_local_at = CASE WHEN $3::boolean THEN NOW() ELSE deleted_local_at END,
-    dropped_at = NOW()
-WHERE foghorn.dvr_segments.artifact_hash = $4 AND segment_name = $5
-  AND status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
-  AND ($3::boolean OR status <> 'uploaded')
-  AND EXISTS (
-      SELECT 1 FROM foghorn.artifacts a
-      WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
-        AND a.artifact_type = 'dvr' AND a.tenant_id = $6
-  )
-`
-
-type MarkDVRSegmentDroppedParams struct {
-	TargetStatus string `db:"target_status" json:"target_status"`
-	DropReason   string `db:"drop_reason" json:"drop_reason"`
-	WasUploaded  bool   `db:"was_uploaded" json:"was_uploaded"`
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	SegmentName  string `db:"segment_name" json:"segment_name"`
-	TenantID     string `db:"tenant_id" json:"tenant_id"`
-}
-
-func (q *Queries) MarkDVRSegmentDropped(ctx context.Context, arg MarkDVRSegmentDroppedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markDVRSegmentDropped,
-		arg.TargetStatus,
-		arg.DropReason,
-		arg.WasUploaded,
-		arg.ArtifactHash,
-		arg.SegmentName,
-		arg.TenantID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const markDVRSegmentUploaded = `-- name: MarkDVRSegmentUploaded :exec
 WITH marked AS (
     UPDATE foghorn.dvr_segments
@@ -568,6 +529,46 @@ func (q *Queries) MarkDVRSegmentUploaded(ctx context.Context, arg MarkDVRSegment
 		arg.TenantID,
 	)
 	return err
+}
+
+const markDVRSegmentsDropped = `-- name: MarkDVRSegmentsDropped :execrows
+UPDATE foghorn.dvr_segments
+SET status = $1::text, drop_reason = $2::text,
+    deleted_local_at = CASE WHEN $3::boolean THEN NOW() ELSE deleted_local_at END,
+    dropped_at = NOW()
+WHERE foghorn.dvr_segments.artifact_hash = $4
+  AND segment_name = ANY($5::text[])
+  AND status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
+  AND ($3::boolean OR status <> 'uploaded')
+  AND EXISTS (
+      SELECT 1 FROM foghorn.artifacts a
+      WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
+        AND a.artifact_type = 'dvr' AND a.tenant_id = $6
+  )
+`
+
+type MarkDVRSegmentsDroppedParams struct {
+	TargetStatus string   `db:"target_status" json:"target_status"`
+	DropReason   string   `db:"drop_reason" json:"drop_reason"`
+	WasUploaded  bool     `db:"was_uploaded" json:"was_uploaded"`
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
+	TenantID     string   `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegmentsDroppedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markDVRSegmentsDropped,
+		arg.TargetStatus,
+		arg.DropReason,
+		arg.WasUploaded,
+		arg.ArtifactHash,
+		pq.Array(arg.SegmentNames),
+		arg.TenantID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const markRemainingDVRSegmentsLost = `-- name: MarkRemainingDVRSegmentsLost :execrows

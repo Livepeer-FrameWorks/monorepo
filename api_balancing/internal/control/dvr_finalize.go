@@ -722,10 +722,15 @@ const (
 // segment or in-memory mutation). found=false keeps its per-operation meaning (idempotent-stop no-op vs
 // strict reject).
 func dvrOwnerTenant(ctx context.Context, dvrHash string) (string, bool, error) {
-	if db == nil {
+	return dvrOwnerTenantOn(ctx, db, dvrHash)
+}
+
+// dvrOwnerTenantOn is dvrOwnerTenant on the caller's pool.
+func dvrOwnerTenantOn(ctx context.Context, conn *sql.DB, dvrHash string) (string, bool, error) {
+	if conn == nil {
 		return "", false, sql.ErrConnDone
 	}
-	tenantID, err := foghorndb.New(db).GetDVROwnerTenant(ctx, dvrHash)
+	tenantID, err := foghorndb.New(conn).GetDVROwnerTenant(ctx, dvrHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -755,10 +760,15 @@ func dvrOwnerTenant(ctx context.Context, dvrHash string) (string, bool, error) {
 //
 // A query error returns (false, err) so the caller fails closed.
 func dvrReportNodeAuthorized(ctx context.Context, dvrHash, tenantID, reportingNode string, mode dvrAuthMode) (bool, error) {
-	if db == nil {
+	return dvrReportNodeAuthorizedOn(ctx, db, dvrHash, tenantID, reportingNode, mode)
+}
+
+// dvrReportNodeAuthorizedOn is dvrReportNodeAuthorized on the caller's pool.
+func dvrReportNodeAuthorizedOn(ctx context.Context, conn *sql.DB, dvrHash, tenantID, reportingNode string, mode dvrAuthMode) (bool, error) {
+	if conn == nil {
 		return false, sql.ErrConnDone
 	}
-	row, err := foghorndb.New(db).GetDVRReportAuthorization(ctx, foghorndb.GetDVRReportAuthorizationParams{ArtifactHash: dvrHash, TenantID: tenantID})
+	row, err := foghorndb.New(conn).GetDVRReportAuthorization(ctx, foghorndb.GetDVRReportAuthorizationParams{ArtifactHash: dvrHash, TenantID: tenantID})
 	if errors.Is(err, sql.ErrNoRows) {
 		// GENUINELY ABSENT row (no DVR at all): the ONLY place strict and idempotent-stop differ — a
 		// duplicate stop against nothing is a safe no-op, a strict op has nothing to authorize and fails
@@ -780,7 +790,7 @@ func dvrReportNodeAuthorized(ctx context.Context, dvrHash, tenantID, reportingNo
 		}
 		// Active recording with no persisted owner: derive it from the single recording-origin
 		// artifact_nodes row and bind it durably. No unique origin ⇒ fail closed.
-		origin, derr := backfillDVRDispatchOwner(ctx, dvrHash, tenantID)
+		origin, derr := backfillDVRDispatchOwner(ctx, conn, dvrHash, tenantID)
 		if derr != nil {
 			return false, derr
 		}
@@ -804,12 +814,9 @@ func dvrReportNodeAuthorized(ctx context.Context, dvrHash, tenantID, reportingNo
 //     CAS) so the caller always authorizes against the winner, never its own candidate.
 //
 // It returns "" (no error) when there is no tenant-owned row or no unique origin.
-func backfillDVRDispatchOwner(ctx context.Context, dvrHash, tenantID string) (string, error) {
-	if db == nil {
-		return "", sql.ErrConnDone
-	}
+func backfillDVRDispatchOwner(ctx context.Context, conn *sql.DB, dvrHash, tenantID string) (string, error) {
 	var owner string
-	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, conn, nil, func(tx *sql.Tx) error {
 		owner = ""
 		qtx := foghorndb.New(tx)
 

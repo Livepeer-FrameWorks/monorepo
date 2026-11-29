@@ -45,7 +45,7 @@ func TestDVRSegmentDropChangesOnlyLiveRows_RealPG(t *testing.T) {
 	}
 	drop := func(name string, offset int64) bool {
 		t.Helper()
-		changed, err := MarkDVRSegmentDropped(t.Context(), tenant, hash, name, "missing_at_startup", false, start+offset, start+offset+6000, 6000, 0)
+		changed, err := recordLostDVRSegment(t.Context(), conn, tenant, hash, name, "missing_at_startup", start+offset, start+offset+6000, 6000, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestDeletedRecordingSegmentRetryKeepsItTerminal_RealPG(t *testing.T) {
 	if _, err := InsertDVRSegment(t.Context(), tenant, hash, "pending.ts", "dvr/pending.ts", start+6000, start+12000, 6000, false); !errors.Is(err, ErrDVRSegmentTerminal) {
 		t.Fatalf("retry of a pending segment of a deleted recording: err = %v, want ErrDVRSegmentTerminal", err)
 	}
-	if changed, err := MarkDVRSegmentDropped(t.Context(), tenant, hash, "pending.ts", "artifact_terminal", false, start+6000, start+12000, 6000, 0); err != nil || !changed {
+	if changed, err := recordLostDVRSegment(t.Context(), conn, tenant, hash, "pending.ts", "artifact_terminal", start+6000, start+12000, 6000, 0); err != nil || !changed {
 		t.Fatalf("drop report after the refusal: changed=%v err=%v", changed, err)
 	}
 	if got := status("pending.ts"); got != "lost_local" {

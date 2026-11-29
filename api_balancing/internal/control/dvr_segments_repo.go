@@ -263,63 +263,67 @@ func DVRSegmentProgress(ctx context.Context, tenantID, artifactHash string) (seg
 	return row.SegmentCount, row.SizeBytes, err
 }
 
-// MarkDVRSegmentDropped transitions a segment row to deleted_local (was
-// uploaded before eviction; chapter finalization can recover from S3)
-// or lost_local (lost before upload; internal chapter loss moves the
-// chapter to state='failed_source_missing'). drop_reason is recorded
-// for ops triage. Idempotent: a second call with the same
-// (was_uploaded) classification is a no-op.
+// markDVRSegmentsDropped transitions one recording's segment rows to
+// deleted_local (uploaded before eviction; chapter finalization can recover
+// from S3) or lost_local (lost before upload) in one statement and returns
+// how many rows changed. drop_reason is recorded for ops triage.
 //
-// The mediaStart/mediaEnd/durationMs/sizeBytes args carry timing from
-// the sidecar's DVRSegmentDropped event. They are only used when the
-// row does not already exist — the terminal-rejection path emits
-// DVRSegmentDropped for a segment that was never registered via
-// RecordDVRSegment, so there is no row to UPDATE. Without those
-// timing fields the finalization queue couldn't locate the lost
-// segment on the chapter timeline. Pass 0 for unknown/uninteresting
-// timing (e.g. mid-stream eviction of a row that already exists).
-// It reports whether the row changed; a drop of an already terminal or
-// uploaded segment changes nothing.
-func MarkDVRSegmentDropped(
+// Only live source states transition. Excluding the terminal states
+// (deleted_local, lost_local, reclaimed) keeps a delayed or duplicate
+// Helmsman report from regressing a fully reclaimed row back to
+// deleted_local, so repeated reports are no-ops. An uploaded segment is
+// never lost: S3 holds it. The query's EXISTS predicate scopes the mutation
+// to the tenant-owned parent DVR.
+func markDVRSegmentsDropped(
 	ctx context.Context,
-	tenantID string,
-	artifactHash, segmentName, reason string,
+	conn *sql.DB,
+	tenantID, artifactHash string,
+	segmentNames []string,
+	reason string,
 	wasUploaded bool,
-	mediaStartMs, mediaEndMs, durationMs int64,
-	sizeBytes int64,
-) (bool, error) {
-	if db == nil {
-		return false, sql.ErrConnDone
+) (int64, error) {
+	if conn == nil {
+		return 0, sql.ErrConnDone
 	}
 	target := "lost_local"
 	if wasUploaded {
 		target = "deleted_local"
 	}
-	// Only transition from live source states. Excluding the terminal
-	// states (deleted_local, lost_local, reclaimed) keeps a delayed or
-	// duplicate Helmsman ack from regressing a fully reclaimed row back
-	// to deleted_local — reclaim is meant to be idempotent. An uploaded
-	// segment is never lost: S3 holds it. The EXISTS predicate scopes the
-	// mutation to the tenant-owned parent DVR.
-	affected, err := foghorndb.New(db).MarkDVRSegmentDropped(ctx, foghorndb.MarkDVRSegmentDroppedParams{
+	affected, err := foghorndb.New(conn).MarkDVRSegmentsDropped(ctx, foghorndb.MarkDVRSegmentsDroppedParams{
 		TargetStatus: target, DropReason: reason, WasUploaded: wasUploaded,
-		ArtifactHash: artifactHash, SegmentName: segmentName, TenantID: tenantID,
+		ArtifactHash: artifactHash, SegmentNames: segmentNames, TenantID: tenantID,
 	})
 	if err != nil {
-		return false, fmt.Errorf("mark dropped: %w", err)
+		return 0, fmt.Errorf("mark dropped: %w", err)
+	}
+	return affected, nil
+}
+
+// recordLostDVRSegment records a segment lost before upload; internal
+// chapter loss moves the chapter to state='failed_source_missing'. It
+// reports whether the ledger changed; a loss of an already terminal or
+// uploaded segment changes nothing.
+//
+// The mediaStart/mediaEnd/durationMs/sizeBytes args carry timing from the
+// sidecar's DVRSegmentDropped event. They are only used when the row does
+// not already exist: the terminal-rejection path reports a segment
+// RecordDVRSegment refused, so there is no row to UPDATE. The inserted row
+// lets the chapter finalization queue locate the missing segment on the
+// chapter timeline and classify the overlapping chapter as
+// failed_source_missing.
+func recordLostDVRSegment(
+	ctx context.Context,
+	conn *sql.DB,
+	tenantID, artifactHash, segmentName, reason string,
+	mediaStartMs, mediaEndMs, durationMs int64,
+	sizeBytes int64,
+) (bool, error) {
+	affected, err := markDVRSegmentsDropped(ctx, conn, tenantID, artifactHash, []string{segmentName}, reason, false)
+	if err != nil {
+		return false, err
 	}
 	if affected > 0 {
 		return true, nil
-	}
-	// No existing row. Only insert a placeholder for the lost_local case —
-	// "deleted_local with no row" is meaningless (the upload would have
-	// created the row), but "lost_local with no row" is the real terminal-
-	// rejection path (RecordDVRSegment refused → no row exists →
-	// DVRSegmentDropped fired). We persist the lost row so the chapter
-	// finalization queue can detect the missing segment and classify the
-	// overlapping chapter as failed_source_missing.
-	if wasUploaded {
-		return false, nil
 	}
 	if mediaStartMs <= 0 || mediaEndMs <= mediaStartMs {
 		// No usable timing — log via caller; without timing we can't place
@@ -331,7 +335,7 @@ func MarkDVRSegmentDropped(
 	// writers (RecordDVRSegment can race here even though the artifact is
 	// terminal — Foghorn's terminal-state guard fires first, but in-flight
 	// writes may still arrive).
-	err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+	err = database.WithRetryablePostgresTx(ctx, conn, nil, func(tx *sql.Tx) error {
 		// Confirm the tenant-owned parent under lock before writing a placeholder segment row, so a
 		// lost_local tombstone is only ever created under the tenant that owns the DVR.
 		qtx := foghorndb.New(tx)

@@ -209,9 +209,9 @@ func processRecordDVRSegment(
 // dvrSegmentReportOwner resolves the tenant owning dvrHash and checks that nodeID is its dispatched
 // recording node. ok=false with a nil error is a final rejection; an error is a lookup that did not
 // complete, so the report must be delivered again.
-func dvrSegmentReportOwner(ctx context.Context, dvrHash, segmentName, nodeID, report string, logger logging.Logger) (tenantID string, ok bool, err error) {
+func dvrSegmentReportOwner(ctx context.Context, conn *sql.DB, dvrHash, segmentName, nodeID, report string, logger logging.Logger) (tenantID string, ok bool, err error) {
 	fields := logging.Fields{"dvr_hash": dvrHash, "segment_name": segmentName, "node_id": nodeID}
-	tenantID, found, ownErr := dvrOwnerTenant(ctx, dvrHash)
+	tenantID, found, ownErr := dvrOwnerTenantOn(ctx, conn, dvrHash)
 	if ownErr != nil || !found {
 		logger.WithError(ownErr).WithFields(fields).Warn("Ignoring DVR segment " + report + ": no tenant-owned DVR row for hash (or lookup failed)")
 		if ownErr != nil {
@@ -219,7 +219,7 @@ func dvrSegmentReportOwner(ctx context.Context, dvrHash, segmentName, nodeID, re
 		}
 		return "", false, nil
 	}
-	authorized, chkErr := dvrReportNodeAuthorized(ctx, dvrHash, tenantID, nodeID, dvrAuthStrict)
+	authorized, chkErr := dvrReportNodeAuthorizedOn(ctx, conn, dvrHash, tenantID, nodeID, dvrAuthStrict)
 	if chkErr != nil || !authorized {
 		logger.WithError(chkErr).WithFields(fields).Warn("Ignoring DVR segment " + report + ": reporting node is not the dispatched recording owner (or lookup failed)")
 		if chkErr != nil {
@@ -230,22 +230,18 @@ func dvrSegmentReportOwner(ctx context.Context, dvrHash, segmentName, nodeID, re
 	return tenantID, true, nil
 }
 
-// An edge sends its whole backlog of segment reports at once after a reconnect
-// or a chapter reclaim. Each lane bounds how many run, so a backlog leaves
-// foreground connections for playback and publishing. Uploads and drops have
-// separate lanes, so a reclaim does not delay the uploads of a live recording.
-// A report's deadline starts once it enters its lane; while it waits, the
-// delivery tracker collapses its resends and Helmsman keeps its row.
-const dvrSegmentReportLaneSize = 3
-
-var (
-	dvrSegmentUploadedLane = make(chan struct{}, dvrSegmentReportLaneSize)
-	dvrSegmentDroppedLane  = make(chan struct{}, dvrSegmentReportLaneSize)
-)
+// An edge sends its whole backlog of uploaded reports at once after a
+// reconnect. The lane bounds how many run, so a backlog leaves foreground
+// connections for playback and publishing. Dropped reports do not use it, so
+// a reclaim does not delay the uploads of a live recording. A report's
+// deadline starts once it enters the lane; while it waits, the delivery
+// tracker collapses its resends and Helmsman keeps its row.
+var dvrSegmentUploadedLane = make(chan struct{}, 3)
 
 // processMarkDVRSegmentUploaded transitions a ledger row to 'uploaded' after
 // the sidecar's S3 PUT confirmed. An error means the ledger was not updated
-// and the report must be delivered again.
+// and the report must be delivered again. Its deadline starts once it enters
+// the lane: time spent waiting never fails the report.
 func processMarkDVRSegmentUploaded(req *ipcpb.MarkDVRSegmentUploaded, nodeID string, logger logging.Logger) error {
 	dvrHash := req.GetDvrHash()
 	segmentName := req.GetSegmentName()
@@ -260,7 +256,7 @@ func processMarkDVRSegmentUploaded(req *ipcpb.MarkDVRSegmentUploaded, nodeID str
 	// dispatched recording owner. The ledger mutation keys on (artifact_hash, segment_name), so both the
 	// owner check and the mutation are scoped to the tenant-owned parent. A non-owner reporting an upload
 	// for another node's recording is rejected with no mutation; a hash with no local DVR row is refused.
-	tenantID, ok, err := dvrSegmentReportOwner(ctx, dvrHash, segmentName, nodeID, "uploaded", logger)
+	tenantID, ok, err := dvrSegmentReportOwner(ctx, db, dvrHash, segmentName, nodeID, "uploaded", logger)
 	if !ok {
 		return err
 	}
@@ -284,69 +280,20 @@ func processMarkDVRSegmentUploaded(req *ipcpb.MarkDVRSegmentUploaded, nodeID str
 // processDVRSegmentDropped records a sidecar-reported eviction. was_uploaded
 // distinguishes safe local cleanup (deleted_local; chapter finalization
 // recovers from S3) from data loss (lost_local; chapters overlapping the
-// row transition to failed_source_missing). An error means the ledger was
-// not updated and the report must be delivered again.
+// row transition to failed_source_missing). It returns once dvrSegmentDrops
+// has applied the report. An error means the ledger was not updated and the
+// report must be delivered again.
 func processDVRSegmentDropped(req *ipcpb.DVRSegmentDropped, nodeID string, logger logging.Logger) error {
-	dvrHash := req.GetDvrHash()
-	segmentName := req.GetSegmentName()
-	if dvrHash == "" || segmentName == "" {
+	if req.GetDvrHash() == "" || req.GetSegmentName() == "" {
 		return nil
 	}
 	reason := req.GetReason()
 	if reason == "" {
 		reason = "unspecified"
 	}
-	dvrSegmentDroppedLane <- struct{}{}
-	defer func() { <-dvrSegmentDroppedLane }()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	// Same tenant-scoped owner gate as the uploaded path: the mutation keys on (artifact_hash,
-	// segment_name), so a non-owner reporting a drop for another node's recording is rejected with no
-	// mutation, and a hash with no local DVR row is refused. Fail closed on the owner-lookup query error.
-	tenantID, ok, err := dvrSegmentReportOwner(ctx, dvrHash, segmentName, nodeID, "dropped", logger)
-	if !ok {
-		return err
-	}
-	changed, err := MarkDVRSegmentDropped(
-		ctx, tenantID, dvrHash, segmentName, reason, req.GetWasUploaded(),
-		req.GetMediaStartMs(), req.GetMediaEndMs(), req.GetDurationMs(),
-		int64(req.GetSizeBytes()),
-	)
-	if err != nil {
-		logger.WithError(err).WithFields(logging.Fields{
-			"dvr_hash":     dvrHash,
-			"segment_name": segmentName,
-			"reason":       reason,
-			"node_id":      nodeID,
-		}).Error("Failed to mark DVR segment dropped")
-		return fmt.Errorf("mark dvr segment dropped: %w", err)
-	}
-	if !changed {
-		// The segment is already uploaded, reclaimed or recorded as dropped;
-		// a repeated report is not a new loss.
-		logger.WithFields(logging.Fields{
-			"dvr_hash":     dvrHash,
-			"segment_name": segmentName,
-			"reason":       reason,
-			"was_uploaded": req.GetWasUploaded(),
-			"node_id":      nodeID,
-		}).Debug("DVR segment drop changed nothing: segment already uploaded or terminal")
-		return nil
-	}
-	if !req.GetWasUploaded() {
-		// lost_local with was_uploaded=false is the data-loss case;
-		// surface at warn so ops sees it. Chapter finalization for any
-		// overlapping chapter will fall through to failed_source_missing
-		// if both local and S3 recovery are exhausted for this segment.
-		logger.WithFields(logging.Fields{
-			"dvr_hash":     dvrHash,
-			"segment_name": segmentName,
-			"reason":       reason,
-			"duration_ms":  req.GetDurationMs(),
-			"node_id":      nodeID,
-		}).Warn("DVR segment lost before S3 upload; chapter finalization may degrade")
-	}
-	return nil
+	return dvrSegmentDrops.submit(dvrSegmentDropKey{
+		dvrHash: req.GetDvrHash(), nodeID: nodeID, reason: reason, uploaded: req.GetWasUploaded(),
+	}, req, logger)
 }
 
 // processEvictableSegmentsRequest answers an authoritative "which segments

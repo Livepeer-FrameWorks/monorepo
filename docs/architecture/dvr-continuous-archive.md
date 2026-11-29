@@ -181,8 +181,8 @@ When the freeze pipeline observes the chapter artifact's `sync_status='synced' A
 
 Two phases; both gated by `MarkChapterReclaimStarted` (5-min freshness) so concurrent workers don't issue duplicate orders:
 
-- **Phase A — Helmsman-side local delete.** Foghorn sends `ReclaimDVRSegment(dvr_hash, segment_names)` to Helmsman, through the HA command relay when the replica that claimed the chapter does not hold the recording node's stream. Helmsman deletes the local TS file (working both with an active DVR job and post-stop via a deterministic `storage/dvr/*/<dvr_hash>/segments` scan) and emits `DVRSegmentDropped(was_uploaded=true)`, which moves the ledger row to `deleted_local`.
-- **Phase B — Foghorn S3 delete.** For each segment now in `deleted_local` or `orphan_unreachable`, Foghorn deletes the temporary S3 segment object and transitions the row to `reclaimed`.
+- **Phase A — Helmsman-side local delete.** Foghorn sends `ReclaimDVRSegment(dvr_hash, segment_names)` to Helmsman, through the HA command relay when the replica that claimed the chapter does not hold the recording node's stream. Helmsman deletes the local TS file (working both with an active DVR job and post-stop via a deterministic `storage/dvr/*/<dvr_hash>/segments` scan) and emits `DVRSegmentDropped(was_uploaded=true)`, which moves the ledger row to `deleted_local`. One pass orders at most 500 segments of a chapter (`chapterReclaimOrderMax`), always the first ones still awaiting deletion, so a pass that runs before the reports land repeats the same segments instead of adding more. Foghorn applies these reports from a bounded queue on the background pool: two workers, one owner check and one `UPDATE` per recording, node and reason for up to 500 segments. A report's deadline starts when a worker takes it, so queueing never makes Helmsman resend it. Reports of segments lost before upload are applied one at a time, because each may insert its own ledger row.
+- **Phase B — Foghorn S3 delete.** For each segment now in `deleted_local` or `orphan_unreachable`, Foghorn deletes the temporary S3 segment object and transitions the row to `reclaimed`. A pass stops when its 30 s per chapter (`chapterReclaimPerArtifact`) is spent and leaves the remaining segments to the next one.
 
 When the recording origin is gone past the abandoned-node grace (`chapterReclaimAbandonNodeGrace`, anchored on `frozen_at`), Foghorn marks non-terminal segments `orphan_unreachable` — a separate authority from `deleted_local` (which only means Helmsman acknowledged the delete via `DVRSegmentDropped`). Phase B accepts both for S3 delete. On node rejoin, startup reconcile sees `orphan_unreachable + present file`, deletes the file, and emits `DVRSegmentDropped` so the row reconciles to `deleted_local` ahead of Phase B.
 
@@ -205,7 +205,7 @@ A DVR artifact may run indefinitely. **All operational paths must be bounded.** 
 | Foghorn ledger queries         | always `WHERE artifact_hash = $1 AND media_start_ms < $end AND media_end_ms > $start`, indexed |
 | Chapter sweeper                | one boundary close per active DVR per tick                                                     |
 | Chapter finalization queue     | durable finalizing CAS; per-tick batch capped at `chapterFinalizationDispatchBatchMax`         |
-| Chapter reclaim sweep          | per-artifact cap (`chapterReclaimPerArtifact`); per-tick batch (`chapterReclaimBatchMax`)      |
+| Chapter reclaim sweep          | per-chapter time and order caps; per-tick batch (`chapterReclaimBatchMax`)                     |
 | Sidecar restart reconciliation | walks local `dvr/` tree, batches names into pages of 500                                       |
 | FinalizeDVR                    | bounded retry of pending/failed_upload via keyset cursor; classification via `COUNT(*) FILTER` |
 | Retention soft-delete          | acts on terminal artifacts only                                                                |

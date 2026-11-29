@@ -29,7 +29,8 @@ WITH overlapping AS (
 )
 SELECT segment_name, COALESCE(s3_key, '')::text AS s3_key
 FROM overlapping
-WHERE all_done = true;
+WHERE all_done = true
+ORDER BY segment_name;
 
 -- name: MarkDVRSegmentReclaimed :exec
 UPDATE foghorn.dvr_segments

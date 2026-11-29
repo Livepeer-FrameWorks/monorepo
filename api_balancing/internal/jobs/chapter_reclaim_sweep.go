@@ -39,6 +39,9 @@ const (
 	chapterReclaimFreshness    = 5 * time.Minute
 	chapterReclaimPerArtifact  = 30 * time.Second
 	chapterReclaimSegmentBatch = 100
+	// chapterReclaimOrderMax caps the local deletes one chapter pass orders.
+	// Each ordered segment becomes a durable report on Helmsman.
+	chapterReclaimOrderMax = 500
 	// How long a chapter must have existed without a live recording
 	// node before the reclaim sweep gives up on getting a Helmsman ack
 	// for Phase A and marks segments orphan_unreachable so Phase B
@@ -74,6 +77,7 @@ type ChapterReclaimSweep struct {
 	wg       sync.WaitGroup
 
 	triggerDtshSync func(nodeID, artifactHash, artifactType, filePath string)
+	sendReclaim     func(nodeID string, req *ipcpb.ReclaimDVRSegment) error
 }
 
 func NewChapterReclaimSweep(cfg ChapterReclaimSweepConfig) *ChapterReclaimSweep {
@@ -89,6 +93,7 @@ func NewChapterReclaimSweep(cfg ChapterReclaimSweepConfig) *ChapterReclaimSweep 
 		isLeader:        cfg.IsLeader,
 		stopCh:          make(chan struct{}),
 		triggerDtshSync: control.TriggerDtshSync,
+		sendReclaim:     control.SendReclaimDVRSegment,
 	}
 }
 
@@ -221,29 +226,8 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 		if listErr != nil {
 			return listErr
 		}
-		for i := 0; i < len(pending); i += chapterReclaimSegmentBatch {
-			end := i + chapterReclaimSegmentBatch
-			if end > len(pending) {
-				end = len(pending)
-			}
-			batch := pending[i:end]
-			names := make([]string, 0, len(batch))
-			for _, seg := range batch {
-				names = append(names, seg.name)
-			}
-			req := &ipcpb.ReclaimDVRSegment{
-				RequestId:    fmt.Sprintf("chapter-reclaim-%s-%d", c.ChapterID, i),
-				DvrHash:      c.ArtifactHash,
-				SegmentNames: names,
-			}
-			if sendErr := control.SendReclaimDVRSegment(parentNode, req); sendErr != nil {
-				s.logger.WithError(sendErr).WithFields(logging.Fields{
-					"dvr_hash":  c.ArtifactHash,
-					"node_id":   parentNode,
-					"batch_len": len(names),
-				}).Warn("Chapter reclaim: Helmsman send failed; will retry on next tick")
-				return nil
-			}
+		if !s.orderLocalDeletes(parentNode, c, pending) {
+			return nil
 		}
 	} else {
 		// Recording node is gone. Wait until the chapter has been
@@ -293,19 +277,61 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 	if err != nil {
 		return err
 	}
-	for _, seg := range acked {
-		if seg.s3Key != "" && s.s3 != nil {
-			if delErr := s.s3.Delete(ctx, seg.s3Key); delErr != nil {
-				s.logger.WithError(delErr).WithField("s3_key", seg.s3Key).Warn("Chapter reclaim: S3 delete failed; will retry")
-				continue
-			}
-		}
-		if upErr := s.markSegmentReclaimed(ctx, c.ArtifactHash, seg.name); upErr != nil {
-			s.logger.WithError(upErr).WithField("segment_name", seg.name).Warn("Chapter reclaim: ledger update failed")
-		}
+	if err := s.deleteRecoveryObjects(ctx, c.ArtifactHash, acked); err != nil {
+		return err
 	}
 
 	return s.markReclaimedIfRangeComplete(ctx, c)
+}
+
+// orderLocalDeletes sends nodeID the local delete orders for the first
+// chapterReclaimOrderMax pending segments and reports whether every order was
+// sent. pending is ordered, so a pass that runs before the reports of the
+// previous one land orders the same segments again instead of adding more.
+func (s *ChapterReclaimSweep) orderLocalDeletes(nodeID string, c control.DVRChapterRow, pending []evictableSegment) bool {
+	pending = pending[:min(len(pending), chapterReclaimOrderMax)]
+	for i := 0; i < len(pending); i += chapterReclaimSegmentBatch {
+		batch := pending[i:min(i+chapterReclaimSegmentBatch, len(pending))]
+		names := make([]string, 0, len(batch))
+		for _, seg := range batch {
+			names = append(names, seg.name)
+		}
+		req := &ipcpb.ReclaimDVRSegment{
+			RequestId:    fmt.Sprintf("chapter-reclaim-%s-%d", c.ChapterID, i),
+			DvrHash:      c.ArtifactHash,
+			SegmentNames: names,
+		}
+		if err := s.sendReclaim(nodeID, req); err != nil {
+			s.logger.WithError(err).WithFields(logging.Fields{
+				"dvr_hash":  c.ArtifactHash,
+				"node_id":   nodeID,
+				"batch_len": len(names),
+			}).Warn("Chapter reclaim: Helmsman send failed; will retry on next tick")
+			return false
+		}
+	}
+	return true
+}
+
+// deleteRecoveryObjects deletes each segment's S3 recovery object and moves
+// its ledger row to 'reclaimed'. It stops when ctx ends: the remaining
+// segments stay listed for the next pass.
+func (s *ChapterReclaimSweep) deleteRecoveryObjects(ctx context.Context, dvrHash string, segments []evictableSegment) error {
+	for _, seg := range segments {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("delete recovery objects: %w", err)
+		}
+		if seg.s3Key != "" && s.s3 != nil {
+			if err := s.s3.Delete(ctx, seg.s3Key); err != nil {
+				s.logger.WithError(err).WithField("s3_key", seg.s3Key).Warn("Chapter reclaim: S3 delete failed; will retry")
+				continue
+			}
+		}
+		if err := s.markSegmentReclaimed(ctx, dvrHash, seg.name); err != nil {
+			s.logger.WithError(err).WithField("segment_name", seg.name).Warn("Chapter reclaim: ledger update failed")
+		}
+	}
+	return nil
 }
 
 type evictableSegment struct {

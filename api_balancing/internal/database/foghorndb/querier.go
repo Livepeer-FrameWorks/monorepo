@@ -708,7 +708,6 @@ type Querier interface {
 	MarkDVRChapterFrozen(ctx context.Context, chapterID string) error
 	MarkDVRChapterReclaimStarted(ctx context.Context, arg MarkDVRChapterReclaimStartedParams) (int64, error)
 	MarkDVRChapterReclaimed(ctx context.Context, chapterID string) error
-	MarkDVRSegmentDropped(ctx context.Context, arg MarkDVRSegmentDroppedParams) (int64, error)
 	MarkDVRSegmentOrphanUnreachable(ctx context.Context, arg MarkDVRSegmentOrphanUnreachableParams) error
 	MarkDVRSegmentReclaimed(ctx context.Context, arg MarkDVRSegmentReclaimedParams) error
 	// The first uploaded segment moves the recording's parent row from pending to
@@ -716,6 +715,7 @@ type Querier interface {
 	// this cell's backend, since segments upload through this cell's S3 client.
 	// Finalization later settles sync_status to 'synced' or 'lost_local'.
 	MarkDVRSegmentUploaded(ctx context.Context, arg MarkDVRSegmentUploadedParams) error
+	MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegmentsDroppedParams) (int64, error)
 	MarkDVRStarting(ctx context.Context, arg MarkDVRStartingParams) (int64, error)
 	MarkDVRStopPending(ctx context.Context, arg MarkDVRStopPendingParams) error
 	MarkExhaustedArtifactFailed(ctx context.Context, arg MarkExhaustedArtifactFailedParams) (int64, error)

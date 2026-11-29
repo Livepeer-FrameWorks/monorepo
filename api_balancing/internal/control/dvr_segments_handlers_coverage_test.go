@@ -11,6 +11,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/lib/pq"
 )
 
 // These tests lock in the DVR per-segment ledger control-stream handlers and
@@ -577,7 +578,7 @@ func TestProcessDVRSegmentDropped_UploadedDeletesLocal(t *testing.T) {
 		WithArgs("dvr-d", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WithArgs("deleted_local", "storage_pressure", true, "dvr-d", "seg-2.ts", "tenant-1").
+		WithArgs("deleted_local", "storage_pressure", true, "dvr-d", pq.Array([]string{"seg-2.ts"}), "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	processDVRSegmentDropped(&ipcpb.DVRSegmentDropped{
@@ -605,7 +606,7 @@ func TestProcessDVRSegmentDropped_LostLocalUpdatesExisting(t *testing.T) {
 		WithArgs("dvr-d2", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WithArgs("lost_local", "evicted_before_upload", false, "dvr-d2", "seg-5.ts", "tenant-1").
+		WithArgs("lost_local", "evicted_before_upload", false, "dvr-d2", pq.Array([]string{"seg-5.ts"}), "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	processDVRSegmentDropped(&ipcpb.DVRSegmentDropped{
@@ -989,7 +990,7 @@ func TestProcessDVRSegmentDropped_TerminalRetainedOwner(t *testing.T) {
 			WithArgs("dvr-reclaim", "tenant-1").
 			WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("completed", "owner-node"))
 		mock.ExpectExec("UPDATE foghorn.dvr_segments").
-			WithArgs("deleted_local", "post_stop_reclaim", true, "dvr-reclaim", "seg-9.ts", "tenant-1").
+			WithArgs("deleted_local", "post_stop_reclaim", true, "dvr-reclaim", pq.Array([]string{"seg-9.ts"}), "tenant-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		processDVRSegmentDropped(&ipcpb.DVRSegmentDropped{

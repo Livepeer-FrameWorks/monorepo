@@ -68,12 +68,13 @@ WHERE foghorn.dvr_segments.artifact_hash = $1 AND status NOT IN ('lost_local', '
         AND a.artifact_type = 'dvr' AND a.tenant_id = $2
   );
 
--- name: MarkDVRSegmentDropped :execrows
+-- name: MarkDVRSegmentsDropped :execrows
 UPDATE foghorn.dvr_segments
 SET status = sqlc.arg(target_status)::text, drop_reason = sqlc.arg(drop_reason)::text,
     deleted_local_at = CASE WHEN sqlc.arg(was_uploaded)::boolean THEN NOW() ELSE deleted_local_at END,
     dropped_at = NOW()
-WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash) AND segment_name = sqlc.arg(segment_name)
+WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
+  AND segment_name = ANY(sqlc.arg(segment_names)::text[])
   AND status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
   AND (sqlc.arg(was_uploaded)::boolean OR status <> 'uploaded')
   AND EXISTS (

@@ -61,15 +61,14 @@ func TestDVRSegmentProgress(t *testing.T) {
 	}
 }
 
-// MarkDVRSegmentDropped on an existing row transitions it to deleted_local (was
-// uploaded) and stamps deleted_local_at; the row-exists path returns once the
-// UPDATE affects a row, without inserting a placeholder.
-func TestMarkDVRSegmentDropped_ExistingUploadedRow(t *testing.T) {
+// markDVRSegmentsDropped transitions every named row that was uploaded to
+// deleted_local in one tenant-scoped statement.
+func TestMarkDVRSegmentsDropped_ExistingUploadedRows(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
-	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = \$1::text,\s+drop_reason = \$2::text.*WHERE foghorn.dvr_segments.artifact_hash = \$4\s+AND segment_name = \$5\s+AND status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)\s+AND \(\$3::boolean OR status <> 'uploaded'\)\s+AND EXISTS`).
-		WithArgs("deleted_local", "evicted", true, "art-1", "seg-1", "tenant-1").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	if changed, err := MarkDVRSegmentDropped(context.Background(), "tenant-1", "art-1", "seg-1", "evicted", true, 0, 0, 0, 0); err != nil || !changed {
+	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = \$1::text,\s+drop_reason = \$2::text.*WHERE foghorn.dvr_segments.artifact_hash = \$4\s+AND segment_name = ANY\(\$5::text\[\]\)\s+AND status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)\s+AND \(\$3::boolean OR status <> 'uploaded'\)\s+AND EXISTS`).
+		WithArgs("deleted_local", "evicted", true, "art-1", pq.Array([]string{"seg-1", "seg-2"}), "tenant-1").
+		WillReturnResult(sqlmock.NewResult(0, 2))
+	if changed, err := markDVRSegmentsDropped(context.Background(), db, "tenant-1", "art-1", []string{"seg-1", "seg-2"}, "evicted", true); err != nil || changed != 2 {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -205,8 +204,8 @@ func TestSegmentRepo_NilDBGuards(t *testing.T) {
 	if _, _, err := DVRSegmentProgress(ctx, "t", "a"); !errors.Is(err, sql.ErrConnDone) {
 		t.Errorf("DVRSegmentProgress nil db = %v", err)
 	}
-	if _, err := MarkDVRSegmentDropped(ctx, "t", "a", "s", "r", false, 0, 0, 0, 0); !errors.Is(err, sql.ErrConnDone) {
-		t.Errorf("MarkDVRSegmentDropped nil db = %v", err)
+	if _, err := recordLostDVRSegment(ctx, nil, "t", "a", "s", "r", 0, 0, 0, 0); !errors.Is(err, sql.ErrConnDone) {
+		t.Errorf("recordLostDVRSegment nil db = %v", err)
 	}
 	if _, err := ListPendingDVRSegments(ctx, "a", time.Hour, 10); !errors.Is(err, sql.ErrConnDone) {
 		t.Errorf("ListPendingDVRSegments nil db = %v", err)
