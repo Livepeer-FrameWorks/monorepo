@@ -149,7 +149,12 @@ it is not billed. Foghorn's Livepeer auth accepts a gateway profile set that lac
 profile only when that profile carries `track_retain`. Helmsman counts a retained original as its
 rung's rendition for completeness and span coverage, the VOD recording push selector excludes
 masked originals (`all,!<masked>`), and clip/DVR/chapter selectors treat retained originals as
-complete renditions.
+complete renditions. The push starts at the first source media, often before an original reports
+its bitrate. While any original lacks geometry or bitrate (`mist.RetentionPending`, Mist's
+`Util::retentionPending`), Mist has not decided retention yet, so the selector records `all` and
+Mist's own masks hide the originals its decision replaces before the recording header is written.
+A source at a rung's size whose bitrate is not known yet would otherwise be excluded while Mist
+retains it and encodes nothing, leaving the VOD without video.
 
 #### Orientation, codecs and sizes
 
@@ -260,8 +265,8 @@ channels at stereo and preserves mono.
 The pinned FFmpeg build includes the MPEG-4 Part 2, MPEG-1/2, AC3, E-AC3 and MP2 decoders,
 and local AV and thumbnails select the source decoder explicitly, including HEVC.
 
-Existing `.dtsh` indexes rebuild lazily when their source is next opened. MP4 cache version 4
-and Matroska version 4 retain the corrected sample timing, cue durations and display metadata;
+Existing `.dtsh` indexes rebuild lazily when their source is next opened. MP4 cache version 5
+and Matroska version 9 retain the corrected sample timing, cue durations and display metadata;
 accepting an older index would retain the old interpretation. MP4 rebuilds read sample tables,
 while a Matroska rebuild reads the whole source object. Previously unopened library files are
 not scanned, and a successfully saved rebuilt index is reused on later requests.
@@ -279,10 +284,9 @@ published Mist once and bundles it into the edge artifacts and release manifest.
 pin or separate platform release is needed. Stack scenarios 78 and 79 are required validation.
 Scenario 79 also pushes a live Matroska source with a clockwise 90-degree projection. It requires
 `source_rotated` routing for the active ingest runtime and upright HLS renditions and decoded
-pixels through every Foghorn replica. The live publisher pushes to the edge's public URL: the
-edge proxy on port 8082 on the stack (Mist's HTTP listener is loopback-only) and the public edge
-HTTPS endpoint for a requested deployed smoke run; `STACK_LIVE_MKV_INGEST_URL` can override that
-endpoint.
+pixels through every Foghorn replica. The live publisher pushes to the edge's public HTTPS URL,
+which the edge's own Caddy serves on the stack as on a deployed target (Mist's HTTP listener is
+loopback-only); `STACK_LIVE_MKV_INGEST_URL` can override that endpoint.
 
 1. `CreateVodUpload` in `api_balancing/internal/grpc/server.go` creates the S3 multipart,
    mints/accepts the `vod` `artifact_hash`, and inserts the artifact row
