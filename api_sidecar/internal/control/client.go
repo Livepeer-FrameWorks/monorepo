@@ -1270,10 +1270,47 @@ func enqueueDurableOutbox(msg *ipcpb.ControlMessage) error {
 	return enqueueDurableOutboxLocked(msg)
 }
 
+// uploadedSegmentDropQueuedLocked reports whether the outbox already holds,
+// pending or in flight, the same deletion of an uploaded segment. Foghorn
+// repeats a chapter reclaim until its ledger records the deletion, and every
+// repeat reports the same outcome. A row that cannot be read does not count.
+func uploadedSegmentDropQueuedLocked(dir string, msg *ipcpb.ControlMessage) bool {
+	dropped := msg.GetDvrSegmentDropped()
+	if dropped == nil || !dropped.GetWasUploaded() {
+		return false
+	}
+	pending := filepath.Join(dir, "*-"+safeOutboxID(durableOutboxMessageID(msg))+".pb")
+	for _, pattern := range []string{pending, pending + ".sent.*"} {
+		rows, err := filepath.Glob(pattern)
+		if err != nil {
+			continue
+		}
+		for _, row := range rows {
+			payload, readErr := durableOutboxReadFile(row)
+			if readErr != nil {
+				continue
+			}
+			var queued ipcpb.ControlMessage
+			if proto.Unmarshal(payload, &queued) != nil {
+				continue
+			}
+			// File names omit some characters, so compare the segment itself.
+			if q := queued.GetDvrSegmentDropped(); q.GetWasUploaded() && q.GetDvrHash() == dropped.GetDvrHash() &&
+				q.GetSegmentName() == dropped.GetSegmentName() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func enqueueDurableOutboxLocked(msg *ipcpb.ControlMessage) error {
 	dir := durableOutboxDir()
 	if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
 		return mkdirErr
+	}
+	if uploadedSegmentDropQueuedLocked(dir, msg) {
+		return nil
 	}
 	payload, marshalErr := proto.Marshal(msg)
 	if marshalErr != nil {

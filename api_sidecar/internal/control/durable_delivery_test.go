@@ -156,3 +156,56 @@ func TestDurableDeliveryAckIgnoresIDsOutsideTheOutbox(t *testing.T) {
 		t.Fatalf("ack with a path-escaping id removed a file outside the outbox: %v", err)
 	}
 }
+
+// Foghorn repeats a chapter reclaim until the ledger records the deletion.
+// Each repeat reports the same deletion, so it must not add another row while
+// the first report is pending or in flight.
+func TestRepeatedUploadedSegmentDropKeepsOneRow(t *testing.T) {
+	resetControlState(t)
+	resetTestOutbox(t)
+	dir := t.TempDir()
+	appconfigtest.Setenv(t, "FRAMEWORKS_CONTROL_OUTBOX_DIR", dir)
+	dropped := func(requestID, segment string, uploaded bool) {
+		t.Helper()
+		if err := enqueueDurableOutbox(&ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_DvrSegmentDropped{
+			DvrSegmentDropped: &ipcpb.DVRSegmentDropped{
+				RequestId: requestID, DvrHash: "dvr", SegmentName: segment, Reason: "chapter_reclaim", WasUploaded: uploaded,
+			},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantRows := func(when string, want int) {
+		t.Helper()
+		rows, err := filepath.Glob(filepath.Join(dir, "*.pb*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != want {
+			t.Fatalf("%s: %d outbox rows, want %d: %v", when, len(rows), want, rows)
+		}
+	}
+
+	dropped("first", "17_177.ts", true)
+	dropped("pending-repeat", "17_177.ts", true)
+	wantRows("repeat while pending", 1)
+
+	conn := ackConn("reclaim")
+	publishConn(conn)
+	if err := drainDurableOutboxForConnection(conn); err != nil {
+		t.Fatal(err)
+	}
+	dropped("inflight-repeat", "17_177.ts", true)
+	wantRows("repeat while in flight", 1)
+
+	dropped("other-segment", "18_187.ts", true)
+	wantRows("another segment", 2)
+	// A loss is a different outcome from a deletion after upload.
+	dropped("loss", "17_177.ts", false)
+	wantRows("the same segment reported lost", 3)
+
+	stream := conn.stream.(*fakeControlStream)
+	handleDurableDeliveryAck(conn, &ipcpb.DurableDeliveryAck{DeliveryId: stream.sent[0].GetDurableDeliveryId(), Success: true})
+	dropped("after-ack", "17_177.ts", true)
+	wantRows("a new report after the first was acknowledged", 3)
+}
