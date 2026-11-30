@@ -255,4 +255,6 @@ func TestPrepaidTopupReversalLedger_RealPG(t *testing.T) {
 			t.Fatalf("partially refunded top-up review holds = %d, want 1", n)
 		}
 	})
+
+	t.Run("Mollie totals", func(t *testing.T) { testMollieReversalTotals(t, db) })
 }

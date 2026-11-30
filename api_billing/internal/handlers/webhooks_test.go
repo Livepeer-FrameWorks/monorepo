@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
@@ -822,31 +821,6 @@ func TestUpdateInvoicePaymentStatusDoesNotFallbackForUnknownConfirmedTransaction
 	}
 	if updated {
 		t.Fatal("unknown provider transaction must not settle a pending invoice payment")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestMollieReversalDeltaUsesCumulativeAmount(t *testing.T) {
-	mockDB, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
-	if err != nil {
-		t.Fatalf("failed to create sqlmock: %v", err)
-	}
-	defer mockDB.Close()
-
-	s := &Service{db: mockDB, logger: logrus.New()}
-
-	mock.ExpectQuery(`SELECT COALESCE\(SUM\(amount_cents\), 0\)`).
-		WithArgs("refund", "mollie-refund:tr_123:%").
-		WillReturnRows(sqlmock.NewRows([]string{"already_applied"}).AddRow(int64(500)))
-
-	delta, err := s.mollieReversalDelta(context.Background(), "refund", "tr_123", 1200)
-	if err != nil {
-		t.Fatalf("mollieReversalDelta: %v", err)
-	}
-	if delta != 700 {
-		t.Fatalf("delta = %d, want 700", delta)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)

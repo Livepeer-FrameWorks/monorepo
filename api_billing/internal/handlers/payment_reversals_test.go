@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/VictorAvelar/mollie-api-go/v4/mollie"
 	"github.com/sirupsen/logrus"
 )
 
@@ -128,6 +130,45 @@ func TestApplyProviderReversal_StripeRefundReopensInvoiceWhenNetDropsBelowAmount
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestApplyProviderReversal_MollieTotalAppliesOnlyTheUnrecordedPart(t *testing.T) {
+	for total, unrecorded := range map[int64]int64{1200: 700, 500: 0, 300: 0} {
+		s, mock, done := newReversalMock(t)
+		defer done()
+
+		// sqlmock enforces this order: the recorded total is read after the
+		// payment row lock, in the same transaction.
+		mock.ExpectBegin()
+		mock.ExpectQuery(`FROM purser\.billing_payments payment[\s\S]*FOR UPDATE OF payment`).
+			WithArgs("tr_123").
+			WillReturnRows(eurPaymentRows("payment-1", "invoice-1", "tenant-1", 2000))
+		mock.ExpectQuery(`SELECT COALESCE\(SUM\(amount_cents\), 0\)::bigint AS amount_cents`).
+			WithArgs("tenant-1", "refund", "payment-1", nil).
+			WillReturnRows(sqlmock.NewRows([]string{"amount_cents"}).AddRow(int64(500)))
+		if unrecorded > 0 {
+			mock.ExpectQuery(`SELECT COALESCE\(SUM\(amount_cents\), 0\)::bigint AS original_cents`).
+				WillReturnRows(sqlmock.NewRows([]string{"original_cents", "eur_cents"}).AddRow(int64(500), int64(500)))
+			mock.ExpectQuery(`INSERT INTO purser\.payment_reversals`).
+				WithArgs(
+					"tenant-1", "payment-1", nil, "invoice-1",
+					"mollie", "refund", "mollie-refund:tr_123:1200", "tr_123",
+					unrecorded, "EUR", "refund",
+					unrecorded, "1", "identity", sqlmock.AnyArg(),
+				).
+				WillReturnError(sql.ErrNoRows)
+		}
+		mock.ExpectCommit()
+
+		if _, err := s.applyMolliePaymentReversalsIfAny(context.Background(), &mollie.Payment{
+			ID: "tr_123", AmountRefunded: &mollie.Amount{Value: fmt.Sprintf("%d.00", total/100), Currency: "EUR"},
+		}); err != nil {
+			t.Fatalf("total %d: %v", total, err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("total %d: unmet expectations: %v", total, err)
+		}
 	}
 }
 

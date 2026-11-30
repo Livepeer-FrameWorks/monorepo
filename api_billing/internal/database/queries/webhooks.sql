@@ -497,11 +497,15 @@ ON CONFLICT (provider, object_type, provider_object_id) DO UPDATE SET
     updated_at = NOW();
 
 -- name: GetMollieAppliedReversalCents :one
+-- Every recorded reversal of one type counts towards Mollie's total for the
+-- payment, including an operator refund, which is recorded under Mollie's
+-- refund ID. The caller holds the payment or top-up row lock.
 SELECT COALESCE(SUM(amount_cents), 0)::bigint AS amount_cents
 FROM purser.payment_reversals
-WHERE provider = 'mollie' AND reversal_type = sqlc.arg(reversal_type)
-  AND provider_reversal_id LIKE sqlc.arg(provider_reversal_prefix)
-  AND status = 'succeeded';
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND provider = 'mollie' AND reversal_type = sqlc.arg(reversal_type)
+  AND status = 'succeeded'
+  AND (payment_id = sqlc.narg(payment_id)::text::uuid OR pending_topup_id = sqlc.narg(pending_topup_id)::text::uuid);
 
 -- name: UpsertMolliePaymentObservation :exec
 INSERT INTO purser.mollie_payment_observations (

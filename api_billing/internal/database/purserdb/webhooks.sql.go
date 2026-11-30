@@ -347,18 +347,29 @@ func (q *Queries) GetInvoicePaymentForReversal(ctx context.Context, providerPaym
 const getMollieAppliedReversalCents = `-- name: GetMollieAppliedReversalCents :one
 SELECT COALESCE(SUM(amount_cents), 0)::bigint AS amount_cents
 FROM purser.payment_reversals
-WHERE provider = 'mollie' AND reversal_type = $1
-  AND provider_reversal_id LIKE $2
+WHERE tenant_id = $1::text::uuid
+  AND provider = 'mollie' AND reversal_type = $2
   AND status = 'succeeded'
+  AND (payment_id = $3::text::uuid OR pending_topup_id = $4::text::uuid)
 `
 
 type GetMollieAppliedReversalCentsParams struct {
-	ReversalType           string `db:"reversal_type" json:"reversal_type"`
-	ProviderReversalPrefix string `db:"provider_reversal_prefix" json:"provider_reversal_prefix"`
+	TenantID       string         `db:"tenant_id" json:"tenant_id"`
+	ReversalType   string         `db:"reversal_type" json:"reversal_type"`
+	PaymentID      sql.NullString `db:"payment_id" json:"payment_id"`
+	PendingTopupID sql.NullString `db:"pending_topup_id" json:"pending_topup_id"`
 }
 
+// Every recorded reversal of one type counts towards Mollie's total for the
+// payment, including an operator refund, which is recorded under Mollie's
+// refund ID. The caller holds the payment or top-up row lock.
 func (q *Queries) GetMollieAppliedReversalCents(ctx context.Context, arg GetMollieAppliedReversalCentsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getMollieAppliedReversalCents, arg.ReversalType, arg.ProviderReversalPrefix)
+	row := q.db.QueryRowContext(ctx, getMollieAppliedReversalCents,
+		arg.TenantID,
+		arg.ReversalType,
+		arg.PaymentID,
+		arg.PendingTopupID,
+	)
 	var amount_cents int64
 	err := row.Scan(&amount_cents)
 	return amount_cents, err

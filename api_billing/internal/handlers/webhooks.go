@@ -2080,15 +2080,18 @@ type providerReversalInput struct {
 	providerChargeID   string
 	providerPaymentID  string // Stripe PaymentIntent id or Mollie payment id
 	amountCents        int64
-	currency           string
-	reason             string
+	// mollieTotal means amountCents is everything Mollie has returned of this
+	// reversalType on the payment. Only the part not recorded yet is applied.
+	mollieTotal bool
+	currency    string
+	reason      string
 }
 
 // applyProviderReversal writes the reversal ledger row, credits the
 // originating billing_payments.reversed_amount_cents, and reopens the
 // invoice if net confirmed payments are now below the invoice amount.
 // Returns (applied, error) — applied=false means we found an existing
-// terminal reversal row (replay).
+// terminal reversal row (replay) or a Mollie total that is fully recorded.
 func (s *Service) applyProviderReversal(parentCtx context.Context, in providerReversalInput) (bool, error) {
 	if in.providerReversalID == "" || in.amountCents <= 0 {
 		return false, fmt.Errorf("invalid provider reversal input")
@@ -2152,6 +2155,24 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 			return fmt.Errorf("reversal currency %s != payment currency %s", in.currency, paymentCurrency)
 		}
 
+		// The payment or top-up row lock keeps the recorded total current until
+		// this transaction ends. reversal is a copy, so every attempt starts from
+		// Mollie's total.
+		reversal := in
+		if in.mollieTotal {
+			recordedCents, recordedErr := queries.GetMollieAppliedReversalCents(ctx, purserdb.GetMollieAppliedReversalCentsParams{
+				TenantID: tenantID, ReversalType: in.reversalType,
+				PaymentID: optionalSQLString(paymentID), PendingTopupID: pendingTopupID,
+			})
+			if recordedErr != nil {
+				return fmt.Errorf("load recorded Mollie %s total of %s: %w", in.reversalType, in.providerPaymentID, recordedErr)
+			}
+			if in.amountCents <= recordedCents {
+				return nil
+			}
+			reversal.amountCents = in.amountCents - recordedCents
+		}
+
 		// The reversal takes the reversed share of the EUR amount the payment
 		// recorded, at the payment's rate, so refunds that together return the
 		// whole payment return exactly the EUR it credited or settled, whatever
@@ -2173,7 +2194,7 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 		if err != nil {
 			return fmt.Errorf("load earlier reversals of %s: %w", in.providerPaymentID, err)
 		}
-		reversalFX, err := paymentFX.Part(in.amountCents, prior.OriginalCents, prior.EurCents)
+		reversalFX, err := paymentFX.Part(reversal.amountCents, prior.OriginalCents, prior.EurCents)
 		if err != nil {
 			return fmt.Errorf("apportion reversal %s: %w", in.providerReversalID, err)
 		}
@@ -2185,7 +2206,7 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 			TenantID: tenantID, PaymentID: optionalSQLString(paymentID), PendingTopupID: pendingTopupID,
 			InvoiceID: optionalSQLString(invoiceID), Provider: in.provider, ReversalType: in.reversalType,
 			ProviderReversalID: in.providerReversalID, ProviderChargeID: optionalSQLString(in.providerChargeID),
-			AmountCents: in.amountCents, Currency: in.currency, Reason: optionalSQLString(in.reason),
+			AmountCents: reversal.amountCents, Currency: in.currency, Reason: optionalSQLString(in.reason),
 			EurAmountCents: reversalFX.EURMinor, FxUnitsPerEur: reversalFX.UnitsText(),
 			FxSource: reversalFX.Source, FxReferenceDate: reversalFX.ReferenceDate,
 		})
@@ -2199,7 +2220,7 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 
 		// Apply money movement based on which side the reversal hits.
 		if paymentID != "" && invoiceID != "" {
-			if err := applyInvoicePaymentReversalTx(ctx, tx, paymentID, invoiceID, in.amountCents, in.currency); err != nil {
+			if err := applyInvoicePaymentReversalTx(ctx, tx, paymentID, invoiceID, reversal.amountCents, in.currency); err != nil {
 				return err
 			}
 			// Operator credit clawback: marketplace cluster lines on this
@@ -2212,7 +2233,7 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 			}
 		}
 		if pendingTopupID.Valid && tenantID != "" {
-			if err := s.applyPrepaidTopupReversalTx(ctx, tx, topup, reversalID, in, reversalFX.EURMinor); err != nil {
+			if err := s.applyPrepaidTopupReversalTx(ctx, tx, topup, reversalID, reversal, reversalFX.EURMinor); err != nil {
 				return err
 			}
 		}
@@ -2491,7 +2512,8 @@ func (s *Service) upsertProviderPaymentObject(ctx context.Context, in providerPa
 }
 
 // applyMolliePaymentReversalsIfAny reconciles Mollie's cumulative refunded /
-// charged-back totals by applying only the not-yet-recorded delta.
+// charged-back totals. applyProviderReversal applies only the part of a total
+// that is not recorded yet.
 func (s *Service) applyMolliePaymentReversalsIfAny(ctx context.Context, payment *mollie.Payment) (bool, error) {
 	if payment == nil {
 		return false, nil
@@ -2502,18 +2524,15 @@ func (s *Service) applyMolliePaymentReversalsIfAny(ctx context.Context, payment 
 		if err != nil {
 			return applied, err
 		}
-		delta, err := s.mollieReversalDelta(ctx, "refund", payment.ID, cents)
-		if err != nil {
-			return applied, err
-		}
-		if delta > 0 {
+		if cents > 0 {
 			didApply, applyErr := s.applyProviderReversal(ctx, providerReversalInput{
 				provider:           "mollie",
 				reversalType:       "refund",
 				providerReversalID: fmt.Sprintf("mollie-refund:%s:%d", payment.ID, cents),
 				providerChargeID:   payment.ID,
 				providerPaymentID:  payment.ID,
-				amountCents:        delta,
+				amountCents:        cents,
+				mollieTotal:        true,
 				currency:           strings.ToUpper(payment.AmountRefunded.Currency),
 				reason:             "refund",
 			})
@@ -2530,18 +2549,15 @@ func (s *Service) applyMolliePaymentReversalsIfAny(ctx context.Context, payment 
 		if err != nil {
 			return applied, err
 		}
-		delta, err := s.mollieReversalDelta(ctx, "chargeback", payment.ID, cents)
-		if err != nil {
-			return applied, err
-		}
-		if delta > 0 {
+		if cents > 0 {
 			didApply, applyErr := s.applyProviderReversal(ctx, providerReversalInput{
 				provider:           "mollie",
 				reversalType:       "chargeback",
 				providerReversalID: fmt.Sprintf("mollie-chargeback:%s:%d", payment.ID, cents),
 				providerChargeID:   payment.ID,
 				providerPaymentID:  payment.ID,
-				amountCents:        delta,
+				amountCents:        cents,
+				mollieTotal:        true,
 				currency:           strings.ToUpper(payment.AmountChargedBack.Currency),
 				reason:             "chargeback",
 			})
@@ -2554,20 +2570,6 @@ func (s *Service) applyMolliePaymentReversalsIfAny(ctx context.Context, payment 
 		}
 	}
 	return applied, nil
-}
-
-func (s *Service) mollieReversalDelta(ctx context.Context, reversalType, paymentID string, cumulativeCents int64) (int64, error) {
-	prefix := fmt.Sprintf("mollie-%s:%s:", reversalType, paymentID)
-	alreadyApplied, err := purserdb.New(s.db).GetMollieAppliedReversalCents(ctx, purserdb.GetMollieAppliedReversalCentsParams{
-		ReversalType: reversalType, ProviderReversalPrefix: prefix + "%",
-	})
-	if err != nil {
-		return 0, fmt.Errorf("lookup Mollie reversal delta: %w", err)
-	}
-	if cumulativeCents <= alreadyApplied {
-		return 0, nil
-	}
-	return cumulativeCents - alreadyApplied, nil
 }
 
 func (s *Service) upsertMolliePaymentObservation(ctx context.Context, tenantID string, payment *mollie.Payment, rawBody []byte) error {

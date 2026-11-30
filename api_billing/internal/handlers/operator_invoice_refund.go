@@ -169,7 +169,9 @@ func (s *Service) processOperatorInvoiceRefund(ctx context.Context, tenant, requ
 		return err
 	}
 	if receipt.Status == "succeeded" {
-		if _, err = s.applyProviderReversal(ctx, providerReversalInput{provider: row.Provider, reversalType: "refund", providerReversalID: receipt.ID, providerChargeID: receipt.ChargeID, providerPaymentID: row.ProviderPaymentID, amountCents: receipt.AmountMinor, currency: receipt.Currency, reason: row.Reason}); err != nil {
+		// This full refund is the payment's only one, so its amount is also
+		// Mollie's refund total, which a webhook may have recorded already.
+		if _, err = s.applyProviderReversal(ctx, providerReversalInput{provider: row.Provider, reversalType: "refund", providerReversalID: receipt.ID, providerChargeID: receipt.ChargeID, providerPaymentID: row.ProviderPaymentID, amountCents: receipt.AmountMinor, mollieTotal: row.Provider == "mollie", currency: receipt.Currency, reason: row.Reason}); err != nil {
 			return err
 		}
 	}

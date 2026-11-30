@@ -416,6 +416,9 @@ type Querier interface {
 	GetMediaAuthorityRefreshOutboxStats(ctx context.Context) (GetMediaAuthorityRefreshOutboxStatsRow, error)
 	GetMediaRecoverySnapshot(ctx context.Context, tenantID string) (GetMediaRecoverySnapshotRow, error)
 	GetMeterUnitForAdjustment(ctx context.Context, meter string) (string, error)
+	// Every recorded reversal of one type counts towards Mollie's total for the
+	// payment, including an operator refund, which is recorded under Mollie's
+	// refund ID. The caller holds the payment or top-up row lock.
 	GetMollieAppliedReversalCents(ctx context.Context, arg GetMollieAppliedReversalCentsParams) (int64, error)
 	GetMollieBalanceCursor(ctx context.Context, balanceID string) (GetMollieBalanceCursorRow, error)
 	GetMollieCustomerID(ctx context.Context, tenantID string) (string, error)
