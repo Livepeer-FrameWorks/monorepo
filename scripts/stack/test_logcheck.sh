@@ -187,6 +187,20 @@ expect "another service going down does not excuse a local-AV fallback" \
 expect "a local-AV fallback with Quartermaster unreachable is left to the discovery outage checks" \
   passes "0 foghorn ${no_gateway//\"discovery_unreachable\":false/\"discovery_unreachable\":true}"
 
+# Scenario 92's blocked sources make their own streams' HLS input log refusals.
+boundary_start="INFO|MistInHLS|12|input_hls.cpp:1361|pull+bound1|Downloading main playlist file from 'http://10.231.1.9:4000/stack-pull-boundary/blocked/key/index.m3u8'"
+boundary_fail="FAIL|MistInHLS|12|input_hls.cpp:306|pull+bound1|Could not retrieve decryption key from 'http://127.0.0.1:4001/key/key.bin'"
+expect "a blocked boundary source's refusal passes" passes "0 edge $boundary_start
+0 edge $boundary_fail"
+expect "the same failure of another stream still fails" fails "0 edge $boundary_start
+0 edge ${boundary_fail//bound1/other1}"
+expect "the same failure of an allowed boundary source still fails" fails "0 edge ${boundary_start//blocked/allowed}
+0 edge $boundary_fail"
+expect "a blocked boundary source's output failure still fails" fails "0 edge $boundary_start
+0 edge ${boundary_fail//MistInHLS/MistOutHLS}"
+expect "a blocked boundary source's crash still fails" fails "0 edge $boundary_start
+0 edge ERROR|MistInHLS|12|util.cpp:1|pull+bound1|core dumped"
+
 # A clip scenario fails on a refused freeze of the node's own fresh clip, from
 # either side of the control stream.
 run_scenario_logcheck() { # run_scenario_logcheck <fixture lines> <scenario>

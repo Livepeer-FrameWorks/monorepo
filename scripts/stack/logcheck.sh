@@ -98,8 +98,10 @@ stream_names_logged_by() { # stream_names_logged_by <service regex> <fixed text>
 drop_designed_refusals() { # stdin: log lines; drops each allowlisted refusal of the streams named below
   ENDED_SESSION_STREAMS="$ended_session_streams" NO_ORCHESTRATOR_STREAMS="$no_orchestrator_streams" \
     ROUTED_ROTATION_STREAMS="$routed_rotation_streams" REPLACED_CODEC_STREAMS="$replaced_codec_streams" \
-    REPLACED_REFUSED_STREAMS="$replaced_refused_streams" GATEWAY_HEALTH_CHANGED="$gateway_health_changed" awk '
+    REPLACED_REFUSED_STREAMS="$replaced_refused_streams" GATEWAY_HEALTH_CHANGED="$gateway_health_changed" \
+    BOUNDARY_STREAMS="$boundary_streams" awk '
     BEGIN {
+      nboundary = split(ENVIRON["BOUNDARY_STREAMS"], sboundary, "\n")
       n403 = split(ENVIRON["ENDED_SESSION_STREAMS"], s403, "\n")
       n503 = split(ENVIRON["NO_ORCHESTRATOR_STREAMS"], s503, "\n")
       nrot = split(ENVIRON["ROUTED_ROTATION_STREAMS"], srot, "\n")
@@ -126,6 +128,7 @@ drop_designed_refusals() { # stdin: log lines; drops each allowlisted refusal of
        /FAIL[|]MistProcLivepeer[|].*Logging unclean exit reason:/) { next }
     /Livepeer rejected segment [0-9]+ [(]422[)]; stopping so the local fallback transcodes the whole source/ &&
       names($0, srefused, nrefused) && /Process `Livepeer` [(]PID [0-9]+[)] exited with unrecoverable error [(]code 2:/ { next }
+    /FAIL[|]MistInHLS[|]/ && names($0, sboundary, nboundary) { next }
     { print }'
 }
 
@@ -184,6 +187,12 @@ replaced_codec_streams="$(
 replaced_refused_streams="$(stream_names_logged_by '^edge' 'Livepeer rejected segment' \
   '"stream":"[A-Za-z0-9_+.-]+"' \
   'PROCESS_REPLACE: replacing failed Livepeer transcode with local MistProcAV renditions' | cut -d'"' -f4)"
+
+# Scenario 92's blocked sources have this path, which only its fixture serves. Their HLS input
+# must refuse what they lead to, and logs each refusal and its result as FAIL. Any other failure
+# of these streams, and the same failure of another stream, is still a defect.
+boundary_streams="$(stream_names_logged_by '^edge' '/stack-pull-boundary/blocked/' \
+  '\|pull\+[A-Za-z0-9_-]+\|' 'Downloading main playlist file from' | tr -d '|')"
 
 # A local-AV fallback with no authorizing gateway is expected only while a gateway
 # was down: Quartermaster saw one turn unhealthy or recover in the window.
