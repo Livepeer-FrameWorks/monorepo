@@ -74,8 +74,10 @@ func TestHelmsmanReportsTheRunningVersionUntilItRestarts(t *testing.T) {
 			t.Fatalf("reported version = %q, want the recorded %q", got, version)
 		}
 	}
-	// A second update before the restart does not change what is running.
-	for _, version := range []string{"v9.9.8", "v9.9.9"} {
+	// More updates before the restart do not change what is running. Foghorn also
+	// sends an update again that is installed but does not run yet: that still has
+	// to restart Helmsman.
+	for _, version := range []string{"v9.9.8", "v9.9.9", "v9.9.9"} {
 		result := updater.Apply(t.Context(), &ipcpb.DesiredComponent{
 			Component:   "helmsman",
 			Version:     version,

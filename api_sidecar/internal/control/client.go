@@ -1146,9 +1146,7 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 		SentAt:    timestamppb.Now(),
 		Payload:   &ipcpb.ControlMessage_UpdateApplyResult{UpdateApplyResult: result},
 	}
-	if sendDesiredStateResult(msg, restartSelf, logger, send) {
-		scheduleSelfRestart(logger)
-	}
+	deliverDesiredStateResult(msg, restartSelf, logger, send)
 }
 
 func sendDesiredStateResult(msg *ipcpb.ControlMessage, restartSelf bool, logger logging.Logger, send func(*ipcpb.ControlMessage) error) bool {
@@ -1227,9 +1225,17 @@ func waitForReconnection(timeout time.Duration) ipcpb.HelmsmanControl_ConnectCli
 
 // enqueueOutbox is the bounded, in-memory retry tier for non-terminal control messages.
 func enqueueOutbox(msg *ipcpb.ControlMessage) {
+	if evicted := appendOutbox(msg); evicted != nil {
+		restartAfterResult(evicted)
+	}
+}
+
+// appendOutbox returns the message that it dropped to make room, if any.
+func appendOutbox(msg *ipcpb.ControlMessage) (evicted *ipcpb.ControlMessage) {
 	outboxMu.Lock()
 	defer outboxMu.Unlock()
 	if len(outbox) >= maxOutbox {
+		evicted = outbox[0]
 		ControlDeliveryOutcomes.WithLabelValues("bounded", "evicted").Inc()
 		if pkgLogger != nil {
 			pkgLogger.WithField("outbox_size", maxOutbox).Warn("Outbox full, dropping oldest message")
@@ -1237,6 +1243,7 @@ func enqueueOutbox(msg *ipcpb.ControlMessage) {
 		outbox = outbox[1:]
 	}
 	outbox = append(outbox, msg)
+	return evicted
 }
 
 // drainOutbox sends epoch-fenced durable terminal rows first, then the bounded
@@ -1262,7 +1269,9 @@ func drainOutbox(conn *streamConn) {
 		if err := conn.stream.Send(msg); err != nil {
 			// Re-enqueue if send fails again
 			enqueueOutbox(msg)
+			continue
 		}
+		restartAfterResult(msg)
 	}
 }
 
