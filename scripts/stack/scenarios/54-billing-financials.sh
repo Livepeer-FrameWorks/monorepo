@@ -170,6 +170,76 @@ paid_stripe_upgrade() {
  deployed_stripe TestStackDeployedStripePaidUpgradeOriginalTax
 }
 check 'deployed paid Stripe upgrade credits original zero VAT and charges new 21 percent fee' paid_stripe_upgrade
+buy_usd_supporter() {
+ fresh_invoice_tenant "$1" || return 1
+ json_has "$(profile consumer US)" '.errors == null' || return 1
+ deployed_stripe TestStackDeployedUSDPlanPurchase || return 1
+ usd_invoice=$(pg purser "SELECT id FROM purser.billing_invoices WHERE tenant_id='$tenant' AND base_fee_period_start IS NOT NULL AND status='paid'")
+ refund_reference=$(python3 -c 'import uuid; print(uuid.uuid4())')
+ [ -n "$usd_invoice" ]
+}
+refund_usd_invoice() {
+ operator_cli admin billing refund-invoice --tenant-id "$tenant" --invoice-id "$usd_invoice" \
+  --reference-id "$refund_reference" --reason 'stack returns the paid month' --output json "$@"
+}
+usd_refund_succeeded() {
+ json_has "$(operator_cli admin billing refund-invoice --inspect --tenant-id "$tenant" --reference-id "$refund_reference" --output json)" '.status == "succeeded"'
+}
+usd_refund_settled_once() {
+ local result calls
+ result=$(pg purser "SELECT (SELECT status FROM purser.billing_invoices WHERE tenant_id='$tenant' AND id='$usd_invoice')
+  || '/' || (SELECT count(*) FROM purser.credit_notes WHERE tenant_id='$tenant' AND source_document_id='$usd_invoice')
+  || '/' || COALESCE((SELECT sum(balance_cents) FROM purser.prepaid_balances WHERE tenant_id='$tenant'), 0)")
+ calls=$(curl -fsS -m 10 http://billing-provider:18778/__test/requests |
+  jq --arg key "operator-invoice-refund:$refund_reference" '[.[] | select(.method == "POST" and .path == "/v1/refunds" and .idempotency_key == $key)] | length') || return 1
+ [ "$result" = refunded/1/0 ] && [ "$calls" = 1 ] ||
+  { echo "    invoice/credit notes/wallet: $result, Stripe refund calls: $calls; want refunded/1/0 and 1"; return 1; }
+}
+usd_refund_after_payg() {
+ local before after confirmed
+ buy_usd_supporter usd-refund || return 1
+ before=$(refund_usd_invoice) || return 1
+ json_has "$before" '.status == "preview" and .currency == "USD" and (.fingerprint | length) == 64' || return 1
+ # The tenant has no credit, so the fixture keeps it on PAYG for the check.
+ hold_empty_paid_plan "$tenant" || return 1
+ reviewed_set_tier operator_cli --tenant-id "$tenant" --tier payg --reason 'stack moves the plan before its refund' >/dev/null || return 1
+ saved_plan_is "$tenant" payg/prepaid || return 1
+ if refund_usd_invoice --confirm "$(jq -r .fingerprint <<<"$before")" >"$STACK_STATE_DIR/finance-stale-refund.out" 2>&1; then
+  echo '    a refund preview from before the PAYG move was accepted'
+  return 1
+ fi
+ grep -q 'preview the refund again' "$STACK_STATE_DIR/finance-stale-refund.out" || return 1
+ after=$(refund_usd_invoice) || return 1
+ [ "$(jq -c '[.status,.currency,.amount_minor]' <<<"$after")" = "$(jq -c '[.status,.currency,.amount_minor]' <<<"$before")" ] || return 1
+ confirmed=$(jq -r .fingerprint <<<"$after")
+ refund_usd_invoice --confirm "$confirmed" >/dev/null || return 1
+ eventually 120 'deployed Purser settles the card refund' usd_refund_succeeded
+ usd_refund_settled_once || return 1
+ # A repeated confirmation returns the same receipt.
+ json_has "$(refund_usd_invoice --confirm "$confirmed")" '.status == "succeeded"' || return 1
+ usd_refund_settled_once && saved_plan_is "$tenant" payg/prepaid || return 1
+ if operator_cli admin billing credit --tenant-id "$tenant" --amount 79.00 --reason 'stack reimburses the refunded month' \
+  --output json >"$STACK_STATE_DIR/finance-refunded-credit.out" 2>&1; then
+  echo '    a wallet credit was added after the card refund'
+  return 1
+ fi
+ grep -q "separate-from-refund $refund_reference" "$STACK_STATE_DIR/finance-refunded-credit.out" || return 1
+ usd_refund_settled_once || return 1
+ json_has "$(operator_cli admin billing credit --tenant-id "$tenant" --amount 5.00 --reason 'stack unrelated incident' \
+  --separate-from-refund "$refund_reference" --output json)" '(.amount_cents | tostring) == "500"'
+}
+check 'deployed USD plan moves to PAYG, refunds its card payment once, then refuses wallet credit unless it is separate' usd_refund_after_payg
+usd_credit_blocks_refund() {
+ buy_usd_supporter usd-credit || return 1
+ json_has "$(refund_usd_invoice)" '.status == "preview"' || return 1
+ operator_cli admin billing credit --tenant-id "$tenant" --amount 79.00 --reason 'stack reimburses the paid month' --output json >/dev/null || return 1
+ if refund_usd_invoice >"$STACK_STATE_DIR/finance-credited-refund.out" 2>&1; then
+  echo '    a card refund was offered after a wallet credit for the same purchase'
+  return 1
+ fi
+ grep -q 'subsequent operator credit' "$STACK_STATE_DIR/finance-credited-refund.out"
+}
+check 'deployed wallet credit blocks a later card refund of the same purchase' usd_credit_blocks_refund
 nohold_stripe_renewal() {
  local fallback_tenants="" stale_tenant label
  for label in business eu-consumer foreign-consumer invalid-claim; do

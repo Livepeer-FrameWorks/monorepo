@@ -341,6 +341,11 @@ class Provider:
                 if invoice["status"] == "paid":
                     events.append(self.event("invoice.paid", invoice))
                 return 200, events
+            if path == "/__test/payment_event":
+                payment = self.objects.get(json.loads(body).get("payment_id"), {})
+                if payment.get("object") != "payment_intent" or payment.get("status") != "succeeded" or not payment.get("latest_charge"):
+                    return self.invalid("payment event requires a captured PaymentIntent")
+                return 200, self.event("payment_intent.succeeded", {**payment, "latest_charge": payment["latest_charge"]["id"]})
             if path == "/__test/complete":
                 return 200, self.complete(self.objects[json.loads(body)["session_id"]])
             if path == "/__test/renew":

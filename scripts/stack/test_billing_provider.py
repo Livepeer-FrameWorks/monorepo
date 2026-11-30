@@ -327,6 +327,20 @@ class BillingProviderTest(unittest.TestCase):
         status, _ = self.provider.dispatch("POST", "/v1/prices", {}, b"unit_amount=1", "fixture-test", {"Idempotency-Key": "retry-after-validation"})
         self.assertEqual(status, 200)
 
+    def test_payment_event_reports_the_captured_payment(self):
+        intent = self.call("POST", "/v1/payment_intents", b"amount=9875&currency=usd&metadata[tenant_id]=tenant-usd&metadata[invoice_id]=invoice-usd")
+        result = self.call("POST", "/__test/payment_event", json.dumps({"payment_id": intent["id"]}).encode())
+        event = json.loads(result["body"])
+        paid = event["data"]["object"]
+        self.assertEqual(event["type"], "payment_intent.succeeded")
+        self.assertEqual((paid["id"], paid["amount_received"], paid["currency"]), (intent["id"], 9875, "usd"))
+        self.assertEqual(paid["metadata"], {"tenant_id": "tenant-usd", "invoice_id": "invoice-usd"})
+        self.assertEqual(paid["latest_charge"], intent["latest_charge"]["id"], "webhook payloads are not expanded")
+        self.assertTrue(result["signature"].startswith("t="))
+        intent = self.provider.create("pi", "payment_intent", {"status": "processing"})
+        status, _ = self.provider.dispatch("POST", "/__test/payment_event", {}, json.dumps({"payment_id": intent["id"]}).encode(), "fixture-test")
+        self.assertEqual(status, 400, "an unpaid payment must not report success")
+
     def test_refund_returns_one_charge_once_and_lists_by_charge(self):
         def pay():
             return self.call("POST", "/v1/payment_intents", b"amount=9875&currency=usd&metadata[invoice_id]=invoice-refund")
