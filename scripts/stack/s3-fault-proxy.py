@@ -255,6 +255,20 @@ def client_gone(connection):
         return True
 
 
+def linger(connection, limit=5):
+    """Closing while the client is still uploading would reset the connection
+    and could lose the response, so discard its upload until it stops."""
+    deadline = time.monotonic() + limit
+    try:
+        connection.shutdown(socket.SHUT_WR)
+        while (left := deadline - time.monotonic()) > 0:
+            connection.settimeout(left)
+            if not connection.recv(1 << 20):
+                return
+    except OSError:
+        pass
+
+
 def hold_until_client_leaves(connection, limit=90):
     deadline = time.monotonic() + limit
     while time.monotonic() < deadline:
@@ -342,8 +356,37 @@ class Proxy(QuietHandler):
             chunks.append(self.rfile.read(size))
             self.rfile.read(2)
 
+    def send_body(self, upstream):
+        """Passes the body on as it arrives. Stops at an early answer, which a
+        store gives when it refuses an upload from its headers. Returns whether
+        the whole body was passed on."""
+        left = int(self.headers.get("Content-Length", "0"))
+        # Reading the headers may have buffered the start of the body. The
+        # connection closes after this request, so the rest bypasses rfile.
+        self.connection.setblocking(False)
+        pending = memoryview(self.rfile.read(min(left, len(self.rfile.peek(1) or b""))) or b"")
+        self.connection.setblocking(True)
+        left -= len(pending)
+        while pending or left:
+            sources = [upstream] if pending else [upstream, self.connection]
+            readable, writable, _ = select.select(sources, [upstream] if pending else [], [], 120)
+            if upstream in readable:
+                return False
+            if writable:
+                pending = pending[upstream.send(pending):]
+            elif readable:
+                chunk = self.connection.recv(min(left, 1 << 20))
+                if not chunk:
+                    raise ConnectionAbortedError("the client abandoned its upload")
+                pending, left = memoryview(chunk), left - len(chunk)
+            else:
+                raise TimeoutError("the upload made no progress")
+        return True
+
     def forward(self):
-        data = self.body()
+        # A chunked body has no length to send ahead, so it is read in full.
+        chunked = bool(self.headers.get("Transfer-Encoding"))
+        data = self.body() if chunked else None
         if EXPIRY.refuses(self.command, self.path):
             self.send_response_only(403, "Forbidden")
             self.send_header("Content-Type", "application/xml")
@@ -356,6 +399,8 @@ class Proxy(QuietHandler):
             return
         name, stall = FAULT.begin(self.command, self.path)
         if stall:
+            if data is None:
+                self.body()
             # Do not commit the PUT. Wait until the client's own per-attempt
             # deadline closes its connection, allowing sibling requests to run.
             deadline = time.monotonic() + 90
@@ -370,7 +415,7 @@ class Proxy(QuietHandler):
             self.close_connection = True
             return
         if KEY_ORDER.matches(self.command, self.path, self.headers):
-            self.forward_ordered_copy(data)
+            self.forward_ordered_copy(self.body() if data is None else data)
             return
         stall_range, delay = STALL.candidate(self.command, self.path, self.headers)
         if delay:
@@ -378,9 +423,10 @@ class Proxy(QuietHandler):
         connection = http.client.HTTPConnection(UPSTREAM, timeout=120)
         try:
             headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_HEADERS}
-            if self.headers.get("Transfer-Encoding"):
+            if chunked:
                 headers["Content-Length"] = str(len(data))
             connection.request(self.command, self.path, body=data, headers=headers)
+            complete = chunked or self.send_body(connection.sock)
             response = connection.getresponse()
             if 200 <= response.status < 300:
                 FAULT.accepted(name)
@@ -399,6 +445,9 @@ class Proxy(QuietHandler):
                         return
                 while chunk := response.read(65536):
                     self.wfile.write(chunk)
+            if not complete:
+                self.wfile.flush()
+                linger(self.connection)
         except (OSError, http.client.HTTPException):
             self.close_connection = True
         finally:

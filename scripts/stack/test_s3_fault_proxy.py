@@ -4,6 +4,7 @@ import http.client
 import http.server
 import importlib.util
 import pathlib
+import socket
 import threading
 import time
 import unittest
@@ -19,6 +20,17 @@ MEDIA = bytes(i % 251 for i in range(512 * 1024))
 
 class Backend(proxy.QuietHandler):
     def respond(self):
+        if "/too-large/" in self.path:
+            # A store refuses an oversized upload from its headers and closes.
+            self.send_response(400)
+            self.send_header("Content-Length", "14")
+            self.end_headers()
+            self.wfile.write(b"EntityTooLarge")
+            self.wfile.flush()
+            # Closing with unread data would reset the connection and lose the refusal.
+            proxy.linger(self.connection)
+            self.close_connection = True
+            return
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         self.server.seen.append((self.command, self.path, dict(self.headers), body))
         if "/media/" in self.path and self.headers.get("Range"):
@@ -168,6 +180,35 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual((method, seen_path, body), ("PUT", path, b"thumbnail"))
         for key, value in headers.items():
             self.assertEqual(seen_headers[key], value)
+
+    def test_a_refusal_reaches_a_client_that_is_still_uploading(self):
+        for sent in (0, 1 << 20):
+            with self.subTest(sent=sent), \
+                    socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as client:
+                client.sendall(b"PUT /bucket/too-large/object HTTP/1.1\r\nHost: s3:8080\r\n"
+                               b"Content-Length: 67108864\r\n\r\n" + b"x" * sent)
+                answer = b""
+                while chunk := client.recv(65536):
+                    answer += chunk
+                    if answer.endswith(b"EntityTooLarge"):
+                        break
+                self.assertIn(b" 400 ", answer.split(b"\r\n", 1)[0])
+                self.assertTrue(answer.endswith(b"EntityTooLarge"), answer[-200:])
+
+    def test_a_large_body_is_forwarded_unchanged(self):
+        body = MEDIA * 24 + b"end"
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=20)
+        connection.request("PUT", "/bucket/large", body=body)
+        self.assertEqual(connection.getresponse().status, 200)
+        connection.close()
+        self.assertEqual(self.backend.seen[0][3], body)
+
+    def test_an_upload_the_client_abandons_gets_no_answer(self):
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as client:
+            client.sendall(b"PUT /bucket/abandoned HTTP/1.1\r\nHost: s3:8080\r\n"
+                           b"Content-Length: 1000\r\n\r\npartial")
+            client.shutdown(socket.SHUT_WR)
+            self.assertEqual(client.recv(65536), b"")
 
     def test_acceptance_is_recorded_before_forwarding_acknowledgement(self):
         proxy.FAULT.reset("artifact")
