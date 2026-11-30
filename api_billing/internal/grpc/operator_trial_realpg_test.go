@@ -26,9 +26,9 @@ import (
 
 func TestOperatorTrialLifecycle_RealPG(t *testing.T) {
 	t.Run("actionable billing boundary", testGrantBoundaryDataCondition)
-	t.Run("expired grant without an assignment", TestLegacyExpiredGrantKeepsAdmission_RealPG)
-	t.Run("metering hold needs an explicit waiver", TestMeteringHoldNeedsAnExplicitWaiver_RealPG)
-	t.Run("requested upgrade cannot waive metering", TestRecoveryOfARequestedUpgradeCannotWaiveMetering_RealPG)
+	t.Run("expired grant without an assignment", testLegacyExpiredGrantKeepsAdmission)
+	t.Run("metering hold needs an explicit waiver", testMeteringHoldNeedsAnExplicitWaiver)
+	t.Run("requested upgrade cannot waive metering", testRecoveryOfARequestedUpgradeCannotWaiveMetering)
 	t.Run("expiry notices", testOperatorGrantNotices)
 	t.Run("ended notice on expiry", testOperatorGrantEndedNoticeOnExpiry)
 	t.Run("no notices for closed accounts", testOperatorGrantNoticesSkipClosedAccounts)

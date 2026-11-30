@@ -62,7 +62,7 @@ func newMeteringHeldUpgrade(t *testing.T) *meteringHeldUpgrade {
 
 // Metering holds a paid purchase until complete. Plain recovery keeps waiting;
 // only an explicit, audited waiver closes the phase on recorded usage.
-func TestMeteringHoldNeedsAnExplicitWaiver_RealPG(t *testing.T) {
+func testMeteringHoldNeedsAnExplicitWaiver(t *testing.T) {
 	f := newMeteringHeldUpgrade(t)
 	ctx := t.Context()
 	request := &purserpb.AdminRecoverTierUpgradeRequest{TenantId: f.tenant, UpgradeId: f.upgrade, Reason: "metering outage reviewed", Confirmed: true}
@@ -124,7 +124,7 @@ func TestMeteringHoldNeedsAnExplicitWaiver_RealPG(t *testing.T) {
 
 // A waiver names a purchase the provider already applied, so one requested
 // earlier cannot be carried into a later metering hold.
-func TestRecoveryOfARequestedUpgradeCannotWaiveMetering_RealPG(t *testing.T) {
+func testRecoveryOfARequestedUpgradeCannotWaiveMetering(t *testing.T) {
 	f := newMeteringHeldUpgrade(t)
 	if _, err := f.db.ExecContext(t.Context(), `UPDATE purser.subscription_tier_upgrades SET state='requested' WHERE tenant_id=$1`, f.tenant); err != nil {
 		t.Fatal(err)

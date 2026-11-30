@@ -15,7 +15,7 @@ import (
 // An expired grant row without a recorded assignment has nothing to restore. It
 // denies nothing, before or after the sweep can close it, while a grant that
 // assigned its tier stays denied until it is closed.
-func TestLegacyExpiredGrantKeepsAdmission_RealPG(t *testing.T) {
+func testLegacyExpiredGrantKeepsAdmission(t *testing.T) {
 	db := startOperatorGrantDatabase(t)
 	ctx := t.Context()
 	tenant, tier := uuid.NewString(), uuid.NewString()
