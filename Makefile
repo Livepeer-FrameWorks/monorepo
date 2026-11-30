@@ -2840,8 +2840,8 @@ FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestMediaRecoveryExpir
 FOGHORN_JOBS_REALYB_TESTS := $(FOGHORN_JOBS_REALYB_TESTS)|TestMediaRecoveryExpiryOwnership_RealYugabyte
 
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestPricedAssignmentReview_RealPG|TestFreeCancellationReview_RealPG
-PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestCompletedInvoiceCashRefund_RealPG|TestAutomaticTopupConsentAndBudget_RealPG|TestAutomaticTopupReplayDecidesAgain_RealPG|TestBaseFeeReplayForgetsTheRolledBackInvoice_RealPG
+PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestCompletedInvoiceCashRefund_RealPG|TestOperatorRefundAfterMoveToPrepaid_RealPG|TestAutomaticTopupConsentAndBudget_RealPG|TestAutomaticTopupReplayDecidesAgain_RealPG|TestBaseFeeReplayForgetsTheRolledBackInvoice_RealPG
 .PHONY: verify-billing-operator-repair-db
 verify-billing-operator-repair-db:
 	@$(CONTRACT_GO_TEST) api_billing postgres/billing-operator-reviews -tags schema_verify -run '^Test(PricedAssignmentReview|FreeCancellationReview|PostpaidToPrepaidSwitchInvoicesThePostpaidPhase)_RealPG$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing postgres/billing-refund-and-auto-funding -tags schema_verify -run '^Test(CompletedInvoiceCashRefund|AutomaticTopupConsentAndBudget|AutomaticTopupReplayDecidesAgain|BaseFeeReplayForgetsTheRolledBackInvoice)_RealPG$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing postgres/billing-refund-and-auto-funding -tags schema_verify -run '^Test(CompletedInvoiceCashRefund|OperatorRefundAfterMoveToPrepaid|AutomaticTopupConsentAndBudget|AutomaticTopupReplayDecidesAgain|BaseFeeReplayForgetsTheRolledBackInvoice)_RealPG$$' -count=1 -timeout 600s ./internal/handlers/
