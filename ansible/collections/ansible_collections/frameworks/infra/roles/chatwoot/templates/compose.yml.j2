@@ -12,15 +12,32 @@ services:
     command:
       - |
         set -e
-        until bundle exec ruby -r redis -e 'Redis.new(url: ENV.fetch("REDIS_URL")).ping'; do
-          echo "Waiting for Redis at ${REDIS_URL}"
+{# Redis and URI error messages can repeat the URL and its password, so a
+   failed check logs only the error's classes. #}
+        until bundle exec ruby -r redis -e '
+          begin
+            Redis.new(url: ENV.fetch("REDIS_URL")).ping
+          rescue StandardError => e
+            classes = []
+            while e
+              classes << e.class
+              e = e.cause
+            end
+            warn "Redis check failed: " + classes.join(", caused by ")
+            exit 1
+          end'; do
+          echo "Waiting for Redis"
           sleep 2
         done
-        PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 \
-          -h "${POSTGRES_HOST}" \
-          -p "${POSTGRES_PORT}" \
-          -U "${POSTGRES_USERNAME}" \
-          -d "${POSTGRES_DATABASE}" <<'SQL'
+{# Compose saves the value of a single-dollar reference in the container's
+   command. The doubled dollar leaves it to the container's shell, which reads
+   env_file. psql takes the settings from its environment, not its arguments. #}
+        PGHOST="$${POSTGRES_HOST}" \
+        PGPORT="$${POSTGRES_PORT}" \
+        PGUSER="$${POSTGRES_USERNAME}" \
+        PGDATABASE="$${POSTGRES_DATABASE}" \
+        PGPASSWORD="$${POSTGRES_PASSWORD}" \
+          psql -v ON_ERROR_STOP=1 <<'SQL'
         SELECT 'ALTER TABLE public.accounts ADD COLUMN IF NOT EXISTS settings jsonb DEFAULT ''{}''::jsonb'
         WHERE to_regclass('public.accounts') IS NOT NULL
         \gexec
