@@ -104,7 +104,7 @@ no_copy_recorded() {
   listed=$(pg "$DB" "SELECT node_id, role, round(extract(epoch FROM NOW() - last_seen_at)) FROM foghorn.artifact_nodes WHERE artifact_hash='$VHASH' AND is_complete AND NOT is_orphaned") || return 1
   [ -z "$listed" ] && return 0
   # One line a minute shows whether the copy ages or something keeps refreshing it.
-  [ $(($(date +%s) % 60)) -ge 4 ] || echo "    still listed (node|role|seconds unseen): $listed" | tr '\n' ' '
+  [ $(($(date +%s) % 60)) -ge 4 ] || echo "    still listed (node|role|seconds unseen): ${listed//$'\n'/ }"
   return 1
 }
 stored_is() { # stored_is <version> <key that must not be current>
