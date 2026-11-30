@@ -22,7 +22,7 @@ WITH held AS (
     FROM commodore.streams s JOIN commodore.users u ON u.id=s.user_id AND u.tenant_id=s.tenant_id
     WHERE s.tenant_id=$5::uuid AND s.id=$7::uuid
       AND s.internal_name=$8 AND s.deleted_at IS NULL AND s.ingest_mode='push' AND u.is_active
-      AND NOT EXISTS (SELECT 1 FROM commodore.tenant_account_states a WHERE a.tenant_id=s.tenant_id AND a.closed_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM commodore.tenant_account_states a WHERE a.tenant_id=s.tenant_id AND (a.closed_at IS NOT NULL OR a.suspended_at IS NOT NULL))
     FOR UPDATE OF s
 )
 UPDATE commodore.streams s

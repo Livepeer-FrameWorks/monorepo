@@ -32,6 +32,7 @@ INSERT INTO commodore.wallet_identities (
 VALUES (gen_random_uuid(), $1, $2, $3, $4, NOW(), NOW());
 
 -- name: GetLoginUserByEmail :one
+-- is_active is false for every user of a suspended tenant.
 SELECT
     id,
     tenant_id,
@@ -41,7 +42,10 @@ SELECT
     last_name,
     COALESCE(role, 'member')::text AS role,
     COALESCE(permissions, ARRAY[]::text[])::text[] AS permissions,
-    COALESCE(is_active, false)::boolean AS is_active,
+    (COALESCE(is_active, false) AND NOT EXISTS (
+        SELECT 1 FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
+    ))::boolean AS is_active,
     COALESCE(verified, false)::boolean AS verified,
     created_at,
     updated_at,
@@ -79,6 +83,7 @@ INSERT INTO commodore.users (
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, false, $9, $10);
 
 -- name: GetUserProfile :one
+-- is_active is false for every user of a suspended tenant.
 SELECT
     id,
     tenant_id,
@@ -87,14 +92,17 @@ SELECT
     last_name,
     COALESCE(role, 'member')::text AS role,
     COALESCE(permissions, ARRAY[]::text[])::text[] AS permissions,
-    COALESCE(is_active, false)::boolean AS is_active,
+    (COALESCE(is_active, false) AND NOT EXISTS (
+        SELECT 1 FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
+    ))::boolean AS is_active,
     COALESCE(verified, false)::boolean AS verified,
     last_login_at,
     created_at,
     updated_at,
     platform_operator
 FROM commodore.users
-WHERE id = $1 AND tenant_id = $2;
+WHERE users.id = $1 AND users.tenant_id = $2;
 
 -- name: ListUserWallets :many
 SELECT id, wallet_address, created_at, last_auth_at
@@ -131,18 +139,27 @@ RETURNING sessions_revoked_at;
 
 -- name: ListSessionRevocationsSince :many
 -- Platform-wide by design: Gateway replicas refuse every tenant's signed-out
--- session tokens, so this read spans tenants.
-SELECT id, tenant_id, sessions_revoked_at, COALESCE(is_active, false)::boolean AS is_active
+-- session tokens, so this read spans tenants. is_active is false for every
+-- user of a suspended tenant.
+SELECT id, tenant_id, sessions_revoked_at,
+    (COALESCE(is_active, false) AND NOT EXISTS (
+        SELECT 1 FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
+    ))::boolean AS is_active
 FROM commodore.users
 WHERE sessions_revoked_at > $1
 ORDER BY sessions_revoked_at;
 
 -- name: GetUserSessionState :one
+-- is_active is false for every user of a suspended tenant.
 SELECT
-    COALESCE(is_active, false)::boolean AS is_active,
+    (COALESCE(is_active, false) AND NOT EXISTS (
+        SELECT 1 FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
+    ))::boolean AS is_active,
     sessions_revoked_at
 FROM commodore.users
-WHERE id = $1 AND tenant_id = $2;
+WHERE users.id = $1 AND users.tenant_id = $2;
 
 -- name: RevokeRefreshTokensForUser :exec
 UPDATE commodore.refresh_tokens
@@ -150,19 +167,23 @@ SET revoked = true
 WHERE user_id = $1 AND tenant_id = $2;
 
 -- name: GetRefreshUser :one
+-- is_active is false for every user of a suspended tenant.
 SELECT
     COALESCE(email::text, '')::text AS email,
     COALESCE(role, 'member')::text AS role,
     COALESCE(permissions, ARRAY[]::text[])::text[] AS permissions,
     first_name,
     last_name,
-    COALESCE(is_active, false)::boolean AS is_active,
+    (COALESCE(is_active, false) AND NOT EXISTS (
+        SELECT 1 FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
+    ))::boolean AS is_active,
     COALESCE(verified, false)::boolean AS verified,
     created_at,
     updated_at,
     platform_operator
 FROM commodore.users
-WHERE id = $1 AND tenant_id = $2;
+WHERE users.id = $1 AND users.tenant_id = $2;
 
 -- name: InsertRotatedRefreshToken :one
 INSERT INTO commodore.refresh_tokens (tenant_id, user_id, token_hash, expires_at, created_at)

@@ -1716,6 +1716,13 @@ service UserService {
   // Removes a cell's retirement record, so stops it does not confirm stay
   // pending again. Requires a platform-operator JWT.
   rpc AdminUnretireIngestCell(AdminUnretireIngestCellRequest) returns (AdminUnretireIngestCellResponse);
+  // Refuses a tenant's access until it is unsuspended, without changing its
+  // users, wallets, API tokens or billing. Requires a platform-operator JWT.
+  rpc AdminSuspendTenant(AdminSuspendTenantRequest) returns (AdminTenantSuspensionResponse);
+  // Ends a suspension; revoked sessions stay revoked. Requires a platform-operator JWT.
+  rpc AdminUnsuspendTenant(AdminUnsuspendTenantRequest) returns (AdminTenantSuspensionResponse);
+  // Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
+  rpc AdminListTenantUsers(AdminListTenantUsersRequest) returns (AdminListTenantUsersResponse);
 }
 
 message AdminLookupUserByEmailRequest {
@@ -2948,7 +2955,7 @@ message OperatorAccountAuditEntry {
   string id = 1; // Audit entry UUID.
   string actor_user_id = 2; // Platform operator user UUID.
   string target_id = 3; // Affected user or tenant UUID.
-  string action = 4; // user_active:true, user_active:false, tenant_closed, or diagnose.<kind>.
+  string action = 4; // user_active:true, user_active:false, tenant_closed, tenant_suspended, tenant_unsuspended, or diagnose.<kind>.
   string reason = 5; // Private operator reason, never exposed to tenant credentials.
   // Time the operator action was recorded.
   google.protobuf.Timestamp created_at = 6;
@@ -2985,6 +2992,57 @@ message TenantAccountState {
   repeated PendingIngestStop pending_ingest_stops = 10; // Oldest first.
   // More stops are pending than pending_ingest_stops lists.
   bool pending_ingest_stops_truncated = 11;
+  google.protobuf.Timestamp suspended_at = 12; // Unset while the tenant is not suspended.
+  string suspended_by = 13; // Platform operator user UUID that suspended the tenant.
+}
+
+message AdminSuspendTenantRequest {
+  string tenant_id = 1; // Tenant UUID; the system tenant cannot be suspended.
+  string reason = 2; // Required private operator audit reason.
+}
+
+message AdminUnsuspendTenantRequest {
+  string tenant_id = 1; // Tenant UUID.
+  string reason = 2; // Required private operator audit reason.
+}
+
+// AdminTenantSuspensionResponse is a tenant's suspension state after the call.
+message AdminTenantSuspensionResponse {
+  string tenant_id = 1;
+  bool suspended = 2;
+  google.protobuf.Timestamp suspended_at = 3; // Unset while the tenant is not suspended.
+  string suspended_by = 4; // Platform operator user UUID that suspended the tenant.
+  bool changed = 5; // False when the tenant was already in the requested state; nothing was audited.
+}
+
+message AdminListTenantUsersRequest {
+  string tenant_id = 1; // Tenant UUID.
+  int32 limit = 2; // Page size, 1..500; zero selects the default of 100.
+  string after_user_id = 3; // Last user UUID of the preceding page; empty selects the first page.
+}
+
+// TenantUserWallet is a sign-in wallet linked to a user.
+message TenantUserWallet {
+  string chain_type = 1;
+  string address = 2; // Full public address.
+}
+
+// TenantUserEntry is one user's identity and access state, without credentials.
+message TenantUserEntry {
+  string user_id = 1;
+  string email = 2; // Empty for a wallet account without a linked email.
+  string role = 3;
+  bool is_active = 4; // The user's own state; a suspension does not change it.
+  bool verified = 5;
+  bool platform_operator = 6;
+  repeated TenantUserWallet wallets = 7; // Ordered by chain and address.
+}
+
+// AdminListTenantUsersResponse is a page of a tenant's users, ordered by UUID.
+message AdminListTenantUsersResponse {
+  string tenant_id = 1;
+  repeated TenantUserEntry users = 2;
+  bool has_more = 3; // Pass the last user_id as after_user_id to read the next page.
 }
 
 // PendingIngestStop is a session stop that some recorded cell has not received.

@@ -67,6 +67,10 @@ func (s *CommodoreServer) tenantAccountState(ctx context.Context, tenantID strin
 		out.ClosureRetryAfter = optionalTimestamp(closure.ClosureRetryAfter)
 		out.ClosureSync = closureSyncState(closure)
 	}
+	if err == nil && closure.SuspendedAt.Valid {
+		out.SuspendedAt = timestamppb.New(closure.SuspendedAt.Time)
+		out.SuspendedBy = closure.SuspendedBy
+	}
 	stops, err := queries.ListPendingIngestStops(ctx, tenantID, pendingIngestStopsPerTenant+1)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "read pending session stops: %v", err)

@@ -74,6 +74,16 @@ func (s *CommodoreServer) AcquirePublisherLease(ctx context.Context, req *pb.Pub
 			response.Outcome = pb.PublisherLeaseOutcome_PUBLISHER_LEASE_OUTCOME_DENIED
 			return nil
 		}
+		// Checked before the published pair, which can predate the suspension
+		// and is returned to a cell whose own pair is out of date.
+		suspended, err := q.IsTenantSuspended(ctx, req.GetTenantId())
+		if err != nil {
+			return err
+		}
+		if suspended {
+			response.Outcome = pb.PublisherLeaseOutcome_PUBLISHER_LEASE_OUTCOME_DENIED
+			return nil
+		}
 		saved, err := q.LockLiveStreamRecordingConfiguration(ctx, commodoredb.LockLiveStreamRecordingConfigurationParams{TenantID: req.GetTenantId(), StreamID: req.GetStreamId()})
 		if errors.Is(err, sql.ErrNoRows) {
 			response.Outcome = pb.PublisherLeaseOutcome_PUBLISHER_LEASE_OUTCOME_DENIED

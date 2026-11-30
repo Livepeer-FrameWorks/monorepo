@@ -227,12 +227,15 @@ func (s *CommodoreServer) compileTenantAuthority(ctx context.Context, tenantID s
 	if tenantID == "" {
 		return errors.New("tenant ID is required")
 	}
-	closed, lifecycleErr := commodoredb.New(s.db).IsTenantAccountClosed(ctx, tenantID)
+	refusal, lifecycleErr := commodoredb.New(s.db).GetTenantAccountRefusal(ctx, tenantID)
 	if lifecycleErr != nil {
 		return fmt.Errorf("load tenant account lifecycle: %w", lifecycleErr)
 	}
-	if closed {
-		return s.compileInactiveTenantAuthority(ctx, tenantID)
+	switch {
+	case refusal.Closed:
+		return s.compileInactiveTenantAuthority(ctx, tenantID, "account_closed")
+	case refusal.Suspended:
+		return s.compileInactiveTenantAuthority(ctx, tenantID, accountSuspendedRevision)
 	}
 
 	ctx, skip, useErr := s.decideTenantInUse(ctx, commodoredb.New(s.db), tenantID)
@@ -336,12 +339,32 @@ func tenantAuthorityNotFound(resp *quartermasterpb.GetTenantResponse) bool {
 	return resp != nil && resp.GetTenant() == nil && strings.EqualFold(strings.TrimSpace(resp.GetError()), "tenant not found")
 }
 
-// compileInactiveTenantAuthority publishes local account closure before Quartermaster catches up.
-func (s *CommodoreServer) compileInactiveTenantAuthority(ctx context.Context, tenantID string) error {
+// accountSuspendedRevision is the source revision of an authority refused by a suspension.
+const accountSuspendedRevision = "account_suspended"
+
+// compileInactiveTenantAuthority publishes a closure or suspension recorded
+// here without reading Quartermaster or Purser, which know neither yet.
+func (s *CommodoreServer) compileInactiveTenantAuthority(ctx context.Context, tenantID, revision string) error {
 	payload := deletedTenantAuthorityPayload(tenantID)
 	payload.Lifecycle = mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_INACTIVE
 	payload.DecisionReason = "tenant_inactive"
-	return s.compileTenantAccessState(ctx, tenantID, payload, "commodore", "account_closed")
+	return s.compileTenantAccessState(ctx, tenantID, payload, "commodore", revision)
+}
+
+// refuseSuspendedMediaObject withdraws an object's sealed secrets and playback
+// while its tenant is suspended, and reports whether it did. It needs neither
+// the tenant's authority nor any other compile input, so no failure there
+// keeps the published secret in use. An object that was never published stays
+// unpublished.
+func (s *CommodoreServer) refuseSuspendedMediaObject(ctx context.Context, tenantID, authorityID string, kind mediaauthoritypb.MediaObjectKind) (bool, error) {
+	suspended, err := commodoredb.New(s.db).IsTenantSuspended(ctx, tenantID)
+	if err != nil {
+		return false, fmt.Errorf("load tenant suspension for media object: %w", err)
+	}
+	if !suspended {
+		return false, nil
+	}
+	return true, s.compileDeniedMediaObjectAuthority(ctx, authorityID, kind, mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_INACTIVE, accountSuspendedRevision)
 }
 
 func (s *CommodoreServer) compileDeletedTenantAuthority(ctx context.Context, tenantID string) error {
@@ -404,6 +427,9 @@ func (s *CommodoreServer) compileLiveStreamAuthority(ctx context.Context, stream
 	}
 	if source.DeletedAt.Valid {
 		return s.compileDeletedMediaObjectAuthority(ctx, authorityID, mediaauthoritypb.MediaObjectKind_MEDIA_OBJECT_KIND_LIVE_STREAM)
+	}
+	if refused, refuseErr := s.refuseSuspendedMediaObject(ctx, source.TenantID, authorityID, mediaauthoritypb.MediaObjectKind_MEDIA_OBJECT_KIND_LIVE_STREAM); refused || refuseErr != nil {
+		return refuseErr
 	}
 	var policy *mediaauthoritypb.PlaybackPolicy
 	ctx = withPlaybackAccessSource(ctx, source.RequiresAuth, source.PlaybackPolicy, source.PlaybackWebhookSecretEnc)
@@ -673,6 +699,9 @@ func (s *CommodoreServer) compileArtifactAuthority(ctx context.Context, artifact
 	terminal := source.ArtifactKind == "dvr" && !source.ParentStreamExists
 	if terminal {
 		return s.compileDeletedMediaObjectAuthority(ctx, authorityID, mediaauthoritypb.MediaObjectKind_MEDIA_OBJECT_KIND_ARTIFACT)
+	}
+	if refused, refuseErr := s.refuseSuspendedMediaObject(ctx, source.TenantID, authorityID, mediaauthoritypb.MediaObjectKind_MEDIA_OBJECT_KIND_ARTIFACT); refused || refuseErr != nil {
+		return refuseErr
 	}
 	var policy *mediaauthoritypb.PlaybackPolicy
 	ctx = withPlaybackAccessSource(ctx, source.RequiresAuth, source.PlaybackPolicy, source.PlaybackWebhookSecretEnc)

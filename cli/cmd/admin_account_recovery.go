@@ -171,6 +171,9 @@ func writeTenantAccountState(w io.Writer, state *commodorepb.TenantAccountState)
 	default:
 		fmt.Fprintf(w, "Account: closed %s by %s; Quartermaster synchronization pending\n", formatAccountTime(state.GetClosedAt()), state.GetClosedBy())
 	}
+	if state.GetSuspendedAt() != nil {
+		fmt.Fprintf(w, "Suspended: %s by %s\n", formatAccountTime(state.GetSuspendedAt()), state.GetSuspendedBy())
+	}
 	stops := state.GetPendingIngestStops()
 	if len(stops) == 0 {
 		fmt.Fprintln(w, "Pending session stops: none")

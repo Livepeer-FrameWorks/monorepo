@@ -255,8 +255,8 @@ func TestTenantAccountStateReportsClosureSyncAndStops(t *testing.T) {
 	tenant := uuid.NewString()
 	closedAt := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	mock.ExpectQuery("FROM commodore.tenant_account_states").WithArgs(tenant).
-		WillReturnRows(sqlmock.NewRows([]string{"closed_at", "closed_by", "quartermaster_closed_at", "closure_attempted_at", "closure_retry_after", "closure_error", "closure_failures"}).
-			AddRow(closedAt, "operator", nil, closedAt.Add(time.Minute), closedAt.Add(2*time.Minute), "quartermaster unavailable", 3))
+		WillReturnRows(sqlmock.NewRows([]string{"closed_at", "closed_by", "quartermaster_closed_at", "closure_attempted_at", "closure_retry_after", "closure_error", "closure_failures", "suspended_at", "suspended_by"}).
+			AddRow(closedAt, "operator", nil, closedAt.Add(time.Minute), closedAt.Add(2*time.Minute), "quartermaster unavailable", 3, nil, ""))
 	mock.ExpectQuery("lane = 'ingest_revocation'").WithArgs(tenant, commodoredb.LiveStreamMediaAuthorityTarget("").Key, pendingIngestStopsPerTenant+1).
 		WillReturnRows(pendingStopRows().
 			AddRow(commodoredb.TenantMediaAuthorityTarget(tenant).Key, commodoredb.MediaAuthorityTargetTenant, tenant, "pending", 3, closedAt, closedAt.Add(time.Hour), "stop ingest on cell removed-cell: unavailable", "{live-cell,removed-cell}", "{removed-cell}"))

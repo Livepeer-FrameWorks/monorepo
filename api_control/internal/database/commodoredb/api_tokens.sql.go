@@ -37,7 +37,10 @@ const getAPITokenUserContext = `-- name: GetAPITokenUserContext :one
 SELECT COALESCE(email::text, ''::text)::text AS email,
        COALESCE(role, ''::varchar)::varchar AS role,
        platform_operator,
-       COALESCE(is_active, false)::boolean AS is_active
+       (COALESCE(is_active, false) AND NOT EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states account
+           WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
+       ))::boolean AS is_active
 FROM commodore.users
 WHERE id = $1::uuid
   AND tenant_id = $2::uuid
@@ -56,7 +59,7 @@ type GetAPITokenUserContextRow struct {
 }
 
 // is_active is returned rather than filtered so a deactivated owner's token is
-// refused as such.
+// refused as such. It is false for every user of a suspended tenant.
 func (q *Queries) GetAPITokenUserContext(ctx context.Context, arg GetAPITokenUserContextParams) (GetAPITokenUserContextRow, error) {
 	row := q.db.QueryRowContext(ctx, getAPITokenUserContext, arg.UserID, arg.TenantID)
 	var i GetAPITokenUserContextRow

@@ -153,7 +153,14 @@ func TestMintMistAdminSession_PlatformOperatorBreakGlassAllowed(t *testing.T) {
 
 			// Token claims must come from the trusted context, not from
 			// any request body field — round-trip through Validate.
-			vresp, err := srv.ValidateMistAdminSession(ctx, &commodorepb.ValidateMistAdminSessionRequest{
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			mock.ExpectQuery("IsTenantSuspended").WithArgs("tenant-ops").WillReturnRows(sqlmock.NewRows([]string{"suspended"}).AddRow(false))
+			validator := &CommodoreServer{db: db, logger: srv.logger, runtimeSettings: srv.runtimeSettings}
+			vresp, err := validator.ValidateMistAdminSession(ctx, &commodorepb.ValidateMistAdminSessionRequest{
 				Token:          resp.GetToken(),
 				ExpectedNodeId: "edge-us-1",
 			})

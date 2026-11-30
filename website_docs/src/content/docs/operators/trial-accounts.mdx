@@ -119,6 +119,63 @@ flight can end a newly connected publisher once; reconnect after reactivation if
 Bridge closes API-token WebSockets on the revocation event. A Bridge replica that missed the event
 rechecks `ValidateAPIToken` every minute, which bounds the remaining socket access.
 
+### Suspend a tenant
+
+A suspended tenant cannot use the platform, and everything it owns stays as it was:
+
+```bash
+frameworks admin tenants users <UUID>
+frameworks admin tenants suspend <UUID> --reason "Account under review"
+frameworks admin tenants unsuspend <UUID> --reason "Review finished"
+```
+
+Upgrade every Commodore instance before you suspend a tenant: an instance on an earlier
+version ignores the suspension.
+
+While a tenant is suspended, Commodore:
+
+- refuses email and wallet sign-in, wallet headers and agent access, browser and device
+  authorization, refresh tokens, sessions, wallet bearer tokens, API tokens, and Mist admin
+  sessions. A linked wallet stays linked, so it cannot create another tenant;
+- refuses API calls made for the tenant, including creating and changing streams;
+- refuses its stream keys, publisher leases and stream lookups, and answers a pull-source
+  lookup without the source address;
+- publishes a tenant-inactive authority, and separately withdraws the sealed source and
+  playback permission of each stream and recording whose authority a cell can still hold. The
+  withdrawal does not need billing, processing or encryption to be available. A tenant
+  without a signed authority does not receive one;
+- queues a [session stop](#session-stops) for its live streams.
+
+Suspending also revokes all of the tenant's sessions and refresh tokens. Users, wallets, API
+tokens, stream keys and billing do not change, so charges continue. Unsuspending publishes the
+tenant's authority again, and each user returns to the state they had. Users must sign in again.
+API tokens and stream keys work again.
+
+Unsuspending withdraws a session stop that is still queued. While one is being delivered to a
+cell, the command is refused, because the stop could still disconnect the restored tenant.
+Retry a minute later.
+
+#### What a suspension does not end
+
+- **Media that is already running.** The session stop covers the streams each cell currently
+  reports as live with an input, not VOD playback. An edge confirms the stop only when its
+  MistServer reports no viewers, inputs or outputs for those streams. A stream the cell does not
+  report at that moment is not stopped. This has not been shown to end every type of running
+  pull input, so a settled stop is not proof: check the edges. New pulls are refused once the
+  refusal reaches the cell.
+- **The tenant's own clusters and edges.** They follow the same signed authority, but the
+  suspension does not remove them, drain them or log in to them. Whoever controls a host also
+  controls the processes on it.
+- **A disconnected cell.** A cell that cannot receive the refusal can keep using the tenant
+  authority it already holds until that expires, at most 24 hours after it was issued. Its
+  session stop stays pending.
+- **Requests already in progress.** A call Commodore already accepted can finish. Other services
+  apply session revocations through their own feed, and accept a request credential that Bridge
+  issued for an API token or wallet for up to one minute. A stream key accepted just before the
+  suspension can connect after the stop has run.
+- **Other accounts.** A new email address or a wallet that is not linked to the tenant can still
+  create a new tenant.
+
 ### Close a tenant
 
 Closure is permanent:
@@ -387,8 +444,8 @@ recovery is a separate compensation action, not a refund policy for ordinary can
 
 ### Session stops
 
-User deactivation and tenant closure stop active ingest on every cell that recorded the account's
-streams. A per-user stop never falls back to stopping the whole tenant, and new publishes are
+User deactivation, tenant suspension and tenant closure stop active ingest on every cell that
+recorded the account's streams. A per-user stop never falls back to stopping the whole tenant, and new publishes are
 refused independently of the stop. A cell that cannot be reached is retried, including backoff,
 and `CommodoreAccountIngestRevocationStuck` fires; `frameworks admin tenants get <UUID>` lists each
 pending stop with its cells and last error. Restore the cell and the stop completes. A Foghorn that

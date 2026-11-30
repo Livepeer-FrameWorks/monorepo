@@ -382,7 +382,7 @@ func TestCheckStreamKeyMasksCrossTenantIdentityForAPITokenServiceHop(t *testing.
 
 func TestResolveStreamContext(t *testing.T) {
 	ctx := context.Background()
-	cols := []string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "requires_auth", "active_ingest_cluster_id", "lease_fresh", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}
+	cols := []string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "requires_auth", "active_ingest_cluster_id", "lease_fresh", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "tenant_suspended"}
 	tests := []struct {
 		name      string
 		req       *commodorepb.ResolveStreamContextRequest
@@ -420,7 +420,7 @@ func TestResolveStreamContext(t *testing.T) {
 			req:  &commodorepb.ResolveStreamContextRequest{Identifier: &commodorepb.ResolveStreamContextRequest_StreamKey{StreamKey: "pk_inactive"}},
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "pk_inactive", "mist_native", false, nil, false, nil, nil, "")
+					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "pk_inactive", "mist_native", false, nil, false, nil, nil, "", false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).WithArgs(int64(activeIngestLease.Seconds()), "stream_key", "pk_inactive").WillReturnRows(rows)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ResolveStreamContextResponse) {
@@ -446,7 +446,7 @@ func TestResolveStreamContext(t *testing.T) {
 			wantErr: true,
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "internal-name-1", true, false, "pk_demo", "mist_native", false, nil, false, nil, nil, "")
+					AddRow("stream-id", "user-id", "tenant-id", "internal-name-1", true, false, "pk_demo", "mist_native", false, nil, false, nil, nil, "", false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).WithArgs(int64(activeIngestLease.Seconds()), "internal_name", "internal-name-1").WillReturnRows(rows)
 			},
 		},
@@ -463,7 +463,7 @@ func TestResolveStreamContext(t *testing.T) {
 			wantErr: true,
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "internal-name-2", true, false, "pk_demo", "mist_native", true, nil, false, nil, nil, "")
+					AddRow("stream-id", "user-id", "tenant-id", "internal-name-2", true, false, "pk_demo", "mist_native", true, nil, false, nil, nil, "", false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).WithArgs(int64(activeIngestLease.Seconds()), "internal_name", "internal-name-2").WillReturnRows(rows)
 			},
 		},
@@ -480,7 +480,7 @@ func TestResolveStreamContext(t *testing.T) {
 			req:  &commodorepb.ResolveStreamContextRequest{Identifier: &commodorepb.ResolveStreamContextRequest_StreamKey{StreamKey: "sk_live_1"}},
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "pk_demo", "push", false, nil, false, nil, nil, "")
+					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "pk_demo", "push", false, nil, false, nil, nil, "", false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).
 					WithArgs(int64(activeIngestLease.Seconds()), "stream_key", "sk_live_1").WillReturnRows(rows)
 			},
@@ -495,7 +495,7 @@ func TestResolveStreamContext(t *testing.T) {
 			req:  &commodorepb.ResolveStreamContextRequest{Identifier: &commodorepb.ResolveStreamContextRequest_StreamKey{StreamKey: "managed-key"}},
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "managed", true, true, "pk_managed", "mist_native", false, nil, false, nil, nil, "")
+					AddRow("stream-id", "user-id", "tenant-id", "managed", true, true, "pk_managed", "mist_native", false, nil, false, nil, nil, "", false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).
 					WithArgs(int64(activeIngestLease.Seconds()), "stream_key", "managed-key").WillReturnRows(rows)
 			},

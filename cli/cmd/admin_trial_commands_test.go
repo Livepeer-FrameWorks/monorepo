@@ -30,6 +30,10 @@ type trialCommandServer struct {
 	history           *commodorepb.AdminListAccountHistoryRequest
 	retired           *commodorepb.AdminRetireIngestCellRequest
 	unretired         *commodorepb.AdminUnretireIngestCellRequest
+	suspended         *commodorepb.AdminSuspendTenantRequest
+	unsuspended       *commodorepb.AdminUnsuspendTenantRequest
+	listedUsers       *commodorepb.AdminListTenantUsersRequest
+	unchanged         bool
 	stateFailure      bool
 	tenant            string
 	failure           bool
@@ -64,7 +68,7 @@ func retryingAccountState(tenantID string) *commodorepb.TenantAccountState {
 	at := timestamppb.New(time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC))
 	return &commodorepb.TenantAccountState{
 		TenantId: tenantID, ClosureSync: "retrying", ClosedAt: at, ClosedBy: "operator", ClosureAttemptedAt: at, ClosureRetryAfter: at,
-		ClosureError: "quartermaster unavailable", ClosureFailures: 3,
+		ClosureError: "quartermaster unavailable", ClosureFailures: 3, SuspendedAt: at, SuspendedBy: "suspending-operator",
 		PendingIngestStops: []*commodorepb.PendingIngestStop{{TargetKind: "tenant", TargetId: tenantID, Status: "pending", Attempts: 3, PendingSince: at, NextAttemptAt: at, LastError: "stop ingest on cell removed-cell: unavailable", Cells: []string{"live-cell", "removed-cell"}, RetiredCells: []string{"removed-cell"}}},
 	}
 }
@@ -75,6 +79,39 @@ func (s *trialCommandServer) AdminGetTenantAccountState(ctx context.Context, req
 		return nil, status.Error(codes.Unavailable, "account state unavailable")
 	}
 	return retryingAccountState(req.GetTenantId()), nil
+}
+
+func (s *trialCommandServer) AdminSuspendTenant(ctx context.Context, req *commodorepb.AdminSuspendTenantRequest) (*commodorepb.AdminTenantSuspensionResponse, error) {
+	s.readJWT(ctx)
+	s.suspended = req
+	if s.failure {
+		return nil, status.Error(codes.FailedPrecondition, "tenant account is permanently closed")
+	}
+	return &commodorepb.AdminTenantSuspensionResponse{TenantId: req.GetTenantId(), Suspended: true, Changed: !s.unchanged, SuspendedBy: "operator", SuspendedAt: timestamppb.New(time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC))}, nil
+}
+
+func (s *trialCommandServer) AdminUnsuspendTenant(ctx context.Context, req *commodorepb.AdminUnsuspendTenantRequest) (*commodorepb.AdminTenantSuspensionResponse, error) {
+	s.readJWT(ctx)
+	s.unsuspended = req
+	if s.failure {
+		return nil, status.Error(codes.Aborted, "session stop is being delivered")
+	}
+	return &commodorepb.AdminTenantSuspensionResponse{TenantId: req.GetTenantId(), Changed: !s.unchanged}, nil
+}
+
+func (s *trialCommandServer) AdminListTenantUsers(ctx context.Context, req *commodorepb.AdminListTenantUsersRequest) (*commodorepb.AdminListTenantUsersResponse, error) {
+	s.readJWT(ctx)
+	s.listedUsers = req
+	if s.failure {
+		return nil, status.Error(codes.Unavailable, "users unavailable")
+	}
+	if s.unchanged {
+		return &commodorepb.AdminListTenantUsersResponse{TenantId: req.GetTenantId()}, nil
+	}
+	return &commodorepb.AdminListTenantUsersResponse{TenantId: req.GetTenantId(), HasMore: true, Users: []*commodorepb.TenantUserEntry{
+		{UserId: "user-1", Email: "owner@example.test", Role: "owner", IsActive: true, Verified: true},
+		{UserId: "user-2", Role: "owner", Wallets: []*commodorepb.TenantUserWallet{{ChainType: "ethereum", Address: "0x0000000000000000000000000000000000000001"}}},
+	}}, nil
 }
 
 func (s *trialCommandServer) AdminUnretireIngestCell(ctx context.Context, req *commodorepb.AdminUnretireIngestCellRequest) (*commodorepb.AdminUnretireIngestCellResponse, error) {
@@ -239,6 +276,25 @@ func TestTrialAccountCommandsUseRealRPCs(t *testing.T) {
 		{"unretire", []string{"admin", "clusters", "unretire", "removed-cell", "--reason", "retired by mistake"}, "Retirement of cell removed-cell removed", false},
 		{"unretire not retired", []string{"admin", "clusters", "unretire", "other-cell", "--reason", "retired by mistake"}, "Cell other-cell was not retired; nothing changed", false},
 		{"unretire json", []string{"--output", "json", "admin", "clusters", "unretire", "removed-cell", "--reason", "retired by mistake"}, `"retirement_reason": "decommissioned"`, false},
+		{"suspend missing reason", []string{"admin", "tenants", "suspend", id, "--yes"}, "--reason is required", true},
+		{"suspend invalid UUID", []string{"admin", "tenants", "suspend", "bad", "--reason", "account review", "--yes"}, "invalid UUID", true},
+		{"suspend mismatched confirmation", []string{"admin", "tenants", "suspend", id, "--reason", "account review"}, "nothing was suspended", true},
+		{"suspend interactive", []string{"admin", "tenants", "suspend", id, "--reason", "account review"}, "Tenant suspended", false},
+		{"suspend", []string{"admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, "Tenant suspended", false},
+		{"suspend unchanged", []string{"admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, "already suspended since 2026-11-02T09:00:00Z by operator; nothing changed", false},
+		{"suspend json", []string{"--output", "json", "admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, `"suspended": true`, false},
+		{"suspend error", []string{"admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, "permanently closed", true},
+		{"unsuspend missing reason", []string{"admin", "tenants", "unsuspend", id}, "--reason is required", true},
+		{"unsuspend", []string{"admin", "tenants", "unsuspend", id, "--reason", "review finished"}, "Tenant unsuspended", false},
+		{"unsuspend unchanged", []string{"admin", "tenants", "unsuspend", id, "--reason", "review finished"}, "not suspended; nothing changed", false},
+		{"unsuspend json", []string{"--output", "json", "admin", "tenants", "unsuspend", id, "--reason", "review finished"}, `"changed": true`, false},
+		{"unsuspend error", []string{"admin", "tenants", "unsuspend", id, "--reason", "review finished"}, "being delivered", true},
+		{"users text", []string{"admin", "tenants", "users", id, "--limit", "2", "--after", "test-user"}, "user-2  email=-  role=owner  active=false  verified=false  wallets=ethereum:0x0000000000000000000000000000000000000001", false},
+		{"users more", []string{"admin", "tenants", "users", id}, "pass --after user-2 for the next page", false},
+		{"users empty", []string{"admin", "tenants", "users", id}, "No users found.", false},
+		{"users json", []string{"--output", "json", "admin", "tenants", "users", id}, `"address": "0x0000000000000000000000000000000000000001"`, false},
+		{"users error", []string{"admin", "tenants", "users", id}, "users unavailable", true},
+		{"lookup suspension text", []string{"admin", "tenants", "get", id}, "Suspended: 2026-11-01T09:00:00Z by suspending-operator", false},
 		{"history json", []string{"--output", "json", "admin", "tenants", "history", id}, `"actor_user_id": "operator"`, false},
 		{"recovery text", []string{"admin", "billing", "recovery", "list", "--limit", "7"}, "provider offline", false},
 		{"recovery json", []string{"--output", "json", "admin", "billing", "recovery", "list"}, `"reservation_id": "reservation"`, false},
@@ -290,9 +346,43 @@ func TestTrialAccountCommandsUseRealRPCs(t *testing.T) {
 			if tc.name == "retire interactive" {
 				command.SetIn(strings.NewReader("removed-cell\n"))
 			}
+			if tc.name == "suspend interactive" {
+				command.SetIn(strings.NewReader("Trial tenant\n"))
+			}
 			service.retired, service.unretired = nil, nil
+			service.suspended, service.unsuspended, service.listedUsers = nil, nil, nil
+			service.unchanged = strings.HasSuffix(tc.name, "unchanged") || tc.name == "users empty"
+			if tc.name == "suspend mismatched confirmation" {
+				// The tenant lookup succeeds; only the typed name is wrong.
+				service.failure = false
+			}
+			if strings.HasPrefix(tc.name, "suspend") {
+				service.tenant = ""
+			}
 			command.SetArgs(tc.args)
 			err := command.Execute()
+			switch {
+			case strings.HasSuffix(tc.name, "missing reason"), strings.HasSuffix(tc.name, "invalid UUID"), strings.HasSuffix(tc.name, "mismatched confirmation"):
+				if service.suspended != nil || service.unsuspended != nil {
+					t.Fatalf("a refused command reached Commodore: suspend=%v unsuspend=%v", service.suspended, service.unsuspended)
+				}
+			case strings.HasPrefix(tc.name, "suspend"):
+				if service.suspended.GetTenantId() != strings.ToLower(id) || service.suspended.GetReason() != "account review" || service.jwt != "Bearer operator-jwt" {
+					t.Fatalf("suspension request=%v jwt=%q", service.suspended, service.jwt)
+				}
+				// Only the interactive prompt needs Quartermaster's tenant name.
+				if interactive := tc.name == "suspend interactive"; (service.tenant != "") != interactive {
+					t.Fatalf("Quartermaster lookup=%q, interactive=%v", service.tenant, interactive)
+				}
+			case strings.HasPrefix(tc.name, "unsuspend"):
+				if service.unsuspended.GetTenantId() != strings.ToLower(id) || service.unsuspended.GetReason() != "review finished" || service.jwt != "Bearer operator-jwt" {
+					t.Fatalf("unsuspension request=%v jwt=%q", service.unsuspended, service.jwt)
+				}
+			case tc.name == "users text":
+				if service.listedUsers.GetTenantId() != strings.ToLower(id) || service.listedUsers.GetLimit() != 2 || service.listedUsers.GetAfterUserId() != "test-user" {
+					t.Fatalf("user list request=%v", service.listedUsers)
+				}
+			}
 			if (tc.name == "recover checkout refuses unconfirmed" || tc.name == "recover upgrade unconfirmed" || tc.name == "retain delivered unconfirmed" || tc.name == "notice unconfirmed" || (tc.name == "retain delivered older server" || tc.name == "notice older server")) && service.recoveryCalls != callsBefore {
 				t.Fatal("unconfirmed request moved money")
 			}

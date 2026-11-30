@@ -3183,6 +3183,9 @@ const (
 	UserService_AdminGetTenantAccountState_FullMethodName = "/commodore.UserService/AdminGetTenantAccountState"
 	UserService_AdminRetireIngestCell_FullMethodName      = "/commodore.UserService/AdminRetireIngestCell"
 	UserService_AdminUnretireIngestCell_FullMethodName    = "/commodore.UserService/AdminUnretireIngestCell"
+	UserService_AdminSuspendTenant_FullMethodName         = "/commodore.UserService/AdminSuspendTenant"
+	UserService_AdminUnsuspendTenant_FullMethodName       = "/commodore.UserService/AdminUnsuspendTenant"
+	UserService_AdminListTenantUsers_FullMethodName       = "/commodore.UserService/AdminListTenantUsers"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -3251,6 +3254,13 @@ type UserServiceClient interface {
 	// Removes a cell's retirement record, so stops it does not confirm stay
 	// pending again. Requires a platform-operator JWT.
 	AdminUnretireIngestCell(ctx context.Context, in *AdminUnretireIngestCellRequest, opts ...grpc.CallOption) (*AdminUnretireIngestCellResponse, error)
+	// Refuses a tenant's access until it is unsuspended, without changing its
+	// users, wallets, API tokens or billing. Requires a platform-operator JWT.
+	AdminSuspendTenant(ctx context.Context, in *AdminSuspendTenantRequest, opts ...grpc.CallOption) (*AdminTenantSuspensionResponse, error)
+	// Ends a suspension; revoked sessions stay revoked. Requires a platform-operator JWT.
+	AdminUnsuspendTenant(ctx context.Context, in *AdminUnsuspendTenantRequest, opts ...grpc.CallOption) (*AdminTenantSuspensionResponse, error)
+	// Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
+	AdminListTenantUsers(ctx context.Context, in *AdminListTenantUsersRequest, opts ...grpc.CallOption) (*AdminListTenantUsersResponse, error)
 }
 
 type userServiceClient struct {
@@ -3631,6 +3641,36 @@ func (c *userServiceClient) AdminUnretireIngestCell(ctx context.Context, in *Adm
 	return out, nil
 }
 
+func (c *userServiceClient) AdminSuspendTenant(ctx context.Context, in *AdminSuspendTenantRequest, opts ...grpc.CallOption) (*AdminTenantSuspensionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantSuspensionResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminSuspendTenant_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminUnsuspendTenant(ctx context.Context, in *AdminUnsuspendTenantRequest, opts ...grpc.CallOption) (*AdminTenantSuspensionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantSuspensionResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminUnsuspendTenant_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListTenantUsers(ctx context.Context, in *AdminListTenantUsersRequest, opts ...grpc.CallOption) (*AdminListTenantUsersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListTenantUsersResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListTenantUsers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // UserServiceServer is the server API for UserService service.
 // All implementations must embed UnimplementedUserServiceServer
 // for forward compatibility.
@@ -3697,6 +3737,13 @@ type UserServiceServer interface {
 	// Removes a cell's retirement record, so stops it does not confirm stay
 	// pending again. Requires a platform-operator JWT.
 	AdminUnretireIngestCell(context.Context, *AdminUnretireIngestCellRequest) (*AdminUnretireIngestCellResponse, error)
+	// Refuses a tenant's access until it is unsuspended, without changing its
+	// users, wallets, API tokens or billing. Requires a platform-operator JWT.
+	AdminSuspendTenant(context.Context, *AdminSuspendTenantRequest) (*AdminTenantSuspensionResponse, error)
+	// Ends a suspension; revoked sessions stay revoked. Requires a platform-operator JWT.
+	AdminUnsuspendTenant(context.Context, *AdminUnsuspendTenantRequest) (*AdminTenantSuspensionResponse, error)
+	// Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
+	AdminListTenantUsers(context.Context, *AdminListTenantUsersRequest) (*AdminListTenantUsersResponse, error)
 	mustEmbedUnimplementedUserServiceServer()
 }
 
@@ -3817,6 +3864,15 @@ func (UnimplementedUserServiceServer) AdminRetireIngestCell(context.Context, *Ad
 }
 func (UnimplementedUserServiceServer) AdminUnretireIngestCell(context.Context, *AdminUnretireIngestCellRequest) (*AdminUnretireIngestCellResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminUnretireIngestCell not implemented")
+}
+func (UnimplementedUserServiceServer) AdminSuspendTenant(context.Context, *AdminSuspendTenantRequest) (*AdminTenantSuspensionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminSuspendTenant not implemented")
+}
+func (UnimplementedUserServiceServer) AdminUnsuspendTenant(context.Context, *AdminUnsuspendTenantRequest) (*AdminTenantSuspensionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminUnsuspendTenant not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListTenantUsers(context.Context, *AdminListTenantUsersRequest) (*AdminListTenantUsersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListTenantUsers not implemented")
 }
 func (UnimplementedUserServiceServer) mustEmbedUnimplementedUserServiceServer() {}
 func (UnimplementedUserServiceServer) testEmbeddedByValue()                     {}
@@ -4505,6 +4561,60 @@ func _UserService_AdminUnretireIngestCell_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_AdminSuspendTenant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminSuspendTenantRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminSuspendTenant(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminSuspendTenant_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminSuspendTenant(ctx, req.(*AdminSuspendTenantRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminUnsuspendTenant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminUnsuspendTenantRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminUnsuspendTenant(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminUnsuspendTenant_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminUnsuspendTenant(ctx, req.(*AdminUnsuspendTenantRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListTenantUsers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListTenantUsersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListTenantUsers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListTenantUsers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListTenantUsers(ctx, req.(*AdminListTenantUsersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // UserService_ServiceDesc is the grpc.ServiceDesc for UserService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4659,6 +4769,18 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminUnretireIngestCell",
 			Handler:    _UserService_AdminUnretireIngestCell_Handler,
+		},
+		{
+			MethodName: "AdminSuspendTenant",
+			Handler:    _UserService_AdminSuspendTenant_Handler,
+		},
+		{
+			MethodName: "AdminUnsuspendTenant",
+			Handler:    _UserService_AdminUnsuspendTenant_Handler,
+		},
+		{
+			MethodName: "AdminListTenantUsers",
+			Handler:    _UserService_AdminListTenantUsers_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

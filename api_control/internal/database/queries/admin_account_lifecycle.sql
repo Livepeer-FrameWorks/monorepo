@@ -60,6 +60,70 @@ RETURNING id::text, tenant_id::text, COALESCE(email::text, '')::text AS email,
 SELECT EXISTS(SELECT 1 FROM commodore.tenant_account_states
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND closed_at IS NOT NULL)::boolean;
 
+-- name: IsTenantSuspended :one
+SELECT EXISTS(SELECT 1 FROM commodore.tenant_account_states
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND suspended_at IS NOT NULL)::boolean;
+
+-- name: GetTenantAccountRefusal :one
+-- A tenant without a lifecycle row is neither closed nor suspended.
+SELECT COALESCE(bool_or(closed_at IS NOT NULL), false)::boolean AS closed,
+    COALESCE(bool_or(suspended_at IS NOT NULL), false)::boolean AS suspended
+FROM commodore.tenant_account_states
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
+
+-- name: LockTenantAccountAccess :one
+SELECT closed_at, suspended_at, COALESCE(suspended_by, '')::text AS suspended_by
+FROM commodore.tenant_account_states
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid FOR UPDATE;
+
+-- name: TenantHasLocalAccount :one
+SELECT (EXISTS(SELECT 1 FROM commodore.users WHERE users.tenant_id = sqlc.arg(tenant_id)::uuid)
+    OR EXISTS(SELECT 1 FROM commodore.streams WHERE streams.tenant_id = sqlc.arg(tenant_id)::uuid))::boolean;
+
+-- name: SuspendTenantAccount :one
+UPDATE commodore.tenant_account_states
+SET suspended_at = NOW(), suspended_by = sqlc.arg(suspended_by)::text, suspension_reason = sqlc.arg(reason)::text
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid
+RETURNING suspended_at;
+
+-- name: UnsuspendTenantAccount :exec
+UPDATE commodore.tenant_account_states
+SET suspended_at = NULL, suspended_by = NULL, suspension_reason = NULL
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
+
+-- name: LockTenantIngestStop :one
+-- Reports whether a worker holds the tenant's stop. The row lock keeps it from
+-- being claimed until the caller commits.
+SELECT COALESCE(lease_expires_at > NOW(), false)::boolean AS delivering
+FROM commodore.media_authority_refresh_obligations
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND target_key = sqlc.arg(target_key)
+    AND lane = 'ingest_revocation'
+FOR UPDATE;
+
+-- name: WithdrawTenantIngestStop :exec
+-- The revision moves, so a worker that lost its lease cannot settle the row.
+UPDATE commodore.media_authority_refresh_obligations
+SET status = 'completed', revision = revision + 1, lease_expires_at = NULL, claim_token = NULL,
+    park_reason = NULL, last_error = NULL, updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND target_key = sqlc.arg(target_key)
+    AND lane = 'ingest_revocation' AND status <> 'completed';
+
+-- name: ListTenantAccountUserPage :many
+SELECT id::text AS id, COALESCE(email::text, '')::text AS email, COALESCE(role, 'member')::text AS role,
+    COALESCE(is_active, false)::boolean AS is_active, COALESCE(verified, false)::boolean AS verified,
+    COALESCE(platform_operator, false)::boolean AS is_platform_operator
+FROM commodore.users
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid
+    AND (sqlc.arg(after_id)::text = '' OR users.id > NULLIF(sqlc.arg(after_id)::text, '')::uuid)
+ORDER BY users.id
+LIMIT sqlc.arg(row_limit)::integer;
+
+-- name: ListWalletsForTenantUsers :many
+SELECT user_id::text AS user_id, chain_type::text AS chain_type, wallet_address::text AS wallet_address
+FROM commodore.wallet_identities
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND user_id = ANY(sqlc.arg(user_ids)::uuid[])
+ORDER BY user_id, chain_type, wallet_address;
+
 -- name: RecordOperatorAccountAudit :exec
 -- Private operator audit; never projected into tenant-visible domain events.
 INSERT INTO commodore.operator_account_audit(tenant_id, actor_user_id, target_id, action, reason)

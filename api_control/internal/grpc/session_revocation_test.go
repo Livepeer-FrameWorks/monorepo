@@ -40,7 +40,7 @@ func TestCommodoreTransportRejectsRevokedSession(t *testing.T) {
 			s, mock, done := newMockServer(t)
 			defer done()
 			s.runtimeSettings = refreshTokenTestSettings
-			mock.ExpectQuery(`FROM commodore\.users\s+WHERE id = \$1 AND tenant_id = \$2`).
+			mock.ExpectQuery(`FROM commodore\.users\s+WHERE users.id = \$1 AND users.tenant_id = \$2`).
 				WithArgs(sessionTestUserID, testTenantID).
 				WillReturnRows(sqlmock.NewRows([]string{"is_active", "sessions_revoked_at"}).AddRow(true, time.Now()))
 			cfg := commodoreAuthConfig(CommodoreServerConfig{JWTSecret: secret}, s)
@@ -255,7 +255,7 @@ func TestValidateSession(t *testing.T) {
 			defer done()
 			s.runtimeSettings = refreshTokenTestSettings
 			if tc.rows != nil {
-				mock.ExpectQuery(`FROM commodore\.users\s+WHERE id = \$1 AND tenant_id = \$2`).
+				mock.ExpectQuery(`FROM commodore\.users\s+WHERE users.id = \$1 AND users.tenant_id = \$2`).
 					WithArgs(sessionTestUserID, testTenantID).
 					WillReturnRows(tc.rows)
 			}
@@ -354,7 +354,7 @@ func TestValidateNamedSessionRejectsRevocationAndExpiry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			mock.ExpectQuery(`FROM commodore\.users\s+WHERE id = \$1 AND tenant_id = \$2`).WithArgs(sessionTestUserID, testTenantID).
+			mock.ExpectQuery(`FROM commodore\.users\s+WHERE users.id = \$1 AND users.tenant_id = \$2`).WithArgs(sessionTestUserID, testTenantID).
 				WillReturnRows(sqlmock.NewRows([]string{"is_active", "sessions_revoked_at"}).AddRow(true, nil))
 			var revokedAt any
 			if tc.revoked {

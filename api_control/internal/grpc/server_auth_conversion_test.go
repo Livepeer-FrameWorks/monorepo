@@ -32,7 +32,7 @@ func TestGetMe_MapsInlineUserAndWalletRows(t *testing.T) {
 	lastLoginAt := createdAt.Add(10 * time.Minute)
 	walletCreatedAt := createdAt.Add(5 * time.Minute)
 
-	mock.ExpectQuery("FROM commodore.users WHERE id = \\$1 AND tenant_id = \\$2").
+	mock.ExpectQuery("FROM commodore.users WHERE users.id = \\$1 AND users.tenant_id = \\$2").
 		WithArgs("user-1", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "tenant_id", "email", "first_name", "last_name", "role", "permissions",
@@ -155,7 +155,7 @@ func expectRefreshLock(mock sqlmock.Sqlmock, refresh, userID, tenantID string, r
 }
 
 func expectRefreshUserAndTouch(mock sqlmock.Sqlmock, userID, tenantID string) {
-	mock.ExpectQuery(`FROM commodore.users WHERE id = \$1 AND tenant_id = \$2`).WithArgs(userID, tenantID).
+	mock.ExpectQuery(`FROM commodore.users WHERE users.id = \$1 AND users.tenant_id = \$2`).WithArgs(userID, tenantID).
 		WillReturnRows(refreshTokenUserRows())
 	mock.ExpectQuery(`UPDATE commodore.auth_sessions\s+SET last_seen_at`).WithArgs(tenantID, userID, authSessionTestID, "").
 		WillReturnRows(refreshSessionRows(userID, tenantID))

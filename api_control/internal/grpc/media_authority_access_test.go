@@ -239,6 +239,7 @@ func TestCompileAuthorityChecksAccessBeforeTenantLookupSucceeds(t *testing.T) {
 				}
 				tenantErr := errors.New("tenant lookup unavailable")
 				denyErr := errors.New("deny publication history unavailable")
+				mock.ExpectQuery("IsTenantSuspended").WithArgs(tenantID).WillReturnRows(sqlmock.NewRows([]string{"suspended"}).AddRow(false))
 				mock.ExpectQuery("GetCurrentMediaAuthorityPayload").WithArgs("tenant", tenantID).WillReturnError(tenantErr)
 				mock.ExpectQuery("GetCurrentMediaAuthorityRevocationSnapshot").WithArgs("media_object", authorityID).
 					WillReturnRows(sqlmock.NewRows([]string{"payload", "valid_until", "source_revisions"}).AddRow(encoded, time.Now().Add(time.Hour), []byte(`[]`)))

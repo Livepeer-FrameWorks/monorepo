@@ -192,8 +192,8 @@ func (q *Queries) RetryIngestStopsForCell(ctx context.Context, cellID string) (m
 	return matched, retried, err
 }
 
-// TenantAccountClosureState is the closure and Quartermaster synchronization
-// record of one tenant.
+// TenantAccountClosureState is the closure, Quartermaster synchronization and
+// suspension record of one tenant.
 type TenantAccountClosureState struct {
 	ClosedAt              sql.NullTime
 	ClosedBy              string
@@ -202,16 +202,18 @@ type TenantAccountClosureState struct {
 	ClosureRetryAfter     sql.NullTime
 	ClosureError          string
 	ClosureFailures       int32
+	SuspendedAt           sql.NullTime
+	SuspendedBy           string
 }
 
 const getTenantAccountClosureState = `SELECT closed_at, closed_by, quartermaster_closed_at, closure_attempted_at,
-       closure_retry_after, COALESCE(closure_error, ''), closure_failures
+       closure_retry_after, COALESCE(closure_error, ''), closure_failures, suspended_at, COALESCE(suspended_by, '')
 FROM commodore.tenant_account_states WHERE tenant_id = $1::uuid`
 
 // GetTenantAccountClosureState returns sql.ErrNoRows for a tenant that never
 // had a lifecycle change.
 func (q *Queries) GetTenantAccountClosureState(ctx context.Context, tenantID string) (TenantAccountClosureState, error) {
 	var state TenantAccountClosureState
-	err := q.db.QueryRowContext(ctx, getTenantAccountClosureState, tenantID).Scan(&state.ClosedAt, &state.ClosedBy, &state.QuartermasterClosedAt, &state.ClosureAttemptedAt, &state.ClosureRetryAfter, &state.ClosureError, &state.ClosureFailures)
+	err := q.db.QueryRowContext(ctx, getTenantAccountClosureState, tenantID).Scan(&state.ClosedAt, &state.ClosedBy, &state.QuartermasterClosedAt, &state.ClosureAttemptedAt, &state.ClosureRetryAfter, &state.ClosureError, &state.ClosureFailures, &state.SuspendedAt, &state.SuspendedBy)
 	return state, err
 }

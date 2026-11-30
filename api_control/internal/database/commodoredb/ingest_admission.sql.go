@@ -102,7 +102,10 @@ func (q *Queries) GetActiveIngestClaim(ctx context.Context, streamKey string) (G
 
 const getStreamAdmissionByKey = `-- name: GetStreamAdmissionByKey :one
 SELECT s.id, s.user_id, s.tenant_id, s.internal_name,
-       u.is_active, s.is_recording_enabled, s.playback_id, s.ingest_mode,
+       (COALESCE(u.is_active, false) AND NOT EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states account
+           WHERE account.tenant_id = s.tenant_id AND account.suspended_at IS NOT NULL
+       ))::boolean AS is_active, s.is_recording_enabled, s.playback_id, s.ingest_mode,
        s.dvr_chapter_mode, s.dvr_chapter_interval_seconds,
        COALESCE(s.last_ingest_cluster_id, '')::text AS last_ingest_cluster_id
 FROM commodore.streams s
@@ -115,7 +118,7 @@ type GetStreamAdmissionByKeyRow struct {
 	UserID                    string         `db:"user_id" json:"user_id"`
 	TenantID                  string         `db:"tenant_id" json:"tenant_id"`
 	InternalName              string         `db:"internal_name" json:"internal_name"`
-	IsActive                  sql.NullBool   `db:"is_active" json:"is_active"`
+	IsActive                  bool           `db:"is_active" json:"is_active"`
 	IsRecordingEnabled        sql.NullBool   `db:"is_recording_enabled" json:"is_recording_enabled"`
 	PlaybackID                string         `db:"playback_id" json:"playback_id"`
 	IngestMode                string         `db:"ingest_mode" json:"ingest_mode"`
@@ -124,6 +127,7 @@ type GetStreamAdmissionByKeyRow struct {
 	LastIngestClusterID       string         `db:"last_ingest_cluster_id" json:"last_ingest_cluster_id"`
 }
 
+// is_active is false for every user of a suspended tenant.
 func (q *Queries) GetStreamAdmissionByKey(ctx context.Context, streamKey string) (GetStreamAdmissionByKeyRow, error) {
 	row := q.db.QueryRowContext(ctx, getStreamAdmissionByKey, streamKey)
 	var i GetStreamAdmissionByKeyRow
@@ -152,7 +156,11 @@ SELECT s.id, s.user_id, s.tenant_id, s.internal_name,
            false
        )::boolean AS lease_fresh,
        s.dvr_chapter_mode, s.dvr_chapter_interval_seconds,
-       COALESCE(s.last_ingest_cluster_id, '')::text AS last_ingest_cluster_id
+       COALESCE(s.last_ingest_cluster_id, '')::text AS last_ingest_cluster_id,
+       EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states suspension
+           WHERE suspension.tenant_id = s.tenant_id AND suspension.suspended_at IS NOT NULL
+       )::boolean AS tenant_suspended
 FROM commodore.streams s
 JOIN commodore.users u ON s.user_id = u.id
 WHERE CASE $2::text
@@ -187,6 +195,7 @@ type ResolveStreamContextByIdentifierRow struct {
 	DvrChapterMode            sql.NullString `db:"dvr_chapter_mode" json:"dvr_chapter_mode"`
 	DvrChapterIntervalSeconds sql.NullInt32  `db:"dvr_chapter_interval_seconds" json:"dvr_chapter_interval_seconds"`
 	LastIngestClusterID       string         `db:"last_ingest_cluster_id" json:"last_ingest_cluster_id"`
+	TenantSuspended           bool           `db:"tenant_suspended" json:"tenant_suspended"`
 }
 
 func (q *Queries) ResolveStreamContextByIdentifier(ctx context.Context, arg ResolveStreamContextByIdentifierParams) (ResolveStreamContextByIdentifierRow, error) {
@@ -207,6 +216,7 @@ func (q *Queries) ResolveStreamContextByIdentifier(ctx context.Context, arg Reso
 		&i.DvrChapterMode,
 		&i.DvrChapterIntervalSeconds,
 		&i.LastIngestClusterID,
+		&i.TenantSuspended,
 	)
 	return i, err
 }

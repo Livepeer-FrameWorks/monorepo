@@ -12,11 +12,14 @@ WHERE id = sqlc.arg(token_id)::uuid;
 
 -- name: GetAPITokenUserContext :one
 -- is_active is returned rather than filtered so a deactivated owner's token is
--- refused as such.
+-- refused as such. It is false for every user of a suspended tenant.
 SELECT COALESCE(email::text, ''::text)::text AS email,
        COALESCE(role, ''::varchar)::varchar AS role,
        platform_operator,
-       COALESCE(is_active, false)::boolean AS is_active
+       (COALESCE(is_active, false) AND NOT EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states account
+           WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
+       ))::boolean AS is_active
 FROM commodore.users
 WHERE id = sqlc.arg(user_id)::uuid
   AND tenant_id = sqlc.arg(tenant_id)::uuid;

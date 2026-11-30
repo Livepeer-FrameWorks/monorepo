@@ -291,6 +291,15 @@ func (s *CommodoreServer) compileMediaAuthorityObligation(ctx context.Context, r
 	target := commodoredb.MediaAuthorityTarget{Key: row.TargetKey, Kind: row.TargetKind}
 	if row.Lane == commodoredb.MediaAuthorityLaneIngestRevocation {
 		if row.TargetKind == commodoredb.MediaAuthorityTargetTenant {
+			// The end of a suspension withdraws its stop. This also settles one
+			// that a replica claimed after its lease had lapsed.
+			refusal, refusalErr := commodoredb.New(s.db).GetTenantAccountRefusal(ctx, row.TenantID)
+			if refusalErr != nil {
+				return &authorityCompileError{class: authorityCompileRevocationPending, code: "ingest_revocation_pending", err: fmt.Errorf("load tenant account lifecycle: %w", refusalErr)}
+			}
+			if !refusal.Closed && !refusal.Suspended {
+				return nil
+			}
 			if stopErr := s.stopAccountIngest(ctx, row.TenantID, "", nil); stopErr != nil {
 				return &authorityCompileError{class: authorityCompileRevocationPending, code: "ingest_revocation_pending", err: stopErr}
 			}

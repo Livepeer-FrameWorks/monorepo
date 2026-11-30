@@ -30,7 +30,7 @@ func TestVerifyWalletAuthCreatesNoSessionOrRefreshCredential(t *testing.T) {
 		mock.ExpectQuery(`FROM commodore.wallet_identities`).WithArgs("ethereum", address).
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "user_id"}).AddRow(testTenantID, sessionTestUserID))
 		mock.ExpectExec(`UPDATE commodore.wallet_identities`).WithArgs("ethereum", address).WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectQuery(`FROM commodore.users\s+WHERE id = \$1 AND tenant_id = \$2`).WithArgs(sessionTestUserID, testTenantID).
+		mock.ExpectQuery(`FROM commodore.users\s+WHERE users.id = \$1 AND users.tenant_id = \$2`).WithArgs(sessionTestUserID, testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "email", "first_name", "last_name", "role", "permissions", "is_active", "verified", "last_login_at", "created_at", "updated_at", "platform_operator"}).
 				AddRow(sessionTestUserID, testTenantID, "wallet@example.com", nil, nil, "owner", "{}", true, true, nil, time.Now(), time.Now(), false))
 		response, err := s.VerifyWalletAuth(ctx, &commodorepb.WalletLoginRequest{WalletAddress: address, Message: message, Signature: signature})
@@ -61,7 +61,7 @@ func TestWalletBearerRechecksActiveOwnerAndWalletLink(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			mock.ExpectQuery(`FROM commodore.users\s+WHERE id = \$1 AND tenant_id = \$2`).WithArgs(sessionTestUserID, testTenantID).
+			mock.ExpectQuery(`FROM commodore.users\s+WHERE users.id = \$1 AND users.tenant_id = \$2`).WithArgs(sessionTestUserID, testTenantID).
 				WillReturnRows(sqlmock.NewRows([]string{"is_active", "sessions_revoked_at"}).AddRow(true, nil))
 			mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM commodore.wallet_identities`).WithArgs(testTenantID, sessionTestUserID, "0xwallet").
 				WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(linked))

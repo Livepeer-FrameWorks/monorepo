@@ -142,7 +142,11 @@ func (q *Queries) RegisterStreamThumbnailServingCell(ctx context.Context, arg Re
 
 const resolvePullSourceByInternalName = `-- name: ResolvePullSourceByInternalName :one
 SELECT s.id, s.tenant_id, s.ingest_mode,
-       p.source_uri_enc, p.enabled, COALESCE(p.allowed_cluster_ids, '{}') AS allowed_cluster_ids
+       p.source_uri_enc, p.enabled, COALESCE(p.allowed_cluster_ids, '{}') AS allowed_cluster_ids,
+       EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states suspension
+           WHERE suspension.tenant_id = s.tenant_id AND suspension.suspended_at IS NOT NULL
+       )::boolean AS tenant_suspended
 FROM commodore.streams s
 JOIN commodore.stream_pull_sources p ON p.stream_id = s.id
 WHERE s.internal_name = $1
@@ -155,6 +159,7 @@ type ResolvePullSourceByInternalNameRow struct {
 	SourceUriEnc      string   `db:"source_uri_enc" json:"source_uri_enc"`
 	Enabled           bool     `db:"enabled" json:"enabled"`
 	AllowedClusterIds []string `db:"allowed_cluster_ids" json:"allowed_cluster_ids"`
+	TenantSuspended   bool     `db:"tenant_suspended" json:"tenant_suspended"`
 }
 
 func (q *Queries) ResolvePullSourceByInternalName(ctx context.Context, internalName string) (ResolvePullSourceByInternalNameRow, error) {
@@ -167,6 +172,7 @@ func (q *Queries) ResolvePullSourceByInternalName(ctx context.Context, internalN
 		&i.SourceUriEnc,
 		&i.Enabled,
 		pq.Array(&i.AllowedClusterIds),
+		&i.TenantSuspended,
 	)
 	return i, err
 }

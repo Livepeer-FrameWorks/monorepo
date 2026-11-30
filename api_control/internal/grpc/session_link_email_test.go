@@ -53,7 +53,7 @@ func TestLinkEmailCommitsCredentialsRevocationAndDeliveryTogether(t *testing.T) 
 			mock.ExpectQuery(`FROM commodore.auth_sessions\s+WHERE tenant_id = \$1 AND user_id = \$2 AND id = \$3 FOR UPDATE`).
 				WithArgs(testTenantID, sessionTestUserID, authSessionTestID).
 				WillReturnRows(sqlmock.NewRows(authSessionColumns).AddRow(sessionValues(authSessionTestID, nil)...))
-			mock.ExpectQuery(`SELECT\s+COALESCE\(is_active, false\)::boolean AS is_active,\s+sessions_revoked_at`).
+			mock.ExpectQuery(`GetUserSessionState`).
 				WithArgs(sessionTestUserID, testTenantID).
 				WillReturnRows(sqlmock.NewRows([]string{"is_active", "sessions_revoked_at"}).AddRow(true, nil))
 			mock.ExpectQuery(`SELECT email\s+FROM commodore.users`).WithArgs(sessionTestUserID, testTenantID).

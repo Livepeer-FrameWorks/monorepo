@@ -2317,6 +2317,8 @@ ON commodore.operator_account_audit(tenant_id, created_at ASC, id ASC);
 
 -- One tenant guard serializes account closure with user activation and creation.
 -- Closure retry state persists independently of Quartermaster availability.
+-- A suspended tenant keeps its users, wallets and API tokens; suspended_at alone
+-- decides whether the tenant's access is refused.
 CREATE TABLE IF NOT EXISTS commodore.tenant_account_states (
     tenant_id UUID PRIMARY KEY,
     closed_at TIMESTAMPTZ,
@@ -2326,7 +2328,10 @@ CREATE TABLE IF NOT EXISTS commodore.tenant_account_states (
     closure_attempted_at TIMESTAMPTZ,
     closure_retry_after TIMESTAMPTZ,
     closure_error TEXT,
-    closure_failures INTEGER NOT NULL DEFAULT 0
+    closure_failures INTEGER NOT NULL DEFAULT 0,
+    suspended_at TIMESTAMPTZ,
+    suspended_by TEXT,
+    suspension_reason TEXT
 );
 CREATE OR REPLACE FUNCTION commodore.guard_active_tenant_user()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$

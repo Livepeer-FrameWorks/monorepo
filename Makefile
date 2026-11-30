@@ -1507,6 +1507,8 @@ QUARTERMASTER_HEALTH_WRITES_REALPG_TESTS := TestUnchangedHealthReportsLeaveRowsA
 QUARTERMASTER_HEALTH_WRITES_REALYB_TESTS := TestUnchangedHealthReportsLeaveRowsAndPeerCensusAlone_RealYugabyte|TestUnchangedNodeLivenessLeavesNodeRowsAlone_RealYugabyte|TestWatchMembership_DrainWakesAndExcludesNode_RealYugabyte|TestWatchMembership_ReassignRemovesCluster_RealYugabyte
 QUARTERMASTER_DOMAIN_EVENTS_REALPG_TESTS := TestQuartermasterDomainEventOutbox_RealPG|TestClusterAccessEventsCommitWithAccess_RealPG|TestConcurrentFirstGrantsRecordOneAssignment_RealPG|TestNodeFingerprintOperatorQueries_RealPG|TestNavigatorAliasOutboxPrunesDeliveredRows_RealPG
 COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS := TestOperatorAccountLifecycle_RealPG|TestAccountIngestRevocationWorkerRequiresConfirmedStop_RealPG|TestDeleteStreamWaitsForDurableIngestRevocation_RealPG|TestDeleteStreamRevocationFailureRollsBackDeletion_RealPG|TestStreamKeysListCurrentPrimaryAfterRotation_RealPG
+COMMODORE_TENANT_SUSPENSION_REALPG_TESTS := TestTenantSuspensionRefusesAccess_RealPG|TestTenantSuspensionLifecycle_RealPG|TestTenantSuspensionRevokesConcurrentSignIn_RealPG|TestTenantSuspensionAuthority_RealPG|TestTenantSuspensionPublisherLease_RealPG|TestTenantSuspensionRefusesArtifactAuthority_RealPG|TestTenantSuspensionNeverCompiledTenant_RealPG|TestTenantSuspensionStop_RealPG
+COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS := $(COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS)|$(COMMODORE_TENANT_SUSPENSION_REALPG_TESTS)
 COMMODORE_DOMAIN_EVENTS_REALPG_TESTS := TestCommodoreDomainEventOutbox_RealPG
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestPayableInvoicesDeductOnlyOwnedConfirmedCurrencyPayments_RealPG
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestPublicBillingBoundariesRetainTaxReview_RealPG
@@ -1539,6 +1541,7 @@ verify-commodore-placement-test-selection:
 verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-purser-free-fallback-test-selection verify-purser-tier-downgrade-test-selection
 	@./scripts/check-go-test-selection.sh cli ./pkg/provisioner '$(CLI_PROVISIONER_REAL_ENGINE_TESTS)' '^Test' schema_verify
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' '^(TestEveryPushTargetReasonIsStored_|TestValidateStreamKey_|TestSyncActiveIngestPlacement_|TestClearStreamActiveCluster_|TestPublisherLease_).*RealPG$$'
+	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_TENANT_SUSPENSION_REALPG_TESTS)' '^TestTenantSuspension.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_PLACEMENT_ACTIVATION_REALPG_TESTS)' '^TestPlacementActivation.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_CELL_CAPABILITY_REALPG_TESTS)' '^(TestRecordCapability_|TestCapabilityAck_|TestReportCapability_|TestObligationLease).*_RealPG$$'
 	@./scripts/check-go-test-selection.sh cli ./cmd '$(CLI_CMD_REALPG_TESTS)' 'RealPG$$'

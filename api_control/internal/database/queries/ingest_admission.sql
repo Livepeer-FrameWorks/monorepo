@@ -1,6 +1,10 @@
 -- name: GetStreamAdmissionByKey :one
+-- is_active is false for every user of a suspended tenant.
 SELECT s.id, s.user_id, s.tenant_id, s.internal_name,
-       u.is_active, s.is_recording_enabled, s.playback_id, s.ingest_mode,
+       (COALESCE(u.is_active, false) AND NOT EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states account
+           WHERE account.tenant_id = s.tenant_id AND account.suspended_at IS NOT NULL
+       ))::boolean AS is_active, s.is_recording_enabled, s.playback_id, s.ingest_mode,
        s.dvr_chapter_mode, s.dvr_chapter_interval_seconds,
        COALESCE(s.last_ingest_cluster_id, '')::text AS last_ingest_cluster_id
 FROM commodore.streams s
@@ -57,7 +61,11 @@ SELECT s.id, s.user_id, s.tenant_id, s.internal_name,
            false
        )::boolean AS lease_fresh,
        s.dvr_chapter_mode, s.dvr_chapter_interval_seconds,
-       COALESCE(s.last_ingest_cluster_id, '')::text AS last_ingest_cluster_id
+       COALESCE(s.last_ingest_cluster_id, '')::text AS last_ingest_cluster_id,
+       EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states suspension
+           WHERE suspension.tenant_id = s.tenant_id AND suspension.suspended_at IS NOT NULL
+       )::boolean AS tenant_suspended
 FROM commodore.streams s
 JOIN commodore.users u ON s.user_id = u.id
 WHERE CASE sqlc.arg(identifier_kind)::text

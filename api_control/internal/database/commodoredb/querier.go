@@ -200,7 +200,7 @@ type Querier interface {
 	FindUserByResetToken(ctx context.Context, resetToken sql.NullString) (string, error)
 	FindUserIDByEmail(ctx context.Context, email sql.NullString) (string, error)
 	// is_active is returned rather than filtered so a deactivated owner's token is
-	// refused as such.
+	// refused as such. It is false for every user of a suspended tenant.
 	GetAPITokenUserContext(ctx context.Context, arg GetAPITokenUserContextParams) (GetAPITokenUserContextRow, error)
 	GetAccountEmailRecipient(ctx context.Context, arg GetAccountEmailRecipientParams) (GetAccountEmailRecipientRow, error)
 	GetAccountUserForUpdate(ctx context.Context, arg GetAccountUserForUpdateParams) (GetAccountUserForUpdateRow, error)
@@ -242,6 +242,7 @@ type Querier interface {
 	GetLiveStreamInternalName(ctx context.Context, arg GetLiveStreamInternalNameParams) (string, error)
 	GetLiveStreamMediaAuthoritySource(ctx context.Context, streamID string) (GetLiveStreamMediaAuthoritySourceRow, error)
 	GetLiveVODCatalogStateForUpdate(ctx context.Context, arg GetLiveVODCatalogStateForUpdateParams) (GetLiveVODCatalogStateForUpdateRow, error)
+	// is_active is false for every user of a suspended tenant.
 	GetLoginUserByEmail(ctx context.Context, email sql.NullString) (GetLoginUserByEmailRow, error)
 	GetMediaAuthorityCompilerFingerprint(ctx context.Context) (string, error)
 	// An authority with no use row counts as used when use started being recorded.
@@ -270,6 +271,7 @@ type Querier interface {
 	GetRefreshTokenOwnerByHash(ctx context.Context, tokenHash string) (GetRefreshTokenOwnerByHashRow, error)
 	GetRefreshTokenSession(ctx context.Context, arg GetRefreshTokenSessionParams) (sql.NullString, error)
 	GetRefreshTokenSuccessorState(ctx context.Context, id string) (bool, error)
+	// is_active is false for every user of a suspended tenant.
 	GetRefreshUser(ctx context.Context, arg GetRefreshUserParams) (GetRefreshUserRow, error)
 	// An activation supersedes a pending user stop; a permanently closed tenant does not.
 	GetRevokedStreamIngest(ctx context.Context, arg GetRevokedStreamIngestParams) (string, error)
@@ -277,6 +279,7 @@ type Querier interface {
 	GetSessionRefreshSuccessor(ctx context.Context, arg GetSessionRefreshSuccessorParams) (GetSessionRefreshSuccessorRow, error)
 	GetSigningKey(ctx context.Context, arg GetSigningKeyParams) (GetSigningKeyRow, error)
 	GetSigningKeyCursor(ctx context.Context, arg GetSigningKeyCursorParams) (sql.NullTime, error)
+	// is_active is false for every user of a suspended tenant.
 	GetStreamAdmissionByKey(ctx context.Context, streamKey string) (GetStreamAdmissionByKeyRow, error)
 	GetStreamConfig(ctx context.Context, arg GetStreamConfigParams) (GetStreamConfigRow, error)
 	GetStreamDVRChapterConfig(ctx context.Context, arg GetStreamDVRChapterConfigParams) (GetStreamDVRChapterConfigRow, error)
@@ -304,6 +307,8 @@ type Querier interface {
 	GetStreamUpdateState(ctx context.Context, arg GetStreamUpdateStateParams) (GetStreamUpdateStateRow, error)
 	GetStreamWebhookSecret(ctx context.Context, arg GetStreamWebhookSecretParams) (sql.NullString, error)
 	GetStreamsConfigBatch(ctx context.Context, arg GetStreamsConfigBatchParams) ([]GetStreamsConfigBatchRow, error)
+	// A tenant without a lifecycle row is neither closed nor suspended.
+	GetTenantAccountRefusal(ctx context.Context, tenantID string) (GetTenantAccountRefusalRow, error)
 	// The tenant of a media-object authority, when that tenant has a tenant-scope
 	// placement change not yet effective: an acknowledgement of the object may be
 	// the last one that change waits for.
@@ -314,7 +319,9 @@ type Querier interface {
 	GetTenantTranscodeLadder(ctx context.Context, tenantID string) (sql.NullString, error)
 	GetTenantUserCounts(ctx context.Context, tenantID string) (GetTenantUserCountsRow, error)
 	GetUserEmail(ctx context.Context, arg GetUserEmailParams) (sql.NullString, error)
+	// is_active is false for every user of a suspended tenant.
 	GetUserProfile(ctx context.Context, arg GetUserProfileParams) (GetUserProfileRow, error)
+	// is_active is false for every user of a suspended tenant.
 	GetUserSessionState(ctx context.Context, arg GetUserSessionStateParams) (GetUserSessionStateRow, error)
 	GetVODCatalogState(ctx context.Context, arg GetVODCatalogStateParams) (GetVODCatalogStateRow, error)
 	GetVODOriginCluster(ctx context.Context, arg GetVODOriginClusterParams) (sql.NullString, error)
@@ -360,6 +367,7 @@ type Querier interface {
 	InsertWalletUser(ctx context.Context, arg InsertWalletUserParams) error
 	IsDVRChapterPlaybackTarget(ctx context.Context, arg IsDVRChapterPlaybackTargetParams) (bool, error)
 	IsTenantAccountClosed(ctx context.Context, tenantID string) (bool, error)
+	IsTenantSuspended(ctx context.Context, tenantID string) (bool, error)
 	KnownSessionDevice(ctx context.Context, arg KnownSessionDeviceParams) (bool, error)
 	LeaseAccountEmail(ctx context.Context, arg LeaseAccountEmailParams) (sql.NullString, error)
 	LeaseInvalidation(ctx context.Context, arg LeaseInvalidationParams) error
@@ -477,7 +485,8 @@ type Querier interface {
 	ListPushTargets(ctx context.Context, arg ListPushTargetsParams) ([]ListPushTargetsRow, error)
 	ListRevokedSessionRetentionKeys(ctx context.Context, arg ListRevokedSessionRetentionKeysParams) ([]ListRevokedSessionRetentionKeysRow, error)
 	// Platform-wide by design: Gateway replicas refuse every tenant's signed-out
-	// session tokens, so this read spans tenants.
+	// session tokens, so this read spans tenants. is_active is false for every
+	// user of a suspended tenant.
 	ListSessionRevocationsSince(ctx context.Context, sessionsRevokedAt sql.NullTime) ([]ListSessionRevocationsSinceRow, error)
 	ListSigningKeys(ctx context.Context, arg ListSigningKeysParams) ([]ListSigningKeysRow, error)
 	ListSigningKeysAfter(ctx context.Context, arg ListSigningKeysAfterParams) ([]ListSigningKeysAfterRow, error)
@@ -491,6 +500,7 @@ type Querier interface {
 	ListStreamsBackwardBefore(ctx context.Context, arg ListStreamsBackwardBeforeParams) ([]ListStreamsBackwardBeforeRow, error)
 	ListStreamsForward(ctx context.Context, arg ListStreamsForwardParams) ([]ListStreamsForwardRow, error)
 	ListStreamsForwardAfter(ctx context.Context, arg ListStreamsForwardAfterParams) ([]ListStreamsForwardAfterRow, error)
+	ListTenantAccountUserPage(ctx context.Context, arg ListTenantAccountUserPageParams) ([]ListTenantAccountUserPageRow, error)
 	ListTenantAccountUsers(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantArtifactMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantArtifactMediaAuthoritySourcesRow, error)
 	ListTenantLiveStreamMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantLiveStreamMediaAuthoritySourcesRow, error)
@@ -520,6 +530,7 @@ type Querier interface {
 	ListUnassignedRefreshRetentionKeys(ctx context.Context, arg ListUnassignedRefreshRetentionKeysParams) ([]ListUnassignedRefreshRetentionKeysRow, error)
 	ListUserLiveStreamAuthorityTargets(ctx context.Context, arg ListUserLiveStreamAuthorityTargetsParams) ([]string, error)
 	ListUserWallets(ctx context.Context, arg ListUserWalletsParams) ([]ListUserWalletsRow, error)
+	ListWalletsForTenantUsers(ctx context.Context, arg ListWalletsForTenantUsersParams) ([]ListWalletsForTenantUsersRow, error)
 	// Tenants whose authority is still being renewed. Reconciliation covers these;
 	// a tenant nobody uses is compiled when it is next used.
 	ListWarmTenantIDs(ctx context.Context) ([]string, error)
@@ -567,7 +578,11 @@ type Querier interface {
 	LockSigningKeyTenant(ctx context.Context, tenantID string) error
 	LockStreamMistSourcePins(ctx context.Context, arg LockStreamMistSourcePinsParams) ([]string, error)
 	LockStreamPullSourcePins(ctx context.Context, arg LockStreamPullSourcePinsParams) ([]string, error)
+	LockTenantAccountAccess(ctx context.Context, tenantID string) (LockTenantAccountAccessRow, error)
 	LockTenantAccountState(ctx context.Context, tenantID string) (sql.NullTime, error)
+	// Reports whether a worker holds the tenant's stop. The row lock keeps it from
+	// being claimed until the caller commits.
+	LockTenantIngestStop(ctx context.Context, arg LockTenantIngestStopParams) (bool, error)
 	LockUserAuthenticationMethods(ctx context.Context, arg LockUserAuthenticationMethodsParams) (sql.NullBool, error)
 	LockUserRefreshTokensForRevocation(ctx context.Context, arg LockUserRefreshTokensForRevocationParams) ([]string, error)
 	LookupClipPolicyByInternalName(ctx context.Context, internalName string) (LookupClipPolicyByInternalNameRow, error)
@@ -743,6 +758,8 @@ type Querier interface {
 	SupersedeExpiredObsoleteMediaAuthorityDeliveries(ctx context.Context, batchSize int32) (int64, error)
 	SupersedeMediaPlacementChanges(ctx context.Context, arg SupersedeMediaPlacementChangesParams) error
 	SupersedeOlderMediaAuthorityDeliveries(ctx context.Context, arg SupersedeOlderMediaAuthorityDeliveriesParams) (int64, error)
+	SuspendTenantAccount(ctx context.Context, arg SuspendTenantAccountParams) (sql.NullTime, error)
+	TenantHasLocalAccount(ctx context.Context, tenantID string) (bool, error)
 	TerminalizeArtifactCreationIntent(ctx context.Context, arg TerminalizeArtifactCreationIntentParams) (int64, error)
 	TerminalizeClaimedArtifactCreationIntent(ctx context.Context, arg TerminalizeClaimedArtifactCreationIntentParams) (int64, error)
 	TouchAPITokenLastUsed(ctx context.Context, tokenID string) error
@@ -750,6 +767,7 @@ type Querier interface {
 	TouchDeviceAuthorizationPoll(ctx context.Context, id string) error
 	TouchUserLastLogin(ctx context.Context, arg TouchUserLastLoginParams) error
 	TouchWalletIdentityAuth(ctx context.Context, arg TouchWalletIdentityAuthParams) error
+	UnsuspendTenantAccount(ctx context.Context, tenantID string) error
 	UpdateBootstrapMistNativeStream(ctx context.Context, arg UpdateBootstrapMistNativeStreamParams) error
 	UpdateBootstrapPullStream(ctx context.Context, arg UpdateBootstrapPullStreamParams) error
 	UpdateBootstrapUserProfile(ctx context.Context, arg UpdateBootstrapUserProfileParams) error
@@ -784,6 +802,8 @@ type Querier interface {
 	UserOwnsWallet(ctx context.Context, arg UserOwnsWalletParams) (bool, error)
 	ValidateAPITokenHash(ctx context.Context, tokenHash string) (ValidateAPITokenHashRow, error)
 	VerifyUserEmail(ctx context.Context, arg VerifyUserEmailParams) (int64, error)
+	// The revision moves, so a worker that lost its lease cannot settle the row.
+	WithdrawTenantIngestStop(ctx context.Context, arg WithdrawTenantIngestStopParams) error
 }
 
 var _ Querier = (*Queries)(nil)

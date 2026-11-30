@@ -31,6 +31,9 @@ func testRetiredIngestCellSettlesStop(t *testing.T, db *sql.DB) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO commodore.streams(id,tenant_id,user_id,internal_name,stream_key,playback_id,title,last_ingest_cluster_id) VALUES($1,$2,$3,$4::text,$4::text,$4::text,'Removed cell','`+cell+`')`, stream, tenant, user, "retire-"+stream); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ExecContext(ctx, `UPDATE commodore.tenant_account_states SET closed_at=NOW(), quartermaster_closed_at=NOW() WHERE tenant_id=$1`, tenant); err != nil {
+		t.Fatal(err)
+	}
 	queries := commodoredb.New(db)
 	target := commodoredb.TenantMediaAuthorityTarget(tenant)
 	if err := queries.EnqueueMediaAuthorityObligation(ctx, commodoredb.EnqueueMediaAuthorityObligationParams{

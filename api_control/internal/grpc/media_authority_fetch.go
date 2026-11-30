@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -55,7 +56,13 @@ func (s *CommodoreServer) FetchMediaAuthority(ctx context.Context, req *commodor
 	if identity.authorityID != "" {
 		want = 2
 	}
-	if len(rows) == want {
+	// The published pair can predate a suspension whose compile has not run
+	// yet, so a suspended tenant's pair is always compiled before it is returned.
+	suspended, err := queries.IsTenantSuspended(ctx, identity.tenantID)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "load tenant suspension: %v", err)
+	}
+	if len(rows) == want && !suspended {
 		kind, id := "tenant", identity.tenantID
 		if identity.authorityID != "" {
 			kind, id = "media_object", identity.authorityID
@@ -225,7 +232,11 @@ func (s *CommodoreServer) compileFetchedMediaAuthority(ctx context.Context, iden
 	if err != nil {
 		return err
 	}
-	if tenantLapsed || identity.authorityID == "" {
+	suspended, err := queries.IsTenantSuspended(ctx, identity.tenantID)
+	if err != nil {
+		return fmt.Errorf("load tenant suspension: %w", err)
+	}
+	if tenantLapsed || suspended || identity.authorityID == "" {
 		tenantTarget := commodoredb.TenantMediaAuthorityTarget(identity.tenantID)
 		if err = s.withMediaAuthorityCompileFence(ctx, tenantTarget.Key, func(compileCtx context.Context) error {
 			return s.compileTenantAuthority(compileCtx, identity.tenantID)

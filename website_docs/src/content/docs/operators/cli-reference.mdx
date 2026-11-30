@@ -2131,17 +2131,56 @@ Permanently close a tenant, disable all users, and tear down its domains and med
 permission. Local closure prevents concurrent user creation and activation;
 Quartermaster teardown retries after a temporary outage. The system tenant cannot
 be closed. The tenant must exist in Quartermaster. Type its name to confirm, or pass
-`--yes --tenant-name` with its exact current name. Use user deactivation for a reversible suspension.
+`--yes --tenant-name` with its exact current name. Use `tenants suspend` for a reversible suspension.
 See [Close a tenant](/operators/trial-accounts/#close-a-tenant).
 
 ```bash
 frameworks admin tenants deactivate <UUID> --yes --tenant-name "Exact Tenant Name" --reason "Account closed"
 ```
 
+#### frameworks admin tenants suspend
+
+Reversibly refuse all of a tenant's access without changing its users, wallets, API
+tokens or billing. Requires a platform-operator session and a private audit reason.
+Type the tenant name to confirm, or pass `--yes`, which also works while Quartermaster
+is unavailable. The system tenant, closed tenants, and tenants with an active platform
+operator are refused. Suspending a suspended tenant changes nothing. Read what it
+[does not end](/operators/trial-accounts/#what-a-suspension-does-not-end) before you rely on it.
+
+```bash
+frameworks admin tenants suspend <UUID> --reason "Account under review"
+frameworks admin tenants suspend <UUID> --reason "Account under review" --yes --output json
+```
+
+#### frameworks admin tenants unsuspend
+
+End a suspension. Every user returns to the state they had, so users who were
+already inactive stay inactive. Sessions from before the suspension stay signed out.
+The command is refused while a session stop is being delivered to a cell; retry it a
+minute later. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant).
+
+```bash
+frameworks admin tenants unsuspend <UUID> --reason "Review finished"
+```
+
+#### frameworks admin tenants users
+
+List a tenant's users with their role, access state and full wallet addresses, ordered
+by user UUID. A wallet account without a linked email shows `-`. `active` is the user's
+own state, which a suspension does not change. The list contains no tokens or other
+credentials. Use `--limit` (1..500, default 100) and pass the last user UUID as `--after`
+for the next page. Requires a platform-operator session.
+
+```bash
+frameworks admin tenants users <UUID>
+frameworks admin tenants users <UUID> --limit 500 --after <USER_UUID> --output json
+```
+
 #### frameworks admin tenants get
 
 Read a tenant directly by UUID, without paging through the tenant list. The
-output adds Commodore's account state: `open`, or for a closed account whether
+output adds Commodore's account state: when and by whom the tenant was suspended, if it
+is suspended, and `open`, or for a closed account whether
 Quartermaster synchronization is `pending`, `retrying` (with the last error and
 next attempt) or `synchronized`, and every session stop still owed to a cell with
 its cells, retired cells and last error. JSON output keeps the Quartermaster

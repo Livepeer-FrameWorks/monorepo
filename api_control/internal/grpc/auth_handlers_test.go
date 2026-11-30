@@ -357,6 +357,7 @@ func TestGetOrCreateWalletUser(t *testing.T) {
 		mock.ExpectExec("UPDATE commodore.wallet_identities").
 			WithArgs(string(auth.ChainEthereum), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery("IsTenantSuspended").WithArgs("tn-1").WillReturnRows(sqlmock.NewRows([]string{"suspended"}).AddRow(false))
 
 		resp, err := s.GetOrCreateWalletUser(context.Background(), &commodorepb.GetOrCreateWalletUserRequest{
 			ChainType: string(auth.ChainEthereum), WalletAddress: ethAddr,

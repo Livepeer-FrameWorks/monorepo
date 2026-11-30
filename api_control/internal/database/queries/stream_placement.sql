@@ -53,7 +53,11 @@ WHERE internal_name = $1 AND deleted_at IS NULL;
 
 -- name: ResolvePullSourceByInternalName :one
 SELECT s.id, s.tenant_id, s.ingest_mode,
-       p.source_uri_enc, p.enabled, COALESCE(p.allowed_cluster_ids, '{}') AS allowed_cluster_ids
+       p.source_uri_enc, p.enabled, COALESCE(p.allowed_cluster_ids, '{}') AS allowed_cluster_ids,
+       EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states suspension
+           WHERE suspension.tenant_id = s.tenant_id AND suspension.suspended_at IS NOT NULL
+       )::boolean AS tenant_suspended
 FROM commodore.streams s
 JOIN commodore.stream_pull_sources p ON p.stream_id = s.id
 WHERE s.internal_name = $1;

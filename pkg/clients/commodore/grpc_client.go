@@ -1715,6 +1715,21 @@ func (c *GRPCClient) AdminDeactivateTenant(ctx context.Context, req *commodorepb
 	return err
 }
 
+// AdminSuspendTenant refuses a tenant's access until it is unsuspended. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminSuspendTenant(ctx context.Context, req *commodorepb.AdminSuspendTenantRequest) (*commodorepb.AdminTenantSuspensionResponse, error) {
+	return c.user.AdminSuspendTenant(ctx, req)
+}
+
+// AdminUnsuspendTenant ends a tenant's suspension. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminUnsuspendTenant(ctx context.Context, req *commodorepb.AdminUnsuspendTenantRequest) (*commodorepb.AdminTenantSuspensionResponse, error) {
+	return c.user.AdminUnsuspendTenant(ctx, req)
+}
+
+// AdminListTenantUsers lists a tenant's users and wallet addresses. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListTenantUsers(ctx context.Context, req *commodorepb.AdminListTenantUsersRequest) (*commodorepb.AdminListTenantUsersResponse, error) {
+	return c.user.AdminListTenantUsers(ctx, req)
+}
+
 // AdminListAccountHistory reads the private audit. Requires a platform-operator JWT.
 func (c *GRPCClient) AdminListAccountHistory(ctx context.Context, req *commodorepb.AdminListAccountHistoryRequest) (*commodorepb.AdminListAccountHistoryResponse, error) {
 	return c.user.AdminListAccountHistory(ctx, req)

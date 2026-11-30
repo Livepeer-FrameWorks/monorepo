@@ -2191,7 +2191,7 @@ func (s *CommodoreServer) validateStreamKey(ctx context.Context, req *commodorep
 		return nil, status.Errorf(codes.Internal, "database error: %v", err)
 	}
 
-	if !admission.IsActive.Bool {
+	if !admission.IsActive {
 		return &commodorepb.ValidateStreamKeyResponse{
 			Valid:           false,
 			Error:           "User account is inactive",
@@ -2488,7 +2488,7 @@ func (s *CommodoreServer) validateStreamKey(ctx context.Context, req *commodorep
 // and cluster_peers; and ingest-endpoint resolution (HTTP front door and gRPC),
 // which uses the stream_key identifier.
 //
-// Admission semantics: closed tenants cannot resolve media; stream-key resolves
+// Admission semantics: closed and suspended tenants cannot resolve media; stream-key resolves
 // also require an active user. Tenant-owned media resolves use cluster
 // entitlement, suspension and balance. Foghorn enforces free-tier load and
 // per-tenant caps in PUSH_REWRITE using the facts returned in the response. Those admission gates
@@ -2565,6 +2565,14 @@ func (s *CommodoreServer) ResolveStreamContext(ctx context.Context, req *commodo
 		RequiresAuth:       resolved.RequiresAuth,
 	}
 
+	// The identity stays in the response, so a session ending during the
+	// suspension is still attributed to its tenant.
+	if resolved.TenantSuspended {
+		resp.Admitted = false
+		resp.AdmissionReason = "Tenant account is suspended"
+		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_USER_INACTIVE
+		return resp, nil
+	}
 	if identifierIsPublishIntent && !resolved.IsActive.Bool {
 		resp.Admitted = false
 		resp.AdmissionReason = "User account is inactive"
@@ -3296,6 +3304,12 @@ func (s *CommodoreServer) ResolvePullSourceByInternalName(ctx context.Context, r
 		// Stream exists but isn't a pull stream — refuse to leak any URI.
 		return &commodorepb.ResolvePullSourceByInternalNameResponse{Found: false}, nil
 	}
+	if source.TenantSuspended {
+		// Disabled without its URI: the caller has nothing it could still dial.
+		return &commodorepb.ResolvePullSourceByInternalNameResponse{
+			Found: true, TenantId: source.TenantID, StreamId: source.ID,
+		}, nil
+	}
 
 	sourceURI, err := s.pullSourceEncryptor.Decrypt(source.SourceUriEnc)
 	if err != nil {
@@ -3749,6 +3763,14 @@ func (s *CommodoreServer) ValidateMistAdminSession(ctx context.Context, req *com
 	if err != nil {
 		s.logger.WithError(err).WithField("expected_node_id", req.GetExpectedNodeId()).
 			Debug("mist admin session validation rejected")
+		return &commodorepb.ValidateMistAdminSessionResponse{Valid: false}, nil
+	}
+	suspended, err := commodoredb.New(s.db).IsTenantSuspended(ctx, claims.TenantID)
+	if err != nil {
+		s.logger.WithError(err).WithField("tenant_id", claims.TenantID).Error("Failed to read tenant suspension for a mist admin session")
+		return nil, status.Error(codes.Unavailable, "tenant state unavailable")
+	}
+	if suspended {
 		return &commodorepb.ValidateMistAdminSessionResponse{Valid: false}, nil
 	}
 	return &commodorepb.ValidateMistAdminSessionResponse{
@@ -4737,7 +4759,27 @@ var errWalletIdentityConflict = errors.New("wallet identity created concurrently
 // GetOrCreateWalletUser looks up or creates a tenant/user for a verified wallet address.
 // This is called after a wallet-auth challenge signature has been verified.
 // If the wallet is not known, creates a new tenant (prepaid) + user (email=NULL) + wallet_identity.
+// A suspended tenant keeps its wallets, so its wallet is refused instead of
+// creating another tenant.
 func (s *CommodoreServer) GetOrCreateWalletUser(ctx context.Context, req *commodorepb.GetOrCreateWalletUserRequest) (*commodorepb.GetOrCreateWalletUserResponse, error) {
+	response, err := s.getOrCreateWalletUser(ctx, req)
+	if err != nil || response.GetIsNew() {
+		return response, err
+	}
+	suspended, err := commodoredb.New(s.db).IsTenantSuspended(ctx, response.GetTenantId())
+	if err != nil {
+		s.logger.WithError(err).WithField("tenant_id", response.GetTenantId()).Error("Failed to read tenant suspension for a wallet")
+		return nil, status.Error(codes.Internal, "failed to read tenant state")
+	}
+	if suspended {
+		return nil, status.Error(codes.Unauthenticated, "account deactivated")
+	}
+	return response, nil
+}
+
+// getOrCreateWalletUser resolves the wallet's account without deciding its
+// access. Sign-in reads the user's state itself and audits the refusal.
+func (s *CommodoreServer) getOrCreateWalletUser(ctx context.Context, req *commodorepb.GetOrCreateWalletUserRequest) (*commodorepb.GetOrCreateWalletUserResponse, error) {
 	chainType := req.GetChainType()
 	walletAddress := req.GetWalletAddress()
 
@@ -6393,7 +6435,7 @@ func (s *CommodoreServer) verifyWalletProof(ctx context.Context, req *commodorep
 			SignupMethod:  "wallet_ethereum",
 		}
 	}
-	walletResp, err := s.GetOrCreateWalletUser(ctx, &commodorepb.GetOrCreateWalletUserRequest{
+	walletResp, err := s.getOrCreateWalletUser(ctx, &commodorepb.GetOrCreateWalletUserRequest{
 		ChainType:     string(auth.ChainEthereum),
 		WalletAddress: normalizedAddr,
 		Attribution:   attr,
@@ -10150,22 +10192,29 @@ func commodoreAuthConfig(cfg CommodoreServerConfig, server *CommodoreServer) mid
 	}
 }
 
+// commodoreAccessInterceptors decide, in order, whether a unary call reaches
+// its handler.
+func commodoreAccessInterceptors(cfg CommodoreServerConfig, server *CommodoreServer) []grpc.UnaryServerInterceptor {
+	return []grpc.UnaryServerInterceptor{
+		middleware.GRPCAuthInterceptor(commodoreAuthConfig(cfg, server)),
+		server.refuseSuspendedDelegation,
+		middleware.DelegatedJWTReplayInterceptor(cfg.DB, "commodore"),
+	}
+}
+
 // NewGRPCServer creates a new gRPC server for Commodore with all services registered
 func NewGRPCServer(ctx context.Context, cfg CommodoreServerConfig) (*grpc.Server, error) {
 	commodoreServer := NewCommodoreServer(cfg)
 	grpcAuthCfg := commodoreAuthConfig(cfg, commodoreServer)
-	authInterceptor := middleware.GRPCAuthInterceptor(grpcAuthCfg)
 
 	// GRPCMetricsInterceptor sits outermost so Unauthenticated /
-	// PermissionDenied rejections from authInterceptor still show up in
+	// PermissionDenied rejections from authentication still show up in
 	// commodore_grpc_requests_total.
 	opts := []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(
+		grpc.ChainUnaryInterceptor(append([]grpc.UnaryServerInterceptor{
 			middleware.GRPCMetricsInterceptor(cfg.Metrics.GRPCRequests, cfg.Metrics.GRPCDuration),
 			unaryInterceptor(cfg.Logger),
-			authInterceptor,
-			middleware.DelegatedJWTReplayInterceptor(cfg.DB, "commodore"),
-		),
+		}, commodoreAccessInterceptors(cfg, commodoreServer)...)...),
 		grpc.ChainStreamInterceptor(
 			middleware.GRPCStreamAuthInterceptor(grpcAuthCfg),
 			middleware.DelegatedJWTStreamReplayInterceptor(cfg.DB, "commodore"),

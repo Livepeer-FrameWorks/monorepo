@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const claimPendingTenantAccountClosures = `-- name: ClaimPendingTenantAccountClosures :many
@@ -206,6 +208,26 @@ func (q *Queries) GetRevokedStreamIngest(ctx context.Context, arg GetRevokedStre
 	return internal_name, err
 }
 
+const getTenantAccountRefusal = `-- name: GetTenantAccountRefusal :one
+SELECT COALESCE(bool_or(closed_at IS NOT NULL), false)::boolean AS closed,
+    COALESCE(bool_or(suspended_at IS NOT NULL), false)::boolean AS suspended
+FROM commodore.tenant_account_states
+WHERE tenant_id = $1::uuid
+`
+
+type GetTenantAccountRefusalRow struct {
+	Closed    bool `db:"closed" json:"closed"`
+	Suspended bool `db:"suspended" json:"suspended"`
+}
+
+// A tenant without a lifecycle row is neither closed nor suspended.
+func (q *Queries) GetTenantAccountRefusal(ctx context.Context, tenantID string) (GetTenantAccountRefusalRow, error) {
+	row := q.db.QueryRowContext(ctx, getTenantAccountRefusal, tenantID)
+	var i GetTenantAccountRefusalRow
+	err := row.Scan(&i.Closed, &i.Suspended)
+	return i, err
+}
+
 const hasUnsettledStreamIngestRevocation = `-- name: HasUnsettledStreamIngestRevocation :one
 SELECT EXISTS (
     SELECT 1 FROM commodore.media_authority_refresh_obligations
@@ -234,6 +256,18 @@ WHERE tenant_id = $1::uuid AND closed_at IS NOT NULL)::boolean
 
 func (q *Queries) IsTenantAccountClosed(ctx context.Context, tenantID string) (bool, error) {
 	row := q.db.QueryRowContext(ctx, isTenantAccountClosed, tenantID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const isTenantSuspended = `-- name: IsTenantSuspended :one
+SELECT EXISTS(SELECT 1 FROM commodore.tenant_account_states
+WHERE tenant_id = $1::uuid AND suspended_at IS NOT NULL)::boolean
+`
+
+func (q *Queries) IsTenantSuspended(ctx context.Context, tenantID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isTenantSuspended, tenantID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -355,6 +389,62 @@ func (q *Queries) ListOperatorAccountAudit(ctx context.Context, arg ListOperator
 	return items, nil
 }
 
+const listTenantAccountUserPage = `-- name: ListTenantAccountUserPage :many
+SELECT id::text AS id, COALESCE(email::text, '')::text AS email, COALESCE(role, 'member')::text AS role,
+    COALESCE(is_active, false)::boolean AS is_active, COALESCE(verified, false)::boolean AS verified,
+    COALESCE(platform_operator, false)::boolean AS is_platform_operator
+FROM commodore.users
+WHERE tenant_id = $1::uuid
+    AND ($2::text = '' OR users.id > NULLIF($2::text, '')::uuid)
+ORDER BY users.id
+LIMIT $3::integer
+`
+
+type ListTenantAccountUserPageParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	AfterID  string `db:"after_id" json:"after_id"`
+	RowLimit int32  `db:"row_limit" json:"row_limit"`
+}
+
+type ListTenantAccountUserPageRow struct {
+	ID                 string `db:"id" json:"id"`
+	Email              string `db:"email" json:"email"`
+	Role               string `db:"role" json:"role"`
+	IsActive           bool   `db:"is_active" json:"is_active"`
+	Verified           bool   `db:"verified" json:"verified"`
+	IsPlatformOperator bool   `db:"is_platform_operator" json:"is_platform_operator"`
+}
+
+func (q *Queries) ListTenantAccountUserPage(ctx context.Context, arg ListTenantAccountUserPageParams) ([]ListTenantAccountUserPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantAccountUserPage, arg.TenantID, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantAccountUserPageRow{}
+	for rows.Next() {
+		var i ListTenantAccountUserPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Role,
+			&i.IsActive,
+			&i.Verified,
+			&i.IsPlatformOperator,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantAccountUsers = `-- name: ListTenantAccountUsers :many
 SELECT id::text FROM commodore.users WHERE tenant_id = $1::uuid ORDER BY id
 `
@@ -382,6 +472,66 @@ func (q *Queries) ListTenantAccountUsers(ctx context.Context, tenantID string) (
 	return items, nil
 }
 
+const listWalletsForTenantUsers = `-- name: ListWalletsForTenantUsers :many
+SELECT user_id::text AS user_id, chain_type::text AS chain_type, wallet_address::text AS wallet_address
+FROM commodore.wallet_identities
+WHERE tenant_id = $1::uuid AND user_id = ANY($2::uuid[])
+ORDER BY user_id, chain_type, wallet_address
+`
+
+type ListWalletsForTenantUsersParams struct {
+	TenantID string   `db:"tenant_id" json:"tenant_id"`
+	UserIds  []string `db:"user_ids" json:"user_ids"`
+}
+
+type ListWalletsForTenantUsersRow struct {
+	UserID        string `db:"user_id" json:"user_id"`
+	ChainType     string `db:"chain_type" json:"chain_type"`
+	WalletAddress string `db:"wallet_address" json:"wallet_address"`
+}
+
+func (q *Queries) ListWalletsForTenantUsers(ctx context.Context, arg ListWalletsForTenantUsersParams) ([]ListWalletsForTenantUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWalletsForTenantUsers, arg.TenantID, pq.Array(arg.UserIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWalletsForTenantUsersRow{}
+	for rows.Next() {
+		var i ListWalletsForTenantUsersRow
+		if err := rows.Scan(&i.UserID, &i.ChainType, &i.WalletAddress); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockTenantAccountAccess = `-- name: LockTenantAccountAccess :one
+SELECT closed_at, suspended_at, COALESCE(suspended_by, '')::text AS suspended_by
+FROM commodore.tenant_account_states
+WHERE tenant_id = $1::uuid FOR UPDATE
+`
+
+type LockTenantAccountAccessRow struct {
+	ClosedAt    sql.NullTime `db:"closed_at" json:"closed_at"`
+	SuspendedAt sql.NullTime `db:"suspended_at" json:"suspended_at"`
+	SuspendedBy string       `db:"suspended_by" json:"suspended_by"`
+}
+
+func (q *Queries) LockTenantAccountAccess(ctx context.Context, tenantID string) (LockTenantAccountAccessRow, error) {
+	row := q.db.QueryRowContext(ctx, lockTenantAccountAccess, tenantID)
+	var i LockTenantAccountAccessRow
+	err := row.Scan(&i.ClosedAt, &i.SuspendedAt, &i.SuspendedBy)
+	return i, err
+}
+
 const lockTenantAccountState = `-- name: LockTenantAccountState :one
 SELECT closed_at FROM commodore.tenant_account_states
 WHERE tenant_id = $1::uuid FOR UPDATE
@@ -392,6 +542,28 @@ func (q *Queries) LockTenantAccountState(ctx context.Context, tenantID string) (
 	var closed_at sql.NullTime
 	err := row.Scan(&closed_at)
 	return closed_at, err
+}
+
+const lockTenantIngestStop = `-- name: LockTenantIngestStop :one
+SELECT COALESCE(lease_expires_at > NOW(), false)::boolean AS delivering
+FROM commodore.media_authority_refresh_obligations
+WHERE tenant_id = $1::uuid AND target_key = $2
+    AND lane = 'ingest_revocation'
+FOR UPDATE
+`
+
+type LockTenantIngestStopParams struct {
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+	TargetKey string `db:"target_key" json:"target_key"`
+}
+
+// Reports whether a worker holds the tenant's stop. The row lock keeps it from
+// being claimed until the caller commits.
+func (q *Queries) LockTenantIngestStop(ctx context.Context, arg LockTenantIngestStopParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, lockTenantIngestStop, arg.TenantID, arg.TargetKey)
+	var delivering bool
+	err := row.Scan(&delivering)
+	return delivering, err
 }
 
 const recordOperatorAccountAudit = `-- name: RecordOperatorAccountAudit :exec
@@ -478,4 +650,66 @@ func (q *Queries) SetAccountUserActive(ctx context.Context, arg SetAccountUserAc
 		&i.Verified,
 	)
 	return i, err
+}
+
+const suspendTenantAccount = `-- name: SuspendTenantAccount :one
+UPDATE commodore.tenant_account_states
+SET suspended_at = NOW(), suspended_by = $1::text, suspension_reason = $2::text
+WHERE tenant_id = $3::uuid
+RETURNING suspended_at
+`
+
+type SuspendTenantAccountParams struct {
+	SuspendedBy string `db:"suspended_by" json:"suspended_by"`
+	Reason      string `db:"reason" json:"reason"`
+	TenantID    string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) SuspendTenantAccount(ctx context.Context, arg SuspendTenantAccountParams) (sql.NullTime, error) {
+	row := q.db.QueryRowContext(ctx, suspendTenantAccount, arg.SuspendedBy, arg.Reason, arg.TenantID)
+	var suspended_at sql.NullTime
+	err := row.Scan(&suspended_at)
+	return suspended_at, err
+}
+
+const tenantHasLocalAccount = `-- name: TenantHasLocalAccount :one
+SELECT (EXISTS(SELECT 1 FROM commodore.users WHERE users.tenant_id = $1::uuid)
+    OR EXISTS(SELECT 1 FROM commodore.streams WHERE streams.tenant_id = $1::uuid))::boolean
+`
+
+func (q *Queries) TenantHasLocalAccount(ctx context.Context, tenantID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, tenantHasLocalAccount, tenantID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const unsuspendTenantAccount = `-- name: UnsuspendTenantAccount :exec
+UPDATE commodore.tenant_account_states
+SET suspended_at = NULL, suspended_by = NULL, suspension_reason = NULL
+WHERE tenant_id = $1::uuid
+`
+
+func (q *Queries) UnsuspendTenantAccount(ctx context.Context, tenantID string) error {
+	_, err := q.db.ExecContext(ctx, unsuspendTenantAccount, tenantID)
+	return err
+}
+
+const withdrawTenantIngestStop = `-- name: WithdrawTenantIngestStop :exec
+UPDATE commodore.media_authority_refresh_obligations
+SET status = 'completed', revision = revision + 1, lease_expires_at = NULL, claim_token = NULL,
+    park_reason = NULL, last_error = NULL, updated_at = NOW()
+WHERE tenant_id = $1::uuid AND target_key = $2
+    AND lane = 'ingest_revocation' AND status <> 'completed'
+`
+
+type WithdrawTenantIngestStopParams struct {
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+	TargetKey string `db:"target_key" json:"target_key"`
+}
+
+// The revision moves, so a worker that lost its lease cannot settle the row.
+func (q *Queries) WithdrawTenantIngestStop(ctx context.Context, arg WithdrawTenantIngestStopParams) error {
+	_, err := q.db.ExecContext(ctx, withdrawTenantIngestStop, arg.TenantID, arg.TargetKey)
+	return err
 }

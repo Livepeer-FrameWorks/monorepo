@@ -86,13 +86,7 @@ func (s *CommodoreServer) AdminSetUserActive(ctx context.Context, req *commodore
 			return err
 		}
 		if !req.GetActive() {
-			if err = lockUserRefreshTokensTx(ctx, tx, user.ID, tenantID); err != nil {
-				return err
-			}
-			if err = q.RevokeRefreshTokensForUser(ctx, commodoredb.RevokeRefreshTokensForUserParams{UserID: user.ID, TenantID: tenantID}); err != nil {
-				return err
-			}
-			if err = s.revokeUserSessionsTx(ctx, tx, user.ID, tenantID, internalv1.SessionRevocationReason_SESSION_REVOCATION_REASON_OPERATOR_DEACTIVATION); err != nil {
+			if err = s.revokeUserAccessByOperatorTx(ctx, tx, user.ID, tenantID); err != nil {
 				return err
 			}
 		}
@@ -242,13 +236,7 @@ func (s *CommodoreServer) AdminDeactivateTenant(ctx context.Context, req *commod
 			if _, err = q.SetAccountUserActive(ctx, commodoredb.SetAccountUserActiveParams{TenantID: tenantID, UserID: userID, Active: false}); err != nil {
 				return err
 			}
-			if err = lockUserRefreshTokensTx(ctx, tx, userID, tenantID); err != nil {
-				return err
-			}
-			if err = q.RevokeRefreshTokensForUser(ctx, commodoredb.RevokeRefreshTokensForUserParams{UserID: userID, TenantID: tenantID}); err != nil {
-				return err
-			}
-			if err = s.revokeUserSessionsTx(ctx, tx, userID, tenantID, internalv1.SessionRevocationReason_SESSION_REVOCATION_REASON_OPERATOR_DEACTIVATION); err != nil {
+			if err = s.revokeUserAccessByOperatorTx(ctx, tx, userID, tenantID); err != nil {
 				return err
 			}
 		}
@@ -271,6 +259,19 @@ func (s *CommodoreServer) AdminDeactivateTenant(ctx context.Context, req *commod
 		return nil, status.Errorf(codes.Unavailable, "local access revoked; tenant synchronization will retry: %v", err)
 	}
 	return &emptypb.Empty{}, nil
+}
+
+// revokeUserAccessByOperatorTx revokes the user's refresh tokens and sessions.
+// Its revocation event also closes connections opened with the user's API
+// tokens, without changing the tokens.
+func (s *CommodoreServer) revokeUserAccessByOperatorTx(ctx context.Context, tx *sql.Tx, userID, tenantID string) error {
+	if err := lockUserRefreshTokensTx(ctx, tx, userID, tenantID); err != nil {
+		return err
+	}
+	if err := commodoredb.New(tx).RevokeRefreshTokensForUser(ctx, commodoredb.RevokeRefreshTokensForUserParams{UserID: userID, TenantID: tenantID}); err != nil {
+		return err
+	}
+	return s.revokeUserSessionsTx(ctx, tx, userID, tenantID, internalv1.SessionRevocationReason_SESSION_REVOCATION_REASON_OPERATOR_DEACTIVATION)
 }
 
 // finishTenantAccountClosure synchronizes the committed local closure independently of session-stop delivery.
