@@ -294,6 +294,8 @@ func (jm *JobManager) chargeAdvanceBaseFee(ctx context.Context, tenantID string,
 	var credit baseFeeCredit
 	dueAt := now.AddDate(0, 0, baseFeeDueDays)
 	err = withTx(ctx, jm.db, func(tx *sql.Tx) error {
+		// A replay can find nothing to insert; an invoice from a rolled-back attempt must not be reported or charged.
+		invoiceID, record, credit = "", fx.Record{}, baseFeeCredit{}
 		txQueries := purserdb.New(tx)
 		if lockErr := txQueries.LockSubscriptionForPeriodClose(ctx, tenantID); lockErr != nil {
 			return lockErr
