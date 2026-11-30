@@ -95,10 +95,8 @@ for edge in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
   stack_exec "$edge" find /data/storage/vod -maxdepth 1 -type f -name "$VHASH.*" -delete
 done
 check "no edge holds a local copy" [ -z "$(local_copies)" ]
-no_copy_recorded() {
-  [ -z "$(pg "$ORIGIN_DB" "SELECT 1 FROM foghorn.artifact_nodes WHERE artifact_hash='$VHASH' AND is_complete AND NOT is_orphaned")" ]
-}
-eventually 300 "Foghorn no longer lists a local copy" no_copy_recorded || finish
+# Playback starts now, while Foghorn's database still lists the removed copy for
+# ten more minutes: routing must follow the edges' own file reports.
 
 # last_segment <foghorn>: decoded frames of the last segment of the first variant
 last_segment() {

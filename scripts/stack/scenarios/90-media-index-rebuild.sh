@@ -93,6 +93,11 @@ drop_local_copies() {
   done
   [ -z "$(local_files "$VHASH.$EXT*")" ]
 }
+# A listed full copy lets its edge upload an index on its own, so the storage-only
+# paths below start once none is listed. Foghorn lists a copy that reports leave
+# out for ten minutes, plus the edge's next file scan and Foghorn's next save of
+# its report, each up to about a minute.
+NO_COPY_WAIT=900
 no_copy_recorded() {
   [ -z "$(pg "$DB" "SELECT 1 FROM foghorn.artifact_nodes WHERE artifact_hash='$VHASH' AND is_complete AND NOT is_orphaned")" ]
 }
@@ -136,7 +141,7 @@ old_key=$(artifact "active_dtsh_key")
 
 log "a viewer opens media that is only in storage"
 require "no edge holds the media or its index" drop_local_copies
-eventually 300 "Foghorn lists no local copy" no_copy_recorded || finish
+eventually "$NO_COPY_WAIT" "Foghorn lists no local copy" no_copy_recorded || finish
 check "the outdated index is still in use" stored_is "$OLD" "$first_key"
 opened=$(utc_now)
 eventually 240 "the full VOD plays from storage" full_length "${FOGHORN_A_URLS%% *}" "$VPB" "$SECONDS_LONG"
@@ -155,7 +160,7 @@ check "no edge built the index again ($rebuilds)" [ "$rebuilds" = 0 ]
 
 log "the background rebuild with nobody watching"
 require "no edge holds the media or its index" drop_local_copies
-eventually 300 "Foghorn lists no local copy" no_copy_recorded || finish
+eventually "$NO_COPY_WAIT" "Foghorn lists no local copy" no_copy_recorded || finish
 pg "$DB" "DELETE FROM foghorn.processing_jobs WHERE $WHERE AND job_type='index';
   UPDATE foghorn.artifacts SET dtsh_version=NULL, created_at=NOW() - INTERVAL '2 hours' WHERE $WHERE" >/dev/null
 eventually 600 "the background rebuild completed an index job" jobs_done 1
