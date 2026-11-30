@@ -8,13 +8,15 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 )
 
 const SourcePullCredentialParameter = "token"
 
 // sourcePullCredentialPrefix marks a token as one of ours, so redaction can tell
 // a platform source credential from a tenant's own playback token.
-const sourcePullCredentialPrefix = "fwsrc."
+const sourcePullCredentialPrefix = pullsource.RelayTokenPrefix
 
 // SourcePullURL grants access to one accepted source attempt. Only the
 // authenticated destination control plane receives this bearer credential.

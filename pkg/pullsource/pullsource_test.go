@@ -17,6 +17,7 @@ func TestClassify_Public(t *testing.T) {
 		"https://[64:ff9b::102:304]/live.m3u8", // NAT64 of 1.2.3.4
 		"https://123.example.com/live.m3u8",
 		"https://cdn1/live.m3u8",
+		"dtsc://origin.example.com:4200?token=customer",
 	}
 	for _, uri := range publicURIs {
 		t.Run(uri, func(t *testing.T) {
@@ -96,6 +97,10 @@ func TestClassify_Blocked(t *testing.T) {
 		{"https://[2002:7f00:1::]/live.m3u8", "6to4 loopback"},
 		{"https://[fe80::1%25eth0]/live.m3u8", "link-local with a zone"},
 		{"tsudp://[ff01::1]:9000", "interface-local multicast"},
+		{"dtsc://origin.example.com:4200?token=fwsrc.a.b", "platform relay credential"},
+		{"dtsc://origin.example.com:4200?a=1&token=%66wsrc.a.b", "encoded platform relay credential"},
+		{"dtsc://origin.example.com:4200?a=%zz;token=fwsrc%2ea.b", "platform relay credential after an invalid escape"},
+		{"dtsc://origin.example.com:4200/live#?token=fwsrc.a.b", "platform relay credential after a fragment"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.uri, func(t *testing.T) {

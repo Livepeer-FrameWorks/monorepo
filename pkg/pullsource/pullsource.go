@@ -12,6 +12,12 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 )
 
+// RelayTokenPrefix starts the token of every DTSC URL Foghorn gives one edge to
+// pull from another. MistServer lets such a URL's hostname resolve to a private
+// address (relay_token_prefix on the pull template), so no pull source may
+// contain it.
+const RelayTokenPrefix = "fwsrc."
+
 // Class is the cluster-eligibility category of a pull-source URI.
 //
 //   - ClassBlocked: always-rejected regardless of cluster policy. Includes
@@ -66,6 +72,13 @@ func Classify(raw string) (Class, error) {
 	}
 	if schemeErr := validateSchemePath(scheme, parsed); schemeErr != nil {
 		return ClassBlocked, schemeErr
+	}
+	if scheme == "dtsc" {
+		// Undecodable input is refused, because readers differ on what it means.
+		decoded, decodeErr := url.QueryUnescape(raw)
+		if decodeErr != nil || strings.Contains(raw, RelayTokenPrefix) || strings.Contains(decoded, RelayTokenPrefix) {
+			return ClassBlocked, errors.New("source_uri carries a reserved token or cannot be decoded")
+		}
 	}
 
 	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
