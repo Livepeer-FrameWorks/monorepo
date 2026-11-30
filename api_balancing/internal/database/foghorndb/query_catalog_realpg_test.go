@@ -330,10 +330,10 @@ func verifyKeyScopedOrderingAllocators(t *testing.T, db *sql.DB) {
 	assertABA("node control fence",
 		func() (int64, error) { return qA.AllocateNodeControlFence(ctx, "ordering-node") },
 		func() (int64, error) { return qB.AllocateNodeControlFence(ctx, "ordering-node") })
-	copyParams := AllocateArtifactNodeCopyVersionParams{ArtifactHash: "orderingcopyartifact000000000001", NodeID: "ordering-node"}
+	const copyArtifact = "orderingcopyartifact000000000001"
 	assertABA("artifact node-copy version",
-		func() (int64, error) { return qA.AllocateArtifactNodeCopyVersion(ctx, copyParams) },
-		func() (int64, error) { return qB.AllocateArtifactNodeCopyVersion(ctx, copyParams) })
+		func() (int64, error) { return allocateCopyVersion(ctx, qA, copyArtifact, "ordering-node") },
+		func() (int64, error) { return allocateCopyVersion(ctx, qB, copyArtifact, "ordering-node") })
 	sourceParams := NextSourceProjectionRevisionParams{
 		TenantID: "10000000-0000-0000-0000-000000000001", StreamInternalName: "ordering-stream",
 	}
@@ -526,9 +526,7 @@ VALUES ($1, $2, $3)`, artifactHash, nodeID, counterBase+80); err != nil {
 		})
 	})
 	assertSeparated("artifact copy", "artifact_node_copy_version_seq", counterBase+80, func() (int64, error) {
-		return q.AllocateArtifactNodeCopyVersion(ctx, AllocateArtifactNodeCopyVersionParams{
-			ArtifactHash: artifactHash, NodeID: nodeID,
-		})
+		return allocateCopyVersion(ctx, q, artifactHash, nodeID)
 	})
 	assertSeparated("thumbnail claim", "thumbnail_attempt_seq", counterBase+70, func() (int64, error) {
 		const attempt = "legacy-window-thumbnail-attempt"
@@ -1661,6 +1659,32 @@ func TestArtifactDeletionRejectsReplayOlderThanPlacement_RealYugabyte(t *testing
 	verifyArtifactDeletionRejectsReplayOlderThanPlacement(t, startFoghornCatalogYugabyte(t))
 }
 
+// reportCopy writes one reported copy on node-1 and returns sql.ErrNoRows when the write was fenced.
+func reportCopy(ctx context.Context, q *Queries, hash, filePath string, reportedAtMs int64) error {
+	rows, err := q.UpsertReportedArtifactNodes(ctx, UpsertReportedArtifactNodesParams{
+		NodeID: "node-1", ReportedAtMs: reportedAtMs, ArtifactHashes: []string{hash}, FilePaths: []string{filePath},
+		SizeBytes: []int64{1}, Roles: []string{"cache"}, Completes: []bool{true}, AccessCounts: []int64{0}, LastAccessed: []int64{0},
+	})
+	if err == nil && len(rows) == 0 {
+		return sql.ErrNoRows
+	}
+	return err
+}
+
+// allocateCopyVersion allocates the next version of one copy.
+func allocateCopyVersion(ctx context.Context, q *Queries, hash, nodeID string) (int64, error) {
+	rows, err := q.AllocateArtifactNodeCopyVersions(ctx, AllocateArtifactNodeCopyVersionsParams{
+		ArtifactHashes: []string{hash}, NodeIds: []string{nodeID},
+	})
+	if err != nil {
+		return 0, err
+	}
+	if len(rows) != 1 {
+		return 0, fmt.Errorf("allocated %d versions for one copy", len(rows))
+	}
+	return rows[0].Version, nil
+}
+
 func verifyArtifactDeletionRejectsReplayOlderThanPlacement(t *testing.T, db *sql.DB) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -1672,10 +1696,7 @@ func verifyArtifactDeletionRejectsReplayOlderThanPlacement(t *testing.T, db *sql
 		t.Fatal(err)
 	}
 	reportAt := time.Now().UnixMilli()
-	if _, err := q.UpsertReportedArtifactNode(ctx, UpsertReportedArtifactNodeParams{
-		ArtifactHash: hash, NodeID: "node-1", FilePath: "/tmp/original", SizeBytes: 1,
-		ReportedAtMs: reportAt, Role: "cache", IsComplete: true,
-	}); err != nil {
+	if err := reportCopy(ctx, q, hash, "/tmp/original", reportAt); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := q.DeleteArtifactNodeIfNotNewer(ctx, DeleteArtifactNodeIfNotNewerParams{
@@ -1690,10 +1711,7 @@ func verifyArtifactDeletionRejectsReplayOlderThanPlacement(t *testing.T, db *sql
 	if present {
 		t.Fatal("genuine deletion after the node snapshot did not remove the placement")
 	}
-	if _, err := q.UpsertReportedArtifactNode(ctx, UpsertReportedArtifactNodeParams{
-		ArtifactHash: hash, NodeID: "node-1", FilePath: "/tmp/delayed-old-report", SizeBytes: 1,
-		ReportedAtMs: reportAt, Role: "cache", IsComplete: true,
-	}); !errors.Is(err, sql.ErrNoRows) {
+	if err := reportCopy(ctx, q, hash, "/tmp/delayed-old-report", reportAt); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("inventory report captured before deletion resurrected placement: %v", err)
 	}
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM foghorn.artifact_nodes WHERE artifact_hash = $1 AND node_id = 'node-1')`, hash).Scan(&present); err != nil {
@@ -1702,10 +1720,7 @@ func verifyArtifactDeletionRejectsReplayOlderThanPlacement(t *testing.T, db *sql
 	if present {
 		t.Fatal("delayed pre-deletion report resurrected the deleted placement")
 	}
-	if _, err := q.UpsertReportedArtifactNode(ctx, UpsertReportedArtifactNodeParams{
-		ArtifactHash: hash, NodeID: "node-1", FilePath: "/tmp/reacquired", SizeBytes: 1,
-		ReportedAtMs: reportAt + 5, Role: "cache", IsComplete: true,
-	}); err != nil {
+	if err := reportCopy(ctx, q, hash, "/tmp/reacquired", reportAt+5); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := q.DeleteArtifactNodeIfNotNewer(ctx, DeleteArtifactNodeIfNotNewerParams{

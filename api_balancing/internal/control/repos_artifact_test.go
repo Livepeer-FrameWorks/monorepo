@@ -53,18 +53,13 @@ func TestUpsertArtifacts_InsertsWithFKGuard(t *testing.T) {
 
 	mock.ExpectBegin()
 	expectUnchangedCopyRefresh(mock)
-	// Prior read locks the row and drives transition detection (not present yet).
-	expectReportPlacementParentLock(mock)
-	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
-	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
-		WithArgs("hash-1", "node-1").
-		WillReturnError(sql.ErrNoRows)
-	// INSERT with WHERE EXISTS FK guard, RETURNING the inserted flag + row role/completeness.
-	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes.*WHERE EXISTS.*SELECT 1 FROM foghorn.artifacts.*RETURNING").
-		WithArgs("hash-1", "node-1", "/data/clip.mp4", int64(1024), int64(0), int64(0), int64(0), int64(0), int64(0), "cache", false).
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_complete"}).AddRow("cache", false))
-	// Newly present → durable GAINED in the same transaction.
-	expectNodeCopyOutbox(mock, "hash-1")
+	expectReportedParents(mock, "hash-1")
+	expectReportedPriorCopies(mock)
+	expectReportedUpsert(mock, "hash-1").
+		WithArgs("node-1", int64(0), pq.Array([]string{"hash-1"}), pq.Array([]string{"/data/clip.mp4"}), pq.Array([]int64{1024}),
+			pq.Array([]string{"cache"}), pq.Array([]bool{false}), pq.Array([]int64{0}), pq.Array([]int64{0}))
+	// Newly present: a durable GAINED in the same transaction, under the parent lock's tenant.
+	expectNodeCopyEmit(mock, "hash-1", 1)
 	// Mark stale (no rows orphaned → no LOST).
 	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*SET is_orphaned = true.*RETURNING artifact_hash, role").
 		WithArgs("node-1").
@@ -88,20 +83,11 @@ func TestUpsertArtifacts_UnknownFileDoesNotPoisonInventory(t *testing.T) {
 
 	mock.ExpectBegin()
 	expectUnchangedCopyRefresh(mock)
-	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = \\$1 FOR KEY SHARE").
-		WithArgs("hash-0").WillReturnError(sql.ErrNoRows)
-	// Prior read locks the row and drives transition detection (not present yet).
-	expectReportPlacementParentLock(mock)
-	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
-	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
-		WithArgs("hash-1", "node-1").
-		WillReturnError(sql.ErrNoRows)
-	// INSERT with WHERE EXISTS FK guard, RETURNING the inserted flag + row role/completeness.
-	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes.*WHERE EXISTS.*SELECT 1 FROM foghorn.artifacts.*RETURNING").
-		WithArgs("hash-1", "node-1", "/data/clip.mp4", int64(1024), int64(0), int64(0), int64(0), int64(0), int64(0), "cache", false).
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_complete"}).AddRow("cache", false))
-	// Newly present → durable GAINED in the same transaction.
-	expectNodeCopyOutbox(mock, "hash-1")
+	expectReportedParents(mock, "hash-1")
+	expectReportedPriorCopies(mock)
+	expectReportedUpsert(mock, "hash-1")
+	// Newly present: a durable GAINED in the same transaction, under the parent lock's tenant.
+	expectNodeCopyEmit(mock, "hash-1", 1)
 	// Mark stale (no rows orphaned → no LOST).
 	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*SET is_orphaned = true.*RETURNING artifact_hash, role").
 		WithArgs("node-1").
@@ -134,15 +120,11 @@ func TestUpsertArtifacts_RetriesDeadlock(t *testing.T) {
 
 	mock.ExpectBegin()
 	expectUnchangedCopyRefresh(mock)
-	expectReportPlacementParentLock(mock)
-	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
-	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
-		WithArgs("hash-1", "node-1").
-		WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes.*WHERE EXISTS.*SELECT 1 FROM foghorn.artifacts.*RETURNING").
-		WithArgs("hash-1", "node-1", "", int64(0), int64(0), int64(0), int64(0), int64(0), int64(0), "cache", false).
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_complete"}).AddRow("cache", false))
-	expectNodeCopyOutbox(mock, "hash-1")
+	expectReportedParents(mock, "hash-1")
+	expectReportedPriorCopies(mock)
+	expectReportedUpsert(mock, "hash-1")
+	// Newly present: a durable GAINED in the same transaction, under the parent lock's tenant.
+	expectNodeCopyEmit(mock, "hash-1", 1)
 	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*SET is_orphaned = true.*RETURNING artifact_hash, role").
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
@@ -165,13 +147,9 @@ func TestUpsertArtifacts_RollbackOnError(t *testing.T) {
 
 	mock.ExpectBegin()
 	expectUnchangedCopyRefresh(mock)
-	expectReportPlacementParentLock(mock)
-	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
-	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
-		WithArgs("hash-1", "node-1").
-		WillReturnError(sql.ErrNoRows)
+	expectReportedParents(mock, "hash-1")
+	expectReportedPriorCopies(mock)
 	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes").
-		WithArgs("hash-1", "node-1", "", int64(0), int64(0), int64(0), int64(0), int64(0), int64(0), "cache", false).
 		WillReturnError(fmt.Errorf("FK violation"))
 	mock.ExpectRollback()
 
@@ -187,8 +165,8 @@ func TestUpsertArtifacts_RollbackOnError(t *testing.T) {
 }
 
 // A whole inventory write refreshes the copies that already exist unchanged in one statement and sends only the
-// others through the per-copy transition path.
-func TestWriteNodeInventory_UnchangedCopiesSkipThePerCopyPath(t *testing.T) {
+// others through the transition path.
+func TestWriteNodeInventory_UnchangedCopiesSkipTheTransitionPath(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
@@ -196,15 +174,11 @@ func TestWriteNodeInventory_UnchangedCopiesSkipThePerCopyPath(t *testing.T) {
 		WithArgs("node-1", int64(5), int64(4)).
 		WillReturnRows(sqlmock.NewRows([]string{"connection_fence"}).AddRow(int64(5)))
 	expectUnchangedCopyRefresh(mock, "hash-a")
-	// Only hash-b, which is new on the node, takes the per-copy path and emits GAINED.
-	expectReportPlacementParentLock(mock)
-	expectArtifactDeletionWatermarkLock(mock, "hash-b", 0)
-	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
-		WithArgs("hash-b", "node-1").
-		WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes.*WHERE EXISTS.*RETURNING").
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_complete"}).AddRow("cache", false))
-	expectNodeCopyOutbox(mock, "hash-b")
+	expectReportedParents(mock, "hash-b")
+	expectReportedPriorCopies(mock)
+	expectReportedUpsert(mock, "hash-b")
+	// Newly present: a durable GAINED in the same transaction, under the parent lock's tenant.
+	expectNodeCopyEmit(mock, "hash-b", 1)
 	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*SET is_orphaned = true.*RETURNING artifact_hash, role").
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))

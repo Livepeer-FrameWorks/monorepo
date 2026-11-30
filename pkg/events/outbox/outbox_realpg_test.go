@@ -184,6 +184,57 @@ func runDomainEventOutbox(t *testing.T, db *sql.DB) {
 		}
 	}
 
+	t.Run("a batch stores the rows single inserts store, and nothing when one event is invalid", func(t *testing.T) {
+		reset(t)
+		tenantEvent := streamEvent(t, streamOne)
+		tenantEvent.AggregateVersion = 7
+		tenantEvent.Actor.AuthType, tenantEvent.Actor.UserID, tenantEvent.Actor.TokenHash = "jwt", "user,\"1\"", 1<<63
+		platformEvent, err := events.New("quartermaster", "", "cluster-a", &internalv1.ClusterCreated{ClusterId: "cluster-a", OwnerTenantId: tenantA})
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs := []events.Event{tenantEvent, platformEvent}
+		stored := func(enqueue func() error) string {
+			t.Helper()
+			reset(t)
+			if err := enqueue(); err != nil {
+				t.Fatal(err)
+			}
+			var rows string
+			if err := db.QueryRowContext(ctx, `SELECT string_agg((to_jsonb(o) - 'enqueued_at' - 'next_attempt_at')::text, E'\n' ORDER BY o.event_id)
+FROM `+testSchema+`.domain_event_outbox o`).Scan(&rows); err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		single := stored(func() error {
+			for _, ev := range evs {
+				if err := Enqueue(ctx, db, testSchema, ev); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		batch := stored(func() error { return EnqueueBatch(ctx, db, testSchema, evs) })
+		if single != batch {
+			t.Fatalf("batch rows:\n%s\nsingle rows:\n%s", batch, single)
+		}
+
+		reset(t)
+		invalid := streamEvent(t, streamTwo)
+		invalid.Type = "not.registered"
+		if err := EnqueueBatch(ctx, db, testSchema, []events.Event{tenantEvent, invalid}); !errors.Is(err, events.ErrUnknownType) {
+			t.Fatalf("batch with an unregistered event = %v, want ErrUnknownType", err)
+		}
+		var rows int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM `+testSchema+`.domain_event_outbox`).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		if rows != 0 {
+			t.Fatalf("a rejected batch stored %d rows, want 0", rows)
+		}
+	})
+
 	t.Run("cancelled dispatch does not start per-row fallback", func(t *testing.T) {
 		reset(t)
 		first, second := streamEvent(t, streamOne), streamEvent(t, streamTwo)

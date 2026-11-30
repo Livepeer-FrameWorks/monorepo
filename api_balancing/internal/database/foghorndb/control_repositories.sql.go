@@ -58,26 +58,6 @@ func (q *Queries) AdvanceNodeArtifactReportWatermarkForRefresh(ctx context.Conte
 	return connection_fence, err
 }
 
-const allocateArtifactNodeCopyVersion = `-- name: AllocateArtifactNodeCopyVersion :one
-INSERT INTO foghorn.artifact_node_copy_version_counter (artifact_hash, node_id, value)
-VALUES ($1, $2, 4503599627370497)
-ON CONFLICT (artifact_hash, node_id) DO UPDATE
-SET value = foghorn.artifact_node_copy_version_counter.value + 1
-RETURNING value
-`
-
-type AllocateArtifactNodeCopyVersionParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	NodeID       string `db:"node_id" json:"node_id"`
-}
-
-func (q *Queries) AllocateArtifactNodeCopyVersion(ctx context.Context, arg AllocateArtifactNodeCopyVersionParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, allocateArtifactNodeCopyVersion, arg.ArtifactHash, arg.NodeID)
-	var value int64
-	err := row.Scan(&value)
-	return value, err
-}
-
 const allocateNodeControlFence = `-- name: AllocateNodeControlFence :one
 INSERT INTO foghorn.node_control_fence_counter (node_id, value)
 VALUES ($1, 4503599627370497)
@@ -207,17 +187,6 @@ func (q *Queries) GetArtifactNodeDeletionWatermark(ctx context.Context, arg GetA
 	var deleted_at_ms int64
 	err := row.Scan(&deleted_at_ms)
 	return deleted_at_ms, err
-}
-
-const getArtifactPlacementTenant = `-- name: GetArtifactPlacementTenant :one
-SELECT tenant_id::text FROM foghorn.artifacts WHERE artifact_hash = $1
-`
-
-func (q *Queries) GetArtifactPlacementTenant(ctx context.Context, artifactHash string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getArtifactPlacementTenant, artifactHash)
-	var tenant_id string
-	err := row.Scan(&tenant_id)
-	return tenant_id, err
 }
 
 const getArtifactSyncInfo = `-- name: GetArtifactSyncInfo :one
@@ -754,21 +723,6 @@ func (q *Queries) LockArtifactPlacementParent(ctx context.Context, artifactHash 
 	return artifact_hash, err
 }
 
-const lockArtifactPlacementParentForReport = `-- name: LockArtifactPlacementParentForReport :one
-SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = $1 FOR KEY SHARE
-`
-
-// KEY SHARE conflicts with the FOR UPDATE that node-copy deletion, origin
-// registration and cache-fill take, so a report cannot insert a copy those
-// writers are removing or emitting; reports from different nodes holding the
-// same artifact do not block each other or plain artifact updates.
-func (q *Queries) LockArtifactPlacementParentForReport(ctx context.Context, artifactHash string) (string, error) {
-	row := q.db.QueryRowContext(ctx, lockArtifactPlacementParentForReport, artifactHash)
-	var artifact_hash string
-	err := row.Scan(&artifact_hash)
-	return artifact_hash, err
-}
-
 const lockDVRProgressArtifact = `-- name: LockDVRProgressArtifact :one
 SELECT status,
        tenant_id::text AS tenant_id,
@@ -1233,11 +1187,11 @@ type RefreshUnchangedReportedArtifactNodesParams struct {
 }
 
 // The set-based part of a whole inventory write: refreshes, in one statement,
-// every reported copy that already exists and that the per-copy upsert would
+// every reported copy that already exists and that the reported upsert would
 // only refresh. It matches a present copy with the reported path and size
 // whose role and completeness the report would not change (origin wins,
 // completeness is sticky) and that no newer node-clock deletion fences. The
-// caller writes every other reported copy through the per-copy transition
+// caller writes every other reported copy through the set-based transition
 // path, which emits GAINED/UPDATED and applies the deletion guard.
 func (q *Queries) RefreshUnchangedReportedArtifactNodes(ctx context.Context, arg RefreshUnchangedReportedArtifactNodesParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, refreshUnchangedReportedArtifactNodes,
@@ -1296,23 +1250,6 @@ func (q *Queries) ResolveDVRInternalNameByHash(ctx context.Context, artifactHash
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const setArtifactNodeLastEmittedVersion = `-- name: SetArtifactNodeLastEmittedVersion :exec
-UPDATE foghorn.artifact_nodes
-SET last_emitted_version = $1
-WHERE artifact_hash = $2 AND node_id = $3
-`
-
-type SetArtifactNodeLastEmittedVersionParams struct {
-	LastEmittedVersion int64  `db:"last_emitted_version" json:"last_emitted_version"`
-	ArtifactHash       string `db:"artifact_hash" json:"artifact_hash"`
-	NodeID             string `db:"node_id" json:"node_id"`
-}
-
-func (q *Queries) SetArtifactNodeLastEmittedVersion(ctx context.Context, arg SetArtifactNodeLastEmittedVersionParams) error {
-	_, err := q.db.ExecContext(ctx, setArtifactNodeLastEmittedVersion, arg.LastEmittedVersion, arg.ArtifactHash, arg.NodeID)
-	return err
 }
 
 const setArtifactSyncStatus = `-- name: SetArtifactSyncStatus :exec
@@ -1546,87 +1483,6 @@ func (q *Queries) UpsertOriginArtifactNode(ctx context.Context, arg UpsertOrigin
 	var is_complete bool
 	err := row.Scan(&is_complete)
 	return is_complete, err
-}
-
-const upsertReportedArtifactNode = `-- name: UpsertReportedArtifactNode :one
-INSERT INTO foghorn.artifact_nodes
-    (artifact_hash, node_id, file_path, size_bytes, segment_count, segment_bytes, access_count, last_accessed, last_seen_at, inventory_reported_at_ms, is_orphaned, cached_at, role, is_complete)
-SELECT $1, $2, $3::text, $4::bigint,
-       $5::bigint, $6::bigint, $7::bigint,
-       CASE WHEN $8::bigint > 0 THEN to_timestamp($8::bigint) ELSE NULL END,
-       NOW(), $9::bigint, false,
-       COALESCE((SELECT cached_at FROM foghorn.artifact_nodes WHERE artifact_hash = $1::varchar AND node_id = $2::varchar), NOW()),
-       $10, $11
-WHERE EXISTS (SELECT 1 FROM foghorn.artifacts WHERE artifact_hash = $1)
-  AND (
-    $9::bigint <= 0
-    OR NOT EXISTS (
-      SELECT 1
-      FROM foghorn.artifact_node_deletion_watermark deletion
-      WHERE deletion.artifact_hash = $1
-        AND deletion.node_id = $2
-        AND deletion.deleted_at_ms >= $9::bigint
-    )
-  )
-ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
-    file_path = EXCLUDED.file_path,
-    size_bytes = EXCLUDED.size_bytes,
-    -- segment_count/segment_bytes stay as stored: inventory reports carry no DVR
-    -- segment progress, which RefreshDVRArtifactNodeProgress owns.
-    access_count = GREATEST(COALESCE(foghorn.artifact_nodes.access_count, 0), EXCLUDED.access_count),
-    last_accessed = CASE
-        WHEN EXCLUDED.last_accessed IS NULL THEN foghorn.artifact_nodes.last_accessed
-        WHEN foghorn.artifact_nodes.last_accessed IS NULL THEN EXCLUDED.last_accessed
-        ELSE GREATEST(foghorn.artifact_nodes.last_accessed, EXCLUDED.last_accessed)
-    END,
-    last_seen_at = NOW(),
-    inventory_reported_at_ms = GREATEST(
-        foghorn.artifact_nodes.inventory_reported_at_ms,
-        EXCLUDED.inventory_reported_at_ms
-    ),
-    is_orphaned = false,
-    role = CASE WHEN foghorn.artifact_nodes.role = 'origin' THEN 'origin' ELSE EXCLUDED.role END,
-    is_complete = CASE WHEN foghorn.artifact_nodes.role = 'origin' THEN foghorn.artifact_nodes.is_complete
-        ELSE (foghorn.artifact_nodes.is_complete OR EXCLUDED.is_complete) END
-RETURNING role, is_complete
-`
-
-type UpsertReportedArtifactNodeParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	NodeID       string `db:"node_id" json:"node_id"`
-	FilePath     string `db:"file_path" json:"file_path"`
-	SizeBytes    int64  `db:"size_bytes" json:"size_bytes"`
-	SegmentCount int64  `db:"segment_count" json:"segment_count"`
-	SegmentBytes int64  `db:"segment_bytes" json:"segment_bytes"`
-	AccessCount  int64  `db:"access_count" json:"access_count"`
-	LastAccessed int64  `db:"last_accessed" json:"last_accessed"`
-	ReportedAtMs int64  `db:"reported_at_ms" json:"reported_at_ms"`
-	Role         string `db:"role" json:"role"`
-	IsComplete   bool   `db:"is_complete" json:"is_complete"`
-}
-
-type UpsertReportedArtifactNodeRow struct {
-	Role       string `db:"role" json:"role"`
-	IsComplete bool   `db:"is_complete" json:"is_complete"`
-}
-
-func (q *Queries) UpsertReportedArtifactNode(ctx context.Context, arg UpsertReportedArtifactNodeParams) (UpsertReportedArtifactNodeRow, error) {
-	row := q.db.QueryRowContext(ctx, upsertReportedArtifactNode,
-		arg.ArtifactHash,
-		arg.NodeID,
-		arg.FilePath,
-		arg.SizeBytes,
-		arg.SegmentCount,
-		arg.SegmentBytes,
-		arg.AccessCount,
-		arg.LastAccessed,
-		arg.ReportedAtMs,
-		arg.Role,
-		arg.IsComplete,
-	)
-	var i UpsertReportedArtifactNodeRow
-	err := row.Scan(&i.Role, &i.IsComplete)
-	return i, err
 }
 
 const vODNeedsDtshSync = `-- name: VODNeedsDtshSync :one

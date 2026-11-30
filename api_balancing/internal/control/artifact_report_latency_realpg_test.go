@@ -3,6 +3,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -33,6 +34,9 @@ type latencyProxy struct {
 	target   string
 	oneWay   time.Duration
 	wg       sync.WaitGroup
+	// deadlocks and serializations count the 40P01 and 40001 errors the database returned, including those
+	// a transaction replay recovered from.
+	deadlocks, serializations atomic.Int64
 }
 
 func startLatencyProxy(t *testing.T, target string, oneWay time.Duration) *latencyProxy {
@@ -64,8 +68,8 @@ func (p *latencyProxy) accept() {
 			continue
 		}
 		p.wg.Add(2)
-		go p.pipe(server, client)
-		go p.pipe(client, server)
+		go p.pipe(server, client, nil)
+		go p.pipe(client, server, p.countConflicts())
 	}
 }
 
@@ -74,8 +78,21 @@ type delayedChunk struct {
 	due  time.Time
 }
 
-// pipe copies src to dst, releasing each chunk oneWay after it was read, in order.
-func (p *latencyProxy) pipe(dst, src net.Conn) {
+// countConflicts returns a scanner for one server-to-client stream. The SQLSTATE of an ErrorResponse is the field
+// 'C', the code, and a zero byte; the scanner keeps the end of each chunk because a field may span two.
+func (p *latencyProxy) countConflicts() func([]byte) {
+	deadlock, serialization := []byte("C40P01\x00"), []byte("C40001\x00")
+	var tail []byte
+	return func(chunk []byte) {
+		data := append(tail, chunk...)
+		p.deadlocks.Add(int64(bytes.Count(data, deadlock)))
+		p.serializations.Add(int64(bytes.Count(data, serialization)))
+		tail = append([]byte(nil), data[max(0, len(data)-len(deadlock)+1):]...)
+	}
+}
+
+// pipe copies src to dst, releasing each chunk oneWay after it was read, in order. observe, if set, sees every chunk.
+func (p *latencyProxy) pipe(dst, src net.Conn, observe func([]byte)) {
 	defer p.wg.Done()
 	chunks := make(chan delayedChunk, 1024)
 	done := make(chan struct{})
@@ -95,6 +112,9 @@ func (p *latencyProxy) pipe(dst, src net.Conn) {
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
+			if observe != nil {
+				observe(buf[:n])
+			}
 			chunks <- delayedChunk{data: append([]byte(nil), buf[:n]...), due: time.Now().Add(p.oneWay)}
 		}
 		if err != nil {

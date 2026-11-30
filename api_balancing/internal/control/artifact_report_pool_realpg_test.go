@@ -641,9 +641,9 @@ VALUES ($1, $2, '/data/vod/x.mp4', 1, true, false, 'cache', 1)`, hash, nodeID); 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := foghorndb.New(report).LockArtifactPlacementParentForReport(ctx, hash); err != nil {
+	if _, lockErr := foghorndb.New(report).LockArtifactPlacementParentsForReport(ctx, []string{hash}); lockErr != nil {
 		_ = report.Rollback()
-		t.Fatal(err)
+		t.Fatal(lockErr)
 	}
 	t.Cleanup(func() { _ = report.Rollback() })
 
@@ -652,7 +652,7 @@ VALUES ($1, $2, '/data/vod/x.mp4', 1, true, false, 'cache', 1)`, hash, nodeID); 
 		t.Fatal(err)
 	}
 	otherCtx, cancelOther := context.WithTimeout(ctx, 2*time.Second)
-	_, otherErr := foghorndb.New(other).LockArtifactPlacementParentForReport(otherCtx, hash)
+	_, otherErr := foghorndb.New(other).LockArtifactPlacementParentsForReport(otherCtx, []string{hash})
 	cancelOther()
 	_ = other.Rollback()
 	if otherErr != nil {

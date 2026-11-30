@@ -44,7 +44,8 @@ type Querier interface {
 	AdvanceNodeArtifactReportWatermarkForRefresh(ctx context.Context, arg AdvanceNodeArtifactReportWatermarkForRefreshParams) (int64, error)
 	AdvanceNodeRelayDeleteCursor(ctx context.Context, arg AdvanceNodeRelayDeleteCursorParams) error
 	AdvanceVodToProcessing(ctx context.Context, arg AdvanceVodToProcessingParams) (int64, error)
-	AllocateArtifactNodeCopyVersion(ctx context.Context, arg AllocateArtifactNodeCopyVersionParams) (int64, error)
+	// Each (artifact, node) pair may appear once.
+	AllocateArtifactNodeCopyVersions(ctx context.Context, arg AllocateArtifactNodeCopyVersionsParams) ([]AllocateArtifactNodeCopyVersionsRow, error)
 	AllocateConfigSeedVersion(ctx context.Context, nodeID string) (int64, error)
 	AllocateNodeControlFence(ctx context.Context, nodeID string) (int64, error)
 	// The first recorded segment's wall-clock start anchors the chapter grid.
@@ -242,6 +243,9 @@ type Querier interface {
 	// The legacy row of a transition that also publishes a domain event carries
 	// that event's ID, so both streams deliver the fact under one identity.
 	EnqueueArtifactEventWithID(ctx context.Context, arg EnqueueArtifactEventWithIDParams) error
+	// The legacy rows of transitions that also publish domain events, each under
+	// its domain event's ID.
+	EnqueueArtifactEventsWithIDs(ctx context.Context, arg EnqueueArtifactEventsWithIDsParams) error
 	EnqueueConfigSeedApplyAck(ctx context.Context, arg EnqueueConfigSeedApplyAckParams) (int64, error)
 	EnqueueManagedStreamPlacement(ctx context.Context, arg EnqueueManagedStreamPlacementParams) error
 	EnqueueOfflineEffect(ctx context.Context, arg EnqueueOfflineEffectParams) error
@@ -312,7 +316,6 @@ type Querier interface {
 	GetArtifactCreationCommandStatus(ctx context.Context, arg GetArtifactCreationCommandStatusParams) (GetArtifactCreationCommandStatusRow, error)
 	GetArtifactNodeDeletionWatermark(ctx context.Context, arg GetArtifactNodeDeletionWatermarkParams) (int64, error)
 	GetArtifactOrigin(ctx context.Context, artifactHash string) (GetArtifactOriginRow, error)
-	GetArtifactPlacementTenant(ctx context.Context, artifactHash string) (string, error)
 	GetArtifactPublicationPointers(ctx context.Context, arg GetArtifactPublicationPointersParams) (GetArtifactPublicationPointersRow, error)
 	GetArtifactRelayDescriptor(ctx context.Context, artifactHash string) (GetArtifactRelayDescriptorRow, error)
 	GetArtifactStatusForTenant(ctx context.Context, arg GetArtifactStatusForTenantParams) (sql.NullString, error)
@@ -528,7 +531,11 @@ type Querier interface {
 	ListAllNodeArtifacts(ctx context.Context) ([]ListAllNodeArtifactsRow, error)
 	ListAllNodes(ctx context.Context) ([]ListAllNodesRow, error)
 	ListArtifactCachedNodes(ctx context.Context, artifactHash string) ([]ListArtifactCachedNodesRow, error)
+	// The node's copies whose newest node-clock deletion is not older than the
+	// report. Read after the parent locks, which a deletion needs to commit.
+	ListArtifactNodeDeletionsSince(ctx context.Context, arg ListArtifactNodeDeletionsSinceParams) ([]string, error)
 	ListArtifactNodeIDs(ctx context.Context, artifactHash string) ([]string, error)
+	ListArtifactPlacementTenants(ctx context.Context, artifactHashes []string) ([]ListArtifactPlacementTenantsRow, error)
 	ListArtifactsForCatalogProjection(ctx context.Context, arg ListArtifactsForCatalogProjectionParams) ([]ListArtifactsForCatalogProjectionRow, error)
 	// Published local clips and VODs that hold no thumbnail and have nothing that could still produce one: no live
 	// or published thumbnail attempt and no active processing job. Each asset gets at most max_attempts thumbnail
@@ -686,12 +693,15 @@ type Querier interface {
 	LockActiveStreamIngestSession(ctx context.Context, arg LockActiveStreamIngestSessionParams) (LockActiveStreamIngestSessionRow, error)
 	LockArtifactNodeRole(ctx context.Context, arg LockArtifactNodeRoleParams) (string, error)
 	LockArtifactNodeState(ctx context.Context, arg LockArtifactNodeStateParams) (LockArtifactNodeStateRow, error)
+	LockArtifactNodeStates(ctx context.Context, arg LockArtifactNodeStatesParams) ([]LockArtifactNodeStatesRow, error)
 	LockArtifactPlacementParent(ctx context.Context, artifactHash string) (string, error)
+	// Set-based statements of a node inventory write. Each takes every copy of the
+	// write at once, so the write's round trips do not grow with the inventory.
 	// KEY SHARE conflicts with the FOR UPDATE that node-copy deletion, origin
 	// registration and cache-fill take, so a report cannot insert a copy those
 	// writers are removing or emitting; reports from different nodes holding the
 	// same artifact do not block each other or plain artifact updates.
-	LockArtifactPlacementParentForReport(ctx context.Context, artifactHash string) (string, error)
+	LockArtifactPlacementParentsForReport(ctx context.Context, artifactHashes []string) ([]LockArtifactPlacementParentsForReportRow, error)
 	LockChapterFinalizeArtifact(ctx context.Context, chapterID string) (LockChapterFinalizeArtifactRow, error)
 	// Locks the chapter's parent recording before the chapter and its playback
 	// artifact. The chapter's domain event advances the parent's revision, and the
@@ -892,11 +902,11 @@ type Querier interface {
 	// is absent from the count and the caller falls back to the full write.
 	RefreshReportedArtifactNodePresence(ctx context.Context, arg RefreshReportedArtifactNodePresenceParams) (int64, error)
 	// The set-based part of a whole inventory write: refreshes, in one statement,
-	// every reported copy that already exists and that the per-copy upsert would
+	// every reported copy that already exists and that the reported upsert would
 	// only refresh. It matches a present copy with the reported path and size
 	// whose role and completeness the report would not change (origin wins,
 	// completeness is sticky) and that no newer node-clock deletion fences. The
-	// caller writes every other reported copy through the per-copy transition
+	// caller writes every other reported copy through the set-based transition
 	// path, which emits GAINED/UPDATED and applies the deletion guard.
 	RefreshUnchangedReportedArtifactNodes(ctx context.Context, arg RefreshUnchangedReportedArtifactNodesParams) ([]string, error)
 	RejectArtifactCreationCommand(ctx context.Context, arg RejectArtifactCreationCommandParams) (int64, error)
@@ -960,7 +970,7 @@ type Querier interface {
 	RollingDVRProcessConfig(ctx context.Context, internalName sql.NullString) (sql.NullString, error)
 	RotateAdmissionPushTargetRuntimeAttempt(ctx context.Context, arg RotateAdmissionPushTargetRuntimeAttemptParams) (int64, error)
 	SetActiveObjectKeyBackfillCursor(ctx context.Context, lastHash string) error
-	SetArtifactNodeLastEmittedVersion(ctx context.Context, arg SetArtifactNodeLastEmittedVersionParams) error
+	SetArtifactNodeLastEmittedVersions(ctx context.Context, arg SetArtifactNodeLastEmittedVersionsParams) error
 	SetArtifactSyncStatus(ctx context.Context, arg SetArtifactSyncStatusParams) error
 	SetBillingAttributionCursor(ctx context.Context, arg SetBillingAttributionCursorParams) error
 	// A recording has no media file of its own; its catalog tracks are those of
@@ -1040,7 +1050,9 @@ type Querier interface {
 	UpsertNodeUpdateProgress(ctx context.Context, arg UpsertNodeUpdateProgressParams) error
 	UpsertOpenDVRChapter(ctx context.Context, arg UpsertOpenDVRChapterParams) error
 	UpsertOriginArtifactNode(ctx context.Context, arg UpsertOriginArtifactNodeParams) (bool, error)
-	UpsertReportedArtifactNode(ctx context.Context, arg UpsertReportedArtifactNodeParams) (UpsertReportedArtifactNodeRow, error)
+	// Each artifact may appear once. A copy without an artifact row, or with a
+	// node-clock deletion not older than the report, is not written or returned.
+	UpsertReportedArtifactNodes(ctx context.Context, arg UpsertReportedArtifactNodesParams) ([]UpsertReportedArtifactNodesRow, error)
 	UpsertSyncedVODObjectKey(ctx context.Context, arg UpsertSyncedVODObjectKeyParams) error
 	UpsertTenantAuthorityProjection(ctx context.Context, arg UpsertTenantAuthorityProjectionParams) error
 	// An uploaded VOD reads sync_status='synced' from its source upload while the edge still

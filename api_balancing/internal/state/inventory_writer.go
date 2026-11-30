@@ -37,9 +37,11 @@ import (
 //     same presence refresh, without advancing the report watermark, so a backlog of first full
 //     writes never lets copies that were live on the previous replica age out.
 //
-// A node's copies therefore age at most presenceRefreshInterval plus its own write's deadline, 60 s,
-// inside the 90 s origin-liveness window that relay and federation read from last_seen_at and the
-// 10 min stale-copy sweep. The worker counts match the inventory database pool, so inventory work
+// While the refresh worker can serve every node within an interval, a node's copies age at most
+// presenceRefreshInterval plus its own write's deadline, 60 s, inside the 90 s origin-liveness window
+// that relay and federation read from last_seen_at and the 10 min stale-copy sweep. Beyond that, they
+// age by the worker's pass over all nodes: its time per refresh, including the .dtsh check, times
+// their number. The worker counts match the inventory database pool, so inventory work
 // holds at most that many connections.
 const (
 	inventoryWriteWorkers   = 2

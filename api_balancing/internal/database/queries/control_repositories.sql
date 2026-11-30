@@ -171,13 +171,6 @@ WHERE artifact_hash = $1
 -- name: LockArtifactPlacementParent :one
 SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = $1 FOR UPDATE;
 
--- name: LockArtifactPlacementParentForReport :one
--- KEY SHARE conflicts with the FOR UPDATE that node-copy deletion, origin
--- registration and cache-fill take, so a report cannot insert a copy those
--- writers are removing or emitting; reports from different nodes holding the
--- same artifact do not block each other or plain artifact updates.
-SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = $1 FOR KEY SHARE;
-
 -- name: RaiseArtifactReportStats :exec
 -- Raises report-carried access statistics in one statement, touching only
 -- rows whose values grow, and locks them in artifact_hash order so two nodes
@@ -236,11 +229,11 @@ WHERE artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
 
 -- name: RefreshUnchangedReportedArtifactNodes :many
 -- The set-based part of a whole inventory write: refreshes, in one statement,
--- every reported copy that already exists and that the per-copy upsert would
+-- every reported copy that already exists and that the reported upsert would
 -- only refresh. It matches a present copy with the reported path and size
 -- whose role and completeness the report would not change (origin wins,
 -- completeness is sticky) and that no newer node-clock deletion fences. The
--- caller writes every other reported copy through the per-copy transition
+-- caller writes every other reported copy through the set-based transition
 -- path, which emits GAINED/UPDATED and applies the deletion guard.
 UPDATE foghorn.artifact_nodes AS an SET
     last_seen_at = NOW(),
@@ -311,48 +304,6 @@ FROM foghorn.artifact_node_deletion_watermark
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND node_id = sqlc.arg(node_id);
 
--- name: UpsertReportedArtifactNode :one
-INSERT INTO foghorn.artifact_nodes
-    (artifact_hash, node_id, file_path, size_bytes, segment_count, segment_bytes, access_count, last_accessed, last_seen_at, inventory_reported_at_ms, is_orphaned, cached_at, role, is_complete)
-SELECT sqlc.arg(artifact_hash), sqlc.arg(node_id), sqlc.arg(file_path)::text, sqlc.arg(size_bytes)::bigint,
-       sqlc.arg(segment_count)::bigint, sqlc.arg(segment_bytes)::bigint, sqlc.arg(access_count)::bigint,
-       CASE WHEN sqlc.arg(last_accessed)::bigint > 0 THEN to_timestamp(sqlc.arg(last_accessed)::bigint) ELSE NULL END,
-       NOW(), sqlc.arg(reported_at_ms)::bigint, false,
-       COALESCE((SELECT cached_at FROM foghorn.artifact_nodes WHERE artifact_hash = sqlc.arg(artifact_hash)::varchar AND node_id = sqlc.arg(node_id)::varchar), NOW()),
-       sqlc.arg(role), sqlc.arg(is_complete)
-WHERE EXISTS (SELECT 1 FROM foghorn.artifacts WHERE artifact_hash = sqlc.arg(artifact_hash))
-  AND (
-    sqlc.arg(reported_at_ms)::bigint <= 0
-    OR NOT EXISTS (
-      SELECT 1
-      FROM foghorn.artifact_node_deletion_watermark deletion
-      WHERE deletion.artifact_hash = sqlc.arg(artifact_hash)
-        AND deletion.node_id = sqlc.arg(node_id)
-        AND deletion.deleted_at_ms >= sqlc.arg(reported_at_ms)::bigint
-    )
-  )
-ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
-    file_path = EXCLUDED.file_path,
-    size_bytes = EXCLUDED.size_bytes,
-    -- segment_count/segment_bytes stay as stored: inventory reports carry no DVR
-    -- segment progress, which RefreshDVRArtifactNodeProgress owns.
-    access_count = GREATEST(COALESCE(foghorn.artifact_nodes.access_count, 0), EXCLUDED.access_count),
-    last_accessed = CASE
-        WHEN EXCLUDED.last_accessed IS NULL THEN foghorn.artifact_nodes.last_accessed
-        WHEN foghorn.artifact_nodes.last_accessed IS NULL THEN EXCLUDED.last_accessed
-        ELSE GREATEST(foghorn.artifact_nodes.last_accessed, EXCLUDED.last_accessed)
-    END,
-    last_seen_at = NOW(),
-    inventory_reported_at_ms = GREATEST(
-        foghorn.artifact_nodes.inventory_reported_at_ms,
-        EXCLUDED.inventory_reported_at_ms
-    ),
-    is_orphaned = false,
-    role = CASE WHEN foghorn.artifact_nodes.role = 'origin' THEN 'origin' ELSE EXCLUDED.role END,
-    is_complete = CASE WHEN foghorn.artifact_nodes.role = 'origin' THEN foghorn.artifact_nodes.is_complete
-        ELSE (foghorn.artifact_nodes.is_complete OR EXCLUDED.is_complete) END
-RETURNING role, is_complete;
-
 -- name: OrphanStaleReportedArtifactNodes :many
 UPDATE foghorn.artifact_nodes
 SET is_orphaned = true
@@ -360,21 +311,6 @@ WHERE node_id = $1
   AND last_seen_at < NOW() - INTERVAL '10 minutes'
   AND is_orphaned = false
 RETURNING artifact_hash, role;
-
--- name: GetArtifactPlacementTenant :one
-SELECT tenant_id::text FROM foghorn.artifacts WHERE artifact_hash = $1;
-
--- name: AllocateArtifactNodeCopyVersion :one
-INSERT INTO foghorn.artifact_node_copy_version_counter (artifact_hash, node_id, value)
-VALUES (sqlc.arg(artifact_hash), sqlc.arg(node_id), 4503599627370497)
-ON CONFLICT (artifact_hash, node_id) DO UPDATE
-SET value = foghorn.artifact_node_copy_version_counter.value + 1
-RETURNING value;
-
--- name: SetArtifactNodeLastEmittedVersion :exec
-UPDATE foghorn.artifact_nodes
-SET last_emitted_version = $1
-WHERE artifact_hash = $2 AND node_id = $3;
 
 -- name: GetArtifactSyncInfo :one
 SELECT artifact_hash, artifact_type, COALESCE(status, 'requested')::text AS status,

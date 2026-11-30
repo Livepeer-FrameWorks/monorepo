@@ -105,16 +105,8 @@ func expectNodeCopyGained(mock sqlmock.Sqlmock, hash, node string, size ...int64
 	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes").
 		WithArgs(hash, node, "", sz, int64(0)).
 		WillReturnRows(sqlmock.NewRows([]string{"size_bytes"}).AddRow(int64(0)))
-	mock.ExpectQuery("SELECT tenant_id::text FROM foghorn.artifacts").
-		WithArgs(hash).
-		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(mockTenantUUID))
-	mock.ExpectQuery("INSERT INTO foghorn.artifact_node_copy_version_counter").
-		WithArgs(hash, node).
-		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(int64(1)))
-	mock.ExpectExec("UPDATE foghorn.artifact_nodes SET last_emitted_version").
-		WithArgs(int64(1), hash, node).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	expectTransitionInsert(mock, "artifact.node_copy_changed", hash, "artifact_node_copy", mockTenantUUID, "", hash)
+	expectNodeCopyTenants(mock, hash, mockTenantUUID)
+	expectNodeCopyEmitFor(mock, hash, node, mockTenantUUID, 1, 1)
 }
 
 // A successful main-upload completion verifies + PROMOTES the staging object, then applies the guarded
@@ -844,16 +836,8 @@ func TestProcessSyncComplete_LocalMissing_OtherCopySurvives(t *testing.T) {
 	mock.ExpectQuery("WITH deletion_watermark AS .*DELETE FROM foghorn.artifact_nodes").
 		WithArgs("hash-lm", "node-1", int64(1234)).
 		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("cache"))
-	mock.ExpectQuery("SELECT tenant_id::text FROM foghorn.artifacts").
-		WithArgs("hash-lm").
-		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(mockTenantUUID))
-	mock.ExpectQuery("INSERT INTO foghorn.artifact_node_copy_version_counter").
-		WithArgs("hash-lm", "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(int64(7)))
-	mock.ExpectExec("UPDATE foghorn.artifact_nodes SET last_emitted_version").
-		WithArgs(int64(0), "hash-lm", "node-1").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	expectTransitionInsert(mock, "artifact.node_copy_changed", "hash-lm", "artifact_node_copy", mockTenantUUID, "", "hash-lm")
+	expectNodeCopyTenants(mock, "hash-lm", mockTenantUUID)
+	expectNodeCopyEmitFor(mock, "hash-lm", "node-1", mockTenantUUID, 7, 0)
 	mock.ExpectQuery("SELECT count\\(\\*\\) FROM foghorn.artifact_nodes").
 		WithArgs("hash-lm", "node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))

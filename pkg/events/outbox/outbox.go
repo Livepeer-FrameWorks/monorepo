@@ -51,31 +51,92 @@ func Enqueue(ctx context.Context, exec Execer, schema string, ev events.Event) e
 	if err := validateSchema(schema); err != nil {
 		return err
 	}
-	spec, ok := events.Lookup(ev.Type)
-	if !ok {
-		return fmt.Errorf("%w: %q", events.ErrUnknownType, ev.Type)
+	row, err := outboxRowFor(ev)
+	if err != nil {
+		return err
 	}
-	if _, _, err := events.Validate(ev.Envelope()); err != nil {
-		return fmt.Errorf("outbox: %w", err)
-	}
-	scope, tenant := "tenant", sql.NullString{String: ev.TenantID, Valid: true}
-	if spec.Scope == eventspb.Scope_SCOPE_PLATFORM {
-		scope, tenant = "platform", sql.NullString{}
-	}
-	tokenHash := ""
-	if ev.Actor.TokenHash != 0 {
-		tokenHash = strconv.FormatUint(ev.Actor.TokenHash, 10)
-	}
-	_, err := exec.ExecContext(ctx, `INSERT INTO `+schema+`.domain_event_outbox (
+	_, err = exec.ExecContext(ctx, `INSERT INTO `+schema+`.domain_event_outbox (
 		event_id, event_type, source, aggregate_type, aggregate_id, aggregate_version,
 		scope, tenant_id, actor_auth_type, actor_user_id, actor_token_hash, occurred_at, payload
 	) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8::uuid, $9, $10, $11, $12, $13)`,
-		ev.ID, ev.Type, ev.Source, spec.Aggregate, ev.AggregateID, ev.AggregateVersion,
-		scope, tenant, ev.Actor.AuthType, ev.Actor.UserID, tokenHash, ev.Time.UTC(), ev.Data)
+		ev.ID, ev.Type, ev.Source, row.aggregateType, ev.AggregateID, ev.AggregateVersion,
+		row.scope, row.tenant, ev.Actor.AuthType, ev.Actor.UserID, row.tokenHash, ev.Time.UTC(), ev.Data)
 	if err != nil {
 		return fmt.Errorf("outbox: insert %s: %w", ev.Type, err)
 	}
 	return nil
+}
+
+// EnqueueBatch is Enqueue for several events in one statement, so a state
+// change that covers many aggregates costs one round trip. Every event is
+// validated before any is written.
+func EnqueueBatch(ctx context.Context, exec Execer, schema string, evs []events.Event) error {
+	if err := validateSchema(schema); err != nil {
+		return err
+	}
+	if len(evs) == 0 {
+		return nil
+	}
+	n := len(evs)
+	ids, types, sources := make([]string, 0, n), make([]string, 0, n), make([]string, 0, n)
+	aggregateTypes, aggregateIDs, versions := make([]string, 0, n), make([]string, 0, n), make([]int64, 0, n)
+	scopes, tenants := make([]string, 0, n), make([]sql.NullString, 0, n)
+	authTypes, userIDs, tokenHashes := make([]string, 0, n), make([]string, 0, n), make([]string, 0, n)
+	times, payloads := make([]string, 0, n), make([][]byte, 0, n)
+	for _, ev := range evs {
+		row, err := outboxRowFor(ev)
+		if err != nil {
+			return err
+		}
+		ids, types, sources = append(ids, ev.ID), append(types, ev.Type), append(sources, ev.Source)
+		aggregateTypes = append(aggregateTypes, row.aggregateType)
+		aggregateIDs, versions = append(aggregateIDs, ev.AggregateID), append(versions, ev.AggregateVersion)
+		scopes, tenants = append(scopes, row.scope), append(tenants, row.tenant)
+		authTypes, userIDs = append(authTypes, ev.Actor.AuthType), append(userIDs, ev.Actor.UserID)
+		tokenHashes = append(tokenHashes, row.tokenHash)
+		times, payloads = append(times, ev.Time.UTC().Format(time.RFC3339Nano)), append(payloads, ev.Data)
+	}
+	_, err := exec.ExecContext(ctx, `INSERT INTO `+schema+`.domain_event_outbox (
+		event_id, event_type, source, aggregate_type, aggregate_id, aggregate_version,
+		scope, tenant_id, actor_auth_type, actor_user_id, actor_token_hash, occurred_at, payload
+	) SELECT e.event_id::uuid, e.event_type, e.source, e.aggregate_type, e.aggregate_id, e.aggregate_version,
+		e.scope, e.tenant_id::uuid, e.actor_auth_type, e.actor_user_id, e.actor_token_hash, e.occurred_at::timestamptz, e.payload
+	FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::bigint[],
+		$7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::bytea[])
+		WITH ORDINALITY AS e(event_id, event_type, source, aggregate_type, aggregate_id, aggregate_version,
+			scope, tenant_id, actor_auth_type, actor_user_id, actor_token_hash, occurred_at, payload, ord)
+	ORDER BY e.ord`,
+		pq.Array(ids), pq.Array(types), pq.Array(sources), pq.Array(aggregateTypes), pq.Array(aggregateIDs), pq.Array(versions),
+		pq.Array(scopes), pq.Array(tenants), pq.Array(authTypes), pq.Array(userIDs), pq.Array(tokenHashes), pq.Array(times),
+		pq.ByteaArray(payloads))
+	if err != nil {
+		return fmt.Errorf("outbox: insert %d events: %w", n, err)
+	}
+	return nil
+}
+
+// outboxRow holds the columns derived from an event rather than copied from it.
+type outboxRow struct {
+	aggregateType, scope, tokenHash string
+	tenant                          sql.NullString
+}
+
+func outboxRowFor(ev events.Event) (outboxRow, error) {
+	spec, ok := events.Lookup(ev.Type)
+	if !ok {
+		return outboxRow{}, fmt.Errorf("%w: %q", events.ErrUnknownType, ev.Type)
+	}
+	if _, _, err := events.Validate(ev.Envelope()); err != nil {
+		return outboxRow{}, fmt.Errorf("outbox: %w", err)
+	}
+	row := outboxRow{aggregateType: spec.Aggregate, scope: "tenant", tenant: sql.NullString{String: ev.TenantID, Valid: true}}
+	if spec.Scope == eventspb.Scope_SCOPE_PLATFORM {
+		row.scope, row.tenant = "platform", sql.NullString{}
+	}
+	if ev.Actor.TokenHash != 0 {
+		row.tokenHash = strconv.FormatUint(ev.Actor.TokenHash, 10)
+	}
+	return row, nil
 }
 
 // Publisher delivers a batch to Decklog. It returns nil only after Decklog

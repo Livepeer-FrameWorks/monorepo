@@ -4522,7 +4522,7 @@ type ArtifactRecord struct {
 	// ReportedAtMs is the node wall-clock (UnixMilli) captured atomically with this
 	// node report. It is the node-copy event's *timestamp* (event time), NOT its
 	// ordering key — the analytics current-state projection is versioned by the
-	// monotonic sequence (see enqueueNodeCopy), not this value. Zero means a legacy
+	// monotonic sequence (see enqueueNodeCopies), not this value. Zero means a legacy
 	// report with no comparable node-clock timestamp and keeps deletion fencing permissive.
 	ReportedAtMs int64
 	// ReportConnectionFence + ReportSeq are the report's ordering identity: the ownership fence

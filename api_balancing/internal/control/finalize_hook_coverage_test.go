@@ -133,15 +133,8 @@ func TestHandleChapterFinalizeResult_CompletedAdvancesToFinalized(t *testing.T) 
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(`INSERT INTO foghorn.artifact_nodes`).
 		WillReturnRows(sqlmock.NewRows([]string{"is_complete"}).AddRow(true))
-	mock.ExpectQuery(`SELECT tenant_id::text FROM foghorn.artifacts WHERE artifact_hash`).
-		WithArgs(chapterHash32).
-		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(tenant))
-	mock.ExpectQuery(`INSERT INTO foghorn.artifact_node_copy_version_counter`).
-		WithArgs(chapterHash32, "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(int64(1)))
-	mock.ExpectExec(`UPDATE foghorn.artifact_nodes SET last_emitted_version`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	expectTransitionInsert(mock, "artifact.node_copy_changed", chapterHash32, "artifact_node_copy", tenant, "", chapterHash32)
+	expectNodeCopyTenants(mock, chapterHash32, tenant)
+	expectNodeCopyEmitFor(mock, chapterHash32, "node-1", tenant, 1, 1)
 	// MarkChapterFinalizedTx: finalizing → finalized, exactly one row.
 	mock.ExpectExec(`UPDATE foghorn.dvr_chapters\s+SET state\s+= 'finalized'`).
 		WithArgs(int32(7), false, nil, nil, chapterID, chapterFinalizeAttempt).

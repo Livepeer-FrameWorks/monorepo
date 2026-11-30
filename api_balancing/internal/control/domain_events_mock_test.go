@@ -26,18 +26,14 @@ func expectVersionedDomainEventInsert(mock sqlmock.Sqlmock, eventType, aggregate
 }
 
 // expectTransitionInsert expects a domain event followed by its legacy
-// artifact_event_outbox row, which carries the event's ID. A lifecycle event
-// first advances the artifact's revision and carries it as the aggregate
-// version; a node-copy change carries none.
+// artifact_event_outbox row, which carries the event's ID. The event first
+// advances the artifact's revision and carries it as the aggregate version.
+// Node-copy changes are batched; expectNodeCopyEmitFor expects those.
 func expectTransitionInsert(mock sqlmock.Sqlmock, eventType, aggregateID, kind, tenantID, streamID, artifactID string) {
-	if eventType == "artifact.node_copy_changed" {
-		expectVersionedDomainEventInsert(mock, eventType, aggregateID, int64(0))
-	} else {
-		mock.ExpectQuery(`UPDATE foghorn\.artifacts\s+SET revision = revision \+ 1`).
-			WithArgs(aggregateID, tenantID).
-			WillReturnRows(sqlmock.NewRows([]string{"revision"}).AddRow(mockArtifactRevision))
-		expectVersionedDomainEventInsert(mock, eventType, aggregateID, mockArtifactRevision)
-	}
+	mock.ExpectQuery(`UPDATE foghorn\.artifacts\s+SET revision = revision \+ 1`).
+		WithArgs(aggregateID, tenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"revision"}).AddRow(mockArtifactRevision))
+	expectVersionedDomainEventInsert(mock, eventType, aggregateID, mockArtifactRevision)
 	mock.ExpectExec(`INSERT INTO foghorn\.artifact_event_outbox`).
 		WithArgs(sqlmock.AnyArg(), kind, tenantID, streamID, artifactID, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))

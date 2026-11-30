@@ -17,6 +17,7 @@ import (
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
+	eventsoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
@@ -202,23 +203,58 @@ func EnqueueFederationEventTx(ctx context.Context, tx execContext, data *ipcpb.F
 		data.GetStreamId(), "", data)
 }
 
-// EnqueueArtifactNodeCopyTx writes a per-(artifact, node) local-copy transition
-// within the caller's transaction, as the legacy artifact_node_copy service event
-// and the internal artifact.node_copy_changed domain event under one event ID.
-// tenantID rides both envelopes.
-func EnqueueArtifactNodeCopyTx(ctx context.Context, tx execContext, tenantID string, data *ipcpb.ArtifactNodeCopyEvent) error {
-	if data == nil {
+// NodeCopyEvent is one per-(artifact, node) local-copy transition. TenantID is
+// the artifact's tenant; it rides both envelopes.
+type NodeCopyEvent struct {
+	TenantID string
+	Data     *ipcpb.ArtifactNodeCopyEvent
+}
+
+// EnqueueArtifactNodeCopiesTx writes local-copy transitions within the caller's
+// transaction, each as the legacy artifact_node_copy service event and the
+// internal artifact.node_copy_changed domain event under one event ID. It costs
+// one statement per outbox whatever the number of transitions.
+func EnqueueArtifactNodeCopiesTx(ctx context.Context, tx execContext, copies []NodeCopyEvent) error {
+	if len(copies) == 0 {
 		return nil
 	}
-	fact := &internalv1.ArtifactNodeCopyChanged{
-		ArtifactHash: data.GetArtifactHash(),
-		NodeId:       data.GetNodeId(),
-		Role:         data.GetRole(),
-		Transition:   nodeCopyTransition(data.GetTransition()),
-		IsComplete:   data.GetIsComplete(),
-		SizeBytes:    data.GetSizeBytes(),
+	if tx == nil {
+		return ErrDomainEventNeedsTx
 	}
-	return enqueueTransition(ctx, tx, kindArtifactNodeCopy, tenantID, "", data.GetArtifactHash(), data, fact)
+	evs := make([]events.Event, 0, len(copies))
+	legacy := foghorndb.EnqueueArtifactEventsWithIDsParams{EventKind: kindArtifactNodeCopy}
+	for _, c := range copies {
+		if c.Data == nil {
+			return ErrNilLifecyclePayload
+		}
+		ev, err := events.New(domainevents.Source, c.TenantID, c.Data.GetArtifactHash(), &internalv1.ArtifactNodeCopyChanged{
+			ArtifactHash: c.Data.GetArtifactHash(),
+			NodeId:       c.Data.GetNodeId(),
+			Role:         c.Data.GetRole(),
+			Transition:   nodeCopyTransition(c.Data.GetTransition()),
+			IsComplete:   c.Data.GetIsComplete(),
+			SizeBytes:    c.Data.GetSizeBytes(),
+		})
+		if err != nil {
+			return fmt.Errorf("build node-copy event: %w", err)
+		}
+		body, err := marshalPayload(c.Data)
+		if err != nil {
+			return err
+		}
+		evs = append(evs, ev)
+		legacy.Ids = append(legacy.Ids, ev.ID)
+		legacy.TenantIds = append(legacy.TenantIds, c.TenantID)
+		legacy.ArtifactIds = append(legacy.ArtifactIds, c.Data.GetArtifactHash())
+		legacy.Payloads = append(legacy.Payloads, string(body))
+	}
+	if err := eventsoutbox.EnqueueBatch(ctx, tx, domainevents.Schema, evs); err != nil {
+		return err
+	}
+	if err := foghorndb.New(tx).EnqueueArtifactEventsWithIDs(ctx, legacy); err != nil {
+		return fmt.Errorf("insert %d artifact event outbox rows: %w", len(copies), err)
+	}
+	return nil
 }
 
 // EnqueueArtifactDeletedTx writes the artifact_deleted service event of a

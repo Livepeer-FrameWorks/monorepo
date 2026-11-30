@@ -327,15 +327,8 @@ func TestProcessProcessingJobResult_Completed_ClipFullSuccess(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"is_complete"}).AddRow(true))
 	// emitPresentTx → GAINED: resolve tenant → mint version → stamp last_emitted_version →
 	// enqueue the node-copy outbox event.
-	mock.ExpectQuery(`SELECT tenant_id::text FROM foghorn.artifacts WHERE artifact_hash`).
-		WithArgs("art-clip").
-		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(tenant))
-	mock.ExpectQuery(`INSERT INTO foghorn.artifact_node_copy_version_counter`).
-		WithArgs("art-clip", "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(int64(1)))
-	mock.ExpectExec(`UPDATE foghorn.artifact_nodes SET last_emitted_version`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	expectTransitionInsert(mock, "artifact.node_copy_changed", "art-clip", "artifact_node_copy", tenant, "", "art-clip")
+	expectNodeCopyTenants(mock, "art-clip", tenant)
+	expectNodeCopyEmitFor(mock, "art-clip", "node-1", tenant, 1, 1)
 	// clip.ready and its clip lifecycle row (same tx, same event ID).
 	expectTransitionInsert(mock, "clip.ready", "art-clip", "clip_lifecycle", tenant, streamID, "art-clip")
 	// Job marked completed LAST, then commit.

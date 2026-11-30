@@ -698,67 +698,30 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 		if len(artifacts) > 0 {
 			reportedAtMs = artifacts[0].ReportedAtMs
 		}
-		// Copies that already exist unchanged only need their presence refreshed: one statement for
-		// all of them. Every other record goes through the per-copy transition path below.
+		// Copies that already exist unchanged only need their presence refreshed. Every other record is
+		// a possible placement transition.
 		refreshed, rerr := refreshUnchangedReportedCopies(ctx, qtx, nodeID, reportedAtMs, artifacts)
 		if rerr != nil {
 			return rerr
 		}
 		result.Present += len(refreshed)
+		changed := make([]state.ArtifactRecord, 0, len(artifacts)-len(refreshed))
 		for _, a := range artifacts {
 			if refreshed[a.ArtifactHash] {
 				continue
 			}
-			role := a.Role
-			if role == "" {
-				role = "cache"
-			}
-
-			var priorRole string
-			var priorOrphaned, priorComplete bool
-			priorExisted := true
-			writable, lockErr := lockReportPlacementAgainstDeletion(ctx, qtx, a.ArtifactHash, nodeID, a.ReportedAtMs)
-			if errors.Is(lockErr, sql.ErrNoRows) {
-				// Inventory can include files whose authoritative artifact row is absent.
-				result.Missing = append(result.Missing, a.ArtifactHash)
+			if n := len(changed); n > 0 && changed[n-1].ArtifactHash == a.ArtifactHash {
+				changed[n-1] = a // records are sorted by hash; the last file of a hash is the copy
 				continue
 			}
-			if lockErr != nil {
-				return lockErr
-			}
-			if !writable {
-				result.Missing = append(result.Missing, a.ArtifactHash)
-				continue
-			}
-			prior, perr := qtx.LockArtifactNodeState(ctx, foghorndb.LockArtifactNodeStateParams{ArtifactHash: a.ArtifactHash, NodeID: nodeID})
-			if perr != nil {
-				if errors.Is(perr, sql.ErrNoRows) {
-					priorExisted = false
-				} else {
-					return perr
-				}
-			} else {
-				priorRole, priorOrphaned, priorComplete = prior.Role, prior.IsOrphaned.Bool, prior.IsComplete
-			}
-			upserted, uerr := qtx.UpsertReportedArtifactNode(ctx, foghorndb.UpsertReportedArtifactNodeParams{
-				ArtifactHash: a.ArtifactHash, NodeID: nodeID, FilePath: a.FilePath,
-				SizeBytes: a.SizeBytes, SegmentCount: int64(a.SegmentCount), SegmentBytes: a.SegmentBytes,
-				AccessCount: a.AccessCount, LastAccessed: a.LastAccessed, ReportedAtMs: a.ReportedAtMs,
-				Role: role, IsComplete: a.IsComplete,
-			})
-			if errors.Is(uerr, sql.ErrNoRows) {
-				result.Missing = append(result.Missing, a.ArtifactHash) // FK guard: artifact unknown, nothing upserted
-				continue
-			}
-			if uerr != nil {
-				return uerr
-			}
-			if err := emitPresentTx(ctx, tx, a.ArtifactHash, nodeID, upserted.Role, upserted.IsComplete,
-				a.SizeBytes, !priorExisted, priorExisted, priorOrphaned, priorComplete, priorRole, reportedAtMs); err != nil {
-				return err
-			}
-			result.Present++
+			changed = append(changed, a)
 		}
+		present, missing, werr := writeReportedCopies(ctx, tx, nodeID, reportedAtMs, changed)
+		if werr != nil {
+			return werr
+		}
+		result.Present += present
+		result.Missing = missing
 
 		// A report asserts PRESENCE only: it never negatively diffs a present row that is absent from the
 		// report. Absence converges through the routing cordon (ArtifactInventoryReady), fenced takeover on
@@ -776,7 +739,106 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 	return result, nil
 }
 
-// refreshUnchangedReportedCopies refreshes, in one statement, the reported copies the per-copy upsert would only
+// writeReportedCopies makes the records' copies present and emits their transitions, in a fixed number of
+// statements: it locks the artifact parents, drops copies a newer node-clock deletion fences, locks and reads the
+// prior copies, writes them, and enqueues a GAINED or UPDATED for each one that changed. Locks are taken in
+// artifact_hash order. missing lists the records without an artifact row or behind a deletion. Each artifact may
+// appear once, and every record carries the report's capture time, reportedAtMs.
+func writeReportedCopies(ctx context.Context, tx *sql.Tx, nodeID string, reportedAtMs int64, records []state.ArtifactRecord) (present int, missing []string, err error) {
+	if len(records) == 0 {
+		return 0, nil, nil
+	}
+	qtx := foghorndb.New(tx)
+	hashes := make([]string, 0, len(records))
+	for _, a := range records {
+		hashes = append(hashes, a.ArtifactHash)
+	}
+	parents, err := qtx.LockArtifactPlacementParentsForReport(ctx, hashes)
+	if err != nil {
+		return 0, nil, err
+	}
+	tenants := make(map[string]string, len(parents))
+	for _, p := range parents {
+		tenants[p.ArtifactHash] = p.TenantID
+	}
+	deleted := make(map[string]bool)
+	if reportedAtMs > 0 && len(parents) > 0 {
+		fenced, derr := qtx.ListArtifactNodeDeletionsSince(ctx, foghorndb.ListArtifactNodeDeletionsSinceParams{
+			NodeID: nodeID, ArtifactHashes: hashes, ReportedAtMs: reportedAtMs,
+		})
+		if derr != nil {
+			return 0, nil, derr
+		}
+		for _, hash := range fenced {
+			deleted[hash] = true
+		}
+	}
+
+	params := foghorndb.UpsertReportedArtifactNodesParams{NodeID: nodeID, ReportedAtMs: reportedAtMs}
+	sizes := make(map[string]int64, len(records))
+	for _, a := range records {
+		// Inventory can include files whose authoritative artifact row is absent.
+		if _, known := tenants[a.ArtifactHash]; !known || deleted[a.ArtifactHash] {
+			missing = append(missing, a.ArtifactHash)
+			continue
+		}
+		role := a.Role
+		if role == "" {
+			role = "cache"
+		}
+		sizes[a.ArtifactHash] = a.SizeBytes
+		params.ArtifactHashes = append(params.ArtifactHashes, a.ArtifactHash)
+		params.FilePaths = append(params.FilePaths, a.FilePath)
+		params.SizeBytes = append(params.SizeBytes, a.SizeBytes)
+		params.Roles = append(params.Roles, role)
+		params.Completes = append(params.Completes, a.IsComplete)
+		params.AccessCounts = append(params.AccessCounts, a.AccessCount)
+		params.LastAccessed = append(params.LastAccessed, a.LastAccessed)
+	}
+	if len(params.ArtifactHashes) == 0 {
+		return 0, missing, nil
+	}
+
+	priorRows, err := qtx.LockArtifactNodeStates(ctx, foghorndb.LockArtifactNodeStatesParams{
+		NodeID: nodeID, ArtifactHashes: params.ArtifactHashes,
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	prior := make(map[string]foghorndb.LockArtifactNodeStatesRow, len(priorRows))
+	for _, row := range priorRows {
+		prior[row.ArtifactHash] = row
+	}
+	upserted, err := qtx.UpsertReportedArtifactNodes(ctx, params)
+	if err != nil {
+		return 0, nil, err
+	}
+	written := make(map[string]bool, len(upserted))
+	changes := make([]nodeCopyChange, 0, len(upserted))
+	for _, row := range upserted {
+		written[row.ArtifactHash] = true
+		before, existed := prior[row.ArtifactHash]
+		transition, changed := presentTransition(row.Role, row.IsComplete, !existed, existed, before.IsOrphaned, before.IsComplete, before.Role)
+		if !changed {
+			continue
+		}
+		changes = append(changes, nodeCopyChange{
+			tenantID: tenants[row.ArtifactHash], hash: row.ArtifactHash, nodeID: nodeID, role: row.Role,
+			transition: transition, isComplete: row.IsComplete, sizeBytes: sizes[row.ArtifactHash],
+		})
+	}
+	for _, hash := range params.ArtifactHashes {
+		if !written[hash] {
+			missing = append(missing, hash)
+		}
+	}
+	if err := enqueueNodeCopies(ctx, tx, changes, reportedAtMs); err != nil {
+		return 0, nil, err
+	}
+	return len(upserted), missing, nil
+}
+
+// refreshUnchangedReportedCopies refreshes, in one statement, the reported copies writeReportedCopies would only
 // refresh, and returns their artifact hashes.
 func refreshUnchangedReportedCopies(ctx context.Context, qtx *foghorndb.Queries, nodeID string, reportedAtMs int64, records []state.ArtifactRecord) (map[string]bool, error) {
 	params := foghorndb.RefreshUnchangedReportedArtifactNodesParams{
@@ -835,84 +897,112 @@ func sweepStaleReportedArtifactNodes(ctx context.Context, tx *sql.Tx, nodeID str
 // orphan-onboarding are the exception — they emit out-of-band and rely on node-copy reconciliation
 // to seed any last_emitted_version=0 row. See docs/architecture/analytics-pipeline.md.
 
-// placementTenant resolves an artifact's owning tenant (artifact_nodes has none).
-// A genuine query error propagates so the shared transaction rolls back rather than
-// committing a state change without its telemetry. A missing artifact row (no FK
-// parent) yields "": the live-mutation caller (enqueueNodeCopy) then FAILS the tx
-// fail-closed — no placement change commits without its analytics event — while the
-// reconcile re-affirm path (enqueueNodeCopyAtVersion) skips.
-func placementTenant(ctx context.Context, q foghorndb.DBTX, artifactHash string) (string, error) {
-	tenantID, err := foghorndb.New(q).GetArtifactPlacementTenant(ctx, artifactHash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return tenantID, nil
+// nodeCopyChange is one placement transition to record. tenantID is the artifact's owning tenant
+// (artifact_nodes has none).
+type nodeCopyChange struct {
+	tenantID, hash, nodeID, role string
+	transition                   ipcpb.ArtifactNodeCopyEvent_Transition
+	isComplete                   bool
+	sizeBytes                    int64
 }
 
-// enqueueNodeCopy writes one node-copy transition to the durable outbox within tx.
-// It assigns a fresh monotonic version from a key-scoped counter inside the same
-// transaction (the analytics ReplacingMergeTree version) AND records it on the row's
-// last_emitted_version (the live version on GAINED/UPDATED, 0 on LOST), so
-// reconciliation re-emits only rows the projection is missing. The UPDATE is a no-op when
-// the row was already deleted (an explicit-delete LOST). atMs (UnixMilli) is the event
-// time; 0 uses emit-time.
-func enqueueNodeCopy(ctx context.Context, tx *sql.Tx, tenantID, artifactHash, nodeID, role string, transition ipcpb.ArtifactNodeCopyEvent_Transition, isComplete bool, sizeBytes, atMs int64) error {
-	if tenantID == "" {
-		// A live placement mutation MUST commit its node-copy analytics event in the SAME tx (the
-		// state-and-capture atomicity invariant). tenant_id is NOT NULL on foghorn.artifacts, so an empty
-		// tenant here means the artifact row is missing — we can't attribute the event, so fail the tx
-		// rather than silently commit the mutation without it. (Reconcile re-affirm of an already-deleted
-		// artifact uses enqueueNodeCopyAtVersion, which still skips.)
-		return fmt.Errorf("node-copy emit for artifact %s has no tenant attribution (artifact row missing?) — refusing to commit placement change without its analytics event", artifactHash)
+// enqueueNodeCopies writes node-copy transitions to the durable outbox within tx, in a fixed number of
+// statements. Each takes a fresh monotonic version from its key-scoped counter inside the same transaction (the
+// analytics ReplacingMergeTree version), which is also recorded on the row's last_emitted_version (the live
+// version on GAINED/UPDATED, 0 on LOST), so reconciliation re-emits only rows the projection is missing. The
+// row update is a no-op when the row was already deleted (an explicit-delete LOST). atMs (UnixMilli) is the
+// event time; 0 uses emit-time. Each (artifact, node) pair may appear once.
+func enqueueNodeCopies(ctx context.Context, tx *sql.Tx, changes []nodeCopyChange, atMs int64) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	hashes := make([]string, 0, len(changes))
+	nodeIDs := make([]string, 0, len(changes))
+	for _, c := range changes {
+		if c.tenantID == "" {
+			// A live placement mutation MUST commit its node-copy analytics event in the SAME tx (the
+			// state-and-capture atomicity invariant). tenant_id is NOT NULL on foghorn.artifacts, so an empty
+			// tenant here means the artifact row is missing — we can't attribute the event, so fail the tx
+			// rather than silently commit the mutation without it.
+			return fmt.Errorf("node-copy emit for artifact %s has no tenant attribution (artifact row missing?) — refusing to commit placement change without its analytics event", c.hash)
+		}
+		hashes = append(hashes, c.hash)
+		nodeIDs = append(nodeIDs, c.nodeID)
 	}
 	qtx := foghorndb.New(tx)
-	version, verr := qtx.AllocateArtifactNodeCopyVersion(ctx, foghorndb.AllocateArtifactNodeCopyVersionParams{
-		ArtifactHash: artifactHash,
-		NodeID:       nodeID,
+	allocated, err := qtx.AllocateArtifactNodeCopyVersions(ctx, foghorndb.AllocateArtifactNodeCopyVersionsParams{
+		ArtifactHashes: hashes, NodeIds: nodeIDs,
 	})
-	if verr != nil {
-		return verr
+	if err != nil {
+		return err
+	}
+	type copyKey struct{ hash, nodeID string }
+	versions := make(map[copyKey]int64, len(allocated))
+	for _, row := range allocated {
+		versions[copyKey{row.ArtifactHash, row.NodeID}] = row.Version
+	}
+	if atMs == 0 {
+		atMs = time.Now().UnixMilli()
 	}
 	// last_emitted_version records the version of the last event EMITTED for this row: a
 	// present event (GAINED/UPDATED) records the row's live version; a LOST records 0. It
 	// proves emission, not that ClickHouse still holds the projection. A raw writer that
 	// later restores presence (is_orphaned=false) without emitting leaves it at 0, so both
 	// the synchronous RefreshNodeCopy helper and the reconcile backstop re-emit GAINED.
-	rowVersion := version
-	if transition == ipcpb.ArtifactNodeCopyEvent_LOST {
-		rowVersion = 0
+	rowVersions := make([]int64, 0, len(changes))
+	events := make([]artifactoutbox.NodeCopyEvent, 0, len(changes))
+	for _, c := range changes {
+		version, ok := versions[copyKey{c.hash, c.nodeID}]
+		if !ok {
+			return fmt.Errorf("no node-copy version allocated for artifact %s on node %s", c.hash, c.nodeID)
+		}
+		rowVersion := version
+		if c.transition == ipcpb.ArtifactNodeCopyEvent_LOST {
+			rowVersion = 0
+		}
+		rowVersions = append(rowVersions, rowVersion)
+		events = append(events, artifactoutbox.NodeCopyEvent{TenantID: c.tenantID, Data: &ipcpb.ArtifactNodeCopyEvent{
+			ArtifactHash: c.hash,
+			NodeId:       c.nodeID,
+			Role:         c.role,
+			Transition:   c.transition,
+			IsComplete:   c.isComplete,
+			SizeBytes:    c.sizeBytes,
+			TimestampMs:  atMs,
+			Version:      uint64(version),
+		}})
 	}
-	if uerr := qtx.SetArtifactNodeLastEmittedVersion(ctx, foghorndb.SetArtifactNodeLastEmittedVersionParams{
-		LastEmittedVersion: rowVersion, ArtifactHash: artifactHash, NodeID: nodeID,
-	}); uerr != nil {
-		return uerr
+	if err := qtx.SetArtifactNodeLastEmittedVersions(ctx, foghorndb.SetArtifactNodeLastEmittedVersionsParams{
+		ArtifactHashes: hashes, NodeIds: nodeIDs, Versions: rowVersions,
+	}); err != nil {
+		return err
 	}
-	return enqueueNodeCopyAtVersion(ctx, tx, tenantID, artifactHash, nodeID, role, transition, isComplete, sizeBytes, atMs, version)
+	return artifactoutbox.EnqueueArtifactNodeCopiesTx(ctx, tx, events)
 }
 
-// enqueueNodeCopyAtVersion emits at an explicit version without minting a new one or
-// touching last_emitted_version — used by reconciliation to re-affirm a copy at its
-// recorded (or first-assigned) version.
-func enqueueNodeCopyAtVersion(ctx context.Context, tx *sql.Tx, tenantID, artifactHash, nodeID, role string, transition ipcpb.ArtifactNodeCopyEvent_Transition, isComplete bool, sizeBytes, atMs, version int64) error {
-	if tenantID == "" {
+// enqueuePlacedNodeCopies is enqueueNodeCopies for changes whose tenants are not known yet. A query error rolls
+// the transaction back rather than committing a state change without its telemetry, and so does a missing
+// artifact row.
+func enqueuePlacedNodeCopies(ctx context.Context, tx *sql.Tx, changes []nodeCopyChange, atMs int64) error {
+	if len(changes) == 0 {
 		return nil
 	}
-	if atMs == 0 {
-		atMs = time.Now().UnixMilli()
+	hashes := make([]string, 0, len(changes))
+	for _, c := range changes {
+		hashes = append(hashes, c.hash)
 	}
-	return artifactoutbox.EnqueueArtifactNodeCopyTx(ctx, tx, tenantID, &ipcpb.ArtifactNodeCopyEvent{
-		ArtifactHash: artifactHash,
-		NodeId:       nodeID,
-		Role:         role,
-		Transition:   transition,
-		IsComplete:   isComplete,
-		SizeBytes:    sizeBytes,
-		TimestampMs:  atMs,
-		Version:      uint64(version),
-	})
+	rows, err := foghorndb.New(tx).ListArtifactPlacementTenants(ctx, hashes)
+	if err != nil {
+		return err
+	}
+	tenants := make(map[string]string, len(rows))
+	for _, row := range rows {
+		tenants[row.ArtifactHash] = row.TenantID
+	}
+	for i := range changes {
+		changes[i].tenantID = tenants[changes[i].hash]
+	}
+	return enqueueNodeCopies(ctx, tx, changes, atMs)
 }
 
 // roleAfterUpsert reflects the origin-wins guard: an existing origin row keeps its
@@ -932,24 +1022,28 @@ func roleAfterUpsert(priorRole string, existed bool) string {
 // concurrent duplicate writes don't double-emit. A pure size change does not emit (size travels in every event's
 // absolute state; emitting on size alone would flood on growing DVR copies).
 func emitPresentTx(ctx context.Context, tx *sql.Tx, hash, nodeID, role string, isComplete bool, size int64, inserted, priorExisted, priorOrphaned, priorComplete bool, priorRole string, atMs int64) error {
+	transition, changed := presentTransition(role, isComplete, inserted, priorExisted, priorOrphaned, priorComplete, priorRole)
+	if !changed {
+		return nil
+	}
+	return enqueuePlacedNodeCopies(ctx, tx, []nodeCopyChange{{
+		hash: hash, nodeID: nodeID, role: role, transition: transition, isComplete: isComplete, sizeBytes: size,
+	}}, atMs)
+}
+
+// presentTransition returns the transition a present-making upsert performed, if any.
+func presentTransition(role string, isComplete, inserted, priorExisted, priorOrphaned, priorComplete bool, priorRole string) (ipcpb.ArtifactNodeCopyEvent_Transition, bool) {
 	becamePresent := inserted || (priorExisted && priorOrphaned)
 	presentBefore := priorExisted && !priorOrphaned
 	attrChanged := presentBefore && (role != priorRole || (isComplete && !priorComplete))
-
-	var transition ipcpb.ArtifactNodeCopyEvent_Transition
 	switch {
 	case becamePresent:
-		transition = ipcpb.ArtifactNodeCopyEvent_GAINED
+		return ipcpb.ArtifactNodeCopyEvent_GAINED, true
 	case attrChanged:
-		transition = ipcpb.ArtifactNodeCopyEvent_UPDATED
+		return ipcpb.ArtifactNodeCopyEvent_UPDATED, true
 	default:
-		return nil
+		return ipcpb.ArtifactNodeCopyEvent_TRANSITION_UNSPECIFIED, false
 	}
-	tenant, err := placementTenant(ctx, tx, hash)
-	if err != nil {
-		return err
-	}
-	return enqueueNodeCopy(ctx, tx, tenant, hash, nodeID, role, transition, isComplete, size, atMs)
 }
 
 type lostRow struct {
@@ -960,17 +1054,13 @@ type lostRow struct {
 // emitLost enqueues a LOST node-copy event per orphaned/removed row, within tx. atMs
 // versions the events in report/signal capture order.
 func emitLost(ctx context.Context, tx *sql.Tx, nodeID string, rows []lostRow, atMs int64) error {
+	changes := make([]nodeCopyChange, 0, len(rows))
 	for _, lr := range rows {
-		tenant, err := placementTenant(ctx, tx, lr.hash)
-		if err != nil {
-			return err
-		}
-		if err := enqueueNodeCopy(ctx, tx, tenant, lr.hash, nodeID, lr.role,
-			ipcpb.ArtifactNodeCopyEvent_LOST, false, 0, atMs); err != nil {
-			return err
-		}
+		changes = append(changes, nodeCopyChange{
+			hash: lr.hash, nodeID: nodeID, role: lr.role, transition: ipcpb.ArtifactNodeCopyEvent_LOST,
+		})
 	}
-	return nil
+	return enqueuePlacedNodeCopies(ctx, tx, changes, atMs)
 }
 
 // GetArtifactSyncInfo retrieves sync tracking info for an artifact
@@ -1112,16 +1202,6 @@ func AddCachedNodeCopyTx(ctx context.Context, tx *sql.Tx, artifactHash, nodeID, 
 // permissive because it cannot be compared to a deletion timestamp.
 func lockPlacementWriteAgainstDeletion(ctx context.Context, qtx *foghorndb.Queries, artifactHash, nodeID string, nodeClockObservedAtMs int64) (bool, error) {
 	if _, err := qtx.LockArtifactPlacementParent(ctx, artifactHash); err != nil {
-		return false, err
-	}
-	return placementPermittedByDeletionWatermark(ctx, qtx, artifactHash, nodeID, nodeClockObservedAtMs)
-}
-
-// lockReportPlacementAgainstDeletion is the inventory-report form of lockPlacementWriteAgainstDeletion.
-// Its KEY SHARE parent lock still serializes against the deletion, origin and cache-fill writers'
-// FOR UPDATE, while reports from different nodes holding the same artifact proceed concurrently.
-func lockReportPlacementAgainstDeletion(ctx context.Context, qtx *foghorndb.Queries, artifactHash, nodeID string, nodeClockObservedAtMs int64) (bool, error) {
-	if _, err := qtx.LockArtifactPlacementParentForReport(ctx, artifactHash); err != nil {
 		return false, err
 	}
 	return placementPermittedByDeletionWatermark(ctx, qtx, artifactHash, nodeID, nodeClockObservedAtMs)
@@ -1355,32 +1435,22 @@ func (r *artifactRepositoryDB) sweepStalePresent(ctx context.Context) (int, erro
 		if err != nil {
 			return err
 		}
-		orphaned := make([]lostNodeRow, 0, len(rows))
+		changes := make([]nodeCopyChange, 0, len(rows))
 		for _, row := range rows {
-			orphaned = append(orphaned, lostNodeRow{hash: row.ArtifactHash, nodeID: row.NodeID, role: row.Role})
+			changes = append(changes, nodeCopyChange{
+				hash: row.ArtifactHash, nodeID: row.NodeID, role: row.Role, transition: ipcpb.ArtifactNodeCopyEvent_LOST,
+			})
 		}
-		for _, lr := range orphaned {
-			tenant, terr := placementTenant(ctx, tx, lr.hash)
-			if terr != nil {
-				return terr
-			}
-			if eerr := enqueueNodeCopy(ctx, tx, tenant, lr.hash, lr.nodeID, lr.role,
-				ipcpb.ArtifactNodeCopyEvent_LOST, false, 0, 0); eerr != nil {
-				return eerr
-			}
+		if eerr := enqueuePlacedNodeCopies(ctx, tx, changes, 0); eerr != nil {
+			return eerr
 		}
-		orphanedCount = len(orphaned)
+		orphanedCount = len(changes)
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
 	return orphanedCount, nil
-}
-
-// lostNodeRow is a stale (artifact, node) row being orphaned by the global sweep.
-type lostNodeRow struct {
-	hash, nodeID, role string
 }
 
 // RefreshNodeCopy synchronously re-emits GAINED for one present copy whose analytics
@@ -1420,10 +1490,12 @@ func (r *artifactRepositoryDB) reconcileOne(ctx context.Context, conn *sql.DB, a
 		if role == "" {
 			role = "cache"
 		}
-		// enqueueNodeCopy mints a fresh version and records it on the row, so subsequent
+		// enqueueNodeCopies mints a fresh version and records it on the row, so subsequent
 		// reconciles skip it and any later LOST supersedes it.
-		if err := enqueueNodeCopy(ctx, tx, row.TenantID, artifactHash, nodeID, role,
-			ipcpb.ArtifactNodeCopyEvent_GAINED, row.IsComplete, row.SizeBytes, 0); err != nil {
+		if err := enqueueNodeCopies(ctx, tx, []nodeCopyChange{{
+			tenantID: row.TenantID, hash: artifactHash, nodeID: nodeID, role: role,
+			transition: ipcpb.ArtifactNodeCopyEvent_GAINED, isComplete: row.IsComplete, sizeBytes: row.SizeBytes,
+		}}, 0); err != nil {
 			return err
 		}
 		emitted = true

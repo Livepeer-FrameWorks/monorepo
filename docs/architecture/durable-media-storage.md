@@ -167,13 +167,21 @@ The control plane enforces a single minimum control-protocol version; there is n
   - The write lane (two workers) writes only added or changed artifacts, so a growing recording or a new clip writes
     one row. It writes a node in full on its first report, after a connection-fence change, and once per jittered
     25–35 min as a re-verify, and retries unplaced artifacts every minute. A full write refreshes every copy that
-    already exists unchanged in one statement and sends only new, changed, orphaned or deletion-fenced copies through
-    the per-copy transition path, so taking over a node after a failover costs a few statements, not a transaction
-    per artifact.
+    already exists unchanged in one statement. New, changed, orphaned and deletion-fenced copies go through the
+    transition path, which is also set-based: it locks the parents and the prior copies in `artifact_hash` order,
+    applies the deletion guard, writes the copies, and adds their versions and their events in both outboxes, with one
+    statement per step for all copies together. The stale-copy sweep and node eviction record their `LOST` events the
+    same way. A write's round trips therefore do not grow with the number of copies, so a node returning with its
+    whole inventory orphaned, or many copies going stale at once, fits the write and refresh deadlines when the
+    database is in another region. The report watermark, copies, sweep and events commit together; after a failure
+    nothing is kept and the same report can be applied again.
   - The refresh lane (one worker) refreshes `last_seen_at` and the capture time of a still-reporting node's placed
     copies in one short transaction every 24–30 s, together with the node's stale-copy sweep, and never waits behind
-    other nodes' writes. A node's copies therefore age at most one refresh interval plus its own write deadline (30 s),
-    inside the 90 s origin-liveness window. A refresh may re-assert the stored `(fence, seq)`; only an older pair is
+    other nodes' writes. While the one worker can refresh every node within an interval, a node's copies age at most
+    one interval plus its own write deadline (30 s), inside the 90 s origin-liveness window. Measured on
+    one replica with 100 copies per node, 110 ms database round trips and access statistics that change on every
+    report, the oldest copy reaches 88.7 s with 100 nodes, past the 60 s target, and about 315 s with 300 nodes, past
+    the origin-liveness window. `node_inventory_presence_age_seconds` shows the oldest refresh. A refresh may re-assert the stored `(fence, seq)`; only an older pair is
     stale. A refresh that finds fewer copies than expected re-verifies the node in full. A node that stops reporting is
     not refreshed, so its copies age out.
   - Until a node has been written on this replica for its current connection fence (its first report after a

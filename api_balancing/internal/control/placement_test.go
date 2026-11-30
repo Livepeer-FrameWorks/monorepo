@@ -3,9 +3,11 @@ package control
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/lib/pq"
 
 	"frameworks/api_balancing/internal/state"
 )
@@ -16,10 +18,43 @@ func expectPlacementParentLock(mock sqlmock.Sqlmock) {
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}).AddRow("locked"))
 }
 
-func expectReportPlacementParentLock(mock sqlmock.Sqlmock) {
-	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = \\$1 FOR KEY SHARE").
+// expectReportedParents sets up the set-based KEY SHARE lock of a report's artifact parents; known lists the
+// artifacts that have a row.
+func expectReportedParents(mock sqlmock.Sqlmock, known ...string) {
+	rows := sqlmock.NewRows([]string{"artifact_hash", "tenant_id"})
+	for _, h := range known {
+		rows.AddRow(h, mockTenantUUID)
+	}
+	mock.ExpectQuery("SELECT artifact_hash, tenant_id::text AS tenant_id FROM foghorn.artifacts.*ORDER BY artifact_hash FOR KEY SHARE").
 		WithArgs(sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}).AddRow("locked"))
+		WillReturnRows(rows)
+}
+
+// priorCopy is a node's copy of one artifact before a write.
+type priorCopy struct {
+	hash, role         string
+	orphaned, complete bool
+}
+
+// expectReportedPriorCopies sets up the FOR UPDATE read of the node's prior copies.
+func expectReportedPriorCopies(mock sqlmock.Sqlmock, prior ...priorCopy) {
+	rows := sqlmock.NewRows([]string{"artifact_hash", "role", "is_orphaned", "is_complete"})
+	for _, c := range prior {
+		rows.AddRow(c.hash, c.role, c.orphaned, c.complete)
+	}
+	mock.ExpectQuery("SELECT artifact_hash, role, .* FROM foghorn.artifact_nodes.*ORDER BY artifact_hash FOR UPDATE").
+		WithArgs("node-1", sqlmock.AnyArg()).
+		WillReturnRows(rows)
+}
+
+// expectReportedUpsert sets up the set-based upsert of the reported copies, which returns the written ones.
+func expectReportedUpsert(mock sqlmock.Sqlmock, hashes ...string) *sqlmock.ExpectedQuery {
+	rows := sqlmock.NewRows([]string{"artifact_hash", "role", "is_complete"})
+	for _, h := range hashes {
+		rows.AddRow(h, "cache", false)
+	}
+	return mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes.*WHERE EXISTS.*SELECT 1 FROM foghorn.artifacts.*RETURNING artifact_hash, role").
+		WillReturnRows(rows)
 }
 
 // expectReportStats sets up the access-statistics raise an inventory write runs after commit.
@@ -50,35 +85,62 @@ func expectArtifactDeletionWatermarkLock(mock sqlmock.Sqlmock, hash string, _ in
 		WillReturnError(sql.ErrNoRows)
 }
 
+// expectNodeCopyTenants sets up the set-based tenant lookup of placement transitions.
+func expectNodeCopyTenants(mock sqlmock.Sqlmock, hash, tenantID string) {
+	mock.ExpectQuery("SELECT artifact_hash, tenant_id::text AS tenant_id FROM foghorn.artifacts WHERE artifact_hash = ANY").
+		WithArgs(pq.Array([]string{hash})).
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "tenant_id"}).AddRow(hash, tenantID))
+}
+
 // expectNodeCopyOutbox sets up the tenant lookup + present-transition emit (GAINED /
 // UPDATED, which records the row's live version).
 func expectNodeCopyOutbox(mock sqlmock.Sqlmock, hash string) {
-	mock.ExpectQuery("SELECT tenant_id::text FROM foghorn.artifacts").
-		WithArgs(hash).
-		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(mockTenantUUID))
+	expectNodeCopyTenants(mock, hash, mockTenantUUID)
 	expectNodeCopyEmit(mock, hash, int64(1))
 }
 
 // expectNodeCopyLostOutbox is the LOST variant: last_emitted_version is reset to 0 (the
 // presence mirror marks the copy absent in the projection).
 func expectNodeCopyLostOutbox(mock sqlmock.Sqlmock, hash string) {
-	mock.ExpectQuery("SELECT tenant_id::text FROM foghorn.artifacts").
-		WithArgs(hash).
-		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(mockTenantUUID))
+	expectNodeCopyTenants(mock, hash, mockTenantUUID)
 	expectNodeCopyEmit(mock, hash, int64(0))
 }
 
-// expectNodeCopyEmit is the tenant-less tail (key-scoped version → last_emitted_version UPDATE →
-// artifact.node_copy_changed domain event → legacy outbox row with the same ID) enqueueNodeCopy
+// expectNodeCopyEmit is the tenant-less tail (key-scoped versions → last_emitted_version UPDATE →
+// artifact.node_copy_changed domain events → legacy outbox rows with the same IDs) enqueueNodeCopies
 // performs; rowVersion is what it records on the row (the live version for present events, 0 for LOST).
 func expectNodeCopyEmit(mock sqlmock.Sqlmock, hash string, rowVersion int64) {
+	expectNodeCopyEmitFor(mock, hash, "node-1", mockTenantUUID, 1, rowVersion)
+}
+
+// expectNodeCopyEmitFor is expectNodeCopyEmit for any node and tenant, allocating version.
+func expectNodeCopyEmitFor(mock sqlmock.Sqlmock, hash, nodeID, tenantID string, version, rowVersion int64) {
 	mock.ExpectQuery("INSERT INTO foghorn.artifact_node_copy_version_counter").
-		WithArgs(hash, "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(int64(1)))
-	mock.ExpectExec("UPDATE foghorn.artifact_nodes SET last_emitted_version").
-		WithArgs(rowVersion, hash, "node-1").
+		WithArgs(pq.Array([]string{hash}), pq.Array([]string{nodeID})).
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "node_id", "version"}).AddRow(hash, nodeID, version))
+	mock.ExpectExec("UPDATE foghorn.artifact_nodes AS an SET last_emitted_version").
+		WithArgs(pq.Array([]string{hash}), pq.Array([]string{nodeID}), pq.Array([]int64{rowVersion})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	expectTransitionInsert(mock, "artifact.node_copy_changed", hash, "artifact_node_copy", mockTenantUUID, "", hash)
+	ids := &sameArray{}
+	mock.ExpectExec("INSERT INTO foghorn.domain_event_outbox").
+		WithArgs(ids, pq.Array([]string{"artifact.node_copy_changed"}), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			pq.Array([]string{hash}), pq.Array([]int64{0}), sqlmock.AnyArg(), pq.Array([]string{tenantID}),
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").
+		WithArgs("artifact_node_copy", ids, pq.Array([]string{tenantID}), pq.Array([]string{hash}), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+}
+
+// sameArray matches any array first and only that array afterwards.
+type sameArray struct{ seen driver.Value }
+
+func (m *sameArray) Match(v driver.Value) bool {
+	if m.seen == nil {
+		m.seen = v
+		return v != nil
+	}
+	return m.seen == v
 }
 
 // A finalize that first marks an artifact complete emits a durable GAINED (origin).
@@ -298,15 +360,11 @@ func TestUpsertArtifacts_ReconnectEmitsGained(t *testing.T) {
 
 	mock.ExpectBegin()
 	expectUnchangedCopyRefresh(mock)
-	expectReportPlacementParentLock(mock)
-	expectArtifactDeletionWatermarkLock(mock, "hash-1", 0)
-	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
-		WithArgs("hash-1", "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_orphaned", "is_complete"}).AddRow("cache", true, false)) // was orphaned
-	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes.*WHERE EXISTS.*RETURNING").
-		WithArgs("hash-1", "node-1", "", int64(0), int64(0), int64(0), int64(0), int64(0), int64(0), "cache", false).
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_complete"}).AddRow("cache", false))
-	expectNodeCopyOutbox(mock, "hash-1")
+	expectReportedParents(mock, "hash-1")
+	expectReportedPriorCopies(mock, priorCopy{hash: "hash-1", role: "cache", orphaned: true}) // was orphaned
+	expectReportedUpsert(mock, "hash-1")
+	// Newly present: a durable GAINED in the same transaction, under the parent lock's tenant.
+	expectNodeCopyEmit(mock, "hash-1", 1)
 	// stale sweep finds nothing this pass
 	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*is_orphaned = true.*RETURNING artifact_hash, role").
 		WithArgs("node-1").
@@ -334,16 +392,9 @@ func TestUpsertArtifacts_VersionedReportDefersNegativeDiffToStaleSweep(t *testin
 		WithArgs("node-1", int64(5), int64(3)).
 		WillReturnRows(sqlmock.NewRows([]string{"connection_fence"}).AddRow(int64(5)))
 	expectUnchangedCopyRefresh(mock)
-	// Present artifact A: parent KEY SHARE lock, FOR UPDATE re-read (already present+complete,
-	// unchanged → no emit), upsert returns unchanged.
-	expectReportPlacementParentLock(mock)
-	expectArtifactDeletionWatermarkLock(mock, "hash-a", 0)
-	mock.ExpectQuery("SELECT role, is_orphaned, is_complete FROM foghorn.artifact_nodes.*FOR UPDATE").
-		WithArgs("hash-a", "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_orphaned", "is_complete"}).AddRow("cache", false, false))
-	mock.ExpectQuery("INSERT INTO foghorn.artifact_nodes.*WHERE EXISTS.*RETURNING").
-		WithArgs("hash-a", "node-1", "", int64(0), int64(0), int64(0), int64(0), int64(0), int64(0), "cache", false).
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_complete"}).AddRow("cache", false))
+	expectReportedParents(mock, "hash-a")
+	expectReportedPriorCopies(mock, priorCopy{hash: "hash-a", role: "cache"})
+	expectReportedUpsert(mock, "hash-a")
 	// Whole-node reports do NOT perform scan-driven negative diffing: the versioned report upserts A but
 	// does NOT immediately orphan the absent B. B is reconciled by the stale sweep / cordon /
 	// fenced-takeover, never by a same-tx authoritative removal — so there is NO diff-orphan query and NO
