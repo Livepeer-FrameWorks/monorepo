@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
@@ -136,9 +137,41 @@ func newWebhookService(t *testing.T) (*Service, sqlmock.Sqlmock, func()) {
 	return &Service{db: mockDB, logger: logrus.New()}, mock, func() { _ = mockDB.Close() }
 }
 
+func expectStripeEventSettled(mock sqlmock.Sqlmock, eventID string) {
+	mock.ExpectExec(`UPDATE purser\.webhook_events\s+SET status = 'processed'`).
+		WithArgs("stripe", eventID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+}
+
+// TestStripeTenantLookupErrorIsReturned pins that a failed lookup never counts
+// as an unknown customer, even when metadata names a tenant.
+func TestStripeTenantLookupErrorIsReturned(t *testing.T) {
+	for name, handle := range map[string]func(*Service, StripeWebhookPayload) error{
+		"invoice.paid":                    (*Service).handleStripeInvoicePaid,
+		"invoice.payment_failed":          (*Service).handleStripeInvoiceFailed,
+		"invoice.payment_action_required": (*Service).handleStripeInvoicePaymentActionRequired,
+		"customer.subscription.updated":   (*Service).handleStripeSubscriptionEvent,
+	} {
+		for _, metaTenant := range []string{"", webhookTenantID} {
+			t.Run(name+"/metadata tenant "+metaTenant, func(t *testing.T) {
+				s, mock, done := newWebhookService(t)
+				defer done()
+				lookupErr := errors.New("connection refused")
+				mock.ExpectQuery(`SELECT tenant_id::text AS tenant_id`).WillReturnError(lookupErr)
+				if err := handle(s, invoicePaidPayload(t, "in_error", "cus_error", metaTenant)); !errors.Is(err, lookupErr) {
+					t.Fatalf("error = %v, want the lookup error", err)
+				}
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Fatalf("unmet expectations: %v", err)
+				}
+			})
+		}
+	}
+}
+
 // TestHandleStripeInvoicePaid_ResetsDunningForKnownCustomer pins the happy
 // path: a customer we recognize gets dunning_attempts reset to 0 and a paid
-// billing event enqueued.
+// billing event enqueued, in the transaction that settles the webhook event.
 func TestHandleStripeInvoicePaid_ResetsDunningForKnownCustomer(t *testing.T) {
 	s, mock, done := newWebhookService(t)
 	defer done()
@@ -148,6 +181,7 @@ func TestHandleStripeInvoicePaid_ResetsDunningForKnownCustomer(t *testing.T) {
 		WithArgs("cus_known").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(tenant))
 	mock.ExpectBegin()
+	expectStripeEventSettled(mock, "evt_in_known")
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET dunning_attempts = 0`).
 		WithArgs(tenant).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -176,6 +210,7 @@ func TestHandleStripeInvoicePaid_RollsBackDunningResetWhenOutboxInsertFails(t *t
 		WithArgs("cus_known").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(tenant))
 	mock.ExpectBegin()
+	expectStripeEventSettled(mock, "evt_in_known")
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET dunning_attempts = 0`).
 		WithArgs(tenant).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -203,8 +238,9 @@ func TestHandleStripeInvoicePaid_FallsBackToMetadataTenant(t *testing.T) {
 	const tenant = "tenant-meta"
 	mock.ExpectQuery(`SELECT tenant_id::text AS tenant_id`).
 		WithArgs("cus_unknown").
-		WillReturnError(sqlmock.ErrCancelled) // any error → fall back to metadata
+		WillReturnError(sql.ErrNoRows)
 	mock.ExpectBegin()
+	expectStripeEventSettled(mock, "evt_in_meta")
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET dunning_attempts = 0`).
 		WithArgs(tenant).
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -230,7 +266,7 @@ func TestHandleStripeInvoicePaid_SkipsUnknownCustomerWithoutMetadata(t *testing.
 
 	mock.ExpectQuery(`SELECT tenant_id::text AS tenant_id`).
 		WithArgs("cus_ghost").
-		WillReturnError(sqlmock.ErrCancelled)
+		WillReturnError(sql.ErrNoRows)
 	// No further expectations: any extra query fails the test.
 
 	if err := s.handleStripeInvoicePaid(invoicePaidPayload(t, "in_ghost", "cus_ghost", "")); err != nil {

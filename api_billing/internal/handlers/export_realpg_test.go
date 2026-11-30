@@ -20,6 +20,11 @@ func WithoutQuartermaster(s *Service) *Service {
 	return s
 }
 
+func (s *Service) processStripeWebhookPayload(ctx context.Context, payload StripeWebhookPayload, signature string, body []byte) (bool, string, int) {
+	ok, message, status, cause := s.processStripeWebhookDetailed(ctx, payload, signature, body)
+	return ok && cause == nil, message, status
+}
+
 // ProcessStripeEvent processes a Stripe event as the webhook inbox worker does after the signature check.
 func ProcessStripeEvent(s *Service, body []byte) (bool, string, int) {
 	var payload StripeWebhookPayload

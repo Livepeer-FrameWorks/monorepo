@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -222,13 +223,29 @@ func (c *Client) CreateFirstPayment(ctx context.Context, params FirstPaymentPara
 	return &payment, nil
 }
 
-// GetPayment retrieves a payment by ID
+// ErrPaymentNotFound is Mollie's own answer that the API key cannot see a payment with the requested ID.
+var ErrPaymentNotFound = errors.New("mollie payment not found")
+
+// GetPayment retrieves a payment by ID. Its errors name the HTTP status but never hold the response body. They are not
+// APIErrors, because a failed read says nothing about whether Mollie accepted an earlier create request.
 func (c *Client) GetPayment(ctx context.Context, paymentID string) (*mollie.Payment, error) {
-	_, payment, err := c.client.Payments.Get(ctx, paymentID, nil)
-	if err != nil {
+	response, payment, err := c.client.Payments.Get(ctx, url.PathEscape(paymentID), nil)
+	if err == nil {
+		return payment, nil
+	}
+	if response == nil || response.StatusCode < http.StatusMultipleChoices {
 		return nil, fmt.Errorf("failed to get Mollie payment: %w", err)
 	}
-	return payment, nil
+	if response.StatusCode == http.StatusNotFound {
+		// The library takes the status of its error from the body or from the response, so its error cannot tell
+		// Mollie's answer from a proxy's 404 page. Mollie's error object repeats the status beside a title and detail.
+		var answer mollie.BaseError
+		if json.NewDecoder(response.Body).Decode(&answer) == nil &&
+			answer.Status == http.StatusNotFound && answer.Title != "" && answer.Detail != "" {
+			return nil, ErrPaymentNotFound
+		}
+	}
+	return nil, fmt.Errorf("failed to get Mollie payment: HTTP status %d", response.StatusCode)
 }
 
 // ListMandates lists all mandates for a customer

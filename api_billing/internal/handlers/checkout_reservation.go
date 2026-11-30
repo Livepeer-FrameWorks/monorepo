@@ -766,7 +766,11 @@ func (s *Service) reconcileRecoveredStripeCheckout(ctx context.Context, r purser
 		return err
 	}
 	ctx = context.WithValue(ctx, providerReceiptTimeKey{}, receivedAt)
-	if ok, message, _ := s.processStripeWebhookPayload(ctx, event, "", raw); !ok {
+	ok, message, _, cause := s.processStripeWebhookDetailed(ctx, event, "", raw)
+	if errors.Is(cause, errWebhookInProgress) {
+		return cause
+	}
+	if !ok {
 		return errors.New(message)
 	}
 	receipt, err := purserdb.New(s.db).GetProviderCheckoutReservation(ctx, purserdb.GetProviderCheckoutReservationParams{TenantID: r.TenantID, IntentID: r.ID})

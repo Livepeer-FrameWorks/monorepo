@@ -167,7 +167,7 @@ func (c *failedCharge) settle(t *testing.T, provider, reference string) {
 	}
 }
 
-// reverse delivers Stripe events for the customer's payment through the webhook handler, which reopen the invoice.
+// reverse delivers Stripe refund and dispute events for the customer's payment through the webhook handler.
 func (c *failedCharge) reverse(t *testing.T, reference string, events ...string) {
 	t.Helper()
 	chargeID, id := "ch_"+reference, "reversal_"+reference
@@ -175,7 +175,18 @@ func (c *failedCharge) reverse(t *testing.T, reference string, events ...string)
 VALUES ('stripe', 'charge', $1, $2, jsonb_build_object('payment_intent_id', $3::text))`, chargeID, c.tenant, reference)
 	for _, event := range events {
 		kind, status, _ := strings.Cut(event, ":")
-		object := map[string]any{"id": id, "charge": chargeID, "amount": 2500, "currency": "usd", "reason": "general", "status": status}
+		// balance_transactions lists what the dispute took and returned. The two lost_ values are lost disputes whose
+		// balance transactions differ; Stripe has no such statuses.
+		var moved []map[string]any
+		switch status {
+		case "needs_response", "lost":
+			moved = []map[string]any{{"amount": -2500}}
+		case "lost_reinstated":
+			status, moved = "lost", []map[string]any{{"amount": -2500}, {"amount": 2500}}
+		case "lost_no_withdrawal":
+			status = "lost"
+		}
+		object := map[string]any{"id": id, "charge": chargeID, "amount": 2500, "currency": "usd", "reason": "general", "status": status, "balance_transactions": moved}
 		if kind == "charge.refunded" {
 			object = map[string]any{"id": chargeID, "payment_intent": reference, "currency": "usd",
 				"refunds": map[string]any{"data": []map[string]any{{"id": id, "amount": 2500, "currency": "usd", "status": "succeeded"}}}}
@@ -218,22 +229,24 @@ func TestPaymentRetryNeverChargesAnOldPayment_RealPG(t *testing.T) {
 				t.Errorf("the retry called the provider again, with key %s", calls[len(calls)-1].idempotencyKey)
 			}
 		}
-		for name, events := range map[string][]string{
-			"refund":                          {"charge.refunded"},
-			"withdrawn dispute":               {"charge.dispute.funds_withdrawn:needs_response"},
-			"won dispute that closed applied": {"charge.dispute.closed:won"},
-			"reinstated dispute":              {"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.funds_reinstated:won"},
+		for name, tc := range map[string]struct {
+			invoice string
+			events  []string
+		}{
+			"refund":                         {"pending", []string{"charge.refunded"}},
+			"withdrawn dispute":              {"pending", []string{"charge.dispute.funds_withdrawn:needs_response"}},
+			"lost dispute":                   {"pending", []string{"charge.dispute.closed:lost"}},
+			"won dispute":                    {"paid", []string{"charge.dispute.closed:won"}},
+			"won dispute after a withdrawal": {"pending", []string{"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.closed:won"}},
+			"reinstated dispute":             {"pending", []string{"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.funds_reinstated:won"}},
 		} {
-			t.Run(provider+"/invoice reopened by a "+name, func(t *testing.T) {
+			t.Run(provider+"/invoice after a "+name, func(t *testing.T) {
 				c := newFailedCharge(t, db, provider)
 				reference := c.customerStartsPayment(t)
 				c.settle(t, "stripe", reference)
-				c.reverse(t, reference, events...)
-				if status := invoiceStatus(t, db, c.invoice); status != "pending" {
-					if name == "refund" || name == "withdrawn dispute" {
-						t.Fatalf("the invoice is %s, want pending: the whole payment was taken back", status)
-					}
-					t.Skipf("the invoice is %s: this event no longer reopens it", status)
+				c.reverse(t, reference, tc.events...)
+				if status := invoiceStatus(t, db, c.invoice); status != tc.invoice {
+					t.Errorf("the invoice is %s, want %s", status, tc.invoice)
 				}
 				requireNoCall(t, c)
 			})

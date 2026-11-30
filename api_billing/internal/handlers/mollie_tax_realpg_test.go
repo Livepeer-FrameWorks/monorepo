@@ -151,8 +151,8 @@ func TestTaxedMollieRecurringWebhookKeepsPaymentLifecycle_RealPG(t *testing.T) {
 			return 200, payment
 		})
 		for repeat := 0; repeat < 2; repeat++ {
-			if _, err = svc.handleMolliePaymentWebhook(t.Context(), tc.id, []byte("id="+tc.id)); err != nil {
-				t.Fatal(err)
+			if ok, message, code := svc.processMollieWebhookPayload(t.Context(), tc.id, []byte("id="+tc.id)); !ok {
+				t.Fatalf("delivery %d of %s: %d %s", repeat+1, tc.id, code, message)
 			}
 		}
 		payment, readErr := client.GetPayment(t.Context(), tc.id)

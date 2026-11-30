@@ -18,6 +18,7 @@ import (
 	"frameworks/api_billing/internal/billingevents"
 	"frameworks/api_billing/internal/database/purserdb"
 	"frameworks/api_billing/internal/fx"
+	billingmollie "frameworks/api_billing/internal/mollie"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	internalv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
@@ -49,6 +50,11 @@ var errMollieUnknownPayment = errors.New("mollie payment not found")
 // drives reconciliation once the local row appears, instead of silently
 // no-oping and marking the event processed.
 var errWebhookMissingLocalReference = errors.New("webhook references local row that does not exist yet")
+
+// errWebhookInProgress means another worker holds a fresh claim on the event.
+// That worker can stop before it settles the event, so the inbox item waits
+// until the event settles or the claim expires.
+var errWebhookInProgress = fmt.Errorf("%w: another worker is processing this webhook event", ErrAwaitingProviderSettlement)
 
 // Stripe webhook payload structure
 // Flexible struct to handle multiple event types (payment_intent, subscription, invoice, checkout)
@@ -458,14 +464,6 @@ func (s *Service) ProcessStripeWebhookGRPC(body []byte, headers map[string]strin
 	return s.enqueueProviderWebhook(context.Background(), "stripe", payload.ID, headers, body)
 }
 
-func (s *Service) processStripeWebhookPayload(ctx context.Context, payload StripeWebhookPayload, signature string, body []byte) (bool, string, int) {
-	ok, message, status, cause := s.processStripeWebhookDetailed(ctx, payload, signature, body)
-	if cause != nil {
-		return false, message, status
-	}
-	return ok, message, status
-}
-
 func (s *Service) processStripeWebhookDetailed(ctx context.Context, payload StripeWebhookPayload, signature string, body []byte) (bool, string, int, error) {
 	if payload.Created > 0 {
 		ctx = subscriptions.WithProviderCompletion(ctx, time.Unix(payload.Created, 0))
@@ -480,6 +478,9 @@ func (s *Service) processStripeWebhookDetailed(ctx context.Context, payload Stri
 			"event_id": payload.ID,
 			"status":   claim.previous,
 		}).Debug("Stripe webhook already claimed or terminal, skipping")
+		if !claim.terminal {
+			return false, "Webhook is already being processed", 503, errWebhookInProgress
+		}
 		return true, "", 200, nil
 	}
 
@@ -499,9 +500,6 @@ func (s *Service) processStripeWebhookDetailed(ctx context.Context, payload Stri
 		err = s.handleStripeSubscriptionEvent(payload)
 	case payload.Type == "invoice.paid":
 		err = s.handleStripeInvoicePaid(payload)
-		if err == nil {
-			err = s.importStripeTaxDocument(ctx, "provider_invoice", payload.Data.Object)
-		}
 	case payload.Type == "invoice.finalized":
 		err = s.importStripeTaxDocument(ctx, "provider_invoice", payload.Data.Object)
 	case payload.Type == "credit_note.created" || payload.Type == "credit_note.updated" || payload.Type == "credit_note.voided":
@@ -539,7 +537,8 @@ func (s *Service) processStripeWebhookDetailed(ctx context.Context, payload Stri
 // webhookClaim is the outcome of attempting to claim a provider event for
 // processing. claimed=true means this caller owns the work; on commit it must
 // call markWebhookSucceeded or markWebhookFailed. claimed=false means the
-// event row exists in a terminal state and the caller must not reprocess.
+// caller must not process the event: terminal=true says it is finished, and
+// terminal=false says another worker claimed it and the caller must retry.
 // The blocked state covers events that were durably accepted but cannot
 // reconcile yet (out-of-order: provider sent us a payment-succeeded event
 // before the matching invoice was created locally) and must be retried.
@@ -766,6 +765,19 @@ func intPow10(n int) int64 {
 	return out
 }
 
+// tenantForStripeCustomer returns the tenant of a Stripe customer, or
+// metadataTenantID, which can be empty, when no tenant has that customer.
+func (s *Service) tenantForStripeCustomer(ctx context.Context, customerID, metadataTenantID string) (string, error) {
+	tenantID, err := purserdb.New(s.db).GetTenantByStripeCustomer(ctx, sql.NullString{String: customerID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		return metadataTenantID, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up tenant by Stripe customer: %w", err)
+	}
+	return tenantID, nil
+}
+
 // handleStripeSubscriptionEvent handles customer.subscription.* events
 func (s *Service) handleStripeSubscriptionEvent(payload StripeWebhookPayload) error {
 	var obj StripeSubscriptionObject
@@ -812,19 +824,20 @@ func (s *Service) handleStripeSubscriptionEvent(payload StripeWebhookPayload) er
 
 	// Find tenant by Stripe subscription ID
 	tenantID, err := purserdb.New(s.db).GetTenantByStripeSubscription(ctx, sql.NullString{String: obj.ID, Valid: true})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("look up tenant by Stripe subscription: %w", err)
+	}
 	knownSubscription := err == nil
-	if err != nil {
-		// Try to find by customer ID if subscription ID not found
-		tenantID, err = purserdb.New(s.db).GetTenantByStripeCustomer(ctx, sql.NullString{String: obj.CustomerID, Valid: true})
+	if !knownSubscription {
+		// Stripe subscription metadata carries tenant_id for checkout-created
+		// subscriptions before the local customer index has been populated.
+		tenantID, err = s.tenantForStripeCustomer(ctx, obj.CustomerID, obj.Metadata.TenantID)
 		if err != nil {
-			// Stripe subscription metadata carries tenant_id for checkout-created
-			// subscriptions before the local customer index has been populated.
-			if obj.Metadata.TenantID != "" {
-				tenantID = obj.Metadata.TenantID
-			} else {
-				s.logger.WithField("subscription_id", obj.ID).Warn("No tenant found for Stripe subscription")
-				return nil
-			}
+			return err
+		}
+		if tenantID == "" {
+			s.logger.WithField("subscription_id", obj.ID).Warn("No tenant found for Stripe subscription")
+			return nil
 		}
 	}
 
@@ -958,15 +971,13 @@ func (s *Service) handleStripeInvoicePaid(payload StripeWebhookPayload) error {
 	}
 
 	ctx := context.Background()
-	// Find tenant by Stripe customer ID
-	tenantID, err := purserdb.New(s.db).GetTenantByStripeCustomer(ctx, sql.NullString{String: obj.CustomerID, Valid: true})
+	tenantID, err := s.tenantForStripeCustomer(ctx, obj.CustomerID, obj.Metadata.TenantID)
 	if err != nil {
-		if obj.Metadata.TenantID != "" {
-			tenantID = obj.Metadata.TenantID
-		} else {
-			s.logger.WithField("customer_id", obj.CustomerID).Debug("No tenant found for Stripe customer, skipping invoice.paid")
-			return nil
-		}
+		return err
+	}
+	if tenantID == "" {
+		s.logger.WithField("customer_id", obj.CustomerID).Debug("No tenant found for Stripe customer, importing only the invoice.paid document")
+		return s.importStripeTaxDocument(ctx, "provider_invoice", payload.Data.Object)
 	}
 
 	// If this invoice corresponds to a monthly cluster_subscription, write
@@ -993,10 +1004,23 @@ func (s *Service) handleStripeInvoicePaid(payload StripeWebhookPayload) error {
 	// charge owns it). So there is nothing for invoice.paid to reconcile on
 	// the base; metered overage collection lives elsewhere.
 
-	// The dunning reset and invoice_paid event commit together and run after
-	// the cluster steps above, so a delivery retried because one of those
-	// steps failed does not enqueue a second invoice_paid event.
+	if err := s.importStripeTaxDocument(ctx, "provider_invoice", payload.Data.Object); err != nil {
+		return err
+	}
+
+	// The steps above can fail and are safe to repeat. The dunning reset and
+	// invoice_paid event are not, so they run last and commit with the event's
+	// webhook row: a retry or a worker that lost its claim records nothing.
 	if err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		settled, settleErr := purserdb.New(tx).CompleteClaimedWebhookEvent(ctx, purserdb.CompleteClaimedWebhookEventParams{
+			Provider: "stripe", EventID: payload.ID,
+		})
+		if settleErr != nil {
+			return fmt.Errorf("settle webhook event: %w", settleErr)
+		}
+		if settled == 0 {
+			return nil
+		}
 		if resetErr := purserdb.New(tx).ResetTenantDunningAttempts(ctx, tenantID); resetErr != nil {
 			return fmt.Errorf("reset dunning attempts: %w", resetErr)
 		}
@@ -1106,15 +1130,13 @@ func (s *Service) handleStripeInvoiceFailed(payload StripeWebhookPayload) error 
 	}
 
 	ctx := context.Background()
-	// Find tenant by Stripe customer ID
-	tenantID, err := purserdb.New(s.db).GetTenantByStripeCustomer(ctx, sql.NullString{String: obj.CustomerID, Valid: true})
+	tenantID, err := s.tenantForStripeCustomer(ctx, obj.CustomerID, obj.Metadata.TenantID)
 	if err != nil {
-		if obj.Metadata.TenantID != "" {
-			tenantID = obj.Metadata.TenantID
-		} else {
-			s.logger.WithField("customer_id", obj.CustomerID).Debug("No tenant found for Stripe customer, skipping invoice.payment_failed")
-			return nil
-		}
+		return err
+	}
+	if tenantID == "" {
+		s.logger.WithField("customer_id", obj.CustomerID).Debug("No tenant found for Stripe customer, skipping invoice.payment_failed")
+		return nil
 	}
 
 	// Each failed charge arrives as its own Stripe event. The event's webhook
@@ -1316,11 +1338,9 @@ func (s *Service) handleStripeInvoicePaymentActionRequired(payload StripeWebhook
 		return fmt.Errorf("failed to parse invoice: %w", err)
 	}
 	ctx := context.Background()
-	tenantID, err := purserdb.New(s.db).GetTenantByStripeCustomer(ctx, sql.NullString{String: obj.CustomerID, Valid: true})
+	tenantID, err := s.tenantForStripeCustomer(ctx, obj.CustomerID, obj.Metadata.TenantID)
 	if err != nil {
-		if obj.Metadata.TenantID != "" {
-			tenantID = obj.Metadata.TenantID
-		}
+		return err
 	}
 	s.logger.WithFields(logging.Fields{
 		"tenant_id":  tenantID,
@@ -1515,8 +1535,11 @@ func (s *Service) handleMolliePaymentWebhook(parentCtx context.Context, paymentI
 	defer cancel()
 
 	payment, err := s.mollieClient.GetPayment(ctx, paymentID)
-	if err != nil {
+	if errors.Is(err, billingmollie.ErrPaymentNotFound) {
 		return "", errMollieUnknownPayment
+	}
+	if err != nil {
+		return "", err
 	}
 
 	if payment.PaidAt != nil {
@@ -1533,6 +1556,10 @@ func (s *Service) handleMolliePaymentWebhook(parentCtx context.Context, paymentI
 		return eventID, claimErr
 	}
 	if !claim.claimed {
+		if !claim.terminal {
+			// Without an event ID the caller cannot settle the other worker's claim.
+			return "", errWebhookInProgress
+		}
 		return eventID, nil
 	}
 
@@ -1926,6 +1953,22 @@ type StripeDisputeObject struct {
 	Currency string `json:"currency"`
 	Reason   string `json:"reason"`
 	Status   string `json:"status"`
+	// BalanceTransactions are the funds this dispute withdrew (negative) and
+	// reinstated (positive), in the currency of the Stripe balance.
+	BalanceTransactions []struct {
+		Amount int64 `json:"amount"`
+	} `json:"balance_transactions"`
+}
+
+// lostFunds reports a lost dispute whose withdrawals exceed what Stripe
+// reinstated. Stripe also closes disputes as won and inquiries as
+// warning_closed, and neither leaves the merchant without the money.
+func (d *StripeDisputeObject) lostFunds() bool {
+	var net int64
+	for _, transaction := range d.BalanceTransactions {
+		net += transaction.Amount
+	}
+	return d.Status == "lost" && net < 0
 }
 
 // handleStripeChargeRefunded processes a charge.refunded webhook by writing
@@ -2001,7 +2044,9 @@ func (s *Service) handleStripeChargeRefunded(payload StripeWebhookPayload) error
 // ledger. charge.dispute.funds_withdrawn is the cash-out event; we treat the
 // creation event as informational, the funds_withdrawn as the reversal,
 // and funds_reinstated as a reversal of the reversal (status=needs_review
-// so ops decide whether to clean up automatically or by hand).
+// so ops decide whether to clean up automatically or by hand). Stripe does
+// not order its events, so a closed event that shows lost funds also applies
+// the reversal, once per dispute.
 func (s *Service) handleStripeChargeDispute(payload StripeWebhookPayload) error {
 	var dispute StripeDisputeObject
 	if err := json.Unmarshal(payload.Data.Object, &dispute); err != nil {
@@ -2038,6 +2083,13 @@ func (s *Service) handleStripeChargeDispute(payload StripeWebhookPayload) error 
 		}
 		return nil
 	case "charge.dispute.funds_withdrawn", "charge.dispute.closed":
+		if payload.Type == "charge.dispute.closed" && !dispute.lostFunds() {
+			s.logger.WithFields(logging.Fields{
+				"dispute_id": dispute.ID,
+				"status":     dispute.Status,
+			}).Info("Closed Stripe dispute shows no lost funds; no reversal applied")
+			return nil
+		}
 		applied, applyErr := s.applyProviderReversal(ctx, providerReversalInput{
 			provider:           "stripe",
 			reversalType:       "dispute",
