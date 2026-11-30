@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"net/url"
 	"reflect"
@@ -587,6 +588,51 @@ func TestMissingManagedStreamsTreatsEmptyConfigAsMissingAll(t *testing.T) {
 	want := []string{"live", "vod"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("missingManagedStreams() = %#v, want %#v", got, want)
+	}
+}
+
+// Mist only lets a pull source's hostname lead to public addresses. Foghorn has
+// checked the private addresses that a source names literally.
+func TestPullTemplateRequiresPublicSourceNames(t *testing.T) {
+	seed := &ipcpb.ConfigSeed{}
+	for _, name := range []string{"live", "vod", "dvr", "processing", "pull"} {
+		seed.Templates = append(seed.Templates, &ipcpb.StreamTemplate{Def: &ipcpb.StreamDef{Name: name}})
+	}
+	expected := streamConfigsFromSeed(seed, "http://foghorn:18008", "edge-node-1")
+	for name, entry := range expected {
+		value, present := entry["public_source_names"]
+		if name == "pull" && value != true {
+			t.Errorf("pull public_source_names = %v, want true", value)
+		}
+		if name != "pull" && present {
+			t.Errorf("%s has public_source_names = %v, want none", name, value)
+		}
+	}
+
+	// What Mist returns after it saved the templates, also after a restart.
+	saved := func(change func(pull map[string]any)) map[string]any {
+		encoded, err := json.Marshal(map[string]any{"streams": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var current map[string]any
+		if err := json.Unmarshal(encoded, &current); err != nil {
+			t.Fatal(err)
+		}
+		change(current["streams"].(map[string]any)["pull"].(map[string]any))
+		return current
+	}
+	for name, tc := range map[string]struct {
+		change func(pull map[string]any)
+		want   []string
+	}{
+		"kept":    {change: func(map[string]any) {}, want: []string{}},
+		"missing": {change: func(pull map[string]any) { delete(pull, "public_source_names") }, want: []string{"pull"}},
+		"false":   {change: func(pull map[string]any) { pull["public_source_names"] = false }, want: []string{"pull"}},
+	} {
+		if got := missingManagedStreams(saved(tc.change), expected); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: streams to repair = %v, want %v", name, got, tc.want)
+		}
 	}
 }
 

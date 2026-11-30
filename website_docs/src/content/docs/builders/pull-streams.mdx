@@ -246,20 +246,22 @@ Through MCP, `create_stream` and `update_stream` take the same location as `sour
 This keeps platform-managed clusters from trying to reach sources they cannot access and keeps
 private-source placement on edge nodes you operate.
 
-| Deployment shape                                   | Result                                                               |
-| -------------------------------------------------- | -------------------------------------------------------------------- |
-| Platform cluster, public source URI                | Allowed.                                                             |
-| Platform cluster, private literal source URI       | Rejected.                                                            |
-| Self-hosted edge with opt-in + restricted location | Allowed; dialed only from the listed clusters and nodes.             |
-| Hostname resolving to private IP from an edge      | Treated as public at validation; DNS reachability is operator-owned. |
+| Deployment shape                                   | Result                                                     |
+| -------------------------------------------------- | ---------------------------------------------------------- |
+| Platform cluster, public source URI                | Allowed.                                                   |
+| Platform cluster, private literal source URI       | Rejected.                                                  |
+| Self-hosted edge with opt-in + restricted location | Allowed; dialed only from the listed clusters and nodes.   |
+| Hostname resolving to private IP from an edge      | Accepted at validation; the edge refuses to connect to it. |
 
 Operator-declared pull streams set the same restriction in the bootstrap overlay with
 `source_location` (see [Cluster manifest](/operators/cluster-manifest#stream-source-location)).
 
-<Aside type="caution" title="Hostname reachability is on you">
-  Private-vs-public classification uses literal IPs in the URI. A hostname that resolves to an
-  RFC1918 address from your edge is not resolved during validation, because DNS answers can differ
-  per cluster. Use cluster routing and DNS deliberately.
+<Aside type="caution" title="Use the IP address of a private source">
+  Private-vs-public classification uses literal IPs in the URI. A hostname is not resolved during
+  validation, because DNS answers can differ per cluster. The edge checks the address when it
+  connects, and refuses a hostname that leads to a private address, also on a self-hosted edge with
+  opt-in. Put the private IP address of a camera or encoder in the source URI, with a restricted
+  location on clusters that allow private sources.
 </Aside>
 
 ## Runtime Behavior

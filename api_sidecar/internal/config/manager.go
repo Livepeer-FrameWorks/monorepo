@@ -2071,6 +2071,13 @@ func streamConfigsFromSeed(seed *ipcpb.ConfigSeed, base, nodeID string) map[stri
 		if def.GetName() == "processing" {
 			entry["debug"] = 4
 		}
+		// Customers choose the URLs of pull sources. Foghorn approves the
+		// private addresses a URL names literally, but what a hostname leads to
+		// is only known when Mist connects, so Mist has to refuse private ones.
+		// Mist reads this for every pull+ stream.
+		if def.GetName() == "pull" {
+			entry["public_source_names"] = true
+		}
 		if def.GetName() == "live" {
 			entry["DVR"] = 120000
 			entry["resume"] = 1
