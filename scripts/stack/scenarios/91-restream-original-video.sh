@@ -93,10 +93,10 @@ received() {
       | select(type=="object" and (.codec // "") != "" and (.codec | ascii_upcase) != "JPEG" and (.width // 0) > 0)
       | "\(.width)x\(.height)"] | sort | join(",")' 2>/dev/null
 }
-gets_original() {
+gets_original() { # gets_original <SOURCE_VIDEO|AUTO> <internal name>
   local got
-  got=$(received "$1")
-  [ "$got" = "$SOURCE_SIZE" ] || { echo "    destination video: ${got:-<none>}"; return 1; }
+  got=$(received "$2")
+  [ "$got" = "$SOURCE_SIZE" ] || { echo "    $1 destination video: ${got:-<none>}"; return 1; }
 }
 
 # viewers_see_ladder_only: viewers get renditions and no longer the original.
@@ -119,20 +119,22 @@ eventually 180 'the ladder replaced the original for viewers' viewers_see_ladder
 target_pushing() { # target_pushing <target name>
   [ "$(pg commodore "SELECT status FROM commodore.push_targets WHERE tenant_id='$STACK_TENANT_ID' AND stream_id='$source_uuid' AND name='$1'")" = pushing ]
 }
-eventually 60 'SOURCE_VIDEO sends the replaced original' gets_original "$required_internal"
-eventually 60 'AUTO sends the replaced original' gets_original "$automatic_internal"
+eventually 60 'SOURCE_VIDEO sends the replaced original' gets_original SOURCE_VIDEO "$required_internal"
+eventually 60 'AUTO sends the replaced original' gets_original AUTO "$automatic_internal"
 eventually 60 'the SOURCE_VIDEO target reports pushing' target_pushing required
 eventually 60 'the AUTO target reports pushing' target_pushing automatic
 
 # A restream that cannot find its video fails after 30 seconds, so watch for longer.
-keeps_original() {
-  local until=$(($(date +%s) + 45))
-  while [ "$(date +%s)" -lt "$until" ]; do
-    gets_original "$required_internal" && gets_original "$automatic_internal" || return 1
-    sleep 5
-  done
-}
-check 'both restreams keep sending the original for 45 s' keeps_original
+# Both are watched over the same 45 s, and each one's loss is reported on its own.
+source_kept=1 auto_kept=1
+watch_until=$(($(date +%s) + 45))
+while [ "$(date +%s)" -lt "$watch_until" ]; do
+  gets_original SOURCE_VIDEO "$required_internal" || source_kept=0
+  gets_original AUTO "$automatic_internal" || auto_kept=0
+  sleep 5
+done
+check 'SOURCE_VIDEO keeps sending the original for 45 s' [ "$source_kept" = 1 ]
+check 'AUTO keeps sending the original for 45 s' [ "$auto_kept" = 1 ]
 check 'the SOURCE_VIDEO target is still pushing' target_pushing required
 check 'the AUTO target is still pushing' target_pushing automatic
 check 'viewers still do not get the original' viewers_see_ladder_only
