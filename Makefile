@@ -1474,6 +1474,23 @@ PURSER_FREE_FALLBACK_GRPC_REALPG_TESTS := $(PURSER_FREE_FALLBACK_GRPC_MOLLIE_TES
 PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS := TestFreeFallbackRecoveryKeepsUnbilledUsageThroughRenewalReplay_RealPG|TestStripeSubscriptionEndPlansTheMoveToFree_RealPG|TestPaymentFailureGraceIsNotExtendedAndRecoveryCancelsIt_RealPG|TestFailedMollieInstallmentStartsGraceOnlyWhenMollieStopped_RealPG|TestGraceNeverStartsOnFreeOrPrepaidTenants_RealPG|TestMollieCancellationMovesToFreeAtPeriodEnd_RealPG|TestReplacedMollieFailureCannotStartFreeFallback_RealPG
 PURSER_GRPC_REALPG_TESTS := TestCheckoutWritesRetainIntendedTaxBeforeProviderIO_RealPG|TestTierUpgradeStartsFreshMonth_RealPG|TestTierUpgradeClockAfterGrantBoundary_RealPG|TestTierUpgradeProviders_RealPG|TestBillingTransitionsSerializeAndPreserveCredit_RealPG|TestBillingEventOutboxLifecycle_RealPG|TestTierCatalogReads_RealPG|TestSubscriptionLifecycleRepository_RealPG|TestAccountOnboardingConvergence_RealPG|TestPrepaidBalanceRepository_RealPG|TestGRPCQueryPack_RealPG|TestTenantAdmissionStatus_RealPG|TestAdminAssignTier_RealPG|TestOperatorBillingGrant_RealPG|TestCheckoutRetryKeepsPayableReservation_RealPG|TestClosedAccountRefusesMonthlyClusterPurchase_RealPG|TestOperatorTrialLifecycle_RealPG|TestOperatorGrantTierAtomic_RealPG|TestOperatorGrantExpiryReplicas_RealPG|TestOperatorGrantExpiryFailuresDoNotStarveLaterTenants_RealPG|TestOperatorGrantMidPeriodPricing_RealPG|TestOperatorGrantProtectsTierChanges_RealPG|TestOperatorAssignmentGrantSnapshot_RealPG|TestOperatorTierChangeCacheFailure_RealPG|TestOperatorGrantEndCancellationRace_RealPG|TestPrepaidToPostpaidSwitchInvoicesOnlyUsageFromTheSwitch_RealPG|TestAdminListPrepaidDoubleChargesFindsPastFinalizations_RealPG|TestPrepaidStatementIsABillingDocumentNotAnInvoice_RealPG|TestPostpaidToPrepaidSwitchInvoicesThePostpaidPhase_RealPG|TestPrepaidPostpaidPrepaidRoundTripBillsEachPhaseOnce_RealPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestBillingDiagnosisTenantIsolationAndSecretOmission_RealPG
+# The top-level tests of each yugabyte/purser-* run. verify-foghorn-test-selection checks every
+# package's lists together, so a test belongs in exactly one. The three Free fallback gRPC runs
+# share one list and each select their own subtests.
+PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS := TestFreeFallbackLifecycle_RealYugabyte
+PURSER_TIER_DOWNGRADE_GRPC_REALYB_TESTS := TestTierDowngradeLifecycle_RealYugabyte
+PURSER_OPERATOR_GRANTS_REALYB_TESTS := TestAdminAssignTier_RealYugabyte|TestTierUpgradeStartsFreshMonth_RealYugabyte|TestTierUpgradeClockAfterGrantBoundary_RealYugabyte|TestCheckoutRetryKeepsPayableReservation_RealYugabyte|TestClosedAccountRefusesMonthlyClusterPurchase_RealYugabyte|TestOperatorTrialLifecycle_RealYugabyte|TestOperatorGrantTierAtomic_RealYugabyte|TestOperatorGrantExpiryReplicas_RealYugabyte|TestOperatorGrantExpiryFailuresDoNotStarveLaterTenants_RealYugabyte|TestOperatorGrantMidPeriodPricing_RealYugabyte|TestOperatorGrantProtectsTierChanges_RealYugabyte|TestOperatorAssignmentGrantSnapshot_RealYugabyte|TestOperatorTierChangeCacheFailure_RealYugabyte
+PURSER_WEBHOOK_RETRY_REALYB_TESTS := TestProviderWebhookRetryIsAuditedTenantScopedAndFenced_RealYugabyte|TestPrepaidPaymentGrace_RealYugabyte|TestMediaRecoveryExpiry_RealYugabyte
+PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS := TestFreeFallbackLifecycle_RealYugabyte
+PURSER_FUNDED_FREE_REALYB_TESTS := TestFundedFreePolicy_RealYugabyte
+PURSER_LIVEPEER_FUNDING_REALYB_TESTS := TestLivepeerFundingSignerLostLock_RealYugabyte
+PURSER_RESERVATION_BILLING_REALYB_TESTS := TestProviderReservationBilling_RealYugabyte
+PURSER_RESERVATION_RECOVERY_REALYB_TESTS := TestProviderReservationRecovery_RealYugabyte
+PURSER_RESERVATION_DEADLINES_REALYB_TESTS := TestProviderReservationDeadlines_RealYugabyte
+PURSER_WEBHOOK_RECOVERY_REALYB_TESTS := TestProviderWebhookRecovery_RealYugabyte
+PURSER_QUERY_CATALOG_REALYB_TESTS := TestGeneratedQueryCatalogPrepares_RealYugabyte|TestSettlementValuationQueueHasBoundedWork_RealYugabyte|TestBillingEventOutboxPrunesDelivered_RealYugabyte
+PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS := TestBootstrapDeclaredGrantIsIdempotent_RealYugabyte
+PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS := TestProviderSettlementIdentityBackfill_RealYugabyte
 # The internal/grpc test of the postgres/purser-eur-ledger run, which covers three packages.
 PURSER_EUR_LEDGER_GRPC_REALPG_TESTS := TestPresentmentCurrencyDerivationAndLock_RealPG
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := TestProviderWebhookRetryIsAuditedTenantScopedAndFenced_RealPG|TestCardTopupsCreditTheEURLockedAtCheckoutCreation_RealPG|TestUSDCDepositQuoteLocksEURAndAssetUnitsOnOneReferenceDate_RealPG|TestListBillingDocumentsUnionStatesChargedAndEURAmounts_RealPG|TestInvoiceDocumentStatesLinesCreditAndBothParties_RealPG|TestFinalizedDocumentKeepsThePartiesItWasIssuedTo_RealPG|TestOnSessionInvoicePaymentRecordsTheInvoiceLockedEUR_RealPG
@@ -1526,6 +1543,11 @@ verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-
 	@./scripts/check-go-test-selection.sh cli ./cmd '$(CLI_CMD_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_HANDLERS_REALPG_TESTS)|$(PURSER_HANDLERS_DOMAIN_EVENTS_REALPG_TESTS)|$(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)|$(PURSER_TIER_DOWNGRADE_HANDLERS_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_GRPC_REALPG_TESTS)|$(PURSER_EUR_LEDGER_GRPC_REALPG_TESTS)|$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|$(PURSER_DOMAIN_EVENTS_REALPG_TESTS)|$(PURSER_FREE_FALLBACK_GRPC_REALPG_TESTS)|$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)' 'RealPG$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS)|$(PURSER_TIER_DOWNGRADE_GRPC_REALYB_TESTS)|$(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|$(PURSER_WEBHOOK_RETRY_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS)|$(PURSER_FUNDED_FREE_REALYB_TESTS)|$(PURSER_LIVEPEER_FUNDING_REALYB_TESTS)|$(PURSER_RESERVATION_BILLING_REALYB_TESTS)|$(PURSER_RESERVATION_RECOVERY_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_REALYB_TESTS)|$(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/database/purserdb '$(PURSER_QUERY_CATALOG_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/bootstrap '$(PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/datamigrations '$(PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/database/commodoredb '$(COMMODORE_QUERY_CATALOG_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/control '$(FOGHORN_CONTROL_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/grpc '$(FOGHORN_GRPC_REALPG_TESTS)' 'RealPG$$'
@@ -2170,22 +2192,22 @@ verify-placement-db:
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-media-authority -tags schema_verify -run '^($(COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 
 verify-yugabyte-purser-contracts: verify-yugabyte-shared-fixture
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-funded-free -tags schema_verify -run '^TestFundedFreePolicy_RealYugabyte$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-settlement-identity -tags schema_verify -run '^TestProviderSettlementIdentityBackfill_RealYugabyte$$' -count=1 -timeout 600s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-mollie -tags schema_verify -run '^TestFreeFallbackLifecycle_RealYugabyte$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_MOLLIE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-fence -tags schema_verify -run '^TestFreeFallbackLifecycle_RealYugabyte$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_FENCE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-move -tags schema_verify -run '^TestFreeFallbackLifecycle_RealYugabyte$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_MOVE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
-	@FRAMEWORKS_FREE_FALLBACK_TESTS='$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)' $(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-provider -tags schema_verify -run '^TestFreeFallbackLifecycle_RealYugabyte$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-operator-grants -tags schema_verify -run '^(TestAdminAssignTier|TestTierUpgradeStartsFreshMonth|TestTierUpgradeClockAfterGrantBoundary|TestCheckoutRetryKeepsPayableReservation|TestClosedAccountRefusesMonthlyClusterPurchase|TestOperator(TrialLifecycle|GrantTierAtomic|GrantExpiryReplicas|GrantExpiryFailuresDoNotStarveLaterTenants|GrantMidPeriodPricing|GrantProtectsTierChanges|AssignmentGrantSnapshot|TierChangeCacheFailure))_RealYugabyte$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-tier-downgrade-grpc -tags schema_verify -run '^TestTierDowngradeLifecycle_RealYugabyte$$/^($(subst _RealPG,,$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-bootstrap-grants -tags schema_verify -run '^TestBootstrapDeclaredGrantIsIdempotent_RealYugabyte$$' -count=1 -timeout 600s ./internal/bootstrap/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-query-catalog -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealYugabyte|TestSettlementValuationQueueHasBoundedWork_RealYugabyte|TestBillingEventOutboxPrunesDelivered_RealYugabyte' -count=1 -timeout 1200s ./internal/database/purserdb/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-livepeer-funding -tags schema_verify -run '^TestLivepeerFundingSignerLostLock_RealYugabyte$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-billing -tags schema_verify -run '^TestProviderReservationBilling_RealYugabyte$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-recovery -tags schema_verify -run '^TestProviderReservationRecovery_RealYugabyte$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines -tags schema_verify -run '^TestProviderReservationDeadlines_RealYugabyte$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-webhook-recovery -tags schema_verify -run '^TestProviderWebhookRecovery_RealYugabyte$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-webhook-retry -tags schema_verify -run '^Test(ProviderWebhookRetryIsAuditedTenantScopedAndFenced|PrepaidPaymentGrace|MediaRecoveryExpiry)_RealYugabyte$$' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-funded-free -tags schema_verify -run '^($(PURSER_FUNDED_FREE_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-settlement-identity -tags schema_verify -run '^($(PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/datamigrations/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-mollie -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_MOLLIE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-fence -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_FENCE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-move -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_MOVE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
+	@FRAMEWORKS_FREE_FALLBACK_TESTS='$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)' $(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-provider -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-operator-grants -tags schema_verify -run '^($(PURSER_OPERATOR_GRANTS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-tier-downgrade-grpc -tags schema_verify -run '^($(PURSER_TIER_DOWNGRADE_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-bootstrap-grants -tags schema_verify -run '^($(PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/bootstrap/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-query-catalog -tags schema_verify -run '^($(PURSER_QUERY_CATALOG_REALYB_TESTS))$$' -count=1 -timeout 1200s ./internal/database/purserdb/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-livepeer-funding -tags schema_verify -run '^($(PURSER_LIVEPEER_FUNDING_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-billing -tags schema_verify -run '^($(PURSER_RESERVATION_BILLING_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-recovery -tags schema_verify -run '^($(PURSER_RESERVATION_RECOVERY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-webhook-recovery -tags schema_verify -run '^($(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-webhook-retry -tags schema_verify -run '^($(PURSER_WEBHOOK_RETRY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 
 verify-yugabyte-navigator-contracts: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_dns yugabyte/navigator-query-catalog -tags schema_verify -run '$(NAVIGATOR_QUERY_CATALOG_REALYB_TESTS)' -count=1 -timeout 1200s ./internal/database/navigatordb/
