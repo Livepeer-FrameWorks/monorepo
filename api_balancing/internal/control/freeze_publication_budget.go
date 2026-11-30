@@ -2,8 +2,10 @@ package control
 
 import "time"
 
-// freezePublicationTimeout budgets a provider-side copy from its verified size.
-// The upper bound stays below the stale-freeze recovery window.
+// freezePublicationTimeout bounds checking and completing a freeze's multipart upload. A store may take
+// minutes to assemble a large object before it answers, so the bound grows with the size. A completion that
+// runs out of time is settled by whether the object exists. The upper bound stays below the stale-freeze
+// recovery window.
 func freezePublicationTimeout(size int64) time.Duration {
 	const floor = time.Minute
 	const ceiling = 15 * time.Minute

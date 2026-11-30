@@ -5,7 +5,10 @@
 # A processed VOD larger than one object-store request reaches storage with its
 # index, and once its edge has lost the local copy both cells still play it from
 # storage, up to its last segment.
-# Measures: the stored size, the multipart completion of the published object,
+# The source is smaller than the lowest ladder rung, so processing keeps its
+# video as it is. A larger one at this bitrate would be replaced by renditions of
+# a few hundred megabytes, which never reach the limit.
+# Measures: the processed size before the save, the stored size, the multipart completion of the published object,
 # the playlist's length and the last segment's bytes through every replica.
 # Catches: a freeze that sent the whole file in one PUT and published it with one
 # copy, both limited to 5 GiB, so larger media failed with EntityTooLarge on
@@ -30,10 +33,11 @@ cleanup() {
 trap cleanup EXIT
 
 log "arrange: a six minute source above 5 GiB"
-# Keyframes every quarter second keep each GOP near 4 MB at this bitrate.
-ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=1280x720:rate=32,noise=alls=60:allf=t' \
+# Keyframes every quarter second keep each GOP near 4 MB at this bitrate. The
+# noise makes the bits picture data: filler would be dropped on the way.
+ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=576x324:rate=60,noise=alls=100:allf=t' \
   -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 10 -c:v libx264 -preset ultrafast -pix_fmt yuv420p \
-  -b:v 124M -minrate 124M -maxrate 124M -bufsize 31M -x264-params 'nal-hrd=cbr:keyint=8:min-keyint=8:scenecut=0' \
+  -b:v 124M -minrate 124M -maxrate 124M -bufsize 31M -x264-params 'nal-hrd=cbr:keyint=15:min-keyint=15:scenecut=0' \
   -c:a aac "$SEED" &&
   ffmpeg -nostdin -hide_banner -loglevel error -y -stream_loop $((SECONDS_LONG / 10 - 1)) -i "$SEED" -c copy -movflags +faststart "$SOURCE" ||
   { fail "render the large source"; finish; }
@@ -61,6 +65,10 @@ ready() {
   [ "$s" = READY ]
 }
 eventually 2400 "the large VOD is processed" ready || finish
+# Only a processed file above the limit tests the save: stop here otherwise.
+processed=$(pg "$ORIGIN_DB" "SELECT COALESCE(MAX(size_bytes),0) FROM foghorn.artifact_nodes WHERE artifact_hash='$VHASH' AND is_complete AND NOT is_orphaned")
+check "the processed file to save is larger than one request allows (${processed:-0} bytes)" [ "${processed:-0}" -gt "$LIMIT" ]
+[ "${processed:-0}" -gt "$LIMIT" ] || finish
 saved() {
   echo "    error: $(artifact "COALESCE(sync_error,'')" | cut -c1-160)"
   synced_with_index "$ORIGIN_DB" "$VHASH"
