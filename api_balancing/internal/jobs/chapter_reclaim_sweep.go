@@ -286,8 +286,10 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 
 // orderLocalDeletes sends nodeID the local delete orders for the first
 // chapterReclaimOrderMax pending segments and reports whether every order was
-// sent. pending is ordered, so a pass that runs before the reports of the
-// previous one land orders the same segments again instead of adding more.
+// sent. pending is ordered oldest media first, so segments a live recording's
+// rolling manifest still lists come last, and a pass that runs before the
+// reports of the previous one land orders the same segments again instead of
+// adding more.
 func (s *ChapterReclaimSweep) orderLocalDeletes(nodeID string, c control.DVRChapterRow, pending []evictableSegment) bool {
 	pending = pending[:min(len(pending), chapterReclaimOrderMax)]
 	for i := 0; i < len(pending); i += chapterReclaimSegmentBatch {

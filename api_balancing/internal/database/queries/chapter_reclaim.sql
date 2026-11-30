@@ -14,7 +14,7 @@ LIMIT 50;
 
 -- name: ListReclaimableDVRSegments :many
 WITH overlapping AS (
-    SELECT s.segment_name, s.s3_key, s.status,
+    SELECT s.segment_name, s.s3_key, s.status, s.media_start_ms, s.sequence,
            BOOL_AND(c.state IN ('frozen', 'reclaimed')) AS all_done
     FROM foghorn.dvr_segments AS s
     JOIN foghorn.dvr_chapters AS c
@@ -25,12 +25,12 @@ WITH overlapping AS (
       AND s.media_start_ms < sqlc.arg(range_end_ms)
       AND s.media_end_ms > sqlc.arg(range_start_ms)
       AND s.status = ANY(sqlc.arg(statuses)::text[])
-    GROUP BY s.segment_name, s.s3_key, s.status
+    GROUP BY s.segment_name, s.s3_key, s.status, s.media_start_ms, s.sequence
 )
 SELECT segment_name, COALESCE(s3_key, '')::text AS s3_key
 FROM overlapping
 WHERE all_done = true
-ORDER BY segment_name;
+ORDER BY media_start_ms, sequence;
 
 -- name: MarkDVRSegmentReclaimed :exec
 UPDATE foghorn.dvr_segments

@@ -273,7 +273,8 @@ func DVRSegmentProgress(ctx context.Context, tenantID, artifactHash string) (seg
 // Helmsman report from regressing a fully reclaimed row back to
 // deleted_local, so repeated reports are no-ops. An uploaded segment is
 // never lost: S3 holds it. The query's EXISTS predicate scopes the mutation
-// to the tenant-owned parent DVR.
+// to the tenant-owned parent DVR. A retryable database error replays the
+// statement, since one failure refuses every report in the batch.
 func markDVRSegmentsDropped(
 	ctx context.Context,
 	conn *sql.DB,
@@ -289,9 +290,14 @@ func markDVRSegmentsDropped(
 	if wasUploaded {
 		target = "deleted_local"
 	}
-	affected, err := foghorndb.New(conn).MarkDVRSegmentsDropped(ctx, foghorndb.MarkDVRSegmentsDroppedParams{
-		TargetStatus: target, DropReason: reason, WasUploaded: wasUploaded,
-		ArtifactHash: artifactHash, SegmentNames: segmentNames, TenantID: tenantID,
+	var affected int64
+	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		var markErr error
+		affected, markErr = foghorndb.New(conn).MarkDVRSegmentsDropped(ctx, foghorndb.MarkDVRSegmentsDroppedParams{
+			TargetStatus: target, DropReason: reason, WasUploaded: wasUploaded,
+			ArtifactHash: artifactHash, SegmentNames: segmentNames, TenantID: tenantID,
+		})
+		return markErr
 	})
 	if err != nil {
 		return 0, fmt.Errorf("mark dropped: %w", err)

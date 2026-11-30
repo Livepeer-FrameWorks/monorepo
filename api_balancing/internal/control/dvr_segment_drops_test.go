@@ -1,6 +1,7 @@
 package control
 
 import (
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"sync"
@@ -8,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/lib/pq"
 )
 
 func queuedDrops(w *dvrSegmentDropWriter) int {
@@ -130,5 +133,31 @@ func TestDVRSegmentDropWriterRefusals(t *testing.T) {
 	w.mu.Unlock()
 	if err := w.submit(key, &ipcpb.DVRSegmentDropped{}, logging.NewLogger()); !errors.Is(err, errDVRSegmentDropQueueFull) {
 		t.Fatalf("report to a full queue = %v, want %v", err, errDVRSegmentDropQueueFull)
+	}
+}
+
+// A retryable database error is retried inside the batch's deadline. Refusing
+// the batch instead would make Helmsman send every report in it again.
+func TestDVRSegmentDropBatchRetriesATransientDatabaseError(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr").
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
+	mock.ExpectQuery(dvrNodeAuthSelectRe).WithArgs("dvr", "tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("completed", "edge"))
+	args := []driver.Value{"deleted_local", "chapter_reclaim", true, "dvr", pq.Array([]string{"a.ts", "b.ts"}), "tenant-1"}
+	mock.ExpectExec("UPDATE foghorn.dvr_segments").WithArgs(args...).
+		WillReturnError(&pq.Error{Code: "40001", Message: "could not serialize access due to concurrent update"})
+	mock.ExpectExec("UPDATE foghorn.dvr_segments").WithArgs(args...).WillReturnResult(sqlmock.NewResult(0, 2))
+
+	key := dvrSegmentDropKey{dvrHash: "dvr", nodeID: "edge", reason: "chapter_reclaim", uploaded: true}
+	var batch []dvrSegmentDropReport
+	for _, name := range []string{"a.ts", "b.ts"} {
+		batch = append(batch, dvrSegmentDropReport{req: &ipcpb.DVRSegmentDropped{SegmentName: name}, logger: logging.NewLogger()})
+	}
+	if err := applyDVRSegmentDrops(key, batch); err != nil {
+		t.Fatalf("a batch that hit one transient error was refused: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
