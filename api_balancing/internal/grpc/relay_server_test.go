@@ -35,7 +35,7 @@ func (f *fakeControlStream) Send(msg *ipcpb.ControlMessage) error {
 func setupLocalRegistry(t *testing.T, nodeID string) *fakeControlStream {
 	t.Helper()
 	stream := &fakeControlStream{}
-	cleanup := control.SetupTestRegistry(nodeID, stream, max(control.ClaimedPublisherStopProtocolMin, control.ProcessingTenantEchoProtocolMin))
+	cleanup := control.SetupTestRegistry(nodeID, stream, max(control.ClaimedPublisherStopProtocolMin, control.ProcessingTenantEchoProtocolMin, control.MultipartFreezeProtocolMin))
 	t.Cleanup(cleanup)
 	return stream
 }
