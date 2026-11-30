@@ -281,6 +281,15 @@ func TestYugabyteCIRunsForPkgContracts(t *testing.T) {
 func unreadMakeTargets(targets map[string]*makeTarget, reached map[string]bool, variables map[string]string) []string {
 	var unread []string
 	for _, name := range sortedKeys(reached) {
+		stem := ""
+		switch stems := makePatternStems(targets, name); {
+		case len(stems) > 1:
+			// resolveMakeTarget returns any of them, so none of them is read.
+			unread = append(unread, name+": more than one pattern rule makes it")
+			continue
+		case len(stems) == 1:
+			stem = stems[0]
+		}
 		target, _ := resolveMakeTarget(targets, name)
 		for _, prerequisite := range target.prereqs {
 			if strings.Contains(prerequisite, "$") {
@@ -289,7 +298,6 @@ func unreadMakeTargets(targets map[string]*makeTarget, reached map[string]bool, 
 		}
 		for _, line := range target.recipe {
 			text, _ := expandMakeSimpleVariable(variables, line.text)
-			stem := makePatternStem(targets, name)
 			calls := strings.Split(text, "$(MAKE)")
 			for _, arguments := range calls[1:] {
 				called := false
@@ -326,11 +334,11 @@ func unreadMakeTargets(targets map[string]*makeTarget, reached map[string]bool, 
 	return unread
 }
 
-// makePatternStem returns what % matched for a target that only one pattern
-// rule makes, and nothing otherwise.
-func makePatternStem(targets map[string]*makeTarget, name string) string {
+// makePatternStems returns what % matched for each pattern rule that makes the
+// target, and nothing when the target has a rule of its own.
+func makePatternStems(targets map[string]*makeTarget, name string) []string {
 	if targets[name] != nil {
-		return ""
+		return nil
 	}
 	var stems []string
 	for pattern := range targets {
@@ -339,10 +347,7 @@ func makePatternStem(targets map[string]*makeTarget, name string) string {
 			stems = append(stems, strings.TrimSuffix(strings.TrimPrefix(name, prefix), suffix))
 		}
 	}
-	if len(stems) != 1 {
-		return ""
-	}
-	return stems[0]
+	return stems
 }
 
 func TestUnreadMakeTargetsReportsWhatIsNotFollowed(t *testing.T) {
@@ -356,7 +361,7 @@ func TestUnreadMakeTargetsReportsWhatIsNotFollowed(t *testing.T) {
 		"run-%:\n\t@$(MAKE) unreached-$*\nunreached-b:\n\t@echo ok\n":                      "run-b: unreached-$*",
 		"run-%:\n\t@$(MAKE) missing-$*\n":                                                  "run-b: missing-$*",
 		"run-%:\n\t@$(MAKE) other-$*-$(UNKNOWN)\n":                                         "run-b: other-$*-$(UNKNOWN)",
-		"run-%:\n\t@$(MAKE) other-$*\nr%:\n\t@echo\nother-b:\n\t@echo ok\n":                "run-b: other-$*",
+		"run-%:\n\t@$(MAKE) other-$*\nr%:\n\t@echo\nother-b:\n\t@echo ok\n":                "run-b: more than one pattern rule makes it",
 		"start:\n\t@$(MAKE) unreached\nunreached:\n\t@echo ok\n":                           "start: unreached",
 		"start:\n\t@$(MAKE) $(UNKNOWN)\n":                                                  "start: $(UNKNOWN)",
 		"start:\n\t@$(MAKE) run-$$name\n":                                                  "start: run-$$name",

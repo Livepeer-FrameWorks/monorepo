@@ -148,6 +148,9 @@ func yugabyteContractPackages(targets map[string]*makeTarget, module, start stri
 		if !ok {
 			return fmt.Errorf("%s depends on %q, which isn't a target these tests can read", start, name)
 		}
+		if len(makePatternStems(targets, name)) > 1 {
+			return fmt.Errorf("%s depends on %q, which more than one pattern rule makes", start, name)
+		}
 		for _, prerequisite := range target.prereqs {
 			if err := visit(prerequisite); err != nil {
 				return err
@@ -407,6 +410,7 @@ func TestYugabyteContractPackagesRejectsWhatItCannotFollow(t *testing.T) {
 		"start:\n" + run + "\t@$(CONTRACT_GO_TEST) $(MODULE) yugabyte/y ./internal/y\n",
 		"start:\n" + run + "\t@$(CONTRACT_GO_TEST)  api_x yugabyte/y ./internal/y\n",
 		"other:\n" + run,
+		"start: more-a\nmore-%:\n" + run + "mor%:\n\t@echo ok\n",
 	} {
 		if got, err := yugabyteContractPackages(parseMakeTargets(makefile), "api_x", "start"); err == nil {
 			t.Errorf("%q: read as %q instead of being rejected", makefile, got)
