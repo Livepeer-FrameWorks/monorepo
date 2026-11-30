@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,12 @@ import (
 )
 
 const desiredStateApplyTimeout = 15 * time.Minute
+
+var (
+	mistUpdateHold         = control.MistUpdateHold
+	sendDesiredStateUpdate = control.SendDesiredStateUpdate
+	pushOperationalMode    = control.PushOperationalMode
+)
 
 type MistUpdateRequest struct {
 	NodeID        string
@@ -57,16 +64,21 @@ func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
 		}
 		return nil
 	}
+	if _, hold := withoutHeldMist(req.NodeID, req.Components); hold != nil {
+		return recordHold(ctx, req.NodeID, req.TargetRelease, progress, hold)
+	}
 	deadline := time.Now().Add(desiredStateApplyTimeout)
 	if err := persistPhase(ctx, req.NodeID, req.TargetRelease, "updating", "", deadline); err != nil {
 		return err
 	}
-	if err := control.SendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
+	if err := sendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
 		ClusterId:     req.ClusterID,
 		NodeId:        req.NodeID,
 		TargetRelease: req.TargetRelease,
 		Components:    req.Components,
-	}); err != nil {
+	}); errors.Is(err, control.ErrMistUpdateHeld) {
+		return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, err)
+	} else if err != nil {
 		return persistFailure(ctx, req.NodeID, req.TargetRelease, err, deadline)
 	}
 	return nil
@@ -88,6 +100,11 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 	}
 	if progress.TargetRelease != "" && progress.TargetRelease != req.TargetRelease && progress.Phase != "idle" && progress.Phase != "failed" {
 		return nil
+	}
+	if updatePhaseCanDrainOrSend(progress.Phase) {
+		if _, hold := withoutHeldMist(req.NodeID, req.Components); hold != nil {
+			return recordHold(ctx, req.NodeID, req.TargetRelease, progress, hold)
+		}
 	}
 
 	switch progress.Phase {
@@ -133,14 +150,16 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 		if err := persistPhaseWithExpected(ctx, req.NodeID, req.TargetRelease, "updating_restore", "", applyDeadline, expectedComponentVersions(req.Components)); err != nil {
 			return err
 		}
-		if err := control.SendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
+		if err := sendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
 			ClusterId:            req.ClusterID,
 			NodeId:               req.NodeID,
 			TargetRelease:        req.TargetRelease,
 			Components:           req.Components,
 			CordonToken:          token,
 			CordonTokenExpiresAt: timestamppb.New(applyDeadline),
-		}); err != nil {
+		}); errors.Is(err, control.ErrMistUpdateHeld) {
+			return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, err)
+		} else if err != nil {
 			return persistFailure(ctx, req.NodeID, req.TargetRelease, err, applyDeadline)
 		}
 		return nil
@@ -182,11 +201,71 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 	}
 }
 
+func updatePhaseCanDrainOrSend(phase string) bool {
+	switch phase {
+	case "", "idle", "failed", "cordoning", "draining", "drained":
+		return true
+	default:
+		return false
+	}
+}
+
+// withoutHeldMist drops MistServer from components when the node's current
+// connection may not receive it, and returns why.
+func withoutHeldMist(nodeID string, components []*ipcpb.DesiredComponent) ([]*ipcpb.DesiredComponent, error) {
+	isMist := func(component *ipcpb.DesiredComponent) bool {
+		return control.IsMistComponent(component.GetComponent())
+	}
+	if !slices.ContainsFunc(components, isMist) {
+		return components, nil
+	}
+	hold := mistUpdateHold(nodeID)
+	if hold == nil {
+		return components, nil
+	}
+	return slices.DeleteFunc(slices.Clone(components), isMist), hold
+}
+
+// holdIsDecided reports whether this replica may record the hold. For any
+// other cause, it must not change the node's shared update state.
+func holdIsDecided(hold error) bool {
+	return errors.Is(hold, control.ErrMistRequestLoginMissing) || errors.Is(hold, errHelmsmanRollbackHeld)
+}
+
+// recordHold records why nothing was sent. An earlier failure stays recorded,
+// because it has its own cause and decides whether the node is retried. So does
+// an update already sent to the node, possibly by another replica.
+func recordHold(ctx context.Context, nodeID, targetRelease string, progress updateProgress, hold error) error {
+	if !holdIsDecided(hold) || progress.Phase == "failed" || !updatePhaseCanDrainOrSend(progress.Phase) {
+		control.LogNodeUpdateHold(nodeID, targetRelease, hold)
+		return nil
+	}
+	return returnHeldNodeToIdle(ctx, nodeID, targetRelease, progress, hold)
+}
+
+// returnHeldNodeToIdle leaves the node retryable and outside the rollout
+// budget, and ends a drain this rollout started. progress is the state before
+// this attempt. Its release is kept only if that update finished, so a held
+// node does not count as completed for the release it waits for.
+func returnHeldNodeToIdle(ctx context.Context, nodeID, targetRelease string, progress updateProgress, hold error) error {
+	control.LogNodeUpdateHold(nodeID, targetRelease, hold)
+	var restoreErr error
+	node := state.DefaultManager().GetNodeState(nodeID)
+	if node != nil && node.OperationalMode == state.NodeModeDraining && node.OperationalModeSetBy == control.UpdateOrchestratorModeSetter {
+		restoreErr = restoreNodeRouting(ctx, nodeID)
+	}
+	recordedRelease := ""
+	if progress.Phase == "idle" {
+		recordedRelease = progress.TargetRelease
+	}
+	return errors.Join(restoreErr, persistPhase(ctx, nodeID, recordedRelease, "idle", targetRelease+": "+hold.Error(), time.Time{}))
+}
+
 func cordonNodeForUpdate(ctx context.Context, nodeID string) error {
 	if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, state.NodeModeDraining, "update-orchestrator"); err != nil {
 		return err
 	}
-	return control.PushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_DRAINING)
+	return pushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_DRAINING)
 }
 
 func fenceNodeAfterUpdateFailure(ctx context.Context, nodeID string) error {
@@ -197,7 +276,7 @@ func restoreNodeRouting(ctx context.Context, nodeID string) error {
 	if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, state.NodeModeNormal, "update-orchestrator"); err != nil {
 		return err
 	}
-	return control.PushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_NORMAL)
+	return pushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_NORMAL)
 }
 
 func persistFailure(ctx context.Context, nodeID, targetRelease string, cause error, deadline time.Time) error {

@@ -8,8 +8,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"frameworks/api_balancing/internal/state"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/alicebob/miniredis/v2"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -176,5 +179,60 @@ func TestLegacyPublisherContextBindsSettlementCapabilityAndLifetime(t *testing.T
 				t.Fatalf("legacy adapter extended caller lifetime: got %v want %v", got, want)
 			}
 		})
+	}
+}
+
+func TestPublisherSessionFollowsSharedOwnership(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		before func(*testing.T, *state.RedisStateStore, *miniredis.Miniredis)
+		during func(*testing.T, *state.RedisStateStore, *miniredis.Miniredis)
+		want   codes.Code
+		calls  int
+	}{
+		{name: "owned", want: codes.OK, calls: 1},
+		{name: "taken over", before: takeOverOwnedConn, want: codes.Unauthenticated},
+		{name: "taken over during admission", during: takeOverOwnedConn, want: codes.Unavailable, calls: 1},
+		{name: "shared ownership unreadable", before: func(_ *testing.T, _ *state.RedisStateStore, redis *miniredis.Miniredis) {
+			redis.SetError("unavailable")
+		}, want: codes.Unavailable},
+		{name: "ownership key missing", before: func(_ *testing.T, _ *state.RedisStateStore, redis *miniredis.Miniredis) {
+			redis.FlushAll()
+		}, want: codes.OK, calls: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, c, store, redis := setupOwnedSeedConn(t)
+			c.stream = &captureStream{}
+			c.admissionToken = bytes.Repeat([]byte{4}, 32)
+			if test.before != nil {
+				test.before(t, store, redis)
+			}
+			previous := mistTriggerProcessor
+			t.Cleanup(func() { mistTriggerProcessor = previous })
+			calls := 0
+			mistTriggerProcessor = publisherProcessorFunc(func(context.Context, *ipcpb.MistTrigger) (string, bool, error) {
+				calls++
+				if test.during != nil {
+					test.during(t, store, redis)
+				}
+				return "live+stream", false, nil
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, err := (&Server{}).AdmitPublisher(ctx, &ipcpb.AdmitPublisherRequest{
+				NodeId: "edge-owned", SessionToken: bytes.Clone(c.admissionToken),
+				Trigger: &ipcpb.MistTrigger{TriggerType: "PUSH_REWRITE", TriggerPayload: &ipcpb.MistTrigger_PushRewrite{PushRewrite: &ipcpb.PushRewriteTrigger{Pid: 1, TriggerUuid: "exec"}}},
+			})
+			if status.Code(err) != test.want || calls != test.calls {
+				t.Fatalf("admission code=%v calls=%d, want %v and %d", status.Code(err), calls, test.want, test.calls)
+			}
+		})
+	}
+}
+
+func takeOverOwnedConn(t *testing.T, store *state.RedisStateStore, _ *miniredis.Miniredis) {
+	t.Helper()
+	if ok, err := store.AcquireConnOwnerFenced(t.Context(), "edge-owned", "inst-peer", "10.0.0.2:9090", 2); err != nil || !ok {
+		t.Fatalf("takeover: %v %v", ok, err)
 	}
 }

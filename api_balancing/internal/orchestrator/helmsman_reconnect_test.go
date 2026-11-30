@@ -72,3 +72,35 @@ func TestReconcileTargetWaitsForHelmsmanReconnectBeforeDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A warmup re-drive carries only names and versions. When the warmup has ended
+// by the time it runs, it must neither drain a held node nor send MistServer.
+func TestWarmupRedriveAfterWarmupEndedStaysHeld(t *testing.T) {
+	r := newRolloutOrch(t, "{}", "edge-1")
+	r.hold["edge-1"] = errHoldMissingOrch
+	r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.3", phase: "idle"})
+
+	if err := ApplyMistUpdate(context.Background(), MistUpdateRequest{
+		NodeID: "edge-1", ClusterID: "cluster-a", TargetRelease: "stable:v1.2.3",
+		Components: desiredComponentsFromExpected(map[string]string{"mist": "v2"}),
+	}); err != nil {
+		t.Errorf("ApplyMistUpdate: %v", err)
+	}
+	if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != state.NodeModeNormal {
+		t.Errorf("node mode = %q, want normal", mode)
+	}
+	if len(r.sent) != 0 {
+		t.Errorf("delivered updates = %q, want none", r.sent)
+	}
+}
+
+// An old process still connected during the Helmsman warmup gets nothing.
+func TestHelmsmanWarmupSendsNoMist(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("helmsman=v0.3.17", "mist=v2"), "edge-1")
+	r.hold["edge-1"] = errHoldMissingOrch
+	r.db.report("edge-1", "helmsman", "v0.3.17")
+	r.db.setRow("edge-1", rolloutRowOrch{
+		target: "stable:v1.2.3", phase: "warming", deadline: time.Now().Add(-time.Minute), expected: `{"helmsman":"v0.3.17"}`,
+	})
+	r.expectPass()
+}

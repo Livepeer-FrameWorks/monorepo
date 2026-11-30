@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/alicebob/miniredis/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -822,5 +825,261 @@ func TestLegacyDrainAcknowledgementStillSettlesAdmission(t *testing.T) {
 	}
 	if err = mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// liveControlStream registers once and then stays silent until its context ends.
+type liveControlStream struct {
+	ipcpb.HelmsmanControl_ConnectServer
+	ctx        context.Context
+	register   *ipcpb.Register
+	mu         sync.Mutex
+	registered bool
+	sent       []*ipcpb.ControlMessage
+}
+
+func (s *liveControlStream) Recv() (*ipcpb.ControlMessage, error) {
+	s.mu.Lock()
+	first := !s.registered
+	s.registered = true
+	s.mu.Unlock()
+	if first {
+		machineID := strings.Repeat("a", 64)
+		s.register.Fingerprint = &ipcpb.NodeFingerprint{MachineIdSha256: &machineID}
+		if err := nodeidentity.SignRegistration(s.register, controlStreamTestPrivateKey, time.Now()); err != nil {
+			return nil, err
+		}
+		return &ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_Register{Register: s.register}}, nil
+	}
+	<-s.ctx.Done()
+	return nil, io.EOF
+}
+
+func (s *liveControlStream) Send(msg *ipcpb.ControlMessage) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sent = append(s.sent, msg)
+	return nil
+}
+
+func (s *liveControlStream) Context() context.Context { return s.ctx }
+
+func (s *liveControlStream) credentials() (sessions, seeds int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, msg := range s.sent {
+		if msg.GetPublisherAdmissionSession() != nil {
+			sessions++
+		}
+		if msg.GetConfigSeed() != nil {
+			seeds++
+		}
+	}
+	return sessions, seeds
+}
+
+// startLiveControlStream runs Connect until the test ends and waits for the node to be registered
+// at the given fence.
+func startLiveControlStream(t *testing.T, register *ipcpb.Register, canonical string, fence int64) (*liveControlStream, <-chan error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	stream := &liveControlStream{ctx: ctx, register: register}
+	done, exited := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(exited)
+		done <- (&Server{}).Connect(stream)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			t.Error("Connect did not exit with its stream")
+		}
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if session, ok := currentNodeSession(canonical); ok && session.Fence == fence {
+			return stream, done
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("Connect ended before registration: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	t.Fatal("node was not registered")
+	return nil, nil
+}
+
+// prepareLiveControlStreams wires shared ownership and a database that only issues fences, so each
+// registration retains its applied seed.
+func prepareLiveControlStreams(t *testing.T, nodeID string, fences ...int64) (*state.RedisStateStore, *miniredis.Miniredis, sqlmock.Sqlmock) {
+	t.Helper()
+	ensureRegistry(t)
+	state.ResetDefaultManagerForTests()
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	store, redis := newTestStore(t)
+	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
+	mockDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.MatchExpectationsInOrder(false)
+	previousDB := db
+	db = mockDB
+	t.Cleanup(func() { db = previousDB; mockDB.Close() })
+	for _, fence := range fences {
+		mock.ExpectQuery(`INSERT INTO foghorn.node_control_fence_counter`).WithArgs(nodeID).
+			WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(fence))
+	}
+	return store, redis, mock
+}
+
+func expectControlStreamEnded(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		if status.Code(err) != codes.Aborted {
+			t.Fatalf("ended stream returned %v, want Aborted", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the silent control stream stayed open")
+	}
+}
+
+func TestConnectEndsReplacedSilentStream(t *testing.T) {
+	const nodeID = "node-replaced"
+	stubFingerprintResolves(t, nodeID, "tenant-a")
+	prepareLiveControlStreams(t, nodeID, 1, 2)
+	register := func() *ipcpb.Register {
+		return &ipcpb.Register{NodeId: nodeID, ControlProtocolVersion: MinControlProtocolVersion, AppliedConfigSeedVersion: 1}
+	}
+	_, firstDone := startLiveControlStream(t, register(), nodeID, 1)
+	_, secondDone := startLiveControlStream(t, register(), nodeID, 2)
+
+	expectControlStreamEnded(t, firstDone)
+	select {
+	case err := <-secondDone:
+		t.Fatalf("the current stream ended with the replaced one: %v", err)
+	default:
+	}
+	if session, ok := currentNodeSession(nodeID); !ok || session.Fence != 2 {
+		t.Fatalf("current session = %+v (found=%v), want fence 2", session, ok)
+	}
+}
+
+func TestConnectRepeatedRegisterKeepsItsStream(t *testing.T) {
+	const nodeID = "node-repeat"
+	stubFingerprintResolves(t, nodeID, "tenant-a")
+	prepareLiveControlStreams(t, nodeID, 1, 2)
+	var msgs []*ipcpb.ControlMessage
+	for range 2 {
+		msgs = append(msgs, &ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_Register{Register: &ipcpb.Register{
+			NodeId: nodeID, ControlProtocolVersion: MinControlProtocolVersion, AppliedConfigSeedVersion: 1,
+		}}})
+	}
+	if err := (&Server{}).Connect(&registerOnceStream{msgs: msgs}); err != nil {
+		t.Fatalf("repeated registration ended its own stream: %v", err)
+	}
+}
+
+func TestConnectRefusedIdentityLosesAdmissionAndLiveStream(t *testing.T) {
+	const nodeID = "node-refused"
+	stubFingerprintResolves(t, nodeID, "tenant-a")
+	_, _, mock := prepareLiveControlStreams(t, nodeID, 1)
+	mock.ExpectExec(`DELETE FROM foghorn.node_admissions`).WillReturnResult(sqlmock.NewResult(0, 1))
+	resolve := resolveNodeFingerprintFn
+	var refused atomic.Bool
+	resolveNodeFingerprintFn = func(ctx context.Context, req *quartermasterpb.ResolveNodeFingerprintRequest) (*quartermasterpb.ResolveNodeFingerprintResponse, error) {
+		if refused.Load() {
+			return nil, status.Error(codes.PermissionDenied, "node is not active")
+		}
+		return resolve(ctx, req)
+	}
+	previousBootstrap := bootstrapEdgeNodeFn
+	bootstrapCalled := false
+	bootstrapEdgeNodeFn = func(context.Context, *quartermasterpb.BootstrapEdgeNodeRequest) (*quartermasterpb.BootstrapEdgeNodeResponse, error) {
+		bootstrapCalled = true
+		return nil, status.Error(codes.Unavailable, "unused")
+	}
+	t.Cleanup(func() { bootstrapEdgeNodeFn = previousBootstrap })
+	_, liveDone := startLiveControlStream(t, &ipcpb.Register{
+		NodeId: nodeID, ControlProtocolVersion: MinControlProtocolVersion, AppliedConfigSeedVersion: 1,
+	}, nodeID, 1)
+
+	refused.Store(true)
+	attempt := &registerOnceStream{msgs: []*ipcpb.ControlMessage{
+		{Payload: &ipcpb.ControlMessage_Register{Register: &ipcpb.Register{
+			NodeId: nodeID, EnrollmentToken: "token", ControlProtocolVersion: MinControlProtocolVersion,
+		}}},
+	}}
+	err := (&Server{}).Connect(attempt)
+	if bootstrapCalled {
+		t.Error("an enrollment token overrode a definite identity refusal")
+	}
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("refused registration returned %v, want PermissionDenied", err)
+	}
+	for _, msg := range attempt.sent {
+		if msg.GetConfigSeed() != nil || msg.GetPublisherAdmissionSession() != nil {
+			t.Errorf("refused registration received %T", msg.GetPayload())
+		}
+	}
+	expectControlStreamEnded(t, liveDone)
+	if _, ok := currentNodeSession(nodeID); ok {
+		t.Error("refused identity is still registered")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Error(err)
+	}
+}
+
+// Refusals act on the proven key. The asserted node ID is unverified.
+func TestConnectRefusalKeepsStreamOfAssertedNode(t *testing.T) {
+	_, _, mock := prepareLiveControlStreams(t, "node-named")
+	stream := &captureStream{}
+	registry.conns["node-named"] = &conn{stream: stream, rawNodeID: "node-named", canonicalID: "node-named", fence: 1}
+	previousResolve := resolveNodeFingerprintFn
+	resolveNodeFingerprintFn = func(context.Context, *quartermasterpb.ResolveNodeFingerprintRequest) (*quartermasterpb.ResolveNodeFingerprintResponse, error) {
+		return nil, status.Error(codes.NotFound, "fingerprint not recognized")
+	}
+	t.Cleanup(func() { resolveNodeFingerprintFn = previousResolve })
+	mock.ExpectExec(`DELETE FROM foghorn.node_admissions`).WillReturnResult(sqlmock.NewResult(0, 0))
+	attempt := &registerOnceStream{msgs: []*ipcpb.ControlMessage{
+		{Payload: &ipcpb.ControlMessage_Register{Register: &ipcpb.Register{NodeId: "node-named", ControlProtocolVersion: MinControlProtocolVersion}}},
+	}}
+	if err := (&Server{}).Connect(attempt); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := currentControlConn("node-named", stream); !ok || c.superseded.Load() {
+		t.Fatal("a refused key ended the stream of the node it named")
+	}
+}
+
+// A different key on a known fingerprint is how token-authorized rotation starts.
+func TestConnectKeyMismatchStillReachesTokenRecovery(t *testing.T) {
+	_, _, mock := prepareLiveControlStreams(t, "node-rotate")
+	previousResolve, previousBootstrap := resolveNodeFingerprintFn, bootstrapEdgeNodeFn
+	resolveNodeFingerprintFn = func(context.Context, *quartermasterpb.ResolveNodeFingerprintRequest) (*quartermasterpb.ResolveNodeFingerprintResponse, error) {
+		return nil, status.Error(codes.PermissionDenied, "node identity key does not match enrolled fingerprint")
+	}
+	called := false
+	bootstrapEdgeNodeFn = func(context.Context, *quartermasterpb.BootstrapEdgeNodeRequest) (*quartermasterpb.BootstrapEdgeNodeResponse, error) {
+		called = true
+		return nil, status.Error(codes.Unavailable, "unavailable")
+	}
+	t.Cleanup(func() { resolveNodeFingerprintFn, bootstrapEdgeNodeFn = previousResolve, previousBootstrap })
+	mock.ExpectExec(`DELETE FROM foghorn.node_admissions`).WillReturnResult(sqlmock.NewResult(0, 0))
+	attempt := &registerOnceStream{msgs: []*ipcpb.ControlMessage{
+		{Payload: &ipcpb.ControlMessage_Register{Register: &ipcpb.Register{
+			NodeId: "node-rotate", EnrollmentToken: "token", ControlProtocolVersion: MinControlProtocolVersion,
+		}}},
+	}}
+	if err := (&Server{}).Connect(attempt); err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("key mismatch did not reach token-authorized recovery")
 	}
 }

@@ -14,10 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/state"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/alicebob/miniredis/v2"
 
 	navclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/navigator"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
@@ -675,5 +678,143 @@ func TestServerCertHolderRejectsBundleWithoutRoutingIdentity(t *testing.T) {
 	bundle.Domain = ""
 	if err := holder.StoreBundles([]*ipcpb.TLSCertBundle{bundle}); err == nil {
 		t.Fatal("public listener accepted a certificate without declared routing identity")
+	}
+}
+
+// setupOwnedSeedConn registers edge-owned at fence 1 and gives this replica shared ownership.
+func setupOwnedSeedConn(t *testing.T) (*mockStream, *conn, *state.RedisStateStore, *miniredis.Miniredis) {
+	t.Helper()
+	ensureRegistry(t)
+	previousQM, previousNav := quartermasterClient, navigatorClient
+	quartermasterClient, navigatorClient = nil, nil
+	t.Cleanup(func() { quartermasterClient, navigatorClient = previousQM, previousNav })
+	store, redis := newTestStore(t)
+	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", nil))
+	if ok, err := store.AcquireConnOwnerFenced(t.Context(), "edge-owned", "inst-self", "10.0.0.1:9090", 1); err != nil || !ok {
+		t.Fatalf("acquire ownership: %v %v", ok, err)
+	}
+	stream := &mockStream{}
+	c := &conn{
+		stream: stream, rawNodeID: "edge-owned", canonicalID: "edge-owned", clusterID: "cluster",
+		fence: 1, release: make(chan struct{}),
+	}
+	registry.conns["edge-owned"] = c
+	return stream, c, store, redis
+}
+
+func ownedSeedWithKey() *ipcpb.ConfigSeed {
+	return &ipcpb.ConfigSeed{NodeId: "edge-owned", TlsBundles: []*ipcpb.TLSCertBundle{{BundleId: "cluster:a", CertPem: "cert", KeyPem: "key"}}}
+}
+
+func TestTakeoverOnAnotherReplicaSendsNoBundleToSilentStream(t *testing.T) {
+	for name, send := range map[string]func(){
+		"refresh":        func() { refreshTLSBundles(logging.NewLogger()) },
+		"seed and relay": func() { _ = SendLocalConfigSeed("edge-owned", ownedSeedWithKey()) },
+		"operational mode": func() {
+			_ = PushOperationalMode("edge-owned", ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_NORMAL)
+		},
+		"capacity": func() { _, _, _ = PushNodeCapacity("edge-owned") },
+		"capability": func() {
+			_ = SendLocalBalancerCapabilityUpdate("edge-owned", &ipcpb.BalancerCapabilityUpdate{NodeId: "edge-owned"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stream, c, store, _ := setupOwnedSeedConn(t)
+			lastPushedTLSState.Delete("edge-owned")
+			if ok, err := store.AcquireConnOwnerFenced(t.Context(), "edge-owned", "inst-peer", "10.0.0.2:9090", 2); err != nil || !ok {
+				t.Fatalf("takeover: %v %v", ok, err)
+			}
+			send()
+			if len(stream.sent) != 0 {
+				t.Fatalf("replaced stream received %d messages, first %T", len(stream.sent), stream.sent[0].GetPayload())
+			}
+			select {
+			case <-c.release:
+			default:
+				t.Fatal("replaced stream was not closed")
+			}
+			if owner, err := store.GetConnOwner(t.Context(), "edge-owned"); err != nil || owner.InstanceID != "inst-peer" {
+				t.Fatalf("closing the replaced stream changed the current owner: %+v %v", owner, err)
+			}
+		})
+	}
+}
+
+func TestUnconfirmedOwnershipKeepsHealthyEdgeCertificates(t *testing.T) {
+	for name, lose := range map[string]func(*miniredis.Miniredis){
+		"redis unavailable":     func(redis *miniredis.Miniredis) { redis.SetError("unavailable") },
+		"ownership key missing": func(redis *miniredis.Miniredis) { redis.FlushAll() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			stream, c, store, redis := setupOwnedSeedConn(t)
+			if err := SendLocalConfigSeed("edge-owned", ownedSeedWithKey()); err != nil {
+				t.Fatalf("owned connection was refused its bundle: %v", err)
+			}
+			lose(redis)
+			renewed := ownedSeedWithKey()
+			renewed.TlsBundles[0].KeyPem = "renewed"
+			if err := SendLocalConfigSeed("edge-owned", renewed); err == nil || len(stream.sent) != 1 {
+				t.Fatalf("unconfirmed connection received a seed: err=%v sent=%d", err, len(stream.sent))
+			}
+			if err := SendLocalBalancerCapabilityUpdate("edge-owned", &ipcpb.BalancerCapabilityUpdate{NodeId: "edge-owned"}); err != nil {
+				t.Fatalf("source lookup capability stopped rotating: %v", err)
+			}
+			if !connIsCurrentlyRegistered("edge-owned", c) || c.superseded.Load() {
+				t.Fatal("healthy stream was closed")
+			}
+			redis.SetError("")
+			if _, err := store.AcquireConnOwnerFenced(t.Context(), "edge-owned", "inst-self", "10.0.0.1:9090", 1); err != nil {
+				t.Fatal(err)
+			}
+			if err := SendLocalConfigSeed("edge-owned", renewed); err != nil || len(stream.sent) != 3 {
+				t.Fatalf("renewed bundle was not sent after recovery: err=%v sent=%d", err, len(stream.sent))
+			}
+		})
+	}
+}
+
+func TestOwnershipCheckClosesOnlyTakenOverStreams(t *testing.T) {
+	_, c, store, redis := setupOwnedSeedConn(t)
+	closeDisownedConns(t.Context())
+	redis.SetError("unavailable")
+	closeDisownedConns(t.Context())
+	redis.SetError("")
+	redis.FlushAll()
+	closeDisownedConns(t.Context())
+	if !connIsCurrentlyRegistered("edge-owned", c) || c.superseded.Load() {
+		t.Fatal("an owned, unreadable or unclaimed connection was closed")
+	}
+	takeOverOwnedConn(t, store, redis)
+	closeDisownedConns(t.Context())
+	if connIsCurrentlyRegistered("edge-owned", c) || !c.superseded.Load() {
+		t.Fatal("silent stream stayed registered after a takeover on another replica")
+	}
+}
+
+func TestSeedSendsRaceTakeover(t *testing.T) {
+	_, c, store, redis := setupOwnedSeedConn(t)
+	stream := &captureStream{}
+	c.stream = stream
+	var senders sync.WaitGroup
+	for range 8 {
+		senders.Go(func() {
+			for range 20 {
+				_ = SendLocalConfigSeed("edge-owned", ownedSeedWithKey())
+				closeDisownedConns(t.Context())
+			}
+		})
+	}
+	takeOverOwnedConn(t, store, redis)
+	senders.Wait()
+	before := len(stream.sent)
+	if err := SendLocalConfigSeed("edge-owned", ownedSeedWithKey()); err == nil || len(stream.sent) != before {
+		t.Fatalf("seed sent after takeover: err=%v sent=%d, was %d", err, len(stream.sent), before)
+	}
+}
+
+func TestQuartermasterOutageKeepsCertificatesInSeed(t *testing.T) {
+	merged := mergeConfigSeedFallback(&ipcpb.ConfigSeed{NodeId: "edge-owned"}, ownedSeedWithKey(), configSeedFallback{preserveTLS: true})
+	if len(merged.GetTlsBundles()) != 1 || merged.GetTlsBundles()[0].GetKeyPem() != "key" {
+		t.Fatalf("outage seed lost its bundle: %v", merged.GetTlsBundles())
 	}
 }

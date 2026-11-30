@@ -2,9 +2,17 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"maps"
+	"time"
+
+	"frameworks/api_balancing/internal/state"
 
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // LocalSourceConnectionFence reads authenticated registration identity, not
@@ -68,6 +76,153 @@ func sourceConnectionSessionCurrent(session NodeSession, stream ipcpb.HelmsmanCo
 	c := registry.conns[key]
 	return c != nil && c.stream == stream && !c.superseded.Load() && c.fence == session.Fence &&
 		c.clusterID == session.ClusterID && c.session().NodeID() == session.NodeID()
+}
+
+type connAuthority int
+
+const (
+	// connAuthorityLost: another connection holds the node, or its key was refused.
+	connAuthorityLost connAuthority = iota
+	// connAuthorityUnreadable: shared ownership could not be read.
+	connAuthorityUnreadable
+	// connAuthorityUnclaimed: no equal or newer connection holds the node. An
+	// expired or evicted ownership key looks like this until the next heartbeat.
+	connAuthorityUnclaimed
+	connAuthorityConfirmed
+)
+
+const (
+	connAuthorityReadTimeout      = 2 * time.Second
+	publisherAuthorityReadTimeout = 500 * time.Millisecond
+	// ConnAuthorityCheckInterval bounds how long a silent stream stays open
+	// after another replica takes over its node or refuses its key.
+	ConnAuthorityCheckInterval = 5 * time.Second
+	// nodeIdentityRefusedTTL spans many check intervals on every replica. A
+	// later control-plane acceptance of the key clears the marker sooner.
+	nodeIdentityRefusedTTL = 2 * time.Minute
+)
+
+var errConnAuthorityUnconfirmed = status.Error(codes.FailedPrecondition, "control connection ownership is unconfirmed")
+
+// readConnAuthority decides from this replica's registry and the cell's shared
+// ownership. Without a shared store, the registry is the only owner record.
+// Local currency is checked after the read because a reconnect can land during it.
+func readConnAuthority(ctx context.Context, nodeID string, c *conn, timeout time.Duration) connAuthority {
+	result := connAuthorityConfirmed
+	if store := GetRedisStore(); store != nil {
+		readCtx, cancel := context.WithTimeout(ctx, timeout)
+		owner, refused, err := store.GetConnAuthority(readCtx, nodeID, c.identityDigest)
+		cancel()
+		switch {
+		case err != nil:
+			result = connAuthorityUnreadable
+		case refused || owner.Fence > c.fence:
+			result = connAuthorityLost
+		case owner.InstanceID != GetInstanceID() || owner.Fence != c.fence:
+			result = connAuthorityUnclaimed
+		}
+	}
+	if c.superseded.Load() || !connIsCurrentlyRegistered(nodeID, c) {
+		return connAuthorityLost
+	}
+	return result
+}
+
+// sendConnCredential is the only sender for ConfigSeeds, publisher sessions and
+// balancer capabilities. The authority check and the Send share sendGate, as in
+// every fenced dispatch. Private keys and sessions need confirmed ownership;
+// refusing one leaves whatever the edge has already applied. A balancer
+// capability only authorizes this node's source lookup and expires within hours,
+// so it keeps rotating unless ownership is lost.
+func sendConnCredential(nodeID string, c *conn, msg *ipcpb.ControlMessage) error {
+	authority, err := func() (connAuthority, error) {
+		c.sendGate.Lock()
+		defer c.sendGate.Unlock()
+		authority := readConnAuthority(context.Background(), nodeID, c, connAuthorityReadTimeout)
+		if authority == connAuthorityLost {
+			return authority, nil
+		}
+		if msg.GetBalancerCapabilityUpdate() == nil && authority != connAuthorityConfirmed {
+			return authority, errConnAuthorityUnconfirmed
+		}
+		return authority, c.stream.Send(msg)
+	}()
+	if authority != connAuthorityLost {
+		return err
+	}
+	endDisownedConn(nodeID, c)
+	if _, current := currentNodeSession(nodeID); current {
+		return ErrConnSuperseded
+	}
+	return ErrNotConnected
+}
+
+// endDisownedConn closes one connection incarnation and unregisters it if it
+// is still the current one.
+func endDisownedConn(nodeID string, c *conn) {
+	retireConn(c)
+	cleanupControlDisconnect(nodeID, c.canonicalID, c.stream, registry.log)
+}
+
+// StartConnAuthorityLoop closes local streams whose node moved to another
+// replica or whose key was refused, including streams that send nothing.
+func StartConnAuthorityLoop(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			closeDisownedConns(ctx)
+		}
+	}
+}
+
+func closeDisownedConns(ctx context.Context) {
+	if registry == nil || GetRedisStore() == nil {
+		return
+	}
+	registry.mu.RLock()
+	conns := maps.Clone(registry.conns)
+	registry.mu.RUnlock()
+	for nodeID, c := range conns {
+		switch readConnAuthority(ctx, nodeID, c, connAuthorityReadTimeout) {
+		case connAuthorityLost:
+			registry.log.WithField("node_id", nodeID).Warn("Closing Helmsman control stream that no longer owns its node")
+			endDisownedConn(nodeID, c)
+		case connAuthorityUnreadable:
+			return
+		case connAuthorityUnclaimed, connAuthorityConfirmed:
+		}
+	}
+}
+
+// nodeIdentityDigest names a proven node key. A node ID in a registration is
+// only asserted, so refusals never select a connection by it.
+func nodeIdentityDigest(publicKey []byte) string {
+	digest := sha256.Sum256(publicKey)
+	return hex.EncodeToString(digest[:])
+}
+
+// endRefusedIdentity ends every stream this cell holds for a refused key: the
+// marker reaches the other replicas, and local streams close here.
+func endRefusedIdentity(ctx context.Context, identityDigest string) error {
+	var err error
+	if store := GetRedisStore(); store != nil {
+		err = store.MarkNodeIdentityRefused(ctx, identityDigest, nodeIdentityRefusedTTL)
+	}
+	registry.mu.RLock()
+	conns := maps.Clone(registry.conns)
+	registry.mu.RUnlock()
+	for nodeID, c := range conns {
+		if c.identityDigest == identityDigest {
+			// An announced restart must not keep a refused node routable.
+			state.DefaultManager().ClearNodePendingReconnect(nodeID)
+			endDisownedConn(nodeID, c)
+		}
+	}
+	return err
 }
 
 // DestinationPublisherRuntimeFence refuses nodes whose current authenticated

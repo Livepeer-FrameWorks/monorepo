@@ -3,9 +3,15 @@ package orchestrator
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"fmt"
+	"io"
 	"net"
+	"slices"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +21,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	qmcli "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"google.golang.org/grpc"
 )
@@ -569,5 +576,380 @@ func TestCurrentNodeComponents_NilDBErrorsOrch(t *testing.T) {
 
 	if _, err := currentNodeComponents(context.Background(), "edge-1"); err == nil {
 		t.Fatal("currentNodeComponents with nil DB returned nil error")
+	}
+}
+
+// rolloutDBOrch is an in-memory node_update_state and node_components, so a
+// test can run several reconcile passes whatever queries each pass makes.
+type rolloutDBOrch struct {
+	mu         sync.Mutex
+	progress   map[string]rolloutRowOrch
+	components map[string]map[string]string
+}
+
+type rolloutRowOrch struct {
+	target, phase, lastError, expected string
+	deadline                           driver.Value
+}
+
+func (d *rolloutDBOrch) Connect(context.Context) (driver.Conn, error) {
+	return rolloutConnOrch{d}, nil
+}
+func (d *rolloutDBOrch) Driver() driver.Driver { return nil }
+
+func (d *rolloutDBOrch) row(nodeID string) rolloutRowOrch {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.progress[nodeID]
+}
+
+func (d *rolloutDBOrch) setRow(nodeID string, row rolloutRowOrch) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.progress[nodeID] = row
+}
+
+func (d *rolloutDBOrch) report(nodeID, component, version string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.components[nodeID] == nil {
+		d.components[nodeID] = map[string]string{}
+	}
+	d.components[nodeID][component] = version
+}
+
+type rolloutConnOrch struct{ db *rolloutDBOrch }
+
+func (rolloutConnOrch) Prepare(string) (driver.Stmt, error) { return nil, driver.ErrSkip }
+func (rolloutConnOrch) Close() error                        { return nil }
+func (rolloutConnOrch) Begin() (driver.Tx, error)           { return nil, driver.ErrSkip }
+
+func (c rolloutConnOrch) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	c.db.mu.Lock()
+	defer c.db.mu.Unlock()
+	nodeID, _ := args[0].Value.(string)
+	row, found := c.db.progress[nodeID]
+	switch {
+	case strings.Contains(query, "name: GetNodeUpdateProgress "):
+		rows := &rolloutRowsOrch{columns: loadProgressColumns()}
+		if found {
+			expected := row.expected
+			if expected == "" {
+				expected = "{}"
+			}
+			rows.values = append(rows.values, []driver.Value{row.target, row.phase, row.deadline, time.Now(), expected})
+		}
+		return rows, nil
+	case strings.Contains(query, "name: GetNodeUpdatePhaseForRelease "):
+		rows := &rolloutRowsOrch{columns: []string{"phase"}}
+		if found && row.target == args[1].Value {
+			rows.values = append(rows.values, []driver.Value{row.phase})
+		}
+		return rows, nil
+	case strings.Contains(query, "name: GetNodeUpdatePhase "):
+		rows := &rolloutRowsOrch{columns: []string{"phase"}}
+		if found {
+			rows.values = append(rows.values, []driver.Value{row.phase})
+		}
+		return rows, nil
+	case strings.Contains(query, "name: ListNodeComponents "):
+		rows := &rolloutRowsOrch{columns: []string{"component", "current_version"}}
+		for component, version := range c.db.components[nodeID] {
+			rows.values = append(rows.values, []driver.Value{component, version})
+		}
+		return rows, nil
+	}
+	return nil, fmt.Errorf("unexpected query: %s", query)
+}
+
+func (c rolloutConnOrch) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if !strings.Contains(query, "name: UpsertNodeUpdateProgress ") {
+		return nil, fmt.Errorf("unexpected exec: %s", query)
+	}
+	c.db.mu.Lock()
+	defer c.db.mu.Unlock()
+	nodeID, _ := args[0].Value.(string)
+	row := c.db.progress[nodeID]
+	row.target, _ = args[1].Value.(string)
+	row.phase, _ = args[2].Value.(string)
+	row.lastError, _ = args[3].Value.(string)
+	if args[4].Value != nil {
+		row.deadline = args[4].Value
+	}
+	if expected, ok := args[5].Value.(string); ok {
+		row.expected = expected
+	}
+	c.db.progress[nodeID] = row
+	return driver.RowsAffected(1), nil
+}
+
+type rolloutRowsOrch struct {
+	columns []string
+	values  [][]driver.Value
+}
+
+func (r *rolloutRowsOrch) Columns() []string { return r.columns }
+func (r *rolloutRowsOrch) Close() error      { return nil }
+func (r *rolloutRowsOrch) Next(dest []driver.Value) error {
+	if len(r.values) == 0 {
+		return io.EOF
+	}
+	copy(dest, r.values[0])
+	r.values = r.values[1:]
+	return nil
+}
+
+// Causes a node's MistServer update is held for: this replica owns the
+// connection and it lacks the capability, or this replica cannot decide.
+var (
+	errHoldMissingOrch   = fmt.Errorf("%w: %w", control.ErrMistUpdateHeld, control.ErrMistRequestLoginMissing)
+	errHoldUndecidedOrch = fmt.Errorf("%w: %w", control.ErrMistUpdateHeld, control.ErrNotConnected)
+)
+
+const missingLoginReasonOrch = "did not report that it logs in with every MistServer request"
+
+// rolloutOrch runs reconcile passes for cluster-a against stable:v1.2.3.
+type rolloutOrch struct {
+	t        *testing.T
+	sm       *state.StreamStateManager
+	db       *rolloutDBOrch
+	qm       *qmcli.GRPCClient
+	hold     map[string]error // by node, what the capability check returns
+	sendErr  error
+	sent     []string // "node: component,component", one per delivered update
+	manifest string
+}
+
+func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch {
+	t.Helper()
+	r := &rolloutOrch{
+		t: t, manifest: manifest, hold: map[string]error{}, sm: state.ResetDefaultManagerForTests(),
+		db: &rolloutDBOrch{progress: map[string]rolloutRowOrch{}, components: map[string]map[string]string{}},
+	}
+	control.Init(logging.NewLogger(), nil, nil)
+	db := sql.OpenDB(r.db)
+	prevDB, prevHold, prevSend, prevPush := control.GetDB(), mistUpdateHold, sendDesiredStateUpdate, pushOperationalMode
+	control.SetDB(db)
+	mistUpdateHold = func(nodeID string) error { return r.hold[nodeID] }
+	pushOperationalMode = func(string, ipcpb.NodeOperationalMode) error { return nil }
+	sendDesiredStateUpdate = func(nodeID string, update *ipcpb.DesiredStateUpdate) error {
+		if r.sendErr != nil {
+			return r.sendErr
+		}
+		var names []string
+		for _, component := range update.GetComponents() {
+			names = append(names, component.GetComponent())
+		}
+		sort.Strings(names)
+		r.sent = append(r.sent, nodeID+": "+strings.Join(names, ","))
+		return nil
+	}
+	t.Cleanup(func() {
+		mistUpdateHold, sendDesiredStateUpdate, pushOperationalMode = prevHold, prevSend, prevPush
+		control.SetDB(prevDB)
+		_ = db.Close()
+		state.ResetDefaultManagerForTests()
+		control.Init(logging.NewLogger(), nil, nil)
+	})
+	for _, nodeID := range nodes {
+		seedNativeNodeOrch(r.sm, nodeID, "cluster-a")
+	}
+	r.qm = startQMFakeOrch(t, &clusterReleaseFakeOrch{
+		listReleases: func(context.Context, *quartermasterpb.ListEdgeReleasesRequest) (*quartermasterpb.ListEdgeReleasesResponse, error) {
+			return &quartermasterpb.ListEdgeReleasesResponse{Releases: []*quartermasterpb.EdgeRelease{
+				{Channel: "stable", Version: "v1.2.3", ComponentsJson: r.manifest},
+			}}, nil
+		},
+	})
+	return r
+}
+
+// pass runs one reconcile and returns the updates it delivered.
+func (r *rolloutOrch) pass() []string {
+	r.t.Helper()
+	r.sent = nil
+	if err := reconcileTarget(context.Background(), r.qm, &quartermasterpb.ClusterReleaseTarget{
+		ClusterId: "cluster-a", Channel: "stable", TargetVersion: "v1.2.3", RolloutPlanJson: `{"batch_size":1}`,
+	}); err != nil {
+		r.t.Fatalf("reconcileTarget: %v", err)
+	}
+	return r.sent
+}
+
+// complete records that the node applied component and its update finished.
+func (r *rolloutOrch) complete(nodeID, component, version string) {
+	r.db.report(nodeID, component, version)
+	r.db.setRow(nodeID, rolloutRowOrch{target: "stable:v1.2.3", phase: "idle"})
+}
+
+func (r *rolloutOrch) expectPass(want ...string) {
+	r.t.Helper()
+	if got := r.pass(); !slices.Equal(got, want) {
+		r.t.Fatalf("delivered updates = %q, want %q", got, want)
+	}
+}
+
+// manifestOrch builds components_json with a linux/amd64 build for each
+// "component=version".
+func manifestOrch(components ...string) string {
+	entries := make([]string, 0, len(components))
+	for _, entry := range components {
+		name, version, _ := strings.Cut(entry, "=")
+		entries = append(entries, fmt.Sprintf(`%q:{"version":%q,"artifacts":{"linux/amd64":{"artifact_url":"https://e/a.tgz","checksum":"sha256:bb"}}}`, name, version))
+	}
+	return "{" + strings.Join(entries, ",") + "}"
+}
+
+func TestReconcileTarget_MistHeldWithoutHelmsmanBuildOrch(t *testing.T) {
+	manifest := `{"helmsman":{"version":"v0.3.17","artifacts":{"darwin/arm64":{"artifact_url":"https://e/h.tgz","checksum":"sha256:bb"}}},` +
+		strings.TrimPrefix(manifestOrch("mist=v2"), "{")
+	r := newRolloutOrch(t, manifest, "edge-1", "edge-2")
+	r.hold["edge-1"], r.hold["edge-2"] = errHoldMissingOrch, errHoldMissingOrch
+
+	r.expectPass()
+	if row := r.db.row("edge-1"); row.phase != "failed" || !strings.Contains(row.lastError, "release artifact for helmsman is not available") {
+		t.Fatalf("recorded state = %+v, want the missing Helmsman build to stay recorded", row)
+	}
+}
+
+func TestReconcileTarget_MistHeldWithoutHelmsmanInReleaseOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")
+	r.hold["edge-1"] = errHoldMissingOrch
+	r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.2", phase: "idle"})
+
+	r.expectPass()
+	row := r.db.row("edge-1")
+	if row.phase != "idle" || !strings.Contains(row.lastError, missingLoginReasonOrch) || !strings.Contains(row.lastError, "stable:v1.2.3") {
+		t.Errorf("recorded state = %+v, want idle with the reason and the release", row)
+	}
+	if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != state.NodeModeNormal {
+		t.Errorf("node mode = %q, want normal", mode)
+	}
+	node := []*state.NodeState{{NodeID: "edge-1"}}
+	if completedTargetCount(context.Background(), node, "stable:v1.2.3") != 0 {
+		t.Error("a held node counted as a completed canary")
+	}
+	if activeUpdateCount(context.Background(), node) != 0 {
+		t.Error("a held node used rollout budget")
+	}
+}
+
+func TestReconcileTarget_MistFollowsCapableHelmsmanOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("helmsman=v0.3.17", "caddy=v3", "mist=v2"), "edge-1")
+	r.hold["edge-1"] = errHoldMissingOrch
+	r.db.report("edge-1", "helmsman", "v0.3.16")
+
+	r.expectPass("edge-1: helmsman")
+	// The target version is reported while the old process still holds the connection.
+	r.complete("edge-1", "helmsman", "v0.3.17")
+	r.expectPass("edge-1: caddy")
+	r.complete("edge-1", "caddy", "v3")
+	r.expectPass()
+	if row := r.db.row("edge-1"); row.phase != "idle" || !strings.Contains(row.lastError, missingLoginReasonOrch) {
+		t.Fatalf("recorded state = %+v, want idle with the reason", row)
+	}
+	// The new process connects.
+	delete(r.hold, "edge-1")
+	r.expectPass("edge-1: mist")
+	if row := r.db.row("edge-1"); row.phase != "updating" || row.lastError != "" {
+		t.Fatalf("recorded state = %+v, want updating with the reason cleared", row)
+	}
+}
+
+func TestReconcileTarget_CapableNodeGetsMistOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("helmsman=v0.3.17", "mist=v2"), "edge-1")
+	r.db.report("edge-1", "helmsman", "v0.3.17")
+	r.expectPass("edge-1: mist")
+}
+
+func TestReconcileTarget_HeldNodeDoesNotBlockOtherNodesOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1", "edge-2")
+	r.hold["edge-1"] = errHoldMissingOrch
+	r.expectPass("edge-2: mist")
+}
+
+func TestReconcileTarget_RetryAfterFailureStaysHeldOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1", "edge-2")
+	r.db.report("edge-2", "mist", "v2")
+	failed := rolloutRowOrch{target: "stable:v1.2.3", phase: "failed", lastError: "apply failed"}
+	r.db.setRow("edge-1", failed)
+	r.hold["edge-1"] = errHoldMissingOrch
+
+	r.expectPass()
+	if row := r.db.row("edge-1"); row != failed {
+		t.Fatalf("recorded state = %+v, want the earlier failure kept", row)
+	}
+	delete(r.hold, "edge-1")
+	r.expectPass("edge-1: mist")
+}
+
+// A replica that cannot decide must leave the recorded state to the replica
+// that owns the connection, and still update the other components.
+func TestReconcileTarget_UndecidedReplicaLeavesMistToOwnerOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("mist=v2", "caddy=v3"), "edge-1")
+	r.hold["edge-1"] = errHoldUndecidedOrch
+	before := rolloutRowOrch{target: "stable:v1.2.3", phase: "idle", lastError: "written by the owner"}
+
+	r.expectPass("edge-1: caddy")
+	r.db.report("edge-1", "caddy", "v3")
+	r.db.setRow("edge-1", before)
+	r.expectPass()
+	if row := r.db.row("edge-1"); row != before {
+		t.Fatalf("recorded state = %+v, want it unchanged", row)
+	}
+}
+
+func TestReconcileTarget_FenceKeptWhileMistIsHeldOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1", "edge-2")
+	r.db.report("edge-2", "mist", "v2")
+	if err := r.sm.SetNodeOperationalMode(context.Background(), "edge-1", state.NodeModeMaintenance, control.UpdateOrchestratorModeSetter); err != nil {
+		t.Fatal(err)
+	}
+	r.hold["edge-1"] = errHoldMissingOrch
+	r.expectPass()
+	if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != state.NodeModeMaintenance {
+		t.Fatalf("node mode = %q, want its fence kept", mode)
+	}
+}
+
+func TestReconcileTarget_RollbackMovesMistBeforeHelmsmanOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("helmsman=v0.3.16", "mist=v1"), "edge-1")
+	r.db.report("edge-1", "helmsman", "v0.3.17")
+	r.db.report("edge-1", "mist", "v2")
+
+	r.expectPass("edge-1: mist")
+	r.complete("edge-1", "mist", "v1")
+	r.expectPass("edge-1: helmsman")
+}
+
+func TestReconcileTarget_RollbackWithoutMistKeepsHelmsmanOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("helmsman=v0.3.16", "caddy=v3"), "edge-1")
+	r.db.report("edge-1", "helmsman", "v0.3.17")
+	r.db.report("edge-1", "mist", "v2")
+
+	r.expectPass("edge-1: caddy")
+	r.complete("edge-1", "caddy", "v3")
+	r.expectPass()
+	if row := r.db.row("edge-1"); row.phase != "idle" || !strings.Contains(row.lastError, "Helmsman") {
+		t.Fatalf("recorded state = %+v, want idle with the Helmsman reason", row)
+	}
+}
+
+func TestReconcileTarget_RollbackFromIncapableHelmsmanOrch(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hold error
+		want []string
+	}{
+		{"incapable", errHoldMissingOrch, []string{"edge-1: helmsman"}},
+		{"undecided", errHoldUndecidedOrch, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRolloutOrch(t, manifestOrch("helmsman=v0.3.16", "mist=v1"), "edge-1")
+			r.db.report("edge-1", "helmsman", "v0.3.17-rc1")
+			r.db.report("edge-1", "mist", "v2")
+			r.hold["edge-1"] = tc.hold
+			r.expectPass(tc.want...)
+		})
 	}
 }

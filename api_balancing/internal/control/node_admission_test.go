@@ -301,4 +301,64 @@ func TestConsumeNodeIdentityProofRejectsReplay(t *testing.T) {
 	}
 }
 
+func TestRefusedIdentityEndsStreamOnAnotherReplica(t *testing.T) {
+	stream, c, store, _ := setupOwnedSeedConn(t)
+	c.identityDigest = nodeIdentityDigest([]byte("refused"))
+	other := &conn{stream: &mockStream{}, canonicalID: "edge-other", fence: 1, identityDigest: nodeIdentityDigest([]byte("other")), release: make(chan struct{})}
+	registry.conns["edge-other"] = other
+	if ok, err := store.AcquireConnOwnerFenced(t.Context(), "edge-other", "inst-self", "10.0.0.1:9090", 1); err != nil || !ok {
+		t.Fatalf("acquire: %v %v", ok, err)
+	}
+
+	// Another replica handles the refused registration with its own registry.
+	holder := registry
+	registry = &Registry{conns: map[string]*conn{}, log: holder.log}
+	err := endRefusedIdentity(t.Context(), c.identityDigest)
+	registry = holder
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeDisownedConns(t.Context())
+	if connIsCurrentlyRegistered("edge-owned", c) || !c.superseded.Load() {
+		t.Fatal("another replica kept the refused identity's silent stream")
+	}
+	if err := SendLocalConfigSeed("edge-owned", ownedSeedWithKey()); err == nil || len(stream.sent) != 0 {
+		t.Fatalf("refused identity received a seed: err=%v sent=%d", err, len(stream.sent))
+	}
+	if !connIsCurrentlyRegistered("edge-other", other) || other.superseded.Load() {
+		t.Fatal("a refusal ended a stream with a different key")
+	}
+}
+
+func TestQuartermasterOutageAdmitsSavedNodeWithSession(t *testing.T) {
+	const nodeID = "edge-outage"
+	stubFingerprintResolves(t, nodeID, "unused")
+	_, _, mock := prepareLiveControlStreams(t, nodeID, 1)
+	resolveNodeFingerprintFn = func(context.Context, *quartermasterpb.ResolveNodeFingerprintRequest) (*quartermasterpb.ResolveNodeFingerprintResponse, error) {
+		return nil, status.Error(codes.Unavailable, "unavailable")
+	}
+	previousProcessor := mistTriggerProcessor
+	mistTriggerProcessor = publisherProcessorFunc(func(context.Context, *ipcpb.MistTrigger) (string, bool, error) { return "", true, nil })
+	t.Cleanup(func() { mistTriggerProcessor = previousProcessor })
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT canonical_node_id, tenant_id, cluster_id, public_key_ed25519, validated_at, valid_until")).
+		WillReturnRows(sqlmock.NewRows([]string{"canonical_node_id", "tenant_id", "cluster_id", "public_key_ed25519", "validated_at", "valid_until"}).
+			AddRow(nodeID, "5eed517e-ba5e-da7a-517e-ba5eda7a0001", "media-a", []byte(controlStreamTestPrivateKey.Public().(ed25519.PublicKey)), time.Now(), time.Now().Add(time.Hour)))
+	stream, done := startLiveControlStream(t, &ipcpb.Register{
+		NodeId: nodeID, ControlProtocolVersion: MinControlProtocolVersion, AppliedConfigSeedVersion: 1,
+	}, nodeID, 1)
+	deadline := time.Now().Add(2 * time.Second)
+	for sessions, _ := stream.credentials(); sessions != 1; sessions, _ = stream.credentials() {
+		if time.Now().After(deadline) {
+			t.Fatal("saved node received no publisher session during the outage")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	closeDisownedConns(t.Context())
+	select {
+	case err := <-done:
+		t.Fatalf("saved node's stream ended during the outage: %v", err)
+	default:
+	}
+}
+
 func stringPointerForControlTest(value string) *string { return &value }

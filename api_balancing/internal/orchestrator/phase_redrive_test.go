@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,32 +93,26 @@ func TestDrainCanReturnToRollingApplyBeforeDispatch(t *testing.T) {
 }
 
 func TestApplyReleaseUpdateKeepsRollingMistUpdateRoutable(t *testing.T) {
-	prevDB := control.GetDB()
-	control.SetDB(nil)
-	control.Init(logging.NewLogger(), nil, nil)
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() {
-		control.SetDB(prevDB)
-		control.Init(logging.NewLogger(), nil, nil)
-		state.ResetDefaultManagerForTests()
-	})
+	r := newRolloutOrch(t, "{}", "node-1")
 
 	err := applyReleaseUpdate(context.Background(), "node-1", "cluster-a", "stable:v1.2.3", sampleComponents(), rolloutPlan{})
-	if !errors.Is(err, control.ErrNotConnected) {
-		t.Fatalf("applyReleaseUpdate error = %v, want ErrNotConnected from control stream push", err)
+	if err != nil || len(r.sent) != 1 || r.sent[0] != "node-1: mist" {
+		t.Fatalf("applyReleaseUpdate error = %v, delivered updates = %q, want MistServer delivered", err, r.sent)
 	}
-	if got := sm.GetNodeOperationalMode("node-1"); got != state.NodeModeNormal {
+	if got := r.sm.GetNodeOperationalMode("node-1"); got != state.NodeModeNormal {
 		t.Fatalf("node mode = %q, want normal for atomic Mist replacement", got)
 	}
 }
 
 func TestApplyReleaseUpdateRoutesExplicitDrainThroughStateMachine(t *testing.T) {
-	prevDB := control.GetDB()
+	prevDB, prevHold := control.GetDB(), mistUpdateHold
 	control.SetDB(nil)
 	control.Init(logging.NewLogger(), nil, nil)
+	mistUpdateHold = func(string) error { return nil }
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(func() {
 		control.SetDB(prevDB)
+		mistUpdateHold = prevHold
 		control.Init(logging.NewLogger(), nil, nil)
 		state.ResetDefaultManagerForTests()
 	})
@@ -342,5 +337,143 @@ func TestBuildComponentsForNodeUpdatesHelmsmanBeforeMist(t *testing.T) {
 	got, _, err = buildComponentsForNode(context.Background(), components, current, node, "stable:v1.2.3")
 	if err != nil || len(got) != 1 || got[0].GetComponent() != "mist" {
 		t.Fatalf("after helmsman components = %v (%v), want mist", got, err)
+	}
+}
+
+// A node that started a drain for MistServer and then reconnected with an old
+// Helmsman goes back to service instead of staying drained.
+func TestRedriveReturnsHeldNodeToService(t *testing.T) {
+	for _, phase := range []string{"cordoning", "draining", "drained"} {
+		t.Run(phase, func(t *testing.T) {
+			r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")
+			if err := r.sm.SetNodeOperationalMode(context.Background(), "edge-1", state.NodeModeDraining, control.UpdateOrchestratorModeSetter); err != nil {
+				t.Fatal(err)
+			}
+			r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.3", phase: phase, deadline: time.Now().Add(time.Hour)})
+			r.hold["edge-1"] = errHoldUndecidedOrch
+			r.expectPass()
+			if row := r.db.row("edge-1"); row.phase != phase || r.sm.GetNodeOperationalMode("edge-1") != state.NodeModeDraining {
+				t.Fatalf("undecided replica changed the drain: %+v", row)
+			}
+
+			r.hold["edge-1"] = errHoldMissingOrch
+			r.expectPass()
+			if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != state.NodeModeNormal {
+				t.Errorf("node mode = %q, want normal", mode)
+			}
+			if row := r.db.row("edge-1"); row.phase != "idle" || !strings.Contains(row.lastError, missingLoginReasonOrch) {
+				t.Errorf("recorded state = %+v, want idle with the reason", row)
+			}
+		})
+	}
+}
+
+// Nothing is sent in these phases, so a hold must not stop their deadline.
+func TestRedriveExpiresInFlightUpdateWhileMistIsHeld(t *testing.T) {
+	for _, phase := range []string{"updating", "updating_restore"} {
+		t.Run(phase, func(t *testing.T) {
+			r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")
+			r.hold["edge-1"] = errHoldMissingOrch
+			r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.3", phase: phase, deadline: time.Now().Add(-time.Minute)})
+			r.expectPass()
+			if row := r.db.row("edge-1"); row.phase != "failed" || row.lastError != "update apply result deadline reached" {
+				t.Fatalf("recorded state = %+v, want the expired update failed", row)
+			}
+		})
+	}
+}
+
+func drainRequiredMist() []*ipcpb.DesiredComponent {
+	components := sampleComponents()
+	components[0].DrainRequired = true
+	return components
+}
+
+// Each apply helper can send or start a drain on its own, whatever the caller
+// checked before.
+func TestApplyHelpersHoldMistBeforeDrainOrSend(t *testing.T) {
+	for _, phase := range []string{"", "idle", "failed", "cordoning", "draining", "drained"} {
+		t.Run("drain from "+phase, func(t *testing.T) {
+			r := newRolloutOrch(t, "{}", "edge-1")
+			r.hold["edge-1"] = errHoldMissingOrch
+			if phase != "" {
+				r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.3", phase: phase})
+			}
+			if err := applyReleaseUpdate(context.Background(), "edge-1", "cluster-a", "stable:v1.2.3", drainRequiredMist(), rolloutPlan{}); err != nil {
+				t.Errorf("applyReleaseUpdate: %v", err)
+			}
+			if len(r.sent) != 0 {
+				t.Errorf("delivered updates = %q, want none", r.sent)
+			}
+			if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != state.NodeModeNormal {
+				t.Errorf("node mode = %q, want normal", mode)
+			}
+			wantPhase := "idle"
+			if phase == "failed" {
+				wantPhase = "failed"
+			}
+			if row := r.db.row("edge-1"); row.phase != wantPhase {
+				t.Errorf("recorded state = %+v, want %s", row, wantPhase)
+			}
+		})
+	}
+	t.Run("direct", func(t *testing.T) {
+		r := newRolloutOrch(t, "{}", "edge-1")
+		r.hold["edge-1"] = errHoldMissingOrch
+		if err := applyReleaseUpdate(context.Background(), "edge-1", "cluster-a", "stable:v1.2.3", sampleComponents(), rolloutPlan{}); err != nil {
+			t.Errorf("applyReleaseUpdate: %v", err)
+		}
+		if len(r.sent) != 0 || r.db.row("edge-1").phase != "idle" {
+			t.Errorf("delivered updates = %q state = %+v, want none and idle", r.sent, r.db.row("edge-1"))
+		}
+	})
+}
+
+// The connection can change after the checks above; the refused send must
+// leave the node retryable.
+func TestRefusedMistSendKeepsNodeRetryable(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		components []*ipcpb.DesiredComponent
+		phase      string
+	}{
+		{"direct", sampleComponents(), "idle"},
+		{"drained", drainRequiredMist(), "drained"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRolloutOrch(t, "{}", "edge-1")
+			if tc.phase == "drained" {
+				if err := r.sm.SetNodeOperationalMode(context.Background(), "edge-1", state.NodeModeDraining, control.UpdateOrchestratorModeSetter); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.3", phase: tc.phase})
+			r.sendErr = errHoldMissingOrch
+			if err := applyReleaseUpdate(context.Background(), "edge-1", "cluster-a", "stable:v1.2.3", tc.components, rolloutPlan{}); err != nil {
+				t.Errorf("applyReleaseUpdate: %v", err)
+			}
+			if row := r.db.row("edge-1"); row.phase != "idle" || !strings.Contains(row.lastError, missingLoginReasonOrch) {
+				t.Errorf("recorded state = %+v, want idle with the reason", row)
+			}
+			if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != state.NodeModeNormal {
+				t.Errorf("node mode = %q, want normal", mode)
+			}
+		})
+	}
+}
+
+// Another replica can have an update in flight that this one did not see.
+func TestHoldKeepsAnInFlightUpdate(t *testing.T) {
+	r := newRolloutOrch(t, "{}", "edge-1")
+	r.hold["edge-1"] = errHoldMissingOrch
+	inFlight := rolloutRowOrch{target: "stable:v1.2.3", phase: "updating_restore"}
+	r.db.setRow("edge-1", inFlight)
+	if err := ApplyDirectUpdate(context.Background(), DirectUpdateRequest{
+		NodeID: "edge-1", ClusterID: "cluster-a", TargetRelease: "stable:v1.2.3", Components: sampleComponents(),
+	}); err != nil {
+		t.Fatalf("ApplyDirectUpdate: %v", err)
+	}
+	if row := r.db.row("edge-1"); row != inFlight || len(r.sent) != 0 {
+		t.Fatalf("recorded state = %+v delivered updates = %q, want the in-flight update kept", row, r.sent)
 	}
 }

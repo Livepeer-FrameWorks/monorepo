@@ -132,6 +132,59 @@ connection. Any release that raises the minimum without a mixed-version window
 must require operators to redeploy affected edges out of band and must describe
 the resulting routing interruption in its upgrade notes.
 
+### Helmsman and MistServer update order
+
+Foghorn sends a newer Helmsman before any other component. It sends MistServer
+only over a connection that registered with `Register.mist_request_login`, which
+means that the running Helmsman process logs in with every MistServer API
+request. An absent field counts as false. The value exists only on that
+connection. Reported component versions cannot replace it, because Helmsman
+records its new version before it restarts.
+
+Only the Foghorn replica that owns the node's current connection can allow a
+MistServer update. It checks before it starts a drain or records an update, and
+again on the sending connection while holding that connection's send gate. If
+the node reconnects in between, nothing is sent. A MistServer update is never
+relayed, because a peer on an earlier release would send it unchecked. Every
+replica runs the reconciler, so the owning replica sends it. A replica that
+cannot confirm ownership leaves the MistServer update and any drain to the
+owner, and can still send other components.
+
+While MistServer is held, Helmsman and Caddy still update, and the node stays
+in service and does not use rollout budget. Foghorn logs a warning when the
+replica with the connection refuses. Once nothing else is left to send, the
+owner also records the reason in the node's update state as `idle`, which
+`frameworks cluster edges rollout status` shows as `last_error`. An earlier
+`failed` state keeps its own reason, and so does a missing build for the node's
+platform. MistServer follows on a later pass, after a Helmsman that reports the
+capability connects. If the node already reports the target Helmsman version,
+Foghorn does not send Helmsman again; the new process must start, for example
+after a Helmsman restart.
+
+When a release contains an older Helmsman, the order is reversed. A connected
+Helmsman with the capability first applies the release's MistServer, and is
+replaced only once the node reports that MistServer version. If the release has
+no MistServer, or has no build for the node, Helmsman is held. A connected
+Helmsman without the capability can be replaced straight away. This order
+applies only to release tags such as `v1.2.3` or `v1.2.3-rc1`; any other version
+is treated as newer. It also assumes that each release pairs a Helmsman and a
+MistServer that work together. `rollback_disabled` in the release catalog only
+stops the automatic rollback of a failed `cluster upgrade`. It does not stop an
+edge release target from moving to an older release.
+
+These checks need every Foghorn replica of the cell to run a release that has
+them. A replica without them can send MistServer to any connection it holds. If
+it relays a MistServer update to a replica with the checks, that replica refuses
+it and the sender records the update as `failed`. `cluster release apply` and
+`cluster upgrade --all` set the edge release target only after every service
+upgrade in the run succeeds, and stop before that if a Foghorn replica fails.
+With `--skip-validation`, success means deployed, not confirmed healthy.
+Other commands that set or publish a target do not check Foghorn's version:
+`cluster provision`, `edge provision` with a cluster manifest, and
+`cluster releases publish` or `target`. Publishing a release also moves every
+target that follows its channel instead of naming a version. Use those commands
+only once every replica is upgraded.
+
 `service_version` in the release manifest is **artefact provenance** — which release actually produced the component's bytes — and may differ from `platform_version` per component. A `v0.2.40` release manifest can legitimately list `helmsman` with `service_version: v0.2.37` when helmsman's source was unchanged since v0.2.37; that older string flows through into `quartermaster.edge_releases.components_json.helmsman.version` and matches what edge nodes already report in `foghorn.node_components.current_version`, so reconciliation correctly decides "no-op." Config-schema versions are reported for visibility and compatibility checks; runtime configuration changes still flow through the existing ConfigSeed path, not release artifact convergence. Provider provision and `cluster upgrade --all` runs publish the selected GitOps release manifest into `quartermaster.edge_releases` and sync every manifest cluster to the selected track/version. `frameworks cluster releases publish` and `frameworks cluster releases target set` are platform repair/override commands, not the normal release path.
 Release rows must include at least one updateable native edge component (`helmsman`, `mist`, or `caddy`); config-schema-only rows are rejected because they do not drive runtime convergence.
 Rollout-plan JSON only accepts controls that are implemented by the current reconciler, such as canary, batch size, and error-abort limits. Capacity-floor fields are rejected until disruptive drain rollouts need them.

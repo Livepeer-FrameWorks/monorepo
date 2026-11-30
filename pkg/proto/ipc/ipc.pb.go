@@ -7012,8 +7012,12 @@ type Register struct {
 	// Node clock at the beginning of the snapshot; a later FULL cannot be retired
 	// by an inventory captured before that buffer existed.
 	LiveSourceBuffersSampledUnixMillis int64 `protobuf:"varint,30,opt,name=live_source_buffers_sampled_unix_millis,json=liveSourceBuffersSampledUnixMillis,proto3" json:"live_source_buffers_sampled_unix_millis,omitempty"`
-	unknownFields                      protoimpl.UnknownFields
-	sizeCache                          protoimpl.SizeCache
+	// True only when the running sidecar process logs in with every MistServer
+	// API request. Foghorn sends a MistServer update only over a connection that
+	// registered with this set, and reads an absent field as false.
+	MistRequestLogin bool `protobuf:"varint,31,opt,name=mist_request_login,json=mistRequestLogin,proto3" json:"mist_request_login,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Register) Reset() {
@@ -7254,6 +7258,13 @@ func (x *Register) GetLiveSourceBuffersSampledUnixMillis() int64 {
 		return x.LiveSourceBuffersSampledUnixMillis
 	}
 	return 0
+}
+
+func (x *Register) GetMistRequestLogin() bool {
+	if x != nil {
+		return x.MistRequestLogin
+	}
+	return false
 }
 
 type LiveSourceBuffer struct {
@@ -24566,7 +24577,7 @@ const file_ipc_proto_rawDesc = "" +
 	"size_bytes\x18\x05 \x01(\x04R\tsizeBytes\x12#\n" +
 	"\rartifact_hash\x18\x06 \x01(\tR\fartifactHash\x12#\n" +
 	"\rartifact_type\x18\a \x01(\tR\fartifactType\x12\"\n" +
-	"\rdeleted_at_ms\x18\b \x01(\x03R\vdeletedAtMsJ\x04\b\x01\x10\x02R\tclip_hash\"\xa7\r\n" +
+	"\rdeleted_at_ms\x18\b \x01(\x03R\vdeletedAtMsJ\x04\b\x01\x10\x02R\tclip_hash\"\xd5\r\n" +
 	"\bRegister\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\x12\x1d\n" +
@@ -24600,7 +24611,8 @@ const file_ipc_proto_rawDesc = "" +
 	" live_ingest_generations_reported\x18\x1b \x01(\bR\x1dliveIngestGenerationsReported\x12Q\n" +
 	"\x13live_source_buffers\x18\x1c \x03(\v2!.helmsmancontrol.LiveSourceBufferR\x11liveSourceBuffers\x12?\n" +
 	"\x1clive_source_buffers_reported\x18\x1d \x01(\bR\x19liveSourceBuffersReported\x12S\n" +
-	"'live_source_buffers_sampled_unix_millis\x18\x1e \x01(\x03R\"liveSourceBuffersSampledUnixMillisB\f\n" +
+	"'live_source_buffers_sampled_unix_millis\x18\x1e \x01(\x03R\"liveSourceBuffersSampledUnixMillis\x12,\n" +
+	"\x12mist_request_login\x18\x1f \x01(\bR\x10mistRequestLoginB\f\n" +
 	"\n" +
 	"_cpu_coresB\f\n" +
 	"\n" +

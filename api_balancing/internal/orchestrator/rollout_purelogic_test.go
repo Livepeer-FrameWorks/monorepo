@@ -168,3 +168,27 @@ func TestRolloutBudget_BatchAndCanaryMath(t *testing.T) {
 		}
 	}
 }
+
+func TestOlderReleaseVersion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"v0.3.16", "v0.3.17", true},
+		{"v0.3.17", "v0.3.16", false},
+		{"v0.3.17", "v0.3.17", false},
+		{"v0.3.9", "v0.3.10", true},
+		{"v0.3.17-rc9", "v0.3.17-rc10", true},
+		{"v0.3.17-rc10", "v0.3.17-rc9", false},
+		{"v0.3.17-rc1", "v0.3.17", true},
+		{"v0.3.17", "v0.3.17-rc1", false},
+		{"v0.3.17-beta.2", "v0.3.17-rc1", true},
+		{"v0.3.16", "", false},
+		{"dev", "v0.3.17", false},
+	} {
+		if got := olderReleaseVersion(tc.a, tc.b); got != tc.want {
+			t.Errorf("olderReleaseVersion(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+}

@@ -726,11 +726,14 @@ func TestPushOperationalMode_MixedLocalAndRemoteOwnership(t *testing.T) {
 
 	localStream := &fakeControlStream{}
 	registry.mu.Lock()
-	registry.conns["canonical-local"] = &conn{stream: localStream, peerAddr: "10.0.0.10:8080"}
+	registry.conns["canonical-local"] = &conn{stream: localStream, peerAddr: "10.0.0.10:8080", fence: 1}
 	registry.mu.Unlock()
 
 	store, _ := newTestStore(t)
 	ctx := context.Background()
+	if ok, err := store.AcquireConnOwnerFenced(ctx, "canonical-local", "self-instance", "10.0.0.1:9090", 1); err != nil || !ok {
+		t.Fatalf("AcquireConnOwnerFenced local: ok=%v err=%v", ok, err)
+	}
 	if ok, err := store.AcquireConnOwnerFenced(ctx, "canonical-remote", "peer-instance", "10.0.0.2:9090", 1); err != nil || !ok {
 		t.Fatalf("AcquireConnOwnerFenced: ok=%v err=%v", ok, err)
 	}
@@ -985,6 +988,22 @@ func TestDeleteConnOwnerIfMatch_PreventsStaleCleanupRace(t *testing.T) {
 	}
 	if !mr.Exists("{test-cluster}:conn_owner:node-race") {
 		t.Fatal("expected conn_owner key to remain for new owner")
+	}
+}
+
+func TestRelayKeepsOwnerWhenPeerCannotConfirmSeedOwnership(t *testing.T) {
+	ensureRegistry(t)
+	store, _ := newTestStore(t)
+	if ok, err := store.AcquireConnOwnerFenced(t.Context(), "node-1", "inst-peer", "10.0.0.2:9090", 1); err != nil || !ok {
+		t.Fatalf("acquire: %v %v", ok, err)
+	}
+	peer := &mockRelayClient{relay: &fakeFoghornRelayClient{err: errConnAuthorityUnconfirmed}}
+	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{client: peer}))
+	if err := SendConfigSeed("node-1", &ipcpb.ConfigSeed{NodeId: "node-1"}); err == nil {
+		t.Fatal("unconfirmed peer refusal was reported as delivered")
+	}
+	if owner, err := store.GetConnOwner(t.Context(), "node-1"); err != nil || owner.InstanceID != "inst-peer" {
+		t.Fatalf("unconfirmed seed refusal evicted the owner: %+v %v", owner, err)
 	}
 }
 

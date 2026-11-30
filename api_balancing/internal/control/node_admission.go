@@ -247,6 +247,28 @@ func shouldAttemptDurableNodeAdmission(fingerprintResolved bool, err error, reso
 	return !fingerprintResolved && nodeIdentityAuthorityUnavailable(err, resolverConfigured)
 }
 
+// nodeIdentityKeyMismatch is Quartermaster's denial for a key other than the
+// one enrolled for the fingerprint. Token-authorized key rotation starts there,
+// and so does enrolling a new node that shares another node's public IP.
+const nodeIdentityKeyMismatch = "node identity key does not match enrolled fingerprint"
+
+// nodeIdentityRefusalIsFinal reports a denial that an enrollment token cannot
+// override. Any other PermissionDenied refuses the registration.
+func nodeIdentityRefusalIsFinal(err error) bool {
+	return status.Code(err) == codes.PermissionDenied && !strings.Contains(status.Convert(err).Message(), nodeIdentityKeyMismatch)
+}
+
+// nodeIdentityRefusalEndsStreams excludes denials of Foghorn's own request or
+// credential, which say nothing about the node.
+func nodeIdentityRefusalEndsStreams(err error) bool {
+	switch status.Code(err) {
+	case codes.NotFound, codes.PermissionDenied, codes.FailedPrecondition:
+		return true
+	default:
+		return false
+	}
+}
+
 func nodeIdentityAuthorityRejected(err error) bool {
 	switch status.Code(err) {
 	case codes.NotFound, codes.PermissionDenied, codes.FailedPrecondition, codes.InvalidArgument, codes.Unauthenticated:

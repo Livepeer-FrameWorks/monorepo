@@ -1,6 +1,7 @@
 package releases
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -170,5 +171,14 @@ func TestBaseVersion(t *testing.T) {
 	// A canary sorts BEFORE its final, but BaseVersion normalizes both to equal.
 	if CompareSemver(BaseVersion("v0.2.97-rc1"), "v0.2.97") != 0 {
 		t.Fatalf("base of a canary must equal the final version")
+	}
+}
+
+func TestHelmsmanRollbackDisabledForRequestLogin(t *testing.T) {
+	t.Parallel()
+	for _, version := range []string{"v0.3.17-rc2", "v0.3.17"} {
+		if !slices.Contains(RollbackDisabledFor(version), "helmsman") {
+			t.Errorf("%s allows automatic Helmsman rollback", version)
+		}
 	}
 }

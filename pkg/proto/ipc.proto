@@ -967,6 +967,10 @@ message Register {
   // Node clock at the beginning of the snapshot; a later FULL cannot be retired
   // by an inventory captured before that buffer existed.
   int64 live_source_buffers_sampled_unix_millis = 30;
+  // True only when the running sidecar process logs in with every MistServer
+  // API request. Foghorn sends a MistServer update only over a connection that
+  // registered with this set, and reads an absent field as false.
+  bool mist_request_login = 31;
 }
 
 message LiveSourceBuffer {

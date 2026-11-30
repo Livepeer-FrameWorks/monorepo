@@ -1,11 +1,14 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -171,19 +174,40 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 			if !hasComponents {
 				continue
 			}
+			// Only these phases lead to a send. Holding MistServer in the
+			// others would stop their deadlines.
+			if updatePhaseCanDrainOrSend(progress.Phase) {
+				var hold error
+				direct, hold = withoutHeldMist(node.NodeID, direct)
+				if hold != nil && !holdIsDecided(hold) {
+					control.LogNodeUpdateHold(node.NodeID, targetRelease, hold)
+					continue
+				}
+			}
 			if drainCanReturnToRollingApply(progress.Phase, direct) {
 				current, currentErr := currentNodeComponents(ctx, node.NodeID)
 				if currentErr != nil {
 					return currentErr
 				}
-				pending, hasPending, pendingErr := buildComponentsForNode(ctx, components, current, node, targetRelease)
+				pending, _, pendingErr := buildComponentsForNode(ctx, components, current, node, targetRelease)
 				if pendingErr != nil {
 					return pendingErr
+				}
+				pending, hold := holdComponents(node.NodeID, components, current, pending)
+				if hold != nil && !holdIsDecided(hold) {
+					control.LogNodeUpdateHold(node.NodeID, targetRelease, hold)
+					continue
+				}
+				if len(pending) == 0 && hold != nil {
+					if err = returnHeldNodeToIdle(ctx, node.NodeID, targetRelease, progress, hold); err != nil {
+						return err
+					}
+					continue
 				}
 				if err = restoreNodeRouting(ctx, node.NodeID); err != nil {
 					return err
 				}
-				if !hasPending {
+				if len(pending) == 0 {
 					if err = persistPhase(ctx, node.NodeID, targetRelease, "idle", "", time.Time{}); err != nil {
 						return err
 					}
@@ -231,21 +255,33 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		if err != nil {
 			return err
 		}
-		var (
-			direct        []*ipcpb.DesiredComponent
-			hasComponents bool
-		)
-		direct, hasComponents, err = buildComponentsForNode(ctx, components, current, node, targetRelease)
+		direct, _, err := buildComponentsForNode(ctx, components, current, node, targetRelease)
 		if err != nil {
 			return err
 		}
-		if !hasComponents {
+		direct, hold := holdComponents(node.NodeID, components, current, direct)
+		if len(direct) == 0 {
+			if hold != nil {
+				// buildComponentsForNode or another replica can have
+				// changed the state since it was loaded.
+				progress, err = loadProgress(ctx, node.NodeID)
+				if err != nil {
+					return err
+				}
+				if err := recordHold(ctx, node.NodeID, targetRelease, progress, hold); err != nil {
+					return err
+				}
+				continue
+			}
 			if fenced {
 				if err := restoreNodeRouting(ctx, node.NodeID); err != nil {
 					return err
 				}
 			}
 			continue
+		}
+		if hold != nil {
+			control.LogNodeUpdateHold(node.NodeID, targetRelease, hold)
 		}
 		// An attempt at this target already failed and fenced the node; do not
 		// restart its media stack every reconcile tick.
@@ -383,11 +419,67 @@ func buildComponentsForNode(ctx context.Context, components map[string]releaseCo
 		}
 		direct = append(direct, msg)
 	}
+	if current != nil && helmsmanRollbackWaitsForMist(components, current) && !errors.Is(mistUpdateHold(node.NodeID), control.ErrMistRequestLoginMissing) {
+		direct = slices.DeleteFunc(direct, func(component *ipcpb.DesiredComponent) bool {
+			return component.GetComponent() == "helmsman"
+		})
+		return direct, len(direct) > 0, nil
+	}
 	direct, err := helmsmanFirst(ctx, node.NodeID, direct, current)
 	if err != nil {
 		return nil, false, err
 	}
 	return direct, len(direct) > 0, nil
+}
+
+// errHelmsmanRollbackHeld is the hold cause when only an older Helmsman is
+// left to send and the node does not report the release's MistServer.
+var errHelmsmanRollbackHeld = errors.New("rollback of Helmsman held: the node does not run this release's MistServer, and the older Helmsman may not be able to control the one it runs")
+
+// helmsmanRollbackWaitsForMist reports whether the release moves Helmsman to an
+// older version while the node does not report the release's MistServer. A
+// Helmsman that logs in with every request controls either MistServer, so it
+// applies the release's MistServer before it is replaced. This rule orders
+// versions; whether a connection may receive MistServer never depends on them.
+func helmsmanRollbackWaitsForMist(components map[string]releaseComponent, current map[string]string) bool {
+	mist := components["mist"].Version
+	return olderReleaseVersion(components["helmsman"].Version, current["helmsman"]) && (mist == "" || current["mist"] != mist)
+}
+
+var releaseVersionPattern = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z]+)\.?(\d*))?$`)
+
+// olderReleaseVersion reports whether a precedes b. It orders release tags such
+// as v1.2.3 and v1.2.3-rc10 and returns false when either is anything else.
+func olderReleaseVersion(a, b string) bool {
+	left := releaseVersionPattern.FindStringSubmatch(strings.TrimSpace(a))
+	right := releaseVersionPattern.FindStringSubmatch(strings.TrimSpace(b))
+	if left == nil || right == nil {
+		return false
+	}
+	for _, group := range []int{1, 2, 3} {
+		if order := compareDigits(left[group], right[group]); order != 0 {
+			return order < 0
+		}
+	}
+	if left[4] != right[4] {
+		return right[4] == "" || (left[4] != "" && left[4] < right[4])
+	}
+	return compareDigits(left[5], right[5]) < 0
+}
+
+func compareDigits(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+}
+
+// holdComponents drops the components the node may not receive now. The hold
+// says why MistServer was dropped, or why a Helmsman rollback is all that is left.
+func holdComponents(nodeID string, components map[string]releaseComponent, current map[string]string, direct []*ipcpb.DesiredComponent) ([]*ipcpb.DesiredComponent, error) {
+	direct, hold := withoutHeldMist(nodeID, direct)
+	if hold != nil || len(direct) > 0 || !helmsmanRollbackWaitsForMist(components, current) {
+		return direct, hold
+	}
+	return direct, cmp.Or(mistUpdateHold(nodeID), errHelmsmanRollbackHeld)
 }
 
 // helmsmanFirst sends only the Helmsman component while the node's Helmsman

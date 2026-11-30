@@ -73,13 +73,27 @@ func (s *Server) AdmitPublisher(ctx context.Context, req *ipcpb.AdmitPublisherRe
 		return nil, err
 	}
 	defer release()
+	// Shared ownership is cell state. A missing ownership key is not a takeover,
+	// and an unreadable store would also fail the source CAS below.
+	switch readConnAuthority(ctx, req.GetNodeId(), c, publisherAuthorityReadTimeout) {
+	case connAuthorityLost:
+		endDisownedConn(req.GetNodeId(), c)
+		return nil, status.Error(codes.Unauthenticated, "publisher node session expired")
+	case connAuthorityUnreadable:
+		if ctx.Err() != nil {
+			return nil, status.FromContextError(ctx.Err()).Err()
+		}
+		return nil, status.Error(codes.Unavailable, "publisher connection ownership unavailable")
+	case connAuthorityUnclaimed, connAuthorityConfirmed:
+	}
 
 	trigger.NodeId = c.session().NodeID()
 	trigger.ClusterId = stringPtrIfNotEmpty(c.clusterID)
 	trigger.ControlCellId = stringPtrIfNotEmpty(localControlCellID)
 	trigger.TenantId, trigger.UserId, trigger.StreamId, trigger.OriginClusterId = nil, nil, nil, nil
 	text, abort, err := processor.ProcessPublisher(publisherRuntimeContext(ctx, c.protocolVersion), trigger)
-	if !publisherConnectionCurrent(req.GetNodeId(), c) {
+	if readConnAuthority(ctx, req.GetNodeId(), c, publisherAuthorityReadTimeout) == connAuthorityLost {
+		endDisownedConn(req.GetNodeId(), c)
 		return nil, status.Error(codes.Unavailable, "publisher connection replaced")
 	}
 	if ctx.Err() != nil {

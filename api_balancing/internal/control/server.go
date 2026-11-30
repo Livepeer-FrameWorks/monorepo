@@ -211,8 +211,14 @@ type conn struct {
 	// orders whole-node artifact reports across reconnects (a later connection ranks strictly
 	// higher) and is used to write a terminal watermark tombstone when the connection is evicted.
 	fence int64
-	// release is closed once when the node's cluster control moves to another Foghorn cell; the Connect
-	// loop then ends the stream so Helmsman redials the new control cell.
+	// identityDigest names the node key this connection proved at registration.
+	identityDigest string
+	// mistRequestLogin is what this connection reported in Register.mist_request_login.
+	// It is never stored anywhere that outlives the connection.
+	mistRequestLogin bool
+	// release is closed once when this connection is retired, this instance shuts down, or the node's
+	// cluster control moves to another Foghorn cell; the Connect loop then ends the stream so
+	// Helmsman redials.
 	release     chan struct{}
 	releaseOnce sync.Once
 	// superseded is set the moment this connection is removed or replaced in the registry, UNDER sendGate.
@@ -374,9 +380,11 @@ type removedConn struct {
 // the store (it was in flight — it completes on the connection it validated) or acquires the gate
 // afterward, observes the flag, and aborts. Deliberately does NOT acquire sendGate itself: a Send
 // stalled on gRPC flow control holds the gate indefinitely, and retirement (and the registration
-// replacing the connection) must never block behind a dead peer's stalled write.
+// replacing the connection) must never block behind a dead peer's stalled write. Closing release
+// after the store lets the Connect loop end a retired stream that never sends another message.
 func retireConn(c *conn) {
 	c.superseded.Store(true)
+	c.releaseControl()
 }
 
 func removeCurrentControlConn(nodeID, canonicalID string, stream ipcpb.HelmsmanControl_ConnectServer) []removedConn {
@@ -1119,6 +1127,11 @@ func (r *CommandRelay) forward(ctx context.Context, req *foghornrelaypb.ForwardC
 			incRelayForward(commandType, "peer_incompatible")
 			return fmt.Errorf("relay: peer %s cannot accept processing: %w", owner.InstanceID, err)
 		}
+		// The peer holds the connection but cannot confirm it, so its ownership key stays.
+		if req.GetConfigSeed() != nil && status.Code(err) == codes.FailedPrecondition {
+			incRelayForward(commandType, "peer_unconfirmed")
+			return fmt.Errorf("relay: peer %s cannot confirm ownership: %w", owner.InstanceID, err)
+		}
 		if status.Code(err) == codes.Unimplemented {
 			return fmt.Errorf("relay: peer %s does not implement ForwardCommand: %w", owner.InstanceID, err)
 		}
@@ -1736,9 +1749,11 @@ func (s *Server) Connect(stream ipcpb.HelmsmanControl_ConnectServer) error {
 	// entry between a message's receipt and its goroutine execution can never substitute a newer session for work
 	// received on this connection.
 	var connSession NodeSession
-	// release is attached to this connection at registration and closed when the node's cluster control moves
-	// to another Foghorn cell. Receiving runs in a pump so the loop can end the stream on release.
-	release := make(chan struct{})
+	// release belongs to the latest registration on this stream (see conn.release). Receiving runs in a
+	// pump so the loop can end the stream when it closes.
+	var release chan struct{}
+	var registeredConn *conn
+	supersededStream := false
 	releasedToControlCell := false
 	received := receiveControlMessages(stream)
 	// On initial message we expect a Register
@@ -1753,7 +1768,8 @@ receiveLoop:
 			}
 			msg = next.msg
 		case <-release:
-			releasedToControlCell = true
+			supersededStream = registeredConn != nil && registeredConn.superseded.Load()
+			releasedToControlCell = !supersededStream
 			break receiveLoop
 		}
 		if nodeID != "" {
@@ -1892,7 +1908,7 @@ receiveLoop:
 							durableFingerprintMatch == quartermasterpb.NodeFingerprintMatchSource_NODE_FINGERPRINT_MATCH_SOURCE_MACS
 						registry.log.WithFields(logging.Fields{"node_id": canonicalNodeID, "tenant_id": tenantID}).Info("Resolved tenant via fingerprint")
 					} else if err == nil && resp != nil {
-						fingerprintResolutionErr = status.Error(codes.PermissionDenied, "node identity key does not match enrolled fingerprint")
+						fingerprintResolutionErr = status.Error(codes.PermissionDenied, nodeIdentityKeyMismatch)
 						registry.log.WithField("node_id", nodeID).Warn("Fingerprint resolved to a different enrolled node key")
 					} else if err != nil {
 						fingerprintResolutionErr = err
@@ -1912,6 +1928,19 @@ receiveLoop:
 					registry.log.WithError(revokeErr).WithField("node_id", nodeID).Warn("Could not remove authoritatively rejected local node admission")
 				} else {
 					incNodeAdmissionEvent("revoke", "success")
+				}
+				if nodeIdentityRefusalEndsStreams(fingerprintResolutionErr) {
+					endCtx, endCancel := context.WithTimeout(context.Background(), 2*time.Second)
+					endErr := endRefusedIdentity(endCtx, nodeIdentityDigest(x.Register.GetNodeIdentityPublicKeyEd25519()))
+					endCancel()
+					if endErr != nil {
+						registry.log.WithError(endErr).Warn("Could not tell other replicas about a refused node identity")
+					}
+				}
+				if nodeIdentityRefusalIsFinal(fingerprintResolutionErr) {
+					registry.log.WithError(fingerprintResolutionErr).WithField("node_id", nodeID).Warn("Refusing control registration denied by the control plane")
+					cleanup()
+					return status.Error(codes.PermissionDenied, "node registration was refused")
 				}
 			}
 			if shouldAttemptDurableNodeAdmission(fingerprintResolved, fingerprintResolutionErr, resolveNodeFingerprintFn != nil, tok) {
@@ -2040,6 +2069,9 @@ receiveLoop:
 				return status.Error(codes.Unavailable, "control fence allocation failed")
 			}
 			connFence = fence
+			// Each registration owns its release channel: registering again on this stream retires the
+			// earlier conn without ending the stream.
+			release = make(chan struct{})
 			// Keep the connection out of the dispatchable registry until every ownership
 			// claim below succeeds.
 			newConn := &conn{
@@ -2052,13 +2084,22 @@ receiveLoop:
 				relayBaseURL:    strings.TrimRight(x.Register.GetRelayBaseUrl(), "/"),
 				protocolVersion: x.Register.GetControlProtocolVersion(),
 				fence:           fence,
+				identityDigest:  nodeIdentityDigest(x.Register.GetNodeIdentityPublicKeyEd25519()),
 			}
+			newConn.mistRequestLogin = x.Register.GetMistRequestLogin()
 
 			// Identity is now RESOLVED and authenticated. Acquire fenced Redis ownership of the CANONICAL id
 			// (fail CLOSED on err/superseded) — this is the FIRST ownership mutation, so a registration rejected
 			// during resolution above never touched any node's ownership. A strictly-higher fence already owning
 			// the canonical id means a concurrent reconnect landed first → reject.
 			if rs := GetRedisStore(); rs != nil {
+				if identityResolvedByControlPlane {
+					if err := rs.ClearNodeIdentityRefused(context.Background(), newConn.identityDigest); err != nil {
+						registry.log.WithError(err).WithField("node_id", canonicalNodeID).Error("Failed to clear the node's refusal marker; rejecting registration (fail closed)")
+						cleanup()
+						return status.Error(codes.Unavailable, "node refusal state is unavailable")
+					}
+				}
 				acquired, err := rs.AcquireConnOwnerFenced(context.Background(), canonicalNodeID, GetInstanceID(), GetAdvertiseAddr(), connFence, state.ConnProtocol{ProtocolVersion: connProtocolVersion, ClusterID: clusterID})
 				if err != nil {
 					registry.log.WithError(err).WithField("node_id", canonicalNodeID).Error("Failed to acquire canonical conn owner in Redis; rejecting registration (fail closed)")
@@ -2178,6 +2219,7 @@ receiveLoop:
 				retire = prevConn // a stale dispatcher must not send over the replaced connection
 			}
 			registry.conns[canonicalNodeID] = newConn
+			registeredConn = newConn
 			registry.mu.Unlock()
 			releaseConnectionCapacity()
 			// Retire the replaced connection OUTSIDE registry.mu (see retireConn): it is no longer the
@@ -2187,7 +2229,11 @@ receiveLoop:
 			}
 			registry.log.WithField("node_id", canonicalNodeID).Info("Helmsman registered")
 			if len(newConn.admissionToken) > 0 {
-				if err := stream.Send(&ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_PublisherAdmissionSession{PublisherAdmissionSession: &ipcpb.PublisherAdmissionSession{NodeId: canonicalNodeID, Token: newConn.admissionToken}}}); err != nil {
+				if err := sendConnCredential(canonicalNodeID, newConn, &ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_PublisherAdmissionSession{PublisherAdmissionSession: &ipcpb.PublisherAdmissionSession{NodeId: canonicalNodeID, Token: newConn.admissionToken}}}); err != nil {
+					cleanup()
+					if errors.Is(err, errConnAuthorityUnconfirmed) {
+						return status.Error(codes.Unavailable, "control connection ownership is unconfirmed")
+					}
 					return err
 				}
 			}
@@ -2713,6 +2759,9 @@ receiveLoop:
 		}
 		cleanupControlDisconnect(nodeID, canonicalID, stream, registry.log)
 		registry.log.WithField("node_id", nodeID).Info("Helmsman disconnected")
+	}
+	if supersededStream {
+		return status.Error(codes.Aborted, "control connection was superseded")
 	}
 	if releasedToControlCell {
 		registry.log.WithField("node_id", nodeID).Info("Released Helmsman control stream to its cluster's new control cell")
@@ -6748,7 +6797,7 @@ func SendLocalConfigSeed(nodeID string, seed *ipcpb.ConfigSeed) error {
 		Payload: &ipcpb.ControlMessage_ConfigSeed{ConfigSeed: seed},
 		SentAt:  timestamppb.Now(),
 	}
-	return c.stream.Send(msg)
+	return sendConnCredential(nodeID, c, msg)
 }
 
 func SendLocalBalancerCapabilityUpdate(nodeID string, update *ipcpb.BalancerCapabilityUpdate) error {
@@ -6761,7 +6810,7 @@ func SendLocalBalancerCapabilityUpdate(nodeID string, update *ipcpb.BalancerCapa
 	if c == nil {
 		return ErrNotConnected
 	}
-	return c.stream.Send(&ipcpb.ControlMessage{
+	return sendConnCredential(nodeID, c, &ipcpb.ControlMessage{
 		Payload: &ipcpb.ControlMessage_BalancerCapabilityUpdate{BalancerCapabilityUpdate: update},
 		SentAt:  timestamppb.Now(),
 	})
@@ -6824,9 +6873,11 @@ func SendConfigSeedWithFallback(nodeID string, seed *ipcpb.ConfigSeed, fallback 
 	}))
 }
 
+// SendDesiredStateUpdate relays via HA if needed, except for an update that
+// includes MistServer: only the replica that owns the connection may send it.
 func SendDesiredStateUpdate(nodeID string, update *ipcpb.DesiredStateUpdate) error {
 	err := SendLocalDesiredStateUpdate(nodeID, update)
-	if !shouldRelay(nodeID, err) {
+	if updateIncludesMist(update) || !shouldRelay(nodeID, err) {
 		return err
 	}
 	if commandRelay == nil || update == nil {
@@ -6845,13 +6896,20 @@ func SendLocalDesiredStateUpdate(nodeID string, update *ipcpb.DesiredStateUpdate
 	registry.mu.RLock()
 	c := registry.conns[nodeID]
 	registry.mu.RUnlock()
-	if c == nil {
-		return ErrNotConnected
-	}
-	return c.stream.Send(&ipcpb.ControlMessage{
+	msg := &ipcpb.ControlMessage{
 		Payload: &ipcpb.ControlMessage_DesiredStateUpdate{DesiredStateUpdate: update},
 		SentAt:  timestamppb.Now(),
-	})
+	}
+	if c == nil {
+		if updateIncludesMist(update) {
+			return connMistUpdateHold(nodeID, nil)
+		}
+		return ErrNotConnected
+	}
+	if updateIncludesMist(update) {
+		return sendMistUpdate(nodeID, c, msg)
+	}
+	return c.stream.Send(msg)
 }
 
 func SendLocalPushOperationalMode(nodeID string, mode ipcpb.NodeOperationalMode) error {

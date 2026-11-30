@@ -631,6 +631,32 @@ func (r *RedisStateStore) GetConnOwner(ctx context.Context, nodeID string) (Conn
 	return decodeConnOwner(val), nil
 }
 
+func (r *RedisStateStore) keyNodeIdentityRefused(identityDigest string) string {
+	return fmt.Sprintf("{%s}:node_identity_refused:%s", r.clusterID, identityDigest)
+}
+
+// MarkNodeIdentityRefused tells every replica in the cell that the control plane refused the node
+// key with this digest. The marker only has to outlive each replica's ownership check interval.
+func (r *RedisStateStore) MarkNodeIdentityRefused(ctx context.Context, identityDigest string, ttl time.Duration) error {
+	return r.client.Set(ctx, r.keyNodeIdentityRefused(identityDigest), 1, ttl).Err()
+}
+
+func (r *RedisStateStore) ClearNodeIdentityRefused(ctx context.Context, identityDigest string) error {
+	return r.client.Del(ctx, r.keyNodeIdentityRefused(identityDigest)).Err()
+}
+
+// GetConnAuthority reads a node's connection owner and whether its key was refused in one command.
+func (r *RedisStateStore) GetConnAuthority(ctx context.Context, nodeID, identityDigest string) (owner ConnOwner, refused bool, err error) {
+	values, err := r.client.MGet(ctx, r.keyConnOwner(nodeID), r.keyNodeIdentityRefused(identityDigest)).Result()
+	if err != nil {
+		return ConnOwner{}, false, err
+	}
+	if raw, ok := values[0].(string); ok {
+		owner = decodeConnOwner(raw)
+	}
+	return owner, values[1] != nil, nil
+}
+
 // DeleteConnOwnerIfMatch deletes the conn_owner key only if it still holds the value for the given
 // instance AND fence. Matching the fence is what prevents an old connection's disconnect from
 // deleting a NEWER connection's ownership after a same-instance reconnect (higher fence).

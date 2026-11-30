@@ -2,16 +2,20 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sync"
 	"testing"
 
 	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornrelaypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_relay"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 
+	"github.com/alicebob/miniredis/v2"
+	goredis "github.com/redis/go-redis/v9"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -154,6 +158,28 @@ func sortedKeys(m map[string]struct{}) []string {
 	keys := slices.Collect(maps.Keys(m))
 	slices.Sort(keys)
 	return keys
+}
+
+type unusedRelayPool struct{}
+
+func (unusedRelayPool) GetOrCreate(string, string) (control.CommandRelayClient, error) {
+	return nil, errors.New("unused")
+}
+
+func TestForwardCommand_UnconfirmedSeedPreservesStatus(t *testing.T) {
+	stream := setupLocalRegistry(t, "edge")
+	redis := miniredis.RunT(t)
+	store := state.NewRedisStateStore(goredis.NewClient(&goredis.Options{Addr: redis.Addr()}), "cell")
+	control.InitRelay(store, "inst-self", "10.0.0.1:9090", unusedRelayPool{}, logging.NewLogger())
+	t.Cleanup(func() { control.InitRelay(nil, "", "", nil, logging.NewLogger()) })
+	redis.SetError("unavailable")
+	response, err := NewRelayServer(logging.NewLogger()).ForwardCommand(t.Context(), &foghornrelaypb.ForwardCommandRequest{
+		TargetNodeId: "edge",
+		Command:      &foghornrelaypb.ForwardCommandRequest_ConfigSeed{ConfigSeed: &ipcpb.ConfigSeed{NodeId: "edge"}},
+	})
+	if status.Code(err) != codes.FailedPrecondition || response != nil || len(stream.sent) != 0 {
+		t.Fatalf("unconfirmed relay: response=%v error=%v sent=%d", response, err, len(stream.sent))
+	}
 }
 
 func TestForwardCommand_ProcessingRefusalPreservesStatus(t *testing.T) {

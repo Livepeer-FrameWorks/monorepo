@@ -103,7 +103,8 @@ func (s *RelayServer) ForwardCommand(ctx context.Context, req *foghornrelaypb.Fo
 
 	if err != nil {
 		// The dispatcher must distinguish a connected legacy sidecar from a lost owner.
-		if req.GetProcessingJob() != nil && status.Code(err) == codes.FailedPrecondition {
+		// A seed refused for unconfirmed ownership must not look like a lost owner either.
+		if (req.GetProcessingJob() != nil || req.GetConfigSeed() != nil) && status.Code(err) == codes.FailedPrecondition {
 			return nil, err
 		}
 		log.WithError(err).Warn("Relay local dispatch failed")
