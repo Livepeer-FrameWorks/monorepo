@@ -14,6 +14,7 @@ var (
 	repoScriptReference   = regexp.MustCompile(`\bscripts/[A-Za-z0-9_./-]*[A-Za-z0-9_]`)
 	infraCollectionName   = regexp.MustCompile(`\bframeworks\.infra\.([a-z0-9_]+)`)
 	pkgYugabyteInvocation = regexp.MustCompile(`\$\(CONTRACT_GO_TEST\) pkg yugabyte/(\S+) (.*)$`)
+	goBuildTag            = regexp.MustCompile(`(?:^|\s)-tags (\S+)`)
 	pkgTestedPackage      = regexp.MustCompile(`\./([a-z0-9_/]*[a-z0-9_])/?(?:\s|$)`)
 )
 
@@ -180,19 +181,20 @@ func TestYugabyteCIRunsForEverythingTheRoleContractsLoad(t *testing.T) {
 	}
 }
 
-// pkgYugabyteRuns returns each of pkg's Yugabyte runs that CI starts, with the
-// packages it tests and the filters that start it.
-func pkgYugabyteRuns(t *testing.T) map[string]struct {
+// pkgYugabyteRun is one of pkg's Yugabyte runs that CI starts.
+type pkgYugabyteRun struct {
 	packages []string
+	tag      string
 	filters  []string
-} {
+}
+
+// pkgYugabyteRuns returns each of pkg's Yugabyte runs that CI starts, with the
+// packages it tests, its build tag and the filters that start it.
+func pkgYugabyteRuns(t *testing.T) map[string]pkgYugabyteRun {
 	t.Helper()
 	workflow := readCIWorkflow(t)
 	targets, variables, core := yugabyteCoreJobTargets(t)
-	runs := map[string]struct {
-		packages []string
-		filters  []string
-	}{}
+	runs := map[string]pkgYugabyteRun{}
 	add := func(reached map[string]bool, filter string) {
 		for name := range reached {
 			target, _ := resolveMakeTarget(targets, name)
@@ -203,6 +205,11 @@ func pkgYugabyteRuns(t *testing.T) map[string]struct {
 				}
 				run := runs[match[1]]
 				run.filters = append(run.filters, filter)
+				if tag := goBuildTag.FindStringSubmatch(match[2]); tag != nil {
+					run.tag = tag[1]
+				} else {
+					t.Errorf("%s has no build tag", match[1])
+				}
 				run.packages = nil
 				for _, tested := range pkgTestedPackage.FindAllStringSubmatch(match[2], -1) {
 					run.packages = append(run.packages, "pkg/"+tested[1])
@@ -228,8 +235,8 @@ func pkgYugabyteRuns(t *testing.T) map[string]struct {
 	return runs
 }
 
-// pkg's Yugabyte contracts run when the package they test, or pkg's module
-// files, change. A change to core starts every run; a service's filter starts
+// pkg's Yugabyte contracts run when anything they build with changes, test-only
+// imports and pkg's module files included. A change to core starts every run; a service's filter starts
 // the runs its own step reaches.
 func TestYugabyteCIRunsForPkgContracts(t *testing.T) {
 	workflow := readCIWorkflow(t)
@@ -244,7 +251,7 @@ func TestYugabyteCIRunsForPkgContracts(t *testing.T) {
 		for _, filter := range run.filters {
 			patterns = append(patterns, ciFilterPatterns(t, workflow, filter)...)
 		}
-		for _, directory := range run.packages {
+		for _, directory := range repoPackagesBuiltBy(t, run.tag, run.packages) {
 			if !ciFilterMatches(patterns, directory+"/changed.go") {
 				t.Errorf("a change to %s doesn't start its %s contract", directory, name)
 			}
