@@ -87,20 +87,45 @@ type mistNodeRuntime struct {
 }
 
 func newMistNodeRuntime(generation uint64, nodeID, baseURL, username, password string) *mistNodeRuntime {
+	return newMistNodeRuntimeWithConfig(generation, nodeID, mist.ClientConfig{BaseURL: baseURL, Username: username, Password: password})
+}
+
+func newMistNodeRuntimeWithConfig(generation uint64, nodeID string, clientConfig mist.ClientConfig) *mistNodeRuntime {
 	ctx, cancel := context.WithCancel(context.Background())
-	clientConfig := mist.ClientConfig{BaseURL: baseURL, Username: username, Password: password}
 	client := mist.NewClient(monitorLogger, clientConfig)
 	acceleratorClient := mist.NewClient(monitorLogger, clientConfig)
 	return &mistNodeRuntime{
 		generation:        generation,
 		nodeID:            nodeID,
-		baseURL:           baseURL,
+		baseURL:           clientConfig.BaseURL,
 		client:            client,
 		audienceClient:    mist.NewClient(monitorLogger, clientConfig),
 		acceleratorClient: acceleratorClient,
 		ctx:               ctx,
 		cancel:            cancel,
 	}
+}
+
+func (pm *PrometheusMonitor) newNodeRuntime(generation uint64, nodeID, baseURL string) *mistNodeRuntime {
+	return newMistNodeRuntimeWithConfig(generation, nodeID, mist.ClientConfig{
+		BaseURL:  baseURL,
+		Username: pm.mistUsername,
+		Password: pm.mistAPIPassword,
+		Login:    pm.mistLogin,
+	})
+}
+
+// streamWSLogin returns the login for a new stream WebSocket.
+func (pm *PrometheusMonitor) streamWSLogin() (username, password string) {
+	if pm.mistLogin != nil {
+		return pm.mistLogin()
+	}
+	return pm.mistUsername, pm.mistAPIPassword
+}
+
+func currentMistLogin() (username, password string) {
+	config := appconfig.MistClient()
+	return config.Username, config.Password
 }
 
 func (runtime *mistNodeRuntime) launch(task func(context.Context)) bool {
@@ -173,6 +198,9 @@ type PrometheusMonitor struct {
 	// MistServer API authentication
 	mistUsername    string // Username for MistServer API
 	mistAPIPassword string // Password for MistServer API
+	// mistLogin returns the login at that moment, which a reload can change.
+	// Without it, the two fields above are the login.
+	mistLogin func() (username, password string)
 	// Single node info (since each sidecar monitors one node)
 	nodeID        string
 	baseURL       string // Internal MistServer URL (for API calls)
@@ -490,6 +518,7 @@ func InitPrometheusMonitor(logger logging.Logger) {
 	prometheusMonitor = &PrometheusMonitor{
 		mistUsername:            mistUsername,
 		mistAPIPassword:         mistAPIPassword,
+		mistLogin:               currentMistLogin,
 		updateChannel:           make(chan models.NodeUpdate, 10),
 		stopChannel:             make(chan bool, 1),
 		nodeMetricsWake:         make(chan struct{}, 1),
@@ -798,7 +827,7 @@ func (pm *PrometheusMonitor) AddNode(nodeID, baseURL, edgePublicURL string) {
 	pm.nextNodeGeneration++
 	generation := pm.nextNodeGeneration
 	pm.nodeRuntimeMu.Unlock()
-	runtime := newMistNodeRuntime(generation, nodeID, baseURL, pm.mistUsername, pm.mistAPIPassword)
+	runtime := pm.newNodeRuntime(generation, nodeID, baseURL)
 	pm.resetNodeScopedStreamState(preserveReconciliation)
 	pm.streamDiffMu.Lock()
 	pm.reconciliationNodeID = nodeID

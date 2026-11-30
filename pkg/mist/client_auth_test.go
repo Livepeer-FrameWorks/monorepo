@@ -393,3 +393,31 @@ func TestClientKeepsItsLoginPrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestClientUsesTheCurrentLogin(t *testing.T) {
+	m := newAuthMist(t)
+	password := "replaced-password"
+	client := NewClient(logging.NewLogger(), ClientConfig{
+		BaseURL:  m.URL,
+		Username: "startup-user",
+		Password: "startup-password",
+		Login:    func() (string, string) { return authTestUser, password },
+	})
+	if _, err := client.makeAPIRequest(map[string]any{"made_up": 1}); err == nil || m.runs() != 0 {
+		t.Fatalf("with another password: error %v after %d commands, want a refused login", err, m.runs())
+	}
+	if err := client.CheckLogin(t.Context()); !errors.Is(err, ErrMistLogin) {
+		t.Fatalf("CheckLogin with another password = %v, want %v", err, ErrMistLogin)
+	}
+	password = authTestPassword
+	if _, err := client.makeAPIRequest(map[string]any{"made_up": 2}); err != nil || m.runs() != 1 {
+		t.Fatalf("with the new password: error %v after %d commands, want 1", err, m.runs())
+	}
+	if err := client.CheckLogin(t.Context()); err != nil {
+		t.Fatalf("CheckLogin with the new password: %v", err)
+	}
+	password = "replaced-again"
+	if _, err := client.makeAPIRequest(map[string]any{"made_up": 3}); err == nil || m.runs() != 1 {
+		t.Fatalf("with the old password in Mist: error %v after %d commands, want a refused login", err, m.runs())
+	}
+}

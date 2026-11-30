@@ -312,6 +312,10 @@ func MistClient() mist.ClientConfig {
 		BaseURL:  MistServerURL(),
 		Username: rt.MistAPIUsername,
 		Password: rt.MistAPIPassword,
+		Login: func() (username, password string) {
+			current := Runtime()
+			return current.MistAPIUsername, current.MistAPIPassword
+		},
 	}
 }
 

@@ -282,7 +282,8 @@ func (pm *PrometheusMonitor) consumeStreamWS(
 			return fmt.Errorf("set auth read deadline: %w", err)
 		}
 	}
-	if err := authenticateStreamWS(conn, pm.mistUsername, pm.mistAPIPassword); err != nil {
+	username, password := pm.streamWSLogin()
+	if err := authenticateStreamWS(conn, username, password); err != nil {
 		return err
 	}
 	queue.beginConnectionBootstrap()

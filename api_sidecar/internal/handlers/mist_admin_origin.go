@@ -14,6 +14,10 @@ import (
 // commands in other parameters, also for a GET, so they are refused.
 var mistAdminQueryNames = map[string]bool{"v": true, "logs": true, "accs": true, "streams": true}
 
+// mistCommandQueryNames are the query parameters that Mist's API reads: a
+// command, and the function that a script gets its response with.
+var mistCommandQueryNames = map[string]bool{"command": true, "callback": true, "jsonp": true}
+
 // RequireMistAdminOrigin only lets pages of the admin page's own origin send
 // commands through the /_mist proxy. The session cookie alone does not show
 // that: browsers also send it when another site opens a link, and when another
@@ -46,12 +50,26 @@ func mistAdminURLHasNoCommand(u *url.URL) bool {
 	if err != nil {
 		return false
 	}
+	media := isMistAdminMediaPath(u.Path)
 	for name := range query {
-		if !mistAdminQueryNames[name] {
+		if mistCommandQueryNames[name] || (!media && !mistAdminQueryNames[name]) {
 			return false
 		}
 	}
 	return true
+}
+
+// isMistAdminMediaPath reports whether Mist passes a path on to its HTTP output,
+// as the stream details and the player of the admin page need. Those have
+// parameters of their own. Mist treats such a path as an API request while it
+// has no tokens, so the parameters of its API stay refused.
+func isMistAdminMediaPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/_mist/http/")
+	if !ok {
+		return false
+	}
+	token, _, ok := strings.Cut(rest, "/")
+	return ok && token != ""
 }
 
 // fromMistAdminOrigin reports whether a page of the origin that serves the

@@ -41,6 +41,7 @@ type Client struct {
 	BaseURL    string
 	Username   string
 	Password   string
+	login      func() (username, password string)
 	httpClient *http.Client
 	Logger     logging.Logger
 
@@ -98,6 +99,9 @@ type ClientConfig struct {
 	BaseURL  string
 	Username string
 	Password string
+	// Login, if set, returns the login for each request, instead of Username
+	// and Password. A client that outlives a change of the login needs it.
+	Login func() (username, password string)
 }
 
 // singleUseTransport opens a connection for every request. net/http sends a GET
@@ -111,6 +115,7 @@ func NewClient(logger logging.Logger, cfg ClientConfig) *Client {
 		BaseURL:  cfg.BaseURL,
 		Username: cfg.Username,
 		Password: cfg.Password,
+		login:    cfg.Login,
 		httpClient: &http.Client{
 			Timeout:   30 * time.Second,
 			Transport: singleUseTransport,
@@ -120,6 +125,15 @@ func NewClient(logger logging.Logger, cfg ClientConfig) *Client {
 		},
 		Logger: logger,
 	}
+}
+
+// credentials returns the login for one request. A challenge does not depend on
+// it, so a new login can answer the last one.
+func (c *Client) credentials() (username, password string) {
+	if c.login != nil {
+		return c.login()
+	}
+	return c.Username, c.Password
 }
 
 // makeAPIRequest makes an authenticated request to MistServer TCP API
@@ -178,14 +192,15 @@ func (c *Client) CheckLogin(ctx context.Context) error {
 	if c.BaseURL == "" {
 		return errors.New("MISTSERVER_URL not configured")
 	}
+	username, secret := c.credentials()
 	challenge := ""
 	for range maxCommandSends {
 		password := ""
 		if challenge != "" {
-			password = ControllerPasswordHash(c.Password, challenge)
+			password = ControllerPasswordHash(secret, challenge)
 		}
 		result, err := c.callAPIWithHeader(ctx, map[string]interface{}{
-			"authorize": map[string]interface{}{"username": c.Username, "password": password},
+			"authorize": map[string]interface{}{"username": username, "password": password},
 		}, http.Header{"X-Real-Ip": {"127.0.0.1"}})
 		if err != nil {
 			return err
@@ -232,9 +247,10 @@ func (c *Client) withLogin(command map[string]interface{}, challenge string) map
 	for name, value := range command {
 		authorized[name] = value
 	}
+	username, password := c.credentials()
 	authorized["authorize"] = map[string]interface{}{
-		"username": c.Username,
-		"password": ControllerPasswordHash(c.Password, challenge),
+		"username": username,
+		"password": ControllerPasswordHash(password, challenge),
 	}
 	return authorized
 }
@@ -607,9 +623,10 @@ func BuildDVRTarget(storagePath, dvrHash string, config map[string]interface{}) 
 // requestChallengeContext asks Mist for the challenge that logins must answer.
 // It is empty when Mist authorizes this client without a login.
 func (c *Client) requestChallengeContext(ctx context.Context) (string, error) {
+	username, _ := c.credentials()
 	response, err := c.callAPIContext(ctx, map[string]interface{}{
 		"authorize": map[string]interface{}{
-			"username": c.Username,
+			"username": username,
 			"password": "",
 		},
 	})
