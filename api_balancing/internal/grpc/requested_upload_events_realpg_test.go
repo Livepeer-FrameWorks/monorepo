@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,6 +194,30 @@ func TestRequestedUploadEventsCarryTheCaller_RealPG(t *testing.T) { //nolint:fun
 		}
 		if rows := requestedEventRows(t, conn, "upload.created", hash); len(rows) != 1 {
 			t.Fatalf("upload.created rows after the retry = %+v, want one", rows)
+		}
+	})
+
+	// Cloudflare R2 issues 343-character multipart ids.
+	t.Run("a long storage upload id survives create, retry, status and abort", func(t *testing.T) {
+		const longHash = "vodlonguploadid00000000000000001"
+		longUploadID := strings.Repeat("A", 343)
+		for _, attempt := range []string{"create", "retry"} {
+			resp, err := create(longHash, longUploadID)
+			if err != nil {
+				t.Fatalf("%s with a %d-character upload id: %v", attempt, len(longUploadID), err)
+			}
+			if resp.GetUploadId() != longUploadID {
+				t.Fatalf("%s returned a %d-character upload id, want %d", attempt, len(resp.GetUploadId()), len(longUploadID))
+			}
+		}
+		if _, err := srv.GetVodUploadStatus(ctx, &sharedpb.GetVodUploadStatusRequest{TenantId: tenantID, UploadId: longUploadID}); err != nil {
+			t.Fatalf("GetVodUploadStatus: %v", err)
+		}
+		if _, err := srv.AbortVodUpload(ctx, &sharedpb.AbortVodUploadRequest{TenantId: tenantID, UploadId: longUploadID, Actor: caller}); err != nil {
+			t.Fatalf("AbortVodUpload: %v", err)
+		}
+		if s3.abortUpID != longUploadID {
+			t.Fatalf("aborted a %d-character upload id, want %d", len(s3.abortUpID), len(longUploadID))
 		}
 	})
 

@@ -152,14 +152,73 @@ func TestValidateMigrationSetAcceptsPushTargetURITextWidening(t *testing.T) {
 	}
 }
 
-func TestValidateMigrationSetRejectsOtherExpandTypeChanges(t *testing.T) {
-	migration := Migration{
-		Database: "commodore", Version: "v0.3.0", Phase: "expand", Sequence: 1,
-		Path: "migrations/commodore/v0.3.0/expand/001_rewrite.sql", Transactional: true,
-		content: "ALTER TABLE commodore.push_targets ALTER COLUMN status TYPE TEXT;",
+func vodUploadIDWidening(widen, rebuild string, rebuildSequence int) []Migration {
+	const root = "migrations/foghorn/v0.3.17/"
+	return []Migration{
+		{Database: "foghorn", Version: "v0.3.17", Phase: "expand", Sequence: 5, Path: root + "expand/005_widen.sql", Transactional: true, content: widen},
+		{Database: "foghorn", Version: "v0.3.17", Phase: "expand", Sequence: rebuildSequence, Path: root + "expand/rebuild.notx.sql", content: rebuild},
+		{
+			Database: "foghorn", Version: "v0.3.17", Phase: "postdeploy", Sequence: 1, Path: root + "postdeploy/001_check.sql", Transactional: true,
+			content: "SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('foghorn.idx_foghorn_vod_metadata_s3_upload') AND indisvalid AND indisready; " +
+				"SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('foghorn.idx_other') AND indisvalid AND indisready;",
+		},
 	}
-	if err := validatePostgresMigrationSet([]Migration{migration}); err == nil || !strings.Contains(err.Error(), "column type rewrites") {
-		t.Fatalf("unsafe type change error = %v, want expand compatibility rejection", err)
+}
+
+func TestValidateMigrationSetPairsIndexDropWithOnlineRebuild(t *testing.T) {
+	const (
+		drop    = "DROP INDEX IF EXISTS foghorn.idx_foghorn_vod_metadata_s3_upload;"
+		widen   = "ALTER TABLE foghorn.vod_metadata ALTER COLUMN s3_upload_id TYPE TEXT;"
+		rebuild = "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_foghorn_vod_metadata_s3_upload ON foghorn.vod_metadata(s3_upload_id);"
+		other   = "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_other ON foghorn.vod_metadata(title);"
+	)
+	for _, tc := range []struct {
+		name, widen, rebuild string
+		rebuildSequence      int
+		want                 string
+	}{
+		{"drop, widen, rebuild", drop + widen, rebuild, 6, ""},
+		{"widened with its index in place", widen, rebuild, 6, "column type rewrites"},
+		{"dropped after the widening", widen + drop, rebuild, 6, "column type rewrites"},
+		{"rebuilt before the drop", drop + widen, rebuild, 4, "drop operations belong in contract"},
+		{"another index rebuilt", drop + widen, other, 6, "drop operations belong in contract"},
+		{"another index dropped", drop + widen + "DROP INDEX IF EXISTS foghorn.idx_other;", rebuild, 6, "drop operations belong in contract"},
+		{"index of another schema dropped", "DROP INDEX IF EXISTS purser.idx_foghorn_vod_metadata_s3_upload;", rebuild, 6, "drop operations belong in contract"},
+		{"column dropped too", drop + widen + "ALTER TABLE foghorn.vod_metadata DROP COLUMN IF EXISTS title;", rebuild, 6, "drop operations belong in contract"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validatePostgresMigrationSet(vodUploadIDWidening(tc.widen, tc.rebuild, tc.rebuildSequence))
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("paired drop and rebuild rejected: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateMigrationSetRejectsOtherExpandTypeChanges(t *testing.T) {
+	for _, content := range []string{
+		"ALTER TABLE commodore.push_targets ALTER COLUMN status TYPE TEXT;",
+		"ALTER TABLE foghorn.vod_metadata ALTER COLUMN title TYPE TEXT;",
+		"ALTER TABLE foghorn.vod_metadata ALTER COLUMN s3_upload_id TYPE VARCHAR(100);",
+		"ALTER TABLE foghorn.vod_metadata ALTER COLUMN s3_upload_id TYPE TEXT USING left(s3_upload_id, 10);",
+		"ALTER TABLE foghorn.vod_metadata ALTER COLUMN s3_upload_id TYPE TEXT, ALTER COLUMN title TYPE TEXT;",
+	} {
+		t.Run(content, func(t *testing.T) {
+			migration := Migration{
+				Database: "commodore", Version: "v0.3.0", Phase: "expand", Sequence: 1,
+				Path: "migrations/commodore/v0.3.0/expand/001_rewrite.sql", Transactional: true,
+				content: content,
+			}
+			if err := validatePostgresMigrationSet([]Migration{migration}); err == nil || !strings.Contains(err.Error(), "column type rewrites") {
+				t.Fatalf("unsafe type change error = %v, want expand compatibility rejection", err)
+			}
+		})
 	}
 }
 

@@ -92,7 +92,7 @@ var expandUnsafeSQLPatterns = []struct {
 	re      *regexp.Regexp
 	message string
 }{
-	{regexp.MustCompile(`(?is)\bDROP\s+(TABLE|COLUMN|SCHEMA|TYPE|INDEX)\b`), "drop operations belong in contract migrations"},
+	{regexp.MustCompile(`(?is)\bDROP\s+(TABLE|COLUMN|SCHEMA|TYPE|INDEX)\b`), "drop operations belong in contract migrations, except an index that a later .notx.sql expand migration of the same release rebuilds"},
 	{regexp.MustCompile(`(?is)\bALTER\s+TABLE\b.*\bRENAME\b`), "renames are not expand-compatible with old binaries"},
 	{regexp.MustCompile(`(?is)\bALTER\s+TABLE\b.*\bSET\s+NOT\s+NULL\b`), "SET NOT NULL requires a completed data migration and postdeploy/contract gating"},
 	// Match a real data-rewrite UPDATE (UPDATE <table> ... SET), bounded to a single statement
@@ -130,6 +130,10 @@ var (
 	updateTableName                    = regexp.MustCompile(`(?is)\bUPDATE\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s+(?:AS\s+)?[A-Za-z_][A-Za-z0-9_]*)?\s+SET\b`)
 	alterColumnType                    = regexp.MustCompile(`(?is)\bALTER\s+TABLE\b.*\bALTER\s+COLUMN\b.*\bTYPE\b`)
 	compatiblePushTargetURIWidening    = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+commodore\.push_targets\s+ALTER\s+COLUMN\s+target_uri\s+TYPE\s+TEXT\s*;?\s*$`)
+	compatibleVodUploadIDWidening      = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+foghorn\.vod_metadata\s+ALTER\s+COLUMN\s+s3_upload_id\s+TYPE\s+TEXT\s*;?\s*$`)
+	dropVodUploadIDIndex               = regexp.MustCompile(`(?is)^\s*DROP\s+INDEX\s+IF\s+EXISTS\s+foghorn\.idx_foghorn_vod_metadata_s3_upload\s*;?\s*$`)
+	dropQualifiedIndexStatement        = regexp.MustCompile(`(?is)\bDROP\s+INDEX\s+IF\s+EXISTS\s+([a-z_][a-z0-9_]*)\s*\.\s*([a-z_][a-z0-9_]*)\s*;`)
+	createConcurrentIndexOnTable       = regexp.MustCompile(`(?is)\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)\s+ON\s+([a-z_][a-z0-9_]*)\s*\.`)
 )
 
 // discoverMigrations walks the embedded FS under root looking for migrations
@@ -417,7 +421,7 @@ func validatePostgresMigrationSet(migrations []Migration) error {
 					issues = append(issues, MigrationValidationIssue{Path: migration.Path, Message: pattern.message})
 				}
 			}
-			immediateSQL := expandMigrationSafetySQL(content)
+			immediateSQL := withoutRebuiltIndexDrops(migration, expandMigrationSafetySQL(content), migrations)
 			for _, pattern := range expandUnsafeSQLPatterns {
 				if pattern.re.MatchString(immediateSQL) {
 					issues = append(issues, MigrationValidationIssue{
@@ -429,11 +433,17 @@ func validatePostgresMigrationSet(migrations []Migration) error {
 			if hasInlineAddedColumnConstraint(content) && !immutableShippedInlineConstraint(migration) {
 				issues = append(issues, MigrationValidationIssue{Path: migration.Path, Message: "constraints on added columns must be separate named ADD CONSTRAINT statements using NOT VALID and postdeploy validation"})
 			}
+			uploadIDIndexDropped := false
 			for _, stmt := range splitSQLStatements(structuralContent) {
-				if alterColumnType.MatchString(stmt) && !compatiblePushTargetURIWidening.MatchString(stmt) {
+				if dropVodUploadIDIndex.MatchString(stmt) {
+					uploadIDIndexDropped = true
+				}
+				compatibleWidening := compatiblePushTargetURIWidening.MatchString(stmt) ||
+					(uploadIDIndexDropped && compatibleVodUploadIDWidening.MatchString(stmt))
+				if alterColumnType.MatchString(stmt) && !compatibleWidening {
 					issues = append(issues, MigrationValidationIssue{
 						Path:    migration.Path,
-						Message: "column type rewrites are not expand-compatible; only the metadata-only commodore.push_targets.target_uri varchar-to-text widening is permitted",
+						Message: "column type rewrites are not expand-compatible; only the varchar-to-text widenings of commodore.push_targets.target_uri and, after its index is dropped in the same file, foghorn.vod_metadata.s3_upload_id are permitted",
 					})
 				}
 				if addAnonymousConstraint.MatchString(stmt) {
@@ -770,6 +780,29 @@ func migrationCreatesRelationAsQuery(statement []sqlToken) bool {
 // ordinary identifier tokens so quoting cannot hide a write target. This is an
 // authoring-mistake guard, not a sandbox for hostile SQL: encoded strings and
 // constructed EXECUTE expressions and volatile DEFAULT functions require code review.
+// withoutRebuiltIndexDrops removes the index drops that a later .notx.sql expand migration of the same database
+// and release reverses with an online build. YugabyteDB rebuilds an index on a column whose type changes and can
+// miss concurrent writes, so such an index is dropped before the change and built online after it.
+func withoutRebuiltIndexDrops(migration Migration, sql string, migrations []Migration) string {
+	rebuilt := make(map[string]struct{})
+	for _, later := range migrations {
+		if later.Database != migration.Database || later.Version != migration.Version ||
+			later.Phase != "expand" || later.Transactional || later.Sequence <= migration.Sequence {
+			continue
+		}
+		for _, match := range createConcurrentIndexOnTable.FindAllStringSubmatch(stripSQLComments(later.content), -1) {
+			rebuilt[strings.ToLower(match[2]+"."+match[1])] = struct{}{}
+		}
+	}
+	return dropQualifiedIndexStatement.ReplaceAllStringFunc(sql, func(drop string) string {
+		match := dropQualifiedIndexStatement.FindStringSubmatch(drop)
+		if _, ok := rebuilt[strings.ToLower(match[1]+"."+match[2])]; ok {
+			return ""
+		}
+		return drop
+	})
+}
+
 func expandMigrationSafetySQL(content string) string {
 	content = immediateMigrationSQL(content)
 	statements, err := sqlStatements(content)

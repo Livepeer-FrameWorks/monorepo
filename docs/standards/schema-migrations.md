@@ -148,6 +148,16 @@ index. The validator requires the exact index name and validity predicates in
 the same postdeploy statement because an interrupted concurrent
 build can leave an invalid relation that a later `IF NOT EXISTS` silently skips.
 
+### Changing the type of an indexed column
+
+YugabyteDB rebuilds an index on a column whose type changes, including varchar to text.
+Table-level locks are off, so concurrent writes can be missing from the rebuilt index, and
+under write load the `ALTER` can fail with `Restart read required`. Drop the index and
+change the type, in that order, in one expand migration, then rebuild the index in a later
+`.notx.sql` expand migration of the same release. The validator accepts an index drop in
+expand only when such a migration rebuilds the same index. Type changes remain limited to
+the statements it lists. Queries run without the index until the build finishes.
+
 ### Rerun-safe statements
 
 YugabyteDB applies a migration one statement at a time in autocommit and records it only
