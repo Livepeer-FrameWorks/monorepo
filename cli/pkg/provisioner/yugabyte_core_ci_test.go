@@ -11,11 +11,10 @@ import (
 )
 
 var (
-	repoScriptReference   = regexp.MustCompile(`\bscripts/[A-Za-z0-9_./-]*[A-Za-z0-9_]`)
-	infraCollectionName   = regexp.MustCompile(`\bframeworks\.infra\.([a-z0-9_]+)`)
-	pkgYugabyteInvocation = regexp.MustCompile(`\$\(CONTRACT_GO_TEST\) pkg yugabyte/(\S+) (.*)$`)
-	goBuildTag            = regexp.MustCompile(`(?:^|\s)-tags (\S+)`)
-	pkgTestedPackage      = regexp.MustCompile(`\./([a-z0-9_/]*[a-z0-9_])/?(?:\s|$)`)
+	repoScriptReference = regexp.MustCompile(`\bscripts/[A-Za-z0-9_./-]*[A-Za-z0-9_]`)
+	infraCollectionName = regexp.MustCompile(`\bframeworks\.infra\.([a-z0-9_]+)`)
+	anyContractModule   = regexp.MustCompile(`\$\(CONTRACT_GO_TEST\) [a-z_]+ `)
+	goBuildTag          = regexp.MustCompile(`(?:^|\s)-tags (\S+)`)
 )
 
 // yugabyteCoreJobTargets returns every Make target the shared-path Yugabyte jobs
@@ -199,25 +198,33 @@ func pkgYugabyteRuns(t *testing.T) map[string]pkgYugabyteRun {
 		for name := range reached {
 			target, _ := resolveMakeTarget(targets, name)
 			for _, line := range target.recipe {
-				match := pkgYugabyteInvocation.FindStringSubmatch(line.text)
-				if match == nil {
+				if !strings.Contains(line.text, "$(CONTRACT_GO_TEST) pkg ") {
+					if !anyContractModule.MatchString(line.text) && strings.Contains(line.text, "$(CONTRACT_GO_TEST)") {
+						t.Errorf("%s: can't read which module it tests:%s", name, line.text)
+					}
 					continue
 				}
-				run := runs[match[1]]
+				packages, err := contractTestPackages(line.text, "pkg")
+				if err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+				if len(packages) == 0 {
+					continue // It isn't a Yugabyte run.
+				}
+				match := contractCommand.FindStringSubmatch(line.text)[2:]
+				match[0] = strings.TrimPrefix(match[0], "yugabyte/")
+				run := runs[match[0]]
 				run.filters = append(run.filters, filter)
-				if tag := goBuildTag.FindStringSubmatch(match[2]); tag != nil {
+				if tag := goBuildTag.FindStringSubmatch(match[1]); tag != nil {
 					run.tag = tag[1]
 				} else {
-					t.Errorf("%s has no build tag", match[1])
+					t.Errorf("%s has no build tag", match[0])
 				}
 				run.packages = nil
-				for _, tested := range pkgTestedPackage.FindAllStringSubmatch(match[2], -1) {
-					run.packages = append(run.packages, "pkg/"+tested[1])
+				for _, directory := range packages {
+					run.packages = append(run.packages, "pkg/"+directory)
 				}
-				if len(run.packages) == 0 {
-					t.Errorf("%s names no package", match[1])
-				}
-				runs[match[1]] = run
+				runs[match[0]] = run
 			}
 		}
 	}

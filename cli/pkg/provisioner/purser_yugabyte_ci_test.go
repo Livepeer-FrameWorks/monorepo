@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"fmt"
 	"go/build"
 	"path/filepath"
 	"regexp"
@@ -12,15 +13,59 @@ import (
 // ciFilterPatterns returns the paths of one paths-filter entry in ci.yml.
 func ciFilterPatterns(t *testing.T, workflow, name string) []string {
 	t.Helper()
-	block := regexp.MustCompile(`(?m)^            ` + name + `:\n(?:              - [^\n]*\n)*`).FindString(workflow)
-	var patterns []string
-	for _, match := range regexp.MustCompile(`- '([^']+)'`).FindAllStringSubmatch(block, -1) {
-		patterns = append(patterns, match[1])
-	}
-	if len(patterns) == 0 {
-		t.Fatalf("ci.yml has no %s filter", name)
+	patterns, err := parseCIFilter(workflow, name)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return patterns
+}
+
+var (
+	ciFilterEntry   = regexp.MustCompile(`^ {12,}- '([A-Za-z0-9_./*-]+)'$`)
+	makeInvocation  = regexp.MustCompile(`\$[({]MAKE[)}]|(?:^|[\s;&|@(+-])g?make\s`)
+	contractCommand = regexp.MustCompile(`\$\(CONTRACT_GO_TEST\) ([a-z_]+) ([a-z]+/\S+) (.*)$`)
+	shellWord       = regexp.MustCompile(`^\s*((?:'[^']*'|"[^"]*"|[^\s'"])+)`)
+	goTestValueFlag = regexp.MustCompile(`^-(?:p|parallel|run|skip|tags|timeout)$`)
+	goTestFlag      = regexp.MustCompile(`^-(?:v|race|(?:count|p|parallel|run|skip|tags|timeout)=.+)$`)
+	goPackagePath   = regexp.MustCompile(`^\./([A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)/?$`)
+)
+
+// parseCIFilter fails on any entry ciFilterMatches can't match the way
+// paths-filter does, such as an exclusion, rather than leaving it out.
+func parseCIFilter(workflow, name string) ([]string, error) {
+	_, rest, found := strings.Cut(workflow, "\n            "+name+":\n")
+	if !found {
+		if rest, found = strings.CutPrefix(workflow, "            "+name+":\n"); !found {
+			return nil, fmt.Errorf("ci.yml has no %s filter", name)
+		}
+	}
+	if strings.Contains(rest, "\n            "+name+":") {
+		return nil, fmt.Errorf("ci.yml has more than one %s filter", name)
+	}
+	var patterns []string
+	for _, line := range strings.Split(rest, "\n") {
+		content := strings.TrimLeft(line, " ")
+		if strings.TrimSpace(content) == "" || strings.HasPrefix(content, "#") {
+			continue
+		}
+		if indent := len(line) - len(content); indent < 12 || indent == 12 && !strings.HasPrefix(content, "-") {
+			break
+		}
+		entry := ciFilterEntry.FindStringSubmatch(line)
+		if entry == nil {
+			return nil, fmt.Errorf("the %s filter has an entry these tests can't read: %s", name, content)
+		}
+		for _, segment := range strings.Split(entry[1], "/") {
+			if strings.Contains(segment, "**") && segment != "**" {
+				return nil, fmt.Errorf("the %s filter uses ** inside a path segment: %s", name, entry[1])
+			}
+		}
+		patterns = append(patterns, entry[1])
+	}
+	if len(patterns) == 0 {
+		return nil, fmt.Errorf("the %s filter is empty", name)
+	}
+	return patterns, nil
 }
 
 // ciFilterMatches applies the two wildcards these filters use: ** crosses
@@ -86,40 +131,102 @@ func repoPackagesBuiltBy(t *testing.T, buildTag string, roots []string) []string
 }
 
 // yugabyteContractPackages returns the module's packages that a service's
-// contract target tests, through every target it depends on.
-func yugabyteContractPackages(t *testing.T, targets map[string]*makeTarget, module, start string) []string {
-	t.Helper()
+// contract target tests, through every target it depends on. It fails on
+// anything it can't follow, such as a nested make call.
+func yugabyteContractPackages(targets map[string]*makeTarget, module, start string) ([]string, error) {
 	if targets[start] == nil {
-		t.Fatalf("the Makefile has no %s target", start)
+		return nil, fmt.Errorf("the Makefile has no %s target", start)
 	}
-	invocation := regexp.MustCompile(`\$\(CONTRACT_GO_TEST\) ` + module + ` yugabyte/\S+`)
 	packages, seen := map[string]bool{}, map[string]bool{}
-	var visit func(name string)
-	visit = func(name string) {
-		target := targets[name]
-		if target == nil || seen[name] {
-			return
+	var visit func(name string) error
+	visit = func(name string) error {
+		if seen[name] {
+			return nil
 		}
 		seen[name] = true
+		target, ok := resolveMakeTarget(targets, name)
+		if !ok {
+			return fmt.Errorf("%s depends on %q, which isn't a target these tests can read", start, name)
+		}
 		for _, prerequisite := range target.prereqs {
-			visit(prerequisite)
+			if err := visit(prerequisite); err != nil {
+				return err
+			}
 		}
 		for _, line := range target.recipe {
-			if !invocation.MatchString(line.text) {
-				continue
+			if makeInvocation.MatchString(line.text) {
+				return fmt.Errorf("%s calls make, which these tests don't follow:%s", name, line.text)
 			}
-			for _, match := range regexp.MustCompile(`\./(internal/[a-z/]+[a-z])/?(?:\s|$)`).FindAllStringSubmatch(line.text, -1) {
-				packages[module+"/"+match[1]] = true
+			tested, err := contractTestPackages(line.text, module)
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			for _, directory := range tested {
+				packages[module+"/"+directory] = true
 			}
 		}
+		return nil
 	}
-	visit(start)
+	if err := visit(start); err != nil {
+		return nil, err
+	}
 	roots := make([]string, 0, len(packages))
 	for name := range packages {
 		roots = append(roots, name)
 	}
 	sort.Strings(roots)
-	return roots
+	return roots, nil
+}
+
+// contractTestPackages returns the packages a recipe line's Yugabyte contract
+// run tests, or none when the line doesn't run one for the module.
+func contractTestPackages(line, module string) ([]string, error) {
+	runs := strings.Count(line, "$(CONTRACT_GO_TEST)")
+	if runs == 0 {
+		return nil, nil
+	}
+	match := contractCommand.FindStringSubmatch(line)
+	if match == nil || runs > 1 {
+		return nil, fmt.Errorf("can't read the contract run:%s", line)
+	}
+	if match[1] != module || !strings.HasPrefix(match[2], "yugabyte/") {
+		return nil, nil
+	}
+	return goTestPackages(match[3])
+}
+
+// goTestPackages returns the package directories in a go test command's
+// arguments, without the leading ./. Every argument must be a known flag, the
+// value of one, or a package directory: a flag such as -C changes what a
+// directory means.
+func goTestPackages(arguments string) ([]string, error) {
+	var packages []string
+	for rest := arguments; strings.TrimSpace(rest) != ""; {
+		word := shellWord.FindStringSubmatch(rest)
+		if word == nil {
+			return nil, fmt.Errorf("can't read the arguments from %q", rest)
+		}
+		rest = rest[len(word[0]):]
+		switch {
+		case goTestValueFlag.MatchString(word[1]):
+			value := shellWord.FindStringSubmatch(rest)
+			if value == nil {
+				return nil, fmt.Errorf("%s has no value in %q", word[1], arguments)
+			}
+			rest = rest[len(value[0]):]
+		case goTestFlag.MatchString(word[1]):
+		default:
+			directory := goPackagePath.FindStringSubmatch(word[1])
+			if directory == nil {
+				return nil, fmt.Errorf("%q isn't a package directory these tests can read", word[1])
+			}
+			packages = append(packages, directory[1])
+		}
+	}
+	if len(packages) == 0 {
+		return nil, fmt.Errorf("no package in %q", arguments)
+	}
+	return packages, nil
 }
 
 // A service's Yugabyte contracts run when anything they build with changes: in
@@ -192,7 +299,10 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 		t.Run(service.name, func(t *testing.T) {
 			filter := "yugabyte_" + service.name
 			own := ciFilterPatterns(t, workflow, filter)
-			roots := yugabyteContractPackages(t, targets, service.module, "verify-yugabyte-"+service.target+"-contracts")
+			roots, err := yugabyteContractPackages(targets, service.module, "verify-yugabyte-"+service.target+"-contracts")
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(roots) != service.packages {
 				t.Errorf("the contracts test %d packages, want %d: %v", len(roots), service.packages, roots)
 			}
@@ -247,4 +357,90 @@ func ciJobCondition(t *testing.T, workflow, job string) string {
 		t.Fatalf("job %s has no condition", job)
 	}
 	return match[1]
+}
+
+func TestGoTestPackagesReadsEveryPackageArgument(t *testing.T) {
+	for arguments, want := range map[string]string{
+		" -tags schema_verify -run '^TestA$$' -count=1 ./internal/grpc/":   "internal/grpc",
+		` -run "./not/a/package" ./internal/x402 ./internal/media_index/`:  "internal/x402 internal/media_index",
+		" -p 1 -parallel 1 -v -race -count=1 -timeout=60m ./internal/grpc": "internal/grpc",
+		" -run '$(TESTS)' ./cmd/service ./database/":                       "cmd/service database",
+		" -run '^($(TESTS))$$' -timeout 600s ./Internal/v2-api":            "Internal/v2-api",
+	} {
+		if got, err := goTestPackages(arguments); err != nil || strings.Join(got, " ") != want {
+			t.Errorf("%s: got %q, %v, want %q", arguments, got, err, want)
+		}
+	}
+	for _, arguments := range []string{
+		" -count=1 ./...", " ./internal/grpc/...", " ./internal/grpc ./internal/a+b", " ./internal/grpc ../other",
+		" ./internal/grpc .", " ./internal/grpc $(MORE_PACKAGES)", " ./internal/grpc ./$(PACKAGE)", " ./internal/grpc ./internal/a;",
+		" ./internal/grpc './internal/quoted'", " ./internal/grpc $$packages", " ./internal/grpc frameworks/service/internal/x",
+		" -C ../other ./internal/grpc", " -C=../other ./internal/grpc", " ./internal/grpc -args ./x", " ./internal/grpc -run",
+		" -modfile=other.mod ./internal/grpc", " -overlay=x.json ./internal/grpc",
+		" ./internal/grpc \\", " -run '^TestA$$'", " -run 'unclosed ./internal/grpc",
+	} {
+		if got, err := goTestPackages(arguments); err == nil {
+			t.Errorf("%s: read as %q instead of being rejected", arguments, got)
+		}
+	}
+}
+
+func TestYugabyteContractPackagesRejectsWhatItCannotFollow(t *testing.T) {
+	const run = "\t@$(CONTRACT_GO_TEST) api_x yugabyte/x -run '^TestA$$' ./internal/grpc/\n"
+	for makefile, want := range map[string]string{
+		"start: shared\n" + run + "shared:\n\t@echo ready\n": "api_x/internal/grpc",
+		"start: more\nmore:\n" + run:                         "api_x/internal/grpc",
+		"start: more-a\nmore-%:\n" + run:                     "api_x/internal/grpc",
+	} {
+		if got, err := yugabyteContractPackages(parseMakeTargets(makefile), "api_x", "start"); err != nil || strings.Join(got, " ") != want {
+			t.Errorf("%q: got %q, %v, want %q", makefile, got, err, want)
+		}
+	}
+	for _, makefile := range []string{
+		"start:\n" + run + "\t@$(MAKE) more\n",
+		"start:\n" + run + "\t@${MAKE} more\n",
+		"start:\n" + run + "\t@cd x && make more\n",
+		"start: more\n" + run + "more:\n\t@$(MAKE) others\n",
+		"start: $(MORE)\n" + run,
+		"start: missing\n" + run,
+		"start:\n" + run + "\t@$(CONTRACT_GO_TEST) api_x yugabyte/y ./...\n",
+		"start:\n" + run + "\t@$(CONTRACT_GO_TEST) $(MODULE) yugabyte/y ./internal/y\n",
+		"start:\n" + run + "\t@$(CONTRACT_GO_TEST)  api_x yugabyte/y ./internal/y\n",
+		"other:\n" + run,
+	} {
+		if got, err := yugabyteContractPackages(parseMakeTargets(makefile), "api_x", "start"); err == nil {
+			t.Errorf("%q: read as %q instead of being rejected", makefile, got)
+		}
+	}
+}
+
+func TestCIFilterRejectsPatternsItCannotMatch(t *testing.T) {
+	filter := func(entries string) string {
+		return "            yugabyte_x:\n              - 'pkg/**'\n" + entries + "            yugabyte_y:\n              - 'docs/**'\n"
+	}
+	for entries, want := range map[string]string{
+		"":                                   "pkg/**",
+		"              - 'a/*.go'\n":         "pkg/** a/*.go",
+		"              - 'a/**/b_c-d.sql'\n": "pkg/** a/**/b_c-d.sql",
+		"              - '.github/**'\n":     "pkg/** .github/**",
+		"              # a comment\n\n              - 'a/b'\n": "pkg/** a/b",
+	} {
+		if got, err := parseCIFilter(filter(entries), "yugabyte_x"); err != nil || strings.Join(got, " ") != want {
+			t.Errorf("%q: got %q, %v, want %q", entries, got, err, want)
+		}
+	}
+	for _, entry := range []string{
+		"'!pkg/auth/**'", "'pkg/{a,b}/**'", "'pkg/?.go'", "'pkg/[ab].go'", "'pkg/@(a|b)/**'", "'pkg/+(a)/**'", "'pkg/!(a)/**'",
+		"'pkg/a**'", "'pkg/**.go'", "'pkg/***'", `'pkg/\*'`, `"!pkg/auth/**"`, "!pkg/auth/**", "pkg/a", "added: 'pkg/**'", "*shared", "''",
+	} {
+		if got, err := parseCIFilter(filter("              - "+entry+"\n"), "yugabyte_x"); err == nil {
+			t.Errorf("%s: read as %q instead of being rejected", entry, got)
+		}
+		if got, err := parseCIFilter(filter("              # a comment\n              - "+entry+"\n"), "yugabyte_x"); err == nil {
+			t.Errorf("%s after a comment: read as %q instead of being rejected", entry, got)
+		}
+	}
+	if _, err := parseCIFilter(filter(""), "yugabyte_z"); err == nil {
+		t.Error("a missing filter wasn't rejected")
+	}
 }
