@@ -2668,7 +2668,8 @@ func (s *PurserServer) useSavedCardCheckout(ctx context.Context, balance *invoic
 	case payment.Status == "confirmed":
 		return billingRefusal("PAYMENT_RECEIVED", "This payment has already been received. Please don't pay again.")
 	case payment.Status != "pending":
-		return billingRefusal("PAYMENT_ENDED", "This payment has ended. Check the invoice before you pay again.")
+		// A failed row does not show that the provider took no money.
+		return billingRefusal("PAYMENT_ENDED", "This payment can't continue. If you may already have paid, don't pay again. Contact support to check first.")
 	case strings.TrimSpace(payment.PaymentUrl.String) == "":
 		return errPaymentProcessing()
 	}

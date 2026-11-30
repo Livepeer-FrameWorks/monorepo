@@ -280,7 +280,11 @@
     return `${base}/v1/billing/documents/${document.kind}/${document.id}`;
   }
 
-  // A billing refusal says whether paying again is safe. Service failures keep the general text.
+  // Without a definite answer, a payment, checkout or deposit address may have been created.
+  const paymentUnconfirmed =
+    "We couldn't confirm the payment. Don't pay again until you've checked its status.";
+
+  // The text of a definite refusal. A service failure or an error without a code is not one.
   function paymentRefusal(errors: readonly { message: string; extensions?: unknown }[] | null) {
     const error = errors?.[0];
     const code = (error?.extensions as { code?: unknown } | undefined)?.code;
@@ -331,12 +335,12 @@
           toast.success("Payment created");
         }
       } else {
-        toast.error(paymentRefusal(result.errors) ?? payment?.message ?? "Could not start payment");
+        toast.error(paymentRefusal(result.errors) ?? payment?.message ?? paymentUnconfirmed);
       }
       await loadBillingData();
     } catch (err) {
       console.error("Failed to create payment:", err);
-      toast.error("Failed to process payment. Please try again.");
+      toast.error(paymentUnconfirmed);
     } finally {
       if (paymentLoadingInvoiceId === targetInvoiceId) {
         paymentLoadingInvoiceId = null;

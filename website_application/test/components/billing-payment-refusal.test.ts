@@ -102,6 +102,8 @@ afterEach(() => {
 });
 
 const processing = "A payment for this invoice is already being processed. Please don't pay again.";
+const unconfirmed =
+  "We couldn't confirm the payment. Don't pay again until you've checked its status.";
 
 async function pay() {
   render(BillingPage);
@@ -120,8 +122,8 @@ describe("starting an invoice payment", () => {
     [
       "a payment that ended",
       "PAYMENT_ENDED",
-      "This payment has ended. Check the invoice before you pay again.",
-      "This payment has ended. Check the invoice before you pay again.",
+      "This payment can't continue. If you may already have paid, don't pay again. Contact support to check first.",
+      "This payment can't continue. If you may already have paid, don't pay again. Contact support to check first.",
     ],
     [
       "another billing refusal",
@@ -129,9 +131,9 @@ describe("starting an invoice payment", () => {
       "Complete your billing profile.",
       "Complete your billing profile.",
     ],
-    ["an internal error", "INTERNAL_ERROR", "pq: secret detail", "Could not start payment"],
-    ["an unavailable service", "UNAVAILABLE", "dial tcp 10.0.0.1", "Could not start payment"],
-    ["an error without a code", undefined, "secret detail", "Could not start payment"],
+    ["an internal error", "INTERNAL_ERROR", "pq: secret detail", unconfirmed],
+    ["an unavailable service", "UNAVAILABLE", "dial tcp 10.0.0.1", unconfirmed],
+    ["an error without a code", undefined, "secret detail", unconfirmed],
   ])("shows the right text for %s and does not retry", async (_name, code, message, shown) => {
     fixture.pay.mockResolvedValue({
       data: null,
@@ -146,6 +148,19 @@ describe("starting an invoice payment", () => {
       )
     );
     expect(fixture.pay).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a thrown error", () => Promise.reject(new Error("secret detail"))],
+    ["an answer without a payment", () => Promise.resolve({ data: null, errors: null })],
+  ])("does not say that %s made no payment, and does not retry", async (_name, answer) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    fixture.pay.mockImplementation(answer);
+    await pay();
+    await waitFor(() => expect(fixture.toast.error).toHaveBeenCalledExactlyOnceWith(unconfirmed));
+    expect(fixture.toast.success).not.toHaveBeenCalled();
+    expect(fixture.pay).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 
   it("shows a returned validation message", async () => {

@@ -430,11 +430,14 @@ missing required input.
 `createPayment` refuses with these codes when the invoice's current payment has no checkout to
 return. Do not retry them automatically:
 
-| `extensions.code`    | Meaning                                                                                 |
-| -------------------- | --------------------------------------------------------------------------------------- |
-| `PAYMENT_PROCESSING` | A payment is already being processed. Paying again could charge twice.                  |
-| `PAYMENT_RECEIVED`   | The payment has already been received.                                                  |
-| `PAYMENT_ENDED`      | The payment ended while its checkout was opened. Check the invoice before paying again. |
+| `extensions.code`    | Meaning                                                                 |
+| -------------------- | ----------------------------------------------------------------------- |
+| `PAYMENT_PROCESSING` | A payment is already being processed. Paying again could charge twice.  |
+| `PAYMENT_RECEIVED`   | The payment has already been received.                                  |
+| `PAYMENT_ENDED`      | The payment can't continue. This doesn't prove that no money was taken. |
+
+After `PAYMENT_ENDED`, check any possible earlier payment with the payment provider or support before
+paying again. The invoice can still look unpaid after a payment.
 
 `resolveViewerEndpoint` reports the state of a live stream that cannot be played yet:
 

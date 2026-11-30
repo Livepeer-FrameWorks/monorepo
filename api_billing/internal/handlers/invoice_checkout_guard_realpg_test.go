@@ -30,6 +30,7 @@ import (
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/google/uuid"
 	stripelib "github.com/stripe/stripe-go/v85"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -393,6 +394,26 @@ func (g *checkoutGuard) pending(t *testing.T) storedPayment {
 	return found[0]
 }
 
+const (
+	paymentReceivedText = "This payment has already been received. Please don't pay again."
+	paymentEndedText    = "This payment can't continue. If you may already have paid, don't pay again. Contact support to check first."
+)
+
+// requireRefusal checks that a click returned no URL, and the code and text that the customer sees.
+func requireRefusal(t *testing.T, paymentURL string, err error, code, text string) {
+	t.Helper()
+	refusal := status.Convert(err)
+	var reason, shown string
+	for _, detail := range refusal.Details() {
+		if info, ok := detail.(*errdetails.ErrorInfo); ok {
+			reason, shown = info.GetReason(), info.GetMetadata()["public_message"]
+		}
+	}
+	if paymentURL != "" || refusal.Code() != codes.FailedPrecondition || reason != code || shown != text || refusal.Message() != text {
+		t.Errorf("pay = %q, %s %s %q (%q), want %s %q and no URL", paymentURL, refusal.Code(), reason, shown, refusal.Message(), code, text)
+	}
+}
+
 // requireProcessing clicks Pay twice while a payment that has no checkout is pending.
 func (g *checkoutGuard) requireProcessing(t *testing.T) {
 	t.Helper()
@@ -593,22 +614,65 @@ func TestInvoiceCheckoutNeverReplacesAnotherPayment_RealPG(t *testing.T) { //nol
 					secondErr <- err
 				}()
 				<-arrived
+				shared, count := g.pending(t), len(g.payments(t))
 				close(firstRelease)
 				if err := <-firstErr; err == nil {
 					t.Error("the first click reported no error")
 				}
+				if first := <-reachable; first != "" {
+					t.Errorf("the first click returned %q", first)
+				}
 				close(release)
-				if err := <-secondErr; err == nil {
-					t.Error("the second click returned a checkout of a released payment")
+				err := <-secondErr
+				requireRefusal(t, <-reachable, err, "PAYMENT_ENDED", paymentEndedText)
+				payments := g.payments(t)
+				want := storedPayment{ID: shared.ID, Status: "failed"}
+				if len(payments) != count || payments[count-1] != want {
+					t.Errorf("payments = %+v, want %d with %+v last", payments, count, want)
 				}
-				next, err := g.pay("/account/billing")
-				if err != nil || next == "" {
-					t.Fatalf("the next click = %q, %v, want a checkout", next, err)
-				}
-				for range 2 {
-					if other := <-reachable; other != "" && other != next {
-						t.Errorf("the customer can pay at both %q and %q", other, next)
+
+				// A lost answer, a conflict or a reused key does not show that the provider has no checkout for the failed
+				// payment. Purser does not look for one before a later click, so this only logs what that click does.
+				next, nextErr := g.pay("/account/billing")
+				t.Logf("the next click = %q, %v; payments %+v", next, nextErr, g.payments(t))
+			})
+		}
+
+		// A second click opens the checkout while the first waits for the provider. The customer pays it, and its
+		// webhook confirms the payment before the first click is answered.
+		for late, answer := range map[string]providerAnswer{"release": answerLost, "attach": answerCreated} {
+			t.Run(name+"/payment is received before a late "+late, func(t *testing.T) {
+				g := newCheckoutGuard(t, db, name)
+				g.issueUnpaid(t)
+				paid := make(chan []storedPayment, 1)
+				g.provider.onCheckout = func(request int) providerAnswer {
+					if request != 1 {
+						return answerCreated
 					}
+					if paymentURL, err := g.pay("/account/billing"); err != nil || paymentURL == "" {
+						t.Errorf("the second click = %q, %v", paymentURL, err)
+						paid <- nil
+						return answer
+					}
+					g.provider.mu.Lock()
+					var checkout string
+					for _, id := range g.provider.checkouts {
+						checkout = id
+					}
+					g.provider.mu.Unlock()
+					g.provider.succeed(checkout)
+					t.Logf("webhook %s", g.webhook(t, checkout))
+					paid <- g.payments(t)
+					return answer
+				}
+				paymentURL, err := g.pay("/account/billing")
+				requireRefusal(t, paymentURL, err, "PAYMENT_RECEIVED", paymentReceivedText)
+				confirmed := <-paid
+				if len(confirmed) == 0 || confirmed[len(confirmed)-1].Status != "confirmed" || g.invoiceStatus(t) != "paid" {
+					t.Fatalf("the webhook left %+v on a %s invoice, want the payment confirmed", confirmed, g.invoiceStatus(t))
+				}
+				if payments := g.payments(t); !slices.Equal(payments, confirmed) {
+					t.Errorf("payments = %+v, want %+v unchanged", payments, confirmed)
 				}
 			})
 		}
