@@ -1495,6 +1495,7 @@ PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS := TestProviderSettlementIdentityBackfil
 PURSER_EUR_LEDGER_GRPC_REALPG_TESTS := TestPresentmentCurrencyDerivationAndLock_RealPG
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := TestProviderWebhookRetryIsAuditedTenantScopedAndFenced_RealPG|TestCardTopupsCreditTheEURLockedAtCheckoutCreation_RealPG|TestUSDCDepositQuoteLocksEURAndAssetUnitsOnOneReferenceDate_RealPG|TestListBillingDocumentsUnionStatesChargedAndEURAmounts_RealPG|TestInvoiceDocumentStatesLinesCreditAndBothParties_RealPG|TestFinalizedDocumentKeepsThePartiesItWasIssuedTo_RealPG|TestOnSessionInvoicePaymentRecordsTheInvoiceLockedEUR_RealPG
 PURSER_TIER_FEATURES_REALPG_TESTS := TestTierFeatureFlagRemovalConverges_RealPG
+PURSER_RELEASE_PREFLIGHT_REALPG_TESTS := TestReleasePreflightOldSchemaAndWorkerCandidates_RealPG
 # tierDowngradeProviderCases on PostgreSQL; Yugabyte runs them through TestProviderReservation*_RealYugabyte.
 PURSER_TIER_DOWNGRADE_PROVIDER_TESTS := TestTierDowngradeReachesStripeBeforeRenewal_RealPG|TestTierDowngradeReachesMollieBeforeRenewal_RealPG|TestTierDowngradeRepointConvergesOnLatestTier_RealPG|TestTierDowngradeProviderFailureHoldsAndRetries_RealPG|TestUnconfirmedDowngradeIsDiscoveredAndHeld_RealPG|TestTenantClosureWritesOffCollectionCarry_RealPG|TestFencedStripeEventReportsTheLocalTier_RealPG|TestCancelledStageKeepsAReplacedPrice_RealPG|TestCancelledDowngradeRestoresTheOriginalPrice_RealPG|TestCancelledMollieDowngradeRestoresTheOriginalAmount_RealPG|TestTierSyncRefusesANonMonthlyItem_RealPG|TestProviderDisagreementWithoutARestoreAlerts_RealPG
 PURSER_TIER_DOWNGRADE_APPLY_TESTS := TestTierMovedDuringTheProviderCallIsNotConfirmed_RealPG|TestStripeDeletedEventDuringTheStopKeepsTheSchedule_RealPG|TestSuspendedMollieSubscriptionTakesTheNewAmount_RealPG|TestUpgradeWaitsForAnUnfinishedProviderStep_RealPG|TestAppliedFreeDowngradeWritesOffTheCarry_RealPG|TestAppliedPaidDowngradeKeepsTheCarry_RealPG|TestRepeatDowngradeRestoresTheCurrentPrice_RealPG|TestRepeatMollieDowngradeRestoresTheCurrentAmount_RealPG|TestHeldConfirmedDowngradesAreCounted_RealPG|TestHeldConfirmedDowngradesAreListed_RealPG|TestHeldDowngradeRecoveryFinalizesTheHeldInvoice_RealPG|TestHeldDowngradeRecoveryReportsAPricingRefusal_RealPG|TestHeldDowngradeRecoveryKeepsAnUnresolvedManualReviewHold_RealPG|TestHeldDowngradeRecoveryUsesTheDailyJobGates_RealPG
@@ -1548,6 +1549,7 @@ verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-
 	@./scripts/check-go-test-selection.sh api_billing ./internal/database/purserdb '$(PURSER_QUERY_CATALOG_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/bootstrap '$(PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/datamigrations '$(PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/releasepreflight '$(PURSER_RELEASE_PREFLIGHT_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/database/commodoredb '$(COMMODORE_QUERY_CATALOG_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/control '$(FOGHORN_CONTROL_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/grpc '$(FOGHORN_GRPC_REALPG_TESTS)' 'RealPG$$'
@@ -1701,6 +1703,7 @@ verify-schema-migrations-core: verify-foghorn-test-selection test-purser-free-fa
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-tieraccess -tags schema_verify -run 'TestTierAccessEligibilityQuery_RealPG|TestDNSEntitlementUpgradeCatalogAndSuspendedLookup_RealPG' -count=1 -timeout 600s ./internal/tieraccess/
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-bootstrap -tags schema_verify -run 'TestBootstrapPricingRepositories_RealPG|TestBootstrapCustomerBillingRepository_RealPG|TestBootstrapFreshDerivedGrantSetsAnEdgePrimaryBeforeInvalidation_RealPG|TestBootstrapDeclaredGrantIsIdempotent_RealPG|TestBootstrapGrantWithoutAssignedTierPreservesHistory_RealPG|TestBootstrapPendingExpiryIsPerTenantAndLiveDeclarationReplacesFallback_RealPG|TestBootstrapTierCatalogRepository_RealPG|TestTierStripeSyncRepository_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-tier-features -tags schema_verify -run '$(PURSER_TIER_FEATURES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/bootstrap/
+	@$(CONTRACT_GO_TEST) api_billing postgres/purser-release-preflight -tags schema_verify -run '^($(PURSER_RELEASE_PREFLIGHT_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/releasepreflight/
 
 # Granular subsets of the suite above, for iterating on one engine without the full run.
 verify-navigator-db: verify-foghorn-test-selection

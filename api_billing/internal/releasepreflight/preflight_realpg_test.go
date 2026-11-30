@@ -15,7 +15,7 @@ import (
 	_ "github.com/lib/pq"
 )
 
-func TestReleasePreflightOldSchemaAndWorkerCandidates(t *testing.T) {
+func TestReleasePreflightOldSchemaAndWorkerCandidates_RealPG(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("Docker unavailable")
 	}
