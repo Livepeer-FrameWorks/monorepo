@@ -329,9 +329,10 @@ the operator-selected Stripe or Mollie hosted checkout; USDC/ETH payment returns
 an exact address, network, quote, and expiry. Provider confirmation—not the
 browser redirect—is authoritative.
 
-The dashboard shows recent invoice-payment attempts. Failed attempts can be
-retried from their invoice; pending attempts are resumed instead of creating a
-second reservation. GraphQL exposes a tenant-scoped `payment(id:)` lookup and
+The dashboard shows recent invoice-payment attempts. A failed attempt may still
+have gone through, so check it with the payment provider or support before paying
+again; pending attempts are resumed instead of creating a second reservation.
+GraphQL exposes a tenant-scoped `payment(id:)` lookup and
 cursor-paginated `paymentsConnection(page:, invoiceId:, status:, method:)`;
 `billingStatus.recentPayments` remains a compact dashboard summary. Resume an open
 checkout or quote through `createPayment(input: { invoiceId, method, returnUrl })`.
