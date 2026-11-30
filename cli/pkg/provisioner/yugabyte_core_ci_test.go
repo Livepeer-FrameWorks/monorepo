@@ -14,6 +14,7 @@ var (
 	repoScriptReference = regexp.MustCompile(`\bscripts/[A-Za-z0-9_./-]*[A-Za-z0-9_]`)
 	infraCollectionName = regexp.MustCompile(`\bframeworks\.infra\.([a-z0-9_]+)`)
 	anyContractModule   = regexp.MustCompile(`\$\(CONTRACT_GO_TEST\) [a-z_]+ `)
+	otherMakeCall       = regexp.MustCompile(`((?:\$\{MAKE\}|(?:^|[\s;&|@(])(?:g?make))\s+\S+)`)
 	goBuildTag          = regexp.MustCompile(`(?:^|\s)-tags (\S+)`)
 )
 
@@ -195,6 +196,9 @@ func pkgYugabyteRuns(t *testing.T) map[string]pkgYugabyteRun {
 	targets, variables, core := yugabyteCoreJobTargets(t)
 	runs := map[string]pkgYugabyteRun{}
 	add := func(reached map[string]bool, filter string) {
+		for _, unread := range unreadMakeTargets(targets, reached, variables) {
+			t.Errorf("%s reaches a make target these tests don't follow: %s", filter, unread)
+		}
 		for name := range reached {
 			target, _ := resolveMakeTarget(targets, name)
 			for _, line := range target.recipe {
@@ -236,6 +240,9 @@ func pkgYugabyteRuns(t *testing.T) map[string]pkgYugabyteRun {
 	for _, step := range steps {
 		add(reachableMakeTargets(t, targets, "verify-yugabyte-"+step[2]+"-contracts", variables), step[1])
 	}
+	if !core["verify-datamigrate-schema-yugabyte"] {
+		t.Error("the session-lock contract wasn't followed to data-migration-schema")
+	}
 	if len(runs) < 4 {
 		t.Errorf("CI reaches only %d of pkg's Yugabyte runs", len(runs))
 	}
@@ -262,6 +269,118 @@ func TestYugabyteCIRunsForPkgContracts(t *testing.T) {
 			if !ciFilterMatches(patterns, directory+"/changed.go") {
 				t.Errorf("a change to %s doesn't start its %s contract", directory, name)
 			}
+		}
+	}
+}
+
+// unreadMakeTargets returns what reachableMakeTargets leaves out, without
+// saying so, of the targets it reached: prerequisites and nested make calls
+// whose target these tests can't work out. In a pattern rule's recipe, $* is
+// the part of the target's name that % matched. A call that uses it isn't
+// followed from there, so the target it names must be reached another way.
+func unreadMakeTargets(targets map[string]*makeTarget, reached map[string]bool, variables map[string]string) []string {
+	var unread []string
+	for _, name := range sortedKeys(reached) {
+		target, _ := resolveMakeTarget(targets, name)
+		for _, prerequisite := range target.prereqs {
+			if strings.Contains(prerequisite, "$") {
+				unread = append(unread, name+": "+prerequisite)
+			}
+		}
+		for _, line := range target.recipe {
+			text, _ := expandMakeSimpleVariable(variables, line.text)
+			stem := makePatternStem(targets, name)
+			calls := strings.Split(text, "$(MAKE)")
+			for _, arguments := range calls[1:] {
+				called := false
+				for _, written := range strings.Fields(arguments) {
+					field := written
+					if stem != "" {
+						field = strings.ReplaceAll(field, "$*", stem)
+					}
+					switch {
+					case field == "-C" || field == "-f" || field == `\` || strings.ContainsAny(field, "$;|&"):
+						unread = append(unread, name+": "+written)
+						called = true
+					case strings.HasPrefix(field, "-") || strings.Contains(field, "="):
+						continue
+					default:
+						if called = true; !reached[field] {
+							unread = append(unread, name+": "+written)
+						}
+						continue
+					}
+					break
+				}
+				if !called {
+					unread = append(unread, name+": $(MAKE)")
+				}
+			}
+			for _, part := range calls {
+				for _, match := range otherMakeCall.FindAllStringSubmatch(part, -1) {
+					unread = append(unread, name+": "+strings.TrimLeft(match[1], " \t;&|@("))
+				}
+			}
+		}
+	}
+	return unread
+}
+
+// makePatternStem returns what % matched for a target that only one pattern
+// rule makes, and nothing otherwise.
+func makePatternStem(targets map[string]*makeTarget, name string) string {
+	if targets[name] != nil {
+		return ""
+	}
+	var stems []string
+	for pattern := range targets {
+		prefix, suffix, isPattern := strings.Cut(pattern, "%")
+		if isPattern && len(name) > len(prefix)+len(suffix) && strings.HasPrefix(name, prefix) && strings.HasSuffix(name, suffix) {
+			stems = append(stems, strings.TrimSuffix(strings.TrimPrefix(name, prefix), suffix))
+		}
+	}
+	if len(stems) != 1 {
+		return ""
+	}
+	return stems[0]
+}
+
+func TestUnreadMakeTargetsReportsWhatIsNotFollowed(t *testing.T) {
+	variables := map[string]string{"KNOWN": "other", "FIXTURE": "scripts/fixture.sh"}
+	for makefile, want := range map[string]string{
+		"start: other\n\t@$(MAKE) --no-print-directory -k -j1 other\nother:\n\t@echo ok\n": "",
+		"start:\n\t@$(FIXTURE) $(MAKE) -k other X=1\nother:\n\t@echo ok\n":                 "",
+		"start:\n\t@$(MAKE) $(KNOWN)\nother:\n\t@echo ok\n":                                "",
+		"start:\n\t@$(MAKE) other-$*\nother-%:\n\t@echo ok\n":                              "start: other-$*",
+		"run-%:\n\t@$(MAKE) other-$*\nother-b:\n\t@echo ok\n":                              "",
+		"run-%:\n\t@$(MAKE) unreached-$*\nunreached-b:\n\t@echo ok\n":                      "run-b: unreached-$*",
+		"run-%:\n\t@$(MAKE) missing-$*\n":                                                  "run-b: missing-$*",
+		"run-%:\n\t@$(MAKE) other-$*-$(UNKNOWN)\n":                                         "run-b: other-$*-$(UNKNOWN)",
+		"run-%:\n\t@$(MAKE) other-$*\nr%:\n\t@echo\nother-b:\n\t@echo ok\n":                "run-b: other-$*",
+		"start:\n\t@$(MAKE) unreached\nunreached:\n\t@echo ok\n":                           "start: unreached",
+		"start:\n\t@$(MAKE) $(UNKNOWN)\n":                                                  "start: $(UNKNOWN)",
+		"start:\n\t@$(MAKE) run-$$name\n":                                                  "start: run-$$name",
+		"start:\n\t@$(MAKE) other; echo done\nother:\n\t@echo ok\n":                        "start: other;",
+		"start:\n\t@$(MAKE) \\\n\t\tother\nother:\n\t@echo ok\n":                           "start: \\",
+		"start:\n\t@${MAKE} other\nother:\n\t@echo ok\n":                                   "start: ${MAKE} other",
+		"start:\n\t@cd x && make other\nother:\n\t@echo ok\n":                              "start: make other",
+		"start:\n\t@$(MAKE) -C dir other\nother:\n\t@echo ok\n":                            "start: -C",
+		"start:\n\t@$(MAKE)\n":                                                             "start: $(MAKE)",
+		"start: $(UNKNOWN)\n\t@echo ok\n":                                                  "start: $(UNKNOWN)",
+		"start: other\nother:\n\t@$(MAKE) $(UNKNOWN)\n":                                    "other: $(UNKNOWN)",
+	} {
+		targets := parseMakeTargets(makefile)
+		reached := map[string]bool{"other-a": targets["other-%"] != nil, "run-b": targets["run-%"] != nil}
+		for name := range targets {
+			reached[name] = !strings.Contains(name, "%") && !strings.HasPrefix(name, "unreached")
+		}
+		for name, isReached := range reached {
+			if !isReached {
+				delete(reached, name)
+			}
+		}
+		if got := strings.Join(unreadMakeTargets(targets, reached, variables), "\n"); got != want {
+			t.Errorf("%q: reported %q, want %q", makefile, got, want)
 		}
 	}
 }
