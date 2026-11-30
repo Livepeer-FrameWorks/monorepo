@@ -3752,8 +3752,13 @@ func (s *FoghornGRPCServer) GetVodUploadStatus(ctx context.Context, req *sharedp
 		return nil, status.Error(codes.InvalidArgument, "upload_id is required")
 	}
 
-	uploadRow, err := foghorndb.New(s.db).GetVodUploadStatusRow(ctx, foghorndb.GetVodUploadStatusRowParams{
-		S3UploadID: sql.NullString{String: req.UploadId, Valid: true}, TenantID: req.TenantId,
+	var uploadRow foghorndb.GetVodUploadStatusRowRow
+	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		var readErr error
+		uploadRow, readErr = foghorndb.New(s.db).GetVodUploadStatusRow(ctx, foghorndb.GetVodUploadStatusRowParams{
+			S3UploadID: sql.NullString{String: req.UploadId, Valid: true}, TenantID: req.TenantId,
+		})
+		return readErr
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		// Wrong-tenant or missing upload — collapse both into NotFound to avoid existence leak.
@@ -4040,8 +4045,13 @@ func (s *FoghornGRPCServer) CompleteVodUpload(ctx context.Context, req *sharedpb
 	// Look up the upload, accepting the in-flight 'uploading' state, the transient 'completing' claim,
 	// and the already-advanced 'processing' state so a retry converges idempotently instead of
 	// 404-ing or re-running multipart completion. tenant_id validation happens at Commodore level.
-	uploadRow, err := foghorndb.New(s.db).GetCompletableVodUpload(ctx, foghorndb.GetCompletableVodUploadParams{
-		S3UploadID: sql.NullString{String: req.UploadId, Valid: true}, TenantID: req.TenantId,
+	var uploadRow foghorndb.GetCompletableVodUploadRow
+	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		var readErr error
+		uploadRow, readErr = foghorndb.New(s.db).GetCompletableVodUpload(ctx, foghorndb.GetCompletableVodUploadParams{
+			S3UploadID: sql.NullString{String: req.UploadId, Valid: true}, TenantID: req.TenantId,
+		})
+		return readErr
 	})
 
 	if errors.Is(err, sql.ErrNoRows) {
@@ -4450,8 +4460,13 @@ func (s *FoghornGRPCServer) AbortVodUpload(ctx context.Context, req *sharedpb.Ab
 
 	// Get artifact info by upload_id
 	// NOTE: tenant_id validation happens at Commodore level (matches clips pattern)
-	abortRow, err := foghorndb.New(s.db).GetAbortableVodUpload(ctx, foghorndb.GetAbortableVodUploadParams{
-		S3UploadID: sql.NullString{String: req.UploadId, Valid: true}, TenantID: req.TenantId,
+	var abortRow foghorndb.GetAbortableVodUploadRow
+	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		var readErr error
+		abortRow, readErr = foghorndb.New(s.db).GetAbortableVodUpload(ctx, foghorndb.GetAbortableVodUploadParams{
+			S3UploadID: sql.NullString{String: req.UploadId, Valid: true}, TenantID: req.TenantId,
+		})
+		return readErr
 	})
 
 	if errors.Is(err, sql.ErrNoRows) {
