@@ -14,6 +14,7 @@ import (
 	"frameworks/cli/pkg/watchdog"
 
 	goansible_execute "github.com/apenella/go-ansible/v2/pkg/execute"
+	goansible_exec "github.com/apenella/go-ansible/v2/pkg/execute/exec"
 	goansible_result "github.com/apenella/go-ansible/v2/pkg/execute/result"
 	goansible_playbook "github.com/apenella/go-ansible/v2/pkg/playbook"
 )
@@ -72,10 +73,9 @@ type ExecuteOptions struct {
 	// ansible/ tree root so ansible.cfg is picked up automatically.
 	WorkDir string
 
-	// EnvVars is merged into the subprocess environment. Callers MUST NOT
-	// rely on this for secret material — pass SOPS_AGE_KEY_FILE and similar
-	// via the parent process environment (inheritance) so that they flow
-	// through community.sops transparently.
+	// EnvVars is merged into the subprocess environment. Values may be
+	// secret: only the subprocess receives them, never go-ansible, which
+	// would print them in its errors.
 	EnvVars map[string]string
 
 	// Outputer lets callers customize how stdout/stderr is rendered. Nil
@@ -205,15 +205,16 @@ func (e *Executor) Execute(ctx context.Context, opts ExecuteOptions) error {
 	}
 	cmd := goansible_playbook.NewAnsiblePlaybookCmd(cmdOpts...)
 
+	exitCause := &exitCauseCapture{}
 	execOpts := []goansible_execute.ExecuteOptions{
 		goansible_execute.WithCmd(cmd),
-		goansible_execute.WithErrorEnrich(goansible_playbook.NewAnsiblePlaybookErrorEnrich()),
+		goansible_execute.WithErrorEnrich(exitCause),
 	}
 	if opts.WorkDir != "" {
 		execOpts = append(execOpts, goansible_execute.WithCmdRunDir(opts.WorkDir))
 	}
 	if len(opts.EnvVars) > 0 {
-		execOpts = append(execOpts, goansible_execute.WithEnvVars(opts.EnvVars))
+		execOpts = append(execOpts, goansible_execute.WithExecutable(envExec{vars: opts.EnvVars}))
 	}
 	failureTail := newTailWriter(ansibleFailureTailBytes)
 	// Under a watchdog context every output line (task, loop item, recap) counts as progress, so a playbook is
@@ -240,12 +241,49 @@ func (e *Executor) Execute(ctx context.Context, opts ExecuteOptions) error {
 	runner := goansible_execute.NewDefaultExecute(execOpts...)
 
 	if err := runner.Execute(ctx); err != nil {
+		// go-ansible's error for a failed command carries free-form text about
+		// the run and does not unwrap, so a failed or cancelled play reports
+		// its typed cause instead. The remaining failures (the command did not
+		// start, its output could not be read) have no other cause to report.
+		switch {
+		case exitCause.err != nil:
+			err = exitCause.err
+		case ctx.Err() != nil:
+			err = fmt.Errorf("ansible-playbook cancelled: %w", ctx.Err())
+		}
+		err = fmt.Errorf("playbook %s: %w", opts.Playbook, err)
 		if strings.TrimSpace(failureTail.String()) == "" {
 			return err
 		}
 		return fmt.Errorf("%w\n\nAnsible output tail:\n%s", err, strings.TrimSpace(failureTail.String()))
 	}
 	return nil
+}
+
+// envExec starts commands with vars added to the inherited environment.
+type envExec struct {
+	vars map[string]string
+}
+
+func (e envExec) Command(name string, arg ...string) goansible_exec.Cmder {
+	return e.CommandContext(context.Background(), name, arg...)
+}
+
+func (e envExec) CommandContext(ctx context.Context, name string, arg ...string) goansible_exec.Cmder {
+	cmd := exec.CommandContext(ctx, name, arg...)
+	cmd.Env = append(os.Environ(), goansible_execute.EnvVars(e.vars).Environ()...)
+	return cmd
+}
+
+// exitCauseCapture keeps the cause of a failed command: the process exit error
+// wrapped in ansible-playbook's meaning of its exit code.
+type exitCauseCapture struct {
+	err error
+}
+
+func (c *exitCauseCapture) Enrich(err error) error {
+	c.err = goansible_playbook.NewAnsiblePlaybookErrorEnrich().Enrich(err)
+	return c.err
 }
 
 func applyVerbosity(opts *goansible_playbook.AnsiblePlaybookOptions, level int) {

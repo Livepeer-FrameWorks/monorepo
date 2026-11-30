@@ -2,8 +2,11 @@ package ansiblerun
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,6 +14,8 @@ import (
 	"time"
 
 	"frameworks/cli/pkg/watchdog"
+
+	goansible_result "github.com/apenella/go-ansible/v2/pkg/execute/result"
 )
 
 func TestWriteExtraVarsFileUsesPrivateAtFile(t *testing.T) {
@@ -91,6 +96,122 @@ func TestExecutorIncludesOutputTailOnFailure(t *testing.T) {
 		if !strings.Contains(err.Error(), detail) {
 			t.Fatalf("error missing %q: %v", detail, err)
 		}
+	}
+}
+
+// errorChainText renders err and every error it wraps in each format a caller
+// could print.
+func errorChainText(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := fmt.Sprintf("%s\n%v\n%+v\n%#v\n", err, err, err, err)
+	if contextual, ok := err.(interface{ ErrorWithContext() string }); ok {
+		text += contextual.ErrorWithContext()
+	}
+	text += errorChainText(errors.Unwrap(err))
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, wrapped := range joined.Unwrap() {
+			text += errorChainText(wrapped)
+		}
+	}
+	return text
+}
+
+var errOutputer = errors.New("made-up outputer failure")
+
+// failingOutputer fails once the playbook has written all its output.
+type failingOutputer struct{}
+
+func (failingOutputer) Print(_ context.Context, reader io.Reader, _ io.Writer, _ ...goansible_result.OptionsFunc) error {
+	_, _ = io.Copy(io.Discard, reader)
+	return errOutputer
+}
+
+// The playbook receives the caller's environment values, and no failure prints
+// them: not the returned error, not an error it wraps.
+func TestExecutorErrorsOmitEnvironmentValues(t *testing.T) {
+	const name, value = "MADE_UP_ACCESS_KEY", "made-up-env-value-7f3a"
+	dir := t.TempDir()
+	seen := filepath.Join(dir, "seen")
+	script := func(name, body string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatalf("write fake ansible-playbook: %v", err)
+		}
+		return path
+	}
+	record := "printf '%s|%s' \"$" + name + "\" \"$PWD\" > '" + seen + "'\n"
+	failing := script("failing", record+"echo failed-task-detail\nexit 2\n")
+	quiet := script("quiet", record+"exit 4\n")
+	hanging := script("hanging", record+"exec sleep 30\n")
+	succeeding := script("succeeding", record+"echo play-output\n")
+	playbook := filepath.Join(dir, "site-playbook.yml")
+	workDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		desc     string
+		binary   string
+		starts   bool
+		timeout  time.Duration
+		outputer goansible_result.ResultsOutputer
+		exitCode int
+		is       error
+		want     []string
+	}{
+		{desc: "failed play with output", binary: failing, starts: true, exitCode: 2, want: []string{"exit status 2", "one or more host failed", "Ansible output tail:", "failed-task-detail"}},
+		{desc: "failed play with a custom outputer", binary: failing, starts: true, outputer: &RecapOutputer{}, exitCode: 2, want: []string{"exit status 2", "failed-task-detail"}},
+		{desc: "failed play without output", binary: quiet, starts: true, exitCode: 4, want: []string{"exit status 4"}},
+		{desc: "cancelled play", binary: hanging, starts: true, timeout: 2 * time.Second, is: context.DeadlineExceeded, want: []string{"deadline exceeded"}},
+		{desc: "output that cannot be processed", binary: succeeding, outputer: failingOutputer{}, want: []string{errOutputer.Error()}},
+		{desc: "missing binary", binary: filepath.Join(dir, "absent"), want: []string{"no such file"}},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			_ = os.Remove(seen)
+			ctx := WithOutputWriter(t.Context(), io.Discard)
+			if tc.timeout > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tc.timeout)
+				defer cancel()
+			}
+			err := (&Executor{Binary: tc.binary}).Execute(ctx, ExecuteOptions{
+				Playbook:  playbook,
+				Inventory: filepath.Join(dir, "inventory.yml"),
+				WorkDir:   workDir,
+				EnvVars:   map[string]string{name: value},
+				Outputer:  tc.outputer,
+			})
+			if err == nil {
+				t.Fatal("expected command failure")
+			}
+			if tc.starts {
+				got, readErr := os.ReadFile(seen)
+				if readErr != nil || string(got) != value+"|"+workDir {
+					t.Fatalf("playbook saw %q (%v), want the caller's environment value and working directory", got, readErr)
+				}
+			}
+			if text := errorChainText(err); strings.Contains(text, value) {
+				t.Errorf("error chain contains the environment value:\n%s", text)
+			}
+			for _, want := range append(tc.want, playbook) {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error missing %q: %v", want, err)
+				}
+			}
+			if tc.exitCode != 0 {
+				var exitErr *exec.ExitError
+				if !errors.As(err, &exitErr) || exitErr.ExitCode() != tc.exitCode {
+					t.Errorf("errors.As found exit error %v, want exit code %d", exitErr, tc.exitCode)
+				}
+			}
+			if tc.is != nil && !errors.Is(err, tc.is) {
+				t.Errorf("errors.Is(err, %v) = false: %v", tc.is, err)
+			}
+		})
 	}
 }
 
