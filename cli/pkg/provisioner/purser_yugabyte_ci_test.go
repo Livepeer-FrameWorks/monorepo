@@ -183,6 +183,11 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 			"api_consultant/internal/database/queries/knowledge.sql",
 			"pkg/database/sql/schema/skipper.sql",
 		}},
+		{"commodore", "commodore", "api_control", 3, []string{
+			"api_control/internal/database/queries/media_authority.sql",
+			"api_control/cmd/commodore/main.go",
+			"pkg/proto/commodore.proto", "pkg/database/sql/schema/commodore.sql",
+		}},
 	} {
 		t.Run(service.name, func(t *testing.T) {
 			filter := "yugabyte_" + service.name
