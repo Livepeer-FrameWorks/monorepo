@@ -32,6 +32,16 @@ func keepRunningHelmsmanVersion() {
 	replacedHelmsmanVersion.CompareAndSwap(nil, &recorded)
 }
 
+// mistWaitsForHelmsman is the result of a Mist update while an installed
+// Helmsman update does not run yet. The next Helmsman runs beside the new Mist,
+// and this process cannot tell whether that one can log in to it.
+var mistWaitsForHelmsman = Result{
+	Detail:     "MistServer not updated: an installed Helmsman update first needs its restart",
+	NotStarted: true,
+}
+
+func helmsmanRestartPending() bool { return replacedHelmsmanVersion.Load() != nil }
+
 // SetHelmsmanExecutableForTest makes Helmsman updates replace path instead of
 // the running program. The returned function undoes it, and forgets the updates
 // that were installed.

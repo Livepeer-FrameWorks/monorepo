@@ -135,6 +135,62 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		return err
 	}
 	budget := rolloutBudget(ctx, clusterNodes, targetRelease, plan)
+	// startUpdate sends what a node without an update in progress still needs,
+	// if the budget allows it.
+	startUpdate := func(node *state.NodeState, progress updateProgress) error {
+		fenced := control.NodeFencedByUpdateOrchestrator(node.NodeID)
+		if budget <= 0 && !fenced {
+			return nil
+		}
+		current, err := currentNodeComponents(ctx, node.NodeID)
+		if err != nil {
+			return err
+		}
+		direct, _, err := buildComponentsForNode(ctx, components, current, node, targetRelease)
+		if err != nil {
+			return err
+		}
+		direct, hold := holdComponents(node.NodeID, components, current, direct)
+		if len(direct) == 0 {
+			if hold != nil {
+				// buildComponentsForNode or another replica can have
+				// changed the state since it was loaded.
+				progress, err = loadProgress(ctx, node.NodeID)
+				if err != nil {
+					return err
+				}
+				return recordHold(ctx, node.NodeID, targetRelease, progress, hold)
+			}
+			if fenced {
+				return restoreNodeRouting(ctx, node.NodeID)
+			}
+			return nil
+		}
+		if hold != nil {
+			control.LogNodeUpdateHold(node.NodeID, targetRelease, hold)
+		}
+		// An attempt at this target already failed and fenced the node; do not
+		// restart its media stack every reconcile tick.
+		if fenced && progress.Phase == "failed" && progress.TargetRelease == targetRelease {
+			return nil
+		}
+		// A failed update on the cluster's last routable node is not fenced
+		// (that would take the cluster offline), so the fence above does not
+		// stop retries. Retrying a Mist swap there would interrupt every
+		// stream of the cluster each pass.
+		if progress.Phase == "failed" && progress.TargetRelease == targetRelease && desiredComponentsInclude(direct, "mist") && control.NodeIsClusterLastRoutable(node.NodeID) {
+			return nil
+		}
+		if budget <= 0 {
+			return nil
+		}
+		if err := applyReleaseUpdate(ctx, node.NodeID, target.GetClusterId(), targetRelease, direct, plan); err != nil {
+			return err
+		}
+		budget--
+		return nil
+	}
+	var retries []updateRetry
 	for _, node := range nodes {
 		progress, err := loadProgress(ctx, node.NodeID)
 		if err != nil {
@@ -247,63 +303,33 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 			}
 			continue
 		}
-		fenced := control.NodeFencedByUpdateOrchestrator(node.NodeID)
-		if budget <= 0 && !fenced {
+		// This state is left by an attempt that changed nothing, and it is
+		// retried on every pass. The other nodes go first, or a node that never
+		// starts its update would use the whole budget each time.
+		if progress.Phase == "idle" && progress.TargetRelease == "" {
+			retries = append(retries, updateRetry{node: node, progress: progress})
 			continue
 		}
-		current, err := currentNodeComponents(ctx, node.NodeID)
-		if err != nil {
+		if err := startUpdate(node, progress); err != nil {
 			return err
 		}
-		direct, _, err := buildComponentsForNode(ctx, components, current, node, targetRelease)
-		if err != nil {
+	}
+	// The one that has waited longest goes first, so these nodes take turns.
+	slices.SortStableFunc(retries, func(a, b updateRetry) int {
+		return a.progress.UpdatedAt.Compare(b.progress.UpdatedAt)
+	})
+	for _, retry := range retries {
+		if err := startUpdate(retry.node, retry.progress); err != nil {
 			return err
 		}
-		direct, hold := holdComponents(node.NodeID, components, current, direct)
-		if len(direct) == 0 {
-			if hold != nil {
-				// buildComponentsForNode or another replica can have
-				// changed the state since it was loaded.
-				progress, err = loadProgress(ctx, node.NodeID)
-				if err != nil {
-					return err
-				}
-				if err := recordHold(ctx, node.NodeID, targetRelease, progress, hold); err != nil {
-					return err
-				}
-				continue
-			}
-			if fenced {
-				if err := restoreNodeRouting(ctx, node.NodeID); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-		if hold != nil {
-			control.LogNodeUpdateHold(node.NodeID, targetRelease, hold)
-		}
-		// An attempt at this target already failed and fenced the node; do not
-		// restart its media stack every reconcile tick.
-		if fenced && progress.Phase == "failed" && progress.TargetRelease == targetRelease {
-			continue
-		}
-		// A failed update on the cluster's last routable node is not fenced
-		// (that would take the cluster offline), so the fence above does not
-		// stop retries. Retrying a Mist swap there would interrupt every
-		// stream of the cluster each pass.
-		if progress.Phase == "failed" && progress.TargetRelease == targetRelease && desiredComponentsInclude(direct, "mist") && control.NodeIsClusterLastRoutable(node.NodeID) {
-			continue
-		}
-		if budget <= 0 {
-			continue
-		}
-		if err := applyReleaseUpdate(ctx, node.NodeID, target.GetClusterId(), targetRelease, direct, plan); err != nil {
-			return err
-		}
-		budget--
 	}
 	return nil
+}
+
+// updateRetry is a node whose last attempt changed nothing.
+type updateRetry struct {
+	node     *state.NodeState
+	progress updateProgress
 }
 
 func applyReleaseUpdate(ctx context.Context, nodeID, clusterID, targetRelease string, components []*ipcpb.DesiredComponent, plan rolloutPlan) error {

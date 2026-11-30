@@ -2,6 +2,8 @@ package updater
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -79,8 +81,8 @@ func TestApplyMistStopsWhenMistRefusesTheLogin(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mistURL, requests := serveLoginMist(t, "another-password", trustLocal)
 			result, downloads, signals := applyMistWithLogin(t, mistURL)
-			if result.Success || !strings.Contains(result.Detail, mist.ErrMistLogin.Error()) {
-				t.Errorf("result = %+v, want the refused login as the reason", result)
+			if result.Success || result.NotStarted || !strings.Contains(result.Detail, mist.ErrMistLogin.Error()) {
+				t.Errorf("result = %+v, want a failure with the refused login as the reason", result)
 			}
 			for _, private := range []string{"helmsman-password", loginTestChallenge, mist.ControllerPasswordHash("helmsman-password", loginTestChallenge)} {
 				if strings.Contains(result.Detail, private) {
@@ -123,7 +125,53 @@ func TestApplyMistStopsWhenMistDoesNotAnswer(t *testing.T) {
 	if result.Success || result.Detail == "" || strings.Contains(result.Detail, mist.ErrMistLogin.Error()) {
 		t.Errorf("result = %+v, want Mist's missing answer as the reason", result)
 	}
+	if !result.NotStarted {
+		t.Error("the result does not say that the update can be sent again")
+	}
 	if downloads != 0 || signals != 0 {
 		t.Errorf("downloads = %d, signals and restarts = %d, want none", downloads, signals)
 	}
+}
+
+// While an installed Helmsman update does not run yet, the next Helmsman may not
+// be able to log in to the new Mist.
+func TestApplyMistWaitsForAnInstalledHelmsmanToRun(t *testing.T) {
+	mistURL, _ := serveLoginMist(t, "helmsman-password", false)
+	defer replacedHelmsmanVersion.Store(nil)
+
+	t.Run("before the download", func(t *testing.T) {
+		keepRunningHelmsmanVersion()
+		result, downloads, signals := applyMistWithLogin(t, mistURL)
+		if result.Success || !result.NotStarted || !strings.Contains(result.Detail, "restart") {
+			t.Errorf("result = %+v, want an update that waits for the restart", result)
+		}
+		if downloads != 0 || signals != 0 {
+			t.Errorf("downloads = %d, signals and restarts = %d, want none", downloads, signals)
+		}
+	})
+	t.Run("installed during the download", func(t *testing.T) {
+		replacedHelmsmanVersion.Store(nil)
+		appconfigtest.Setenv(t, "MISTSERVER_URL", mistURL)
+		appconfigtest.Setenv(t, "MIST_API_USERNAME", "frameworks")
+		appconfigtest.Setenv(t, "MIST_API_PASSWORD", "helmsman-password")
+		appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
+		var signals atomic.Int32
+		defer SetServiceControllerForTest(signalCountingController{calls: &signals})()
+		const content = "not a Mist archive"
+		artifact := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			keepRunningHelmsmanVersion()
+			_, _ = w.Write([]byte(content))
+		}))
+		defer artifact.Close()
+		digest := sha256.Sum256([]byte(content))
+		result := Apply(t.Context(), &ipcpb.DesiredComponent{
+			Component: "mist", Version: "v9.9.9", ArtifactUrl: artifact.URL, Checksum: "sha256:" + hex.EncodeToString(digest[:]),
+		})
+		if result.Success || !result.NotStarted || !strings.Contains(result.Detail, "restart") {
+			t.Errorf("result = %+v, want an update that waits for the restart", result)
+		}
+		if got := signals.Load(); got != 0 {
+			t.Errorf("signals and restarts = %d, want none", got)
+		}
+	})
 }

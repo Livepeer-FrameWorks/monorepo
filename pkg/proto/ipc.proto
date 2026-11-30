@@ -630,6 +630,10 @@ message ComponentApplyResult {
   string version = 2;
   bool success = 3;
   string detail = 4;
+  // True only when success is false: the sidecar did not install or restart
+  // anything for this component, and the same update may be sent again. An
+  // absent field means false.
+  bool not_started = 5;
 }
 
 message UpdateApplyResult {

@@ -5283,11 +5283,15 @@ func (x *DesiredStateUpdate) GetCordonTokenExpiresAt() *timestamppb.Timestamp {
 }
 
 type ComponentApplyResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Component     string                 `protobuf:"bytes,1,opt,name=component,proto3" json:"component,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	Success       bool                   `protobuf:"varint,3,opt,name=success,proto3" json:"success,omitempty"`
-	Detail        string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Component string                 `protobuf:"bytes,1,opt,name=component,proto3" json:"component,omitempty"`
+	Version   string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Success   bool                   `protobuf:"varint,3,opt,name=success,proto3" json:"success,omitempty"`
+	Detail    string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	// True only when success is false: the sidecar did not install or restart
+	// anything for this component, and the same update may be sent again. An
+	// absent field means false.
+	NotStarted    bool `protobuf:"varint,5,opt,name=not_started,json=notStarted,proto3" json:"not_started,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5348,6 +5352,13 @@ func (x *ComponentApplyResult) GetDetail() string {
 		return x.Detail
 	}
 	return ""
+}
+
+func (x *ComponentApplyResult) GetNotStarted() bool {
+	if x != nil {
+		return x.NotStarted
+	}
+	return false
 }
 
 type UpdateApplyResult struct {
@@ -24419,12 +24430,14 @@ const file_ipc_proto_rawDesc = "" +
 	"components\x18\x04 \x03(\v2!.helmsmancontrol.DesiredComponentR\n" +
 	"components\x12!\n" +
 	"\fcordon_token\x18\x05 \x01(\tR\vcordonToken\x12Q\n" +
-	"\x17cordon_token_expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x14cordonTokenExpiresAt\"\x80\x01\n" +
+	"\x17cordon_token_expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x14cordonTokenExpiresAt\"\xa1\x01\n" +
 	"\x14ComponentApplyResult\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x18\n" +
 	"\asuccess\x18\x03 \x01(\bR\asuccess\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detail\"\x9a\x01\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x1f\n" +
+	"\vnot_started\x18\x05 \x01(\bR\n" +
+	"notStarted\"\x9a\x01\n" +
 	"\x11UpdateApplyResult\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12%\n" +
 	"\x0etarget_release\x18\x02 \x01(\tR\rtargetRelease\x12E\n" +

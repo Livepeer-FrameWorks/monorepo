@@ -193,7 +193,7 @@ func TestHelmsmanSelfUpdateResultWaitsForReconnect(t *testing.T) {
 		WithArgs("edge-1", "rc:v2", "warming", "", sqlmock.AnyArg(), `{"helmsman":"v2"}`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	processUpdateApplyResult(&ipcpb.UpdateApplyResult{
+	ProcessUpdateApplyResult(&ipcpb.UpdateApplyResult{
 		NodeId:        "edge-1",
 		TargetRelease: "rc:v2",
 		Components:    []*ipcpb.ComponentApplyResult{{Component: "helmsman", Version: "v2", Success: true}},

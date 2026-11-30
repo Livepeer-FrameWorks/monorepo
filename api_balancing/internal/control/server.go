@@ -2,6 +2,7 @@ package control
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -2683,7 +2684,7 @@ receiveLoop:
 			go processModeChangeRequest(x.ModeChangeRequest, connSession.NodeID(), stream, registry.log)
 		case *ipcpb.ControlMessage_UpdateApplyResult:
 			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
-				return processUpdateApplyResult(x.UpdateApplyResult, connSession.NodeID(), registry.log)
+				return ProcessUpdateApplyResult(x.UpdateApplyResult, connSession.NodeID(), registry.log)
 			})
 		case *ipcpb.ControlMessage_ValidateEdgeTokenRequest:
 			go processValidateEdgeToken(msg.GetRequestId(), x.ValidateEdgeTokenRequest, connSession.NodeID(), stream, registry.log)
@@ -6979,9 +6980,9 @@ func processModeChangeRequest(req *ipcpb.ModeChangeRequest, nodeID string, _ ipc
 	}
 }
 
-// processUpdateApplyResult records a node's component update outcome. persistErr is set when the update
+// ProcessUpdateApplyResult records a node's component update outcome. persistErr is set when the update
 // state could not be read or written, so the result must be delivered again; a rejected result is final.
-func processUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID string, log logging.Logger) (persistErr error) {
+func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID string, log logging.Logger) (persistErr error) {
 	if result == nil {
 		return
 	}
@@ -7002,17 +7003,21 @@ func processUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 		}
 		return
 	}
-	success := true
+	failed := false
 	sawComponent := false
-	var details []string
+	var details, notStarted []string
 	expectedVersions := make(map[string]string)
 	for _, component := range result.GetComponents() {
 		if component == nil {
 			continue
 		}
 		sawComponent = true
-		if !component.GetSuccess() {
-			success = false
+		switch {
+		case component.GetSuccess():
+		case component.GetNotStarted():
+			notStarted = append(notStarted, fmt.Sprintf("%s: %s", component.GetComponent(), cmp.Or(component.GetDetail(), "not started")))
+		default:
+			failed = true
 		}
 		if component.GetDetail() != "" {
 			details = append(details, fmt.Sprintf("%s: %s", component.GetComponent(), component.GetDetail()))
@@ -7047,25 +7052,30 @@ func processUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 		}
 		return
 	}
-	if !sawComponent || !success {
+	if !failed && len(notStarted) > 0 {
+		lastError = targetRelease + ": " + strings.Join(notStarted, "; ")
+	}
+	_, appliedMist := expectedVersions["mist"]
+	_, appliedHelmsman := expectedVersions["helmsman"]
+	if !sawComponent || failed {
 		phase = "failed"
 		lastError = strings.Join(details, "; ")
 		if lastError == "" && !sawComponent {
 			lastError = "no component results"
 		}
-	} else if updateResultIncludesMist(result) && updatePhaseNeedsMistWarmup(updateState.Phase) {
+	} else if appliedMist && updatePhaseNeedsMistWarmup(updateState.Phase) {
 		phase = "warming"
 		if updatePhaseRestoresRouting(updateState.Phase) {
 			phase = "warming_restore"
 		}
-		if err := persistNodeUpdateStateWithDeadlineAndExpected(nodeID, targetRelease, phase, "", time.Now().Add(updateWarmupTimeout), expectedVersions); err != nil {
+		if err := persistNodeUpdateStateWithDeadlineAndExpected(nodeID, targetRelease, phase, lastError, time.Now().Add(updateWarmupTimeout), expectedVersions); err != nil {
 			if log != nil {
 				log.WithError(err).WithField("node_id", nodeID).Warn("Failed to persist node update warmup phase")
 			}
 			return fmt.Errorf("persist node update warmup phase: %w", err)
 		}
 		attempt := updateWarmups.begin(nodeID)
-		go completeUpdateWarmup(nodeID, targetRelease, expectedVersions, time.Now(), attempt, log)
+		go watchUpdateWarmup(nodeID, targetRelease, expectedVersions, time.Now(), attempt, log)
 		if log != nil {
 			log.WithFields(logging.Fields{
 				"node_id":        nodeID,
@@ -7074,7 +7084,7 @@ func processUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 			}).Info("Processed node update apply result")
 		}
 		return
-	} else if updateResultIncludesComponent(result, "helmsman") {
+	} else if appliedHelmsman {
 		// Helmsman reports a successful self-update before it execs the new
 		// binary, so success only means the swap was staged. The update is
 		// complete once the new Helmsman reconnects and reports the target
@@ -7084,7 +7094,7 @@ func processUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 		if updatePhaseRestoresRouting(updateState.Phase) {
 			phase = "warming_restore"
 		}
-		if err := persistNodeUpdateStateWithDeadlineAndExpected(nodeID, targetRelease, phase, "", time.Now().Add(HelmsmanReconnectTimeout), expectedVersions); err != nil {
+		if err := persistNodeUpdateStateWithDeadlineAndExpected(nodeID, targetRelease, phase, lastError, time.Now().Add(HelmsmanReconnectTimeout), expectedVersions); err != nil {
 			if log != nil {
 				log.WithError(err).WithField("node_id", nodeID).Warn("Failed to persist node update reconnect phase")
 			}
@@ -7098,6 +7108,21 @@ func processUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 			}).Info("Processed node update apply result")
 		}
 		return
+	} else if len(notStarted) > 0 {
+		if updateState.Phase == "warming" || updateState.Phase == "warming_restore" {
+			// Nothing that the running warmup checks has changed.
+			if log != nil {
+				log.WithFields(logging.Fields{"node_id": nodeID, "target_release": targetRelease, "phase": updateState.Phase, "reason": lastError}).
+					Warn("Kept node update warmup after a result for an update that did not start")
+			}
+			return
+		}
+		// Idle without a release: the reconciler sends the update again, and
+		// the node counts as neither failed, active nor completed.
+		if err := endUpdateDrain(nodeID, log); err != nil {
+			return fmt.Errorf("return node to normal mode after an update that did not start: %w", err)
+		}
+		targetRelease = ""
 	} else if updatePhaseRestoresRouting(updateState.Phase) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, state.NodeModeNormal, "update-orchestrator"); err != nil && log != nil {
@@ -7124,17 +7149,24 @@ func processUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 	return nil
 }
 
-func updateResultIncludesMist(result *ipcpb.UpdateApplyResult) bool {
-	return updateResultIncludesComponent(result, "mist")
-}
-
-func updateResultIncludesComponent(result *ipcpb.UpdateApplyResult, name string) bool {
-	for _, component := range result.GetComponents() {
-		if component != nil && strings.EqualFold(strings.TrimSpace(component.GetComponent()), name) {
-			return true
-		}
+// endUpdateDrain returns a node that the update flow drains to normal mode. It
+// keeps operator modes, and the fence of an earlier failure. It returns an
+// error while the node still drains: the rollout skips a draining node that is
+// idle, so nothing else would end that drain.
+func endUpdateDrain(nodeID string, log logging.Logger) error {
+	node := state.DefaultManager().GetNodeState(nodeID)
+	if node == nil || node.OperationalMode != state.NodeModeDraining || node.OperationalModeSetBy != UpdateOrchestratorModeSetter {
+		return nil
 	}
-	return false
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, state.NodeModeNormal, UpdateOrchestratorModeSetter); err != nil {
+		return err
+	}
+	if err := PushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_NORMAL); err != nil && log != nil {
+		log.WithError(err).WithField("node_id", nodeID).Warn("Failed to push normal mode after an update that did not start")
+	}
+	return nil
 }
 
 // HelmsmanReconnectTimeout bounds how long a node may stay disconnected after
@@ -7155,6 +7187,7 @@ var (
 	updateWarmupTimeout = 90 * time.Second
 	updateWarmupTick    = 5 * time.Second
 	updateWarmups       = &updateWarmupAttempts{current: make(map[string]uint64)}
+	watchUpdateWarmup   = completeUpdateWarmup
 
 	// applyUpdateNodeMode records a node mode chosen by the update flow and
 	// pushes it to the node's Helmsman.

@@ -585,6 +585,8 @@ type rolloutDBOrch struct {
 	mu         sync.Mutex
 	progress   map[string]rolloutRowOrch
 	components map[string]map[string]string
+	updated    map[string]time.Time // by node, when its update state was last saved
+	saves      int
 }
 
 type rolloutRowOrch struct {
@@ -637,7 +639,18 @@ func (c rolloutConnOrch) QueryContext(_ context.Context, query string, args []dr
 			if expected == "" {
 				expected = "{}"
 			}
-			rows.values = append(rows.values, []driver.Value{row.target, row.phase, row.deadline, time.Now(), expected})
+			updated, saved := c.db.updated[nodeID]
+			if !saved {
+				updated = time.Now()
+			}
+			rows.values = append(rows.values, []driver.Value{row.target, row.phase, row.deadline, updated, expected})
+		}
+		return rows, nil
+	case strings.Contains(query, "name: GetNodeComponentVersion "):
+		rows := &rolloutRowsOrch{columns: []string{"current_version"}}
+		component, _ := args[1].Value.(string)
+		if version, reported := c.db.components[nodeID][component]; reported {
+			rows.values = append(rows.values, []driver.Value{version})
 		}
 		return rows, nil
 	case strings.Contains(query, "name: GetNodeUpdatePhaseForRelease "):
@@ -680,6 +693,11 @@ func (c rolloutConnOrch) ExecContext(_ context.Context, query string, args []dri
 		row.expected = expected
 	}
 	c.db.progress[nodeID] = row
+	if c.db.updated == nil {
+		c.db.updated = map[string]time.Time{}
+	}
+	c.db.saves++
+	c.db.updated[nodeID] = time.Unix(int64(c.db.saves), 0)
 	return driver.RowsAffected(1), nil
 }
 

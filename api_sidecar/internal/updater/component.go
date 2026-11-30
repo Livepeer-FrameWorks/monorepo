@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"frameworks/api_sidecar/internal/appconfig"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"hash"
 	"io"
@@ -30,6 +31,9 @@ type Result struct {
 	Success     bool
 	Detail      string
 	RestartSelf bool
+	// NotStarted is set when nothing was installed or restarted for the
+	// component, and the same update can succeed later.
+	NotStarted bool
 }
 
 var componentInstallMu sync.Mutex
@@ -70,8 +74,12 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	// Before the download, so an update that Foghorn retries stays cheap while
 	// the login does not work.
 	if name == "mist" {
+		if helmsmanRestartPending() {
+			return mistWaitsForHelmsman
+		}
 		if err := checkMistLogin(ctx); err != nil {
-			return Result{Detail: err.Error()}
+			// Mist has answered a refused login, so trying again does not help.
+			return Result{Detail: err.Error(), NotStarted: !errors.Is(err, mist.ErrMistLogin)}
 		}
 	}
 
@@ -83,6 +91,10 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 
 	componentInstallMu.Lock()
 	defer componentInstallMu.Unlock()
+	// A Helmsman update may have been installed since the check above.
+	if name == "mist" && helmsmanRestartPending() {
+		return mistWaitsForHelmsman
+	}
 
 	var restartSelf bool
 	detail := ""
@@ -96,14 +108,15 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	default:
 		err = fmt.Errorf("unsupported component %q", name)
 	}
-	if err != nil {
-		return Result{Detail: err.Error()}
-	}
+	// A replaced Helmsman has to restart, also when the rest of its update fails.
 	if restartSelf {
 		keepRunningHelmsmanVersion()
 	}
+	if err != nil {
+		return Result{Detail: err.Error(), RestartSelf: restartSelf}
+	}
 	if err := WriteComponentVersion(name, version); err != nil {
-		return Result{Detail: err.Error()}
+		return Result{Detail: err.Error(), RestartSelf: restartSelf}
 	}
 	if detail == "" {
 		detail = "artifact installed"
@@ -302,6 +315,7 @@ func validateChecksumDigest(expected string, hexLen int) error {
 	return nil
 }
 
+// applyHelmsman reports whether it replaced the program, also with an error.
 func applyHelmsman(artifact string, component *ipcpb.DesiredComponent) (bool, error) {
 	exe, err := helmsmanExecutable()
 	if err != nil {
@@ -316,7 +330,7 @@ func applyHelmsman(artifact string, component *ipcpb.DesiredComponent) (bool, er
 		return false, err
 	}
 	if err := writeComponentInstallSentinel(filepath.Dir(exe), component); err != nil {
-		return false, err
+		return true, err
 	}
 	return true, nil
 }
