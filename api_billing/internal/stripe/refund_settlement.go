@@ -101,6 +101,7 @@ func lostDisputeReceipts(ctx context.Context, chargeID string) ([]billing.Settle
 	var receipts []billing.SettledRefund
 	open := false
 	found := false
+	closedInquiry := false
 	for iter.Next() {
 		d := iter.Dispute()
 		found = true
@@ -108,10 +109,16 @@ func lostDisputeReceipts(ctx context.Context, chargeID string) ([]billing.Settle
 		case api.DisputeStatusLost:
 			receipts = append(receipts, billing.SettledRefund{ObjectType: "dispute", ID: d.ID, ChargeID: chargeID, AmountCents: d.Amount, Currency: strings.ToUpper(string(d.Currency))})
 		case api.DisputeStatusWon:
+		case api.DisputeStatusWarningClosed:
+			// An inquiry that closed without becoming a dispute returned no money.
+			closedInquiry = true
 		default:
+			// Includes prevented disputes: Stripe does not say whether the customer already has that money.
 			open = true
 		}
 	}
+	// A closed inquiry next to a lost dispute needs a person before any more money is returned.
+	open = open || closedInquiry && len(receipts) > 0
 	if err := iter.Err(); err != nil {
 		return nil, false, err
 	}
