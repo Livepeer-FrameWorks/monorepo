@@ -2076,6 +2076,18 @@
                 {/if}
               </dd>
             </div>
+            {#if tierDialogFacts.toFree}
+              <div data-testid="free-to-payg-steps">
+                <dt class="font-medium">Using PAYG instead</dt>
+                <dd class="text-muted-foreground">
+                  Choosing Free turns off automatic PAYG. Your wallet credit stays in your account,
+                  but Free limits apply even if you add more. After the move to Free, choose Use
+                  balance for PAYG on this page. Existing credit can pay for usage, so you don't
+                  need another payment if you have enough. Free limits apply until billing shows
+                  PAYG.
+                </dd>
+              </div>
+            {/if}
           {:else}
             <div>
               <dt class="font-medium">When</dt>

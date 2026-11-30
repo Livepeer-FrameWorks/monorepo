@@ -5,9 +5,11 @@ const fixture = vi.hoisted(() => ({
   provider: "stripe",
   free: false,
   payg: false,
+  supporter: false,
   automaticPrepaidUsage: false,
   enableUsage: vi.fn(),
   keepFree: vi.fn(),
+  previewCancellation: vi.fn(),
   paymentMethod: "",
   complete: false,
   taxReview: false,
@@ -58,8 +60,16 @@ vi.mock("$houdini", async () => {
         return query(() => ({
           billingStatus: {
             billingStatus: "active",
-            currentTier:
-              fixture.free || fixture.payg
+            currentTier: fixture.supporter
+              ? {
+                  id: "supporter",
+                  tierName: "supporter",
+                  displayName: "Supporter",
+                  tierLevel: 2,
+                  basePrice: 79,
+                  currency: "EUR",
+                }
+              : fixture.free || fixture.payg
                 ? {
                     id: fixture.free ? "free" : "payg",
                     tierName: fixture.free ? "free" : "payg",
@@ -102,7 +112,7 @@ vi.mock("$houdini", async () => {
       constructor() {
         return query(() => ({
           billingTiers:
-            fixture.free || fixture.payg
+            fixture.free || fixture.payg || fixture.supporter
               ? [
                   {
                     id: "free",
@@ -153,7 +163,9 @@ vi.mock("$houdini", async () => {
     CreateMollieFirstPaymentStore: class {},
     CreateMollieSubscriptionStore: class {},
     ChangeBillingTierStore: class {},
-    PreviewFreeCancellationStore: class {},
+    PreviewFreeCancellationStore: class {
+      mutate = fixture.previewCancellation;
+    },
     ConfirmFreeCancellationStore: class {},
     PromoteToPaidStore: class {
       mutate = fixture.keepFree;
@@ -173,7 +185,22 @@ beforeEach(() => {
   fixture.provider = "stripe";
   fixture.free = false;
   fixture.payg = false;
+  fixture.supporter = false;
   fixture.automaticPrepaidUsage = false;
+  fixture.previewCancellation.mockReset();
+  fixture.previewCancellation.mockResolvedValue({
+    data: {
+      previewFreeCancellation: {
+        dueNowMinor: 0,
+        refundNowMinor: 0,
+        walletCreditNowMinor: 0,
+        currency: "EUR",
+        futureUsageMessage: "Free limits apply when the change completes.",
+        effectiveAt: "2030-01-31T00:00:00Z",
+        expiresAt: "2030-01-01T00:05:00Z",
+      },
+    },
+  });
   fixture.keepFree.mockReset();
   fixture.keepFree.mockImplementation(async () => {
     fixture.automaticPrepaidUsage = false;
@@ -327,6 +354,22 @@ it("can retain Free before its first funding without pretending to switch plans"
     )
   );
   expect(screen.queryByRole("button", { name: "Keep Free limits" })).toBeNull();
+});
+
+it("explains how to use PAYG in the review of a move from a paid plan to Free", async () => {
+  fixture.supporter = true;
+  fixture.complete = true;
+  render(BillingPage);
+  await fireEvent.click(await screen.findByRole("button", { name: "Move to Free" }));
+  await waitFor(() =>
+    expect(fixture.previewCancellation).toHaveBeenCalledExactlyOnceWith({ tierId: "free" })
+  );
+  await screen.findByText("Free limits apply when the change completes.");
+  const steps = (await screen.findByTestId("free-to-payg-steps")).textContent?.replace(/\s+/g, " ");
+  expect(steps).toContain("Choosing Free turns off automatic PAYG");
+  expect(steps).toContain("After the move to Free, choose Use balance for PAYG");
+  expect(steps).toContain("Existing credit can pay for usage");
+  expect(steps).toContain("Free limits apply until billing shows PAYG");
 });
 
 it("explains exhausted PAYG fallback without promising to change existing recordings", async () => {
