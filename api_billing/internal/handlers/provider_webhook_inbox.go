@@ -189,7 +189,10 @@ func (d *providerWebhookDispatcher) Dispatch(ctx context.Context, payload provid
 		if request.TenantID == "" || request.RequestID != payload.EventKey {
 			return nil, errors.New("invalid operator refund queue record")
 		}
-		return []string{"operator_refund"}, d.service.processOperatorInvoiceRefund(ctx, request.TenantID, request.RequestID)
+		if err := d.service.processOperatorInvoiceRefund(ctx, request.TenantID, request.RequestID); err != nil {
+			return []string{"operator_refund"}, err
+		}
+		return nil, nil
 	}
 	if payload.Provider == "automatic_topup" {
 		var request struct{ TenantID, AttemptID string }
@@ -199,7 +202,10 @@ func (d *providerWebhookDispatcher) Dispatch(ctx context.Context, payload provid
 		if request.TenantID == "" || request.AttemptID != payload.EventKey {
 			return nil, errors.New("invalid automatic top-up queue record")
 		}
-		return []string{"automatic_topup"}, d.service.processAutomaticTopup(ctx, request.TenantID, request.AttemptID)
+		if err := d.service.processAutomaticTopup(ctx, request.TenantID, request.AttemptID); err != nil {
+			return []string{"automatic_topup"}, err
+		}
+		return nil, nil
 	}
 	if payload.Provider == "refund_settlement" {
 		var plan billing.RefundSettlement

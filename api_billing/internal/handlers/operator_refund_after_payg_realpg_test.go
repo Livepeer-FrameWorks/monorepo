@@ -36,7 +36,7 @@ func TestOperatorRefundAfterMoveToPrepaid_RealPG(t *testing.T) {
 		return http.StatusOK, map[string]any{"object": "list", "data": []any{}}
 	})
 	refund := map[string]any{
-		"id": "re_change", "status": "succeeded", "amount": first.presentmentCents, "currency": "usd",
+		"id": "re_change", "status": "pending", "amount": first.presentmentCents, "currency": "usd",
 		"payment_intent": pi, "metadata": map[string]string{"frameworks_operator_refund": request},
 	}
 	f.stripe.route(http.MethodPost, "/v1/refunds", func(r recordedProviderRequest) (int, any) {
@@ -81,10 +81,21 @@ func TestOperatorRefundAfterMoveToPrepaid_RealPG(t *testing.T) {
 	if _, err = review(true, after.Fingerprint); err != nil {
 		t.Fatalf("confirm the refund: %v", err)
 	}
-	for range 2 {
-		if err = f.service.processOperatorInvoiceRefund(ctx, f.tenantID, request); err != nil {
-			t.Fatalf("process the refund: %v", err)
-		}
+	if job := runProviderQueueJob(t, f.db, f.service, "operator_refund", request); job != (providerQueueJob{status: "pending"}) {
+		t.Fatalf("job while the refund is pending at Stripe = %+v; want it pending, with no failed attempt", job)
+	}
+	refund["status"] = "succeeded"
+	// A finished refund that stays queued is retried forever and raises the
+	// stuck-payment alert.
+	if job := runProviderQueueJob(t, f.db, f.service, "operator_refund", request); job != (providerQueueJob{status: "processed"}) {
+		t.Fatalf("job after the refund succeeded = %+v; want it processed, with no failed attempt", job)
+	}
+	reads := len(f.stripe.matching(http.MethodGet, "/v1/refunds/re_change"))
+	if err = f.service.processOperatorInvoiceRefund(ctx, f.tenantID, request); err != nil {
+		t.Fatalf("replay the refund: %v", err)
+	}
+	if again := len(f.stripe.matching(http.MethodGet, "/v1/refunds/re_change")); again != reads {
+		t.Fatalf("a finished refund read Stripe again: %d calls, then %d", reads, again)
 	}
 
 	if calls := len(f.stripe.matching(http.MethodPost, "/v1/refunds")); calls != 1 {
