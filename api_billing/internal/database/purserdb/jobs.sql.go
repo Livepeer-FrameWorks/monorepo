@@ -1043,7 +1043,9 @@ WHERE attempt.status = 'provider_call_failed'
   AND attempt.next_retry_at IS NOT NULL
   AND attempt.next_retry_at <= NOW()
   AND attempt.attempt_number < $1
+  AND payment.status = 'pending'
   AND invoice.status IN ('pending', 'overdue')
+  AND invoice.reopened_at IS NULL
   AND NOT EXISTS (
       SELECT 1
       FROM purser.billing_payment_attempts newer
@@ -1064,6 +1066,9 @@ type ListProviderPaymentAttemptsForRetryRow struct {
 	Currency  string `db:"currency" json:"currency"`
 }
 
+// A retry repeats a charge whose outcome is unknown. Once its payment is no
+// longer pending the customer may pay another way, and a reopened invoice was
+// already paid once, so neither is charged again by an old attempt.
 func (q *Queries) ListProviderPaymentAttemptsForRetry(ctx context.Context, maxAttempts int32) ([]ListProviderPaymentAttemptsForRetryRow, error) {
 	rows, err := q.db.QueryContext(ctx, listProviderPaymentAttemptsForRetry, maxAttempts)
 	if err != nil {

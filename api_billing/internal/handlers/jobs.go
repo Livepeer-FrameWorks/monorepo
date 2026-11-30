@@ -2194,6 +2194,11 @@ func (jm *JobManager) chargeStripeOverage(ctx context.Context, tenantID, invoice
 		}).Debug("Stripe overage payment already has provider id; skipping duplicate collection")
 		return nil
 	}
+	if existingPayment.Status != "pending" {
+		jm.logger.WithFields(logging.Fields{"payment_id": paymentID, "status": existingPayment.Status}).
+			Warn("Stripe overage payment is no longer pending; not charging it")
+		return nil
+	}
 
 	// Payment-provider intent before the external call so a crash mid-API
 	// leaves a trace operators can reconcile against the orphan Stripe
@@ -2545,6 +2550,11 @@ func (jm *JobManager) chargeMollieOverage(ctx context.Context, tenantID, invoice
 			"tx_id":      existingPayment.TxID,
 			"status":     existingPayment.Status,
 		}).Debug("Mollie overage payment already has provider id; skipping duplicate collection")
+		return nil
+	}
+	if existingPayment.Status != "pending" {
+		jm.logger.WithFields(logging.Fields{"payment_id": paymentID, "status": existingPayment.Status}).
+			Warn("Mollie overage payment is no longer pending; not charging it")
 		return nil
 	}
 

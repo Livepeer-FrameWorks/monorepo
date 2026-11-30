@@ -666,6 +666,9 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND pending_tier_id = sqlc.arg(tier_id)::text::uuid;
 
 -- name: ListProviderPaymentAttemptsForRetry :many
+-- A retry repeats a charge whose outcome is unknown. Once its payment is no
+-- longer pending the customer may pay another way, and a reopened invoice was
+-- already paid once, so neither is charged again by an old attempt.
 SELECT attempt.provider,
        invoice.tenant_id::text AS tenant_id,
        payment.invoice_id::text AS invoice_id,
@@ -678,7 +681,9 @@ WHERE attempt.status = 'provider_call_failed'
   AND attempt.next_retry_at IS NOT NULL
   AND attempt.next_retry_at <= NOW()
   AND attempt.attempt_number < sqlc.arg(max_attempts)
+  AND payment.status = 'pending'
   AND invoice.status IN ('pending', 'overdue')
+  AND invoice.reopened_at IS NULL
   AND NOT EXISTS (
       SELECT 1
       FROM purser.billing_payment_attempts newer

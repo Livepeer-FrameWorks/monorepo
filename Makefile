@@ -2791,6 +2791,7 @@ verify-invoice-intent-outcome-db:
 PURSER_HANDLERS_REALPG_TESTS := $(PURSER_HANDLERS_REALPG_TESTS)|TestConfirmedInvoiceIntentCannotReopen_RealPG
 
 PURSER_HANDLERS_REALPG_TESTS := $(PURSER_HANDLERS_REALPG_TESTS)|TestInvoiceIntentReconciliationRequiresExactConfirmedEvidence_RealPG
+PURSER_HANDLERS_REALPG_TESTS := $(PURSER_HANDLERS_REALPG_TESTS)|TestPaymentRetryNeverChargesAnOldPayment_RealPG
 
 PURSER_HANDLERS_REALPG_TESTS := $(PURSER_HANDLERS_REALPG_TESTS)|TestFundedFreeExhaustionReturnsEligibleAccount_RealPG|TestFundedFreeExhaustionPreservesIneligibleAccounts_RealPG|TestFundedFreeAllowanceSurvivesFundingCycle_RealPG
 

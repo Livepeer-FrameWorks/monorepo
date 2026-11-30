@@ -791,6 +791,9 @@ type Querier interface {
 	// cluster fees.
 	ListPrepaidDoubleCharges(ctx context.Context, arg ListPrepaidDoubleChargesParams) ([]ListPrepaidDoubleChargesRow, error)
 	ListPrepaidPaymentNotices(ctx context.Context) ([]ListPrepaidPaymentNoticesRow, error)
+	// A retry repeats a charge whose outcome is unknown. Once its payment is no
+	// longer pending the customer may pay another way, and a reopened invoice was
+	// already paid once, so neither is charged again by an old attempt.
 	ListProviderPaymentAttemptsForRetry(ctx context.Context, maxAttempts int32) ([]ListProviderPaymentAttemptsForRetryRow, error)
 	// Monthly clusters billed on Purser invoices that were active at any point of
 	// the period, with the time they were active from and their cancellation.
