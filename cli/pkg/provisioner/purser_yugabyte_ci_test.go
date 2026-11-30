@@ -156,6 +156,15 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 			"pkg/database/sql/schema/foghorn.sql",
 			"pkg/database/sql/migrations/foghorn/v0.3.17/expand/004_media_index_version.sql",
 		}},
+		{"lookout", "api_incidents", 4, []string{
+			"api_incidents/internal/database/queries/incidents.sql",
+			"api_incidents/cmd/lookout/main.go",
+			"pkg/database/sql/schema/lookout.sql",
+		}},
+		{"bosun", "api_webhooks", 1, []string{
+			"api_webhooks/cmd/bosun/main.go",
+			"pkg/proto/bosun.proto", "pkg/database/sql/schema/bosun.sql",
+		}},
 	} {
 		t.Run(service.name, func(t *testing.T) {
 			filter := "yugabyte_" + service.name
