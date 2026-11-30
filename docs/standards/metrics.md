@@ -504,6 +504,14 @@ Foghorn writes each node's reported inventory to the placement table through a p
 
 Alert on `node_inventory_presence_age_seconds` above 60 and on sustained `failed` or `mismatch` writes.
 
+### Foghorn unsaved recordings
+
+| Metric                                | Type  | Labels | Meaning                                                                                                                                                                                         |
+| ------------------------------------- | ----- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unsaved_artifact_oldest_age_seconds` | Gauge | none   | Time since creation of the oldest `ready` clip or VOD that has never had a copy in object storage; 0 when there is none. A failed read keeps the last value. Every replica reads the whole cell |
+
+`FoghornArtifactUnsaved` fires above 6 hours. The asset is named in the logs, never in a label.
+
 ## Prometheus Metric Wiring Policy
 
 These rules govern how service-side Prometheus metrics are declared, updated, and cleaned up. They apply to every `*_total` counter, `*_seconds` histogram, and gauge exposed on a service's `/metrics` endpoint.

@@ -1,0 +1,29 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: foghorn_unsaved_artifact_oldest_age_seconds{instance="foghorn-a"}
+        values: "21600x5 25200x20 0x10"
+      - series: foghorn_unsaved_artifact_oldest_age_seconds{instance="foghorn-b"}
+        values: "21600x40"
+    alert_rule_test:
+      - eval_time: 20m
+        groupname: frameworks.rules
+        alertname: FoghornArtifactUnsaved
+        exp_alerts: []
+      - eval_time: 22m
+        groupname: frameworks.rules
+        alertname: FoghornArtifactUnsaved
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: foghorn-a
+            exp_annotations:
+              summary: "A finished recording has no saved copy"
+              description: 'foghorn-a reports a ready clip or VOD that still has no copy in object storage 7h 0m 0s after it was created. An edge may hold the only copy, so do not wipe or replace edges in this cell. Look for "Asset sync to S3 failed" in the Foghorn log and "Proactive freeze failed" in the Helmsman log; both name the asset.'
+      - eval_time: 30m
+        groupname: frameworks.rules
+        alertname: FoghornArtifactUnsaved
+        exp_alerts: []

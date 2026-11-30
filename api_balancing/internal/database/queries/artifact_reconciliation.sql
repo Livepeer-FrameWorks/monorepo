@@ -217,3 +217,13 @@ WHERE artifact_hash = $1
   AND sync_request_id = $2
   AND sync_node_id = $3
   AND tenant_id::text = $4;
+
+-- name: OldestUnsavedArtifactAgeSeconds :one
+-- A cell-wide health reading, not tenant data. An artifact with an active object key already has a saved copy.
+SELECT COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(created_at)), 0)::float8 AS age_seconds
+FROM foghorn.artifacts
+WHERE sync_status IN ('pending', 'in_progress', 'failed')
+  AND status = 'ready'
+  AND artifact_type IN ('clip', 'vod')
+  AND federated_pointer = false
+  AND active_object_key IS NULL;

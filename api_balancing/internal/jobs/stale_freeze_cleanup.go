@@ -27,8 +27,10 @@ type StaleFreezeCleanupJob struct {
 	logger     logging.Logger
 	interval   time.Duration
 	staleAfter time.Duration
-	stopCh     chan struct{}
-	wg         sync.WaitGroup
+	// oldestUnsaved receives the age of the oldest ready artifact without a saved copy, 0 when there is none.
+	oldestUnsaved func(seconds float64)
+	stopCh        chan struct{}
+	wg            sync.WaitGroup
 }
 
 // StaleFreezeCleanupConfig holds configuration for the cleanup job.
@@ -37,6 +39,8 @@ type StaleFreezeCleanupConfig struct {
 	Logger     logging.Logger
 	Interval   time.Duration // How often to run (default: 1 minute)
 	StaleAfter time.Duration // Reset freezing artifacts older than this (default: 30 minutes)
+	// OldestUnsaved is called each pass with the age in seconds of the oldest ready artifact without a saved copy.
+	OldestUnsaved func(seconds float64)
 }
 
 // NewStaleFreezeCleanupJob creates a new stale freeze cleanup job.
@@ -50,11 +54,12 @@ func NewStaleFreezeCleanupJob(cfg StaleFreezeCleanupConfig) *StaleFreezeCleanupJ
 		staleAfter = 30 * time.Minute
 	}
 	return &StaleFreezeCleanupJob{
-		db:         cfg.DB,
-		logger:     cfg.Logger,
-		interval:   interval,
-		staleAfter: staleAfter,
-		stopCh:     make(chan struct{}),
+		db:            cfg.DB,
+		logger:        cfg.Logger,
+		interval:      interval,
+		staleAfter:    staleAfter,
+		oldestUnsaved: cfg.OldestUnsaved,
+		stopCh:        make(chan struct{}),
 	}
 }
 
@@ -77,16 +82,36 @@ func (j *StaleFreezeCleanupJob) run() {
 	ticker := time.NewTicker(j.interval)
 	defer ticker.Stop()
 
-	j.cleanup()
+	j.pass()
 
 	for {
 		select {
 		case <-ticker.C:
-			j.cleanup()
+			j.pass()
 		case <-j.stopCh:
 			return
 		}
 	}
+}
+
+func (j *StaleFreezeCleanupJob) pass() {
+	j.cleanup()
+	j.reportOldestUnsaved()
+}
+
+// reportOldestUnsaved leaves the last reading in place when the query fails, so an outage never reads as healthy.
+func (j *StaleFreezeCleanupJob) reportOldestUnsaved() {
+	if j.oldestUnsaved == nil {
+		return
+	}
+	ctx, cancel := stoppable(j.stopCh, 30*time.Second)
+	defer cancel()
+	age, err := foghorndb.New(j.db).OldestUnsavedArtifactAgeSeconds(ctx)
+	if err != nil {
+		j.logger.WithError(err).Warn("Failed to read the oldest unsaved artifact")
+		return
+	}
+	j.oldestUnsaved(age)
 }
 
 func (j *StaleFreezeCleanupJob) cleanup() {

@@ -176,6 +176,15 @@ groups:
           summary: "Foghorn node inventory writes keep failing or re-verifying"
           description: "{{ $labels.instance }} has had {{ $value }} failed or mismatched inventory writes per second for ten minutes. Placement follows node inventories late; failed writes point at the database, repeated mismatches at copies another writer keeps removing."
 
+      - alert: FoghornArtifactUnsaved
+        expr: foghorn_unsaved_artifact_oldest_age_seconds > 21600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A finished recording has no saved copy"
+          description: '{{ $labels.instance }} reports a ready clip or VOD that still has no copy in object storage {{ $value | humanizeDuration }} after it was created. An edge may hold the only copy, so do not wipe or replace edges in this cell. Look for "Asset sync to S3 failed" in the Foghorn log and "Proactive freeze failed" in the Helmsman log; both name the asset.'
+
       - alert: MediaAuthorityRefreshParked
         expr: commodore_media_authority_refresh_parked > 0
         for: 15m

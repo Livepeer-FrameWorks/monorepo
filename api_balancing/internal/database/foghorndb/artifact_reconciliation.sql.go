@@ -589,6 +589,24 @@ func (q *Queries) ListStaleFreezePublicationLedgerRows(ctx context.Context, arg 
 	return items, nil
 }
 
+const oldestUnsavedArtifactAgeSeconds = `-- name: OldestUnsavedArtifactAgeSeconds :one
+SELECT COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(created_at)), 0)::float8 AS age_seconds
+FROM foghorn.artifacts
+WHERE sync_status IN ('pending', 'in_progress', 'failed')
+  AND status = 'ready'
+  AND artifact_type IN ('clip', 'vod')
+  AND federated_pointer = false
+  AND active_object_key IS NULL
+`
+
+// A cell-wide health reading, not tenant data. An artifact with an active object key already has a saved copy.
+func (q *Queries) OldestUnsavedArtifactAgeSeconds(ctx context.Context) (float64, error) {
+	row := q.db.QueryRowContext(ctx, oldestUnsavedArtifactAgeSeconds)
+	var age_seconds float64
+	err := row.Scan(&age_seconds)
+	return age_seconds, err
+}
+
 const quarantineCatalogProjection = `-- name: QuarantineCatalogProjection :exec
 UPDATE foghorn.artifacts
 SET catalog_quarantined_rev = $1, catalog_quarantine_error = $3

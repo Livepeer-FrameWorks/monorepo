@@ -769,6 +769,8 @@ type Querier interface {
 	// it, as in the holder passes above.
 	NodeHoldsArtifactOrigin(ctx context.Context, arg NodeHoldsArtifactOriginParams) (bool, error)
 	NodeHoldsLiveArtifactCopy(ctx context.Context, arg NodeHoldsLiveArtifactCopyParams) (bool, error)
+	// A cell-wide health reading, not tenant data. An artifact with an active object key already has a saved copy.
+	OldestUnsavedArtifactAgeSeconds(ctx context.Context) (float64, error)
 	OrphanGloballyStaleArtifactNodes(ctx context.Context) ([]OrphanGloballyStaleArtifactNodesRow, error)
 	OrphanNodeArtifacts(ctx context.Context, nodeID string) ([]OrphanNodeArtifactsRow, error)
 	OrphanStaleReportedArtifactNodes(ctx context.Context, nodeID string) ([]OrphanStaleReportedArtifactNodesRow, error)

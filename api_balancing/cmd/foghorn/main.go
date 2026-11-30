@@ -2181,11 +2181,13 @@ func main() {
 	// Start stale freeze cleanup job (resets stuck freezing artifacts). It durably ENQUEUES each abandoned
 	// attempt's staging object into foghorn.staging_cleanup_queue (transactionally with the reset); the
 	// StagingCleanupJob below is what deletes them from S3 with retries.
+	unsavedArtifactAge := metricsCollector.NewGauge("unsaved_artifact_oldest_age_seconds", "Age of the oldest ready clip or VOD without a saved copy in object storage", nil)
 	staleFreezeJob := jobs.NewStaleFreezeCleanupJob(jobs.StaleFreezeCleanupConfig{
-		DB:         bgDB,
-		Logger:     logger,
-		Interval:   1 * time.Minute,
-		StaleAfter: 30 * time.Minute,
+		DB:            bgDB,
+		Logger:        logger,
+		Interval:      1 * time.Minute,
+		StaleAfter:    30 * time.Minute,
+		OldestUnsaved: func(seconds float64) { unsavedArtifactAge.WithLabelValues().Set(seconds) },
 	})
 	staleFreezeJob.Start()
 	defer staleFreezeJob.Stop()
