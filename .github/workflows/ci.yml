@@ -318,6 +318,17 @@ jobs:
               - 'pkg/webhooksig/**'
             yugabyte_network_observer:
               - 'api_network_observer/**'
+              - 'pkg/go.mod'
+              - 'pkg/go.sum'
+              - 'pkg/config/**'
+              - 'pkg/database/sql/*.go'
+              - 'pkg/email/**'
+              - 'pkg/kafka/**'
+              - 'pkg/logging/**'
+              - 'pkg/networkobservation/**'
+              - 'pkg/proto/**'
+              - 'pkg/servicedefs/**'
+              - 'pkg/tenants/**'
             yugabyte_commodore:
               - 'api_control/internal/**'
               - 'api_control/cmd/**'
@@ -327,9 +338,9 @@ jobs:
               - 'pkg/proto/**'
               - 'api_control/go.mod'
               - 'api_control/go.sum'
-            # yugabyte_purser, yugabyte_quartermaster, yugabyte_foghorn, yugabyte_lookout and yugabyte_bosun list
-            # everything their contracts build with that yugabyte_core doesn't cover.
-            # TestYugabyteCIRunsForEverythingServiceContractsBuildWith derives these lists from the code.
+            # Every yugabyte_ service filter except yugabyte_commodore lists everything its contracts build with that
+            # yugabyte_core doesn't cover. TestYugabyteCIRunsForEverythingServiceContractsBuildWith derives these lists
+            # from the code.
             yugabyte_purser:
               - 'api_billing/internal/**'
               - 'api_billing/cmd/**'
@@ -381,14 +392,32 @@ jobs:
               - 'pkg/transcode/contract/**'
               - 'pkg/x402/**'
             yugabyte_navigator:
-              - 'api_dns/internal/database/navigatordb/**'
-              - 'api_dns/internal/store/**'
+              - 'api_dns/internal/**'
+              - 'api_dns/cmd/**'
               - 'api_dns/go.mod'
               - 'api_dns/go.sum'
+              - 'pkg/go.mod'
+              - 'pkg/go.sum'
+              - 'pkg/config/**'
+              - 'pkg/crypto/**'
+              - 'pkg/ctxkeys/**'
+              - 'pkg/database/sql/*.go'
+              - 'pkg/email/**'
+              - 'pkg/events/**'
+              - 'pkg/logging/**'
+              - 'pkg/outbox/**'
+              - 'pkg/periodic/**'
+              - 'pkg/proto/**'
+              - 'pkg/servicedefs/**'
+              - 'pkg/tenants/**'
             yugabyte_skipper:
-              - 'api_consultant/internal/database/skipperdb/**'
+              - 'api_consultant/internal/**'
+              - 'api_consultant/cmd/**'
               - 'api_consultant/go.mod'
               - 'api_consultant/go.sum'
+              - 'pkg/go.mod'
+              - 'pkg/go.sum'
+              - 'pkg/database/sql/*.go'
             yugabyte_quartermaster:
               - 'api_tenants/internal/**'
               - 'api_tenants/cmd/**'
@@ -432,9 +461,13 @@ jobs:
               - 'pkg/topology/**'
               - 'pkg/transcode/contract/**'
             yugabyte_periscope:
-              - 'api_analytics_query/internal/database/meteringdb/**'
+              - 'api_analytics_query/internal/**'
+              - 'api_analytics_query/cmd/**'
               - 'api_analytics_query/go.mod'
               - 'api_analytics_query/go.sum'
+              - 'pkg/go.mod'
+              - 'pkg/go.sum'
+              - 'pkg/database/sql/*.go'
             yugabyte_foghorn:
               - 'api_balancing/internal/**'
               - 'api_balancing/cmd/**'

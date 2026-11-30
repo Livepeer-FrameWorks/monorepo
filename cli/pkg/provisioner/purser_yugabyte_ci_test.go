@@ -129,26 +129,27 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 	core := ciFilterPatterns(t, workflow, "yugabyte_core")
 	targets := parseMakeTargets(readRepoFile(t, "Makefile"))
 	for _, service := range []struct {
-		name, module string
+		// name is the filter's, after yugabyte_; target is the one in the Make target.
+		name, target, module string
 		// packages is how many of the module's packages the contracts test.
 		packages int
 		// related are non-Go and other paths the contracts depend on.
 		related []string
 	}{
-		{"purser", "api_billing", 5, []string{
+		{"purser", "purser", "api_billing", 5, []string{
 			"api_billing/internal/subscriptions/change.go",
 			"api_billing/internal/database/queries/webhooks.sql",
 			"api_billing/internal/datamigrations/testdata/eurofxref-hist.xml",
 			"api_billing/cmd/purser/main.go",
 			"pkg/proto/purser.proto", "pkg/database/sql/schema/purser.sql",
 		}},
-		{"quartermaster", "api_tenants", 3, []string{
+		{"quartermaster", "quartermaster", "api_tenants", 3, []string{
 			"api_tenants/internal/grpc/server.go",
 			"api_tenants/internal/database/queries/cluster_access.sql",
 			"api_tenants/cmd/quartermaster/main.go",
 			"pkg/proto/quartermaster.proto", "pkg/database/sql/schema/quartermaster.sql",
 		}},
-		{"foghorn", "api_balancing", 6, []string{
+		{"foghorn", "foghorn", "api_balancing", 6, []string{
 			"api_balancing/internal/database/queries/artifact_reconciliation.sql",
 			"api_balancing/internal/state/bandwidth_reservations.lua",
 			"api_balancing/cmd/foghorn/main.go",
@@ -156,20 +157,37 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 			"pkg/database/sql/schema/foghorn.sql",
 			"pkg/database/sql/migrations/foghorn/v0.3.17/expand/004_media_index_version.sql",
 		}},
-		{"lookout", "api_incidents", 4, []string{
+		{"lookout", "lookout", "api_incidents", 4, []string{
 			"api_incidents/internal/database/queries/incidents.sql",
 			"api_incidents/cmd/lookout/main.go",
 			"pkg/database/sql/schema/lookout.sql",
 		}},
-		{"bosun", "api_webhooks", 1, []string{
+		{"bosun", "bosun", "api_webhooks", 1, []string{
 			"api_webhooks/cmd/bosun/main.go",
 			"pkg/proto/bosun.proto", "pkg/database/sql/schema/bosun.sql",
+		}},
+		{"navigator", "navigator", "api_dns", 2, []string{
+			"api_dns/internal/database/queries/certificates.sql",
+			"api_dns/cmd/navigator/main.go",
+			"pkg/database/sql/schema/navigator.sql",
+		}},
+		{"network_observer", "network-observer", "api_network_observer", 1, []string{
+			"api_network_observer/cmd/network-observer/main.go",
+			"pkg/database/sql/schema/network_observer.sql",
+		}},
+		{"periscope", "periscope-metering", "api_analytics_query", 1, []string{
+			"api_analytics_query/internal/database/queries/metering.sql",
+			"pkg/database/sql/schema/periscope.sql",
+		}},
+		{"skipper", "skipper", "api_consultant", 1, []string{
+			"api_consultant/internal/database/queries/knowledge.sql",
+			"pkg/database/sql/schema/skipper.sql",
 		}},
 	} {
 		t.Run(service.name, func(t *testing.T) {
 			filter := "yugabyte_" + service.name
 			own := ciFilterPatterns(t, workflow, filter)
-			roots := yugabyteContractPackages(t, targets, service.module, "verify-yugabyte-"+service.name+"-contracts")
+			roots := yugabyteContractPackages(t, targets, service.module, "verify-yugabyte-"+service.target+"-contracts")
 			if len(roots) != service.packages {
 				t.Errorf("the contracts test %d packages, want %d: %v", len(roots), service.packages, roots)
 			}
@@ -186,13 +204,13 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 			}
 			for _, path := range []string{
 				"website_docs/src/content/docs/builders/billing.mdx", "docs/architecture/tls.md",
-				"api_dns/internal/store/store.go", "website_application/src/app.html",
+				"api_forms/cmd/steward/main.go", "website_application/src/app.html",
 			} {
 				if starts(path) {
 					t.Errorf("an unrelated change to %s starts the contracts", path)
 				}
 			}
-			if !strings.Contains(workflow, "        if: needs.changes.outputs."+filter+" == 'true'\n        run: make verify-yugabyte-service SERVICE="+service.name+"\n") {
+			if !strings.Contains(workflow, "        if: needs.changes.outputs."+filter+" == 'true'\n        run: make verify-yugabyte-service SERVICE="+service.target+"\n") {
 				t.Error("the Yugabyte service job has no step for this service")
 			}
 			if !strings.Contains(workflow, "      "+filter+": ${{ steps.filter.outputs."+filter+" }}\n") {
