@@ -132,12 +132,22 @@ func assertNoPrivateOutput(t *testing.T, output string) {
 // choose the answers: "rows" holds the container status, "<verb>-status" the
 // exit status of a compose verb and "<verb>-output" its error output. After a
 // verb whose "<verb>-changes" file exists, containers have a new start time.
+//
+// For the readiness check, "services" holds the current services ("web" when
+// missing) and "ids" the container IDs. Its Nth read of the container states
+// answers with "ready-N", else "ready", else three healthy web containers, and
+// fails when "ready-fails-N" or "ready-fails" exists. "ps-fails-after-up" makes
+// listing fail once docker compose up has run.
 const fakeDocker = `#!/bin/sh
 here=$(dirname "$0")
 echo "$*" >> "$here/calls"
 for arg in "$@"; do printf '%s\n' "$arg"; done > "$here/last-args"
 list() {
-  if [ -e "$here/ps-fails" ]; then echo "made-up-private-ps-error" >&2; exit 1; fi
+  if [ -e "$here/ps-fails" ] || { [ -e "$here/ps-fails-after-up" ] && [ -e "$here/up-ran" ]; }; then
+    echo "made-up-private-ps-error" >&2
+    exit 1
+  fi
+  if [ -e "$here/ids" ]; then cat "$here/ids"; return; fi
   if [ -s "$here/rows" ] || [ -e "$here/inspect-fails" ]; then printf '%s\n' id-1 id-2 id-3; fi
 }
 verb() {
@@ -152,8 +162,14 @@ case " $* " in
   *" version "*) echo '{"Client":{"Version":"28.0.0"}}' ;;
   *" info "*) echo '{"ClientInfo":{"Plugins":[{"Name":"compose","Version":"v2.32.4"}]}}' ;;
   *" logs "*) echo "made-up-private-log-line" ;;
+  *" compose "*" config --services "*)
+    if [ -e "$here/services-fails" ]; then echo "made-up-private-services-error" >&2; exit 1; fi
+    if [ -e "$here/services" ]; then cat "$here/services"; else echo web; fi ;;
   *" compose "*" config "*) verb config ;;
-  *" compose "*" up "*) verb up ;;
+  *" compose "*" up "*)
+    : > "$here/up-ran"
+    if [ -e "$here/up-takes" ]; then echo $(($(cat "$here/now") + $(cat "$here/up-takes"))) > "$here/now"; fi
+    verb up ;;
   *" compose "*" restart "*) verb restart ;;
   *" compose "*" stop "*) verb stop ;;
   *" compose "*" down "*) verb down ;;
@@ -172,6 +188,22 @@ case " $* " in
     case $format in
       *StartedAt*)
         if [ -e "$here/changed" ]; then echo "id-1 t2 running"; else echo "id-1 t1 running"; fi ;;
+      *compose.oneoff*)
+        printf '%s' "$format" > "$here/ready-format"
+        echo read >> "$here/ready-reads"
+        n=$(wc -l < "$here/ready-reads" | tr -d ' ')
+        if [ -e "$here/ready-$n" ]; then
+          cat "$here/ready-$n"
+        elif [ -e "$here/ready" ]; then
+          cat "$here/ready"
+        else
+          for _ in 1 2 3; do echo "False|running|healthy|0|web"; done
+        fi
+        if [ -e "$here/ready-fails" ] || [ -e "$here/ready-fails-$n" ]; then
+          echo "made-up-private-ready-error" >&2
+          exit 1
+        fi
+        exit 0 ;;
       *)
         printf '%s' "$format" > "$here/format"
         cat "$here/rows" ;;
@@ -707,6 +739,239 @@ func TestComposeScriptOptionsAndChanges(t *testing.T) {
 		out, exitCode := composeScript(t, bin, nil, args...)
 		if exitCode != exit || strings.Contains(out, "made-up-private") || fakeDockerCalls(t, bin) != "" {
 			t.Errorf("%q: exit status %s, output %q, want status %d and no docker call", args, strconv.Itoa(exitCode), out, exit)
+		}
+	}
+}
+
+const (
+	notReady         = "docker compose up reported success, but "
+	readyStarting    = notReady + "a container was still starting at the wait limit"
+	readyNotRunning  = notReady + "a container was not running at the wait limit"
+	readyUnhealthy   = notReady + "a container is unhealthy"
+	readyFailed      = notReady + "a container stopped with an error or is in an unknown state"
+	readyUnreadable  = notReady + "the state of its containers could not be read"
+	readySeveral     = notReady + "more than one readiness problem was found"
+	healthyContainer = "False|running|healthy|0|web\n"
+)
+
+// Compose can exit 0 from `up --wait` while a container with a health check is
+// not healthy. The update then fails with the containers' status, reports the
+// change it made and removes no images.
+func TestComposeStackApplyFailsWhenContainersAreNotReady(t *testing.T) {
+	for name, tc := range map[string]struct{ state, health, want string }{
+		"starting":  {"running", "starting", readyStarting},
+		"unhealthy": {"running", "unhealthy", readyUnhealthy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			projectDir := filepath.Join(t.TempDir(), "stack")
+			writeComposeProject(t, projectDir)
+			bin := writeFakeDocker(t, map[string]string{
+				"up-changes": "",
+				"rows":       "/made-up-web|" + tc.state + "|" + tc.health + "|0|false|0|web\n",
+				"ready":      "False|" + tc.state + "|" + tc.health + "|0|web\n" + healthyContainer + healthyContainer,
+			})
+			vars := composeStackVars(projectDir)
+			vars["compose_stack_wait_timeout"] = 1
+			output, failed := runComposeStackTasks(t,
+				composeStackInstallTasks(t, "Apply compose stack", "Remove superseded compose stack images"), vars, bin)
+			assertNoPrivateOutput(t, output)
+			if !failed {
+				t.Error("the update succeeded")
+			}
+			for _, want := range []string{
+				"changed\n" + tc.want,
+				"compose_stack[made-up-stack]: " + tc.want + "\n",
+				"service=web container=made-up-web state=running health=" + tc.health + " ",
+				"logs --no-color --tail 200 web",
+			} {
+				if !strings.Contains(output, want) {
+					t.Errorf("Ansible output missing %q", want)
+				}
+			}
+			if calls := fakeDockerCalls(t, bin); strings.Contains(calls, "config --images") || strings.Contains(calls, " logs ") {
+				t.Errorf("image removal or log collection ran after the failed update; docker calls:\n%s", calls)
+			}
+		})
+	}
+}
+
+// fakeDate prints each line of "clock" in turn and then repeats the last, or
+// the time in "now". fakeSleep moves "now" forward.
+const (
+	fakeDate = `#!/bin/sh
+here=$(dirname "$0")
+if [ ! -e "$here/clock" ]; then cat "$here/now"; exit 0; fi
+echo call >> "$here/date-calls"
+value=$(sed -n "$(wc -l < "$here/date-calls" | tr -d ' ')p" "$here/clock")
+echo "${value:-$(tail -n 1 "$here/clock")}"
+`
+	fakeSleep = `#!/bin/sh
+here=$(dirname "$0")
+echo "$1" >> "$here/sleeps"
+echo $(($(cat "$here/now") + $1)) > "$here/now"
+`
+)
+
+// After a successful `up --wait` the script checks the containers Compose
+// manages for the current services. It retries only states that can still
+// become ready, and never starts another check after the wait limit, which
+// counts from before `up`; only the first check may come after it.
+func TestComposeScriptChecksReadinessAfterUp(t *testing.T) {
+	one := func(row string) string { return row + "\n" + healthyContainer + healthyContainer }
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		limit string
+		want  string // empty when the update succeeds
+		reads int
+	}{
+		{name: "healthy", reads: 1},
+		{name: "no health check", files: map[string]string{"ready": one("False|running|none|0|web")}, reads: 1},
+		{name: "starting", files: map[string]string{"ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 5},
+		{name: "starting, then healthy", files: map[string]string{"ready-1": one("False|running|starting|0|web"), "ready-2": one("False|running|starting|0|web")}, reads: 3},
+		{name: "unhealthy replica", files: map[string]string{"ready": one("False|running|unhealthy|0|web")}, want: readyUnhealthy, reads: 1},
+		{name: "starting, then unhealthy", files: map[string]string{"ready-1": one("False|running|starting|0|web"), "ready": one("False|running|unhealthy|0|web")}, want: readyUnhealthy, reads: 2},
+		{name: "unknown health", files: map[string]string{"ready": one("False|running|made-up-private|0|web")}, want: readyFailed, reads: 1},
+		{name: "created", files: map[string]string{"ready": one("False|created|none|0|web")}, want: readyNotRunning, reads: 5},
+		{name: "restarting", files: map[string]string{"ready": one("False|restarting|unhealthy|1|web")}, want: readyNotRunning, reads: 5},
+		{name: "paused", files: map[string]string{"ready": one("False|paused|healthy|0|web")}, want: readyNotRunning, reads: 5},
+		{name: "removing", files: map[string]string{"ready": one("False|removing|none|0|web")}, want: readyNotRunning, reads: 5},
+		{name: "removing, then replaced", files: map[string]string{"ready-1": one("False|removing|none|0|web")}, reads: 2},
+		{name: "exited 0", files: map[string]string{"ready": one("False|exited|none|0|web")}, reads: 1},
+		{name: "exited 0 with a health check", files: map[string]string{"ready": one("False|exited|unhealthy|0|web")}, reads: 1},
+		{name: "exited with an error", files: map[string]string{"ready": one("False|exited|none|3|web")}, want: readyFailed, reads: 1},
+		{name: "dead", files: map[string]string{"ready": one("False|dead|none|0|web")}, want: readyFailed, reads: 1},
+		{name: "unknown state", files: map[string]string{"ready": one("False|made-up-private|none|0|web")}, want: readyFailed, reads: 1},
+		{name: "paused, then exited with an error", files: map[string]string{"ready-1": one("False|paused|none|0|web"), "ready": one("False|exited|none|1|web")}, want: readyFailed, reads: 2},
+		{name: "two problems", files: map[string]string{"ready": "False|running|unhealthy|0|web\nFalse|exited|none|1|web\n" + healthyContainer}, want: readySeveral, reads: 1},
+		{name: "two unready states at the limit", files: map[string]string{"ready": "False|running|starting|0|web\nFalse|created|none|0|web\n" + healthyContainer}, want: readySeveral, reads: 5},
+		{name: "two containers with one problem", files: map[string]string{"ready": "False|dead|none|1|web\nFalse|exited|none|1|web\n" + healthyContainer}, want: readyFailed, reads: 1},
+
+		{name: "no containers", files: map[string]string{"ids": ""}, reads: 0},
+		{name: "removed service", files: map[string]string{"ready": one("False|exited|none|1|old-web")}, reads: 1},
+		{name: "service name that is a pattern", files: map[string]string{"ready": one("False|exited|none|1|*")}, reads: 1},
+		{name: "one-off container", files: map[string]string{"ready": one("True|exited|none|1|web")}, reads: 1},
+		{name: "service of an active profile", files: map[string]string{"services": "batch\nweb\n", "ready": one("False|running|unhealthy|0|batch")}, want: readyUnhealthy, reads: 1},
+		{name: "service of an inactive profile", files: map[string]string{"ready": one("False|running|unhealthy|0|batch")}, reads: 1},
+		{name: "no services", files: map[string]string{"services": "", "ready": one("False|exited|none|1|web")}, reads: 1},
+
+		{name: "services cannot be read", files: map[string]string{"services-fails": ""}, want: readyUnreadable, reads: 0},
+		{name: "containers cannot be listed", files: map[string]string{"ps-fails-after-up": ""}, want: readyUnreadable, reads: 0},
+		{name: "container gone between list and read", files: map[string]string{"ready-fails-1": ""}, reads: 2},
+		{name: "reads fail apart", files: map[string]string{"ready-fails-1": "", "ready-2": one("False|running|starting|0|web"), "ready-fails-3": ""}, reads: 4},
+		{name: "reads keep failing", files: map[string]string{"ready-fails": ""}, want: readyUnreadable, reads: 2},
+		{name: "a container is missing from the reads", files: map[string]string{"ready": healthyContainer}, want: readyUnreadable, reads: 2},
+		{name: "no service label", files: map[string]string{"ready": one("False|running|healthy|0|")}, want: readyUnreadable, reads: 2},
+		{name: "no one-off label", files: map[string]string{"ready": one("<no value>|running|healthy|0|web")}, want: readyUnreadable, reads: 2},
+		{name: "read fails with no time left", files: map[string]string{"ready-fails-1": ""}, limit: "0", want: readyUnreadable, reads: 1},
+
+		{name: "limit 0, healthy", limit: "0", reads: 1},
+		{name: "limit 0, starting", files: map[string]string{"ready": one("False|running|starting|0|web")}, limit: "0", want: readyStarting, reads: 1},
+		{name: "limit 1, starting", files: map[string]string{"ready": one("False|running|starting|0|web")}, limit: "1", want: readyStarting, reads: 1},
+		{name: "up used some time", files: map[string]string{"up-takes": "3", "ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 2},
+		{name: "up used all time, starting", files: map[string]string{"up-takes": "5", "ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 1},
+		{name: "up used more time, healthy", files: map[string]string{"up-takes": "600"}, reads: 1},
+		{name: "a sleep passed the limit", files: map[string]string{"clock": "1000\n1003\n1010\n", "ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 1},
+
+		{name: "clock stands still", files: map[string]string{"clock": "1000\n", "ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 5},
+		{name: "clock set back during up", files: map[string]string{"clock": "1000\n900\n", "ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 1},
+		{name: "clock set back while checking", files: map[string]string{"clock": "1000\n1001\n990\n", "ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 1},
+		{name: "clock set forward", files: map[string]string{"clock": "1000\n9000\n", "ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 1},
+		{name: "no clock", files: map[string]string{"clock": "made-up-private\n", "ready": one("False|running|starting|0|web")}, want: readyStarting, reads: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"now": "1000\n", "ids": "id-1\nid-2\nid-3\n", "up-changes": ""}
+			for name, content := range tc.files {
+				files[name] = content
+			}
+			limit := tc.limit
+			if limit == "" {
+				limit = "5"
+			}
+			projectDir := filepath.Join(t.TempDir(), "stack")
+			writeComposeProject(t, projectDir)
+			bin := writeFakeDocker(t, files)
+			writeFakeClock(t, bin)
+			out, exitCode := composeScript(t, bin, nil, "up", projectDir, "auto", "true", limit)
+			want, wantCode := "changed\n", 0
+			if tc.want != "" {
+				want, wantCode = want+tc.want+"\n", 1
+			}
+			if out != want || exitCode != wantCode {
+				t.Errorf("output = %q, exit status %d, want %q and %d", out, exitCode, want, wantCode)
+			}
+			reads, _ := os.ReadFile(filepath.Join(bin, "ready-reads"))
+			if got := strings.Count(string(reads), "\n"); got != tc.reads {
+				t.Errorf("the container states were read %d times, want %d", got, tc.reads)
+			}
+			if tc.reads > 0 && len(tc.files) == 0 {
+				assertReadyFormatReadsFixedFields(t, bin)
+			}
+		})
+	}
+
+	// Without waiting, or when Compose fails, the states are not read.
+	for name, tc := range map[string]struct {
+		wait, status, want string
+		code               int
+	}{
+		"not waiting":   {"false", "0", "", 0},
+		"Compose fails": {"true", "7", "docker compose up failed with exit status 7: " + causeUnknown + "\n", 7},
+	} {
+		t.Run(name, func(t *testing.T) {
+			projectDir := filepath.Join(t.TempDir(), "stack")
+			writeComposeProject(t, projectDir)
+			bin := writeFakeDocker(t, map[string]string{"now": "1000\n", "ids": "id-1\n", "up-status": tc.status, "ready": "False|running|unhealthy|0|web\n"})
+			writeFakeClock(t, bin)
+			out, exitCode := composeScript(t, bin, nil, "up", projectDir, "auto", tc.wait, "5")
+			if out != tc.want || exitCode != tc.code {
+				t.Errorf("output = %q, exit status %d, want %q and %d", out, exitCode, tc.want, tc.code)
+			}
+			if _, err := os.Stat(filepath.Join(bin, "ready-reads")); err == nil {
+				t.Error("the container states were read")
+			}
+		})
+	}
+}
+
+func writeFakeClock(t *testing.T, bin string) {
+	t.Helper()
+	for name, content := range map[string]string{"date": fakeDate, "sleep": fakeSleep} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// assertReadyFormatReadsFixedFields runs the readiness check's inspect format
+// against containers in Docker's shape.
+func assertReadyFormatReadsFixedFields(t *testing.T, bin string) {
+	t.Helper()
+	format, err := os.ReadFile(filepath.Join(bin, "ready-format"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl, err := template.New("ready").Parse(string(format))
+	if err != nil {
+		t.Fatalf("parse inspect format: %v", err)
+	}
+	labels := func(oneOff string) map[string]any {
+		return map[string]any{
+			"Labels": map[string]string{"com.docker.compose.service": "web", "com.docker.compose.oneoff": oneOff, "other": "made-up-private"},
+			"Env":    []string{"made-up-private"}, "Cmd": []string{"made-up-private"},
+		}
+	}
+	for want, container := range map[string]map[string]any{
+		"False|running|healthy|0|web": {"Config": labels("False"), "State": map[string]any{
+			"Status": "running", "ExitCode": 0, "Error": "made-up-private", "Health": map[string]any{"Status": "healthy", "Log": "made-up-private"}}},
+		"True|exited|none|3|web": {"Config": labels("True"), "State": map[string]any{"Status": "exited", "ExitCode": 3, "Health": nil}},
+	} {
+		var got strings.Builder
+		if err = tmpl.Execute(&got, container); err != nil {
+			t.Fatalf("run inspect format: %v", err)
+		}
+		if got.String() != want {
+			t.Errorf("inspect format gives %q, want %q", got.String(), want)
 		}
 	}
 }

@@ -16,7 +16,9 @@
 # variable only to choose a fixed text. up, restart and stop print "changed"
 # when they changed a container. A failed action prints
 # "docker compose <action> failed with exit status <n>: <cause>" (pull prints
-# "pull failed: <cause>") and exits with a non-zero status.
+# "pull failed: <cause>") and exits with a non-zero status. When Compose
+# succeeds with waiting on but a container is not ready, up exits with 1 and
+# prints "docker compose up reported success, but <problem>".
 set -u
 
 action=$1
@@ -311,6 +313,143 @@ pull_images() {
   done
 }
 
+# problems_in_rows prints one word per container of $services that is not
+# ready. It ignores `compose run` containers and services that are no longer
+# in the project. A container that exited with 0 is accepted whatever its
+# health check last said: only Compose knows whether the service was meant to
+# finish, so one that stopped by mistake with 0 is not found here.
+problems_in_rows() {
+  newline='
+'
+  while IFS='|' read -r one_off state health exit_code service; do
+    case $one_off in
+      True) continue ;;
+      False) ;;
+      *)
+        echo unread
+        continue
+        ;;
+    esac
+    case $service in
+      '' | '<no value>')
+        echo unread
+        continue
+        ;;
+    esac
+    case "$newline$services$newline" in
+      *"$newline$service$newline"*) ;;
+      *) continue ;;
+    esac
+    case $state in
+      running)
+        case $health in
+          healthy | none) ;;
+          starting) echo starting ;;
+          unhealthy) echo unhealthy ;;
+          *) echo failed ;;
+        esac
+        ;;
+      created | restarting | paused | removing) echo not_running ;;
+      exited)
+        if [ "$exit_code" != 0 ]; then
+          echo failed
+        fi
+        ;;
+      *) echo failed ;;
+    esac
+  done
+}
+
+# read_problems reads the list and the states of the project's containers and
+# prints each kind of problem once. Only "unread" means the states could not be
+# read, for example because a container disappeared after it was listed.
+read_problems() {
+  if ! ids=$(compose ps --all --quiet 2>/dev/null); then
+    echo unlisted
+    return
+  fi
+  ids=$(printf '%s\n' "$ids" | sed '/^$/d')
+  if [ -z "$ids" ]; then
+    return
+  fi
+  # The service name comes last because it is the one field that could contain
+  # the separator.
+  # shellcheck disable=SC2086 # one word per container ID
+  if ! rows=$(docker_cli container inspect --format '{{index .Config.Labels "com.docker.compose.oneoff"}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.State.ExitCode}}|{{index .Config.Labels "com.docker.compose.service"}}' $ids 2>/dev/null) ||
+    [ "$(printf '%s\n' "$rows" | wc -l)" -ne "$(printf '%s\n' "$ids" | wc -l)" ]; then
+    echo unread
+    return
+  fi
+  found_problems=$(printf '%s\n' "$rows" | problems_in_rows | sort -u)
+  case $found_problems in
+    *unread*) echo unread ;;
+    *) printf '%s\n' "$found_problems" ;;
+  esac
+}
+
+# time_left_in <seconds> reports whether a check that starts in that many
+# seconds starts within the wait limit, which counts from $started. The clock
+# gives whole seconds, so the time used is rounded up by one: the last check
+# can come up to two seconds early but never late. A clock that cannot be read
+# or went back leaves no time.
+time_left_in() {
+  if [ -z "$started" ]; then
+    return 1
+  fi
+  now=$(date +%s 2>/dev/null)
+  case $now in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  if [ "$now" -lt "$last_time" ]; then
+    return 1
+  fi
+  last_time=$now
+  [ $((now - started + 1 + $1)) -le "$wait_timeout" ]
+}
+
+# wait_until_ready checks the containers after a successful `up --wait`, which
+# can exit 0 when its wait limit passes before a container is healthy. It sets
+# $problems and fails unless they are ready. The first check always runs; later
+# ones, a second apart, only within the limit, and never more than the limit
+# has seconds, so a clock that stands still or is set back cannot keep it
+# waiting. A Docker command takes its own time.
+wait_until_ready() {
+  if ! services=$(compose config --services 2>/dev/null); then
+    problems=unlisted
+    return 1
+  fi
+  checks=0
+  unread=0
+  while :; do
+    problems=$(read_problems)
+    checks=$((checks + 1))
+    case $problems in
+      '') return 0 ;;
+      unread) unread=$((unread + 1)) ;;
+      *unlisted* | *unhealthy* | *failed*) return 1 ;;
+      *) unread=0 ;;
+    esac
+    if [ "$unread" -ge 2 ] || [ "$checks" -ge "$wait_timeout" ] || ! time_left_in 1; then
+      return 1
+    fi
+    sleep 1
+    if ! time_left_in 0; then
+      return 1
+    fi
+  done
+}
+
+problem_text() {
+  case $1 in
+    starting) echo 'a container was still starting at the wait limit' ;;
+    not_running) echo 'a container was not running at the wait limit' ;;
+    unhealthy) echo 'a container is unhealthy' ;;
+    failed) echo 'a container stopped with an error or is in an unknown state' ;;
+    unread | unlisted) echo 'the state of its containers could not be read' ;;
+    *) echo 'more than one readiness problem was found' ;;
+  esac
+}
+
 apply() {
   wait=$2
   wait_timeout=$3
@@ -328,8 +467,18 @@ apply() {
   fi
   before=$(containers)
   before_status=$?
+  started=$(date +%s 2>/dev/null)
+  case $started in
+    *[!0-9]*) started= ;;
+  esac
+  last_time=$started
   output=$(compose up --detach --no-color --quiet-pull --pull never "$@" -- 2>&1)
   up_status=$?
+  problems=
+  if [ "$up_status" -eq 0 ] && [ "$wait" = true ]; then
+    wait_until_ready
+  fi
+  # The comparison comes last, so it covers what happened during the checks.
   worked=no
   # A successful apply leaves containers; finding none means they could not be
   # compared, not that nothing changed.
@@ -339,6 +488,10 @@ apply() {
   compare_with_before
   if [ "$up_status" -ne 0 ]; then
     fail up "$up_status"
+  fi
+  if [ -n "$problems" ]; then
+    printf 'docker compose up reported success, but %s\n' "$(problem_text "$problems")"
+    exit 1
   fi
 }
 

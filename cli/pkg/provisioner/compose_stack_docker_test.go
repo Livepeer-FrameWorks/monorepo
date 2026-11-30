@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -173,6 +174,141 @@ func TestComposeScriptReportsRealContainerChanges(t *testing.T) {
 	}
 }
 
+// The readiness check trusts `config --services` to name the services `up`
+// starts, for profiles from the environment and from .env, with none active,
+// and with dependencies. A service scaled to zero is listed and has no
+// container.
+func TestComposeConfigServicesNamesTheServicesUpStarts(t *testing.T) {
+	image := composeTestImage(t)
+	service := func(name, lines string) string {
+		return "  " + name + ":\n    image: " + image + "\n    network_mode: none\n    init: true\n    command: [sleep, \"300\"]\n" + lines
+	}
+	services := "services:\n" +
+		service("web", "    depends_on: [base]\n") +
+		service("base", "") +
+		service("batch", "    profiles: [jobs]\n    depends_on: [helper]\n") +
+		service("helper", "    profiles: [jobs]\n") +
+		service("idle", "    profiles: [other]\n") +
+		service("zero", "    scale: 0\n")
+	for name, tc := range map[string]struct {
+		env     []string
+		dotEnv  string
+		started []string
+	}{
+		"no profile":               {nil, "", []string{"base", "web"}},
+		"profile from .env":        {nil, "COMPOSE_PROFILES=jobs\n", []string{"base", "batch", "helper", "web"}},
+		"profiles from env":        {[]string{"COMPOSE_PROFILES=jobs,other"}, "", []string{"base", "batch", "helper", "idle", "web"}},
+		"env wins over .env":       {[]string{"COMPOSE_PROFILES=other"}, "COMPOSE_PROFILES=jobs\n", []string{"base", "idle", "web"}},
+		"every profile from .env":  {nil, "COMPOSE_PROFILES=*\n", []string{"base", "batch", "helper", "idle", "web"}},
+		"unknown profile from env": {[]string{"COMPOSE_PROFILES=made-up"}, "", []string{"base", "web"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newLiveProject(t)
+			p.write(t, services)
+			if tc.dotEnv != "" {
+				if err := os.WriteFile(filepath.Join(p.dir, ".env"), []byte(tc.dotEnv), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out, code := p.run(t, tc.env, "up", p.dir, "auto", "false", "5"); code != 0 {
+				t.Fatalf("up: output %q, exit status %d", out, code)
+			}
+			var started []string
+			for _, id := range p.containers(t) {
+				started = append(started, testDocker(t, "container", "inspect", "--format", `{{index .Config.Labels "com.docker.compose.service"}}`, id))
+			}
+			slices.Sort(started)
+			if !slices.Equal(started, tc.started) {
+				t.Errorf("up started %q, want %q", started, tc.started)
+			}
+			cmd := exec.CommandContext(t.Context(), "docker", "--host", testDockerHost, "compose", "--ansi", "never", "--project-directory", p.dir, "config", "--services")
+			cmd.Dir = p.dir
+			cmd.Env = append(os.Environ(), tc.env...)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("config --services: %v", err)
+			}
+			listed := strings.Fields(string(out))
+			slices.Sort(listed)
+			want := append(slices.Clone(tc.started), "zero")
+			slices.Sort(want)
+			if !slices.Equal(listed, want) {
+				t.Errorf("config --services lists %q, want %q", listed, want)
+			}
+		})
+	}
+}
+
+// With waiting on, projects that are ready succeed and those that are not fail,
+// and only containers of the project's current services count.
+func TestComposeScriptChecksRealReadiness(t *testing.T) {
+	image := composeTestImage(t)
+	service := func(name, command, lines string) string {
+		return "  " + name + ":\n    image: " + image + "\n    pull_policy: never\n    network_mode: none\n    init: true\n    command: [sh, -c, \"" + command + "\"]\n" + lines
+	}
+	const (
+		healthy = "    healthcheck: {test: [CMD, \"true\"], interval: 1s}\n"
+		failing = "    healthcheck: {test: [CMD, \"false\"], interval: 1s, retries: 1}\n"
+		after   = "    depends_on: {job: {condition: service_completed_successfully}}\n"
+	)
+	web := service("web", "sleep 300", healthy)
+	for name, services := range map[string]string{
+		"healthy":                          web,
+		"healthy replicas":                 web + "    scale: 3\n",
+		"no health check":                  service("web", "sleep 300", ""),
+		"completed job":                    service("job", "exit 0", "") + web + after,
+		"completed job, failing own check": service("job", "sleep 3", failing) + web + after,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newLiveProject(t)
+			p.write(t, "services:\n"+services)
+			if out, code := p.run(t, nil, "up", p.dir, "auto", "true", "30"); out != "changed\n" || code != 0 {
+				t.Errorf("create: output %q, exit status %d, want changed and 0", out, code)
+			}
+		})
+	}
+
+	t.Run("unhealthy", func(t *testing.T) {
+		p := newLiveProject(t)
+		p.write(t, "services:\n"+service("web", "sleep 300", failing))
+		out, code := p.run(t, nil, "up", p.dir, "auto", "true", "30")
+		if code == 0 || !strings.HasPrefix(out, "changed\n") || !strings.HasSuffix(out, ": "+causeHealth+"\n") && !strings.HasSuffix(out, readyUnhealthy+"\n") {
+			t.Errorf("output %q, exit status %d, want a failure that names an unhealthy container", out, code)
+		}
+	})
+
+	// A failed container of a removed service, of `compose run` and of another
+	// project does not fail an update of ready services.
+	t.Run("unrelated containers", func(t *testing.T) {
+		p, other := newLiveProject(t), newLiveProject(t)
+		other.write(t, "services:\n"+service("web", "exit 3", ""))
+		p.write(t, "services:\n"+web+service("old", "exit 3", ""))
+		for _, project := range []*liveProject{other, p} {
+			if out, code := project.run(t, nil, "up", project.dir, "auto", "false", "5"); code != 0 {
+				t.Fatalf("up without waiting: output %q, exit status %d", out, code)
+			}
+		}
+		oneOff := exec.CommandContext(t.Context(), "docker", "--host", testDockerHost, "compose", "--project-directory", p.dir,
+			"run", "--no-TTY", "--no-deps", "web", "sh", "-c", "exit 3")
+		if err := oneOff.Run(); oneOff.ProcessState == nil || oneOff.ProcessState.ExitCode() != 3 {
+			t.Fatalf("compose run: %v, want exit status 3", err)
+		}
+		p.write(t, "services:\n"+web)
+		if out, code := p.run(t, nil, "up", p.dir, "auto", "true", "30"); code != 0 {
+			t.Errorf("output %q, exit status %d, want success", out, code)
+		}
+		failed := 0
+		for _, id := range p.containers(t) {
+			if testDocker(t, "container", "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", id) == "exited 3" {
+				failed++
+			}
+		}
+		if failed != 2 {
+			t.Errorf("the project has %d failed unrelated containers, want the removed service's and compose run's", failed)
+		}
+	})
+}
+
 // Real Docker and Compose messages select the fixed causes.
 func TestComposeScriptNamesRealCauses(t *testing.T) {
 	image := composeTestImage(t)
@@ -219,21 +355,23 @@ func TestComposeScriptNamesRealCauses(t *testing.T) {
 	}
 
 	// Compose 2.39.4 exits 0 in about a third of the runs that reach its wait
-	// timeout, with or without the script, so this waits for one it reports.
+	// timeout. Every run must fail, whichever of the two finds it.
 	t.Run("timeout", func(t *testing.T) {
+		fromCompose, fromCheck := 0, 0
 		for range 8 {
 			p := newLiveProject(t)
 			p.write(t, "services:\n"+service("web", offline+"    healthcheck: {test: [CMD, \"false\"], interval: 30s, start_period: 60s, retries: 5}\n"))
 			out, code := p.run(t, nil, "up", p.dir, "auto", "true", "3")
-			if code == 0 && out == "changed\n" {
-				continue
+			switch {
+			case code != 0 && out == fmt.Sprintf("changed\ndocker compose up failed with exit status %d: %s\n", code, causeTimeout):
+				fromCompose++
+			case code == 1 && out == "changed\n"+readyStarting+"\n":
+				fromCheck++
+			default:
+				t.Errorf("output %q, exit status %d, want a reported timeout", out, code)
 			}
-			if want := fmt.Sprintf("changed\ndocker compose up failed with exit status %d: %s\n", code, causeTimeout); out != want {
-				t.Errorf("output %q, want %q", out, want)
-			}
-			return
 		}
-		t.Skip("Compose reported success at every wait timeout")
+		t.Logf("Compose reported %d of 8 timeouts, the readiness check the other %d", fromCompose, fromCheck)
 	})
 
 	t.Run("conflict", func(t *testing.T) {

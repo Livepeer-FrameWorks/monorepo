@@ -52,6 +52,15 @@ compose_stack_data_migrations_marker: ""
 compose_stack_pull: "policy" # policy | always | missing | never
 # Registry pulls happen before the apply, retried with backoff (5s, 10s, ...).
 compose_stack_pull_attempts: 3
+# Compose can report success when its wait limit passes before a container is
+# healthy. With waiting on, an apply therefore also fails when an existing
+# container of a current service is still starting, unhealthy, not running or
+# stopped with an error. Compose alone decides how many replicas to run and
+# whether a service was meant to finish, so a container that exited with 0 is
+# accepted, even one that should have kept running. The seconds of
+# compose_stack_wait_timeout count from before `docker compose up`; when it
+# used them all, the containers are checked once. 0 is no limit for Compose,
+# then one check.
 compose_stack_wait: true
 compose_stack_wait_timeout: 300
 # Matches the CLI's 150-second rollout wait for a readiness endpoint.
