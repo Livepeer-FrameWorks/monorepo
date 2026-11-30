@@ -276,6 +276,8 @@ func (s *Service) processAutomaticTopup(ctx context.Context, tenant, attempt str
 	var row purserdb.GetAutomaticTopupAttemptRow
 	skip := false
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		// A replay decides again from what it reads; a rolled-back attempt's decision must not suppress the charge.
+		skip = false
 		if _, err := subscriptions.LockChange(ctx, tx, tenant, subscriptions.PreservePricing); err != nil {
 			return err
 		}
