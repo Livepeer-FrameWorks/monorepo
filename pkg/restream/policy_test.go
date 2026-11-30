@@ -54,6 +54,34 @@ func TestDestinationPolicy(t *testing.T) {
 	}
 }
 
+func TestDestinationPolicyRejectsHostsMistWouldRewrite(t *testing.T) {
+	policy := DestinationPolicy{LookupIP: func(context.Context, string) ([]net.IP, error) {
+		return []net.IP{net.ParseIP("1.2.3.4")}, nil
+	}}
+	for _, raw := range []string{
+		"rtmp://127.0.0.1$source/live/key", "rtmp://internal$source.example.com/live/key",
+		"rtmp://10.0.0.$wday/live/key", "srt://${source}host.example.com:9000",
+	} {
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			continue // Both callers refuse a target that does not parse.
+		}
+		if err := policy.ValidateHost(parsed.Hostname()); err == nil {
+			t.Errorf("ValidateHost accepted the host of %q", raw)
+		}
+		if err := policy.ValidateURI(context.Background(), parsed); err == nil || errors.Is(err, ErrDestinationResolution) {
+			t.Errorf("ValidateURI(%q) = %v, want a final refusal", raw, err)
+		}
+	}
+	parsed, err := url.Parse("rtmp://live.example.com/app/key$with$dollars")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.ValidateURI(context.Background(), parsed); err != nil {
+		t.Errorf("a stream key with a dollar sign was refused: %v", err)
+	}
+}
+
 func TestDestinationPolicyRejectsSharedAndThisNetworkRanges(t *testing.T) {
 	policy := DestinationPolicy{}
 	for _, raw := range []string{"100.64.0.1", "100.127.255.254", "0.1.2.3", "::ffff:100.64.0.1"} {

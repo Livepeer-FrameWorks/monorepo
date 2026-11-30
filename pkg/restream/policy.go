@@ -116,6 +116,11 @@ func (p DestinationPolicy) ValidateHost(host string) error {
 	if host == "" {
 		return errors.New("destination host is required")
 	}
+	// MistServer replaces $variables in a push target, so it would use another
+	// host than the one judged here.
+	if strings.Contains(host, "$") {
+		return errors.New("destination hosts must not contain $")
+	}
 	if isMetadataHostname(host) {
 		return errors.New("cloud metadata destinations are not allowed")
 	}
