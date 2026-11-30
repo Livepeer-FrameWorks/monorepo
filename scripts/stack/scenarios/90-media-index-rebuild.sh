@@ -94,12 +94,18 @@ drop_local_copies() {
   [ -z "$(local_files "$VHASH.$EXT*")" ]
 }
 # A listed full copy lets its edge upload an index on its own, so the storage-only
-# paths below start once none is listed. Foghorn lists a copy that reports leave
-# out for ten minutes, plus the edge's next file scan and Foghorn's next save of
-# its report, each up to about a minute.
-NO_COPY_WAIT=900
+# paths below start once none is listed. An edge left without any file reports an
+# empty inventory, which runs no sweep of its own, so its copy stays listed until
+# Foghorn's five-minute pass finds it unseen for 15 minutes: up to 21 minutes,
+# including the edge's next file scan.
+NO_COPY_WAIT=1500
 no_copy_recorded() {
-  [ -z "$(pg "$DB" "SELECT 1 FROM foghorn.artifact_nodes WHERE artifact_hash='$VHASH' AND is_complete AND NOT is_orphaned")" ]
+  local listed
+  listed=$(pg "$DB" "SELECT node_id, role, round(extract(epoch FROM NOW() - last_seen_at)) FROM foghorn.artifact_nodes WHERE artifact_hash='$VHASH' AND is_complete AND NOT is_orphaned") || return 1
+  [ -z "$listed" ] && return 0
+  # One line a minute shows whether the copy ages or something keeps refreshing it.
+  [ $(($(date +%s) % 60)) -ge 4 ] || echo "    still listed (node|role|seconds unseen): $listed" | tr '\n' ' '
+  return 1
 }
 stored_is() { # stored_is <version> <key that must not be current>
   local row

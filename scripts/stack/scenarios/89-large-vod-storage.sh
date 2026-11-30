@@ -95,8 +95,8 @@ for edge in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
   stack_exec "$edge" find /data/storage/vod -maxdepth 1 -type f -name "$VHASH.*" -delete
 done
 check "no edge holds a local copy" [ -z "$(local_copies)" ]
-# Playback starts now, while Foghorn's database still lists the removed copy for
-# ten more minutes: routing must follow the edges' own file reports.
+# Playback starts now, while Foghorn's database still lists the removed copy until
+# a later sweep: routing must follow the edges' own file reports.
 
 # last_segment <foghorn>: decoded frames of the last segment of the first variant
 last_segment() {
