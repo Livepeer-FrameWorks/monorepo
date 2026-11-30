@@ -31,18 +31,19 @@ WITH required AS (
     SELECT unnest($1::text[]) AS cluster_id,
            unnest($2::text[]) AS format,
            unnest($3::bigint[]) AS version
+), rebuilding AS MATERIALIZED (
+    SELECT DISTINCT j.artifact_hash, j.tenant_id
+    FROM foghorn.processing_jobs j
+    WHERE j.job_type = 'index' AND j.status IN ('queued', 'dispatched', 'processing')
 )
 SELECT r.format::text AS format,
        COUNT(*) FILTER (WHERE a.dtsh_version >= r.version)::bigint AS current_count,
        COUNT(*) FILTER (WHERE a.dtsh_version < r.version)::bigint AS outdated_count,
        COUNT(*) FILTER (WHERE a.dtsh_version IS NULL)::bigint AS unknown_count,
-       COUNT(*) FILTER (WHERE EXISTS (
-           SELECT 1 FROM foghorn.processing_jobs j
-           WHERE j.artifact_hash = a.artifact_hash AND j.tenant_id = a.tenant_id AND j.job_type = 'index'
-             AND j.status IN ('queued', 'dispatched', 'processing')
-       ))::bigint AS rebuilding_count
+       COUNT(*) FILTER (WHERE rebuilding.artifact_hash IS NOT NULL)::bigint AS rebuilding_count
 FROM foghorn.artifacts a
 JOIN required r ON r.cluster_id = a.origin_cluster_id AND r.format = LOWER(a.format)
+LEFT JOIN rebuilding ON rebuilding.artifact_hash = a.artifact_hash AND rebuilding.tenant_id = a.tenant_id
 WHERE a.artifact_type IN ('clip', 'vod')
   AND a.status = 'ready'
   AND a.sync_status = 'synced'
@@ -69,7 +70,8 @@ type CountMediaIndexesRow struct {
 }
 
 // How many stored assets of each format are current, outdated, unknown and
-// being rebuilt. The arrays are those of ListOutdatedMediaIndexes.
+// being rebuilt. The arrays are those of ListOutdatedMediaIndexes. The active
+// index jobs are read as one set, not per asset.
 func (q *Queries) CountMediaIndexes(ctx context.Context, arg CountMediaIndexesParams) ([]CountMediaIndexesRow, error) {
 	rows, err := q.db.QueryContext(ctx, countMediaIndexes, pq.Array(arg.ClusterIds), pq.Array(arg.Formats), pq.Array(arg.Versions))
 	if err != nil {
@@ -183,61 +185,68 @@ func (q *Queries) GetReportedMediaIndex(ctx context.Context, arg GetReportedMedi
 
 const listOutdatedMediaIndexes = `-- name: ListOutdatedMediaIndexes :many
 WITH required AS (
-    SELECT unnest($6::text[]) AS cluster_id,
-           unnest($7::text[]) AS format,
-           unnest($8::bigint[]) AS version
+    SELECT unnest($1::text[]) AS cluster_id,
+           unnest($2::text[]) AS format,
+           unnest($3::bigint[]) AS version
+), active AS MATERIALIZED (
+    SELECT DISTINCT j.artifact_hash, j.tenant_id
+    FROM foghorn.processing_jobs j
+    WHERE $4::boolean AND j.status IN ('queued', 'dispatched', 'processing')
+), attempts AS MATERIALIZED (
+    SELECT j.artifact_hash, j.tenant_id, j.source_params->>'index_version' AS version,
+           bool_or(j.created_at > NOW() - $5::bigint * INTERVAL '1 second') AS recent,
+           COUNT(*) FILTER (WHERE j.status = 'failed') AS failures
+    FROM foghorn.processing_jobs j
+    WHERE $4::boolean AND j.job_type = 'index'
+    GROUP BY 1, 2, 3
+), listed AS MATERIALIZED (
+    SELECT a.artifact_hash, a.tenant_id, a.artifact_type, a.dtsh_version, a.size_bytes, a.created_at,
+           r.format, r.version AS required_version
+    FROM foghorn.artifacts a
+    JOIN required r ON r.cluster_id = a.origin_cluster_id AND r.format = LOWER(a.format)
+    LEFT JOIN active ON active.artifact_hash = a.artifact_hash AND active.tenant_id = a.tenant_id
+    LEFT JOIN attempts t ON t.artifact_hash = a.artifact_hash AND t.tenant_id = a.tenant_id AND t.version = r.version::text
+    WHERE a.artifact_type IN ('clip', 'vod')
+      AND a.status = 'ready'
+      AND a.sync_status = 'synced'
+      AND a.federated_pointer = false
+      AND a.durable_backend_local = true
+      AND COALESCE(a.sync_object_key, '') <> ''
+      AND COALESCE(a.internal_name, '') <> ''
+      AND COALESCE(a.dtsh_version, -1) < r.version
+      AND (NOT $4::boolean
+           OR a.created_at < NOW() - $6::bigint * INTERVAL '1 second')
+      AND (NOT $4::boolean
+           OR (active.artifact_hash IS NULL AND NOT COALESCE(t.recent, false)
+               AND COALESCE(t.failures, 0) < $7::bigint))
+    ORDER BY a.created_at DESC, a.artifact_hash
+    LIMIT $8
 )
-SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.artifact_type::text AS artifact_type,
-       r.format::text AS format, r.version::bigint AS required_version, a.dtsh_version,
-       COALESCE(a.size_bytes, 0)::bigint AS size_bytes,
+SELECT c.artifact_hash, c.tenant_id::text AS tenant_id, c.artifact_type::text AS artifact_type,
+       c.format::text AS format, c.required_version::bigint AS required_version, c.dtsh_version,
+       COALESCE(c.size_bytes, 0)::bigint AS size_bytes,
        COALESCE(latest.status, '')::text AS job_status,
        COALESCE(latest.error_message, '')::text AS job_error
-FROM foghorn.artifacts a
-JOIN required r ON r.cluster_id = a.origin_cluster_id AND r.format = LOWER(a.format)
+FROM listed c
 LEFT JOIN LATERAL (
     SELECT j.status, j.error_message
     FROM foghorn.processing_jobs j
-    WHERE j.artifact_hash = a.artifact_hash AND j.tenant_id = a.tenant_id AND j.job_type = 'index'
+    WHERE j.artifact_hash = c.artifact_hash AND j.tenant_id = c.tenant_id AND j.job_type = 'index'
     ORDER BY j.created_at DESC
     LIMIT 1
 ) latest ON true
-WHERE a.artifact_type IN ('clip', 'vod')
-  AND a.status = 'ready'
-  AND a.sync_status = 'synced'
-  AND a.federated_pointer = false
-  AND a.durable_backend_local = true
-  AND COALESCE(a.sync_object_key, '') <> ''
-  AND COALESCE(a.internal_name, '') <> ''
-  AND COALESCE(a.dtsh_version, -1) < r.version
-  AND (NOT $1::boolean OR (
-      a.created_at < NOW() - $2::bigint * INTERVAL '1 second'
-      AND NOT EXISTS (
-          SELECT 1 FROM foghorn.processing_jobs j
-          WHERE j.artifact_hash = a.artifact_hash AND j.tenant_id = a.tenant_id
-            AND (j.status IN ('queued', 'dispatched', 'processing')
-                 OR (j.job_type = 'index' AND j.source_params->>'index_version' = r.version::text
-                     AND j.created_at > NOW() - $3::bigint * INTERVAL '1 second'))
-      )
-      AND (
-          SELECT COUNT(*) FROM foghorn.processing_jobs j
-          WHERE j.artifact_hash = a.artifact_hash AND j.tenant_id = a.tenant_id
-            AND j.job_type = 'index' AND j.status = 'failed'
-            AND j.source_params->>'index_version' = r.version::text
-      ) < $4::bigint
-  ))
-ORDER BY a.created_at DESC, a.artifact_hash
-LIMIT $5
+ORDER BY c.created_at DESC, c.artifact_hash
 `
 
 type ListOutdatedMediaIndexesParams struct {
-	ForRebuild        bool     `db:"for_rebuild" json:"for_rebuild"`
-	MinAgeSeconds     int64    `db:"min_age_seconds" json:"min_age_seconds"`
-	RetryAfterSeconds int64    `db:"retry_after_seconds" json:"retry_after_seconds"`
-	MaxFailures       int64    `db:"max_failures" json:"max_failures"`
-	BatchLimit        int32    `db:"batch_limit" json:"batch_limit"`
 	ClusterIds        []string `db:"cluster_ids" json:"cluster_ids"`
 	Formats           []string `db:"formats" json:"formats"`
 	Versions          []int64  `db:"versions" json:"versions"`
+	ForRebuild        bool     `db:"for_rebuild" json:"for_rebuild"`
+	RetryAfterSeconds int64    `db:"retry_after_seconds" json:"retry_after_seconds"`
+	MinAgeSeconds     int64    `db:"min_age_seconds" json:"min_age_seconds"`
+	MaxFailures       int64    `db:"max_failures" json:"max_failures"`
+	BatchLimit        int32    `db:"batch_limit" json:"batch_limit"`
 }
 
 type ListOutdatedMediaIndexesRow struct {
@@ -258,16 +267,18 @@ type ListOutdatedMediaIndexesRow struct {
 // With for_rebuild it leaves out an asset with an active job, one too young to
 // have settled, and one whose last attempt at this version is recent or whose
 // failed attempts at this version are used up.
+// The jobs are read as two sets, not per asset, and the latest job only for
+// the assets that are returned: all assets can be outdated at once.
 func (q *Queries) ListOutdatedMediaIndexes(ctx context.Context, arg ListOutdatedMediaIndexesParams) ([]ListOutdatedMediaIndexesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOutdatedMediaIndexes,
-		arg.ForRebuild,
-		arg.MinAgeSeconds,
-		arg.RetryAfterSeconds,
-		arg.MaxFailures,
-		arg.BatchLimit,
 		pq.Array(arg.ClusterIds),
 		pq.Array(arg.Formats),
 		pq.Array(arg.Versions),
+		arg.ForRebuild,
+		arg.RetryAfterSeconds,
+		arg.MinAgeSeconds,
+		arg.MaxFailures,
+		arg.BatchLimit,
 	)
 	if err != nil {
 		return nil, err

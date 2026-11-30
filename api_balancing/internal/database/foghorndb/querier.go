@@ -155,7 +155,8 @@ type Querier interface {
 	CountFederatedPointersWithUnnormalizedPurgeEligibility(ctx context.Context) (int64, error)
 	CountLegacyFederatedArtifactPointers(ctx context.Context) (int64, error)
 	// How many stored assets of each format are current, outdated, unknown and
-	// being rebuilt. The arrays are those of ListOutdatedMediaIndexes.
+	// being rebuilt. The arrays are those of ListOutdatedMediaIndexes. The active
+	// index jobs are read as one set, not per asset.
 	CountMediaIndexes(ctx context.Context, arg CountMediaIndexesParams) ([]CountMediaIndexesRow, error)
 	CountOtherCompleteArtifactCopies(ctx context.Context, arg CountOtherCompleteArtifactCopiesParams) (int64, error)
 	CountSavedDVRChapters(ctx context.Context, arg CountSavedDVRChaptersParams) (int32, error)
@@ -599,6 +600,8 @@ type Querier interface {
 	// With for_rebuild it leaves out an asset with an active job, one too young to
 	// have settled, and one whose last attempt at this version is recent or whose
 	// failed attempts at this version are used up.
+	// The jobs are read as two sets, not per asset, and the latest job only for
+	// the assets that are returned: all assets can be outdated at once.
 	ListOutdatedMediaIndexes(ctx context.Context, arg ListOutdatedMediaIndexesParams) ([]ListOutdatedMediaIndexesRow, error)
 	ListPendingArtifactsForFreeze(ctx context.Context, limit int32) ([]ListPendingArtifactsForFreezeRow, error)
 	ListPendingDVRSegments(ctx context.Context, arg ListPendingDVRSegmentsParams) ([]FoghornDvrSegment, error)
