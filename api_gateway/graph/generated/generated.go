@@ -2064,7 +2064,7 @@ type ComplexityRoot struct {
 		LinkWallet                          func(childComplexity int, input model.WalletLoginInput) int
 		MarkSkipperReportsRead              func(childComplexity int, ids []string) int
 		OpenMistAdminSession                func(childComplexity int, input model.OpenMistAdminSessionInput) int
-		PlatformAdjustBalance               func(childComplexity int, tenantID string, amountCents int, reason string, referenceID string) int
+		PlatformAdjustBalance               func(childComplexity int, tenantID string, amountCents int, reason string, referenceID string, separateFromRefundID *string) int
 		PlatformAssignBillingTier           func(childComplexity int, tenantID string, tierName string, reason string) int
 		PlatformAssignBillingTierWithReview func(childComplexity int, tenantID string, tierName string, reason string, quotedAt time.Time, fingerprint string) int
 		PlatformDisableAutomaticTopup       func(childComplexity int, tenantID string, reason string) int
@@ -5100,7 +5100,7 @@ type MutationResolver interface {
 	SetAutomaticTopup(ctx context.Context, input model.SetAutomaticTopupInput) (*purserpb.AutomaticTopupSettings, error)
 	PlatformDisableAutomaticTopup(ctx context.Context, tenantID string, reason string) (*purserpb.AutomaticTopupSettings, error)
 	PlatformRefundInvoice(ctx context.Context, tenantID string, invoiceID string, requestID string, reason string, confirmed bool, fingerprint string) (*model.PlatformInvoiceRefund, error)
-	PlatformAdjustBalance(ctx context.Context, tenantID string, amountCents int, reason string, referenceID string) (*model.BalanceTransaction, error)
+	PlatformAdjustBalance(ctx context.Context, tenantID string, amountCents int, reason string, referenceID string, separateFromRefundID *string) (*model.BalanceTransaction, error)
 	PlatformPreviewBillingTier(ctx context.Context, tenantID string, tierName string, reason string) (*model.PlatformBillingAssignmentQuote, error)
 	PlatformAssignBillingTierWithReview(ctx context.Context, tenantID string, tierName string, reason string, quotedAt time.Time, fingerprint string) (*model.PlatformBillingAssignment, error)
 	PlatformAssignBillingTier(ctx context.Context, tenantID string, tierName string, reason string) (*model.PlatformBillingAssignment, error)
@@ -14447,7 +14447,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.PlatformAdjustBalance(childComplexity, args["tenantId"].(string), args["amountCents"].(int), args["reason"].(string), args["referenceId"].(string)), true
+		return e.ComplexityRoot.Mutation.PlatformAdjustBalance(childComplexity, args["tenantId"].(string), args["amountCents"].(int), args["reason"].(string), args["referenceId"].(string), args["separateFromRefundId"].(*string)), true
 	case "Mutation.platformAssignBillingTier":
 		if e.ComplexityRoot.Mutation.PlatformAssignBillingTier == nil {
 			break
@@ -28264,12 +28264,18 @@ type Mutation {
     fingerprint: String! = ""
   ): PlatformInvoiceRefund! @internal(reason: "Requires the platform_operator grant.")
 
-  "Record an audited EUR wallet adjustment. Reuse referenceId when retrying."
+  """
+  Record an audited EUR wallet adjustment. Reuse referenceId when retrying.
+  A credit to a customer with staff card refunds is refused with the code
+  BALANCE_REFUND_REVIEW_REQUIRED and the latest refund's ID in refund_id.
+  """
   platformAdjustBalance(
     tenantId: ID!
     amountCents: Int!
     reason: String!
     referenceId: ID!
+    "The latest staff refund. Confirms that this credit is for something else."
+    separateFromRefundId: ID
   ): BalanceTransaction! @internal(reason: "Requires the platform_operator grant.")
   "Price an immediate arrangement change without committing it. The quote expires after five minutes."
   platformPreviewBillingTier(
@@ -38518,6 +38524,11 @@ func (ec *executionContext) field_Mutation_platformAdjustBalance_args(ctx contex
 		return nil, err
 	}
 	args["referenceId"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "separateFromRefundId", ec.unmarshalOID2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["separateFromRefundId"] = arg4
 	return args, nil
 }
 
@@ -83885,7 +83896,7 @@ func (ec *executionContext) _Mutation_platformAdjustBalance(ctx context.Context,
 		ec.fieldContext_Mutation_platformAdjustBalance,
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().PlatformAdjustBalance(ctx, fc.Args["tenantId"].(string), fc.Args["amountCents"].(int), fc.Args["reason"].(string), fc.Args["referenceId"].(string))
+			return ec.Resolvers.Mutation().PlatformAdjustBalance(ctx, fc.Args["tenantId"].(string), fc.Args["amountCents"].(int), fc.Args["reason"].(string), fc.Args["referenceId"].(string), fc.Args["separateFromRefundId"].(*string))
 		},
 		nil,
 		ec.marshalNBalanceTransaction2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐBalanceTransaction,

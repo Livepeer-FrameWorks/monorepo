@@ -20,7 +20,7 @@ func TestPlatformBillingWritesRequireOperatorAndReason(t *testing.T) {
 	fake := &clientstest.FakePurser{}
 	r := purserResolver(fake)
 	for _, ctx := range []context.Context{context.Background(), clientstest.AuthedCtx(billingRepairTenant)} {
-		if _, err := r.DoPlatformAdjustBalance(ctx, billingRepairTenant, 7900, "incident", billingRepairReference); err == nil {
+		if _, err := r.DoPlatformAdjustBalance(ctx, billingRepairTenant, 7900, "incident", billingRepairReference, nil); err == nil {
 			t.Fatal("credit admitted non-operator")
 		}
 		if _, err := r.DoPlatformAssignBillingTier(ctx, billingRepairTenant, "payg", "incident"); err == nil {
@@ -30,10 +30,10 @@ func TestPlatformBillingWritesRequireOperatorAndReason(t *testing.T) {
 			t.Fatal("recovery admitted non-operator")
 		}
 	}
-	if _, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, 7900, "", billingRepairReference); err == nil {
+	if _, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, 7900, "", billingRepairReference, nil); err == nil {
 		t.Fatal("credit without reason")
 	}
-	if _, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, 7900, "incident", "bad"); err == nil {
+	if _, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, 7900, "incident", "bad", nil); err == nil {
 		t.Fatal("credit without retry identity")
 	}
 	if fake.Calls != 0 {
@@ -67,7 +67,7 @@ func TestPlatformBillingWritesPreserveTargetActorAndRetryIdentity(t *testing.T) 
 		},
 	}
 	r := purserResolver(fake)
-	if out, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, 7900, " incident ", billingRepairReference); err != nil || out.ID != "receipt" {
+	if out, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, 7900, " incident ", billingRepairReference, nil); err != nil || out.ID != "receipt" {
 		t.Fatalf("credit=%+v err=%v", out, err)
 	}
 	if out, err := r.DoPlatformAssignBillingTier(operatorCtx(), billingRepairTenant, "payg", "incident"); err != nil || out.BillingModel != "prepaid" {
@@ -77,6 +77,36 @@ func TestPlatformBillingWritesPreserveTargetActorAndRetryIdentity(t *testing.T) 
 		if _, err := r.DoPlatformRecoverCheckout(operatorCtx(), billingRepairTenant, billingRepairReference, "incident", confirmed); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestPlatformCreditForwardsItsSeparateRefund(t *testing.T) {
+	refund, upper, malformed := "2f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b", "2F2A1B4C-5D6E-4F70-8A9B-0C1D2E3F4A5B", "refund-1"
+	var sent []*string
+	fake := &clientstest.FakePurser{AdjustBalanceFn: func(_ context.Context, req *purserpb.AdjustBalanceRequest) (*purserpb.BalanceTransaction, error) {
+		sent = append(sent, req.SeparateFromRefundId)
+		return &purserpb.BalanceTransaction{Id: "receipt", TenantId: req.TenantId, AmountCents: req.AmountCents, CreatedAt: timestamppb.Now()}, nil
+	}}
+	r := purserResolver(fake)
+	for _, id := range []*string{nil, &upper} {
+		if _, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, 500, "outage", billingRepairReference, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sent) != 2 || sent[0] != nil || sent[1] == nil || *sent[1] != refund {
+		t.Fatalf("refund IDs sent = %v; want none, then %s", sent, refund)
+	}
+	if _, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, 500, "outage", billingRepairReference, &malformed); err == nil {
+		t.Fatal("a malformed refund ID was accepted")
+	}
+	if _, err := r.DoPlatformAdjustBalance(operatorCtx(), billingRepairTenant, -500, "outage", billingRepairReference, &refund); err == nil {
+		t.Fatal("a debit named a refund")
+	}
+	if _, err := r.DoPlatformAdjustBalance(clientstest.AuthedCtx(billingRepairTenant), billingRepairTenant, 500, "outage", billingRepairReference, &refund); err == nil {
+		t.Fatal("a customer confirmed a separate credit")
+	}
+	if len(sent) != 2 {
+		t.Fatalf("refused credits reached Purser: %d calls", len(sent))
 	}
 }
 

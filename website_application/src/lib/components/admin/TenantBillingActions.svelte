@@ -38,6 +38,8 @@
     tierName: string;
     reservationId: string;
     invoiceId: string;
+    // The staff refund this credit was confirmed as separate from.
+    separateFromRefundId?: string;
     refund?: {
       fingerprint: string;
       amountMinor: number;
@@ -72,6 +74,26 @@
   let error = $state("");
   let receipt = $state("");
   let initializedTenant = $state("");
+  // The refund that refused the reviewed credit, until staff confirm or edit it.
+  let blockingRefundId = $state("");
+  let separateConfirmed = $state(false);
+
+  // Purser answers a retry of a recorded credit before it checks refunds, so
+  // either refusal proves that this reference added nothing.
+  function creditRefundRefusal(
+    errors: readonly { message: string; extensions?: unknown }[] | null | undefined
+  ) {
+    const extensions = errors?.[0]?.extensions as
+      | { code?: unknown; refund_id?: unknown }
+      | undefined;
+    if (extensions?.code === "BALANCE_REFUND_MISMATCH") return { refundId: "" };
+    if (extensions?.code !== "BALANCE_REFUND_REVIEW_REQUIRED") return null;
+    return { refundId: typeof extensions.refund_id === "string" ? extensions.refund_id : "" };
+  }
+  function clearRefundConfirmation() {
+    blockingRefundId = "";
+    separateConfirmed = false;
+  }
   const storageKey = (targetTenant = tenantId) => `frameworks:operator-credit:${targetTenant}`;
 
   onMount(() => {
@@ -106,6 +128,7 @@
   async function prepare() {
     error = "";
     receipt = "";
+    clearRefundConfirmation();
     if (!reason.trim()) {
       error = "Enter an audit reason.";
       return;
@@ -194,8 +217,13 @@
   }
 
   async function apply() {
+    if (!review || busy || review.tenantId !== tenantId) return;
+    if (blockingRefundId) {
+      if (!separateConfirmed) return;
+      review = { ...review, separateFromRefundId: blockingRefundId };
+      clearRefundConfirmation();
+    }
     const request = review;
-    if (!request || busy || request.tenantId !== tenantId) return;
     let operationReceipt = "";
     busy = true;
     error = "";
@@ -210,7 +238,18 @@
           amountCents: request.amountCents,
           reason: request.reason,
           referenceId: request.referenceId,
+          separateFromRefundId: request.separateFromRefundId ?? null,
         });
+        const refusal = creditRefundRefusal(response.errors);
+        if (refusal) {
+          sessionStorage.removeItem(storageKey(request.tenantId));
+          if (request.tenantId !== tenantId) return;
+          review = { ...request, separateFromRefundId: undefined };
+          submitted = false;
+          blockingRefundId = refusal.refundId;
+          if (!refusal.refundId) error = response.errors?.[0]?.message ?? "The credit was refused.";
+          return;
+        }
         const result = response.data?.platformAdjustBalance;
         if (!result || response.errors?.length)
           throw new Error(
@@ -333,6 +372,25 @@
             debit; it does not refund a card payment.
           </p>
           <p class="break-all">Retry reference: {review.referenceId}</p>
+          {#if review.separateFromRefundId}
+            <p class="break-all">
+              Confirmed as separate from refund
+              <span class="font-mono">{review.separateFromRefundId}</span>.
+            </p>
+          {/if}
+          {#if blockingRefundId}
+            <div role="alert" class="space-y-2 border border-warning p-3">
+              <p class="break-all">
+                No credit was added. This customer has staff card refund
+                <span class="font-mono">{blockingRefundId}</span>. Credit for the same purchase
+                would pay the customer twice.
+              </p>
+              <label class="flex items-start gap-2">
+                <input type="checkbox" bind:checked={separateConfirmed} disabled={busy} />
+                <span>This credit is for something different from the purchase we refunded.</span>
+              </label>
+            </div>
+          {/if}
         {:else if review.action === "refund"}
           <p>
             Return {review.refund
@@ -489,9 +547,17 @@
     {#if review}
       <Button
         class="rounded-none"
-        disabled={busy || (submitted && review.action === "tier")}
+        disabled={busy ||
+          (submitted && review.action === "tier") ||
+          (blockingRefundId !== "" && !separateConfirmed)}
         onclick={() => void apply()}
-        >{busy ? "Applying…" : submitted ? "Retry same operation" : "Apply reviewed change"}</Button
+        >{busy
+          ? "Applying…"
+          : blockingRefundId
+            ? "Add separate credit"
+            : submitted
+              ? "Retry same operation"
+              : "Apply reviewed change"}</Button
       >
       {#if submitted && review.action === "tier"}
         <Button
@@ -511,6 +577,7 @@
           disabled={busy}
           onclick={() => {
             review = null;
+            clearRefundConfirmation();
           }}>Edit request</Button
         >{/if}
     {:else}<Button class="rounded-none" type="submit" form="operator-billing-change" disabled={busy}

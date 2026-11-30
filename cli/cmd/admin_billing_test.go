@@ -31,6 +31,7 @@ type fakeAdminBillingClient struct {
 
 	adjustCalls []adjustBalanceCall
 	adjustResp  *purserpb.BalanceTransaction
+	adjustErr   error
 
 	assignCalls []assignTierCall
 	assignResp  *purserpb.AdminAssignTierResponse
@@ -68,7 +69,7 @@ func (f *fakeAdminBillingClient) AdjustBalance(_ context.Context, req *purserpb.
 		tenantID: req.TenantId, amountCents: req.AmountCents, description: req.Description,
 		referenceID: req.ReferenceId, referenceType: req.ReferenceType, separateFromRefund: req.SeparateFromRefundId,
 	})
-	return f.adjustResp, nil
+	return f.adjustResp, f.adjustErr
 }
 
 func (f *fakeAdminBillingClient) AdminAssignTier(_ context.Context, req *purserpb.AdminAssignTierRequest) (*purserpb.AdminAssignTierResponse, error) {

@@ -74,6 +74,141 @@ it("preserves one immutable credit request across an uncertain response and relo
   expect(sessionStorage.getItem(`frameworks:operator-credit:${tenantId}`)).toBeNull();
 });
 
+const firstRefund = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+const newerRefund = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
+const credited = {
+  data: { platformAdjustBalance: { id: "ledger-2", amountCents: 500, balanceAfterCents: 500 } },
+};
+const refusedBy = (refundId?: string) => ({
+  data: null,
+  errors: [
+    {
+      message: "This customer has a staff card refund.",
+      extensions: { code: "BALANCE_REFUND_REVIEW_REQUIRED", refund_id: refundId },
+    },
+  ],
+});
+async function reviewCredit(amount = "5.00", reason = "outage credit") {
+  await fireEvent.input(screen.getByLabelText("EUR amount (negative removes credit)"), {
+    target: { value: amount },
+  });
+  await fireEvent.input(screen.getByLabelText("Audit reason"), { target: { value: reason } });
+  await fireEvent.submit(document.getElementById("operator-billing-change")!);
+  return screen.findByRole("button", { name: "Apply reviewed change" });
+}
+const separateBox = () => screen.findByRole("checkbox", { name: /different from the purchase/i });
+
+it("credits a customer without a refund and names no refund", async () => {
+  mocks.credit.mockResolvedValueOnce(credited);
+  render(TenantBillingActions, { tenantId });
+  await fireEvent.click(await reviewCredit());
+  await screen.findByText(/Ledger receipt ledger-2/);
+  expect(mocks.credit.mock.calls[0][0].separateFromRefundId ?? null).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+it("adds a credit after a refund only once staff confirm it is separate", async () => {
+  mocks.credit.mockResolvedValueOnce(refusedBy(firstRefund)).mockResolvedValueOnce(credited);
+  render(TenantBillingActions, { tenantId });
+  await fireEvent.click(await reviewCredit());
+  const box = (await separateBox()) as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  expect(screen.getByText(firstRefund)).toBeTruthy();
+  expect(screen.getByText(/would pay the customer twice/i)).toBeTruthy();
+  const first = mocks.credit.mock.calls[0][0];
+  expect(first.separateFromRefundId ?? null).toBeNull();
+
+  const apply = screen.getByRole("button", { name: "Add separate credit" }) as HTMLButtonElement;
+  expect(apply.disabled).toBe(true);
+  await fireEvent.click(apply);
+  expect(mocks.credit).toHaveBeenCalledTimes(1);
+  await fireEvent.click(box);
+  await waitFor(() => expect(apply.disabled).toBe(false));
+  await fireEvent.click(apply);
+  await screen.findByText(/Ledger receipt ledger-2/);
+  expect(mocks.credit.mock.calls[1][0]).toEqual({ ...first, separateFromRefundId: firstRefund });
+  expect(sessionStorage.getItem(`frameworks:operator-credit:${tenantId}`)).toBeNull();
+});
+
+it("asks for confirmation again when a newer refund appears", async () => {
+  mocks.credit
+    .mockResolvedValueOnce(refusedBy(firstRefund))
+    .mockResolvedValueOnce(refusedBy(newerRefund))
+    .mockResolvedValueOnce(credited);
+  render(TenantBillingActions, { tenantId });
+  await fireEvent.click(await reviewCredit());
+  await fireEvent.click(await separateBox());
+  await fireEvent.click(screen.getByRole("button", { name: "Add separate credit" }));
+  await screen.findByText(newerRefund);
+  expect(screen.queryByText(firstRefund)).toBeNull();
+  const box = (await separateBox()) as HTMLInputElement;
+  const apply = screen.getByRole("button", { name: "Add separate credit" }) as HTMLButtonElement;
+  await waitFor(() => expect(box.checked).toBe(false));
+  expect(apply.disabled).toBe(true);
+  expect(mocks.credit).toHaveBeenCalledTimes(2);
+  await fireEvent.click(box);
+  await waitFor(() => expect(apply.disabled).toBe(false));
+  await fireEvent.click(apply);
+  await screen.findByText(/Ledger receipt ledger-2/);
+  const [first, , third] = mocks.credit.mock.calls.map((call) => call[0]);
+  expect(third).toEqual({ ...first, separateFromRefundId: newerRefund });
+});
+
+it("retries a confirmed credit with the same reference and refund after a reload", async () => {
+  mocks.credit
+    .mockResolvedValueOnce(refusedBy(firstRefund))
+    .mockRejectedValueOnce(new Error("connection lost"))
+    .mockResolvedValueOnce(credited);
+  render(TenantBillingActions, { tenantId });
+  await fireEvent.click(await reviewCredit());
+  await fireEvent.click(await separateBox());
+  await fireEvent.click(screen.getByRole("button", { name: "Add separate credit" }));
+  await screen.findByText("connection lost");
+  expect(screen.queryByRole("button", { name: "Edit request" })).toBeNull();
+  cleanup();
+  render(TenantBillingActions, { tenantId });
+  await fireEvent.click(await screen.findByRole("button", { name: "Retry same operation" }));
+  await screen.findByText(/Ledger receipt ledger-2/);
+  expect(mocks.credit.mock.calls[2][0]).toEqual(mocks.credit.mock.calls[1][0]);
+  expect(mocks.credit.mock.calls[2][0].separateFromRefundId).toBe(firstRefund);
+});
+
+it.each([
+  ["amount", "6.00", "outage credit"],
+  ["reason", "5.00", "another incident"],
+])(
+  "clears the confirmation and uses a new reference after editing the %s",
+  async (_field, amount, reason) => {
+    mocks.credit
+      .mockResolvedValueOnce(refusedBy(firstRefund))
+      .mockResolvedValueOnce(refusedBy(firstRefund));
+    render(TenantBillingActions, { tenantId });
+    await fireEvent.click(await reviewCredit());
+    await fireEvent.click(await separateBox());
+    // A refused credit added nothing, so staff can cancel or change it.
+    expect(sessionStorage.getItem(`frameworks:operator-credit:${tenantId}`)).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(mocks.credit).toHaveBeenCalledTimes(1);
+    await fireEvent.click(await reviewCredit(amount, reason));
+    const box = (await separateBox()) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    const [first, second] = mocks.credit.mock.calls.map((call) => call[0]);
+    expect(second.referenceId).not.toBe(first.referenceId);
+    expect(second.separateFromRefundId ?? null).toBeNull();
+  }
+);
+
+it("never takes a refund ID from the refusal's text", async () => {
+  const response = refusedBy(undefined);
+  response.errors[0].message = `Refund ${firstRefund} blocks this credit.`;
+  mocks.credit.mockResolvedValueOnce(response);
+  render(TenantBillingActions, { tenantId });
+  await fireEvent.click(await reviewCredit());
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
 it("requires a provider preview before confirming checkout recovery", async () => {
   mocks.recover.mockResolvedValue({
     data: {

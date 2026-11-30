@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"frameworks/cli/internal/ux"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/google/uuid"
@@ -196,6 +197,9 @@ func runBillingCredit(ctx context.Context, w io.Writer, p adminBillingClient, lo
 		TenantId: tenantID, AmountCents: cents, Description: description,
 		ReferenceId: &id, ReferenceType: &kind, SeparateFromRefundId: separateFromRefund,
 	})
+	if refund, refused := grpcutil.BalanceRefundConflict(err); refused {
+		return fmt.Errorf("no credit was added: %w If this credit is for something else, run the same command with --separate-from-refund %s --reference-id %s", err, refund, id)
+	}
 	if err != nil {
 		return fmt.Errorf("adjust balance for tenant %s: %w; retry this operation with --reference-id %s", tenantID, err, id)
 	}

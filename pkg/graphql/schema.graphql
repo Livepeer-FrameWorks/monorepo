@@ -1724,12 +1724,18 @@ type Mutation {
     fingerprint: String! = ""
   ): PlatformInvoiceRefund! @internal(reason: "Requires the platform_operator grant.")
 
-  "Record an audited EUR wallet adjustment. Reuse referenceId when retrying."
+  """
+  Record an audited EUR wallet adjustment. Reuse referenceId when retrying.
+  A credit to a customer with staff card refunds is refused with the code
+  BALANCE_REFUND_REVIEW_REQUIRED and the latest refund's ID in refund_id.
+  """
   platformAdjustBalance(
     tenantId: ID!
     amountCents: Int!
     reason: String!
     referenceId: ID!
+    "The latest staff refund. Confirms that this credit is for something else."
+    separateFromRefundId: ID
   ): BalanceTransaction! @internal(reason: "Requires the platform_operator grant.")
   "Price an immediate arrangement change without committing it. The quote expires after five minutes."
   platformPreviewBillingTier(

@@ -34,6 +34,31 @@ func TestErrorPresenterMapsLocalAuthorizationErrors(t *testing.T) {
 	}
 }
 
+func TestErrorPresenterNamesTheRefundThatBlocksAnOperatorCredit(t *testing.T) {
+	const refund = "2f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+	present := func(reason, refundID string) map[string]any {
+		t.Helper()
+		st, err := status.New(codes.FailedPrecondition, "a refund blocks this").WithDetails(&errdetails.ErrorInfo{
+			Reason: reason, Domain: "billing.frameworks.network",
+			Metadata: map[string]string{"public_message": "a refund blocks this", "refund_id": refundID, "private": "value"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ErrorPresenter(logging.NewLogger())(context.Background(), fmt.Errorf("credit: %w", st.Err())).Extensions
+	}
+	got := present("BALANCE_REFUND_REVIEW_REQUIRED", refund)
+	if got["code"] != "BALANCE_REFUND_REVIEW_REQUIRED" || got["refund_id"] != refund || got["private"] != nil {
+		t.Fatalf("refund refusal extensions = %v; want its code and refund ID only", got)
+	}
+	if got = present("BALANCE_REFUND_REVIEW_REQUIRED", "not a refund"); got["refund_id"] != nil {
+		t.Fatalf("malformed refund ID was presented: %v", got)
+	}
+	if got = present("ACCOUNT_CLOSED", refund); got["refund_id"] != nil {
+		t.Fatalf("another refusal presented a refund ID: %v", got)
+	}
+}
+
 func TestErrorPresenterPreservesStructuredBillingBlocker(t *testing.T) {
 	st := status.New(codes.FailedPrecondition, "add a billing email and postal address before paying")
 	st, err := st.WithDetails(&errdetails.ErrorInfo{

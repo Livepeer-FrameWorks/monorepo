@@ -6473,12 +6473,14 @@ enum GQL {
     $amountCents: Int!
     $reason: String!
     $referenceId: ID!
+    $separateFromRefundId: ID
   ) {
     platformAdjustBalance(
       tenantId: $tenantId
       amountCents: $amountCents
       reason: $reason
       referenceId: $referenceId
+      separateFromRefundId: $separateFromRefundId
     ) {
       id
       amountCents

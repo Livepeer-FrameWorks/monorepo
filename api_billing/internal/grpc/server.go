@@ -5208,8 +5208,7 @@ func (c *operatorCredit) check(ctx context.Context, queries *purserdb.Queries, t
 		return billingStatusWithMessage(codes.FailedPrecondition, "BALANCE_REFUND_MISMATCH",
 			"This customer has no staff card refund. Remove the refund reference and try again.").Err()
 	default:
-		return billingStatusWithMessage(codes.FailedPrecondition, "BALANCE_REFUND_REVIEW_REQUIRED",
-			fmt.Sprintf("This customer has staff card refund %s. Credit for the same purchase would pay them twice. For a separate credit, use: frameworks admin billing credit --separate-from-refund %s", refundID, refundID)).Err()
+		return grpcutil.BalanceRefundReviewRequired(refundID)
 	}
 }
 

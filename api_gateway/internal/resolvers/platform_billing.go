@@ -33,7 +33,7 @@ func (r *Resolver) platformBillingWrite(ctx context.Context, action, tenantID, r
 	return nil
 }
 
-func (r *Resolver) DoPlatformAdjustBalance(ctx context.Context, tenantID string, amountCents int, reason, referenceID string) (*model.BalanceTransaction, error) {
+func (r *Resolver) DoPlatformAdjustBalance(ctx context.Context, tenantID string, amountCents int, reason, referenceID string, separateFromRefundID *string) (*model.BalanceTransaction, error) {
 	if err := r.platformBillingWrite(ctx, "adjust_balance", tenantID, reason); err != nil {
 		return nil, err
 	}
@@ -43,6 +43,15 @@ func (r *Resolver) DoPlatformAdjustBalance(ctx context.Context, tenantID string,
 	if _, err := uuid.Parse(referenceID); err != nil {
 		return nil, middleware.InvalidInput("referenceId must be a UUID; reuse it for retries")
 	}
+	var separateFromRefund *string
+	if separateFromRefundID != nil {
+		refund, err := uuid.Parse(*separateFromRefundID)
+		if err != nil || amountCents < 0 {
+			return nil, middleware.InvalidInput("separateFromRefundId must be a refund UUID and applies to credits only")
+		}
+		id := refund.String()
+		separateFromRefund = &id
+	}
 	kind := "operator_adjustment"
 	description := "operator credit: " + strings.TrimSpace(reason)
 	if amountCents < 0 {
@@ -50,7 +59,7 @@ func (r *Resolver) DoPlatformAdjustBalance(ctx context.Context, tenantID string,
 	}
 	tx, err := r.Clients.Purser.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{
 		TenantId: tenantID, AmountCents: int64(amountCents), Description: description,
-		ReferenceId: &referenceID, ReferenceType: &kind,
+		ReferenceId: &referenceID, ReferenceType: &kind, SeparateFromRefundId: separateFromRefund,
 	})
 	if err != nil {
 		return nil, err

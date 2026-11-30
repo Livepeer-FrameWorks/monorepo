@@ -204,6 +204,13 @@ func PublicGRPCError(err error) (string, map[string]any, bool) {
 				"code":            info.GetReason(),
 				"required_fields": fields,
 			}, true
+		case grpcutil.BalanceRefundReviewRequiredReason:
+			// Only an operator credit is refused this way.
+			extensions := map[string]any{"code": info.GetReason()}
+			if refundID, ok := grpcutil.BalanceRefundConflict(err); ok {
+				extensions["refund_id"] = refundID
+			}
+			return strings.TrimSpace(info.GetMetadata()["public_message"]), extensions, true
 		default:
 			if message := strings.TrimSpace(info.GetMetadata()["public_message"]); message != "" && info.GetReason() != "" {
 				return message, map[string]any{"code": info.GetReason()}, true

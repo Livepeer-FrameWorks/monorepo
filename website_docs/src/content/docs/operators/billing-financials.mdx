@@ -179,9 +179,10 @@ Give a customer a card refund or wallet credit for a purchase, never both. A
 wallet credit granted after the invoice was created blocks its refund. Once a
 refund is approved, new wallet credits are refused, even while the refund is
 pending or under review. If a credit has nothing to do with a refunded purchase,
-run `billing credit` with `--separate-from-refund <refund-uuid>`, using the ID
-from the refusal. That ID is saved in the credit's reason. The tenant panel
-can't confirm a separate credit, so use the CLI.
+run `billing credit` again with the `--separate-from-refund <refund-uuid>` and
+`--reference-id` from the refusal. In the tenant panel, confirm that the credit
+is for something else. A newer refund needs a new confirmation. The refund ID is
+saved in the credit's reason.
 
 The platform tenant panel provides the same reviewed assignment, wallet,
 entitlement, checkout recovery, full-refund and automatic-funding disable actions.

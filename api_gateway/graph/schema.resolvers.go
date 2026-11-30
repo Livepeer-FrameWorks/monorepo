@@ -2342,8 +2342,8 @@ func (r *mutationResolver) PlatformRefundInvoice(ctx context.Context, tenantID s
 }
 
 // PlatformAdjustBalance is the resolver for the platformAdjustBalance field.
-func (r *mutationResolver) PlatformAdjustBalance(ctx context.Context, tenantID string, amountCents int, reason string, referenceID string) (*model.BalanceTransaction, error) {
-	return r.DoPlatformAdjustBalance(ctx, tenantID, amountCents, reason, referenceID)
+func (r *mutationResolver) PlatformAdjustBalance(ctx context.Context, tenantID string, amountCents int, reason string, referenceID string, separateFromRefundID *string) (*model.BalanceTransaction, error) {
+	return r.DoPlatformAdjustBalance(ctx, tenantID, amountCents, reason, referenceID, separateFromRefundID)
 }
 
 // PlatformPreviewBillingTier is the resolver for the platformPreviewBillingTier field.

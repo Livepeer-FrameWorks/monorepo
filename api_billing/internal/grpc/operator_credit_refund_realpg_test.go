@@ -12,6 +12,7 @@ import (
 	"frameworks/api_billing/internal/handlers"
 	billingstripe "frameworks/api_billing/internal/stripe"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/google/uuid"
@@ -137,8 +138,11 @@ func TestCardRefundBlocksLaterOperatorCredit_RealPG(t *testing.T) {
 	}
 
 	credit, err := f.adjust(uuid.NewString(), 7900, "operator credit: reimburse the purchase")
-	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), request) {
+	if named, refused := grpcutil.BalanceRefundConflict(err); !refused || named != request {
 		t.Fatalf("wallet credit after a card refund = %+v, %v; want a refusal naming refund %s, because the customer could get both", credit, err, request)
+	}
+	if strings.Contains(err.Error(), request) {
+		t.Fatalf("refusal text %q carries the refund ID; it belongs only in the structured detail", err)
 	}
 	if cents, rows := f.balance(t); cents != 500 || rows != 1 {
 		t.Fatalf("refused credit changed the wallet: balance %d, ledger rows %d; want 500 and 1", cents, rows)

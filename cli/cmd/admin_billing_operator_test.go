@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
@@ -367,6 +368,22 @@ func TestOperatorCreditForwardsStableReference(t *testing.T) {
 	}
 	if got.separateFromRefund != nil {
 		t.Fatalf("an ordinary credit named refund %s", *got.separateFromRefund)
+	}
+}
+
+func TestOperatorCreditRefusalNamesTheRefundAndReference(t *testing.T) {
+	const refund, reference = "2f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b", "1f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+	fake := &fakeAdminBillingClient{adjustErr: grpcutil.BalanceRefundReviewRequired(refund)}
+	err := runBillingCredit(context.Background(), &bytes.Buffer{}, fake, nil, "", billingCreditRequest{
+		Target: billingTenantTarget{TenantID: billingOperatorTenant}, Amount: "5", Reason: "outage", ReferenceID: reference,
+	}, false)
+	if err == nil {
+		t.Fatal("a refused credit returned no error")
+	}
+	for _, want := range []string{"twice", "--separate-from-refund " + refund, "--reference-id " + reference} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q lacks %q", err, want)
+		}
 	}
 }
 
