@@ -90,7 +90,7 @@ type StorageManager struct {
 
 	// Control IPC — function fields so tests can inject fakes
 	requestFreezePermission func(ctx context.Context, assetType, assetHash string, sizeBytes uint64) (*ipcpb.FreezePermissionResponse, error)
-	sendSyncComplete        func(requestID, assetHash, status string, sizeBytes uint64, errMsg string, dtshIncluded bool, localMissing bool) error
+	sendSyncComplete        func(requestID, assetHash, status string, sizeBytes uint64, errMsg string, dtshIncluded bool, localMissing bool, indexVersion *int64) error
 	sendFreezeProgress      func(requestID, assetHash string, percent uint32, bytesUploaded uint64) error
 	sendStorageLifecycle    func(data *ipcpb.StorageLifecycleData) error
 	requestCanDelete        func(ctx context.Context, assetHash string) (bool, string, int64, error)
@@ -893,7 +893,7 @@ func (sm *StorageManager) HandleFreezeRequest(req *ipcpb.FreezeRequest) {
 	if req.AssetType == "dvr" {
 		errMsg := "whole-DVR freeze is unsupported; use ledger segment eviction"
 		sm.logger.WithField("asset_hash", req.AssetHash).Warn(errMsg)
-		if err := sm.sendSyncComplete(req.RequestId, req.AssetHash, "failed", 0, errMsg, false, false); err != nil {
+		if err := sm.sendSyncComplete(req.RequestId, req.AssetHash, "failed", 0, errMsg, false, false, nil); err != nil {
 			sm.logger.WithError(err).WithField("asset_hash", req.AssetHash).Warn("Failed to report rejected DVR freeze")
 		}
 		return
@@ -908,7 +908,7 @@ func (sm *StorageManager) HandleFreezeRequest(req *ipcpb.FreezeRequest) {
 		sm.logger.WithError(err).WithField("path", req.LocalPath).Error("Freeze request: local path not found")
 		// ENOENT here is the same terminal lost_local condition as inside the
 		// upload path: caller asked us to freeze a file that's gone.
-		_ = sm.sendSyncComplete(req.RequestId, req.AssetHash, "failed", 0, "local file not found: "+err.Error(), false, errors.Is(err, fs.ErrNotExist)) //nolint:errcheck // best-effort report; reconnect retries on stream loss
+		_ = sm.sendSyncComplete(req.RequestId, req.AssetHash, "failed", 0, "local file not found: "+err.Error(), false, errors.Is(err, fs.ErrNotExist), nil) //nolint:errcheck // best-effort report; reconnect retries on stream loss
 		return
 	}
 
@@ -1038,6 +1038,7 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 	startTime := time.Now()
 	var uploadErr error
 	dtshIncluded := false
+	var indexVersion *int64
 
 	if asset.AssetType == AssetTypeClip || asset.AssetType == AssetTypeVOD {
 		// clip/VOD is one media object to the server-minted part URLs, plus its .dtsh index to the index
@@ -1048,17 +1049,21 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 		multipart := permResp.GetMultipart()
 		if multipart == nil {
 			const reason = "freeze carries no multipart upload"
-			_ = sm.sendSyncComplete(requestID, asset.AssetHash, "failed", 0, reason, false, false) //nolint:errcheck // best-effort report
+			_ = sm.sendSyncComplete(requestID, asset.AssetHash, "failed", 0, reason, false, false, nil) //nolint:errcheck // best-effort report
 			return fmt.Errorf("%s for %s", reason, asset.AssetType)
 		}
 		if dtshURL := permResp.GetPresignedDtshPutUrl(); dtshURL != "" {
 			if dtshPath, prepErr := sm.ensureLocalDtsh(string(asset.AssetType), asset.AssetHash, asset.FilePath); prepErr != nil {
 				sm.logger.WithError(prepErr).WithField("asset_hash", asset.AssetHash).Warn("No .dtsh index to sync with the media; the incremental index sync will follow")
-			} else if uploadErr = sm.presignedClient.UploadFileToPresignedURL(ctx, dtshURL, dtshPath, nil); uploadErr == nil {
-				dtshIncluded = true
 			} else {
-				// Not wrapped: a vanished index is not a lost media source, which fs.ErrNotExist would report.
-				uploadErr = errors.New("upload .dtsh index: " + uploadErr.Error())
+				// Read before the upload: an index replaced meanwhile is then reported as older, and replaced again.
+				indexVersion = localIndexVersion(dtshPath)
+				if err := sm.presignedClient.UploadFileToPresignedURL(ctx, dtshURL, dtshPath, nil); err == nil {
+					dtshIncluded = true
+				} else {
+					// Not wrapped: a vanished index is not a lost media source, which fs.ErrNotExist would report.
+					uploadErr = errors.New("upload .dtsh index: " + err.Error())
+				}
 			}
 		}
 		if uploadErr == nil {
@@ -1102,7 +1107,7 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 			Error:      &errStr,
 			DurationMs: &durationMs,
 		})
-		_ = sm.sendSyncComplete(requestID, asset.AssetHash, "failed", 0, uploadErr.Error(), false, localMissing) //nolint:errcheck // best-effort report
+		_ = sm.sendSyncComplete(requestID, asset.AssetHash, "failed", 0, uploadErr.Error(), false, localMissing, nil) //nolint:errcheck // best-effort report
 		return fmt.Errorf("failed to upload to S3: %w", uploadErr)
 	}
 
@@ -1124,7 +1129,7 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 		DtshIncluded: &dtshIncluded,
 	})
 
-	_ = sm.sendSyncComplete(requestID, asset.AssetHash, "success", actualSizeBytes, "", dtshIncluded, false) //nolint:errcheck // best-effort report
+	_ = sm.sendSyncComplete(requestID, asset.AssetHash, "success", actualSizeBytes, "", dtshIncluded, false, indexVersion) //nolint:errcheck // best-effort report
 
 	freezeUploads.WithLabelValues(string(asset.AssetType), "success").Inc()
 	freezeUploadBytes.WithLabelValues(string(asset.AssetType)).Add(float64(actualSizeBytes))
@@ -1151,7 +1156,7 @@ func (sm *StorageManager) endFreezeOfDeletedArtifact(requestID string, asset Fre
 		"request_id": requestID,
 		"path":       asset.FilePath,
 	}).Info("Freeze ended: the artifact was deleted on this node")
-	_ = sm.sendSyncComplete(requestID, asset.AssetHash, "failed", 0, reason, dtshIncluded, false) //nolint:errcheck // best-effort report; reconnect retries on stream loss
+	_ = sm.sendSyncComplete(requestID, asset.AssetHash, "failed", 0, reason, dtshIncluded, false, nil) //nolint:errcheck // best-effort report; reconnect retries on stream loss
 }
 
 // relayCacheRoots are the storage subdirectories the read-through relay
@@ -1524,6 +1529,8 @@ func (sm *StorageManager) SyncDtshOnly(ctx context.Context, req *ipcpb.DtshSyncR
 	if err != nil {
 		return err
 	}
+	// Read before the upload: an index replaced meanwhile is then reported as older, and replaced again.
+	indexVersion := localIndexVersion(dtshPath)
 	if err := sm.presignedClient.UploadFileToPresignedURL(ctx, presignedURL, dtshPath, nil); err != nil {
 		uploadErr = fmt.Errorf("failed to upload %s .dtsh: %w", assetType, err)
 	} else {
@@ -1536,12 +1543,12 @@ func (sm *StorageManager) SyncDtshOnly(ctx context.Context, req *ipcpb.DtshSyncR
 
 	if uploadErr != nil {
 		// .dtsh sync — if the source file is gone, surface as local_missing.
-		_ = sm.sendSyncComplete(requestID, assetHash, "failed", 0, uploadErr.Error(), false, errors.Is(uploadErr, fs.ErrNotExist)) //nolint:errcheck // best-effort report
+		_ = sm.sendSyncComplete(requestID, assetHash, "failed", 0, uploadErr.Error(), false, errors.Is(uploadErr, fs.ErrNotExist), nil) //nolint:errcheck // best-effort report
 		return uploadErr
 	}
 
 	// Send success notification with dtsh_included=true
-	_ = sm.sendSyncComplete(requestID, assetHash, "success", 0, "", dtshUploaded, false) //nolint:errcheck // best-effort report
+	_ = sm.sendSyncComplete(requestID, assetHash, "success", 0, "", dtshUploaded, false, indexVersion) //nolint:errcheck // best-effort report
 
 	sm.logger.WithFields(logging.Fields{
 		"request_id": requestID,

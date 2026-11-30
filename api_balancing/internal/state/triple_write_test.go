@@ -54,7 +54,7 @@ func (r *tripleWriteArtifactRepo) RaiseNodeArtifactStats(_ context.Context, _ st
 	return nil
 }
 
-func (r *tripleWriteArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ []string) (map[string]string, error) {
+func (r *tripleWriteArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ map[string]*int64) ([]DtshSyncNeed, error) {
 	return nil, nil
 }
 
@@ -319,7 +319,7 @@ func TestSetNodeArtifacts_LostFenceSkipsDownstreamSideEffects(t *testing.T) {
 	repo.needsDtshSyncResult = true // a VOD .dtsh WOULD be eligible if the trigger ran
 
 	var dtshCalls int32
-	SetDtshSyncHandler(func(_, _, _, _ string) { atomic.AddInt32(&dtshCalls, 1) })
+	SetDtshSyncHandler(func(_, _, _, _ string, _ *int64) { atomic.AddInt32(&dtshCalls, 1) })
 	t.Cleanup(func() { SetDtshSyncHandler(nil) })
 
 	// A peer already advanced the shared watermark to a strictly-higher fence. Seed the watermark key
@@ -374,7 +374,7 @@ func TestSetNodeArtifacts_LocalOvertakeSkipsDownstreamSideEffects(t *testing.T) 
 	repo.needsDtshSyncResult = true // a VOD .dtsh WOULD be eligible if the trigger ran
 
 	var dtshCalls int32
-	SetDtshSyncHandler(func(_, _, _, _ string) { atomic.AddInt32(&dtshCalls, 1) })
+	SetDtshSyncHandler(func(_, _, _, _ string, _ *int64) { atomic.AddInt32(&dtshCalls, 1) })
 	t.Cleanup(func() { SetDtshSyncHandler(nil) })
 
 	// A newer report (fence 1, seq 2) already PUBLISHED in this instance.

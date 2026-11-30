@@ -537,25 +537,36 @@ func (q *Queries) ListArtifactCachedNodes(ctx context.Context, artifactHash stri
 }
 
 const listArtifactsNeedingDtshSync = `-- name: ListArtifactsNeedingDtshSync :many
-SELECT artifact_hash, artifact_type::text AS artifact_type
+SELECT artifact_hash, artifact_type::text AS artifact_type,
+       COALESCE(dtsh_synced, false)::boolean AS dtsh_synced, dtsh_version
 FROM foghorn.artifacts
 WHERE artifact_hash = ANY($1::text[])
   AND artifact_type IN ('clip', 'vod')
   AND status = 'ready'
   AND sync_status = 'synced'
   AND COALESCE(sync_object_key, '') <> ''
-  AND COALESCE(dtsh_synced, false) = false
+  AND (COALESCE(dtsh_synced, false) = false
+       OR $2::bigint > COALESCE(dtsh_version, -1))
 `
 
+type ListArtifactsNeedingDtshSyncParams struct {
+	ArtifactHashes []string      `db:"artifact_hashes" json:"artifact_hashes"`
+	NewestVersion  sql.NullInt64 `db:"newest_version" json:"newest_version"`
+}
+
 type ListArtifactsNeedingDtshSyncRow struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	ArtifactType string `db:"artifact_type" json:"artifact_type"`
+	ArtifactHash string        `db:"artifact_hash" json:"artifact_hash"`
+	ArtifactType string        `db:"artifact_type" json:"artifact_type"`
+	DtshSynced   bool          `db:"dtsh_synced" json:"dtsh_synced"`
+	DtshVersion  sql.NullInt64 `db:"dtsh_version" json:"dtsh_version"`
 }
 
 // The batched form of ClipNeedsDtshSync and VODNeedsDtshSync for one node's
-// reported .dtsh-bearing artifacts.
-func (q *Queries) ListArtifactsNeedingDtshSync(ctx context.Context, artifactHashes []string) ([]ListArtifactsNeedingDtshSyncRow, error) {
-	rows, err := q.db.QueryContext(ctx, listArtifactsNeedingDtshSync, pq.Array(artifactHashes))
+// reported .dtsh-bearing artifacts. It also returns artifacts whose stored
+// index is older than newest_version, the highest version the node reported.
+// The caller compares each one with the version of its own index.
+func (q *Queries) ListArtifactsNeedingDtshSync(ctx context.Context, arg ListArtifactsNeedingDtshSyncParams) ([]ListArtifactsNeedingDtshSyncRow, error) {
+	rows, err := q.db.QueryContext(ctx, listArtifactsNeedingDtshSync, pq.Array(arg.ArtifactHashes), arg.NewestVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -563,7 +574,12 @@ func (q *Queries) ListArtifactsNeedingDtshSync(ctx context.Context, artifactHash
 	items := []ListArtifactsNeedingDtshSyncRow{}
 	for rows.Next() {
 		var i ListArtifactsNeedingDtshSyncRow
-		if err := rows.Scan(&i.ArtifactHash, &i.ArtifactType); err != nil {
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.ArtifactType,
+			&i.DtshSynced,
+			&i.DtshVersion,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

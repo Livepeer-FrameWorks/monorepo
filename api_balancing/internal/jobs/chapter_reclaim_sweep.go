@@ -86,14 +86,17 @@ func NewChapterReclaimSweep(cfg ChapterReclaimSweepConfig) *ChapterReclaimSweep 
 		interval = chapterReclaimDefaultTick
 	}
 	return &ChapterReclaimSweep{
-		db:              cfg.DB,
-		logger:          cfg.Logger,
-		s3:              cfg.S3Delete,
-		interval:        interval,
-		isLeader:        cfg.IsLeader,
-		stopCh:          make(chan struct{}),
-		triggerDtshSync: control.TriggerDtshSync,
-		sendReclaim:     control.SendReclaimDVRSegment,
+		db:       cfg.DB,
+		logger:   cfg.Logger,
+		s3:       cfg.S3Delete,
+		interval: interval,
+		isLeader: cfg.IsLeader,
+		stopCh:   make(chan struct{}),
+		// The sweep only handles chapters without a stored index, so it names no version to replace one with.
+		triggerDtshSync: func(nodeID, artifactHash, artifactType, filePath string) {
+			control.TriggerDtshSync(nodeID, artifactHash, artifactType, filePath, nil)
+		},
+		sendReclaim: control.SendReclaimDVRSegment,
 	}
 }
 

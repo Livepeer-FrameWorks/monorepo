@@ -408,6 +408,7 @@ const (
 	DVRControlService_OverrideArtifactRetention_FullMethodName = "/foghorn.DVRControlService/OverrideArtifactRetention"
 	DVRControlService_TestPlaybackAccess_FullMethodName        = "/foghorn.DVRControlService/TestPlaybackAccess"
 	DVRControlService_DiagnoseDVR_FullMethodName               = "/foghorn.DVRControlService/DiagnoseDVR"
+	DVRControlService_DiagnoseMediaIndexes_FullMethodName      = "/foghorn.DVRControlService/DiagnoseMediaIndexes"
 )
 
 // DVRControlServiceClient is the client API for DVRControlService service.
@@ -448,6 +449,12 @@ type DVRControlServiceClient interface {
 	// Requires a platform-operator JWT; service and tenant credentials are
 	// refused.
 	DiagnoseDVR(ctx context.Context, in *DiagnoseDVRRequest, opts ...grpc.CallOption) (*DiagnoseDVRResponse, error)
+	// DiagnoseMediaIndexes lists this cell's stored clips and VODs whose index
+	// is older than its MistServers require, or of unknown version. With
+	// rebuild set it also queues index jobs for them, within the same limits as
+	// the background rebuild. Requires a platform-operator JWT; service and
+	// tenant credentials are refused.
+	DiagnoseMediaIndexes(ctx context.Context, in *DiagnoseMediaIndexesRequest, opts ...grpc.CallOption) (*DiagnoseMediaIndexesResponse, error)
 }
 
 type dVRControlServiceClient struct {
@@ -538,6 +545,16 @@ func (c *dVRControlServiceClient) DiagnoseDVR(ctx context.Context, in *DiagnoseD
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) DiagnoseMediaIndexes(ctx context.Context, in *DiagnoseMediaIndexesRequest, opts ...grpc.CallOption) (*DiagnoseMediaIndexesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiagnoseMediaIndexesResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_DiagnoseMediaIndexes_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DVRControlServiceServer is the server API for DVRControlService service.
 // All implementations must embed UnimplementedDVRControlServiceServer
 // for forward compatibility.
@@ -576,6 +593,12 @@ type DVRControlServiceServer interface {
 	// Requires a platform-operator JWT; service and tenant credentials are
 	// refused.
 	DiagnoseDVR(context.Context, *DiagnoseDVRRequest) (*DiagnoseDVRResponse, error)
+	// DiagnoseMediaIndexes lists this cell's stored clips and VODs whose index
+	// is older than its MistServers require, or of unknown version. With
+	// rebuild set it also queues index jobs for them, within the same limits as
+	// the background rebuild. Requires a platform-operator JWT; service and
+	// tenant credentials are refused.
+	DiagnoseMediaIndexes(context.Context, *DiagnoseMediaIndexesRequest) (*DiagnoseMediaIndexesResponse, error)
 	mustEmbedUnimplementedDVRControlServiceServer()
 }
 
@@ -609,6 +632,9 @@ func (UnimplementedDVRControlServiceServer) TestPlaybackAccess(context.Context, 
 }
 func (UnimplementedDVRControlServiceServer) DiagnoseDVR(context.Context, *DiagnoseDVRRequest) (*DiagnoseDVRResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseDVR not implemented")
+}
+func (UnimplementedDVRControlServiceServer) DiagnoseMediaIndexes(context.Context, *DiagnoseMediaIndexesRequest) (*DiagnoseMediaIndexesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiagnoseMediaIndexes not implemented")
 }
 func (UnimplementedDVRControlServiceServer) mustEmbedUnimplementedDVRControlServiceServer() {}
 func (UnimplementedDVRControlServiceServer) testEmbeddedByValue()                           {}
@@ -775,6 +801,24 @@ func _DVRControlService_DiagnoseDVR_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_DiagnoseMediaIndexes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiagnoseMediaIndexesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).DiagnoseMediaIndexes(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_DiagnoseMediaIndexes_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).DiagnoseMediaIndexes(ctx, req.(*DiagnoseMediaIndexesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DVRControlService_ServiceDesc is the grpc.ServiceDesc for DVRControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -813,6 +857,10 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseDVR",
 			Handler:    _DVRControlService_DiagnoseDVR_Handler,
+		},
+		{
+			MethodName: "DiagnoseMediaIndexes",
+			Handler:    _DVRControlService_DiagnoseMediaIndexes_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

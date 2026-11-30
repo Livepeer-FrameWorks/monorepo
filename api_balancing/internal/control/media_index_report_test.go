@@ -1,0 +1,77 @@
+package control
+
+import (
+	"context"
+	"database/sql"
+	"sync"
+	"testing"
+
+	"frameworks/api_balancing/internal/state"
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+)
+
+// A node that only read the media never gets an upload from its own report: that queues an index job.
+func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		entitled, media  bool
+		stored, reported int64
+		upload, job      bool
+	}{
+		{name: "holds the media", entitled: true, media: true, stored: 2, reported: 9, upload: true},
+		{name: "only read the media", entitled: true, stored: 2, reported: 9, job: true},
+		{name: "unknown stored version", entitled: true, stored: -1, reported: 9, job: true},
+		{name: "same version", entitled: true, media: true, stored: 9, reported: 9},
+		{name: "older version", entitled: true, stored: 9, reported: 2},
+		{name: "not entitled, holds the media", media: true, stored: 2, reported: 9},
+		{name: "not entitled, only read the media", stored: 2, reported: 9},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock, _, _ := setupArtifactTestDeps(t)
+			version := sql.NullInt64{Int64: tc.stored, Valid: tc.stored >= 0}
+			mock.ExpectQuery("name: GetReportedMediaIndex").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(
+				sqlmock.NewRows([]string{"tenant_id", "artifact_type", "format", "origin_cluster_id", "dtsh_synced", "dtsh_version", "node_has_media"}).
+					AddRow("tenant-1", "vod", "mkv", "eu", true, version, tc.media))
+			sm := state.ResetDefaultManagerForTests()
+			freshClusterAccessCache(t)
+			previousShared, previousRouting := platformSharedConfig.Load(), tenantStorageRoutingFn
+			t.Cleanup(func() {
+				platformSharedConfig.Store(previousShared)
+				tenantStorageRoutingFn = previousRouting
+				state.ResetDefaultManagerForTests()
+			})
+			platformSharedConfig.Store(&sync.Map{})
+			AddPlatformSharedCluster("shared")
+			tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool) { return tenantStorageRouting{}, true }
+			cluster := "foreign"
+			if tc.entitled {
+				cluster = "shared"
+			}
+			sm.SetNodeConnectionInfo(t.Context(), "node-1", "n", "", cluster, nil)
+
+			uploads, jobs := 0, 0
+			previous := triggerIndexSync
+			triggerIndexSync = func(node, hash, kind, path string, v *int64) {
+				if node != "node-1" || hash != "hash-1" || kind != "vod" || path != "/vod/hash-1.mkv" || v == nil || *v != tc.reported {
+					t.Errorf("upload asked for %s %s %s %s %v", node, hash, kind, path, v)
+				}
+				uploads++
+			}
+			SetReportedMediaIndexHandler(func(_ context.Context, r ReportedMediaIndex) error {
+				if want := (ReportedMediaIndex{NodeID: "node-1", TenantID: "tenant-1", ArtifactHash: "hash-1", ArtifactType: "vod", Format: "mkv", OriginClusterID: "eu", Version: tc.reported}); r != want {
+					t.Errorf("job for %+v, want %+v", r, want)
+				}
+				jobs++
+				return nil
+			})
+			t.Cleanup(func() { triggerIndexSync = previous; SetReportedMediaIndexHandler(nil) })
+
+			processMediaIndexBuilt(&ipcpb.MediaIndexBuilt{AssetType: "clip", AssetHash: "hash-1", LocalPath: "/vod/hash-1.mkv", IndexVersion: tc.reported}, "node-1", logging.NewLogger())
+			if (uploads == 1) != tc.upload || (jobs == 1) != tc.job || uploads+jobs > 1 {
+				t.Fatalf("uploads = %d, jobs = %d; want upload %t, job %t", uploads, jobs, tc.upload, tc.job)
+			}
+		})
+	}
+}

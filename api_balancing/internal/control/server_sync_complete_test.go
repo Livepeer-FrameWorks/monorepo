@@ -134,7 +134,7 @@ func TestProcessSyncComplete_Success_AppliesGuardedTransaction(t *testing.T) {
 	// Publication flips active_object_key ($9) and s3_url to the fresh version key (candidate + ".att-" + req),
 	// and active_dtsh_key ($10) to the version-addressed .dtsh candidate when the upload bundled it.
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*active_object_key = COALESCE.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/vods/hash-1/hash-1.mp4.att-req-1", "tenant-1/vods/hash-1/hash-1.mp4.att-req-1", true, FreezePublishDtshKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"), int64(1024), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/vods/hash-1/hash-1.mp4").
+		WithArgs("s3://bucket/tenant-1/vods/hash-1/hash-1.mp4.att-req-1", "tenant-1/vods/hash-1/hash-1.mp4.att-req-1", true, nil, FreezePublishDtshKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"), int64(1024), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/vods/hash-1/hash-1.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNodeCopyGained(mock, "hash-1", "node-1", 1024)
 	mock.ExpectExec("INSERT INTO foghorn.vod_metadata").
@@ -179,7 +179,7 @@ func TestProcessSyncComplete_BundledDtshEnqueuesOverlappingIncrementalAttempt(t 
 	expectLedgerRecord(mock, FreezeStagingKey(obj+".dtsh", "req-1"))
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*active_object_key = COALESCE.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/"+obj+".att-req-1", obj+".att-req-1", true, FreezePublishDtshKey(obj, "req-1"), int64(1024), "hash-1", "tenant-1", "req-1", "node-1", obj).
+		WithArgs("s3://bucket/"+obj+".att-req-1", obj+".att-req-1", true, nil, FreezePublishDtshKey(obj, "req-1"), int64(1024), "hash-1", "tenant-1", "req-1", "node-1", obj).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	// The overlapping incremental .dtsh attempt's staging + candidate are enqueued (before the node copy).
 	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
@@ -240,7 +240,7 @@ func TestProcessSyncComplete_DtshAbsentNotFinalized(t *testing.T) {
 	expectMultipartUpload(mock, 2048)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/vods/hash-1/hash-1.mp4.att-req-1", "tenant-1/vods/hash-1/hash-1.mp4.att-req-1", false, "", int64(2048), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/vods/hash-1/hash-1.mp4").
+		WithArgs("s3://bucket/tenant-1/vods/hash-1/hash-1.mp4.att-req-1", "tenant-1/vods/hash-1/hash-1.mp4.att-req-1", false, nil, "", int64(2048), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/vods/hash-1/hash-1.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNodeCopyGained(mock, "hash-1", "node-1", 2048)
 	mock.ExpectExec("INSERT INTO foghorn.vod_metadata").
@@ -283,7 +283,7 @@ func TestProcessSyncComplete_DtshPromoteFailsStillCleansDtshStaging(t *testing.T
 	mock.ExpectBegin()
 	// dtsh_synced ($2) is FALSE (downgraded); $10 (publishDtshKey) empty.
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/"+obj+".att-req-1", obj+".att-req-1", false, "", int64(1024), "hash-1", "tenant-1", "req-1", "node-1", obj).
+		WithArgs("s3://bucket/"+obj+".att-req-1", obj+".att-req-1", false, nil, "", int64(1024), "hash-1", "tenant-1", "req-1", "node-1", obj).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNodeCopyGained(mock, "hash-1", "node-1", 1024)
 	mock.ExpectExec("INSERT INTO foghorn.vod_metadata").
@@ -391,7 +391,7 @@ func TestProcessSyncComplete_LostCAS_OrphanCandidateCleanedUp(t *testing.T) {
 	// cleaned inline — the orphaned candidate stays in the ledger for reconcileFreezePublicationLedger to collect
 	// durably (req-aware). The transaction simply rolls back.
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/s-int/clips/hash-1.mp4.att-req-1", "tenant-1/s-int/clips/hash-1.mp4.att-req-1", false, "", int64(1024), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/s-int/clips/hash-1.mp4").
+		WithArgs("s3://bucket/tenant-1/s-int/clips/hash-1.mp4.att-req-1", "tenant-1/s-int/clips/hash-1.mp4.att-req-1", false, nil, "", int64(1024), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/s-int/clips/hash-1.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
 
@@ -416,7 +416,7 @@ func TestProcessSyncComplete_LostCAS_DuplicateSuccess_DoesNotDeleteLiveObject(t 
 	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/s-int/clips/hash-1.mp4.att-req-1", "tenant-1/s-int/clips/hash-1.mp4.att-req-1", false, "", int64(1024), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/s-int/clips/hash-1.mp4").
+		WithArgs("s3://bucket/tenant-1/s-int/clips/hash-1.mp4.att-req-1", "tenant-1/s-int/clips/hash-1.mp4.att-req-1", false, nil, "", int64(1024), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/s-int/clips/hash-1.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// A concurrent duplicate of THIS attempt already committed the SAME candidate as active. The lost-CAS path
 	// does nothing inline; the ledger sweep re-reads active pointers and, finding the candidate LIVE, drops the
@@ -448,14 +448,14 @@ func TestProcessSyncComplete_LostCAS_MixedDuplicateEnqueuesOrphanedDtshOnly(t *t
 	mock.ExpectBegin()
 	// This attempt LOSES the main CAS (0 rows) after publishing BOTH candidates.
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/"+obj+".att-req-1", obj+".att-req-1", true, FreezePublishDtshKey(obj, "req-1"), int64(1024), "hash-1", "tenant-1", "req-1", "node-1", obj).
+		WithArgs("s3://bucket/"+obj+".att-req-1", obj+".att-req-1", true, nil, FreezePublishDtshKey(obj, "req-1"), int64(1024), "hash-1", "tenant-1", "req-1", "node-1", obj).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// dtsh_included=true → the dtsh-only branch runs its CAS, which also matches 0 rows. Nothing is cleaned
 	// inline; the orphaned .dtsh candidate stays in the ledger, and the req-aware sweep — finding the main
 	// candidate LIVE but active_dtsh_key EMPTY (the dtsh_included=false winner cleared it) — collects ONLY the
 	// orphaned .dtsh candidate. Roll back.
-	mock.ExpectExec("UPDATE foghorn.artifacts.*dtsh_synced = true.*dtsh_sync_request_id = \\$3 AND dtsh_sync_node_id = \\$4.*tenant_id::text = \\$5").
-		WithArgs(FreezePublishDtshKey(obj, "req-1"), "hash-1", "req-1", "node-1", "tenant-1").
+	mock.ExpectExec("UPDATE foghorn.artifacts.*dtsh_synced = true, dtsh_version = \\$1.*\\$1::bigint > COALESCE\\(dtsh_version, -1\\).*dtsh_sync_request_id = \\$4 AND dtsh_sync_node_id = \\$5.*tenant_id::text = \\$6").
+		WithArgs(nil, FreezePublishDtshKey(obj, "req-1"), "hash-1", "req-1", "node-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
 
@@ -481,7 +481,7 @@ func TestProcessSyncComplete_UsesProviderObservedSize(t *testing.T) {
 	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4.dtsh", "req-1"))
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/vods/hash-1/hash-1.mp4.att-req-1", "tenant-1/vods/hash-1/hash-1.mp4.att-req-1", true, FreezePublishDtshKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"), int64(4242), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/vods/hash-1/hash-1.mp4").
+		WithArgs("s3://bucket/tenant-1/vods/hash-1/hash-1.mp4.att-req-1", "tenant-1/vods/hash-1/hash-1.mp4.att-req-1", true, nil, FreezePublishDtshKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"), int64(4242), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/vods/hash-1/hash-1.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNodeCopyGained(mock, "hash-1", "node-1", 4242)
 	mock.ExpectExec("INSERT INTO foghorn.vod_metadata").
@@ -515,7 +515,7 @@ func TestProcessSyncComplete_ConsumesPersistedObjectKey(t *testing.T) {
 	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/frozen/hash-k.custom.dtsh", "req-k"))
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/frozen/hash-k.custom.att-req-k", "tenant-1/frozen/hash-k.custom.att-req-k", true, FreezePublishDtshKey("tenant-1/frozen/hash-k.custom", "req-k"), int64(1024), "hash-k", "tenant-1", "req-k", "node-1", "tenant-1/frozen/hash-k.custom").
+		WithArgs("s3://bucket/tenant-1/frozen/hash-k.custom.att-req-k", "tenant-1/frozen/hash-k.custom.att-req-k", true, nil, FreezePublishDtshKey("tenant-1/frozen/hash-k.custom", "req-k"), int64(1024), "hash-k", "tenant-1", "req-k", "node-1", "tenant-1/frozen/hash-k.custom").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNodeCopyGained(mock, "hash-k", "node-1", 1024)
 	mock.ExpectExec("INSERT INTO foghorn.vod_metadata").
@@ -553,11 +553,11 @@ func TestProcessSyncComplete_DtshOnlyOnSyncedArtifact(t *testing.T) {
 	// Main-upload guard matches nothing; $4 (size)=0 (no main publish on a synced row); $9 (publishMainKey)="";
 	// $10 (publishDtshKey) = the version-addressed .dtsh candidate this incremental attempt published.
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/clip-int/clips/hash-d.mp4.att-orig", "", true, FreezePublishDtshKey("tenant-1/clip-int/clips/hash-d.mp4", "req-d"), int64(0), "hash-d", "tenant-1", "req-d", "node-1", "tenant-1/clip-int/clips/hash-d.mp4").
+		WithArgs("s3://bucket/tenant-1/clip-int/clips/hash-d.mp4.att-orig", "", true, int64(9), FreezePublishDtshKey("tenant-1/clip-int/clips/hash-d.mp4", "req-d"), int64(0), "hash-d", "tenant-1", "req-d", "node-1", "tenant-1/clip-int/clips/hash-d.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	// The dtsh-only UPDATE flips active_dtsh_key ($5) to the freshly-published versioned index.
-	mock.ExpectExec("UPDATE foghorn.artifacts.*dtsh_synced = true.*dtsh_sync_request_id = \\$3 AND dtsh_sync_node_id = \\$4.*tenant_id::text = \\$5").
-		WithArgs(FreezePublishDtshKey("tenant-1/clip-int/clips/hash-d.mp4", "req-d"), "hash-d", "req-d", "node-1", "tenant-1").
+	// The dtsh-only UPDATE flips active_dtsh_key ($2) to the freshly-published versioned index.
+	mock.ExpectExec("UPDATE foghorn.artifacts.*dtsh_synced = true, dtsh_version = \\$1.*\\$1::bigint > COALESCE\\(dtsh_version, -1\\).*dtsh_sync_request_id = \\$4 AND dtsh_sync_node_id = \\$5.*tenant_id::text = \\$6").
+		WithArgs(int64(9), FreezePublishDtshKey("tenant-1/clip-int/clips/hash-d.mp4", "req-d"), "hash-d", "req-d", "node-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
 	// The promoted .dtsh staging object is durably enqueued for deletion IN the dtsh-only transaction.
@@ -568,7 +568,7 @@ func TestProcessSyncComplete_DtshOnlyOnSyncedArtifact(t *testing.T) {
 	mock.ExpectCommit()
 
 	processSyncComplete(&ipcpb.SyncComplete{
-		AssetHash: "hash-d", Status: "success", RequestId: "req-d", DtshIncluded: true,
+		AssetHash: "hash-d", Status: "success", RequestId: "req-d", DtshIncluded: true, IndexVersion: new(int64(9)),
 	}, "node-1", logger)
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -667,7 +667,7 @@ func TestProcessSyncComplete_PayloadNodeIDIgnored_UsesConnectionIdentity(t *test
 	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
-		WithArgs(sqlmock.AnyArg(), "tenant-1/clip-int/clips/hash-1.mp4.att-", false, "", int64(1024), "hash-1", "tenant-1", "", "fallback-node", "tenant-1/clip-int/clips/hash-1.mp4").
+		WithArgs(sqlmock.AnyArg(), "tenant-1/clip-int/clips/hash-1.mp4.att-", false, nil, "", int64(1024), "hash-1", "tenant-1", "", "fallback-node", "tenant-1/clip-int/clips/hash-1.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNodeCopyGained(mock, "hash-1", "fallback-node", 1024)
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
@@ -698,7 +698,7 @@ func TestProcessSyncComplete_RepublishEnqueuesSupersededObject(t *testing.T) {
 	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/vods/vod-hash/vod-hash.mp4.att-", "tenant-1/vods/vod-hash/vod-hash.mp4.att-", false, "", int64(1024), "vod-hash", "tenant-1", "", "node-1", "tenant-1/vods/vod-hash/vod-hash.mp4").
+		WithArgs("s3://bucket/tenant-1/vods/vod-hash/vod-hash.mp4.att-", "tenant-1/vods/vod-hash/vod-hash.mp4.att-", false, nil, "", int64(1024), "vod-hash", "tenant-1", "", "node-1", "tenant-1/vods/vod-hash/vod-hash.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("GetKeptVodOriginalKey").WithArgs("vod-hash", "tenant-1").WillReturnRows(sqlmock.NewRows([]string{"original_s3_key"}).AddRow(""))
 	// Superseded MEDIA object + its version-addressed .dtsh index enqueued (before node-copy).
@@ -738,7 +738,7 @@ func TestProcessSyncComplete_LegacyRepublishRecoversSupersededObjectFromS3URL(t 
 	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/"+legacyKey+".att-", legacyKey+".att-", false, "", int64(1024), "legacy-hash", "tenant-1", "", "node-1", legacyKey).
+		WithArgs("s3://bucket/"+legacyKey+".att-", legacyKey+".att-", false, nil, "", int64(1024), "legacy-hash", "tenant-1", "", "node-1", legacyKey).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("GetKeptVodOriginalKey").WithArgs("legacy-hash", "tenant-1").WillReturnRows(sqlmock.NewRows([]string{"original_s3_key"}).AddRow(""))
 	// The prior object recovered from s3_url (== legacyKey) and its co-located .dtsh are enqueued as superseded.
@@ -984,7 +984,7 @@ func TestProcessSyncComplete_KeepsOriginalMKVAfterPublishingProcessedVideo(t *te
 	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
-		WithArgs("s3://bucket/tenant-1/vods/vod-hash/vod-hash.mkv.att-", "tenant-1/vods/vod-hash/vod-hash.mkv.att-", false, "", int64(1024), "vod-hash", "tenant-1", "", "node-1", "tenant-1/vods/vod-hash/vod-hash.mkv").
+		WithArgs("s3://bucket/tenant-1/vods/vod-hash/vod-hash.mkv.att-", "tenant-1/vods/vod-hash/vod-hash.mkv.att-", false, nil, "", int64(1024), "vod-hash", "tenant-1", "", "node-1", "tenant-1/vods/vod-hash/vod-hash.mkv").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("GetKeptVodOriginalKey").WithArgs("vod-hash", "tenant-1").WillReturnRows(sqlmock.NewRows([]string{"original_s3_key"}).AddRow(prev))
 	// The original stays referenced; only the superseded index is garbage.

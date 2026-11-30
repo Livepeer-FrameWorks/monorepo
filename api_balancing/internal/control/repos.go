@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -533,22 +534,41 @@ func (r *artifactRepositoryDB) RaiseNodeArtifactStats(ctx context.Context, nodeI
 	return raiseArtifactReportStatsErr(ctx, sortedArtifactRecords(artifacts))
 }
 
-// ArtifactsNeedingDtshSync returns, by type, the given artifacts whose .dtsh index this cell has
-// not synced yet although the artifact itself is frozen and synced.
-func (r *artifactRepositoryDB) ArtifactsNeedingDtshSync(ctx context.Context, artifactHashes []string) (map[string]string, error) {
+// ArtifactsNeedingDtshSync returns the reported artifacts whose .dtsh index this cell has not synced
+// yet, or holds in an older version than the node reported, although the artifact itself is frozen
+// and synced.
+func (r *artifactRepositoryDB) ArtifactsNeedingDtshSync(ctx context.Context, reported map[string]*int64) ([]state.DtshSyncNeed, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone
 	}
-	if len(artifactHashes) == 0 {
+	if len(reported) == 0 {
 		return nil, nil
 	}
-	rows, err := foghorndb.New(inventoryDB()).ListArtifactsNeedingDtshSync(ctx, artifactHashes)
+	hashes := make([]string, 0, len(reported))
+	var newest sql.NullInt64
+	for hash, version := range reported {
+		hashes = append(hashes, hash)
+		if v := nullIndexVersion(version); v.Valid && (!newest.Valid || v.Int64 > newest.Int64) {
+			newest = v
+		}
+	}
+	slices.Sort(hashes)
+	rows, err := foghorndb.New(inventoryDB()).ListArtifactsNeedingDtshSync(ctx, foghorndb.ListArtifactsNeedingDtshSyncParams{
+		ArtifactHashes: hashes, NewestVersion: newest,
+	})
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]string, len(rows))
+	out := make([]state.DtshSyncNeed, 0, len(rows))
 	for _, row := range rows {
-		out[row.ArtifactHash] = row.ArtifactType
+		need := state.DtshSyncNeed{ArtifactHash: row.ArtifactHash, ArtifactType: row.ArtifactType, Replaces: row.DtshSynced}
+		if need.Replaces {
+			local := nullIndexVersion(reported[row.ArtifactHash])
+			if !local.Valid || (row.DtshVersion.Valid && local.Int64 <= row.DtshVersion.Int64) {
+				continue
+			}
+		}
+		out = append(out, need)
 	}
 	return out, nil
 }

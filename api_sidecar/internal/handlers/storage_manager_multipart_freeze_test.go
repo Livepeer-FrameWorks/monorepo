@@ -50,7 +50,7 @@ func multipartFreezeFixture(t *testing.T) (*StorageManager, *multipartPresignedC
 		t.Fatal(err)
 	}
 	var reports []syncReport
-	sm.sendSyncComplete = func(requestID, _, status string, size uint64, message string, _, localMissing bool) error {
+	sm.sendSyncComplete = func(requestID, _, status string, size uint64, message string, _, localMissing bool, _ *int64) error {
 		reports = append(reports, syncReport{requestID, status, message, size, localMissing})
 		return nil
 	}

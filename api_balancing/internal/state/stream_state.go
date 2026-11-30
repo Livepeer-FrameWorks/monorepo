@@ -72,6 +72,7 @@ func cloneNodeStateLocked(n *NodeState) *NodeState {
 		c.ConfigStreams = append([]string(nil), n.ConfigStreams...)
 	}
 	c.ProcessingClasses = cloneProcessingClasses(n.ProcessingClasses)
+	c.MediaIndexRules = maps.Clone(n.MediaIndexRules)
 	c.Capacity = proto.CloneOf(n.Capacity)
 	c.CapacityRevisionApplied = cloneUint64Ptr(n.CapacityRevisionApplied)
 	c.ProcessingMemoryBudgetBytes = cloneUint64Ptr(n.ProcessingMemoryBudgetBytes)
@@ -144,10 +145,10 @@ var (
 var stateLogger logging.Logger
 
 // DtshSyncHandler is called when a .dtsh file needs to be synced to S3 (set by control package)
-var dtshSyncHandler func(nodeID, assetHash, assetType, filePath string)
+var dtshSyncHandler func(nodeID, assetHash, assetType, filePath string, indexVersion *int64)
 
 // SetDtshSyncHandler registers the callback for triggering incremental .dtsh syncs
-func SetDtshSyncHandler(handler func(nodeID, assetHash, assetType, filePath string)) {
+func SetDtshSyncHandler(handler func(nodeID, assetHash, assetType, filePath string, indexVersion *int64)) {
 	dtshSyncHandler = handler
 }
 
@@ -422,35 +423,37 @@ type NodeState struct {
 	// Edge config marker the node reports: the CLI release that rendered its
 	// config, the digest of that rendered set, and the digest of that CLI's
 	// render logic.
-	ProvisionedConfigCLIVersion   string                       `json:"provisioned_config_cli_version,omitempty"`
-	ProvisionedConfigDigest       string                       `json:"provisioned_config_digest,omitempty"`
-	ProvisionedConfigRenderDigest string                       `json:"provisioned_config_render_digest,omitempty"`
-	Latitude                      *float64                     `json:"latitude,omitempty"`
-	Longitude                     *float64                     `json:"longitude,omitempty"`
-	Location                      string                       `json:"location,omitempty"`
-	Outputs                       map[string]any               `json:"outputs,omitempty"`
-	OutputsRaw                    string                       `json:"outputs_raw,omitempty"`
-	CPU                           float64                      `json:"cpu,omitempty"`
-	RAMMax                        float64                      `json:"ram_max,omitempty"`
-	RAMCurrent                    float64                      `json:"ram_current,omitempty"`
-	ProcessingMemoryBudgetBytes   *uint64                      `json:"processing_memory_budget_bytes,omitempty"`
-	UpSpeed                       float64                      `json:"up_speed,omitempty"`
-	DownSpeed                     float64                      `json:"down_speed,omitempty"`
-	BWLimit                       float64                      `json:"bw_limit,omitempty"`
-	Capacity                      *ipcpb.NodeBandwidthCapacity `json:"capacity,omitempty"`
-	CapacityRevisionApplied       *uint64                      `json:"capacity_revision_applied,omitempty"`
-	ObservedValid                 bool                         `json:"observed_valid"`
-	ObservedSource                ipcpb.ObservedSource         `json:"observed_source,omitempty"`
-	SampleWindowStartMS           int64                        `json:"sample_window_start_ms,omitempty"`
-	SampleWindowEndMS             int64                        `json:"sample_window_end_ms,omitempty"`
-	CapacityResendAt              time.Time                    `json:"-"`
-	CapIngest                     bool                         `json:"cap_ingest,omitempty"`
-	CapEdge                       bool                         `json:"cap_edge,omitempty"`
-	CapStorage                    bool                         `json:"cap_storage,omitempty"`
-	CapProcessing                 bool                         `json:"cap_processing,omitempty"`
-	Roles                         []string                     `json:"roles,omitempty"`
-	StorageCapacityBytes          uint64                       `json:"storage_capacity_bytes,omitempty"`
-	StorageUsedBytes              uint64                       `json:"storage_used_bytes,omitempty"`
+	ProvisionedConfigCLIVersion   string `json:"provisioned_config_cli_version,omitempty"`
+	ProvisionedConfigDigest       string `json:"provisioned_config_digest,omitempty"`
+	ProvisionedConfigRenderDigest string `json:"provisioned_config_render_digest,omitempty"`
+	// MediaIndexRules is the index version the node's MistServer writes, by media format.
+	MediaIndexRules             map[string]int64             `json:"media_index_rules,omitempty"`
+	Latitude                    *float64                     `json:"latitude,omitempty"`
+	Longitude                   *float64                     `json:"longitude,omitempty"`
+	Location                    string                       `json:"location,omitempty"`
+	Outputs                     map[string]any               `json:"outputs,omitempty"`
+	OutputsRaw                  string                       `json:"outputs_raw,omitempty"`
+	CPU                         float64                      `json:"cpu,omitempty"`
+	RAMMax                      float64                      `json:"ram_max,omitempty"`
+	RAMCurrent                  float64                      `json:"ram_current,omitempty"`
+	ProcessingMemoryBudgetBytes *uint64                      `json:"processing_memory_budget_bytes,omitempty"`
+	UpSpeed                     float64                      `json:"up_speed,omitempty"`
+	DownSpeed                   float64                      `json:"down_speed,omitempty"`
+	BWLimit                     float64                      `json:"bw_limit,omitempty"`
+	Capacity                    *ipcpb.NodeBandwidthCapacity `json:"capacity,omitempty"`
+	CapacityRevisionApplied     *uint64                      `json:"capacity_revision_applied,omitempty"`
+	ObservedValid               bool                         `json:"observed_valid"`
+	ObservedSource              ipcpb.ObservedSource         `json:"observed_source,omitempty"`
+	SampleWindowStartMS         int64                        `json:"sample_window_start_ms,omitempty"`
+	SampleWindowEndMS           int64                        `json:"sample_window_end_ms,omitempty"`
+	CapacityResendAt            time.Time                    `json:"-"`
+	CapIngest                   bool                         `json:"cap_ingest,omitempty"`
+	CapEdge                     bool                         `json:"cap_edge,omitempty"`
+	CapStorage                  bool                         `json:"cap_storage,omitempty"`
+	CapProcessing               bool                         `json:"cap_processing,omitempty"`
+	Roles                       []string                     `json:"roles,omitempty"`
+	StorageCapacityBytes        uint64                       `json:"storage_capacity_bytes,omitempty"`
+	StorageUsedBytes            uint64                       `json:"storage_used_bytes,omitempty"`
 	// ProcessingClasses is the scheduler's source of truth for load-aware
 	// routing: per-class capacity keyed by class name ("video_transcode", ...).
 	// Routing matches a job's processing_class against this; there is no flat
@@ -3075,9 +3078,20 @@ func storedArtifactRoleToString(role ipcpb.StoredArtifact_Role) string {
 	return "cache"
 }
 
+// DtshSyncNeed is one reported artifact whose index a node should upload.
+type DtshSyncNeed struct {
+	ArtifactHash string
+	ArtifactType string
+	Replaces     bool // an older index is stored and stays in use until this one is published
+}
+
+// maxDtshReplacementsPerReport bounds the index replacements one report starts. The reports that
+// follow start the rest, so a node whose indexes are all newer does not upload them all at once.
+const maxDtshReplacementsPerReport = 4
+
 // checkAndTriggerDtshSync checks, in one query, which of the node's .dtsh-bearing clips and VODs
-// were synced without their .dtsh index, and asks the node to upload just that index. This catches
-// a .dtsh created after the initial sync. Recordings are absent: their replay index is produced per
+// are stored without their .dtsh index, or with an older one than the node has, and asks the node
+// to upload just that index. This catches a .dtsh created or rebuilt after the initial sync. Recordings are absent: their replay index is produced per
 // chapter. The inventory writer runs it after each write and presence refresh of the node.
 func (sm *StreamStateManager) checkAndTriggerDtshSync(ctx context.Context, nodeID string, artifacts []*ipcpb.StoredArtifact) {
 	sm.mu.RLock()
@@ -3088,37 +3102,42 @@ func (sm *StreamStateManager) checkAndTriggerDtshSync(ctx context.Context, nodeI
 	}
 
 	paths := make(map[string]string)
-	hashes := make([]string, 0)
+	reported := make(map[string]*int64)
 	for _, artifact := range artifacts {
 		if !artifact.GetHasDtsh() {
 			continue // No .dtsh locally, nothing to sync
 		}
 		hash := artifact.GetClipHash()
-		if _, seen := paths[hash]; !seen {
-			hashes = append(hashes, hash)
-		}
 		paths[hash] = artifact.GetFilePath()
+		reported[hash] = artifact.IndexVersion
 	}
-	if len(hashes) == 0 {
+	if len(reported) == 0 {
 		return
 	}
-	needing, err := artifactsRepo.ArtifactsNeedingDtshSync(ctx, hashes)
+	needing, err := artifactsRepo.ArtifactsNeedingDtshSync(ctx, reported)
 	if err != nil {
 		if stateLogger != nil {
 			stateLogger.WithError(err).WithField("node_id", nodeID).Warn("Failed to check reported artifacts for a pending .dtsh sync")
 		}
 		return
 	}
-	for hash, artifactType := range needing {
-		go triggerIncrementalDtshSync(nodeID, hash, artifactType, paths[hash])
+	replacements := 0
+	for _, need := range needing {
+		if need.Replaces {
+			if replacements == maxDtshReplacementsPerReport {
+				continue
+			}
+			replacements++
+		}
+		go triggerIncrementalDtshSync(nodeID, need.ArtifactHash, need.ArtifactType, paths[need.ArtifactHash], reported[need.ArtifactHash])
 	}
 }
 
 // triggerIncrementalDtshSync requests Helmsman to upload just the .dtsh file
 // This is called when .dtsh appeared after the main file was already synced
-func triggerIncrementalDtshSync(nodeID, artifactHash, artifactType, filePath string) {
+func triggerIncrementalDtshSync(nodeID, artifactHash, artifactType, filePath string, indexVersion *int64) {
 	if dtshSyncHandler != nil {
-		dtshSyncHandler(nodeID, artifactHash, artifactType, filePath)
+		dtshSyncHandler(nodeID, artifactHash, artifactType, filePath, indexVersion)
 	}
 }
 
@@ -4153,6 +4172,7 @@ func (sm *StreamStateManager) ApplyNodeLifecycle(ctx context.Context, update *ip
 	sm.SetNodeInfo(update.GetNodeId(), update.GetBaseUrl(), healthy, latPtr, lonPtr, update.GetLocation(), update.GetOutputsJson(), nil)
 	sm.SetNodeRuntimeInfo(update.GetNodeId(), update.GetDeployMode(), update.GetOs(), update.GetArch(), update.GetOnnxProfile())
 	sm.SetNodeProvisionedConfig(update.GetNodeId(), update.GetProvisionedConfig())
+	sm.SetNodeMediaIndexRules(update.GetNodeId(), update.GetMediaIndexRules())
 	sm.setNodeDiskUsageForLifecycle(update.GetNodeId(), update.GetDiskTotalBytes(), update.GetDiskUsedBytes())
 	budget, up, down := sm.nodeCapacityObservation(update)
 	sm.updateNodeMetrics(update.GetNodeId(), NodeMetrics{
@@ -4448,9 +4468,9 @@ type ArtifactRepository interface {
 	WarmNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (int, error)
 	// RaiseNodeArtifactStats applies a node's reported access statistics to its artifacts.
 	RaiseNodeArtifactStats(ctx context.Context, nodeID string, artifacts []ArtifactRecord) error
-	// ArtifactsNeedingDtshSync returns, by artifact type, the given artifacts whose .dtsh index
-	// still has to be synced.
-	ArtifactsNeedingDtshSync(ctx context.Context, artifactHashes []string) (map[string]string, error)
+	// ArtifactsNeedingDtshSync returns the reported artifacts, given with their local index
+	// version, whose .dtsh index still has to be synced or is stored in an older version.
+	ArtifactsNeedingDtshSync(ctx context.Context, reported map[string]*int64) ([]DtshSyncNeed, error)
 
 	// Sync tracking methods for dual-storage architecture
 	// GetArtifactSyncInfo retrieves sync status for an artifact (across all nodes)

@@ -67,7 +67,8 @@ const foghornInternalServerName = "foghorn.internal"
 //   - Version 12 = durably rejects delayed admissions for explicitly stopped generations.
 //   - Version 13 = echoes the tenant supplied with every processing job result.
 //   - Version 14 = uploads every clip and VOD freeze in parts (MultipartFreezeProtocolMin on Foghorn).
-const controlProtocolVersion int32 = 14
+//   - Version 15 = runs index jobs and reports index versions (MediaIndexProtocolMin on Foghorn).
+const controlProtocolVersion int32 = 15
 
 // DeleteClipFunc is the function type for clip deletion
 type DeleteClipFunc func(clipHash string) (uint64, error)
@@ -3669,7 +3670,7 @@ func handleAuthorizeRelayPullResponse(response *ipcpb.AuthorizeRelayPullResponse
 // dtshIncluded indicates whether the .dtsh index file was included in the sync.
 // localMissing=true signals the local source file is gone (ENOENT) before sync;
 // Foghorn marks the row sync_status='lost_local' (terminal) and stops retries.
-func SendSyncComplete(requestID, assetHash, status string, sizeBytes uint64, errMsg string, dtshIncluded bool, localMissing bool) error {
+func SendSyncComplete(requestID, assetHash, status string, sizeBytes uint64, errMsg string, dtshIncluded bool, localMissing bool, indexVersion *int64) error {
 	complete := &ipcpb.SyncComplete{
 		RequestId:    requestID,
 		AssetHash:    assetHash,
@@ -3678,6 +3679,7 @@ func SendSyncComplete(requestID, assetHash, status string, sizeBytes uint64, err
 		Error:        errMsg,
 		DtshIncluded: dtshIncluded,
 		LocalMissing: localMissing,
+		IndexVersion: indexVersion,
 	}
 
 	msg := &ipcpb.ControlMessage{SentAt: timestamppb.Now(), Payload: &ipcpb.ControlMessage_SyncComplete{SyncComplete: complete}}

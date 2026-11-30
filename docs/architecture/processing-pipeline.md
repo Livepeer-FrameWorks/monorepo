@@ -265,11 +265,11 @@ channels at stereo and preserves mono.
 The pinned FFmpeg build includes the MPEG-4 Part 2, MPEG-1/2, AC3, E-AC3 and MP2 decoders,
 and local AV and thumbnails select the source decoder explicitly, including HEVC.
 
-Existing `.dtsh` indexes rebuild lazily when their source is next opened. MP4 cache version 5
+Stored `.dtsh` indexes that a MistServer release no longer accepts are rebuilt by index jobs, or when their source is opened first (see [Index jobs](#index-jobs)). MP4 cache version 5
 and Matroska version 9 retain the corrected sample timing, cue durations and display metadata;
 accepting an older index would retain the old interpretation. MP4 rebuilds read sample tables,
-while a Matroska rebuild reads the whole source object. Previously unopened library files are
-not scanned, and a successfully saved rebuilt index is reused on later requests.
+while a Matroska rebuild reads the whole source object. Index jobs also cover stored library
+files nobody has opened, and a saved rebuilt index is reused on later requests.
 
 SubRip and WebVTT Matroska cues and MP4 tx3g cues carry their explicit duration through DTSC
 and recording. Matroska writes subtitle BlockGroups with BlockDuration; WebM excludes subtitle
@@ -429,6 +429,41 @@ Recovery failures identify the publishing, expired or superseded phase and wheth
 selection or settlement failed. `frameworks cluster diagnose thumbnails` measures
 the selection plans and database waits per cell with bounded read-only probes;
 these database results do not measure S3 projection latency.
+
+#### Index jobs
+
+Every MistServer input that versions its index advertises the field and the version it
+writes (`capabilities.inputs.*.index`). That one value also decides which stored index it
+rejects, so no service keeps its own list. Helmsman reports these versions per media
+format, the version of each local index, and the version of each index it uploads;
+`foghorn.artifacts.dtsh_version` records the stored one (NULL is unknown, 0 is an index
+from before its format had a version).
+
+When a stored index is older than the healthy processing nodes of its origin cluster
+write, or of unknown version, the rebuild job (`jobs/media_index_rebuild.go`) queues an
+`index` job: newest assets first, at most two active per cell, retried after six hours and
+at most three failures per version. The node starts the asset's own stream; MistServer
+reads the media, locally or from storage, and writes the new index through the relay. The
+job ends when the local index reaches the requested version. It has no total time limit
+short of the job deadline, but fails after 15 minutes without progress. Like a thumbnail
+job it never touches the asset's media, placement or lifecycle.
+
+Storing a new index follows one rule: only a newer version replaces a stored index, and
+the stored one stays in use until the replacement is published.
+
+- A node with a complete local copy is asked for its index through the normal index sync,
+  after its inventory report or right after the relay accepted the index
+  (`MediaIndexBuilt`). One report starts at most four replacements.
+- A node that only read the media has no write access to storage, so its
+  `MediaIndexBuilt` report only queues an index job. The node that completes an index job
+  may upload that asset's index for one hour. A playback that rebuilds an index is stored
+  this way, so the next node does not rebuild it.
+
+An older Helmsman would run an unknown job type as a transcode. Index jobs therefore go
+only to nodes whose connection declares control protocol 15 and whose MistServer writes
+the requested version. Placement refuses an unknown protocol, and the owning connection
+is checked again at the send. `frameworks cluster diagnose media-indexes` lists outdated
+indexes per cell, and `--rebuild` starts rebuilds within the same limits.
 
 ### Helmsman execution
 

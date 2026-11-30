@@ -83,7 +83,7 @@ func newTestStorageManager(t *testing.T) *StorageManager {
 		requestFreezePermission: func(_ context.Context, _, _ string, _ uint64) (*ipcpb.FreezePermissionResponse, error) {
 			return nil, fmt.Errorf("not connected")
 		},
-		sendSyncComplete:     func(_, _, _ string, _ uint64, _ string, _ bool, _ bool) error { return nil },
+		sendSyncComplete:     func(_, _, _ string, _ uint64, _ string, _ bool, _ bool, _ *int64) error { return nil },
 		sendFreezeProgress:   func(_, _ string, _ uint32, _ uint64) error { return nil },
 		sendStorageLifecycle: func(_ *ipcpb.StorageLifecycleData) error { return nil },
 		requestCanDelete:     func(_ context.Context, _ string) (bool, string, int64, error) { return false, "", 0, nil },
@@ -329,7 +329,7 @@ func TestHandleFreezeRequest_ClipUpload(t *testing.T) {
 	sm.presignedClient = fake
 
 	var syncStatus string
-	sm.sendSyncComplete = func(_, _, status string, _ uint64, _ string, _ bool, _ bool) error {
+	sm.sendSyncComplete = func(_, _, status string, _ uint64, _ string, _ bool, _ bool, _ *int64) error {
 		syncStatus = status
 		return nil
 	}
@@ -379,7 +379,7 @@ func TestFreezeUploadsIndexWithMedia(t *testing.T) {
 			sm.presignedClient = fake
 			var status string
 			var dtshIncluded bool
-			sm.sendSyncComplete = func(_, _, s string, _ uint64, _ string, included bool, _ bool) error {
+			sm.sendSyncComplete = func(_, _, s string, _ uint64, _ string, included bool, _ bool, _ *int64) error {
 				status, dtshIncluded = s, included
 				return nil
 			}
@@ -425,7 +425,7 @@ func TestFreezeIndexUploadFailureFailsTheAttempt(t *testing.T) {
 	fake := &fakePresignedClient{uploadFileErr: errors.New("staging PUT refused")}
 	sm.presignedClient = fake
 	var status string
-	sm.sendSyncComplete = func(_, _, s string, _ uint64, _ string, _ bool, _ bool) error {
+	sm.sendSyncComplete = func(_, _, s string, _ uint64, _ string, _ bool, _ bool, _ *int64) error {
 		status = s
 		return nil
 	}
@@ -454,7 +454,7 @@ func TestHandleFreezeRequest_DVRWithSegments(t *testing.T) {
 	sm.presignedClient = fake
 
 	var syncStatus string
-	sm.sendSyncComplete = func(_, _, status string, _ uint64, _ string, _ bool, _ bool) error {
+	sm.sendSyncComplete = func(_, _, status string, _ uint64, _ string, _ bool, _ bool, _ *int64) error {
 		syncStatus = status
 		return nil
 	}
@@ -520,7 +520,7 @@ func TestFreezeAsset_SkipUpload(t *testing.T) {
 			SkipUpload: true,
 		}, nil
 	}
-	sm.sendSyncComplete = func(_, _, _ string, _ uint64, _ string, _ bool, _ bool) error {
+	sm.sendSyncComplete = func(_, _, _ string, _ uint64, _ string, _ bool, _ bool, _ *int64) error {
 		syncReported = true
 		return nil
 	}
@@ -598,7 +598,7 @@ func TestUploadAsset_UploadFailureReportsSyncComplete(t *testing.T) {
 		syncStatus string
 		syncErrMsg string
 	)
-	sm.sendSyncComplete = func(_, _, status string, _ uint64, errMsg string, _ bool, _ bool) error {
+	sm.sendSyncComplete = func(_, _, status string, _ uint64, errMsg string, _ bool, _ bool, _ *int64) error {
 		syncCalled = true
 		syncStatus = status
 		syncErrMsg = errMsg

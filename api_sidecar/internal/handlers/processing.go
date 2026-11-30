@@ -1112,6 +1112,10 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 		h.handleThumbnail(req, send)
 		return
 	}
+	if req.GetJobType() == mist.ProcessingJobTypeIndex {
+		h.handleIndex(req, send)
+		return
+	}
 
 	// Clips are live artifacts: complete renditions already present or source
 	// passthrough, never a fresh transcode. Handled separately so the VOD path

@@ -329,7 +329,7 @@ func (m *mockArtifactRepo) RaiseNodeArtifactStats(_ context.Context, _ string, _
 	return nil
 }
 
-func (m *mockArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ []string) (map[string]string, error) {
+func (m *mockArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ map[string]*int64) ([]state.DtshSyncNeed, error) {
 	return nil, nil
 }
 

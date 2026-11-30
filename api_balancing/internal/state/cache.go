@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -179,6 +180,9 @@ func keepNewerNodeObservations(incoming, local *NodeState) {
 	if incoming.ProcessingMemoryBudgetBytes == nil {
 		incoming.ProcessingMemoryBudgetBytes = cloneUint64Ptr(local.ProcessingMemoryBudgetBytes)
 	}
+	if incoming.MediaIndexRules == nil {
+		incoming.MediaIndexRules = maps.Clone(local.MediaIndexRules)
+	}
 
 	older := local.LastHeartbeat.After(incoming.LastHeartbeat) &&
 		(!incoming.LastHeartbeat.IsZero() || !incoming.LastUpdate.After(local.LastHeartbeat))
@@ -222,6 +226,7 @@ func keepNewerNodeObservations(incoming, local *NodeState) {
 		incoming.StorageCapacityBytes = local.StorageCapacityBytes
 		incoming.StorageUsedBytes = local.StorageUsedBytes
 		incoming.ProcessingClasses = local.ProcessingClasses
+		incoming.MediaIndexRules = maps.Clone(local.MediaIndexRules)
 		incoming.ProcessingMemoryBudgetBytes = cloneUint64Ptr(local.ProcessingMemoryBudgetBytes)
 		incoming.DiskTotalBytes = local.DiskTotalBytes
 		incoming.DiskUsedBytes = local.DiskUsedBytes

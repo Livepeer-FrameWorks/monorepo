@@ -156,8 +156,9 @@ type ClipInfo struct {
 	SizeBytes    uint64
 	CreatedAt    time.Time
 	S3URL        string
-	SegmentCount int  // Number of segments (for DVR recordings)
-	HasDtsh      bool // True if .dtsh index file exists locally
+	SegmentCount int    // Number of segments (for DVR recordings)
+	HasDtsh      bool   // True if .dtsh index file exists locally
+	IndexVersion *int64 // Version of that index; nil when its format has none
 	AccessCount  int
 	LastAccessed time.Time
 	ArtifactType ipcpb.ArtifactEvent_ArtifactType
@@ -985,7 +986,8 @@ func (pm *PrometheusMonitor) emitNodeLifecycleRuntime(runtime *mistNodeRuntime, 
 	jsonData, jsonErr := runtime.client.FetchJSONContext(runtime.ctx, "")
 	if jsonErr == nil {
 		if reported, ok := jsonData["outputs"].(map[string]any); ok {
-			catalog, catalogErr := runtime.client.FetchPlaybackOutputsContext(runtime.ctx, reported)
+			catalog, indexRules, catalogErr := runtime.client.FetchOutputsAndIndexRulesContext(runtime.ctx, reported)
+			setMediaIndexRules(indexRules)
 			if catalogErr == nil {
 				jsonData["outputs"] = catalog
 			} else if monitorLogger != nil {
@@ -2732,6 +2734,8 @@ func markLocalDtshPresent(kind, hash, localPath string) {
 		return
 	}
 
+	indexVersion := localIndexVersion(localPath)
+
 	prometheusMonitor.mutex.Lock()
 	defer prometheusMonitor.mutex.Unlock()
 
@@ -2746,6 +2750,7 @@ func markLocalDtshPresent(kind, hash, localPath string) {
 	existing.Format = strings.TrimPrefix(ext, ".")
 	existing.SizeBytes = uint64(info.Size())
 	existing.HasDtsh = true
+	existing.IndexVersion = indexVersion
 	artifactMutationGen.Add(1) // point mutation — invalidate any in-flight scan's publish
 	existing.ArtifactType = artifactType
 	if existing.CreatedAt.IsZero() {
@@ -2839,6 +2844,10 @@ func scanVODDirectory(vodDir string, artifactIndex, priorIndex map[string]*ClipI
 
 		filePath := fmt.Sprintf("%s/%s", vodDir, name)
 		hasDtsh := validLocalDtsh(filePath + ".dtsh")
+		var indexVersion *int64
+		if hasDtsh {
+			indexVersion = localIndexVersion(filePath + ".dtsh")
+		}
 		vodInfo := &ClipInfo{
 			FilePath:     filePath,
 			StreamName:   "", // VOD assets are not tied to a live stream name
@@ -2847,6 +2856,7 @@ func scanVODDirectory(vodDir string, artifactIndex, priorIndex map[string]*ClipI
 			CreatedAt:    info.ModTime(),
 			SegmentCount: 0,
 			HasDtsh:      hasDtsh,
+			IndexVersion: indexVersion,
 			ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_VOD,
 		}
 		artifactIndex[hash] = vodInfo
@@ -2944,6 +2954,10 @@ func scanClipsDirectory(clipsDir string, artifactIndex, priorIndex map[string]*C
 						}
 
 						hasDtsh := validLocalDtsh(filePath + ".dtsh")
+						var indexVersion *int64
+						if hasDtsh {
+							indexVersion = localIndexVersion(filePath + ".dtsh")
+						}
 
 						clipInfo := &ClipInfo{
 							FilePath:     filePath,
@@ -2952,6 +2966,7 @@ func scanClipsDirectory(clipsDir string, artifactIndex, priorIndex map[string]*C
 							SizeBytes:    uint64(fileInfo.Size()),
 							CreatedAt:    fileInfo.ModTime(),
 							HasDtsh:      hasDtsh,
+							IndexVersion: indexVersion,
 							AccessCount:  0,
 							LastAccessed: fileInfo.ModTime(),
 							ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_CLIP,
@@ -3020,6 +3035,10 @@ func scanClipsDirectory(clipsDir string, artifactIndex, priorIndex map[string]*C
 					continue
 				}
 				hasDtsh := validLocalDtsh(filePath + ".dtsh")
+				var indexVersion *int64
+				if hasDtsh {
+					indexVersion = localIndexVersion(filePath + ".dtsh")
+				}
 
 				clipInfo := &ClipInfo{
 					FilePath:     filePath,
@@ -3028,6 +3047,7 @@ func scanClipsDirectory(clipsDir string, artifactIndex, priorIndex map[string]*C
 					SizeBytes:    uint64(fileInfo.Size()),
 					CreatedAt:    fileInfo.ModTime(),
 					HasDtsh:      hasDtsh,
+					IndexVersion: indexVersion,
 					AccessCount:  0,
 					LastAccessed: fileInfo.ModTime(),
 					ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_CLIP,
@@ -3196,13 +3216,14 @@ func storedArtifactsLocked() []*ipcpb.StoredArtifact {
 	var artifacts []*ipcpb.StoredArtifact
 	for clipHash, clipInfo := range prometheusMonitor.artifactIndex {
 		artifact := &ipcpb.StoredArtifact{
-			ClipHash:   clipHash,
-			StreamName: clipInfo.StreamName,
-			FilePath:   clipInfo.FilePath,
-			SizeBytes:  clipInfo.SizeBytes,
-			CreatedAt:  clipInfo.CreatedAt.Unix(),
-			Format:     clipInfo.Format,
-			HasDtsh:    clipInfo.HasDtsh,
+			ClipHash:     clipHash,
+			StreamName:   clipInfo.StreamName,
+			FilePath:     clipInfo.FilePath,
+			SizeBytes:    clipInfo.SizeBytes,
+			CreatedAt:    clipInfo.CreatedAt.Unix(),
+			Format:       clipInfo.Format,
+			HasDtsh:      clipInfo.HasDtsh,
+			IndexVersion: clipInfo.IndexVersion,
 			ArtifactType: func() ipcpb.ArtifactEvent_ArtifactType {
 				if clipInfo.ArtifactType != ipcpb.ArtifactEvent_ARTIFACT_TYPE_UNSPECIFIED {
 					return clipInfo.ArtifactType
@@ -3256,6 +3277,7 @@ func (pm *PrometheusMonitor) convertNodeAPIToMistTrigger(nodeID string, jsonData
 		Arch:              runtime.GOARCH,
 		OnnxProfile:       appconfig.Runtime().MistONNXProfile,
 		ProvisionedConfig: currentProvisionedConfig(),
+		MediaIndexRules:   reportedMediaIndexRules(),
 		// artifacts_report_revision is assigned atomically WITH the artifact snapshot in
 		// enrichNodeLifecycleTrigger (captureArtifactSnapshot), not here — pairing them here would
 		// let a concurrent report attach a newer snapshot to this older revision.

@@ -17,7 +17,7 @@ func TestSendSyncComplete_Connected(t *testing.T) {
 	storeConn(stream, "test-node")
 	t.Cleanup(clearConn)
 
-	err := SendSyncComplete("req-3", "hash-sync", "synced", 8192, "", true, false)
+	err := SendSyncComplete("req-3", "hash-sync", "synced", 8192, "", true, false, new(int64(9)))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestSendSyncComplete_DtshFalse(t *testing.T) {
 	storeConn(stream, "test-node")
 	t.Cleanup(clearConn)
 
-	_ = SendSyncComplete("req-4", "hash-no-dtsh", "synced", 1024, "", false, false)
+	_ = SendSyncComplete("req-4", "hash-no-dtsh", "synced", 1024, "", false, false, nil)
 
 	sc := stream.sent[0].GetSyncComplete()
 	if sc.DtshIncluded {

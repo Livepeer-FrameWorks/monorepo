@@ -121,6 +121,9 @@ CREATE TABLE IF NOT EXISTS foghorn.artifacts (
     failure_count INT NOT NULL DEFAULT 0,
     frozen_at TIMESTAMP,
     dtsh_synced BOOLEAN DEFAULT FALSE,      -- True if .dtsh index was synced
+    -- Version of the stored .dtsh index, as its MistServer wrote it. NULL = unknown; 0 = written before its
+    -- format had a version. An index older than the cell's MistServers require is rebuilt and replaced.
+    dtsh_version BIGINT,
     -- Incremental .dtsh sync attempt identity. A .dtsh sync runs on an ALREADY-SYNCED artifact
     -- (the main upload finished; the Mist index arrived after), so it can't reuse the main
     -- sync_status/sync_request_id attempt. This is its OWN attempt: set to 'in_progress' with the
@@ -446,7 +449,7 @@ ALTER TABLE foghorn.artifacts
                 AND dtsh_sync_request_id IS NULL AND dtsh_sync_node_id IS NULL)
         );
 -- NULL-safe: a CHECK passes on NULL, so the governing columns are compared with IS NOT DISTINCT FROM /
--- IS FALSE (never bare '=') — a NULL status/storage_location/sync_status/dtsh_synced can no longer let an
+-- IS FALSE (never bare '=') — a NULL status/storage_location/sync_status can no longer let an
 -- active identity slip through. The descriptor must be present AND non-blank (trimmed).
 ALTER TABLE foghorn.artifacts
     DROP CONSTRAINT IF EXISTS chk_foghorn_artifacts_active_freeze_state;
@@ -459,7 +462,8 @@ ALTER TABLE foghorn.artifacts
                 AND sync_status IS NOT DISTINCT FROM 'in_progress'
                 AND NULLIF(BTRIM(sync_object_key), '') IS NOT NULL)
         );
--- An active .dtsh attempt runs on an already-synced CLIP or VOD whose index isn't yet marked synced. Whole-DVR
+-- An active .dtsh attempt runs on an already-synced CLIP or VOD. It stores the first index, or replaces an
+-- older one that stays in use (dtsh_synced) until the attempt completes. Whole-DVR
 -- .dtsh sync was retired (a DVR is reclaimed segment-wise; its chapters freeze as their own VOD artifacts), so
 -- a DVR row may never hold an active .dtsh identity. NULL-safe: the lifecycle sub-expression is COALESCEd to
 -- false so a NULL status/artifact_type cannot let a NULL/processing/failed/requested artifact hold one.
@@ -471,7 +475,6 @@ ALTER TABLE foghorn.artifacts
             dtsh_sync_request_id IS NULL
             OR (dtsh_status IS NOT DISTINCT FROM 'in_progress'
                 AND sync_status IS NOT DISTINCT FROM 'synced'
-                AND dtsh_synced IS FALSE
                 AND COALESCE(artifact_type IN ('clip', 'vod') AND status = 'ready', false))
         );
 
@@ -1684,7 +1687,7 @@ CREATE TABLE IF NOT EXISTS foghorn.processing_jobs (
     artifact_hash VARCHAR(32) REFERENCES foghorn.artifacts(artifact_hash) ON DELETE SET NULL,
 
     -- ===== JOB CONFIGURATION =====
-    job_type VARCHAR(20) NOT NULL,           -- 'transcode', 'thumbnail', 'extract_audio'
+    job_type VARCHAR(20) NOT NULL,           -- 'transcode', 'thumbnail', 'index', 'extract_audio'
     input_codec VARCHAR(20),                 -- Source codec (H264, H265, AV1, VP9)
     output_profiles JSONB,                   -- [{name, codec, bitrate, width, height}]
 

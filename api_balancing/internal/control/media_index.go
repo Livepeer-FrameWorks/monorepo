@@ -1,0 +1,111 @@
+package control
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"sync"
+	"time"
+
+	"frameworks/api_balancing/internal/database/foghorndb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+)
+
+// nullIndexVersion converts a reported index version; a nil or negative one is unknown.
+func nullIndexVersion(version *int64) sql.NullInt64 {
+	if version == nil || *version < 0 {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *version, Valid: true}
+}
+
+// ReportedMediaIndex is an index a node without the media built, newer than the stored one.
+type ReportedMediaIndex struct {
+	NodeID, TenantID, ArtifactHash, ArtifactType, Format, OriginClusterID string
+	Version                                                               int64
+}
+
+var (
+	reportedMediaIndexMu      sync.RWMutex
+	reportedMediaIndexHandler func(context.Context, ReportedMediaIndex) error
+	// triggerIndexSync asks a node to upload its index.
+	triggerIndexSync = TriggerDtshSync
+)
+
+// SetReportedMediaIndexHandler registers what queues an index job for a reported index.
+func SetReportedMediaIndexHandler(handler func(context.Context, ReportedMediaIndex) error) {
+	reportedMediaIndexMu.Lock()
+	defer reportedMediaIndexMu.Unlock()
+	reportedMediaIndexHandler = handler
+}
+
+// processMediaIndexBuilt handles a node's report that MistServer wrote an index there. A node that holds
+// the media uploads a newer index through the normal sync. Any other node was only allowed to read the
+// media, which does not let it write to storage: its report only queues an index job, whose placement
+// checks decide which node may build and upload the index.
+func processMediaIndexBuilt(report *ipcpb.MediaIndexBuilt, nodeID string, logger logging.Logger) {
+	log := logger.WithFields(logging.Fields{"node_id": nodeID, "asset_hash": report.GetAssetHash(), "index_version": report.GetIndexVersion()})
+	if db == nil || report.GetAssetHash() == "" || report.GetIndexVersion() < 1 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stored, err := foghorndb.New(db).GetReportedMediaIndex(ctx, foghorndb.GetReportedMediaIndexParams{ArtifactHash: report.GetAssetHash(), NodeID: nodeID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return // Unpublished, or stored by another cell.
+	}
+	if err != nil {
+		log.WithError(err).Warn("Could not read the stored index a node reported a new version of")
+		return
+	}
+	if !nodeMayServeTenant(nodeID, stored.TenantID) {
+		log.Warn("Ignoring a media index report: the node is not entitled to the asset's tenant")
+		return
+	}
+	if stored.DtshSynced && stored.DtshVersion.Valid && report.GetIndexVersion() <= stored.DtshVersion.Int64 {
+		return
+	}
+	if stored.NodeHasMedia {
+		triggerIndexSync(nodeID, report.GetAssetHash(), stored.ArtifactType, report.GetLocalPath(), &report.IndexVersion)
+		return
+	}
+	reportedMediaIndexMu.RLock()
+	handler := reportedMediaIndexHandler
+	reportedMediaIndexMu.RUnlock()
+	if handler == nil || stored.Format == "" {
+		return
+	}
+	if err := handler(ctx, ReportedMediaIndex{
+		NodeID: nodeID, TenantID: stored.TenantID, ArtifactHash: report.GetAssetHash(), ArtifactType: stored.ArtifactType,
+		Format: stored.Format, OriginClusterID: stored.OriginClusterID, Version: report.GetIndexVersion(),
+	}); err != nil {
+		log.WithError(err).Warn("Could not queue an index job for a reported media index")
+		return
+	}
+	log.Info("Queued an index job to store a rebuilt media index")
+}
+
+// syncRebuiltIndex asks the node of a completed index job to upload the index. Which asset that is comes
+// from the job, never from its result; only the path, which is sent back to the same node, does. If this
+// is lost, the index stays outdated and the rebuild job queues it again.
+func syncRebuiltIndex(jobID, tenantID, nodeID string, outputs map[string]string, logger logging.Logger) {
+	log := logger.WithFields(logging.Fields{"job_id": jobID, "node_id": nodeID})
+	version, err := strconv.ParseInt(outputs[mist.IndexJobVersionParam], 10, 64)
+	if err != nil || version < 1 || outputs[mist.IndexJobPathResult] == "" {
+		log.Warn("Completed index job reported no index version or path")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	asset, err := foghorndb.New(db).GetIndexJobArtifact(ctx, foghorndb.GetIndexJobArtifactParams{
+		JobID: jobID, TenantID: tenantID, NodeID: sql.NullString{String: nodeID, Valid: true},
+	})
+	if err != nil {
+		log.WithError(err).Warn("Could not read the asset of a completed index job")
+		return
+	}
+	triggerIndexSync(nodeID, asset.ArtifactHash, asset.ArtifactType, outputs[mist.IndexJobPathResult], &version)
+}

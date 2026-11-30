@@ -216,7 +216,7 @@ func TestMultipartCompletionPublishesWithoutACopy(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"upload_id", "expected_size_bytes"}).AddRow("upload-1", largeFreezeSize))
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'").
-		WithArgs("s3://bucket/"+candidate, candidate, false, "", largeFreezeSize, "hash-1", "tenant-1", "req-1", "node-1", key).
+		WithArgs("s3://bucket/"+candidate, candidate, false, nil, "", largeFreezeSize, "hash-1", "tenant-1", "req-1", "node-1", key).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNodeCopyGained(mock, "hash-1", "node-1", largeFreezeSize)
 	mock.ExpectExec("INSERT INTO foghorn.vod_metadata").WithArgs("hash-1", candidate, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))

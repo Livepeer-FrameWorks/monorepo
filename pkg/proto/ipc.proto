@@ -432,6 +432,10 @@ message ControlMessage {
     DurableDeliveryAck durable_delivery_ack = 177;
     PublisherAdmissionSession publisher_admission_session = 178;
     StopSessionsResult stop_sessions_result = 179;
+    // Helmsman -> Foghorn: Mist wrote a media index (.dtsh) on this node, for
+    // a local copy or for media read from storage. A report alone grants no
+    // storage write: see MediaIndexBuilt.
+    MediaIndexBuilt media_index_built = 180;
   }
 }
 
@@ -1823,6 +1827,8 @@ message SyncComplete {
   // transitions sync_status='lost_local' (terminal) and stops retries. status
   // will be "failed" in this case.
   bool local_missing = 9;
+  // Version of the uploaded .dtsh index; see StoredArtifact.index_version.
+  optional int64 index_version = 10;
 }
 
 // DtshSyncRequest is sent by Foghorn to Helmsman to request uploading just the .dtsh file.
@@ -2711,6 +2717,29 @@ message NodeLifecycleUpdate {
   optional uint64 processing_memory_budget_bytes = 63;
   // Older sidecars reported Mist KiB counters. Byte writers set this marker.
   bool memory_metrics_are_bytes = 64;
+  // The index version this node's MistServer requires per media format, as
+  // its inputs advertise it. Empty when Mist advertises none.
+  repeated MediaIndexRule media_index_rules = 65;
+}
+
+// MediaIndexRule is the index (.dtsh) version one node's MistServer writes for
+// a media format. It rebuilds a stored index of an older version by reading
+// the media again.
+message MediaIndexRule {
+  string format = 1;  // File extension without the dot: mkv, mp4, mov, ts
+  int64 version = 2;
+}
+
+// MediaIndexBuilt reports an index Mist wrote on this node. A node with a
+// complete local copy of the media is asked to upload a newer index through
+// the normal index sync. Any other node only holds read access to the media:
+// its report makes Foghorn queue an index job, and the node that job is
+// assigned to uploads the index.
+message MediaIndexBuilt {
+  string asset_type = 1;  // "clip" or "vod"
+  string asset_hash = 2;
+  string local_path = 3;  // Path of the media on this node; the index is this path + ".dtsh"
+  int64 index_version = 4;
 }
 
 // EdgeProvisionedConfig identifies the rendered edge config on a node:
@@ -3236,6 +3265,10 @@ message StoredArtifact {
   // RPC that wrote the file confirms it's fully written. Polling never
   // sets this.
   bool is_complete = 13;
+  // Version of the local .dtsh index. Unset when there is none, or when its
+  // format has no versioned index on this node's MistServer. 0 is an index
+  // written before its format had a version.
+  optional int64 index_version = 14;
 }
 
 message StreamProcess {

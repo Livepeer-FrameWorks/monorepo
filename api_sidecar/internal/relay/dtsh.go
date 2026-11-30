@@ -535,8 +535,8 @@ func (s *Server) putSidecarWithStream(c *gin.Context, kind, streamInternal strin
 	}
 
 	// Persisting the freshly-generated .dtsh to durable storage is the freeze subsystem's job, via the
-	// server-assigned STAGED publication: OnLocalDtshGenerated records the local index so the next lifecycle
-	// report advertises has_dtsh and Foghorn drives a verified, attempt-scoped TriggerDtshSync. The relay does
+	// server-assigned STAGED publication: OnLocalDtshGenerated reports the index, also when the media is only
+	// in storage, and Foghorn drives a verified, attempt-scoped TriggerDtshSync. The relay does
 	// NOT upload the .dtsh directly — a direct PUT to a fixed key wrote an unverified, untracked object whose
 	// synthesized completion matched no persisted attempt.
 	if s.freeze != nil {

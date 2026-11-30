@@ -36,6 +36,21 @@ const (
 // completes once a thumbnail upload of the asset was confirmed.
 const ProcessingJobTypeThumbnail = "thumbnail"
 
+// ProcessingJobTypeIndex is a processing job that makes the node's MistServer
+// rebuild the index (.dtsh) of a published clip or VOD. Its media stays
+// untouched. A sidecar that does not know the type would transcode the asset,
+// so it may only reach sidecars that declare support.
+const ProcessingJobTypeIndex = "index"
+
+// Params of an index job. Its completed result carries the version it
+// produced, under the same key, and the local media path of the index.
+const (
+	IndexJobAssetTypeParam = "index_asset_type" // "clip" or "vod"
+	IndexJobFormatParam    = "index_format"
+	IndexJobVersionParam   = "index_version" // the version the index must reach
+	IndexJobPathResult     = "index_media_path"
+)
+
 // ProcessingResultRetryCause is the ProcessingJobResult output that names why a
 // "retryable" attempt failed. ProcessingRetryCauseSourceStall is an attempt whose
 // stream did not boot while its source read stalled in storage or upstream: a

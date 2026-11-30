@@ -19,8 +19,9 @@ AND (foghorn.artifacts.sync_status IN ('pending', 'failed', 'synced') OR (foghor
 -- name: ClaimDtshAttempt :one
 WITH prev AS (SELECT COALESCE(sync_object_key, '') AS object_key, COALESCE(dtsh_sync_request_id, '') AS old_request FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $4 FOR UPDATE)
 UPDATE foghorn.artifacts a SET dtsh_status = 'in_progress', dtsh_sync_request_id = $2, dtsh_sync_node_id = $3, dtsh_last_attempt = NOW(), updated_at = NOW() FROM prev
-WHERE a.artifact_hash = $1 AND a.tenant_id::text = $4 AND a.artifact_type IN ('clip', 'vod') AND a.status = 'ready' AND a.sync_status = 'synced' AND a.dtsh_synced = false
-AND EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false)
+WHERE a.artifact_hash = $1 AND a.tenant_id::text = $4 AND a.artifact_type IN ('clip', 'vod') AND a.status = 'ready' AND a.sync_status = 'synced' AND (COALESCE(a.dtsh_synced, false) = false OR sqlc.narg(index_version)::bigint > COALESCE(a.dtsh_version, -1))
+AND (EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false)
+    OR EXISTS (SELECT 1 FROM foghorn.processing_jobs pj WHERE pj.artifact_hash = $1 AND pj.tenant_id::text = $4 AND pj.processing_node_id = $3 AND pj.job_type = 'index' AND pj.status = 'completed' AND pj.completed_at > NOW() - INTERVAL '1 hour'))
 AND (a.dtsh_status IS NULL OR (a.dtsh_sync_request_id = $2 AND a.dtsh_sync_node_id = $3) OR (a.dtsh_status = 'failed' AND a.dtsh_last_attempt<NOW()-(LEAST(a.dtsh_failure_count, 20)*INTERVAL '30 seconds')) OR (a.dtsh_status = 'in_progress' AND a.dtsh_last_attempt<NOW()-INTERVAL '10 minutes'))
 RETURNING prev.object_key, prev.old_request;
 -- name: ClearDtshAttempt :one
@@ -127,15 +128,15 @@ COALESCE(sync_status, '')::text AS sync_status, COALESCE(active_object_key, ''):
 COALESCE(s3_url, '')::text AS s3_url, COALESCE(dtsh_sync_request_id, '')::text AS dtsh_sync_request_id
 FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $2 AND ((sync_request_id = $3 AND sync_node_id = $4) OR (dtsh_sync_request_id = $3 AND dtsh_sync_node_id = $4));
 -- name: CompleteMainArtifactSync :execrows
-UPDATE foghorn.artifacts SET storage_location = 'local', sync_status = 'synced', s3_url = COALESCE(NULLIF(sqlc.arg(s3_url)::text, ''), s3_url), active_object_key = COALESCE(NULLIF(sqlc.arg(active_object_key)::text, ''), active_object_key), dtsh_synced = sqlc.narg(dtsh_synced),
+UPDATE foghorn.artifacts SET storage_location = 'local', sync_status = 'synced', s3_url = COALESCE(NULLIF(sqlc.arg(s3_url)::text, ''), s3_url), active_object_key = COALESCE(NULLIF(sqlc.arg(active_object_key)::text, ''), active_object_key), dtsh_synced = sqlc.narg(dtsh_synced), dtsh_version = CASE WHEN sqlc.narg(dtsh_synced) THEN sqlc.narg(index_version)::bigint ELSE NULL END,
 active_dtsh_key = CASE WHEN sqlc.narg(dtsh_synced) THEN NULLIF(sqlc.arg(active_dtsh_key)::text, '') ELSE NULL END, dtsh_status = CASE WHEN sqlc.narg(dtsh_synced) THEN NULL ELSE dtsh_status END,
 dtsh_sync_request_id = CASE WHEN sqlc.narg(dtsh_synced) THEN NULL ELSE dtsh_sync_request_id END, dtsh_sync_node_id = CASE WHEN sqlc.narg(dtsh_synced) THEN NULL ELSE dtsh_sync_node_id END,
 dtsh_failure_count = CASE WHEN sqlc.narg(dtsh_synced) THEN 0 ELSE dtsh_failure_count END, size_bytes = COALESCE(NULLIF(sqlc.arg(size_bytes)::bigint, 0), size_bytes), last_sync_attempt = NOW(), sync_error = NULL,
 sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW() WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id::text = sqlc.arg(tenant_id) AND status NOT IN ('deleted', 'expired', 'aborted')
 AND sync_status = 'in_progress' AND sync_request_id = sqlc.narg(sync_request_id) AND sync_node_id = sqlc.narg(sync_node_id) AND (sqlc.arg(sync_object_key)::text = '' OR sync_object_key = sqlc.arg(sync_object_key)::text);
 -- name: CompleteIncrementalDtshSync :execrows
-UPDATE foghorn.artifacts SET dtsh_synced = true, dtsh_status = NULL, dtsh_failure_count = 0, active_dtsh_key = COALESCE(NULLIF(sqlc.arg(active_dtsh_key)::text, ''), active_dtsh_key), dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, updated_at = NOW()
-WHERE artifact_hash = sqlc.arg(artifact_hash) AND sync_status = 'synced' AND dtsh_synced = false AND status NOT IN ('deleted', 'expired', 'aborted') AND dtsh_sync_request_id = sqlc.narg(dtsh_sync_request_id) AND dtsh_sync_node_id = sqlc.narg(dtsh_sync_node_id) AND tenant_id::text = sqlc.arg(tenant_id);
+UPDATE foghorn.artifacts SET dtsh_synced = true, dtsh_version = sqlc.narg(index_version)::bigint, dtsh_status = NULL, dtsh_failure_count = 0, active_dtsh_key = COALESCE(NULLIF(sqlc.arg(active_dtsh_key)::text, ''), active_dtsh_key), dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, updated_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND sync_status = 'synced' AND (COALESCE(dtsh_synced, false) = false OR sqlc.narg(index_version)::bigint > COALESCE(dtsh_version, -1)) AND status NOT IN ('deleted', 'expired', 'aborted') AND dtsh_sync_request_id = sqlc.narg(dtsh_sync_request_id) AND dtsh_sync_node_id = sqlc.narg(dtsh_sync_node_id) AND tenant_id::text = sqlc.arg(tenant_id);
 -- name: UpsertSyncedVODObjectKey :exec
 INSERT INTO foghorn.vod_metadata(artifact_hash, s3_key, filename) VALUES($1, $2, $3) ON CONFLICT(artifact_hash) DO UPDATE SET s3_key = EXCLUDED.s3_key;
 -- name: LockSyncFailureAttempt :one

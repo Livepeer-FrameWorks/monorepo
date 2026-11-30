@@ -28,8 +28,9 @@ func (q *Queries) BackfillArtifactOriginCluster(ctx context.Context, arg Backfil
 const claimDtshAttempt = `-- name: ClaimDtshAttempt :one
 WITH prev AS (SELECT COALESCE(sync_object_key, '') AS object_key, COALESCE(dtsh_sync_request_id, '') AS old_request FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $4 FOR UPDATE)
 UPDATE foghorn.artifacts a SET dtsh_status = 'in_progress', dtsh_sync_request_id = $2, dtsh_sync_node_id = $3, dtsh_last_attempt = NOW(), updated_at = NOW() FROM prev
-WHERE a.artifact_hash = $1 AND a.tenant_id::text = $4 AND a.artifact_type IN ('clip', 'vod') AND a.status = 'ready' AND a.sync_status = 'synced' AND a.dtsh_synced = false
-AND EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false)
+WHERE a.artifact_hash = $1 AND a.tenant_id::text = $4 AND a.artifact_type IN ('clip', 'vod') AND a.status = 'ready' AND a.sync_status = 'synced' AND (COALESCE(a.dtsh_synced, false) = false OR $5::bigint > COALESCE(a.dtsh_version, -1))
+AND (EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false)
+    OR EXISTS (SELECT 1 FROM foghorn.processing_jobs pj WHERE pj.artifact_hash = $1 AND pj.tenant_id::text = $4 AND pj.processing_node_id = $3 AND pj.job_type = 'index' AND pj.status = 'completed' AND pj.completed_at > NOW() - INTERVAL '1 hour'))
 AND (a.dtsh_status IS NULL OR (a.dtsh_sync_request_id = $2 AND a.dtsh_sync_node_id = $3) OR (a.dtsh_status = 'failed' AND a.dtsh_last_attempt<NOW()-(LEAST(a.dtsh_failure_count, 20)*INTERVAL '30 seconds')) OR (a.dtsh_status = 'in_progress' AND a.dtsh_last_attempt<NOW()-INTERVAL '10 minutes'))
 RETURNING prev.object_key, prev.old_request
 `
@@ -39,6 +40,7 @@ type ClaimDtshAttemptParams struct {
 	DtshSyncRequestID sql.NullString `db:"dtsh_sync_request_id" json:"dtsh_sync_request_id"`
 	DtshSyncNodeID    sql.NullString `db:"dtsh_sync_node_id" json:"dtsh_sync_node_id"`
 	TenantID          string         `db:"tenant_id" json:"tenant_id"`
+	IndexVersion      sql.NullInt64  `db:"index_version" json:"index_version"`
 }
 
 type ClaimDtshAttemptRow struct {
@@ -52,6 +54,7 @@ func (q *Queries) ClaimDtshAttempt(ctx context.Context, arg ClaimDtshAttemptPara
 		arg.DtshSyncRequestID,
 		arg.DtshSyncNodeID,
 		arg.TenantID,
+		arg.IndexVersion,
 	)
 	var i ClaimDtshAttemptRow
 	err := row.Scan(&i.ObjectKey, &i.OldRequest)
@@ -116,11 +119,12 @@ func (q *Queries) ClearDtshAttempt(ctx context.Context, arg ClearDtshAttemptPara
 }
 
 const completeIncrementalDtshSync = `-- name: CompleteIncrementalDtshSync :execrows
-UPDATE foghorn.artifacts SET dtsh_synced = true, dtsh_status = NULL, dtsh_failure_count = 0, active_dtsh_key = COALESCE(NULLIF($1::text, ''), active_dtsh_key), dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, updated_at = NOW()
-WHERE artifact_hash = $2 AND sync_status = 'synced' AND dtsh_synced = false AND status NOT IN ('deleted', 'expired', 'aborted') AND dtsh_sync_request_id = $3 AND dtsh_sync_node_id = $4 AND tenant_id::text = $5
+UPDATE foghorn.artifacts SET dtsh_synced = true, dtsh_version = $1::bigint, dtsh_status = NULL, dtsh_failure_count = 0, active_dtsh_key = COALESCE(NULLIF($2::text, ''), active_dtsh_key), dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, updated_at = NOW()
+WHERE artifact_hash = $3 AND sync_status = 'synced' AND (COALESCE(dtsh_synced, false) = false OR $1::bigint > COALESCE(dtsh_version, -1)) AND status NOT IN ('deleted', 'expired', 'aborted') AND dtsh_sync_request_id = $4 AND dtsh_sync_node_id = $5 AND tenant_id::text = $6
 `
 
 type CompleteIncrementalDtshSyncParams struct {
+	IndexVersion      sql.NullInt64  `db:"index_version" json:"index_version"`
 	ActiveDtshKey     string         `db:"active_dtsh_key" json:"active_dtsh_key"`
 	ArtifactHash      string         `db:"artifact_hash" json:"artifact_hash"`
 	DtshSyncRequestID sql.NullString `db:"dtsh_sync_request_id" json:"dtsh_sync_request_id"`
@@ -130,6 +134,7 @@ type CompleteIncrementalDtshSyncParams struct {
 
 func (q *Queries) CompleteIncrementalDtshSync(ctx context.Context, arg CompleteIncrementalDtshSyncParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, completeIncrementalDtshSync,
+		arg.IndexVersion,
 		arg.ActiveDtshKey,
 		arg.ArtifactHash,
 		arg.DtshSyncRequestID,
@@ -143,18 +148,19 @@ func (q *Queries) CompleteIncrementalDtshSync(ctx context.Context, arg CompleteI
 }
 
 const completeMainArtifactSync = `-- name: CompleteMainArtifactSync :execrows
-UPDATE foghorn.artifacts SET storage_location = 'local', sync_status = 'synced', s3_url = COALESCE(NULLIF($1::text, ''), s3_url), active_object_key = COALESCE(NULLIF($2::text, ''), active_object_key), dtsh_synced = $3,
-active_dtsh_key = CASE WHEN $3 THEN NULLIF($4::text, '') ELSE NULL END, dtsh_status = CASE WHEN $3 THEN NULL ELSE dtsh_status END,
+UPDATE foghorn.artifacts SET storage_location = 'local', sync_status = 'synced', s3_url = COALESCE(NULLIF($1::text, ''), s3_url), active_object_key = COALESCE(NULLIF($2::text, ''), active_object_key), dtsh_synced = $3, dtsh_version = CASE WHEN $3 THEN $4::bigint ELSE NULL END,
+active_dtsh_key = CASE WHEN $3 THEN NULLIF($5::text, '') ELSE NULL END, dtsh_status = CASE WHEN $3 THEN NULL ELSE dtsh_status END,
 dtsh_sync_request_id = CASE WHEN $3 THEN NULL ELSE dtsh_sync_request_id END, dtsh_sync_node_id = CASE WHEN $3 THEN NULL ELSE dtsh_sync_node_id END,
-dtsh_failure_count = CASE WHEN $3 THEN 0 ELSE dtsh_failure_count END, size_bytes = COALESCE(NULLIF($5::bigint, 0), size_bytes), last_sync_attempt = NOW(), sync_error = NULL,
-sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW() WHERE artifact_hash = $6 AND tenant_id::text = $7 AND status NOT IN ('deleted', 'expired', 'aborted')
-AND sync_status = 'in_progress' AND sync_request_id = $8 AND sync_node_id = $9 AND ($10::text = '' OR sync_object_key = $10::text)
+dtsh_failure_count = CASE WHEN $3 THEN 0 ELSE dtsh_failure_count END, size_bytes = COALESCE(NULLIF($6::bigint, 0), size_bytes), last_sync_attempt = NOW(), sync_error = NULL,
+sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW() WHERE artifact_hash = $7 AND tenant_id::text = $8 AND status NOT IN ('deleted', 'expired', 'aborted')
+AND sync_status = 'in_progress' AND sync_request_id = $9 AND sync_node_id = $10 AND ($11::text = '' OR sync_object_key = $11::text)
 `
 
 type CompleteMainArtifactSyncParams struct {
 	S3Url           string         `db:"s3_url" json:"s3_url"`
 	ActiveObjectKey string         `db:"active_object_key" json:"active_object_key"`
 	DtshSynced      sql.NullBool   `db:"dtsh_synced" json:"dtsh_synced"`
+	IndexVersion    sql.NullInt64  `db:"index_version" json:"index_version"`
 	ActiveDtshKey   string         `db:"active_dtsh_key" json:"active_dtsh_key"`
 	SizeBytes       int64          `db:"size_bytes" json:"size_bytes"`
 	ArtifactHash    string         `db:"artifact_hash" json:"artifact_hash"`
@@ -169,6 +175,7 @@ func (q *Queries) CompleteMainArtifactSync(ctx context.Context, arg CompleteMain
 		arg.S3Url,
 		arg.ActiveObjectKey,
 		arg.DtshSynced,
+		arg.IndexVersion,
 		arg.ActiveDtshKey,
 		arg.SizeBytes,
 		arg.ArtifactHash,

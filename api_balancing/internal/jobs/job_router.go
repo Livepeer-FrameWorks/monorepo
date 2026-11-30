@@ -103,6 +103,9 @@ func routeProcessingJobWithInventory(ctx context.Context, job *processingJob, ti
 		if !tick.protocolCompatible(ctx, n.NodeID) {
 			return false
 		}
+		if job.JobType == mist.ProcessingJobTypeIndex && (!tick.runsIndexJobs(ctx, n.NodeID) || !writesIndexVersion(n, job)) {
+			return false
+		}
 		return n.IsHealthy && nodeAcceptsProcessing(n, preferred) && fits(n)
 	}
 	alive := sm.AliveNodeIDs(60 * time.Second)

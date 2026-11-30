@@ -355,6 +355,14 @@ func (c *GRPCClient) DiagnoseDVR(ctx context.Context, dvrHash string) (*foghornp
 	return c.dvr.DiagnoseDVR(ctx, &foghornpb.DiagnoseDVRRequest{DvrHash: dvrHash})
 }
 
+// DiagnoseMediaIndexes lists a cell's outdated media indexes and, when asked,
+// queues rebuilds. Like DiagnoseDVR it needs a platform-operator JWT.
+func (c *GRPCClient) DiagnoseMediaIndexes(ctx context.Context, req *foghornpb.DiagnoseMediaIndexesRequest) (*foghornpb.DiagnoseMediaIndexesResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.DiagnoseMediaIndexes(ctx, req)
+}
+
 // OverrideArtifactRetention pushes a per-asset retention horizon onto an
 // existing foghorn.artifacts row so the next RetentionJob tick uses the new
 // value. Called by Commodore.UpdateAssetRetention / ResetAssetRetention.

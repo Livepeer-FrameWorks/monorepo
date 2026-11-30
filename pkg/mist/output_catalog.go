@@ -12,11 +12,20 @@ import (
 // Metrics alone omit connectors such as MP4 that have only method-level URLs.
 // The caller serializes this with other authenticated calls on the client.
 func (c *Client) FetchPlaybackOutputsContext(ctx context.Context, reported map[string]any) (map[string]any, error) {
+	outputs, _, err := c.FetchOutputsAndIndexRulesContext(ctx, reported)
+	return outputs, err
+}
+
+// FetchOutputsAndIndexRulesContext is FetchPlaybackOutputsContext that also
+// returns the index rules of Mist's inputs, which the same call reads. The
+// rules are nil only when that call fails.
+func (c *Client) FetchOutputsAndIndexRulesContext(ctx context.Context, reported map[string]any) (map[string]any, map[string]IndexRule, error) {
 	inventory, err := c.makeAPIRequestContext(ctx, map[string]any{"capabilities": true, "config_backup": true})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return PlaybackOutputCatalog(reported, inventory)
+	outputs, err := PlaybackOutputCatalog(reported, inventory)
+	return outputs, IndexRules(inventory), err
 }
 
 // PlaybackOutputCatalog retains observed listeners and adds declared methods

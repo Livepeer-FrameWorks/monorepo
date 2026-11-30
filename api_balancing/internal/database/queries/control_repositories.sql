@@ -220,15 +220,19 @@ WHERE a.artifact_hash = locked.artifact_hash
 
 -- name: ListArtifactsNeedingDtshSync :many
 -- The batched form of ClipNeedsDtshSync and VODNeedsDtshSync for one node's
--- reported .dtsh-bearing artifacts.
-SELECT artifact_hash, artifact_type::text AS artifact_type
+-- reported .dtsh-bearing artifacts. It also returns artifacts whose stored
+-- index is older than newest_version, the highest version the node reported.
+-- The caller compares each one with the version of its own index.
+SELECT artifact_hash, artifact_type::text AS artifact_type,
+       COALESCE(dtsh_synced, false)::boolean AS dtsh_synced, dtsh_version
 FROM foghorn.artifacts
 WHERE artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
   AND artifact_type IN ('clip', 'vod')
   AND status = 'ready'
   AND sync_status = 'synced'
   AND COALESCE(sync_object_key, '') <> ''
-  AND COALESCE(dtsh_synced, false) = false;
+  AND (COALESCE(dtsh_synced, false) = false
+       OR sqlc.narg(newest_version)::bigint > COALESCE(dtsh_version, -1));
 
 -- name: RefreshUnchangedReportedArtifactNodes :many
 -- The set-based part of a whole inventory write: refreshes, in one statement,

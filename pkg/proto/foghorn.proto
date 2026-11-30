@@ -84,6 +84,51 @@ service DVRControlService {
   // Requires a platform-operator JWT; service and tenant credentials are
   // refused.
   rpc DiagnoseDVR(DiagnoseDVRRequest) returns (DiagnoseDVRResponse);
+
+  // DiagnoseMediaIndexes lists this cell's stored clips and VODs whose index
+  // is older than its MistServers require, or of unknown version. With
+  // rebuild set it also queues index jobs for them, within the same limits as
+  // the background rebuild. Requires a platform-operator JWT; service and
+  // tenant credentials are refused.
+  rpc DiagnoseMediaIndexes(DiagnoseMediaIndexesRequest) returns (DiagnoseMediaIndexesResponse);
+}
+
+message DiagnoseMediaIndexesRequest {
+  bool rebuild = 1;
+  int32 limit = 2;  // Most artifacts to list; 0 uses the server's default
+}
+
+message MediaIndexRequirement {
+  string format = 1;
+  int64 version = 2;
+}
+
+message MediaIndexCount {
+  string format = 1;
+  int64 current = 2;
+  int64 outdated = 3;
+  int64 unknown = 4;   // Never reported: its version is learned when it is rebuilt or reported
+  int64 rebuilding = 5;
+}
+
+message OutdatedMediaIndex {
+  string artifact_hash = 1;
+  string tenant_id = 2;
+  string artifact_type = 3;
+  string format = 4;
+  optional int64 version = 5;  // Unset when unknown
+  int64 required_version = 6;
+  int64 size_bytes = 7;
+  string job_status = 8;  // Latest index job, empty when there is none
+  string last_error = 9;
+}
+
+message DiagnoseMediaIndexesResponse {
+  // Empty until a connected node reports what its MistServer requires.
+  repeated MediaIndexRequirement requirements = 1;
+  repeated MediaIndexCount counts = 2;
+  repeated OutdatedMediaIndex outdated = 3;
+  int32 queued = 4;
 }
 
 message DiagnoseDVRRequest {

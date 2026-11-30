@@ -93,7 +93,7 @@ func (r *rehydrateArtifactRepo) RefreshNodeArtifactPresence(_ context.Context, _
 func (r *rehydrateArtifactRepo) RaiseNodeArtifactStats(_ context.Context, _ string, _ []ArtifactRecord) error {
 	return nil
 }
-func (r *rehydrateArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ []string) (map[string]string, error) {
+func (r *rehydrateArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ map[string]*int64) ([]DtshSyncNeed, error) {
 	return nil, nil
 }
 func (r *rehydrateArtifactRepo) GetArtifactSyncInfo(_ context.Context, _ string) (*ArtifactSyncInfo, error) {

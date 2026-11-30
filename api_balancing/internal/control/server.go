@@ -2658,6 +2658,8 @@ receiveLoop:
 			}
 		case *ipcpb.ControlMessage_ProcessingJobProgress:
 			go processProcessingJobProgress(x.ProcessingJobProgress, connSession.NodeID(), registry.log)
+		case *ipcpb.ControlMessage_MediaIndexBuilt:
+			go processMediaIndexBuilt(x.MediaIndexBuilt, connSession.NodeID(), registry.log)
 		case *ipcpb.ControlMessage_StreamTranscodeDegraded:
 			go processStreamTranscodeDegraded(x.StreamTranscodeDegraded, connSession.NodeID(), registry.log)
 		case *ipcpb.ControlMessage_ThumbnailUploadRequest:
@@ -4975,6 +4977,7 @@ func jwtCapableMethods() []string {
 		foghornpb.NodeControlService_GetNodeHealth_FullMethodName,
 		foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseDVR_FullMethodName,
+		foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnoseStream_FullMethodName,
 	}
 }
@@ -5021,7 +5024,7 @@ var ErrConnSuperseded = status.Error(codes.Unavailable, "control connection supe
 // control-protocol version is below MultipartFreezeProtocolMin. It is distinct from ErrNotConnected so the HA
 // relay path does NOT re-forward it (the node IS connected here — it is simply too old): the freeze fails
 // closed and the artifact stays local/retryable until the sidecar is upgraded.
-var ErrFreezeProtocolUnsupported = status.Error(codes.FailedPrecondition, "sidecar control-protocol version does not support staged freeze")
+var ErrFreezeProtocolUnsupported = status.Error(codes.FailedPrecondition, "sidecar control-protocol version does not support freezes uploaded in parts")
 
 // ThumbnailStagedProtocolMin is the minimum control-protocol version a sidecar must declare to be handed a
 // staged, server-minted thumbnail publication. Below it, the sidecar neither uploads to the per-attempt staging
@@ -5135,6 +5138,9 @@ const ProcessingTenantEchoProtocolMin int32 = 13
 // MultipartFreezeProtocolMin is the first sidecar protocol that uploads a freeze in parts.
 const MultipartFreezeProtocolMin int32 = 14
 
+// MediaIndexProtocolMin is the first sidecar protocol that runs index jobs and reports index versions.
+const MediaIndexProtocolMin int32 = 15
+
 // ControlFeatures is the SINGLE place a sidecar session's protocol-gated capabilities are decided. It is derived
 // once from the negotiated control-protocol version (Register.control_protocol_version) and consumed by placement
 // and handlers, so protocol behavior lives in one contract instead of scattered `if version < X` checks. Registration
@@ -5148,6 +5154,7 @@ type ControlFeatures struct {
 	ClaimedPublisherStop     bool
 	ConfirmedSessionStop     bool // effect acknowledgement scoped to an exact node connection
 	MultipartFreeze          bool // freeze uploaded in parts (>= MultipartFreezeProtocolMin)
+	MediaIndexJobs           bool // index jobs and index versions (>= MediaIndexProtocolMin)
 	StagedThumbnail          bool // server-minted staged thumbnail publication (>= ThumbnailStagedProtocolMin)
 	AuthoritativeInventory   bool // versioned whole-node artifact inventory (>= AuthoritativeInventoryProtocolMin)
 	RestreamRevisionFence    bool // exact desired-set revision acknowledgements (>= RestreamRevisionFenceProtocolMin)
@@ -5161,6 +5168,7 @@ func ControlFeaturesForProtocol(v int32) ControlFeatures {
 		ProcessingTenantEcho:     v >= ProcessingTenantEchoProtocolMin,
 		IsolatedPublisherRuntime: v >= IsolatedPublisherRuntimeProtocolMin, ConfirmedSessionStop: v >= StopSessionsAckProtocolMin, ClaimedPublisherStop: v >= ClaimedPublisherStopProtocolMin,
 		MultipartFreeze:        v >= MultipartFreezeProtocolMin,
+		MediaIndexJobs:         v >= MediaIndexProtocolMin,
 		StagedThumbnail:        v >= ThumbnailStagedProtocolMin,
 		AuthoritativeInventory: v >= AuthoritativeInventoryProtocolMin,
 		RestreamRevisionFence:  v >= RestreamRevisionFenceProtocolMin,
@@ -8061,13 +8069,14 @@ func ClaimFreezeAttempt(ctx context.Context, dbh *sql.DB, assetHash, requestID, 
 // claimDtshAttempt records the outstanding incremental-.dtsh sync attempt (request + node) on an
 // ALREADY-SYNCED artifact BEFORE the DtshSyncRequest is dispatched, so the completion can be
 // authenticated the same way a freeze/sync completion is. It is TENANT-SCOPED (a claim can never touch
-// another tenant's artifact) and claimable only when the main upload is 'synced' and the index isn't
-// yet marked synced. It refuses to steal a live attempt owned by a DIFFERENT request/node, and — so a
+// another tenant's artifact) and claimable only when the main upload is 'synced' and the index either
+// isn't stored yet or is older than indexVersion (an unknown stored version is older than any known one).
+// A stored index stays in use until its replacement is published. It refuses to steal a live attempt owned by a DIFFERENT request/node, and — so a
 // node re-reporting the same missing .dtsh every ~10s can't hammer a failed attempt — a 'failed'
 // attempt is re-claimable ONLY after a backoff that GROWS with dtsh_failure_count (30s per prior
 // failure, capped at 10min). A truly stuck 'in_progress' attempt (node died mid-upload) self-heals
 // after 10min. Returns claimed=false (deny) on a DB error or an unclaimable row.
-func claimDtshAttempt(ctx context.Context, assetHash, requestID, nodeID, tenantID string) (claimed bool, err error) {
+func claimDtshAttempt(ctx context.Context, assetHash, requestID, nodeID, tenantID string, indexVersion sql.NullInt64) (claimed bool, err error) {
 	if db == nil {
 		return false, nil
 	}
@@ -8078,7 +8087,8 @@ func claimDtshAttempt(ctx context.Context, assetHash, requestID, nodeID, tenantI
 	// matches the durable chk_active_dtsh_state constraint: the artifact must be in its legitimate synced
 	// state (clip/vod='ready') — never a NULL/processing/failed/requested row — AND THIS node must still hold
 	// a complete, non-orphaned copy, so a late .dtsh dispatch can't target a terminal/in-flight artifact or a
-	// node that no longer owns the bytes.
+	// node that no longer owns the bytes. The one node without a copy that may upload is the one that just
+	// completed this tenant's index job for the artifact: its assignment, not its read access, allows it.
 	//
 	// One transaction: the CTE snapshots (FOR UPDATE) the PREVIOUS attempt id + descriptor before the guarded
 	// UPDATE overwrites the identity, so that when this claim REPLACES a different, stale (>10min) in_progress
@@ -8089,7 +8099,7 @@ func claimDtshAttempt(ctx context.Context, assetHash, requestID, nodeID, tenantI
 		claimed = false
 		row, qErr := foghorndb.New(tx).ClaimDtshAttempt(ctx, foghorndb.ClaimDtshAttemptParams{
 			ArtifactHash: assetHash, DtshSyncRequestID: sql.NullString{String: requestID, Valid: true},
-			DtshSyncNodeID: sql.NullString{String: nodeID, Valid: true}, TenantID: tenantID,
+			DtshSyncNodeID: sql.NullString{String: nodeID, Valid: true}, TenantID: tenantID, IndexVersion: indexVersion,
 		})
 		if errors.Is(qErr, sql.ErrNoRows) {
 			return errTxRollbackNoop // not claimable
@@ -8745,6 +8755,7 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 			streamInternalName, newFormat                  string
 			sizeBytes, actualDurationMs                    int64
 			partial                                        bool
+			rebuiltIndex                                   bool
 		)
 		// The stream-id lookup is a network call; resolve it at most once across transaction replays.
 		var resolvedStreamID string
@@ -8752,6 +8763,7 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 		txErr := database.WithRetryablePostgresTx(ctx, db, nil, func(completionTx *sql.Tx) error {
 			haveArtifact, artifactHash, artifactType, tenantID, streamID = false, "", "", "", ""
 			streamInternalName, newFormat, sizeBytes, actualDurationMs, partial = "", "", 0, 0, false
+			rebuiltIndex = false
 
 			// Lock the job and confirm it is still active. A cancelled/deleted job or a duplicate
 			// (already-completed) result is a no-op — no resurrection.
@@ -8788,6 +8800,12 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 					outputMetadata = sql.NullString{String: *outputMeta, Valid: true}
 				}
 				return q.CompleteProcessingJob(ctx, foghorndb.CompleteProcessingJobParams{JobID: result.GetJobId(), OutputMetadata: outputMetadata})
+			}
+			// An index job rebuilt the index of a published asset. Completing it, with the node it was
+			// assigned to, is what lets a node without the media upload that index afterwards.
+			if job.JobType == mist.ProcessingJobTypeIndex {
+				rebuiltIndex = true
+				return q.CompleteProcessingJob(ctx, foghorndb.CompleteProcessingJobParams{JobID: result.GetJobId()})
 			}
 			// Every other completed result MUST carry a produced output path. An empty one is a malformed
 			// report (truncated IPC, producer bug): blessing it as completed would strand the artifact
@@ -8985,6 +9003,9 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 			return
 		}
 		logger.WithFields(fields).Info("Processing job completed")
+		if rebuiltIndex {
+			go syncRebuiltIndex(result.GetJobId(), tenantEcho, nodeID, result.GetOutputs(), logger)
+		}
 
 		// After commit: in-memory state + reconciler wake (best-effort, not part of durability).
 		if haveArtifact {
@@ -9389,8 +9410,8 @@ func processProcessingJobProgress(progress *ipcpb.ProcessingJobProgress, nodeID 
 			progressPct = clampProgressPct(updated.Progress.Int32)
 		}
 		// A thumbnail job runs on an already published asset: its progress is the job's lease only,
-		// never a processing sample of the asset's lifecycle.
-		if updated.JobType == mist.ProcessingJobTypeThumbnail {
+		// never a processing sample of the asset's lifecycle. An index job is the same.
+		if updated.JobType == mist.ProcessingJobTypeThumbnail || updated.JobType == mist.ProcessingJobTypeIndex {
 			return nil
 		}
 
@@ -9524,6 +9545,9 @@ func SendLocalProcessingJob(nodeID string, req *ipcpb.ProcessingJobRequest) erro
 	if !c.features().ProcessingTenantEcho {
 		return status.Error(codes.FailedPrecondition, "edge sidecar upgrade required for processing result tenant binding")
 	}
+	if req.GetJobType() == mist.ProcessingJobTypeIndex && !c.features().MediaIndexJobs {
+		return status.Error(codes.FailedPrecondition, "edge sidecar upgrade required for index jobs")
+	}
 	msg := &ipcpb.ControlMessage{
 		Payload: &ipcpb.ControlMessage_ProcessingJobRequest{ProcessingJobRequest: req},
 		SentAt:  timestamppb.Now(),
@@ -9593,9 +9617,9 @@ func GeneratePresignedGETForArtifact(_ context.Context, s3URL string) (string, e
 	return s3Client.GeneratePresignedGET(key, 1*time.Hour)
 }
 
-// TriggerDtshSync is called when .dtsh appeared after the main asset was already synced
-// It generates presigned URLs and sends DtshSyncRequest to the node
-func TriggerDtshSync(nodeID, assetHash, assetType, filePath string) {
+// TriggerDtshSync asks a node to upload an index that storage lacks, or that is newer than the stored one.
+// indexVersion is the version the node reported, when it reported one.
+func TriggerDtshSync(nodeID, assetHash, assetType, filePath string, indexVersion *int64) {
 	if s3Client == nil || db == nil {
 		return
 	}
@@ -9682,7 +9706,7 @@ func TriggerDtshSync(nodeID, assetHash, assetType, filePath string) {
 	// against this exact request/node. An unclaimable row (index already synced, a live attempt on
 	// another node that isn't yet stale, or a recent failure still within backoff) means we must NOT
 	// dispatch a competing upload.
-	if claimed, cErr := claimDtshAttempt(ctx, assetHash, requestID, nodeID, tenantID); cErr != nil || !claimed {
+	if claimed, cErr := claimDtshAttempt(ctx, assetHash, requestID, nodeID, tenantID, nullIndexVersion(indexVersion)); cErr != nil || !claimed {
 		logger.WithError(cErr).WithField("request_id", requestID).
 			Debug("Skipping .dtsh sync: attempt not claimable (already synced or owned by a live attempt)")
 		return
@@ -10338,7 +10362,7 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 			applied, err := q.CompleteMainArtifactSync(ctx, foghorndb.CompleteMainArtifactSyncParams{
 				S3Url: s3URL, DtshSynced: sql.NullBool{Bool: dtshIncluded, Valid: true}, ArtifactHash: assetHash, SizeBytes: int64(sizeBytes),
 				SyncRequestID: sql.NullString{String: requestID, Valid: true}, SyncNodeID: sql.NullString{String: reportingNodeID, Valid: true}, TenantID: guardTenant,
-				SyncObjectKey: syncObjectKey, ActiveObjectKey: publishMainKey, ActiveDtshKey: publishDtshKey,
+				SyncObjectKey: syncObjectKey, ActiveObjectKey: publishMainKey, ActiveDtshKey: publishDtshKey, IndexVersion: nullIndexVersion(complete.IndexVersion),
 			})
 			if err != nil {
 				return fmt.Errorf("mark artifact as synced: %w", err)
@@ -10350,7 +10374,7 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 				// against the persisted DTSH attempt (request + node): set dtsh_synced on the synced row and
 				// clear the attempt, then advance the chapter freeze that depends on it — without touching
 				// sync_status or node copies. A stale/duplicate/wrong-node dtsh completion matches zero rows
-				// (guarded on the attempt identity AND dtsh not-yet-set) and is a no-op.
+				// (guarded on the attempt identity AND a missing or older stored index) and is a no-op.
 				if dtshIncluded {
 					// Tenant is MANDATORY here (no wildcard): the metadata pre-read resolved it, and a dtsh
 					// completion for an unresolvable tenant must not finalize the index or advance reclaim.
@@ -10360,7 +10384,7 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 					}
 					dApplied, dErr := q.CompleteIncrementalDtshSync(ctx, foghorndb.CompleteIncrementalDtshSyncParams{
 						ArtifactHash: assetHash, DtshSyncRequestID: sql.NullString{String: requestID, Valid: true},
-						DtshSyncNodeID: sql.NullString{String: reportingNodeID, Valid: true}, TenantID: tenantID, ActiveDtshKey: publishDtshKey,
+						DtshSyncNodeID: sql.NullString{String: reportingNodeID, Valid: true}, TenantID: tenantID, ActiveDtshKey: publishDtshKey, IndexVersion: nullIndexVersion(complete.IndexVersion),
 					})
 					if dErr != nil {
 						return fmt.Errorf("apply dtsh sync: %w", dErr)

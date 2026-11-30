@@ -1,11 +1,16 @@
 package handlers
 
-// relayFreezeHandoff bridges relay-generated .dtsh sidecars into the
-// freeze reconciler. The relay performs a direct presigned PUT to S3 when
-// Foghorn has minted one on the most recent RelayResolve; this handoff is
-// the backstop that catches sidecars the direct PUT missed (no cached
-// resolve, PUT failure) — the periodic freeze pass walks for newly-written
-// sidecars next to their media files and uploads them on its next pass.
+import (
+	"strings"
+
+	"frameworks/api_sidecar/internal/control"
+)
+
+var sendMediaIndexBuilt = control.SendMediaIndexBuilt
+
+// relayFreezeHandoff reports relay-generated .dtsh sidecars, so Foghorn can
+// store each one that is new or newer than its stored index. The relay itself
+// uploads nothing.
 type relayFreezeHandoff struct{}
 
 // NewRelayFreezeHandoff returns the FreezeHandoff implementation used by main.go
@@ -24,11 +29,17 @@ func (h *relayFreezeHandoff) OnLocalDtshGenerated(kind, hash, localPath string) 
 			WithField("local_path", localPath).
 			Debug("Relay accepted .dtsh PUT; updating artifact report")
 	}
-	// The direct relay PUT already made the sidecar durable locally. Update
-	// the artifact heartbeat immediately so Foghorn can request incremental
-	// .dtsh sync without waiting for the 60s filesystem scan.
+	// Update the artifact heartbeat immediately so Foghorn can request
+	// incremental .dtsh sync without waiting for the 60s filesystem scan. It
+	// only lists media stored here; an index built from stored media that this
+	// node only read is reported on its own.
 	markLocalDtshPresent(kind, hash, localPath)
 	TriggerArtifactReport()
+	if version := localIndexVersion(localPath); version != nil && (kind == "vod" || kind == "clip") {
+		if err := sendMediaIndexBuilt(kind, hash, strings.TrimSuffix(localPath, ".dtsh"), *version); err != nil && logger != nil {
+			logger.WithError(err).WithField("asset_hash", hash).Warn("Could not report a rebuilt media index")
+		}
+	}
 
 	// Keep the storage-pressure path nudged as a secondary backstop.
 	TriggerStorageCheck()

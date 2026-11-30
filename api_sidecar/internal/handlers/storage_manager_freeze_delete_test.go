@@ -63,7 +63,7 @@ func TestHandleFreezeRequest_ClipDeletedDuringUploadEndsCleanly(t *testing.T) {
 	var mu sync.Mutex
 	var reports []syncReport
 	var lifecycle []ipcpb.StorageLifecycleData_Action
-	sm.sendSyncComplete = func(_, _, status string, _ uint64, errMsg string, _ bool, localMissing bool) error {
+	sm.sendSyncComplete = func(_, _, status string, _ uint64, errMsg string, _ bool, localMissing bool, _ *int64) error {
 		mu.Lock()
 		defer mu.Unlock()
 		reports = append(reports, syncReport{status: status, errMsg: errMsg, localMissing: localMissing})
@@ -147,7 +147,7 @@ func TestHandleFreezeRequest_ArrivesAfterClipDeleteEndsCleanly(t *testing.T) {
 
 	var gotStatus, gotErr string
 	gotLocalMissing := true
-	sm.sendSyncComplete = func(_, _, status string, _ uint64, errMsg string, _ bool, localMissing bool) error {
+	sm.sendSyncComplete = func(_, _, status string, _ uint64, errMsg string, _ bool, localMissing bool, _ *int64) error {
 		gotStatus, gotErr, gotLocalMissing = status, errMsg, localMissing
 		return nil
 	}

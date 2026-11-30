@@ -2256,6 +2256,10 @@ func main() {
 	thumbnailBackfillJob.Start()
 	defer thumbnailBackfillJob.Stop()
 
+	mediaIndexRebuildJob := jobs.NewMediaIndexRebuildJob(bgDB, logger)
+	mediaIndexRebuildJob.Start()
+	defer mediaIndexRebuildJob.Stop()
+
 	// Start completing-VOD recovery job (converges uploads stranded in 'completing' after an ambiguous
 	// S3 completion error — see CompleteVodUpload). Needs S3 to probe object existence; skipped when
 	// no S3 is configured. Uses s3ForFederation (a *storage.S3Client with Exists + BuildS3URL).

@@ -129,7 +129,7 @@ type Querier interface {
 	CloseOpenDVRChapterAt(ctx context.Context, arg CloseOpenDVRChapterAtParams) (int64, error)
 	ClosePreviousCurrentDVRChapters(ctx context.Context, arg ClosePreviousCurrentDVRChaptersParams) (int64, error)
 	CommitArtifactCreationCommand(ctx context.Context, arg CommitArtifactCreationCommandParams) (int64, error)
-	// Clip, thumbnail and chapter handlers have no later memory-admission report;
+	// Clip, thumbnail, index and chapter handlers have no later memory-admission report;
 	// dispatch ends their wait and releases their fairness protection.
 	CommitDispatchedProcessingJob(ctx context.Context, arg CommitDispatchedProcessingJobParams) (int64, error)
 	// Settles the parent's durable state from the segment counts: any uploaded
@@ -147,12 +147,16 @@ type Querier interface {
 	ConfirmSourceProjection(ctx context.Context, arg ConfirmSourceProjectionParams) (int64, error)
 	ConsumeNodeAdmissionProofNonce(ctx context.Context, arg ConsumeNodeAdmissionProofNonceParams) (int64, error)
 	ConsumeTerminalArtifactCreationCommand(ctx context.Context, arg ConsumeTerminalArtifactCreationCommandParams) error
+	CountActiveIndexJobs(ctx context.Context) (int64, error)
 	CountActivePullStreamSessions(ctx context.Context, arg CountActivePullStreamSessionsParams) (int32, error)
 	CountActiveTenantIngestSessions(ctx context.Context, tenantID string) (int32, error)
 	CountActiveThumbnailJobs(ctx context.Context) (int64, error)
 	CountDVRFinalSegments(ctx context.Context, artifactHash string) (CountDVRFinalSegmentsRow, error)
 	CountFederatedPointersWithUnnormalizedPurgeEligibility(ctx context.Context) (int64, error)
 	CountLegacyFederatedArtifactPointers(ctx context.Context) (int64, error)
+	// How many stored assets of each format are current, outdated, unknown and
+	// being rebuilt. The arrays are those of ListOutdatedMediaIndexes.
+	CountMediaIndexes(ctx context.Context, arg CountMediaIndexesParams) ([]CountMediaIndexesRow, error)
 	CountOtherCompleteArtifactCopies(ctx context.Context, arg CountOtherCompleteArtifactCopiesParams) (int64, error)
 	CountSavedDVRChapters(ctx context.Context, arg CountSavedDVRChaptersParams) (int32, error)
 	CountStaleUnconsumedCreationCommands(ctx context.Context, retentionSeconds int64) (int64, error)
@@ -367,6 +371,8 @@ type Querier interface {
 	GetFreshRelayOriginNode(ctx context.Context, arg GetFreshRelayOriginNodeParams) (GetFreshRelayOriginNodeRow, error)
 	// An existing import of this hash, for an idempotent retry of ImportVodAsset.
 	GetImportedVodForTenant(ctx context.Context, arg GetImportedVodForTenantParams) (GetImportedVodForTenantRow, error)
+	// The published asset of a node's own completed index job.
+	GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error)
 	GetIngestSessionAuthoritySnapshot(ctx context.Context, sessionID string) (GetIngestSessionAuthoritySnapshotRow, error)
 	GetKeptVodOriginalKey(ctx context.Context, arg GetKeptVodOriginalKeyParams) (string, error)
 	GetLastConfigSeed(ctx context.Context, nodeID string) (GetLastConfigSeedRow, error)
@@ -413,6 +419,9 @@ type Querier interface {
 	GetRegistryProcessingJob(ctx context.Context, artifactHash sql.NullString) (GetRegistryProcessingJobRow, error)
 	GetRelayArtifact(ctx context.Context, artifactHash string) (GetRelayArtifactRow, error)
 	GetRelayVodMetadata(ctx context.Context, artifactHash string) (GetRelayVodMetadataRow, error)
+	// What a node's report of a rebuilt index is compared with. Only an asset
+	// this cell stores can take a new index.
+	GetReportedMediaIndex(ctx context.Context, arg GetReportedMediaIndexParams) (GetReportedMediaIndexRow, error)
 	GetStopSessionsGeneration(ctx context.Context, arg GetStopSessionsGenerationParams) (string, error)
 	GetStreamIngestStates(ctx context.Context, arg GetStreamIngestStatesParams) ([]GetStreamIngestStatesRow, error)
 	GetStreamRuntimeDiagnosis(ctx context.Context, arg GetStreamRuntimeDiagnosisParams) (json.RawMessage, error)
@@ -509,8 +518,10 @@ type Querier interface {
 	// jobs inside the processing-job retention window, spaced by retry_after_seconds.
 	ListArtifactsMissingThumbnails(ctx context.Context, arg ListArtifactsMissingThumbnailsParams) ([]ListArtifactsMissingThumbnailsRow, error)
 	// The batched form of ClipNeedsDtshSync and VODNeedsDtshSync for one node's
-	// reported .dtsh-bearing artifacts.
-	ListArtifactsNeedingDtshSync(ctx context.Context, artifactHashes []string) ([]ListArtifactsNeedingDtshSyncRow, error)
+	// reported .dtsh-bearing artifacts. It also returns artifacts whose stored
+	// index is older than newest_version, the highest version the node reported.
+	// The caller compares each one with the version of its own index.
+	ListArtifactsNeedingDtshSync(ctx context.Context, arg ListArtifactsNeedingDtshSyncParams) ([]ListArtifactsNeedingDtshSyncRow, error)
 	ListAssetThumbnailObjectKeys(ctx context.Context, arg ListAssetThumbnailObjectKeysParams) ([]ListAssetThumbnailObjectKeysRow, error)
 	ListCapacityPendingPushTargetEffectsForRearm(ctx context.Context) ([]ListCapacityPendingPushTargetEffectsForRearmRow, error)
 	ListClaimedIngestStopTargets(ctx context.Context, arg ListClaimedIngestStopTargetsParams) ([]ListClaimedIngestStopTargetsRow, error)
@@ -582,6 +593,13 @@ type Querier interface {
 	ListOpenIngestSessionsByTrigger(ctx context.Context, arg ListOpenIngestSessionsByTriggerParams) ([]ListOpenIngestSessionsByTriggerRow, error)
 	ListOpenProjectedIngestSessions(ctx context.Context) ([]ListOpenProjectedIngestSessionsRow, error)
 	ListOriginNodes(ctx context.Context, artifactHash string) ([]string, error)
+	// Assets this cell stores whose index is older than the version the
+	// MistServers of their cluster write, or of unknown version, newest first.
+	// The three arrays are parallel: each names a cluster's version of a format.
+	// With for_rebuild it leaves out an asset with an active job, one too young to
+	// have settled, and one whose last attempt at this version is recent or whose
+	// failed attempts at this version are used up.
+	ListOutdatedMediaIndexes(ctx context.Context, arg ListOutdatedMediaIndexesParams) ([]ListOutdatedMediaIndexesRow, error)
 	ListPendingArtifactsForFreeze(ctx context.Context, limit int32) ([]ListPendingArtifactsForFreezeRow, error)
 	ListPendingDVRSegments(ctx context.Context, arg ListPendingDVRSegmentsParams) ([]FoghornDvrSegment, error)
 	ListProcessingMemoryReservations(ctx context.Context) ([]ListProcessingMemoryReservationsRow, error)

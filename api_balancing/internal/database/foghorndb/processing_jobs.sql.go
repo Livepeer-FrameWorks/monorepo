@@ -74,7 +74,7 @@ WITH claimed AS (
         WHERE pj.status = 'queued'
           AND (pj.next_attempt_at IS NULL OR pj.next_attempt_at <= NOW())
           AND (a.status IS NULL OR a.status NOT IN ('ready', 'failed', 'deleted', 'expired', 'aborted')
-               OR (pj.job_type = 'thumbnail' AND a.status = 'ready'))
+               OR (pj.job_type IN ('thumbnail', 'index') AND a.status = 'ready'))
         ORDER BY pj.created_at, pj.job_id
         LIMIT 20
         FOR UPDATE OF pj SKIP LOCKED
@@ -180,11 +180,11 @@ func (q *Queries) ClaimQueuedProcessingJobs(ctx context.Context) ([]ClaimQueuedP
 const commitDispatchedProcessingJob = `-- name: CommitDispatchedProcessingJob :execrows
 UPDATE foghorn.processing_jobs
 SET status = 'processing', wait_reason = NULL,
-        memory_wait_ms = CASE WHEN job_type IN ('thumbnail','dvr_chapter_finalize')
+        memory_wait_ms = CASE WHEN job_type IN ('thumbnail','index','dvr_chapter_finalize')
             OR (BTRIM(source_params->>'source_kind') IN ('live','dvr_rolling','chapter')
                 AND NULLIF(BTRIM(source_params->>'source_stream_name'),'') IS NOT NULL) THEN 0
             ELSE memory_wait_ms + CASE WHEN wait_reason='memory' THEN GREATEST(0, EXTRACT(EPOCH FROM ((NOW() AT TIME ZONE 'UTC')-COALESCE(memory_wait_started_at,wait_started_at,NOW() AT TIME ZONE 'UTC')))*1000)::bigint ELSE 0 END END,
-        memory_admitted_at = CASE WHEN job_type IN ('thumbnail','dvr_chapter_finalize')
+        memory_admitted_at = CASE WHEN job_type IN ('thumbnail','index','dvr_chapter_finalize')
             OR (BTRIM(source_params->>'source_kind') IN ('live','dvr_rolling','chapter')
                 AND NULLIF(BTRIM(source_params->>'source_stream_name'),'') IS NOT NULL)
             THEN NOW() AT TIME ZONE 'UTC' ELSE memory_admitted_at END,
@@ -202,7 +202,7 @@ type CommitDispatchedProcessingJobParams struct {
 	TenantID         string         `db:"tenant_id" json:"tenant_id"`
 }
 
-// Clip, thumbnail and chapter handlers have no later memory-admission report;
+// Clip, thumbnail, index and chapter handlers have no later memory-admission report;
 // dispatch ends their wait and releases their fairness protection.
 func (q *Queries) CommitDispatchedProcessingJob(ctx context.Context, arg CommitDispatchedProcessingJobParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, commitDispatchedProcessingJob,
