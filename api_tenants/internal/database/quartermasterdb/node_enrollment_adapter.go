@@ -80,11 +80,12 @@ const (
 
 var ErrAmbiguousNodeFingerprint = errors.New("ambiguous node fingerprint")
 
-// ResolveNodeFingerprint returns the node a fingerprint value belongs to,
-// whatever the node's status. A machine ID or MAC match also ignores the
-// cluster's state: the caller refuses an unusable node, which a filter here
-// would turn into a miss that continues to a weaker identifier. An address can
-// be shared, so its lookup considers active clusters only.
+// ResolveNodeFingerprint returns the node a fingerprint value belongs to. A
+// machine ID or MAC match ignores node status and cluster state: the caller
+// refuses an unusable node, which a filter here would turn into a miss that
+// continues to a weaker identifier. An address can be shared or reassigned, so
+// its lookup skips evicted and retired nodes and disabled clusters; their
+// state says nothing about another server at that address.
 func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerprintLookup, value string) (NodeFingerprintRow, error) {
 	predicate := "nf.fingerprint_machine_sha256 = $1"
 	switch kind {
@@ -99,6 +100,7 @@ func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerpri
 			JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
 			WHERE $1::inet = ANY(nf.seen_ips)
 			  AND c.is_active = TRUE
+			  AND COALESCE(n.status, '') NOT IN ('retired', 'evicted')
 			ORDER BY nf.last_seen DESC, nf.node_id
 			LIMIT 1
 		`, value)

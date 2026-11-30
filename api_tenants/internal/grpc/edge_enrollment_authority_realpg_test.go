@@ -155,11 +155,15 @@ func verifyEdgeEnrollmentAuthority(t *testing.T, db *sql.DB) {
 			for name, req := range map[string]*quartermasterpb.ResolveNodeFingerprintRequest{
 				"machine ID": {PeerIp: "203.0.113.10", MachineIdSha256: ptr("machine-" + node), MacsSha256: ptr("macs-" + other)},
 				"MAC":        {PeerIp: "203.0.113.10", MacsSha256: ptr("macs-" + node)},
-				"seen IP":    {PeerIp: peerIP},
 			} {
 				if _, err := server.ResolveNodeFingerprint(serviceCtx(), req); status.Code(err) != codes.PermissionDenied {
 					t.Errorf("%s lookup of %s node: %v, want PermissionDenied", name, terminal, err)
 				}
+			}
+			// An address identifies no particular node, so a terminal node's
+			// address is not a match.
+			if _, err := server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{PeerIp: peerIP}); status.Code(err) != codes.NotFound {
+				t.Errorf("seen IP lookup of %s node: %v, want NotFound", terminal, err)
 			}
 
 			if _, err := server.BootstrapEdgeNode(ctx, f.enrollRequest(scope, node)); status.Code(err) != codes.PermissionDenied {
@@ -192,6 +196,102 @@ func verifyEdgeEnrollmentAuthority(t *testing.T, db *sql.DB) {
 			}
 		})
 	}
+
+	// fingerprintRequest presents the same identifiers as an enrollment request,
+	// from peerIP.
+	fingerprintRequest := func(req *quartermasterpb.BootstrapEdgeNodeRequest, peerIP string) *quartermasterpb.ResolveNodeFingerprintRequest {
+		return &quartermasterpb.ResolveNodeFingerprintRequest{
+			PeerIp: peerIP, MachineIdSha256: req.MachineIdSha256, MacsSha256: req.MacsSha256,
+			NodeIdentityPublicKeyEd25519: req.GetNodeIdentityPublicKeyEd25519(),
+		}
+	}
+	for _, terminal := range []string{"evicted", "retired"} {
+		t.Run("new server enrolls at the address of a node that is "+terminal, func(t *testing.T) {
+			scope := f.scope(t)
+			node, replacement := "node-"+scope.cluster, "replacement-"+scope.cluster
+			peerIP := fmt.Sprintf("198.51.100.%d", f.seq)
+			f.enroll(t, scope, node)
+			f.exec(t, `UPDATE quartermaster.node_fingerprints SET seen_ips = ARRAY[$2::inet] WHERE node_id = $1`, node, peerIP)
+			f.exec(t, `UPDATE quartermaster.infrastructure_nodes SET status = $2 WHERE node_id = $1`, node, terminal)
+
+			req := f.enrollRequest(scope, replacement)
+			req.Ips = []string{peerIP}
+			if _, err := server.ResolveNodeFingerprint(serviceCtx(), fingerprintRequest(req, peerIP)); status.Code(err) != codes.NotFound {
+				t.Errorf("lookup of a new server: %v, want NotFound", err)
+			}
+			if _, err := server.BootstrapEdgeNode(ctx, req); err != nil {
+				t.Fatalf("new server could not enroll: %v", err)
+			}
+			resp, err := server.ResolveNodeFingerprint(serviceCtx(), fingerprintRequest(req, peerIP))
+			if err != nil || resp.GetCanonicalNodeId() != replacement {
+				t.Errorf("lookup of the enrolled server = %v, %v, want %s", resp, err, replacement)
+			}
+		})
+
+		t.Run("usable node shares an address with a later node that is "+terminal, func(t *testing.T) {
+			scope := f.scope(t)
+			usable, node := "usable-"+scope.cluster, "node-"+scope.cluster
+			peerIP := fmt.Sprintf("198.51.100.%d", f.seq)
+			f.enroll(t, scope, usable)
+			f.enroll(t, scope, node)
+			f.exec(t, `UPDATE quartermaster.node_fingerprints SET seen_ips = ARRAY[$2::inet], last_seen = NOW() - INTERVAL '1 hour' WHERE node_id = $1`, usable, peerIP)
+			f.exec(t, `UPDATE quartermaster.node_fingerprints SET seen_ips = ARRAY[$2::inet], last_seen = NOW() WHERE node_id = $1`, node, peerIP)
+			f.exec(t, `UPDATE quartermaster.infrastructure_nodes SET status = $2 WHERE node_id = $1`, node, terminal)
+
+			resp, err := server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
+				PeerIp: peerIP, NodeIdentityPublicKeyEd25519: enrollmentTestKey(usable),
+			})
+			if err != nil || resp.GetCanonicalNodeId() != usable ||
+				resp.GetMatchSource() != quartermasterpb.NodeFingerprintMatchSource_NODE_FINGERPRINT_MATCH_SOURCE_PEER_IP {
+				t.Errorf("seen IP lookup = %v, %v, want %s by address", resp, err, usable)
+			}
+
+			// Another server behind the address keeps the key-mismatch result,
+			// whose exact text Foghorn uses to allow token enrollment.
+			neighbor := f.enrollRequest(scope, "neighbor-"+scope.cluster)
+			_, err = server.ResolveNodeFingerprint(serviceCtx(), fingerprintRequest(neighbor, peerIP))
+			if status.Code(err) != codes.PermissionDenied || status.Convert(err).Message() != "node identity key does not match enrolled fingerprint" {
+				t.Errorf("lookup of another server at the address: %v, want the key-mismatch refusal", err)
+			}
+			if _, err := server.BootstrapEdgeNode(ctx, neighbor); err != nil {
+				t.Errorf("another server at the address could not enroll: %v", err)
+			}
+		})
+	}
+
+	t.Run("evicted key with a new machine ID and MAC stays out of service", func(t *testing.T) {
+		scope := f.scope(t)
+		node, usable := "node-"+scope.cluster, "usable-"+scope.cluster
+		peerIP := fmt.Sprintf("198.51.100.%d", f.seq)
+		f.enroll(t, scope, node)
+		f.exec(t, `UPDATE quartermaster.node_fingerprints SET seen_ips = ARRAY[$2::inet] WHERE node_id = $1`, node, peerIP)
+		f.exec(t, `UPDATE quartermaster.infrastructure_nodes SET status = 'evicted' WHERE node_id = $1`, node)
+
+		refuse := func(stage string, lookup codes.Code) {
+			t.Helper()
+			renamed := "changed-" + scope.cluster
+			for _, hostname := range []string{node, renamed} {
+				req := f.enrollRequest(scope, hostname)
+				req.Ips = []string{peerIP}
+				req.MachineIdSha256, req.MacsSha256 = ptr("changed-machine-"+scope.cluster), ptr("changed-macs-"+scope.cluster)
+				req.NodeIdentityPublicKeyEd25519 = enrollmentTestKey(node)
+				if resp, err := server.ResolveNodeFingerprint(serviceCtx(), fingerprintRequest(req, peerIP)); status.Code(err) != lookup {
+					t.Errorf("%s: lookup without a token = %v, %v, want %v", stage, resp, err, lookup)
+				}
+				if _, err := server.BootstrapEdgeNode(ctx, req); status.Code(err) != codes.PermissionDenied {
+					t.Errorf("%s: token enrollment as %s: %v, want PermissionDenied", stage, hostname, err)
+				}
+			}
+			if f.nodeExists(t, renamed) {
+				t.Errorf("%s: node %s was created", stage, renamed)
+			}
+		}
+		refuse("alone at the address", codes.NotFound)
+
+		f.enroll(t, scope, usable)
+		f.exec(t, `UPDATE quartermaster.node_fingerprints SET seen_ips = ARRAY[$2::inet], last_seen = NOW() - INTERVAL '1 hour' WHERE node_id = $1`, usable, peerIP)
+		refuse("sharing the address with a usable node", codes.PermissionDenied)
+	})
 
 	for _, usable := range []string{"active", "offline", "maintenance"} {
 		t.Run(usable+" node is accepted", func(t *testing.T) {
