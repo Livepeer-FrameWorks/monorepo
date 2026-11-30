@@ -286,7 +286,8 @@ EXPIRED_BODY = (b'<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenie
                 b'<Message>Request has expired</Message></Error>')
 UPSTREAM = os.environ.get("STACK_S3_UPSTREAM", "s3-ceph:8080")
 TOKEN = os.environ.get("SERVICE_TOKEN", "")
-HOP_HEADERS = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+# Expect stays here too: the store's 100 Continue would look like an early answer.
+HOP_HEADERS = {"connection", "expect", "keep-alive", "proxy-authenticate", "proxy-authorization",
                "te", "trailer", "transfer-encoding", "upgrade"}
 
 

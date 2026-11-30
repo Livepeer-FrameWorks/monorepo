@@ -31,6 +31,9 @@ class Backend(proxy.QuietHandler):
             proxy.linger(self.connection)
             self.close_connection = True
             return
+        if self.headers.get("Expect", "").lower() == "100-continue":
+            self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+            self.wfile.flush()
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         self.server.seen.append((self.command, self.path, dict(self.headers), body))
         if "/media/" in self.path and self.headers.get("Range"):
@@ -199,6 +202,20 @@ class ProxyTest(unittest.TestCase):
         body = MEDIA * 24 + b"end"
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=20)
         connection.request("PUT", "/bucket/large", body=body)
+        self.assertEqual(connection.getresponse().status, 200)
+        connection.close()
+        self.assertEqual(self.backend.seen[0][3], body)
+
+    def test_an_upload_that_expects_100_continue_is_forwarded(self):
+        body = MEDIA * 4
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        connection.putrequest("PUT", "/bucket/expect")
+        connection.putheader("Expect", "100-continue")
+        connection.putheader("Content-Length", str(len(body)))
+        connection.endheaders()
+        # A client that gets no 100 Continue sends its body after a short wait.
+        time.sleep(0.3)
+        connection.send(body)
         self.assertEqual(connection.getresponse().status, 200)
         connection.close()
         self.assertEqual(self.backend.seen[0][3], body)
