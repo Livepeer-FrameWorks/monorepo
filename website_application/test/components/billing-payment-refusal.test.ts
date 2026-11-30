@@ -133,6 +133,8 @@ describe("starting an invoice payment", () => {
     ],
     ["an internal error", "INTERNAL_ERROR", "pq: secret detail", unconfirmed],
     ["an unavailable service", "UNAVAILABLE", "dial tcp 10.0.0.1", unconfirmed],
+    ["a concurrent change", "CONFLICT", "request aborted", unconfirmed],
+    ["a service limit", "RATE_LIMITED", "resource exhausted", unconfirmed],
     ["an error without a code", undefined, "secret detail", unconfirmed],
   ])("shows the right text for %s and does not retry", async (_name, code, message, shown) => {
     fixture.pay.mockResolvedValue({

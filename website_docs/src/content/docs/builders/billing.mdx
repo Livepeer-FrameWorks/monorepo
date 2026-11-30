@@ -333,8 +333,10 @@ The dashboard shows recent invoice-payment attempts. Failed attempts can be
 retried from their invoice; pending attempts are resumed instead of creating a
 second reservation. GraphQL exposes a tenant-scoped `payment(id:)` lookup and
 cursor-paginated `paymentsConnection(page:, invoiceId:, status:, method:)`;
-`billingStatus.recentPayments` remains a compact dashboard summary. Retry or
-resume through `createPayment(input: { invoiceId, method, returnUrl })`. MCP
+`billingStatus.recentPayments` remains a compact dashboard summary. Resume an open
+checkout or quote through `createPayment(input: { invoiceId, method, returnUrl })`.
+A failed or unconfirmed payment may still have gone through, so check it with the
+payment provider or support before starting another. MCP
 clients use `billing://payments`, `billing://payments/{payment_id}`, and
 `pay_invoice`. All surfaces calculate the current server-side outstanding
 balance and reject payment when nothing remains due.

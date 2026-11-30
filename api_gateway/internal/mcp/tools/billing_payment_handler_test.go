@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	x402pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/x402"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -620,9 +622,104 @@ func TestHandlePayInvoicePassesOnThePaymentRefusal(t *testing.T) {
 			})
 			result, _, err := handlePayInvoice(toolsCtx("t1"), PayInvoiceInput{InvoiceID: "invoice-1", Method: "card"},
 				clientstest.Clients(clientstest.WithPurser(p)), checker, clientstest.DiscardLogger())
-			if err != nil || !result.IsError || !strings.Contains(extractToolText(result), message) || calls != 1 {
-				t.Fatalf("pay_invoice = %q, %v after %d calls, want the refusal after one", extractToolText(result), err, calls)
+			if want := message + " (code: " + reason + ")"; err != nil || !result.IsError || extractToolText(result) != want || calls != 1 {
+				t.Fatalf("pay_invoice = %q, %v after %d calls, want %q after one", extractToolText(result), err, calls, want)
 			}
 		})
+	}
+}
+
+// An agent acts on this text. Only an answer that rules out a payment may read as one that can be sent again.
+func TestHandlePayInvoiceErrors(t *testing.T) {
+	const (
+		secret      = "pq: secret detail at 10.0.0.1"
+		unconfirmed = "We couldn't confirm the payment. Don't pay again or retry until its status has been checked. " +
+			"A payment shown as failed in billing://payments may still have gone through."
+		earlier = " If an earlier request may have started a payment, check its status before you pay again."
+	)
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"unavailable":          {status.Error(codes.Unavailable, secret), unconfirmed},
+		"deadline exceeded":    {status.Error(codes.DeadlineExceeded, secret), unconfirmed},
+		"canceled":             {status.Error(codes.Canceled, secret), unconfirmed},
+		"unknown":              {status.Error(codes.Unknown, secret), unconfirmed},
+		"aborted":              {status.Error(codes.Aborted, secret), unconfirmed},
+		"resource exhausted":   {status.Error(codes.ResourceExhausted, secret), unconfirmed},
+		"already exists":       {status.Error(codes.AlreadyExists, secret), unconfirmed},
+		"internal":             {status.Error(codes.Internal, secret), unconfirmed},
+		"data loss":            {status.Error(codes.DataLoss, secret), unconfirmed},
+		"plain error":          {errors.New(secret), unconfirmed},
+		"plain deadline error": {context.DeadlineExceeded, unconfirmed},
+		"invalid argument": {status.Error(codes.InvalidArgument, secret),
+			"The payment request isn't valid, or its method isn't available." + earlier},
+		"not found": {status.Error(codes.NotFound, secret),
+			"The invoice wasn't found, or it can't be paid." + earlier},
+		"permission denied": {status.Error(codes.PermissionDenied, secret),
+			"You don't have permission to pay this invoice." + earlier},
+		"unauthenticated": {status.Error(codes.Unauthenticated, secret),
+			"This request isn't signed in." + earlier},
+		"failed precondition": {status.Error(codes.FailedPrecondition, secret),
+			"This invoice can't be paid in its current state." + earlier},
+	} {
+		for _, method := range []string{"card", "crypto_usdc"} {
+			t.Run(name+"/"+method, func(t *testing.T) {
+				calls := 0
+				p, checker := purserTools(&clientstest.FakePurser{
+					GetBillingDetailsFn: func(context.Context, string) (*purserpb.BillingDetails, error) {
+						return &purserpb.BillingDetails{IsComplete: true}, nil
+					},
+					CreatePaymentFn: func(context.Context, *purserpb.PaymentRequest) (*purserpb.PaymentResponse, error) {
+						calls++
+						return nil, tc.err
+					},
+				})
+				logger, logs := logtest.NewNullLogger()
+				result, _, err := handlePayInvoice(toolsCtx("t1"), PayInvoiceInput{InvoiceID: "invoice-1", Method: method},
+					clientstest.Clients(clientstest.WithPurser(p)), checker, logger)
+				if err != nil || !result.IsError || extractToolText(result) != tc.want || calls != 1 {
+					t.Errorf("pay_invoice = %q, %v after %d calls, want %q after one", extractToolText(result), err, calls, tc.want)
+				}
+				if entry := logs.LastEntry(); entry == nil || !errors.Is(entry.Data["error"].(error), tc.err) || entry.Data["invoice_id"] != "invoice-1" || len(entry.Data) != 2 {
+					t.Errorf("log entry = %+v, want the full error with only the invoice", entry)
+				}
+			})
+		}
+	}
+}
+
+func TestHandlePayInvoiceBillingDetailsErrorComesBeforeThePayment(t *testing.T) {
+	p, checker := purserTools(&clientstest.FakePurser{
+		GetBillingDetailsFn: func(context.Context, string) (*purserpb.BillingDetails, error) {
+			return nil, status.Error(codes.Unavailable, "pq: secret detail")
+		},
+		CreatePaymentFn: func(context.Context, *purserpb.PaymentRequest) (*purserpb.PaymentResponse, error) {
+			t.Error("a payment was requested without billing details")
+			return nil, errors.New("unexpected")
+		},
+	})
+	result, _, err := handlePayInvoice(toolsCtx("t1"), PayInvoiceInput{InvoiceID: "invoice-1", Method: "card"},
+		clientstest.Clients(clientstest.WithPurser(p)), checker, clientstest.DiscardLogger())
+	text := extractToolText(result)
+	if err != nil || !result.IsError || !strings.Contains(text, "update_billing_details") ||
+		strings.Contains(text, "secret") || strings.Contains(text, "confirm the payment") {
+		t.Fatalf("pay_invoice = %q, %v, want the missing billing details", text, err)
+	}
+}
+
+func TestHandlePayInvoiceReturnsTheCheckout(t *testing.T) {
+	p, checker := purserTools(&clientstest.FakePurser{
+		GetBillingDetailsFn: func(context.Context, string) (*purserpb.BillingDetails, error) {
+			return &purserpb.BillingDetails{IsComplete: true}, nil
+		},
+		CreatePaymentFn: func(context.Context, *purserpb.PaymentRequest) (*purserpb.PaymentResponse, error) {
+			return &purserpb.PaymentResponse{Id: "payment-1", Status: "pending", PaymentUrl: "https://checkout.example/1"}, nil
+		},
+	})
+	result, output, err := handlePayInvoice(toolsCtx("t1"), PayInvoiceInput{InvoiceID: "invoice-1", Method: "card"},
+		clientstest.Clients(clientstest.WithPurser(p)), checker, clientstest.DiscardLogger())
+	if payment, ok := output.(PayInvoiceResult); err != nil || result.IsError || !ok || payment.PaymentURL != "https://checkout.example/1" || payment.PaymentID != "payment-1" {
+		t.Fatalf("pay_invoice = %+v, %+v, %v", result, output, err)
 	}
 }

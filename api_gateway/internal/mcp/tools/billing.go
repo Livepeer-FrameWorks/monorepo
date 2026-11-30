@@ -8,6 +8,7 @@ import (
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/clients"
+	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/mcp/resources"
@@ -18,6 +19,8 @@ import (
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // RegisterBillingTools registers billing-related MCP tools.
@@ -47,7 +50,7 @@ func RegisterBillingTools(server *mcp.Server, clients *clients.ServiceClients, r
 	addTool(server,
 		&mcp.Tool{
 			Name:        "pay_invoice",
-			Description: "Create or resume payment for one invoice. Charges only the current outstanding balance. Repeating the same call resumes the pending checkout or crypto quote; a different method is rejected while payment is pending.",
+			Description: "Create or resume payment for one invoice. Charges only the current outstanding balance. Repeating the same call resumes the pending checkout or crypto quote; a different method is rejected while payment is pending. If a payment isn't confirmed, don't call this again until its status has been checked; a payment shown as failed may still have gone through.",
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, args PayInvoiceInput) (*mcp.CallToolResult, any, error) {
 			return handlePayInvoice(ctx, args, clients, checker, logger)
@@ -294,6 +297,33 @@ type PayInvoiceResult struct {
 	Conversion *resources.ConversionInfo `json:"conversion,omitempty"`
 }
 
+// invoicePaymentErrorText is what an agent reads, and acts on, when CreatePayment fails. It never includes the error's
+// own text. Purser answers the five codes below before it calls a payment provider. The gRPC client can have sent the
+// request before, though, and an earlier attempt can have started a payment. Any other error can come after a
+// provider call.
+func invoicePaymentErrorText(err error) string {
+	if message, details, ok := gatewayerrors.PublicGRPCError(err); ok {
+		return fmt.Sprintf("%s (code: %v)", message, details["code"])
+	}
+	var reason string
+	switch status.Code(err) {
+	case codes.InvalidArgument:
+		reason = "The payment request isn't valid, or its method isn't available."
+	case codes.NotFound:
+		reason = "The invoice wasn't found, or it can't be paid."
+	case codes.PermissionDenied:
+		reason = "You don't have permission to pay this invoice."
+	case codes.Unauthenticated:
+		reason = "This request isn't signed in."
+	case codes.FailedPrecondition:
+		reason = "This invoice can't be paid in its current state."
+	default:
+		return "We couldn't confirm the payment. Don't pay again or retry until its status has been checked. " +
+			"A payment shown as failed in billing://payments may still have gone through."
+	}
+	return reason + " If an earlier request may have started a payment, check its status before you pay again."
+}
+
 func handlePayInvoice(ctx context.Context, args PayInvoiceInput, clients *clients.ServiceClients, checker *preflight.Checker, logger logging.Logger) (*mcp.CallToolResult, any, error) {
 	if ctxkeys.GetTenantID(ctx) == "" {
 		return nil, nil, mcperrors.AuthRequired()
@@ -322,7 +352,7 @@ func handlePayInvoice(ctx context.Context, args PayInvoiceInput, clients *client
 	})
 	if err != nil {
 		logger.WithError(err).WithField("invoice_id", args.InvoiceID).Warn("Failed to create or resume invoice payment")
-		return toolError(fmt.Sprintf("Failed to pay invoice: %v", err))
+		return toolError(invoicePaymentErrorText(err))
 	}
 	result := PayInvoiceResult{
 		PaymentID:              resp.GetId(),

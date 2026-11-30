@@ -284,12 +284,13 @@
   const paymentUnconfirmed =
     "We couldn't confirm the payment. Don't pay again until you've checked its status.";
 
-  // The text of a definite refusal. A service failure or an error without a code is not one.
+  // The text of a definite refusal. A service failure or limit, a conflict or an error without a code is not one.
   function paymentRefusal(errors: readonly { message: string; extensions?: unknown }[] | null) {
     const error = errors?.[0];
     const code = (error?.extensions as { code?: unknown } | undefined)?.code;
     if (!error || typeof code !== "string") return undefined;
-    return ["INTERNAL_ERROR", "UNAVAILABLE"].includes(code) ? undefined : error.message;
+    const unknown = ["INTERNAL_ERROR", "UNAVAILABLE", "CONFLICT", "RATE_LIMITED"];
+    return unknown.includes(code) ? undefined : error.message;
   }
 
   async function createPayment(

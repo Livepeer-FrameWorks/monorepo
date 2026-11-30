@@ -174,9 +174,10 @@ cannot choose an arbitrary charge amount. Repeating the same request resumes a
 still-active hosted session or quote, and a fully paid invoice is rejected.
 
 Use `billing://payments` for paginated history and
-`billing://payments/{payment_id}` for one tenant-owned payment. A failed payment
-can be retried by calling `pay_invoice` again after its reservation is terminal;
-processing and confirmed payments are never blindly retried.
+`billing://payments/{payment_id}` for one tenant-owned payment. A payment that is
+shown as failed, or that `pay_invoice` couldn't confirm, may still have gone
+through. Don't call `pay_invoice` again for that invoice until the payment has
+been checked with the payment provider or support.
 
 Use `billing://documents` to list retained monthly statements, full crypto invoices, simplified invoices,
 confirmed-payment receipts, and credit notes. Read the returned

@@ -63,7 +63,7 @@ func RegisterBillingResources(server *mcp.Server, clients *clients.ServiceClient
 	server.AddResource(&mcp.Resource{
 		URI:         "billing://payments",
 		Name:        "Invoice Payments",
-		Description: "Recent invoice payment attempts and their confirmation state, with the amount charged and the EUR amount applied at the ECB rate. Retry a failed payment with pay_invoice; pending calls are resumed idempotently.",
+		Description: "Recent invoice payment attempts and their confirmation state, with the amount charged and the EUR amount applied at the ECB rate. A failed or unconfirmed payment may still have gone through: have it checked with the payment provider or support before paying that invoice again.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		return handleBillingPayments(ctx, clients, logger)

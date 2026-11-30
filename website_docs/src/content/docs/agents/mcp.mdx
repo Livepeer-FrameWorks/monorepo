@@ -450,8 +450,10 @@ plus `tx_hash`, `confirmations`, the same `conversion`, and on completion
 
 The tool charges only the invoice's current outstanding balance. Repeating the
 same call resumes its pending checkout or crypto quote. A different method is
-rejected until the pending payment expires or fails. Read `billing://payments`
-to inspect recent attempts and confirmation state. Invoice amounts are EUR; a
+rejected while that payment is pending. Read `billing://payments` to inspect
+recent attempts and confirmation state. If the tool can't confirm a payment, don't
+pay or call it again until the payment has been checked with the payment provider
+or support: one shown as failed may still have gone through. Invoice amounts are EUR; a
 finalized invoice adds `presentment_amount_cents`, `presentment_currency`,
 `presentment_units_per_eur`, and `presentment_reference_date`, the total charged
 at the ECB rate of its finalization date. Payments and the `pay_invoice` result
