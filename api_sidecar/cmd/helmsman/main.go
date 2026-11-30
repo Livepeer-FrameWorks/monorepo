@@ -359,11 +359,12 @@ func listenHost(bindAddr string) string {
 }
 
 func registerMistAdminRoutes(r *gin.Engine, mistServerURL string, logger logging.Logger) {
-	mistAdminProxy := handlers.MistAdminProxy(mistServerURL, logger)
+	mistAdminProxy := handlers.MistAdminProxy(mistServerURL, appconfig.MistClient, logger)
 	requireMistAdmin := handlers.RequireMistAdmin(logger)
 	mistAdminSession := handlers.MistAdminSessionHandler(logger)
 
 	r.POST("/_mist-session", mistAdminSession)
-	r.Any("/_mist", requireMistAdmin, mistAdminProxy)
-	r.Any("/_mist/*proxy", requireMistAdmin, mistAdminProxy)
+	requireMistAdminOrigin := handlers.RequireMistAdminOrigin()
+	r.Any("/_mist", requireMistAdmin, requireMistAdminOrigin, mistAdminProxy)
+	r.Any("/_mist/*proxy", requireMistAdmin, requireMistAdminOrigin, mistAdminProxy)
 }

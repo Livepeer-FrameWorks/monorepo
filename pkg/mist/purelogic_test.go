@@ -262,15 +262,14 @@ func TestLivepeerProfilesFromProcessesJSON(t *testing.T) {
 	})
 }
 
-// --- calculatePasswordHash ---
+// --- ControllerPasswordHash ---
 
 // MistServer's controller auth is MD5(hex(MD5(password)) + challenge). The
 // two-step ordering is a wire contract: reordering it (e.g. hashing
 // password+challenge directly) still compiles and runs but silently breaks
 // login. These golden vectors were computed once externally and are frozen
 // here precisely so a refactor that changes the algorithm fails loudly.
-func TestCalculatePasswordHash_GoldenVectors(t *testing.T) {
-	c := &Client{}
+func TestControllerPasswordHash_GoldenVectors(t *testing.T) {
 	tests := []struct {
 		password, challenge, want string
 	}{
@@ -278,8 +277,8 @@ func TestCalculatePasswordHash_GoldenVectors(t *testing.T) {
 		{"", "", "74be16979710d4c4e7c6647856088456"},
 	}
 	for _, tc := range tests {
-		if got := c.calculatePasswordHash(tc.password, tc.challenge); got != tc.want {
-			t.Errorf("calculatePasswordHash(%q,%q)=%q, want %q", tc.password, tc.challenge, got, tc.want)
+		if got := ControllerPasswordHash(tc.password, tc.challenge); got != tc.want {
+			t.Errorf("ControllerPasswordHash(%q,%q)=%q, want %q", tc.password, tc.challenge, got, tc.want)
 		}
 	}
 }

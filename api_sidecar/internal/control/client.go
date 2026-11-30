@@ -2077,6 +2077,9 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 		ControlProtocolVersion:   controlProtocolVersion,
 		AppliedConfigSeedVersion: sidecarcfg.CurrentSeedVersion(),
 		ActiveProcessingJobIds:   activeProcessingJobIDsForRegister(),
+		// This program sends its login with every Mist API request, see
+		// pkg/mist and handlers.MistAdminProxy.
+		MistRequestLogin: true,
 	}
 	registration.LiveIngestGenerations, registration.LiveIngestGenerationsReported = liveIngestGenerationsForRegister()
 	registration.LiveSourceBuffers, registration.LiveSourceBuffersReported, registration.LiveSourceBuffersSampledUnixMillis = liveSourceBuffersForRegister(logger, cfg)

@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -12,10 +13,36 @@ import (
 )
 
 var (
-	mistAPIReadyTimeout = 60 * time.Second
-	mistAPIAttemptLimit = 5 * time.Second
-	mistAPIReadyPoll    = time.Second
+	mistAPIReadyTimeout   = 60 * time.Second
+	mistAPIAttemptLimit   = 5 * time.Second
+	mistAPIReadyPoll      = time.Second
+	mistLoginCheckTimeout = 15 * time.Second
 )
+
+// checkMistLogin proves that the running Mist accepts Helmsman's login. With a
+// login that does not work, the new Mist never passes waitMistAPIReady, and
+// completeMistReload restarts it, which ends its sessions. A refused login
+// fails at once; a Mist that does not answer gets mistLoginCheckTimeout.
+func checkMistLogin(ctx context.Context) error {
+	client := mist.NewClient(logging.NewLoggerWithService("helmsman-updater"), appconfig.MistClient())
+	deadline := time.Now().Add(mistLoginCheckTimeout)
+	for {
+		attemptCtx, cancel := context.WithTimeout(ctx, mistAPIAttemptLimit)
+		err := client.CheckLogin(attemptCtx)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, mist.ErrMistLogin) || time.Now().After(deadline) {
+			return fmt.Errorf("MistServer not updated, its login check failed: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(mistAPIReadyPoll):
+		}
+	}
+}
 
 // waitMistAPIReady proves the controller serves its API. A controller can
 // hold the listen socket while never accepting, so a TCP connect is not

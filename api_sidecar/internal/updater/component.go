@@ -67,6 +67,13 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	if strings.TrimSpace(component.GetChecksum()) == "" {
 		return Result{Detail: "checksum required"}
 	}
+	// Before the download, so an update that Foghorn retries stays cheap while
+	// the login does not work.
+	if name == "mist" {
+		if err := checkMistLogin(ctx); err != nil {
+			return Result{Detail: err.Error()}
+		}
+	}
 
 	artifact, cleanup, err := downloadArtifact(ctx, component)
 	if err != nil {
@@ -91,6 +98,9 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	}
 	if err != nil {
 		return Result{Detail: err.Error()}
+	}
+	if restartSelf {
+		keepRunningHelmsmanVersion()
 	}
 	if err := WriteComponentVersion(name, version); err != nil {
 		return Result{Detail: err.Error()}
@@ -293,7 +303,7 @@ func validateChecksumDigest(expected string, hexLen int) error {
 }
 
 func applyHelmsman(artifact string, component *ipcpb.DesiredComponent) (bool, error) {
-	exe, err := os.Executable()
+	exe, err := helmsmanExecutable()
 	if err != nil {
 		return false, err
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/gin-gonic/gin"
 )
 
@@ -69,7 +70,7 @@ func proxyRouter(t *testing.T, upstream string) *gin.Engine {
 	if err != nil {
 		t.Fatalf("parse upstream: %v", err)
 	}
-	proxy := newMistAdminReverseProxy(target)
+	proxy := newMistAdminReverseProxy(target, func() mist.ClientConfig { return mist.ClientConfig{} }, logging.NewLogger())
 	r := gin.New()
 	r.Any("/_mist", func(c *gin.Context) { proxy.ServeHTTP(c.Writer, c.Request) })
 	r.Any("/_mist/*proxy", func(c *gin.Context) { proxy.ServeHTTP(c.Writer, c.Request) })
@@ -155,8 +156,10 @@ func TestMistAdminProxy_ScrubsCredentialAndForwardedHeaders(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
+	if got := captured.header.Values("Authorization"); len(got) != 1 || !strings.HasPrefix(got[0], "json {") {
+		t.Errorf("Authorization = %q, want only Mist's login", got)
+	}
 	mustAbsent := []string{
-		"Authorization",
 		"Cookie",
 		"Forwarded",
 		"X-Forwarded-For",
@@ -175,11 +178,9 @@ func TestMistAdminProxy_ScrubsCredentialAndForwardedHeaders(t *testing.T) {
 }
 
 func TestMistAdminProxy_DoesNotInjectXForwardedForOnRewrite(t *testing.T) {
-	// Even when the client sends no X-Forwarded-For, Go's older Director-
-	// based ReverseProxy would synthesize one from RemoteAddr. The Rewrite
-	// API does not. This test guards against any regression that switches
-	// back to Director or otherwise reintroduces XFF — Mist's loopback
-	// auto-auth refuses the bypass if XFF is present.
+	// A ReverseProxy with a Director adds X-Forwarded-For from RemoteAddr even
+	// when the client sends none; one with Rewrite does not. The operator's
+	// address must not reach Mist.
 	mist, captured, mu := newFakeMist(t)
 	router := proxyRouter(t, mist.URL)
 	front := httptest.NewServer(router)
@@ -191,7 +192,7 @@ func TestMistAdminProxy_DoesNotInjectXForwardedForOnRewrite(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if got := captured.header.Get("X-Forwarded-For"); got != "" {
-		t.Errorf("X-Forwarded-For must never be set on upstream (breaks Mist loopback bypass); got %q", got)
+		t.Errorf("X-Forwarded-For must never be set on upstream; got %q", got)
 	}
 	if got := captured.header.Get("Forwarded"); got != "" {
 		t.Errorf("Forwarded must never be set on upstream; got %q", got)
@@ -249,7 +250,7 @@ func TestMistAdminProxy_PreservesWebSocketUpgrade(t *testing.T) {
 func TestMistAdminProxy_NonLoopbackUpstreamReturns501(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	testLogger := logging.NewLogger()
-	handler := MistAdminProxy("http://mistserver:4242", testLogger)
+	handler := MistAdminProxy("http://mistserver:4242", func() mist.ClientConfig { return mist.ClientConfig{} }, testLogger)
 
 	r := gin.New()
 	r.Any("/_mist/*proxy", handler)
@@ -267,7 +268,7 @@ func TestMistAdminProxy_NonLoopbackUpstreamReturns501(t *testing.T) {
 func TestMistAdminProxy_InvalidUpstreamReturns500(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	testLogger := logging.NewLogger()
-	handler := MistAdminProxy("not-a-valid-url", testLogger)
+	handler := MistAdminProxy("not-a-valid-url", func() mist.ClientConfig { return mist.ClientConfig{} }, testLogger)
 
 	r := gin.New()
 	r.Any("/_mist/*proxy", handler)

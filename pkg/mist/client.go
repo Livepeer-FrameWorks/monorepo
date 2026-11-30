@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -31,6 +32,10 @@ const (
 // answered and rejected, so the command was not accepted.
 var ErrMistAmbiguous = errors.New("mist API result ambiguous: request may have been accepted")
 
+// ErrMistLogin marks a CheckLogin error where Mist answered and its answer does
+// not show that the login works. Trying again does not change that.
+var ErrMistLogin = errors.New("MistServer does not accept the configured login")
+
 // Client handles interactions with MistServer API
 type Client struct {
 	BaseURL    string
@@ -39,10 +44,20 @@ type Client struct {
 	httpClient *http.Client
 	Logger     logging.Logger
 
-	// Authentication state for TCP API
+	// authMu guards the login state below, so callers can share a client.
+	authMu sync.Mutex
+	// authenticated is whether Mist answered the client's first request for a
+	// challenge, and the credentials have not been refused since.
 	authenticated bool
-	authCookie    *http.Cookie
+	// challenge is the last one Mist sent. It stays empty while Mist authorizes
+	// the client without a login.
+	challenge string
 }
+
+// maxCommandSends bounds how often a command is sent while Mist answers it with
+// a new challenge. The challenge depends on Mist's date and on the address a
+// connection comes from, so it can change between requests.
+const maxCommandSends = 3
 
 // PushInfo represents a push entry from push_list
 type PushInfo struct {
@@ -85,6 +100,11 @@ type ClientConfig struct {
 	Password string
 }
 
+// singleUseTransport opens a connection for every request. net/http sends a GET
+// again by itself when a reused connection fails before the response, but Mist
+// may have run the command by then.
+var singleUseTransport = &http.Transport{DisableKeepAlives: true}
+
 // NewClient creates a MistServer API client for cfg.
 func NewClient(logger logging.Logger, cfg ClientConfig) *Client {
 	return &Client{
@@ -92,10 +112,13 @@ func NewClient(logger logging.Logger, cfg ClientConfig) *Client {
 		Username: cfg.Username,
 		Password: cfg.Password,
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout:   30 * time.Second,
+			Transport: singleUseTransport,
+			// A followed redirect would pass the query, which holds the command
+			// and its login, to another URL in the Referer header.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		Logger:        logger,
-		authenticated: false,
+		Logger: logger,
 	}
 }
 
@@ -112,37 +135,127 @@ func (c *Client) makeAPIRequestContext(ctx context.Context, command map[string]i
 	// Authentication failure is not an ambiguous command result because the
 	// command has not been sent. Return a new error rather than wrapping so an
 	// ErrMistAmbiguous from the auth handshake does not escape to the caller.
-	if !c.authenticated {
-		if err := c.authenticateContext(ctx); err != nil {
+	challenge, authenticated := c.loginState()
+	if !authenticated {
+		var err error
+		if challenge, err = c.requestChallengeContext(ctx); err != nil {
 			return nil, errors.New("authentication failed, command not sent: " + err.Error())
 		}
+		c.setLoginState(challenge, true)
 	}
 
-	result, err := c.callAPIContext(ctx, command)
-	if err != nil {
-		return nil, err
-	}
-
-	// Check if MistServer returned an auth challenge (session expired)
-	if authInfo, ok := result["authorize"].(map[string]interface{}); ok {
-		if status, ok := authInfo["status"].(string); ok && status == "CHALL" {
-			c.Logger.Debug("MistServer session expired, re-authenticating")
-			c.authenticated = false
-			if err := c.authenticateContext(ctx); err != nil {
-				// CHALL means Mist did not execute the command. Do not propagate an
-				// ambiguity marker from the authentication request itself.
-				return nil, errors.New("re-authentication failed, command not sent: " + err.Error())
-			}
-			// Retry the original request
-			return c.callAPIContext(ctx, command)
+	// Mist authorizes a connection, and every request has its own, so every
+	// command carries its own login. Mist checks it before it runs the command.
+	for range maxCommandSends {
+		result, err := c.callAPIContext(ctx, c.withLogin(command, challenge))
+		if err != nil {
+			return nil, err
 		}
+		status, next := authorizeStatus(result)
+		switch status {
+		case "CHALL": // Mist did not run the command.
+		case "NOACC":
+			c.setLoginState("", false)
+			return nil, errors.New("command not run: no accounts exist on MistServer")
+		default:
+			return result, nil
+		}
+		if next == "" || next == challenge {
+			c.setLoginState("", false)
+			return nil, errors.New("command not run: MistServer refused the credentials")
+		}
+		challenge = next
+		c.setLoginState(challenge, true)
 	}
+	return nil, errors.New("command not run: MistServer kept changing its challenge")
+}
 
-	return result, nil
+// CheckLogin proves that Mist accepts the client's login, without running a
+// command. A Mist that trusts local clients does not check their logins, except
+// for a request with X-Real-IP, so these requests have one. Mist has to ask for
+// the login first: a Mist that does not ask cannot show that the login works.
+func (c *Client) CheckLogin(ctx context.Context) error {
+	if c.BaseURL == "" {
+		return errors.New("MISTSERVER_URL not configured")
+	}
+	challenge := ""
+	for range maxCommandSends {
+		password := ""
+		if challenge != "" {
+			password = ControllerPasswordHash(c.Password, challenge)
+		}
+		result, err := c.callAPIWithHeader(ctx, map[string]interface{}{
+			"authorize": map[string]interface{}{"username": c.Username, "password": password},
+		}, http.Header{"X-Real-Ip": {"127.0.0.1"}})
+		if err != nil {
+			return err
+		}
+		status, next := authorizeStatus(result)
+		switch {
+		case status == "OK" && challenge != "":
+			return nil
+		case status == "OK":
+			return fmt.Errorf("%w: it did not ask for one", ErrMistLogin)
+		case status == "NOACC":
+			return fmt.Errorf("%w: it has no accounts", ErrMistLogin)
+		case status != "CHALL":
+			return errors.New("MistServer did not answer the login")
+		case next == "":
+			return fmt.Errorf("%w: it sent no challenge", ErrMistLogin)
+		case next == challenge:
+			return fmt.Errorf("%w: wrong username or password", ErrMistLogin)
+		}
+		challenge = next
+	}
+	return errors.New("MistServer kept changing its challenge")
+}
+
+func (c *Client) loginState() (challenge string, authenticated bool) {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return c.challenge, c.authenticated
+}
+
+func (c *Client) setLoginState(challenge string, authenticated bool) {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	c.challenge, c.authenticated = challenge, authenticated
+}
+
+// withLogin returns a copy of command that answers challenge, or command itself
+// when there is none to answer.
+func (c *Client) withLogin(command map[string]interface{}, challenge string) map[string]interface{} {
+	if challenge == "" {
+		return command
+	}
+	authorized := make(map[string]interface{}, len(command)+1)
+	for name, value := range command {
+		authorized[name] = value
+	}
+	authorized["authorize"] = map[string]interface{}{
+		"username": c.Username,
+		"password": ControllerPasswordHash(c.Password, challenge),
+	}
+	return authorized
+}
+
+// authorizeStatus returns the login status and the challenge in a response.
+func authorizeStatus(response map[string]interface{}) (status, challenge string) {
+	login, ok := response["authorize"].(map[string]interface{})
+	if !ok {
+		return "", ""
+	}
+	status, _ = login["status"].(string)       //nolint:errcheck // a missing status is empty
+	challenge, _ = login["challenge"].(string) //nolint:errcheck // a missing challenge is empty
+	return status, challenge
 }
 
 // callAPIContext performs a single API call without triggering authentication.
 func (c *Client) callAPIContext(ctx context.Context, command map[string]interface{}) (map[string]interface{}, error) {
+	return c.callAPIWithHeader(ctx, command, nil)
+}
+
+func (c *Client) callAPIWithHeader(ctx context.Context, command map[string]interface{}, header http.Header) (map[string]interface{}, error) {
 	base := strings.TrimRight(c.BaseURL, "/")
 	commandJSON, err := json.Marshal(command)
 	if err != nil {
@@ -152,11 +265,11 @@ func (c *Client) callAPIContext(ctx context.Context, command map[string]interfac
 
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		// The error holds the whole URL, with the command and its login.
+		return nil, errors.New("failed to create request: MISTSERVER_URL is not a valid URL")
 	}
-	// Add session cookie if we have one
-	if c.authCookie != nil {
-		req.AddCookie(c.authCookie)
+	for name, values := range header {
+		req.Header[name] = values
 	}
 
 	c.Logger.WithField("operation", mistCommandName(command)).Debug("Calling MistServer API")
@@ -491,92 +604,33 @@ func BuildDVRTarget(storagePath, dvrHash string, config map[string]interface{}) 
 	return target
 }
 
-// authenticateContext handles MistServer API authentication using MD5 challenge-response.
-func (c *Client) authenticateContext(ctx context.Context) error {
-	if c.BaseURL == "" {
-		return fmt.Errorf("MISTSERVER_URL not configured")
-	}
-
-	challengeReq := map[string]interface{}{
+// requestChallengeContext asks Mist for the challenge that logins must answer.
+// It is empty when Mist authorizes this client without a login.
+func (c *Client) requestChallengeContext(ctx context.Context) (string, error) {
+	response, err := c.callAPIContext(ctx, map[string]interface{}{
 		"authorize": map[string]interface{}{
 			"username": c.Username,
 			"password": "",
 		},
-	}
-
-	// Use direct call without auth requirement
-	resp1, err := c.callAPIContext(ctx, challengeReq)
+	})
 	if err != nil {
-		return fmt.Errorf("failed to send challenge request: %w", err)
+		return "", fmt.Errorf("failed to send challenge request: %w", err)
 	}
-
-	// Check for authorize response
-	authInfo, ok := resp1["authorize"].(map[string]interface{})
-	if !ok {
-		return fmt.Errorf("invalid authorize response: %v", resp1)
-	}
-
-	status, ok := authInfo["status"].(string)
-	if !ok {
-		return fmt.Errorf("no status in authorize response")
-	}
-
-	// If already authenticated (OK status), we're done
-	if status == "OK" {
-		c.Logger.Debug("Already authenticated with MistServer")
-		c.authenticated = true
-		return nil
-	}
-
-	// If NOACC, no accounts exist
-	if status == "NOACC" {
-		return fmt.Errorf("no accounts exist on MistServer")
-	}
-
-	// If CHALL, proceed with authentication
-	if status != "CHALL" {
-		return fmt.Errorf("unexpected auth status: %s", status)
-	}
-
-	challenge, ok := authInfo["challenge"].(string)
-	if !ok {
-		return fmt.Errorf("no challenge in response")
-	}
-
-	c.Logger.WithFields(logging.Fields{
-		"challenge": challenge,
-	}).Debug("Got MistServer challenge")
-
-	// MistServer uses MD5(MD5(password) + challenge) for auth
-	passwordHash := c.calculatePasswordHash(c.Password, challenge)
-
-	authReq := map[string]interface{}{
-		"authorize": map[string]interface{}{
-			"username": c.Username,
-			"password": passwordHash,
-		},
-	}
-
-	resp2, err := c.callAPIContext(ctx, authReq)
-	if err != nil {
-		return fmt.Errorf("failed to send auth request: %w", err)
-	}
-
-	// Check final auth status
-	if finalAuth, ok := resp2["authorize"].(map[string]interface{}); ok {
-		if finalStatus, ok := finalAuth["status"].(string); ok && finalStatus == "OK" {
-			c.Logger.Debug("Successfully authenticated with MistServer")
-			c.authenticated = true
-			return nil
+	switch status, challenge := authorizeStatus(response); status {
+	case "OK":
+		return "", nil
+	case "CHALL":
+		if challenge == "" {
+			return "", errors.New("no challenge in response")
 		}
+		return challenge, nil
+	case "NOACC":
+		return "", errors.New("no accounts exist on MistServer")
+	case "":
+		return "", errors.New("no status in authorize response")
+	default:
+		return "", fmt.Errorf("unexpected auth status: %s", status)
 	}
-
-	return fmt.Errorf("authentication failed")
-}
-
-// calculatePasswordHash calculates MD5(MD5(password) + challenge)
-func (c *Client) calculatePasswordHash(password, challenge string) string {
-	return ControllerPasswordHash(password, challenge)
 }
 
 // ControllerPasswordHash returns MistController's challenge response:

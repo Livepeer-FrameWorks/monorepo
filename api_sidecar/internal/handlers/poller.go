@@ -434,7 +434,7 @@ var (
 )
 
 func currentComponentVersions() []*ipcpb.EdgeComponentVersion {
-	recorded := updater.ReadComponentVersions()
+	recorded := updater.RunningComponentVersions()
 	rt := appconfig.Runtime()
 	versions := []*ipcpb.EdgeComponentVersion{{
 		Component: "helmsman",

@@ -74,18 +74,19 @@ func Run() error {
 		return fmt.Errorf("image-seeded versions: %w", err)
 	}
 
+	install, err := componentsToInstall(componentMissing, installed, seeded, baked)
+	if err != nil {
+		return err
+	}
 	for _, comp := range components {
+		if !install[comp.name] {
+			continue
+		}
 		key, err := updater.ComponentVersionKey(comp.name)
 		if err != nil {
 			return err
 		}
 		bakedVersion := strings.TrimSpace(baked[key])
-		if bakedVersion == "" {
-			return fmt.Errorf("dist versions.env is missing %s", key)
-		}
-		if !shouldInstall(comp, installed[key], seeded[key], bakedVersion) {
-			continue
-		}
 		if err := installComponent(comp, fw); err != nil {
 			return fmt.Errorf("install %s: %w", comp.name, err)
 		}
@@ -111,19 +112,53 @@ func Run() error {
 	return nil
 }
 
-// shouldInstall implements the image-seeded marker rule: the seed only ever
+// componentMissing reports whether a component's program is not installed.
+func componentMissing(comp component) bool {
+	_, err := os.Stat(filepath.Join(optRoot, comp.installDir, comp.probe))
+	return err != nil
+}
+
+// componentsToInstall implements the image-seeded marker rule: the seed only
 // replaces a version that a previous image put there, so a Foghorn-pushed
 // version (newer or deliberately pinned older) is never touched and the
-// release reconciler stays the source of truth.
-func shouldInstall(comp component, installedVersion, seededVersion, bakedVersion string) bool {
-	if _, err := os.Stat(filepath.Join(optRoot, comp.installDir, comp.probe)); err != nil {
-		return true
+// release reconciler stays the source of truth. It returns component names.
+//
+// The image's Mist is only installed beside the image's Helmsman, because
+// another Helmsman may not be able to log in to it. A Mist that works is
+// otherwise left to Foghorn, which checks the running Helmsman. One that is
+// missing brings the image's Helmsman along.
+func componentsToInstall(missing func(component) bool, installed, seeded, baked map[string]string) (map[string]bool, error) {
+	install := map[string]bool{}
+	imageHelmsman, mistMissing := false, false
+	for _, comp := range components {
+		key, err := updater.ComponentVersionKey(comp.name)
+		if err != nil {
+			return nil, err
+		}
+		bakedVersion := strings.TrimSpace(baked[key])
+		if bakedVersion == "" {
+			return nil, fmt.Errorf("dist versions.env is missing %s", key)
+		}
+		installedVersion := strings.TrimSpace(installed[key])
+		switch {
+		case installedVersion == "" || missing(comp):
+			install[comp.name] = true
+			mistMissing = mistMissing || comp.name == "mist"
+		case installedVersion == strings.TrimSpace(seeded[key]) && installedVersion != bakedVersion:
+			install[comp.name] = true
+		}
+		if comp.name == "helmsman" {
+			imageHelmsman = install[comp.name] || installedVersion == bakedVersion
+		}
 	}
-	installedVersion = strings.TrimSpace(installedVersion)
-	if installedVersion == "" {
-		return true
+	if install["mist"] && !imageHelmsman {
+		if mistMissing {
+			install["helmsman"] = true
+		} else {
+			delete(install, "mist")
+		}
 	}
-	return installedVersion == strings.TrimSpace(seededVersion) && installedVersion != bakedVersion
+	return install, nil
 }
 
 func installComponent(comp component, fw ids) error {
