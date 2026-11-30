@@ -3,9 +3,12 @@ package ansiblerun
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	goansible_result "github.com/apenella/go-ansible/v2/pkg/execute/result"
 )
@@ -30,34 +33,143 @@ type LineOutputer struct {
 // line at a time and flushes each line to the caller's writer as soon as it
 // arrives, preserving the real-time feel of ansible-playbook output.
 func (o *LineOutputer) Print(ctx context.Context, reader io.Reader, _ io.Writer, _ ...goansible_result.OptionsFunc) error {
-	dst := o.W
-	if dst == nil {
-		return nil
-	}
+	return streamLines(ctx, reader, o.W, o.Prefix, nil)
+}
 
-	scanner := bufio.NewScanner(reader)
-	// Ansible lines can exceed the default 64 KiB limit on change-diff
-	// output; raise the ceiling rather than silently truncate.
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		if o.Prefix != "" {
-			if _, err := io.WriteString(dst, o.Prefix); err != nil {
+// passthroughOutputer writes each line unchanged to the writer Execute chose
+// for the stream.
+type passthroughOutputer struct{}
+
+func (passthroughOutputer) Print(ctx context.Context, reader io.Reader, writer io.Writer, _ ...goansible_result.OptionsFunc) error {
+	return streamLines(ctx, reader, writer, "", nil)
+}
+
+// outputChunkBytes bounds the memory one line takes: a longer line is copied
+// in pieces of this size.
+const outputChunkBytes = 64 * 1024
+
+// streamLines copies reader to dst line by line, each line after prefix and
+// ended by a newline, and passes each line to onLine first. A line longer than
+// outputChunkBytes is copied whole, in pieces, but onLine gets only its first
+// piece. A nil dst discards the output; it still reads to the end.
+func streamLines(ctx context.Context, reader io.Reader, dst io.Writer, prefix string, onLine func(line string)) error {
+	if dst == nil {
+		dst = io.Discard
+	}
+	lines := bufio.NewReaderSize(reader, outputChunkBytes)
+	var out []byte
+	inLine := false
+	for {
+		chunk, more, err := lines.ReadLine()
+		if errors.Is(err, io.EOF) {
+			if inLine {
+				_, err = io.WriteString(dst, "\n")
 				return err
 			}
+			return nil
 		}
-		if _, err := dst.Write(scanner.Bytes()); err != nil {
+		if err != nil {
 			return err
 		}
-		if _, err := io.WriteString(dst, "\n"); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		out = out[:0]
+		if !inLine {
+			if onLine != nil {
+				onLine(string(chunk))
+			}
+			out = append(out, prefix...)
+		}
+		out = append(out, chunk...)
+		if !more {
+			out = append(out, '\n')
+		}
+		if _, err := dst.Write(out); err != nil {
+			return err
+		}
+		inLine = more
+	}
+}
+
+// cancelledOutputGrace is how long a cancelled playbook's remaining output is
+// read. Its children can hold its output open long after it was killed.
+const cancelledOutputGrace = 2 * time.Second
+
+// drainingOutputer runs another outputer and then reads whatever that one left
+// unread. A playbook whose output nobody reads blocks once the pipe is full,
+// and go-ansible waits for both output streams before it waits for the
+// process, so an outputer that stops early would hang the run. observer sees
+// all output, drained output included; its errors do not stop the reading.
+//
+// Print always returns nil, so that go-ansible reaps the process and reports
+// its exit status. err returns what the outputer failed with.
+type drainingOutputer struct {
+	delegate goansible_result.ResultsOutputer
+	observer io.Writer
+
+	mu     sync.Mutex
+	failed []error
+}
+
+func (o *drainingOutputer) Print(ctx context.Context, reader io.Reader, writer io.Writer, options ...goansible_result.OptionsFunc) error {
+	if pipe, ok := reader.(interface{ SetReadDeadline(time.Time) error }); ok {
+		stop := context.AfterFunc(ctx, func() {
+			_ = pipe.SetReadDeadline(time.Now().Add(cancelledOutputGrace)) //nolint:errcheck // without deadlines the reading ends when the pipe closes
+		})
+		defer stop()
+	}
+	observed := &observedReader{reader: reader, observer: o.observer}
+	err := o.delegate.Print(ctx, observed, writer, options...)
+	if drainErr := observed.drain(ctx); err == nil {
+		err = drainErr
+	}
+	if err != nil {
+		o.mu.Lock()
+		o.failed = append(o.failed, err)
+		o.mu.Unlock()
+	}
+	return nil
+}
+
+func (o *drainingOutputer) err() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return errors.Join(o.failed...)
+}
+
+// observedReader passes everything read from reader to observer as well.
+type observedReader struct {
+	reader   io.Reader
+	observer io.Writer
+}
+
+func (r *observedReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if n > 0 {
+		_, _ = r.observer.Write(p[:n]) //nolint:errcheck // a failed observer must not stop the reading
+	}
+	return n, err
+}
+
+// drain reads to the end of the output. It stops when ctx is cancelled, which
+// kills the process; when the output cannot be read it closes it, so a process
+// still writing fails instead of blocking.
+func (r *observedReader) drain(ctx context.Context) error {
+	buf := make([]byte, 32*1024)
+	for ctx.Err() == nil {
+		_, err := r.Read(buf)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			if closer, ok := r.reader.(io.Closer); ok && ctx.Err() == nil {
+				_ = closer.Close()
+			}
 			return err
 		}
 	}
-	return scanner.Err()
+	return nil
 }
 
 // RecapHost is the parsed PLAY RECAP summary for one Ansible host.
@@ -75,16 +187,10 @@ type RecapOutputer struct {
 }
 
 func (o *RecapOutputer) Print(ctx context.Context, reader io.Reader, _ io.Writer, _ ...goansible_result.OptionsFunc) error {
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	currentTask := ""
-	for scanner.Scan() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		line := scanner.Text()
+	// Banners, changed results and recap lines are recognized by how they
+	// start and are far shorter than the piece of a long line passed here.
+	return streamLines(ctx, reader, o.W, o.Prefix, func(line string) {
 		if task, ok := parseTaskLine(line); ok {
 			currentTask = task
 		}
@@ -102,21 +208,7 @@ func (o *RecapOutputer) Print(ctx context.Context, reader io.Reader, _ io.Writer
 			}
 			o.Hosts[host] = recap
 		}
-		if o.W != nil {
-			if o.Prefix != "" {
-				if _, err := io.WriteString(o.W, o.Prefix); err != nil {
-					return err
-				}
-			}
-			if _, err := io.WriteString(o.W, line); err != nil {
-				return err
-			}
-			if _, err := io.WriteString(o.W, "\n"); err != nil {
-				return err
-			}
-		}
-	}
-	return scanner.Err()
+	})
 }
 
 func (o *RecapOutputer) Tasks() []string {

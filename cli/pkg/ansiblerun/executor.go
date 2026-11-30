@@ -120,15 +120,6 @@ func outputWriterFrom(ctx context.Context) io.Writer {
 	return nil
 }
 
-type tailCapturingOutputer struct {
-	delegate goansible_result.ResultsOutputer
-	tail     io.Writer
-}
-
-func (o *tailCapturingOutputer) Print(ctx context.Context, reader io.Reader, writer io.Writer, options ...goansible_result.OptionsFunc) error {
-	return o.delegate.Print(ctx, io.TeeReader(reader, o.tail), writer, options...)
-}
-
 func newTailWriter(limit int) *tailWriter {
 	return &tailWriter{limit: limit}
 }
@@ -223,33 +214,40 @@ func (e *Executor) Execute(ctx context.Context, opts ExecuteOptions) error {
 	if progress := watchdog.WriterFrom(ctx); progress != nil {
 		observed = io.MultiWriter(failureTail, progress)
 	}
-	if opts.Outputer != nil {
-		execOpts = append(execOpts, goansible_execute.WithOutput(&tailCapturingOutputer{
-			delegate: opts.Outputer,
-			tail:     observed,
-		}))
-	} else {
+	output := &drainingOutputer{delegate: opts.Outputer, observer: observed}
+	if opts.Outputer == nil {
+		output.delegate = passthroughOutputer{}
 		stdout, stderr := io.Writer(os.Stdout), io.Writer(os.Stderr)
 		if w := outputWriterFrom(ctx); w != nil {
 			stdout, stderr = w, w
 		}
 		execOpts = append(execOpts,
-			goansible_execute.WithWrite(io.MultiWriter(stdout, observed)),
-			goansible_execute.WithWriteError(io.MultiWriter(stderr, observed)),
+			goansible_execute.WithWrite(stdout),
+			goansible_execute.WithWriteError(stderr),
 		)
 	}
+	execOpts = append(execOpts, goansible_execute.WithOutput(output))
 	runner := goansible_execute.NewDefaultExecute(execOpts...)
 
-	if err := runner.Execute(ctx); err != nil {
+	err = runner.Execute(ctx)
+	outputErr := output.err()
+	if outputErr != nil {
+		outputErr = fmt.Errorf("process ansible-playbook output: %w", outputErr)
+	}
+	if err != nil || outputErr != nil {
 		// go-ansible's error for a failed command carries free-form text about
 		// the run and does not unwrap, so a failed or cancelled play reports
-		// its typed cause instead. The remaining failures (the command did not
-		// start, its output could not be read) have no other cause to report.
+		// its typed cause instead. A command that did not start has no other
+		// cause to report.
 		switch {
+		case exitCause.err != nil && outputErr != nil:
+			err = fmt.Errorf("%w; %w", exitCause.err, outputErr)
 		case exitCause.err != nil:
 			err = exitCause.err
 		case ctx.Err() != nil:
 			err = fmt.Errorf("ansible-playbook cancelled: %w", ctx.Err())
+		case err == nil:
+			err = outputErr
 		}
 		err = fmt.Errorf("playbook %s: %w", opts.Playbook, err)
 		if strings.TrimSpace(failureTail.String()) == "" {
