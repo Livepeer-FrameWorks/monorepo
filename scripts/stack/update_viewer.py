@@ -25,6 +25,9 @@ MIN_SEGMENTS_AFTER = 3
 # last 10 s, and it closes up to 15 s after its last report.
 DURATION_SHORT = 0.10
 DURATION_LONG_SECONDS = 30
+# A session's end is when it closed. Its duration leaves out the idle time
+# before that, so its end minus its duration is later than its start.
+CLOSE_IDLE_SECONDS = 30
 # Mist counts headers as well as bodies, and samples a connection's counters.
 BYTES_SHORT = 0.05
 BYTES_LONG = 0.10
@@ -111,7 +114,8 @@ def accounting(samples, rows, node, update_from, update_to):
     if not received:
         return ["the viewer received nothing"]
     spanning = [r for r in rows
-                if int(r["ended"]) >= update_to and int(r["ended"]) - int(r["duration_seconds"]) <= update_from]
+                if int(r["ended"]) >= update_to
+                and int(r["ended"]) - int(r["duration_seconds"]) - CLOSE_IDLE_SECONDS <= update_from]
     if not spanning:
         return [f"no session spans the update ({len(rows)} closed sessions on the stream)"]
     if len(spanning) > 1:

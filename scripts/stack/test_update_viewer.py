@@ -205,6 +205,22 @@ class Accounting(unittest.TestCase):
         short = dict(self.row, session_id="probe", duration_seconds=11, downloaded_bytes=900, ended=1100)
         self.assertEqual(self.verdict([self.row, short]), "")
 
+    def test_idle_time_before_the_close_is_not_watch_time(self):
+        # Times from a v0.3.40 to v0.3.44 update. The session closed 19 s after
+        # its last segment, so its end minus its duration falls after the start
+        # of an update that began 5 s into the playback.
+        viewer = samples(*((1000 + n, n) for n in range(176)), size=96_500)
+        session = {"session_id": "s1", "node_id": "edge-a", "duration_seconds": 177,
+                   "downloaded_bytes": 17_117_935, "ended": 1194}
+        probes = [dict(session, session_id="p1", duration_seconds=6, downloaded_bytes=177_580, ended=1017),
+                  dict(session, session_id="p2", duration_seconds=1, downloaded_bytes=196_545, ended=1172)]
+        self.assertEqual(uv.accounting(viewer, [session, *probes], "edge-a", 1005, 1145), [])
+
+    def test_session_that_restarts_early_in_the_update_fails(self):
+        # The close allowance can still admit it; its missing time cannot pass.
+        restarted = dict(self.row, duration_seconds=150, downloaded_bytes=750_000)
+        self.assertIn("seconds", self.verdict([restarted]))
+
     def test_session_not_closed(self):
         self.assertIn("no session", self.verdict([]))
 
