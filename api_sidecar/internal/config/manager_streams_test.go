@@ -14,6 +14,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -607,6 +608,18 @@ func TestPullTemplateRequiresPublicSourceNames(t *testing.T) {
 		if name != "pull" && present {
 			t.Errorf("%s has public_source_names = %v, want none", name, value)
 		}
+		// Foghorn's relays from another edge carry such a token. Without this
+		// setting Mist would refuse a relay to an edge's private address too.
+		prefix, hasPrefix := entry["relay_token_prefix"]
+		if name == "pull" && prefix != pullsource.RelayTokenPrefix {
+			t.Errorf("pull relay_token_prefix = %v, want %q", prefix, pullsource.RelayTokenPrefix)
+		}
+		if name != "pull" && hasPrefix {
+			t.Errorf("%s has relay_token_prefix = %v, want none", name, prefix)
+		}
+	}
+	if pullsource.RelayTokenPrefix == "" {
+		t.Error("the relay token prefix is empty")
 	}
 
 	// What Mist returns after it saved the templates, also after a restart.
@@ -629,6 +642,12 @@ func TestPullTemplateRequiresPublicSourceNames(t *testing.T) {
 		"kept":    {change: func(map[string]any) {}, want: []string{}},
 		"missing": {change: func(pull map[string]any) { delete(pull, "public_source_names") }, want: []string{"pull"}},
 		"false":   {change: func(pull map[string]any) { pull["public_source_names"] = false }, want: []string{"pull"}},
+		"missing prefix": {
+			change: func(pull map[string]any) { delete(pull, "relay_token_prefix") }, want: []string{"pull"},
+		},
+		"other prefix": {
+			change: func(pull map[string]any) { pull["relay_token_prefix"] = "other." }, want: []string{"pull"},
+		},
 	} {
 		if got := missingManagedStreams(saved(tc.change), expected); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: streams to repair = %v, want %v", name, got, tc.want)

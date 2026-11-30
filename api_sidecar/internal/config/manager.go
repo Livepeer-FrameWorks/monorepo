@@ -29,6 +29,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -2074,9 +2075,15 @@ func streamConfigsFromSeed(seed *ipcpb.ConfigSeed, base, nodeID string) map[stri
 		// Customers choose the URLs of pull sources. Foghorn approves the
 		// private addresses a URL names literally, but what a hostname leads to
 		// is only known when Mist connects, so Mist has to refuse private ones.
-		// Mist reads this for every pull+ stream.
+		// Mist reads this for every pull+ stream, and applies it to HTTP, HLS,
+		// RTSP, SRT, RIST and DTSC sources that connect out. It does not cover
+		// sources that open a port.
 		if def.GetName() == "pull" {
 			entry["public_source_names"] = true
+			// Edges relay pull streams to each other, also over a private
+			// network. Foghorn gives those relays a token with this prefix,
+			// which pullsource refuses in the URLs of customers.
+			entry["relay_token_prefix"] = pullsource.RelayTokenPrefix
 		}
 		if def.GetName() == "live" {
 			entry["DVR"] = 120000
