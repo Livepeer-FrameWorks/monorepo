@@ -478,7 +478,7 @@ class Provider:
                 candidates = [x for x in self.objects.values() if x["object"] == kind]
                 for candidate in candidates:
                     self.refresh_draft_buyer(candidate)
-                for key in ("customer", "subscription", "status", "invoice"):
+                for key in ("customer", "subscription", "status", "invoice", "charge"):
                     if key in query:
                         candidates = [x for x in candidates if x.get(key) == query[key][-1]]
                 return 200, self.listing(candidates)
@@ -558,7 +558,18 @@ class Provider:
                 return 200, self.objects[ident]
             if ident:
                 return 404, {"error": {"message": "unknown simulated object", "type": "invalid_request_error"}}
-            prefix = {"customers": "cus", "products": "prod", "prices": "price", "tax_rates": "txr", "checkout": "cs", "payment_intents": "pi", "setup_intents": "seti", "subscriptions": "sub"}.get(collection, "obj")
+            prefix = {"customers": "cus", "products": "prod", "prices": "price", "tax_rates": "txr", "checkout": "cs", "payment_intents": "pi", "setup_intents": "seti", "subscriptions": "sub", "refunds": "re"}.get(collection, "obj")
+            if collection == "refunds":
+                payment = self.objects.get(values.get("payment_intent"), {})
+                charge = payment.get("latest_charge")
+                if payment.get("object") != "payment_intent" or payment.get("status") != "succeeded" or not charge:
+                    return self.invalid("refund requires a paid PaymentIntent")
+                refunded = charge.get("amount_refunded", 0)
+                amount = int(values.get("amount", charge["amount"] - refunded))
+                if amount <= 0 or amount > charge["amount"] - refunded:
+                    return self.invalid("refund amount exceeds the unrefunded charge")
+                charge.update({"amount_refunded": refunded + amount, "refunded": refunded + amount == charge["amount"]})
+                values.update({"amount": amount, "currency": charge["currency"], "charge": charge["id"], "status": "succeeded"})
             if collection == "customers":
                 values.setdefault("tax_ids", self.listing([]))
                 values.setdefault("invoice_settings", {})

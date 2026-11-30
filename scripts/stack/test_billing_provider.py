@@ -327,6 +327,37 @@ class BillingProviderTest(unittest.TestCase):
         status, _ = self.provider.dispatch("POST", "/v1/prices", {}, b"unit_amount=1", "fixture-test", {"Idempotency-Key": "retry-after-validation"})
         self.assertEqual(status, 200)
 
+    def test_refund_returns_one_charge_once_and_lists_by_charge(self):
+        def pay():
+            return self.call("POST", "/v1/payment_intents", b"amount=9875&currency=usd&metadata[invoice_id]=invoice-refund")
+
+        def refunds(charge):
+            status, value = self.provider.dispatch("GET", "/v1/refunds", {"charge": [charge]}, b"", "fixture-test")
+            self.assertEqual(status, 200, value)
+            return [refund["id"] for refund in value["data"]]
+
+        def refund(body, key):
+            return self.provider.dispatch("POST", "/v1/refunds", {}, body.encode(), "fixture-test", {"Idempotency-Key": key})
+
+        intent, other = pay(), pay()
+        body = f"payment_intent={intent['id']}&amount=9875&metadata[frameworks_operator_refund]=request-1"
+        status, first = refund(body, "refund-1")
+        self.assertEqual(status, 200, first)
+        self.assertEqual((first["object"], first["status"], first["amount"], first["currency"]), ("refund", "succeeded", 9875, "usd"))
+        self.assertEqual((first["payment_intent"], first["charge"]), (intent["id"], intent["latest_charge"]["id"]))
+        self.assertEqual(first["metadata"], {"frameworks_operator_refund": "request-1"})
+        self.assertEqual(refund(body, "refund-1"), (200, first), "a retry must return the original refund")
+        paid = self.call("GET", "/v1/payment_intents/" + intent["id"])
+        self.assertEqual(paid["latest_charge"]["amount_refunded"], 9875)
+        self.assertTrue(paid["latest_charge"]["refunded"])
+        self.assertEqual(refunds(intent["latest_charge"]["id"]), [first["id"]])
+        self.assertEqual(refunds(other["latest_charge"]["id"]), [], "another charge must not list this refund")
+        status, _ = refund(body, "refund-2")
+        self.assertEqual(status, 400, "a second full refund must not return more than the charge")
+        status, _ = refund("payment_intent=pi_missing&amount=1", "refund-3")
+        self.assertEqual(status, 400)
+        self.assertEqual(refunds(intent["latest_charge"]["id"]), [first["id"]])
+
     def test_paid_upgrade_inline_credit_keeps_original_zero_tax(self):
         customer = self.call("POST", "/v1/customers", b"name=Stack")
         price = self.call("POST", "/v1/prices", b"unit_amount=1000&currency=eur")
