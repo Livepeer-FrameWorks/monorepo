@@ -170,7 +170,7 @@ func (p DestinationPolicy) validateIP(ip net.IP) error {
 	if ip.IsUnspecified() || ip.IsMulticast() {
 		return errors.New("unspecified or multicast destinations are not allowed")
 	}
-	if isMetadataIP(ip) {
+	if IsMetadataIP(ip) {
 		return errors.New("cloud metadata destinations are not allowed")
 	}
 	if containsIP(p.DeniedCIDRs, ip) {
@@ -181,7 +181,7 @@ func (p DestinationPolicy) validateIP(ip net.IP) error {
 	}
 	// A NAT64 or 6to4 address reaches the IPv4 address it embeds, so that
 	// address decides, unless the operator excepted the IPv6 form itself.
-	if embedded := translatedIPv4(ip); embedded != nil && !p.allowedByCIDR(ip) {
+	if embedded := TranslatedIPv4(ip); embedded != nil && !p.allowedByCIDR(ip) {
 		return p.validateIP(embedded)
 	}
 	if p.allowedByCIDR(ip) {
@@ -234,10 +234,10 @@ func mustCIDR(cidr string) *net.IPNet {
 	return network
 }
 
-// translatedIPv4 returns the IPv4 address a NAT64 well-known-prefix
+// TranslatedIPv4 returns the IPv4 address a NAT64 well-known-prefix
 // (64:ff9b::/96, RFC 6052) or 6to4 (2002::/16, RFC 3056) address reaches, or
 // nil for any other address.
-func translatedIPv4(ip net.IP) net.IP {
+func TranslatedIPv4(ip net.IP) net.IP {
 	if len(ip) != net.IPv6len || ip.To4() != nil {
 		return nil
 	}
@@ -320,7 +320,8 @@ func isMetadataHostname(host string) bool {
 	}
 }
 
-func isMetadataIP(ip net.IP) bool {
+// IsMetadataIP reports whether ip is a well-known cloud metadata endpoint.
+func IsMetadataIP(ip net.IP) bool {
 	for _, raw := range []string{
 		"169.254.169.254", // AWS, Azure, Google Cloud, and OpenStack instance metadata.
 		"169.254.170.2",   // AWS ECS task credentials.

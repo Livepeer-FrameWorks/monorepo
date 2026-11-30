@@ -3,25 +3,34 @@ package pullsource
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 )
 
 // Class is the cluster-eligibility category of a pull-source URI.
 //
 //   - ClassBlocked: always-rejected regardless of cluster policy. Includes
-//     unsupported schemes, loopback (127.0.0.0/8, ::1), link-local +
-//     cloud-metadata (169.254.0.0/16 inc. 169.254.169.254), .internal,
+//     unsupported schemes, loopback (127.0.0.0/8, ::1), link-local,
+//     cloud-metadata addresses, 0.0.0.0/8, 240.0.0.0/4, numeric hosts that
+//     are not a complete decimal IPv4 address, .internal,
 //     frameworks.network, .localhost, .local, and (for non-tsudp schemes)
 //     multicast literals.
 //   - ClassPrivate: usable only on a media cluster whose
-//     allow_private_pull_sources flag is true. RFC1918 / ULA literals, plus
-//     non-link-local multicast on tsudp.
+//     allow_private_pull_sources flag is true. Every other non-public
+//     literal (RFC1918, ULA, shared address space, documentation and
+//     benchmarking ranges), plus wider-scope multicast on tsudp.
 //   - ClassPublic: usable on any media cluster. Public IP literals or
-//     hostnames (we do not resolve hostnames here; reachability of a
-//     hostname that resolves to a private IP is the operator's
-//     responsibility per docs/architecture/pull-streams.md).
+//     hostnames. Hostnames are not resolved here; on the pull template,
+//     MistServer refuses the HTTP, RTSP and DTSC connections of a source
+//     hostname to non-public addresses (public_source_names).
+//
+// An IPv4-mapped, NAT64 or 6to4 address has the class of the IPv4 address it
+// stands for.
 type Class int
 
 const (
@@ -75,28 +84,68 @@ func Classify(raw string) (Class, error) {
 
 	// netip.ParseAddr returns an error for hostnames; that is the signal we
 	// use to distinguish "literal IP" from "DNS hostname". A hostname is
-	// always classified as Public; reachability of a hostname that resolves
-	// to a private IP from the media edge is the operator's responsibility
-	// (see docs/architecture/pull-streams.md).
+	// always classified as Public, because it is not resolved here.
 	ip, ipErr := netip.ParseAddr(host)
 	if ipErr != nil {
-		return ClassPublic, nil //nolint:nilerr // ipErr is the "this is a hostname" signal, not a failure
+		if endsInNumber(host) {
+			return ClassBlocked, fmt.Errorf("source_uri host %q is not a complete decimal IPv4 address", host)
+		}
+		return ClassPublic, nil
+	}
+	return classifyLiteral(scheme, ip)
+}
+
+// blockedRanges are never a pull source: "this network", which reaches the
+// host itself, the reserved range with broadcast, and IPv4-compatible IPv6.
+var blockedRanges = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/96"),
+}
+
+// publicIPv6 is the only IPv6 range assigned for public unicast.
+var publicIPv6 = netip.MustParsePrefix("2000::/3")
+
+// classifyLiteral classifies an IP address. MistServer may connect to an
+// approved literal even when it is not public, so a non-public literal that is
+// not blocked needs the cluster opt-in.
+func classifyLiteral(scheme string, ip netip.Addr) (Class, error) {
+	ip = ip.Unmap().WithZone("")
+	raw := net.IP(ip.AsSlice())
+	if embedded, ok := netip.AddrFromSlice(restream.TranslatedIPv4(raw)); ok {
+		return classifyLiteral(scheme, embedded)
 	}
 
-	// Always-blocked literals.
-	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() ||
+		ip.IsUnspecified() || restream.IsMetadataIP(raw) ||
+		slices.ContainsFunc(blockedRanges, func(p netip.Prefix) bool { return p.Contains(ip) }) {
 		return ClassBlocked, fmt.Errorf("source_uri host %s is in the always-blocked range", ip)
 	}
 
 	// Multicast is only meaningful on tsudp; reject on every other scheme.
-	if !strings.EqualFold(scheme, "tsudp") && ip.IsMulticast() {
-		return ClassBlocked, fmt.Errorf("multicast destinations are only supported on tsudp")
+	if ip.IsMulticast() {
+		if scheme != "tsudp" {
+			return ClassBlocked, fmt.Errorf("multicast destinations are only supported on tsudp")
+		}
+		return ClassPrivate, nil
 	}
 
-	if ip.IsPrivate() || ip.IsMulticast() {
+	if restream.PublicDestinationPolicy().ValidateIP(raw) != nil || (ip.Is6() && !publicIPv6.Contains(ip)) {
 		return ClassPrivate, nil
 	}
 	return ClassPublic, nil
+}
+
+// endsInNumber reports whether the last label of host is a decimal or
+// hexadecimal number. Resolvers read such a host as an IPv4 address
+// (2130706433, 127.1 and 0x7f000001 are all 127.0.0.1), and no top-level domain
+// is numeric.
+func endsInNumber(host string) bool {
+	label := host[strings.LastIndexByte(host, '.')+1:]
+	if hex, ok := strings.CutPrefix(label, "0x"); ok {
+		return strings.Trim(hex, "0123456789abcdef") == ""
+	}
+	return label != "" && strings.Trim(label, "0123456789") == ""
 }
 
 // Validate returns nil iff Classify yields a class other than ClassBlocked.

@@ -13,6 +13,10 @@ func TestClassify_Public(t *testing.T) {
 		"tsudp://example.com:9000",
 		"https://example.com/live/stream.webm",
 		"https://1.2.3.4/live.m3u8",
+		"https://[2606:4700::1]/live.m3u8",
+		"https://[64:ff9b::102:304]/live.m3u8", // NAT64 of 1.2.3.4
+		"https://123.example.com/live.m3u8",
+		"https://cdn1/live.m3u8",
 	}
 	for _, uri := range publicURIs {
 		t.Run(uri, func(t *testing.T) {
@@ -36,6 +40,15 @@ func TestClassify_Private(t *testing.T) {
 		"rtsp://192.168.1.1/live",      // private RTSP
 		"https://172.20.0.1/live.m3u8", // RFC1918
 		"srt://fc00::1:9000",           // ULA
+		"https://100.64.0.1/live.m3u8", // shared address space, also used by meshes
+		"https://198.18.0.1/live.m3u8", // benchmarking
+		"https://192.0.2.1/live.m3u8",  // documentation
+		"https://[::ffff:10.0.0.1]/live.m3u8",
+		"https://[64:ff9b::a00:1]/live.m3u8", // NAT64 of 10.0.0.1
+		"https://[2002:a00:1::]/live.m3u8",   // 6to4 of 10.0.0.1
+		"https://[2001:db8::1]/live.m3u8",    // documentation
+		"https://[fec0::1]/live.m3u8",        // site-local
+		"https://[4000::1]/live.m3u8",        // outside the public unicast range
 	}
 	for _, uri := range privateURIs {
 		t.Run(uri, func(t *testing.T) {
@@ -66,6 +79,23 @@ func TestClassify_Blocked(t *testing.T) {
 		{"tsudp://224.0.0.1:9000", "link-local multicast"},
 		{"https://224.0.0.1/live.m3u8", "multicast on non-tsudp"},
 		{"rist://localhost:8000", "mDNS"},
+		{"https://2130706433/live.m3u8", "loopback as one number"},
+		{"https://0x7f000001/live.m3u8", "loopback as one hexadecimal number"},
+		{"https://127.1/live.m3u8", "shortened loopback"},
+		{"https://0177.0.0.1/live.m3u8", "octal loopback"},
+		{"https://127.0.0.0x1/live.m3u8", "hexadecimal last part"},
+		{"https://0.0.0.1/live.m3u8", "this network"},
+		{"https://240.0.0.1/live.m3u8", "reserved"},
+		{"https://255.255.255.255/live.m3u8", "broadcast"},
+		{"https://100.100.100.200/live.m3u8", "cloud metadata in shared address space"},
+		{"https://[fd00:ec2::254]/live.m3u8", "cloud metadata in a unique local address"},
+		{"https://[::ffff:127.0.0.1]/live.m3u8", "IPv4-mapped loopback"},
+		{"https://[::127.0.0.1]/live.m3u8", "IPv4-compatible loopback"},
+		{"https://[64:ff9b::7f00:1]/live.m3u8", "NAT64 loopback"},
+		{"https://[64:ff9b::a9fe:a9fe]/live.m3u8", "NAT64 cloud metadata"},
+		{"https://[2002:7f00:1::]/live.m3u8", "6to4 loopback"},
+		{"https://[fe80::1%25eth0]/live.m3u8", "link-local with a zone"},
+		{"tsudp://[ff01::1]:9000", "interface-local multicast"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.uri, func(t *testing.T) {
