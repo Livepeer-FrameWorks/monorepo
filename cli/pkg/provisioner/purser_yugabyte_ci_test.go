@@ -42,9 +42,10 @@ func ciFilterMatches(patterns []string, path string) bool {
 // build with, test-only imports included.
 func repoPackagesBuiltBy(t *testing.T, buildTag string, roots []string) []string {
 	t.Helper()
-	modules := map[string]string{
-		"frameworks/api_billing":                      "api_billing",
-		"github.com/Livepeer-FrameWorks/monorepo/pkg": "pkg",
+	modules := map[string]string{"github.com/Livepeer-FrameWorks/monorepo/pkg": "pkg"}
+	for _, root := range roots {
+		module, _, _ := strings.Cut(root, "/")
+		modules["frameworks/"+module] = module
 	}
 	context := build.Default
 	context.BuildTags = append(context.BuildTags, buildTag)
@@ -84,81 +85,126 @@ func repoPackagesBuiltBy(t *testing.T, buildTag string, roots []string) []string
 	return directories
 }
 
-// Purser's Yugabyte contracts run when anything they build with changes: in the
-// shared-path jobs for yugabyte_core, otherwise in the service job.
-func TestPurserYugabyteCIRunsForEverythingItsContractsBuildWith(t *testing.T) {
-	workflow := readCIWorkflow(t)
-	core := ciFilterPatterns(t, workflow, "yugabyte_core")
-	purser := ciFilterPatterns(t, workflow, "yugabyte_purser")
-
-	target := parseMakeTargets(readRepoFile(t, "Makefile"))["verify-yugabyte-purser-contracts"]
-	if target == nil {
-		t.Fatal("the Makefile has no verify-yugabyte-purser-contracts target")
+// yugabyteContractPackages returns the module's packages that a service's
+// contract target tests, through every target it depends on.
+func yugabyteContractPackages(t *testing.T, targets map[string]*makeTarget, module, start string) []string {
+	t.Helper()
+	if targets[start] == nil {
+		t.Fatalf("the Makefile has no %s target", start)
 	}
-	packages := map[string]bool{}
-	for _, line := range target.recipe {
-		for _, match := range regexp.MustCompile(`\./(internal/[a-z/]+[a-z])/?(?:\s|$)`).FindAllStringSubmatch(line.text, -1) {
-			packages["api_billing/"+match[1]] = true
+	invocation := regexp.MustCompile(`\$\(CONTRACT_GO_TEST\) ` + module + ` yugabyte/\S+`)
+	packages, seen := map[string]bool{}, map[string]bool{}
+	var visit func(name string)
+	visit = func(name string) {
+		target := targets[name]
+		if target == nil || seen[name] {
+			return
+		}
+		seen[name] = true
+		for _, prerequisite := range target.prereqs {
+			visit(prerequisite)
+		}
+		for _, line := range target.recipe {
+			if !invocation.MatchString(line.text) {
+				continue
+			}
+			for _, match := range regexp.MustCompile(`\./(internal/[a-z/]+[a-z])/?(?:\s|$)`).FindAllStringSubmatch(line.text, -1) {
+				packages[module+"/"+match[1]] = true
+			}
 		}
 	}
-	var roots []string
+	visit(start)
+	roots := make([]string, 0, len(packages))
 	for name := range packages {
 		roots = append(roots, name)
 	}
 	sort.Strings(roots)
-	if len(roots) < 5 {
-		t.Fatalf("Purser's Yugabyte contracts name only %v", roots)
+	return roots
+}
+
+// A service's Yugabyte contracts run when anything they build with changes: in
+// the shared-path jobs for yugabyte_core, otherwise in the service job.
+func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
+	workflow := readCIWorkflow(t)
+	core := ciFilterPatterns(t, workflow, "yugabyte_core")
+	targets := parseMakeTargets(readRepoFile(t, "Makefile"))
+	for _, service := range []struct {
+		name, module string
+		// packages is how many of the module's packages the contracts test.
+		packages int
+		// related are non-Go and other paths the contracts depend on.
+		related []string
+	}{
+		{"purser", "api_billing", 5, []string{
+			"api_billing/internal/subscriptions/change.go",
+			"api_billing/internal/database/queries/webhooks.sql",
+			"api_billing/internal/datamigrations/testdata/eurofxref-hist.xml",
+			"api_billing/cmd/purser/main.go",
+			"pkg/proto/purser.proto", "pkg/database/sql/schema/purser.sql",
+		}},
+		{"quartermaster", "api_tenants", 3, []string{
+			"api_tenants/internal/grpc/server.go",
+			"api_tenants/internal/database/queries/cluster_access.sql",
+			"api_tenants/cmd/quartermaster/main.go",
+			"pkg/proto/quartermaster.proto", "pkg/database/sql/schema/quartermaster.sql",
+		}},
+	} {
+		t.Run(service.name, func(t *testing.T) {
+			filter := "yugabyte_" + service.name
+			own := ciFilterPatterns(t, workflow, filter)
+			roots := yugabyteContractPackages(t, targets, service.module, "verify-yugabyte-"+service.name+"-contracts")
+			if len(roots) != service.packages {
+				t.Errorf("the contracts test %d packages, want %d: %v", len(roots), service.packages, roots)
+			}
+			starts := func(path string) bool { return ciFilterMatches(core, path) || ciFilterMatches(own, path) }
+			for _, directory := range repoPackagesBuiltBy(t, "schema_verify", roots) {
+				if !starts(directory + "/changed.go") {
+					t.Errorf("a change to %s doesn't start the contracts", directory)
+				}
+			}
+			for _, path := range append([]string{service.module + "/go.mod", service.module + "/go.sum", "pkg/go.mod", "pkg/go.sum"}, service.related...) {
+				if !starts(path) {
+					t.Errorf("a change to %s doesn't start the contracts", path)
+				}
+			}
+			for _, path := range []string{
+				"website_docs/src/content/docs/builders/billing.mdx", "docs/architecture/tls.md",
+				"api_dns/internal/store/store.go", "website_application/src/app.html",
+			} {
+				if starts(path) {
+					t.Errorf("an unrelated change to %s starts the contracts", path)
+				}
+			}
+			if !strings.Contains(workflow, "        if: needs.changes.outputs."+filter+" == 'true'\n        run: make verify-yugabyte-service SERVICE="+service.name+"\n") {
+				t.Error("the Yugabyte service job has no step for this service")
+			}
+			if !strings.Contains(workflow, "      "+filter+": ${{ steps.filter.outputs."+filter+" }}\n") {
+				t.Errorf("the changes job doesn't output %s", filter)
+			}
+			if !strings.Contains(ciJobCondition(t, workflow, "database-yugabyte-services"), "needs.changes.outputs."+filter+" == 'true'") {
+				t.Error("this filter alone doesn't start the Yugabyte service job")
+			}
+		})
 	}
 
-	starts := func(path string) bool { return ciFilterMatches(core, path) || ciFilterMatches(purser, path) }
-	for _, directory := range repoPackagesBuiltBy(t, "schema_verify", roots) {
-		if !starts(directory + "/changed.go") {
-			t.Errorf("a change to %s doesn't start Purser's Yugabyte contracts", directory)
-		}
-	}
-	for _, path := range []string{
-		"api_billing/internal/subscriptions/change.go",
-		"api_billing/internal/database/queries/webhooks.sql",
-		"api_billing/internal/datamigrations/testdata/eurofxref-hist.xml",
-		"api_billing/cmd/purser/main.go",
-		"api_billing/go.mod", "api_billing/go.sum", "pkg/go.mod", "pkg/go.sum",
-		"pkg/proto/purser.proto", "pkg/database/sql/schema/purser.sql",
-	} {
-		if !starts(path) {
-			t.Errorf("a change to %s doesn't start Purser's Yugabyte contracts", path)
-		}
-	}
-	for _, path := range []string{
-		"website_docs/src/content/docs/builders/billing.mdx", "docs/architecture/tls.md",
-		"api_dns/internal/store/store.go", "website_application/src/app.html",
-	} {
-		if starts(path) {
-			t.Errorf("an unrelated change to %s starts Purser's Yugabyte contracts", path)
-		}
-	}
-
-	condition := func(job string) string {
-		block := regexp.MustCompile(`(?m)^  ` + job + `:\n(?:(?:    [^\n]*)?\n)*`).FindString(workflow)
-		match := regexp.MustCompile(`(?m)^    if: ([^\n]*)$`).FindStringSubmatch(block)
-		if match == nil {
-			t.Fatalf("job %s has no condition", job)
-		}
-		return match[1]
-	}
+	condition := func(job string) string { return ciJobCondition(t, workflow, job) }
 	// Exactly one of the two jobs runs the contracts: the shared-path jobs for a
 	// core change or a manual run, the service job otherwise.
 	if got := condition("database-yugabyte"); got != "needs.changes.outputs.yugabyte_core == 'true' || github.event_name == 'workflow_dispatch'" {
 		t.Errorf("shared-path Yugabyte jobs run when %s", got)
 	}
-	service := condition("database-yugabyte-services")
-	if !strings.HasPrefix(service, "github.event_name != 'workflow_dispatch' && needs.changes.outputs.yugabyte_core != 'true' && (") ||
-		!strings.Contains(service, "needs.changes.outputs.yugabyte_purser == 'true'") {
-		t.Errorf("the Yugabyte service job doesn't run for Purser on its own: %s", service)
+	if got := condition("database-yugabyte-services"); !strings.HasPrefix(got, "github.event_name != 'workflow_dispatch' && needs.changes.outputs.yugabyte_core != 'true' && (") {
+		t.Errorf("the Yugabyte service job can run beside the shared-path jobs: %s", got)
 	}
-	if !strings.Contains(workflow, "        if: needs.changes.outputs.yugabyte_purser == 'true'\n        run: make verify-yugabyte-service SERVICE=purser\n") {
-		t.Error("the Yugabyte service job has no Purser step")
+}
+
+// ciJobCondition returns a job's own `if` expression.
+func ciJobCondition(t *testing.T, workflow, job string) string {
+	t.Helper()
+	block := regexp.MustCompile(`(?m)^  ` + job + `:\n(?:(?:    [^\n]*)?\n)*`).FindString(workflow)
+	match := regexp.MustCompile(`(?m)^    if: ([^\n]*)$`).FindStringSubmatch(block)
+	if match == nil {
+		t.Fatalf("job %s has no condition", job)
 	}
-	if !strings.Contains(workflow, "      yugabyte_purser: ${{ steps.filter.outputs.yugabyte_purser }}\n") {
-		t.Error("the changes job doesn't output yugabyte_purser")
-	}
+	return match[1]
 }
