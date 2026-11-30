@@ -47,7 +47,7 @@ func TestFiniteLiveSource_RealMist(t *testing.T) {
 		}
 	})
 	command := "ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=160x90:rate=10 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 12 -c:v libx264 -g 10 -pix_fmt yuv420p -c:a aac /tmp/source.mp4 && exec MistController -c /tmp/finite-source.json"
-	if output, err := dockerpg.Run("run", "-d", "--name", name, "--shm-size=256m", "-p", "127.0.0.1::18080", "-v", fixture+":/tmp/finite-source.json:ro", "-v", hook+":/tmp/push-connector-hook.sh:ro", "--entrypoint", "/bin/sh", image, "-c", command); err != nil {
+	if output, err := dockerpg.Run("run", "-d", "--name", name, "--shm-size=256m", "-p", "127.0.0.1::18080", "-v", fixture+":/tmp/finite-source.json:ro", "-v", hook+":/tmp/push-connector-hook.sh:ro", "-e", "MIST_ALLOWED_COMMANDS=/tmp/push-connector-hook.sh", "--entrypoint", "/bin/sh", image, "-c", command); err != nil {
 		t.Fatalf("start fixture: %v %s", err, output)
 	}
 	port, err := dockerpg.DiscoverPublishedHostPort(name, "18080/tcp")

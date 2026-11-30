@@ -2,11 +2,11 @@
 """Read Mist's audience census inside one disposable stack edge."""
 
 import argparse
-import hashlib
 import json
 import re
-import subprocess
 import sys
+
+import mist_api
 
 
 def census(response):
@@ -51,27 +51,7 @@ def census(response):
 
 
 def read_edge(container):
-    inspected = subprocess.run(["docker", "inspect", container], check=True, capture_output=True, text=True, timeout=10)
-    environment = dict(value.split("=", 1) for value in json.loads(inspected.stdout)[0]["Config"]["Env"] if "=" in value)
-    username, password = environment.get("MIST_API_USERNAME"), environment.get("MIST_API_PASSWORD")
-    if not username or not password:
-        raise ValueError("Mist API credentials are unavailable in the owned edge")
-
-    def request(command):
-        try:
-            result = subprocess.run(["docker", "exec", container, "curl", "-fsS", "-m", "5", "--get", "--data-urlencode", "command=" + json.dumps(command), "http://localhost:4242/api2"], check=True, capture_output=True, text=True, timeout=10)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            raise ValueError("Mist API request failed") from None
-        return json.loads(result.stdout)
-
-    authorization = request({"authorize": {"username": username, "password": ""}}).get("authorize", {})
-    if authorization.get("status") == "CHALL":
-        digest = hashlib.md5(password.encode()).hexdigest()
-        answer = hashlib.md5((digest + authorization["challenge"]).encode()).hexdigest()
-        authorization = request({"authorize": {"username": username, "password": answer}}).get("authorize", {})
-    if authorization.get("status") != "OK":
-        raise ValueError("Mist API authentication failed")
-    return census(request({"clients": {"time": -5, "fields": ["stream", "sessid", "tags"]}}))
+    return census(mist_api.call(container, {"clients": {"time": -5, "fields": ["stream", "sessid", "tags"]}}, timeout=5))
 
 
 def main():
@@ -80,8 +60,8 @@ def main():
     args = parser.parse_args()
     try:
         print(json.dumps(read_edge(args.container)))
-    except (ValueError, KeyError, IndexError, subprocess.SubprocessError):
-        print("Mist audience census is unavailable", file=sys.stderr)
+    except ValueError as error:
+        print(f"Mist audience census is unavailable: {error}", file=sys.stderr)
         return 1
     return 0
 

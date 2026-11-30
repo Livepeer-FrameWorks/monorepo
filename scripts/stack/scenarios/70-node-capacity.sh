@@ -105,28 +105,18 @@ check 'another tenant cannot change the node budget' json_has "$refused" '(.erro
 stale=$(gql "$set_query" "$set_vars")
 check 'stale revision cannot overwrite the owner budget' json_has "$stale" '.data.setNodeCapacity.__typename=="ValidationError"'
 
-# Mist's API is loopback-only. Send the challenge response and read its stored
-# bandwidth object from inside this one disposable edge.
+# Mist's API is loopback-only. Read its stored bandwidth object from inside
+# this one disposable edge.
 mist_budget() {
-  MIST_TEST_PASSWORD="$mist_password" python3 - "$edge" <<'PY'
-import hashlib, json, os, subprocess, sys
-edge = sys.argv[1]
-def call(command):
-    result = subprocess.run(['docker', 'exec', edge, 'curl', '-fsS', '-m', '5', '--get',
-                             '--data-urlencode', 'command='+json.dumps(command),
-                             'http://localhost:4242/api2'], capture_output=True, check=True, text=True)
-    return json.loads(result.stdout)
-response = call({'authorize': {'username': 'frameworks', 'password': ''}})
-auth = response.get('authorize', {})
-if auth.get('status') == 'CHALL':
-    password = hashlib.md5(os.environ['MIST_TEST_PASSWORD'].encode()).hexdigest()
-    answer = hashlib.md5((password+auth['challenge']).encode()).hexdigest()
-    response = call({'authorize': {'username': 'frameworks', 'password': answer}})
-assert response.get('authorize', {}).get('status') == 'OK', 'Mist authentication failed'
-print(call({'bandwidth': {}})['bandwidth']['limit'])
-PY
+  local response
+  response=$(python3 "$STACK_LIB_DIR/mist_api.py" --timeout 5 "$edge" '{"bandwidth":{}}') || return
+  jq -r '.bandwidth.limit' <<<"$response"
 }
-mist_matches() { [ "$(mist_budget)" = "$1" ]; }
+mist_matches() {
+  local got
+  got=$(mist_budget) || return
+  [ "$got" = "$1" ]
+}
 eventually 30 'Mist stores the same egress budget' mist_matches 250000000 || end_scenario
 
 # grpcurl is supplied by Commodore's image; credentials stay in stdin rather

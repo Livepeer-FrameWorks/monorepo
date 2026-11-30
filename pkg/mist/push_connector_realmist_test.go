@@ -36,7 +36,7 @@ func TestPushRewriteConnector_RealMist(t *testing.T) {
 		}
 	})
 	command := "ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=160x90:rate=10 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 6 -c:v libx264 -g 10 -pix_fmt yuv420p -c:a aac /tmp/source.mp4 && exec MistController -c /tmp/push-connector.json"
-	if output, err := dockerpg.Run("run", "-d", "--name", name, "--shm-size=256m", "-v", fixture+":/tmp/push-connector.json:ro", "-v", hook+":/tmp/push-connector-hook.sh:ro", "--entrypoint", "/bin/sh", image, "-c", command); err != nil {
+	if output, err := dockerpg.Run("run", "-d", "--name", name, "--shm-size=256m", "-v", fixture+":/tmp/push-connector.json:ro", "-v", hook+":/tmp/push-connector-hook.sh:ro", "-e", "MIST_ALLOWED_COMMANDS=/tmp/push-connector-hook.sh", "--entrypoint", "/bin/sh", image, "-c", command); err != nil {
 		t.Fatalf("start isolated media fixture: %v %s", err, output)
 	}
 	waitForSource := func() {

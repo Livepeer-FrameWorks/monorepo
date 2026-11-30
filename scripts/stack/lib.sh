@@ -170,6 +170,17 @@ stack_exec() { # stack_exec <service> <command...>
   docker compose -p "$COMPOSE_PROJECT_NAME" exec -T "$service" "$@"
 }
 container_of() { docker compose -p "$COMPOSE_PROJECT_NAME" ps -q "$1" 2>/dev/null | head -1; } # container_of <service>
+# mist_api <service> <command JSON>: the response of the edge's Mist to a
+# logged-in command. Returns 2, which ends an eventually, when there is no login
+# or Mist refuses it.
+mist_api() { python3 "$STACK_LIB_DIR/mist_api.py" "$(container_of "$1")" "$2"; }
+# runner_address: this runner's IPv4 address. A pull source names it literally,
+# because Mist only connects to public addresses for a source's hostname.
+runner_address() {
+  local address
+  address=$(getent ahostsv4 stack-runner | awk 'NR == 1 {print $1}')
+  [ -n "$address" ] && printf '%s\n' "$address"
+}
 stack_service_exists() { [ -n "$(container_of "$1")" ]; }
 stack_running() { [ "$(docker compose -p "$COMPOSE_PROJECT_NAME" ps --status running -q "$1" 2>/dev/null | wc -l | tr -d ' ')" -ge 1 ]; }
 stack_healthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' "$(container_of "$1")" 2>/dev/null)" = healthy ]; }

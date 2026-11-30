@@ -29,6 +29,8 @@ expect() { # expect <description> <command...>
   if "$@"; then printf 'ok    %s\n' "$what"; else printf 'FAIL  %s\n' "$what"; failures=$((failures + 1)); fi
 }
 
+expect 'Mist API commands carry their login and report a refused one' python3 "$here/test_mist_api.py"
+
 # Values are read by the extracted production loop and ingress_specs.
 # shellcheck disable=SC2034
 session_ingress_loop_preserves_input() (

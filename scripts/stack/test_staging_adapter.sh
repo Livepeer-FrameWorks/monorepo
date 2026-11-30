@@ -63,6 +63,19 @@ every_unit() { [ "$(units_read "$@")" = "frameworks-helmsman.service frameworks-
 expect "stack_logs reads every unit of a service" every_unit stack_logs --since 10m edge
 expect "log_json_at reads every unit of a service" every_unit log_json_at 10m '.' edge
 
+mist_api_is_refused() (
+  export PATH="$work/bin:$PATH" FIXTURE_DIR="$work" STAGING_SERVICE_MAP_FILE="$work/service-map.txt"
+  # lib.sh's version, which the adapter replaces.
+  mist_api() { echo '{"active_streams":{}}'; }
+  # shellcheck source=scripts/stack/staging-adapter.sh
+  . "$here/staging-adapter.sh"
+  : >"$work/ssh-calls"
+  local rc=0
+  mist_api edge '{"active_streams":{}}' >"$work/mist-out" 2>"$work/mist-err" || rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$work/mist-out" ] && [ ! -s "$work/ssh-calls" ] && grep -q 'no Mist API login' "$work/mist-err"
+)
+expect "a Mist API command is refused, not read as an empty response" mist_api_is_refused
+
 timestamp_is_raw() (
   export PATH="$work/bin:$PATH" FIXTURE_DIR="$work" STAGING_SERVICE_MAP_FILE="$work/service-map.txt"
   export FIXTURE_JOURNAL="$work/journal.jsonl"

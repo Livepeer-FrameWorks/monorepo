@@ -47,6 +47,7 @@ func TestSourcePullCredential_RealMist(t *testing.T) {
 	command := "ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=160x90:rate=10 -t 12 -c:v libx264 -g 10 -pix_fmt yuv420p /tmp/source.mp4 && exec MistController -c /tmp/source-credential.json"
 	if output, err := dockerpg.Run("run", "-d", "--name", name, "--shm-size=256m", "-p", "127.0.0.1::18080",
 		"-v", fixture+":/tmp/source-credential.json:ro", "-v", hook+":/tmp/source-credential-hook.sh:ro",
+		"-e", "MIST_ALLOWED_COMMANDS=/tmp/source-credential-hook.sh",
 		"--entrypoint", "/bin/sh", image, "-c", command); err != nil {
 		t.Fatalf("start isolated media fixture: %v %s", err, output)
 	}

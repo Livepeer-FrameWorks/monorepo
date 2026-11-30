@@ -31,12 +31,12 @@ publish_multitrack() {
 # names the track it was produced from. Mist names the stream live+<internal
 # name> plus an ingest suffix.
 live_tracks() {
-  stack_exec edge curl -s -m 10 http://127.0.0.1:4242/api2 --data-urlencode \
-    'command={"active_streams":{"longform":true,"fields":["health"]}}' |
-    jq -r --arg prefix "live+$INTERNAL" '.active_streams // {} | to_entries[] | select(.key | startswith($prefix))
+  local response
+  response=$(mist_api edge '{"active_streams":{"longform":true,"fields":["health"]}}') || return
+  jq -r --arg prefix "live+$INTERNAL" '.active_streams // {} | to_entries[] | select(.key | startswith($prefix))
       | .value.health // {} | to_entries[] | .value
       | select(type=="object" and (.codec // "") != "" and (.codec | ascii_upcase) != "JPEG" and (.width // 0) > 0)
-      | "\([.width, .height] | min) \(if (.source // "") != "" then 1 else 0 end)"' 2>/dev/null
+      | "\([.width, .height] | min) \(if (.source // "") != "" then 1 else 0 end)"' <<<"$response" 2>/dev/null || :
 }
 # rung_of: maps the first field (a short side) to the ladder rung it fits.
 rung_of() {
@@ -48,7 +48,7 @@ rung_of() {
 # process output.
 track_ladder() {
   local got
-  got=$(live_tracks | rung_of | sort -n | tr '\n' ',')
+  got=$(live_tracks | rung_of | sort -n | tr '\n' ',') || return
   echo "    video tracks (rung derived): ${got:-<none>}"
   [ "$got" = '360 0,480 1,720 0,1080 0,' ]
 }

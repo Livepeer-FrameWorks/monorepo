@@ -176,8 +176,9 @@ mkdir -p "$WORK"
 render_mp4 "$WORK/loop.mp4" 320x180 10 12 || { fail 'render local pull source'; finish; }
 python3 "$STACK_LIB_DIR/native-source.py" "$WORK/loop.mp4" >"$WORK/source.log" 2>&1 &
 PULL_SOURCE_PID=$!
+SOURCE_ADDRESS=$(runner_address) || { fail 'find the local pull source address'; finish; }
 response=$(gql 'mutation($i:CreateStreamInput!){createStream(input:$i){__typename ... on Stream{id streamId playbackId} ... on ValidationError{message}}}' \
-  "$(jq -cn --arg name "control-loss-pull-$(date +%s)" --arg source "http://stack-runner:18948/loop.ts" --arg cluster "$CELL_A_CLUSTER" '{i:{name:$name,record:false,liveVideoAbr:"OFF",ingestMode:"PULL",pullSource:{sourceUri:$source,enabled:true},sourceLocation:{mode:"RESTRICTED",clusters:[{clusterId:$cluster}]}}}')")
+  "$(jq -cn --arg name "control-loss-pull-$(date +%s)" --arg source "http://$SOURCE_ADDRESS:18948/loop.ts" --arg cluster "$CELL_A_CLUSTER" '{i:{name:$name,record:false,liveVideoAbr:"OFF",ingestMode:"PULL",pullSource:{sourceUri:$source,enabled:true},sourceLocation:{mode:"RESTRICTED",clusters:[{clusterId:$cluster}]}}}')")
 PULL_ID=$(jq -r '.data.createStream.id // empty' <<<"$response")
 PULL_UUID=$(jq -r '.data.createStream.streamId // empty' <<<"$response")
 PULL_PUBLIC=$(jq -r '.data.createStream.playbackId // empty' <<<"$response")

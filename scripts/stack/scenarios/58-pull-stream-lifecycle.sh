@@ -35,7 +35,8 @@ mkdir -p "$WORK"
 render_mp4 "$WORK/loop.mp4" 640x360 15 12 || { fail 'render direct pull source'; finish; }
 python3 "$STACK_LIB_DIR/native-source.py" "$WORK/loop.mp4" >"$WORK/source.log" 2>&1 &
 SOURCE_PID=$!
-UPSTREAM='http://stack-runner:18948/loop.ts'
+SOURCE_ADDRESS=$(runner_address) || { fail 'find the direct pull source address'; finish; }
+UPSTREAM="http://$SOURCE_ADDRESS:18948/loop.ts"
 create_pull() {
   local response
   response=$(gql 'mutation($i:CreateStreamInput!){createStream(input:$i){__typename ... on Stream{id streamId playbackId} ... on ValidationError{message}}}' \

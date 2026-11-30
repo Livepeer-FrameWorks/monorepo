@@ -389,6 +389,8 @@ services:
       EDGE_DOMAIN: edge-node-1.demo-media.frameworks.network
       EDGE_PUBLIC_URL: https://edge-node-1.demo-media.frameworks.network/view
       FOGHORN_CONTROL_ADDR: foghorn.demo-media.frameworks.network:18029
+      # Scenario 48 configures a curl source on both edges.
+      MIST_ALLOWED_COMMANDS: ffmpeg,curl
       # Cross-cell fixtures push only within this isolated slot's network.
       RESTREAM_ALLOW_PRIVATE_DESTINATIONS: "false"
       RESTREAM_ALLOWED_PRIVATE_CIDRS: ${STACK_SUBNET:-10.231.1.0/24}
@@ -407,6 +409,7 @@ services:
       EDGE_DOMAIN: edge-node-b.demo-media-us.frameworks.network
       EDGE_PUBLIC_URL: https://edge-node-b.demo-media-us.frameworks.network/view
       FOGHORN_CONTROL_ADDR: foghorn.demo-media-us.frameworks.network:18029
+      MIST_ALLOWED_COMMANDS: ffmpeg,curl
       RESTREAM_ALLOW_PRIVATE_DESTINATIONS: "false"
       RESTREAM_ALLOWED_PRIVATE_CIDRS: ${STACK_SUBNET:-10.231.1.0/24}
     volumes:

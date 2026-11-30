@@ -98,6 +98,13 @@ stack_exec() {
   ssh -o BatchMode=yes "$host" "bash -lc $(printf '%q' "$command")"
 }
 
+# A deployed edge keeps its Mist API login in a file only its service users can
+# read, and the access map has no row for it.
+mist_api() {
+  echo "a deployed target gives no Mist API login for $1" >&2
+  return 2
+}
+
 stack_started_at() {
   local target host unit
   target=$(staging_target "$1") || return 1

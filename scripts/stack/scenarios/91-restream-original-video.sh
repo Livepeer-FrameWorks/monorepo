@@ -86,16 +86,16 @@ eventually 60 'the source publish is admitted' admitted || finish
 
 # received <internal name>: the sizes of the destination's video tracks on edge A.
 received() {
-  stack_exec edge curl -s -m 10 http://127.0.0.1:4242/api2 --data-urlencode \
-    'command={"active_streams":{"longform":true,"fields":["health"]}}' |
-    jq -r --arg prefix "live+$1" '[.active_streams // {} | to_entries[] | select(.key | startswith($prefix))
+  local response
+  response=$(mist_api edge '{"active_streams":{"longform":true,"fields":["health"]}}') || return
+  jq -r --arg prefix "live+$1" '[.active_streams // {} | to_entries[] | select(.key | startswith($prefix))
       | .value.health // {} | to_entries[] | .value
       | select(type=="object" and (.codec // "") != "" and (.codec | ascii_upcase) != "JPEG" and (.width // 0) > 0)
-      | "\(.width)x\(.height)"] | sort | join(",")' 2>/dev/null
+      | "\(.width)x\(.height)"] | sort | join(",")' <<<"$response" 2>/dev/null || :
 }
 gets_original() { # gets_original <SOURCE_VIDEO|AUTO> <internal name>
   local got
-  got=$(received "$2")
+  got=$(received "$2") || return
   [ "$got" = "$SOURCE_SIZE" ] || { echo "    $1 destination video: ${got:-<none>}"; return 1; }
 }
 

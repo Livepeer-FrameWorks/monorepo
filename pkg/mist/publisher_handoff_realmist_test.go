@@ -68,7 +68,7 @@ func TestPublisherRuntimeIsolation_RealMist(t *testing.T) {
 				}
 			})
 			boot := "printf '%s' " + successorRuntime + " >/tmp/successor-runtime; exec MistController -c /fixture/config.json"
-			if output, err := dockerpg.Run("run", "-d", "--name", name, "--cpus=2", "--memory=768m", "--shm-size=256m", "-v", dir+":/fixture:ro", "--entrypoint", "/bin/sh", image, "-c", boot); err != nil {
+			if output, err := dockerpg.Run("run", "-d", "--name", name, "--cpus=2", "--memory=768m", "--shm-size=256m", "-v", dir+":/fixture:ro", "-e", "MIST_ALLOWED_COMMANDS=/fixture/rewrite.sh,/fixture/source.sh", "--entrypoint", "/bin/sh", image, "-c", boot); err != nil {
 				t.Fatalf("start owned Mist fixture: %v %s", err, output)
 			}
 			exec := func(command string) (string, error) {

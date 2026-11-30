@@ -54,7 +54,7 @@ func TestVODFirstSegmentAcrossIdle_RealMist(t *testing.T) {
 			t.Errorf("remove owned Mist fixture: %v %s", removeErr, output)
 		}
 	})
-	args := []string{"run", "-d", "--name", name, "--shm-size=256m", "-p", "127.0.0.1::18080", "-v", configPath + ":/tmp/config.json:ro", "-v", hookPath + ":/tmp/source-hook.sh:ro"}
+	args := []string{"run", "-d", "--name", name, "--shm-size=256m", "-p", "127.0.0.1::18080", "-v", configPath + ":/tmp/config.json:ro", "-v", hookPath + ":/tmp/source-hook.sh:ro", "-e", "MIST_ALLOWED_COMMANDS=/tmp/source-hook.sh"}
 	prepare := "cp /fixture/source.mkv /tmp/source.mkv"
 	// A retained clip can be substituted for diagnosis;
 	// without it the committed contract generates its own finite fixture.

@@ -172,10 +172,19 @@ PRIVATE_ONLY='{"schemaVersion":1,"constraints":{"allow":{"any":[{"clusterIds":["
 # spillover cannot do that on unknown capacity, and an explicit empty group list denies all.
 UNRESTRICTED='{"schemaVersion":1,"constraints":{"deny":[]},"preferences":{"groups":[{"id":"any","match":{}}]}}'
 
+# mist_a_api <command JSON>: Mist A's response. Returns 2 when Mist refuses the
+# login, which is never an idle Mist or an empty buffer.
+mist_a_api() {
+  local container
+  container="$(compose ps -q edge)" || return 1
+  python3 "$repo_root/scripts/stack/mist_api.py" --timeout 5 "$container" "$1"
+}
 mist_a_idle() { # true once Mist A reports no active stream
-  compose exec -T edge curl -fsS -m 5 --get \
-    --data-urlencode 'command={"active_streams":{"streams":["live+"],"fields":["status"],"longform":true}}' \
-    http://localhost:4242/api2 2>/dev/null | jq -e '(.active_streams // {}) | length == 0' >/dev/null
+  local response rc=0
+  response="$(mist_a_api '{"active_streams":{"streams":["live+"],"fields":["status"],"longform":true}}')" || rc=$?
+  [ "$rc" != 2 ] || fail "cannot log in to Mist A"
+  [ "$rc" = 0 ] || return 1
+  jq -e '(.active_streams // {}) | length == 0' <<<"$response" >/dev/null
 }
 stop_publisher() {
   docker rm -f "$PUBLISHER" >/dev/null 2>&1 || true
@@ -202,9 +211,10 @@ publisher_generation() {
 }
 
 mist_a_buffer() {
-  compose exec -T edge curl -fsS -m 5 --get \
-    --data-urlencode 'command={"active_streams":{"streams":["live+"],"fields":["pid","lastms","inputs"],"longform":true}}' \
-    http://localhost:4242/api2 2>/dev/null | jq -c '.active_streams // {}'
+  local response
+  response="$(mist_a_api '{"active_streams":{"streams":["live+"],"fields":["pid","lastms","inputs"],"longform":true}}')" ||
+    fail "cannot read Mist A's buffer"
+  jq -c '.active_streams // {}' <<<"$response"
 }
 
 # wait_for runs its command in this shell, so the predicate is an ordinary
