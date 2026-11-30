@@ -145,6 +145,16 @@ func (c *failedCharge) paymentStatus(t *testing.T) (status string) {
 	return status
 }
 
+func (c *failedCharge) paymentAndAttempt(t *testing.T) (rows string) {
+	t.Helper()
+	if err := c.db.QueryRow(`SELECT jsonb_build_array(to_jsonb(payment), to_jsonb(attempt))::text
+FROM purser.billing_payments payment JOIN purser.billing_payment_attempts attempt ON attempt.payment_id = payment.id
+WHERE payment.id = $1`, c.payment).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
 // settle confirms the customer's payment, which pays the invoice.
 func (c *failedCharge) settle(t *testing.T, provider, reference string) {
 	t.Helper()
@@ -243,13 +253,25 @@ func TestPaymentRetryNeverChargesAnOldPayment_RealPG(t *testing.T) {
 			requireNoCall(t, c)
 		})
 
-		// A failed checkout releases the pending payment it was opened for, with this statement and without the day
-		// that expiry takes. The attempt of the released charge stays due.
+		t.Run(provider+"/failed checkout leaves an automatic payment alone", func(t *testing.T) {
+			c := newFailedCharge(t, db, provider)
+			before := c.paymentAndAttempt(t)
+			if released, err := purserdb.New(db).MarkPendingInvoicePaymentFailed(t.Context(), c.payment); err != nil || released != 0 {
+				t.Errorf("release the payment: %d, %v, want 0 rows", released, err)
+			}
+			if after := c.paymentAndAttempt(t); after != before {
+				t.Errorf("the payment and attempt are\n%s\nwant\n%s", after, before)
+			}
+			if calls := len(c.calls()); calls != c.sent {
+				t.Errorf("the provider got %d requests, want %d", calls, c.sent)
+			}
+		})
+
+		// Only SQL can release the payment here: the release query leaves every payment with an ID alone. A replica
+		// without that condition, or one before an upgrade, can have released it and left its attempt due.
 		t.Run(provider+"/customer is paying after a failed checkout released the payment", func(t *testing.T) {
 			c := newFailedCharge(t, db, provider)
-			if released, err := purserdb.New(db).MarkPendingInvoicePaymentFailed(t.Context(), c.payment); err != nil || released != 1 {
-				t.Fatalf("release the payment: %d, %v", released, err)
-			}
+			c.exec(t, `UPDATE purser.billing_payments SET status = 'failed', updated_at = NOW() WHERE id = $1`, c.payment)
 			c.addCustomerPayment(t)
 			if !c.due(t) {
 				t.Fatal("the attempt is not due any more")
