@@ -220,6 +220,9 @@ func TestPaymentRetryNeverChargesAnOldPayment_RealPG(t *testing.T) {
 				c.settle(t, "stripe", reference)
 				c.reverse(t, reference, events...)
 				if status := invoiceStatus(t, db, c.invoice); status != "pending" {
+					if name == "refund" || name == "withdrawn dispute" {
+						t.Fatalf("the invoice is %s, want pending: the whole payment was taken back", status)
+					}
 					t.Skipf("the invoice is %s: this event no longer reopens it", status)
 				}
 				requireNoCall(t, c)
