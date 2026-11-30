@@ -44,8 +44,19 @@ func (f *fakePresignedClient) UploadFileToPresignedURL(_ context.Context, url, l
 	return nil
 }
 
-func (f *fakePresignedClient) UploadFileParts(context.Context, []string, string, int64, int64, storage.ProgressCallback) error {
-	return errors.New("unexpected multipart upload")
+// UploadFileParts records the upload under its first part URL.
+func (f *fakePresignedClient) UploadFileParts(ctx context.Context, partURLs []string, localPath string, _, _ int64, onProgress storage.ProgressCallback) error {
+	return f.UploadFileToPresignedURL(ctx, partURLs[0], localPath, onProgress)
+}
+
+// onePartFreeze is the upload Foghorn grants for the file at path when it fits one part.
+func onePartFreeze(t *testing.T, path, url string) *ipcpb.MultipartFreeze {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &ipcpb.MultipartFreeze{SizeBytes: info.Size(), PartSizeBytes: 64 << 20, PartUrls: []string{url}}
 }
 
 func (f *fakePresignedClient) UploadToPresignedURL(_ context.Context, _ string, _ io.Reader, _ int64, _ storage.ProgressCallback) error {
@@ -144,18 +155,17 @@ func TestUploadAsset_ClipNoURL(t *testing.T) {
 	}
 
 	permResp := &ipcpb.FreezePermissionResponse{
-		RequestId:       "req-1",
-		AssetHash:       "hash-clip",
-		Approved:        true,
-		PresignedPutUrl: "", // No URL
+		RequestId: "req-1",
+		AssetHash: "hash-clip",
+		Approved:  true,
 	}
 
 	ctx := context.Background()
 	err := sm.uploadAsset(ctx, asset, permResp)
 	if err == nil {
-		t.Fatal("expected error for missing presigned URL")
+		t.Fatal("expected error for a freeze without an upload")
 	}
-	if got := err.Error(); got != "no presigned URL provided for clip freeze" {
+	if got := err.Error(); got != "freeze carries no multipart upload for clip" {
 		t.Fatalf("unexpected error: %s", got)
 	}
 }
@@ -176,18 +186,17 @@ func TestUploadAsset_VodNoURL(t *testing.T) {
 	}
 
 	permResp := &ipcpb.FreezePermissionResponse{
-		RequestId:       "req-2",
-		AssetHash:       "hash-vod",
-		Approved:        true,
-		PresignedPutUrl: "",
+		RequestId: "req-2",
+		AssetHash: "hash-vod",
+		Approved:  true,
 	}
 
 	ctx := context.Background()
 	err := sm.uploadAsset(ctx, asset, permResp)
 	if err == nil {
-		t.Fatal("expected error for missing presigned URL")
+		t.Fatal("expected error for a freeze without an upload")
 	}
-	if got := err.Error(); got != "no presigned URL provided for vod freeze" {
+	if got := err.Error(); got != "freeze carries no multipart upload for vod" {
 		t.Fatalf("unexpected error: %s", got)
 	}
 }
@@ -331,11 +340,11 @@ func TestHandleFreezeRequest_ClipUpload(t *testing.T) {
 	}
 
 	req := &ipcpb.FreezeRequest{
-		RequestId:       "req-clip",
-		AssetHash:       "hash-clip",
-		AssetType:       "clip",
-		LocalPath:       clipPath,
-		PresignedPutUrl: "https://s3.example.com/clip.mp4?presigned",
+		RequestId: "req-clip",
+		AssetHash: "hash-clip",
+		AssetType: "clip",
+		LocalPath: clipPath,
+		Multipart: onePartFreeze(t, clipPath, "https://s3.example.com/clip.mp4?presigned"),
 	}
 
 	sm.HandleFreezeRequest(req)
@@ -394,7 +403,7 @@ func TestFreezeUploadsIndexWithMedia(t *testing.T) {
 			const mediaURL, indexURL = "https://s3.example.com/media?staging", "https://s3.example.com/media.dtsh?staging"
 			sm.HandleFreezeRequest(&ipcpb.FreezeRequest{
 				RequestId: "req-1", AssetHash: "asset123", AssetType: tc.assetType, LocalPath: mediaPath,
-				PresignedPutUrl: mediaURL, PresignedDtshPutUrl: indexURL,
+				Multipart: onePartFreeze(t, mediaPath, mediaURL), PresignedDtshPutUrl: indexURL,
 			})
 
 			if fake.uploads[mediaURL] != mediaPath || fake.uploads[indexURL] != dtshPath {
@@ -429,7 +438,7 @@ func TestFreezeIndexUploadFailureFailsTheAttempt(t *testing.T) {
 	}
 	sm.HandleFreezeRequest(&ipcpb.FreezeRequest{
 		RequestId: "req-2", AssetHash: "clip123", AssetType: "clip", LocalPath: clipPath,
-		PresignedPutUrl: "https://s3.example.com/clip?staging", PresignedDtshPutUrl: "https://s3.example.com/clip.dtsh?staging",
+		Multipart: onePartFreeze(t, clipPath, "https://s3.example.com/clip"), PresignedDtshPutUrl: "https://s3.example.com/clip.dtsh?staging",
 	})
 	if got := atomic.LoadInt64(&fake.uploadFileCalls); got != 1 {
 		t.Fatalf("upload calls = %d, want only the failed index upload", got)
@@ -608,10 +617,10 @@ func TestUploadAsset_UploadFailureReportsSyncComplete(t *testing.T) {
 		SizeBytes: 9,
 	}
 	permResp := &ipcpb.FreezePermissionResponse{
-		RequestId:       "req-fail",
-		AssetHash:       "hash-fail",
-		Approved:        true,
-		PresignedPutUrl: "https://s3.example.com/clip.mp4?presigned",
+		RequestId: "req-fail",
+		AssetHash: "hash-fail",
+		Approved:  true,
+		Multipart: onePartFreeze(t, clipPath, "https://s3.example.com/clip.mp4?presigned"),
 	}
 
 	err := sm.uploadAsset(context.Background(), asset, permResp)
@@ -642,7 +651,7 @@ func TestEvictClipVodCandidates_FreezingUnsyncedDoesNotCount(t *testing.T) {
 		return false, "not_synced", 0, nil
 	}
 	sm.requestFreezePermission = func(_ context.Context, _, _ string, _ uint64) (*ipcpb.FreezePermissionResponse, error) {
-		return &ipcpb.FreezePermissionResponse{Approved: true, PresignedPutUrl: "https://s3.example.com/put?presigned"}, nil
+		return &ipcpb.FreezePermissionResponse{Approved: true, Multipart: &ipcpb.MultipartFreeze{SizeBytes: 1, PartSizeBytes: 1, PartUrls: []string{"https://s3.example.com/part"}}}, nil
 	}
 
 	clipPath := filepath.Join(sm.basePath, "unsynced.mp4")
@@ -813,7 +822,7 @@ func TestEvictClipVodCandidates_NoEarlyStopOnPhantomFreeze(t *testing.T) {
 	sm := newTestStorageManager(t)
 	sm.presignedClient = &fakePresignedClient{}
 	sm.requestFreezePermission = func(_ context.Context, _, _ string, _ uint64) (*ipcpb.FreezePermissionResponse, error) {
-		return &ipcpb.FreezePermissionResponse{Approved: true, PresignedPutUrl: "https://s3.example.com/put?presigned"}, nil
+		return &ipcpb.FreezePermissionResponse{Approved: true, Multipart: &ipcpb.MultipartFreeze{SizeBytes: 1, PartSizeBytes: 1, PartUrls: []string{"https://s3.example.com/part"}}}, nil
 	}
 	sm.requestCanDelete = func(_ context.Context, hash string) (bool, string, int64, error) {
 		if hash == "hash-synced" {

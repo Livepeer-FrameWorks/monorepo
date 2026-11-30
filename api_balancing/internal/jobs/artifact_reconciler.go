@@ -1160,7 +1160,6 @@ func (r *ArtifactReconciler) sendFreezeForArtifact(ctx context.Context, hash, as
 		AssetHash:           hash,
 		InternalName:        streamName,
 		LocalPath:           filePath,
-		PresignedPutUrl:     assignment.StagingURL,
 		PresignedDtshPutUrl: assignment.DtshStagingURL,
 		UrlExpirySeconds:    int64(expiry.Seconds()),
 		Multipart:           assignment.Multipart,

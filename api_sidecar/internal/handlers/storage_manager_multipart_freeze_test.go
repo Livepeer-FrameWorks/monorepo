@@ -72,7 +72,7 @@ func assertPartsUploaded(t *testing.T, client *multipartPresignedClient, path st
 		t.Fatalf("multipart upload = %+v, want the plan Foghorn sent", got)
 	}
 	if client.uploadFileCalls != 0 {
-		t.Fatalf("%d single PUTs ran alongside the multipart upload", client.uploadFileCalls)
+		t.Fatalf("%d whole-file PUTs ran alongside the multipart upload", client.uploadFileCalls)
 	}
 }
 
@@ -125,13 +125,13 @@ func TestMultipartFreezeFailureIsReported(t *testing.T) {
 	}
 }
 
-func TestFreezeWithoutMultipartKeepsTheSinglePut(t *testing.T) {
+func TestFreezeWithoutAnUploadIsReportedAsFailed(t *testing.T) {
 	sm, client, path, reports, _ := multipartFreezeFixture(t)
-	sm.HandleFreezeRequest(&ipcpb.FreezeRequest{RequestId: "attempt", AssetType: "vod", AssetHash: "hash", LocalPath: path, PresignedPutUrl: "https://s3.test/put"})
-	if len(client.parts) != 0 || client.uploads["https://s3.test/put"] != path {
-		t.Fatalf("parts = %+v, single PUTs = %v; want only the single PUT", client.parts, client.uploads)
+	sm.HandleFreezeRequest(&ipcpb.FreezeRequest{RequestId: "attempt", AssetType: "vod", AssetHash: "hash", LocalPath: path})
+	if len(client.parts) != 0 || client.uploadFileCalls != 0 {
+		t.Fatalf("parts = %+v, PUTs = %d; want no upload", client.parts, client.uploadFileCalls)
 	}
-	if len(*reports) != 1 || (*reports)[0].status != "success" {
-		t.Fatalf("reports = %+v, want one success", *reports)
+	if len(*reports) != 1 || (*reports)[0].status != "failed" || (*reports)[0].localMissing {
+		t.Fatalf("reports = %+v, want one failure so Foghorn releases the attempt", *reports)
 	}
 }

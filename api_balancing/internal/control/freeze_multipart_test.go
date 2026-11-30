@@ -124,8 +124,8 @@ func TestLargeFreezeUploadsPartsToItsCandidate(t *testing.T) {
 		WithArgs("upload-1", largeFreezeSize, sqlmock.AnyArg(), sqlmock.AnyArg(), "tenant-a").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	a, reason, ok := prepareLargeFreeze()
-	if !ok || a.StagingURL != "" || a.DtshStagingURL == "" || a.Multipart == nil {
-		t.Fatalf("assignment = %+v, reason %q; want parts and no single PUT", a, reason)
+	if !ok || a.DtshStagingURL == "" || a.Multipart == nil {
+		t.Fatalf("assignment = %+v, reason %q; want parts", a, reason)
 	}
 	if a.Multipart.GetSizeBytes() != largeFreezeSize || a.Multipart.GetPartSizeBytes() != storage.ServerPartSize || len(a.Multipart.GetPartUrls()) != 83 {
 		t.Fatalf("multipart plan = %d bytes, %d per part, %d URLs", a.Multipart.GetSizeBytes(), a.Multipart.GetPartSizeBytes(), len(a.Multipart.GetPartUrls()))
@@ -133,6 +133,28 @@ func TestLargeFreezeUploadsPartsToItsCandidate(t *testing.T) {
 	candidate := FreezePublishKey(a.CanonicalKey, a.AttemptID)
 	if got := strings.Join(s3Mock.multipartCalls, "; "); got != "create "+candidate+"; sign "+candidate {
 		t.Fatalf("store calls = %s", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A small object takes the same path as one part, and an object whose size the node has not reported waits.
+func TestFreezeSizesOutsideTheLargeCase(t *testing.T) {
+	mock, _ := setupLargeFreeze(t, MultipartFreezeProtocolMin)
+	freezeSourceSizeFn = func(context.Context, string, string, string) (int64, error) { return 1, nil }
+	expectFreezeClaim(mock)
+	mock.ExpectExec("UPDATE foghorn.freeze_publication_ledger").
+		WithArgs("upload-1", int64(1), sqlmock.AnyArg(), sqlmock.AnyArg(), "tenant-a").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	if a, reason, ok := prepareLargeFreeze(); !ok || a.Multipart.GetSizeBytes() != 1 || len(a.Multipart.GetPartUrls()) != 1 {
+		t.Fatalf("assignment = %+v, reason %q; want one part of one byte", a, reason)
+	}
+	for _, size := range []int64{0, storage.MaxServerParts*storage.MaxPartSize + 1} {
+		freezeSourceSizeFn = func(context.Context, string, string, string) (int64, error) { return size, nil }
+		if _, reason, ok := prepareLargeFreeze(); ok || reason != "unsupported_size" {
+			t.Fatalf("%d bytes: ok = %v, reason = %q; want unsupported_size before any claim", size, ok, reason)
+		}
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -160,8 +182,8 @@ func TestLargeFreezeThatCannotBeRecordedIsAbortedAndReleased(t *testing.T) {
 
 func TestLargeFreezeWaitsForAMultipartSidecar(t *testing.T) {
 	mock, s3Mock := setupLargeFreeze(t, MultipartFreezeProtocolMin-1)
-	if _, reason, ok := prepareLargeFreeze(); ok || reason != "sidecar_multipart_unsupported" {
-		t.Fatalf("ok = %v, reason = %q; want sidecar_multipart_unsupported", ok, reason)
+	if _, reason, ok := prepareLargeFreeze(); ok || reason != "sidecar_protocol_unsupported" {
+		t.Fatalf("ok = %v, reason = %q; want sidecar_protocol_unsupported", ok, reason)
 	}
 	if len(s3Mock.multipartCalls) != 0 {
 		t.Fatalf("store calls = %v, want none", s3Mock.multipartCalls)
@@ -199,7 +221,6 @@ func TestMultipartCompletionPublishesWithoutACopy(t *testing.T) {
 	expectNodeCopyGained(mock, "hash-1", "node-1", largeFreezeSize)
 	mock.ExpectExec("INSERT INTO foghorn.vod_metadata").WithArgs("hash-1", candidate, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").WithArgs(FreezeStagingKey(key, "req-1"), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLedgerClear(mock)
 	mock.ExpectCommit()
 

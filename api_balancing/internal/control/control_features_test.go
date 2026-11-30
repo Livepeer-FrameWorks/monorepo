@@ -13,28 +13,28 @@ import (
 )
 
 // ControlFeaturesForProtocol is the single source of a sidecar session's protocol-gated capabilities. Locking the
-// thresholds here keeps the extension seam explicit: staged freeze at v1, staged thumbnail + authoritative inventory
+// thresholds here keeps the extension seam explicit: staged thumbnail + authoritative inventory
 // at v2. A version below a floor yields false — but registration rejects any sidecar below MinControlProtocolVersion,
 // so no admitted session is ever below the floors (see the invariant test below).
 func TestControlFeaturesForProtocol_Thresholds(t *testing.T) {
 	cases := []struct {
-		v                                                                   int32
-		freeze, thumbnail, authInventory, restreamRevision, restreamAttempt bool
+		v                                                           int32
+		thumbnail, authInventory, restreamRevision, restreamAttempt bool
 	}{
-		{-1, false, false, false, false, false}, // never negative in practice, but must not misclassify
-		{0, false, false, false, false, false},  // pre-staged sidecar (Register.control_protocol_version absent)
-		{1, true, false, false, false, false},   // staged freeze only
-		{2, true, true, true, false, false},     // + staged thumbnail + versioned inventory
-		{4, true, true, true, false, false},     // rolling-upgrade legacy restream acknowledgements
-		{5, true, true, true, true, false},      // exact restream desired-set revision fencing
-		{6, true, true, true, true, true},       // + runtime-attempt fencing
-		{7, true, true, true, true, true},       // future versions keep every earlier capability
+		{-1, false, false, false, false}, // never negative in practice, but must not misclassify
+		{0, false, false, false, false},  // pre-staged sidecar (Register.control_protocol_version absent)
+		{1, false, false, false, false},  // below every gated capability
+		{2, true, true, false, false},    // + staged thumbnail + versioned inventory
+		{4, true, true, false, false},    // rolling-upgrade legacy restream acknowledgements
+		{5, true, true, true, false},     // exact restream desired-set revision fencing
+		{6, true, true, true, true},      // + runtime-attempt fencing
+		{7, true, true, true, true},      // future versions keep every earlier capability
 	}
 	for _, c := range cases {
 		got := ControlFeaturesForProtocol(c.v)
-		if got.StagedFreeze != c.freeze || got.StagedThumbnail != c.thumbnail || got.AuthoritativeInventory != c.authInventory || got.RestreamRevisionFence != c.restreamRevision || got.RestreamAttemptFence != c.restreamAttempt {
-			t.Fatalf("v=%d: got %+v, want freeze=%v thumbnail=%v authInventory=%v restreamRevision=%v restreamAttempt=%v",
-				c.v, got, c.freeze, c.thumbnail, c.authInventory, c.restreamRevision, c.restreamAttempt)
+		if got.StagedThumbnail != c.thumbnail || got.AuthoritativeInventory != c.authInventory || got.RestreamRevisionFence != c.restreamRevision || got.RestreamAttemptFence != c.restreamAttempt {
+			t.Fatalf("v=%d: got %+v, want thumbnail=%v authInventory=%v restreamRevision=%v restreamAttempt=%v",
+				c.v, got, c.thumbnail, c.authInventory, c.restreamRevision, c.restreamAttempt)
 		}
 	}
 	// Only a sidecar that lists its running jobs can prove an assigned job is
@@ -48,7 +48,7 @@ func TestControlFeaturesForProtocol_Thresholds(t *testing.T) {
 }
 
 // Registration rejects anything below MinControlProtocolVersion, so every ADMITTED session is inventory-authoritative
-// (and staged-capable). This locks that invariant: if the minimum is ever lowered below the authoritative-inventory
+// (and can stage thumbnails). This locks that invariant: if the minimum is ever lowered below the authoritative-inventory
 // floor, an admitted session could send unversioned inventory with no handler for it, so this fails loudly to signal
 // that a supported protocol RANGE would first be required.
 func TestMinControlProtocolVersion_AdmittedSessionsAreAuthoritative(t *testing.T) {
@@ -56,8 +56,8 @@ func TestMinControlProtocolVersion_AdmittedSessionsAreAuthoritative(t *testing.T
 		t.Fatalf("MinControlProtocolVersion (%d) below AuthoritativeInventoryProtocolMin (%d): an admitted session could send unversioned inventory with no legacy path",
 			MinControlProtocolVersion, AuthoritativeInventoryProtocolMin)
 	}
-	if f := ControlFeaturesForProtocol(MinControlProtocolVersion); !f.AuthoritativeInventory || !f.StagedFreeze || !f.StagedThumbnail {
-		t.Fatalf("a session at the minimum protocol must hold every capability, got %+v", f)
+	if f := ControlFeaturesForProtocol(MinControlProtocolVersion); !f.AuthoritativeInventory || !f.StagedThumbnail {
+		t.Fatalf("a session at the minimum protocol must hold the inventory and thumbnail capabilities, got %+v", f)
 	}
 	if MinControlProtocolVersion < IngestGenerationFencingProtocolMin {
 		t.Fatalf("minimum protocol %d admits a sidecar without ingest generation fencing (requires %d)", MinControlProtocolVersion, IngestGenerationFencingProtocolMin)

@@ -27,7 +27,7 @@ const (
 // errMultipartFreezeInvalid means the store holds something other than the parts this freeze asked for.
 var errMultipartFreezeInvalid = errors.New("multipart freeze does not match its plan")
 
-// multipartFreezeUpload is the store upload of one freeze attempt. id is empty for a single-PUT attempt.
+// multipartFreezeUpload is the store upload of one freeze attempt. id is empty when none is recorded.
 type multipartFreezeUpload struct {
 	id   string
 	size int64
@@ -50,20 +50,6 @@ var freezeSourceSizeFn = func(ctx context.Context, assetHash, nodeID, tenantID s
 		return 0, nil // the claim re-checks the copy and denies
 	}
 	return size, err
-}
-
-// nodeMultipartFreezeOK is NodeFreezeProtocolOK for freezes uploaded in parts.
-func nodeMultipartFreezeOK(nodeID string) (ok, known bool) {
-	if registry == nil {
-		return false, false
-	}
-	registry.mu.RLock()
-	c := registry.conns[nodeID]
-	registry.mu.RUnlock()
-	if c == nil {
-		return false, false
-	}
-	return c.features().MultipartFreeze, true
 }
 
 // beginMultipartFreeze starts the upload of a claimed attempt's candidate object and records it on the

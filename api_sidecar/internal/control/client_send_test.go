@@ -201,9 +201,9 @@ func TestRequestFreezePermission_Approved(t *testing.T) {
 
 	// Simulate Foghorn's response
 	handleFreezePermissionResponse(&ipcpb.FreezePermissionResponse{
-		RequestId:       reqID,
-		Approved:        true,
-		PresignedPutUrl: "https://s3.example.com/put?sig=abc",
+		RequestId: reqID,
+		Approved:  true,
+		Multipart: &ipcpb.MultipartFreeze{PartUrls: []string{"https://s3.example.com/put?sig=abc"}},
 	})
 
 	waitForTestDone(t, done, "freeze permission request")
@@ -216,8 +216,8 @@ func TestRequestFreezePermission_Approved(t *testing.T) {
 	if !resp.Approved {
 		t.Fatal("expected approved=true")
 	}
-	if resp.PresignedPutUrl != "https://s3.example.com/put?sig=abc" {
-		t.Fatalf("expected presigned URL, got %q", resp.PresignedPutUrl)
+	if len(resp.GetMultipart().GetPartUrls()) != 1 || resp.GetMultipart().GetPartUrls()[0] != "https://s3.example.com/put?sig=abc" {
+		t.Fatalf("expected presigned URL, got %v", resp.GetMultipart().GetPartUrls())
 	}
 }
 

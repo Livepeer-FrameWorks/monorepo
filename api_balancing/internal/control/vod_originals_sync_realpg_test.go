@@ -88,6 +88,12 @@ func TestVodOriginalSurvivesSyncPublication_RealPG(t *testing.T) {
 	if claimed, err := ClaimFreezeAttempt(ctx, conn, hash, "retain-original", "edge-1", tenant, "", descriptor); err != nil || !claimed {
 		t.Fatalf("claim processed rendition: claimed=%v error=%v", claimed, err)
 	}
+	if n, err := foghorndb.New(conn).SetFreezeMultipartUpload(ctx, foghorndb.SetFreezeMultipartUploadParams{
+		UploadID: "upload-1", ExpectedSizeBytes: 1000, CandidateKey: FreezePublishKey(descriptor, "retain-original"),
+		RequestID: "retain-original", TenantID: tenant,
+	}); err != nil || n != 1 {
+		t.Fatalf("record upload: rows=%d error=%v", n, err)
+	}
 	if err := processSyncCompleteAt(&ipcpb.SyncComplete{
 		AssetHash: hash, RequestId: "retain-original", Status: "success",
 	}, "edge-1", time.Now().UnixMilli(), logging.NewLogger()); err != nil {

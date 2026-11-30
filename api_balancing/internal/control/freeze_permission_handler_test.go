@@ -61,7 +61,7 @@ func setupFreezePermTest(t *testing.T, artifactTenant, origin, nodeCluster, loca
 
 	// Register a control connection so the handler's current-session (fence) binding sees node-1 as owned.
 	// SetupTestRegistry installs a conn with fence 0; run() passes connFence 0 to match.
-	h := &freezePermHarness{mock: mock, stream: &mockStream{}, protocolVersion: FreezeStagedProtocolMin}
+	h := &freezePermHarness{mock: mock, stream: &mockStream{}, protocolVersion: MultipartFreezeProtocolMin}
 	t.Cleanup(SetupTestRegistry("node-1", h.stream))
 	return h
 }
@@ -106,12 +106,13 @@ func TestFreezePermission_OriginClusterClipApproved(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	h.mock.ExpectExec("INSERT INTO foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 4))
 	h.mock.ExpectCommit()
+	h.mock.ExpectExec("UPDATE foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 1))
 
 	h.run()
 
 	resp := h.lastResponse(t)
-	if !resp.GetApproved() || resp.GetPresignedPutUrl() == "" {
-		t.Fatalf("expected approval with a presigned URL, got approved=%v reason=%q", resp.GetApproved(), resp.GetReason())
+	if !resp.GetApproved() || len(resp.GetMultipart().GetPartUrls()) != 1 {
+		t.Fatalf("expected approval with one part URL, got approved=%v reason=%q", resp.GetApproved(), resp.GetReason())
 	}
 	if !strings.Contains(resp.GetPresignedDtshPutUrl(), ".dtsh.staging."+resp.GetAttemptId()) {
 		t.Fatalf("PresignedDtshPutUrl = %q, want the attempt's .dtsh staging object", resp.GetPresignedDtshPutUrl())
@@ -135,6 +136,7 @@ func TestFreezePermission_ClaimRidesOutDatabaseWriteStall(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	h.mock.ExpectExec("INSERT INTO foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 4))
 	h.mock.ExpectCommit()
+	h.mock.ExpectExec("UPDATE foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 1))
 
 	h.run()
 
@@ -147,11 +149,11 @@ func TestFreezePermission_ClaimRidesOutDatabaseWriteStall(t *testing.T) {
 	}
 }
 
-// A session that declared a pre-staged-freeze protocol version is DENIED before any DB work — admission is
+// A session that declared a protocol without multipart freeze version is DENIED before any DB work — admission is
 // bound to the version CAPTURED for this connection, not re-looked-up (a reconnect cannot change the verdict).
 func TestFreezePermission_OldProtocolDenied(t *testing.T) {
 	h := setupFreezePermTest(t, "tenant-a", "platform-eu", "platform-eu", "platform-eu")
-	h.protocolVersion = FreezeStagedProtocolMin - 1 // pre-staged-freeze sidecar
+	h.protocolVersion = MultipartFreezeProtocolMin - 1 // sidecar without multipart freeze
 	// No metadata/possession/claim expectations: denial precedes all DB work.
 
 	h.run()
@@ -207,13 +209,13 @@ func TestFreezePermission_IdentityOutageFailsClosed(t *testing.T) {
 }
 
 // The AUTHORITATIVE final owning send validates the CURRENT session's protocol: a proactive/relayed freeze
-// to a locally-connected sidecar that (re)connected with a pre-staged-freeze protocol is refused with a
-// non-relayable error, so an old sidecar can never receive a staged freeze even when the reconciler's
+// to a locally-connected sidecar that (re)connected with a protocol without multipart freeze is refused with a
+// non-relayable error, so an old sidecar can never receive a multipart freeze even when the reconciler's
 // advisory pre-check was bypassed (peer-owned) or raced a reconnect.
 func TestSendLocalFreezeRequest_OldProtocolRejected(t *testing.T) {
 	t.Cleanup(SetupTestRegistry("node-x", &mockStream{}))
 	registry.mu.Lock()
-	registry.conns["node-x"].protocolVersion = FreezeStagedProtocolMin - 1
+	registry.conns["node-x"].protocolVersion = MultipartFreezeProtocolMin - 1
 	registry.mu.Unlock()
 
 	err := SendLocalFreezeRequest("node-x", &ipcpb.FreezeRequest{RequestId: "r"})
@@ -273,8 +275,9 @@ func TestPrepareLocalFreezeAssignment(t *testing.T) {
 		mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET storage_location = 'freezing'`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec("INSERT INTO foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 4))
 		mock.ExpectCommit()
+		mock.ExpectExec("UPDATE foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 1))
 		a, reason, ok := PrepareLocalFreezeAssignment(context.Background(), "clip", "hash-1", "tenant-a", "s", "mp4", "platform-eu", "node-1", 30_000_000_000)
-		if !ok || reason != "" || a.AttemptID == "" || a.StagingURL == "" {
+		if !ok || reason != "" || a.AttemptID == "" || len(a.Multipart.GetPartUrls()) != 1 {
 			t.Fatalf("expected assignment, got ok=%v reason=%q a=%+v", ok, reason, a)
 		}
 		if a.DestCluster != "platform-eu" {
@@ -387,6 +390,7 @@ func TestPrepareLocalFreezeAssignment_ResolverUsesOrigin(t *testing.T) {
 	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET storage_location = 'freezing'`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 4))
 	mock.ExpectCommit()
+	mock.ExpectExec("UPDATE foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 1))
 	a, reason, ok := PrepareLocalFreezeAssignment(context.Background(), "clip", "hash-eu", "tenant-a", "s", "mp4", "platform-eu", "node-eu", 30_000_000_000)
 	if !ok || a.DestCluster != "platform-eu" {
 		t.Fatalf("EU clip: ok=%v reason=%q dest=%q, want approved into platform-eu", ok, reason, a.DestCluster)

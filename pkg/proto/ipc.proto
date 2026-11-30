@@ -1584,7 +1584,7 @@ message FreezePermissionRequest {
   reserved "local_path", "node_id", "filenames", "supports_server_minted_attempt";
 }
 
-// MultipartFreeze replaces the single media PUT when the object is too large for one request. part_urls[i]
+// MultipartFreeze uploads the media of every clip and VOD, a small one as a single part. part_urls[i]
 // receives the i-th part_size_bytes of the file, the last part being shorter. Foghorn completes the upload, so
 // the object does not exist until it has checked every part. The node fails the attempt when the file does not
 // hold exactly size_bytes.
@@ -1600,7 +1600,6 @@ message FreezePermissionResponse {
   string request_id = 1;
   string asset_hash = 2;
   bool approved = 3;             // Whether freeze is approved
-  string presigned_put_url = 4;  // Presigned PUT URL (only if approved)
   int64 url_expiry_seconds = 5;  // URL expiry time
   string reason = 6;             // Reason if not approved
   bool skip_upload = 10;         // True = evict without uploading (origin S3 has authoritative copy)
@@ -1610,11 +1609,10 @@ message FreezePermissionResponse {
   string attempt_id = 11;
   // Presigned PUT for the clip/VOD .dtsh index, to the attempt's index staging object (see FreezeRequest).
   string presigned_dtsh_put_url = 12;
-  // Set instead of presigned_put_url, and only for a node that declares MultipartFreezeProtocolMin.
   MultipartFreeze multipart = 13;
   // DVR set-freeze is rejected, so no per-segment URL map is ever returned.
-  reserved 7;
-  reserved "segment_urls";
+  reserved 4, 7;
+  reserved "presigned_put_url", "segment_urls";
 }
 
 // Storage location enum for cold storage tracking
@@ -1636,14 +1634,15 @@ message FreezeRequest {
   string tenant_id = 4;          // Tenant owning the asset
   string internal_name = 5;      // Stream internal name
   string local_path = 6;         // Current local file/directory path
-  string presigned_put_url = 7;  // Presigned PUT URL for single-file upload
+  // Every media object is uploaded in parts (see multipart).
+  reserved 7;
+  reserved "presigned_put_url";
   bool delete_after_upload = 8;  // Delete local copy after successful upload
   int64 url_expiry_seconds = 9;  // When the presigned URL expires
   map<string, string> segment_urls = 10; // For DVR: relative path -> presigned PUT URL
   // Presigned PUT for the clip/VOD .dtsh index, to the attempt's index staging object. The node uploads the
   // index with the media and reports dtsh_included, so the artifact becomes synced together with its index.
   string presigned_dtsh_put_url = 11;
-  // Set instead of presigned_put_url, and only for a node that declares MultipartFreezeProtocolMin.
   MultipartFreeze multipart = 12;
 }
 

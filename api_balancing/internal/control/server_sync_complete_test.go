@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"frameworks/api_balancing/internal/identity"
+	"frameworks/api_balancing/internal/storage"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,13 @@ func expectLedgerRecord(mock sqlmock.Sqlmock, stagingKey string) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 }
 
+// expectMultipartUpload queues the read of the attempt's recorded upload. HEADs that report size for the
+// candidate make the completion find its object already published.
+func expectMultipartUpload(mock sqlmock.Sqlmock, size int64) {
+	mock.ExpectQuery("FROM foghorn.freeze_publication_ledger").
+		WillReturnRows(sqlmock.NewRows([]string{"upload_id", "expected_size_bytes"}).AddRow("upload-1", size))
+}
+
 // expectLedgerClear queues the in-tx publication-ledger DELETE a committing completion issues for its own keys.
 func expectLedgerClear(mock sqlmock.Sqlmock) {
 	mock.ExpectExec("DELETE FROM foghorn.freeze_publication_ledger").WillReturnResult(sqlmock.NewResult(0, 1))
@@ -120,7 +128,7 @@ func TestProcessSyncComplete_Success_AppliesGuardedTransaction(t *testing.T) {
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "vod", "vod-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/vods/hash-1/hash-1.mp4")
 	// Each attempt-object pair (staging + candidate) is durably recorded in the publication ledger BEFORE it is
 	// promoted (main, then bundled .dtsh).
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"))
+	expectMultipartUpload(mock, 1024)
 	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4.dtsh", "req-1"))
 	mock.ExpectBegin()
 	// Publication flips active_object_key ($9) and s3_url to the fresh version key (candidate + ".att-" + req),
@@ -134,9 +142,6 @@ func TestProcessSyncComplete_Success_AppliesGuardedTransaction(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
 	// Both staging objects are durably enqueued for deletion IN the transaction (main then .dtsh).
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
 		WithArgs(FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4.dtsh", "req-1"), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -153,8 +158,8 @@ func TestProcessSyncComplete_Success_AppliesGuardedTransaction(t *testing.T) {
 	// The main object AND the .dtsh index were each published (promoted staging → fresh version key).
 	s3Mock.mu.Lock()
 	defer s3Mock.mu.Unlock()
-	if len(s3Mock.promoteCalls) != 2 {
-		t.Fatalf("expected 2 promotions (main + dtsh), got %d", len(s3Mock.promoteCalls))
+	if len(s3Mock.promoteCalls) != 1 {
+		t.Fatalf("expected 1 copy (the .dtsh index, never the media), got %d", len(s3Mock.promoteCalls))
 	}
 }
 
@@ -170,7 +175,7 @@ func TestProcessSyncComplete_BundledDtshEnqueuesOverlappingIncrementalAttempt(t 
 	obj := "tenant-1/vods/hash-1/hash-1.mp4"
 	// extra: active_dtsh_key="", s3_url="", dtsh_sync_request_id="old-dtsh" (the overlapping in-flight attempt).
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "vod", "vod-int", "mp4", "tenant-1", "", "", "in_progress", obj, "", "", "old-dtsh")
-	expectLedgerRecord(mock, FreezeStagingKey(obj, "req-1"))
+	expectMultipartUpload(mock, 1024)
 	expectLedgerRecord(mock, FreezeStagingKey(obj+".dtsh", "req-1"))
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*active_object_key = COALESCE.*sync_status = 'in_progress'").
@@ -189,9 +194,6 @@ func TestProcessSyncComplete_BundledDtshEnqueuesOverlappingIncrementalAttempt(t 
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
 	// This attempt's OWN main + bundled .dtsh staging objects (req-1) are enqueued last.
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey(obj, "req-1"), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
 		WithArgs(FreezeStagingKey(obj+".dtsh", "req-1"), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -235,7 +237,7 @@ func TestProcessSyncComplete_DtshAbsentNotFinalized(t *testing.T) {
 
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "vod", "vod-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/vods/hash-1/hash-1.mp4")
 	// Only the MAIN pair is recorded — the .dtsh is absent so it is never promoted (nor ledger-recorded).
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"))
+	expectMultipartUpload(mock, 2048)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
 		WithArgs("s3://bucket/tenant-1/vods/hash-1/hash-1.mp4.att-req-1", "tenant-1/vods/hash-1/hash-1.mp4.att-req-1", false, "", int64(2048), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/vods/hash-1/hash-1.mp4").
@@ -246,9 +248,6 @@ func TestProcessSyncComplete_DtshAbsentNotFinalized(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
 	// Only the MAIN staging object is enqueued (the .dtsh was absent, so it was never promoted).
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLedgerClear(mock)
 	mock.ExpectCommit()
 
@@ -279,7 +278,7 @@ func TestProcessSyncComplete_DtshPromoteFailsStillCleansDtshStaging(t *testing.T
 
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "vod", "vod-int", "mp4", "tenant-1", "", "", "in_progress", obj)
 	// Both pairs recorded before their promotes (the .dtsh candidate's promote then fails).
-	expectLedgerRecord(mock, FreezeStagingKey(obj, "req-1"))
+	expectMultipartUpload(mock, 1024)
 	expectLedgerRecord(mock, FreezeStagingKey(obj+".dtsh", "req-1"))
 	mock.ExpectBegin()
 	// dtsh_synced ($2) is FALSE (downgraded); $10 (publishDtshKey) empty.
@@ -292,9 +291,6 @@ func TestProcessSyncComplete_DtshPromoteFailsStillCleansDtshStaging(t *testing.T
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
 	// BOTH staging objects are enqueued — the main and the .dtsh (present-but-not-finalized) — so neither leaks.
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey(obj, "req-1"), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
 		WithArgs(FreezeStagingKey(obj+".dtsh", "req-1"), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -352,14 +348,20 @@ func TestProcessSyncComplete_VerificationHeadErrorRetryable(t *testing.T) {
 func TestProcessSyncComplete_PublicationFailureRetryable(t *testing.T) {
 	mock, s3Mock, _ := setupArtifactTestDeps(t)
 	logger := logging.NewLogger()
-	s3Mock.headObjectInfoFn = stagingHead(1024, true, 1024)
-	s3Mock.promoteObjectFn = func(context.Context, string, string, string) error { return errors.New("precondition failed") }
+	s3Mock.headObjectInfoFn = func(context.Context, string) (bool, int64, string, error) { return false, 0, "", nil }
+	s3Mock.listPartsFn = func(string, string) ([]storage.UploadedPart, error) {
+		return []storage.UploadedPart{{PartNumber: 1, ETag: "etag", SizeBytes: 1024}}, nil
+	}
+	completions := 0
+	s3Mock.completeMultipartFn = func(string, string, []storage.CompletedPart) error {
+		completions++
+		return errors.New("store unavailable")
+	}
 
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "clip", "s-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/s-int/clips/hash-1.mp4")
-	// The publication ledger records the pair BEFORE the promote; then the promote FAILS. No transaction opens.
-	// The ledger row survives — the sweep is req-aware and leaves it while this attempt is still retrying, so a
-	// retry re-publishes to the same candidate without a cleanup race.
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/s-int/clips/hash-1.mp4", "req-1"))
+	// The completion FAILS and the object is absent, so no transaction opens. The ledger row survives: the sweep
+	// leaves it while this attempt is still retrying, so a retry finishes the same upload.
+	expectMultipartUpload(mock, 1024)
 
 	if err := processSyncComplete(&ipcpb.SyncComplete{AssetHash: "hash-1", Status: "success", RequestId: "req-1"}, "node-1", logger); err == nil {
 		t.Error("transient publication failure was acknowledged; the durable completion must be retried")
@@ -368,8 +370,8 @@ func TestProcessSyncComplete_PublicationFailureRetryable(t *testing.T) {
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
-	if len(s3Mock.promoteCalls) != 1 {
-		t.Fatalf("expected exactly one publication attempt, got %d", len(s3Mock.promoteCalls))
+	if completions != 1 || len(s3Mock.promoteCalls) != 0 {
+		t.Fatalf("completions = %d, copies = %v; want one completion and no copy", completions, s3Mock.promoteCalls)
 	}
 }
 
@@ -383,8 +385,7 @@ func TestProcessSyncComplete_LostCAS_OrphanCandidateCleanedUp(t *testing.T) {
 	s3Mock.headObjectInfoFn = stagingHead(1024, false, 0) // main staging verifies; no dtsh
 
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "clip", "s-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/s-int/clips/hash-1.mp4")
-	// The pair is recorded in the publication ledger BEFORE the promote.
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/s-int/clips/hash-1.mp4", "req-1"))
+	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	// The guarded CAS affects ZERO rows: this attempt lost the race, so the pointer is NOT flipped. Nothing is
 	// cleaned inline — the orphaned candidate stays in the ledger for reconcileFreezePublicationLedger to collect
@@ -399,8 +400,8 @@ func TestProcessSyncComplete_LostCAS_OrphanCandidateCleanedUp(t *testing.T) {
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
-	if len(s3Mock.promoteCalls) != 1 {
-		t.Fatalf("expected exactly one publication (main), got %d", len(s3Mock.promoteCalls))
+	if len(s3Mock.promoteCalls) != 0 {
+		t.Fatalf("expected the media to be published without a copy, got %d", len(s3Mock.promoteCalls))
 	}
 }
 
@@ -412,7 +413,7 @@ func TestProcessSyncComplete_LostCAS_DuplicateSuccess_DoesNotDeleteLiveObject(t 
 	s3Mock.headObjectInfoFn = stagingHead(1024, false, 0)
 
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "clip", "s-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/s-int/clips/hash-1.mp4")
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/s-int/clips/hash-1.mp4", "req-1"))
+	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
 		WithArgs("s3://bucket/tenant-1/s-int/clips/hash-1.mp4.att-req-1", "tenant-1/s-int/clips/hash-1.mp4.att-req-1", false, "", int64(1024), "hash-1", "tenant-1", "req-1", "node-1", "tenant-1/s-int/clips/hash-1.mp4").
@@ -442,7 +443,7 @@ func TestProcessSyncComplete_LostCAS_MixedDuplicateEnqueuesOrphanedDtshOnly(t *t
 	obj := "tenant-1/s-int/clips/hash-1.mp4"
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "clip", "s-int", "mp4", "tenant-1", "", "", "in_progress", obj)
 	// BOTH pairs (main + .dtsh) are recorded in the ledger before their promotes.
-	expectLedgerRecord(mock, FreezeStagingKey(obj, "req-1"))
+	expectMultipartUpload(mock, 1024)
 	expectLedgerRecord(mock, FreezeStagingKey(obj+".dtsh", "req-1"))
 	mock.ExpectBegin()
 	// This attempt LOSES the main CAS (0 rows) after publishing BOTH candidates.
@@ -463,8 +464,8 @@ func TestProcessSyncComplete_LostCAS_MixedDuplicateEnqueuesOrphanedDtshOnly(t *t
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
-	if len(s3Mock.promoteCalls) != 2 {
-		t.Fatalf("expected 2 publications (main + dtsh), got %d", len(s3Mock.promoteCalls))
+	if len(s3Mock.promoteCalls) != 1 {
+		t.Fatalf("expected 1 copy (the .dtsh index, never the media), got %d", len(s3Mock.promoteCalls))
 	}
 }
 
@@ -476,7 +477,7 @@ func TestProcessSyncComplete_UsesProviderObservedSize(t *testing.T) {
 	s3Mock.headObjectInfoFn = stagingHead(4242, true, 10)
 
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "vod", "vod-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/vods/hash-1/hash-1.mp4")
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"))
+	expectMultipartUpload(mock, 4242)
 	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4.dtsh", "req-1"))
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
@@ -487,9 +488,6 @@ func TestProcessSyncComplete_UsesProviderObservedSize(t *testing.T) {
 		WithArgs("hash-1", "tenant-1/vods/hash-1/hash-1.mp4.att-req-1", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4", "req-1"), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
 		WithArgs(FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mp4.dtsh", "req-1"), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -513,7 +511,7 @@ func TestProcessSyncComplete_ConsumesPersistedObjectKey(t *testing.T) {
 	s3Mock.headObjectInfoFn = stagingHead(1024, true, 1024)
 
 	expectMetadata(mock, "hash-k", "req-k", "node-1", "vod", "vod-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/frozen/hash-k.custom")
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/frozen/hash-k.custom", "req-k"))
+	expectMultipartUpload(mock, 1024)
 	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/frozen/hash-k.custom.dtsh", "req-k"))
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'synced'.*sync_status = 'in_progress'").
@@ -524,9 +522,6 @@ func TestProcessSyncComplete_ConsumesPersistedObjectKey(t *testing.T) {
 		WithArgs("hash-k", "tenant-1/frozen/hash-k.custom.att-req-k", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey("tenant-1/frozen/hash-k.custom", "req-k"), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
 		WithArgs(FreezeStagingKey("tenant-1/frozen/hash-k.custom.dtsh", "req-k"), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -669,16 +664,13 @@ func TestProcessSyncComplete_PayloadNodeIDIgnored_UsesConnectionIdentity(t *test
 	s3Mock.headObjectInfoFn = stagingHead(1024, false, 0)
 
 	expectMetadata(mock, "hash-1", "", "fallback-node", "clip", "clip-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/clip-int/clips/hash-1.mp4")
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/clip-int/clips/hash-1.mp4", ""))
+	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
 		WithArgs(sqlmock.AnyArg(), "tenant-1/clip-int/clips/hash-1.mp4.att-", false, "", int64(1024), "hash-1", "tenant-1", "", "fallback-node", "tenant-1/clip-int/clips/hash-1.mp4").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectNodeCopyGained(mock, "hash-1", "fallback-node", 1024)
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey("tenant-1/clip-int/clips/hash-1.mp4", ""), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLedgerClear(mock)
 	mock.ExpectCommit()
 
@@ -703,7 +695,7 @@ func TestProcessSyncComplete_RepublishEnqueuesSupersededObject(t *testing.T) {
 	prev := "tenant-1/vods/vod-hash/vod-hash.mp4.att-prev"
 	prevDtsh := "tenant-1/vods/vod-hash/vod-hash.mp4.dtsh.att-prev"
 	expectMetadata(mock, "vod-hash", "", "node-1", "vod", "vod-int", "mp4", "tenant-1", "", prev, "in_progress", "tenant-1/vods/vod-hash/vod-hash.mp4", prevDtsh)
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/vod-hash/vod-hash.mp4", ""))
+	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
 		WithArgs("s3://bucket/tenant-1/vods/vod-hash/vod-hash.mp4.att-", "tenant-1/vods/vod-hash/vod-hash.mp4.att-", false, "", int64(1024), "vod-hash", "tenant-1", "", "node-1", "tenant-1/vods/vod-hash/vod-hash.mp4").
@@ -717,9 +709,6 @@ func TestProcessSyncComplete_RepublishEnqueuesSupersededObject(t *testing.T) {
 		WithArgs("vod-hash", "tenant-1/vods/vod-hash/vod-hash.mp4.att-", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey("tenant-1/vods/vod-hash/vod-hash.mp4", ""), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLedgerClear(mock)
 	mock.ExpectCommit()
 
@@ -746,7 +735,7 @@ func TestProcessSyncComplete_LegacyRepublishRecoversSupersededObjectFromS3URL(t 
 	legacyURL := "s3://bucket/" + legacyKey
 	// extra params: active_dtsh_key="" (legacy), s3_url=legacyURL.
 	expectMetadata(mock, "legacy-hash", "", "node-1", "vod", "vod-int", "mp4", "tenant-1", "", "", "in_progress", legacyKey, "", legacyURL)
-	expectLedgerRecord(mock, FreezeStagingKey(legacyKey, ""))
+	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
 		WithArgs("s3://bucket/"+legacyKey+".att-", legacyKey+".att-", false, "", int64(1024), "legacy-hash", "tenant-1", "", "node-1", legacyKey).
@@ -760,9 +749,6 @@ func TestProcessSyncComplete_LegacyRepublishRecoversSupersededObjectFromS3URL(t 
 		WithArgs("legacy-hash", legacyKey+".att-", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey(legacyKey, ""), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLedgerClear(mock)
 	mock.ExpectCommit()
 
@@ -995,7 +981,7 @@ func TestProcessSyncComplete_KeepsOriginalMKVAfterPublishingProcessedVideo(t *te
 	prev := "tenant-1/vods/vod-hash/vod-hash.mkv"
 	prevDtsh := "tenant-1/vods/vod-hash/vod-hash.mkv.dtsh"
 	expectMetadata(mock, "vod-hash", "", "node-1", "vod", "vod-int", "mkv", "tenant-1", "", prev, "in_progress", "tenant-1/vods/vod-hash/vod-hash.mkv", prevDtsh)
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/vod-hash/vod-hash.mkv", ""))
+	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
 		WithArgs("s3://bucket/tenant-1/vods/vod-hash/vod-hash.mkv.att-", "tenant-1/vods/vod-hash/vod-hash.mkv.att-", false, "", int64(1024), "vod-hash", "tenant-1", "", "node-1", "tenant-1/vods/vod-hash/vod-hash.mkv").
@@ -1008,9 +994,6 @@ func TestProcessSyncComplete_KeepsOriginalMKVAfterPublishingProcessedVideo(t *te
 		WithArgs("vod-hash", "tenant-1/vods/vod-hash/vod-hash.mkv.att-", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-		WithArgs(FreezeStagingKey("tenant-1/vods/vod-hash/vod-hash.mkv", ""), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLedgerClear(mock)
 	mock.ExpectCommit()
 
@@ -1026,21 +1009,25 @@ func TestProcessSyncComplete_KeepsOriginalMKVAfterPublishingProcessedVideo(t *te
 func TestProcessSyncComplete_LargePublicationKeepsCompletion(t *testing.T) {
 	mock, s3Mock, _ := setupArtifactTestDeps(t)
 	const size = int64(3068515312)
-	s3Mock.headObjectInfoFn = stagingHead(size, false, 0)
-	s3Mock.promoteObjectFn = func(ctx context.Context, _, _, _ string) error {
+	checked := false
+	s3Mock.headObjectInfoFn = func(ctx context.Context, _ string) (bool, int64, string, error) {
+		checked = true
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) < 2*time.Minute {
-			t.Errorf("large publication budget=%v; a multi-GiB copy must exceed the failed 60-second budget", time.Until(deadline))
+			t.Errorf("large publication budget=%v; joining a multi-GiB object must exceed the failed 60-second budget", time.Until(deadline))
 		}
-		return context.DeadlineExceeded
+		return false, 0, "", context.DeadlineExceeded
 	}
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "vod", "vod-int", "mkv", "tenant-1", "", "", "in_progress", "tenant-1/vods/hash-1/hash-1.mkv")
-	expectLedgerRecord(mock, FreezeStagingKey("tenant-1/vods/hash-1/hash-1.mkv", "req-1"))
+	expectMultipartUpload(mock, size)
 	if err := processSyncComplete(&ipcpb.SyncComplete{AssetHash: "hash-1", Status: "success", RequestId: "req-1"}, "node-1", logging.NewLogger()); err == nil {
 		t.Error("publication timeout acknowledged instead of retaining the completion")
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+	if !checked {
+		t.Fatal("the completion never reached the store, so its budget was not checked")
 	}
 }
 

@@ -66,7 +66,7 @@ const foghornInternalServerName = "foghorn.internal"
 //     and persists recording source transitions with writer-bound progress and stop reports.
 //   - Version 12 = durably rejects delayed admissions for explicitly stopped generations.
 //   - Version 13 = echoes the tenant supplied with every processing job result.
-//   - Version 14 = uploads a freeze in parts when Foghorn sends part URLs (MultipartFreezeProtocolMin on Foghorn).
+//   - Version 14 = uploads every clip and VOD freeze in parts (MultipartFreezeProtocolMin on Foghorn).
 const controlProtocolVersion int32 = 14
 
 // DeleteClipFunc is the function type for clip deletion

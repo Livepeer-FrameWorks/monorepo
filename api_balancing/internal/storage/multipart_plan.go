@@ -1,12 +1,9 @@
 package storage
 
 const (
-	// MaxSinglePutSize is the largest object a node uploads with one PUT. It stays below the
-	// one-request limits of R2 (5 GiB minus 5 MiB) and Hetzner (5 GB).
-	MaxSinglePutSize int64 = 4 << 30
-	// ServerPartSize is the smallest part of a node's multipart upload.
+	// ServerPartSize is the smallest part of a node's multipart upload. A smaller object is one shorter part.
 	ServerPartSize int64 = 64 << 20
-	// MaxPartSize is the largest part of a node's multipart upload, below the same limits as MaxSinglePutSize.
+	// MaxPartSize stays below the one-request limits of R2 (5 GiB minus 5 MiB) and Hetzner (5 GB).
 	MaxPartSize int64 = 4 << 30
 	// MaxServerParts keeps every part URL in one control message: a signed URL is about 1 KB and gRPC
 	// accepts 4 MB by default.

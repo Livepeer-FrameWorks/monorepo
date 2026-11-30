@@ -76,12 +76,13 @@ func TestHandleFreezeRequest_ClipDeletedDuringUploadEndsCleanly(t *testing.T) {
 		return nil
 	}
 
+	upload := onePartFreeze(t, clipPath, server.URL+"/clips/"+hash+".mkv.att-req-clip")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		sm.HandleFreezeRequest(&ipcpb.FreezeRequest{
 			RequestId: "req-clip", AssetHash: hash, AssetType: "clip", LocalPath: clipPath,
-			PresignedPutUrl: server.URL + "/clips/" + hash + ".mkv.staging.req-clip",
+			Multipart: upload,
 		})
 	}()
 
@@ -156,7 +157,7 @@ func TestHandleFreezeRequest_ArrivesAfterClipDeleteEndsCleanly(t *testing.T) {
 	}
 	sm.HandleFreezeRequest(&ipcpb.FreezeRequest{
 		RequestId: "req-late", AssetHash: hash, AssetType: "clip", LocalPath: clipPath,
-		PresignedPutUrl: "https://s3.example.com/clip.mkv?presigned",
+		Multipart: &ipcpb.MultipartFreeze{SizeBytes: 1, PartSizeBytes: 1, PartUrls: []string{"https://s3.example.com/clip.mkv"}},
 	})
 
 	if gotStatus != "failed" || gotLocalMissing || !strings.Contains(gotErr, "deleted") {

@@ -10,7 +10,9 @@ func TestPlanServerMultipart(t *testing.T) {
 		partSize  int64
 		partCount int
 	}{
-		{"first size above a single PUT", MaxSinglePutSize + 1, ServerPartSize, 65},
+		{"one byte", 1, ServerPartSize, 1},
+		{"exactly one part", ServerPartSize, ServerPartSize, 1},
+		{"one byte over one part", ServerPartSize + 1, ServerPartSize, 2},
 		{"production recording that a single PUT refused", 5_549_703_522, ServerPartSize, 83},
 		{"exact multiple of the part size", 100 * ServerPartSize, ServerPartSize, 100},
 		{"largest object at the smallest part size", MaxServerParts * ServerPartSize, ServerPartSize, MaxServerParts},
@@ -35,8 +37,8 @@ func TestPlanServerMultipart(t *testing.T) {
 	}
 	// R2 limits one request to 5 GiB minus 5 MiB, Hetzner to 5 GB.
 	for name, limit := range map[string]int64{"R2": 5*gib - 5<<20, "Hetzner": 5_000_000_000} {
-		if MaxSinglePutSize >= limit || MaxPartSize >= limit {
-			t.Errorf("a single PUT of %d bytes or a part of %d bytes reaches the %s limit of %d", MaxSinglePutSize, MaxPartSize, name, limit)
+		if MaxPartSize >= limit {
+			t.Errorf("a part of %d bytes reaches the %s limit of %d", MaxPartSize, name, limit)
 		}
 	}
 }

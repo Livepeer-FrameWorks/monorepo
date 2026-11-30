@@ -10841,7 +10841,7 @@ func (x *FreezePermissionRequest) GetSizeBytes() uint64 {
 	return 0
 }
 
-// MultipartFreeze replaces the single media PUT when the object is too large for one request. part_urls[i]
+// MultipartFreeze uploads the media of every clip and VOD, a small one as a single part. part_urls[i]
 // receives the i-th part_size_bytes of the file, the last part being shorter. Foghorn completes the upload, so
 // the object does not exist until it has checked every part. The node fails the attempt when the file does not
 // hold exactly size_bytes.
@@ -10912,7 +10912,6 @@ type FreezePermissionResponse struct {
 	RequestId        string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	AssetHash        string                 `protobuf:"bytes,2,opt,name=asset_hash,json=assetHash,proto3" json:"asset_hash,omitempty"`
 	Approved         bool                   `protobuf:"varint,3,opt,name=approved,proto3" json:"approved,omitempty"`                                           // Whether freeze is approved
-	PresignedPutUrl  string                 `protobuf:"bytes,4,opt,name=presigned_put_url,json=presignedPutUrl,proto3" json:"presigned_put_url,omitempty"`     // Presigned PUT URL (only if approved)
 	UrlExpirySeconds int64                  `protobuf:"varint,5,opt,name=url_expiry_seconds,json=urlExpirySeconds,proto3" json:"url_expiry_seconds,omitempty"` // URL expiry time
 	Reason           string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`                                                // Reason if not approved
 	SkipUpload       bool                   `protobuf:"varint,10,opt,name=skip_upload,json=skipUpload,proto3" json:"skip_upload,omitempty"`                    // True = evict without uploading (origin S3 has authoritative copy)
@@ -10921,11 +10920,10 @@ type FreezePermissionResponse struct {
 	// staging object that Foghorn promotes to the canonical key after verifying it.
 	AttemptId string `protobuf:"bytes,11,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
 	// Presigned PUT for the clip/VOD .dtsh index, to the attempt's index staging object (see FreezeRequest).
-	PresignedDtshPutUrl string `protobuf:"bytes,12,opt,name=presigned_dtsh_put_url,json=presignedDtshPutUrl,proto3" json:"presigned_dtsh_put_url,omitempty"`
-	// Set instead of presigned_put_url, and only for a node that declares MultipartFreezeProtocolMin.
-	Multipart     *MultipartFreeze `protobuf:"bytes,13,opt,name=multipart,proto3" json:"multipart,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PresignedDtshPutUrl string           `protobuf:"bytes,12,opt,name=presigned_dtsh_put_url,json=presignedDtshPutUrl,proto3" json:"presigned_dtsh_put_url,omitempty"`
+	Multipart           *MultipartFreeze `protobuf:"bytes,13,opt,name=multipart,proto3" json:"multipart,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *FreezePermissionResponse) Reset() {
@@ -10977,13 +10975,6 @@ func (x *FreezePermissionResponse) GetApproved() bool {
 		return x.Approved
 	}
 	return false
-}
-
-func (x *FreezePermissionResponse) GetPresignedPutUrl() string {
-	if x != nil {
-		return x.PresignedPutUrl
-	}
-	return ""
 }
 
 func (x *FreezePermissionResponse) GetUrlExpirySeconds() int64 {
@@ -11038,17 +11029,15 @@ type FreezeRequest struct {
 	TenantId          string                 `protobuf:"bytes,4,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`                                                                                     // Tenant owning the asset
 	InternalName      string                 `protobuf:"bytes,5,opt,name=internal_name,json=internalName,proto3" json:"internal_name,omitempty"`                                                                         // Stream internal name
 	LocalPath         string                 `protobuf:"bytes,6,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`                                                                                  // Current local file/directory path
-	PresignedPutUrl   string                 `protobuf:"bytes,7,opt,name=presigned_put_url,json=presignedPutUrl,proto3" json:"presigned_put_url,omitempty"`                                                              // Presigned PUT URL for single-file upload
 	DeleteAfterUpload bool                   `protobuf:"varint,8,opt,name=delete_after_upload,json=deleteAfterUpload,proto3" json:"delete_after_upload,omitempty"`                                                       // Delete local copy after successful upload
 	UrlExpirySeconds  int64                  `protobuf:"varint,9,opt,name=url_expiry_seconds,json=urlExpirySeconds,proto3" json:"url_expiry_seconds,omitempty"`                                                          // When the presigned URL expires
 	SegmentUrls       map[string]string      `protobuf:"bytes,10,rep,name=segment_urls,json=segmentUrls,proto3" json:"segment_urls,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // For DVR: relative path -> presigned PUT URL
 	// Presigned PUT for the clip/VOD .dtsh index, to the attempt's index staging object. The node uploads the
 	// index with the media and reports dtsh_included, so the artifact becomes synced together with its index.
-	PresignedDtshPutUrl string `protobuf:"bytes,11,opt,name=presigned_dtsh_put_url,json=presignedDtshPutUrl,proto3" json:"presigned_dtsh_put_url,omitempty"`
-	// Set instead of presigned_put_url, and only for a node that declares MultipartFreezeProtocolMin.
-	Multipart     *MultipartFreeze `protobuf:"bytes,12,opt,name=multipart,proto3" json:"multipart,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PresignedDtshPutUrl string           `protobuf:"bytes,11,opt,name=presigned_dtsh_put_url,json=presignedDtshPutUrl,proto3" json:"presigned_dtsh_put_url,omitempty"`
+	Multipart           *MultipartFreeze `protobuf:"bytes,12,opt,name=multipart,proto3" json:"multipart,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *FreezeRequest) Reset() {
@@ -11119,13 +11108,6 @@ func (x *FreezeRequest) GetInternalName() string {
 func (x *FreezeRequest) GetLocalPath() string {
 	if x != nil {
 		return x.LocalPath
-	}
-	return ""
-}
-
-func (x *FreezeRequest) GetPresignedPutUrl() string {
-	if x != nil {
-		return x.PresignedPutUrl
 	}
 	return ""
 }
@@ -24823,14 +24805,13 @@ const file_ipc_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x01 \x01(\x03R\tsizeBytes\x12&\n" +
 	"\x0fpart_size_bytes\x18\x02 \x01(\x03R\rpartSizeBytes\x12\x1b\n" +
-	"\tpart_urls\x18\x03 \x03(\tR\bpartUrls\"\xaf\x03\n" +
+	"\tpart_urls\x18\x03 \x03(\tR\bpartUrls\"\x9c\x03\n" +
 	"\x18FreezePermissionResponse\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
 	"\n" +
 	"asset_hash\x18\x02 \x01(\tR\tassetHash\x12\x1a\n" +
-	"\bapproved\x18\x03 \x01(\bR\bapproved\x12*\n" +
-	"\x11presigned_put_url\x18\x04 \x01(\tR\x0fpresignedPutUrl\x12,\n" +
+	"\bapproved\x18\x03 \x01(\bR\bapproved\x12,\n" +
 	"\x12url_expiry_seconds\x18\x05 \x01(\x03R\x10urlExpirySeconds\x12\x16\n" +
 	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x1f\n" +
 	"\vskip_upload\x18\n" +
@@ -24839,7 +24820,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\n" +
 	"attempt_id\x18\v \x01(\tR\tattemptId\x123\n" +
 	"\x16presigned_dtsh_put_url\x18\f \x01(\tR\x13presignedDtshPutUrl\x12>\n" +
-	"\tmultipart\x18\r \x01(\v2 .helmsmancontrol.MultipartFreezeR\tmultipartJ\x04\b\a\x10\bR\fsegment_urls\"\xe0\x04\n" +
+	"\tmultipart\x18\r \x01(\v2 .helmsmancontrol.MultipartFreezeR\tmultipartJ\x04\b\x04\x10\x05J\x04\b\a\x10\bR\x11presigned_put_urlR\fsegment_urls\"\xcd\x04\n" +
 	"\rFreezeRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -24850,8 +24831,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\ttenant_id\x18\x04 \x01(\tR\btenantId\x12#\n" +
 	"\rinternal_name\x18\x05 \x01(\tR\finternalName\x12\x1d\n" +
 	"\n" +
-	"local_path\x18\x06 \x01(\tR\tlocalPath\x12*\n" +
-	"\x11presigned_put_url\x18\a \x01(\tR\x0fpresignedPutUrl\x12.\n" +
+	"local_path\x18\x06 \x01(\tR\tlocalPath\x12.\n" +
 	"\x13delete_after_upload\x18\b \x01(\bR\x11deleteAfterUpload\x12,\n" +
 	"\x12url_expiry_seconds\x18\t \x01(\x03R\x10urlExpirySeconds\x12R\n" +
 	"\fsegment_urls\x18\n" +
@@ -24860,7 +24840,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\tmultipart\x18\f \x01(\v2 .helmsmancontrol.MultipartFreezeR\tmultipart\x1a>\n" +
 	"\x10SegmentUrlsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa9\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\a\x10\bR\x11presigned_put_url\"\xa9\x01\n" +
 	"\x0eFreezeProgress\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +

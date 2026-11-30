@@ -273,29 +273,40 @@ Helmsman -> Foghorn (ClipLifecycle event with request_id + clip_hash)
 ```
 FREEZE (warm -> cold, S3 upload):
   1. Foghorn claims the freeze attempt, binding the exact canonical object key into
-     artifacts.sync_object_key, SERVER-MINTS the attempt id, and mints a presigned PUT for an ATTEMPT-SCOPED
-     STAGING key (sync_object_key + ".staging." + attempt_id) — NOT the canonical key; then sends
-     FreezeRequest(artifact_hash, attempt_id) to Helmsman. The same grant carries a presigned PUT for the
-     attempt's .dtsh index staging key (sync_object_key + ".dtsh.staging." + attempt_id). Only a lifecycle-ready
-     (status='ready') artifact is claimable. A node-requested permission has a 20 s budget inside the node's
+     artifacts.sync_object_key, and SERVER-MINTS the attempt id. It then starts a multipart upload to the
+     attempt's own, unserved media key (sync_object_key + ".att-" + attempt_id), records the store's upload id
+     and the expected size on that key's freeze_publication_ledger row, and sends
+     FreezeRequest(artifact_hash, attempt_id) with one presigned URL per part. Media of every size takes this
+     path: parts are at least 64 MiB, at most 1000 of them so the URLs fit one control message, and a small
+     file is one part. The size comes from the node's inventory, so a copy whose size is not reported yet
+     waits. A node below MultipartFreezeProtocolMin keeps its files and they are retried once it is updated.
+     The same grant carries a presigned PUT for the attempt's .dtsh index staging key
+     (sync_object_key + ".dtsh.staging." + attempt_id). Only a lifecycle-ready (status='ready') artifact is
+     claimable. A node-requested permission has a 20 s budget inside the node's
      30 s wait, so a multi-second database write stall delays the grant instead of denying it. When the claim
      call itself fails, its COMMIT may still have landed, so Foghorn releases the attempt under its identity to
      sync_status='failed' (waiting on the row lock of a commit still in flight) and the failed-freeze retry
      re-drives the artifact; nothing is left in_progress under an attempt no node received.
-  2. Helmsman uploads the .dtsh index and then the media to those presigned STAGING URLs (it never holds a PUT
-     to a canonical object) and echoes the attempt id at completion with dtsh_included. A clip's index exists
+  2. Helmsman uploads the .dtsh index to its staging URL and then the media parts, four at a time with each
+     part retried on its own, and echoes the attempt id at completion with dtsh_included. It fails the attempt
+     when the file does not hold exactly the expected size. It holds URLs for parts only, so it can neither
+     create the media object nor change it once it exists. Its progress reports renew the attempt at most once
+     a minute, so stale recovery (30 minutes without progress) never resets an upload that still advances. A clip's index exists
      before the clip is published; a VOD (including a DVR chapter) without one is booted in Mist to write it.
      A failed index upload fails the attempt; an index that cannot be generated leaves the media to sync alone,
      and the incremental TriggerDtshSync path publishes the index once the node reports it.
-  3. On completion Foghorn HEAD-verifies the staged objects, PUBLISHES them (server-side conditional copy) to
-     FRESH immutable version keys (sync_object_key + ".att-" + attempt_id, and ".dtsh.att-" + attempt_id)
-     OUTSIDE the transaction, then the guarded transaction atomically FLIPS the authoritative pointers
+  3. On completion Foghorn lists the parts from the store, checks every number and size, completes the upload
+     and HEAD-verifies the object. The store joins the parts, so media is never copied. A lost reply is
+     resolved by the object itself: only a completion of this upload can have created it. The small .dtsh index
+     is HEAD-verified in staging and copied conditionally to its own version key (".dtsh.att-" + attempt_id).
+     All of this is OUTSIDE the transaction; the guarded transaction then atomically FLIPS the authoritative pointers
      artifacts.active_object_key (and s3_url / vod_metadata.s3_key) and active_dtsh_key, and sets
      sync_status='synced' with dtsh_synced. A synced artifact therefore carries its index from the moment any
      reader is handed its S3 URL, and a cold reader in another cell reads the stored index instead of having
-     Mist rebuild it from the media. Publishing to a fresh key means the copy never overwrites a served object,
-     so a rollback can never expose uncommitted bytes; a superseded previous version and the staging objects
-     are durably enqueued for cleanup. The node's reported URL is not trusted.
+     Mist rebuild it from the media. Publishing to a fresh key never overwrites a served object, so a rollback
+     can never expose uncommitted bytes. A superseded previous version and the index staging object are durably
+     enqueued for cleanup. An abandoned attempt's ledger row carries its upload id to the cleanup queue, where
+     the upload is aborted before the key is deleted. The node's reported URL is not trusted.
   4. While the reporting node still has a warm copy, artifacts.storage_location remains 'local'
   5. If a remote-origin warm copy is evicted later, Foghorn removes that node cache and may mark the artifact S3-resident
   6. An artifact that turns terminal (deleted, expired, aborted) while sync_status='in_progress' (an aborted

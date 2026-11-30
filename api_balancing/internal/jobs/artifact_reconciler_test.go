@@ -28,7 +28,7 @@ func newTestReconciler(t *testing.T, db *sql.DB, s3 ReconcilerS3Client, commodor
 		// Default: a successful assignment (server-minted attempt + staging URL). Tests that exercise
 		// denial / not-eligible override this.
 		prepareFreeze: func(_ context.Context, _, hash, _, _, _, _, _ string, _ time.Duration) (control.FreezeAssignment, string, bool) {
-			return control.FreezeAssignment{AttemptID: "att-" + hash, StagingURL: "https://s3/staging/" + hash, DtshStagingURL: "https://s3/staging/" + hash + ".dtsh", CanonicalKey: "k/" + hash, DestCluster: "platform-eu"}, "", true
+			return control.FreezeAssignment{AttemptID: "att-" + hash, Multipart: &ipcpb.MultipartFreeze{PartUrls: []string{"https://s3/staging/" + hash}}, DtshStagingURL: "https://s3/staging/" + hash + ".dtsh", CanonicalKey: "k/" + hash, DestCluster: "platform-eu"}, "", true
 		},
 		logger:    logging.NewLogger(),
 		interval:  time.Minute,
@@ -270,8 +270,8 @@ func TestSendFreezeForArtifact_Clip(t *testing.T) {
 	}
 
 	call := fc.last()
-	if call.Req.PresignedPutUrl != "https://s3/staging/clip-hash" {
-		t.Fatalf("expected the staging URL from the assignment, got %q", call.Req.PresignedPutUrl)
+	if strings.Join(call.Req.GetMultipart().GetPartUrls(), ",") != "https://s3/staging/clip-hash" {
+		t.Fatalf("expected the part URLs from the assignment, got %q", call.Req.GetMultipart().GetPartUrls())
 	}
 	if call.Req.GetPresignedDtshPutUrl() != "https://s3/staging/clip-hash.dtsh" {
 		t.Fatalf("expected the index staging URL from the assignment, got %q", call.Req.GetPresignedDtshPutUrl())
@@ -363,7 +363,7 @@ func TestSendFreezeForArtifact_ClipDefaultFormat(t *testing.T) {
 	r := newTestReconciler(t, mockDB, &mockReconcilerS3Client{}, nil, fc.send)
 	r.prepareFreeze = func(_ context.Context, _, hash, _, _, format, _, _ string, _ time.Duration) (control.FreezeAssignment, string, bool) {
 		gotFormat = format
-		return control.FreezeAssignment{AttemptID: "att-" + hash, StagingURL: "https://s3/staging/" + hash}, "", true
+		return control.FreezeAssignment{AttemptID: "att-" + hash, Multipart: &ipcpb.MultipartFreeze{PartUrls: []string{"https://s3/staging/" + hash}}}, "", true
 	}
 
 	if _, err := r.sendFreezeForArtifact(context.Background(), "clip-hash", "clip", "stream1", "tenant1", "", "platform-eu", "node-1", "/data/clip"); err != nil {
@@ -391,7 +391,7 @@ func TestAdvancePending_PassesArtifactOriginToAssignment(t *testing.T) {
 	r := newTestReconciler(t, mockDB, &mockReconcilerS3Client{}, nil, fc.send)
 	r.prepareFreeze = func(_ context.Context, _, hash, _, _, _, origin, nodeID string, _ time.Duration) (control.FreezeAssignment, string, bool) {
 		gotOrigin, gotNode = origin, nodeID
-		return control.FreezeAssignment{AttemptID: "att-" + hash, StagingURL: "https://s3/staging/" + hash, DestCluster: origin}, "", true
+		return control.FreezeAssignment{AttemptID: "att-" + hash, Multipart: &ipcpb.MultipartFreeze{PartUrls: []string{"https://s3/staging/" + hash}}, DestCluster: origin}, "", true
 	}
 
 	if n := r.advancePending(context.Background()); n != 1 {
@@ -414,7 +414,7 @@ func TestSendFreezeForArtifact_Vod(t *testing.T) {
 	r := newTestReconciler(t, mockDB, &mockReconcilerS3Client{}, nil, fc.send)
 	r.prepareFreeze = func(_ context.Context, assetType, hash, _, _, format, _, _ string, _ time.Duration) (control.FreezeAssignment, string, bool) {
 		gotType, gotFormat = assetType, format
-		return control.FreezeAssignment{AttemptID: "att-" + hash, StagingURL: "https://s3/staging/" + hash}, "", true
+		return control.FreezeAssignment{AttemptID: "att-" + hash, Multipart: &ipcpb.MultipartFreeze{PartUrls: []string{"https://s3/staging/" + hash}}}, "", true
 	}
 
 	if _, err := r.sendFreezeForArtifact(context.Background(), "vod-hash", "vod", "stream1", "tenant1", "mkv", "platform-eu", "node-1", "/data/vod.mkv"); err != nil {
@@ -423,8 +423,8 @@ func TestSendFreezeForArtifact_Vod(t *testing.T) {
 	if gotType != "vod" || gotFormat != "mkv" {
 		t.Fatalf("expected (vod, mkv) passed to assignment, got (%s, %s)", gotType, gotFormat)
 	}
-	if fc.last().Req.PresignedPutUrl != "https://s3/staging/vod-hash" {
-		t.Fatalf("VOD should dispatch the staging URL, got %q", fc.last().Req.PresignedPutUrl)
+	if strings.Join(fc.last().Req.GetMultipart().GetPartUrls(), ",") != "https://s3/staging/vod-hash" {
+		t.Fatalf("VOD should dispatch the part URLs, got %q", fc.last().Req.GetMultipart().GetPartUrls())
 	}
 }
 
@@ -440,7 +440,7 @@ func TestSendFreezeForArtifact_VodDefaultFormat(t *testing.T) {
 	r := newTestReconciler(t, mockDB, &mockReconcilerS3Client{}, nil, fc.send)
 	r.prepareFreeze = func(_ context.Context, _, hash, _, _, format, _, _ string, _ time.Duration) (control.FreezeAssignment, string, bool) {
 		gotFormat = format
-		return control.FreezeAssignment{AttemptID: "att-" + hash, StagingURL: "u"}, "", true
+		return control.FreezeAssignment{AttemptID: "att-" + hash, Multipart: &ipcpb.MultipartFreeze{PartUrls: []string{"u"}}}, "", true
 	}
 
 	if _, err := r.sendFreezeForArtifact(context.Background(), "vod-hash", "vod", "stream1", "tenant1", "", "platform-eu", "node-1", "/data/vod"); err != nil {
