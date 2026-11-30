@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +38,27 @@ type latencyProxy struct {
 	// deadlocks and serializations count the 40P01 and 40001 errors the database returned, including those
 	// a transaction replay recovered from.
 	deadlocks, serializations atomic.Int64
+	// loseCommit, when set, fails the next COMMIT in one of the ways below, and is then cleared.
+	loseCommit atomic.Int32
+	// reusedAfterRefusal counts the refused connections the client went on to use.
+	reusedAfterRefusal atomic.Int32
+}
+
+const (
+	// loseCommitRequest drops the connection before the COMMIT reaches the database.
+	loseCommitRequest = 1
+	// loseCommitReply drops it once the database confirmed the COMMIT, before the client sees the reply.
+	loseCommitReply = 2
+	// refuseCommit sends the database ROLLBACK instead and answers with refusedCommitMessage under XX000, as
+	// YugabyteDB answers a COMMIT it refuses. The connection stays open. The error is injected.
+	refuseCommit = 3
+
+	refusedCommitMessage = "Commit of transaction that requires restart is not allowed"
+)
+
+// pgMessage frames a protocol message: its type, its length including the length field, and its body.
+func pgMessage(kind byte, body string) []byte {
+	return append(binary.BigEndian.AppendUint32([]byte{kind}, uint32(4+len(body))), body...)
 }
 
 func startLatencyProxy(t *testing.T, target string, oneWay time.Duration) *latencyProxy {
@@ -68,8 +90,42 @@ func (p *latencyProxy) accept() {
 			continue
 		}
 		p.wg.Add(2)
-		go p.pipe(server, client, nil)
-		go p.pipe(client, server, p.countConflicts())
+		var awaitReply, refusing, refused atomic.Bool
+		count := p.countConflicts()
+		go p.pipe(server, client, func(chunk []byte) ([]byte, bool) {
+			if chunk[0] != 'X' && refused.CompareAndSwap(true, false) { // 'X' closes the connection
+				p.reusedAfterRefusal.Add(1)
+			}
+			if !bytes.Contains(chunk, []byte("commit\x00")) {
+				return chunk, true
+			}
+			if p.loseCommit.CompareAndSwap(loseCommitRequest, 0) {
+				return nil, false
+			}
+			if p.loseCommit.CompareAndSwap(loseCommitReply, 0) {
+				awaitReply.Store(true)
+			}
+			if bytes.Equal(chunk, pgMessage('Q', "commit\x00")) && p.loseCommit.CompareAndSwap(refuseCommit, 0) {
+				refusing.Store(true)
+				return pgMessage('Q', "rollback\x00"), true
+			}
+			return chunk, true
+		})
+		ready := pgMessage('Z', "I")
+		var rollbackReply []byte
+		go p.pipe(client, server, func(chunk []byte) ([]byte, bool) {
+			count(chunk)
+			if refusing.Load() {
+				if rollbackReply = append(rollbackReply, chunk...); !bytes.HasSuffix(rollbackReply, ready) {
+					return nil, true
+				}
+				rollbackReply = nil
+				refusing.Store(false)
+				refused.Store(true)
+				return append(pgMessage('E', "SERROR\x00VERROR\x00CXX000\x00M"+refusedCommitMessage+"\x00\x00"), ready...), true
+			}
+			return chunk, !awaitReply.Load() || !bytes.Contains(chunk, []byte("COMMIT\x00"))
+		})
 	}
 }
 
@@ -91,8 +147,9 @@ func (p *latencyProxy) countConflicts() func([]byte) {
 	}
 }
 
-// pipe copies src to dst, releasing each chunk oneWay after it was read, in order. observe, if set, sees every chunk.
-func (p *latencyProxy) pipe(dst, src net.Conn, observe func([]byte)) {
+// pipe copies src to dst, releasing each chunk oneWay after it was read, in order. observe sees every chunk first
+// and returns what to forward; when it returns false, the connection is closed on both sides instead.
+func (p *latencyProxy) pipe(dst, src net.Conn, observe func([]byte) ([]byte, bool)) {
 	defer p.wg.Done()
 	chunks := make(chan delayedChunk, 1024)
 	done := make(chan struct{})
@@ -112,10 +169,13 @@ func (p *latencyProxy) pipe(dst, src net.Conn, observe func([]byte)) {
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
-			if observe != nil {
-				observe(buf[:n])
+			out, forward := observe(buf[:n])
+			if !forward {
+				_ = src.Close()
+				_ = dst.Close()
+				break
 			}
-			chunks <- delayedChunk{data: append([]byte(nil), buf[:n]...), due: time.Now().Add(p.oneWay)}
+			chunks <- delayedChunk{data: append([]byte(nil), out...), due: time.Now().Add(p.oneWay)}
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
