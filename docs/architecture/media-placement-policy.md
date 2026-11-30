@@ -1513,7 +1513,7 @@ source. Unknown billing, suspension and every other denial get no such exception
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `STREAM_SOURCE` (`triggers/processor.go`)                                                     | Evaluates the triggering node. Unavailable returns the offline-unavailable source; denied returns an empty source so Mist asks `/source`, which relays from a permitted origin instead of dialing.           |
 | `/source` (`handlers/handlers.go`)                                                            | Evaluates the calling node. Denied falls through to the cross-cluster remote-source fallback, which vets every advertised origin node with the same check; when every origin is refused, its relays are too. |
-| Federation `SourceFeasible` (`federation/placement_configured_paths.go`)                      | A destination node may originate a configured input only with the input's cluster grant, ingest consent, private-source consent for a private upstream, and an `Eligible` node verdict.                      |
+| Federation `SourceFeasible` (`federation/placement_configured_paths.go`)                      | A destination node may originate a configured input only with the input's cluster grant, ingest consent, for a private-class source a pin and permission for its tenant, and an `Eligible` node verdict.     |
 | Managed election and admission (`control/managed_streams.go`, `control/managed_placement.go`) | Denied nodes are removed before election; materialization and `ApplyManagedStream` dispatch check the exact elected node.                                                                                    |
 
 `STREAM_SOURCE` and `/source` run the node check on the signed local authority. A request that
@@ -1551,10 +1551,22 @@ base revisions and resulting payload, so a retried transaction converges on one 
 receipt actor is the calling user for API writes, `system:bootstrap` for bootstrap and
 `system:data-migration` for the pin conversion.
 
-A private or multicast pull source (`pkg/pullsource.Classify`) requires that the effective ingest
-policy confines it to clusters with `allow_private_pull_sources` consent: the tenant rules or the
-stream's own rules must hold a non-empty allow whose every alternative names only consented
-clusters. Layers intersect, so one such layer bounds the whole policy. The rule is evaluated under
+A private-class pull source (`pkg/pullsource.Classify`: a private or multicast address, or a source
+that may open a port on the edge) requires that the effective ingest policy confines it to clusters
+where the stream's tenant may use private sources: the tenant rules or the stream's own rules must
+hold a non-empty allow whose every alternative names only such clusters.
+`pkg/pullsource.PrivateSourceAllowed` decides this from the stream's tenant and the cluster's owner,
+class and `allow_private_pull_sources` flag. The flag is always required. The cluster's owner may
+then use private sources there, and so may another tenant with access to a `tenant_private` or
+`third_party_marketplace` cluster. A cluster without an owner, and a platform-official cluster with a
+customer class, allow none. The rule never grants access to a cluster. An owner may always turn the
+flag off. Through `UpdateCluster`, an owner may turn it on only for a `self-hosted` cluster that is
+not platform-official and has one of those two classes; services and platform operators may change
+any cluster, for example with `frameworks admin clusters update --allow-private-pull-sources`.
+Customers have no dashboard or CLI control for it yet. A cluster that becomes
+`third_party_marketplace` from another class has the flag turned off in the same write, so permission
+given to invited tenants does not carry over to subscribers. Changing it back to private keeps the
+flag and the subscribers' access rows as they are. Layers intersect, so one such layer bounds the whole policy. The rule is evaluated under
 the placement locks against the locked tenant policy and the stream's resulting rules, so a
 concurrent tenant change cannot slip between validation and commit. The refusal is
 `InvalidArgument`; Bridge returns Commodore's `InvalidArgument` and `FailedPrecondition` refusals

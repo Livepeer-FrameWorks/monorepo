@@ -73,9 +73,18 @@ func TestRunResolveInstallVersion(t *testing.T) {
 }
 
 type fakeEnrollmentTokenClient struct {
-	req  *quartermasterpb.CreateEnrollmentTokenRequest
-	resp *quartermasterpb.CreateBootstrapTokenResponse
-	err  error
+	req        *quartermasterpb.CreateEnrollmentTokenRequest
+	resp       *quartermasterpb.CreateBootstrapTokenResponse
+	err        error
+	owner      string
+	clusterErr error
+}
+
+func (f *fakeEnrollmentTokenClient) GetCluster(_ context.Context, clusterID string) (*quartermasterpb.ClusterResponse, error) {
+	if f.clusterErr != nil {
+		return nil, f.clusterErr
+	}
+	return &quartermasterpb.ClusterResponse{Cluster: &quartermasterpb.InfrastructureCluster{ClusterId: clusterID, OwnerTenantId: &f.owner}}, nil
 }
 
 func (f *fakeEnrollmentTokenClient) CreateEnrollmentToken(_ context.Context, req *quartermasterpb.CreateEnrollmentTokenRequest) (*quartermasterpb.CreateBootstrapTokenResponse, error) {
@@ -120,14 +129,23 @@ func TestRunCreateClusterEnrollmentToken_TokenNameAndTTL(t *testing.T) {
 	}
 }
 
+// The token belongs to the cluster's owner, so a platform operator can add a
+// node to a customer's cluster; an ownerless cluster uses the system tenant.
 func TestRunCreateClusterEnrollmentToken_PlatformBindsTenant(t *testing.T) {
-	fake := &fakeEnrollmentTokenClient{resp: okEnrollmentResp()}
 	ctxCfg := fwcfg.Context{Persona: fwcfg.PersonaPlatform, SystemTenantID: "tenant-1"}
-	if _, err := runCreateClusterEnrollmentToken(context.Background(), fake, ctxCfg, "c-1", "", ""); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	for owner, want := range map[string]string{"customer-1": "customer-1", "": "tenant-1"} {
+		fake := &fakeEnrollmentTokenClient{resp: okEnrollmentResp(), owner: owner}
+		if _, err := runCreateClusterEnrollmentToken(context.Background(), fake, ctxCfg, "c-1", "", ""); err != nil {
+			t.Fatalf("owner %q: %v", owner, err)
+		}
+		if fake.req.GetTenantId() != want {
+			t.Errorf("owner %q: token tenant = %q, want %q", owner, fake.req.GetTenantId(), want)
+		}
 	}
-	if fake.req.GetTenantId() != "tenant-1" {
-		t.Errorf("platform persona must bind system tenant, got %q", fake.req.GetTenantId())
+
+	failed := &fakeEnrollmentTokenClient{resp: okEnrollmentResp(), clusterErr: errors.New("rpc down")}
+	if _, err := runCreateClusterEnrollmentToken(context.Background(), failed, ctxCfg, "c-1", "", ""); err == nil || failed.req != nil {
+		t.Errorf("unknown owner: err = %v, request = %v; want an error and no request", err, failed.req)
 	}
 }
 

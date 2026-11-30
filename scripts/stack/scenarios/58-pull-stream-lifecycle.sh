@@ -8,26 +8,33 @@
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl docker psql python3 || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires an isolated stack'; finish; }
-SOURCE_PID='' PLAYER='' SID='' DVR='' PRIVATE_BEFORE='' RESTORE_PRIVATE=0
+SOURCE_PID='' PLAYER='' SID='' DVR='' PRIVATE_BEFORE='' OWNER_BEFORE='' RESTORE_PRIVATE=0
 rpc_cluster() {
   local method=$1 body=$2
   printf '%s' "$body" | stack_exec commodore sh -c \
     'grpcurl -plaintext -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" "quartermaster.ClusterService/$1"' sh "$method"
 }
-set_private() { rpc_cluster UpdateCluster "$(jq -cn --arg id "$CELL_B_CLUSTER" --argjson allowed "$1" '{clusterId:$id,allowPrivatePullSources:$allowed}')" | jq -e --argjson allowed "$1" '.cluster.allowPrivatePullSources // false | .==$allowed' >/dev/null; }
+# set_private <flag> <owner>: on a platform cluster only its owner may use private
+# sources, so the fixture makes each tenant that pulls one the owner meanwhile.
+set_private() {
+  rpc_cluster UpdateCluster "$(jq -cn --arg id "$CELL_B_CLUSTER" --argjson allowed "$1" --arg owner "$2" '{clusterId:$id,allowPrivatePullSources:$allowed,ownerTenantId:$owner}')" |
+    jq -e --argjson allowed "$1" --arg owner "$2" '(.cluster.allowPrivatePullSources // false)==$allowed and (.cluster.ownerTenantId // "")==$owner' >/dev/null
+}
 cleanup() {
   [ -z "$PLAYER" ] || kill "$PLAYER" 2>/dev/null || true
   [ -z "$DVR" ] || gql 'mutation($id:ID!){stopDVR(dvrHash:$id){__typename}}' "$(jq -cn --arg id "$DVR" '{id:$id}')" >/dev/null
   [ -z "$SID" ] || delete_stream "$SID"
   [ -z "$SOURCE_PID" ] || kill "$SOURCE_PID" 2>/dev/null || true
-  [ "$RESTORE_PRIVATE" = 0 ] || set_private "$PRIVATE_BEFORE" || fail 'restore pull-source cluster capability'
+  [ "$RESTORE_PRIVATE" = 0 ] || set_private "$PRIVATE_BEFORE" "$OWNER_BEFORE" || fail 'restore pull-source cluster capability and owner'
 }
 trap cleanup EXIT
 snapshot=$(rpc_cluster GetCluster "$(jq -cn --arg id "$CELL_B_CLUSTER" '{clusterId:$id}')") || { fail 'read source cluster capability'; finish; }
 PRIVATE_BEFORE=$(jq -r '.cluster.allowPrivatePullSources // false' <<<"$snapshot")
 case "$PRIVATE_BEFORE" in true | false) ;; *) fail 'cluster returned no private-source capability'; finish ;; esac
+OWNER_BEFORE=$(jq -r '.cluster.ownerTenantId // empty' <<<"$snapshot")
+[ -n "$OWNER_BEFORE" ] || { fail 'cluster returned no owner'; finish; }
 RESTORE_PRIVATE=1
-set_private true || { fail 'enable isolated private source fixture'; finish; }
+set_private true "$STACK_TENANT_ID" || { fail 'enable isolated private source fixture'; finish; }
 webhook_endpoint >/dev/null || { fail 'create pull lifecycle webhook'; finish; }
 SINCE=$(date +%s)
 WORK="$STACK_STATE_DIR/pull-lifecycle-$SINCE"

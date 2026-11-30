@@ -185,9 +185,15 @@ func TestLocalPullSourceResolutionPropagatesReadErrorOnlyWhenMarked(t *testing.T
 // holding a grant is not the same as being allowed to reach inside it.
 func TestLocalTenantAllowsSourceCluster(t *testing.T) {
 	tenant := &mediaauthoritypb.TenantAuthority{
+		TenantId: "tenant-a",
 		EffectiveClusterGrants: []*mediaauthoritypb.TenantClusterGrant{
-			{ClusterId: "cluster-open", AllowPrivatePullSources: false},
-			{ClusterId: "cluster-private", AllowPrivatePullSources: true},
+			{ClusterId: "cluster-open", OwnerTenantId: "tenant-a", ClusterClass: "tenant_private", AllowPrivatePullSources: false},
+			{ClusterId: "cluster-private", OwnerTenantId: "tenant-a", ClusterClass: "tenant_private", AllowPrivatePullSources: true},
+			{ClusterId: "shared-flagged", OwnerTenantId: "tenant-b", ClusterClass: "tenant_private", AllowPrivatePullSources: true},
+			{ClusterId: "shared-unflagged", OwnerTenantId: "tenant-b", ClusterClass: "tenant_private"},
+			{ClusterId: "market-flagged", OwnerTenantId: "tenant-b", ClusterClass: "third_party_marketplace", AllowPrivatePullSources: true},
+			{ClusterId: "platform-flagged", OwnerTenantId: "system", ClusterClass: "platform_official", AllowPrivatePullSources: true},
+			{ClusterId: "ownerless-flagged", ClusterClass: "tenant_private", AllowPrivatePullSources: true},
 		},
 	}
 	cases := []struct {
@@ -200,6 +206,12 @@ func TestLocalTenantAllowsSourceCluster(t *testing.T) {
 		{"granted cluster, private source without permission", "cluster-open", true, false},
 		{"granted cluster, private source with permission", "cluster-private", true, true},
 		{"granted cluster, public source with permission", "cluster-private", false, true},
+		{"guest on a flagged private cluster", "shared-flagged", true, true},
+		{"guest on an unflagged private cluster", "shared-unflagged", true, false},
+		{"guest on a flagged marketplace cluster", "market-flagged", true, true},
+		{"customer on a flagged platform cluster", "platform-flagged", true, false},
+		{"customer on a flagged platform cluster, public source", "platform-flagged", false, true},
+		{"flagged cluster without an owner", "ownerless-flagged", true, false},
 		{"ungranted cluster", "cluster-other", false, false},
 		{"ungranted cluster, private", "cluster-other", true, false},
 		{"empty cluster", "", false, false},

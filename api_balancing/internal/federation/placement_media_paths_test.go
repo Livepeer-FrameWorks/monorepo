@@ -94,26 +94,37 @@ func TestConfiguredSourceFeasibilityFollowsSignedOriginConsent(t *testing.T) {
 }
 
 func TestConfiguredSourcePrivateUpstreamRequiresClusterConsent(t *testing.T) {
-	for _, consented := range []bool{true, false} {
-		name := "consented"
-		if !consented {
-			name = "refused"
-		}
-		t.Run(name, func(t *testing.T) {
-			f, reader, _ := configuredFixture(t, "pull", "rtsp://10.1.2.3/live", []string{"us"})
-			for _, grant := range f.pair.Tenant.Authority.EffectiveClusterGrants {
-				if grant.ClusterId == "us" {
-					grant.AllowPrivatePullSources = consented
+	for _, tc := range []struct {
+		name, owner, class string
+		flag, want         bool
+	}{
+		{"owner with the flag", "tenant", "tenant_private", true, true},
+		{"owner without the flag", "tenant", "tenant_private", false, false},
+		{"guest with the flag", "other", "tenant_private", true, true},
+		{"guest without the flag", "other", "tenant_private", false, false},
+		{"marketplace guest with the flag", "other", "third_party_marketplace", true, true},
+		{"customer on a flagged platform cluster", "platform", "platform_official", true, false},
+		{"owner of a flagged platform cluster", "tenant", "platform_official", true, true},
+		{"no owner", "", "tenant_private", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, pins := range [][]string{{"us"}, nil} {
+				f, reader, _ := configuredFixture(t, "pull", "rtsp://10.1.2.3/live", pins)
+				for _, grant := range f.pair.Tenant.Authority.EffectiveClusterGrants {
+					if grant.ClusterId == "us" {
+						grant.OwnerTenantId, grant.ClusterClass, grant.AllowPrivatePullSources = tc.owner, tc.class, tc.flag
+					}
 				}
-			}
-			authority := configuredAuthority(t, f)
-			f.query.SourceGeneration = generationFor(t, reader, authority)
-			observation, err := reader.ObservePlacementPaths(context.Background(), authority, f.query, f.snapshot)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if observation.Paths["node-00"].SourceFeasible != consented {
-				t.Fatalf("private upstream consent=%v produced feasible=%v", consented, observation.Paths["node-00"].SourceFeasible)
+				authority := configuredAuthority(t, f)
+				f.query.SourceGeneration = generationFor(t, reader, authority)
+				observation, err := reader.ObservePlacementPaths(context.Background(), authority, f.query, f.snapshot)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := tc.want && len(pins) != 0
+				if observation.Paths["node-00"].SourceFeasible != want {
+					t.Fatalf("pins %v produced feasible=%v, want %v", pins, observation.Paths["node-00"].SourceFeasible, want)
+				}
 			}
 		})
 	}

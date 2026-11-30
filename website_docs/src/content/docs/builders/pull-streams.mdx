@@ -26,16 +26,19 @@ Use pull-input streams when:
 
 ## Supported Source Schemes
 
-| Scheme               | Mist input  | Notes                                                                                   |
-| -------------------- | ----------- | --------------------------------------------------------------------------------------- |
-| `rtsp://`            | RTSP        | Basic-auth in URI accepted; `rtsps://` is not supported yet.                            |
-| `srt://`             | SRT         | Stream ID and passphrase use standard SRT URL params.                                   |
-| `rist://`            | RIST        | MPEG-TS over RIST.                                                                      |
-| `dtsc://`            | DTSC        | Pull from another Mist node. Useful for bridging self-hosted media planes.              |
-| `https://.../*.m3u8` | HLS         | Matched by suffix.                                                                      |
-| `https://.../*.ts`   | TS          | Single-file TS pulls; for live TS-over-HTTP, prefer HLS or `tsudp://`.                  |
-| `https://.../*.mkv`  | EBML        | Includes WebM (`.webm`). Useful for VOD-as-live and some WHIP recordings.               |
-| `tsudp://host:port`  | TS over UDP | Unicast or multicast. Private and multicast destinations need an opted-in edge cluster. |
+| Scheme               | Mist input  | Notes                                                                                                                         |
+| -------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `rtsp://`            | RTSP        | Basic-auth in URI accepted; `rtsps://` is not supported yet.                                                                  |
+| `srt://`             | SRT         | Stream ID and passphrase use standard SRT URL params.                                                                         |
+| `rist://`            | RIST        | MPEG-TS over RIST, as `rist://[@]host:port` with optional `?` parameters. `@` listens on the edge.                            |
+| `dtsc://`            | DTSC        | Pull from another Mist node. Useful for bridging self-hosted media planes.                                                    |
+| `https://.../*.m3u8` | HLS         | Matched by suffix.                                                                                                            |
+| `https://.../*.ts`   | TS          | Single-file TS pulls; for live TS-over-HTTP, prefer HLS or `tsudp://`.                                                        |
+| `https://.../*.mkv`  | EBML        | Includes WebM (`.webm`). Useful for VOD-as-live and some WHIP recordings.                                                     |
+| `tsudp://host:port`  | TS over UDP | Unicast or multicast. Opens a port on the edge, so it needs a restricted location on clusters that allow you private sources. |
+
+A source address can't contain `$`. Existing sources with a literal `$`, for example in a password
+or signed link, will be refused.
 
 **RTMP pull is not supported.** RTMP stays push-only. If you need to pull from an RTMP source, run a
 converter such as FFmpeg, MistServer, or `srt-live-transmit` and pull its SRT, RIST, RTSP, or HLS
@@ -124,19 +127,29 @@ viewer placement rules and ingest preferences stay as they are.
 
 ## Private Upstreams on Self-hosted Edges
 
-A camera on a LAN or a multicast feed is reachable only from edges on that network. Private
-literals (RFC1918, ULA, or non-link-local multicast addresses) require two pieces of configuration:
+A camera on a LAN or a multicast feed is reachable only from edges on that network. Sources with a
+private address (such as RFC1918, ULA, or non-link-local multicast) and sources that open a port on
+the edge (every `tsudp://`, SRT that is not a plain caller, and `rist://@`) require two pieces of
+configuration:
 
-- The media cluster must opt in with `allow_private_pull_sources: true`. Tenants see this as
-  `ClusterAccess.allowPrivatePullSources`.
-- The stream's `sourceLocation` must be `RESTRICTED` to clusters that opted in. A restriction to
-  those clusters in your account-level ingest rules also satisfies this.
+- The cluster must have an owner and `allow_private_pull_sources: true`. Its owner can then use
+  private sources there. Guests need access too, and can use private sources only if the cluster's
+  class is `tenant_private` or `third_party_marketplace`. A customer-owned edge cluster needs one of
+  those classes for placement to work. You cannot turn this setting on from the dashboard or CLI: a
+  platform operator currently does it for you, including to share it with guests. It is turned off
+  when a cluster enters the marketplace from another class. `ClusterAccess.allowPrivatePullSources`
+  shows whether this rule allows you; your plan can still exclude the cluster.
+- The stream's `sourceLocation` must be `RESTRICTED` to those clusters.
+
+Any other source whose hostname leads to a private address needs the same permission on the cluster
+that runs it, but no restricted location.
 
 ```yaml
 clusters:
   warehouse-edge:
     name: Warehouse Edge
     type: edge
+    class: tenant_private
     owner_tenant: acme
     roles: [media]
     allow_private_pull_sources: true
@@ -243,25 +256,26 @@ Through MCP, `create_stream` and `update_stream` take the same location as `sour
 }
 ```
 
-This keeps platform-managed clusters from trying to reach sources they cannot access and keeps
-private-source placement on edge nodes you operate.
+A cluster's network is used for private sources only when the cluster allows it, and only by its
+owner or by guests its class lets in.
 
-| Deployment shape                                   | Result                                                     |
-| -------------------------------------------------- | ---------------------------------------------------------- |
-| Platform cluster, public source URI                | Allowed.                                                   |
-| Platform cluster, private literal source URI       | Rejected.                                                  |
-| Self-hosted edge with opt-in + restricted location | Allowed; dialed only from the listed clusters and nodes.   |
-| Hostname resolving to private IP from an edge      | Accepted at validation; the edge refuses to connect to it. |
+| Deployment shape                                                               | Result                                                                                    |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Platform cluster, public source URI                                            | Allowed.                                                                                  |
+| Platform cluster you do not own, private address or a source that opens a port | Rejected.                                                                                 |
+| Cluster that allows you private sources + restricted location                  | Allowed; dialed only from the listed clusters and nodes.                                  |
+| Hostname resolving to private IP, source that only connects out                | Accepted at validation; the edge connects only if its cluster allows you private sources. |
 
 Operator-declared pull streams set the same restriction in the bootstrap overlay with
 `source_location` (see [Cluster manifest](/operators/cluster-manifest#stream-source-location)).
 
-<Aside type="caution" title="Use the IP address of a private source">
-  Private-vs-public classification uses literal IPs in the URI. A hostname is not resolved during
-  validation, because DNS answers can differ per cluster. The edge checks the address when it
-  connects, and refuses a hostname that leads to a private address, also on a self-hosted edge with
-  opt-in. Put the private IP address of a camera or encoder in the source URI, with a restricted
-  location on clusters that allow private sources.
+<Aside type="caution" title="Hostnames of private sources">
+  A hostname is not resolved during validation, because DNS answers can differ per cluster. For
+  HTTP(S), HLS, RTSP, DTSC, SRT caller and RIST caller sources, the edge checks the address when it
+  connects. The hostname may lead to a private address only on a cluster that allows you private
+  sources. This check does not cover sources that open a port: they always need a restricted
+  location on clusters that allow you private sources. Changing these permissions does not stop a
+  pull that is already running.
 </Aside>
 
 ## Runtime Behavior

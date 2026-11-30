@@ -16,13 +16,19 @@ import (
 
 const lockEdgeEnrollmentNodeQuery = `SELECT cluster_id, COALESCE\(status, ''\)\s+FROM quartermaster\.infrastructure_nodes\s+WHERE node_id = \$1\s+FOR SHARE`
 
-// expectActiveEnrollmentScope expects the cluster lock and then the tenant
-// lock, both reporting an active row.
+// expectActiveEnrollmentScope expects the cluster lock, the tenant lock and the
+// token's owner check, all accepting the token.
 func expectActiveEnrollmentScope(mock sqlmock.Sqlmock, clusterID, tenantID string) {
 	mock.ExpectQuery(`FROM quartermaster\.infrastructure_clusters\s+WHERE cluster_id = \$1\s+FOR SHARE`).
 		WithArgs(clusterID).WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
 	mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1::uuid\s+FOR SHARE`).
 		WithArgs(tenantID).WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+	expectTokenOwnerUnchanged(mock)
+}
+
+func expectTokenOwnerUnchanged(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`(?s)FROM quartermaster\.bootstrap_tokens token.*IS DISTINCT FROM token\.tenant_id`).
+		WillReturnRows(sqlmock.NewRows([]string{"lost"}).AddRow(false))
 }
 
 // expectNoTerminalIdentity expects the identity check for a new node ID and

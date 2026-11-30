@@ -346,6 +346,7 @@ FROM quartermaster.tenant_cluster_access a
 JOIN quartermaster.infrastructure_clusters c ON a.cluster_id = c.cluster_id
 WHERE a.id = $1::uuid
 FOR UPDATE OF a
+FOR SHARE OF c
 `
 
 type GetSubscriptionOwnerPolicyRow struct {

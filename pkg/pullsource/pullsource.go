@@ -18,22 +18,32 @@ import (
 // contain it.
 const RelayTokenPrefix = "fwsrc."
 
+// PrivateSourceNamesHeader approves, with the exact value
+// PrivateSourceNamesApproved, the source in the same /source reply: MistServer
+// then lets that source's hostname lead to a private address.
+const (
+	PrivateSourceNamesHeader   = "X-Private-Source-Names"
+	PrivateSourceNamesApproved = "1"
+)
+
 // Class is the cluster-eligibility category of a pull-source URI.
 //
 //   - ClassBlocked: always-rejected regardless of cluster policy. Includes
-//     unsupported schemes, loopback (127.0.0.0/8, ::1), link-local,
+//     any URI with a "$", unsupported schemes, loopback (127.0.0.0/8, ::1), link-local,
 //     cloud-metadata addresses, 0.0.0.0/8, 240.0.0.0/4, numeric hosts that
 //     are not a complete decimal IPv4 address, .internal,
 //     frameworks.network, .localhost, .local, and (for non-tsudp schemes)
-//     multicast literals.
-//   - ClassPrivate: usable only on a media cluster whose
-//     allow_private_pull_sources flag is true. Every other non-public
-//     literal (RFC1918, ULA, shared address space, documentation and
-//     benchmarking ranges), plus wider-scope multicast on tsudp.
-//   - ClassPublic: usable on any media cluster. Public IP literals or
-//     hostnames. Hostnames are not resolved here; on the pull template,
-//     MistServer refuses the HTTP, RTSP and DTSC connections of a source
-//     hostname to non-public addresses (public_source_names).
+//     multicast literals, and RIST URLs with a path, fragment or user part.
+//   - ClassPrivate: usable only on a media cluster where PrivateSourceAllowed
+//     holds for the stream's tenant. Every other non-public literal (RFC1918,
+//     ULA, shared address space, documentation and benchmarking ranges), plus
+//     every other source that may open a port on the edge: all tsudp
+//     (including wider-scope multicast), SRT that is not a plain caller, and
+//     listening RIST.
+//   - ClassPublic: usable on any media cluster. Other sources with a public IP
+//     literal or a hostname. Hostnames are not resolved here; on the pull
+//     template, MistServer lets a source hostname lead to a non-public address
+//     only when the /source reply approves it (PrivateSourceNamesHeader).
 //
 // An IPv4-mapped, NAT64 or 6to4 address has the class of the IPv4 address it
 // stands for.
@@ -62,6 +72,11 @@ func (c Class) String() string {
 // returned error is non-nil only when Class == ClassBlocked and explains the
 // rejection in human-readable form.
 func Classify(raw string) (Class, error) {
+	// MistServer replaces $variables in a source before it parses it, so the
+	// URI judged here would not be the one it opens.
+	if strings.Contains(raw, "$") {
+		return ClassBlocked, errors.New("source_uri must not contain $")
+	}
 	parsed, parseErr := url.Parse(strings.TrimSpace(raw))
 	if parseErr != nil {
 		return ClassBlocked, fmt.Errorf("parse source_uri: %w", parseErr)
@@ -99,13 +114,91 @@ func Classify(raw string) (Class, error) {
 	// use to distinguish "literal IP" from "DNS hostname". A hostname is
 	// always classified as Public, because it is not resolved here.
 	ip, ipErr := netip.ParseAddr(host)
+	class := ClassPublic
 	if ipErr != nil {
 		if endsInNumber(host) {
 			return ClassBlocked, fmt.Errorf("source_uri host %q is not a complete decimal IPv4 address", host)
 		}
-		return ClassPublic, nil
+	} else {
+		var literalErr error
+		if class, literalErr = classifyLiteral(scheme, ip); literalErr != nil {
+			return class, literalErr
+		}
 	}
-	return classifyLiteral(scheme, ip)
+	opensPort, portErr := opensEdgePort(scheme, strings.TrimSpace(raw), parsed)
+	if portErr != nil {
+		return ClassBlocked, portErr
+	}
+	if opensPort {
+		return ClassPrivate, nil
+	}
+	return class, nil
+}
+
+// opensEdgePort reports whether the source may open a port on the edge instead
+// of only connecting out. It follows MistServer's and librist's parsing where
+// that differs from net/url, and reports true when the two could disagree.
+func opensEdgePort(scheme, raw string, parsed *url.URL) (bool, error) {
+	switch scheme {
+	case "tsudp":
+		return true, nil
+	case "srt":
+		return srtMayListen(raw, parsed), nil
+	case "rist":
+		return ristListens(raw)
+	default:
+		return false, nil
+	}
+}
+
+// srtMayListen reports whether an SRT source is anything but a plain caller.
+// MistServer splits the query only at "&", decodes names and values, and keeps
+// the last of a repeated name. A repeated mode, or one in another case, counts
+// as listening unless every value is a caller's. An adapter binds the source to
+// a local address. MistServer ends the user part at the first "@" and net/url at
+// the last, so with more than one they can read different hosts, and MistServer
+// listens when it reads none.
+func srtMayListen(raw string, parsed *url.URL) bool {
+	_, authority, _ := strings.Cut(raw, "://")
+	if end := strings.IndexAny(authority, "/?#"); end >= 0 {
+		authority = authority[:end]
+	}
+	if strings.Count(authority, "@") > 1 {
+		return true
+	}
+	for param := range strings.SplitSeq(parsed.RawQuery, "&") {
+		rawName, rawValue, _ := strings.Cut(param, "=")
+		name, nameErr := url.QueryUnescape(rawName)
+		if nameErr != nil {
+			return true
+		}
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "mode":
+			value, valueErr := url.QueryUnescape(rawValue)
+			if valueErr != nil || (value != "caller" && value != "client" && value != "default") {
+				return true
+			}
+		case "adapter":
+			if rawValue != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ristListens reports whether librist would listen. librist ends the URL at the
+// first "?", takes the address after the last remaining slash, and listens when
+// it starts with "@". It knows neither a path, a fragment nor a user part, so a
+// URL with one can name a different address than net/url reads and is refused.
+func ristListens(raw string) (bool, error) {
+	_, address, _ := strings.Cut(raw, "://")
+	address, _, _ = strings.Cut(address, "?")
+	address, listens := strings.CutPrefix(address, "@")
+	if strings.ContainsAny(address, "/#@") {
+		return false, errors.New("rist source_uri must be rist://[@]host:port, optionally followed by ?parameters")
+	}
+	return listens, nil
 }
 
 // blockedRanges are never a pull source: "this network", which reaches the
@@ -143,7 +236,8 @@ func classifyLiteral(scheme string, ip netip.Addr) (Class, error) {
 		return ClassPrivate, nil
 	}
 
-	if restream.PublicDestinationPolicy().ValidateIP(raw) != nil || (ip.Is6() && !publicIPv6.Contains(ip)) {
+	isPublic := restream.PublicDestinationPolicy().ValidateIP(raw) == nil && (!ip.Is6() || publicIPv6.Contains(ip))
+	if !isPublic {
 		return ClassPrivate, nil
 	}
 	return ClassPublic, nil
@@ -195,9 +289,9 @@ func Redact(raw string) string {
 	return strings.ToLower(parsed.Scheme) + "://" + parsed.Host
 }
 
-// ClusterCapability is the slice of cluster state EligiblePullClusters needs.
-// Bootstrap render builds these from the rendered manifest; runtime paths
-// build them from Quartermaster ListClusters.
+// ClusterCapability is what one cluster allows one stream's tenant.
+// AllowPrivatePullSources is the result of PrivateSourceAllowed for that tenant,
+// not the cluster's own flag; CapabilitiesFor builds it from cluster facts.
 type ClusterCapability struct {
 	ID                      string
 	AllowPrivatePullSources bool
@@ -239,8 +333,8 @@ const (
 	// outside this helper's scope.
 	PlacementRejectUnknownCluster PlacementRejectReason = "unknown_or_not_media_capable"
 	// PlacementRejectMissingPrivateCapability: the ID is known and
-	// media-capable, but its AllowPrivatePullSources flag is false. Only
-	// emitted for class=Private.
+	// media-capable, but the cluster does not allow the stream's tenant
+	// private sources. Only emitted for class=Private.
 	PlacementRejectMissingPrivateCapability PlacementRejectReason = "missing_private_capability"
 )
 

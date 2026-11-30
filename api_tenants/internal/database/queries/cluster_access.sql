@@ -140,7 +140,10 @@ SELECT ic.cluster_id,
        tca.subscription_status,
        tca.expires_at AS access_expires_at,
        tca.resource_limits::text AS resource_limits,
-       ic.allow_private_pull_sources,
+       -- A platform-official cluster with a customer class contradicts itself, and
+       -- signed grants do not carry is_platform_official, so it allows none here.
+       (ic.allow_private_pull_sources AND NOT (COALESCE(ic.is_platform_official, false)
+           AND COALESCE(ic.cluster_class, '') NOT IN ('', 'platform_official')))::boolean AS allow_private_pull_sources,
        ic.media_consent_revision, ic.media_allow_ingest, ic.media_allow_serve, ic.media_allow_external_source,
        COALESCE(ic.region_id, '')::text AS region_id
 FROM quartermaster.tenant_cluster_access tca

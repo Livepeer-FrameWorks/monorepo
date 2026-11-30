@@ -128,7 +128,9 @@ SELECT ic.cluster_id,
        COALESCE(tca.access_source, 'unknown')::text AS access_source,
        tca.expires_at AS access_expires_at,
        tca.resource_limits::text AS resource_limits,
-       ic.allow_private_pull_sources,
+       -- Must equal ListTenantEffectiveAccess: signed grants are compared with these peers.
+       (ic.allow_private_pull_sources AND NOT (COALESCE(ic.is_platform_official, false)
+           AND COALESCE(ic.cluster_class, '') NOT IN ('', 'platform_official')))::boolean AS allow_private_pull_sources,
        foghorn.advertise_host AS foghorn_advertise_host,
        foghorn.port AS foghorn_port,
        ic.media_allow_ingest,

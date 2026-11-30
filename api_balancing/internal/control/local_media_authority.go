@@ -11,6 +11,7 @@ import (
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 )
 
 var localMediaAuthorityStore atomic.Pointer[localauthority.Store]
@@ -19,11 +20,15 @@ func SetLocalMediaAuthorityStore(store *localauthority.Store) {
 	localMediaAuthorityStore.Store(store)
 }
 
+// LocalTenantAllowsSourceCluster reports whether the signed tenant authority
+// grants the cluster and, for a private source, whether the tenant may use
+// private sources there.
 func LocalTenantAllowsSourceCluster(tenant *mediaauthoritypb.TenantAuthority, clusterID string, private bool) bool {
 	clusterID = strings.TrimSpace(clusterID)
 	for _, grant := range tenant.GetEffectiveClusterGrants() {
 		if grant.GetClusterId() == clusterID {
-			return !private || grant.GetAllowPrivatePullSources()
+			return !private || pullsource.PrivateSourceAllowed(tenant.GetTenantId(), grant.GetOwnerTenantId(),
+				grant.GetClusterClass(), grant.GetAllowPrivatePullSources())
 		}
 	}
 	return false

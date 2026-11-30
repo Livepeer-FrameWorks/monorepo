@@ -1200,10 +1200,11 @@ func indexMistNativeByPlaybackID(ms []MistNativeStream, id string) int {
 // it here — eligibility runs against the same cluster definitions the
 // reconciler will apply.
 //
-// Private/multicast URI literals require explicit source_location.clusters, and
-// every listed cluster must be a media cluster with allow_private_pull_sources.
-// Public URIs can omit source_location to run on any media cluster, or set it
-// to restrict placement.
+// Private-class URIs (private literals and sources that may open a port)
+// require explicit source_location.clusters, and every listed cluster must be a
+// media cluster that allows the stream's tenant private sources. Public URIs
+// can omit source_location to run on any media cluster, or set it to restrict
+// placement.
 func pullStreamToRendered(p PullStream, resolver Resolver, clusters []Cluster, nodes []Node) (PullStreamRendered, error) {
 	if p.LegacyAllowedClusterIDs != nil {
 		return PullStreamRendered{}, errLegacyAllowedClusterIDs
@@ -1237,7 +1238,7 @@ func pullStreamToRendered(p PullStream, resolver Resolver, clusters []Cluster, n
 	if class == pullsource.ClassBlocked {
 		return PullStreamRendered{}, fmt.Errorf("source_uri: %w", classErr)
 	}
-	candidates := mediaClusterCapabilities(clusters)
+	candidates := mediaClusterCapabilities(p.OwnerTenant, clusters)
 	if len(candidates) == 0 {
 		return PullStreamRendered{}, fmt.Errorf("no media (edge) cluster is registered to host pull streams")
 	}
@@ -1502,7 +1503,7 @@ func formatPlacementRejects(playbackID, redactedURI string, rejects []pullsource
 				"source_location.clusters entry %q is not a registered media (edge) cluster", r.ClusterID))
 		case pullsource.PlacementRejectMissingPrivateCapability:
 			parts = append(parts, fmt.Sprintf(
-				"source_location.clusters entry %q does not have allow_private_pull_sources=true", r.ClusterID))
+				"source_location.clusters entry %q does not allow this stream's tenant private sources (check its allow_private_pull_sources, owner_tenant and class)", r.ClusterID))
 		default:
 			parts = append(parts, fmt.Sprintf("source_location.clusters entry %q rejected: %s", r.ClusterID, r.Reason))
 		}
@@ -1511,20 +1512,33 @@ func formatPlacementRejects(playbackID, redactedURI string, rejects []pullsource
 }
 
 // mediaClusterCapabilities maps the manifest's media-capable clusters to the
-// shape the eligibility helper consumes. "edge" type means media-capable in
-// this codebase; central clusters host control plane only.
-func mediaClusterCapabilities(clusters []Cluster) []pullsource.ClusterCapability {
-	out := make([]pullsource.ClusterCapability, 0, len(clusters))
+// shape the eligibility helper consumes, for the stream's tenant. "edge" type
+// means media-capable in this codebase; central clusters host control plane
+// only. Render has no tenant IDs, so it compares tenant references; Commodore
+// compares the resolved IDs when it applies the stream.
+func mediaClusterCapabilities(streamTenant TenantRef, clusters []Cluster) []pullsource.ClusterCapability {
+	media := make([]pullsource.Cluster, 0, len(clusters))
 	for _, c := range clusters {
 		if c.Type != "edge" {
 			continue
 		}
-		out = append(out, pullsource.ClusterCapability{
+		media = append(media, pullsource.Cluster{
 			ID:                      c.ID,
+			OwnerTenantID:           tenantRefKey(c.OwnerTenant),
+			Class:                   c.Class,
+			PlatformOfficial:        c.IsPlatformOfficial,
 			AllowPrivatePullSources: c.AllowPrivatePullSources,
 		})
 	}
-	return out
+	return pullsource.CapabilitiesFor(tenantRefKey(streamTenant), media)
+}
+
+// tenantRefKey returns one value for every reference to the same tenant.
+func tenantRefKey(ref TenantRef) string {
+	if isSystemTenantRef(ref) {
+		return TenantRefSystem().Ref
+	}
+	return strings.TrimSpace(ref.Ref)
 }
 
 func accountToRendered(a AccountDerived, resolver Resolver) (AccountRendered, error) {

@@ -12,6 +12,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -49,9 +50,10 @@ type PlacementAuthority struct {
 
 // Source grants are independent of destination preferences. An ingest-only
 // cluster may supply its publisher to an entitled serving destination.
-// AllowPrivatePullSources is the signed per-cluster consent a configured pull
-// source needs before a cluster may dial an RFC1918 or otherwise private
-// upstream; it is unrelated to a destination's external-source consent.
+// AllowPrivatePullSources reports whether the authority's tenant may use
+// private sources on the cluster (pullsource.PrivateSourceAllowed), which a
+// private-class configured pull source needs before a node may dial it. It is
+// unrelated to a destination's external-source consent.
 type PlacementSourceGrant struct {
 	CellID                  string
 	AllowIngest             bool
@@ -172,7 +174,7 @@ func compilePlacementAuthority(pair localauthority.PlacementPair, verb placement
 		}
 		result.SourceGrants[clusterID] = PlacementSourceGrant{CellID: cellID,
 			AllowIngest: grant.GetMediaConsent().GetAllowIngest(), AllowServe: grant.GetMediaConsent().GetAllowServe(),
-			AllowPrivatePullSources: grant.GetAllowPrivatePullSources()}
+			AllowPrivatePullSources: pullsource.PrivateSourceAllowed(tenant.GetTenantId(), grant.GetOwnerTenantId(), grant.GetClusterClass(), grant.GetAllowPrivatePullSources())}
 		if !slices.Contains(facts.AllowedVerbs, verb) {
 			continue
 		}

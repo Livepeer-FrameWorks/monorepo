@@ -1061,6 +1061,18 @@ type pullSourceLookup struct {
 	snapshot    localauthority.SourceSnapshot
 	usedLocal   bool
 	offline     string
+	// peers are the tenant's cluster grants from the connected stream context;
+	// a signed local lookup reads them from its snapshot instead.
+	peers []*clusterpeerpb.TenantClusterPeer
+}
+
+// allowsPrivateSources reports whether the stream's tenant may use private
+// sources on the caller's cluster.
+func (l pullSourceLookup) allowsPrivateSources(clusterID string) bool {
+	if l.usedLocal {
+		return control.LocalTenantAllowsSourceCluster(l.snapshot.Tenant.Authority, clusterID, true)
+	}
+	return control.ClusterAllowsPrivatePulls(l.peers, l.response.GetTenantId(), clusterID)
 }
 
 // resolvePullSourceForSource uses a marked signed local projection as the
@@ -1116,7 +1128,7 @@ func resolvePullSourceForSource(ctx context.Context, streamName string) pullSour
 	} else if promotion == control.PullSourcePromotionMismatch {
 		logger.WithField("stream", streamName).Warn("Source lookup: signed source shadow mismatched connected authority")
 	}
-	return pullSourceLookup{response: resp, snapshot: local.Snapshot, maxStreams: streamCtx.GetTenantResourceLimits().GetMaxStreams(), limitsKnown: limitsKnown}
+	return pullSourceLookup{response: resp, snapshot: local.Snapshot, maxStreams: streamCtx.GetTenantResourceLimits().GetMaxStreams(), limitsKnown: limitsKnown, peers: streamCtx.GetAuthorityClusterPeers()}
 }
 
 // summarizePullPlacementRejects flattens FilterPlacementClusters rejections
@@ -1169,14 +1181,9 @@ func servePullSourceLookup(c *gin.Context, streamName string, lookup pullSourceL
 	// + STREAM_SOURCE so a stale route handed to this endpoint cannot leak
 	// the upstream onto a cluster the pull source isn't pinned to.
 	localClusterID := sourceCallerClusterID(ctx, callerNodeID)
-	localCapability := false
-	if class == pullsource.ClassPrivate {
-		if lookup.usedLocal {
-			localCapability = control.LocalTenantAllowsSourceCluster(lookup.snapshot.Tenant.Authority, localClusterID, true)
-		} else {
-			localCapability = control.ClusterAllowsPrivatePulls(ctx, localClusterID)
-		}
-	}
+	// Decided for every class: a public-class hostname needs it for the
+	// PrivateSourceNamesHeader approval below.
+	localCapability := lookup.allowsPrivateSources(localClusterID)
 	if lookup.usedLocal && !control.LocalTenantAllowsSourceCluster(lookup.snapshot.Tenant.Authority, localClusterID, false) {
 		logger.WithFields(logging.Fields{"stream": streamName, "cluster_id": localClusterID}).Warn("Source lookup: signed local tenant authority does not grant this cluster")
 		c.String(http.StatusOK, control.OfflineNotPlaced)
@@ -1337,6 +1344,11 @@ func servePullSourceLookup(c *gin.Context, streamName string, lookup pullSourceL
 		TenantID: src.GetTenantId(), StreamID: src.GetStreamId(), InternalName: strings.TrimPrefix(streamName, "pull+"),
 	})
 	recordPullLookupEvent(src, streamName, "resolved", localClusterID)
+	// Only a reply with the customer's own URI may approve private names; a
+	// relay, offline or error reply never does.
+	if localCapability {
+		c.Header(pullsource.PrivateSourceNamesHeader, pullsource.PrivateSourceNamesApproved)
+	}
 	c.String(http.StatusOK, upstream)
 }
 

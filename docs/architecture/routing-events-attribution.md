@@ -95,7 +95,7 @@ Quartermaster bootstrap request supports explicit cluster binding:
 
 - `pkg/proto` (`BootstrapServiceRequest.cluster_id`)
 - `api_tenants/internal/grpc` (`BootstrapService`)
-  - If multiple active clusters exist, `cluster_id` is required.
+  - `cluster_id` is required in the token or request unless exactly one active platform cluster exists. Quartermaster never chooses a customer-owned, private, marketplace or self-hosted cluster itself.
 
 ### `tenant_id` (infra owner tenant)
 

@@ -611,6 +611,38 @@ func TestDoGetClustersAvailable_MapsEntries(t *testing.T) {
 	}
 }
 
+// Quartermaster decides whether the tenant may use private sources; the owned
+// list carries only the cluster's own flag and grants no access by itself.
+func TestDoGetClustersAccess_KeepsTenantPrivateSourceDecision(t *testing.T) {
+	qm := &clientstest.FakeQuartermaster{
+		ListClustersForTenantFn: func(context.Context, string, *commonpb.CursorPaginationRequest) (*quartermasterpb.ClustersAccessResponse, error) {
+			return &quartermasterpb.ClustersAccessResponse{Clusters: []*quartermasterpb.ClusterAccessEntry{
+				{ClusterId: "allowed", AllowPrivatePullSources: true},
+				{ClusterId: "refused", AllowPrivatePullSources: false},
+			}}, nil
+		},
+		ListClustersByOwnerFn: func(context.Context, string, *commonpb.CursorPaginationRequest) (*quartermasterpb.ListClustersResponse, error) {
+			return &quartermasterpb.ListClustersResponse{Clusters: []*quartermasterpb.InfrastructureCluster{
+				{ClusterId: "allowed", AllowPrivatePullSources: false},
+				{ClusterId: "refused", AllowPrivatePullSources: true},
+				{ClusterId: "no-access", AllowPrivatePullSources: true},
+			}}, nil
+		},
+	}
+	got, err := qmR(qm).DoGetClustersAccess(clientstest.AuthedCtx("t1"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d clusters, want 3", len(got))
+	}
+	for _, cluster := range got {
+		if cluster.AllowPrivatePullSources != (cluster.ClusterID == "allowed") {
+			t.Errorf("cluster %s = %v", cluster.ClusterID, cluster.AllowPrivatePullSources)
+		}
+	}
+}
+
 // ---- DoGetClustersAccess: merges access list with owned (owner override) ----
 
 func TestDoGetClustersAccess_MergesAndMarksOwner(t *testing.T) {

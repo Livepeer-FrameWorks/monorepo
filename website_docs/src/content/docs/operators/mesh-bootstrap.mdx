@@ -73,6 +73,15 @@ hosts without creating a `kafka.internal` service DNS alias. This is why a host
 can have no cross-cluster service DNS but still require a cross-cluster mesh
 peer for aggregator Kafka or central Yugabyte.
 
+Enrollment needs a named cluster: the join token or Privateer's `CLUSTER_ID`
+must name it. Create the token with `--cluster-id`, or set `CLUSTER_ID` with
+`mesh join --cluster-id`. If both are set, they must match. Without either,
+Quartermaster refuses the enrollment and never chooses a cluster itself. Registering a node again, as Privateer does when Quartermaster
+does not recognize its identity, never moves the node to another cluster or
+returns an evicted or retired node to service. Move a GitOps-owned node in the
+manifest and provision. Only services and platform operators can change a
+cluster's mesh settings.
+
 ## Node-origin vocabulary
 
 Every row in Quartermaster's `infrastructure_nodes` carries an

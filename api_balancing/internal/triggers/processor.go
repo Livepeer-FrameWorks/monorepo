@@ -3708,10 +3708,10 @@ func (p *Processor) handleStreamSource(trigger *ipcpb.MistTrigger) (string, bool
 
 // ValidatePullSourceURI returns true when a URI is parseable, uses a
 // supported MistServer pull-input scheme, and is not in the always-blocked
-// set (loopback, link-local, .internal, etc). It does NOT enforce per-
-// cluster allow_private_pull_sources — that decision needs the executing
-// node's authenticated logical media-cluster binding and the tenant's signed
-// grant for that cluster (resolvePullSource enforces both below).
+// set (loopback, link-local, .internal, etc). It does NOT decide whether the
+// tenant may use private sources — that needs the executing node's
+// authenticated logical media-cluster binding and the tenant's signed grant
+// for that cluster (placeResolvedPullSource checks both below).
 func ValidatePullSourceURI(uri string) bool {
 	return pullsource.IsValid(uri)
 }
@@ -3803,7 +3803,7 @@ func (p *Processor) placeResolvedPullSource(requestCtx context.Context, streamNa
 		if usedLocal {
 			localCapability = localTenantAllowsSourceCluster(localSnapshot.Tenant.Authority, triggerClusterID, true)
 		} else {
-			localCapability = p.clusterAllowsPrivatePullSources(requestCtx, streamName, triggerClusterID)
+			localCapability = p.clusterAllowsPrivatePullSources(requestCtx, streamName, resp.GetTenantId(), triggerClusterID)
 		}
 	}
 	if usedLocal && !localTenantAllowsSourceCluster(localSnapshot.Tenant.Authority, triggerClusterID, false) {
@@ -7030,14 +7030,15 @@ func (p *Processor) resolveNodeUUID(nodeID string) string {
 	return ""
 }
 
-// clusterAllowsPrivatePullSources returns true iff Quartermaster reports
-// allow_private_pull_sources=true for clusterID. Empty clusterID, missing
-// Quartermaster client, or any lookup failure returns false (fail-closed)
-// so a defensive STREAM_SOURCE check refuses rather than dialing a private
-// upstream from a cluster whose policy we cannot confirm.
+// clusterAllowsPrivatePullSources applies the private-source rule to the
+// cluster Quartermaster reports, for the tenant that owns the stream. Empty
+// clusterID, missing Quartermaster client, or any lookup failure returns false
+// (fail-closed) so a defensive STREAM_SOURCE check refuses rather than dialing
+// a private upstream from a cluster whose policy we cannot confirm. It does not
+// check the tenant's access; /source does that before it returns the upstream.
 //
 // streamName is logged on failure so an operator can correlate the deny.
-func (p *Processor) clusterAllowsPrivatePullSources(ctx context.Context, streamName, clusterID string) bool {
+func (p *Processor) clusterAllowsPrivatePullSources(ctx context.Context, streamName, tenantID, clusterID string) bool {
 	if clusterID == "" || p.quartermasterClient == nil {
 		return false
 	}
@@ -7051,10 +7052,11 @@ func (p *Processor) clusterAllowsPrivatePullSources(ctx context.Context, streamN
 		}).Warn("clusterAllowsPrivatePullSources: GetCluster failed; failing closed")
 		return false
 	}
-	if resp == nil || resp.GetCluster() == nil {
-		return false
-	}
-	return resp.GetCluster().GetAllowPrivatePullSources()
+	cluster := resp.GetCluster()
+	return pullsource.Cluster{
+		ID: cluster.GetClusterId(), OwnerTenantID: cluster.GetOwnerTenantId(), Class: cluster.GetClusterClass(),
+		PlatformOfficial: cluster.GetIsPlatformOfficial(), AllowPrivatePullSources: cluster.GetAllowPrivatePullSources(),
+	}.AllowsPrivateSources(tenantID)
 }
 
 // resolveNodeClusterID resolves a node's logical name to its cluster_id.

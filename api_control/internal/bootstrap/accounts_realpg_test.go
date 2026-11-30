@@ -140,7 +140,7 @@ func TestBootstrapPullStreamsRepository_RealPG(t *testing.T) {
 		Title:       "Contract pull", Description: "initial", SourceURI: "rtsp://example.test/live", Enabled: true,
 		SourceLocation: &SourceLocation{Clusters: []SourceLocationCluster{{ClusterID: "edge-b"}, {ClusterID: "edge-a"}}},
 	}
-	clusters := stubClusterResolver{caps: []pullsource.ClusterCapability{{ID: "edge-a"}, {ID: "edge-b"}}}
+	clusters := stubClusterResolver{clusters: []pullsource.Cluster{{ID: "edge-a"}, {ID: "edge-b"}}}
 	result, err := ReconcilePullStreams(ctx, db, []PullStream{stream}, staticResolver(tenantID), clusters, fakeCipher{})
 	if err != nil || len(result.Created) != 1 {
 		t.Fatalf("create pull stream = %#v, err = %v", result, err)

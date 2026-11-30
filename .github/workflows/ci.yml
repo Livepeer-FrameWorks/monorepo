@@ -514,6 +514,8 @@ jobs:
               - 'pkg/periodic/**'
               - 'pkg/placement/**'
               - 'pkg/proto/**'
+              - 'pkg/pullsource/**'
+              - 'pkg/restream/**'
               - 'pkg/server/**'
               - 'pkg/servicedefs/**'
               - 'pkg/serviceevents/**'

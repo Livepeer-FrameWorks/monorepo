@@ -1,6 +1,10 @@
 package quartermasterdb
 
-import "context"
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
 
 func (q *Queries) TenantIsProvider(ctx context.Context, tenantID string) (bool, error) {
 	var isProvider bool
@@ -23,27 +27,44 @@ func (q *Queries) ActiveClusterExists(ctx context.Context, clusterID string) (bo
 	return exists, err
 }
 
-type TenantHasClusterLifecycleAccessParams struct {
-	ClusterID string
-	TenantID  string
-}
-
-func (q *Queries) TenantHasClusterLifecycleAccess(ctx context.Context, arg TenantHasClusterLifecycleAccessParams) (bool, error) {
-	var exists bool
+// TenantOwnsActiveCluster reports whether the cluster is active and the tenant
+// owns it. An owner-level access row is not ownership.
+func (q *Queries) TenantOwnsActiveCluster(ctx context.Context, clusterID, tenantID string) (bool, error) {
+	var owns bool
 	err := q.db.QueryRowContext(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM quartermaster.infrastructure_clusters
 			WHERE cluster_id = $1 AND owner_tenant_id = $2 AND is_active = true
-			UNION
-			SELECT 1 FROM quartermaster.tenant_cluster_access tca
-			JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = tca.cluster_id
-			WHERE tca.cluster_id = $1
-			  AND tca.tenant_id = $2
-			  AND tca.access_level = 'owner'
-			  AND tca.subscription_status = 'active'
-			  AND tca.is_active = true
-			  AND c.is_active = true
 		)
-	`, arg.ClusterID, arg.TenantID).Scan(&exists)
-	return exists, err
+	`, clusterID, tenantID).Scan(&owns)
+	return owns, err
+}
+
+// LockClusterOwnedBy reports whether the tenant owns the cluster and keeps its
+// owner unchanged until the transaction ends.
+func (q *Queries) LockClusterOwnedBy(ctx context.Context, clusterID, tenantID string) (bool, error) {
+	return scanActiveRow(q.db.QueryRowContext(ctx, `
+		SELECT COALESCE(owner_tenant_id = $2::uuid, FALSE)
+		FROM quartermaster.infrastructure_clusters
+		WHERE cluster_id = $1
+		FOR SHARE
+	`, clusterID, tenantID))
+}
+
+// LockOwnedNodeCluster keeps the owner of the node's cluster unchanged until
+// the transaction ends, if the tenant owns that cluster. Check the owner again
+// in a later statement.
+func (q *Queries) LockOwnedNodeCluster(ctx context.Context, nodeID, tenantID string) error {
+	var clusterID string
+	err := q.db.QueryRowContext(ctx, `
+		SELECT c.cluster_id
+		FROM quartermaster.infrastructure_nodes n
+		JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
+		WHERE (n.node_id = $1 OR n.id::text = $1) AND c.owner_tenant_id = $2::uuid
+		FOR SHARE OF c
+	`, nodeID, tenantID).Scan(&clusterID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
 }

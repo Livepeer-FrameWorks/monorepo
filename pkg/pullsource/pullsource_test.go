@@ -10,7 +10,6 @@ func TestClassify_Public(t *testing.T) {
 		"rist://example.com:8000",
 		"dtsc://origin.example.com:4200",
 		"https://example.com/live/stream.ts",
-		"tsudp://example.com:9000",
 		"https://example.com/live/stream.webm",
 		"https://1.2.3.4/live.m3u8",
 		"https://[2606:4700::1]/live.m3u8",
@@ -37,6 +36,7 @@ func TestClassify_Private(t *testing.T) {
 	privateURIs := []string{
 		"tsudp://10.0.0.5:9000",        // RFC1918 unicast
 		"tsudp://239.1.2.3:9000",       // global multicast (tsudp-only)
+		"tsudp://example.com:9000",     // opens a port on the edge
 		"https://10.0.0.1/live.m3u8",   // private HTTPS HLS
 		"rtsp://192.168.1.1/live",      // private RTSP
 		"https://172.20.0.1/live.m3u8", // RFC1918
@@ -71,6 +71,16 @@ func TestClassify_Blocked(t *testing.T) {
 	}{
 		{"https://example.com/live", "unsupported suffix"},
 		{"ftp://example.com/live.m3u8", "unsupported scheme"},
+		{"http://127.0.0.1$source/x.ts", "variable after a loopback address"},
+		{"http://169.254.169.254${source}/x.ts", "variable after a metadata address"},
+		{"rist://10.0.0.5$source:8000", "variable after a private address"},
+		{"http://10.0.0.$wday/x.ts", "variable as part of an address"},
+		{"rtsp://localhost$source/x", "variable after localhost"},
+		{"srt://$source:9000", "variable as the host"},
+		{"srt://example.com:9000?mo$sourcede=listener", "variable inside a parameter name"},
+		{"dtsc://example.com/x?token=fw$sourcesrc.abc", "variable inside a reserved token"},
+		{"https://example.com/$custom/live.m3u8", "variable in the path"},
+		{"rtsp://user:pa$$word@example.com/live", "dollar sign in a password"},
 		{"https://localhost/live.m3u8", "mDNS"},
 		{"https://127.0.0.1/live.m3u8", "loopback"},
 		{"https://169.254.169.254/latest/meta-data/live.m3u8", "cloud metadata"},

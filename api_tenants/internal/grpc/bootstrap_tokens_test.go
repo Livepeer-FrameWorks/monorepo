@@ -36,6 +36,9 @@ func expectEdgeTokenScope(mock sqlmock.Sqlmock, clusterID string, clusterActive,
 	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM quartermaster\.infrastructure_clusters`).
 		WithArgs(clusterID, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_active", "tenant_active"}).AddRow(clusterActive, tenantActive))
+	if clusterActive && tenantActive {
+		expectTokenOwnerUnchanged(mock)
+	}
 }
 
 func TestValidateBootstrapTokenRefusesUnusableEdgeScopeBeforeConsuming(t *testing.T) {
@@ -136,15 +139,6 @@ func TestCreateEnrollmentTokenRejectsSubscriberAccess(t *testing.T) {
 			SELECT EXISTS (
 				SELECT 1 FROM quartermaster.infrastructure_clusters
 				WHERE cluster_id = $1 AND owner_tenant_id = $2 AND is_active = true
-				UNION
-				SELECT 1 FROM quartermaster.tenant_cluster_access tca
-				JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = tca.cluster_id
-				WHERE tca.cluster_id = $1
-				  AND tca.tenant_id = $2
-				  AND tca.access_level = 'owner'
-				  AND tca.subscription_status = 'active'
-				  AND tca.is_active = true
-				  AND c.is_active = true
 			)
 		`)).
 		WithArgs("cluster-1", "tenant-subscriber").
@@ -167,15 +161,6 @@ func TestCreateEnrollmentTokenRejectsTenantAdminSubscriberAccess(t *testing.T) {
 			SELECT EXISTS (
 				SELECT 1 FROM quartermaster.infrastructure_clusters
 				WHERE cluster_id = $1 AND owner_tenant_id = $2 AND is_active = true
-				UNION
-				SELECT 1 FROM quartermaster.tenant_cluster_access tca
-				JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = tca.cluster_id
-				WHERE tca.cluster_id = $1
-				  AND tca.tenant_id = $2
-				  AND tca.access_level = 'owner'
-				  AND tca.subscription_status = 'active'
-				  AND tca.is_active = true
-				  AND c.is_active = true
 			)
 		`)).
 		WithArgs("cluster-1", "tenant-subscriber").
@@ -198,27 +183,21 @@ func TestCreateEnrollmentTokenAllowsOwnerAccess(t *testing.T) {
 			SELECT EXISTS (
 				SELECT 1 FROM quartermaster.infrastructure_clusters
 				WHERE cluster_id = $1 AND owner_tenant_id = $2 AND is_active = true
-				UNION
-				SELECT 1 FROM quartermaster.tenant_cluster_access tca
-				JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = tca.cluster_id
-				WHERE tca.cluster_id = $1
-				  AND tca.tenant_id = $2
-				  AND tca.access_level = 'owner'
-				  AND tca.subscription_status = 'active'
-				  AND tca.is_active = true
-				  AND c.is_active = true
 			)
 		`)).
 		WithArgs("cluster-1", "tenant-owner").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectBegin()
 	expectActiveTokenCluster(mock)
+	mock.ExpectQuery(`WHERE cluster_id = \$1 AND owner_tenant_id = \$2 AND is_active = true`).
+		WithArgs("cluster-1", "tenant-owner").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectExec(regexp.QuoteMeta(`
 			INSERT INTO quartermaster.bootstrap_tokens (
 				id, token_hash, token_prefix, kind, name, tenant_id, cluster_id, expires_at, created_by, created_at
-			) VALUES ($1, $2, $3, 'edge_node', $4, $5, $6, $7, $5, NOW())
+			) VALUES ($1, $2, $3, 'edge_node', $4, $5, $6, $7, $8, NOW())
 		`)).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "Enrollment token for cluster-1", "tenant-owner", "cluster-1", sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "Enrollment token for cluster-1", "tenant-owner", "cluster-1", sqlmock.AnyArg(), "tenant-owner").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -249,18 +228,18 @@ func TestCreateEnrollmentTokenRetriesRetryablePostgresError(t *testing.T) {
 	insertQuery := regexp.QuoteMeta(`
 			INSERT INTO quartermaster.bootstrap_tokens (
 				id, token_hash, token_prefix, kind, name, tenant_id, cluster_id, expires_at, created_by, created_at
-			) VALUES ($1, $2, $3, 'edge_node', $4, $5, $6, $7, $5, NOW())
+			) VALUES ($1, $2, $3, 'edge_node', $4, $5, $6, $7, $8, NOW())
 		`)
 	mock.ExpectBegin()
 	expectActiveTokenCluster(mock)
 	mock.ExpectExec(insertQuery).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "edge provision: edge-eu-1", "tenant-owner", "cluster-1", sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "edge provision: edge-eu-1", "tenant-owner", "cluster-1", sqlmock.AnyArg(), nil).
 		WillReturnError(&pq.Error{Code: "40001", Message: "schema version mismatch for table x: expected 92, got 91"})
 	mock.ExpectRollback()
 	mock.ExpectBegin()
 	expectActiveTokenCluster(mock)
 	mock.ExpectExec(insertQuery).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "edge provision: edge-eu-1", "tenant-owner", "cluster-1", sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "edge provision: edge-eu-1", "tenant-owner", "cluster-1", sqlmock.AnyArg(), nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

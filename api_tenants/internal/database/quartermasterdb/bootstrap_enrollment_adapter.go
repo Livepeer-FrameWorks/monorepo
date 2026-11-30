@@ -48,14 +48,24 @@ func (q *Queries) LockInfrastructureEnrollmentToken(ctx context.Context, tokenHa
 	return out, err
 }
 
-func (q *Queries) FirstActiveCluster(ctx context.Context) (string, error) {
-	var clusterID string
+// TenantEdgeTokenLostOwner reports whether the token was issued for a tenant
+// that no longer owns the token's cluster. created_by is NULL on tokens a
+// service, platform operator or provider issued, which need no ownership; any
+// other value counts as issued by the tenant. After LockClusterActive in the
+// same transaction, the owner cannot change until that transaction ends.
+func (q *Queries) TenantEdgeTokenLostOwner(ctx context.Context, tokenHash string) (bool, error) {
+	var lost bool
 	err := q.db.QueryRowContext(ctx, `
-		SELECT cluster_id FROM quartermaster.infrastructure_clusters
-		WHERE is_active = true
-		ORDER BY cluster_name LIMIT 1
-	`).Scan(&clusterID)
-	return clusterID, err
+		SELECT EXISTS (
+			SELECT 1
+			FROM quartermaster.bootstrap_tokens token
+			LEFT JOIN quartermaster.infrastructure_clusters cluster ON cluster.cluster_id = token.cluster_id
+			WHERE token.token_hash = $1
+			  AND token.created_by IS NOT NULL
+			  AND cluster.owner_tenant_id IS DISTINCT FROM token.tenant_id
+		)
+	`, tokenHash).Scan(&lost)
+	return lost, err
 }
 
 // LockClusterActive reports whether a cluster is active and holds that answer

@@ -167,12 +167,10 @@ type ClusterConfig struct {
 	// whenever a bucket is declared (use s3_prefix: "" for a genuinely empty one).
 	S3Prefix *string `yaml:"s3_prefix,omitempty"`
 
-	// AllowPrivatePullSources opts the cluster's pull-source validator in to
-	// RFC1918/multicast literals. Default false (strict) so platform-official
-	// clusters reject tenant-private upstreams. Self-hosted clusters set this
-	// to true when their edges legitimately pull from LAN/VPC origins.
-	// Translated to FRAMEWORKS_ALLOW_PRIVATE_PULL_SOURCES on commodore + foghorn
-	// service envs by cluster_provision.
+	// AllowPrivatePullSources is the owner's permission to use the cluster's
+	// network for private pull sources. pullsource.PrivateSourceAllowed decides
+	// who it covers from the cluster's owner and class. Self-hosted clusters set
+	// it when their edges pull from LAN/VPC origins.
 	AllowPrivatePullSources bool `yaml:"allow_private_pull_sources,omitempty"`
 }
 

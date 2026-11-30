@@ -225,14 +225,18 @@ type CreateEdgeBootstrapTokenRecordParams struct {
 	Name        string
 	TenantID    string
 	ClusterID   sql.NullString
-	ExpiresAt   time.Time
+	// CreatedBy is the tenant a token was issued by or for, which must own the
+	// cluster when the token is used. It is NULL on a token a service, platform
+	// operator or provider issued.
+	CreatedBy sql.NullString
+	ExpiresAt time.Time
 }
 
 func (q *Queries) CreateEdgeBootstrapTokenRecord(ctx context.Context, arg CreateEdgeBootstrapTokenRecordParams) error {
 	_, err := q.db.ExecContext(ctx, `
 		INSERT INTO quartermaster.bootstrap_tokens (
 			id, token_hash, token_prefix, kind, name, tenant_id, cluster_id, expires_at, created_by, created_at
-		) VALUES ($1, $2, $3, 'edge_node', $4, $5, $6, $7, $5, NOW())
-	`, arg.ID, arg.TokenHash, arg.TokenPrefix, arg.Name, arg.TenantID, arg.ClusterID, arg.ExpiresAt)
+		) VALUES ($1, $2, $3, 'edge_node', $4, $5, $6, $7, $8, NOW())
+	`, arg.ID, arg.TokenHash, arg.TokenPrefix, arg.Name, arg.TenantID, arg.ClusterID, arg.ExpiresAt, arg.CreatedBy)
 	return err
 }

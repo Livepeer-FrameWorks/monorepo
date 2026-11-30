@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_tenants/internal/database/quartermasterdb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
@@ -440,6 +442,338 @@ func verifyEdgeEnrollmentAuthority(t *testing.T, db *sql.DB) {
 			if !test.existing && f.nodeExists(t, node) {
 				t.Errorf("%s: node was created", test.name)
 			}
+		}
+	})
+
+	register := func(node, cluster string) error {
+		_, err := server.CreateNode(serviceCtx(), &quartermasterpb.CreateNodeRequest{NodeId: node, ClusterId: cluster, NodeName: node, NodeType: "edge"})
+		return err
+	}
+	nodeState := func(t *testing.T, node string) (cluster, nodeStatus string) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT cluster_id, status FROM quartermaster.infrastructure_nodes WHERE node_id = $1`, node).Scan(&cluster, &nodeStatus); err != nil {
+			t.Fatal(err)
+		}
+		return cluster, nodeStatus
+	}
+
+	t.Run("registering again keeps a node in its cluster and a terminal node out of service", func(t *testing.T) {
+		home, other := f.scope(t), f.scope(t)
+		node := "registered-" + home.cluster
+		if err := register(node, home.cluster); err != nil {
+			t.Fatal(err)
+		}
+		if err := register(node, home.cluster); err != nil {
+			t.Fatalf("registering again in the same cluster: %v", err)
+		}
+		if err := register(node, other.cluster); status.Code(err) != codes.FailedPrecondition {
+			t.Errorf("registering in another cluster: %v, want FailedPrecondition", err)
+		}
+		if cluster, _ := nodeState(t, node); cluster != home.cluster {
+			t.Errorf("node moved to %s", cluster)
+		}
+		for _, terminal := range []string{"evicted", "retired"} {
+			f.exec(t, `UPDATE quartermaster.infrastructure_nodes SET status = $2 WHERE node_id = $1`, node, terminal)
+			if err := register(node, home.cluster); status.Code(err) != codes.FailedPrecondition {
+				t.Errorf("registering a node that is %s: %v, want FailedPrecondition", terminal, err)
+			}
+			if _, nodeStatus := nodeState(t, node); nodeStatus != terminal {
+				t.Errorf("%s node became %s", terminal, nodeStatus)
+			}
+		}
+	})
+
+	t.Run("simultaneous registrations in different clusters register one", func(t *testing.T) {
+		for range 10 {
+			first, second := f.scope(t), f.scope(t)
+			node := "raced-" + first.cluster
+			start, results := make(chan struct{}), make(chan error, 2)
+			for _, cluster := range []string{first.cluster, second.cluster} {
+				go func() {
+					<-start
+					results <- register(node, cluster)
+				}()
+			}
+			close(start)
+			registered := 0
+			for range 2 {
+				switch err := <-results; status.Code(err) {
+				case codes.OK:
+					registered++
+				case codes.FailedPrecondition:
+				default:
+					t.Fatalf("registration: %v", err)
+				}
+			}
+			if registered != 1 {
+				t.Fatalf("%d registrations succeeded, want 1", registered)
+			}
+			cluster, _ := nodeState(t, node)
+			for _, candidate := range []string{first.cluster, second.cluster} {
+				if err := register(node, candidate); (err == nil) != (candidate == cluster) {
+					t.Fatalf("registering again in %s after it registered in %s: %v", candidate, cluster, err)
+				}
+			}
+		}
+	})
+
+	t.Run("registration waits for an eviction and is refused", func(t *testing.T) {
+		scope := f.scope(t)
+		node := "evicting-" + scope.cluster
+		if err := register(node, scope.cluster); err != nil {
+			t.Fatal(err)
+		}
+		err, early := f.commitDuring(t, `UPDATE quartermaster.infrastructure_nodes SET status = 'evicted' WHERE node_id = $1`, []any{node},
+			func() error { return register(node, scope.cluster) })
+		if early || status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("registration = %v (before commit: %v), want FailedPrecondition after commit", err, early)
+		}
+		if _, nodeStatus := nodeState(t, node); nodeStatus != "evicted" {
+			t.Fatalf("node became %s", nodeStatus)
+		}
+	})
+
+	const transfer = `UPDATE quartermaster.infrastructure_clusters SET owner_tenant_id = $2::uuid WHERE cluster_id = $1`
+	validReason := func(t *testing.T, token string) string {
+		t.Helper()
+		resp, err := server.ValidateBootstrapToken(serviceCtx(), &quartermasterpb.ValidateBootstrapTokenRequest{Token: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.GetReason()
+	}
+
+	t.Run("a former owner's tokens and access row stop working after a transfer", func(t *testing.T) {
+		scope, next := f.scope(t), f.scope(t)
+		formerOwner := consentActor(scope.tenant, "former-owner", "owner")
+		create := func(ctx context.Context, tenant string) (string, error) {
+			resp, err := server.CreateEnrollmentToken(ctx, &quartermasterpb.CreateEnrollmentTokenRequest{ClusterId: scope.cluster, TenantId: &tenant})
+			return resp.GetToken().GetToken(), err
+		}
+		tenantToken, err := create(formerOwner, scope.tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		controlToken, err := create(serviceCtx(), scope.tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reason := validReason(t, tenantToken); reason != "" {
+			t.Fatalf("owner's token before the transfer: %s", reason)
+		}
+		// An enrolled node keeps its saved identity through the transfer.
+		enrolled := "enrolled-" + scope.cluster
+		f.enroll(t, scope, enrolled)
+
+		f.exec(t, transfer, scope.cluster, next.tenant)
+		if _, err := create(formerOwner, scope.tenant); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("former owner created a token: %v, want PermissionDenied", err)
+		}
+		if reason := validReason(t, tenantToken); reason != "cluster_owner_changed" {
+			t.Errorf("former owner's token validated: %q", reason)
+		}
+		stale := scope
+		stale.token = tenantToken
+		if _, err := server.BootstrapEdgeNode(ctx, f.enrollRequest(stale, "stale-"+scope.cluster)); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("former owner's token enrolled a node: %v, want PermissionDenied", err)
+		}
+		if f.nodeExists(t, "stale-"+scope.cluster) {
+			t.Error("former owner's token created a node")
+		}
+		control := scope
+		control.token = controlToken
+		if reason := validReason(t, controlToken); reason != "" {
+			t.Errorf("service token after the transfer: %s", reason)
+		}
+		f.enroll(t, control, "control-"+scope.cluster)
+		req := f.enrollRequest(scope, enrolled)
+		if resp, err := server.ResolveNodeFingerprint(serviceCtx(), fingerprintRequest(req, "203.0.113.10")); err != nil || resp.GetCanonicalNodeId() != enrolled {
+			t.Errorf("enrolled node after the transfer = %v, %v", resp, err)
+		}
+		if _, err := create(consentActor(next.tenant, "new-owner", "owner"), next.tenant); err != nil {
+			t.Errorf("new owner could not create a token: %v", err)
+		}
+
+		// The former owner still has an active owner-level access row.
+		former, current := tenantCtx(scope.tenant, "owner"), tenantCtx(next.tenant, "owner")
+		if _, err := server.authorizeClusterReleaseTarget(former, scope.cluster, authz.ActionManageEdgeCluster); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("former owner's release target: %v, want PermissionDenied", err)
+		}
+		if _, err := server.authorizeClusterReleaseTarget(current, scope.cluster, authz.ActionManageEdgeCluster); err != nil {
+			t.Errorf("new owner's release target: %v", err)
+		}
+		maintenance := &quartermasterpb.UpdateNodeStatusRequest{NodeId: enrolled, Status: "maintenance"}
+		if _, err := server.UpdateNodeStatus(former, maintenance); status.Code(err) != codes.NotFound {
+			t.Errorf("former owner's node status: %v, want NotFound", err)
+		}
+		if _, err := server.UpdateNodeStatus(current, maintenance); err != nil {
+			t.Errorf("new owner's node status: %v", err)
+		}
+	})
+
+	t.Run("service registration falls back to platform clusters only", func(t *testing.T) {
+		customer := f.scope(t)
+		const systemTenant = "33333333-3333-4333-8333-333333333333"
+		f.exec(t, `INSERT INTO quartermaster.tenants (id, name) VALUES ($1::uuid, 'System tenant')`, systemTenant)
+		f.exec(t, `INSERT INTO quartermaster.bootstrap_tenant_aliases (alias, tenant_id) VALUES ('frameworks', $1::uuid)`, systemTenant)
+		want := map[string]bool{customer.cluster: false}
+		for _, c := range []struct {
+			id           string
+			owner, class any
+			model        string
+			eligible     bool
+		}{
+			{"fallback-unowned", nil, nil, "shared", true},
+			{"fallback-system", systemTenant, nil, "shared", true},
+			{"fallback-official", systemTenant, "platform_official", "shared", true},
+			{"fallback-customer-official", customer.tenant, "platform_official", "shared", false},
+			{"fallback-private", nil, "tenant_private", "shared", false},
+			{"fallback-marketplace", nil, "third_party_marketplace", "shared", false},
+			{"fallback-self-hosted", nil, nil, "self-hosted", false},
+		} {
+			f.exec(t, `INSERT INTO quartermaster.infrastructure_clusters (cluster_id, cluster_name, cluster_type, base_url, owner_tenant_id, cluster_class, deployment_model)
+				VALUES ($1, $1, 'central', 'fallback.example', $2::uuid, $3, $4)`, c.id, c.owner, c.class, c.model)
+			want[c.id] = c.eligible
+		}
+		ids, err := quartermasterdb.New(db).ListActivePlatformClusterIDs(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed := map[string]bool{}
+		for _, id := range ids {
+			listed[id] = true
+		}
+		for id, eligible := range want {
+			if listed[id] != eligible {
+				t.Errorf("%s eligible = %v, want %v", id, listed[id], eligible)
+			}
+		}
+	})
+
+	t.Run("a tenant token waits for a transfer and is refused", func(t *testing.T) {
+		scope, next := f.scope(t), f.scope(t)
+		resp, err := server.CreateEnrollmentToken(consentActor(scope.tenant, "owner", "owner"),
+			&quartermasterpb.CreateEnrollmentTokenRequest{ClusterId: scope.cluster})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope.token = resp.GetToken().GetToken()
+		node := "transfer-" + scope.cluster
+		err, early := f.commitDuring(t, transfer, []any{scope.cluster, next.tenant}, func() error {
+			_, callErr := server.BootstrapEdgeNode(ctx, f.enrollRequest(scope, node))
+			return callErr
+		})
+		if early || status.Code(err) != codes.PermissionDenied || f.nodeExists(t, node) {
+			t.Fatalf("enrollment = %v (before commit: %v), want PermissionDenied after commit", err, early)
+		}
+
+		scope, next = f.scope(t), f.scope(t)
+		err, early = f.commitDuring(t, transfer, []any{scope.cluster, next.tenant}, func() error {
+			_, callErr := server.CreateEnrollmentToken(consentActor(scope.tenant, "owner", "owner"),
+				&quartermasterpb.CreateEnrollmentTokenRequest{ClusterId: scope.cluster})
+			return callErr
+		})
+		if early || status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("token creation = %v (before commit: %v), want PermissionDenied after commit", err, early)
+		}
+	})
+
+	t.Run("an owner's update waits for a transfer and changes nothing", func(t *testing.T) {
+		f.exec(t, `INSERT INTO quartermaster.edge_releases (channel, version, components, published_at)
+			VALUES ('stable', 'v9.9.9', '{}'::jsonb, NOW()) ON CONFLICT DO NOTHING`)
+		name, public, on := "renamed", true, true
+		visibility := quartermasterpb.ClusterVisibility_CLUSTER_VISIBILITY_PUBLIC
+		type target struct {
+			edgeEnrollmentScope
+			guest, node, invite, subscription string
+		}
+		for _, tc := range []struct {
+			name string
+			want codes.Code
+			call func(context.Context, target) error
+		}{
+			{"cluster name", codes.FailedPrecondition, func(ctx context.Context, s target) error {
+				_, err := server.UpdateCluster(ctx, &quartermasterpb.UpdateClusterRequest{ClusterId: s.cluster, ClusterName: &name})
+				return err
+			}},
+			{"private sources", codes.FailedPrecondition, func(ctx context.Context, s target) error {
+				_, err := server.UpdateCluster(ctx, &quartermasterpb.UpdateClusterRequest{ClusterId: s.cluster, AllowPrivatePullSources: &on})
+				return err
+			}},
+			{"marketplace", codes.FailedPrecondition, func(ctx context.Context, s target) error {
+				_, err := server.UpdateClusterMarketplace(ctx, &quartermasterpb.UpdateClusterMarketplaceRequest{
+					ClusterId: s.cluster, Visibility: &visibility, RequiresApproval: &public})
+				return err
+			}},
+			{"release target", codes.FailedPrecondition, func(ctx context.Context, s target) error {
+				_, err := server.SetClusterReleaseTarget(ctx, &quartermasterpb.SetClusterReleaseTargetRequest{
+					Target: &quartermasterpb.ClusterReleaseTarget{ClusterId: s.cluster, Channel: "stable", TargetVersion: "v9.9.9"}})
+				return err
+			}},
+			{"invite creation", codes.FailedPrecondition, func(ctx context.Context, s target) error {
+				_, err := server.CreateClusterInvite(ctx, &quartermasterpb.CreateClusterInviteRequest{
+					ClusterId: s.cluster, OwnerTenantId: s.tenant, InvitedTenantId: f.scope(t).tenant})
+				return err
+			}},
+			{"invite revocation", codes.FailedPrecondition, func(ctx context.Context, s target) error {
+				_, err := server.RevokeClusterInvite(ctx, &quartermasterpb.RevokeClusterInviteRequest{InviteId: s.invite, OwnerTenantId: s.tenant})
+				return err
+			}},
+			{"approval", codes.PermissionDenied, func(ctx context.Context, s target) error {
+				_, err := server.ApproveClusterSubscription(ctx, &quartermasterpb.ApproveClusterSubscriptionRequest{
+					SubscriptionId: s.subscription, OwnerTenantId: s.tenant})
+				return err
+			}},
+			{"rejection", codes.PermissionDenied, func(ctx context.Context, s target) error {
+				_, err := server.RejectClusterSubscription(ctx, &quartermasterpb.RejectClusterSubscriptionRequest{
+					SubscriptionId: s.subscription, OwnerTenantId: s.tenant})
+				return err
+			}},
+			{"node status", codes.NotFound, func(ctx context.Context, s target) error {
+				_, err := server.UpdateNodeStatus(ctx, &quartermasterpb.UpdateNodeStatusRequest{NodeId: s.node, Status: "retired"})
+				return err
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				next := f.scope(t)
+				s := target{edgeEnrollmentScope: f.scope(t), guest: f.scope(t).tenant}
+				s.node = "owned-" + s.cluster
+				f.enroll(t, s.edgeEnrollmentScope, s.node)
+				f.exec(t, `UPDATE quartermaster.tenants SET is_provider = true WHERE id = $1::uuid`, s.tenant)
+				f.exec(t, `UPDATE quartermaster.infrastructure_clusters SET cluster_class = 'tenant_private', visibility = 'private',
+					deployment_model = 'self-hosted', is_platform_official = false WHERE cluster_id = $1`, s.cluster)
+				if err := db.QueryRow(`INSERT INTO quartermaster.cluster_invites (cluster_id, invited_tenant_id, invite_token, status, created_by)
+					VALUES ($1, $2::uuid, $1, 'pending', $3::uuid) RETURNING id::text`, s.cluster, s.guest, s.tenant).Scan(&s.invite); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.QueryRow(`INSERT INTO quartermaster.tenant_cluster_access
+					(tenant_id, cluster_id, access_source, subscription_status, is_active)
+					VALUES ($1::uuid, $2, 'private_invite', 'pending_approval', false) RETURNING id::text`, s.guest, s.cluster).Scan(&s.subscription); err != nil {
+					t.Fatal(err)
+				}
+				state := func() (out string) {
+					t.Helper()
+					if err := db.QueryRow(`SELECT CONCAT_WS('|', c.cluster_name, c.allow_private_pull_sources, c.cluster_class, c.visibility, c.requires_approval,
+						(SELECT status FROM quartermaster.infrastructure_nodes WHERE node_id = $2),
+						(SELECT STRING_AGG(status, ',' ORDER BY id) FROM quartermaster.cluster_invites WHERE cluster_id = $1),
+						(SELECT STRING_AGG(subscription_status, ',' ORDER BY id) FROM quartermaster.tenant_cluster_access WHERE cluster_id = $1),
+						(SELECT COUNT(*) FROM quartermaster.cluster_release_targets WHERE cluster_id = $1))
+						FROM quartermaster.infrastructure_clusters c WHERE c.cluster_id = $1`, s.cluster, s.node).Scan(&out); err != nil {
+						t.Fatal(err)
+					}
+					return out
+				}
+				before := state()
+				err, early := f.commitDuring(t, transfer, []any{s.cluster, next.tenant}, func() error {
+					return tc.call(consentActor(s.tenant, "former-owner", "owner"), s)
+				})
+				if early || status.Code(err) != tc.want {
+					t.Errorf("update = %v (before commit: %v), want %v after commit", err, early, tc.want)
+				}
+				if after := state(); after != before {
+					t.Errorf("the new owner's cluster changed from %s to %s", before, after)
+				}
+			})
 		}
 	})
 

@@ -266,6 +266,48 @@ func TestListTenantEffectiveAccessUsesCanonicalActiveGrantPredicate_RealPG(t *te
 	if len(want) != 0 {
 		t.Fatalf("eligible clusters omitted: %v", want)
 	}
+
+	// A platform-official cluster with a customer class reports no private
+	// sources, the same in both queries that feed grant comparison.
+	if _, err := db.ExecContext(ctx, `UPDATE quartermaster.infrastructure_clusters SET is_platform_official = true WHERE cluster_id = 'access-owner'`); err != nil {
+		t.Fatalf("make cluster contradict itself: %v", err)
+	}
+	effective, err := New(db).ListTenantEffectiveAccess(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("list effective access: %v", err)
+	}
+	routing, err := New(db).ListTenantClusterRoutingPeers(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("list routing peers: %v", err)
+	}
+	flags := map[string][]bool{}
+	for _, row := range effective {
+		flags[row.ClusterID] = append(flags[row.ClusterID], row.AllowPrivatePullSources)
+	}
+	for _, row := range routing {
+		flags[row.ClusterID] = append(flags[row.ClusterID], row.AllowPrivatePullSources)
+	}
+	for id, wantFlag := range map[string]bool{"access-owner": false, "access-eligible": true} {
+		if got := flags[id]; len(got) != 2 || got[0] != wantFlag || got[1] != wantFlag {
+			t.Fatalf("%s flags = %v, want both %v", id, got, wantFlag)
+		}
+	}
+	page, _, err := New(db).ListTenantClusterAccessPage(ctx, SimplePageFilter{ScopeID: tenantID, Limit: 20})
+	if err != nil {
+		t.Fatalf("list tenant cluster access: %v", err)
+	}
+	current := map[string]bool{}
+	for _, row := range page {
+		current[row.ClusterID] = row.AccessCurrent
+		if row.ClusterID == "access-owner" && (row.OwnerTenantID != tenantID || row.ClusterClass != "tenant_private" || !row.IsPlatformOfficial) {
+			t.Fatalf("access row lost its cluster facts: %+v", row)
+		}
+	}
+	for id, wantCurrent := range map[string]bool{"access-owner": true, "access-eligible": true, "access-pending": false, "access-expired": false, "access-unknown": false} {
+		if got, found := current[id]; !found || got != wantCurrent {
+			t.Fatalf("%s current = %v (found=%v), want %v", id, got, found, wantCurrent)
+		}
+	}
 }
 
 func prepareQuartermasterQueryCatalog(t *testing.T, db *sql.DB) {
@@ -703,16 +745,25 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 		t.Fatalf("update cluster fields: %v", err)
 	}
 	visibility, class, description := "public", "tenant_private", "Contract marketplace description"
-	if err := queries.UpdateMarketplace(ctx, UpdateMarketplaceParams{ClusterID: "demo-media", Visibility: &visibility,
+	if _, err := queries.UpdateMarketplace(ctx, UpdateMarketplaceParams{ClusterID: "demo-media", OwnerTenantID: tenantID, Visibility: &visibility,
 		ClusterClass: &class, RequiresApproval: &active, ShortDescription: &description}); err != nil {
 		t.Fatalf("update marketplace: %v", err)
+	}
+	if _, err := queries.LockClusterOwnedBy(ctx, "demo-media", tenantID); err != nil {
+		t.Fatalf("lock cluster owner: %v", err)
+	}
+	if err := queries.LockOwnedNodeCluster(ctx, "contract-runtime-node", tenantID); err != nil {
+		t.Fatalf("lock node cluster owner: %v", err)
+	}
+	if _, err := queries.ListActivePlatformClusterIDs(ctx); err != nil {
+		t.Fatalf("list active platform clusters: %v", err)
 	}
 
 	now := time.Now().UTC()
 	internalIP, externalIP, wireguardIP, publicKey := "10.90.0.2", "192.0.2.20", "10.91.0.2", "contract-public-key"
 	region, zone := "eu-contract", "eu-contract-1"
 	cpu, memory, disk := int32(8), int32(32), int32(512)
-	if err := queries.UpsertInfrastructureNode(ctx, UpsertInfrastructureNodeParams{NodeID: "contract-runtime-node", ClusterID: "demo-media",
+	if _, err := queries.UpsertInfrastructureNode(ctx, UpsertInfrastructureNodeParams{NodeID: "contract-runtime-node", ClusterID: "demo-media",
 		NodeName: "Contract runtime node", NodeType: "edge", InternalIP: &internalIP, ExternalIP: &externalIP,
 		WireguardIP: &wireguardIP, WireguardPublicKey: &publicKey, WireguardListenPort: int32(51820), Region: &region,
 		AvailabilityZone: &zone, Latitude: 52.1, Longitude: 4.3, CPUCores: &cpu, MemoryGB: &memory, DiskGB: &disk, Now: now}); err != nil {
@@ -804,7 +855,7 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if _, err := queries.UpdateClusterFields(ctx, "demo-media", ClusterUpdate{HealthStatus: &health}); err != nil {
 		t.Fatalf("restore platform cluster health: %v", err)
 	}
-	if err := queries.UpsertInfrastructureNode(ctx, UpsertInfrastructureNodeParams{
+	if _, err := queries.UpsertInfrastructureNode(ctx, UpsertInfrastructureNodeParams{
 		NodeID: "contract-private-ready-node", ClusterID: "demo-selfhosted", NodeName: "Contract private edge", NodeType: "edge", Now: now,
 	}); err != nil {
 		t.Fatalf("seed private readiness node: %v", err)
@@ -826,8 +877,8 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if _, err := queries.ActiveClusterExists(ctx, "demo-media"); err != nil {
 		t.Fatalf("active cluster authorization: %v", err)
 	}
-	if _, err := queries.TenantHasClusterLifecycleAccess(ctx, TenantHasClusterLifecycleAccessParams{TenantID: tenantID, ClusterID: "demo-media"}); err != nil {
-		t.Fatalf("tenant cluster lifecycle authorization: %v", err)
+	if _, err := queries.TenantOwnsActiveCluster(ctx, "demo-media", tenantID); err != nil {
+		t.Fatalf("tenant cluster ownership: %v", err)
 	}
 
 	domainsJSON, metadataJSON := `["contract-media.example.com"]`, `{"contract":true}`
@@ -866,8 +917,8 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if _, err := queries.LockInfrastructureEnrollmentToken(ctx, infraTokenHash); err != nil {
 		t.Fatalf("lock infrastructure enrollment token: %v", err)
 	}
-	if _, err := queries.FirstActiveCluster(ctx); err != nil {
-		t.Fatalf("first active cluster: %v", err)
+	if _, err := queries.TenantEdgeTokenLostOwner(ctx, "contract-token-hash"); err != nil {
+		t.Fatalf("edge token owner check: %v", err)
 	}
 	if active, err := queries.LockClusterActive(ctx, "demo-media"); err != nil || !active {
 		t.Fatalf("lock active cluster: %v, %v", active, err)
@@ -993,7 +1044,8 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	}
 	if err := queries.CreateEdgeBootstrapTokenRecord(ctx, CreateEdgeBootstrapTokenRecordParams{ID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
 		TokenHash: "contract-private-edge-token", TokenPrefix: "contract-p", Name: "Contract private edge", TenantID: tenantID,
-		ClusterID: sql.NullString{String: privateClusterID, Valid: true}, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		ClusterID: sql.NullString{String: privateClusterID, Valid: true}, CreatedBy: sql.NullString{String: tenantID, Valid: true},
+		ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatalf("create private edge bootstrap token: %v", err)
 	}
 	if _, _, err := queries.GetBootstrapControlCell(ctx, privateClusterID, tenantID); err != nil {

@@ -28,8 +28,13 @@ type UpsertInfrastructureNodeParams struct {
 	Now                                   time.Time
 }
 
-func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfrastructureNodeParams) error {
-	_, err := q.db.ExecContext(ctx, `
+// UpsertInfrastructureNode registers a node, or registers it again in the
+// cluster it is already in, and reports whether it wrote the row. It never
+// moves a node to another cluster or returns an evicted or retired node to
+// service. The conflict clause checks the locked row, so concurrent
+// registrations cannot bypass it.
+func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfrastructureNodeParams) (bool, error) {
+	result, err := q.db.ExecContext(ctx, `
 		INSERT INTO quartermaster.infrastructure_nodes (id, node_id, cluster_id, node_name, node_type,
 		                                                internal_ip, external_ip, wireguard_ip, wireguard_public_key,
 		                                                wireguard_listen_port,
@@ -40,7 +45,6 @@ func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfras
 		                                                created_at, updated_at)
 		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'active', 'runtime_enrolled', $17, $17)
 		ON CONFLICT (node_id) DO UPDATE SET
-			cluster_id            = EXCLUDED.cluster_id,
 			node_name             = EXCLUDED.node_name,
 			node_type             = EXCLUDED.node_type,
 			internal_ip           = COALESCE(EXCLUDED.internal_ip, quartermaster.infrastructure_nodes.internal_ip),
@@ -57,10 +61,16 @@ func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfras
 			disk_gb               = COALESCE(EXCLUDED.disk_gb, quartermaster.infrastructure_nodes.disk_gb),
 			status                = 'active',
 			updated_at            = EXCLUDED.updated_at
+		WHERE quartermaster.infrastructure_nodes.cluster_id = EXCLUDED.cluster_id
+		  AND COALESCE(quartermaster.infrastructure_nodes.status, '') NOT IN ('retired', 'evicted')
 	`, arg.NodeID, arg.ClusterID, arg.NodeName, arg.NodeType, arg.InternalIP, arg.ExternalIP,
 		arg.WireguardIP, arg.WireguardPublicKey, arg.WireguardListenPort, arg.Region, arg.AvailabilityZone,
 		arg.Latitude, arg.Longitude, arg.CPUCores, arg.MemoryGB, arg.DiskGB, arg.Now)
-	return err
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
 }
 
 type NodeFingerprintRow struct {

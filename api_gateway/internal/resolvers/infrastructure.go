@@ -566,17 +566,17 @@ func (r *Resolver) DoGetClustersAccess(ctx context.Context, first *int, after *s
 		}
 		if item, ok := byClusterID[c.GetClusterId()]; ok {
 			item.AccessLevel = "owner"
-			item.AllowPrivatePullSources = c.GetAllowPrivatePullSources()
 			if item.ClusterName == "" {
 				item.ClusterName = c.GetClusterName()
 			}
 			continue
 		}
+		// The access list carries Quartermaster's private-source decision for
+		// this tenant. Owning a cluster without access to it allows none.
 		item := &model.ClusterAccess{
-			ClusterID:               c.GetClusterId(),
-			ClusterName:             c.GetClusterName(),
-			AccessLevel:             "owner",
-			AllowPrivatePullSources: c.GetAllowPrivatePullSources(),
+			ClusterID:   c.GetClusterId(),
+			ClusterName: c.GetClusterName(),
+			AccessLevel: "owner",
 		}
 		byClusterID[item.ClusterID] = item
 		out = append(out, item)

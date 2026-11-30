@@ -80,10 +80,10 @@ type Cluster struct {
 	IsDefault          bool      `yaml:"is_default,omitempty"`
 	IsPlatformOfficial bool      `yaml:"is_platform_official,omitempty"`
 	PublicTopology     bool      `yaml:"public_topology,omitempty"`
-	// AllowPrivatePullSources opts the cluster in to RFC1918/multicast pull
-	// origins (typical for self-hosted edges in a LAN/VPC). Default false:
-	// platform-official clusters reject private literals so a misconfigured
-	// operator manifest cannot land tenant-private upstreams there.
+	// AllowPrivatePullSources is the owner's permission to use the cluster's
+	// network for private pull sources (typical for self-hosted edges in a
+	// LAN/VPC). pullsource.PrivateSourceAllowed decides who it covers; on a
+	// platform-official cluster that is only its owner.
 	AllowPrivatePullSources bool        `yaml:"allow_private_pull_sources,omitempty"`
 	BaseURL                 string      `yaml:"base_url,omitempty"`
 	Mesh                    ClusterMesh `yaml:"mesh"`
@@ -314,8 +314,8 @@ type PullStream struct {
 	Enabled bool `yaml:"enabled"`
 
 	// SourceLocation restricts where the source may be reached. Absent ⇒ any
-	// media (edge) cluster for public sources; private/multicast sources must
-	// list clusters that carry allow_private_pull_sources=true.
+	// media (edge) cluster for public sources; private-class sources must list
+	// clusters that allow the stream's tenant private sources.
 	SourceLocation *SourceLocation `yaml:"source_location,omitempty"`
 
 	// LegacyAllowedClusterIDs captures the retired allowed_cluster_ids key so

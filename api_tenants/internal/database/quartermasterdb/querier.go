@@ -139,8 +139,10 @@ type Querier interface {
 	InsertBootstrapTenant(ctx context.Context, arg InsertBootstrapTenantParams) (string, error)
 	InsertBootstrapTenantClusterAccess(ctx context.Context, arg InsertBootstrapTenantClusterAccessParams) error
 	InsertMediaCapacityConsentChange(ctx context.Context, arg InsertMediaCapacityConsentChangeParams) (QuartermasterMediaCapacityConsentChange, error)
-	ListActiveClusterIDs(ctx context.Context) ([]string, error)
 	ListActiveClusterSlugs(ctx context.Context) ([]string, error)
+	// Platform clusters have no owner or belong to the system tenant, whose alias
+	// is 'frameworks'. They may have no class.
+	ListActivePlatformClusterIDs(ctx context.Context) ([]string, error)
 	ListActiveTenantRecords(ctx context.Context) ([]ListActiveTenantRecordsRow, error)
 	ListActiveTenantsByCluster(ctx context.Context, arg ListActiveTenantsByClusterParams) ([]ListActiveTenantsByClusterRow, error)
 	ListActiveTenantsByIDs(ctx context.Context, tenantIds []string) ([]ListActiveTenantsByIDsRow, error)

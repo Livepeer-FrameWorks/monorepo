@@ -25,11 +25,11 @@ type SourceURICipher interface {
 // needs to enforce cluster eligibility. The cobra dispatcher wires this to a
 // real Quartermaster gRPC client; tests inject a static set.
 type ClusterCapabilityResolver interface {
-	// MediaClusterCapabilities returns the cluster_id + allow_private_pull_sources
-	// for every media-capable cluster the platform currently has registered.
-	// Pull streams declared through bootstrap are operator-owned, so every
+	// MediaClusters returns every media-capable cluster the platform currently
+	// has registered, with its owner, class and allow_private_pull_sources.
+	// Pull streams declared through bootstrap are operator-authored, so every
 	// registered media cluster is a candidate for eligibility filtering.
-	MediaClusterCapabilities(ctx context.Context) ([]pullsource.ClusterCapability, error)
+	MediaClusters(ctx context.Context) ([]pullsource.Cluster, error)
 }
 
 // ReconcilePullStreams provisions operator-owned pull-input streams declared in
@@ -45,7 +45,8 @@ type ClusterCapabilityResolver interface {
 //
 // ClusterCapabilityResolver is the eligibility gate: private/multicast sources
 // require source_location clusters, and each listed cluster must be an edge
-// cluster with allow_private_pull_sources=true. Defense-in-depth — the CLI
+// cluster that allows the stream's resolved tenant private sources
+// (pullsource.Cluster.AllowsPrivateSources). Defense-in-depth — the CLI
 // render path enforces the same rule earlier, but stale rendered files /
 // out-of-band callers must still fail closed here.
 //
@@ -72,7 +73,7 @@ func ReconcilePullStreams(
 		return Result{}, errors.New("ReconcilePullStreams: nil cipher")
 	}
 
-	candidates, err := clusters.MediaClusterCapabilities(ctx)
+	mediaClusters, err := clusters.MediaClusters(ctx)
 	if err != nil {
 		return Result{}, fmt.Errorf("list media clusters: %w", err)
 	}
@@ -88,9 +89,6 @@ func ReconcilePullStreams(
 		if pins == nil {
 			pins = []string{}
 		}
-		if placementErr := validatePullStreamPlacement(ps, class, pins, candidates); placementErr != nil {
-			return Result{}, placementErr
-		}
 		alias, err := AliasFromRef(ps.OwnerTenant.Ref)
 		if err != nil {
 			return Result{}, fmt.Errorf("pull_stream %q: %w", ps.PlaybackID, err)
@@ -98,6 +96,9 @@ func ReconcilePullStreams(
 		tenantID, err := resolver.Resolve(ctx, alias)
 		if err != nil {
 			return Result{}, fmt.Errorf("pull_stream %q: %w", ps.PlaybackID, err)
+		}
+		if placementErr := validatePullStreamPlacement(ps, class, pins, pullsource.CapabilitiesFor(tenantID, mediaClusters)); placementErr != nil {
+			return Result{}, placementErr
 		}
 
 		action, _, err := reconcilePullStream(ctx, exec, tenantID, alias, ps, pins, cipher)
@@ -184,7 +185,7 @@ func formatPlacementRejects(playbackID, redactedURI string, rejects []pullsource
 				"source_location cluster %q is not a registered media (edge) cluster", r.ClusterID))
 		case pullsource.PlacementRejectMissingPrivateCapability:
 			parts = append(parts, fmt.Sprintf(
-				"source_location cluster %q does not have allow_private_pull_sources=true", r.ClusterID))
+				"source_location cluster %q does not allow this stream's tenant private sources (check its allow_private_pull_sources, owner and class)", r.ClusterID))
 		default:
 			parts = append(parts, fmt.Sprintf("source_location cluster %q rejected: %s", r.ClusterID, r.Reason))
 		}

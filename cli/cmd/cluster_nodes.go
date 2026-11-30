@@ -261,6 +261,7 @@ func runResolveInstallVersion(ctx context.Context, qm clusterReleaseTargetClient
 // clusterEnrollmentTokenClient is the narrow Quartermaster surface
 // runCreateClusterEnrollmentToken needs.
 type clusterEnrollmentTokenClient interface {
+	GetCluster(ctx context.Context, clusterID string) (*quartermasterpb.ClusterResponse, error)
 	CreateEnrollmentToken(ctx context.Context, req *quartermasterpb.CreateEnrollmentTokenRequest) (*quartermasterpb.CreateBootstrapTokenResponse, error)
 }
 
@@ -283,20 +284,25 @@ func runCreateClusterEnrollmentToken(ctx context.Context, qm clusterEnrollmentTo
 		ClusterId: clusterID,
 		Name:      &tokenName,
 	}
-	// Platform contexts mint with service auth, so the token must be bound to
-	// the platform's system tenant explicitly.
-	if clusterNodesUseServiceAuth(ctxCfg) {
-		tenantID := ctxCfg.SystemTenantID
-		if tenantID == "" {
-			return "", fmt.Errorf("platform context %q has no system_tenant_id for enrollment token minting", ctxCfg.Name)
-		}
-		req.TenantId = &tenantID
-	}
 	if strings.TrimSpace(tokenTTL) != "" {
 		req.Ttl = &tokenTTL
 	}
 	cctx, cancel := clusterNodesRPCContext(ctx, ctxCfg, 15*time.Second)
 	defer cancel()
+	// Platform contexts mint with service auth, so the request must name the
+	// token's tenant. Quartermaster returns a cluster's bootstrap Foghorn only
+	// to its owner's token, or to any token if the cluster has no owner.
+	if clusterNodesUseServiceAuth(ctxCfg) {
+		cluster, err := qm.GetCluster(cctx, clusterID)
+		if err != nil {
+			return "", fmt.Errorf("resolve owner of cluster %s: %w", clusterID, err)
+		}
+		tenantID := firstNonEmpty(strings.TrimSpace(cluster.GetCluster().GetOwnerTenantId()), ctxCfg.SystemTenantID)
+		if tenantID == "" {
+			return "", fmt.Errorf("cluster %s has no owner and platform context %q has no system_tenant_id for enrollment token minting", clusterID, ctxCfg.Name)
+		}
+		req.TenantId = &tenantID
+	}
 	resp, err := qm.CreateEnrollmentToken(cctx, req)
 	if err != nil {
 		return "", err

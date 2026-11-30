@@ -25,6 +25,14 @@ type ClusterUpdate struct {
 	IsDefaultCluster        *bool
 	AllowPrivatePullSources *bool
 	PublicTopology          *bool
+	// OnlySelfHostedCustomer limits the whole update to a self-hosted
+	// tenant_private or third_party_marketplace cluster that is not
+	// platform-official; any other cluster is left as it is and counts as no
+	// row. The write checks this itself, so a concurrent change cannot bypass it.
+	OnlySelfHostedCustomer bool
+	// OnlyOwnedBy, when set, limits the whole update to a cluster this tenant
+	// owns when the write happens; any other cluster counts as no row.
+	OnlyOwnedBy string
 }
 
 // UpdateClusterFields builds only from this finite identifier allowlist.
@@ -84,6 +92,13 @@ func (q *Queries) UpdateClusterFields(ctx context.Context, clusterID string, pat
 	updates = append(updates, "updated_at = NOW()")
 	args = append(args, clusterID)
 	query := fmt.Sprintf("UPDATE quartermaster.infrastructure_clusters SET %s WHERE cluster_id = $%d", strings.Join(updates, ", "), len(args))
+	if patch.OnlyOwnedBy != "" {
+		args = append(args, patch.OnlyOwnedBy)
+		query += fmt.Sprintf(" AND owner_tenant_id = $%d::uuid", len(args))
+	}
+	if patch.OnlySelfHostedCustomer {
+		query += " AND cluster_class IN ('tenant_private', 'third_party_marketplace') AND deployment_model = 'self-hosted' AND COALESCE(is_platform_official, false) = false"
+	}
 	result, err := q.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err

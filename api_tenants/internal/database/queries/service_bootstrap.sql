@@ -26,10 +26,17 @@ SELECT is_active
 FROM quartermaster.infrastructure_clusters
 WHERE cluster_id = sqlc.arg(cluster_id)::text;
 
--- name: ListActiveClusterIDs :many
+-- Platform clusters have no owner or belong to the system tenant, whose alias
+-- is 'frameworks'. They may have no class.
+-- name: ListActivePlatformClusterIDs :many
 SELECT cluster_id
 FROM quartermaster.infrastructure_clusters
-WHERE is_active = true;
+WHERE is_active = true
+  AND COALESCE(cluster_class, '') NOT IN ('tenant_private', 'third_party_marketplace')
+  AND COALESCE(deployment_model, '') <> 'self-hosted'
+  AND (owner_tenant_id IS NULL OR owner_tenant_id = (
+    SELECT tenant_id FROM quartermaster.bootstrap_tenant_aliases WHERE alias = 'frameworks'
+  ));
 
 -- name: FindNodeByClusterIP :one
 SELECT node_id

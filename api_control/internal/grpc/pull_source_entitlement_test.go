@@ -88,11 +88,50 @@ func restrictedLocation(clusters ...string) *commodorepb.StreamSourceLocation {
 	return location
 }
 
+// Consent to private sources is decided per tenant: the cluster's owner, or a
+// tenant its owner may share it with.
+func TestPrivateSourceConsentFollowsOwnerClassAndFlag(t *testing.T) {
+	peer := func(id, owner, class string, flag bool) *clusterpeerpb.TenantClusterPeer {
+		return &clusterpeerpb.TenantClusterPeer{ClusterId: id, ClusterType: "edge", OwnerTenantId: owner, ClusterClass: class, AllowPrivatePullSources: flag}
+	}
+	peers := []*clusterpeerpb.TenantClusterPeer{
+		peer("own", " TENANT-1 ", "tenant_private", true),
+		peer("own-unflagged", "tenant-1", "tenant_private", false),
+		peer("own-classless", "tenant-1", "", true),
+		peer("shared", "tenant-2", "tenant_private", true),
+		peer("shared-unflagged", "tenant-2", "tenant_private", false),
+		peer("market", "tenant-2", "third_party_marketplace", true),
+		peer("platform", "system", "platform_official", true),
+		peer("shared-classless", "tenant-2", "", true),
+		peer("ownerless", "", "tenant_private", true),
+	}
+	fake := &pullSourceQuartermasterFake{entitlementByTenant: map[string][]*clusterpeerpb.TenantClusterPeer{"tenant-1": peers, "system": peers}}
+	server := &CommodoreServer{logger: logrus.New(), quartermasterClient: startPullSourceQuartermasterFake(t, fake)}
+	for tenant, allowed := range map[string][]string{
+		"tenant-1": {"own", "own-classless", "shared", "market"},
+		"system":   {"own", "shared", "market", "platform"},
+	} {
+		plan, err := server.prepareStreamPlacement(context.Background(), tenant, restrictedLocation("own"), nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]bool{}
+		for _, id := range allowed {
+			want[id] = true
+		}
+		for _, candidate := range peers {
+			if id := candidate.GetClusterId(); plan.consented[id] != want[id] {
+				t.Errorf("tenant %s on %s = %v, want %v", tenant, id, plan.consented[id], want[id])
+			}
+		}
+	}
+}
+
 func TestStreamPlacementUsesOnlyTenantEntitledClusters(t *testing.T) {
 	fake := &pullSourceQuartermasterFake{
 		entitlementByTenant: map[string][]*clusterpeerpb.TenantClusterPeer{
 			"tenant-1": {
-				{ClusterId: "entitled", ClusterType: "edge", AllowPrivatePullSources: true},
+				{ClusterId: "entitled", ClusterType: "edge", OwnerTenantId: "tenant-1", ClusterClass: "tenant_private", AllowPrivatePullSources: true},
 				{ClusterId: "disabled", ClusterType: "edge", AllowPrivatePullSources: false},
 			},
 		},

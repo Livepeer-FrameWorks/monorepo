@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,7 +232,7 @@ func TestBootstrapInfrastructureNode_ExistingNodeDifferentCluster(t *testing.T) 
 	}
 }
 
-func TestBootstrapInfrastructureNode_FallbackCluster(t *testing.T) {
+func TestBootstrapInfrastructureNode_NeedsNamedCluster(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("failed to create sqlmock: %v", err)
@@ -257,55 +258,21 @@ func TestBootstrapInfrastructureNode_FallbackCluster(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip", "metadata"}).
 			AddRow("tok-1", "tenant-1", "", nil, int32(0), expiresAt, nil, "{}"))
 
-	// No target_cluster_id in request, so falls back to first active cluster
-	mock.ExpectQuery("SELECT cluster_id FROM quartermaster.infrastructure_clusters").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("fallback-cluster"))
-
-	// Node doesn't exist yet
-	mock.ExpectQuery(`SELECT cluster_id, host\(wireguard_ip\), wireguard_listen_port FROM quartermaster.infrastructure_nodes`).
-		WithArgs("node-fallback").
-		WillReturnError(sql.ErrNoRows)
-
-	// Cluster mesh config lookup.
-	mock.ExpectQuery(`SELECT wg_mesh_cidr, wg_listen_port`).
-		WithArgs("fallback-cluster").
-		WillReturnRows(sqlmock.NewRows([]string{"wg_mesh_cidr", "wg_listen_port"}).AddRow("10.88.0.0/16", int32(51820)))
-
-	// Taken-IPs lookup for allocator.
-	mock.ExpectQuery(`SELECT host\(wireguard_ip\)`).
-		WithArgs("fallback-cluster").
-		WillReturnRows(sqlmock.NewRows([]string{"wireguard_ip"}))
-
-	// INSERT node: id, node_id, cluster_id, node_name, node_type,
-	// external_ip, internal_ip, wireguard_ip, wireguard_public_key, wireguard_listen_port,
-	// latitude, longitude, metadata. enrollment_origin is hard-coded 'runtime_enrolled' in the INSERT.
-	mock.ExpectExec("INSERT INTO quartermaster.infrastructure_nodes").
-		WithArgs(sqlmock.AnyArg(), "node-fallback", "fallback-cluster", "node-fallback", "core", nil, nil, sqlmock.AnyArg(), "pub-key", int32(51820), nil, nil, "{}").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	// Token usage update
-	mock.ExpectExec("UPDATE quartermaster.bootstrap_tokens").
-		WithArgs("tok-1").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	mock.ExpectCommit()
-	expectMeshRequirements(mock, "node-fallback")
-	expectMeshEndpoints(mock, "fallback-cluster", "node-fallback", sqlmock.NewRows([]string{"type", "node_id", "wireguard_ip"}))
-	expectMeshPeers(mock, "node-fallback", "fallback-cluster", sqlmock.NewRows([]string{"node_name", "wireguard_public_key", "external_ip", "internal_ip", "wireguard_ip", "wireguard_listen_port"}))
+	// Neither the token nor the request names a cluster, so none is chosen.
+	mock.ExpectRollback()
 
 	wgPub := "pub-key"
 	nodeID := "node-fallback"
-	resp, err := server.BootstrapInfrastructureNode(context.Background(), &quartermasterpb.BootstrapInfrastructureNodeRequest{
+	blank := " "
+	_, err = server.BootstrapInfrastructureNode(context.Background(), &quartermasterpb.BootstrapInfrastructureNodeRequest{
 		Token:              "my-token",
 		NodeType:           "core",
 		NodeId:             &nodeID,
+		TargetClusterId:    &blank,
 		WireguardPublicKey: &wgPub,
 	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if resp.GetClusterId() != "fallback-cluster" {
-		t.Fatalf("expected fallback-cluster, got %s", resp.GetClusterId())
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "cluster") {
+		t.Fatalf("error = %v, want InvalidArgument naming the cluster", err)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {

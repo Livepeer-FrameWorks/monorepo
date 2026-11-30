@@ -3351,6 +3351,8 @@ func pullSourceEnabled(input *commodorepb.PullSourceInput) bool {
 	return input.GetEnabled()
 }
 
+// listPullSourceClusterCapabilities returns the edge clusters the tenant has
+// current access to, and whether it may use private sources on each.
 func (s *CommodoreServer) listPullSourceClusterCapabilities(ctx context.Context, tenantID string) ([]pullsource.ClusterCapability, error) {
 	resp, err := s.quartermasterClient.GetTenantEntitlement(ctx, tenantID)
 	if err != nil {
@@ -3363,8 +3365,9 @@ func (s *CommodoreServer) listPullSourceClusterCapabilities(ctx context.Context,
 			continue
 		}
 		out = append(out, pullsource.ClusterCapability{
-			ID:                      clusterID,
-			AllowPrivatePullSources: cluster.GetAllowPrivatePullSources(),
+			ID: clusterID,
+			AllowPrivatePullSources: pullsource.PrivateSourceAllowed(tenantID, cluster.GetOwnerTenantId(),
+				cluster.GetClusterClass(), cluster.GetAllowPrivatePullSources()),
 		})
 	}
 	return out, nil

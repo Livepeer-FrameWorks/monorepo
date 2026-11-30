@@ -60,19 +60,10 @@ func nodeStatusWhere(arg UpdateNodeStatusParams, args []any) (string, []any) {
 	}
 	if arg.Scope == NodeStatusScopeTenantOwner {
 		args = append(args, arg.TenantID)
-		tenantArg := len(args)
 		where = append(where, fmt.Sprintf(`n.cluster_id IN (
 				SELECT c.cluster_id FROM quartermaster.infrastructure_clusters c
 				WHERE c.owner_tenant_id = $%d AND c.is_active = true
-				UNION
-				SELECT tca.cluster_id FROM quartermaster.tenant_cluster_access tca
-				JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = tca.cluster_id
-				WHERE tca.tenant_id = $%d
-				  AND tca.access_level = 'owner'
-				  AND tca.subscription_status = 'active'
-				  AND tca.is_active = true
-				  AND c.is_active = true
-			)`, tenantArg, tenantArg))
+			)`, len(args)))
 	} else {
 		where = append(where, `n.cluster_id IN (
 			SELECT c.cluster_id FROM quartermaster.infrastructure_clusters c

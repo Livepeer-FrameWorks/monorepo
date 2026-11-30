@@ -111,7 +111,15 @@ frameworks edge deploy --cluster-id <reported-cluster-id> --ssh <host> --mode na
 ```
 
 Use the same customer identity/context. Ownership is checked by the server when
-it issues the replacement enrollment token. The receipt contains no bootstrap
+it issues the replacement enrollment token, and again when the token is used: a
+token a customer issued stops working once that customer no longer owns the
+cluster. After every Quartermaster replica runs v0.3.17, issue new tokens to
+replace unused edge tokens that a service, operator or provider issued for a
+tenant that does not own the cluster: tokens issued by an earlier replica are
+refused. Edges that are already enrolled keep their saved identity and need no
+new token. A
+self-hosted cluster must contain only its owner's own nodes, so do not enroll,
+register or move platform nodes into one. The receipt contains no bootstrap
 credential; resuming issues a fresh token after ownership verification.
 The edge's runtime control hostname remains private-cluster scoped so its
 controller can move between cells.

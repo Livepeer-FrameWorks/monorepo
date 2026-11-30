@@ -383,12 +383,12 @@ type grpcClusterResolver struct {
 	client *qmclient.GRPCClient
 }
 
-func (r *grpcClusterResolver) MediaClusterCapabilities(ctx context.Context) ([]pullsource.ClusterCapability, error) {
+func (r *grpcClusterResolver) MediaClusters(ctx context.Context) ([]pullsource.Cluster, error) {
 	if r.client == nil {
 		return nil, fmt.Errorf("quartermaster client unavailable")
 	}
 	var (
-		out   []pullsource.ClusterCapability
+		out   []pullsource.Cluster
 		after *string
 	)
 	for {
@@ -405,8 +405,11 @@ func (r *grpcClusterResolver) MediaClusterCapabilities(ctx context.Context) ([]p
 			if !models.ClusterTypeCanBePreferred(c.GetClusterType()) {
 				continue
 			}
-			out = append(out, pullsource.ClusterCapability{
+			out = append(out, pullsource.Cluster{
 				ID:                      c.GetClusterId(),
+				OwnerTenantID:           c.GetOwnerTenantId(),
+				Class:                   c.GetClusterClass(),
+				PlatformOfficial:        c.GetIsPlatformOfficial(),
 				AllowPrivatePullSources: c.GetAllowPrivatePullSources(),
 			})
 		}

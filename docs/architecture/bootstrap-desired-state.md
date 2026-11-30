@@ -560,9 +560,11 @@ commodore:
         clusters: [media-eu-1] # exactly one cluster
 ```
 
-- An absent `source_location` is ANY: a public pull source may run on any media cluster. A private
-  or multicast `source_uri` requires `clusters`, and every listed cluster must declare
-  `allow_private_pull_sources: true`.
+- An absent `source_location` is ANY: a public pull source may run on any media cluster. A
+  `source_uri` with a private or multicast address, or one that may open a port on the edge (every
+  `tsudp://`, SRT that is not a plain caller, `rist://@`), requires `clusters`. Every listed cluster
+  must declare `allow_private_pull_sources: true` and either belong to the stream's `owner_tenant` or
+  have class `tenant_private` or `third_party_marketplace`.
 - `nodes` and `avoid_nodes` require `clusters`. Each entry must be a manifest host with a node
   identity whose cluster is listed; a host cannot be in both lists. `nodes` narrows its own
   cluster only, so a location can allow every node of one cluster and two nodes of another.

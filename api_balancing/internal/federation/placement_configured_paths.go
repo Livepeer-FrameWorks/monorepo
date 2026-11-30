@@ -233,11 +233,10 @@ func (reader *ConfiguredSourcePlacementPaths) nodePath(descriptor control.MediaS
 
 // mayOriginate reports signed consent for a node to dial the configured input
 // itself: the input's own cluster pin, the cluster's ingest consent, for a
-// private upstream that cluster's private-source consent, and the stream's
-// ingest placement policy evaluated for this exact node. An empty pin is an
-// unpinned public source, which any entitled cluster may dial; the control plane
-// refuses to create a private or multicast source without a pin, and the private
-// consent check below still applies if one ever arrives unpinned.
+// private source a pin and that the tenant may use private sources on the
+// cluster, and the stream's ingest placement policy evaluated for this exact
+// node. Any entitled cluster may dial an unpinned public source, and none may
+// dial an unpinned private one.
 func (reader *ConfiguredSourcePlacementPaths) mayOriginate(descriptor control.MediaSourceDescriptor, authority balancer.PlacementAuthority, dial *balancer.PlacementAuthority, clusterID, nodeID string, now time.Time) bool {
 	if clusterID == "" || (len(descriptor.AllowedClusters) > 0 && !slices.Contains(descriptor.AllowedClusters, clusterID)) {
 		return false
@@ -246,7 +245,7 @@ func (reader *ConfiguredSourcePlacementPaths) mayOriginate(descriptor control.Me
 	if !found || grant.CellID != reader.CellID || !grant.AllowIngest {
 		return false
 	}
-	if descriptor.PrivateSource && !grant.AllowPrivatePullSources {
+	if descriptor.PrivateSource && (len(descriptor.AllowedClusters) == 0 || !grant.AllowPrivatePullSources) {
 		return false
 	}
 	return nodeMayDial(dial, clusterID, nodeID, now)

@@ -476,6 +476,15 @@ again from a still-rendered flag.
 | Multistream/output status                                  | Admission retains the exact target payload and authority version as row-bound v2 ciphertext under `FOGHORN_STATE_ENCRYPTION_KEY`. Required status and placement updates are durable local outboxes and drain after reconnect. Push status upserts carry Mist event time, reject older observations, and prefer terminal status on a known-time tie. Legacy observations with no event-time header use arrival order instead of treating zero as a real shared timestamp. The credential-bearing payload is cleared when its source generation ends or is poisoned. During a rolling Foghorn upgrade, `_v2` states fence old workers.                                                                                      |
 | Config restart                                             | Foghorn locks the per-node seed row, loads the latest durable payload, allocates the next `ConfigSeed` version, applies the producer's mutation/fallback merge, and persists that exact payload in one transaction. Helmsman persists/applies last-good state. An authenticated reconnect reporting a positive applied version keeps that local seed if Foghorn cannot persist a replacement. A fresh or unconfigured node is rejected and remains unroutable. Missing central components preserve only unresolved fields, while authoritative empty fields remove stale state.                                                                                                                                           |
 
+For pull sources, the signed grant's owner, class and `allow_private_pull_sources`
+decide whether the stream's tenant may use private sources on the caller's
+cluster (`pkg/pullsource.PrivateSourceAllowed`). When it may, a `/source` reply
+that returns the customer's own URI carries `X-Private-Source-Names: 1`. Relay,
+offline and error replies never do. These checks apply to new lookups and do not
+stop a running input. A grant change reaches them once the cell has the
+replacement authority; until then the previous one applies, at most until it
+expires.
+
 Helmsman persists processing overrides as job-owned, versioned records. Startup
 quarantines an unreadable record without abandoning valid neighbors. An elapsed
 record deadline is not itself proof that the job ended: Helmsman preserves the

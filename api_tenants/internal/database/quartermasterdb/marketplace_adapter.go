@@ -129,14 +129,15 @@ func (q *Queries) GetMarketplaceOwner(ctx context.Context, clusterID, tenantID s
 	return out, err
 }
 
+// UpdateMarketplaceParams changes the cluster only while OwnerTenantID owns it.
 type UpdateMarketplaceParams struct {
-	ClusterID                string
+	ClusterID, OwnerTenantID string
 	Visibility, ClusterClass *string
 	RequiresApproval         *bool
 	ShortDescription         *string
 }
 
-func (q *Queries) UpdateMarketplace(ctx context.Context, arg UpdateMarketplaceParams) error {
+func (q *Queries) UpdateMarketplace(ctx context.Context, arg UpdateMarketplaceParams) (int64, error) {
 	updates, args := []string{}, []any{}
 	add := func(expression string, value any) {
 		args = append(args, value)
@@ -147,6 +148,12 @@ func (q *Queries) UpdateMarketplace(ctx context.Context, arg UpdateMarketplacePa
 	}
 	if arg.ClusterClass != nil {
 		add("cluster_class = CASE WHEN cluster_class = 'platform_official' THEN cluster_class ELSE $%d END", *arg.ClusterClass)
+		// Permission the owner gave invited tenants does not carry over to
+		// marketplace subscribers. Both expressions read the class from before
+		// this update, so the class and the flag change together.
+		if *arg.ClusterClass == "third_party_marketplace" {
+			updates = append(updates, "allow_private_pull_sources = CASE WHEN COALESCE(cluster_class, '') NOT IN ('platform_official', 'third_party_marketplace') THEN false ELSE allow_private_pull_sources END")
+		}
 	}
 	if arg.RequiresApproval != nil {
 		add("requires_approval = $%d", *arg.RequiresApproval)
@@ -155,9 +162,13 @@ func (q *Queries) UpdateMarketplace(ctx context.Context, arg UpdateMarketplacePa
 		add("short_description = NULLIF($%d, '')", *arg.ShortDescription)
 	}
 	updates = append(updates, "updated_at = NOW()")
-	args = append(args, arg.ClusterID)
-	_, err := q.db.ExecContext(ctx, fmt.Sprintf("UPDATE quartermaster.infrastructure_clusters SET %s WHERE cluster_id = $%d", strings.Join(updates, ", "), len(args)), args...)
-	return err
+	args = append(args, arg.ClusterID, arg.OwnerTenantID)
+	result, err := q.db.ExecContext(ctx, fmt.Sprintf("UPDATE quartermaster.infrastructure_clusters SET %s WHERE cluster_id = $%d AND owner_tenant_id = $%d::uuid",
+		strings.Join(updates, ", "), len(args)-1, len(args)), args...)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 type ClusterMetadataRow struct {

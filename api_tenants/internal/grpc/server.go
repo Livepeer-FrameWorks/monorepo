@@ -51,6 +51,7 @@ import (
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	tenantlimitspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/tenant_limits"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/topology"
 
@@ -932,20 +933,20 @@ func (s *QuartermasterServer) BootstrapService(ctx context.Context, req *quarter
 			clusterID = requestClusterID
 		} else {
 			// No token-bound cluster and no request cluster_id
-			// Fallback: only allow if exactly 1 active cluster exists (dev convenience)
-			activeClusters, err := queries.ListActiveClusterIDs(ctx)
+			// Fallback: only allow if exactly 1 active platform cluster exists.
+			// Customer clusters are never chosen and do not count.
+			activeClusters, err := queries.ListActivePlatformClusterIDs(ctx)
 			if err != nil {
 				return txStatusErrorf(err, codes.Internal, "database error: %v", err)
 			}
 			if len(activeClusters) == 0 {
-				return status.Error(codes.Unavailable, "no active cluster available")
+				return status.Error(codes.Unavailable, "cluster_id required: no active platform cluster available")
 			}
 			if len(activeClusters) > 1 {
-				return status.Errorf(codes.InvalidArgument, "cluster_id required: multiple active clusters exist (%d)", len(activeClusters))
+				return status.Errorf(codes.InvalidArgument, "cluster_id required: multiple active platform clusters exist (%d)", len(activeClusters))
 			}
-			// Exactly 1 active cluster - use it (dev/single-cluster convenience)
 			clusterID = activeClusters[0]
-			s.logger.WithField("cluster_id", clusterID).Debug("Auto-selected single active cluster for bootstrap")
+			s.logger.WithField("cluster_id", clusterID).Debug("Auto-selected single active platform cluster for bootstrap")
 		}
 
 		// 2. Derive protocol and advertise host
@@ -1899,9 +1900,7 @@ func (s *QuartermasterServer) CreateEnrollmentToken(ctx context.Context, req *qu
 	} else {
 		err = database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
 			var queryErr error
-			authorized, queryErr = queries.TenantHasClusterLifecycleAccess(ctx, quartermasterdb.TenantHasClusterLifecycleAccessParams{
-				ClusterID: clusterID, TenantID: tenantID,
-			})
+			authorized, queryErr = queries.TenantOwnsActiveCluster(ctx, clusterID, tenantID)
 			return queryErr
 		})
 	}
@@ -1910,6 +1909,12 @@ func (s *QuartermasterServer) CreateEnrollmentToken(ctx context.Context, req *qu
 	}
 	if !authorized {
 		return nil, status.Error(codes.PermissionDenied, "cluster lifecycle access required")
+	}
+	// Marks a tenant-issued token, which needs its tenant to own the cluster
+	// when it is used (TenantEdgeTokenLostOwner).
+	createdBy := sql.NullString{}
+	if !lifecycleActor {
+		createdBy = validString(tenantID)
 	}
 
 	// Parse TTL (default 30 days)
@@ -1935,19 +1940,25 @@ func (s *QuartermasterServer) CreateEnrollmentToken(ctx context.Context, req *qu
 	now := time.Now()
 	expiresAt := now.Add(ttl)
 
-	// The cluster lock orders the insert before or after a concurrent disable.
+	// The cluster lock orders the insert before or after a concurrent disable or
+	// owner change.
 	err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		txQueries := quartermasterdb.New(tx)
 		active, lockErr := txQueries.LockClusterActive(ctx, clusterID)
 		if lockErr != nil {
 			return txStatusErrorf(lockErr, codes.Internal, "lock token cluster: %v", lockErr)
 		}
+		if active && !lifecycleActor {
+			if active, lockErr = txQueries.TenantOwnsActiveCluster(ctx, clusterID, tenantID); lockErr != nil {
+				return txStatusErrorf(lockErr, codes.Internal, "check token cluster owner: %v", lockErr)
+			}
+		}
 		if !active {
 			return status.Error(codes.PermissionDenied, "cluster lifecycle access required")
 		}
 		if createErr := txQueries.CreateEdgeBootstrapTokenRecord(ctx, quartermasterdb.CreateEdgeBootstrapTokenRecordParams{
 			ID: tokenID, TokenHash: hashBootstrapToken(token), TokenPrefix: tokenPrefix(token),
-			Name: tokenName, TenantID: tenantID, ClusterID: validString(clusterID), ExpiresAt: expiresAt,
+			Name: tokenName, TenantID: tenantID, ClusterID: validString(clusterID), CreatedBy: createdBy, ExpiresAt: expiresAt,
 		}); createErr != nil {
 			return txStatusErrorf(createErr, codes.Internal, "failed to create token: %v", createErr)
 		}
@@ -3854,6 +3865,11 @@ func (s *QuartermasterServer) UpdateCluster(ctx context.Context, req *quartermas
 	}
 	if req.AllowPrivatePullSources != nil {
 		clusterUpdate.AllowPrivatePullSources = req.AllowPrivatePullSources
+		// An owner may always turn the flag off. To turn it on, the class alone
+		// does not show who runs the nodes: an owner can change it through the
+		// marketplace settings, but not the deployment model.
+		clusterUpdate.OnlySelfHostedCustomer = req.GetAllowPrivatePullSources() &&
+			ctxkeys.GetAuthType(ctx) != "service" && !ctxkeys.IsPlatformOperator(ctx)
 		hasUpdates = true
 	}
 	if req.PublicTopology != nil {
@@ -3863,6 +3879,10 @@ func (s *QuartermasterServer) UpdateCluster(ctx context.Context, req *quartermas
 
 	if !hasUpdates {
 		return nil, status.Error(codes.InvalidArgument, "no fields to update")
+	}
+	// The cluster may be transferred after the owner check above.
+	if ctxkeys.GetAuthType(ctx) != "service" && !ctxkeys.IsPlatformOperator(ctx) {
+		clusterUpdate.OnlyOwnedBy = ownerTenantID.String
 	}
 
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
@@ -3878,6 +3898,21 @@ func (s *QuartermasterServer) UpdateCluster(ctx context.Context, req *quartermas
 		}
 
 		if rows == 0 {
+			if clusterUpdate.OnlyOwnedBy != "" {
+				current, ownerErr := txQueries.GetClusterOwnerTenantID(ctx, clusterID)
+				if errors.Is(ownerErr, sql.ErrNoRows) {
+					return status.Error(codes.NotFound, "cluster not found")
+				}
+				if ownerErr != nil {
+					return txStatusErrorf(ownerErr, codes.Internal, "check cluster owner: %v", ownerErr)
+				}
+				if current.String != clusterUpdate.OnlyOwnedBy {
+					return errClusterOwnershipChanged
+				}
+			}
+			if clusterUpdate.OnlySelfHostedCustomer {
+				return status.Error(codes.PermissionDenied, "owners can turn on allow_private_pull_sources only for a self-hosted private or marketplace cluster")
+			}
 			return status.Error(codes.NotFound, "cluster not found")
 		}
 		if req.IsActive != nil {
@@ -3922,12 +3957,13 @@ func (s *QuartermasterServer) UpdateCluster(ctx context.Context, req *quartermas
 // so BootstrapInfrastructureNode can allocate mesh IPs for enrolling nodes.
 // Sourced from the manifest's wireguard.* block during cluster provision.
 func (s *QuartermasterServer) UpdateClusterMeshConfig(ctx context.Context, req *quartermasterpb.UpdateClusterMeshConfigRequest) (*quartermasterpb.UpdateClusterMeshConfigResponse, error) {
+	// The mesh settings decide which nodes a cluster can take in.
+	if err := requireServiceOrPlatformOperator(ctx, "UpdateClusterMeshConfig"); err != nil {
+		return nil, err
+	}
 	clusterID := req.GetClusterId()
 	if clusterID == "" {
 		return nil, status.Error(codes.InvalidArgument, "cluster_id required")
-	}
-	if _, err := s.requireClusterLifecycleActor(ctx, clusterID, authz.ActionManageEdgeCluster); err != nil {
-		return nil, err
 	}
 	meshCIDR := strings.TrimSpace(req.GetMeshCidr())
 	port := req.GetWgListenPort()
@@ -3992,7 +4028,11 @@ func (s *QuartermasterServer) ListClustersForTenant(ctx context.Context, req *qu
 	}
 	var entries []entryWithCursor
 	for _, row := range rows {
-		entry := &quartermasterpb.ClusterAccessEntry{ClusterId: row.ClusterID, ClusterName: row.ClusterName, AccessLevel: row.AccessLevel, AllowPrivatePullSources: row.AllowPrivatePullSources}
+		entry := &quartermasterpb.ClusterAccessEntry{ClusterId: row.ClusterID, ClusterName: row.ClusterName, AccessLevel: row.AccessLevel,
+			AllowPrivatePullSources: row.AccessCurrent && pullsource.Cluster{
+				ID: row.ClusterID, OwnerTenantID: row.OwnerTenantID, Class: row.ClusterClass,
+				PlatformOfficial: row.IsPlatformOfficial, AllowPrivatePullSources: row.AllowPrivatePullSources,
+			}.AllowsPrivateSources(tenantID)}
 		entries = append(entries, entryWithCursor{entry: entry, createdAt: row.CreatedAt, id: row.ID})
 	}
 
@@ -5004,7 +5044,23 @@ func (s *QuartermasterServer) UpdateNodeStatus(ctx context.Context, req *quarter
 		Scope: statusScope, TenantID: tenantID,
 		KeepTerminal: authType != "service" && !ctxkeys.IsPlatformOperator(ctx) && !nodeStatusIsTerminal(nextStatus),
 	}
-	updated, err := queries.UpdateNodeStatus(ctx, update)
+	var updated quartermasterdb.UpdateNodeStatusRow
+	var err error
+	if statusScope == quartermasterdb.NodeStatusScopeTenantOwner {
+		// The lock orders this before or after a transfer of the cluster; the
+		// update after it checks the owner.
+		err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+			txQueries := quartermasterdb.New(tx)
+			if lockErr := txQueries.LockOwnedNodeCluster(ctx, nodeID, tenantID); lockErr != nil {
+				return lockErr
+			}
+			var updateErr error
+			updated, updateErr = txQueries.UpdateNodeStatus(ctx, update)
+			return updateErr
+		})
+	} else {
+		updated, err = queries.UpdateNodeStatus(ctx, update)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		if update.KeepTerminal {
 			terminal, lookupErr := queries.NodeStatusIsTerminal(ctx, update)
@@ -5283,7 +5339,7 @@ func (s *QuartermasterServer) GetClusterReleaseTarget(ctx context.Context, req *
 	if clusterID == "" {
 		return nil, status.Error(codes.InvalidArgument, "cluster_id required")
 	}
-	if err := s.authorizeClusterReleaseTarget(ctx, clusterID, authz.ActionReadPrivateInfrastructure); err != nil {
+	if _, err := s.authorizeClusterReleaseTarget(ctx, clusterID, authz.ActionReadPrivateInfrastructure); err != nil {
 		return nil, err
 	}
 	target, err := s.queryClusterReleaseTarget(ctx, clusterID)
@@ -5296,7 +5352,7 @@ func (s *QuartermasterServer) GetClusterReleaseTarget(ctx context.Context, req *
 func (s *QuartermasterServer) ListClusterReleaseTargets(ctx context.Context, req *quartermasterpb.ListClusterReleaseTargetsRequest) (*quartermasterpb.ListClusterReleaseTargetsResponse, error) {
 	filter := quartermasterdb.ClusterReleaseTargetFilter{}
 	if clusterID := strings.TrimSpace(req.GetClusterId()); clusterID != "" {
-		if err := s.authorizeClusterReleaseTarget(ctx, clusterID, authz.ActionReadPrivateInfrastructure); err != nil {
+		if _, err := s.authorizeClusterReleaseTarget(ctx, clusterID, authz.ActionReadPrivateInfrastructure); err != nil {
 			return nil, err
 		}
 		filter.ClusterID = &clusterID
@@ -5345,7 +5401,8 @@ func (s *QuartermasterServer) SetClusterReleaseTarget(ctx context.Context, req *
 		return nil, status.Error(codes.InvalidArgument, "cluster target required")
 	}
 	clusterID := strings.TrimSpace(target.GetClusterId())
-	if err := s.authorizeClusterReleaseTarget(ctx, clusterID, authz.ActionManageEdgeCluster); err != nil {
+	ownerTenantID, err := s.authorizeClusterReleaseTarget(ctx, clusterID, authz.ActionManageEdgeCluster)
+	if err != nil {
 		return nil, err
 	}
 	rolloutPlan, err := normalizeJSONObject(firstNonEmptyString(target.GetRolloutPlanJson(), "{}"), "rollout_plan_json")
@@ -5365,14 +5422,25 @@ func (s *QuartermasterServer) SetClusterReleaseTarget(ctx context.Context, req *
 		if existsErr := s.ensureEdgeReleaseTargetExists(ctx, channel, targetVersion); existsErr != nil {
 			return existsErr
 		}
-		row, queryErr := quartermasterdb.New(s.db).UpsertClusterReleaseTarget(ctx, quartermasterdb.UpsertClusterReleaseTargetParams{
-			ClusterID: clusterID, Channel: channel, TargetVersion: targetVersion,
-			RolloutPlanJSON: rolloutPlan, Paused: target.GetPaused(),
-		})
-		if queryErr == nil {
-			saved = releaseTargetProto(row)
+		write := func(queries *quartermasterdb.Queries) error {
+			row, queryErr := queries.UpsertClusterReleaseTarget(ctx, quartermasterdb.UpsertClusterReleaseTargetParams{
+				ClusterID: clusterID, Channel: channel, TargetVersion: targetVersion,
+				RolloutPlanJSON: rolloutPlan, Paused: target.GetPaused(),
+			})
+			if queryErr == nil {
+				saved = releaseTargetProto(row)
+			}
+			return queryErr
 		}
-		return queryErr
+		if ownerTenantID == "" {
+			return write(quartermasterdb.New(s.db))
+		}
+		return database.WithPostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+			if ownerErr := requireClusterOwnerTx(ctx, tx, clusterID, ownerTenantID); ownerErr != nil {
+				return ownerErr
+			}
+			return write(quartermasterdb.New(tx))
+		})
 	})
 	if err != nil {
 		if _, ok := status.FromError(err); ok {
@@ -5403,34 +5471,34 @@ func (s *QuartermasterServer) ensureEdgeReleaseTargetExists(ctx context.Context,
 	return status.Errorf(codes.InvalidArgument, "edge release %s:%s is not published", channel, version)
 }
 
-func (s *QuartermasterServer) authorizeClusterReleaseTarget(ctx context.Context, clusterID string, action authz.Action) error {
+// authorizeClusterReleaseTarget returns the tenant whose ownership allowed the
+// action. It is empty for a service, platform operator or provider.
+func (s *QuartermasterServer) authorizeClusterReleaseTarget(ctx context.Context, clusterID string, action authz.Action) (string, error) {
 	if err := requireDelegatedAPITokenPermission(ctx, action); err != nil {
-		return err
+		return "", err
 	}
 	tenantID := middleware.GetTenantID(ctx)
 	ok, err := s.hasProviderLifecycleAuthority(ctx, tenantID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if ok {
-		return nil
+		return "", nil
 	}
 	if tenantID == "" {
-		return status.Error(codes.Unauthenticated, "authentication required")
+		return "", status.Error(codes.Unauthenticated, "authentication required")
 	}
 	if actorErr := requireTenantResourceActor(ctx, tenantID, action); actorErr != nil {
-		return actorErr
+		return "", actorErr
 	}
-	authorized, err := quartermasterdb.New(s.db).TenantHasClusterLifecycleAccess(ctx, quartermasterdb.TenantHasClusterLifecycleAccessParams{
-		ClusterID: clusterID, TenantID: tenantID,
-	})
+	authorized, err := quartermasterdb.New(s.db).TenantOwnsActiveCluster(ctx, clusterID, tenantID)
 	if err != nil {
-		return status.Errorf(codes.Internal, "database error: %v", err)
+		return "", status.Errorf(codes.Internal, "database error: %v", err)
 	}
 	if !authorized {
-		return status.Error(codes.PermissionDenied, "cluster owner access required")
+		return "", status.Error(codes.PermissionDenied, "cluster owner access required")
 	}
-	return nil
+	return tenantID, nil
 }
 
 func (s *QuartermasterServer) queryClusterReleaseTarget(ctx context.Context, clusterID string) (*quartermasterpb.ClusterReleaseTarget, error) {
@@ -6120,7 +6188,8 @@ func clusterFromListRow(row quartermasterdb.ClusterListRow) *quartermasterpb.Inf
 		MaxConcurrentStreams: row.MaxConcurrentStreams, MaxConcurrentViewers: row.MaxConcurrentViewers,
 		HealthStatus: row.HealthStatus, IsActive: row.IsActive,
 		IsDefaultCluster: row.IsDefaultCluster, IsPlatformOfficial: row.IsPlatformOfficial, PublicTopology: row.PublicTopology,
-		AllowPrivatePullSources: row.AllowPrivatePullSources, CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
+		AllowPrivatePullSources: row.AllowPrivatePullSources, ClusterClass: row.ClusterClass,
+		CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
 	}
 	if row.OwnerTenantID.Valid {
 		cluster.OwnerTenantId = &row.OwnerTenantID.String
@@ -6379,17 +6448,39 @@ func (s *QuartermasterServer) CreateNode(ctx context.Context, req *quartermaster
 	}
 
 	lat, lng := s.geoForExternalIP(req.ExternalIp)
-	err = quartermasterdb.New(s.db).UpsertInfrastructureNode(ctx, quartermasterdb.UpsertInfrastructureNodeParams{
-		NodeID: nodeID, ClusterID: clusterID, NodeName: req.GetNodeName(), NodeType: req.GetNodeType(),
-		InternalIP: req.InternalIp, ExternalIP: req.ExternalIp, WireguardIP: req.WireguardIp,
-		WireguardPublicKey: req.WireguardPublicKey, WireguardListenPort: wgPort,
-		Region: req.Region, AvailabilityZone: req.AvailabilityZone, Latitude: lat, Longitude: lng,
-		CPUCores: req.CpuCores, MemoryGB: req.MemoryGb, DiskGB: req.DiskGb, Now: now,
+	// A registration that loses a race to another transaction is retried, so
+	// the caller gets the refusal below instead of a serialization failure.
+	var written bool
+	err = database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		var upsertErr error
+		written, upsertErr = quartermasterdb.New(s.db).UpsertInfrastructureNode(ctx, quartermasterdb.UpsertInfrastructureNodeParams{
+			NodeID: nodeID, ClusterID: clusterID, NodeName: req.GetNodeName(), NodeType: req.GetNodeType(),
+			InternalIP: req.InternalIp, ExternalIP: req.ExternalIp, WireguardIP: req.WireguardIp,
+			WireguardPublicKey: req.WireguardPublicKey, WireguardListenPort: wgPort,
+			Region: req.Region, AvailabilityZone: req.AvailabilityZone, Latitude: lat, Longitude: lng,
+			CPUCores: req.CpuCores, MemoryGB: req.MemoryGb, DiskGB: req.DiskGb, Now: now,
+		})
+		return upsertErr
 	})
 
 	if err != nil {
 		s.logger.WithError(err).WithField("node_id", nodeID).Error("Failed to upsert node")
 		return nil, status.Errorf(codes.Internal, "failed to upsert node: %v", err)
+	}
+	if !written {
+		existing, lookupErr := quartermasterdb.New(s.db).LockEdgeEnrollmentNode(ctx, nodeID)
+		switch {
+		case lookupErr != nil:
+			return nil, status.Errorf(codes.Internal, "read refused node: %v", lookupErr)
+		case nodeStatusIsTerminal(existing.Status):
+			// Error sanitizing keeps FailedPrecondition messages, not PermissionDenied ones.
+			return nil, status.Errorf(codes.FailedPrecondition, "node %s in cluster %s is evicted or retired", nodeID, existing.ClusterID)
+		case existing.ClusterID != clusterID:
+			return nil, status.Errorf(codes.FailedPrecondition,
+				"node %s already exists in cluster %s; registering a node does not move it", nodeID, existing.ClusterID)
+		default:
+			return nil, status.Errorf(codes.Aborted, "node %s changed while it was registered; retry", nodeID)
+		}
 	}
 
 	node, err := s.queryNode(ctx, nodeID)
@@ -6784,6 +6875,14 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 		if !tenantActive {
 			return status.Error(codes.PermissionDenied, "token tenant is not active")
 		}
+		// The cluster lock above orders this before or after an owner change.
+		lostOwner, err := txQueries.TenantEdgeTokenLostOwner(ctx, hashBootstrapToken(token))
+		if err != nil {
+			return txStatusErrorf(err, codes.Internal, "check token cluster owner: %v", err)
+		}
+		if lostOwner {
+			return status.Errorf(codes.PermissionDenied, "token tenant does not own cluster %s", resolvedClusterID)
+		}
 
 		hostname := strings.TrimSpace(req.GetHostname())
 		nodeID = deriveEdgeNodeID(hostname)
@@ -6981,23 +7080,21 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 		}
 
 		// Cluster enforcement: if token has a cluster_id binding, validate against target
-		targetClusterID := req.GetTargetClusterId()
-		tokenClusterID := tokenRow.ClusterID.String
+		targetClusterID := strings.TrimSpace(req.GetTargetClusterId())
+		tokenClusterID := strings.TrimSpace(tokenRow.ClusterID.String)
 		if tokenClusterID != "" && targetClusterID != "" && tokenClusterID != targetClusterID {
 			return status.Errorf(codes.PermissionDenied,
 				"token is bound to cluster %s, cannot use for cluster %s", tokenClusterID, targetClusterID)
 		}
 
-		// Cluster resolution priority: token binding > request target > fallback
+		// The token's binding or else the request names the cluster. Cluster
+		// names and order are tenant-controlled, so neither ever selects one.
 		resolvedClusterID = tokenClusterID
 		if resolvedClusterID == "" {
 			resolvedClusterID = targetClusterID
 		}
 		if resolvedClusterID == "" {
-			resolvedClusterID, err = txQueries.FirstActiveCluster(ctx)
-			if err != nil || resolvedClusterID == "" {
-				return txStatusErrorf(err, codes.Unavailable, "no active cluster available")
-			}
+			return status.Error(codes.InvalidArgument, "cluster required: bind the token to a cluster or set target_cluster_id")
 		}
 
 		nodeID = req.GetNodeId()
@@ -7949,6 +8046,18 @@ func (s *QuartermasterServer) ValidateBootstrapToken(ctx context.Context, req *q
 		}
 		if !scope.TenantActive {
 			return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "tenant_inactive"}, nil
+		}
+		var lostOwner bool
+		ownerErr := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+			var queryErr error
+			lostOwner, queryErr = queries.TenantEdgeTokenLostOwner(ctx, hashBootstrapToken(token))
+			return queryErr
+		})
+		if ownerErr != nil {
+			return nil, status.Errorf(codes.Internal, "database error: %v", ownerErr)
+		}
+		if lostOwner {
+			return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "cluster_owner_changed"}, nil
 		}
 	}
 
@@ -9676,7 +9785,7 @@ func (s *QuartermasterServer) UpdateClusterMarketplace(ctx context.Context, req 
 	}
 
 	// Build update query
-	update := quartermasterdb.UpdateMarketplaceParams{ClusterID: clusterID}
+	update := quartermasterdb.UpdateMarketplaceParams{ClusterID: clusterID, OwnerTenantID: tenantID}
 
 	if req.Visibility != nil {
 		// Non-providers can only set private visibility
@@ -9720,8 +9829,12 @@ func (s *QuartermasterServer) UpdateClusterMarketplace(ctx context.Context, req 
 	// dashboard view and downstream consumers can't see a divergent state
 	// after a crash between mutation and emit.
 	err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
-		if updateErr := quartermasterdb.New(tx).UpdateMarketplace(ctx, update); updateErr != nil {
+		rows, updateErr := quartermasterdb.New(tx).UpdateMarketplace(ctx, update)
+		if updateErr != nil {
 			return txStatusErrorf(updateErr, codes.Internal, "failed to update cluster: %v", updateErr)
+		}
+		if rows == 0 {
+			return errClusterOwnershipChanged
 		}
 
 		if enqErr := s.emitClusterEventTx(ctx, tx, eventClusterUpdated, tenantID, userID, clusterID, "cluster", clusterID, "", "", ""); enqErr != nil {
@@ -9871,7 +9984,7 @@ func (s *QuartermasterServer) createOwnedPrivateCluster(ctx context.Context, cre
 		if err = txQueries.CreateEdgeBootstrapTokenRecord(ctx, quartermasterdb.CreateEdgeBootstrapTokenRecordParams{
 			ID: create.tokenID, TokenHash: hashBootstrapToken(create.token), TokenPrefix: tokenPrefix(create.token),
 			Name: fmt.Sprintf("Bootstrap token for %s", create.clusterName), TenantID: create.tenantID,
-			ClusterID: validString(create.clusterID), ExpiresAt: create.tokenExpiresAt,
+			ClusterID: validString(create.clusterID), CreatedBy: validString(create.tenantID), ExpiresAt: create.tokenExpiresAt,
 		}); err != nil {
 			return txStatusErrorf(err, codes.Internal, "failed to create bootstrap token: %v", err)
 		}
@@ -9986,6 +10099,9 @@ func (s *QuartermasterServer) CreateClusterInvite(ctx context.Context, req *quar
 	if err := requireTenantSubscriptionActor(ctx, ownerTenantID); err != nil {
 		return nil, err
 	}
+	if grantsOwnerLevel(req.GetAccessLevel()) {
+		return nil, status.Error(codes.InvalidArgument, "an invite cannot grant the owner access level")
+	}
 
 	resourceLimits, err := normalizeGrantedResourceLimits(req.GetResourceLimits())
 	if err != nil {
@@ -10054,6 +10170,9 @@ func (s *QuartermasterServer) CreateClusterInvite(ctx context.Context, req *quar
 	expiresAt := now.Add(time.Duration(expiresInDays) * 24 * time.Hour)
 
 	err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		if ownerErr := requireClusterOwnerTx(ctx, tx, clusterID, ownerTenantID); ownerErr != nil {
+			return ownerErr
+		}
 		if createErr := quartermasterdb.New(tx).CreateClusterInviteRecord(ctx, quartermasterdb.CreateClusterInviteRecordParams{
 			ID: id, ClusterID: clusterID, InvitedTenantID: invitedTenantID, InviteToken: token,
 			AccessLevel: validString(accessLevel), ResourceLimits: resourceLimits, CreatedBy: ownerTenantID,
@@ -10067,6 +10186,9 @@ func (s *QuartermasterServer) CreateClusterInvite(ctx context.Context, req *quar
 				InviteId: id, ClusterId: clusterID, InvitedTenantId: invitedTenantID,
 			}})
 	})
+	if errors.Is(err, errClusterOwnershipChanged) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to create invite: %v", err)
 	}
@@ -10114,11 +10236,17 @@ func (s *QuartermasterServer) RevokeClusterInvite(ctx context.Context, req *quar
 	}
 
 	err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		if ownerErr := requireClusterOwnerTx(ctx, tx, inviteOwner.ClusterID, ownerTenantID); ownerErr != nil {
+			return ownerErr
+		}
 		if revokeErr := quartermasterdb.New(tx).RevokeClusterInviteRecord(ctx, inviteID); revokeErr != nil {
 			return fmt.Errorf("revoke invite: %w", revokeErr)
 		}
 		return s.emitClusterEventTx(ctx, tx, eventClusterInviteRevoked, ownerTenantID, userID, inviteOwner.ClusterID, "cluster_invite", inviteID, inviteID, "", "")
 	})
+	if errors.Is(err, errClusterOwnershipChanged) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to revoke invite: %v", err)
 	}
@@ -10269,6 +10397,12 @@ func rejectDirectCommercialClusterAccess(tenantID string, isPlatformOfficial boo
 	return status.Error(codes.FailedPrecondition, "third-party cluster access must be started through billing")
 }
 
+// grantsOwnerLevel reports whether an access level is owner, however it is
+// written. Only the cluster's owner holds it, so an invite never grants it.
+func grantsOwnerLevel(accessLevel string) bool {
+	return strings.EqualFold(strings.TrimSpace(accessLevel), "owner")
+}
+
 func validatePrivateInviteCluster(isPlatformOfficial bool, ownerTenantID sql.NullString, clusterClass, visibility, action string) error {
 	if isPlatformOfficial {
 		return status.Errorf(codes.FailedPrecondition, "platform-official access cannot be %s by invite", action)
@@ -10411,6 +10545,23 @@ func (s *QuartermasterServer) requireClusterLifecycleActor(ctx context.Context, 
 	return ownerTenantID, nil
 }
 
+// errClusterOwnershipChanged does not name the new owner. Error sanitizing
+// keeps FailedPrecondition messages.
+var errClusterOwnershipChanged = status.Error(codes.FailedPrecondition, "cluster ownership changed; nothing was updated")
+
+// requireClusterOwnerTx refuses unless the tenant still owns the cluster, and
+// keeps its owner unchanged until tx ends.
+func requireClusterOwnerTx(ctx context.Context, tx *sql.Tx, clusterID, tenantID string) error {
+	owned, err := quartermasterdb.New(tx).LockClusterOwnedBy(ctx, clusterID, tenantID)
+	if err != nil {
+		return fmt.Errorf("lock cluster owner: %w", err)
+	}
+	if !owned {
+		return errClusterOwnershipChanged
+	}
+	return nil
+}
+
 func (s *QuartermasterServer) requireOwnedNodeActor(ctx context.Context, nodeID string) error {
 	if ctxkeys.GetAuthType(ctx) == "service" || ctxkeys.IsPlatformOperator(ctx) {
 		return nil
@@ -10543,6 +10694,9 @@ func (s *QuartermasterServer) RequestClusterSubscription(ctx context.Context, re
 		if inviteRow.InvitedTenantID != tenantID {
 			return nil, status.Error(codes.PermissionDenied, privateInfrastructureDenied)
 		}
+		if grantsOwnerLevel(inviteAccessLevel) {
+			return nil, status.Error(codes.FailedPrecondition, "this invite grants the owner access level; ask the cluster owner for a new one")
+		}
 	}
 	// A private invite is an authority source only for tenant-private capacity.
 	// Marketplace capacity still requires Purser-owned eligibility and payment;
@@ -10660,6 +10814,9 @@ func (s *QuartermasterServer) AcceptClusterInvite(ctx context.Context, req *quar
 	}
 	if inviteRow.InvitedTenantID != tenantID {
 		return nil, status.Error(codes.PermissionDenied, privateInfrastructureDenied)
+	}
+	if grantsOwnerLevel(inviteRow.AccessLevel.String) {
+		return nil, status.Error(codes.FailedPrecondition, "this invite grants the owner access level; ask the cluster owner for a new one")
 	}
 	if inviteErr := validatePrivateInviteCluster(inviteRow.IsPlatformOfficial.Bool, inviteRow.OwnerTenantID, inviteRow.ClusterClass, inviteRow.Visibility.String, "accepted"); inviteErr != nil {
 		return nil, inviteErr

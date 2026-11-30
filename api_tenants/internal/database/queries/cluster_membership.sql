@@ -111,7 +111,8 @@ SELECT a.tenant_id, a.cluster_id, a.access_source, a.subscription_status,
 FROM quartermaster.tenant_cluster_access a
 JOIN quartermaster.infrastructure_clusters c ON a.cluster_id = c.cluster_id
 WHERE a.id = sqlc.arg(subscription_id)::uuid
-FOR UPDATE OF a;
+FOR UPDATE OF a
+FOR SHARE OF c;
 
 -- name: GetSubscriptionOwner :one
 SELECT a.tenant_id, a.cluster_id, c.owner_tenant_id

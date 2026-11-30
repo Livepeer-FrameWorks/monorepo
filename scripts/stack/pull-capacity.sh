@@ -38,6 +38,14 @@ print(json.loads(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4)))['tenan
 PY
 )
 export STACK_API_TOKEN STACK_TENANT_ID
+# On a platform cluster only its owner may use private sources. Scenario 58, which
+# runs this script, restores the owner when it ends.
+own_source_cluster() {
+  jq -cn --arg id "$CELL_B_CLUSTER" --arg owner "$STACK_TENANT_ID" '{clusterId:$id,ownerTenantId:$owner}' | stack_exec commodore sh -c \
+    'grpcurl -plaintext -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" quartermaster.ClusterService/UpdateCluster' |
+    jq -e --arg owner "$STACK_TENANT_ID" '.cluster.ownerTenantId==$owner' >/dev/null
+}
+own_source_cluster || { fail 'make the Free account the source cluster owner'; finish; }
 free_plan() {
   [ "$(pg purser "SELECT bt.tier_name||'|'||e.value::text FROM purser.tenant_subscriptions ts JOIN purser.billing_tiers bt ON bt.id=ts.tier_id JOIN purser.tier_entitlements e ON e.tier_id=bt.id AND e.key='max_concurrent_streams' WHERE ts.tenant_id='$STACK_TENANT_ID' AND ts.status='active'")" = 'free|3' ]
 }
@@ -68,6 +76,13 @@ create_cap_stream PULL fourth || { fail 'create cap pull'; finish; }
 pull_uuid=$(jq -r '.streamId' <<<"$CREATED")
 pull_public=$(jq -r '.playbackId' <<<"$CREATED")
 pull_url="$EDGE_B_URL/hls/$pull_public/index.m3u8"
+# The private-source flag was on before this account became the owner, so a
+# signed grant that names it as the owner also has the flag. Without that grant
+# the pull is refused for its source, before the cap.
+source_access_signed() {
+  [ "$(pg "$FOGHORN_B_DB" "SELECT count(*) FROM foghorn.tenant_authority_grants g JOIN foghorn.tenant_authority_projection t USING (tenant_id, authority_version) WHERE g.tenant_id='$STACK_TENANT_ID' AND g.cluster_id='$CELL_B_CLUSTER' AND g.owner_tenant_id=g.tenant_id AND t.lifecycle='active' AND t.valid_until>NOW() AND (g.expires_at IS NULL OR g.expires_at>NOW())")" = 1 ]
+}
+eventually 120 "cell B's signed access names the Free account as the source cluster owner" source_access_signed || finish
 # Trigger the native source dial; offline responses may be HTTP 200 in Mist.
 curl -s -m 15 "$pull_url" >/dev/null || true
 cap_refused() {

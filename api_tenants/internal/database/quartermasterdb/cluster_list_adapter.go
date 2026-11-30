@@ -39,6 +39,7 @@ type ClusterListRow struct {
 	MaxConcurrentStreams, MaxConcurrentViewers                                              int32
 	HealthStatus                                                                            string
 	IsActive, IsDefaultCluster, IsPlatformOfficial, PublicTopology, AllowPrivatePullSources bool
+	ClusterClass                                                                            string
 	CreatedAt, UpdatedAt                                                                    time.Time
 }
 
@@ -102,7 +103,8 @@ func (q *Queries) ListClustersPage(ctx context.Context, filter ClusterListFilter
 		SELECT c.id, c.cluster_id, c.cluster_name, c.cluster_type, c.owner_tenant_id, c.deployment_model,
 		       c.base_url, c.database_url, c.periscope_url, c.kafka_brokers, c.max_concurrent_streams,
 		       c.max_concurrent_viewers, c.health_status, c.is_active, c.is_default_cluster,
-		       c.is_platform_official, c.public_topology, c.allow_private_pull_sources, c.created_at, c.updated_at
+		       c.is_platform_official, c.public_topology, c.allow_private_pull_sources,
+		       COALESCE(c.cluster_class, ''), c.created_at, c.updated_at
 		FROM quartermaster.infrastructure_clusters c %s %s ORDER BY c.created_at %s, c.id %s LIMIT $%d
 	`, baseWhere, where, direction, direction, len(args)+1)
 	args = append(args, filter.Limit)
@@ -117,7 +119,7 @@ func (q *Queries) ListClustersPage(ctx context.Context, filter ClusterListFilter
 		if err := rows.Scan(&row.ID, &row.ClusterID, &row.ClusterName, &row.ClusterType,
 			&row.OwnerTenantID, &row.DeploymentModel, &row.BaseURL, &row.DatabaseURL, &row.PeriscopeURL, database.ArrayScan(&row.KafkaBrokers),
 			&row.MaxConcurrentStreams, &row.MaxConcurrentViewers, &row.HealthStatus, &row.IsActive,
-			&row.IsDefaultCluster, &row.IsPlatformOfficial, &row.PublicTopology, &row.AllowPrivatePullSources, &row.CreatedAt, &row.UpdatedAt); err != nil {
+			&row.IsDefaultCluster, &row.IsPlatformOfficial, &row.PublicTopology, &row.AllowPrivatePullSources, &row.ClusterClass, &row.CreatedAt, &row.UpdatedAt); err != nil {
 			return nil, 0, err
 		}
 		result = append(result, row)
@@ -129,8 +131,13 @@ type TenantClusterAccessRow struct {
 	ClusterID, ClusterName, AccessLevel string
 	ResourceLimits                      sql.NullString
 	AllowPrivatePullSources             bool
-	CreatedAt                           time.Time
-	ID                                  string
+	OwnerTenantID, ClusterClass         string
+	IsPlatformOfficial                  bool
+	// AccessCurrent is the part of the effective-access predicate this listing
+	// does not filter on: subscribed, known provenance and unexpired.
+	AccessCurrent bool
+	CreatedAt     time.Time
+	ID            string
 }
 type SimplePageFilter struct {
 	ScopeID    string
@@ -157,7 +164,10 @@ func (q *Queries) ListTenantClusterAccessPage(ctx context.Context, filter Simple
 		where += fmt.Sprintf(" AND (a.created_at, a.id) %s ($2, $3)", op)
 		args = append(args, *filter.CursorTime, filter.CursorID)
 	}
-	query := fmt.Sprintf(`SELECT c.cluster_id, c.cluster_name, a.access_level, a.resource_limits, c.allow_private_pull_sources, a.created_at, a.id
+	query := fmt.Sprintf(`SELECT c.cluster_id, c.cluster_name, a.access_level, a.resource_limits, c.allow_private_pull_sources,
+		COALESCE(c.owner_tenant_id::text, ''), COALESCE(c.cluster_class, ''), COALESCE(c.is_platform_official, false),
+		(COALESCE(a.subscription_status, '') = 'active' AND a.access_source <> 'unknown' AND (a.expires_at IS NULL OR a.expires_at > NOW())),
+		a.created_at, a.id
 		FROM quartermaster.infrastructure_clusters c JOIN quartermaster.tenant_cluster_access a ON c.cluster_id = a.cluster_id
 		%s ORDER BY a.created_at %s, a.id %s LIMIT $%d`, where, direction, direction, len(args)+1)
 	args = append(args, filter.Limit)
@@ -169,7 +179,8 @@ func (q *Queries) ListTenantClusterAccessPage(ctx context.Context, filter Simple
 	var result []TenantClusterAccessRow
 	for rows.Next() {
 		var row TenantClusterAccessRow
-		if err := rows.Scan(&row.ClusterID, &row.ClusterName, &row.AccessLevel, &row.ResourceLimits, &row.AllowPrivatePullSources, &row.CreatedAt, &row.ID); err != nil {
+		if err := rows.Scan(&row.ClusterID, &row.ClusterName, &row.AccessLevel, &row.ResourceLimits, &row.AllowPrivatePullSources,
+			&row.OwnerTenantID, &row.ClusterClass, &row.IsPlatformOfficial, &row.AccessCurrent, &row.CreatedAt, &row.ID); err != nil {
 			return nil, 0, err
 		}
 		result = append(result, row)
@@ -241,7 +252,8 @@ func (q *Queries) ListSubscribedClustersPage(ctx context.Context, filter SimpleP
 		       c.base_url, c.database_url, c.periscope_url, c.kafka_brokers, c.max_concurrent_streams,
 		       c.max_concurrent_viewers, c.health_status, c.is_active,
 		       (c.cluster_id = COALESCE(t.primary_cluster_id, '') OR (t.primary_cluster_id IS NULL AND c.is_default_cluster)) AS is_default_cluster,
-		       c.is_platform_official, c.public_topology, c.allow_private_pull_sources, c.created_at, c.updated_at
+		       c.is_platform_official, c.public_topology, c.allow_private_pull_sources,
+		       COALESCE(c.cluster_class, ''), c.created_at, c.updated_at
 		FROM quartermaster.infrastructure_clusters c LEFT JOIN quartermaster.tenants t ON t.id = $1
 		%s ORDER BY c.created_at %s, c.id %s LIMIT $%d`, where, direction, direction, len(args)+1)
 	args = append(args, filter.Limit)
@@ -256,7 +268,7 @@ func (q *Queries) ListSubscribedClustersPage(ctx context.Context, filter SimpleP
 		if err := rows.Scan(&row.ID, &row.ClusterID, &row.ClusterName, &row.ClusterType,
 			&row.OwnerTenantID, &row.DeploymentModel, &row.BaseURL, &row.DatabaseURL, &row.PeriscopeURL, database.ArrayScan(&row.KafkaBrokers),
 			&row.MaxConcurrentStreams, &row.MaxConcurrentViewers, &row.HealthStatus, &row.IsActive,
-			&row.IsDefaultCluster, &row.IsPlatformOfficial, &row.PublicTopology, &row.AllowPrivatePullSources, &row.CreatedAt, &row.UpdatedAt); err != nil {
+			&row.IsDefaultCluster, &row.IsPlatformOfficial, &row.PublicTopology, &row.AllowPrivatePullSources, &row.ClusterClass, &row.CreatedAt, &row.UpdatedAt); err != nil {
 			return nil, 0, err
 		}
 		result = append(result, row)

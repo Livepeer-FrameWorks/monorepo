@@ -263,14 +263,21 @@ func (q *Queries) GetClusterOwnerTenantID(ctx context.Context, clusterID string)
 	return owner_tenant_id, err
 }
 
-const listActiveClusterIDs = `-- name: ListActiveClusterIDs :many
+const listActivePlatformClusterIDs = `-- name: ListActivePlatformClusterIDs :many
 SELECT cluster_id
 FROM quartermaster.infrastructure_clusters
 WHERE is_active = true
+  AND COALESCE(cluster_class, '') NOT IN ('tenant_private', 'third_party_marketplace')
+  AND COALESCE(deployment_model, '') <> 'self-hosted'
+  AND (owner_tenant_id IS NULL OR owner_tenant_id = (
+    SELECT tenant_id FROM quartermaster.bootstrap_tenant_aliases WHERE alias = 'frameworks'
+  ))
 `
 
-func (q *Queries) ListActiveClusterIDs(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listActiveClusterIDs)
+// Platform clusters have no owner or belong to the system tenant, whose alias
+// is 'frameworks'. They may have no class.
+func (q *Queries) ListActivePlatformClusterIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listActivePlatformClusterIDs)
 	if err != nil {
 		return nil, err
 	}

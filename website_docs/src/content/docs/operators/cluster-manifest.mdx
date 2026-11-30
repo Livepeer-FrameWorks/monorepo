@@ -198,8 +198,11 @@ commodore:
         clusters: [media-eu-1] # exactly one cluster
 ```
 
-- Omit `source_location` to let a public pull source run on any media cluster. A private or
-  multicast `source_uri` requires `clusters`, each with `allow_private_pull_sources: true`.
+- Omit `source_location` to let a public pull source run on any media cluster. A `source_uri` with a
+  private or multicast address, or one that may open a port on the edge (every `tsudp://`, SRT that
+  is not a plain caller, `rist://@`), requires `clusters`. Each needs
+  `allow_private_pull_sources: true`, and must either belong to the stream's `owner_tenant` or have
+  class `tenant_private` or `third_party_marketplace`.
 - `nodes` and `avoid_nodes` require `clusters`; every entry must be a host of a listed cluster, and
   a host cannot appear in both. Listing nodes narrows only that host's cluster.
 - `mist_native_streams` require exactly one cluster.
@@ -304,14 +307,14 @@ clusters:
 - `name` (required) - Display name for the cluster
 - `type` (required) - Cluster type: `central`, `edge`, etc.
 - `cell` (optional) - Stable media-cell identity. Defaults to the cluster ID.
-- `class` (optional) - Placement class used when grouping compatible media cells.
+- `class` (optional) - Who the cluster serves: `platform_official`, `tenant_private`, or `third_party_marketplace`. A cluster with `platform_official: true` gets `platform_official` by default; any other cluster has no class unless you set one. A customer-owned edge cluster needs `class: tenant_private` or `class: third_party_marketplace` for placement to work. Placement cannot use a tenant's access while it includes a cluster without a class, so streams placed by the tenant's signed policy can fail on its other clusters too.
 - `control_cell` (optional) - Foghorn cell that owns this cluster's control-plane projection. Defaults to `cell`.
 - `eligible_serving_cells` (optional) - Explicit Foghorn cells allowed to receive and serve this cluster's signed media authority. Defaults to `[control_cell]`. Every listed cell must contain an enabled Foghorn deployment; production rendering fails instead of silently omitting an unknown cell.
 - `region` (optional) - Region identifier
 - `roles` (optional) - Service roles that belong to this cluster. Used for automatic cluster resolution when services don't have an explicit `cluster` field.
 - `default` (optional) - Mark as the default cluster. New tenants auto-subscribe to this cluster on signup. At most one cluster may have `default: true`.
 - `platform_official` (optional) - Mark as a platform-operated cluster. Used by billing tier access and unauthenticated service discovery.
-- `allow_private_pull_sources` (optional) - Capability flag allowing pull-input streams on this media cluster to use private literal source addresses such as RFC1918, ULA, or non-link-local multicast. Keep this `false` for platform-managed clusters and enable it only on self-hosted edges that can reach those sources. This does not place a pull stream by itself; a private source must also restrict its source location to consenting clusters (`source_location.clusters` in the bootstrap overlay, `sourceLocation` with mode `RESTRICTED` through the API).
+- `allow_private_pull_sources` (optional) - The owner's permission for pull streams to use the network this cluster's edges are in: private addresses such as RFC1918, ULA, or non-link-local multicast, sources that open a port on the edge, and hostnames that lead to a private address (this last one needs a Foghorn and MistServer that support it). With it on, the cluster's owner may use private sources there. Other tenants with access to the cluster may too, but only if its class is `tenant_private` or `third_party_marketplace`; on a platform-official cluster, or one without a class, only the owner may. Without it, or without an owner, nobody may. Customers cannot turn it on from the dashboard or the CLI, so a platform operator currently does it for them, including to share it with guests (`frameworks admin clusters update --allow-private-pull-sources=true`, or this field for a GitOps cluster). It is turned off when a cluster enters the marketplace from another class. Keep this `false` for platform-managed clusters and enable it only on self-hosted edges that can reach those sources. This does not place a pull stream by itself; a source with a private address, or one that opens a port, must also restrict its source location to consenting clusters (`source_location.clusters` in the bootstrap overlay, `sourceLocation` with mode `RESTRICTED` through the API).
 - `public_topology` (optional) - Show this cluster on public map and coverage views.
 - `env_files` (optional) - Env files merged into every cluster-scoped service replica for this cluster, after the top-level `env_files` and before per-service `env_file`. Use them for per-cluster credentials such as region-specific `STORAGE_S3_*` access keys. Paths are relative to the manifest directory; absolute paths are rejected. SOPS-encrypted files are decrypted during provisioning.
 - `s3_bucket`, `s3_endpoint`, `s3_region`, `s3_prefix` (optional) - Artifact storage descriptor reconciled into the Quartermaster cluster row. When `s3_bucket` is set, `s3_prefix` must be set explicitly (use `s3_prefix: ""` for no prefix). Access keys stay in env files. See [Media storage](/operators/media-storage/).

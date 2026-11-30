@@ -1143,7 +1143,24 @@ func newAdminClustersCreateCmd() *cobra.Command {
 	return cmd
 }
 
+// clusterUpdateClient connects to Quartermaster for cluster updates and returns
+// the client, the JWT to send and a cleanup function.
+type clusterUpdateClient func(ctx context.Context) (adminClustersClient, string, func(), error)
+
 func newAdminClustersUpdateCmd() *cobra.Command {
+	return newAdminClustersUpdateCmdWith(func(ctx context.Context) (adminClustersClient, string, func(), error) {
+		qm, ctxCfg, cleanup, err := qmGRPCClientFromContext(ctx)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		return qm, ctxCfg.Auth.JWT, func() {
+			_ = qm.Close()
+			cleanup()
+		}, nil
+	})
+}
+
+func newAdminClustersUpdateCmdWith(connect clusterUpdateClient) *cobra.Command {
 	var clusterID string
 	var clusterName string
 	var baseURL string
@@ -1158,6 +1175,7 @@ func newAdminClustersUpdateCmd() *cobra.Command {
 	var deploymentModel string
 	var isPlatformOfficial bool
 	var isDefaultCluster bool
+	var allowPrivatePullSources bool
 	cmd := &cobra.Command{Use: "update", Short: "Update a cluster", RunE: func(cmd *cobra.Command, args []string) error {
 		if strings.TrimSpace(clusterID) == "" {
 			return fmt.Errorf("--cluster-id is required")
@@ -1171,12 +1189,11 @@ func newAdminClustersUpdateCmd() *cobra.Command {
 			return fmt.Errorf("--deployment-model must be 'managed' or 'shared'")
 		}
 
-		qm, ctxCfg, cleanup, err := qmGRPCClientFromContext(cmd.Context())
+		qm, jwt, cleanup, err := connect(cmd.Context())
 		if err != nil {
 			return err
 		}
 		defer cleanup()
-		defer func() { _ = qm.Close() }()
 
 		req := &quartermasterpb.UpdateClusterRequest{
 			ClusterId: clusterID,
@@ -1220,8 +1237,11 @@ func newAdminClustersUpdateCmd() *cobra.Command {
 		if v := optionalBoolFlag(cmd, "is-default-cluster", isDefaultCluster); v != nil {
 			req.IsDefaultCluster = v
 		}
+		if v := optionalBoolFlag(cmd, "allow-private-pull-sources", allowPrivatePullSources); v != nil {
+			req.AllowPrivatePullSources = v
+		}
 
-		return runClusterUpdate(cmd.Context(), cmd.OutOrStdout(), qm, ctxCfg.Auth.JWT, req, output == "json")
+		return runClusterUpdate(cmd.Context(), cmd.OutOrStdout(), qm, jwt, req, output == "json")
 	}}
 	cmd.Flags().StringVar(&clusterID, "cluster-id", "", "cluster id (required)")
 	cmd.Flags().StringVar(&clusterName, "cluster-name", "", "cluster name")
@@ -1237,6 +1257,7 @@ func newAdminClustersUpdateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&deploymentModel, "deployment-model", "", "deployment model: managed|shared")
 	cmd.Flags().BoolVar(&isPlatformOfficial, "is-platform-official", false, "set platform-operated cluster flag")
 	cmd.Flags().BoolVar(&isDefaultCluster, "is-default-cluster", false, "set default cluster for new tenant auto-subscription")
+	cmd.Flags().BoolVar(&allowPrivatePullSources, "allow-private-pull-sources", false, "allow pull streams to use this cluster's network for private sources (true|false; left out keeps the current value)")
 	return cmd
 }
 

@@ -213,13 +213,6 @@ func TestOwnedClusterMutationsRejectMemberBeforeWrite(t *testing.T) {
 				return err
 			},
 		},
-		{
-			name: "mesh update",
-			call: func(server *QuartermasterServer) error {
-				_, err := server.UpdateClusterMeshConfig(tenantCtx("tenant-1", "member"), &quartermasterpb.UpdateClusterMeshConfigRequest{ClusterId: "edge-1"})
-				return err
-			},
-		},
 	}
 
 	for _, test := range tests {

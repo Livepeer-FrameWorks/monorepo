@@ -108,11 +108,37 @@ func TestValidatePullStreamPlacement_PrivateRequiresConsentedClusters(t *testing
 
 // stubClusterResolver is the minimal ClusterCapabilityResolver for tests.
 type stubClusterResolver struct {
-	caps []pullsource.ClusterCapability
+	clusters []pullsource.Cluster
 }
 
-func (s stubClusterResolver) MediaClusterCapabilities(_ context.Context) ([]pullsource.ClusterCapability, error) {
-	return s.caps, nil
+func (s stubClusterResolver) MediaClusters(_ context.Context) ([]pullsource.Cluster, error) {
+	return s.clusters, nil
+}
+
+// Each stream is checked for its own resolved tenant before anything is written.
+func TestReconcilePullStreamsChecksPrivateSourcesForResolvedTenant(t *testing.T) {
+	const tenant = "11111111-1111-4111-8111-111111111111"
+	stream := PullStream{PlaybackID: "private", OwnerTenant: TenantRef{Ref: "quartermaster.system_tenant"}, Title: "Private",
+		SourceURI: "rtsp://10.0.0.5/live", SourceLocation: &SourceLocation{Clusters: []SourceLocationCluster{{ClusterID: "edge-1"}}}}
+	for _, cluster := range []pullsource.Cluster{
+		{ID: "edge-1", OwnerTenantID: "another-tenant", Class: "platform_official", PlatformOfficial: true, AllowPrivatePullSources: true},
+		{ID: "edge-1", OwnerTenantID: tenant, Class: "platform_official", PlatformOfficial: true},
+		{ID: "edge-1", Class: "tenant_private", AllowPrivatePullSources: true},
+	} {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ReconcilePullStreams(context.Background(), db, []PullStream{stream}, stubTenantResolver{tenantID: tenant},
+			stubClusterResolver{clusters: []pullsource.Cluster{cluster}}, fakeCipher{})
+		if err == nil || !strings.Contains(err.Error(), "does not allow this stream's tenant private sources") {
+			t.Errorf("cluster %+v: error = %v, want the private-source refusal", cluster, err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Error(err)
+		}
+		_ = db.Close()
+	}
 }
 
 // fakeCipher is an identity cipher for round-trip tests: ciphertext = "enc:" + plaintext.

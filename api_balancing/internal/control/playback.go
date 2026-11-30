@@ -26,6 +26,7 @@ import (
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -433,20 +434,25 @@ type RemoteArtifactInfo struct {
 	GeoLon       float64
 }
 
-// ClusterAllowsPrivatePulls returns Quartermaster's allow_private_pull_sources
-// flag for the cluster, fail-closed on lookup error or missing client.
-// Exported so the /source HTTP handler shares the same single source of truth.
-func ClusterAllowsPrivatePulls(ctx context.Context, clusterID string) bool {
-	if clusterID == "" || quartermasterClient == nil {
+// ClusterAllowsPrivatePulls reports whether a connected stream context's
+// authority peers give the tenant current access to the cluster and allow it
+// private sources there. A missing cluster, tenant or peer refuses.
+func ClusterAllowsPrivatePulls(peers []*clusterpeerpb.TenantClusterPeer, tenantID, clusterID string) bool {
+	clusterID = strings.TrimSpace(clusterID)
+	if clusterID == "" {
 		return false
 	}
-	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	resp, err := quartermasterClient.GetCluster(lookupCtx, clusterID)
-	if err != nil || resp == nil || resp.GetCluster() == nil {
-		return false
+	for _, peer := range peers {
+		if peer.GetClusterId() != clusterID {
+			continue
+		}
+		expiry := peer.GetAccessExpiresAt()
+		if !peer.GetAccessActive() || peer.GetSubscriptionStatus() != "active" || (expiry != nil && !expiry.AsTime().After(time.Now())) {
+			return false
+		}
+		return pullsource.PrivateSourceAllowed(tenantID, peer.GetOwnerTenantId(), peer.GetClusterClass(), peer.GetAllowPrivatePullSources())
 	}
-	return resp.GetCluster().GetAllowPrivatePullSources()
+	return false
 }
 
 type PlaybackDependencies struct {

@@ -143,6 +143,36 @@ func TestRunClusterUpdate_ForwardsAndRenders(t *testing.T) {
 	}
 }
 
+func TestAdminClustersUpdateSendsPrivatePullSourcesOnlyWhenGiven(t *testing.T) {
+	on, off := true, false
+	for _, tc := range []struct {
+		name string
+		args []string
+		want *bool
+	}{
+		{"on", []string{"--allow-private-pull-sources=true"}, &on},
+		{"off", []string{"--allow-private-pull-sources=false"}, &off},
+		{"left out", []string{"--cluster-name", "eu-1"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeAdminClustersClient{updateResp: clusterResp()}
+			cmd := newAdminClustersUpdateCmdWith(func(context.Context) (adminClustersClient, string, func(), error) {
+				return fake, "jwt", func() {}, nil
+			})
+			cmd.SetOut(&bytes.Buffer{})
+			cmd.SetErr(&bytes.Buffer{})
+			cmd.SetArgs(append([]string{"--cluster-id", "c-1"}, tc.args...))
+			if err := cmd.ExecuteContext(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got := fake.updateReq.AllowPrivatePullSources
+			if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+				t.Fatalf("request carries %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRunClusterUpdate_JSONAndError(t *testing.T) {
 	fake := &fakeAdminClustersClient{updateResp: clusterResp()}
 	var buf bytes.Buffer
