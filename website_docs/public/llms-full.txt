@@ -32829,6 +32829,31 @@ A timeout here concerns database recovery work. Use the individual phase results
 and database waits to distinguish query cost or contention from the separate
 object-storage projection path.
 
+### frameworks cluster diagnose media-indexes
+
+Find the stored clips and VODs of every cell whose index (`.dtsh`) is older than
+its MistServers require, or of unknown version. A MistServer release can require
+a newer index. Without a rebuild, the first playback rebuilds it by reading the
+whole video again.
+
+Each cell rebuilds outdated indexes in the background, two at a time and the
+newest videos first, for videos on an edge and videos only in storage. The
+current index stays in use until its replacement is stored. The required
+versions come from the MistServers of connected processing edges, so a cell
+reports `unknown` until its edges run a release that reports them.
+
+```bash
+frameworks cluster diagnose media-indexes
+frameworks cluster diagnose media-indexes --service foghorn-us --limit 500 --output json
+frameworks cluster diagnose media-indexes --rebuild
+```
+
+The command only reads unless you pass `--rebuild`, which starts rebuilds right
+away within the background limits. Run it again to start more. A rebuild that
+failed waits six hours before it is retried, at most three times per version,
+and stays listed with its last error. Each use is recorded for the operator's
+account. Requires a platform-operator login.
+
 ### frameworks cluster snapshot
 
 Collect a bounded incident bundle from the cluster manifest. The snapshot
