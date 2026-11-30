@@ -280,6 +280,14 @@
     return `${base}/v1/billing/documents/${document.kind}/${document.id}`;
   }
 
+  // A billing refusal says whether paying again is safe. Service failures keep the general text.
+  function paymentRefusal(errors: readonly { message: string; extensions?: unknown }[] | null) {
+    const error = errors?.[0];
+    const code = (error?.extensions as { code?: unknown } | undefined)?.code;
+    if (!error || typeof code !== "string") return undefined;
+    return ["INTERNAL_ERROR", "UNAVAILABLE"].includes(code) ? undefined : error.message;
+  }
+
   async function createPayment(
     invoiceId?: string,
     method: PaymentMethod$options = PaymentMethod.CARD
@@ -322,6 +330,8 @@
         } else {
           toast.success("Payment created");
         }
+      } else {
+        toast.error(paymentRefusal(result.errors) ?? payment?.message ?? "Could not start payment");
       }
       await loadBillingData();
     } catch (err) {

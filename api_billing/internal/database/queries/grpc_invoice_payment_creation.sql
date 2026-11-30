@@ -70,14 +70,29 @@ FROM purser.crypto_scan_cursors
 WHERE network = sqlc.arg(network);
 
 -- name: AttachCardCheckoutToPendingPayment :execrows
+-- Another ID belongs to an automatic charge, or to the PaymentIntent of a
+-- checkout that is already saved, and settles only if it is kept.
 UPDATE purser.billing_payments
 SET tx_id = sqlc.arg(provider_id), payment_url = sqlc.arg(payment_url), updated_at = NOW()
-WHERE id = sqlc.arg(payment_id)::text::uuid AND status = 'pending';
+WHERE id = sqlc.arg(payment_id)::text::uuid AND status = 'pending'
+  AND (tx_id IS NULL OR tx_id = sqlc.arg(provider_id));
 
 -- name: MarkPendingInvoicePaymentFailed :execrows
+-- Releases a payment whose checkout could not be opened. One with an ID or a
+-- URL has a provider payment, or a checkout that another request opened.
 UPDATE purser.billing_payments
 SET status = 'failed', updated_at = NOW()
-WHERE id = sqlc.arg(payment_id)::text::uuid AND status = 'pending';
+WHERE id = sqlc.arg(payment_id)::text::uuid AND status = 'pending'
+  AND tx_id IS NULL AND payment_url IS NULL;
+
+-- name: GetInvoicePaymentCheckout :one
+SELECT payment.status, payment.payment_url,
+       COALESCE(payment.created_at, TIMESTAMPTZ 'epoch') AS created_at
+FROM purser.billing_payments payment
+JOIN purser.billing_invoices invoice ON invoice.id = payment.invoice_id
+WHERE payment.id = sqlc.arg(payment_id)::text::uuid
+  AND payment.invoice_id = sqlc.arg(invoice_id)::text::uuid
+  AND invoice.tenant_id = sqlc.arg(tenant_id)::text::uuid;
 
 -- name: ExpireStaleCardInvoicePayments :exec
 UPDATE purser.billing_payments payment

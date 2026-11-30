@@ -2385,18 +2385,9 @@ func (s *PurserServer) CreatePayment(ctx context.Context, req *purserpb.PaymentR
 	}
 
 	if method == "card" {
-		paymentURL, providerID, checkoutErr := s.startCardInvoiceCheckout(ctx, paymentID, invoiceID, ctxTenantID, balance.AmountDue, balance.Currency, req.GetReturnUrl())
-		if checkoutErr != nil {
-			if markErr := s.markPaymentFailed(ctx, paymentID); markErr != nil {
-				s.logger.WithError(markErr).WithField("payment_id", paymentID).Warn("Failed to release card payment reservation")
-			}
-			return nil, status.Errorf(codes.Internal, "create card checkout: %v", checkoutErr)
+		if err = s.openCardCheckout(ctx, balance, paymentID, balance.AmountDue, balance.Currency, req.GetReturnUrl(), resp); err != nil {
+			return nil, err
 		}
-		if err = s.attachCardCheckoutToPayment(ctx, paymentID, providerID, paymentURL); err != nil {
-			return nil, status.Errorf(codes.Internal, "attach card checkout: %v", err)
-		}
-		resp.PaymentUrl = paymentURL
-		resp.ExpiresAt = timestamppb.New(time.Now().Add(24 * time.Hour))
 	}
 
 	s.logger.WithFields(logging.Fields{
@@ -2631,24 +2622,63 @@ func withPaymentQuery(rawURL, status string) (string, error) {
 	return u.String(), nil
 }
 
-func (s *PurserServer) attachCardCheckoutToPayment(ctx context.Context, paymentID, providerID, paymentURL string) error {
-	rows, err := purserdb.New(s.db).AttachCardCheckoutToPendingPayment(ctx, purserdb.AttachCardCheckoutToPendingPaymentParams{
+// openCardCheckout opens the hosted checkout of a pending card payment and sets its URL on resp. Requests for the same
+// payment can overlap: the first one to save a checkout decides its URL, and the others return that URL, whatever the
+// provider answered them. A URL that is not saved is never returned, because its payment could not be matched.
+func (s *PurserServer) openCardCheckout(ctx context.Context, balance *invoiceBalance, paymentID string, amount decimal.Decimal, currency, returnURL string, resp *purserpb.PaymentResponse) error {
+	queries := purserdb.New(s.db)
+	paymentURL, providerID, checkoutErr := s.startCardInvoiceCheckout(ctx, paymentID, balance.InvoiceID, balance.TenantID, amount, currency, returnURL)
+	if checkoutErr != nil {
+		released, err := queries.MarkPendingInvoicePaymentFailed(ctx, paymentID)
+		if err != nil {
+			s.logger.WithError(err).WithField("payment_id", paymentID).Warn("Failed to release card payment reservation")
+		}
+		if err != nil || released != 0 {
+			return status.Errorf(codes.Internal, "create card checkout: %v", checkoutErr)
+		}
+		s.logger.WithError(checkoutErr).WithField("payment_id", paymentID).Warn("Card checkout failed for a payment that another request or charge uses")
+		return s.useSavedCardCheckout(ctx, balance, paymentID, resp)
+	}
+	attached, err := queries.AttachCardCheckoutToPendingPayment(ctx, purserdb.AttachCardCheckoutToPendingPaymentParams{
 		ProviderID: sql.NullString{String: providerID, Valid: true},
 		PaymentUrl: sql.NullString{String: paymentURL, Valid: true},
 		PaymentID:  paymentID,
 	})
 	if err != nil {
-		return err
+		return status.Errorf(codes.Internal, "attach card checkout: %v", err)
 	}
-	if rows == 0 {
-		return fmt.Errorf("pending payment %s not found", paymentID)
+	if attached == 0 {
+		s.logger.WithField("payment_id", paymentID).Warn("Card checkout was opened but not saved because its payment changed")
+		return s.useSavedCardCheckout(ctx, balance, paymentID, resp)
 	}
+	resp.PaymentUrl = paymentURL
+	resp.ExpiresAt = timestamppb.New(time.Now().Add(24 * time.Hour))
 	return nil
 }
 
-func (s *PurserServer) markPaymentFailed(ctx context.Context, paymentID string) error {
-	_, err := purserdb.New(s.db).MarkPendingInvoicePaymentFailed(ctx, paymentID)
-	return err
+// useSavedCardCheckout sets the saved checkout of a payment on resp, or returns the state of a payment without one.
+func (s *PurserServer) useSavedCardCheckout(ctx context.Context, balance *invoiceBalance, paymentID string, resp *purserpb.PaymentResponse) error {
+	payment, err := purserdb.New(s.db).GetInvoicePaymentCheckout(ctx, purserdb.GetInvoicePaymentCheckoutParams{
+		PaymentID: paymentID, InvoiceID: balance.InvoiceID, TenantID: balance.TenantID,
+	})
+	if err != nil {
+		return status.Errorf(codes.Internal, "read card payment: %v", err)
+	}
+	switch {
+	case payment.Status == "confirmed":
+		return billingRefusal("PAYMENT_RECEIVED", "This payment has already been received. Please don't pay again.")
+	case payment.Status != "pending":
+		return billingRefusal("PAYMENT_ENDED", "This payment has ended. Check the invoice before you pay again.")
+	case strings.TrimSpace(payment.PaymentUrl.String) == "":
+		return errPaymentProcessing()
+	}
+	resp.PaymentUrl = payment.PaymentUrl.String
+	resp.ExpiresAt = timestamppb.New(payment.CreatedAt.Time.Add(24 * time.Hour))
+	return nil
+}
+
+func errPaymentProcessing() error {
+	return billingRefusal("PAYMENT_PROCESSING", "A payment for this invoice is already being processed. Please don't pay again.")
 }
 
 func lockInvoicePaymentTx(ctx context.Context, tx *sql.Tx, invoiceID string) error {
@@ -2752,18 +2782,14 @@ func (s *PurserServer) resumeInvoicePayment(ctx context.Context, req *purserpb.P
 		resp.ExpiresAt = timestamppb.New(payment.CreatedAt.Add(24 * time.Hour))
 		return resp, nil
 	}
-	paymentURL, providerID, err := s.startCardInvoiceCheckout(ctx, payment.ID, balance.InvoiceID, balance.TenantID, payment.Amount, payment.Currency, req.GetReturnUrl())
-	if err != nil {
-		if markErr := s.markPaymentFailed(ctx, payment.ID); markErr != nil {
-			s.logger.WithError(markErr).WithField("payment_id", payment.ID).Warn("Failed to release card payment reservation")
-		}
-		return nil, status.Errorf(codes.Internal, "create card checkout: %v", err)
+	// A customer's payment gets its ID and its URL together. Automatic charges and subscription installments have only
+	// an ID, and may have taken the money already.
+	if payment.TxID.Valid {
+		return nil, errPaymentProcessing()
 	}
-	if err = s.attachCardCheckoutToPayment(ctx, payment.ID, providerID, paymentURL); err != nil {
-		return nil, status.Errorf(codes.Internal, "attach card checkout: %v", err)
+	if err := s.openCardCheckout(ctx, balance, payment.ID, payment.Amount, payment.Currency, req.GetReturnUrl(), resp); err != nil {
+		return nil, err
 	}
-	resp.PaymentUrl = paymentURL
-	resp.ExpiresAt = timestamppb.New(time.Now().Add(24 * time.Hour))
 	return resp, nil
 }
 

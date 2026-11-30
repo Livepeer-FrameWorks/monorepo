@@ -58,6 +58,8 @@ type Querier interface {
 	AssignTenantSubscriptionTier(ctx context.Context, arg AssignTenantSubscriptionTierParams) (int64, error)
 	AssignTenantX402Address(ctx context.Context, arg AssignTenantX402AddressParams) (int64, error)
 	AttachAndUpdateClusterStripeSubscription(ctx context.Context, arg AttachAndUpdateClusterStripeSubscriptionParams) (int64, error)
+	// Another ID belongs to an automatic charge, or to the PaymentIntent of a
+	// checkout that is already saved, and settles only if it is kept.
 	AttachCardCheckoutToPendingPayment(ctx context.Context, arg AttachCardCheckoutToPendingPaymentParams) (int64, error)
 	AttachCheckoutToPendingTopup(ctx context.Context, arg AttachCheckoutToPendingTopupParams) (int64, error)
 	AttachMollieBillingPayment(ctx context.Context, arg AttachMollieBillingPaymentParams) (int64, error)
@@ -398,6 +400,7 @@ type Querier interface {
 	// read in the settlement's transaction for its billing.invoice_paid event.
 	GetInvoiceEventState(ctx context.Context, invoiceID string) (GetInvoiceEventStateRow, error)
 	GetInvoiceForCaller(ctx context.Context, arg GetInvoiceForCallerParams) (GetInvoiceForCallerRow, error)
+	GetInvoicePaymentCheckout(ctx context.Context, arg GetInvoicePaymentCheckoutParams) (GetInvoicePaymentCheckoutRow, error)
 	// The EUR amount an invoice was issued for, how it was presented, and what its
 	// confirmed payments in the presentment currency already cover net of
 	// reversals, as original and as EUR amounts.
@@ -907,6 +910,8 @@ type Querier interface {
 	MarkOperatorAccrualClawedBack(ctx context.Context, accrualLedgerID string) error
 	MarkPaymentReversalForReview(ctx context.Context, reversalID string) error
 	MarkPendingBillingPaymentFailed(ctx context.Context, paymentID string) error
+	// Releases a payment whose checkout could not be opened. One with an ID or a
+	// URL has a provider payment, or a checkout that another request opened.
 	MarkPendingInvoicePaymentFailed(ctx context.Context, paymentID string) (int64, error)
 	MarkPendingInvoicesOverdue(ctx context.Context) error
 	MarkPendingTopupTerminal(ctx context.Context, arg MarkPendingTopupTerminalParams) error

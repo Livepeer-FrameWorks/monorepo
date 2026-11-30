@@ -427,6 +427,15 @@ Some errors carry a more specific code, for example `BILLING_PROFILE_REQUIRED` w
 fields in `extensions.required_fields`. Errors without a code are resolver messages, such as a
 missing required input.
 
+`createPayment` refuses with these codes when the invoice's current payment has no checkout to
+return. Do not retry them automatically:
+
+| `extensions.code`    | Meaning                                                                                 |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| `PAYMENT_PROCESSING` | A payment is already being processed. Paying again could charge twice.                  |
+| `PAYMENT_RECEIVED`   | The payment has already been received.                                                  |
+| `PAYMENT_ENDED`      | The payment ended while its checkout was opened. Check the invoice before paying again. |
+
 `resolveViewerEndpoint` reports the state of a live stream that cannot be played yet:
 
 | `extensions.code` | Meaning                                                                                                                                                           |

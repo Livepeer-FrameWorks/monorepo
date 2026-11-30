@@ -594,3 +594,28 @@ func TestEnablePrepaidUsageOwnTenantAndTypedPendingResult(t *testing.T) {
 		t.Fatalf("unsafe funding refusal=%+v err=%v", result, err)
 	}
 }
+
+func TestHandlePayInvoiceSaysThatAPaymentIsAlreadyBeingProcessed(t *testing.T) {
+	message := "A payment for this invoice is already being processed. Please don't pay again."
+	refusal, err := status.New(codes.FailedPrecondition, message).WithDetails(&errdetails.ErrorInfo{
+		Domain: "billing.frameworks.network", Reason: "PAYMENT_PROCESSING", Metadata: map[string]string{"public_message": message},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	p, checker := purserTools(&clientstest.FakePurser{
+		GetBillingDetailsFn: func(context.Context, string) (*purserpb.BillingDetails, error) {
+			return &purserpb.BillingDetails{IsComplete: true}, nil
+		},
+		CreatePaymentFn: func(context.Context, *purserpb.PaymentRequest) (*purserpb.PaymentResponse, error) {
+			calls++
+			return nil, refusal.Err()
+		},
+	})
+	result, _, err := handlePayInvoice(toolsCtx("t1"), PayInvoiceInput{InvoiceID: "invoice-1", Method: "card"},
+		clientstest.Clients(clientstest.WithPurser(p)), checker, clientstest.DiscardLogger())
+	if err != nil || !result.IsError || !strings.Contains(extractToolText(result), message) || calls != 1 {
+		t.Fatalf("pay_invoice = %q, %v after %d calls, want the refusal after one", extractToolText(result), err, calls)
+	}
+}

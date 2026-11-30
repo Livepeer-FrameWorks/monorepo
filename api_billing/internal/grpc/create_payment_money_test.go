@@ -241,6 +241,53 @@ func TestCreatePaymentRejectsAmbiguousOrStalePendingIntents(t *testing.T) {
 	}
 }
 
+// A pending crypto payment has its wallet as ID and no URL. It is resumed; only a card payment in that state is not.
+func TestCreatePaymentResumesCryptoAndKeepsItApartFromCard(t *testing.T) {
+	const wallet = "0x00000000000000000000000000000000000000c7"
+	for _, pending := range []string{"crypto_usdc", "card"} {
+		t.Run("pending "+pending, func(t *testing.T) {
+			configureCardOnlyPayments(t)
+			appconfigtest.Set(t, "CRYPTO_DEPOSITS_ENABLED", "true")
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			mock.ExpectQuery("-- name: GetHDWalletXpub").WillReturnRows(sqlmock.NewRows([]string{"xpub"}).AddRow("xpub-test"))
+			expectInvoicePaymentExpiration(mock)
+			expectInvoicePaymentLockAndBalance(mock, "20.00", "5.00")
+			quoted := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
+			mock.ExpectQuery("-- name: GetActiveInvoicePayment").WithArgs(paymentInvoiceID, paymentTenantID).
+				WillReturnRows(sqlmock.NewRows([]string{"id", "method", "amount", "currency", "tx_id", "payment_url", "created_at", "active_count",
+					"original_amount_cents", "original_currency", "eur_amount_cents", "fx_units_per_eur", "fx_source", "fx_reference_date"}).
+					AddRow(paymentID, pending, "15.00", "EUR", wallet, nil, quoted, 1, int64(1500), "EUR", int64(1500), "1.0000000000", "identity", quoted))
+			if pending == "card" {
+				mock.ExpectRollback()
+			} else {
+				mock.ExpectCommit()
+				mock.ExpectQuery("-- name: GetActiveInvoiceCryptoPaymentQuote").WithArgs(paymentInvoiceID, paymentTenantID, "USDC").
+					WillReturnRows(sqlmock.NewRows([]string{"wallet_address", "expected_amount_base_units", "quoted_price_usd", "quote_source",
+						"asset", "network", "quoted_at", "expires_at"}).
+						AddRow(wallet, "17000000", "1.00", "test", "USDC", "base", quoted, quoted.Add(30*time.Minute)))
+			}
+
+			response, err := (&PurserServer{db: db, logger: logging.NewLogger()}).CreatePayment(paymentTenantContext(),
+				&purserpb.PaymentRequest{InvoiceId: paymentInvoiceID, Method: "crypto_usdc"})
+			if pending == "card" {
+				// The mock allows no other statement, so no wallet or quote is created.
+				if status.Code(err) != codes.FailedPrecondition {
+					t.Errorf("crypto beside a pending card payment = %v, want FailedPrecondition", err)
+				}
+			} else if err != nil || response.GetId() != paymentID || response.GetWalletAddress() != wallet {
+				t.Errorf("resumed crypto payment = %+v, %v; want %s to %s", response, err, paymentID, wallet)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestCreatePaymentRejectsSettledAndForeignInvoices(t *testing.T) {
 	t.Run("no outstanding balance", func(t *testing.T) {
 		configureCardOnlyPayments(t)

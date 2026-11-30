@@ -15,6 +15,7 @@ const attachCardCheckoutToPendingPayment = `-- name: AttachCardCheckoutToPending
 UPDATE purser.billing_payments
 SET tx_id = $1, payment_url = $2, updated_at = NOW()
 WHERE id = $3::text::uuid AND status = 'pending'
+  AND (tx_id IS NULL OR tx_id = $1)
 `
 
 type AttachCardCheckoutToPendingPaymentParams struct {
@@ -23,6 +24,8 @@ type AttachCardCheckoutToPendingPaymentParams struct {
 	PaymentID  string         `db:"payment_id" json:"payment_id"`
 }
 
+// Another ID belongs to an automatic charge, or to the PaymentIntent of a
+// checkout that is already saved, and settles only if it is kept.
 func (q *Queries) AttachCardCheckoutToPendingPayment(ctx context.Context, arg AttachCardCheckoutToPendingPaymentParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, attachCardCheckoutToPendingPayment, arg.ProviderID, arg.PaymentUrl, arg.PaymentID)
 	if err != nil {
@@ -296,6 +299,35 @@ func (q *Queries) GetCryptoScannerReadiness(ctx context.Context, network string)
 	return i, err
 }
 
+const getInvoicePaymentCheckout = `-- name: GetInvoicePaymentCheckout :one
+SELECT payment.status, payment.payment_url,
+       COALESCE(payment.created_at, TIMESTAMPTZ 'epoch') AS created_at
+FROM purser.billing_payments payment
+JOIN purser.billing_invoices invoice ON invoice.id = payment.invoice_id
+WHERE payment.id = $1::text::uuid
+  AND payment.invoice_id = $2::text::uuid
+  AND invoice.tenant_id = $3::text::uuid
+`
+
+type GetInvoicePaymentCheckoutParams struct {
+	PaymentID string `db:"payment_id" json:"payment_id"`
+	InvoiceID string `db:"invoice_id" json:"invoice_id"`
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+}
+
+type GetInvoicePaymentCheckoutRow struct {
+	Status     string         `db:"status" json:"status"`
+	PaymentUrl sql.NullString `db:"payment_url" json:"payment_url"`
+	CreatedAt  sql.NullTime   `db:"created_at" json:"created_at"`
+}
+
+func (q *Queries) GetInvoicePaymentCheckout(ctx context.Context, arg GetInvoicePaymentCheckoutParams) (GetInvoicePaymentCheckoutRow, error) {
+	row := q.db.QueryRowContext(ctx, getInvoicePaymentCheckout, arg.PaymentID, arg.InvoiceID, arg.TenantID)
+	var i GetInvoicePaymentCheckoutRow
+	err := row.Scan(&i.Status, &i.PaymentUrl, &i.CreatedAt)
+	return i, err
+}
+
 const getPayableInvoiceBalance = `-- name: GetPayableInvoiceBalance :one
 SELECT invoice.tenant_id::text AS tenant_id,
        COALESCE(invoice.presentment_amount_cents, ROUND(invoice.amount * 100)::bigint)::bigint AS total_cents,
@@ -355,8 +387,11 @@ const markPendingInvoicePaymentFailed = `-- name: MarkPendingInvoicePaymentFaile
 UPDATE purser.billing_payments
 SET status = 'failed', updated_at = NOW()
 WHERE id = $1::text::uuid AND status = 'pending'
+  AND tx_id IS NULL AND payment_url IS NULL
 `
 
+// Releases a payment whose checkout could not be opened. One with an ID or a
+// URL has a provider payment, or a checkout that another request opened.
 func (q *Queries) MarkPendingInvoicePaymentFailed(ctx context.Context, paymentID string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markPendingInvoicePaymentFailed, paymentID)
 	if err != nil {
