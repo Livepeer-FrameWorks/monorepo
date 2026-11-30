@@ -164,6 +164,9 @@ func TestUpdateNodeStatus_RejectsTenantAdminAcrossActiveClusters(t *testing.T) {
 	mock.ExpectQuery(`UPDATE quartermaster\.infrastructure_nodes n[\s\S]*c\.owner_tenant_id = \$4[\s\S]*RETURNING n\.node_id`).
 		WithArgs("edge-1", "maintenance", clusterID, "00000000-0000-0000-0000-000000000001").
 		WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`SELECT EXISTS[\s\S]*c\.owner_tenant_id = \$3[\s\S]*n\.status IN \('retired', 'evicted'\)`).
+		WithArgs("edge-1", clusterID, "00000000-0000-0000-0000-000000000001").
+		WillReturnRows(sqlmock.NewRows([]string{"terminal"}).AddRow(false))
 
 	_, err = server.UpdateNodeStatus(tenantCtx("00000000-0000-0000-0000-000000000001", "admin"), &quartermasterpb.UpdateNodeStatusRequest{
 		NodeId:            "edge-1",

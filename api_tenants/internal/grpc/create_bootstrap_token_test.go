@@ -114,6 +114,21 @@ func TestCreateBootstrapToken_EdgeNodeRequiresTenantID(t *testing.T) {
 	}
 }
 
+func TestCreateBootstrapToken_EdgeNodeRequiresClusterID(t *testing.T) {
+	for _, clusterID := range []*string{nil, ptr(""), ptr("  ")} {
+		server, _, mock := newMockQuartermasterServer(t)
+		_, err := server.CreateBootstrapToken(serviceCtx(), &quartermasterpb.CreateBootstrapTokenRequest{
+			Name: "edge-token", Kind: "edge_node", TenantId: ptr("tenant-1"), ClusterId: clusterID,
+		})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("edge_node token without cluster_id: %v, want InvalidArgument", err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestCreateBootstrapToken_EdgeNodeWithTenantID(t *testing.T) {
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
 	if err != nil {
@@ -123,7 +138,7 @@ func TestCreateBootstrapToken_EdgeNodeWithTenantID(t *testing.T) {
 
 	server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil)
 
-	tenantID := "tenant-1"
+	tenantID, clusterID := "tenant-1", "cluster-1"
 	mock.ExpectExec(`INSERT INTO quartermaster\.bootstrap_tokens`).
 		WithArgs(
 			sqlmock.AnyArg(), // id
@@ -132,7 +147,7 @@ func TestCreateBootstrapToken_EdgeNodeWithTenantID(t *testing.T) {
 			sqlmock.AnyArg(), // token_prefix
 			"edge_node",      // kind
 			&tenantID,        // tenant_id
-			nil,              // cluster_id
+			&clusterID,       // cluster_id
 			nil,              // expected_ip
 			nil,              // metadata
 			nil,              // usage_limit
@@ -141,9 +156,10 @@ func TestCreateBootstrapToken_EdgeNodeWithTenantID(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	resp, err := server.CreateBootstrapToken(serviceCtx(), &quartermasterpb.CreateBootstrapTokenRequest{
-		Name:     "edge-token",
-		Kind:     "edge_node",
-		TenantId: &tenantID,
+		Name:      "edge-token",
+		Kind:      "edge_node",
+		TenantId:  &tenantID,
+		ClusterId: &clusterID,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

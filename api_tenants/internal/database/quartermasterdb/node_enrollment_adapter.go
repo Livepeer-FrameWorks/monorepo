@@ -66,6 +66,8 @@ func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfras
 type NodeFingerprintRow struct {
 	TenantID, NodeID string
 	PublicKeyEd25519 []byte
+	Status           string
+	ClusterActive    bool
 }
 
 type NodeFingerprintLookup int
@@ -78,6 +80,11 @@ const (
 
 var ErrAmbiguousNodeFingerprint = errors.New("ambiguous node fingerprint")
 
+// ResolveNodeFingerprint returns the node a fingerprint value belongs to,
+// whatever the node's status. A machine ID or MAC match also ignores the
+// cluster's state: the caller refuses an unusable node, which a filter here
+// would turn into a miss that continues to a weaker identifier. An address can
+// be shared, so its lookup considers active clusters only.
 func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerprintLookup, value string) (NodeFingerprintRow, error) {
 	predicate := "nf.fingerprint_machine_sha256 = $1"
 	switch kind {
@@ -86,7 +93,7 @@ func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerpri
 		predicate = "nf.fingerprint_macs_sha256 = $1"
 	case NodeFingerprintBySeenIP:
 		row := q.db.QueryRowContext(ctx, `
-			SELECT nf.tenant_id::text, nf.node_id, nf.node_identity_public_key_ed25519
+			SELECT nf.tenant_id::text, nf.node_id, nf.node_identity_public_key_ed25519, COALESCE(n.status, ''), COALESCE(c.is_active, FALSE)
 			FROM quartermaster.node_fingerprints nf
 			JOIN quartermaster.infrastructure_nodes n ON n.node_id = nf.node_id
 			JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
@@ -96,18 +103,17 @@ func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerpri
 			LIMIT 1
 		`, value)
 		var out NodeFingerprintRow
-		err := row.Scan(&out.TenantID, &out.NodeID, &out.PublicKeyEd25519)
+		err := row.Scan(&out.TenantID, &out.NodeID, &out.PublicKeyEd25519, &out.Status, &out.ClusterActive)
 		return out, err
 	default:
 		return NodeFingerprintRow{}, fmt.Errorf("unsupported fingerprint lookup %d", kind)
 	}
 	rows, err := q.db.QueryContext(ctx, fmt.Sprintf(`
-		SELECT nf.tenant_id::text, nf.node_id, nf.node_identity_public_key_ed25519
+		SELECT nf.tenant_id::text, nf.node_id, nf.node_identity_public_key_ed25519, COALESCE(n.status, ''), COALESCE(c.is_active, FALSE)
 		FROM quartermaster.node_fingerprints nf
 		JOIN quartermaster.infrastructure_nodes n ON n.node_id = nf.node_id
 		JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
 		WHERE %s
-		  AND c.is_active = TRUE
 		ORDER BY nf.node_id
 		LIMIT 2
 	`, predicate), value)
@@ -123,7 +129,7 @@ func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerpri
 		}
 		return NodeFingerprintRow{}, sql.ErrNoRows
 	}
-	if err := rows.Scan(&out.TenantID, &out.NodeID, &out.PublicKeyEd25519); err != nil {
+	if err := rows.Scan(&out.TenantID, &out.NodeID, &out.PublicKeyEd25519, &out.Status, &out.ClusterActive); err != nil {
 		return NodeFingerprintRow{}, err
 	}
 	if rows.Next() {

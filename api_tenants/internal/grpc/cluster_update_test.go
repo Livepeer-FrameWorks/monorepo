@@ -48,3 +48,33 @@ func TestUpdateClusterRejectsNegativeLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateClusterOwnerMayDisableButNotEnable(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		active bool
+		want   codes.Code
+	}{
+		{"enable", true, codes.PermissionDenied},
+		// The denied transaction shows that the request passed authorization.
+		{"disable", false, codes.Unavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, _, mock := newMockQuartermasterServer(t)
+			mock.ExpectQuery(`SELECT owner_tenant_id[\s\S]*WHERE cluster_id = \$1`).
+				WithArgs("edge-1").WillReturnRows(sqlmock.NewRows([]string{"owner_tenant_id"}).AddRow("tenant-1"))
+			if !test.active {
+				mock.ExpectBegin().WillReturnError(status.Error(codes.Unavailable, "stop after authorization"))
+			}
+			_, err := server.UpdateCluster(tenantCtx("tenant-1", "owner"), &quartermasterpb.UpdateClusterRequest{
+				ClusterId: "edge-1", IsActive: proto.Bool(test.active),
+			})
+			if status.Code(err) != test.want {
+				t.Fatalf("owner %s: %v, want %v", test.name, err, test.want)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

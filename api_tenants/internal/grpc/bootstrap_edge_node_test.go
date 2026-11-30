@@ -49,9 +49,11 @@ func TestBootstrapEdgeNode_UsesDerivedNodeIDFromHostname(t *testing.T) {
 		WithArgs(hashBootstrapToken("tok-1")).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip"}).
 			AddRow("token-id", "tenant-1", "cluster-1", nil, int32(0), expiresAt, nil))
-	mock.ExpectQuery(`SELECT cluster_id FROM quartermaster\.infrastructure_nodes WHERE node_id = \$1`).
+	expectActiveEnrollmentScope(mock, "cluster-1", "tenant-1")
+	mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).
 		WithArgs("edge-abcd1234").
 		WillReturnError(sql.ErrNoRows)
+	expectNoTerminalIdentity(mock)
 	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes \(id, node_id, cluster_id, node_name, node_type, external_ip, latitude, longitude, tags, metadata, status, enrollment_origin, created_at, updated_at\)\s+VALUES \(\$1, \$2, \$3, \$4, 'edge', \$5::inet, \$6, \$7, '\{\}', '\{\}', 'active', 'runtime_enrolled', NOW\(\), NOW\(\)\)`).
 		WithArgs(sqlmock.AnyArg(), "edge-abcd1234", "cluster-1", "edge-abcd1234.example.com", nil, nil, nil).
 		WillReturnResult(sqlmock.NewResult(1, 1))

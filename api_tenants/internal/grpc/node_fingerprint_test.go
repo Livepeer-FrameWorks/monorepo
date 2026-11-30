@@ -11,6 +11,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+var nodeFingerprintColumns = []string{"tenant_id", "node_id", "public_key", "status", "cluster_active"}
+
 func TestResolveNodeFingerprint(t *testing.T) {
 	t.Run("refuses an ambiguous durable fingerprint without falling back", func(t *testing.T) {
 		db, mock, err := sqlmock.New()
@@ -22,9 +24,9 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-clone").
-			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "node_id", "public_key"}).
-				AddRow("tenant-1", "node-1", testNodeIdentityPublicKey()).
-				AddRow("tenant-1", "node-2", testNodeIdentityPublicKey()))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).
+				AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true).
+				AddRow("tenant-1", "node-2", testNodeIdentityPublicKey(), "active", true))
 
 		_, err = server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
 			PeerIp:          "203.0.113.10",
@@ -50,7 +52,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-hash").
-			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "node_id", "public_key"}).AddRow("tenant-1", "node-1", nil))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", nil, "active", true))
 		_, err = server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
 			PeerIp: "203.0.113.10", MachineIdSha256: strPtr("machine-hash"),
 			NodeIdentityPublicKeyEd25519: publicKey,
@@ -74,7 +76,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("203.0.113.10").
-			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "node_id", "public_key"}).AddRow("tenant-1", "node-1", nil))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", nil, "active", true))
 
 		_, err = server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
 			PeerIp:                       "203.0.113.10",
@@ -101,7 +103,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-hash").
-			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "node_id", "public_key"}).AddRow("tenant-1", "node-1", existing))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", existing, "active", true))
 		_, err = server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
 			PeerIp: "203.0.113.10", MachineIdSha256: strPtr("machine-hash"),
 			NodeIdentityPublicKeyEd25519: presented,
@@ -124,7 +126,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-hash").
-			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "node_id", "public_key"}).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey()))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true))
 		mock.ExpectExec("UPDATE quartermaster.node_fingerprints").
 			WithArgs("203.0.113.10", "node-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -158,7 +160,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("203.0.113.11").
-			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "node_id", "public_key"}).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey()))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true))
 		mock.ExpectExec("UPDATE quartermaster.node_fingerprints").
 			WithArgs("203.0.113.11", "node-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -207,4 +209,43 @@ func TestResolveNodeFingerprint(t *testing.T) {
 			t.Fatalf("unmet expectations: %v", err)
 		}
 	})
+}
+
+func TestResolveNodeFingerprintRefusesUnusableMatch(t *testing.T) {
+	for _, test := range []struct {
+		name, nodeStatus string
+		clusterActive    bool
+		want             codes.Code
+	}{
+		{"evicted node", quartermasterpb.NodeStatusEvicted, true, codes.PermissionDenied},
+		{"retired node", quartermasterpb.NodeStatusRetired, true, codes.PermissionDenied},
+		{"node in a disabled cluster", quartermasterpb.NodeStatusActive, false, codes.PermissionDenied},
+		{"offline node", quartermasterpb.NodeStatusOffline, true, codes.OK},
+		{"maintenance node", quartermasterpb.NodeStatusMaintenance, true, codes.OK},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, _, mock := newMockQuartermasterServer(t)
+			// Only the machine-ID lookup is expected: a refused match must not
+			// continue to the MAC or address lookup.
+			mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
+				WithArgs("machine-hash").
+				WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).
+					AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), test.nodeStatus, test.clusterActive))
+			if test.want == codes.OK {
+				mock.ExpectExec("UPDATE quartermaster.node_fingerprints").
+					WithArgs("203.0.113.10", "node-1").
+					WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+			_, err := server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
+				PeerIp: "203.0.113.10", MachineIdSha256: strPtr("machine-hash"), MacsSha256: strPtr("macs-hash"),
+				NodeIdentityPublicKeyEd25519: testNodeIdentityPublicKey(),
+			})
+			if status.Code(err) != test.want {
+				t.Fatalf("resolve = %v, want %v", err, test.want)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("unmet expectations: %v", err)
+			}
+		})
+	}
 }

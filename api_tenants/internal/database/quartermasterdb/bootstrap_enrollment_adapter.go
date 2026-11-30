@@ -58,10 +58,85 @@ func (q *Queries) FirstActiveCluster(ctx context.Context) (string, error) {
 	return clusterID, err
 }
 
-func (q *Queries) GetNodeCluster(ctx context.Context, nodeID string) (string, error) {
-	var clusterID string
-	err := q.db.QueryRowContext(ctx, `SELECT cluster_id FROM quartermaster.infrastructure_nodes WHERE node_id = $1`, nodeID).Scan(&clusterID)
-	return clusterID, err
+// LockClusterActive reports whether a cluster is active and holds that answer
+// until the transaction ends: FOR SHARE conflicts with an is_active update,
+// which the KEY SHARE lock of a foreign-key check does not. Lock the cluster
+// before the tenant, the order UpdateCluster uses.
+func (q *Queries) LockClusterActive(ctx context.Context, clusterID string) (bool, error) {
+	return scanActiveRow(q.db.QueryRowContext(ctx, `
+		SELECT COALESCE(is_active, FALSE)
+		FROM quartermaster.infrastructure_clusters
+		WHERE cluster_id = $1
+		FOR SHARE
+	`, clusterID))
+}
+
+// LockTenantActive is LockClusterActive for a tenant.
+func (q *Queries) LockTenantActive(ctx context.Context, tenantID string) (bool, error) {
+	return scanActiveRow(q.db.QueryRowContext(ctx, `
+		SELECT COALESCE(is_active, FALSE)
+		FROM quartermaster.tenants
+		WHERE id = $1::uuid
+		FOR SHARE
+	`, tenantID))
+}
+
+func scanActiveRow(row *sql.Row) (bool, error) {
+	var active bool
+	if err := row.Scan(&active); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return active, nil
+}
+
+type EdgeEnrollmentScopeRow struct {
+	ClusterActive, TenantActive bool
+}
+
+// GetEdgeEnrollmentScope reads the state LockClusterActive and LockTenantActive
+// check, without locking it.
+func (q *Queries) GetEdgeEnrollmentScope(ctx context.Context, clusterID, tenantID string) (EdgeEnrollmentScopeRow, error) {
+	var out EdgeEnrollmentScopeRow
+	err := q.db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM quartermaster.infrastructure_clusters WHERE cluster_id = $1 AND is_active = TRUE),
+		       EXISTS (SELECT 1 FROM quartermaster.tenants WHERE id = NULLIF($2::text, '')::uuid AND is_active = TRUE)
+	`, clusterID, tenantID).Scan(&out.ClusterActive, &out.TenantActive)
+	return out, err
+}
+
+type EdgeEnrollmentNodeRow struct {
+	ClusterID, Status string
+}
+
+// LockEdgeEnrollmentNode reads an existing node and holds its status until the
+// transaction ends.
+func (q *Queries) LockEdgeEnrollmentNode(ctx context.Context, nodeID string) (EdgeEnrollmentNodeRow, error) {
+	var out EdgeEnrollmentNodeRow
+	err := q.db.QueryRowContext(ctx, `
+		SELECT cluster_id, COALESCE(status, '')
+		FROM quartermaster.infrastructure_nodes
+		WHERE node_id = $1
+		FOR SHARE
+	`, nodeID).Scan(&out.ClusterID, &out.Status)
+	return out, err
+}
+
+// TerminalNodeHasIdentity reports whether an evicted or retired node is
+// enrolled with this machine ID, MAC hash, or identity key.
+func (q *Queries) TerminalNodeHasIdentity(ctx context.Context, machineIDSHA, macsSHA string, publicKey []byte) (bool, error) {
+	var exists bool
+	err := q.db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM quartermaster.node_fingerprints nf
+			JOIN quartermaster.infrastructure_nodes n ON n.node_id = nf.node_id
+			WHERE n.status IN ('retired', 'evicted')
+			  AND (nf.fingerprint_machine_sha256 = NULLIF($1::text, '')
+			       OR nf.fingerprint_macs_sha256 = NULLIF($2::text, '')
+			       OR nf.node_identity_public_key_ed25519 = $3)
+		)
+	`, machineIDSHA, macsSHA, publicKey).Scan(&exists)
+	return exists, err
 }
 
 type CreateEdgeNodeParams struct {

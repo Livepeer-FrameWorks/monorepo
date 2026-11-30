@@ -3,7 +3,6 @@ package grpc
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"regexp"
 	"testing"
 	"time"
@@ -14,6 +13,24 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+const lockEdgeEnrollmentNodeQuery = `SELECT cluster_id, COALESCE\(status, ''\)\s+FROM quartermaster\.infrastructure_nodes\s+WHERE node_id = \$1\s+FOR SHARE`
+
+// expectActiveEnrollmentScope expects the cluster lock and then the tenant
+// lock, both reporting an active row.
+func expectActiveEnrollmentScope(mock sqlmock.Sqlmock, clusterID, tenantID string) {
+	mock.ExpectQuery(`FROM quartermaster\.infrastructure_clusters\s+WHERE cluster_id = \$1\s+FOR SHARE`).
+		WithArgs(clusterID).WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+	mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1::uuid\s+FOR SHARE`).
+		WithArgs(tenantID).WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+}
+
+// expectNoTerminalIdentity expects the identity check for a new node ID and
+// reports no evicted or retired match.
+func expectNoTerminalIdentity(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`(?s)FROM quartermaster\.node_fingerprints nf.*n\.status IN \('retired', 'evicted'\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+}
 
 func TestBootstrapEdgeNode_ExistingIdentityRequiresExplicitRotation(t *testing.T) {
 	srv, _, mock := newMockQuartermasterServer(t)
@@ -34,9 +51,10 @@ func TestBootstrapEdgeNode_ExistingIdentityRequiresExplicitRotation(t *testing.T
 		sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip"}).
 			AddRow("token-id", "tenant-1", "cluster-1", nil, int32(0), expiresAt, nil),
 	)
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT cluster_id FROM quartermaster.infrastructure_nodes WHERE node_id = $1`)).
+	expectActiveEnrollmentScope(mock, "cluster-1", "tenant-1")
+	mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).
 		WithArgs("edge-existing").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "status"}).AddRow("cluster-1", "active"))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id::text, COALESCE(fingerprint_machine_sha256, ''),`)).
 		WithArgs("edge-existing").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "machine", "macs", "public_key"}).
@@ -77,9 +95,10 @@ func TestBootstrapEdgeNode_RotatesIdentityWithFreshTokenAndStableFingerprint(t *
 		sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip"}).
 			AddRow("token-id", "tenant-1", "cluster-1", int32(1), int32(0), expiresAt, nil),
 	)
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT cluster_id FROM quartermaster.infrastructure_nodes WHERE node_id = $1`)).
+	expectActiveEnrollmentScope(mock, "cluster-1", "tenant-1")
+	mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).
 		WithArgs("edge-existing").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "status"}).AddRow("cluster-1", "active"))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id::text, COALESCE(fingerprint_machine_sha256, ''),`)).
 		WithArgs("edge-existing").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "machine", "macs", "public_key"}).
@@ -130,9 +149,10 @@ func TestBootstrapEdgeNode_IdempotentWhenExistingClusterMatches(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip"}).
 			AddRow("token-id", "tenant-1", "cluster-1", nil, int32(0), expiresAt, nil))
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT cluster_id FROM quartermaster.infrastructure_nodes WHERE node_id = $1`)).
+	expectActiveEnrollmentScope(mock, "cluster-1", "tenant-1")
+	mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).
 		WithArgs("edge-existing").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "status"}).AddRow("cluster-1", "active"))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id::text, COALESCE(fingerprint_machine_sha256, ''),`)).
 		WithArgs("edge-existing").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "machine", "macs", "public_key"}).
@@ -191,9 +211,10 @@ func TestBootstrapEdgeNode_RetriesSchemaVersionMismatch(t *testing.T) {
 		WithArgs(hashBootstrapToken("tok-retry")).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip"}).
 			AddRow("token-id", "tenant-1", "cluster-1", nil, int32(0), expiresAt, nil))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT cluster_id FROM quartermaster.infrastructure_nodes WHERE node_id = $1`)).
+	expectActiveEnrollmentScope(mock, "cluster-1", "tenant-1")
+	mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).
 		WithArgs("edge-retry").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "status"}).AddRow("cluster-1", "active"))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT tenant_id::text, COALESCE(fingerprint_machine_sha256, ''),`)).
 		WithArgs("edge-retry").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "machine", "macs", "public_key"}).
@@ -240,9 +261,10 @@ func TestBootstrapEdgeNode_RejectsWhenExistingNodeInOtherCluster(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip"}).
 			AddRow("token-id", "tenant-1", "cluster-1", nil, int32(0), expiresAt, nil))
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT cluster_id FROM quartermaster.infrastructure_nodes WHERE node_id = $1`)).
+	expectActiveEnrollmentScope(mock, "cluster-1", "tenant-1")
+	mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).
 		WithArgs("edge-existing").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-2"))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "status"}).AddRow("cluster-2", "active"))
 	mock.ExpectRollback()
 
 	_, err := srv.BootstrapEdgeNode(context.Background(), &quartermasterpb.BootstrapEdgeNodeRequest{
@@ -261,65 +283,26 @@ func TestBootstrapEdgeNode_RejectsWhenExistingNodeInOtherCluster(t *testing.T) {
 	}
 }
 
-func TestBootstrapEdgeNode_UsesFallbackActiveCluster(t *testing.T) {
+func TestBootstrapEdgeNode_RejectsTokenWithoutCluster(t *testing.T) {
 	srv, _, mock := newMockQuartermasterServer(t)
-	expiresAt := time.Now().Add(time.Hour)
-
 	mock.ExpectBegin()
-	mock.ExpectQuery(regexp.QuoteMeta(`
-		SELECT id, tenant_id::text, COALESCE(cluster_id, ''), usage_limit, usage_count, expires_at, expected_ip::text
-		FROM quartermaster.bootstrap_tokens
-		WHERE token_hash = $1 AND kind = 'edge_node'
-		  AND (
-		    (usage_limit IS NULL AND used_at IS NULL) OR
-		    (usage_limit IS NOT NULL AND usage_count < usage_limit)
-		  )
-		FOR UPDATE
-	`)).
-		WithArgs(hashBootstrapToken("tok-fallback")).
+	mock.ExpectQuery(`FROM quartermaster\.bootstrap_tokens\s+WHERE token_hash = \$1 AND kind = 'edge_node'`).
+		WithArgs(hashBootstrapToken("tok-unbound")).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip"}).
-			AddRow("token-id", "tenant-1", "", nil, int32(0), expiresAt, nil))
+			AddRow("token-id", "tenant-1", "", nil, int32(0), time.Now().Add(time.Hour), nil))
+	mock.ExpectRollback()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`
-			SELECT cluster_id FROM quartermaster.infrastructure_clusters
-			WHERE is_active = true
-			ORDER BY cluster_name LIMIT 1
-		`)).
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-fallback"))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT cluster_id FROM quartermaster.infrastructure_nodes WHERE node_id = $1`)).
-		WithArgs("edge-fallback").
-		WillReturnError(sql.ErrNoRows)
-	mock.ExpectExec(regexp.QuoteMeta(`
-		INSERT INTO quartermaster.infrastructure_nodes (id, node_id, cluster_id, node_name, node_type, external_ip, latitude, longitude, tags, metadata, status, enrollment_origin, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, 'edge', $5::inet, $6, $7, '{}', '{}', 'active', 'runtime_enrolled', NOW(), NOW())
-	`)).
-		WithArgs(sqlmock.AnyArg(), "edge-fallback", "cluster-fallback", "edge-fallback.example.com", nil, nil, nil).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO quartermaster.node_fingerprints`)).
-		WithArgs("tenant-1", "edge-fallback", "machine-sha", "", testNodeIdentityPublicKey(), sqlmock.AnyArg(), "{}").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(regexp.QuoteMeta(`
-		UPDATE quartermaster.bootstrap_tokens
-		SET usage_count = usage_count + 1, used_at = NOW()
-		WHERE id = $1
-	`)).
-		WithArgs("token-id").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	resp, err := srv.BootstrapEdgeNode(context.Background(), &quartermasterpb.BootstrapEdgeNodeRequest{
-		Token:                        "tok-fallback",
-		Hostname:                     "edge-fallback.example.com",
+	// The request's target cluster does not stand in for the token's binding.
+	_, err := srv.BootstrapEdgeNode(context.Background(), &quartermasterpb.BootstrapEdgeNodeRequest{
+		Token:                        "tok-unbound",
+		Hostname:                     "edge-unbound.example.com",
+		TargetClusterId:              ptr("cluster-1"),
 		MachineIdSha256:              ptr("machine-sha"),
 		NodeIdentityPublicKeyEd25519: testNodeIdentityPublicKey(),
 	})
-	if err != nil {
-		t.Fatalf("BootstrapEdgeNode returned error: %v", err)
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("unbound token: %v, want InvalidArgument", err)
 	}
-	if resp.GetClusterId() != "cluster-fallback" {
-		t.Fatalf("expected fallback cluster, got %q", resp.GetClusterId())
-	}
-
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet sql expectations: %v", err)
 	}

@@ -869,8 +869,26 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if _, err := queries.FirstActiveCluster(ctx); err != nil {
 		t.Fatalf("first active cluster: %v", err)
 	}
-	if _, err := queries.GetNodeCluster(ctx, "contract-runtime-node"); err != nil {
-		t.Fatalf("get node cluster: %v", err)
+	if active, err := queries.LockClusterActive(ctx, "demo-media"); err != nil || !active {
+		t.Fatalf("lock active cluster: %v, %v", active, err)
+	}
+	if active, err := queries.LockTenantActive(ctx, tenantID); err != nil || !active {
+		t.Fatalf("lock active tenant: %v, %v", active, err)
+	}
+	if active, err := queries.LockClusterActive(ctx, "contract-missing-cluster"); err != nil || active {
+		t.Fatalf("lock missing cluster: %v, %v", active, err)
+	}
+	if scope, err := queries.GetEdgeEnrollmentScope(ctx, "demo-media", tenantID); err != nil || !scope.ClusterActive || !scope.TenantActive {
+		t.Fatalf("edge enrollment scope: %+v, %v", scope, err)
+	}
+	if node, err := queries.LockEdgeEnrollmentNode(ctx, "contract-runtime-node"); err != nil || node.ClusterID != "demo-media" {
+		t.Fatalf("lock edge enrollment node: %+v, %v", node, err)
+	}
+	if terminal, err := queries.TerminalNodeHasIdentity(ctx, "contract-machine", "", nil); err != nil || terminal {
+		t.Fatalf("terminal identity of a non-terminal node: %v, %v", terminal, err)
+	}
+	if terminal, err := queries.NodeStatusIsTerminal(ctx, UpdateNodeStatusParams{NodeID: "contract-runtime-node", ExpectedClusterID: "demo-media"}); err != nil || terminal {
+		t.Fatalf("terminal status of a non-terminal node: %v, %v", terminal, err)
 	}
 	if err := queries.IncrementBootstrapTokenUsage(ctx, infraTokenID); err != nil {
 		t.Fatalf("increment bootstrap token usage: %v", err)

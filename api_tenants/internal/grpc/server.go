@@ -1935,14 +1935,26 @@ func (s *QuartermasterServer) CreateEnrollmentToken(ctx context.Context, req *qu
 	now := time.Now()
 	expiresAt := now.Add(ttl)
 
-	err = database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
-		return queries.CreateEdgeBootstrapTokenRecord(ctx, quartermasterdb.CreateEdgeBootstrapTokenRecordParams{
+	// The cluster lock orders the insert before or after a concurrent disable.
+	err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		txQueries := quartermasterdb.New(tx)
+		active, lockErr := txQueries.LockClusterActive(ctx, clusterID)
+		if lockErr != nil {
+			return txStatusErrorf(lockErr, codes.Internal, "lock token cluster: %v", lockErr)
+		}
+		if !active {
+			return status.Error(codes.PermissionDenied, "cluster lifecycle access required")
+		}
+		if createErr := txQueries.CreateEdgeBootstrapTokenRecord(ctx, quartermasterdb.CreateEdgeBootstrapTokenRecordParams{
 			ID: tokenID, TokenHash: hashBootstrapToken(token), TokenPrefix: tokenPrefix(token),
 			Name: tokenName, TenantID: tenantID, ClusterID: validString(clusterID), ExpiresAt: expiresAt,
-		})
+		}); createErr != nil {
+			return txStatusErrorf(createErr, codes.Internal, "failed to create token: %v", createErr)
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to create token: %v", err)
+		return nil, retryableTxStatus(err, "commit enrollment token")
 	}
 
 	return &quartermasterpb.CreateBootstrapTokenResponse{
@@ -3759,6 +3771,11 @@ func (s *QuartermasterServer) UpdateCluster(ctx context.Context, req *quartermas
 			req.DatabaseUrl != nil || req.PeriscopeUrl != nil || len(req.KafkaBrokers) > 0) {
 		return nil, status.Error(codes.PermissionDenied, "cluster ownership and platform fields are control-plane managed")
 	}
+	// An owner may disable its cluster. Enabling one is control-plane managed,
+	// because is_active does not record who disabled it.
+	if ctxkeys.GetAuthType(ctx) != "service" && !ctxkeys.IsPlatformOperator(ctx) && req.GetIsActive() {
+		return nil, status.Error(codes.PermissionDenied, "enabling a cluster is control-plane managed")
+	}
 	var clusterUpdate quartermasterdb.ClusterUpdate
 	hasUpdates := false
 
@@ -4979,11 +4996,25 @@ func (s *QuartermasterServer) UpdateNodeStatus(ctx context.Context, req *quarter
 		}
 	}
 	queries := quartermasterdb.New(s.db)
-	updated, err := queries.UpdateNodeStatus(ctx, quartermasterdb.UpdateNodeStatusParams{
+	// Owners and provider tenants may not move a terminal node to any other
+	// status: a later mesh sync activates an offline node, and fingerprint
+	// lookup accepts a node in maintenance.
+	update := quartermasterdb.UpdateNodeStatusParams{
 		NodeID: nodeID, Status: nextStatus, ExpectedClusterID: strings.TrimSpace(req.GetExpectedClusterId()),
 		Scope: statusScope, TenantID: tenantID,
-	})
+		KeepTerminal: authType != "service" && !ctxkeys.IsPlatformOperator(ctx) && !nodeStatusIsTerminal(nextStatus),
+	}
+	updated, err := queries.UpdateNodeStatus(ctx, update)
 	if errors.Is(err, sql.ErrNoRows) {
+		if update.KeepTerminal {
+			terminal, lookupErr := queries.NodeStatusIsTerminal(ctx, update)
+			if lookupErr != nil {
+				return nil, status.Errorf(codes.Internal, "failed to check node status: %v", lookupErr)
+			}
+			if terminal {
+				return nil, status.Error(codes.PermissionDenied, "returning an evicted or retired node to service is control-plane managed")
+			}
+		}
 		return nil, status.Error(codes.NotFound, "node not found")
 	} else if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to update node status: %v", err)
@@ -6582,7 +6613,22 @@ func nodeFingerprintLookupError(err error) error {
 	return status.Errorf(codes.Internal, "resolve node fingerprint: %v", err)
 }
 
+// nodeStatusIsTerminal reports whether only a platform operator or a service
+// may return a node with this status to service.
+func nodeStatusIsTerminal(nodeStatus string) bool {
+	return nodeStatus == quartermasterpb.NodeStatusRetired || nodeStatus == quartermasterpb.NodeStatusEvicted
+}
+
+// bindResolvedNodeIdentityKey checks a matched node. It refuses an evicted or
+// retired node and a node in a disabled cluster before comparing keys; the
+// refusal ends the lookup, so no weaker identifier is tried.
 func (s *QuartermasterServer) bindResolvedNodeIdentityKey(_ context.Context, _ *quartermasterdb.Queries, resolved quartermasterdb.NodeFingerprintRow, presented []byte) (quartermasterdb.NodeFingerprintRow, error) {
+	if nodeStatusIsTerminal(resolved.Status) {
+		return resolved, status.Error(codes.PermissionDenied, "node is evicted or retired")
+	}
+	if !resolved.ClusterActive {
+		return resolved, status.Error(codes.PermissionDenied, "node cluster is not active")
+	}
 	if len(resolved.PublicKeyEd25519) == 0 {
 		if s.metrics != nil && s.metrics.NodeIdentityRejections != nil {
 			s.metrics.NodeIdentityRejections.WithLabelValues("keyless").Inc()
@@ -6712,29 +6758,31 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 			return status.Error(codes.InvalidArgument, "token missing tenant_id")
 		}
 
-		// Cluster enforcement: if token has a cluster_id binding, validate against caller's served set
-		targetClusterID := req.GetTargetClusterId()
-		tokenClusterID := tokenRow.ClusterID.String
+		// The token's binding alone selects the cluster; the request's target
+		// cluster does not.
+		resolvedClusterID = tokenRow.ClusterID.String
+		if strings.TrimSpace(resolvedClusterID) == "" {
+			return status.Error(codes.InvalidArgument, "token missing cluster_id")
+		}
 		servedClusters := req.GetServedClusterIds()
-
-		if tokenClusterID != "" && len(servedClusters) > 0 {
-			if !slices.Contains(servedClusters, tokenClusterID) {
-				return status.Errorf(codes.PermissionDenied,
-					"token is bound to cluster %s, not served by this instance", tokenClusterID)
-			}
+		if len(servedClusters) > 0 && !slices.Contains(servedClusters, resolvedClusterID) {
+			return status.Errorf(codes.PermissionDenied,
+				"token is bound to cluster %s, not served by this instance", resolvedClusterID)
 		}
 
-		// Cluster resolution priority: token binding > request target > fallback
-		resolvedClusterID = tokenClusterID
-		if resolvedClusterID == "" {
-			resolvedClusterID = targetClusterID
+		clusterActive, err := txQueries.LockClusterActive(ctx, resolvedClusterID)
+		if err != nil {
+			return txStatusErrorf(err, codes.Internal, "lock enrollment cluster: %v", err)
 		}
-		if resolvedClusterID == "" {
-			// Fallback: pick any active cluster
-			resolvedClusterID, err = txQueries.FirstActiveCluster(ctx)
-			if err != nil || resolvedClusterID == "" {
-				return txStatusErrorf(err, codes.Unavailable, "no active cluster available")
-			}
+		if !clusterActive {
+			return status.Errorf(codes.PermissionDenied, "cluster %s is not active", resolvedClusterID)
+		}
+		tenantActive, err := txQueries.LockTenantActive(ctx, tokenRow.TenantID.String)
+		if err != nil {
+			return txStatusErrorf(err, codes.Internal, "lock enrollment tenant: %v", err)
+		}
+		if !tenantActive {
+			return status.Error(codes.PermissionDenied, "token tenant is not active")
 		}
 
 		hostname := strings.TrimSpace(req.GetHostname())
@@ -6747,11 +6795,14 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 		}
 
 		// Idempotent: if node already exists with same cluster, return it
-		existingClusterID, err := txQueries.GetNodeCluster(ctx, nodeID)
+		existing, err := txQueries.LockEdgeEnrollmentNode(ctx, nodeID)
 		if err == nil {
-			if existingClusterID != resolvedClusterID {
+			if nodeStatusIsTerminal(existing.Status) {
+				return status.Errorf(codes.PermissionDenied, "node %s is evicted or retired", nodeID)
+			}
+			if existing.ClusterID != resolvedClusterID {
 				return status.Errorf(codes.FailedPrecondition,
-					"node %s already exists in cluster %s", nodeID, existingClusterID)
+					"node %s already exists in cluster %s", nodeID, existing.ClusterID)
 			}
 			binding, bindingErr := txQueries.GetEdgeNodeFingerprintBindingForUpdate(ctx, nodeID)
 			if bindingErr != nil {
@@ -6793,6 +6844,15 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 		}
 		if len(req.GetNodeIdentityPublicKeyEd25519()) != ed25519.PublicKeySize {
 			return status.Error(codes.InvalidArgument, "node identity Ed25519 public key has invalid length")
+		}
+		// The node ID comes from the hostname, so a new ID can still present the
+		// identity of an evicted or retired node.
+		terminalIdentity, err := txQueries.TerminalNodeHasIdentity(ctx, req.GetMachineIdSha256(), req.GetMacsSha256(), req.GetNodeIdentityPublicKeyEd25519())
+		if err != nil {
+			return txStatusErrorf(err, codes.Internal, "check terminal node identity: %v", err)
+		}
+		if terminalIdentity {
+			return status.Error(codes.PermissionDenied, "identity belongs to an evicted or retired node")
 		}
 
 		// Create node
@@ -7661,6 +7721,9 @@ func (s *QuartermasterServer) CreateBootstrapToken(ctx context.Context, req *qua
 	if kind == "edge_node" && (req.TenantId == nil || *req.TenantId == "") {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id required for edge_node tokens")
 	}
+	if kind == "edge_node" && strings.TrimSpace(req.GetClusterId()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "cluster_id required for edge_node tokens")
+	}
 
 	tokenID := uuid.New().String()
 	tokenValue, err := generateSecureToken(32)
@@ -7863,6 +7926,29 @@ func (s *QuartermasterServer) ValidateBootstrapToken(ctx context.Context, req *q
 	if clientIP := req.GetClientIp(); clientIP != "" {
 		if !validateExpectedIP(tokenRow.ExpectedIP, clientIP) {
 			return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "ip_mismatch"}, nil
+		}
+	}
+
+	// PreRegisterEdge, the edge bootstrap mutation, and internal certificate
+	// issuance act on this answer, so it applies BootstrapEdgeNode's scope rules.
+	if tokenRow.Kind == "edge_node" {
+		if strings.TrimSpace(tokenRow.ClusterID.String) == "" {
+			return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "cluster_missing"}, nil
+		}
+		var scope quartermasterdb.EdgeEnrollmentScopeRow
+		scopeErr := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+			var queryErr error
+			scope, queryErr = queries.GetEdgeEnrollmentScope(ctx, tokenRow.ClusterID.String, tokenRow.TenantID.String)
+			return queryErr
+		})
+		if scopeErr != nil {
+			return nil, status.Errorf(codes.Internal, "database error: %v", scopeErr)
+		}
+		if !scope.ClusterActive {
+			return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "cluster_inactive"}, nil
+		}
+		if !scope.TenantActive {
+			return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "tenant_inactive"}, nil
 		}
 	}
 
