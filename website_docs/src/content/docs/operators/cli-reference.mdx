@@ -1021,6 +1021,55 @@ failed waits six hours before it is retried, at most three times per version,
 and stays listed with its last error. Each use is recorded for the operator's
 account. Requires a platform-operator login.
 
+### frameworks cluster diagnose ownership
+
+Find unsafe cluster settings and nodes whose cluster needs review. The command
+reads the Quartermaster database directly, so it covers every cluster, active or
+not, and works before pending migrations have run.
+
+```bash
+frameworks cluster diagnose ownership --gitops-dir ../gitops --cluster production
+frameworks cluster diagnose ownership --output json
+```
+
+Each cluster's stored settings are listed separately from the findings:
+
+- `official_class_conflict` - The official flag and the class disagree. This is
+  an error when `allow_private_pull_sources` is also on, and the report prints
+  the command that turns it off. If the cluster manifest turns the flag on,
+  change it there too.
+- `private_sources_limited` - `allow_private_pull_sources` is on, but the owner
+  or class keeps other tenants from using it. The finding says who is allowed.
+- `edge_without_class` - An edge cluster has no class, official or not.
+  Placement can stop working on every cluster for tenants with owner access or
+  an operator override. Tenants with other kinds of access can't be placed on
+  this cluster.
+
+Nodes are checked only in clusters the system tenant doesn't own:
+
+- `enrollment_origin` - The origin isn't `runtime_enrolled`.
+- `binding_tenant` - The edge fingerprint binding's tenant isn't the cluster's
+  owner.
+- `infrastructure_node` or `wireguard` - An infrastructure node, or any node
+  with a WireGuard key or address, is in a customer-owned cluster.
+- `no_identity_binding` - An active edge has no identity key bound to it.
+
+Retired and evicted nodes are listed separately and don't count as warnings. A
+listed node needs review. The database can't show who runs a machine, so being
+listed doesn't prove a problem and not being listed doesn't prove a node is
+safe. Saved pull sources are always reported as `not_checked`, because their
+addresses are encrypted.
+
+Each query runs in a read-only transaction and stops after 20 seconds. The
+report covers up to 2,000 clusters and 5,000 nodes and says how many rows were
+left out. It never prints keys, fingerprints, tokens, addresses or metadata,
+and shortens tenant IDs. The queries run in a temporary script on the database
+host, which is removed afterwards.
+
+The command fails when it finds an error, or when a check fails or can't read
+every row. Warnings, including nodes to review, don't make it fail. A successful
+exit therefore doesn't mean there is nothing to review.
+
 ### frameworks cluster snapshot
 
 Collect a bounded incident bundle from the cluster manifest. The snapshot
@@ -2083,7 +2132,7 @@ frameworks admin bootstrap-tokens revoke <token-id>
 - `--kind` - Token kind: `edge_node`, `service`, or `infrastructure_node` (default: `edge_node`)
 - `--ttl` - Time-to-live (e.g., `24h`, `7d`) (default: `24h`)
 - `--tenant-id` - Tenant ID (defaults to the active context's system tenant; required for `edge_node`)
-- `--cluster-id` - Cluster ID (defaults to the active context's cluster; required for `edge_node`)
+- `--cluster-id` - Cluster ID (defaults to the active context's cluster; required for `edge_node`). An `infrastructure_node` token without one works only if the enrollment request names the cluster.
 - `--expected-ip` - Expected client IP for validation (optional)
 - `--usage-limit` - Maximum uses; omit or set `0` for single use
 
@@ -2249,6 +2298,9 @@ frameworks admin clusters create \
 # Update cluster flags
 frameworks admin clusters update --cluster-id edge-eu --is-platform-official
 frameworks admin clusters update --cluster-id edge-eu --is-default-cluster
+
+# Allow (or, with =false, stop allowing) private pull sources on a cluster; left out, the value is kept
+frameworks admin clusters update --cluster-id edge-eu --allow-private-pull-sources=true
 
 # Emergency operator override (not private invites or marketplace onboarding)
 frameworks admin clusters access grant --cluster-id edge-eu --tenant-id <tenant-id>

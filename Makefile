@@ -777,6 +777,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	$(MAKE) --no-print-directory test-stack-media-qualification
 	python3 scripts/stack/test_rotate_live_mkv.py
 	python3 scripts/stack/test_native_source.py
+	python3 scripts/stack/test_pull_source_server.py
 	python3 scripts/stack/test_update_viewer.py
 	bash scripts/stack/test_node_lifecycle.sh
 	bash scripts/stack/test_billing_helpers.sh
@@ -1365,7 +1366,7 @@ SCHEMA_VERIFY_CLICKHOUSE_TESTS := TestClickHouseServiceCapabilitiesExecute|TestC
 MIGRATION_PRECHECK_REALPG_TESTS := TestMigrationPrecheckRefusesDuplicateFingerprints_RealPG
 MIGRATION_PRECHECK_REALYB_TESTS := TestMigrationPrecheckRefusesDuplicateFingerprints_RealYugabyte
 SCHEMA_VERIFY_POSTGRES_TESTS := $(SCHEMA_VERIFY_POSTGRES_TESTS)|$(MIGRATION_PRECHECK_REALPG_TESTS)
-CLI_CMD_REALPG_TESTS := TestRegistryRetirementPreviewBeforeAndAfterOwnershipExpandRealPG|TestPostExpandReportAgainstQuartermasterRealPG|TestMediaAuthorityDoctorLegacySchemaTenantsRealPG|TestMediaAuthorityLiveStreamsSectionListsOnlyLiveStreamsRealPG|TestAccountRecoveryDoctorRealPG
+CLI_CMD_REALPG_TESTS := TestRegistryRetirementPreviewBeforeAndAfterOwnershipExpandRealPG|TestPostExpandReportAgainstQuartermasterRealPG|TestMediaAuthorityDoctorLegacySchemaTenantsRealPG|TestMediaAuthorityLiveStreamsSectionListsOnlyLiveStreamsRealPG|TestAccountRecoveryDoctorRealPG|TestOwnershipDiagnoseRealPG
 YUGABYTE_SCHEMA_DATABASES := bosun commodore foghorn lookout navigator periscope purser quartermaster skipper
 SCHEMA_VERIFY_YUGABYTE_STATIC_TESTS := $(SCHEMA_VERIFY_COMMON_TESTS)|TestYugabyteDatabaseSelection
 SCHEMA_VERIFY_YUGABYTE_COMPAT_TESTS := TestYugabyteTaggedMigrationPaths|TestYugabyteCurrentBaselinesAndCapabilities
@@ -1627,7 +1628,7 @@ verify-schema-migrations-core: verify-foghorn-test-selection test-purser-free-fa
 	@$(MAKE) --no-print-directory verify-network-observer-db
 	@echo "Verifying PostgreSQL tagged upgrades and current baseline replay on PostgreSQL/ClickHouse (Docker)..."
 	@FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' $(CONTRACT_GO_TEST) cli postgres/cli -tags schema_verify -run '$(SCHEMA_VERIFY_COMMON_TESTS)|$(SCHEMA_VERIFY_POSTGRES_TESTS)' -count=1 -timeout 1200s ./pkg/provisioner/
-	@$(CONTRACT_GO_TEST) cli postgres/cli-cmd -tags schema_verify -run '^($(CLI_CMD_REALPG_TESTS))$$' -count=1 -timeout 600s ./cmd/
+	@FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' $(CONTRACT_GO_TEST) cli postgres/cli-cmd -tags schema_verify -run '^($(CLI_CMD_REALPG_TESTS))$$' -count=1 -timeout 600s ./cmd/
 	@FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' $(CONTRACT_GO_TEST) cli clickhouse/cli -tags schema_verify -run '$(SCHEMA_VERIFY_COMMON_TESTS)|$(SCHEMA_VERIFY_CLICKHOUSE_TESTS)' -count=1 -timeout 1200s ./pkg/provisioner/
 	@$(MAKE) --no-print-directory verify-backup-restore-postgres
 	@$(MAKE) --no-print-directory verify-backup-restore-clickhouse
@@ -1690,7 +1691,7 @@ verify-schema-migrations-core: verify-foghorn-test-selection test-purser-free-fa
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-bootstrap -tags schema_verify -run 'TestBootstrapRepositoryReplay_RealPG|TestManifestRegistryRetiresOnlyOwnedScope_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-query-catalog -tags schema_verify -run 'TestServiceHealthLookupUsesOrderedIndex_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestPeerDiscoveryCanonicalControlCells_RealPG|TestPeerDiscoveryAddressIsStableAcrossReplicaHeartbeats_RealPG|TestManualQueryAdapters_RealPG|TestConvertedRuntimeAdapters_RealPG|TestDNSEntitlementExpandPreservesPaidAliasesUntilObservation_RealPG|TestListTenantEffectiveAccessUsesCanonicalActiveGrantPredicate_RealPG|TestMediaPlacementInventory_RealPG|TestMediaCapacityConsent_RealPG|TestMediaAuthorityRefreshCoalescing_RealPG|TestListHealthyServiceNodesConsistentRead_RealPG|TestPrivateClusterControlCellFoghorns_RealPG|TestTenantControlRecipientsCanonicalizeWithoutAdmission_RealPG|TestClusterControlCellReassignment_RealPG|TestServiceEventOutboxScopeAndLeaseToken_RealPG|TestVisibleClusterGatewayPresence_RealPG|TestOutboxesPruneDelivered_RealPG|TestFoghornControlListenerSelectedByMarker_RealPG' -count=1 -timeout 600s ./internal/database/quartermasterdb/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-data-migrations -tags schema_verify -run 'TestTenantDNSEntitlementsRunAndVerifyRealPG|TestNodeIdentityKeyGateUsesRemediationOwnershipRealPG' -count=1 -timeout 600s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-dns-entitlement-handoff -tags schema_verify -run 'TestCompleteTenantDNSEntitlementHandoffRealPG|TestCapacityConsentManagement_RealPG|TestPrivateClusterOwnershipLimitSerializes_RealPG|TestServiceCatalogWritersConverge_RealPG|TestUpdateClusterFields_RealPG|TestEdgeEnrollmentAuthority_RealPG|TestNodeCapacityManagement_RealPG|TestClusterBandwidthLimitsRejected_RealPG' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-dns-entitlement-handoff -tags schema_verify -run 'TestCompleteTenantDNSEntitlementHandoffRealPG|TestCapacityConsentManagement_RealPG|TestPrivateClusterOwnershipLimitSerializes_RealPG|TestServiceCatalogWritersConverge_RealPG|TestUpdateClusterFields_RealPG|TestPlatformOfficialChangeRefreshesAuthority_RealPG|TestEdgeEnrollmentAuthority_RealPG|TestNodeCapacityManagement_RealPG|TestClusterBandwidthLimitsRejected_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-capabilities -tags schema_verify -run '$(QUARTERMASTER_CAPABILITIES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-health-writes -tags schema_verify -run '$(QUARTERMASTER_HEALTH_WRITES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-domain-events -tags schema_verify -run '$(QUARTERMASTER_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
@@ -1809,7 +1810,7 @@ verify-quartermaster-db:
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-bootstrap -tags schema_verify -run 'TestBootstrapRepositoryReplay_RealPG|TestManifestRegistryRetiresOnlyOwnedScope_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-query-catalog -tags schema_verify -run 'TestServiceHealthLookupUsesOrderedIndex_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestPeerDiscoveryCanonicalControlCells_RealPG|TestPeerDiscoveryAddressIsStableAcrossReplicaHeartbeats_RealPG|TestManualQueryAdapters_RealPG|TestConvertedRuntimeAdapters_RealPG|TestDNSEntitlementExpandPreservesPaidAliasesUntilObservation_RealPG|TestListTenantEffectiveAccessUsesCanonicalActiveGrantPredicate_RealPG|TestMediaPlacementInventory_RealPG|TestMediaCapacityConsent_RealPG|TestMediaAuthorityRefreshCoalescing_RealPG|TestListHealthyServiceNodesConsistentRead_RealPG|TestPrivateClusterControlCellFoghorns_RealPG|TestTenantControlRecipientsCanonicalizeWithoutAdmission_RealPG|TestClusterControlCellReassignment_RealPG|TestServiceEventOutboxScopeAndLeaseToken_RealPG|TestVisibleClusterGatewayPresence_RealPG|TestOutboxesPruneDelivered_RealPG|TestFoghornControlListenerSelectedByMarker_RealPG' -count=1 -timeout 600s ./internal/database/quartermasterdb/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-data-migrations -tags schema_verify -run 'TestTenantDNSEntitlementsRunAndVerifyRealPG|TestNodeIdentityKeyGateUsesRemediationOwnershipRealPG' -count=1 -timeout 600s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-dns-entitlement-handoff -tags schema_verify -run 'TestCompleteTenantDNSEntitlementHandoffRealPG|TestCapacityConsentManagement_RealPG|TestPrivateClusterOwnershipLimitSerializes_RealPG|TestServiceCatalogWritersConverge_RealPG|TestUpdateClusterFields_RealPG|TestEdgeEnrollmentAuthority_RealPG|TestNodeCapacityManagement_RealPG|TestClusterBandwidthLimitsRejected_RealPG' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-dns-entitlement-handoff -tags schema_verify -run 'TestCompleteTenantDNSEntitlementHandoffRealPG|TestCapacityConsentManagement_RealPG|TestPrivateClusterOwnershipLimitSerializes_RealPG|TestServiceCatalogWritersConverge_RealPG|TestUpdateClusterFields_RealPG|TestPlatformOfficialChangeRefreshesAuthority_RealPG|TestEdgeEnrollmentAuthority_RealPG|TestNodeCapacityManagement_RealPG|TestClusterBandwidthLimitsRejected_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-capabilities -tags schema_verify -run '$(QUARTERMASTER_CAPABILITIES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-health-writes -tags schema_verify -run '$(QUARTERMASTER_HEALTH_WRITES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-domain-events -tags schema_verify -run '$(QUARTERMASTER_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
@@ -1880,7 +1881,7 @@ verify-single-stream-key-yugabyte: verify-yugabyte-shared-fixture
 
 .PHONY: verify-pull-ingest-db verify-pull-ingest-yugabyte
 verify-pull-ingest-db:
-	@$(CONTRACT_GO_TEST) api_tenants postgres/pull-cluster-capability -tags schema_verify -run '^TestUpdateClusterFields_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_tenants postgres/pull-cluster-capability -tags schema_verify -run '^(TestUpdateClusterFields|TestPlatformOfficialChangeRefreshesAuthority)_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_balancing postgres/pull-ingest -tags schema_verify -run '^(TestPullIngestSessions|TestPullAndPushShareTenantStreamCap|TestPullBufferPIDReuse)_RealPG$$' -count=1 -timeout 240s ./internal/control/
 	@$(CONTRACT_GO_TEST) api_balancing postgres/pull-buffer-events -tags schema_verify -run '^TestStreamBufferPullMintsSessionEvents_RealPG$$' -count=1 -timeout 180s ./internal/triggers/
 	@$(CONTRACT_GO_TEST) api_balancing postgres/pull-query-catalog -tags schema_verify -run '^TestFoghornGeneratedQueryCatalogPrepares_RealPG$$' -count=1 -timeout 180s ./internal/database/foghorndb/

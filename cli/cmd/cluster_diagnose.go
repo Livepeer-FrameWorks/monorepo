@@ -40,6 +40,7 @@ Supported diagnostics:
   media-authority - Trace media-authority refresh, versioning, delivery, and apply state
   thumbnails - Inspect thumbnail recovery plans and database waits per cell
   media-indexes - Find videos with an outdated index (.dtsh) per cell, and rebuild them with --rebuild
+  ownership  - Find unsafe cluster settings and nodes whose cluster needs review
   dvr <dvr-hash>  - Show a DVR recording's segments, chapters, and finalize queue on its cell
 
 Diagnostics help troubleshoot issues and identify problems before they
@@ -66,7 +67,7 @@ cause outages.`,
 	cmd.Flags().StringVar(&opts.Since, "since", opts.Since, "Journal time window for media, kafka, and crashes diagnostics")
 	cmd.Flags().IntVar(&opts.WindowHours, "window-hours", opts.WindowHours, "Database lookback in hours for media-authority diagnostics")
 	cmd.Flags().StringVar(&opts.EdgeManifest, "edge-manifest", "", "Edge manifest whose nodes host-level diagnostics also probe (default: edge.yaml beside the cluster manifest)")
-	cmd.AddCommand(newClusterDiagnoseThumbnailsCmd(), newClusterDiagnoseMediaIndexesCmd(), newClusterDiagnoseDVRCmd(), newClusterDiagnoseBillingCmd(), newClusterDiagnoseWebhooksCmd(), newClusterDiagnoseStreamCmd(), newClusterDiagnoseNodeCmd())
+	cmd.AddCommand(newClusterDiagnoseThumbnailsCmd(), newClusterDiagnoseMediaIndexesCmd(), newClusterDiagnoseDVRCmd(), newClusterDiagnoseBillingCmd(), newClusterDiagnoseWebhooksCmd(), newClusterDiagnoseStreamCmd(), newClusterDiagnoseNodeCmd(), newClusterDiagnoseOwnershipCmd())
 
 	return cmd
 }
