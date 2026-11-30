@@ -48,7 +48,10 @@ func (r *Resolver) DoPlatformAdjustBalance(ctx context.Context, tenantID string,
 	if amountCents < 0 {
 		description = "operator debit: " + strings.TrimSpace(reason)
 	}
-	tx, err := r.Clients.Purser.AdjustBalance(ctx, tenantID, int64(amountCents), description, &referenceID, &kind)
+	tx, err := r.Clients.Purser.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{
+		TenantId: tenantID, AmountCents: int64(amountCents), Description: description,
+		ReferenceId: &referenceID, ReferenceType: &kind,
+	})
 	if err != nil {
 		return nil, err
 	}

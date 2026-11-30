@@ -410,6 +410,8 @@ type Querier interface {
 	GetInvoiceTaxProfile(ctx context.Context, tenantID string) (GetInvoiceTaxProfileRow, error)
 	// Uses the same bounded funding predicate as the wallet grace trigger.
 	GetLargestSettledPrepaidTopup(ctx context.Context, tenantID string) (int64, error)
+	// Every state counts: a queued refund can still return the money.
+	GetLatestOperatorInvoiceRefundID(ctx context.Context, tenantID string) (string, error)
 	GetLatestProviderPaymentAttempt(ctx context.Context, arg GetLatestProviderPaymentAttemptParams) (GetLatestProviderPaymentAttemptRow, error)
 	GetMarketplaceOwnerApproval(ctx context.Context, ownerID string) (GetMarketplaceOwnerApprovalRow, error)
 	GetMarketplacePlatformFeeBps(ctx context.Context, arg GetMarketplacePlatformFeeBpsParams) (int32, error)

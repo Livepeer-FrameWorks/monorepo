@@ -2405,7 +2405,7 @@ type adminBillingClient interface {
 	InitializePostpaidAccount(ctx context.Context, tenantID string) (*purserpb.InitializePostpaidAccountResponse, error)
 	PromoteToPaid(ctx context.Context, tenantID, tierID string) (*purserpb.PromoteToPaidResponse, error)
 	SetClusterPricing(ctx context.Context, req *purserpb.SetClusterPricingRequest) (*purserpb.ClusterPricing, error)
-	AdjustBalance(ctx context.Context, tenantID string, amountCents int64, description string, referenceID, referenceType *string) (*purserpb.BalanceTransaction, error)
+	AdjustBalance(ctx context.Context, req *purserpb.AdjustBalanceRequest) (*purserpb.BalanceTransaction, error)
 	PreviewAdminAssignTier(context.Context, *purserpb.AdminAssignTierRequest) (*purserpb.AdminAssignmentQuote, error)
 	AdminAssignTierWithReview(context.Context, *purserpb.AdminAssignTierReviewedRequest) (*purserpb.AdminAssignTierResponse, error)
 	AdminGetInvoiceRefund(context.Context, *purserpb.AdminGetInvoiceRefundRequest) (*purserpb.AdminRefundInvoiceResponse, error)

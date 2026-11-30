@@ -551,14 +551,8 @@ func (c *GRPCClient) DeductBalance(ctx context.Context, tenantID string, amountC
 }
 
 // AdjustBalance manually adjusts a tenant's EUR prepaid balance (admin only)
-func (c *GRPCClient) AdjustBalance(ctx context.Context, tenantID string, amountCents int64, description string, referenceID, referenceType *string) (*purserpb.BalanceTransaction, error) {
-	return c.prepaid.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{
-		TenantId:      tenantID,
-		AmountCents:   amountCents,
-		Description:   description,
-		ReferenceId:   referenceID,
-		ReferenceType: referenceType,
-	})
+func (c *GRPCClient) AdjustBalance(ctx context.Context, req *purserpb.AdjustBalanceRequest) (*purserpb.BalanceTransaction, error) {
+	return c.prepaid.AdjustBalance(ctx, req)
 }
 
 // ListBalanceTransactions returns transaction history for a tenant

@@ -45,6 +45,20 @@ func (q *Queries) FinalizeOperatorRefundInvoice(ctx context.Context, arg Finaliz
 	return result.RowsAffected()
 }
 
+const getLatestOperatorInvoiceRefundID = `-- name: GetLatestOperatorInvoiceRefundID :one
+SELECT id::text FROM purser.operator_invoice_refunds
+WHERE tenant_id=$1::text::uuid
+ORDER BY created_at DESC,id DESC LIMIT 1
+`
+
+// Every state counts: a queued refund can still return the money.
+func (q *Queries) GetLatestOperatorInvoiceRefundID(ctx context.Context, tenantID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getLatestOperatorInvoiceRefundID, tenantID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getOperatorInvoiceRefund = `-- name: GetOperatorInvoiceRefund :one
 SELECT id::text,tenant_id::text,invoice_id::text,payment_id::text,provider,provider_payment_id,amount_minor,currency::text,reason,actor_id,source_snapshot,review_fingerprint,status,COALESCE(provider_refund_id,'')::text AS provider_refund_id,COALESCE(last_error,'')::text AS last_error
 FROM purser.operator_invoice_refunds WHERE tenant_id=$1::text::uuid AND id=$2::text::uuid

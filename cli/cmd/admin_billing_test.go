@@ -63,8 +63,11 @@ func (f *fakeAdminBillingClient) AdminRecordInvoicePayment(_ context.Context, re
 	return f.paymentResp, nil
 }
 
-func (f *fakeAdminBillingClient) AdjustBalance(_ context.Context, tenantID string, amountCents int64, description string, referenceID, referenceType *string) (*purserpb.BalanceTransaction, error) {
-	f.adjustCalls = append(f.adjustCalls, adjustBalanceCall{tenantID: tenantID, amountCents: amountCents, description: description, referenceID: referenceID, referenceType: referenceType})
+func (f *fakeAdminBillingClient) AdjustBalance(_ context.Context, req *purserpb.AdjustBalanceRequest) (*purserpb.BalanceTransaction, error) {
+	f.adjustCalls = append(f.adjustCalls, adjustBalanceCall{
+		tenantID: req.TenantId, amountCents: req.AmountCents, description: req.Description,
+		referenceID: req.ReferenceId, referenceType: req.ReferenceType, separateFromRefund: req.SeparateFromRefundId,
+	})
 	return f.adjustResp, nil
 }
 

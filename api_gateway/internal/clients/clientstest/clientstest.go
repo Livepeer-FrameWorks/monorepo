@@ -995,7 +995,7 @@ func (f *FakeQuartermaster) CreateEnrollmentToken(ctx context.Context, req *quar
 // fields. Calls counts every backed method invocation.
 type FakePurser struct {
 	EnablePrepaidUsageFn         func(context.Context, string) (*purserpb.EnablePrepaidUsageResponse, error)
-	AdjustBalanceFn              func(context.Context, string, int64, string, *string, *string) (*purserpb.BalanceTransaction, error)
+	AdjustBalanceFn              func(context.Context, *purserpb.AdjustBalanceRequest) (*purserpb.BalanceTransaction, error)
 	PreviewAdminAssignTierFn     func(context.Context, *purserpb.AdminAssignTierRequest) (*purserpb.AdminAssignmentQuote, error)
 	AdminAssignTierWithReviewFn  func(context.Context, *purserpb.AdminAssignTierReviewedRequest) (*purserpb.AdminAssignTierResponse, error)
 	AdminGetInvoiceRefundFn      func(context.Context, *purserpb.AdminGetInvoiceRefundRequest) (*purserpb.AdminRefundInvoiceResponse, error)
@@ -1226,14 +1226,14 @@ func (f *FakePurser) GetCryptoTopup(ctx context.Context, topupID string) (*purse
 	return f.GetCryptoTopupFn(ctx, topupID)
 }
 
-func (f *FakePurser) AdjustBalance(ctx context.Context, tenantID string, amount int64, reason string, referenceID, referenceType *string) (*purserpb.BalanceTransaction, error) {
+func (f *FakePurser) AdjustBalance(ctx context.Context, req *purserpb.AdjustBalanceRequest) (*purserpb.BalanceTransaction, error) {
 	f.mu.Lock()
 	f.Calls++
 	f.mu.Unlock()
 	if f.AdjustBalanceFn == nil {
 		panic("FakePurser.AdjustBalance not configured")
 	}
-	return f.AdjustBalanceFn(ctx, tenantID, amount, reason, referenceID, referenceType)
+	return f.AdjustBalanceFn(ctx, req)
 }
 func (f *FakePurser) AdminAssignTier(ctx context.Context, req *purserpb.AdminAssignTierRequest) (*purserpb.AdminAssignTierResponse, error) {
 	f.mu.Lock()

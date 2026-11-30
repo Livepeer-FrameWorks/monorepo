@@ -140,6 +140,9 @@ type billingCreditRequest struct {
 	Reason      string
 	Debit       bool
 	ReferenceID string
+	// SeparateFromRefund names the tenant's latest staff refund, which
+	// confirms that this credit doesn't reimburse a refunded purchase.
+	SeparateFromRefund string
 }
 
 // runBillingCredit adjusts a tenant's EUR prepaid balance. Purser's
@@ -158,6 +161,17 @@ func runBillingCredit(ctx context.Context, w io.Writer, p adminBillingClient, lo
 	if err != nil {
 		return err
 	}
+	var separateFromRefund *string
+	if refund := strings.TrimSpace(req.SeparateFromRefund); refund != "" {
+		if cents < 0 {
+			return fmt.Errorf("--separate-from-refund applies to credits only")
+		}
+		if refundErr := validateUUID(refund); refundErr != nil {
+			return fmt.Errorf("--separate-from-refund: %w", refundErr)
+		}
+		refund = strings.ToLower(refund)
+		separateFromRefund = &refund
+	}
 	tenantID, email, err := req.Target.resolve(ctx, lookup, jwt)
 	if err != nil {
 		return err
@@ -175,11 +189,13 @@ func runBillingCredit(ctx context.Context, w io.Writer, p adminBillingClient, lo
 		return fmt.Errorf("--reference-id: %w", referenceErr)
 	}
 	kind := "operator_adjustment"
-	referenceID, referenceType := &id, &kind
 
 	cctx, cancel := adminRPCContextTimeout(ctx, jwt, 30*time.Second)
 	defer cancel()
-	txn, err := p.AdjustBalance(cctx, tenantID, cents, description, referenceID, referenceType)
+	txn, err := p.AdjustBalance(cctx, &purserpb.AdjustBalanceRequest{
+		TenantId: tenantID, AmountCents: cents, Description: description,
+		ReferenceId: &id, ReferenceType: &kind, SeparateFromRefundId: separateFromRefund,
+	})
 	if err != nil {
 		return fmt.Errorf("adjust balance for tenant %s: %w; retry this operation with --reference-id %s", tenantID, err, id)
 	}
@@ -331,6 +347,11 @@ Every adjustment has a retry reference, printed before it is sent. Pass
 --reference-id <uuid> to choose one or retry. Reusing the same reference
 returns its original receipt; different money under that reference is refused.
 
+Once staff have approved a card refund for the tenant, a new credit is refused,
+because it could reimburse the same purchase twice. For a credit that has
+nothing to do with a refunded purchase, pass --separate-from-refund with the
+refund ID from the refusal. Purser records that ID in the transaction's reason.
+
 Purser records "operator credit: <reason>" as the transaction's reason and,
 when you are logged in, your user as its actor. --email needs a
 platform-operator session ('frameworks login'). A negative --amount
@@ -360,6 +381,7 @@ platform-operator session ('frameworks login'). A negative --amount
 	cmd.Flags().StringVar(&req.Reason, "reason", "", "why the balance changes; recorded on the transaction (required)")
 	cmd.Flags().StringVar(&req.ReferenceID, "reference-id", "", "stable UUID for this adjustment; reuse it when retrying the same operation")
 	cmd.Flags().BoolVar(&req.Debit, "debit", false, "confirm a negative --amount that removes balance")
+	cmd.Flags().StringVar(&req.SeparateFromRefund, "separate-from-refund", "", "latest staff refund UUID; confirms this credit doesn't reimburse a refunded purchase")
 	return cmd
 }
 

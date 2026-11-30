@@ -175,6 +175,14 @@ goodwill before returning the same amount in cash. Split payments, partial
 returns, existing adjustments and incomplete original tax evidence require
 manual reconciliation. A failed return keeps collection held for review.
 
+Give a customer a card refund or wallet credit for a purchase, never both. A
+wallet credit granted after the invoice was created blocks its refund. Once a
+refund is approved, new wallet credits are refused, even while the refund is
+pending or under review. If a credit has nothing to do with a refunded purchase,
+run `billing credit` with `--separate-from-refund <refund-uuid>`, using the ID
+from the refusal. That ID is saved in the credit's reason. The tenant panel
+can't confirm a separate credit, so use the CLI.
+
 The platform tenant panel provides the same reviewed assignment, wallet,
 entitlement, checkout recovery, full-refund and automatic-funding disable actions.
 An entitlement retention limit of zero permits uncapped retention; the actual

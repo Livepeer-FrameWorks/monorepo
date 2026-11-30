@@ -1426,6 +1426,10 @@ message AdjustBalanceRequest {
   string description = 4;               // Required - reason for adjustment
   optional string reference_id = 5;
   optional string reference_type = 6;
+  // The tenant's latest staff refund request. An operator credit to a tenant
+  // with staff refunds must name it, which confirms that the credit doesn't
+  // reimburse a refunded purchase.
+  optional string separate_from_refund_id = 7;
 }
 
 message ListBalanceTransactionsRequest {

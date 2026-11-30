@@ -8468,8 +8468,12 @@ type AdjustBalanceRequest struct {
 	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`                     // Required - reason for adjustment
 	ReferenceId   *string                `protobuf:"bytes,5,opt,name=reference_id,json=referenceId,proto3,oneof" json:"reference_id,omitempty"`
 	ReferenceType *string                `protobuf:"bytes,6,opt,name=reference_type,json=referenceType,proto3,oneof" json:"reference_type,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The tenant's latest staff refund request. An operator credit to a tenant
+	// with staff refunds must name it, which confirms that the credit doesn't
+	// reimburse a refunded purchase.
+	SeparateFromRefundId *string `protobuf:"bytes,7,opt,name=separate_from_refund_id,json=separateFromRefundId,proto3,oneof" json:"separate_from_refund_id,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *AdjustBalanceRequest) Reset() {
@@ -8533,6 +8537,13 @@ func (x *AdjustBalanceRequest) GetReferenceId() string {
 func (x *AdjustBalanceRequest) GetReferenceType() string {
 	if x != nil && x.ReferenceType != nil {
 		return *x.ReferenceType
+	}
+	return ""
+}
+
+func (x *AdjustBalanceRequest) GetSeparateFromRefundId() string {
+	if x != nil && x.SeparateFromRefundId != nil {
+		return *x.SeparateFromRefundId
 	}
 	return ""
 }
@@ -18374,15 +18385,17 @@ const file_purser_proto_rawDesc = "" +
 	"\freference_id\x18\x05 \x01(\tH\x00R\vreferenceId\x88\x01\x01\x12*\n" +
 	"\x0ereference_type\x18\x06 \x01(\tH\x01R\rreferenceType\x88\x01\x01B\x0f\n" +
 	"\r_reference_idB\x11\n" +
-	"\x0f_reference_typeJ\x04\b\x03\x10\x04R\bcurrency\"\x80\x02\n" +
+	"\x0f_reference_typeJ\x04\b\x03\x10\x04R\bcurrency\"\xd8\x02\n" +
 	"\x14AdjustBalanceRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12!\n" +
 	"\famount_cents\x18\x02 \x01(\x03R\vamountCents\x12 \n" +
 	"\vdescription\x18\x04 \x01(\tR\vdescription\x12&\n" +
 	"\freference_id\x18\x05 \x01(\tH\x00R\vreferenceId\x88\x01\x01\x12*\n" +
-	"\x0ereference_type\x18\x06 \x01(\tH\x01R\rreferenceType\x88\x01\x01B\x0f\n" +
+	"\x0ereference_type\x18\x06 \x01(\tH\x01R\rreferenceType\x88\x01\x01\x12:\n" +
+	"\x17separate_from_refund_id\x18\a \x01(\tH\x02R\x14separateFromRefundId\x88\x01\x01B\x0f\n" +
 	"\r_reference_idB\x11\n" +
-	"\x0f_reference_typeJ\x04\b\x03\x10\x04R\bcurrency\"\xf5\x01\n" +
+	"\x0f_reference_typeB\x1a\n" +
+	"\x18_separate_from_refund_idJ\x04\b\x03\x10\x04R\bcurrency\"\xf5\x01\n" +
 	"\x1eListBalanceTransactionsRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12.\n" +
 	"\x10transaction_type\x18\x02 \x01(\tH\x00R\x0ftransactionType\x88\x01\x01\x120\n" +

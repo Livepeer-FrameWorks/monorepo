@@ -43,11 +43,11 @@ func TestPlatformBillingWritesRequireOperatorAndReason(t *testing.T) {
 
 func TestPlatformBillingWritesPreserveTargetActorAndRetryIdentity(t *testing.T) {
 	fake := &clientstest.FakePurser{
-		AdjustBalanceFn: func(ctx context.Context, target string, amount int64, reason string, ref, kind *string) (*purserpb.BalanceTransaction, error) {
-			if target != billingRepairTenant || amount != 7900 || reason != "operator credit: incident" || *ref != billingRepairReference || *kind != "operator_adjustment" || !ctxkeys.IsPlatformOperator(ctx) || ctxkeys.GetUserID(ctx) != "operator-1" {
+		AdjustBalanceFn: func(ctx context.Context, req *purserpb.AdjustBalanceRequest) (*purserpb.BalanceTransaction, error) {
+			if req.TenantId != billingRepairTenant || req.AmountCents != 7900 || req.Description != "operator credit: incident" || req.GetReferenceId() != billingRepairReference || req.GetReferenceType() != "operator_adjustment" || !ctxkeys.IsPlatformOperator(ctx) || ctxkeys.GetUserID(ctx) != "operator-1" {
 				t.Fatal("credit target, actor or retry identity lost")
 			}
-			return &purserpb.BalanceTransaction{Id: "receipt", TenantId: target, AmountCents: amount, BalanceAfterCents: 8812, ReferenceId: ref, ReferenceType: kind, CreatedAt: timestamppb.Now()}, nil
+			return &purserpb.BalanceTransaction{Id: "receipt", TenantId: req.TenantId, AmountCents: req.AmountCents, BalanceAfterCents: 8812, ReferenceId: req.ReferenceId, ReferenceType: req.ReferenceType, CreatedAt: timestamppb.Now()}, nil
 		},
 		AdminAssignTierFn: func(ctx context.Context, req *purserpb.AdminAssignTierRequest) (*purserpb.AdminAssignTierResponse, error) {
 			if req.TenantId != billingRepairTenant || req.TierName != "payg" || req.Reason != "incident" || !ctxkeys.IsPlatformOperator(ctx) {

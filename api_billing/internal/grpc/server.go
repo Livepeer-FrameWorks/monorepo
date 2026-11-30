@@ -5169,7 +5169,48 @@ func (s *PurserServer) AdjustBalance(ctx context.Context, req *purserpb.AdjustBa
 		txType = "refund" // Positive adjustments are typically refunds
 	}
 
-	return s.recordBalanceTransaction(ctx, tenantID, currency, req.GetAmountCents(), txType, description, req.ReferenceId, req.ReferenceType)
+	var credit *operatorCredit
+	if req.GetAmountCents() > 0 && req.GetReferenceType() == "operator_adjustment" && req.ReferenceId != nil {
+		credit = &operatorCredit{separateFromRefund: strings.TrimSpace(req.GetSeparateFromRefundId())}
+	}
+	return s.recordBalanceTransactionChecked(ctx, tenantID, currency, req.GetAmountCents(), txType, description, req.ReferenceId, req.ReferenceType, credit)
+}
+
+// operatorCredit marks a wallet credit granted by staff. A staff card refund
+// may already have reimbursed the purchase the credit is meant for.
+type operatorCredit struct {
+	// separateFromRefund is the tenant's latest staff refund, named by the
+	// operator to confirm the credit reimburses something else.
+	separateFromRefund string
+}
+
+// lock takes the subscription lock that approving a refund takes, so a credit
+// and a refund can't both pass their checks. A tenant without a subscription
+// can't have a staff refund.
+func (c *operatorCredit) lock(ctx context.Context, queries *purserdb.Queries, tenantID string) error {
+	if _, err := queries.LockTenantSubscriptionForProviderChange(ctx, tenantID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return txStatusErrorf(err, codes.Internal, "failed to lock the subscription for an operator credit")
+	}
+	return nil
+}
+
+// check refuses the credit unless it names the tenant's latest staff refund,
+// or the tenant has none and the credit names none.
+func (c *operatorCredit) check(ctx context.Context, queries *purserdb.Queries, tenantID string) error {
+	refundID, err := queries.GetLatestOperatorInvoiceRefundID(ctx, tenantID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return txStatusErrorf(err, codes.Internal, "failed to check staff refunds")
+	}
+	switch refundID {
+	case c.separateFromRefund:
+		return nil
+	case "":
+		return billingStatusWithMessage(codes.FailedPrecondition, "BALANCE_REFUND_MISMATCH",
+			"This customer has no staff card refund. Remove the refund reference and try again.").Err()
+	default:
+		return billingStatusWithMessage(codes.FailedPrecondition, "BALANCE_REFUND_REVIEW_REQUIRED",
+			fmt.Sprintf("This customer has staff card refund %s. Credit for the same purchase would pay them twice. For a separate credit, use: frameworks admin billing credit --separate-from-refund %s", refundID, refundID)).Err()
+	}
 }
 
 func balanceTransactionFromReferenceRow(row purserdb.GetBalanceTransactionByReferenceRow) *purserpb.BalanceTransaction {
@@ -5196,6 +5237,23 @@ func (s *PurserServer) recordBalanceTransaction(
 	txType, description string,
 	referenceID, referenceType *string,
 ) (*purserpb.BalanceTransaction, error) {
+	return s.recordBalanceTransactionChecked(ctx, tenantID, currency, amountCents, txType, description, referenceID, referenceType, nil)
+}
+
+// recordBalanceTransactionChecked is recordBalanceTransaction with the refund
+// check of an operator credit. A credit that isn't nil needs a reference.
+func (s *PurserServer) recordBalanceTransactionChecked(
+	ctx context.Context,
+	tenantID, currency string,
+	amountCents int64,
+	txType, description string,
+	referenceID, referenceType *string,
+	credit *operatorCredit,
+) (*purserpb.BalanceTransaction, error) {
+	reason := description
+	if credit != nil && credit.separateFromRefund != "" {
+		reason += " (separate from refund " + credit.separateFromRefund + ")"
+	}
 	userID := middleware.GetUserID(ctx)
 	actorKind := "system"
 	actorID := sql.NullString{}
@@ -5219,6 +5277,11 @@ func (s *PurserServer) recordBalanceTransaction(
 	stage, err := runRetryableTx(ctx, s.db, func(tx *sql.Tx) error {
 		existingTxn = nil
 		queries := purserdb.New(tx)
+		if credit != nil {
+			if err := credit.lock(ctx, queries, tenantID); err != nil {
+				return err
+			}
+		}
 		if err := queries.EnsurePrepaidBalanceRow(ctx, purserdb.EnsurePrepaidBalanceRowParams{
 			TenantID: tenantID, Currency: currency,
 		}); err != nil {
@@ -5236,7 +5299,7 @@ func (s *PurserServer) recordBalanceTransaction(
 				Description: sql.NullString{String: description, Valid: true}, ReferenceID: *referenceID,
 				ReferenceType: sql.NullString{String: *referenceType, Valid: true},
 				ActorKind:     sql.NullString{String: actorKind, Valid: true}, ActorID: actorID,
-				Reason: sql.NullString{String: description, Valid: true}, EvidenceRef: evidenceRef,
+				Reason: sql.NullString{String: reason, Valid: true}, EvidenceRef: evidenceRef,
 				CreatedAt: sql.NullTime{Time: now, Valid: true},
 			})
 			if insertErr != nil {
@@ -5268,6 +5331,14 @@ func (s *PurserServer) recordBalanceTransaction(
 			}
 
 			insertedWithReference = true
+		}
+
+		// A retry of a recorded credit returned its receipt above, so only a
+		// new credit is checked. A refusal rolls back its ledger row.
+		if credit != nil {
+			if err := credit.check(ctx, queries, tenantID); err != nil {
+				return err
+			}
 		}
 
 		// Update balance and get new balance in one query

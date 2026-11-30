@@ -47,6 +47,12 @@ UPDATE purser.billing_invoices SET status='refunded',updated_at=NOW()
 WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND id=sqlc.arg(invoice_id)::text::uuid
 AND EXISTS(SELECT 1 FROM purser.operator_invoice_refunds r WHERE r.tenant_id=sqlc.arg(tenant_id)::text::uuid AND r.invoice_id=sqlc.arg(invoice_id)::text::uuid AND r.status='succeeded');
 
+-- name: GetLatestOperatorInvoiceRefundID :one
+-- Every state counts: a queued refund can still return the money.
+SELECT id::text FROM purser.operator_invoice_refunds
+WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid
+ORDER BY created_at DESC,id DESC LIMIT 1;
+
 -- name: GetOperatorInvoiceRefundReference :one
 SELECT id::text FROM purser.operator_invoice_refunds WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND invoice_id=sqlc.arg(invoice_id)::text::uuid;
 

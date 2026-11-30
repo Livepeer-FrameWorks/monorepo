@@ -20,6 +20,7 @@ type adjustBalanceCall struct {
 	amountCents                int64
 	description                string
 	referenceID, referenceType *string
+	separateFromRefund         *string
 }
 
 type assignTierCall struct {
@@ -363,5 +364,35 @@ func TestOperatorCreditForwardsStableReference(t *testing.T) {
 	got := fake.adjustCalls[0]
 	if got.referenceID == nil || *got.referenceID != reference || got.referenceType == nil || *got.referenceType != "operator_adjustment" {
 		t.Fatalf("adjustment lost retry identity: %+v", got)
+	}
+	if got.separateFromRefund != nil {
+		t.Fatalf("an ordinary credit named refund %s", *got.separateFromRefund)
+	}
+}
+
+func TestOperatorCreditNamesTheRefundItIsSeparateFrom(t *testing.T) {
+	const refund = "2f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+	if newAdminBillingCreditCmd().Flags().Lookup("separate-from-refund") == nil {
+		t.Fatal("operator credit can't confirm that it is separate from a refund")
+	}
+	fake := &fakeAdminBillingClient{adjustResp: &purserpb.BalanceTransaction{AmountCents: 500}}
+	req := billingCreditRequest{Target: billingTenantTarget{TenantID: billingOperatorTenant}, Amount: "5", Reason: "outage", SeparateFromRefund: refund}
+	if err := runBillingCredit(context.Background(), &bytes.Buffer{}, fake, nil, "", req, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.adjustCalls[0].separateFromRefund; got == nil || *got != refund {
+		t.Fatalf("credit sent refund %v, want %s", got, refund)
+	}
+
+	for name, change := range map[string]func(*billingCreditRequest){
+		"not a UUID": func(r *billingCreditRequest) { r.SeparateFromRefund = "refund-1" },
+		"a debit":    func(r *billingCreditRequest) { r.Amount, r.Debit = "-5", true },
+	} {
+		refused, unused := req, &fakeAdminBillingClient{}
+		change(&refused)
+		err := runBillingCredit(context.Background(), &bytes.Buffer{}, unused, nil, "", refused, false)
+		if err == nil || !strings.Contains(err.Error(), "--separate-from-refund") || len(unused.adjustCalls) != 0 {
+			t.Errorf("%s: err = %v, calls = %d; want a refusal before any call", name, err, len(unused.adjustCalls))
+		}
 	}
 }
