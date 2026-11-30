@@ -214,6 +214,16 @@ var (
 		},
 		[]string{"trigger_type", "outcome"},
 	)
+
+	// TriggerAckErrors counts failed acks by what failed on Foghorn.
+	TriggerAckErrors = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "helmsman",
+			Name:      "trigger_ack_errors_total",
+			Help:      "Failed durable MistTriggerAcks received from Foghorn, by error code",
+		},
+		[]string{"trigger_type", "error_code"},
+	)
 )
 
 func triggerWALOldestPendingAge(lane storage.TriggerLane) float64 {

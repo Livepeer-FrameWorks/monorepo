@@ -1313,14 +1313,14 @@ func (p *Processor) sendTriggerToDecklogContext(ctx context.Context, trigger *ip
 		if p.metrics != nil && p.metrics.DecklogTriggerSends != nil {
 			p.metrics.DecklogTriggerSends.WithLabelValues(trigger.GetTriggerType(), "client_nil").Inc()
 		}
-		return fmt.Errorf("decklog client not configured")
+		return fmt.Errorf("%w: decklog client not configured", control.ErrTriggerPublish)
 	}
 
 	if err := p.decklogClient.SendTriggerContext(ctx, trigger); err != nil {
 		if p.metrics != nil && p.metrics.DecklogTriggerSends != nil {
 			p.metrics.DecklogTriggerSends.WithLabelValues(trigger.GetTriggerType(), "error").Inc()
 		}
-		return err
+		return fmt.Errorf("%w: %w", control.ErrTriggerPublish, err)
 	}
 
 	if p.metrics != nil && p.metrics.DecklogTriggerSends != nil {
@@ -4440,6 +4440,28 @@ func (p *Processor) handleRestreamStatus(trigger *ipcpb.MistTrigger) (string, bo
 	if finalReport && !terminalRuntimeState {
 		return "", false, ingesterrors.NewTerminal(ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, "final restream status must carry a terminal runtime state")
 	}
+	if !finalReport {
+		return "", false, p.applyRestreamStatus(trigger, report, tracked, durablySuperseded, statusValue, lastError, finalReport)
+	}
+	// The final report is the restream's usage record. Its payload is already URI/log-free and carries a
+	// stable source event ID, so it is safe to publish, also again on a retry. It is published before any
+	// runtime or status change, so a failure there cannot hold it back, and those changes run even when it
+	// cannot be published. A failed publish decides the result alone: it keeps the event whatever else failed.
+	publishErr := p.sendTriggerToDecklog(trigger)
+	applyErr := p.applyRestreamStatus(trigger, report, tracked, durablySuperseded, statusValue, lastError, finalReport)
+	if publishErr != nil {
+		if applyErr != nil {
+			p.logger.WithError(applyErr).WithField("target_id", report.GetTargetId()).Warn("Restream final status was not applied")
+		}
+		return "", false, publishErr
+	}
+	return "", false, applyErr
+}
+
+// applyRestreamStatus applies a validated report to the target's runtime identity, its capacity and its
+// customer-visible status, and forwards a non-final one as a live-state observation.
+func (p *Processor) applyRestreamStatus(trigger *ipcpb.MistTrigger, report *ipcpb.PushTargetStatusReport, tracked pushTargetInfo, durablySuperseded bool, statusValue string, lastError *string, finalReport bool) error {
+	terminalRuntimeState := report.GetState() == ipcpb.RestreamState_RESTREAM_STATE_IDLE || report.GetState() == ipcpb.RestreamState_RESTREAM_STATE_FAILED
 	reportedAttempt := strings.TrimSpace(report.GetActivationAttempt())
 	trackedAttempt := strings.TrimSpace(tracked.ActivationAttempt)
 	attemptIdentityMatches := trackedAttempt == reportedAttempt
@@ -4457,7 +4479,7 @@ func (p *Processor) handleRestreamStatus(trigger *ipcpb.MistTrigger) (string, bo
 		cancel()
 		if bindErr != nil {
 			p.observeRestreamFinalFence("bind_failed")
-			return "", false, fmt.Errorf("bind Mist push identity from restream final: %w", bindErr)
+			return fmt.Errorf("bind Mist push identity from restream final: %w", bindErr)
 		}
 		if !bound {
 			lookupCtx, lookupCancel := context.WithTimeout(context.Background(), MediaAdmissionTimeout)
@@ -4467,7 +4489,7 @@ func (p *Processor) handleRestreamStatus(trigger *ipcpb.MistTrigger) (string, bo
 			lookupCancel()
 			if durableErr != nil {
 				p.observeRestreamFinalFence("bind_failed")
-				return "", false, fmt.Errorf("verify raced Mist push identity from restream final: %w", durableErr)
+				return fmt.Errorf("verify raced Mist push identity from restream final: %w", durableErr)
 			}
 			tracked.MistPushID = durable.MistPushID
 			if strings.TrimSpace(durable.ActivationAttempt) == reportedAttempt &&
@@ -4511,7 +4533,7 @@ func (p *Processor) handleRestreamStatus(trigger *ipcpb.MistTrigger) (string, bo
 	if applyTerminalSideEffects {
 		if !supersededRuntimeIdentity {
 			if err := p.releaseRestreamCapacity(tracked); err != nil {
-				return "", false, fmt.Errorf("release restream delivery capacity: %w", err)
+				return fmt.Errorf("release restream delivery capacity: %w", err)
 			}
 		}
 		retirePushTargetID(report.GetStreamName(), report.GetTargetId(), report.GetSourceGeneration(), report.GetTargetRevision(), report.GetActivationAttempt())
@@ -4528,7 +4550,7 @@ func (p *Processor) handleRestreamStatus(trigger *ipcpb.MistTrigger) (string, bo
 				report.GetSourceGeneration(), report.GetTargetRevision(),
 			)
 			if err != nil {
-				return "", false, err
+				return err
 			}
 			if rearmed {
 				statusValue = "retrying"
@@ -4551,16 +4573,13 @@ func (p *Processor) handleRestreamStatus(trigger *ipcpb.MistTrigger) (string, bo
 	statusSuperseded := supersededRuntimeIdentity || !statusIdentityMatches
 	if !statusSuperseded {
 		if statusErr := p.updatePushTargetStatusByID(report.GetTargetId(), report.GetTenantId(), report.GetStreamName(), statusValue, restreamReasonCode(report.GetReason()), lastError, eventTime); statusErr != nil {
-			return "", false, statusErr
+			return statusErr
 		}
 	}
 	if finalReport {
-		// The payload is already URI/log-free and carries a stable source event ID,
-		// so it is safe to publish as the canonical final restream fact.
-		if err := p.sendTriggerToDecklog(trigger); err != nil {
-			return "", false, err
-		}
-	} else if err := p.sendTriggerToDecklog(trigger); err != nil {
+		return nil
+	}
+	if err := p.sendTriggerToDecklog(trigger); err != nil {
 		// Non-final status is an operational live-state observation. The next
 		// edge report repairs a dropped observation, so do not make this
 		// non-durable trigger retry or interfere with runtime reconciliation.
@@ -4569,7 +4588,7 @@ func (p *Processor) handleRestreamStatus(trigger *ipcpb.MistTrigger) (string, bo
 			"state": report.GetState().String(), "error": err,
 		}).Warn("Failed to send restream live-state observation to Decklog")
 	}
-	return "", false, nil
+	return nil
 }
 
 func (p *Processor) observeRestreamFinalFence(outcome string) {

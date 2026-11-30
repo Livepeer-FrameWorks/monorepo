@@ -347,6 +347,7 @@ MistServer's per-stream counters (`streams[x].bw`, `streams[x].tot`) reset when 
 | `helmsman_control_outbox_scan_errors_total`                  | Counter | Read, decode, metric, and quarantine errors by phase                                                       |
 | `helmsman_trigger_wal_pending`                               | Gauge   | Final/accounting Mist triggers awaiting a positive Foghorn acknowledgement                                 |
 | `helmsman_trigger_wal_appends_total`                         | Counter | Trigger-WAL append, duplicate, and error outcomes                                                          |
+| `helmsman_trigger_ack_errors_total`                          | Counter | Failed Foghorn trigger acknowledgements, by error code                                                     |
 | `helmsman_trigger_ack_outcomes_total`                        | Counter | Foghorn trigger acknowledgement outcomes                                                                   |
 | `helmsman_credential_cleanup_pending`                        | Gauge   | `1` while an accepted enrollment is waiting for the root-owned env scrub                                   |
 | `helmsman_credential_cleanup_pending_seconds`                | Gauge   | Age of the oldest known pending credential scrub request; retries and observation failures do not reset it |

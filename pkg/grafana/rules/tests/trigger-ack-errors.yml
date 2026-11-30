@@ -1,0 +1,43 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: helmsman_trigger_ack_errors_total{frameworks_node="edge-eu-1",trigger_type="RESTREAM_STATUS_FINAL",error_code="TRIGGER_ACK_ERROR_DATABASE_REJECTED"}
+        values: "0x5 1+1x10 11x20"
+      - series: helmsman_trigger_ack_errors_total{frameworks_node="edge-us-1",trigger_type="STREAM_END",error_code="TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE"}
+        values: "0+5x40"
+      - series: helmsman_trigger_wal_oldest_pending_age_seconds{frameworks_node="edge-us-1",lane="lifecycle"}
+        values: "0x5 420x20 0x10"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: frameworks.rules
+        alertname: HelmsmanTriggerDatabaseRejected
+        exp_alerts: []
+      - eval_time: 8m
+        groupname: frameworks.rules
+        alertname: HelmsmanTriggerDatabaseRejected
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              frameworks_node: edge-eu-1
+              trigger_type: RESTREAM_STATUS_FINAL
+            exp_annotations:
+              summary: "The database refuses a RESTREAM_STATUS_FINAL event"
+              description: "Foghorn's database refuses a value in a RESTREAM_STATUS_FINAL event from edge-eu-1. Every retry fails until the schema accepts the value. The event stays in that edge's trigger WAL, so do not clear it. The Helmsman log names the constraint that refused it."
+      - eval_time: 12m
+        groupname: frameworks.rules
+        alertname: HelmsmanTriggerWALStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              frameworks_node: edge-us-1
+              lane: lifecycle
+            exp_annotations:
+              summary: "Helmsman durable trigger WAL is falling behind"
+              description: "The oldest lifecycle trigger on edge-us-1 has awaited a positive Foghorn acknowledgement for 7m 0s; billing and lifecycle facts reach analytics that late."
+      - eval_time: 35m
+        groupname: frameworks.rules
+        alertname: HelmsmanTriggerDatabaseRejected
+        exp_alerts: []

@@ -5610,6 +5610,9 @@ type MistTriggerProcessor interface {
 	ProcessTypedTrigger(trigger *ipcpb.MistTrigger) (string, bool, error)
 }
 
+// ErrTriggerPublish marks a trigger whose event could not be published to Decklog.
+var ErrTriggerPublish = errors.New("publish trigger event")
+
 // classifyTriggerError maps a processor error to the ack error_code and
 // retryable flag Helmsman uses to decide between backoff-and-resend vs
 // dead-letter.
@@ -5639,11 +5642,32 @@ func classifyTriggerError(err error) (ipcpb.TriggerAckErrorCode, bool) {
 			return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_INTERNAL, true
 		}
 	}
-	// Decklog client / Kafka publish errors and everything else are
-	// assumed transient. Helmsman will retry with the same source_event_id;
-	// downstream dedupe (raw_mist_triggers + canonical ledger argMax)
-	// collapses duplicates.
-	return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_KAFKA_PUBLISH, true
+	// Everything else is retried. Helmsman resends with the same
+	// source_event_id; downstream dedupe (raw_mist_triggers + canonical ledger
+	// argMax) collapses duplicates. The code names what failed.
+	if errors.Is(err, ErrTriggerPublish) {
+		return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_KAFKA_PUBLISH, true
+	}
+	if state := database.SQLState(err); databaseRefusedValue(state) {
+		return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DATABASE_REJECTED, true
+	} else if state != "" {
+		return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE, true
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE, true
+	}
+	if code := status.Code(err); code == codes.Unavailable || code == codes.DeadlineExceeded {
+		return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE, true
+	}
+	return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_INTERNAL, true
+}
+
+// databaseRefusedValue reports whether a SQLSTATE means the database refuses
+// the value itself, so the same write fails until its schema changes: data
+// exceptions, and not-null and check violations. Unique and foreign key
+// violations depend on other rows, and a retry can find them changed.
+func databaseRefusedValue(state string) bool {
+	return strings.HasPrefix(state, "22") || state == "23502" || state == "23514"
 }
 
 // sendMistTriggerAck delivers the durable ack back to Helmsman on the

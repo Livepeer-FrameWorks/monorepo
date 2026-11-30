@@ -7,7 +7,11 @@ import (
 
 	"frameworks/api_balancing/internal/ingesterrors"
 
+	"context"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/yugabyte/pgx/v5/pgconn"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // TestClassifyTriggerError pins the ack contract that drives Helmsman's WAL
@@ -89,9 +93,57 @@ func TestClassifyTriggerError(t *testing.T) {
 			wantRetryable: true,
 		},
 		{
-			name:          "non_ingest_error_assumed_transient",
-			err:           errors.New("kafka broker unavailable"),
+			name:          "publish_error_is_kafka_publish",
+			err:           fmt.Errorf("push end: %w", fmt.Errorf("%w: %w", ErrTriggerPublish, context.DeadlineExceeded)),
 			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_KAFKA_PUBLISH,
+			wantRetryable: true,
+		},
+		{
+			name:          "refused_value_is_database_rejected",
+			err:           fmt.Errorf("persist push-target status obligation: %w", &pgconn.PgError{Code: "23514"}),
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DATABASE_REJECTED,
+			wantRetryable: true,
+		},
+		{
+			name:          "too_long_value_is_database_rejected",
+			err:           &pgconn.PgError{Code: "22001"},
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DATABASE_REJECTED,
+			wantRetryable: true,
+		},
+		{
+			name:          "a_race_on_a_unique_key_is_not_a_refused_value",
+			err:           &pgconn.PgError{Code: "23505"},
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE,
+			wantRetryable: true,
+		},
+		{
+			name:          "a_missing_parent_row_is_not_a_refused_value",
+			err:           &pgconn.PgError{Code: "23503"},
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE,
+			wantRetryable: true,
+		},
+		{
+			name:          "a_serialization_failure_is_downstream",
+			err:           &pgconn.PgError{Code: "40001"},
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE,
+			wantRetryable: true,
+		},
+		{
+			name:          "a_database_timeout_is_downstream",
+			err:           fmt.Errorf("claim DVR stop obligation for ended source session: %w", context.DeadlineExceeded),
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE,
+			wantRetryable: true,
+		},
+		{
+			name:          "an_unavailable_service_is_downstream",
+			err:           fmt.Errorf("resolve: %w", status.Error(codes.Unavailable, "down")),
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE,
+			wantRetryable: true,
+		},
+		{
+			name:          "an_unknown_error_is_internal_and_retried",
+			err:           errors.New("something else"),
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_INTERNAL,
 			wantRetryable: true,
 		},
 	}

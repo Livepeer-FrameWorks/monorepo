@@ -37,9 +37,20 @@ var triggerRetryNotBefore = struct {
 	at map[string]time.Time
 }{at: make(map[string]time.Time)}
 
-func deferTriggerRetry(requestID string, now time.Time) {
+// triggerRejectedRetryInterval is the retry delay of an entry whose value the database refuses: it
+// succeeds only once the schema accepts the value.
+const triggerRejectedRetryInterval = time.Minute
+
+func triggerRetryDelay(code ipcpb.TriggerAckErrorCode) time.Duration {
+	if code == ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DATABASE_REJECTED {
+		return triggerRejectedRetryInterval
+	}
+	return triggerForwarderTickInterval
+}
+
+func deferTriggerRetry(requestID string, now time.Time, delay time.Duration) {
 	triggerRetryNotBefore.Lock()
-	triggerRetryNotBefore.at[requestID] = now.Add(triggerForwarderTickInterval)
+	triggerRetryNotBefore.at[requestID] = now.Add(delay)
 	triggerRetryNotBefore.Unlock()
 }
 
@@ -363,10 +374,10 @@ func (p *triggerForwardPass) finish(requestID string) *inflightTrigger {
 	return entry
 }
 
-// failed keeps the entry in the WAL, holds it back for the retry delay, and keeps later entries
+// failed keeps the entry in the WAL, holds it back for the given delay, and keeps later entries
 // with its order key behind it for the rest of the pass.
-func (p *triggerForwardPass) failed(entry *inflightTrigger) {
-	deferTriggerRetry(entry.trigger.GetRequestId(), time.Now())
+func (p *triggerForwardPass) failed(entry *inflightTrigger, delay time.Duration) {
+	deferTriggerRetry(entry.trigger.GetRequestId(), time.Now(), delay)
 	if entry.key != "" {
 		p.blockedKeys[entry.key] = struct{}{}
 	}
@@ -392,16 +403,19 @@ func (p *triggerForwardPass) handleAck(ack *ipcpb.MistTriggerAck) {
 	logFields["error_code"] = ack.GetErrorCode().String()
 	if ack.GetRetryable() {
 		TriggerAckOutcomes.WithLabelValues(triggerType, "retryable").Inc()
+		TriggerAckErrors.WithLabelValues(triggerType, ack.GetErrorCode().String()).Inc()
+		logFields["error_message"] = ack.GetErrorMessage()
 		p.logger.WithFields(logFields).Warn("Negative retryable ack; will retry on a later forwarder pass")
-		p.failed(entry)
+		p.failed(entry, triggerRetryDelay(ack.GetErrorCode()))
 		return
 	}
 	TriggerAckOutcomes.WithLabelValues(triggerType, "non_retryable").Inc()
+	TriggerAckErrors.WithLabelValues(triggerType, ack.GetErrorCode().String()).Inc()
 	logFields["error_message"] = ack.GetErrorMessage()
 	p.logger.WithFields(logFields).Error("Non-retryable trigger ack; moving entry to dead-letter")
 	if err := p.wal.DeadLetter(requestID); err != nil {
 		p.logger.WithError(err).WithFields(logFields).Warn("Failed to dead-letter non-retryable WAL entry")
-		p.failed(entry)
+		p.failed(entry, triggerForwarderTickInterval)
 		return
 	}
 	clearTriggerRetry(requestID)
@@ -426,7 +440,7 @@ func (p *triggerForwardPass) expire(now time.Time) {
 		p.finish(requestID)
 		TriggerAckOutcomes.WithLabelValues(entry.trigger.GetTriggerType(), "timeout").Inc()
 		p.logger.WithFields(TriggerSummaryFields(entry.trigger, requestID)).Warn("Timed out waiting for trigger ack; will retry")
-		p.failed(entry)
+		p.failed(entry, triggerForwarderTickInterval)
 	}
 }
 

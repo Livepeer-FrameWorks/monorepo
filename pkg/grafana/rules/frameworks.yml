@@ -603,7 +603,7 @@ groups:
           severity: warning
         annotations:
           summary: "Helmsman durable trigger WAL is falling behind"
-          description: "The oldest {{ $labels.lane }} trigger on {{ $labels.node_id }} has awaited a positive Foghorn acknowledgement for {{ $value | humanizeDuration }}; billing and lifecycle facts reach analytics that late."
+          description: "The oldest {{ $labels.lane }} trigger on {{ $labels.node_id }}{{ $labels.frameworks_node }} has awaited a positive Foghorn acknowledgement for {{ $value | humanizeDuration }}; billing and lifecycle facts reach analytics that late."
 
       - alert: HelmsmanCredentialCleanupStuck
         expr: helmsman_credential_cleanup_pending > 0 and helmsman_credential_cleanup_pending_seconds > 300 and helmsman_credential_cleanup_observation_error == 0
@@ -629,7 +629,15 @@ groups:
           severity: warning
         annotations:
           summary: "STREAM_END is being retried"
-          description: "A tenant-unresolved or downstream-failed STREAM_END remains in the Helmsman WAL; inspect WAL depth and Foghorn logs."
+          description: "A tenant-unresolved or downstream-failed STREAM_END remains in the Helmsman WAL on {{ $labels.node_id }}{{ $labels.frameworks_node }}; the Helmsman log names the error, and helmsman_trigger_ack_errors_total counts errors by code."
+
+      - alert: HelmsmanTriggerDatabaseRejected
+        expr: sum by (region, cluster, frameworks_node, node_id, trigger_type) (increase(helmsman_trigger_ack_errors_total{error_code="TRIGGER_ACK_ERROR_DATABASE_REJECTED"}[10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "The database refuses a {{ $labels.trigger_type }} event"
+          description: "Foghorn's database refuses a value in a {{ $labels.trigger_type }} event from {{ $labels.node_id }}{{ $labels.frameworks_node }}. Every retry fails until the schema accepts the value. The event stays in that edge's trigger WAL, so do not clear it. The Helmsman log names the constraint that refused it."
 
       - alert: HelmsmanMistAPIUnreachable
         expr: helmsman_mist_api_reachable == 0

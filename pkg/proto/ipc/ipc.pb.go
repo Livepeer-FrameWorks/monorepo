@@ -341,10 +341,13 @@ const (
 	TriggerAckErrorCode_TRIGGER_ACK_ERROR_NONE                   TriggerAckErrorCode = 0
 	TriggerAckErrorCode_TRIGGER_ACK_ERROR_INTERNAL               TriggerAckErrorCode = 1 // Consult retryable; deterministic internal outcomes are permanent
 	TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE TriggerAckErrorCode = 2 // Retryable
-	TriggerAckErrorCode_TRIGGER_ACK_ERROR_KAFKA_PUBLISH          TriggerAckErrorCode = 3 // Retryable
+	TriggerAckErrorCode_TRIGGER_ACK_ERROR_KAFKA_PUBLISH          TriggerAckErrorCode = 3 // Retryable: the event could not be published to Decklog
 	TriggerAckErrorCode_TRIGGER_ACK_ERROR_PARSE                  TriggerAckErrorCode = 4 // Non-retryable
 	TriggerAckErrorCode_TRIGGER_ACK_ERROR_SCHEMA                 TriggerAckErrorCode = 5 // Non-retryable
 	TriggerAckErrorCode_TRIGGER_ACK_ERROR_TENANT_MISSING         TriggerAckErrorCode = 6 // Non-retryable
+	// Retryable, slowly: the database refused a value the event writes. Every
+	// attempt fails until its schema accepts the value, so the event is kept.
+	TriggerAckErrorCode_TRIGGER_ACK_ERROR_DATABASE_REJECTED TriggerAckErrorCode = 7
 )
 
 // Enum value maps for TriggerAckErrorCode.
@@ -357,6 +360,7 @@ var (
 		4: "TRIGGER_ACK_ERROR_PARSE",
 		5: "TRIGGER_ACK_ERROR_SCHEMA",
 		6: "TRIGGER_ACK_ERROR_TENANT_MISSING",
+		7: "TRIGGER_ACK_ERROR_DATABASE_REJECTED",
 	}
 	TriggerAckErrorCode_value = map[string]int32{
 		"TRIGGER_ACK_ERROR_NONE":                   0,
@@ -366,6 +370,7 @@ var (
 		"TRIGGER_ACK_ERROR_PARSE":                  4,
 		"TRIGGER_ACK_ERROR_SCHEMA":                 5,
 		"TRIGGER_ACK_ERROR_TENANT_MISSING":         6,
+		"TRIGGER_ACK_ERROR_DATABASE_REJECTED":      7,
 	}
 )
 
@@ -27110,7 +27115,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x18MIST_TRIGGER_ACTION_DENY\x10\x02\x12\x1c\n" +
 	"\x18MIST_TRIGGER_ACTION_KEEP\x10\x03\x12\x1f\n" +
 	"\x1bMIST_TRIGGER_ACTION_OFFLINE\x10\x04\x12&\n" +
-	"\"MIST_TRIGGER_ACTION_USE_CONFIGURED\x10\x05*\x85\x02\n" +
+	"\"MIST_TRIGGER_ACTION_USE_CONFIGURED\x10\x05*\xae\x02\n" +
 	"\x13TriggerAckErrorCode\x12\x1a\n" +
 	"\x16TRIGGER_ACK_ERROR_NONE\x10\x00\x12\x1e\n" +
 	"\x1aTRIGGER_ACK_ERROR_INTERNAL\x10\x01\x12,\n" +
@@ -27118,7 +27123,8 @@ const file_ipc_proto_rawDesc = "" +
 	"\x1fTRIGGER_ACK_ERROR_KAFKA_PUBLISH\x10\x03\x12\x1b\n" +
 	"\x17TRIGGER_ACK_ERROR_PARSE\x10\x04\x12\x1c\n" +
 	"\x18TRIGGER_ACK_ERROR_SCHEMA\x10\x05\x12$\n" +
-	" TRIGGER_ACK_ERROR_TENANT_MISSING\x10\x06*\xd9\x02\n" +
+	" TRIGGER_ACK_ERROR_TENANT_MISSING\x10\x06\x12'\n" +
+	"#TRIGGER_ACK_ERROR_DATABASE_REJECTED\x10\a*\xd9\x02\n" +
 	"\x0fIngestErrorCode\x12\x15\n" +
 	"\x11INGEST_ERROR_NONE\x10\x00\x12#\n" +
 	"\x1fINGEST_ERROR_INVALID_STREAM_KEY\x10\x01\x12\"\n" +
