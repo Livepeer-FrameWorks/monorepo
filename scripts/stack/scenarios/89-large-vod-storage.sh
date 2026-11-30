@@ -127,5 +127,14 @@ for base in $FOGHORN_A_URLS $FOGHORN_B_URLS; do
   eventually 240 "the full ${SECONDS_LONG}s plays from storage through $base" full_length "$base" "$VPB" "$SECONDS_LONG"
   eventually 120 "the last segment decodes through $base" last_segment "$base"
 done
-check "playback made no new full local copy" [ -z "$(local_copies)" ]
+# Playback keeps the index and the blocks it read, never the media as a whole.
+no_local_media() {
+  local edge found=''
+  for edge in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
+    found+=$(stack_exec "$edge" find /data/storage/vod -maxdepth 1 -type f -name "$VHASH.*" ! -name '*.dtsh' \
+      ! -name '*.dtsh.tmp' -exec stat -c "$edge %n %s bytes" {} + 2>/dev/null)
+  done
+  [ -z "$found" ] || { echo "    $found"; return 1; }
+}
+check "playback made no new full local copy" no_local_media
 finish
