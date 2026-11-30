@@ -246,126 +246,127 @@ email, and operator settlement.
 
 Actions the agent can perform.
 
-| Tool                                  | Description                                                                         | Requires                                                                              |
-| ------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `get_media_placement_policy`          | Read saved/effective policy and rollout                                             | Auth + placement:read                                                                 |
-| `get_media_placement_options`         | Page through authorized placement selectors                                         | Auth + placement:read                                                                 |
-| `preview_media_placement`             | Preview saved or draft routing; not a reservation                                   | Auth + placement:read                                                                 |
-| `review_media_placement_change`       | Review exact policy updates without applying                                        | Owner/Admin + placement:write                                                         |
-| `apply_media_placement_change`        | Apply a reviewed, idempotent policy change                                          | Owner/Admin + placement:write; API tokens also need mcp:high-risk                     |
-| `get_media_placement_change`          | Recover a change with its original idempotency key                                  | Auth + placement:read                                                                 |
-| `get_cluster_media_consent`           | Read cluster-owner media consent                                                    | Auth + placement:read + cluster ownership                                             |
-| `review_cluster_media_consent_change` | Review owner consent without applying                                               | Owner/Admin + placement:write + cluster ownership                                     |
-| `apply_cluster_media_consent_change`  | Apply reviewed, idempotent owner consent                                            | Owner/Admin + placement:write + cluster ownership; API tokens also need mcp:high-risk |
-| `get_cluster_media_consent_change`    | Recover an owner-consent change                                                     | Auth + placement:read + cluster ownership                                             |
-| `request_wallet_challenge`            | Request a single-use EIP-191 login/link challenge                                   | None                                                                                  |
-| `list_linked_wallets`                 | List wallets linked to the authenticated user                                       | Auth                                                                                  |
-| `link_wallet`                         | Link a wallet using a fresh signed challenge                                        | Auth + security:write; API tokens also need mcp:high-risk                             |
-| `unlink_wallet`                       | Unlink a wallet while retaining a sign-in method                                    | Auth + security:write; API tokens also need mcp:high-risk                             |
-| `link_email`                          | Add email/password and send verification                                            | Auth                                                                                  |
-| `activate_free_tier`                  | Activate Free after email verification                                              | Owner/Admin + billing:write                                                           |
-| `get_tenant_settings`                 | Read tenant identity and routing settings                                           | Auth                                                                                  |
-| `update_tenant_settings`              | Update tenant name, primary cluster, or model                                       | Owner/Admin                                                                           |
-| `update_billing_details`              | Set billing identity (name, email) and address                                      | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
-| `get_payment_options`                 | Get tenant-bound x402 payment options                                               | Auth                                                                                  |
-| `submit_payment`                      | Submit an x402 top-up payment                                                       | Auth + billing:write; API tokens also need mcp:high-risk                              |
-| `topup_balance`                       | Request ETH or USDC deposit address (locked rate)                                   | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
-| `check_topup`                         | Check crypto payment status                                                         | Auth                                                                                  |
-| `pay_invoice`                         | Create or resume an invoice payment                                                 | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
-| `start_postpaid_setup`                | Start Stripe or Mollie hosted postpaid setup                                        | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
-| `complete_mollie_postpaid_setup`      | Verify mandate and activate Mollie postpaid                                         | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
-| `change_billing_tier`                 | Change a postpaid plan or cancel a scheduled downgrade                              | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
-| `create_stream`                       | Create a push or pull stream                                                        | Auth                                                                                  |
-| `update_stream`                       | Update stream settings or pull-source config                                        | Auth                                                                                  |
-| `delete_stream`                       | Delete a stream                                                                     | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `refresh_stream_key`                  | Rotate a push stream's primary key                                                  | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `disconnect_ingest`                   | End the currently claimed push publisher                                            | streams:write + Confirm; API tokens also need mcp:high-risk                           |
-| `list_stream_recordings`              | Cursor-page saved recordings for one stream                                         | streams:read                                                                          |
-| `list_stream_clips`                   | Cursor-page saved clips for one stream                                              | streams:read                                                                          |
-| `get_dvr_recording`                   | Read a saved recording and optionally its chapter page                              | streams:read                                                                          |
-| `validate_stream_key`                 | Validate an ingest key                                                              | Auth                                                                                  |
-| `get_stream_ingest`                   | Read the current ingest session, live state and timestamps                          | `streams:read`                                                                        |
-| `list_push_targets`                   | List masked multistream destinations                                                | Auth                                                                                  |
-| `create_push_target`                  | Add a multistream destination                                                       | Auth                                                                                  |
-| `update_push_target`                  | Update or enable a multistream destination                                          | Auth                                                                                  |
-| `delete_push_target`                  | Delete a multistream destination                                                    | Auth; API tokens also need mcp:high-risk                                              |
-| `create_clip`                         | Create clip from stream                                                             | Auth + Balance                                                                        |
-| `delete_clip`                         | Delete a clip                                                                       | Auth; API tokens also need mcp:high-risk                                              |
-| `start_dvr`                           | Start DVR recording                                                                 | Auth + Balance                                                                        |
-| `stop_dvr`                            | Stop DVR recording                                                                  | Auth                                                                                  |
-| `delete_dvr`                          | Delete a DVR recording and stored media                                             | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `get_retention_policy`                | Read tenant media-retention defaults and bounds                                     | `billing:read`                                                                        |
-| `set_retention_policy`                | Set tenant media-retention defaults                                                 | Owner/Admin + billing:write                                                           |
-| `set_stream_retention_overrides`      | Set DVR/clip retention overrides for a stream                                       | `streams:write`                                                                       |
-| `update_asset_retention`              | Override retention for DVR, clip, or VOD                                            | `streams:write`                                                                       |
-| `reset_asset_retention`               | Reset asset retention to the cascade default                                        | `streams:write` + Confirm; API tokens also need `mcp:high-risk`                       |
-| `get_transcode_ladder_policy`         | List allowed ladders and inherited choice                                           | streams:read                                                                          |
-| `set_transcode_ladder_policy`         | Set the account default ladder                                                      | streams:write                                                                         |
-| `get_vod_original_download`           | Issue a 15-minute original attachment URL; unmetered and rate limited               | streams:read                                                                          |
-| `delete_vod_original`                 | Delete only the original, keeping processed video                                   | streams:write + Confirm; API tokens also need mcp:high-risk                           |
-| `create_vod_upload`                   | Start a VOD upload                                                                  | Auth + Balance                                                                        |
-| `import_vod_asset`                    | Import a video from a URL as a VOD asset                                            | Auth + Balance                                                                        |
-| `get_vod_upload_status`               | Inspect uploaded and missing VOD parts                                              | Auth                                                                                  |
-| `complete_vod_upload`                 | Finalize a VOD upload                                                               | Auth + Balance                                                                        |
-| `abort_vod_upload`                    | Cancel an upload                                                                    | Auth; API tokens also need mcp:high-risk                                              |
-| `delete_vod_asset`                    | Delete a VOD asset                                                                  | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `resolve_playback_endpoint`           | Get viewer playback URLs                                                            | None                                                                                  |
-| `list_signing_keys`                   | List playback signing keys                                                          | Auth                                                                                  |
-| `create_signing_key`                  | Create a one-shot ES256 private key                                                 | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `revoke_signing_key`                  | Revoke a playback signing key                                                       | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `set_playback_policy`                 | Set JWT or webhook playback policy                                                  | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `clear_playback_policy`               | Clear playback policy                                                               | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `test_playback_access`                | Test JWT/webhook playback policy behavior                                           | Auth                                                                                  |
-| `diagnose_rebuffering`                | Analyze rebuffering events                                                          | Auth                                                                                  |
-| `diagnose_buffer_health`              | Analyze buffer health and dry events                                                | Auth                                                                                  |
-| `diagnose_packet_loss`                | Analyze packet loss (protocol-aware)                                                | Auth                                                                                  |
-| `diagnose_routing`                    | Analyze CDN routing decisions                                                       | Auth                                                                                  |
-| `get_stream_health_summary`           | Aggregated stream health metrics                                                    | Auth                                                                                  |
-| `get_anomaly_report`                  | Detect anomalies vs baseline                                                        | Auth                                                                                  |
-| `list_support_conversations`          | List recent support conversations                                                   | Auth                                                                                  |
-| `search_support_history`              | Search support conversations                                                        | Auth                                                                                  |
-| `introspect_schema`                   | Explore the GraphQL schema                                                          | Auth                                                                                  |
-| `generate_query`                      | Generate a GraphQL query from templates                                             | Auth                                                                                  |
-| `execute_query`                       | Execute a GraphQL query                                                             | Auth + Balance; API tokens also need mcp:high-risk                                    |
-| `ask_consultant`                      | Full Skipper pipeline with confidence tagging                                       | Auth + Balance                                                                        |
-| `browse_marketplace`                  | Browse available infrastructure clusters                                            | None                                                                                  |
-| `subscribe_to_cluster`                | Subscribe to a cluster                                                              | Owner/Admin + Infrastructure                                                          |
-| `unsubscribe_from_cluster`            | Remove a cluster subscription                                                       | Owner/Admin + Infrastructure + Confirm; API tokens also need mcp:high-risk            |
-| `create_cluster_invite`               | Invite a tenant to subscribe to an owned cluster                                    | Owner/Admin + Infrastructure                                                          |
-| `revoke_cluster_invite`               | Revoke an outstanding cluster invite                                                | Owner/Admin + Infrastructure; API tokens also need mcp:high-risk                      |
-| `accept_cluster_invite`               | Redeem a cluster invite                                                             | Owner/Admin + Infrastructure                                                          |
-| `request_cluster_subscription`        | Request access to a cluster                                                         | Owner/Admin + Infrastructure                                                          |
-| `approve_subscription_request`        | Approve a pending cluster subscription                                              | Owner/Admin + Infrastructure                                                          |
-| `reject_subscription_request`         | Reject a pending cluster subscription                                               | Owner/Admin + Infrastructure; API tokens also need mcp:high-risk                      |
-| `set_preferred_cluster`               | Set preferred cluster for DNS steering                                              | Owner/Admin + Settings                                                                |
-| `update_cluster_marketplace`          | Update cluster visibility, approval, or pricing                                     | Owner/Admin + Infrastructure + Confirm; API tokens also need mcp:high-risk            |
-| `create_enrollment_token`             | Create an enrollment token for edge bootstrap                                       | Owner/Admin + Infrastructure                                                          |
-| `get_node_info`                       | Fetch node details                                                                  | Owner/Admin + Infrastructure                                                          |
-| `manage_node`                         | Activate/deactivate/drain/restart a node                                            | Owner/Admin + Infrastructure; API tokens also need mcp:high-risk                      |
-| `set_node_capacity`                   | Replace directional node budgets; null restores default 1 Gbit/s; revision required | Owner/Admin + Infrastructure                                                          |
-| `set_node_mode`                       | Set node mode (normal/draining/maintenance)                                         | Owner/Admin + Infrastructure                                                          |
-| `get_node_health`                     | Node health and metrics summary                                                     | Owner/Admin + Infrastructure                                                          |
-| `list_incidents`                      | Incidents on clusters the tenant owns                                               | Owner/Admin + Infrastructure                                                          |
-| `get_incident`                        | One incident with alerts and timeline                                               | Owner/Admin + Infrastructure                                                          |
-| `acknowledge_incident`                | Acknowledge a firing incident                                                       | Owner/Admin + Infrastructure                                                          |
-| `assign_incident`                     | Assign an incident to yourself, or unassign it                                      | Owner/Admin + Infrastructure                                                          |
-| `resolve_incident`                    | Resolve an incident manually                                                        | Owner/Admin + Infrastructure                                                          |
-| `add_incident_note`                   | Add a note to an incident timeline                                                  | Owner/Admin + Infrastructure                                                          |
-| `list_webhook_endpoints`              | Webhook endpoints with status and failure counters                                  | Auth + developer:read                                                                 |
-| `get_webhook_endpoint`                | One webhook endpoint (never its secret)                                             | Auth + developer:read                                                                 |
-| `list_webhook_deliveries`             | Delivery log with endpoint, status, type, and time filters                          | Auth + developer:read                                                                 |
-| `get_webhook_delivery`                | One delivery with every HTTP attempt                                                | Auth + developer:read                                                                 |
-| `list_webhook_event_types`            | Public event types an endpoint can subscribe to                                     | Auth + developer:read                                                                 |
-| `create_webhook_endpoint`             | Create an endpoint; returns the signing secret once                                 | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `update_webhook_endpoint`             | Change an endpoint's URL, description, or types                                     | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `delete_webhook_endpoint`             | Delete an endpoint with its secrets and log                                         | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `enable_webhook_endpoint`             | Enable a disabled endpoint                                                          | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `disable_webhook_endpoint`            | Disable an endpoint and skip its pending deliveries                                 | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `rotate_webhook_secret`               | Replace the signing secret; returns it once                                         | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `test_webhook_endpoint`               | Send a signed webhook.test event                                                    | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `replay_webhook_delivery`             | Send one finished delivery again under its ID                                       | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `replay_webhook_deliveries`           | Replay failed and skipped deliveries in a range                                     | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
-| `create_edge_cluster`                 | Create edge cluster (returns token and Foghorn)                                     | Owner/Admin + Infrastructure                                                          |
+| Tool                                  | Description                                                                                            | Requires                                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `get_media_placement_policy`          | Read saved/effective policy and rollout                                                                | Auth + placement:read                                                                 |
+| `get_media_placement_options`         | Page through authorized placement selectors                                                            | Auth + placement:read                                                                 |
+| `preview_media_placement`             | Preview saved or draft routing; not a reservation                                                      | Auth + placement:read                                                                 |
+| `review_media_placement_change`       | Review exact policy updates without applying                                                           | Owner/Admin + placement:write                                                         |
+| `apply_media_placement_change`        | Apply a reviewed, idempotent policy change                                                             | Owner/Admin + placement:write; API tokens also need mcp:high-risk                     |
+| `get_media_placement_change`          | Recover a change with its original idempotency key                                                     | Auth + placement:read                                                                 |
+| `get_cluster_media_consent`           | Read cluster-owner media consent                                                                       | Auth + placement:read + cluster ownership                                             |
+| `review_cluster_media_consent_change` | Review owner consent without applying                                                                  | Owner/Admin + placement:write + cluster ownership                                     |
+| `apply_cluster_media_consent_change`  | Apply reviewed, idempotent owner consent                                                               | Owner/Admin + placement:write + cluster ownership; API tokens also need mcp:high-risk |
+| `get_cluster_media_consent_change`    | Recover an owner-consent change                                                                        | Auth + placement:read + cluster ownership                                             |
+| `request_wallet_challenge`            | Request a single-use EIP-191 login/link challenge                                                      | None                                                                                  |
+| `list_linked_wallets`                 | List wallets linked to the authenticated user                                                          | Auth                                                                                  |
+| `link_wallet`                         | Link a wallet using a fresh signed challenge                                                           | Auth + security:write; API tokens also need mcp:high-risk                             |
+| `unlink_wallet`                       | Unlink a wallet while retaining a sign-in method                                                       | Auth + security:write; API tokens also need mcp:high-risk                             |
+| `link_email`                          | Add email/password and send verification                                                               | Auth                                                                                  |
+| `activate_free_tier`                  | Activate Free after email verification                                                                 | Owner/Admin + billing:write                                                           |
+| `get_tenant_settings`                 | Read tenant identity and routing settings                                                              | Auth                                                                                  |
+| `update_tenant_settings`              | Update tenant name, primary cluster, or model                                                          | Owner/Admin                                                                           |
+| `update_billing_details`              | Set billing identity (name, email) and address                                                         | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
+| `get_payment_options`                 | Get tenant-bound x402 payment options                                                                  | Auth                                                                                  |
+| `submit_payment`                      | Submit an x402 top-up payment                                                                          | Auth + billing:write; API tokens also need mcp:high-risk                              |
+| `topup_balance`                       | Request ETH or USDC deposit address (locked rate)                                                      | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
+| `check_topup`                         | Check crypto payment status                                                                            | Auth                                                                                  |
+| `pay_invoice`                         | Create or resume an invoice payment                                                                    | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
+| `start_postpaid_setup`                | Start Stripe or Mollie hosted postpaid setup                                                           | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
+| `complete_mollie_postpaid_setup`      | Verify mandate and activate Mollie postpaid                                                            | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
+| `change_billing_tier`                 | Change a postpaid plan or cancel a scheduled downgrade                                                 | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
+| `enable_prepaid_usage`                | Enable balance-funded PAYG, preserving paid monthly plans and explicit Free opt-outs until this action | Owner/Admin + billing:write; API tokens also need mcp:high-risk                       |
+| `create_stream`                       | Create a push or pull stream                                                                           | Auth                                                                                  |
+| `update_stream`                       | Update stream settings or pull-source config                                                           | Auth                                                                                  |
+| `delete_stream`                       | Delete a stream                                                                                        | Auth + Confirm; API tokens also need mcp:high-risk                                    |
+| `refresh_stream_key`                  | Rotate a push stream's primary key                                                                     | Auth + Confirm; API tokens also need mcp:high-risk                                    |
+| `disconnect_ingest`                   | End the currently claimed push publisher                                                               | streams:write + Confirm; API tokens also need mcp:high-risk                           |
+| `list_stream_recordings`              | Cursor-page saved recordings for one stream                                                            | streams:read                                                                          |
+| `list_stream_clips`                   | Cursor-page saved clips for one stream                                                                 | streams:read                                                                          |
+| `get_dvr_recording`                   | Read a saved recording and optionally its chapter page                                                 | streams:read                                                                          |
+| `validate_stream_key`                 | Validate an ingest key                                                                                 | Auth                                                                                  |
+| `get_stream_ingest`                   | Read the current ingest session, live state and timestamps                                             | `streams:read`                                                                        |
+| `list_push_targets`                   | List masked multistream destinations                                                                   | Auth                                                                                  |
+| `create_push_target`                  | Add a multistream destination                                                                          | Auth                                                                                  |
+| `update_push_target`                  | Update or enable a multistream destination                                                             | Auth                                                                                  |
+| `delete_push_target`                  | Delete a multistream destination                                                                       | Auth; API tokens also need mcp:high-risk                                              |
+| `create_clip`                         | Create clip from stream                                                                                | Auth + Balance                                                                        |
+| `delete_clip`                         | Delete a clip                                                                                          | Auth; API tokens also need mcp:high-risk                                              |
+| `start_dvr`                           | Start DVR recording                                                                                    | Auth + Balance                                                                        |
+| `stop_dvr`                            | Stop DVR recording                                                                                     | Auth                                                                                  |
+| `delete_dvr`                          | Delete a DVR recording and stored media                                                                | Auth + Confirm; API tokens also need mcp:high-risk                                    |
+| `get_retention_policy`                | Read tenant media-retention defaults and bounds                                                        | `billing:read`                                                                        |
+| `set_retention_policy`                | Set tenant media-retention defaults                                                                    | Owner/Admin + billing:write                                                           |
+| `set_stream_retention_overrides`      | Set DVR/clip retention overrides for a stream                                                          | `streams:write`                                                                       |
+| `update_asset_retention`              | Override retention for DVR, clip, or VOD                                                               | `streams:write`                                                                       |
+| `reset_asset_retention`               | Reset asset retention to the cascade default                                                           | `streams:write` + Confirm; API tokens also need `mcp:high-risk`                       |
+| `get_transcode_ladder_policy`         | List allowed ladders and inherited choice                                                              | streams:read                                                                          |
+| `set_transcode_ladder_policy`         | Set the account default ladder                                                                         | streams:write                                                                         |
+| `get_vod_original_download`           | Issue a 15-minute original attachment URL; unmetered and rate limited                                  | streams:read                                                                          |
+| `delete_vod_original`                 | Delete only the original, keeping processed video                                                      | streams:write + Confirm; API tokens also need mcp:high-risk                           |
+| `create_vod_upload`                   | Start a VOD upload                                                                                     | Auth + Balance                                                                        |
+| `import_vod_asset`                    | Import a video from a URL as a VOD asset                                                               | Auth + Balance                                                                        |
+| `get_vod_upload_status`               | Inspect uploaded and missing VOD parts                                                                 | Auth                                                                                  |
+| `complete_vod_upload`                 | Finalize a VOD upload                                                                                  | Auth + Balance                                                                        |
+| `abort_vod_upload`                    | Cancel an upload                                                                                       | Auth; API tokens also need mcp:high-risk                                              |
+| `delete_vod_asset`                    | Delete a VOD asset                                                                                     | Auth + Confirm; API tokens also need mcp:high-risk                                    |
+| `resolve_playback_endpoint`           | Get viewer playback URLs                                                                               | None                                                                                  |
+| `list_signing_keys`                   | List playback signing keys                                                                             | Auth                                                                                  |
+| `create_signing_key`                  | Create a one-shot ES256 private key                                                                    | Auth + Confirm; API tokens also need mcp:high-risk                                    |
+| `revoke_signing_key`                  | Revoke a playback signing key                                                                          | Auth + Confirm; API tokens also need mcp:high-risk                                    |
+| `set_playback_policy`                 | Set JWT or webhook playback policy                                                                     | Auth + Confirm; API tokens also need mcp:high-risk                                    |
+| `clear_playback_policy`               | Clear playback policy                                                                                  | Auth + Confirm; API tokens also need mcp:high-risk                                    |
+| `test_playback_access`                | Test JWT/webhook playback policy behavior                                                              | Auth                                                                                  |
+| `diagnose_rebuffering`                | Analyze rebuffering events                                                                             | Auth                                                                                  |
+| `diagnose_buffer_health`              | Analyze buffer health and dry events                                                                   | Auth                                                                                  |
+| `diagnose_packet_loss`                | Analyze packet loss (protocol-aware)                                                                   | Auth                                                                                  |
+| `diagnose_routing`                    | Analyze CDN routing decisions                                                                          | Auth                                                                                  |
+| `get_stream_health_summary`           | Aggregated stream health metrics                                                                       | Auth                                                                                  |
+| `get_anomaly_report`                  | Detect anomalies vs baseline                                                                           | Auth                                                                                  |
+| `list_support_conversations`          | List recent support conversations                                                                      | Auth                                                                                  |
+| `search_support_history`              | Search support conversations                                                                           | Auth                                                                                  |
+| `introspect_schema`                   | Explore the GraphQL schema                                                                             | Auth                                                                                  |
+| `generate_query`                      | Generate a GraphQL query from templates                                                                | Auth                                                                                  |
+| `execute_query`                       | Execute a GraphQL query                                                                                | Auth + Balance; API tokens also need mcp:high-risk                                    |
+| `ask_consultant`                      | Full Skipper pipeline with confidence tagging                                                          | Auth + Balance                                                                        |
+| `browse_marketplace`                  | Browse available infrastructure clusters                                                               | None                                                                                  |
+| `subscribe_to_cluster`                | Subscribe to a cluster                                                                                 | Owner/Admin + Infrastructure                                                          |
+| `unsubscribe_from_cluster`            | Remove a cluster subscription                                                                          | Owner/Admin + Infrastructure + Confirm; API tokens also need mcp:high-risk            |
+| `create_cluster_invite`               | Invite a tenant to subscribe to an owned cluster                                                       | Owner/Admin + Infrastructure                                                          |
+| `revoke_cluster_invite`               | Revoke an outstanding cluster invite                                                                   | Owner/Admin + Infrastructure; API tokens also need mcp:high-risk                      |
+| `accept_cluster_invite`               | Redeem a cluster invite                                                                                | Owner/Admin + Infrastructure                                                          |
+| `request_cluster_subscription`        | Request access to a cluster                                                                            | Owner/Admin + Infrastructure                                                          |
+| `approve_subscription_request`        | Approve a pending cluster subscription                                                                 | Owner/Admin + Infrastructure                                                          |
+| `reject_subscription_request`         | Reject a pending cluster subscription                                                                  | Owner/Admin + Infrastructure; API tokens also need mcp:high-risk                      |
+| `set_preferred_cluster`               | Set preferred cluster for DNS steering                                                                 | Owner/Admin + Settings                                                                |
+| `update_cluster_marketplace`          | Update cluster visibility, approval, or pricing                                                        | Owner/Admin + Infrastructure + Confirm; API tokens also need mcp:high-risk            |
+| `create_enrollment_token`             | Create an enrollment token for edge bootstrap                                                          | Owner/Admin + Infrastructure                                                          |
+| `get_node_info`                       | Fetch node details                                                                                     | Owner/Admin + Infrastructure                                                          |
+| `manage_node`                         | Activate/deactivate/drain/restart a node                                                               | Owner/Admin + Infrastructure; API tokens also need mcp:high-risk                      |
+| `set_node_capacity`                   | Replace directional node budgets; null restores default 1 Gbit/s; revision required                    | Owner/Admin + Infrastructure                                                          |
+| `set_node_mode`                       | Set node mode (normal/draining/maintenance)                                                            | Owner/Admin + Infrastructure                                                          |
+| `get_node_health`                     | Node health and metrics summary                                                                        | Owner/Admin + Infrastructure                                                          |
+| `list_incidents`                      | Incidents on clusters the tenant owns                                                                  | Owner/Admin + Infrastructure                                                          |
+| `get_incident`                        | One incident with alerts and timeline                                                                  | Owner/Admin + Infrastructure                                                          |
+| `acknowledge_incident`                | Acknowledge a firing incident                                                                          | Owner/Admin + Infrastructure                                                          |
+| `assign_incident`                     | Assign an incident to yourself, or unassign it                                                         | Owner/Admin + Infrastructure                                                          |
+| `resolve_incident`                    | Resolve an incident manually                                                                           | Owner/Admin + Infrastructure                                                          |
+| `add_incident_note`                   | Add a note to an incident timeline                                                                     | Owner/Admin + Infrastructure                                                          |
+| `list_webhook_endpoints`              | Webhook endpoints with status and failure counters                                                     | Auth + developer:read                                                                 |
+| `get_webhook_endpoint`                | One webhook endpoint (never its secret)                                                                | Auth + developer:read                                                                 |
+| `list_webhook_deliveries`             | Delivery log with endpoint, status, type, and time filters                                             | Auth + developer:read                                                                 |
+| `get_webhook_delivery`                | One delivery with every HTTP attempt                                                                   | Auth + developer:read                                                                 |
+| `list_webhook_event_types`            | Public event types an endpoint can subscribe to                                                        | Auth + developer:read                                                                 |
+| `create_webhook_endpoint`             | Create an endpoint; returns the signing secret once                                                    | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `update_webhook_endpoint`             | Change an endpoint's URL, description, or types                                                        | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `delete_webhook_endpoint`             | Delete an endpoint with its secrets and log                                                            | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `enable_webhook_endpoint`             | Enable a disabled endpoint                                                                             | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `disable_webhook_endpoint`            | Disable an endpoint and skip its pending deliveries                                                    | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `rotate_webhook_secret`               | Replace the signing secret; returns it once                                                            | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `test_webhook_endpoint`               | Send a signed webhook.test event                                                                       | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `replay_webhook_delivery`             | Send one finished delivery again under its ID                                                          | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `replay_webhook_deliveries`           | Replay failed and skipped deliveries in a range                                                        | Owner/Admin + developer:write + Confirm; API tokens also need mcp:high-risk           |
+| `create_edge_cluster`                 | Create edge cluster (returns token and Foghorn)                                                        | Owner/Admin + Infrastructure                                                          |
 
 <Aside type="tip" title="CLI Alternative">
   For operators who prefer the CLI over MCP, `frameworks edge deploy` combines `create_edge_cluster`
@@ -412,8 +413,16 @@ never a login credential.
 
 - `link_email` takes `email` and `password`, then sends the normal verification message.
 - Follow that message once; verification is required before activation.
-- `activate_free_tier` takes no fields and selects the active canonical Free tier.
+- `activate_free_tier` takes no fields and selects the active canonical Free tier. It also records a choice to retain Free limits and wallet credit when the account is already Free.
 - Free produces an itemized monthly EUR 0 usage statement and needs neither a billing profile nor Stripe/Mollie.
+
+**enable_prepaid_usage**
+
+Takes no fields. Enables balance-funded PAYG for your own Free account, including after explicitly
+choosing Free. Positive settled credit activates PAYG prices and access; without credit, the choice
+is saved for the next settled top-up. It does not replace a paid monthly plan or operator arrangement.
+Free allowances do not carry into PAYG, and exhausting PAYG funds does not silently restore Free.
+The response reports `activated`, `awaiting_funds`, `tier_name`, and `billing_model`.
 
 **topup_balance**
 
@@ -441,8 +450,10 @@ plus `tx_hash`, `confirmations`, the same `conversion`, and on completion
 
 The tool charges only the invoice's current outstanding balance. Repeating the
 same call resumes its pending checkout or crypto quote. A different method is
-rejected until the pending payment expires or fails. Read `billing://payments`
-to inspect recent attempts and confirmation state. Invoice amounts are EUR; a
+rejected while that payment is pending. Read `billing://payments` to inspect
+recent attempts and confirmation state. If the tool can't confirm a payment, don't
+pay or call it again until the payment has been checked with the payment provider
+or support: one shown as failed may still have gone through. Invoice amounts are EUR; a
 finalized invoice adds `presentment_amount_cents`, `presentment_currency`,
 `presentment_units_per_eur`, and `presentment_reference_date`, the total charged
 at the ECB rate of its finalization date. Payments and the `pay_invoice` result
@@ -933,9 +944,10 @@ cannot choose an arbitrary charge amount. Repeating the same request resumes a
 still-active hosted session or quote, and a fully paid invoice is rejected.
 
 Use `billing://payments` for paginated history and
-`billing://payments/{payment_id}` for one tenant-owned payment. A failed payment
-can be retried by calling `pay_invoice` again after its reservation is terminal;
-processing and confirmed payments are never blindly retried.
+`billing://payments/{payment_id}` for one tenant-owned payment. A payment that is
+shown as failed, or that `pay_invoice` couldn't confirm, may still have gone
+through. Don't call `pay_invoice` again for that invoice until the payment has
+been checked with the payment provider or support.
 
 Use `billing://documents` to list retained monthly statements, full crypto invoices, simplified invoices,
 confirmed-payment receipts, and credit notes. Read the returned
@@ -3173,6 +3185,18 @@ Some errors carry a more specific code, for example `BILLING_PROFILE_REQUIRED` w
 fields in `extensions.required_fields`. Errors without a code are resolver messages, such as a
 missing required input.
 
+`createPayment` refuses with these codes when the invoice's current payment has no checkout to
+return. Do not retry them automatically:
+
+| `extensions.code`    | Meaning                                                                 |
+| -------------------- | ----------------------------------------------------------------------- |
+| `PAYMENT_PROCESSING` | A payment is already being processed. Paying again could charge twice.  |
+| `PAYMENT_RECEIVED`   | The payment has already been received.                                  |
+| `PAYMENT_ENDED`      | The payment can't continue. This doesn't prove that no money was taken. |
+
+After `PAYMENT_ENDED`, check any possible earlier payment with the payment provider or support before
+paying again. The invoice can still look unpaid after a payment.
+
 `resolveViewerEndpoint` reports the state of a live stream that cannot be played yet:
 
 | `extensions.code` | Meaning                                                                                                                                                           |
@@ -4742,6 +4766,11 @@ Infrastructure analytics. `streamId` arguments accept Stream.id (Relay global ID
 
 Lifecycle analytics for streams and artifacts. `streamId` arguments accept Stream.id (Relay global ID).
 
+- **recordingEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection)) — Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `streamId`: `ID!`
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `noCache`: `Boolean` (default `false`)
 - **streamEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection))
   - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
   - `streamId`: `ID!`
@@ -6216,6 +6245,7 @@ analytics: Analytics!
 | GetProcessingUsageConnection | `analytics.usage.processing.processingUsageConnection` | `GetProcessingUsageConnectionDocument` | `GetProcessingUsageConnection` | `get_processing_usage_connection` |
 | GetQualityTierDailyConnection | `analytics.usage.streaming.qualityTierDailyConnection` | `GetQualityTierDailyConnectionDocument` | `GetQualityTierDailyConnection` | `get_quality_tier_daily_connection` |
 | GetRebufferingEventsConnection | `analytics.health.rebufferingEventsConnection` | `GetRebufferingEventsConnectionDocument` | `GetRebufferingEventsConnection` | `get_rebuffering_events_connection` |
+| GetRecordingEventsConnection | `analytics.lifecycle.recordingEventsConnection` | `GetRecordingEventsConnectionDocument` | `GetRecordingEventsConnection` | `get_recording_events_connection` |
 | GetRoutingEfficiency | `analytics.infra.routingEfficiency` | `GetRoutingEfficiencyDocument` | `GetRoutingEfficiency` | `get_routing_efficiency` |
 | GetRoutingEventsConnection | `analytics.infra.routingEventsConnection` | `GetRoutingEventsConnectionDocument` | `GetRoutingEventsConnection` | `get_routing_events_connection` |
 | GetServiceInstancesConnection | `analytics.infra.serviceInstancesConnection` | `GetServiceInstancesConnectionDocument` | `GetServiceInstancesConnection` | `get_service_instances_connection` |
@@ -6253,6 +6283,21 @@ analytics: Analytics!
 https://logbook.frameworks.network/builders/api-schema/billing-types
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Billing and usage](/builders/api-schema/billing/)
+
+## AutomaticTopupSettings
+
+**object**
+
+- **enabled**: `Boolean!`
+- **thresholdEurCents**: `Int!`
+- **netAmountMinor**: `Int!`
+- **monthlyGrossLimitMinor**: `Int!`
+- **currency**: `String!`
+- **pausedReason**: `String!`
+- **monthlyReservedOrSpentMinor**: `Int!`
+- **available**: `Boolean!`
+- **unavailableReason**: `String!`
+- **consentVersion**: `String!`
 
 ## BalanceTransaction
 
@@ -6580,6 +6625,17 @@ Conversion of a payment into the EUR prepaid ledger and invoice currency. EUR am
 - **source**: `String!` — Rate source: identity (EUR), ecb (ECB reference rate), or legacy_quote (USD rate quoted before ECB rates were stored).
 - **referenceDate**: `String!` — ECB reference date of the rate (YYYY-MM-DD).
 
+## EnablePrepaidUsagePayload
+
+**object**
+
+The funded-usage arrangement after opting into PAYG.
+
+- **activated**: `Boolean!`
+- **awaitingFunds**: `Boolean!`
+- **tierName**: `String!`
+- **billingModel**: `String!`
+
 ## EntitlementEntry
 
 **object**
@@ -6588,6 +6644,22 @@ A key-value entitlement entry. Values are JSON-encoded for type flexibility.
 
 - **key**: `String!`
 - **value**: `String!`
+
+## FreeCancellationReview
+
+**object**
+
+Version-bound review of a scheduled move to Free. Future usage remains payable and is not estimated as zero.
+
+- **quotedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **effectiveAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **fingerprint**: `String!`
+- **dueNowMinor**: `Int!`
+- **refundNowMinor**: `Int!`
+- **walletCreditNowMinor**: `Int!`
+- **currency**: `String!`
+- **futureUsageMessage**: `String!`
 
 ## FreeFallback
 
@@ -6699,6 +6771,7 @@ Invoice lifecycle status.
 - `OVERDUE` — Payment past due date.
 - `FAILED` — Payment processing failed.
 - `MANUAL_REVIEW` — Invoice requires operator review and cannot be paid.
+- `REFUNDED` — The original payment was returned with an original-tax credit note.
 - `CANCELLED` — Invoice cancelled.
 
 ## InvoicesConnection
@@ -6859,6 +6932,17 @@ Mollie Subscription - recurring subscription created after mandate is valid.
 - **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
 - **conversion**: `CurrencyConversion` ([CurrencyConversion](/builders/api-schema/billing-types/#currencyconversion)) — Amount charged and the EUR amount applied to the invoice, at the ECB rate of payment creation.
 
+## PaymentGrace
+
+**object**
+
+Prepaid balance for wallet-based accounts. Wallet-only accounts MUST use prepaid billing (balance-based, pay first).
+
+- **active**: `Boolean!`
+- **endsAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **remainingCreditCents**: `Int!`
+- **mediaRecoveryUntil**: `Time` ([Time](/builders/api-schema/shared/#time))
+
 ## PaymentMethod
 
 **enum**
@@ -6903,8 +6987,7 @@ Progress of a scheduled downgrade.
 
 **object**
 
-Prepaid balance for wallet-based accounts. Wallet-only accounts MUST use prepaid billing (balance-based, pay first).
-
+- **paymentGrace**: `PaymentGrace` ([PaymentGrace](/builders/api-schema/billing-types/#paymentgrace)) — Temporary paid continuity and any media recovery deadline.
 - **id**: `ID!` — Unique balance record identifier.
 - **tenantId**: `String!` — Owning tenant identifier.
 - **balanceCents**: `Int!` — Settled ledger balance in cents before active usage reservations.
@@ -6949,6 +7032,19 @@ Successful promotion to postpaid billing.
 - Member: [PromoteToPaidPayload](/builders/api-schema/billing-types/#promotetopaidpayload)
 - Member: [ValidationError](/builders/api-schema/shared/#validationerror)
 - Member: [AuthError](/builders/api-schema/shared/#autherror)
+
+## SetAutomaticTopupInput
+
+**input_object**
+
+Explicit automatic top-up consent. Monthly cash limits include tax and pending charges, using UTC calendar months.
+
+- **enabled**: `Boolean!`
+- **thresholdEurCents**: `Int!`
+- **netAmountMinor**: `Int!`
+- **monthlyGrossLimitMinor**: `Int!`
+- **currency**: `String!`
+- **consentVersion**: `String!`
 
 ## StripeBillingPortalResult
 
@@ -6998,6 +7094,7 @@ Stripe Checkout Session - redirect URL for hosted checkout.
 
 **object**
 
+- **automaticPrepaidUsage**: `Boolean!` — Whether a settled balance can automatically activate PAYG while this account is on Free. An explicit Free choice disables it.
 - **id**: `ID!`
 - **tenantId**: `ID!`
 - **tierId**: `String!`
@@ -7121,6 +7218,20 @@ Billing tiers, invoices, payments, top-ups, prepaid balance, and usage records.
 Types used by more than one domain are on [Shared types](/builders/api-schema/shared/).
 
 ## Queries
+
+### Query.automaticTopup
+
+```graphql
+automaticTopup: AutomaticTopupSettings!
+```
+
+**Returns:** `AutomaticTopupSettings!` ([AutomaticTopupSettings](/builders/api-schema/billing-types/#automatictopupsettings))
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| GetAutomaticTopup | `GetAutomaticTopupDocument` | `GetAutomaticTopup` | `get_automatic_topup` |
 
 ### Query.balanceTransactionsConnection
 
@@ -7434,6 +7545,30 @@ changeBillingTier(
 | --- | --- | --- | --- |
 | ChangeBillingTier | `ChangeBillingTierDocument` | `ChangeBillingTier` | `change_billing_tier` |
 
+### Mutation.confirmFreeCancellation
+
+```graphql
+confirmFreeCancellation(
+  tierId: ID!
+  quotedAt: Time!
+  fingerprint: String!
+): ChangeBillingTierResult!
+```
+
+**Returns:** `ChangeBillingTierResult!` ([ChangeBillingTierResult](/builders/api-schema/billing-types/#changebillingtierresult))
+
+**Arguments**
+
+- `tierId`: `ID!`
+- `quotedAt`: `Time!` ([Time](/builders/api-schema/shared/#time))
+- `fingerprint`: `String!`
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| ConfirmFreeCancellation | `ConfirmFreeCancellationDocument` | `ConfirmFreeCancellation` | `confirm_free_cancellation` |
+
 ### Mutation.createCardTopup
 
 Create a card checkout session for prepaid balance top-up. Returns a URL to redirect the user to Stripe/Mollie checkout. After successful payment, balance is credited automatically via webhook.
@@ -7624,6 +7759,42 @@ cryptoTopupStatus(
 | --- | --- | --- | --- |
 | CryptoTopupStatusMutation | `CryptoTopupStatusMutationDocument` | `CryptoTopupStatusMutation` | `crypto_topup_status_mutation` |
 
+### Mutation.enablePrepaidUsage
+
+Enable PAYG pricing from the prepaid balance, including after an explicit choice of Free. Existing paid monthly subscriptions are preserved.
+
+```graphql
+enablePrepaidUsage: EnablePrepaidUsagePayload!
+```
+
+**Returns:** `EnablePrepaidUsagePayload!` ([EnablePrepaidUsagePayload](/builders/api-schema/billing-types/#enableprepaidusagepayload))
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| EnablePrepaidUsage | `EnablePrepaidUsageDocument` | `EnablePrepaidUsage` | `enable_prepaid_usage` |
+
+### Mutation.previewFreeCancellation
+
+```graphql
+previewFreeCancellation(
+  tierId: ID!
+): FreeCancellationReview!
+```
+
+**Returns:** `FreeCancellationReview!` ([FreeCancellationReview](/builders/api-schema/billing-types/#freecancellationreview))
+
+**Arguments**
+
+- `tierId`: `ID!`
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| PreviewFreeCancellation | `PreviewFreeCancellationDocument` | `PreviewFreeCancellation` | `preview_free_cancellation` |
+
 ### Mutation.promoteToPaid
 
 Switch from prepaid to a selected postpaid tier. A verified email is always required. Free needs no billing profile or payment provider; paid tiers require confirmed provider collection. Existing prepaid balance is carried forward as account credit.
@@ -7645,6 +7816,26 @@ promoteToPaid(
 | Operation | TypeScript | Go | Python |
 | --- | --- | --- | --- |
 | PromoteToPaid | `PromoteToPaidDocument` | `PromoteToPaid` | `promote_to_paid` |
+
+### Mutation.setAutomaticTopup
+
+```graphql
+setAutomaticTopup(
+  input: SetAutomaticTopupInput!
+): AutomaticTopupSettings!
+```
+
+**Returns:** `AutomaticTopupSettings!` ([AutomaticTopupSettings](/builders/api-schema/billing-types/#automatictopupsettings))
+
+**Arguments**
+
+- `input`: `SetAutomaticTopupInput!` ([SetAutomaticTopupInput](/builders/api-schema/billing-types/#setautomatictopupinput))
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| SetAutomaticTopup | `SetAutomaticTopupDocument` | `SetAutomaticTopup` | `set_automatic_topup` |
 
 ### Mutation.submitX402Payment
 
@@ -7694,7 +7885,7 @@ updateBillingDetails(
 
 ## Types
 
-- [Billing and usage types](/builders/api-schema/billing-types/): [BalanceTransaction](/builders/api-schema/billing-types/#balancetransaction), [BalanceTransactionEdge](/builders/api-schema/billing-types/#balancetransactionedge), [BalanceTransactionsConnection](/builders/api-schema/billing-types/#balancetransactionsconnection), [BillingAddress](/builders/api-schema/billing-types/#billingaddress), [BillingAddressInput](/builders/api-schema/billing-types/#billingaddressinput), [BillingArrangement](/builders/api-schema/billing-types/#billingarrangement), [BillingDetails](/builders/api-schema/billing-types/#billingdetails), [BillingFeatures](/builders/api-schema/billing-types/#billingfeatures), [BillingLifecycle](/builders/api-schema/billing-types/#billinglifecycle), [BillingStatus](/builders/api-schema/billing-types/#billingstatus), [BillingTier](/builders/api-schema/billing-types/#billingtier), [CardPaymentProvider](/builders/api-schema/billing-types/#cardpaymentprovider), [CardTopupResult](/builders/api-schema/billing-types/#cardtopupresult), [ChangeBillingTierPayload](/builders/api-schema/billing-types/#changebillingtierpayload), [ChangeBillingTierResult](/builders/api-schema/billing-types/#changebillingtierresult), [CostEntry](/builders/api-schema/billing-types/#costentry), [CountryMetrics](/builders/api-schema/billing-types/#countrymetrics), [CreateCardTopupInput](/builders/api-schema/billing-types/#createcardtopupinput), [CreateCryptoTopupInput](/builders/api-schema/billing-types/#createcryptotopupinput), [CreatePaymentInput](/builders/api-schema/billing-types/#createpaymentinput), [CreatePaymentResult](/builders/api-schema/billing-types/#createpaymentresult), [CryptoAsset](/builders/api-schema/billing-types/#cryptoasset), [CryptoTopupResult](/builders/api-schema/billing-types/#cryptotopupresult), [CryptoTopupStatus](/builders/api-schema/billing-types/#cryptotopupstatus), [Currency](/builders/api-schema/billing-types/#currency), [CurrencyConversion](/builders/api-schema/billing-types/#currencyconversion), [EntitlementEntry](/builders/api-schema/billing-types/#entitlemententry), [FreeFallback](/builders/api-schema/billing-types/#freefallback), [FreeFallbackReason](/builders/api-schema/billing-types/#freefallbackreason), [FreeFallbackStage](/builders/api-schema/billing-types/#freefallbackstage), [Invoice](/builders/api-schema/billing-types/#invoice), [InvoiceEdge](/builders/api-schema/billing-types/#invoiceedge), [InvoicePayment](/builders/api-schema/billing-types/#invoicepayment), [InvoicePaymentEdge](/builders/api-schema/billing-types/#invoicepaymentedge), [InvoicePaymentsConnection](/builders/api-schema/billing-types/#invoicepaymentsconnection), [InvoiceStatus](/builders/api-schema/billing-types/#invoicestatus), [InvoicesConnection](/builders/api-schema/billing-types/#invoicesconnection), [LineItem](/builders/api-schema/billing-types/#lineitem), [LiveUsageSummary](/builders/api-schema/billing-types/#liveusagesummary), [MollieFirstPayment](/builders/api-schema/billing-types/#molliefirstpayment), [MollieFirstPaymentResult](/builders/api-schema/billing-types/#molliefirstpaymentresult), [MollieMandate](/builders/api-schema/billing-types/#molliemandate), [MollieSubscription](/builders/api-schema/billing-types/#molliesubscription), [MollieSubscriptionResult](/builders/api-schema/billing-types/#molliesubscriptionresult), [Money](/builders/api-schema/billing-types/#money), [Payment](/builders/api-schema/billing-types/#payment), [PaymentMethod](/builders/api-schema/billing-types/#paymentmethod), [PaymentStatus](/builders/api-schema/billing-types/#paymentstatus), [PendingTierReason](/builders/api-schema/billing-types/#pendingtierreason), [PendingTierState](/builders/api-schema/billing-types/#pendingtierstate), [PrepaidBalance](/builders/api-schema/billing-types/#prepaidbalance), [PricingRule](/builders/api-schema/billing-types/#pricingrule), [PromoteToPaidPayload](/builders/api-schema/billing-types/#promotetopaidpayload), [PromoteToPaidResult](/builders/api-schema/billing-types/#promotetopaidresult), [StripeBillingPortalResult](/builders/api-schema/billing-types/#stripebillingportalresult), [StripeBillingPortalSession](/builders/api-schema/billing-types/#stripebillingportalsession), [StripeCheckoutResult](/builders/api-schema/billing-types/#stripecheckoutresult), [StripeCheckoutSession](/builders/api-schema/billing-types/#stripecheckoutsession), [SubmitX402PaymentResult](/builders/api-schema/billing-types/#submitx402paymentresult), [TenantSubscription](/builders/api-schema/billing-types/#tenantsubscription), [TenantUsage](/builders/api-schema/billing-types/#tenantusage), [UpdateBillingDetailsInput](/builders/api-schema/billing-types/#updatebillingdetailsinput), [UsageAggregate](/builders/api-schema/billing-types/#usageaggregate), [UsageEntry](/builders/api-schema/billing-types/#usageentry), [UsageRecord](/builders/api-schema/billing-types/#usagerecord), [UsageRecordEdge](/builders/api-schema/billing-types/#usagerecordedge), [UsageRecordsConnection](/builders/api-schema/billing-types/#usagerecordsconnection), [X402PaymentResult](/builders/api-schema/billing-types/#x402paymentresult)
+- [Billing and usage types](/builders/api-schema/billing-types/): [AutomaticTopupSettings](/builders/api-schema/billing-types/#automatictopupsettings), [BalanceTransaction](/builders/api-schema/billing-types/#balancetransaction), [BalanceTransactionEdge](/builders/api-schema/billing-types/#balancetransactionedge), [BalanceTransactionsConnection](/builders/api-schema/billing-types/#balancetransactionsconnection), [BillingAddress](/builders/api-schema/billing-types/#billingaddress), [BillingAddressInput](/builders/api-schema/billing-types/#billingaddressinput), [BillingArrangement](/builders/api-schema/billing-types/#billingarrangement), [BillingDetails](/builders/api-schema/billing-types/#billingdetails), [BillingFeatures](/builders/api-schema/billing-types/#billingfeatures), [BillingLifecycle](/builders/api-schema/billing-types/#billinglifecycle), [BillingStatus](/builders/api-schema/billing-types/#billingstatus), [BillingTier](/builders/api-schema/billing-types/#billingtier), [CardPaymentProvider](/builders/api-schema/billing-types/#cardpaymentprovider), [CardTopupResult](/builders/api-schema/billing-types/#cardtopupresult), [ChangeBillingTierPayload](/builders/api-schema/billing-types/#changebillingtierpayload), [ChangeBillingTierResult](/builders/api-schema/billing-types/#changebillingtierresult), [CostEntry](/builders/api-schema/billing-types/#costentry), [CountryMetrics](/builders/api-schema/billing-types/#countrymetrics), [CreateCardTopupInput](/builders/api-schema/billing-types/#createcardtopupinput), [CreateCryptoTopupInput](/builders/api-schema/billing-types/#createcryptotopupinput), [CreatePaymentInput](/builders/api-schema/billing-types/#createpaymentinput), [CreatePaymentResult](/builders/api-schema/billing-types/#createpaymentresult), [CryptoAsset](/builders/api-schema/billing-types/#cryptoasset), [CryptoTopupResult](/builders/api-schema/billing-types/#cryptotopupresult), [CryptoTopupStatus](/builders/api-schema/billing-types/#cryptotopupstatus), [Currency](/builders/api-schema/billing-types/#currency), [CurrencyConversion](/builders/api-schema/billing-types/#currencyconversion), [EnablePrepaidUsagePayload](/builders/api-schema/billing-types/#enableprepaidusagepayload), [EntitlementEntry](/builders/api-schema/billing-types/#entitlemententry), [FreeCancellationReview](/builders/api-schema/billing-types/#freecancellationreview), [FreeFallback](/builders/api-schema/billing-types/#freefallback), [FreeFallbackReason](/builders/api-schema/billing-types/#freefallbackreason), [FreeFallbackStage](/builders/api-schema/billing-types/#freefallbackstage), [Invoice](/builders/api-schema/billing-types/#invoice), [InvoiceEdge](/builders/api-schema/billing-types/#invoiceedge), [InvoicePayment](/builders/api-schema/billing-types/#invoicepayment), [InvoicePaymentEdge](/builders/api-schema/billing-types/#invoicepaymentedge), [InvoicePaymentsConnection](/builders/api-schema/billing-types/#invoicepaymentsconnection), [InvoiceStatus](/builders/api-schema/billing-types/#invoicestatus), [InvoicesConnection](/builders/api-schema/billing-types/#invoicesconnection), [LineItem](/builders/api-schema/billing-types/#lineitem), [LiveUsageSummary](/builders/api-schema/billing-types/#liveusagesummary), [MollieFirstPayment](/builders/api-schema/billing-types/#molliefirstpayment), [MollieFirstPaymentResult](/builders/api-schema/billing-types/#molliefirstpaymentresult), [MollieMandate](/builders/api-schema/billing-types/#molliemandate), [MollieSubscription](/builders/api-schema/billing-types/#molliesubscription), [MollieSubscriptionResult](/builders/api-schema/billing-types/#molliesubscriptionresult), [Money](/builders/api-schema/billing-types/#money), [Payment](/builders/api-schema/billing-types/#payment), [PaymentGrace](/builders/api-schema/billing-types/#paymentgrace), [PaymentMethod](/builders/api-schema/billing-types/#paymentmethod), [PaymentStatus](/builders/api-schema/billing-types/#paymentstatus), [PendingTierReason](/builders/api-schema/billing-types/#pendingtierreason), [PendingTierState](/builders/api-schema/billing-types/#pendingtierstate), [PrepaidBalance](/builders/api-schema/billing-types/#prepaidbalance), [PricingRule](/builders/api-schema/billing-types/#pricingrule), [PromoteToPaidPayload](/builders/api-schema/billing-types/#promotetopaidpayload), [PromoteToPaidResult](/builders/api-schema/billing-types/#promotetopaidresult), [SetAutomaticTopupInput](/builders/api-schema/billing-types/#setautomatictopupinput), [StripeBillingPortalResult](/builders/api-schema/billing-types/#stripebillingportalresult), [StripeBillingPortalSession](/builders/api-schema/billing-types/#stripebillingportalsession), [StripeCheckoutResult](/builders/api-schema/billing-types/#stripecheckoutresult), [StripeCheckoutSession](/builders/api-schema/billing-types/#stripecheckoutsession), [SubmitX402PaymentResult](/builders/api-schema/billing-types/#submitx402paymentresult), [TenantSubscription](/builders/api-schema/billing-types/#tenantsubscription), [TenantUsage](/builders/api-schema/billing-types/#tenantusage), [UpdateBillingDetailsInput](/builders/api-schema/billing-types/#updatebillingdetailsinput), [UsageAggregate](/builders/api-schema/billing-types/#usageaggregate), [UsageEntry](/builders/api-schema/billing-types/#usageentry), [UsageRecord](/builders/api-schema/billing-types/#usagerecord), [UsageRecordEdge](/builders/api-schema/billing-types/#usagerecordedge), [UsageRecordsConnection](/builders/api-schema/billing-types/#usagerecordsconnection), [X402PaymentResult](/builders/api-schema/billing-types/#x402paymentresult)
 
 
 ---
@@ -9481,7 +9672,7 @@ Generated from the public schema [`pkg/graphql/public/schema.public.graphql`](ht
 | [Webhooks](/builders/api-schema/webhooks/) | 5 | 9 | 0 | 24 |
 | [Incidents](/builders/api-schema/incidents/) | 2 | 3 | 0 | 7 |
 | [Account and tenant](/builders/api-schema/account/) | 3 | 9 | 0 | 30 |
-| [Billing and usage](/builders/api-schema/billing/) | 14 | 12 | 0 | 68 |
+| [Billing and usage](/builders/api-schema/billing/) | 15 | 16 | 0 | 73 |
 | [Clusters and infrastructure](/builders/api-schema/clusters/) | 25 | 16 | 0 | 56 |
 | [Platform](/builders/api-schema/platform/) | 4 | 1 | 0 | 13 |
 | [Skipper](/builders/api-schema/skipper/) | 5 | 3 | 0 | 6 |
@@ -13015,7 +13206,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 How source media enters a stream.
 
-- `PUSH` — An encoder pushes RTMP/E-RTMP, SRT, or WHIP into FrameWorks.
+- `PUSH` — An encoder pushes RTMP/E-RTMP, SRT, WHIP, or HTTP MKV into FrameWorks.
 - `PULL` — FrameWorks pulls from a configured upstream URI.
 - `MANAGED` — An operator-managed file, playlist, or process supplies the stream source.
 
@@ -13647,7 +13838,7 @@ Implements [Node](/builders/api-schema/shared/#node).
   - `limit`: `Int` (default `50`)
 - **thumbnailAssets**: `ThumbnailAssets` ([ThumbnailAssets](/builders/api-schema/shared/#thumbnailassets)) — Server-resolved Chandler URLs for the stream&#39;s poster and sprite thumbnails. Derived from active_ingest_cluster_id + stream_id at SELECT time. Null when the stream has never been live; the poster.jpg 404s until Helmsman uploads its first frame, which the player&#39;s fallback chain handles.
 - **retentionOverrides**: `StreamRetentionOverrides` ([StreamRetentionOverrides](/builders/api-schema/shared/#streamretentionoverrides)) — Per-stream retention overrides for DVR and clips. Null when the stream has no overrides set (inherits the tenant default). VOD uploads aren&#39;t stream-bound, so they don&#39;t appear here.
-- **transcodeLadder**: `String!` **Experimental until v0.3.17.** — Saved video ladder name; empty inherits the account, then plan default.
+- **transcodeLadder**: `String!` **Experimental until v0.4.0.** — Saved video ladder name; empty inherits the account, then plan default.
 
 ### StreamArtifactEdge
 
@@ -13723,6 +13914,8 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 **enum**
 
+- `RECORDING_REFUSED`
+- `RECORDING_ACTIVE`
 - `STREAM_LIFECYCLE_UPDATE`
 - `STREAM_START`
 - `STREAM_END`
@@ -15672,6 +15865,16 @@ Access to the shared Free service with the included allowances below. API reques
 - Analytics dashboard
 - API access
 
+A settled top-up automatically enables Pay As You Go with the existing PAYG prices, unless you
+explicitly chose to keep Free. Previously funded Free accounts follow the same rule at rollout.
+Your Free allowance is not carried into PAYG. Adding credit to a monthly plan keeps that plan.
+
+When PAYG credit reaches zero, an eligible account returns to Free and its limits. A verified billing
+owner/admin is required; unsettled paid work, debt or a pending billing arrangement must clear first.
+Wallet-only accounts remain prepaid. The next settled top-up enables PAYG again, unless you chose Free.
+Returning to Free preserves earlier Free allowance consumption for the same billing period and does
+not change existing recordings' expiry dates or stop existing live sessions.
+
 Free closes on the normal monthly accounting cadence and produces an itemized €0 usage statement with real meter quantities. It creates no payment or VAT event and therefore does not require a postal billing profile or collection provider.
 
 **Fair-use enforcement (three-tier cluster-load policy):**
@@ -15734,6 +15937,20 @@ you keep the paid period, the subscription is cancelled shortly before it would 
 moves to Free when the paid period ends. You can change your mind until that cancellation, about three
 days before the period ends. After it, the move to Free stands, and you can choose a paid tier once it
 completes.
+
+### Move from a paid plan to PAYG
+
+Choosing Free doesn't start PAYG. It turns off automatic PAYG, so adding credit later won't change
+your plan. To use PAYG after a paid plan:
+
+1. On the billing page, choose **Move to Free**. You keep your paid plan until the date shown.
+2. After you move to Free, choose **Use balance for PAYG** on the billing page. Existing credit can
+   pay for usage, so you don't need another payment if you have enough. With no credit, add some to
+   start PAYG.
+3. Check that billing shows PAYG. Free limits apply until it does. A pending payment or plan change
+   can delay it.
+
+Choosing Free doesn't refund your paid plan or turn its fee into wallet credit.
 
 **Overages (metered tiers):**
 
@@ -15942,12 +16159,15 @@ the operator-selected Stripe or Mollie hosted checkout; USDC/ETH payment returns
 an exact address, network, quote, and expiry. Provider confirmation—not the
 browser redirect—is authoritative.
 
-The dashboard shows recent invoice-payment attempts. Failed attempts can be
-retried from their invoice; pending attempts are resumed instead of creating a
-second reservation. GraphQL exposes a tenant-scoped `payment(id:)` lookup and
+The dashboard shows recent invoice-payment attempts. A failed attempt may still
+have gone through, so check it with the payment provider or support before paying
+again; pending attempts are resumed instead of creating a second reservation.
+GraphQL exposes a tenant-scoped `payment(id:)` lookup and
 cursor-paginated `paymentsConnection(page:, invoiceId:, status:, method:)`;
-`billingStatus.recentPayments` remains a compact dashboard summary. Retry or
-resume through `createPayment(input: { invoiceId, method, returnUrl })`. MCP
+`billingStatus.recentPayments` remains a compact dashboard summary. Resume an open
+checkout or quote through `createPayment(input: { invoiceId, method, returnUrl })`.
+A failed or unconfirmed payment may still have gone through, so check it with the
+payment provider or support before starting another. MCP
 clients use `billing://payments`, `billing://payments/{payment_id}`, and
 `pay_invoice`. All surfaces calculate the current server-side outstanding
 balance and reject payment when nothing remains due.
@@ -16279,7 +16499,7 @@ How far back you can reach depends on the playback ID:
 
 <Aside type="note">
   A cut is ordinary playback: the content's playback policy is checked on the request, and the
-  delivery is billed like any other viewer. For JWT-protected live and DVR content, add
+  delivery is billed like any other viewer. For JWT-protected live streams, DVR, clips, and VOD, add
   `jwt=<token>` to the URL as described in [playback access
   control](/builders/playback-access-control).
 </Aside>
@@ -27553,13 +27773,13 @@ https://logbook.frameworks.network/migrate/bunny-stream
 
 Bunny.net is mainly a CDN, storage, and DNS provider; Bunny Stream is its VOD product. Teams usually pick Bunny for edge delivery, simple VOD hosting, integrated security options, automated media tooling, video analytics, and one account that also covers non-video workloads.
 
-FrameWorks centers on **live streaming** — RTMP, E-RTMP, SRT, WHIP, and pull-input from RTSP/SRT/RIST/HLS/MPEG-TS — with DVR, clipping, multistream, LL-HLS, DASH, WHEP/WebRTC, and MP4 progressive delivery. Bunny Stream's public surface does not currently include a live-ingest product; Bunny's current [FAQ says RTMP streams are not supported](https://bunny.net/faq/). The rest of this page maps Bunny Stream's surface to FrameWorks: what's a clean swap, what changes shape, where the live side opens up, and which Bunny products are worth **keeping** rather than replacing.
+FrameWorks centers on **live streaming** — RTMP, E-RTMP, SRT, WHIP, HTTP MKV, and pull-input from RTSP/SRT/RIST/HLS/MPEG-TS — with DVR, clipping, multistream, LL-HLS, DASH, WHEP/WebRTC, and MP4 progressive delivery. Bunny Stream's public surface does not currently include a live-ingest product; Bunny's current [FAQ says RTMP streams are not supported](https://bunny.net/faq/). The rest of this page maps Bunny Stream's surface to FrameWorks: what's a clean swap, what changes shape, where the live side opens up, and which Bunny products are worth **keeping** rather than replacing.
 
 ## TL;DR
 
 - **What stays:** HLS and MPEG-DASH delivery · MP4 progressive download · resumable / direct-to-S3 uploads · token-style playback access control · custom player branding · webhook-style callbacks for access decisions.
 - **What changes:** REST → GraphQL · API key → developer token (or wallet/x402 for agents) · iframe embed → `<fw-player>` Web Component or framework packages · processing-status webhooks → named-event webhooks with Standard Webhooks signatures (or the `tenantEvents` subscription) · Bunny signed URL tokens → ES256 JWT signing keys delivered via `?jwt=` · per-region replication knob → cluster placement.
-- **What you gain:** RTMP, E-RTMP, SRT, WHIP push ingest · pull-input from RTSP, SRT, RIST, HLS, DTSC, MPEG-TS · DVR with time-shift · clip API · multistream to Twitch, YouTube, Facebook, Kick, X, custom RTMP/SRT · LL-HLS, DASH, WHEP/WebRTC, MP4, WebSocket playback · sprite-sheet seek previews · provider-operated cross-cluster federation · managed hybrid edges · agent-first surface (MCP, wallet auth, x402) · Skipper.
+- **What you gain:** RTMP, E-RTMP, SRT, WHIP, HTTP MKV push ingest · pull-input from RTSP, SRT, RIST, HLS, DTSC, MPEG-TS · DVR with time-shift · clip API · multistream to Twitch, YouTube, Facebook, Kick, X, custom RTMP/SRT · LL-HLS, DASH, WHEP/WebRTC, MP4, WebSocket playback · sprite-sheet seek previews · provider-operated cross-cluster federation · managed hybrid edges · agent-first surface (MCP, wallet auth, x402) · Skipper.
 - **What's up next:** DRM · generated captions through Live AI Processing · managed watermarking
   through server-side composition.
 - **Available today, working differently:** view-level QoE ships for the FrameWorks player, while
@@ -27608,7 +27828,7 @@ Bunny Stream does not currently offer live ingest, so this row is a **what you g
 
 | FrameWorks                                                                            |
 | ------------------------------------------------------------------------------------- |
-| Push ingest: RTMP, E-RTMP (HEVC/AV1 over RTMP), SRT, WHIP                             |
+| Push ingest: RTMP, E-RTMP (HEVC/AV1 over RTMP), SRT, WHIP, HTTP MKV                   |
 | Pull-input: RTSP, SRT, RIST, DTSC, HLS, single-file TS, EBML/WebM, TS-over-UDP        |
 | DVR with time-shift on every recorded stream — see [Recordings](/builders/recordings) |
 | Clip API (`CLIP_NOW`, `DURATION`, `ABSOLUTE`, `RELATIVE`)                             |
@@ -29473,7 +29693,7 @@ We co-maintain MistServer. Start with the table below; for some workloads raw Mi
 
 ## TL;DR
 
-- **What stays:** RTMP, E-RTMP, SRT, and WHIP ingest; HLS, LL-HLS, DASH, WebRTC/WHEP, MP4, WebM/MKV, and WebSocket playback; MistServer as the media edge.
+- **What stays:** RTMP, E-RTMP, SRT, WHIP, and HTTP MKV ingest; HLS, LL-HLS, DASH, WebRTC/WHEP, MP4, WebM/MKV, and WebSocket playback; MistServer as the media edge.
 - **What changes:** Mist JSON config and HTTP API calls become GraphQL mutations; Mist triggers become signed webhooks, GraphQL subscriptions, or platform-managed webhook policies; per-node Prometheus becomes FrameWorks telemetry; `pushStart` and automatic pushes become stream-scoped push targets.
 - **What you gain:** provider-operated cross-cluster routing and federation, managed GraphQL, sprite-sheet seek previews, `?jwt=` playback auth across protocols, Skipper diagnostics, managed registration for Mist pull sources, wallet auth, MCP, x402, and a future marketplace path for operator-owned edge capacity.
 - **What you give up:** raw config portability, custom HTTP/exec triggers, exec inputs, FLV workflows, multiview compositor management, SCTE-35 insertion, JWT-on-ingest, wildcard stream inheritance, custom variables in recording paths, and direct Mist analyser workflows.
@@ -29545,6 +29765,7 @@ MistServer supports a broad input surface: push inputs over RTMP, RTSP, SRT, WHI
 | RTMP / E-RTMP push               | Push stream with the FrameWorks ingest URL and stream key                                                         |
 | SRT push                         | Push stream with `streamid` carrying the stream key                                                               |
 | WHIP push                        | StreamCrafter or direct WHIP URL, using MistServer's `/webrtc/{streamKey}` path                                   |
+| HTTP MKV push                    | Push the Matroska or WebM body to the `mkvUrl` from `/ingest/{streamKey}?protocol=mkv` (`/{streamKey}.mkv`)       |
 | RTSP push                        | Hybrid/direct edge only when that port is intentionally exposed; not a managed SaaS ingest default                |
 | DTSC pull from another Mist node | Managed pull-source record with `dtsc://...`; MistServer still performs the actual pull                           |
 | RTSP pull                        | Managed pull-source record with `rtsp://...`; MistServer still performs the actual pull                           |
@@ -29731,7 +29952,7 @@ Use this path when you want to stop running the media engine and accept the mana
 1. **Inventory your MistServer setup.** Export config, list streams, triggers, pushes, recordings, JWT keys, external writers, custom variables, and local scripts.
 2. **Classify blockers.** Anything in [What you give up](#what-you-give-up-vs-raw-mistserver) needs a replacement plan before you cut over.
 3. **Create FrameWorks streams.** Use the dashboard or `createStream(input)`.
-4. **Repoint encoders.** RTMP, E-RTMP, SRT, and WHIP remain the normal managed ingest paths.
+4. **Repoint encoders.** RTMP, E-RTMP, SRT, WHIP, and HTTP MKV remain the normal managed ingest paths.
 5. **Replace trigger scripts.** Point trigger-driven HTTP handlers at a [webhook endpoint](/builders/webhooks) for the public events, or use subscriptions. For Mist `USER_NEW` authorization scripts, use `setPlaybackPolicy` with `type: WEBHOOK` so FrameWorks calls your authorization endpoint on viewer connect.
 6. **Recreate push targets.** Use `createPushTarget(streamId, input)` per stream.
 7. **Recreate recording and DVR behavior.** Use `record: true` or `startDVR(streamId)`.
@@ -31457,6 +31678,59 @@ archive supplies no `journal.csv`, balanced journal, reconciled prepaid schedule
 bank match or close approval. Moving money from Stripe does not remove the need
 to account for the associated sales, tax and fees.
 
+## Reviewed account repair
+
+Use a platform-operator session. Plan assignments now preview by default:
+
+```bash
+frameworks admin billing set-tier --tenant-id <tenant-uuid> --tier payg --reason "Reviewed customer billing repair"
+```
+
+Review the closing invoice, wallet movement and retained unused paid fee. Apply
+with the returned `--review <fingerprint> --quoted-at <timestamp>` and identical
+arguments within five minutes. A changed source requires a fresh preview.
+Native provider subscriptions and operator grants use their existing dedicated
+recovery commands.
+
+A wallet credit uses `billing credit --reference-id <stable-uuid>` and is not a
+cash refund. For a completed invoice's full original card payment:
+
+```bash
+frameworks admin billing refund-invoice --tenant-id <tenant-uuid> --invoice-id <invoice-uuid> --reference-id <stable-uuid> --reason "Approved original-payment return"
+```
+
+The default only previews. Confirm with its exact `--confirm <fingerprint>` and
+the same arguments. Reuse the reference after a lost response. Inspect without
+another mutation:
+
+```bash
+frameworks admin billing refund-invoice --tenant-id <tenant-uuid> --reference-id <stable-uuid> --inspect
+frameworks admin billing automatic-topup inspect --tenant-id <tenant-uuid>
+frameworks admin billing automatic-topup disable --tenant-id <tenant-uuid> --reason "Customer requested automatic funding stop"
+```
+
+Refund approval holds invoice collection while the provider returns the money.
+A pending bank return is not a settled refund. Settlement creates an original-tax
+credit note and a `refunded` invoice without rewriting issued amounts or adding
+wallet credit. Refunding does not cancel the subscription. Reconcile earlier
+goodwill before returning the same amount in cash. Split payments, partial
+returns, existing adjustments and incomplete original tax evidence require
+manual reconciliation. A failed return keeps collection held for review.
+
+Give a customer a card refund or wallet credit for a purchase, never both. A
+wallet credit granted after the invoice was created blocks its refund. Once a
+refund is approved, new wallet credits are refused, even while the refund is
+pending or under review. If a credit has nothing to do with a refunded purchase,
+run `billing credit` again with the `--separate-from-refund <refund-uuid>` and
+`--reference-id` from the refusal. In the tenant panel, confirm that the credit
+is for something else. A newer refund needs a new confirmation. The refund ID is
+saved in the credit's reason.
+
+The platform tenant panel provides the same reviewed assignment, wallet,
+entitlement, checkout recovery, full-refund and automatic-funding disable actions.
+An entitlement retention limit of zero permits uncapped retention; the actual
+account or recording policy still controls expiry.
+
 
 ---
 # Chatwoot Setup
@@ -31799,7 +32073,7 @@ tenant below the -€10 suspension threshold that was not suspended. Each
 finding names up to ten tenants and points at `frameworks admin tenants get`,
 `frameworks admin clusters retire` or `frameworks admin billing recovery list`.
 Closures still synchronizing, recovery items waiting normally, and prepaid
-tenants at or below €0 (running sessions continue, new ones are refused) are
+tenants at or below €0 outside payment grace (running sessions continue, new ones are refused) are
 reported without failing the check.
 
 This is targeted binary-contract introspection, not a full physical-schema diff.
@@ -33917,7 +34191,9 @@ Billing tier and subscription management.
 - `promote` - Promote tenant from prepaid to postpaid billing (re-evaluates cluster subscriptions)
 - `set-cluster-pricing` - Set or update pricing config for a cluster
 - `credit` - Add (or with `--debit`, remove) EUR prepaid balance for a tenant
-- `set-tier` - Put a tenant on a billing tier as an operator decision
+- `set-tier` - Preview and confirm a priced billing arrangement change
+- `refund-invoice` - Preview, confirm or inspect a full original-payment refund
+- `automatic-topup inspect` / `automatic-topup disable` - Inspect customer consent or stop future automatic attempts
 - `grant set` / `grant show` / `grant revoke` / `grant list` - Operator billing arrangements: base fee, usage
   waiver, manual invoicing, expiry
 - `grant notice` - Requeue an abandoned grant ending or ended email
@@ -34016,11 +34292,13 @@ accounting limitations.
 ### frameworks admin billing credit
 
 Add EUR prepaid balance to a tenant, typically to fund a staging or test tenant or a comped
-account. The tenant's tier and billing model do not change: prepaid tenants spend the balance on
-usage, and postpaid tenants have it applied as credit when their invoice closes. Purser creates the
+account. A Free account activates balance-funded PAYG when automatic funding is enabled. Existing
+Free arrangements at rollout and explicit Free choices retain credit until the customer opts in. Prepaid accounts spend credit on usage; paid monthly plans retain their arrangement and apply
+credit when their invoice closes. Wallet adjustment does not refund a card payment. Purser creates the
 balance if the tenant has none, records `operator credit: <reason>` (or `operator debit: <reason>`)
 as the transaction's reason, and records your user as its actor when you are logged in. The command
-prints the transaction ID and the resulting balance.
+prints the transaction ID, retry reference, and balance after that operation. A retry returns the
+original receipt rather than applying the credit again; its recorded balance can precede later usage.
 
 **Flags:**
 
@@ -34029,6 +34307,9 @@ prints the transaction ID and the resulting balance.
   (`frameworks login`)
 - `--amount` - EUR amount with at most two decimals, for example `25.00` (required)
 - `--reason` - Why the balance changes; recorded on the transaction (required)
+- `--reference-id` - Stable adjustment UUID; reuse it after an uncertain result. If omitted, the CLI
+  generates and prints a reference before sending the request. Reusing it with a different amount
+  or reason is refused.
 - `--debit` - Confirms a negative `--amount`; a negative amount without it is refused, and
   `--debit` with a positive amount is refused
 
@@ -34041,62 +34322,142 @@ Write negative amounts as `--amount=-5.00` so the shell argument is not read as 
 
 ---
 
-### frameworks admin billing set-tier
+### frameworks admin billing entitlements
 
-Assign a billing tier to a tenant as an operator decision. The change applies immediately in either
-direction, and unlike the self-serve tier change it does not require a Stripe or Mollie subscription
-or a complete billing profile. Purser refuses a tier that does not exist or is inactive, a billing
-model the tier does not run (level-0 tiers such as `payg` run prepaid, all other tiers run
-postpaid), and a tenant whose account was closed. A tenant without a subscription gets one on the
-assigned tier. Moving to prepaid creates the prepaid balance and returns any credit an open draft
-invoice holds to it; moving from prepaid to postpaid keeps the balance, which each postpaid invoice
-takes as credit when it is finalized, and reactivates a subscription suspended for low balance. Moving from prepaid to postpaid also closes
-the prepaid part of the period with a prepaid statement, emailed to the tenant, and starts the
-postpaid period at the change, so the first postpaid invoice charges only usage from the change on,
-and the base fee for that part of the period.
-Moving from postpaid to prepaid ends the postpaid plan at the change: its invoice for the period
-up to the change is finalized then, with the usage reported until the change at the postpaid
-tier's prices and the base fee and monthly cluster fees for that part of the period, and collected
-like any invoice (off-session charge through the tenant's provider, or `record-payment` for a bank
-transfer). For an operator move to prepaid, the unused share of an already-paid advance fee
-is forfeited and recorded on the invoice; it creates no spendable balance or cash refund.
-The unpaid share of an open advance-fee invoice is reduced to the amount earned. The prepaid
-period starts at the change and the prepaid balance pays usage reported after it, including late reports for earlier usage. Each plan pays the base fee
-only for its own part of the period, also across several changes. Drafts hold no credit, so the
-balance stays visible while the postpaid period runs; an invoice takes only the credit it uses, up
-to its total, when it is finalized. A scheduled downgrade is cleared. When the tenant keeps its
-Stripe or Mollie subscription through that, `set-tier` also queues the provider step that reprices
-the subscription to the assigned tier, so the provider charges what Purser now bills; its retries
-and errors appear as `tier_downgrade` work in `recovery list`.
+Read the tenant subscription and its overrides, or patch selected override keys without replacing
+unrelated keys. Writes compare the reviewed override map under the subscription lock. A concurrent
+edit is refused; reload and review before retrying. Every write records its operator and reason and
+refreshes runtime policy caches.
 
-After the change Purser reconciles cluster access for the new tier and refreshes cached tenant
-limits, the same as a self-serve tier change, and records `billing.subscription_updated` with
-`--reason` and the calling identity. Assigning the tier and model the tenant already has changes
-nothing and records no event; cluster access is reconciled again. An active grant continues on
-the assigned tier, and a tier change clears its fallback.
-
-A postpaid paid tier invoices its base price and usage when the period closes, and rated work is
-admitted only once those charges can be collected: the tenant's own Stripe or Mollie setup, or an
-operator arrangement from `grant set`. A tenant put on a paid postpaid tier with `set-tier` alone,
-without either, is refused rated work with `PAYMENT_SETUP_REQUIRED`. Use `grant set --tier` to
-assign the tier together with the arrangement.
+Reviewed entitlement writes require Purser v0.3.16 or later. The CLI and operator panel use a distinct reviewed-map RPC; unsupported servers reject the edit.
 
 **Flags:**
 
 - `--tenant-id` - Tenant UUID (this or `--email`)
-- `--email` - Email of a user in the tenant; resolving it needs a platform-operator session
-- `--tier` - Tier name from `frameworks admin billing tiers`, for example `payg` or `production`
-  (required)
-- `--billing-model` - `prepaid` or `postpaid`; defaults to the model the tier runs
-- `--reason` - Why the tier changes; recorded on the audit event (required)
+- `--email` - Tenant user email; resolution requires a platform-operator session
+- `--set` - `key=<JSON value>`; repeat to change multiple keys
+- `--unset` - Remove an override and inherit its tier value; repeat for multiple keys
+- `--reason` - Required for writes; retained in the subscription audit event
+- `--dry-run` - Print the exact reviewed request without changing the subscription
 
 ```bash
-frameworks admin billing set-tier --email owner@example.com --tier production --reason "comped partner"
-frameworks admin billing set-tier --tenant-id <UUID> --tier payg --billing-model prepaid --reason "back to pay as you go"
+frameworks admin billing entitlements --tenant-id <UUID> --output json
+frameworks admin billing entitlements --tenant-id <UUID> --set max_concurrent_streams=8 --reason "agreed broadcast capacity" --dry-run
+frameworks admin billing entitlements --tenant-id <UUID> --unset max_concurrent_streams --reason "restore catalogue capacity"
 ```
 
-Both commands call Purser RPCs that accept only the manifest service token or a platform-operator
-session; tenant users and API tokens are refused.
+Zero and false are explicit grants, while `--unset` removes an override. A retention cap of zero
+allows unlimited retention; it does not set account or asset deletion policies. Set those separately
+on the Storage page or through the media-retention API.
+
+The platform tenant Billing page exposes reviewed wallet adjustments, entitlement replacement,
+immediate arrangement assignment, and checkout preview/recovery through the same Purser operations.
+Cash refunds of completed subscription invoices require their own financial-document disposition;
+wallet credit and cancellation of an unfulfilled checkout are separate operations.
+
+---
+
+### frameworks admin billing set-tier
+
+Preview an immediate billing arrangement change for an existing subscription. Review the closing
+invoice, wallet balance, carried usage and any retained unused advance fee before confirming.
+The preview rolls back its financial changes and does not consume issued document numbers.
+Apply within five minutes with the returned `--review` fingerprint and `--quoted-at` timestamp,
+using the same tenant, tier, billing model and reason. Changed billing, usage or pricing requires
+another preview.
+
+The reviewed path supports Purser-owned arrangements. Native Stripe/Mollie subscriptions use the
+provider recovery commands; operator grants use the grant commands. Initialize an account with no
+subscription before reviewing it. Inactive tiers, incompatible billing models and closed accounts
+are refused. The catalogue determines the billing model when `--billing-model` is omitted.
+
+A confirmed change closes the existing billing phase. Reported usage remains payable at that
+phase's prices; the new phase uses the target arrangement's prices and allowances. An unused paid
+advance fee is forfeited, while an unpaid advance fee is reduced to the earned amount. The quote
+shows those effects. No cash refund is issued. Approved goodwill credit or an original-payment
+refund is a separate operation. Confirmation also reconciles cluster access, refreshes cached
+limits and records the actor and reason.
+
+**Flags:**
+
+- `--tenant-id` - Tenant UUID (this or `--email`)
+- `--email` - Email of a user in the tenant; requires a platform-operator session
+- `--tier` - Active catalogue tier name (required)
+- `--billing-model` - `prepaid` or `postpaid`; defaults to the tier's model
+- `--reason` - Audit reason (required)
+- `--review` - Exact fingerprint returned by the preview; omitted previews only
+- `--quoted-at` - Exact RFC3339 timestamp returned by that preview
+
+```bash
+frameworks admin billing set-tier --tenant-id <UUID> --tier payg --billing-model prepaid --reason "end unwanted monthly arrangement"
+frameworks admin billing set-tier --tenant-id <UUID> --tier payg --billing-model prepaid --reason "end unwanted monthly arrangement" --review <FINGERPRINT> --quoted-at <RFC3339_TIMESTAMP>
+```
+
+---
+
+### frameworks admin billing refund-invoice
+
+Preview a full refund of one completed invoice to its original Stripe or Mollie payment. Reuse one
+`--reference-id` for preview, confirmation, inspection and every retry. Confirm only the reviewed
+fingerprint. Pending refunds hold invoice collection; settlement issues a credit note using the
+original tax and FX evidence. The wallet and subscription remain unchanged. Partial, split,
+previously reversed or adjusted payments require manual reconciliation.
+
+**Flags:**
+
+- `--tenant-id` - Tenant UUID (this or `--email`)
+- `--email` - Email of a user in the tenant; requires a platform-operator session
+- `--invoice-id` - Paid invoice UUID; required for preview and confirmation
+- `--reference-id` - Stable refund request UUID (required)
+- `--reason` - Audit reason; required for preview and confirmation
+- `--confirm` - Exact preview fingerprint; omitted previews only
+- `--inspect` - Read the existing request; needs no invoice, reason or confirmation
+
+```bash
+frameworks admin billing refund-invoice --tenant-id <UUID> --invoice-id <INVOICE_UUID> --reference-id <REQUEST_UUID> --reason "approved original-payment refund"
+frameworks admin billing refund-invoice --tenant-id <UUID> --invoice-id <INVOICE_UUID> --reference-id <REQUEST_UUID> --reason "approved original-payment refund" --confirm <FINGERPRINT>
+frameworks admin billing refund-invoice --tenant-id <UUID> --reference-id <REQUEST_UUID> --inspect
+```
+
+After an interrupted response, inspect the same request before retrying. A pending bank outcome
+remains pending; a reconciliation hold must be resolved before another refund is attempted.
+
+---
+
+### frameworks admin billing automatic-topup
+
+Inspect or disable the tenant's explicitly consented saved-card automatic top-ups. Operators cannot
+enable them or supply customer consent. Monthly limits include tax and both reserved and settled
+cash payments in the selected currency's UTC calendar month.
+
+#### frameworks admin billing automatic-topup inspect
+
+Read settings, current monthly reserved/spent cash and any pause or reconciliation reason.
+
+**Flags:**
+
+- `--tenant-id` - Tenant UUID (this or `--email`)
+- `--email` - Email of a user in the tenant; requires a platform-operator session
+
+```bash
+frameworks admin billing automatic-topup inspect --tenant-id <UUID> --output json
+```
+
+#### frameworks admin billing automatic-topup disable
+
+Disable future automatic attempts with an audit reason. A reserved attempt is cancelled before
+dispatch; an already in-flight payment may still settle. Disabling does not erase the monthly
+spending record or a reconciliation hold.
+
+**Flags:**
+
+- `--tenant-id` - Tenant UUID (this or `--email`)
+- `--email` - Email of a user in the tenant; requires a platform-operator session
+- `--reason` - Audit reason (required)
+
+```bash
+frameworks admin billing automatic-topup disable --tenant-id <UUID> --reason "customer requested manual funding"
+```
 
 ---
 
@@ -44261,9 +44622,9 @@ frameworks admin billing grant show --email trial@example.com
   checkout deadline; it is not a deadline for the grant. See
   [Checkout reservations](#checkout-reservations).
 - An existing Stripe or Mollie subscription must be cancelled before a base-fee override.
-- An expired grant that is still awaiting reconciliation must be ended with `grant revoke --tier`
-  or `set-tier` before you set another one. A refused replacement leaves the original grant and
-  billing phase unchanged.
+- An expired grant that is still awaiting reconciliation must be ended with `grant revoke` before
+  you set another one; add `--tier` with an active tier when its fallback is unavailable. A refused
+  replacement leaves the original grant and billing phase unchanged.
 
 ## Extend or change a trial
 
@@ -44272,10 +44633,10 @@ when `--tier` is omitted or unchanged, and keeps the current billing period open
 deadline or nothing changes. Changed prices apply from the change on: closing documents keep the
 charges from before the grant and waive only the granted phase.
 
-`frameworks admin billing set-tier` changes the granted tier through a billing boundary. An
-explicit `set-tier` clears the remembered fallback, and the arrangement continues on the assigned
-tier until it ends. An unchanged `set-tier` request is refused while a grant is outstanding: end
-the grant first, or assign a different tier.
+To change the granted tier, run `grant set` with the new `--tier` and all the terms the grant should
+keep. The change goes through a billing boundary and keeps the original fallback.
+`frameworks admin billing set-tier` refuses a tenant with a grant: end the grant first with
+`grant revoke`, then preview and confirm the new tier.
 
 To find trials that are about to end:
 
@@ -44449,8 +44810,8 @@ is deferred, healthy tenants commit, the bootstrap exits non-zero and release ap
 the accounts step. Fix the reported failure and rerun release apply. When expiry restored a
 different billing model, first run `frameworks admin billing set-tier` with the declared tier,
 `--billing-model` and a reason, so the normal transition handles balances and credits. An obsolete
-fallback can be recovered with `grant revoke --tier <active-tier>` or an explicit `set-tier`; both
-close the expired grant at its deadline.
+fallback can be recovered with `grant revoke --tier <active-tier>`, which closes the expired grant
+at its deadline.
 
 ## Recovery and internals
 
