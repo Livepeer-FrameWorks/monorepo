@@ -55,6 +55,33 @@ func startRcptReplySMTPServer(t *testing.T, rcptReply string) (string, string) {
 	return host, port
 }
 
+// Callers log the returned error, and mail servers repeat the address in their
+// refusals, in whatever case they store it.
+func TestSendErrorMasksTheRecipientAddress(t *testing.T) {
+	const recipient = "nobody.particular@example.com"
+	for _, echoed := range []string{recipient, "Nobody.Particular@Example.com"} {
+		t.Run(echoed, func(t *testing.T) {
+			host, port := startRcptReplySMTPServer(t, "550 5.1.1 <"+echoed+">: User unknown")
+			sender := NewSender(Config{Host: host, Port: port, From: "noreply@frameworks.network", AllowInsecure: true})
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			err := sender.SendMail(ctx, recipient, "Test", "<p>Hi</p>")
+			if err == nil {
+				t.Fatal("expected the RCPT refusal to fail the send")
+			}
+			if strings.Contains(strings.ToLower(err.Error()), recipient) {
+				t.Fatalf("send error carries the recipient address: %v", err)
+			}
+			if !strings.Contains(err.Error(), "5.1.1") || !strings.Contains(err.Error(), "User unknown") {
+				t.Fatalf("send error lost the server's reason: %v", err)
+			}
+			if !IsRecipientRejected(err) {
+				t.Fatalf("masking the address hid the recipient rejection: %v", err)
+			}
+		})
+	}
+}
+
 func TestIsRecipientRejectedClassifiesRcptReplies(t *testing.T) {
 	for _, tc := range []struct {
 		reply string

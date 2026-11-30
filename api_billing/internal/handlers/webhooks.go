@@ -28,6 +28,7 @@ import (
 	"frameworks/api_billing/internal/subscriptions"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/models"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
@@ -313,7 +314,7 @@ func (s *Service) sendPaymentStatusEmail(paymentID, invoiceID, provider, status 
 		err = s.emailService.SendPaymentSuccessEmail(billingEmail, tenantName, invoiceID, amount, currency, provider, paymentFX)
 		if err != nil {
 			s.logger.WithError(err).WithFields(logging.Fields{
-				"tenant_email": billingEmail,
+				"tenant_email": emailpkg.RedactAddress(billingEmail),
 				"invoice_id":   invoiceID,
 				"provider":     provider,
 			}).Error("Failed to send payment success email")
@@ -322,7 +323,7 @@ func (s *Service) sendPaymentStatusEmail(paymentID, invoiceID, provider, status 
 		err = s.emailService.SendPaymentFailedEmail(billingEmail, tenantName, invoiceID, amount, currency, provider, paymentFX)
 		if err != nil {
 			s.logger.WithError(err).WithFields(logging.Fields{
-				"tenant_email": billingEmail,
+				"tenant_email": emailpkg.RedactAddress(billingEmail),
 				"invoice_id":   invoiceID,
 				"provider":     provider,
 			}).Error("Failed to send payment failed email")
@@ -398,7 +399,7 @@ func (s *Service) sendTenantPaymentStatusEmail(tenantID, invoiceRef, provider, s
 		err = s.emailService.SendPaymentSuccessEmail(billingEmail.String, tenantName, invoiceRef, amount, currency, provider, EmailFX{})
 		if err != nil {
 			s.logger.WithError(err).WithFields(logging.Fields{
-				"tenant_email": billingEmail.String,
+				"tenant_email": emailpkg.RedactAddress(billingEmail.String),
 				"invoice_id":   invoiceRef,
 				"provider":     provider,
 			}).Error("Failed to send payment success email")
@@ -407,7 +408,7 @@ func (s *Service) sendTenantPaymentStatusEmail(tenantID, invoiceRef, provider, s
 		err = s.emailService.SendPaymentFailedEmail(billingEmail.String, tenantName, invoiceRef, amount, currency, provider, EmailFX{})
 		if err != nil {
 			s.logger.WithError(err).WithFields(logging.Fields{
-				"tenant_email": billingEmail.String,
+				"tenant_email": emailpkg.RedactAddress(billingEmail.String),
 				"invoice_id":   invoiceRef,
 				"provider":     provider,
 			}).Error("Failed to send payment failed email")
@@ -1322,9 +1323,8 @@ func (s *Service) handleStripeInvoicePaymentActionRequired(payload StripeWebhook
 		}
 	}
 	s.logger.WithFields(logging.Fields{
-		"tenant_id":          tenantID,
-		"invoice_id":         obj.ID,
-		"hosted_invoice_url": obj.HostedInvoiceURL,
+		"tenant_id":  tenantID,
+		"invoice_id": obj.ID,
 	}).Warn("Stripe invoice requires customer authentication (SCA); notifying customer")
 	go s.sendTenantActionRequiredEmail(tenantID, obj.ID, "", float64(obj.AmountDue)/100, obj.Currency, obj.HostedInvoiceURL)
 	return nil

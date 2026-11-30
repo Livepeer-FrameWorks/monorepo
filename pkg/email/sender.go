@@ -79,7 +79,17 @@ func (s *Sender) SendMail(ctx context.Context, to, subject, htmlBody string) err
 	})
 }
 
+// Send delivers message. Callers log its error, so the error's text masks the
+// recipient address that mail servers repeat in their replies. The chain still
+// holds the server's reply for IsRecipientRejected.
 func (s *Sender) Send(ctx context.Context, message Message) error {
+	if err := s.send(ctx, message); err != nil {
+		return RedactAddressInError(err, sanitizeHeader(message.To))
+	}
+	return nil
+}
+
+func (s *Sender) send(ctx context.Context, message Message) error {
 	addr := fmt.Sprintf("%s:%s", s.config.Host, s.config.Port)
 	from := sanitizeHeader(s.config.From)
 	to := sanitizeHeader(message.To)

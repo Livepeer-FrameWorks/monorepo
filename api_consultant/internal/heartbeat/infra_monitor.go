@@ -437,13 +437,13 @@ func (m *InfraMonitor) sendAlert(ctx context.Context, alert InfraAlert, ownerTen
 
 	if err := m.emailer.SendMail(ctx, recipientEmail, subject, body); err != nil {
 		m.logger.WithError(err).WithFields(logging.Fields{
-			"to":      recipientEmail,
+			"to":      email.RedactAddress(recipientEmail),
 			"node_id": alert.NodeID,
 		}).Error("Infra monitor: failed to send alert email")
 		return
 	}
 	m.logger.WithFields(logging.Fields{
-		"to":         recipientEmail,
+		"to":         email.RedactAddress(recipientEmail),
 		"node_id":    alert.NodeID,
 		"alert_type": string(alert.AlertType),
 		"severity":   alert.Severity(),

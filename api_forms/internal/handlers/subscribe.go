@@ -5,6 +5,7 @@ import (
 	"errors"
 	"frameworks/api_forms/internal/validation"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/listmonk"
+	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
 	"net"
@@ -66,7 +67,7 @@ func (h *SubscribeHandler) Handle(c *gin.Context) {
 	if c.Request.Header.Get("Idempotency-Key") != "" {
 		h.logger.WithFields(logging.Fields{
 			"idempotency_key": c.Request.Header.Get("Idempotency-Key"),
-			"email":           req.Email,
+			"email":           emailpkg.RedactAddress(req.Email),
 			"ip":              c.ClientIP(),
 		}).Info("Subscribe request received with idempotency key")
 	}

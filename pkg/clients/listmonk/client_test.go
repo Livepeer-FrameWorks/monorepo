@@ -8,9 +8,35 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
+
+// The address is in the lookup's query string, and net/http puts the request
+// URL in its transport errors, which callers log.
+func TestGetSubscriberTransportErrorMasksTheAddress(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	for _, address := range []string{"reader@example.com", "o'reader+news@example.com"} {
+		_, _, err := newTestClient(srv.URL).GetSubscriber(context.Background(), address)
+		if err == nil {
+			t.Fatal("expected the closed server to fail the lookup")
+		}
+		text, decodeErr := url.QueryUnescape(err.Error())
+		if decodeErr != nil {
+			t.Fatal(decodeErr)
+		}
+		if strings.Contains(text, "reader") {
+			t.Fatalf("lookup error carries the subscriber's address: %v", err)
+		}
+		var urlErr *url.Error
+		if !errors.As(err, &urlErr) {
+			t.Fatalf("masking hid the transport error: %v", err)
+		}
+	}
+}
 
 // newTestClient creates a client without an executor so tests use the direct client.Do path.
 // This avoids retry policies wrapping errors as ExceededError.

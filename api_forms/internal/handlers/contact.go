@@ -124,7 +124,7 @@ func (h *ContactHandler) Handle(c *gin.Context) {
 			"ip":     remoteIP,
 			"errors": validationErrors,
 			"name":   redactName(req.Name),
-			"email":  redactEmail(req.Email),
+			"email":  emailpkg.RedactAddress(req.Email),
 		}).Warn("Blocked submission")
 
 		response := gin.H{
@@ -167,7 +167,7 @@ func (h *ContactHandler) Handle(c *gin.Context) {
 		h.logger.WithFields(logging.Fields{
 			"error": err.Error(),
 			"name":  redactName(req.Name),
-			"email": redactEmail(req.Email),
+			"email": emailpkg.RedactAddress(req.Email),
 		}).Error("Failed to send email")
 
 		c.JSON(http.StatusBadGateway, gin.H{
@@ -180,7 +180,7 @@ func (h *ContactHandler) Handle(c *gin.Context) {
 	h.metrics.IncContact("success")
 	h.logger.WithFields(logging.Fields{
 		"name":    redactName(req.Name),
-		"email":   redactEmail(req.Email),
+		"email":   emailpkg.RedactAddress(req.Email),
 		"company": req.Company,
 		"topic":   topic,
 	}).Info("Email sent successfully")

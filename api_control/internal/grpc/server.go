@@ -4962,7 +4962,7 @@ func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginReque
 			}
 		} else if !turnstileResp.Success {
 			s.logger.WithFields(logging.Fields{
-				"email":       email,
+				"email":       emailpkg.RedactAddress(email),
 				"client_ip":   clientIP,
 				"error_codes": turnstileResp.ErrorCodes,
 			}).Warn("Login Turnstile verification failed")
@@ -4971,7 +4971,7 @@ func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginReque
 	} else {
 		// Fallback: behavioral validation when Turnstile not configured
 		if !validateBehavior(req) {
-			s.logger.WithField("email", email).Warn("Login behavioral bot check failed")
+			s.logger.WithField("email", emailpkg.RedactAddress(email)).Warn("Login behavioral bot check failed")
 			return nil, grpcutil.BotCheckFailedError()
 		}
 	}
@@ -5074,7 +5074,7 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 			}
 		} else if !turnstileResp.Success {
 			s.logger.WithFields(logging.Fields{
-				"email":       email,
+				"email":       emailpkg.RedactAddress(email),
 				"client_ip":   clientIP,
 				"error_codes": turnstileResp.ErrorCodes,
 			}).Warn("Turnstile verification failed")
@@ -5083,7 +5083,7 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 	} else {
 		// Fallback: behavioral validation when Turnstile not configured
 		if !validateBehavior(req) {
-			s.logger.WithField("email", email).Warn("Behavioral bot check failed")
+			s.logger.WithField("email", emailpkg.RedactAddress(email)).Warn("Behavioral bot check failed")
 			return nil, grpcutil.BotCheckFailedError()
 		}
 	}
@@ -5212,7 +5212,7 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 	s.logger.WithFields(logging.Fields{
 		"user_id":   userID,
 		"tenant_id": tenantID,
-		"email":     email,
+		"email":     emailpkg.RedactAddress(email),
 		"role":      role,
 	}).Info("User registered successfully via gRPC")
 
@@ -6026,14 +6026,14 @@ func (s *CommodoreServer) ForgotPassword(ctx context.Context, req *commodorepb.F
 	if err := s.sendPasswordResetEmail(email, resetToken); err != nil {
 		s.logger.WithFields(logging.Fields{
 			"user_id": userID,
-			"email":   email,
+			"email":   emailpkg.RedactAddress(email),
 			"error":   err,
 		}).Error("Failed to send password reset email")
 		// Don't fail - user may retry
 	} else {
 		s.logger.WithFields(logging.Fields{
 			"user_id": userID,
-			"email":   email,
+			"email":   emailpkg.RedactAddress(email),
 		}).Info("Password reset email sent")
 	}
 
@@ -6227,7 +6227,7 @@ func (s *CommodoreServer) UpdateNewsletter(ctx context.Context, req *commodorepb
 		// First get the subscriber ID
 		info, exists, lookupErr := s.listmonkClient.GetSubscriber(ctx, newsletterUser.Email.String)
 		if lookupErr != nil {
-			s.logger.WithError(lookupErr).WithField("email", newsletterUser.Email.String).Error("Failed to lookup subscriber in Listmonk")
+			s.logger.WithError(lookupErr).WithField("email", emailpkg.RedactAddress(newsletterUser.Email.String)).Error("Failed to lookup subscriber in Listmonk")
 			return nil, status.Errorf(codes.Internal, "failed to lookup subscriber: %v", lookupErr)
 		}
 		if !exists {
@@ -6240,7 +6240,7 @@ func (s *CommodoreServer) UpdateNewsletter(ctx context.Context, req *commodorepb
 		err = s.listmonkClient.Unsubscribe(ctx, info.ID, s.defaultMailingListID)
 	}
 	if err != nil {
-		s.logger.WithError(err).WithField("email", newsletterUser.Email.String).Error("Failed to update newsletter in Listmonk")
+		s.logger.WithError(err).WithField("email", emailpkg.RedactAddress(newsletterUser.Email.String)).Error("Failed to update newsletter in Listmonk")
 		return nil, status.Errorf(codes.Internal, "failed to update newsletter preference: %v", err)
 	}
 
@@ -6275,7 +6275,7 @@ func (s *CommodoreServer) GetNewsletterStatus(ctx context.Context, req *commodor
 	// Query Listmonk for subscriber info
 	info, exists, err := s.listmonkClient.GetSubscriber(ctx, email.String)
 	if err != nil {
-		s.logger.WithError(err).WithField("email", email.String).Warn("Failed to get subscriber from Listmonk")
+		s.logger.WithError(err).WithField("email", emailpkg.RedactAddress(email.String)).Warn("Failed to get subscriber from Listmonk")
 		return &commodorepb.GetNewsletterStatusResponse{Subscribed: false}, nil
 	}
 
@@ -11252,7 +11252,7 @@ func (s *CommodoreServer) CreateUserInTenant(ctx context.Context, req *commodore
 	s.logger.WithFields(logging.Fields{
 		"user_id":   userID,
 		"tenant_id": tenantID,
-		"email":     email,
+		"email":     emailpkg.RedactAddress(email),
 		"role":      role,
 	}).Info("User created in existing tenant via CreateUserInTenant")
 

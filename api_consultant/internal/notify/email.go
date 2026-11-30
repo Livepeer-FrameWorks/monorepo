@@ -92,13 +92,13 @@ func (n *EmailNotifier) Notify(ctx context.Context, report Report) error {
 	if err := n.sender.SendMail(ctx, report.RecipientEmail, subject, body); err != nil {
 		n.logger.WithFields(logging.Fields{
 			"error": err.Error(),
-			"to":    report.RecipientEmail,
+			"to":    email.RedactAddress(report.RecipientEmail),
 		}).Error("Failed to send skipper investigation report email")
 		return err
 	}
 
 	n.logger.WithFields(logging.Fields{
-		"to":        report.RecipientEmail,
+		"to":        email.RedactAddress(report.RecipientEmail),
 		"tenant_id": report.TenantID,
 	}).Info("Skipper investigation report email sent")
 

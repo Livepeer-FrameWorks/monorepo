@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"bufio"
+	"bytes"
+	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/textproto"
@@ -12,6 +15,7 @@ import (
 
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
 	"frameworks/api_billing/internal/pricing"
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -115,7 +119,10 @@ func TestOperatorGrantNoticeDeliversThroughExplicitUnauthenticatedRelay(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	es := &EmailService{smtpHost: host, smtpPort: port, fromEmail: "billing@example.test", allowInsecure: true, logger: logging.NewLogger()}
+	var logs bytes.Buffer
+	logger := logging.NewLogger()
+	logger.SetOutput(&logs)
+	es := &EmailService{smtpHost: host, smtpPort: port, fromEmail: "billing@example.test", allowInsecure: true, logger: logger}
 	service := &Service{emailService: es}
 	if err = service.SendOperatorGrantNotice(OperatorGrantNotice{Recipient: "buyer@example.test", TenantName: "Relay Tenant", Kind: OperatorGrantNoticeEnded, EndsAt: time.Date(2026, 11, 7, 0, 0, 0, 0, time.UTC), PlanName: "Developer"}); err != nil {
 		t.Fatal(err)
@@ -129,6 +136,85 @@ func TestOperatorGrantNoticeDeliversThroughExplicitUnauthenticatedRelay(t *testi
 		t.Fatal(err)
 	case <-time.After(3 * time.Second):
 		t.Fatal("configured isolated SMTP relay never received grant notice")
+	}
+	if !strings.Contains(logs.String(), "Email sent successfully") {
+		t.Fatalf("the delivery was not logged: %s", logs.String())
+	}
+	if strings.Contains(logs.String(), "buyer@example.test") {
+		t.Fatalf("a delivered email logged the customer's address: %s", logs.String())
+	}
+}
+
+func TestFailedPaymentEmailDoesNotLogCustomerAddress(t *testing.T) {
+	for _, status := range []string{"confirmed", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			host, portText, err := net.SplitHostPort(listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = listener.Close(); err != nil {
+				t.Fatal(err)
+			}
+			port, err := strconv.Atoi(portText)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mockDB, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mockDB.Close()
+			mock.ExpectQuery(`SELECT billing_email`).
+				WillReturnRows(sqlmock.NewRows([]string{"billing_email"}).AddRow("buyer@example.test"))
+
+			var logs bytes.Buffer
+			logger := logging.NewLogger()
+			logger.SetOutput(&logs)
+			service := &Service{db: mockDB, logger: logger, emailService: &EmailService{
+				smtpHost: host, smtpPort: port, fromEmail: "billing@example.test", allowInsecure: true, logger: logger,
+			}}
+			service.sendTenantPaymentStatusEmail("11111111-1111-1111-1111-111111111111", "in_test", "stripe", status, 10, "eur")
+
+			for _, want := range []string{"Failed to send email", "Failed to send payment"} {
+				if !strings.Contains(logs.String(), want) {
+					t.Fatalf("logs lack %q: %s", want, logs.String())
+				}
+			}
+			if strings.Contains(logs.String(), "buyer@example.test") {
+				t.Fatalf("a failed payment email logged the customer's address: %s", logs.String())
+			}
+		})
+	}
+}
+
+// Stripe's hosted invoice page shows the invoice and takes payment, so its
+// link belongs in the customer's email and never in a log.
+func TestStripeActionRequiredDoesNotLogHostedInvoiceLink(t *testing.T) {
+	mockDB, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mockDB.Close()
+	mock.ExpectQuery(`stripe_customer_id`).WillReturnError(sql.ErrNoRows)
+
+	var logs bytes.Buffer
+	logger := logging.NewLogger()
+	logger.SetOutput(&logs)
+	service := &Service{db: mockDB, logger: logger}
+	payload := StripeWebhookPayload{ID: "evt_action_required", Type: "invoice.payment_action_required"}
+	payload.Data.Object = json.RawMessage(`{"id":"in_test","customer":"cus_test","hosted_invoice_url":"https://invoice.stripe.test/i/private-link"}`)
+	if err = service.handleStripeInvoicePaymentActionRequired(payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "in_test") {
+		t.Fatalf("the required action was not logged with its invoice: %s", logs.String())
+	}
+	if strings.Contains(logs.String(), "private-link") {
+		t.Fatalf("the hosted invoice link was logged: %s", logs.String())
 	}
 }
 

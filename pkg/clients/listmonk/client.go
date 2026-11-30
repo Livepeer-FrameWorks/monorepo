@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
+	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 
 	"github.com/failsafe-go/failsafe-go"
 )
@@ -214,7 +215,7 @@ func (c *Client) GetSubscriber(ctx context.Context, email string) (*SubscriberIn
 		return req, nil
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, false, emailpkg.RedactAddressInError(err, escapedEmail)
 	}
 	defer func() { _ = resp.Body.Close() }()
 

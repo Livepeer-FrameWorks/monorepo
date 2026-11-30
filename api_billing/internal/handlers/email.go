@@ -502,14 +502,14 @@ func (es *EmailService) sendEmail(to, subject, body string) error {
 	if err != nil {
 		es.logger.WithFields(logging.Fields{
 			"error":   err.Error(),
-			"to":      to,
+			"to":      emailpkg.RedactAddress(to),
 			"subject": subject,
 		}).Error("Failed to send email")
 		return err
 	}
 
 	es.logger.WithFields(logging.Fields{
-		"to":      to,
+		"to":      emailpkg.RedactAddress(to),
 		"subject": subject,
 	}).Info("Email sent successfully")
 
