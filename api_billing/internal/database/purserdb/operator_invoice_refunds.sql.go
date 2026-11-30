@@ -128,7 +128,7 @@ WHERE i.tenant_id=$1::text::uuid AND i.id=$2::text::uuid
  AND (SELECT count(*) FROM purser.billing_payments other WHERE other.tenant_id=i.tenant_id AND other.invoice_id=i.id)=1
  AND NOT EXISTS(SELECT 1 FROM purser.credit_notes n WHERE n.tenant_id=i.tenant_id AND n.source_document_type='invoice' AND n.source_document_id=i.id)
  AND NOT EXISTS(SELECT 1 FROM purser.payment_reversals v WHERE v.tenant_id=i.tenant_id AND (v.payment_id=p.id OR v.invoice_id=i.id))
- AND NOT EXISTS(SELECT 1 FROM purser.balance_transactions b WHERE b.tenant_id=i.tenant_id AND b.transaction_type='operator_adjustment' AND b.amount_cents>0 AND b.created_at>=i.created_at)
+ AND NOT EXISTS(SELECT 1 FROM purser.balance_transactions b WHERE b.tenant_id=i.tenant_id AND b.reference_type='operator_adjustment' AND b.amount_cents>0 AND b.created_at>=i.created_at)
 FOR UPDATE OF i,p
 `
 

@@ -2756,9 +2756,9 @@ FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestFreezeRetryAgesAtt
 
 .PHONY: verify-operator-credit-reference-db
 verify-operator-credit-reference-db:
-	@$(CONTRACT_GO_TEST) api_billing postgres/operator-credit-reference -tags schema_verify -run '^TestOperatorCreditReferenceRejectsChangedMoney_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_billing postgres/operator-credit-reference -tags schema_verify -run '^TestOperatorCredit(ReferenceRejectsChangedMoney|BlocksCardRefundOfEarlierInvoice)_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
 
-PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestOperatorCreditReferenceRejectsChangedMoney_RealPG
+PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestOperatorCreditReferenceRejectsChangedMoney_RealPG|TestOperatorCreditBlocksCardRefundOfEarlierInvoice_RealPG
 
 .PHONY: verify-funded-free-db
 verify-funded-free-db:
