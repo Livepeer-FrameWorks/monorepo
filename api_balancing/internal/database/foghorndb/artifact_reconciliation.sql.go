@@ -114,18 +114,21 @@ func (q *Queries) DeleteFreezePublicationLedgerRow(ctx context.Context, objectKe
 }
 
 const enqueueStagingCleanup = `-- name: EnqueueStagingCleanup :exec
-INSERT INTO foghorn.staging_cleanup_queue (object_key, backend_id)
-VALUES ($1, NULLIF($2::text, ''))
-ON CONFLICT (object_key) DO NOTHING
+INSERT INTO foghorn.staging_cleanup_queue (object_key, backend_id, upload_id)
+VALUES ($1, NULLIF($2::text, ''), NULLIF($3::text, ''))
+ON CONFLICT (object_key) DO UPDATE
+SET upload_id = COALESCE(foghorn.staging_cleanup_queue.upload_id, EXCLUDED.upload_id)
 `
 
 type EnqueueStagingCleanupParams struct {
 	ObjectKey string `db:"object_key" json:"object_key"`
 	BackendID string `db:"backend_id" json:"backend_id"`
+	UploadID  string `db:"upload_id" json:"upload_id"`
 }
 
+// A terminal trigger may have queued the key already, without the upload id that only the ledger holds.
 func (q *Queries) EnqueueStagingCleanup(ctx context.Context, arg EnqueueStagingCleanupParams) error {
-	_, err := q.db.ExecContext(ctx, enqueueStagingCleanup, arg.ObjectKey, arg.BackendID)
+	_, err := q.db.ExecContext(ctx, enqueueStagingCleanup, arg.ObjectKey, arg.BackendID, arg.UploadID)
 	return err
 }
 
@@ -532,7 +535,7 @@ func (q *Queries) ListPendingArtifactsForFreeze(ctx context.Context, limit int32
 
 const listStaleFreezePublicationLedgerRows = `-- name: ListStaleFreezePublicationLedgerRows :many
 SELECT object_key, artifact_hash, tenant_id, request_id, guarded,
-       COALESCE(backend_id, '')
+       COALESCE(backend_id, ''), COALESCE(upload_id, '')::text AS upload_id
 FROM foghorn.freeze_publication_ledger
 WHERE created_at < NOW() - INTERVAL '15 minutes'
   AND object_key > $1
@@ -552,6 +555,7 @@ type ListStaleFreezePublicationLedgerRowsRow struct {
 	RequestID    string `db:"request_id" json:"request_id"`
 	Guarded      bool   `db:"guarded" json:"guarded"`
 	BackendID    string `db:"backend_id" json:"backend_id"`
+	UploadID     string `db:"upload_id" json:"upload_id"`
 }
 
 func (q *Queries) ListStaleFreezePublicationLedgerRows(ctx context.Context, arg ListStaleFreezePublicationLedgerRowsParams) ([]ListStaleFreezePublicationLedgerRowsRow, error) {
@@ -570,6 +574,7 @@ func (q *Queries) ListStaleFreezePublicationLedgerRows(ctx context.Context, arg 
 			&i.RequestID,
 			&i.Guarded,
 			&i.BackendID,
+			&i.UploadID,
 		); err != nil {
 			return nil, err
 		}

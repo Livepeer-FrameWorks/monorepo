@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"frameworks/api_balancing/internal/storage"
 	"time"
 
 	"frameworks/api_balancing/internal/control"
@@ -52,3 +53,17 @@ func (controlS3Stub) HeadObjectInfo(context.Context, string) (bool, int64, strin
 func (controlS3Stub) PromoteObject(context.Context, string, string, string) (string, error) {
 	panic("unused")
 }
+
+func (controlS3Stub) CreateMultipartUpload(context.Context, string, string) (string, error) {
+	panic("unused")
+}
+func (controlS3Stub) GeneratePresignedUploadParts(string, string, int, time.Duration) ([]storage.UploadPart, error) {
+	panic("unused")
+}
+func (controlS3Stub) ListUploadedParts(context.Context, string, string) ([]storage.UploadedPart, error) {
+	panic("unused")
+}
+func (controlS3Stub) CompleteMultipartUpload(context.Context, string, string, []storage.CompletedPart) error {
+	panic("unused")
+}
+func (controlS3Stub) AbortMultipartUpload(context.Context, string, string) error { panic("unused") }

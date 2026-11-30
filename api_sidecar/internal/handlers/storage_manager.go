@@ -31,6 +31,7 @@ import (
 // inject fakes without hitting the network.
 type PresignedTransfer interface {
 	UploadFileToPresignedURL(ctx context.Context, url, localPath string, onProgress storage.ProgressCallback) error
+	UploadFileParts(ctx context.Context, partURLs []string, localPath string, size, partSize int64, onProgress storage.ProgressCallback) error
 	UploadToPresignedURL(ctx context.Context, url string, reader io.Reader, size int64, onProgress storage.ProgressCallback) error
 	DownloadToFileFromPresignedURL(ctx context.Context, url, localPath string, onProgress storage.ProgressCallback) error
 	DownloadFromPresignedURL(ctx context.Context, url string, writer io.Writer, onProgress storage.ProgressCallback) (int64, error)
@@ -933,6 +934,7 @@ func (sm *StorageManager) HandleFreezeRequest(req *ipcpb.FreezeRequest) {
 		PresignedPutUrl:     req.PresignedPutUrl,
 		PresignedDtshPutUrl: req.GetPresignedDtshPutUrl(),
 		UrlExpirySeconds:    req.UrlExpirySeconds,
+		Multipart:           req.GetMultipart(),
 	}
 
 	if err := sm.uploadAsset(ctx, asset, permResp); err != nil {
@@ -1045,7 +1047,8 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 		// small, and a failed index upload fails the attempt before the media is sent. Without a local index
 		// (generation failed) the media syncs alone and the incremental index sync follows.
 		presignedURL := permResp.PresignedPutUrl
-		if presignedURL == "" {
+		multipart := permResp.GetMultipart()
+		if presignedURL == "" && multipart == nil {
 			return fmt.Errorf("no presigned URL provided for %s freeze", asset.AssetType)
 		}
 		if dtshURL := permResp.GetPresignedDtshPutUrl(); dtshURL != "" {
@@ -1059,10 +1062,15 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 			}
 		}
 		if uploadErr == nil {
-			uploadErr = sm.presignedClient.UploadFileToPresignedURL(ctx, presignedURL, asset.FilePath, func(uploaded int64) {
+			reportProgress := func(uploaded int64) {
 				percent := uint32((uploaded * 100) / int64(asset.SizeBytes))
 				_ = sm.sendFreezeProgress(requestID, asset.AssetHash, percent, uint64(uploaded)) //nolint:errcheck // best-effort progress report
-			})
+			}
+			if multipart != nil {
+				uploadErr = sm.presignedClient.UploadFileParts(ctx, multipart.GetPartUrls(), asset.FilePath, multipart.GetSizeBytes(), multipart.GetPartSizeBytes(), reportProgress)
+			} else {
+				uploadErr = sm.presignedClient.UploadFileToPresignedURL(ctx, presignedURL, asset.FilePath, reportProgress)
+			}
 		}
 	} else {
 		return fmt.Errorf("unsupported asset type for freeze: %s", asset.AssetType)

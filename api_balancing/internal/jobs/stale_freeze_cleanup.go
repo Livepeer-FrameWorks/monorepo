@@ -17,6 +17,8 @@ import (
 // durable cleanup queue.)
 type StagingObjectDeleter interface {
 	DeleteKeys(ctx context.Context, keys []string) map[string]error
+	// AbortMultipartUpload discards the parts of an unfinished upload.
+	AbortMultipartUpload(ctx context.Context, key, uploadID string) error
 }
 
 // StaleFreezeCleanupJob resets artifacts stuck in freezing state.

@@ -5139,6 +5139,9 @@ const MinControlProtocolVersion int32 = NodeIdentityProofProtocolMin
 // ProcessingTenantEchoProtocolMin gates jobs whose results must echo the request tenant.
 const ProcessingTenantEchoProtocolMin int32 = 13
 
+// MultipartFreezeProtocolMin is the first sidecar protocol that uploads a freeze in parts.
+const MultipartFreezeProtocolMin int32 = 14
+
 // ControlFeatures is the SINGLE place a sidecar session's protocol-gated capabilities are decided. It is derived
 // once from the negotiated control-protocol version (Register.control_protocol_version) and consumed by placement
 // and handlers, so protocol behavior lives in one contract instead of scattered `if version < X` checks. Registration
@@ -5152,6 +5155,7 @@ type ControlFeatures struct {
 	ClaimedPublisherStop     bool
 	ConfirmedSessionStop     bool // effect acknowledgement scoped to an exact node connection
 	StagedFreeze             bool // server-minted staged freeze (>= FreezeStagedProtocolMin)
+	MultipartFreeze          bool // freeze uploaded in parts (>= MultipartFreezeProtocolMin)
 	StagedThumbnail          bool // server-minted staged thumbnail publication (>= ThumbnailStagedProtocolMin)
 	AuthoritativeInventory   bool // versioned whole-node artifact inventory (>= AuthoritativeInventoryProtocolMin)
 	RestreamRevisionFence    bool // exact desired-set revision acknowledgements (>= RestreamRevisionFenceProtocolMin)
@@ -5165,6 +5169,7 @@ func ControlFeaturesForProtocol(v int32) ControlFeatures {
 		ProcessingTenantEcho:     v >= ProcessingTenantEchoProtocolMin,
 		IsolatedPublisherRuntime: v >= IsolatedPublisherRuntimeProtocolMin, ConfirmedSessionStop: v >= StopSessionsAckProtocolMin, ClaimedPublisherStop: v >= ClaimedPublisherStopProtocolMin,
 		StagedFreeze:           v >= FreezeStagedProtocolMin,
+		MultipartFreeze:        v >= MultipartFreezeProtocolMin,
 		StagedThumbnail:        v >= ThumbnailStagedProtocolMin,
 		AuthoritativeInventory: v >= AuthoritativeInventoryProtocolMin,
 		RestreamRevisionFence:  v >= RestreamRevisionFenceProtocolMin,
@@ -7481,6 +7486,12 @@ type S3ClientInterface interface {
 	// canonical-key PUT to the node.
 	HeadObjectInfo(ctx context.Context, key string) (bool, int64, string, error)
 	PromoteObject(ctx context.Context, srcKey, dstKey, ifMatchETag string) (string, error)
+	// The multipart calls publish a media object that is too large for one PUT and one copy.
+	CreateMultipartUpload(ctx context.Context, key, contentType string) (string, error)
+	GeneratePresignedUploadParts(key, uploadID string, partCount int, expiry time.Duration) ([]storage.UploadPart, error)
+	ListUploadedParts(ctx context.Context, key, uploadID string) ([]storage.UploadedPart, error)
+	CompleteMultipartUpload(ctx context.Context, key, uploadID string, parts []storage.CompletedPart) error
+	AbortMultipartUpload(ctx context.Context, key, uploadID string) error
 	// BackendDescriptor returns this client's IMMUTABLE storage-backend identity (bucket, endpoint, region, prefix),
 	// so a write can capture the backend_id fingerprint (BackendFingerprint) it landed on for repoint-safe cleanup later.
 	BackendDescriptor() (bucket, endpoint, region, prefix string)
@@ -7577,7 +7588,8 @@ type FreezeAssignment struct {
 	// DtshStagingURL is the presigned PUT to the attempt's .dtsh index staging key. The node uploads the index
 	// with the media, so one completion publishes both and the artifact is never synced without its index.
 	DtshStagingURL string
-	DestCluster    string // the artifact's origin cluster, whose storage this cell mints into
+	Multipart      *ipcpb.MultipartFreeze // replaces StagingURL when the media is too large for one PUT
+	DestCluster    string                 // the artifact's origin cluster, whose storage this cell mints into
 }
 
 // PrepareLocalFreezeAssignment is the SINGLE shared freeze contract used by BOTH the interactive permission
@@ -7621,8 +7633,20 @@ func PrepareLocalFreezeAssignment(ctx context.Context, assetType, assetHash, ten
 	if canonicalKey == "" {
 		return FreezeAssignment{}, "unsupported_asset_type", false
 	}
-	stagingURL, err := s3Client.GeneratePresignedPUT(FreezeStagingKey(canonicalKey, attemptID), expiry)
+	size, err := freezeSourceSizeFn(ctx, assetHash, nodeID, tenantID)
 	if err != nil {
+		return FreezeAssignment{}, "source_size_unavailable", false
+	}
+	multipart := size > storage.MaxSinglePutSize
+	stagingURL := ""
+	if multipart {
+		if _, _, ok := storage.PlanServerMultipart(size); !ok {
+			return FreezeAssignment{}, "object_too_large", false
+		}
+		if supported, known := nodeMultipartFreezeOK(nodeID); known && !supported {
+			return FreezeAssignment{}, "sidecar_multipart_unsupported", false
+		}
+	} else if stagingURL, err = s3Client.GeneratePresignedPUT(FreezeStagingKey(canonicalKey, attemptID), expiry); err != nil {
 		return FreezeAssignment{}, "presign_failed", false
 	}
 	dtshStagingURL, err := s3Client.GeneratePresignedPUT(FreezeStagingKey(canonicalKey+".dtsh", attemptID), expiry)
@@ -7642,7 +7666,17 @@ func PrepareLocalFreezeAssignment(ctx context.Context, assetType, assetHash, ten
 	if !claimed {
 		return FreezeAssignment{}, "not_claimable", false
 	}
-	return FreezeAssignment{AttemptID: attemptID, CanonicalKey: canonicalKey, StagingURL: stagingURL, DtshStagingURL: dtshStagingURL, DestCluster: destCluster}, "", true
+	assignment := FreezeAssignment{AttemptID: attemptID, CanonicalKey: canonicalKey, StagingURL: stagingURL, DtshStagingURL: dtshStagingURL, DestCluster: destCluster}
+	if multipart {
+		assignment.Multipart, err = beginMultipartFreeze(ctx, tenantID, attemptID, canonicalKey, serverFormat, size)
+		if err != nil {
+			controlLogger().WithError(err).WithFields(logging.Fields{"asset_hash": assetHash, "attempt_id": attemptID, "size_bytes": size}).
+				Warn("Could not begin a multipart freeze")
+			releaseUndeliveredFreezeClaim(assetHash, attemptID, nodeID, tenantID)
+			return FreezeAssignment{}, "multipart_begin_failed", false
+		}
+	}
+	return assignment, "", true
 }
 
 // resolveThumbnailStorageCluster resolves the durable destination for an artifact thumbnail: the artifact's
@@ -7909,6 +7943,7 @@ func processFreezePermissionRequest(req *ipcpb.FreezePermissionRequest, nodeID s
 		PresignedDtshPutUrl: assignment.DtshStagingURL,
 		UrlExpirySeconds:    int64(expiry.Seconds()),
 		AttemptId:           assignment.AttemptID,
+		Multipart:           assignment.Multipart,
 	}
 	// FENCE the GRANT to THIS connection generation: it carries a freshly CLAIMED, server-minted attempt, so if
 	// a reconnect superseded this connection in the window between the admission check above and here, the grant
@@ -8223,6 +8258,7 @@ func processFreezeProgress(progress *ipcpb.FreezeProgress, nodeID string, logger
 		"bytes_uploaded": progress.GetBytesUploaded(),
 		"node_id":        nodeID,
 	}).Debug("Freeze progress update")
+	renewFreezeAttempt(progress, nodeID, logger)
 }
 
 // SendFreezeRequest sends a proactive FreezeRequest to the given node, relaying via HA if needed.
@@ -8254,7 +8290,7 @@ func SendLocalFreezeRequest(nodeID string, req *ipcpb.FreezeRequest) error {
 	// so the CURRENT session's declared protocol MUST be validated here, immediately before transmitting.
 	// Fail closed with a non-relayable error (shouldRelay leaves a present-but-old conn un-relayed) so an old
 	// sidecar can never receive a staged freeze it would mishandle.
-	if !c.features().StagedFreeze {
+	if !c.features().StagedFreeze || (req.GetMultipart() != nil && !c.features().MultipartFreeze) {
 		return ErrFreezeProtocolUnsupported
 	}
 	// FENCE dispatch to THIS connection generation: hold sendGate across the superseded check AND the Send, so
@@ -10162,6 +10198,31 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 						Warn("Sync completion staging HEAD failed (transient); leaving attempt in_progress for retry")
 					return fmt.Errorf("verify staged sync object: %w", hErr)
 				}
+				// A multipart attempt has no staged object: its parts become the candidate itself.
+				var upload multipartFreezeUpload
+				if !exists {
+					candidate := FreezePublishKey(syncObjectKey, requestID)
+					if upload, hErr = loadMultipartFreeze(ctx, db, candidate, requestID, tenantID); hErr != nil {
+						return fmt.Errorf("read multipart freeze: %w", hErr)
+					}
+				}
+				if upload.id != "" {
+					cancel()
+					ctx, cancel = context.WithTimeout(context.Background(), freezePublicationTimeout(upload.size))
+					defer cancel()
+					candidate := FreezePublishKey(syncObjectKey, requestID)
+					if mErr := finishMultipartFreeze(ctx, s3Client, candidate, upload); errors.Is(mErr, errMultipartFreezeInvalid) {
+						logger.WithError(mErr).WithFields(logging.Fields{"asset_hash": assetHash, "candidate_key": candidate}).
+							Warn("Refusing sync completion: the uploaded parts do not match the freeze; leaving attempt for stale recovery")
+						return nil
+					} else if mErr != nil {
+						logger.WithError(mErr).WithFields(logging.Fields{"asset_hash": assetHash, "candidate_key": candidate}).
+							Warn("Sync completion could not finish the multipart upload; leaving attempt in_progress for retry")
+						return fmt.Errorf("finish multipart freeze: %w", mErr)
+					}
+					// finishMultipartFreeze checked the object; the ETag only guards the copy this attempt skips.
+					exists, size, etag = true, upload.size, "multipart"
+				}
 				if !exists {
 					logger.WithFields(logging.Fields{"asset_hash": assetHash, "staging_key": stagingKey}).
 						Warn("Refusing sync completion: no staged object (node reported success without a verified upload); leaving attempt for stale recovery")
@@ -10181,26 +10242,30 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 				ctx, cancel = context.WithTimeout(context.Background(), freezePublicationTimeout(size))
 				defer cancel()
 				candidate := FreezePublishKey(syncObjectKey, requestID)
-				// Re-assert the main staging + candidate ledger rows (idempotent). The AUTHORITATIVE record was
-				// written at claim time (RecordFreezePublicationLedgerTx), so a failure here is non-fatal — the
-				// sweep still collects these objects from the claim-time rows; log and proceed.
-				if lErr := RecordPublicationPairDB(ctx, db, assetHash, tenantID, requestID, stagingKey, candidate); lErr != nil {
-					logger.WithError(lErr).WithField("asset_hash", assetHash).Debug("Sync completion: main publication ledger re-assert failed (non-fatal; claim-time record is authoritative)")
+				if upload.id != "" {
+					publishMainKey, stagingToCleanup, sizeBytes = candidate, stagingKey, uint64(size)
+				} else {
+					// Re-assert the main staging + candidate ledger rows (idempotent). The AUTHORITATIVE record was
+					// written at claim time (RecordFreezePublicationLedgerTx), so a failure here is non-fatal — the
+					// sweep still collects these objects from the claim-time rows; log and proceed.
+					if lErr := RecordPublicationPairDB(ctx, db, assetHash, tenantID, requestID, stagingKey, candidate); lErr != nil {
+						logger.WithError(lErr).WithField("asset_hash", assetHash).Debug("Sync completion: main publication ledger re-assert failed (non-fatal; claim-time record is authoritative)")
+					}
+					if _, pErr := s3Client.PromoteObject(ctx, stagingKey, candidate, etag); pErr != nil {
+						// RETRYABLE (left in_progress). Do NOT enqueue the candidate: the attempt keeps the SAME
+						// server-minted id, so a retry re-publishes to the SAME candidate key (idempotent copy) and
+						// may make it ACTIVE — enqueuing it here would race the retry and could delete the live
+						// object. A truly-abandoned attempt is collected by stale-freeze recovery (which clears the
+						// identity first, then derives + enqueues this exact candidate) — no reuse hazard.
+						logger.WithError(pErr).WithFields(logging.Fields{"asset_hash": assetHash, "staging_key": stagingKey, "candidate_key": candidate}).
+							Warn("Sync completion publication failed (overwrite race or transient); leaving attempt in_progress for retry")
+						return fmt.Errorf("publish staged sync object: %w", pErr)
+					}
+					publishMainKey = candidate
+					stagingToCleanup = stagingKey
+					// The provider-observed size is authoritative for durable state AND billing.
+					sizeBytes = uint64(size)
 				}
-				if _, pErr := s3Client.PromoteObject(ctx, stagingKey, candidate, etag); pErr != nil {
-					// RETRYABLE (left in_progress). Do NOT enqueue the candidate: the attempt keeps the SAME
-					// server-minted id, so a retry re-publishes to the SAME candidate key (idempotent copy) and
-					// may make it ACTIVE — enqueuing it here would race the retry and could delete the live
-					// object. A truly-abandoned attempt is collected by stale-freeze recovery (which clears the
-					// identity first, then derives + enqueues this exact candidate) — no reuse hazard.
-					logger.WithError(pErr).WithFields(logging.Fields{"asset_hash": assetHash, "staging_key": stagingKey, "candidate_key": candidate}).
-						Warn("Sync completion publication failed (overwrite race or transient); leaving attempt in_progress for retry")
-					return fmt.Errorf("publish staged sync object: %w", pErr)
-				}
-				publishMainKey = candidate
-				stagingToCleanup = stagingKey
-				// The provider-observed size is authoritative for durable state AND billing.
-				sizeBytes = uint64(size)
 			}
 			// The .dtsh index CO-LOCATES with the current media object version (readers derive it as
 			// <active_object_key>.dtsh). Publish the verified staged .dtsh to <mediaKey>.dtsh, where mediaKey is

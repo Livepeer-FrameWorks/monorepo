@@ -1399,7 +1399,8 @@ CREATE TABLE IF NOT EXISTS foghorn.staging_cleanup_queue (
     lease_token      TEXT,                            -- fences the lease: settlement matches object_key AND this token, so a worker whose lease expired and was re-claimed cannot settle another worker's row
     attempts         INTEGER NOT NULL DEFAULT 0,
     last_error       TEXT,
-    backend_id       TEXT                            -- physical backend the object was written to; the worker deletes ONLY on an exact match to the cell's current store and fails closed otherwise (empty/legacy or repoint → retained, never a guessed-store delete). Fresh enqueues attribute it; legacy rows are adopted once at boot.
+    backend_id       TEXT,                           -- physical backend the object was written to; the worker deletes ONLY on an exact match to the cell's current store and fails closed otherwise (empty/legacy or repoint → retained, never a guessed-store delete). Fresh enqueues attribute it; legacy rows are adopted once at boot.
+    upload_id        TEXT                             -- multipart upload to abort before the object is deleted; NULL for a plain object
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_staging_cleanup_due_range ON foghorn.staging_cleanup_queue(next_attempt_at ASC);
 
@@ -1438,7 +1439,9 @@ CREATE TABLE IF NOT EXISTS foghorn.freeze_publication_ledger (
     request_id    TEXT NOT NULL,
     guarded       BOOLEAN NOT NULL,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    backend_id    TEXT                                -- physical backend the candidate/staging object was written to; carried onto the staging_cleanup_queue row when the reconciler collects an orphan, so the delete routes to (or fails closed on) the recorded store. NULL = legacy.
+    backend_id    TEXT,                               -- physical backend the candidate/staging object was written to; carried onto the staging_cleanup_queue row when the reconciler collects an orphan, so the delete routes to (or fails closed on) the recorded store. NULL = legacy.
+    upload_id     TEXT,                               -- multipart upload of a candidate too large for one PUT; NULL otherwise
+    expected_size_bytes BIGINT                        -- size that upload's parts must add up to
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_freeze_pub_ledger_age_range ON foghorn.freeze_publication_ledger(created_at ASC);
 

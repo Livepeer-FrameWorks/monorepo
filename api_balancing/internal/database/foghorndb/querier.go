@@ -234,6 +234,7 @@ type Querier interface {
 	EnqueueOwnedStagingCleanup(ctx context.Context, arg EnqueueOwnedStagingCleanupParams) error
 	EnqueuePushTargetStatus(ctx context.Context, arg EnqueuePushTargetStatusParams) error
 	EnqueueSigningKeyUse(ctx context.Context, arg EnqueueSigningKeyUseParams) error
+	// A terminal trigger may have queued the key already, without the upload id that only the ledger holds.
 	EnqueueStagingCleanup(ctx context.Context, arg EnqueueStagingCleanupParams) error
 	EnqueueThumbnailCleanup(ctx context.Context, arg EnqueueThumbnailCleanupParams) error
 	EnqueueThumbnailCleanupDeferred(ctx context.Context, arg EnqueueThumbnailCleanupDeferredParams) error
@@ -359,7 +360,9 @@ type Querier interface {
 	GetFencedFederatedArtifactPointerPurgeState(ctx context.Context, arg GetFencedFederatedArtifactPointerPurgeStateParams) (GetFencedFederatedArtifactPointerPurgeStateRow, error)
 	GetFinalizedArtifactEndedAt(ctx context.Context, arg GetFinalizedArtifactEndedAtParams) (sql.NullTime, error)
 	GetFreezeArtifactMetadata(ctx context.Context, arg GetFreezeArtifactMetadataParams) (GetFreezeArtifactMetadataRow, error)
+	GetFreezeMultipartUpload(ctx context.Context, arg GetFreezeMultipartUploadParams) (GetFreezeMultipartUploadRow, error)
 	GetFreezePublicationLedgerCursor(ctx context.Context) (string, error)
+	GetFreezeSourceSize(ctx context.Context, arg GetFreezeSourceSizeParams) (int64, error)
 	// The requesting node is never its own peer; an empty requesting_node_id excludes no node.
 	GetFreshRelayOriginNode(ctx context.Context, arg GetFreshRelayOriginNodeParams) (GetFreshRelayOriginNodeRow, error)
 	// An existing import of this hash, for an idempotent retry of ImportVodAsset.
@@ -864,6 +867,8 @@ type Querier interface {
 	ReleaseOfflineEffectNotOwner(ctx context.Context, arg ReleaseOfflineEffectNotOwnerParams) error
 	ReleasePushTargetStatusLease(ctx context.Context, arg ReleasePushTargetStatusLeaseParams) (int64, error)
 	ReleaseSigningKeyUseLease(ctx context.Context, arg ReleaseSigningKeyUseLeaseParams) (int64, error)
+	// Stale recovery counts from last_sync_attempt, so an upload that still makes progress keeps its attempt.
+	RenewFreezeAttempt(ctx context.Context, arg RenewFreezeAttemptParams) (int64, error)
 	RepairAdmissionPushTargetRevision(ctx context.Context, arg RepairAdmissionPushTargetRevisionParams) (int64, error)
 	RequeueActivePushTargetActivationByID(ctx context.Context, arg RequeueActivePushTargetActivationByIDParams) (int64, error)
 	// Capacity backpressure is not a failed processing attempt. Only the assigned
@@ -919,6 +924,7 @@ type Querier interface {
 	// its most recently finalized chapter.
 	SetChapterParentRecordingTracks(ctx context.Context, arg SetChapterParentRecordingTracksParams) error
 	SetDVRChapterPlaybackID(ctx context.Context, arg SetDVRChapterPlaybackIDParams) error
+	SetFreezeMultipartUpload(ctx context.Context, arg SetFreezeMultipartUploadParams) (int64, error)
 	SetFreezePublicationLedgerCursor(ctx context.Context, lastKey string) error
 	SetLegacyActiveObjectKey(ctx context.Context, arg SetLegacyActiveObjectKeyParams) (int64, error)
 	SetLocalMediaAuthorityLockTimeout(ctx context.Context, lockTimeout string) error

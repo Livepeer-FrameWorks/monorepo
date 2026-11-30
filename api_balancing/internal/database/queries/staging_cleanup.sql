@@ -15,7 +15,7 @@ WHERE q.object_key IN (
     LIMIT sqlc.arg(batch_limit)
     FOR UPDATE SKIP LOCKED
 )
-RETURNING q.object_key, q.attempts, COALESCE(q.backend_id, '')::text AS backend_id;
+RETURNING q.object_key, q.attempts, COALESCE(q.backend_id, '')::text AS backend_id, COALESCE(q.upload_id, '')::text AS upload_id;
 
 -- name: FailStagingCleanupItems :execrows
 -- Releases the lease on each listed row and schedules its retry after base * min(attempts + 1, 30), recording its

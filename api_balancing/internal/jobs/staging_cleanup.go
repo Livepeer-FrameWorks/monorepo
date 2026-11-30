@@ -221,6 +221,7 @@ func (j *StagingCleanupJob) processBatch(bucket int) (claimed, deleted int, err 
 	}
 
 	owned := make([]string, 0, len(rows))
+	uploads := make(map[string]string)
 	var failedKeys, failedErrs []string
 	for _, row := range rows {
 		// OWNERSHIP GUARD (I2): delete ONLY from this cell's recorded store — the object's recorded backend_id must
@@ -233,12 +234,31 @@ func (j *StagingCleanupJob) processBatch(bucket int) (claimed, deleted int, err 
 			continue
 		}
 		owned = append(owned, row.ObjectKey)
+		if row.UploadID != "" {
+			uploads[row.ObjectKey] = row.UploadID
+		}
 	}
 
 	var done []string
 	if len(owned) > 0 {
 		delCtx, delCancel := stoppable(j.stopCh, stagingCleanupDeleteTimeout)
-		failed := j.s3.DeleteKeys(delCtx, owned)
+		// The abort comes first: a completion that beat it left an object, which the delete then removes.
+		deletable := owned[:0]
+		for _, key := range owned {
+			if uploadID := uploads[key]; uploadID != "" {
+				if abortErr := j.s3.AbortMultipartUpload(delCtx, key, uploadID); abortErr != nil && !storage.IsNoSuchUpload(abortErr) {
+					failedKeys = append(failedKeys, key)
+					failedErrs = append(failedErrs, abortErr.Error())
+					continue
+				}
+			}
+			deletable = append(deletable, key)
+		}
+		owned = deletable
+		var failed map[string]error
+		if len(owned) > 0 {
+			failed = j.s3.DeleteKeys(delCtx, owned)
+		}
 		delCancel()
 		if j.stopping() {
 			// The job is stopping. The batch stays leased and a later pass

@@ -318,6 +318,8 @@ func TestProcessSyncComplete_UnverifiedObjectRefused(t *testing.T) {
 	s3Mock.headObjectInfoFn = func(context.Context, string) (bool, int64, string, error) { return false, 0, "", nil }
 
 	expectMetadata(mock, "hash-1", "req-1", "node-1", "clip", "s-int", "mp4", "tenant-1", "", "", "in_progress", "tenant-1/s-int/clips/hash-1.mp4")
+	mock.ExpectQuery("FROM foghorn.freeze_publication_ledger").
+		WillReturnRows(sqlmock.NewRows([]string{"upload_id", "expected_size_bytes"}).AddRow("", 0))
 	processSyncComplete(&ipcpb.SyncComplete{AssetHash: "hash-1", Status: "success", RequestId: "req-1"}, "node-1", logger)
 
 	if err := mock.ExpectationsWereMet(); err != nil {

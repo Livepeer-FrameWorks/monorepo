@@ -44,6 +44,10 @@ func (f *fakePresignedClient) UploadFileToPresignedURL(_ context.Context, url, l
 	return nil
 }
 
+func (f *fakePresignedClient) UploadFileParts(context.Context, []string, string, int64, int64, storage.ProgressCallback) error {
+	return errors.New("unexpected multipart upload")
+}
+
 func (f *fakePresignedClient) UploadToPresignedURL(_ context.Context, _ string, _ io.Reader, _ int64, _ storage.ProgressCallback) error {
 	atomic.AddInt64(&f.uploadCalls, 1)
 	return nil

@@ -1345,12 +1345,12 @@ func TestReconcileFreezePublicationLedger(t *testing.T) {
 	mock.ExpectQuery(`SELECT last_key FROM foghorn.freeze_publication_ledger_cursor WHERE id = true`).
 		WillReturnRows(sqlmock.NewRows([]string{"last_key"}).AddRow(""))
 	// Three aged ledger rows for one artifact: a staging object, a LIVE candidate, and an ORPHANED candidate.
-	mock.ExpectQuery(`SELECT object_key, artifact_hash, tenant_id, request_id, guarded, COALESCE\(backend_id, ''\)\s+FROM foghorn.freeze_publication_ledger`).
+	mock.ExpectQuery(`SELECT object_key, artifact_hash, tenant_id, request_id, guarded,\s+COALESCE\(backend_id, ''\), COALESCE\(upload_id, ''\)::text AS upload_id\s+FROM foghorn.freeze_publication_ledger`).
 		WithArgs("", 500).
-		WillReturnRows(sqlmock.NewRows([]string{"object_key", "artifact_hash", "tenant_id", "request_id", "guarded", "backend_id"}).
-			AddRow("obj.staging.reqOLD", "hash-1", "t1", "reqOLD", false, "").
-			AddRow("obj.att-reqOLD", "hash-1", "t1", "reqOLD", true, "").
-			AddRow("obj.dtsh.att-reqOLD", "hash-1", "t1", "reqOLD", true, ""))
+		WillReturnRows(sqlmock.NewRows([]string{"object_key", "artifact_hash", "tenant_id", "request_id", "guarded", "backend_id", "upload_id"}).
+			AddRow("obj.staging.reqOLD", "hash-1", "t1", "reqOLD", false, "", "").
+			AddRow("obj.att-reqOLD", "hash-1", "t1", "reqOLD", true, "", "").
+			AddRow("obj.dtsh.att-reqOLD", "hash-1", "t1", "reqOLD", true, "", "up-old"))
 	// Per-row artifact re-read: attempt reqOLD is NO LONGER on the row (a newer/blank attempt), active pointers
 	// name only the media candidate → the .dtsh candidate is orphaned.
 	reread := func() {
@@ -1362,7 +1362,7 @@ func TestReconcileFreezePublicationLedger(t *testing.T) {
 	// Row 1 (staging): enqueue + drop, in one tx.
 	reread()
 	mock.ExpectBegin()
-	mock.ExpectExec(`INSERT INTO foghorn.staging_cleanup_queue`).WithArgs("obj.staging.reqOLD", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO foghorn.staging_cleanup_queue`).WithArgs("obj.staging.reqOLD", sqlmock.AnyArg(), "").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`DELETE FROM foghorn.freeze_publication_ledger`).WithArgs("obj.staging.reqOLD").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	// Row 2 (LIVE candidate == active_object_key): drop the ledger row only, KEEP the object.
@@ -1371,7 +1371,7 @@ func TestReconcileFreezePublicationLedger(t *testing.T) {
 	// Row 3 (ORPHANED .dtsh candidate): enqueue + drop.
 	reread()
 	mock.ExpectBegin()
-	mock.ExpectExec(`INSERT INTO foghorn.staging_cleanup_queue`).WithArgs("obj.dtsh.att-reqOLD", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO foghorn.staging_cleanup_queue`).WithArgs("obj.dtsh.att-reqOLD", sqlmock.AnyArg(), "up-old").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`DELETE FROM foghorn.freeze_publication_ledger`).WithArgs("obj.dtsh.att-reqOLD").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	// Short page (< batch) ⇒ cursor WRAPS to the start.
@@ -1396,10 +1396,10 @@ func TestReconcileFreezePublicationLedger_SkipsRetryingAttempt(t *testing.T) {
 
 	mock.ExpectQuery(`SELECT last_key FROM foghorn.freeze_publication_ledger_cursor WHERE id = true`).
 		WillReturnRows(sqlmock.NewRows([]string{"last_key"}).AddRow(""))
-	mock.ExpectQuery(`SELECT object_key, artifact_hash, tenant_id, request_id, guarded, COALESCE\(backend_id, ''\)\s+FROM foghorn.freeze_publication_ledger`).
+	mock.ExpectQuery(`SELECT object_key, artifact_hash, tenant_id, request_id, guarded,\s+COALESCE\(backend_id, ''\), COALESCE\(upload_id, ''\)::text AS upload_id\s+FROM foghorn.freeze_publication_ledger`).
 		WithArgs("", 500).
-		WillReturnRows(sqlmock.NewRows([]string{"object_key", "artifact_hash", "tenant_id", "request_id", "guarded", "backend_id"}).
-			AddRow("obj.att-reqLIVE", "hash-1", "t1", "reqLIVE", true, ""))
+		WillReturnRows(sqlmock.NewRows([]string{"object_key", "artifact_hash", "tenant_id", "request_id", "guarded", "backend_id", "upload_id"}).
+			AddRow("obj.att-reqLIVE", "hash-1", "t1", "reqLIVE", true, "", ""))
 	// The attempt reqLIVE is STILL the row's sync_request_id → retrying → no cleanup, no ledger delete.
 	mock.ExpectQuery(`FROM foghorn.artifacts`).
 		WithArgs("hash-1", "t1").

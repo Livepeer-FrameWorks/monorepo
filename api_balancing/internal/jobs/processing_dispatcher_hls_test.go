@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"frameworks/api_balancing/internal/storage"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -172,3 +173,17 @@ func TestResolveHLSSegmentURLs(t *testing.T) {
 		}
 	})
 }
+
+func (*fakeHLSPresigner) CreateMultipartUpload(context.Context, string, string) (string, error) {
+	panic("unused")
+}
+func (*fakeHLSPresigner) GeneratePresignedUploadParts(string, string, int, time.Duration) ([]storage.UploadPart, error) {
+	panic("unused")
+}
+func (*fakeHLSPresigner) ListUploadedParts(context.Context, string, string) ([]storage.UploadedPart, error) {
+	panic("unused")
+}
+func (*fakeHLSPresigner) CompleteMultipartUpload(context.Context, string, string, []storage.CompletedPart) error {
+	panic("unused")
+}
+func (*fakeHLSPresigner) AbortMultipartUpload(context.Context, string, string) error { panic("unused") }

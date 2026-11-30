@@ -193,3 +193,7 @@ func yugabyteSkipLockingLines(t *testing.T, container string) int {
 	}
 	return n
 }
+
+func (*countingStagingDeleter) AbortMultipartUpload(context.Context, string, string) error {
+	return nil
+}

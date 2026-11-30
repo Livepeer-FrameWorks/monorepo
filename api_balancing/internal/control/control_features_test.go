@@ -42,6 +42,9 @@ func TestControlFeaturesForProtocol_Thresholds(t *testing.T) {
 	if ControlFeaturesForProtocol(6).ProcessingJobInventory || !ControlFeaturesForProtocol(7).ProcessingJobInventory {
 		t.Fatal("processing-job inventory must start exactly at protocol 7")
 	}
+	if ControlFeaturesForProtocol(13).MultipartFreeze || !ControlFeaturesForProtocol(14).MultipartFreeze {
+		t.Fatal("multipart freeze must start exactly at protocol 14")
+	}
 }
 
 // Registration rejects anything below MinControlProtocolVersion, so every ADMITTED session is inventory-authoritative

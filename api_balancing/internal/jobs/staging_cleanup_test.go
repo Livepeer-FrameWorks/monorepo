@@ -3,8 +3,11 @@ package jobs
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"fmt"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,10 +21,18 @@ import (
 type stubDeleter struct {
 	requests [][]string
 	fail     map[string]bool
+	calls    []string
+	abortErr map[string]error
+}
+
+func (d *stubDeleter) AbortMultipartUpload(_ context.Context, key, uploadID string) error {
+	d.calls = append(d.calls, "abort "+key+" "+uploadID)
+	return d.abortErr[key]
 }
 
 func (d *stubDeleter) DeleteKeys(_ context.Context, keys []string) map[string]error {
 	d.requests = append(d.requests, append([]string(nil), keys...))
+	d.calls = append(d.calls, "delete "+strings.Join(keys, ","))
 	failed := make(map[string]error)
 	for _, k := range keys {
 		if d.fail[k] {
@@ -61,7 +72,7 @@ const (
 	failSQL   = "UPDATE foghorn.staging_cleanup_queue q\\s+SET attempts = q.attempts \\+ 1.*leased_until = NULL, lease_token = NULL.*WHERE q.object_key = f.object_key AND q.lease_token = \\$2::text"
 )
 
-var claimCols = []string{"object_key", "attempts", "backend_id"}
+var claimCols = []string{"object_key", "attempts", "backend_id", "upload_id"}
 
 func newStagingCleanupTestJob(t *testing.T, del *stubDeleter, batchSize int, localBackendID string) (*StagingCleanupJob, sqlmock.Sqlmock) {
 	t.Helper()
@@ -96,8 +107,8 @@ func TestStagingCleanup_DeletesBatchAndSettlesInOneStatement(t *testing.T) {
 	j, mock := newStagingCleanupTestJob(t, del, 100, "local-backend")
 	token := &captureArg{}
 	expectClaim(mock, token, int64(-1), 100, sqlmock.NewRows(claimCols).
-		AddRow("tenant-1/clips/hash.mp4.staging.att-1", 0, "local-backend").
-		AddRow("tenant-1/clips/hash.mp4.staging.att-2", 0, "local-backend"))
+		AddRow("tenant-1/clips/hash.mp4.staging.att-1", 0, "local-backend", "").
+		AddRow("tenant-1/clips/hash.mp4.staging.att-2", 0, "local-backend", ""))
 	mock.ExpectExec(settleSQL).
 		WithArgs(textArray{"tenant-1/clips/hash.mp4.staging.att-1", "tenant-1/clips/hash.mp4.staging.att-2"}, sameArg{token}).
 		WillReturnResult(sqlmock.NewResult(0, 2))
@@ -119,7 +130,7 @@ func TestStagingCleanup_RepointFailsClosed(t *testing.T) {
 	del := &stubDeleter{}
 	j, mock := newStagingCleanupTestJob(t, del, 100, "NEW-backend")
 	token := &captureArg{}
-	expectClaim(mock, token, int64(-1), 100, sqlmock.NewRows(claimCols).AddRow("k-old", 0, "OLD-backend"))
+	expectClaim(mock, token, int64(-1), 100, sqlmock.NewRows(claimCols).AddRow("k-old", 0, "OLD-backend", ""))
 	mock.ExpectExec(failSQL).
 		WithArgs(int64(60), sameArg{token}, textArray{"k-old"},
 			textArray{"storage backend repointed (recorded OLD-backend != current NEW-backend); refusing to delete from the wrong store"}).
@@ -142,7 +153,7 @@ func TestStagingCleanup_RecordedBackendWithoutLocalIdentityFailsClosed(t *testin
 	del := &stubDeleter{}
 	j, mock := newStagingCleanupTestJob(t, del, 100, "")
 	token := &captureArg{}
-	expectClaim(mock, token, int64(-1), 100, sqlmock.NewRows(claimCols).AddRow("k-x", 0, "SOME-backend"))
+	expectClaim(mock, token, int64(-1), 100, sqlmock.NewRows(claimCols).AddRow("k-x", 0, "SOME-backend", ""))
 	mock.ExpectExec(failSQL).
 		WithArgs(int64(60), sameArg{token}, textArray{"k-x"}, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -164,7 +175,7 @@ func TestStagingCleanup_FailedKeysBackOffAndReleaseLease(t *testing.T) {
 	j, mock := newStagingCleanupTestJob(t, del, 100, "local-backend")
 	token := &captureArg{}
 	expectClaim(mock, token, int64(-1), 100, sqlmock.NewRows(claimCols).
-		AddRow("k1", 2, "local-backend").AddRow("k2", 0, "local-backend"))
+		AddRow("k1", 2, "local-backend", "").AddRow("k2", 0, "local-backend", ""))
 	mock.ExpectExec(settleSQL).WithArgs(textArray{"k2"}, sameArg{token}).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(failSQL).
 		WithArgs(int64(60), sameArg{token}, textArray{"k1"}, textArray{"s3 delete failed"}).
@@ -183,7 +194,7 @@ func TestStagingCleanup_BacklogDrainsBucketByBucket(t *testing.T) {
 	del := &stubDeleter{}
 	j, mock := newStagingCleanupTestJob(t, del, 2, "local-backend")
 	full := func(a, b string) *sqlmock.Rows {
-		return sqlmock.NewRows(claimCols).AddRow(a, 0, "local-backend").AddRow(b, 0, "local-backend")
+		return sqlmock.NewRows(claimCols).AddRow(a, 0, "local-backend", "").AddRow(b, 0, "local-backend", "")
 	}
 	settled := sqlmock.NewResult(0, 2)
 	tokens := []*captureArg{{}, {}, {}, {}, {}}
@@ -193,7 +204,7 @@ func TestStagingCleanup_BacklogDrainsBucketByBucket(t *testing.T) {
 	mock.ExpectExec(settleSQL).WithArgs(textArray{"k1", "k2"}, sameArg{tokens[0]}).WillReturnResult(settled)
 	expectClaim(mock, tokens[1], buckets[1], 2, full("k3", "k4"))
 	mock.ExpectExec(settleSQL).WithArgs(textArray{"k3", "k4"}, sameArg{tokens[1]}).WillReturnResult(settled)
-	expectClaim(mock, tokens[2], buckets[2], 2, sqlmock.NewRows(claimCols).AddRow("k5", 0, "local-backend"))
+	expectClaim(mock, tokens[2], buckets[2], 2, sqlmock.NewRows(claimCols).AddRow("k5", 0, "local-backend", ""))
 	mock.ExpectExec(settleSQL).WithArgs(textArray{"k5"}, sameArg{tokens[2]}).WillReturnResult(sqlmock.NewResult(0, 1))
 	expectClaim(mock, tokens[3], buckets[3], 2, full("k6", "k7"))
 	mock.ExpectExec(settleSQL).WithArgs(textArray{"k6", "k7"}, sameArg{tokens[3]}).WillReturnResult(settled)
@@ -229,7 +240,7 @@ func TestStagingCleanup_PassIsBounded(t *testing.T) {
 	j, mock := newStagingCleanupTestJob(t, del, 1, "local-backend")
 	j.batchesPerPass = 3
 	for i := range 3 {
-		expectClaim(mock, &captureArg{}, sqlmock.AnyArg(), 1, sqlmock.NewRows(claimCols).AddRow(fmt.Sprintf("k%d", i), 0, "local-backend"))
+		expectClaim(mock, &captureArg{}, sqlmock.AnyArg(), 1, sqlmock.NewRows(claimCols).AddRow(fmt.Sprintf("k%d", i), 0, "local-backend", ""))
 		mock.ExpectExec(settleSQL).WillReturnResult(sqlmock.NewResult(0, 1))
 	}
 
@@ -257,7 +268,7 @@ func TestStagingCleanup_StopInterruptsPause(t *testing.T) {
 	j, mock := newStagingCleanupTestJob(t, nil, 1, "local-backend")
 	j.s3 = &stopOnDelete{stop: j.stopCh}
 	j.batchPause = time.Hour
-	expectClaim(mock, &captureArg{}, sqlmock.AnyArg(), 1, sqlmock.NewRows(claimCols).AddRow("k1", 0, "local-backend"))
+	expectClaim(mock, &captureArg{}, sqlmock.AnyArg(), 1, sqlmock.NewRows(claimCols).AddRow("k1", 0, "local-backend", ""))
 
 	done := make(chan struct{})
 	go func() {
@@ -325,7 +336,7 @@ func TestStagingCleanup_StopCancelsAHangingDelete(t *testing.T) {
 	}
 	defer func() { _ = mockDB.Close() }()
 	j := NewStagingCleanupJob(StagingCleanupConfig{DB: mockDB, S3: del, Logger: logging.NewLogger(), Interval: time.Millisecond, LocalBackendID: "local-backend"})
-	mock.ExpectQuery(claimSQL).WillReturnRows(sqlmock.NewRows(claimCols).AddRow("tenant-1/clips/hash.mp4.staging.att-1", 0, "local-backend"))
+	mock.ExpectQuery(claimSQL).WillReturnRows(sqlmock.NewRows(claimCols).AddRow("tenant-1/clips/hash.mp4.staging.att-1", 0, "local-backend", ""))
 
 	j.Start()
 	select {
@@ -355,5 +366,36 @@ func TestNewStagingCleanupJobCapsBatchAtOneRequest(t *testing.T) {
 	}
 	if got := NewStagingCleanupJob(StagingCleanupConfig{}).batchSize; got != stagingCleanupDefaultBatch {
 		t.Fatalf("default batch size %d, want %d", got, stagingCleanupDefaultBatch)
+	}
+}
+
+func (*hangingDeleter) AbortMultipartUpload(context.Context, string, string) error { return nil }
+
+func (*stopOnDelete) AbortMultipartUpload(context.Context, string, string) error { return nil }
+
+// An abandoned multipart upload is aborted before its object is deleted, an upload that is already gone
+// counts as aborted, and a failed abort keeps the row for a retry without deleting its object.
+func TestStagingCleanup_AbortsMultipartUploadsBeforeDeleting(t *testing.T) {
+	del := &stubDeleter{abortErr: map[string]error{
+		"gone": &types.NoSuchUpload{}, "stuck": errors.New("store unavailable"),
+	}}
+	j, mock := newStagingCleanupTestJob(t, del, 100, "local-backend")
+	token := &captureArg{}
+	expectClaim(mock, token, int64(-1), 100, sqlmock.NewRows(claimCols).
+		AddRow("plain", 0, "local-backend", "").
+		AddRow("open", 0, "local-backend", "up-open").
+		AddRow("gone", 0, "local-backend", "up-gone").
+		AddRow("stuck", 0, "local-backend", "up-stuck"))
+	mock.ExpectExec(settleSQL).WithArgs(textArray{"plain", "open", "gone"}, sameArg{token}).WillReturnResult(sqlmock.NewResult(0, 3))
+	mock.ExpectExec(failSQL).WillReturnResult(sqlmock.NewResult(0, 1))
+	if _, deleted, err := j.processBatch(-1); err != nil || deleted != 3 {
+		t.Fatalf("deleted = %d, err = %v; want 3 rows settled", deleted, err)
+	}
+	want := []string{"abort open up-open", "abort gone up-gone", "abort stuck up-stuck", "delete plain,open,gone"}
+	if !reflect.DeepEqual(del.calls, want) {
+		t.Fatalf("store calls = %v, want %v", del.calls, want)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

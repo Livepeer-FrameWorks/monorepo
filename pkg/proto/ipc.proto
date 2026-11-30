@@ -1584,6 +1584,16 @@ message FreezePermissionRequest {
   reserved "local_path", "node_id", "filenames", "supports_server_minted_attempt";
 }
 
+// MultipartFreeze replaces the single media PUT when the object is too large for one request. part_urls[i]
+// receives the i-th part_size_bytes of the file, the last part being shorter. Foghorn completes the upload, so
+// the object does not exist until it has checked every part. The node fails the attempt when the file does not
+// hold exactly size_bytes.
+message MultipartFreeze {
+  int64 size_bytes = 1;
+  int64 part_size_bytes = 2;
+  repeated string part_urls = 3;
+}
+
 // FreezePermissionResponse is sent by Foghorn with presigned URLs for freezing.
 // If approved=false, Helmsman should not proceed (asset may be in use, etc.)
 message FreezePermissionResponse {
@@ -1600,6 +1610,8 @@ message FreezePermissionResponse {
   string attempt_id = 11;
   // Presigned PUT for the clip/VOD .dtsh index, to the attempt's index staging object (see FreezeRequest).
   string presigned_dtsh_put_url = 12;
+  // Set instead of presigned_put_url, and only for a node that declares MultipartFreezeProtocolMin.
+  MultipartFreeze multipart = 13;
   // DVR set-freeze is rejected, so no per-segment URL map is ever returned.
   reserved 7;
   reserved "segment_urls";
@@ -1631,6 +1643,8 @@ message FreezeRequest {
   // Presigned PUT for the clip/VOD .dtsh index, to the attempt's index staging object. The node uploads the
   // index with the media and reports dtsh_included, so the artifact becomes synced together with its index.
   string presigned_dtsh_put_url = 11;
+  // Set instead of presigned_put_url, and only for a node that declares MultipartFreezeProtocolMin.
+  MultipartFreeze multipart = 12;
 }
 
 // FreezeProgress reports upload progress for freezing operations

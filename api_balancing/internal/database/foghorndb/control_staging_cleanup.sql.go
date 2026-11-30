@@ -39,6 +39,56 @@ func (q *Queries) EnqueueOwnedStagingCleanup(ctx context.Context, arg EnqueueOwn
 	return err
 }
 
+const getFreezeMultipartUpload = `-- name: GetFreezeMultipartUpload :one
+SELECT COALESCE(upload_id, '')::text AS upload_id, COALESCE(expected_size_bytes, 0)::bigint AS expected_size_bytes
+FROM foghorn.freeze_publication_ledger
+WHERE object_key = $1
+  AND request_id = $2
+  AND tenant_id = $3
+`
+
+type GetFreezeMultipartUploadParams struct {
+	CandidateKey string `db:"candidate_key" json:"candidate_key"`
+	RequestID    string `db:"request_id" json:"request_id"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+type GetFreezeMultipartUploadRow struct {
+	UploadID          string `db:"upload_id" json:"upload_id"`
+	ExpectedSizeBytes int64  `db:"expected_size_bytes" json:"expected_size_bytes"`
+}
+
+func (q *Queries) GetFreezeMultipartUpload(ctx context.Context, arg GetFreezeMultipartUploadParams) (GetFreezeMultipartUploadRow, error) {
+	row := q.db.QueryRowContext(ctx, getFreezeMultipartUpload, arg.CandidateKey, arg.RequestID, arg.TenantID)
+	var i GetFreezeMultipartUploadRow
+	err := row.Scan(&i.UploadID, &i.ExpectedSizeBytes)
+	return i, err
+}
+
+const getFreezeSourceSize = `-- name: GetFreezeSourceSize :one
+SELECT COALESCE(an.size_bytes, 0)::bigint AS size_bytes
+FROM foghorn.artifact_nodes an
+JOIN foghorn.artifacts a ON a.artifact_hash = an.artifact_hash
+WHERE an.artifact_hash = $1
+  AND an.node_id = $2
+  AND an.is_complete = true
+  AND an.is_orphaned = false
+  AND a.tenant_id::text = $3::text
+`
+
+type GetFreezeSourceSizeParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	NodeID       string `db:"node_id" json:"node_id"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) GetFreezeSourceSize(ctx context.Context, arg GetFreezeSourceSizeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getFreezeSourceSize, arg.ArtifactHash, arg.NodeID, arg.TenantID)
+	var size_bytes int64
+	err := row.Scan(&size_bytes)
+	return size_bytes, err
+}
+
 const recordFreezePublicationLedger = `-- name: RecordFreezePublicationLedger :exec
 INSERT INTO foghorn.freeze_publication_ledger
     (object_key, artifact_hash, tenant_id, request_id, guarded, backend_id)
@@ -103,4 +153,68 @@ func (q *Queries) RecordPublicationPair(ctx context.Context, arg RecordPublicati
 		arg.CandidateKey,
 	)
 	return err
+}
+
+const renewFreezeAttempt = `-- name: RenewFreezeAttempt :execrows
+UPDATE foghorn.artifacts
+SET last_sync_attempt = NOW()
+WHERE artifact_hash = $1
+  AND tenant_id::text = $2::text
+  AND sync_status = 'in_progress'
+  AND storage_location = 'freezing'
+  AND sync_request_id = $3::text
+  AND sync_node_id = $4::text
+  AND last_sync_attempt < NOW() - INTERVAL '1 minute'
+`
+
+type RenewFreezeAttemptParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	RequestID    string `db:"request_id" json:"request_id"`
+	NodeID       string `db:"node_id" json:"node_id"`
+}
+
+// Stale recovery counts from last_sync_attempt, so an upload that still makes progress keeps its attempt.
+func (q *Queries) RenewFreezeAttempt(ctx context.Context, arg RenewFreezeAttemptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewFreezeAttempt,
+		arg.ArtifactHash,
+		arg.TenantID,
+		arg.RequestID,
+		arg.NodeID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setFreezeMultipartUpload = `-- name: SetFreezeMultipartUpload :execrows
+UPDATE foghorn.freeze_publication_ledger
+SET upload_id = $1::text, expected_size_bytes = $2::bigint
+WHERE object_key = $3
+  AND request_id = $4
+  AND tenant_id = $5
+  AND upload_id IS NULL
+`
+
+type SetFreezeMultipartUploadParams struct {
+	UploadID          string `db:"upload_id" json:"upload_id"`
+	ExpectedSizeBytes int64  `db:"expected_size_bytes" json:"expected_size_bytes"`
+	CandidateKey      string `db:"candidate_key" json:"candidate_key"`
+	RequestID         string `db:"request_id" json:"request_id"`
+	TenantID          string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) SetFreezeMultipartUpload(ctx context.Context, arg SetFreezeMultipartUploadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setFreezeMultipartUpload,
+		arg.UploadID,
+		arg.ExpectedSizeBytes,
+		arg.CandidateKey,
+		arg.RequestID,
+		arg.TenantID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -532,7 +532,7 @@ func (r *ArtifactReconciler) reconcileFreezePublicationLedger(ctx context.Contex
 		txErr := database.WithRetryablePostgresTxWithHook(ctx, r.db, nil, func(error, int) { stage = "begin" }, func(tx *sql.Tx) error {
 			txQueries := queries.WithTx(tx)
 			stage = "enqueue"
-			if eErr := txQueries.EnqueueStagingCleanup(ctx, foghorndb.EnqueueStagingCleanupParams{ObjectKey: lr.ObjectKey, BackendID: lr.BackendID}); eErr != nil {
+			if eErr := txQueries.EnqueueStagingCleanup(ctx, foghorndb.EnqueueStagingCleanupParams{ObjectKey: lr.ObjectKey, BackendID: lr.BackendID, UploadID: lr.UploadID}); eErr != nil {
 				return eErr
 			}
 			stage = "delete"
@@ -1163,6 +1163,7 @@ func (r *ArtifactReconciler) sendFreezeForArtifact(ctx context.Context, hash, as
 		PresignedPutUrl:     assignment.StagingURL,
 		PresignedDtshPutUrl: assignment.DtshStagingURL,
 		UrlExpirySeconds:    int64(expiry.Seconds()),
+		Multipart:           assignment.Multipart,
 	}
 
 	if err := r.sendFreeze(nodeID, req); err != nil {

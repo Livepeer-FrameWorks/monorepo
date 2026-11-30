@@ -29,7 +29,7 @@ SELECT last_key FROM foghorn.freeze_publication_ledger_cursor WHERE id = true;
 
 -- name: ListStaleFreezePublicationLedgerRows :many
 SELECT object_key, artifact_hash, tenant_id, request_id, guarded,
-       COALESCE(backend_id, '')
+       COALESCE(backend_id, ''), COALESCE(upload_id, '')::text AS upload_id
 FROM foghorn.freeze_publication_ledger
 WHERE created_at < NOW() - INTERVAL '15 minutes'
   AND object_key > $1
@@ -48,9 +48,11 @@ WHERE artifact_hash = $1 AND tenant_id::text = $2;
 DELETE FROM foghorn.freeze_publication_ledger WHERE object_key = $1;
 
 -- name: EnqueueStagingCleanup :exec
-INSERT INTO foghorn.staging_cleanup_queue (object_key, backend_id)
-VALUES (sqlc.arg(object_key), NULLIF(sqlc.arg(backend_id)::text, ''))
-ON CONFLICT (object_key) DO NOTHING;
+-- A terminal trigger may have queued the key already, without the upload id that only the ledger holds.
+INSERT INTO foghorn.staging_cleanup_queue (object_key, backend_id, upload_id)
+VALUES (sqlc.arg(object_key), NULLIF(sqlc.arg(backend_id)::text, ''), NULLIF(sqlc.arg(upload_id)::text, ''))
+ON CONFLICT (object_key) DO UPDATE
+SET upload_id = COALESCE(foghorn.staging_cleanup_queue.upload_id, EXCLUDED.upload_id);
 
 -- name: SetFreezePublicationLedgerCursor :exec
 UPDATE foghorn.freeze_publication_ledger_cursor SET last_key = $1 WHERE id = true;

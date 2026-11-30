@@ -24,7 +24,7 @@ WHERE q.object_key IN (
     LIMIT $5
     FOR UPDATE SKIP LOCKED
 )
-RETURNING q.object_key, q.attempts, COALESCE(q.backend_id, '')::text AS backend_id
+RETURNING q.object_key, q.attempts, COALESCE(q.backend_id, '')::text AS backend_id, COALESCE(q.upload_id, '')::text AS upload_id
 `
 
 type ClaimStagingCleanupItemsParams struct {
@@ -39,6 +39,7 @@ type ClaimStagingCleanupItemsRow struct {
 	ObjectKey string `db:"object_key" json:"object_key"`
 	Attempts  int32  `db:"attempts" json:"attempts"`
 	BackendID string `db:"backend_id" json:"backend_id"`
+	UploadID  string `db:"upload_id" json:"upload_id"`
 }
 
 // Leases up to batch_limit due, unleased rows under one caller-minted lease token. A non-negative claim_bucket limits
@@ -60,7 +61,12 @@ func (q *Queries) ClaimStagingCleanupItems(ctx context.Context, arg ClaimStaging
 	items := []ClaimStagingCleanupItemsRow{}
 	for rows.Next() {
 		var i ClaimStagingCleanupItemsRow
-		if err := rows.Scan(&i.ObjectKey, &i.Attempts, &i.BackendID); err != nil {
+		if err := rows.Scan(
+			&i.ObjectKey,
+			&i.Attempts,
+			&i.BackendID,
+			&i.UploadID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"frameworks/api_balancing/internal/storage"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +39,10 @@ type mockS3Client struct {
 	headObjectInfoFn       func(ctx context.Context, key string) (bool, int64, string, error)
 	promoteObjectFn        func(ctx context.Context, srcKey, dstKey, ifMatchETag string) error
 	promoteETag            string
+	createMultipartFn      func(key string) (string, error)
+	listPartsFn            func(key, uploadID string) ([]storage.UploadedPart, error)
+	completeMultipartFn    func(key, uploadID string, parts []storage.CompletedPart) error
+	multipartCalls         []string
 	promoteCalls           []string
 	headCalls              []string
 
@@ -212,6 +218,50 @@ func (m *mockS3Client) PromoteObject(ctx context.Context, srcKey, dstKey, ifMatc
 		}
 	}
 	return m.promoteETag, nil
+}
+
+func (m *mockS3Client) recordMultipart(call string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.multipartCalls = append(m.multipartCalls, call)
+}
+
+func (m *mockS3Client) CreateMultipartUpload(_ context.Context, key, _ string) (string, error) {
+	m.recordMultipart("create " + key)
+	if m.createMultipartFn != nil {
+		return m.createMultipartFn(key)
+	}
+	return "upload-1", nil
+}
+
+func (m *mockS3Client) GeneratePresignedUploadParts(key, uploadID string, count int, _ time.Duration) ([]storage.UploadPart, error) {
+	m.recordMultipart("sign " + key)
+	parts := make([]storage.UploadPart, count)
+	for i := range parts {
+		parts[i] = storage.UploadPart{PartNumber: i + 1, PresignedURL: fmt.Sprintf("https://s3.test/part/%s/%s/%d", key, uploadID, i+1)}
+	}
+	return parts, nil
+}
+
+func (m *mockS3Client) ListUploadedParts(_ context.Context, key, uploadID string) ([]storage.UploadedPart, error) {
+	m.recordMultipart("list " + key)
+	if m.listPartsFn != nil {
+		return m.listPartsFn(key, uploadID)
+	}
+	return nil, nil
+}
+
+func (m *mockS3Client) CompleteMultipartUpload(_ context.Context, key, uploadID string, parts []storage.CompletedPart) error {
+	m.recordMultipart("complete " + key)
+	if m.completeMultipartFn != nil {
+		return m.completeMultipartFn(key, uploadID, parts)
+	}
+	return nil
+}
+
+func (m *mockS3Client) AbortMultipartUpload(_ context.Context, key, uploadID string) error {
+	m.recordMultipart("abort " + key + " " + uploadID)
+	return nil
 }
 
 func (m *mockS3Client) BackendDescriptor() (bucket, endpoint, region, prefix string) {
@@ -404,6 +454,8 @@ func setupArtifactTestDeps(t *testing.T) (sqlmock.Sqlmock, *mockS3Client, *mockA
 	prevDB := db
 	prevS3 := s3Client
 	prevRepo := artifactRepo
+	prevSize := freezeSourceSizeFn
+	freezeSourceSizeFn = func(context.Context, string, string, string) (int64, error) { return 100, nil }
 
 	s3Mock := &mockS3Client{}
 	repoMock := &mockArtifactRepo{}
@@ -424,6 +476,7 @@ func setupArtifactTestDeps(t *testing.T) (sqlmock.Sqlmock, *mockS3Client, *mockA
 
 	t.Cleanup(func() {
 		db = prevDB
+		freezeSourceSizeFn = prevSize
 		s3Client = prevS3
 		artifactRepo = prevRepo
 		identity.SetDefault(nil)
@@ -446,6 +499,8 @@ func setupArtifactTestDepsWithDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock, *mockS
 	prevDB := db
 	prevS3 := s3Client
 	prevRepo := artifactRepo
+	prevSize := freezeSourceSizeFn
+	freezeSourceSizeFn = func(context.Context, string, string, string) (int64, error) { return 100, nil }
 
 	s3Mock := &mockS3Client{}
 	repoMock := &mockArtifactRepo{}
@@ -458,6 +513,7 @@ func setupArtifactTestDepsWithDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock, *mockS
 
 	t.Cleanup(func() {
 		db = prevDB
+		freezeSourceSizeFn = prevSize
 		s3Client = prevS3
 		artifactRepo = prevRepo
 		sm.Shutdown()
