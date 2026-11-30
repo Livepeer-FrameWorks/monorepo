@@ -371,11 +371,14 @@
     - not ansible_check_mode
   no_log: true
 
-# Pulling in its own step keeps a registry or DNS failure from surfacing as an
-# unhealthy stack with the old container's logs, and retries the transient ones.
+# The role runs Compose through compose-stack.sh, not
+# community.docker.docker_compose_v2: that module returns Compose's raw output
+# and every container's command and labels, and no_log hides neither its error
+# message nor its warnings. Pulling in its own step tells a registry or DNS
+# failure apart from a failed apply, and retries the transient ones.
 - name: Pull compose stack images
   ansible.builtin.script:
-    cmd: "compose-pull.sh {{ compose_stack_project_dir | quote }} {{ compose_stack_pull_attempts | int }} {{ compose_stack_pull | quote }}"
+    cmd: "compose-stack.sh pull {{ compose_stack_project_dir | quote }} {{ compose_stack_pull_attempts | int }} {{ compose_stack_pull | quote }}"
   register: compose_stack_pull_result
   changed_when: false
   failed_when: false
@@ -389,7 +392,7 @@
     msg: >-
       compose_stack[{{ compose_stack_name }}]
       {{ (compose_stack_pull_result.stdout | default('') | trim)
-         or ('pull failed: ' ~ (compose_stack_pull_result.stderr | default('') | trim)) }}
+         or 'pull did not report a result' }}
   when:
     - compose_stack_pull_result is not skipped
     - compose_stack_pull_result.rc | default(0) != 0
@@ -400,39 +403,40 @@
     - not ansible_check_mode
   block:
     - name: Apply compose stack
-      community.docker.docker_compose_v2:
-        project_src: "{{ compose_stack_project_dir }}"
-        state: present
-        pull: never
+      ansible.builtin.script:
+        cmd: >-
+          compose-stack.sh up {{ compose_stack_project_dir | quote }} {{ compose_stack_apply_recreate | quote }}
+          {{ compose_stack_wait | bool | string | lower }} {{ compose_stack_wait_timeout | int }}
+      vars:
         # A service reads its bootstrap TLS material at start.
-        recreate: >-
+        compose_stack_apply_recreate: >-
           {{ 'always' if ((compose_stack_pki_ca_render | default({})) is changed
                           or (compose_stack_pki_pair_install | default({})) is changed)
              else compose_stack_recreate }}
-        wait: "{{ compose_stack_wait }}"
-        wait_timeout: "{{ compose_stack_wait_timeout }}"
+      register: compose_stack_apply
+      changed_when: "'changed' in (compose_stack_apply.stdout_lines | default([]))"
   rescue:
-    - name: Collect compose logs after apply failure
-      ansible.builtin.command:
-        argv:
-          - docker
-          - compose
-          - --project-directory
-          - "{{ compose_stack_project_dir }}"
-          - logs
-          - --no-color
-          - --tail
-          - "200"
-      register: compose_stack_failure_logs
+    - name: Read container status after apply failure
+      ansible.builtin.script:
+        cmd: "compose-stack.sh status {{ compose_stack_project_dir | quote }}"
+      register: compose_stack_failure_status
       changed_when: false
-      failed_when: false
+      # failed_when does not cover a script Ansible cannot start, which would
+      # end the rescue before it reports the failed apply.
+      ignore_errors: true
 
-    - name: Fail compose stack apply with logs
+    - name: Fail compose stack apply with container status
       ansible.builtin.fail:
         msg: |-
-          compose_stack[{{ compose_stack_name }}] failed to become healthy.
-          Recent container logs:
-          {{ compose_stack_failure_logs.stdout | default('') }}
+          compose_stack[{{ compose_stack_name }}]: {{ compose_stack_apply_failure }}
+          {{ (compose_stack_failure_status.stdout | default('') | trim)
+             or ('Container status could not be read. To view the project logs on the host: ' ~ compose_stack_logs_command) }}
+      vars:
+        compose_stack_apply_failure: >-
+          {{ compose_stack_apply.stdout_lines | default([]) | select('match', 'docker compose up ')
+             | first | default('docker compose up did not report a result') }}
+        compose_stack_logs_command: >-
+          docker compose --project-directory {{ compose_stack_project_dir | quote }} logs --no-color --tail 200
 
 # Runs only after a successful apply, so a failed update keeps every image
 # (including the one a rollback redeploys). Per repository the stack uses, the
@@ -451,7 +455,7 @@
   ansible.builtin.debug:
     msg: >-
       compose_stack[{{ compose_stack_name }}] could not list its images for
-      pruning: {{ compose_stack_image_prune.stderr | default('') | trim }}
+      pruning (exit status {{ compose_stack_image_prune.rc | default('unknown') }}); no images were removed.
   when:
     - compose_stack_image_prune is not skipped
     - compose_stack_image_prune.rc | default(0) != 0

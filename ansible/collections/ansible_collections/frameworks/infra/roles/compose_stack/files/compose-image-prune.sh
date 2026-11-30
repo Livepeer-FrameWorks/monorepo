@@ -12,7 +12,8 @@ set -u
 project_dir=$1
 
 in_use=$(docker compose --project-directory "$project_dir" images --quiet 2>/dev/null | sed 's/^sha256://' | sort -u)
-images=$(docker compose --project-directory "$project_dir" config --images) || exit 1
+# Compose's errors can quote a setting, and Ansible prints this script's output.
+images=$(docker compose --project-directory "$project_dir" config --images 2>/dev/null) || exit 1
 
 used() {
   candidate=${1#sha256:}
@@ -29,7 +30,7 @@ for image in $(printf '%s\n' "$images" | sort -u); do
     *) repo=$ref ;;
   esac
   # Newest first; one line per image ID.
-  listing=$(docker image ls --no-trunc --digests --format '{{.ID}} {{.Tag}} {{.Digest}}' "$repo") || continue
+  listing=$(docker image ls --no-trunc --digests --format '{{.ID}} {{.Tag}} {{.Digest}}' "$repo" 2>/dev/null) || continue
   kept_previous=0
   for id in $(printf '%s\n' "$listing" | awk '!seen[$1]++ { print $1 }'); do
     if used "$id"; then

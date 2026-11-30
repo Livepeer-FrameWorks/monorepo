@@ -30,7 +30,17 @@ func TestRestoreStopTasksPreserveServiceDefinitions(t *testing.T) {
 				t.Fatal("stop tasks must be explicitly selectable and excluded from ordinary provisioning")
 			}
 			stop := databaseRoleTaskFile(t, role, "stop.yml")
-			if !strings.Contains(stop, "state: stopped") {
+			stops := "state: stopped"
+			if role == "compose_stack" {
+				stops = "compose-stack.sh stop "
+				script := databaseRoleTaskFile(t, role, filepath.Join("..", "files", "compose-stack.sh"))
+				for _, forbidden := range []string{"compose down", "compose rm", "compose kill", "container rm", "network rm", "volume rm", "--volumes", "--remove-orphans", "--rmi", " prune"} {
+					if strings.Contains(script, forbidden) {
+						t.Fatalf("the script stop runs contains %q, which removes resources", forbidden)
+					}
+				}
+			}
+			if !strings.Contains(stop, stops) {
 				t.Fatal("stop must preserve installed resources")
 			}
 			for _, forbidden := range []string{"state: absent", "enabled: false", "failed_when:", "ignore_errors:", "remove_volumes:", "remove_images:"} {

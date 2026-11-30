@@ -1,6 +1,8 @@
 ---
+# A handler cannot include the compose_stack role, so it runs that role's
+# script from the same collection.
 - name: Listmonk | restart via compose_stack
-  community.docker.docker_compose_v2:
-    project_src: "{{ listmonk_project_dir }}"
-    state: restarted
-    wait: true
+  ansible.builtin.script:
+    cmd: "{{ (role_path ~ '/../compose_stack/files/compose-stack.sh') | quote }} restart {{ listmonk_project_dir | quote }}"
+  register: listmonk_restart
+  changed_when: "'changed' in (listmonk_restart.stdout_lines | default([]))"

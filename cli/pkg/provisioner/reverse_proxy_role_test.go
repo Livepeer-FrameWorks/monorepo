@@ -640,8 +640,10 @@ func TestSpecialComposeRoleEntrypointsAreTaggedForCLIProvision(t *testing.T) {
 
 func TestSpecialComposeRolesSetSlowFirstBootWaits(t *testing.T) {
 	composeInstall := readRepoFile(t, "ansible/collections/ansible_collections/frameworks/infra/roles/compose_stack/tasks/install.yml")
-	if !strings.Contains(composeInstall, "wait_timeout: \"{{ compose_stack_wait_timeout }}\"") {
-		t.Fatalf("compose_stack apply task does not pass wait_timeout:\n%s", composeInstall)
+	// TestComposeScriptOptionsAndChanges covers how compose-stack.sh passes its
+	// last two arguments to Compose.
+	if !strings.Contains(composeInstall, "{{ compose_stack_wait | bool | string | lower }} {{ compose_stack_wait_timeout | int }}") {
+		t.Fatalf("compose_stack apply task does not pass the wait timeout to compose-stack.sh:\n%s", composeInstall)
 	}
 
 	for _, tc := range []struct {

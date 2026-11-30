@@ -2,7 +2,7 @@
 galaxy_info:
   role_name: compose_stack
   author: FrameWorks Infra
-  description: Generic wrapper around community.docker.docker_compose_v2 for FrameWorks app stacks.
+  description: Generic Docker Compose role for FrameWorks app stacks.
   license: AGPL-3.0-or-later
   min_ansible_version: "2.15"
 

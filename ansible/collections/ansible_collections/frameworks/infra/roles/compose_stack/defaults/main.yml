@@ -3,8 +3,10 @@
 # livepeer-gateway, livepeer-signer, observability (docker mode), and any
 # generic FrameWorks Go microservice running in docker mode.
 #
-# The stack is applied with community.docker.docker_compose_v2 which returns
-# accurate changed/ok state via `docker compose ls --format json`.
+# files/compose-stack.sh runs Compose for every step. It reports a change when
+# a container was created, replaced, started or stopped. A failed step reports
+# its cause in fixed words, and a failed apply also each container's status and
+# log command; Compose output and container logs never leave the host.
 #
 # Callers supply exactly one of:
 #   compose_stack_compose_content  rendered docker-compose.yml YAML string

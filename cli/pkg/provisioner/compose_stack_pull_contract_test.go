@@ -34,7 +34,8 @@ func runComposePull(t *testing.T, failures int, failMessage, policy string) (exi
 	dir := t.TempDir()
 	counter := filepath.Join(dir, "calls")
 	arguments := filepath.Join(dir, "args")
-	fakeDocker := "#!/bin/sh\n" +
+	fakePull := "#!/bin/sh\n" +
+		"case \" $* \" in *\" config \"*) exit 0 ;; esac\n" +
 		"echo \"$*\" > " + arguments + "\n" +
 		"n=$(cat " + counter + " 2>/dev/null || echo 0)\n" +
 		"n=$((n + 1))\n" +
@@ -45,11 +46,11 @@ func runComposePull(t *testing.T, failures int, failMessage, policy string) (exi
 		"  exit 18\n" +
 		"fi\n" +
 		"exit 0\n"
-	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(fakeDocker), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(fakePull), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	cmd := exec.CommandContext(t.Context(), "sh", composeStackRolePath(t, "files", "compose-pull.sh"), "/opt/frameworks/chartroom", "3", policy)
+	cmd := exec.CommandContext(t.Context(), "sh", composeStackRolePath(t, "files", "compose-stack.sh"), "pull", t.TempDir(), "3", policy)
 	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "COMPOSE_PULL_BACKOFF_SECONDS=0")
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -59,7 +60,7 @@ func runComposePull(t *testing.T, failures int, failMessage, policy string) (exi
 	if errors.As(err, &exitErr) {
 		exitCode = exitErr.ExitCode()
 	} else if err != nil {
-		t.Fatalf("run compose-pull.sh: %v", err)
+		t.Fatalf("run compose-stack.sh pull: %v", err)
 	}
 	raw, _ := os.ReadFile(counter)
 	calls, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
@@ -88,8 +89,8 @@ func TestComposePullReportsTheCauseWhenEveryAttemptFails(t *testing.T) {
 	if calls != 3 {
 		t.Fatalf("docker compose pull ran %d times, want the 3 bounded attempts", calls)
 	}
-	if got := strings.TrimSpace(stdout); got != "pull failed: "+cause {
-		t.Fatalf("stdout = %q, want the pull verdict with its cause", got)
+	if got := strings.TrimSpace(stdout); got != "pull failed: the registry's name could not be resolved (DNS)" {
+		t.Fatalf("stdout = %q, want only the pull verdict with its cause in fixed words", got)
 	}
 }
 
@@ -110,24 +111,28 @@ func TestComposePullPreservesPolicy(t *testing.T) {
 	}
 }
 
-// A pull failure must be reported before the apply block, whose rescue can only
-// say "failed to become healthy" with the old container's logs.
+// A pull failure must be reported before the apply block, whose rescue reports
+// causes of a failed apply, not of a failed pull.
 func TestComposeStackPullsBeforeApplying(t *testing.T) {
 	data, err := os.ReadFile(composeStackRolePath(t, "tasks", "install.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tasks := string(data)
-	pull := strings.Index(tasks, "compose-pull.sh")
+	pull := strings.Index(tasks, "compose-stack.sh pull")
 	pullFailure := strings.Index(tasks, "Fail when compose stack images cannot be pulled")
-	apply := strings.Index(tasks, "community.docker.docker_compose_v2:")
+	apply := strings.Index(tasks, "- name: Apply compose stack")
 	if pull < 0 || pullFailure < 0 || apply < 0 {
 		t.Fatalf("install.yml must pull (%d), report pull failures (%d) and apply (%d)", pull, pullFailure, apply)
 	}
 	if pull >= apply || pullFailure >= apply {
 		t.Fatal("images must be pulled, and pull failures reported, before the compose stack is applied")
 	}
-	if !strings.Contains(tasks, "pull: never") {
+	script, err := os.ReadFile(composeStackRolePath(t, "files", "compose-stack.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), "compose up --detach --no-color --quiet-pull --pull never ") {
 		t.Fatal("apply must not repeat the registry pull after the retried pre-pull")
 	}
 }

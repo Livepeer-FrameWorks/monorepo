@@ -78,8 +78,8 @@ func TestComposeStackPrunesImagesAfterApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	tasks := string(data)
-	apply := strings.Index(tasks, "community.docker.docker_compose_v2:")
-	rescue := strings.Index(tasks, "Fail compose stack apply with logs")
+	apply := strings.Index(tasks, "compose-stack.sh up")
+	rescue := strings.Index(tasks, "Fail compose stack apply with container status")
 	prune := strings.Index(tasks, "compose-image-prune.sh")
 	if apply < 0 || rescue < 0 || prune < 0 {
 		t.Fatalf("install.yml must apply (%d), rescue (%d) and prune (%d)", apply, rescue, prune)
