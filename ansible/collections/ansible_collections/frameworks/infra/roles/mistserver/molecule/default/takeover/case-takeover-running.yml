@@ -1,0 +1,15 @@
+---
+# The role waits for the takeover that Helmsman started and sends no signal.
+- name: Start a slow takeover
+  ansible.builtin.include_tasks: start-slow-takeover.yml
+
+- name: Run the role during the takeover
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "2"
+
+- name: Check that only the first signal was sent
+  ansible.builtin.include_tasks: assert-complete.yml
+  vars:
+    standin_build: "2"
+    standin_signals: "1"

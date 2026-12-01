@@ -1,0 +1,18 @@
+---
+# A changed environment restarts MistServer, which then runs the new files.
+# A reload signal after that could end the new process.
+- name: Upgrade with a changed environment
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "2"
+    standin_extra:
+      mistserver_env:
+        STANDIN_STATE: "{{ standin_state }}"
+        STANDIN_PORT: "{{ standin_port }}"
+        STANDIN_CHANGED: "1"
+
+- name: Check that MistServer was restarted and not signalled
+  ansible.builtin.include_tasks: assert-complete.yml
+  vars:
+    standin_build: "2"
+    standin_signals: ""

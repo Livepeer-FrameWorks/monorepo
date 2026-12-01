@@ -1,0 +1,225 @@
+---
+# Applies the role to a stand-in for MistServer, so these tests need no Mist
+# archive. The stand-in has its own unit, directories and port, apart from a
+# real MistServer that the rest of the scenario may have installed.
+- name: Verify that the role completes MistServer takeovers
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    standin_root: /opt/mist-standin
+    standin_install_dir: "{{ standin_root }}/mist"
+    standin_state: "{{ standin_root }}/state"
+    standin_versions_file: "{{ standin_root }}/component-versions.env"
+    standin_unit: frameworks-mist-standin
+    standin_port: "14242"
+    standin_unrelated_unit: mist-unrelated
+    standin_unrelated_state: "{{ standin_root }}/unrelated/state"
+    standin_builds: ["1", "2", "3"]
+  tasks:
+    - name: Install the compiler for the stand-in
+      ansible.builtin.apt:
+        name: [gcc, libc6-dev, procps]
+        update_cache: true
+        cache_valid_time: 3600
+
+    # validate.yml only checks that ffmpeg runs.
+    - name: Provide ffmpeg where the scenario installed none
+      ansible.builtin.shell: |
+        command -v ffmpeg || { printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/ffmpeg && chmod 0755 /usr/local/bin/ffmpeg; }
+      changed_when: true
+
+    - name: Create the MistServer group
+      ansible.builtin.group:
+        name: frameworks
+        system: true
+
+    - name: Create the MistServer user
+      ansible.builtin.user:
+        name: frameworks
+        group: frameworks
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+
+    - name: Create the stand-in directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        mode: "0755"
+      loop:
+        - { path: "{{ standin_root }}", owner: root }
+        - { path: "{{ standin_state }}", owner: frameworks }
+        - { path: "{{ standin_unrelated_state }}", owner: frameworks }
+
+    - name: Copy the stand-in source
+      ansible.builtin.copy:
+        src: mist-standin.c
+        dest: "{{ standin_root }}/mist-standin.c"
+        mode: "0644"
+
+    # The unarchive module compares file times and not contents, so each build
+    # gets its own time, like releases that were built at different times.
+    - name: Build the stand-in archives and the unrelated controller
+      ansible.builtin.shell: |
+        set -euo pipefail
+        cd {{ standin_root | quote }}
+        for build in {{ standin_builds | join(' ') }}; do
+          mkdir -p "src-$build/bin"
+          gcc -Wall -Werror -DBUILD="\"$build\"" -o "src-$build/bin/MistController" mist-standin.c
+          touch -d "2026-01-0$build 00:00:00 UTC" "src-$build/bin/MistController" "src-$build/bin"
+          tar -czf "build-$build.tar.gz" -C "src-$build" bin
+        done
+        mkdir -p unrelated/bin
+        cp src-1/bin/MistController unrelated/bin/MistController
+        chown -R frameworks:frameworks unrelated
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Read the archive checksums
+      ansible.builtin.stat:
+        path: "{{ standin_root }}/build-{{ item }}.tar.gz"
+        checksum_algorithm: sha256
+      loop: "{{ standin_builds }}"
+      register: standin_archives
+
+    # The release manifests, and so the updates that Helmsman gets, use the
+    # same "sha256:<hex>" text.
+    - name: Store the archive checksums
+      ansible.builtin.set_fact:
+        standin_failures: []
+        standin_checksums: >-
+          {{ dict(standin_builds | zip(standin_archives.results | map(attribute='stat.checksum')
+             | map('regex_replace', '^', 'sha256:'))) }}
+
+    # Started first and as the same user, so a signal by name, user or age
+    # would reach this one.
+    - name: Define the unrelated MistController
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ standin_unrelated_unit }}.service"
+        content: |
+          [Service]
+          User=frameworks
+          Environment=STANDIN_STATE={{ standin_unrelated_state }}
+          Environment=STANDIN_PORT=14243
+          ExecStart={{ standin_root }}/unrelated/bin/MistController
+        mode: "0644"
+
+    - name: Start the unrelated MistController
+      ansible.builtin.systemd:
+        name: "{{ standin_unrelated_unit }}"
+        state: started
+        daemon_reload: true
+
+    - name: Wait for the unrelated MistController
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 14243
+        timeout: 15
+
+    # Only the install tasks: on a host without MistServer, check mode cannot
+    # get past the permissions of the missing config file.
+    - name: Check mode before the first install
+      ansible.builtin.include_tasks: takeover/run-role.yml
+      vars:
+        standin_build: "1"
+        standin_flags: [--check, --tags, install]
+
+    - name: Look for an install after check mode
+      ansible.builtin.stat:
+        path: "{{ standin_install_dir }}"
+      register: standin_checked_install
+
+    - name: Check that check mode worked and installed nothing
+      ansible.builtin.assert:
+        that:
+          - standin_run.rc == 0
+          - standin_run.stdout is search('MistServer artifact would be installed')
+          - not standin_checked_install.stat.exists
+        fail_msg: "{{ standin_run.stdout_lines }}"
+
+    - name: Make the first install
+      ansible.builtin.include_tasks: takeover/run-role.yml
+      vars:
+        standin_build: "1"
+
+    - name: Show the first install
+      ansible.builtin.debug:
+        var: standin_run.stdout_lines
+
+    # The first install restarts MistServer for its new config, so it must not
+    # send a reload signal as well. A failure is recorded, so the cases still
+    # run from the installed files.
+    - name: Check the first install and record a failure
+      block:
+        - name: Check the first install
+          ansible.builtin.include_tasks: takeover/assert-complete.yml
+          vars:
+            standin_build: "1"
+            standin_signals: ""
+      rescue:
+        - name: Record the failed first install
+          ansible.builtin.set_fact:
+            standin_failures: >-
+              {{ standin_failures + ['first-install: ' ~ (ansible_failed_result.assertion | default(ansible_failed_task.name))
+                 ~ ' | after: ' ~ (standin_after | default({}))] }}
+
+    # Fixed pair: the checksum of a published MistServer archive and the
+    # marker that Helmsman's componentInstallSentinelPath makes from it.
+    - name: Check the marker name of a published archive
+      ansible.builtin.assert:
+        that: >-
+          'sha256:d64e06ac53e9c7af421f98187c59490d60a683820745c3b792fa563aa7e8e84f' | hash('sha1')
+          == '7451e79e263e5ec6b0659f105ddb1f4ea4b6428e'
+
+    - name: Find the markers that the role wrote
+      ansible.builtin.find:
+        paths: "{{ standin_install_dir }}"
+        hidden: true
+        patterns: ".installed-*"
+      register: standin_markers
+
+    - name: Check that the role made its marker the same way
+      ansible.builtin.assert:
+        that: >-
+          standin_markers.files | map(attribute='path') | map('basename') | list
+          == ['.installed-' ~ (standin_checksums['1'] | hash('sha1'))]
+
+    - name: Keep the first install for the cases
+      ansible.builtin.shell: |
+        set -euo pipefail
+        mkdir {{ standin_root | quote }}/baseline
+        cp -a {{ standin_install_dir | quote }} {{ standin_root | quote }}/mistserver.env {{ standin_root | quote }}/baseline/
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Keep the state of the unrelated MistController
+      ansible.builtin.set_fact:
+        standin_unrelated_before: "{{ standin_after.unrelated }}"
+
+    - name: Run every case
+      ansible.builtin.include_tasks: takeover/run-case.yml
+      loop:
+        - current
+        - upgrade
+        - interrupted-update
+        - unfinished-install
+        - failed-takeover
+        - takeover-running
+        - install-during-takeover
+        - late-takeover
+        - controller-program
+        - stopped
+        - restart-and-reload
+        - other-install
+        - stale-marker
+      loop_control:
+        loop_var: standin_case
+
+    - name: Check that every case passed
+      ansible.builtin.assert:
+        that: standin_failures | length == 0
+        fail_msg: "{{ standin_failures }}"

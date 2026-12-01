@@ -1,0 +1,13 @@
+---
+# The last run passed with standin_build: both processes run the installed
+# program and its version is saved. standin_signals lists the builds of the
+# parents that received a reload signal.
+- name: "Check that MistServer runs build {{ standin_build }}"
+  ansible.builtin.assert:
+    that:
+      - standin_run.rc == 0
+      - standin_after.signals == standin_signals
+      - standin_after.parent_program == standin_after.installed
+      - standin_after.child_program == standin_after.installed
+      - standin_after.version == 'v' ~ standin_build
+      - standin_after.restarts == '0'

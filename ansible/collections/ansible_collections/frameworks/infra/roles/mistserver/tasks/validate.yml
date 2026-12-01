@@ -1,4 +1,15 @@
 ---
+# The old controller keeps answering until it hands over, so the API check
+# below only says something about the new one after the takeover. An unfinished
+# takeover does not fail here: the restart below can still end it.
+- name: Wait for MistServer to run the installed program (linux)
+  ansible.builtin.command:
+    argv: "{{ mistserver_controller_program_argv + [mistserver_takeover_timeout | string] }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - ansible_facts.os_family != 'Darwin'
+
 # A reload (USR1 rolling restart) can leave a controller that holds the port
 # but never answers. A full restart drops live sessions, so it is only the
 # fallback; a controller that still does not answer after it fails the host.
@@ -34,6 +45,44 @@
     - name: Report MistServer restart recovery
       ansible.builtin.debug:
         msg: MistServer API answered only after a full restart; the reload had left the controller unresponsive.
+
+# A controller that answers but runs a replaced program is not restarted,
+# because that would drop its sessions.
+- name: Check that MistServer runs the installed program (linux)
+  ansible.builtin.command:
+    argv: "{{ mistserver_controller_program_argv + ['0'] }}"
+  register: mistserver_final_program
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - ansible_facts.os_family != 'Darwin'
+
+- name: Fail when MistServer does not run the installed program (linux)
+  ansible.builtin.fail:
+    msg: >-
+      {{ mistserver_systemd_name }} does not run the installed
+      {{ mistserver_install_dir }}/bin/MistController:
+      {{ (mistserver_final_program.stdout | from_json).detail }}.
+      The MistServer version was not recorded. {{ mistserver_program_advice[(mistserver_final_program.stdout | from_json).state] }}
+  vars:
+    mistserver_program_advice:
+      outdated: Run this again to retry the reload.
+      other: >-
+        A reload cannot change that. Check which program the unit starts, then
+        restart it, which ends its sessions, and run this again.
+      stopped: MistServer stopped or crashed after it answered the API check. Check its log.
+  when:
+    - not ansible_check_mode
+    - ansible_facts.os_family != 'Darwin'
+    - (mistserver_final_program.stdout | from_json).state != 'current'
+
+- name: Record the MistServer version (linux)
+  ansible.builtin.include_tasks: record-version.yml
+  when:
+    - not ansible_check_mode
+    - ansible_facts.os_family != 'Darwin'
+    - (mistserver_version_to_record | default({})).file | default('') | length > 0
+    - (mistserver_version_to_record | default({})).version | default('') | length > 0
 
 - name: Validate ffmpeg is available for MistServer ts-exec sources
   ansible.builtin.command: ffmpeg -version

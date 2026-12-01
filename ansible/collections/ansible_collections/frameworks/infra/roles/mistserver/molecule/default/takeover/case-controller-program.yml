@@ -1,0 +1,122 @@
+---
+# Runs files/controller-program.py itself for states that a role run cannot
+# hold still. The role without the fix has no such file, so this case fails
+# there on the first check.
+- name: Find the script
+  ansible.builtin.stat:
+    path: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/files/controller-program.py"
+  delegate_to: localhost
+  become: false
+  register: standin_script
+
+- name: Check that the role has the script
+  ansible.builtin.assert:
+    that: standin_script.stat.exists
+
+- name: Copy the script
+  ansible.builtin.copy:
+    src: "{{ standin_script.stat.path }}"
+    dest: "{{ standin_root }}/controller-program.py"
+    mode: "0644"
+
+# Process exits, zombies and unreadable processes, with a simulated /proc.
+# Each test also has to fail on a copy of the script without its check.
+- name: Copy the script's tests
+  ansible.builtin.copy:
+    src: test_controller_program.py
+    dest: "{{ standin_root }}/test_controller_program.py"
+    mode: "0644"
+
+- name: Run the script's tests
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - "{{ standin_root }}/test_controller_program.py"
+      - "{{ standin_root }}/controller-program.py"
+  changed_when: false
+
+- name: Read a unit that does not exist
+  ansible.builtin.command:
+    argv:
+      [
+        /usr/bin/python3,
+        -I,
+        "{{ standin_root }}/controller-program.py",
+        mist-missing,
+        /nonexistent/MistController,
+        "0",
+      ]
+  register: standin_missing
+  changed_when: false
+
+- name: Check that a missing unit is stopped and the output is only JSON
+  ansible.builtin.assert:
+    that:
+      - standin_missing.stdout_lines | length == 1
+      - (standin_missing.stdout | from_json).state == 'stopped'
+      - (standin_missing.stdout | from_json).detail is search('inactive')
+      - standin_missing.stderr == ''
+
+- name: Run the script with a systemctl that fails
+  ansible.builtin.shell: |
+    set -euo pipefail
+    mkdir -p {{ standin_root | quote }}/broken
+    printf '#!/bin/sh\necho no bus >&2\nexit 1\n' > {{ standin_root | quote }}/broken/systemctl
+    chmod 0755 {{ standin_root | quote }}/broken/systemctl
+    PATH={{ standin_root | quote }}/broken /usr/bin/python3 -I {{ standin_root | quote }}/controller-program.py \
+      {{ standin_unit | quote }} {{ standin_install_dir | quote }}/bin/MistController 0
+  args:
+    executable: /bin/bash
+  register: standin_broken
+  changed_when: false
+  failed_when: false
+
+- name: Check that the error names systemctl and its message
+  ansible.builtin.assert:
+    that:
+      - standin_broken.rc != 0
+      - standin_broken.stdout == ''
+      - standin_broken.stderr is search('systemctl show .*no bus')
+      - "'Traceback' not in standin_broken.stderr"
+
+- name: Make the unit fail to start
+  ansible.builtin.shell: |
+    set -euo pipefail
+    dir=/etc/systemd/system/{{ standin_unit | quote }}.service.d
+    mkdir -p "$dir"
+    printf '[Service]\nRestart=no\nExecStart=\nExecStart=/bin/false\n' > "$dir/crash.conf"
+    systemctl daemon-reload
+    systemctl restart {{ standin_unit | quote }} || true
+    for _ in $(seq 50); do
+      [ "$(systemctl show -p ActiveState --value {{ standin_unit | quote }})" != failed ] || exit 0
+      sleep 0.1
+    done
+    exit 1
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Read the failed unit
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - "{{ standin_root }}/controller-program.py"
+      - "{{ standin_unit }}"
+      - "{{ standin_install_dir }}/bin/MistController"
+      - "0"
+  register: standin_crashed
+  changed_when: false
+
+- name: Check that a crash differs from a stop
+  ansible.builtin.assert:
+    that:
+      - (standin_crashed.stdout | from_json).state == 'stopped'
+      - (standin_crashed.stdout | from_json).detail is search('failed')
+      - (standin_crashed.stdout | from_json).detail is search('exit-code')
+
+- name: Read the stand-in after the case
+  ansible.builtin.include_tasks: read-standin.yml
+  vars:
+    standin_result: standin_after

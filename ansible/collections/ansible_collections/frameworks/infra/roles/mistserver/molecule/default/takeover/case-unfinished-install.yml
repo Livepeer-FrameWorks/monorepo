@@ -1,0 +1,38 @@
+---
+# An earlier run stopped after it extracted the files and before it wrote the
+# marker. The extract then finds nothing to change and notifies no reload, and
+# the role still has to reload MistServer.
+- name: Finish an unfinished install and run again
+  vars:
+    standin_build: "2"
+    standin_signals: "1"
+  block:
+    - name: Replace the files without a reload
+      ansible.builtin.include_tasks: stage-like-helmsman.yml
+
+    - name: Remove the marker
+      ansible.builtin.file:
+        path: "{{ standin_install_dir }}/.installed-{{ standin_checksums['2'] | hash('sha1') }}"
+        state: absent
+
+    # Moving the file into bin changed the directory's time, which the extract
+    # compares with the archive.
+    - name: Give the directory its time from the archive
+      ansible.builtin.command:
+        argv: [touch, -r, "{{ standin_root }}/src-2/bin", "{{ standin_install_dir }}/bin"]
+      changed_when: true
+
+    - name: Run the role
+      ansible.builtin.include_tasks: run-role.yml
+
+    # Without this, the extract itself would cause the reload, and the case
+    # would say nothing about an install that finds nothing to extract.
+    - name: Check the setup, that the extract changed nothing
+      ansible.builtin.assert:
+        that: standin_run.stdout is search('TASK \[[^\n]*Extract MistServer\][^\n]*\nok:')
+
+    - name: Check the reload
+      ansible.builtin.include_tasks: assert-complete.yml
+
+    - name: Check the second run
+      ansible.builtin.include_tasks: assert-second-run.yml

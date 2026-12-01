@@ -60,17 +60,22 @@
     path: "{{ mistserver_install_dir }}/bin/MistController"
   register: mistserver_binary_stat
 
-- name: Inspect MistServer install sentinel
-  ansible.builtin.stat:
-    path: "{{ mistserver_install_sentinel }}"
-  register: mistserver_sentinel_stat
+- name: Find MistServer install sentinels
+  ansible.builtin.find:
+    paths: "{{ mistserver_install_dir }}"
+    file_type: file
+    hidden: true
+    patterns: ".installed-*"
+  register: mistserver_sentinels
 
+# With more than one sentinel, any of their artifacts can be the installed one.
 - name: Determine whether MistServer reinstall is required
   ansible.builtin.set_fact:
     mistserver_reinstall_required: >-
       {{
         not (mistserver_binary_stat.stat.exists | default(false))
-        or not (mistserver_sentinel_stat.stat.exists | default(false))
+        or (mistserver_sentinels.files | map(attribute='path') | map('basename') | list
+            != [mistserver_install_sentinel | basename])
       }}
 
 - name: Report MistServer artifact drift in check mode
@@ -96,10 +101,31 @@
             mode: "0644"
             timeout: 300
 
-        - name: Remove stale MistServer install sentinel before reinstall
+        # A takeover that Helmsman started must not read files that this run
+        # is replacing, or get the reload signal of this install. The reload
+        # handler does not wait again after an extract that replaced files.
+        - name: Wait for a running MistServer takeover before reinstall
+          ansible.builtin.command:
+            argv: "{{ mistserver_controller_program_argv + [mistserver_takeover_timeout | string] }}"
+          changed_when: false
+
+        # The list above can be old after the download and the wait. Every
+        # sentinel goes before the files change, so a partial install has none.
+        - name: Find MistServer install sentinels before reinstall
+          ansible.builtin.find:
+            paths: "{{ mistserver_install_dir }}"
+            file_type: file
+            hidden: true
+            patterns: ".installed-*"
+          register: mistserver_old_sentinels
+
+        - name: Remove MistServer install sentinels before reinstall
           ansible.builtin.file:
-            path: "{{ mistserver_install_sentinel }}"
+            path: "{{ item.path }}"
             state: absent
+          loop: "{{ mistserver_old_sentinels.files }}"
+          loop_control:
+            label: "{{ item.path }}"
 
         - name: Extract MistServer
           ansible.builtin.unarchive:
@@ -109,6 +135,7 @@
             owner: "{{ mistserver_user }}"
             group: "{{ mistserver_group }}"
             creates: "{{ mistserver_install_sentinel }}"
+          register: mistserver_extracted
           notify: mistserver reload
   always:
     - name: Remove downloaded MistServer tarball
@@ -223,38 +250,25 @@
         } | to_nice_json
       }}
 
-# The component updater (helmsman) owns this file at runtime. Stamp only
-# when this run actually installed the pinned artifact, or the key was never
-# seeded — never regress a version the updater recorded for a binary this
-# run left in place (a stale install sentinel skips the reinstall).
-- name: Check recorded MistServer component version
+# The files can be new while the controller still runs the old ones: an update
+# or an earlier run can stop between replacing them and the reload. The extract
+# above reports no change for files that an earlier run already extracted, so
+# an install is compared too. The reload handler waits for a running takeover.
+- name: Compare the running MistServer with the installed program
   ansible.builtin.command:
-    argv:
-      - grep
-      - -q
-      - "^MIST_VERSION="
-      - "{{ mistserver_component_versions_file }}"
-  register: mistserver_version_recorded
-  changed_when: false
-  failed_when: false
-  when:
-    - not ansible_check_mode
-    - mistserver_component_versions_file | length > 0
+    argv: "{{ mistserver_controller_program_argv + ['0'] }}"
+  register: mistserver_running_program
+  check_mode: false
+  changed_when: (mistserver_running_program.stdout | from_json).state == 'outdated'
+  notify: mistserver reload
 
-- name: Record MistServer version for the component updater
-  ansible.builtin.lineinfile:
-    path: "{{ mistserver_component_versions_file }}"
-    regexp: "^MIST_VERSION="
-    line: "MIST_VERSION={{ mistserver_version }}"
-    create: true
-    owner: "{{ mistserver_user }}"
-    group: "{{ mistserver_group }}"
-    mode: "0644"
-  when:
-    - not ansible_check_mode
-    - mistserver_component_versions_file | length > 0
-    - mistserver_version | length > 0
-    - (mistserver_reinstall_required | bool) or (mistserver_version_recorded.rc | default(1)) != 0
+# validate.yml records the version once MistServer runs the program. The edge
+# role passes the versions file only to these install tasks.
+- name: Set the MistServer version to record
+  ansible.builtin.set_fact:
+    mistserver_version_to_record:
+      file: "{{ mistserver_component_versions_file }}"
+      version: "{{ mistserver_version }}"
 
 - name: Fail when MistServer debug symbols are requested without an artifact
   ansible.builtin.fail:

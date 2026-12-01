@@ -1,0 +1,16 @@
+---
+# Helmsman replaced the files with build 2 and signalled MistServer. The old
+# child needs some seconds before it exits for the reload.
+- name: Replace the files like Helmsman
+  ansible.builtin.include_tasks: stage-like-helmsman.yml
+
+- name: Make the takeover slow
+  ansible.builtin.copy:
+    dest: "{{ standin_state }}/delay"
+    content: "15\n"
+    mode: "0644"
+
+- name: Start the takeover
+  ansible.builtin.command:
+    argv: [systemctl, kill, --kill-whom=main, --signal=USR1, "{{ standin_unit }}"]
+  changed_when: true

@@ -1,0 +1,18 @@
+---
+- name: Upgrade and run again
+  vars:
+    standin_build: "2"
+    standin_signals: "1"
+  block:
+    - name: Upgrade
+      ansible.builtin.include_tasks: run-role.yml
+
+    - name: Check the upgrade
+      ansible.builtin.include_tasks: assert-complete.yml
+
+    - name: Check that the reload kept the parent
+      ansible.builtin.assert:
+        that: standin_after.parent == standin_before.parent
+
+    - name: Check the second run
+      ansible.builtin.include_tasks: assert-second-run.yml

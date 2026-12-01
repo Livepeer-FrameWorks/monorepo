@@ -1,0 +1,26 @@
+---
+# Runs one case from the first install. A failed case is recorded, so the
+# other cases still run.
+- name: "Case {{ standin_case }}"
+  block:
+    - name: Reset the stand-in
+      ansible.builtin.include_tasks: reset.yml
+
+    - name: "Run case {{ standin_case }}"
+      ansible.builtin.include_tasks: "case-{{ standin_case }}.yml"
+
+    - name: Check the unrelated MistController
+      ansible.builtin.assert:
+        that: standin_after.unrelated == standin_unrelated_before
+        fail_msg: "The unrelated MistController was signalled or restarted: {{ standin_after.unrelated }}"
+  rescue:
+    - name: Record the failed case
+      ansible.builtin.set_fact:
+        standin_failures: >-
+          {{ standin_failures + [standin_case ~ ': ' ~ (ansible_failed_result.assertion | default(ansible_failed_task.name))
+             ~ ' | ' ~ (ansible_failed_result.msg | default(''))
+             ~ ' | before: ' ~ (standin_before | default({})) ~ ' | after: ' ~ (standin_after | default({}))] }}
+
+    - name: Show the last role run of the failed case
+      ansible.builtin.debug:
+        var: standin_run.stdout_lines

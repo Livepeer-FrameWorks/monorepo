@@ -61,6 +61,19 @@ mistserver_main_pid_argv: >-
   {{ ['pgrep', '-o', '-x', 'MistController']
      if ansible_facts.os_family == 'Darwin'
      else ['systemctl', 'show', '-p', 'MainPID', '--value', mistserver_systemd_name] }}
+# Linux: reports whether the unit's controllers run the installed
+# MistController (files/controller-program.py). Tasks add the seconds to wait
+# for a takeover that may be running.
+mistserver_controller_program_argv:
+  - "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  - -I
+  - -c
+  - "{{ lookup('ansible.builtin.file', 'controller-program.py') }}"
+  - "{{ mistserver_systemd_name }}"
+  - "{{ mistserver_install_dir }}/bin/MistController"
+# Seconds a USR1 takeover gets to finish, as in Helmsman's mistReloadTimeout. A
+# second USR1 can end a new controller that has not set its signal handler.
+mistserver_takeover_timeout: 90
 # Bound on the post-reload authenticated api2 check: attempts x (timeout +
 # delay) seconds before validate falls back to a full restart.
 mistserver_api_verify_retries: 6

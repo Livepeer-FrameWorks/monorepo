@@ -1,0 +1,23 @@
+---
+# Helmsman stopped after it replaced the files and before it signalled
+# MistServer. The role installs nothing, and still has to reload it.
+- name: Finish an interrupted update and run again
+  vars:
+    standin_build: "2"
+    standin_signals: "1"
+  block:
+    - name: Replace the files without a reload
+      ansible.builtin.include_tasks: stage-like-helmsman.yml
+
+    - name: Run the role
+      ansible.builtin.include_tasks: run-role.yml
+
+    - name: Check that the role used Helmsman's marker and downloaded nothing
+      ansible.builtin.assert:
+        that: "'changed: [' ~ inventory_hostname ~ ']' not in (standin_run.stdout | regex_search('TASK .*Extract MistServer\\].*\\n.*') | default('', true))"
+
+    - name: Check the reload
+      ansible.builtin.include_tasks: assert-complete.yml
+
+    - name: Check the second run
+      ansible.builtin.include_tasks: assert-second-run.yml

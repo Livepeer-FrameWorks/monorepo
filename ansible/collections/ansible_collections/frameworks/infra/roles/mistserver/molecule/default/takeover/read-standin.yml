@@ -1,0 +1,30 @@
+---
+# Stores the state of the stand-in under the name in standin_result. This does
+# not use the role's own check.
+- name: Read the stand-in's processes and files
+  ansible.builtin.shell: |
+    set -euo pipefail
+    program() { stat -Lc %d:%i "/proc/$1/exe"; }
+    started() { awk '{print $22}' "/proc/$1/stat"; }
+    parent=$(systemctl show -p MainPID --value {{ standin_unit | quote }})
+    if [ "$parent" != 0 ]; then
+      echo "parent=$parent started=$(started "$parent")"
+      echo "parent_program=$(program "$parent")"
+      child=$(pgrep -P "$parent" -x MistController || true)
+      if [ -n "$child" ]; then echo "child_program=$(program "$child")"; fi
+    fi
+    echo "restarts=$(systemctl show -p NRestarts --value {{ standin_unit | quote }})"
+    echo "installed=$(stat -Lc %d:%i {{ standin_install_dir | quote }}/bin/MistController)"
+    echo "version=$(sed -n 's/^MIST_VERSION=//p' {{ standin_versions_file | quote }} 2>/dev/null || true)"
+    echo "signals=$(cut -d' ' -f1 {{ standin_state | quote }}/events | paste -sd, -)"
+    other=$(systemctl show -p MainPID --value {{ standin_unrelated_unit | quote }})
+    echo "unrelated=$other:$(started "$other"):$(tr '\n' ' ' < {{ standin_unrelated_state | quote }}/events)"
+  args:
+    executable: /bin/bash
+  register: standin_read
+  changed_when: false
+
+- name: Store the stand-in's state
+  ansible.builtin.set_fact:
+    "{{ standin_result }}": >-
+      {{ dict(standin_read.stdout_lines | map('split', '=', 1)) }}

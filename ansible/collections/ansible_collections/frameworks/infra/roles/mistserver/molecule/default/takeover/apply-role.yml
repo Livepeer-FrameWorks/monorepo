@@ -1,0 +1,12 @@
+---
+# Run by takeover/run-role.yml as its own ansible-playbook process, so the
+# tests see the role's real exit code and its count of changed tasks.
+- name: Apply the role to the stand-in
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Apply frameworks.infra.mistserver
+      ansible.builtin.include_role:
+        name: frameworks.infra.mistserver
+      tags: [always]

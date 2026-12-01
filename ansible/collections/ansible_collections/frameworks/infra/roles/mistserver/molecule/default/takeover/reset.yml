@@ -1,0 +1,29 @@
+---
+# Returns the stand-in to build 1 as the first install left it, running.
+- name: Return to the first install
+  ansible.builtin.shell: |
+    set -euo pipefail
+    systemctl stop {{ standin_unit | quote }}
+    rm -rf {{ standin_install_dir | quote }} /etc/systemd/system/{{ standin_unit | quote }}.service.d
+    cp -a {{ standin_root | quote }}/baseline/mist {{ standin_install_dir | quote }}
+    cp -a {{ standin_root | quote }}/baseline/mistserver.env {{ standin_root | quote }}/mistserver.env
+    printf 'MIST_VERSION=v1\n' > {{ standin_versions_file | quote }}
+    rm -f {{ standin_state | quote }}/refuse {{ standin_state | quote }}/delay
+    : > {{ standin_state | quote }}/events
+    systemctl daemon-reload
+    systemctl reset-failed {{ standin_unit | quote }}
+    systemctl start {{ standin_unit | quote }}
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Wait for the first install to serve its API
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ standin_port }}"
+    timeout: 15
+
+- name: Read the stand-in before the case
+  ansible.builtin.include_tasks: read-standin.yml
+  vars:
+    standin_result: standin_before

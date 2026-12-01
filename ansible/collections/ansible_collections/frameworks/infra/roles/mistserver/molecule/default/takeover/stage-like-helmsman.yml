@@ -1,0 +1,21 @@
+---
+# Leaves what a Helmsman update leaves before it signals MistServer: the files
+# of build 2 renamed into place with MistController last, and only the marker
+# of build 2 (api_sidecar/internal/updater, syncMistManagedTree). Helmsman
+# names the marker after the SHA-1 of the checksum text of the update, which
+# is the text that the CLI gives the role.
+- name: Replace the files and the marker with build 2
+  ansible.builtin.shell: |
+    set -euo pipefail
+    staged=$(mktemp -d {{ standin_root | quote }}/staged.XXXXXX)
+    tar -xzf {{ standin_root | quote }}/build-2.tar.gz -C "$staged"
+    chown -R frameworks:frameworks "$staged"
+    mv "$staged/bin/MistController" {{ standin_install_dir | quote }}/bin/.mist-entry
+    mv {{ standin_install_dir | quote }}/bin/.mist-entry {{ standin_install_dir | quote }}/bin/MistController
+    marker=.installed-$(printf %s {{ standin_checksums['2'] | quote }} | sha1sum | cut -d' ' -f1)
+    install -o frameworks -g frameworks -m 0644 /dev/null {{ standin_install_dir | quote }}/"$marker"
+    find {{ standin_install_dir | quote }} -maxdepth 1 -name '.installed-*' ! -name "$marker" -delete
+    rm -rf "$staged"
+  args:
+    executable: /bin/bash
+  changed_when: true

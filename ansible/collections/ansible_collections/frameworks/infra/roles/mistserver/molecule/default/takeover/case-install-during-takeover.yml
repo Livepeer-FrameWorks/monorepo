@@ -1,0 +1,18 @@
+---
+# The role has another build to install while a takeover is running. It waits
+# for that takeover first, so the parent that runs build 2 gets its signal.
+- name: Start a slow takeover
+  ansible.builtin.include_tasks: start-slow-takeover.yml
+
+- name: Install build 3 during the takeover
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "3"
+    standin_extra:
+      mistserver_takeover_timeout: 30
+
+- name: Check that each takeover got its own signal
+  ansible.builtin.include_tasks: assert-complete.yml
+  vars:
+    standin_build: "3"
+    standin_signals: "1,2"

@@ -99,6 +99,28 @@
     - not ansible_check_mode
     - ansible_facts.os_family != 'Darwin'
 
+# Only a controller that still runs a replaced file is reloaded. After a
+# restart earlier in this flush, a USR1 could end the new controller before it
+# sets its signal handler. A controller of another install could never take
+# over the installed program. When this run replaced the files, the install
+# waited for a running takeover first. Otherwise Helmsman can have replaced
+# them and sent its own USR1 at any time, so this waits right before the
+# signal. Nothing keeps Helmsman from sending one after this wait, or during
+# an install.
+- name: Read the program of the running mistserver before reload
+  listen: mistserver reload
+  ansible.builtin.command:
+    argv: >-
+      {{ mistserver_controller_program_argv
+         + [(0 if mistserver_extracted is defined and mistserver_extracted is changed
+             else mistserver_takeover_timeout) | string] }}
+  register: mistserver_reload_program
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - ansible_facts.os_family != 'Darwin'
+    - mistserver_reload_active.rc | default(1) == 0
+
 - name: Reload mistserver
   listen: mistserver reload
   ansible.builtin.systemd:
@@ -109,6 +131,7 @@
     - not ansible_check_mode
     - ansible_facts.os_family != 'Darwin'
     - mistserver_reload_active.rc | default(1) == 0
+    - (mistserver_reload_program.stdout | from_json).state == 'outdated'
 
 - name: Reload mistserver (darwin)
   listen: mistserver reload

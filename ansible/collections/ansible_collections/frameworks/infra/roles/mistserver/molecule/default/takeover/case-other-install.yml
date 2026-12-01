@@ -1,0 +1,54 @@
+---
+# The unit runs a controller from another install. Its program cannot become
+# the installed one, so the role does not signal it and fails.
+- name: Create the unit's drop-in directory
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ standin_unit }}.service.d"
+    state: directory
+    mode: "0755"
+
+- name: Make the unit run a controller from another install
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ standin_unit }}.service.d/other.conf"
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart={{ standin_root }}/unrelated/bin/MistController
+    mode: "0644"
+
+- name: Start the other controller
+  ansible.builtin.systemd:
+    name: "{{ standin_unit }}"
+    state: restarted
+    daemon_reload: true
+
+- name: Upgrade
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "2"
+
+- name: Check that the other controller was left alone
+  ansible.builtin.assert:
+    that:
+      - standin_run.rc != 0
+      - standin_run.stdout is search('runs ' ~ standin_root ~ '/unrelated/bin/MistController')
+      - standin_run.stdout is search('A reload cannot change that')
+      - standin_after.signals == ''
+      - standin_after.version == 'v1'
+      - standin_after.restarts == '0'
+
+- name: Keep the state after the first run
+  ansible.builtin.set_fact:
+    standin_first_run: "{{ standin_after }}"
+
+- name: Run the role again
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "2"
+
+- name: Check that another run fails the same way and restarts nothing
+  ansible.builtin.assert:
+    that:
+      - standin_run.rc != 0
+      - standin_run.stdout is search('changed=0 ')
+      - standin_after == standin_first_run

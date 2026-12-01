@@ -73,3 +73,6 @@
       ansible.builtin.assert:
         that: idem is not changed
         fail_msg: "mistserver role not idempotent"
+
+- name: Verify takeovers
+  ansible.builtin.import_playbook: verify-takeover.yml

@@ -1,0 +1,29 @@
+---
+# Runs after the takeover check (validate.yml), so Helmsman never reports a
+# version that MistServer does not run. A run that failed before this point
+# left the sentinel of its artifact or none, so the next run records the
+# version or installs the artifact again.
+#
+# The component updater (helmsman) also writes this file. The install tasks
+# left only the sentinel of the pinned artifact. Any other sentinel comes from
+# an update since then, whose version must stay.
+- name: Find MistServer install sentinels before recording the version
+  ansible.builtin.find:
+    paths: "{{ mistserver_install_dir }}"
+    file_type: file
+    hidden: true
+    patterns: ".installed-*"
+  register: mistserver_final_sentinels
+
+- name: Record MistServer version for the component updater
+  ansible.builtin.lineinfile:
+    path: "{{ mistserver_version_to_record.file }}"
+    regexp: "^MIST_VERSION="
+    line: "MIST_VERSION={{ mistserver_version_to_record.version }}"
+    create: true
+    owner: "{{ mistserver_user }}"
+    group: "{{ mistserver_group }}"
+    mode: "0644"
+  when: >-
+    mistserver_final_sentinels.files | map(attribute='path') | map('basename') | list
+    == [mistserver_install_sentinel | basename]

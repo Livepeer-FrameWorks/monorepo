@@ -1,0 +1,50 @@
+---
+# Applies the role with the build standin_build. standin_extra overrides role
+# variables and standin_flags adds ansible-playbook flags. Registers
+# standin_run and reads the result into standin_after.
+- name: "Apply the role with build {{ standin_build }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook',
+          '--inventory', lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE'),
+          '--limit', inventory_hostname,
+          '--extra-vars', standin_role_vars | combine(standin_extra | default({})) | to_json]
+         + standin_flags | default([])
+         + [playbook_dir ~ '/takeover/apply-role.yml'] }}
+  environment:
+    ANSIBLE_FORCE_COLOR: "0"
+    ANSIBLE_NOCOLOR: "1"
+    # Keeps the role's errors in standin_run.stdout, whatever Molecule's
+    # ansible.cfg says.
+    ANSIBLE_DISPLAY_FAILED_STDERR: "false"
+  delegate_to: localhost
+  become: false
+  register: standin_run
+  changed_when: false
+  failed_when: false
+  vars:
+    standin_role_vars:
+      mistserver_artifact_url: "file://{{ standin_root }}/build-{{ standin_build }}.tar.gz"
+      mistserver_artifact_checksum: "{{ standin_checksums[standin_build] }}"
+      mistserver_version: "v{{ standin_build }}"
+      mistserver_api_password: molecule-test-only-password
+      mistserver_install_dir: "{{ standin_install_dir }}"
+      mistserver_env_file: "{{ standin_root }}/mistserver.env"
+      mistserver_config_file: "{{ standin_root }}/mistserver.conf"
+      mistserver_component_versions_file: "{{ standin_versions_file }}"
+      mistserver_systemd_name: "{{ standin_unit }}"
+      mistserver_controller_port: "{{ standin_port | int }}"
+      mistserver_runtime_packages: []
+      mistserver_takeover_timeout: 20
+      mistserver_api_verify_retries: 3
+      mistserver_api_verify_delay: 1
+      mistserver_api_verify_timeout: 3
+      mistserver_env:
+        STANDIN_STATE: "{{ standin_state }}"
+        STANDIN_PORT: "{{ standin_port }}"
+
+- name: "Read the stand-in after the run with build {{ standin_build }}"
+  ansible.builtin.include_tasks: read-standin.yml
+  vars:
+    standin_result: standin_after
+  when: "'--check' not in standin_flags | default([])"

@@ -1,0 +1,15 @@
+---
+# Another run with the same build changes nothing and signals nothing.
+- name: Keep the state before the second run
+  ansible.builtin.set_fact:
+    standin_first_run: "{{ standin_after }}"
+
+- name: Run the role again
+  ansible.builtin.include_tasks: run-role.yml
+
+- name: Check that the second run changed nothing
+  ansible.builtin.assert:
+    that:
+      - standin_run.rc == 0
+      - standin_run.stdout is search('changed=0 ')
+      - standin_after == standin_first_run

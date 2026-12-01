@@ -1,0 +1,13 @@
+---
+# MistServer already runs the installed program.
+- name: Run the role with nothing to do
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "1"
+
+- name: Check that nothing happened
+  ansible.builtin.assert:
+    that:
+      - standin_run.rc == 0
+      - standin_run.stdout is search('changed=0 ')
+      - standin_after == standin_before

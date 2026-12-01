@@ -1,0 +1,84 @@
+---
+# Helmsman replaced the files and sends its signal while the role runs, after
+# the role compared the programs and before its reload. The path unit sends
+# that signal when the role corrects the mode of the config file. The service
+# stays active after it, so that systemd keeps its start time and sends the
+# signal only once.
+- name: Replace the files like Helmsman
+  ansible.builtin.include_tasks: stage-like-helmsman.yml
+
+- name: Make the takeover slow
+  ansible.builtin.copy:
+    dest: "{{ standin_state }}/delay"
+    content: "10\n"
+    mode: "0644"
+
+- name: Give the config file another mode
+  ansible.builtin.file:
+    path: "{{ standin_root }}/mistserver.conf"
+    mode: "0640"
+
+- name: Define the late signal
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/mist-late-signal.{{ item.type }}"
+    content: "{{ item.content }}"
+    mode: "0644"
+  loop:
+    - type: service
+      content: |
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/systemctl kill --kill-whom=main --signal=USR1 {{ standin_unit }}
+    - type: path
+      content: |
+        [Path]
+        PathChanged={{ standin_root }}/mistserver.conf
+        Unit=mist-late-signal.service
+  loop_control:
+    label: "{{ item.type }}"
+
+- name: Wait for the config file to change
+  ansible.builtin.systemd:
+    name: mist-late-signal.path
+    state: started
+    daemon_reload: true
+
+- name: Run the role
+  block:
+    - name: Run the role while the signal is sent
+      ansible.builtin.include_tasks: run-role.yml
+      vars:
+        standin_build: "2"
+  always:
+    - name: Stop waiting for the config file
+      ansible.builtin.systemd:
+        name: mist-late-signal.path
+        state: stopped
+
+- name: Check that only the late signal was sent
+  ansible.builtin.include_tasks: assert-complete.yml
+  vars:
+    standin_build: "2"
+    standin_signals: "1"
+
+- name: Read when the late signal was sent
+  ansible.builtin.command:
+    argv:
+      [
+        systemctl,
+        show,
+        -p,
+        ExecMainStatus,
+        -p,
+        ExecMainStartTimestampMonotonic,
+        mist-late-signal.service,
+      ]
+  register: standin_late_signal
+  changed_when: false
+
+- name: Check that the path unit sent the signal
+  ansible.builtin.assert:
+    that:
+      - "'ExecMainStatus=0' in standin_late_signal.stdout_lines"
+      - "'ExecMainStartTimestampMonotonic=0' not in standin_late_signal.stdout_lines"

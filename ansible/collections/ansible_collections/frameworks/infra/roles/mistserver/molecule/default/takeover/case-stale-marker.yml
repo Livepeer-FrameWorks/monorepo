@@ -1,0 +1,37 @@
+---
+# Build 1 is installed, and an older run also left the marker of build 2. The
+# markers do not say which build is installed, so the role installs build 2.
+- name: Replace a build with more than one marker and run again
+  vars:
+    standin_build: "2"
+    standin_signals: "1"
+  block:
+    - name: Add the marker of build 2
+      ansible.builtin.file:
+        path: "{{ standin_install_dir }}/.installed-{{ standin_checksums['2'] | hash('sha1') }}"
+        state: touch
+        owner: frameworks
+        group: frameworks
+        mode: "0644"
+
+    - name: Run the role
+      ansible.builtin.include_tasks: run-role.yml
+
+    - name: Check that build 2 was installed
+      ansible.builtin.include_tasks: assert-complete.yml
+
+    - name: Find the markers
+      ansible.builtin.find:
+        paths: "{{ standin_install_dir }}"
+        hidden: true
+        patterns: ".installed-*"
+      register: standin_markers
+
+    - name: Check that only the marker of build 2 is left
+      ansible.builtin.assert:
+        that: >-
+          standin_markers.files | map(attribute='path') | map('basename') | list
+          == ['.installed-' ~ (standin_checksums['2'] | hash('sha1'))]
+
+    - name: Check the second run
+      ansible.builtin.include_tasks: assert-second-run.yml

@@ -1,0 +1,20 @@
+---
+# MistServer is not running: the role starts it and sends no signal.
+- name: Stop MistServer
+  ansible.builtin.systemd:
+    name: "{{ standin_unit }}"
+    state: stopped
+
+- name: Replace the files while it is stopped
+  ansible.builtin.include_tasks: stage-like-helmsman.yml
+
+- name: Run the role
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "2"
+
+- name: Check that MistServer was only started
+  ansible.builtin.include_tasks: assert-complete.yml
+  vars:
+    standin_build: "2"
+    standin_signals: ""
