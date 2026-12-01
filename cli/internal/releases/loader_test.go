@@ -38,7 +38,7 @@ func TestShippedCatalogHasDatabaseOwnershipAndReleaseFloor(t *testing.T) {
 		{"v0.3.12", "v0.3.12"},
 		{"v0.3.13", "v0.3.13-rc1"},
 		{"v0.3.16", "v0.3.16-rc1"},
-		{"v0.3.17", "v0.3.17-rc1"},
+		{"v0.3.17", "v0.3.17-rc2"},
 	} {
 		for _, target := range []string{release.version + "-rc1", release.version} {
 			if got := MinCLIVersionFor(target); got != release.floor {

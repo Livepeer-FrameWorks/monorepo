@@ -3267,10 +3267,12 @@ Fetch a GitOps release manifest and publish its edge component catalog into
 Quartermaster. Use `--version` for the GitOps release version or channel. By
 default the catalog records every platform artifact in the manifest; `--os` and
 `--arch` narrow a repair/backfill publish to one platform. This is the
-provider repair/backfill path. Normal provider `cluster provision` and
-`cluster upgrade --all` runs publish the selected GitOps manifest and sync
-cluster targets automatically without clearing an operator pause or rollout
-override. Release rows must
+provider repair/backfill path. Normal provider `cluster release apply`,
+`cluster upgrade --all` and full `cluster provision` runs publish the selected
+GitOps manifest and set the cluster targets automatically without clearing an
+operator pause or rollout override. Publishing a release can start edge updates:
+Foghorn moves every unpaused target without a pinned version to the most recently
+published release on the channel that target follows. Release rows must
 include at least one updateable edge component (`helmsman`, `mist`, or `caddy`);
 config-schema-only rows are rejected because runtime configuration still flows
 through ConfigSeed. Operators do not label releases to change rollout behavior;
@@ -3289,8 +3291,8 @@ different cluster.
 
 Set the active cluster's target release track, optional pinned version, and rollout
 plan JSON. Pass `--cluster-id` when scripting. This is an override/repair path;
-provider `cluster provision` follows the manifest channel, and `cluster upgrade
---all` syncs the target after the platform upgrade succeeds. Foghorn reconciles
+see [target sync](#frameworks-cluster-releases-target-sync) for what other
+commands set. Foghorn reconciles
 targets against reported node component versions and runtime platform metadata.
 Native and container (single edge image) nodes both converge; only the retired
 multi-container docker mode was excluded.
@@ -3314,9 +3316,22 @@ actual runtime config still flows through ConfigSeed.
 
 Publish the selected GitOps release manifest and sync every manifest cluster's
 edge release target. Use `--version` to override the manifest channel with a
-specific GitOps version or release channel. This is the targeted repair command
-for the same edge release target sync that `cluster provision` and
-`cluster upgrade --all` run automatically.
+specific GitOps version or release channel. Publishing can also start updates on
+clusters outside the manifest, as described under
+[`releases publish`](#frameworks-cluster-releases-publish).
+
+Syncing a channel removes an exact version pin: the target then follows that
+channel. Syncing an exact version pins it. Other commands set the targets
+differently:
+
+- `cluster release apply`, `cluster upgrade --all`, and `cluster provision` with
+  `--only all` (the default) or `--only applications` publish the release they
+  deployed and pin the targets to that exact version, replacing any other pin.
+  `cluster provision --only-services` does not change the targets.
+- `edge provision` from a manifest with `register_qm` nodes keeps an existing pin
+  when it syncs the same channel without `--version`. An explicit `--version`
+  behaves like `target sync`.
+
 Supported rollout-plan controls are limited to implemented scheduler behavior
 such as `batch_size`, `canary`, `canary_count`, `error_abort`, and `max_failed`;
 capacity-floor fields are rejected until disruptive drain rollouts need them.

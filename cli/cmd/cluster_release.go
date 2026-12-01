@@ -504,6 +504,9 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 	if floorErr := enforceSourceFloor(cmd.Context(), out, rc, sshPool, platformVersion); floorErr != nil {
 		return floorErr
 	}
+	if rollbackErr := enforceRollbackBoundaries(cmd.Context(), out, sshPool, manifest, releaseServiceMoves(manifest, services, gm.PlatformVersion)); rollbackErr != nil {
+		return rollbackErr
+	}
 	// Every earlier release must be finished before this one mutates anything; the per-service gate would otherwise
 	// refuse only after host convergence and this release's expand migrations. Its pending required data migrations
 	// and missing postdeploy migrations are the exception: this run applies them first, behind their backup gates.

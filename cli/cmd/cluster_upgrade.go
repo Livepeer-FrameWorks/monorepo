@@ -487,6 +487,9 @@ func runUpgrade(cmd *cobra.Command, rc *resolvedCluster, serviceName, version st
 		if floorErr := enforceSourceFloor(ctx, cmd.OutOrStdout(), rc, sshPool, gitopsManifest.PlatformVersion); floorErr != nil {
 			return result, floorErr
 		}
+		if rollbackErr := enforceRollbackBoundaries(ctx, cmd.OutOrStdout(), sshPool, manifest, []serviceMove{{deployName, gitopsManifest.PlatformVersion}}); rollbackErr != nil {
+			return result, rollbackErr
+		}
 	}
 
 	// Required release transitions are executed and VERIFIED only by `release apply`, which interleaves them with the
@@ -900,7 +903,7 @@ func upgradeServiceOnHost(ctx context.Context, cmd *cobra.Command, rc *resolvedC
 	var result upgradeResult
 	// Detect current state on this replica.
 	fmt.Fprintf(cmd.OutOrStdout(), "  [detect] %s...\n", host.ExternalIP)
-	detector := detect.NewDetector(sshPool, host)
+	detector := newServiceDetectorFn(sshPool, host)
 	state, err := detector.Detect(ctx, deployName)
 	if err != nil {
 		return result, fmt.Errorf("failed to detect service on %s: %w", host.ExternalIP, err)
@@ -1314,6 +1317,10 @@ func runUpgradeAll(cmd *cobra.Command, rc *resolvedCluster, version string, dryR
 	// `release apply`, which runs the transition. (Same reason the artifact preflight above runs before any mutation.)
 	if blockErr := preflightReleaseTransitionBlockers(manifest, gm.PlatformVersion, services); blockErr != nil {
 		return blockErr
+	}
+	// Checked for every service up front, so a later service's refusal cannot leave earlier ones moved.
+	if rollbackErr := enforceRollbackBoundaries(cmd.Context(), cmd.OutOrStdout(), preflightPool, manifest, releaseServiceMoves(manifest, services, gm.PlatformVersion)); rollbackErr != nil {
+		return rollbackErr
 	}
 
 	ux.Heading(cmd.OutOrStdout(), fmt.Sprintf("Upgrading %d services (channel: %s, version: %s)", len(services), manifest.ResolvedChannel(), version))

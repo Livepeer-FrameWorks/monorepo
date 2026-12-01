@@ -46,6 +46,36 @@ func TestPurserRollbackFenceRunsWithoutGenericSourceFloors(t *testing.T) {
 	}
 }
 
+func TestPurserTaxRollbackRefusalReportsFirstBlockingReplica(t *testing.T) {
+	const (
+		newer      = "[source floor] purser on new runs v0.3.14-rc4 with immutable issued invoices; moving to v0.3.13 is unsupported, recover forward or restore no earlier than v0.3.14-rc4"
+		unreadable = `[source floor] cannot verify Purser's immutable invoice contract on unknown from version " dev "; refusing downgrade`
+	)
+	old := runningInstance{Service: "purser", Host: "old", Version: "v0.3.13"}
+	current := runningInstance{Service: "purser", Host: "new", Version: " 0.3.14-rc4-2-gabcdef1 "}
+	unknown := runningInstance{Service: "purser", Host: "unknown", Version: " dev "}
+	other := runningInstance{Service: "commodore", Host: "core", Version: "v0.3.17"}
+	for _, tt := range []struct {
+		name, target, want string
+		fleet              []runningInstance
+	}{
+		{"newer replica first", "v0.3.13", newer, []runningInstance{other, old, current, unknown}},
+		{"unreadable replica first", "v0.3.13", unreadable, []runningInstance{old, unknown, current}},
+		{"other services", "v0.3.13", "", []runningInstance{other, old}},
+		{"target at the boundary", "v0.3.14-rc4", "", []runningInstance{current, unknown}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ""
+			if err := purserTaxRollbackRefusal(tt.fleet, tt.target); err != nil {
+				got = err.Error()
+			}
+			if got != tt.want {
+				t.Fatalf("refusal = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func containsPurser(names []string) bool {
 	for _, n := range names {
 		if n == "purser" {

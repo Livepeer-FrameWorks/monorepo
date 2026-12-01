@@ -294,6 +294,10 @@ func runProvision(cmd *cobra.Command, rc *resolvedCluster, only, version string,
 		preflightPool.Close()
 		return resolveErr
 	}
+	if rollbackErr := enforceRollbackBoundaries(ctx, out, preflightPool, manifest, provisionServiceMoves(manifest, plan)); rollbackErr != nil {
+		preflightPool.Close()
+		return rollbackErr
+	}
 	preflightPool.Close()
 
 	if envErr := preflightProvisionRequiredEnv(out, plan, manifest, manifestDir, sharedEnv, clusterEnvs, rc.ReleaseRepos, ignoreValidation); envErr != nil {

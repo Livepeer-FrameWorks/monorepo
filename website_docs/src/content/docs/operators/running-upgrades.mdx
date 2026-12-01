@@ -619,6 +619,25 @@ Rollback swaps the service artifact only. It does not undo schema or data migrat
 migrations stay in place for the older binary, which is why a release keeps destructive changes
 in the contract phase.
 
+### Commodore, Foghorn and Quartermaster from v0.3.17
+
+Once any replica of Commodore, Foghorn or Quartermaster runs v0.3.17-rc2 or later, the CLI refuses
+to deploy a build of that service older than v0.3.17-rc2, v0.3.17-rc1 included. For Foghorn, a
+replica in any cell counts. Older builds do not apply tenant suspension (Commodore), make the
+MistServer update check (Foghorn), or check cluster ownership on tenant-issued edge tokens
+(Quartermaster).
+
+`cluster upgrade` (with or without `--all`), `cluster release apply` and `cluster provision` check
+this before they change anything, `--dry-run` included. `cluster provision` also checks a service's
+own `version` in the cluster manifest. For an older target, they also refuse when a replica's version
+cannot be read. There is no override: deploy a fixed release, or v0.3.17-rc2 or later. The check does
+not read what a service's `image` or `binary_url` override in the manifest contains, so do not point
+one at an older build.
+
+This does not affect automatic rollback. If a replica fails its readiness check during an upgrade to
+v0.3.17, it still returns to its previous version, v0.3.16 included, even when other replicas already
+run the new build. You can then retry the upgrade.
+
 ## Health and readiness
 
 Every FrameWorks Go service answers two endpoints on its HTTP port:

@@ -2,8 +2,13 @@ package cmd
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
+
+	"frameworks/cli/internal/releases"
+
+	fwv "github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 )
 
 // An rc tag builds a CLI that reports the rc version. The pending release's
@@ -19,6 +24,51 @@ func TestReleaseMetadataLetsTheRCCLIDeployItsRelease(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "min_cli_version: ") {
 		t.Fatalf("metadata carries no min_cli_version:\n%s", buf.String())
+	}
+}
+
+// The v0.3.17 floor is the first CLI that embeds the release's migrations and rollback checks.
+func TestReleaseMetadataV0317CLIFloor(t *testing.T) {
+	metadata := func(version string) (string, error) {
+		cmd := newReleaseMetadataCmd()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs([]string{version})
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	if out, err := metadata("v0.3.17-rc1"); err == nil {
+		t.Errorf("v0.3.17-rc1 is below the CLI floor but got metadata:\n%s", out)
+	}
+	for _, version := range []string{"v0.3.17-rc2", "v0.3.17-rc3", "v0.3.17"} {
+		out, err := metadata(version)
+		if err != nil || !strings.Contains(out, "min_cli_version: v0.3.17-rc2\n") {
+			t.Errorf("metadata of %s: err=%v\n%s", version, err, out)
+		}
+	}
+
+	previous := fwv.Version
+	t.Cleanup(func() { fwv.Version = previous })
+	for _, tt := range []struct {
+		cli    string
+		unsafe bool
+		ok     bool
+	}{
+		{"v0.3.16", false, false},
+		{"v0.3.17-rc1", false, false},
+		// A build past a tag counts as that tag.
+		{"v0.3.17-rc1-30-gabcdef1-dirty", false, false},
+		{"v0.3.17-rc2-1-gabcdef1-dirty", false, true},
+		{"v0.3.17-rc2", false, true},
+		{"v0.3.17", false, true},
+		{"dev", false, false},
+		{"dev", true, true},
+	} {
+		fwv.Version = tt.cli
+		if err := checkCLIVersionFloor(io.Discard, releases.MinCLIVersionFor("v0.3.17"), tt.unsafe); (err == nil) != tt.ok {
+			t.Errorf("CLI %s (unsafe=%t): err = %v, want ok=%t", tt.cli, tt.unsafe, err, tt.ok)
+		}
 	}
 }
 
