@@ -5322,9 +5322,10 @@ type ComponentApplyResult struct {
 	Version   string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
 	Success   bool                   `protobuf:"varint,3,opt,name=success,proto3" json:"success,omitempty"`
 	Detail    string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
-	// True only when success is false: the sidecar did not install or restart
-	// anything for this component, and the same update may be sent again. An
-	// absent field means false.
+	// Only older versions of Helmsman set this, when they did not install or
+	// restart anything for a component without success. Newer versions do not
+	// send it. A newer Foghorn counts that component as failed, but an older
+	// Foghorn may send the same update again.
 	NotStarted    bool `protobuf:"varint,5,opt,name=not_started,json=notStarted,proto3" json:"not_started,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
