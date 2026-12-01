@@ -1233,15 +1233,23 @@ func scheduleSelfRestart(logger logging.Logger) {
 	go func() {
 		// Exiting here bypasses the signal handler, so announce the
 		// planned restart explicitly — otherwise Foghorn sees a bare
-		// disconnect and publishes the node unhealthy to DNS.
-		if err := AnnounceRestart(logger); err != nil && logger != nil {
+		// disconnect and publishes the node unhealthy to DNS. The new program
+		// has to run also when the announcement hangs.
+		announced := make(chan error, 1)
+		go func(announce func(logging.Logger) error) { announced <- announce(logger) }(announceSelfRestart)
+		err := errors.New("the announcement took too long")
+		select {
+		case err = <-announced:
+		case <-time.After(selfRestartAnnounceLimit):
+		}
+		if err != nil && logger != nil {
 			logger.WithError(err).Warn("Failed to announce self-update restart to Foghorn")
 		}
 		time.Sleep(500 * time.Millisecond)
 		if logger != nil {
 			logger.Info("Restarting Helmsman after self-update")
 		}
-		os.Exit(0)
+		exitForSelfRestart(0)
 	}()
 }
 

@@ -2,6 +2,7 @@ package control
 
 import (
 	"errors"
+	"os"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -20,6 +21,10 @@ var (
 	// Helmsman restarts either way: the new program may hold a needed fix.
 	restartResultLimit = 10 * time.Minute
 	restartStoreLimit  = 10 * time.Second
+	// selfRestartAnnounceLimit bounds the announcement before the exit.
+	selfRestartAnnounceLimit = 10 * time.Second
+	announceSelfRestart      = AnnounceRestart
+	exitForSelfRestart       = os.Exit
 	// storeResultForRestart is replaced in tests.
 	storeResultForRestart = enqueueDurableOutbox
 	// resultsBeforeRestart are the update results that a restart waits for.

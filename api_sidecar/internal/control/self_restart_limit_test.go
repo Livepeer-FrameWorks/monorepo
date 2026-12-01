@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -115,4 +116,40 @@ func TestSelfRestartDoesNotWaitForeverForItsResult(t *testing.T) {
 			t.Errorf("the result was sent %d times, want 1", got)
 		}
 	})
+}
+
+// A replaced Helmsman exits also when it cannot announce that to Foghorn.
+func TestSelfRestartExitsWhenItsAnnouncementDoesNotEnd(t *testing.T) {
+	for name, announce := range map[string]func(<-chan struct{}) error{
+		"it hangs": func(release <-chan struct{}) error { <-release; return nil },
+		"it fails": func(<-chan struct{}) error { return errors.New("not connected") },
+		"it works": func(<-chan struct{}) error { return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			previousLimit, previousAnnounce, previousExit := selfRestartAnnounceLimit, announceSelfRestart, exitForSelfRestart
+			release, exited, finished := make(chan struct{}), make(chan int, 2), make(chan struct{})
+			selfRestartAnnounceLimit = 200 * time.Millisecond
+			announceSelfRestart = func(logging.Logger) error { defer close(finished); return announce(release) }
+			exitForSelfRestart = func(code int) { exited <- code }
+			t.Cleanup(func() {
+				// The exit and the announcement end before their hooks are put back.
+				close(release)
+				<-finished
+				if t.Failed() {
+					<-exited
+				}
+				selfRestartAnnounceLimit, announceSelfRestart, exitForSelfRestart = previousLimit, previousAnnounce, previousExit
+			})
+
+			scheduleSelfRestart(logging.NewLogger())
+			select {
+			case code := <-exited:
+				if code != 0 {
+					t.Errorf("exit code %d, want 0: anything else is a crash to the supervisor", code)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("Helmsman did not exit")
+			}
+		})
+	}
 }
