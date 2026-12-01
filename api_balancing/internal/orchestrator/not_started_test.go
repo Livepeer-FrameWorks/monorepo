@@ -2,8 +2,8 @@ package orchestrator
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +23,8 @@ func failedOrch(component string) *ipcpb.ComponentApplyResult {
 	return &ipcpb.ComponentApplyResult{Component: component, Version: "v2", Detail: "wrong username or password"}
 }
 
+// notStartedOrch is a result with not_started, which only a Helmsman from
+// between two releases sends.
 func notStartedOrch(component string) *ipcpb.ComponentApplyResult {
 	return &ipcpb.ComponentApplyResult{Component: component, Version: "v2", Detail: notStartedReasonOrch, NotStarted: true}
 }
@@ -37,38 +39,6 @@ func (r *rolloutOrch) result(nodeID string, components ...*ipcpb.ComponentApplyR
 	}
 }
 
-func (r *rolloutOrch) expectNotStarted(nodeID string) {
-	r.t.Helper()
-	row := r.db.row(nodeID)
-	if row.phase != "idle" || row.target != "" || !strings.Contains(row.lastError, notStartedReasonOrch) || !strings.Contains(row.lastError, "stable:v1.2.3") {
-		r.t.Errorf("recorded state of %s = %+v, want idle without a finished release, and the reason and the release it waits for", nodeID, row)
-	}
-	ctx, node := context.Background(), []*state.NodeState{{NodeID: nodeID}}
-	if failed, active, completed := failedTargetCount(ctx, node, "stable:v1.2.3"), activeUpdateCount(ctx, node), completedTargetCount(ctx, node, "stable:v1.2.3"); failed+active+completed != 0 {
-		r.t.Errorf("%s counts as %d failed, %d active and %d completed, want none", nodeID, failed, active, completed)
-	}
-}
-
-func TestNotStartedMistIsSentAgainToLastRoutableNodeOrch(t *testing.T) {
-	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")
-	for range 2 {
-		r.expectPass("edge-1: mist")
-		r.result("edge-1", notStartedOrch("mist"))
-		r.expectNotStarted("edge-1")
-		if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != state.NodeModeNormal {
-			t.Fatalf("node mode = %q, want normal", mode)
-		}
-		if rolloutFailed(context.Background(), "cluster-a", "stable:v1.2.3", rolloutPlan{MaxFailed: 1}) {
-			t.Fatal("an update that did not start reached the failure limit")
-		}
-	}
-	// The reason stays until the update is sent, also while Mist is held.
-	r.hold["edge-1"] = errHoldMissingOrch
-	r.expectPass()
-	delete(r.hold, "edge-1")
-	r.expectPass("edge-1: mist")
-}
-
 func TestSuccessWithNotStartedCountsAsSuccessOrch(t *testing.T) {
 	r := newRolloutOrch(t, manifestOrch("caddy=v3"), "edge-1")
 	r.expectPass("edge-1: caddy")
@@ -78,16 +48,24 @@ func TestSuccessWithNotStartedCountsAsSuccessOrch(t *testing.T) {
 	}
 }
 
+// not_started says nothing that a failure does not: the update failed, and
+// MistServer is not sent again to the last routable node.
 func TestFailedMistIsNotSentAgainToLastRoutableNodeOrch(t *testing.T) {
-	for name, components := range map[string][]*ipcpb.ComponentApplyResult{
-		"failed": {failedOrch("mist")},
+	for name, tc := range map[string]struct {
+		components []*ipcpb.ComponentApplyResult
+		reason     string
+	}{
+		"failed":                           {[]*ipcpb.ComponentApplyResult{appliedOrch("caddy", "v3"), failedOrch("mist")}, "wrong username or password"},
+		"not started":                      {[]*ipcpb.ComponentApplyResult{appliedOrch("caddy", "v3"), notStartedOrch("mist")}, notStartedReasonOrch},
+		"not started, beside another one":  {[]*ipcpb.ComponentApplyResult{notStartedOrch("caddy"), notStartedOrch("mist")}, notStartedReasonOrch},
+		"not started, beside a failed one": {[]*ipcpb.ComponentApplyResult{failedOrch("caddy"), notStartedOrch("mist")}, notStartedReasonOrch},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")
-			r.expectPass("edge-1: mist")
-			r.result("edge-1", components...)
-			if row := r.db.row("edge-1"); row.phase != "failed" || row.target != "stable:v1.2.3" {
-				t.Fatalf("recorded state = %+v, want failed", row)
+			r := newRolloutOrch(t, manifestOrch("caddy=v3", "mist=v2"), "edge-1")
+			r.expectPass("edge-1: caddy,mist")
+			r.result("edge-1", tc.components...)
+			if row := r.db.row("edge-1"); row.phase != "failed" || row.target != "stable:v1.2.3" || !strings.Contains(row.lastError, tc.reason) {
+				t.Fatalf("recorded state = %+v, want failed with the reason", row)
 			}
 			if !rolloutFailed(context.Background(), "cluster-a", "stable:v1.2.3", rolloutPlan{MaxFailed: 1}) {
 				t.Error("a failed update did not count towards the failure limit")
@@ -97,76 +75,57 @@ func TestFailedMistIsNotSentAgainToLastRoutableNodeOrch(t *testing.T) {
 	}
 }
 
-func TestNotStartedResultEndsOnlyTheDrainOfTheUpdateOrch(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		mode  state.NodeOperationalMode
-		setBy string
-		want  state.NodeOperationalMode
-	}{
-		{"drained for the update", state.NodeModeDraining, control.UpdateOrchestratorModeSetter, state.NodeModeNormal},
-		{"drained by an operator", state.NodeModeDraining, "operator", state.NodeModeDraining},
-		{"in maintenance by an operator", state.NodeModeMaintenance, "operator", state.NodeModeMaintenance},
-		{"fenced by an earlier failure", state.NodeModeMaintenance, control.UpdateOrchestratorModeSetter, state.NodeModeMaintenance},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1", "edge-2")
-			r.db.report("edge-2", "mist", "v2")
-			if err := r.sm.SetNodeOperationalMode(context.Background(), "edge-1", tc.mode, tc.setBy); err != nil {
-				t.Fatal(err)
-			}
-			r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.3", phase: "updating_restore"})
-			r.result("edge-1", notStartedOrch("mist"))
-			r.expectNotStarted("edge-1")
-			if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != tc.want {
-				t.Fatalf("node mode = %q, want %q", mode, tc.want)
-			}
-			if tc.setBy == control.UpdateOrchestratorModeSetter {
-				r.expectPass("edge-1: mist")
-			} else {
-				r.expectPass()
-			}
-		})
+// Helmsman reports a failure when Mist refuses its login before an update. On
+// the last routable node, only Mist's new version ends that for this release:
+// a healthy node does not. Another release sends it again.
+func TestFailedLoginCheckBlocksMistForItsReleaseOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("helmsman=v0.3.17", "mist=v2"), "edge-1")
+	r.db.report("edge-1", "helmsman", "v0.3.17")
+	r.db.report("edge-1", "mist", "v1")
+	r.expectPass("edge-1: mist")
+	r.result("edge-1", &ipcpb.ComponentApplyResult{
+		Component: "mist", Version: "v2", Detail: "MistServer not updated, its login check failed: MistServer does not accept the configured login",
+	})
+	for range 3 {
+		r.sm.TouchNode("edge-1", true)
+		r.expectPass()
 	}
+	failed := r.db.row("edge-1")
+	if failed.phase != "failed" || !strings.Contains(failed.lastError, "login check failed") {
+		t.Fatalf("recorded state = %+v, want the failed login check", failed)
+	}
+
+	r.db.report("edge-1", "mist", "v2")
+	r.expectPass()
+	r.db.report("edge-1", "mist", "v1")
+	failed.target = "stable:v1.2.2"
+	r.db.setRow("edge-1", failed)
+	r.expectPass("edge-1: mist")
 }
 
-func TestNotStartedMistWaitsForTheHelmsmanAppliedWithItOrch(t *testing.T) {
-	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
-	t.Cleanup(edge.Close)
-	for _, phase := range []string{"updating", "updating_restore"} {
-		t.Run(phase, func(t *testing.T) {
-			r := newRolloutOrch(t, manifestOrch("helmsman=v0.3.17", "mist=v2"), "edge-1")
-			r.sm.SetNodeInfo("edge-1", edge.URL, true, nil, nil, "", "", nil)
-			r.db.report("edge-1", "helmsman", "v0.3.16")
-			r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.3", phase: phase})
-			if phase == "updating_restore" {
+// A component that was applied does not start its warm-up when another one of
+// the same update did not start.
+func TestNotStartedComponentFailsTheWholeUpdateOrch(t *testing.T) {
+	for name, components := range map[string][]*ipcpb.ComponentApplyResult{
+		"beside Helmsman":   {appliedOrch("helmsman", "v2"), notStartedOrch("caddy")},
+		"beside MistServer": {appliedOrch("mist", "v2"), notStartedOrch("caddy")},
+	} {
+		for _, phase := range []string{"updating", "updating_restore"} {
+			t.Run(name+", "+phase, func(t *testing.T) {
+				r := newRolloutOrch(t, "{}", "edge-1")
 				if err := r.sm.SetNodeOperationalMode(context.Background(), "edge-1", state.NodeModeDraining, control.UpdateOrchestratorModeSetter); err != nil {
 					t.Fatal(err)
 				}
-			}
-			r.hold["edge-1"] = errHoldMissingOrch
-			r.result("edge-1", appliedOrch("helmsman", "v0.3.17"), notStartedOrch("mist"))
-
-			row := r.db.row("edge-1")
-			if !strings.HasPrefix(row.phase, "warming") || row.target != "stable:v1.2.3" || row.expected != `{"helmsman":"v0.3.17"}` || !strings.Contains(row.lastError, notStartedReasonOrch) {
-				t.Fatalf("recorded state = %+v, want only Helmsman's warm-up, with the reason Mist did not start", row)
-			}
-			delete(r.hold, "edge-1")
-			r.expectPass() // Helmsman still reports its previous version.
-
-			if phase == "updating_restore" {
-				return // Completing this phase pushes the mode over a connection.
-			}
-			r.db.report("edge-1", "helmsman", "v0.3.17")
-			r.sm.TouchNode("edge-1", true)
-			r.hold["edge-1"] = errHoldMissingOrch
-			r.expectPass() // The connection may not receive Mist.
-			if row := r.db.row("edge-1"); row.phase != "idle" {
-				t.Fatalf("recorded state = %+v, want Helmsman's warm-up to be complete", row)
-			}
-			delete(r.hold, "edge-1")
-			r.expectPass("edge-1: mist")
-		})
+				r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.3", phase: phase})
+				r.result("edge-1", components...)
+				if row := r.db.row("edge-1"); row.phase != "failed" {
+					t.Errorf("recorded state = %+v, want failed", row)
+				}
+				if mode := r.sm.GetNodeOperationalMode("edge-1"); mode != state.NodeModeDraining {
+					t.Errorf("node mode = %q, want it unchanged, as after any failure", mode)
+				}
+			})
+		}
 	}
 }
 
@@ -188,30 +147,29 @@ func TestNotStartedResultKeepsARunningWarmupOrch(t *testing.T) {
 	}
 }
 
-func TestNotStartedComponentIsSentAfterTheOtherWasAppliedOrch(t *testing.T) {
-	r := newRolloutOrch(t, manifestOrch("caddy=v3", "mist=v2"), "edge-1")
-	r.expectPass("edge-1: caddy,mist")
-	r.result("edge-1", appliedOrch("caddy", "v3"), notStartedOrch("mist"))
-	r.expectNotStarted("edge-1")
-	r.db.report("edge-1", "caddy", "v3")
-	r.expectPass("edge-1: mist")
-}
-
-func TestNotStartedNodesLetOtherNodesUpdateFirstOrch(t *testing.T) {
+// An update that is held at its send uses the budget of its pass. The other
+// nodes go first, and then the held ones take turns.
+func TestHeldNodesLetOtherNodesUpdateFirstOrch(t *testing.T) {
 	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1", "edge-2", "edge-3")
-	r.expectPass("edge-1: mist")
-	r.result("edge-1", notStartedOrch("mist"))
-	r.expectPass("edge-2: mist")
-	r.result("edge-2", notStartedOrch("mist"))
+	var tried []string
+	deliver := sendDesiredStateUpdate
+	sendDesiredStateUpdate = func(nodeID string, update *ipcpb.DesiredStateUpdate) error {
+		tried = append(tried, nodeID)
+		if nodeID != "edge-3" {
+			return fmt.Errorf("%w: %w", control.ErrMistUpdateHeld, control.ErrNotConnected)
+		}
+		return deliver(nodeID, update)
+	}
+	r.expectPass()
+	r.expectPass()
 	r.expectPass("edge-3: mist")
 	r.complete("edge-3", "mist", "v2")
-	// Only nodes whose update did not start are left. They take turns.
-	for _, nodeID := range []string{"edge-1", "edge-2", "edge-1"} {
-		r.expectPass(nodeID + ": mist")
-		r.result(nodeID, notStartedOrch("mist"))
+	for range 3 {
+		r.expectPass()
 	}
-	r.expectPass("edge-2: mist")
-	r.expectPass() // An update that is in progress still uses the budget.
+	if want := []string{"edge-1", "edge-2", "edge-3", "edge-1", "edge-2", "edge-1"}; !slices.Equal(tried, want) {
+		t.Errorf("sends were tried for %q, want %q", tried, want)
+	}
 }
 
 func TestNotStartedResultForAnotherReleaseOrPhaseIsRejectedOrch(t *testing.T) {
