@@ -19,7 +19,9 @@ import (
 // Rows are sent under these rules:
 //
 //   - A refused row waits out an exponential, jittered backoff. Only its own
-//     success ends it; a reconnect keeps it.
+//     success ends it; a reconnect keeps it. A refused update result instead
+//     waits updateResultRetryDelay each time, and a reconnect adds no wait:
+//     Foghorn fails an update whose result is late.
 //   - On a connection that acks rows, each lane (message class, split into
 //     rows never refused and refused rows) has at most
 //     durableOutboxLaneWindow recently sent, unanswered rows. A failing class
@@ -71,9 +73,11 @@ const (
 	// every further refusal up to durableOutboxRetryMax.
 	durableOutboxRetryBase = 20 * time.Second
 	durableOutboxRetryMax  = 5 * time.Minute
+	updateResultRetryDelay = 10 * time.Second
 
 	durableClassSegmentUploaded = "dvr-segment-uploaded"
 	durableClassSegmentDropped  = "dvr-segment-dropped"
+	durableClassUpdateResult    = "update-apply"
 )
 
 // durableOutboxClasses are the row-name prefixes of durableOutboxMessageID,
@@ -81,7 +85,7 @@ const (
 // share the empty class.
 var durableOutboxClasses = []string{
 	durableClassSegmentUploaded, durableClassSegmentDropped, "artifact-deleted", "config-seed-apply",
-	"update-apply", "processing", "thumbnail", "sync", "dvr",
+	durableClassUpdateResult, "processing", "thumbnail", "sync", "dvr",
 }
 
 // durableOutboxMemory is guarded by durableOutboxMu.
@@ -242,6 +246,10 @@ func (s *durableOutboxState) refused(id string, now time.Time) {
 	row := s.row(id)
 	delete(s.inflight, id)
 	row.refusals++
+	if durableOutboxClass(id) == durableClassUpdateResult {
+		row.notBefore = now.Add(updateResultRetryDelay)
+		return
+	}
 	row.notBefore = now.Add(durableOutboxRetryDelay(row.refusals))
 }
 
@@ -251,7 +259,7 @@ func (s *durableOutboxState) requeued(id string, now time.Time) {
 	row := s.row(id)
 	delete(s.inflight, id)
 	row.uncertain = true
-	if row.refusals > 0 {
+	if row.refusals > 0 && durableOutboxClass(id) != durableClassUpdateResult {
 		row.notBefore = now.Add(durableOutboxRetryDelay(row.refusals))
 	}
 }
