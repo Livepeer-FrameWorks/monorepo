@@ -2237,6 +2237,7 @@ func (pm *PeerManager) currentStreamAds(sm *state.StreamStateManager) (messages 
 			continue
 		}
 		ad.DvrRecordingNodeId = dvrRecordingNodes[name]
+		ad.DvrRecordingClusterId = control.LocalRelaySource(ad.DvrRecordingNodeId).ClusterID
 		messages = append(messages, pm.streamAdMessage(ad))
 	}
 	for name, entry := range sources {

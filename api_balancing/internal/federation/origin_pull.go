@@ -591,6 +591,15 @@ func (d *ArrangeOriginPullDeps) ArrangeOriginPull(ctx context.Context, req Arran
 	}, nil
 }
 
+// InboundPull returns the recorded pull's fields that decide which address its
+// destination may use.
+func (r *ArrangeOriginPullResult) InboundPull(tenantID, destClusterID string) control.InboundPull {
+	return control.InboundPull{
+		TenantID: tenantID, SourceClusterID: r.SourceCellID, SourceMediaClusterID: r.SourceMediaClusterID,
+		SourceNodeID: r.SourceNodeID, DestClusterID: destClusterID, DestNodeID: r.DestNodeID, DTSCURL: r.PullDTSCURL,
+	}
+}
+
 func originPullDestinationKey(internalName, nodeID string) string {
 	return fmt.Sprintf("%d:%s:%s", len(internalName), internalName, nodeID)
 }

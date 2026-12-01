@@ -477,6 +477,14 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 		internalName = job.InternalName.String
 	}
 
+	if !setClipSourceAccess(ctx, job.TenantID, sourceURL, params, nodeID) {
+		d.logger.WithFields(logging.Fields{"job_id": job.JobID, "node_id": nodeID}).
+			Warn("Processing node cannot check the address of the source node")
+		d.revertToQueued(ctx, job.JobID)
+		d.markArtifactQueued(ctx, job, "processing node cannot check source addresses")
+		return
+	}
+
 	delete(params, mist.ProcessingRequiredMemoryBytes)
 	if job.MemoryFloorBytes > 0 {
 		params[mist.ProcessingRequiredMemoryBytes] = fmt.Sprint(job.MemoryFloorBytes)

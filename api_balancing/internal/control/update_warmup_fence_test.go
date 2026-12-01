@@ -3,7 +3,6 @@ package control
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -98,8 +97,9 @@ func TestUpdateWarmupSupersededAttemptNeverFences(t *testing.T) {
 // an earlier attempt already fenced it and recorded the update as failed; an
 // operator's maintenance mode is never lifted by the update flow.
 func TestCompleteUpdateWarmupLiftsOnlyOrchestratorFence(t *testing.T) {
-	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
-	t.Cleanup(edge.Close)
+	t.Cleanup(SetupTestWarmupProbe(func(*http.Request, bool) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	}))
 
 	for _, tc := range []struct {
 		setBy    string
@@ -115,7 +115,7 @@ func TestCompleteUpdateWarmupLiftsOnlyOrchestratorFence(t *testing.T) {
 			mock, rec := installUpdateWarmupDoubles(t)
 
 			notBefore := time.Now().Add(-time.Minute)
-			sm.SetNodeInfo("edge-1", edge.URL, true, nil, nil, "", "", nil)
+			sm.SetNodeInfo("edge-1", "https://edge-1.example/view", true, nil, nil, "", "", nil)
 			sm.TouchNode("edge-1", true)
 			if err := sm.SetNodeOperationalMode(context.Background(), "edge-1", state.NodeModeMaintenance, tc.setBy); err != nil {
 				t.Fatal(err)

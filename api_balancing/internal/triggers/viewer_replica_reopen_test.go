@@ -61,7 +61,7 @@ func TestDirectViewerReopensClearedReplica(t *testing.T) {
 							t.Fatal("viewer preparation lost its exact destination or source identity")
 						}
 						pull, recordErr := registry.RecordInboundPull(ctx, "stream", control.InboundPull{
-							TenantID: "tenant", SourceClusterID: "eu-cell", SourceNodeID: "origin", DestClusterID: "us", DestNodeID: "edge", DTSCURL: "dtsc://origin/fresh",
+							TenantID: "tenant", SourceClusterID: "eu-cell", SourceNodeID: "origin", DestClusterID: "us", DestNodeID: "edge", DTSCURL: "dtsc://9.9.9.9:4200/fresh",
 						})
 						if recordErr != nil {
 							return balancer.PlacementPreparationResult{}, recordErr
@@ -87,7 +87,7 @@ func TestDirectViewerReopensClearedReplica(t *testing.T) {
 			response, abort, err := processor.handleStreamSource(&ipcpb.MistTrigger{NodeId: "edge", TriggerPayload: &ipcpb.MistTrigger_StreamSource{
 				StreamSource: &ipcpb.StreamSourceTrigger{StreamName: control.RuntimeNameFor(ingestMode, "stream")},
 			}})
-			if err != nil || abort || response != "dtsc://origin/fresh" {
+			if err != nil || abort || response != "dtsc://9.9.9.9:4200/fresh" {
 				t.Fatalf("reopened viewer has no fresh source: %q %t %v", response, abort, err)
 			}
 			connection.PreSource, connection.Connector = false, "HTTP,HLS"

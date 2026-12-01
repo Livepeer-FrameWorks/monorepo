@@ -68,7 +68,7 @@ func applyRegistryStreamAdvertisement(ad *foghornfederationpb.StreamAdvertisemen
 		SourceLeaseEpoch: ad.GetSourceLeaseEpoch(), SourceGeneration: ad.GetSourceGeneration(), SourceRevision: ad.GetSourceRevision(),
 		SourceActive: ad.GetSourceActive(), OwnerNodeID: ad.GetSourceNodeId(), SourceClusterID: ad.GetSourceClusterId(),
 		SourceRuntimeName: ad.GetSourceRuntimeName(), AdvertisedSource: true,
-		IsLiveNow: ad.GetIsLive(), AdTimestamp: ad.GetTimestamp(), EdgeCandidates: edges, RecordingNodeID: ad.GetDvrRecordingNodeId(),
+		IsLiveNow: ad.GetIsLive(), AdTimestamp: ad.GetTimestamp(), EdgeCandidates: edges, RecordingNodeID: ad.GetDvrRecordingNodeId(), RecordingClusterID: ad.GetDvrRecordingClusterId(),
 	})
 	return true
 }

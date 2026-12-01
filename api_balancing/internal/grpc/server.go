@@ -51,6 +51,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/noderelay"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
@@ -1869,7 +1870,7 @@ func (s *FoghornGRPCServer) respondExistingActiveDVR(ctx context.Context, req *s
 	storageNodeID = d.NodeID
 	storageHost = d.NodeBaseURL
 	if d.State == jobs.DVRDispatchStateSourceHandoffPending {
-		s.dispatchDVRSourceHandoff(existingHash, d)
+		s.dispatchDVRSourceHandoff(ctx, req.GetTenantId(), existingHash, d)
 		return &sharedpb.StartDVRResponse{Status: "starting", DvrHash: existingHash, IngestHost: ingestHost,
 			StorageHost: storageHost, StorageNodeId: storageNodeID, PlaybackId: playbackID}, nil
 	}
@@ -2134,6 +2135,12 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 	if storageNodeID == sourceNodeID {
 		sourceBaseURL = ""
 	}
+	// A source that can never be used must not leave a row. A name that cannot
+	// be resolved now may resolve when recovery sends the start again.
+	if _, addressErr := control.DVRSourceURL(ctx, req.GetTenantId(), sourceNodeID, storageNodeID, sourceBaseURL); errors.Is(addressErr, noderelay.ErrRefused) {
+		s.emitDVRStartFailure(req, "source node address is not allowed for the storage node")
+		return nil, status.Error(codes.FailedPrecondition, "source node address is not allowed for the storage node")
+	}
 	dispatchJSON, dispatchErr := json.Marshal(jobs.DVRStartDispatch{
 		State:             jobs.DVRDispatchStatePending,
 		NodeID:            storageNodeID,
@@ -2331,11 +2338,17 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 	// Send gRPC control message to storage Helmsman. source_runtime_name
 	// is Foghorn-authoritative: Helmsman uses it verbatim as the Mist
 	// push_start.stream arg, no silent live+ default for mist_native.
+	sourceURL, err := control.DVRSourceURL(ctx, req.GetTenantId(), sourceNodeID, storageNodeID, sourceBaseURL)
+	if err != nil {
+		s.logger.WithError(err).WithFields(logging.Fields{"dvr_hash": dvrHash, "node_id": storageNodeID}).
+			Error("DVR source address not usable; leaving 'starting' for recovery")
+		return nil, status.Error(codes.Unavailable, "DVR source address unavailable; left for recovery")
+	}
 	dvrReq := &ipcpb.DVRStartRequest{
 		DvrHash:           dvrHash,
 		InternalName:      req.InternalName,
 		SourceRuntimeName: sourceStreamName,
-		SourceBaseUrl:     sourceBaseURL,
+		SourceBaseUrl:     sourceURL,
 		RequestId:         dvrHash,
 		Config:            config,
 		StreamId:          streamID,

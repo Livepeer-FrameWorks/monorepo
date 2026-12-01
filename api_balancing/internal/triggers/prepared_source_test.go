@@ -38,7 +38,7 @@ func TestEverySourceRequiresAdmission(t *testing.T) {
 	for _, scenario := range []string{"unmarked", "marked-missing", "retained-missing", "marked-accepted", "marked-denied"} {
 		t.Run(scenario, func(t *testing.T) {
 			processor := newTestProcessor(t)
-			pull := control.InboundPull{TenantID: "tenant", DestClusterID: "us", DestNodeID: "edge", DTSCURL: "dtsc://source/live+stream", AttemptID: "attempt"}
+			pull := control.InboundPull{TenantID: "tenant", DestClusterID: "us", DestNodeID: "edge", DTSCURL: "dtsc://9.9.9.9:4200/live+stream", AttemptID: "attempt"}
 			if scenario == "retained-missing" {
 				pull.PlacementDemand = "retained-request"
 			} else if scenario != "unmarked" {
@@ -133,7 +133,7 @@ func TestStreamSourcePreparedAdmissionRequiresExactCurrentResult(t *testing.T) {
 			defer cancel()
 			pull, err := registry.RecordInboundPull(ctx, "stream", control.InboundPull{
 				TenantID: "tenant", SourceClusterID: "source-cell", SourceMediaClusterID: "eu", SourceNodeID: "publisher",
-				DestClusterID: "us", DestNodeID: "edge", DTSCURL: "dtsc://source/live+stream",
+				DestClusterID: "us", DestNodeID: "edge", DTSCURL: "dtsc://9.9.9.9:4200/live+stream",
 				PlacementRequired: outcome == "marked",
 			})
 			if err != nil {

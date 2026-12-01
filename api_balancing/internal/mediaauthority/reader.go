@@ -343,6 +343,13 @@ func (e *authorityStoreReadError) Error() string {
 }
 func (e *authorityStoreReadError) Unwrap() error { return e.cause }
 
+// IsStoreReadError reports that the store could not be read, so the error says
+// nothing about what it holds.
+func IsStoreReadError(err error) bool {
+	var readErr *authorityStoreReadError
+	return errors.As(err, &readErr)
+}
+
 func (s *Store) TenantSource(ctx context.Context, tenantID string) (TenantSnapshot, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	if tenantID == "" {

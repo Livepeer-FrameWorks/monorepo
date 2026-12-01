@@ -85,11 +85,16 @@ func (s *FoghornGRPCServer) prepareDVRSourceHandoff(ctx context.Context, req *sh
 	return true, nil
 }
 
-func (s *FoghornGRPCServer) dispatchDVRSourceHandoff(hash string, dispatch jobs.DVRStartDispatch) {
-	err := control.SendDVRStart(dispatch.NodeID, &ipcpb.DVRStartRequest{
+func (s *FoghornGRPCServer) dispatchDVRSourceHandoff(ctx context.Context, tenantID, hash string, dispatch jobs.DVRStartDispatch) {
+	sourceURL, err := control.DVRSourceURL(ctx, tenantID, dispatch.SourceNodeID, dispatch.NodeID, dispatch.SourceBaseURL)
+	if err != nil {
+		s.logger.WithError(err).WithField("dvr_hash", hash).Warn("Recording source handoff has no usable source address and remains pending for recovery")
+		return
+	}
+	err = control.SendDVRStart(dispatch.NodeID, &ipcpb.DVRStartRequest{
 		DvrHash: hash, RequestId: hash, InternalName: dispatch.InternalName, StreamId: dispatch.StreamID,
 		SourceRuntimeName: dispatch.SourceRuntimeName, PreviousSourceRuntimeName: dispatch.PreviousSourceRuntimeName,
-		SourceBaseUrl: dispatch.SourceBaseURL, CommandGeneration: control.DVRStartCommandGeneration,
+		SourceBaseUrl: sourceURL, CommandGeneration: control.DVRStartCommandGeneration,
 		Config: &ipcpb.DVRConfig{Enabled: true, Format: "ts", SegmentDuration: dispatch.SegmentSeconds,
 			DvrWindowSeconds: dispatch.WindowSeconds, MaxEntries: dispatch.MaxEntries},
 	})

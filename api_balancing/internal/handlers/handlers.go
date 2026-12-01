@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -909,7 +910,16 @@ func arrangeRemoteOriginPullFromSource(ctx context.Context, streamName string, l
 		}).Warn("/source cross-cluster: ArrangeOriginPull failed; refusing untracked pull")
 		return "", ""
 	}
-	return result.PullDTSCURL, cluster
+	sourceURL, err := control.InboundPullSourceURL(ctx, streamName, callerNodeID, result.InboundPull(tenantID, callerClusterID))
+	if err != nil {
+		logger.WithError(err).WithFields(logging.Fields{
+			"stream":         streamName,
+			"remote_cluster": cluster,
+			"caller_node":    callerNodeID,
+		}).Warn("/source cross-cluster: source address not usable")
+		return "", ""
+	}
+	return sourceURL, cluster
 }
 
 // resolveRemoteSource attempts cross-cluster source lookup when no
@@ -1567,7 +1577,6 @@ func handleGetSource(c *gin.Context, streamName string, query url.Values) {
 	var score uint64
 	var nodeLat, nodeLon float64
 	var nodeName string
-	var err error
 	ctx := control.MediaRequestContext(c.Request.Context(), "source")
 	if requireCap != "" {
 		ctx = context.WithValue(ctx, ctxkeys.KeyCapability, requireCap)
@@ -1620,7 +1629,15 @@ func handleGetSource(c *gin.Context, streamName string, query url.Values) {
 		return
 	}
 	// Source selection (Mist pull) -> isSourceSelection=true (exclude replicated)
-	bestNode, score, nodeLat, nodeLon, nodeName, err = lb.GetBestNodeWithScore(ctx, streamName, lat, lon, tagAdjust, clientIP, true)
+	var best balancer.NodeWithScore
+	nodes, err := lb.GetTopNodesWithScores(ctx, streamName, lat, lon, tagAdjust, clientIP, 1, true)
+	if err == nil && len(nodes) == 0 {
+		err = errors.New("no suitable nodes found")
+	}
+	if err == nil {
+		best = nodes[0]
+		bestNode, score, nodeLat, nodeLon, nodeName = best.Host, best.Score, best.GeoLatitude, best.GeoLongitude, best.LocationName
+	}
 	if err != nil {
 		// Cross-cluster source lookup: arrange a tracked origin-pull
 		// when the stream lives on a peer cluster. Caller (Mist edge
@@ -1678,7 +1695,17 @@ func handleGetSource(c *gin.Context, streamName string, query url.Values) {
 	if u, err := url.Parse(bestNode); err == nil && u.Hostname() != "" {
 		hostname = u.Hostname()
 	}
-	dtscURL := fmt.Sprintf("dtsc://%s:4200", hostname)
+	decision := control.DecideRelay(ctx, streamTenantID, control.RelaySource{ClusterID: best.ClusterID}, callerNodeID)
+	dtscURL, err := control.RelaySourceURL(ctx, "dtsc://"+net.JoinHostPort(hostname, "4200"), decision, control.RelayNeedsLiteral(streamName))
+	if err != nil {
+		if metrics != nil {
+			metrics.RoutingDecisions.WithLabelValues("source", "failed").Inc()
+		}
+		logger.WithError(err).WithFields(logging.Fields{"stream": streamName, "source_node": best.NodeID, "caller_node": callerNodeID}).
+			Warn("Source lookup: source node address not usable")
+		c.String(http.StatusOK, control.OfflineUnavailable)
+		return
+	}
 
 	// Check if this is a redirect or direct response
 	durationMs := float32(time.Since(start).Milliseconds())

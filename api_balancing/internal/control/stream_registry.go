@@ -226,6 +226,9 @@ type Location struct {
 	// Location (local recording is resolved via
 	// ResolveDVRArtifactDispatch directly against DB).
 	RecordingNodeID string
+	// RecordingClusterID is that node's registered cluster, as its cell
+	// advertised it. Cells that do not advertise it leave it empty.
+	RecordingClusterID string
 }
 
 // OutboundPull describes one peer cluster that is pulling the stream

@@ -117,6 +117,9 @@ type CrossClusterArtifactURL struct {
 	// minted; presented as Authorization: Bearer and validated only by that
 	// origin Foghorn at pull time. Covers both peer-relay URLs.
 	PeerRelayGrantID string
+	// PeerRelayClusterID is the cluster that the answering cell names for the
+	// peer node. It is empty from older cells. DecideRelay checks it.
+	PeerRelayClusterID string
 }
 
 // ResolveAndAdoptRemoteArtifact is the single cross-cluster resolve →
@@ -286,5 +289,6 @@ func (d *CrossClusterArtifactDeps) Resolve(ctx context.Context, artifactHash, co
 		PeerRelayURL:       resp.GetPeerRelayUrl(),
 		PeerRelayDtshURL:   resp.GetPeerRelayDtshUrl(),
 		PeerRelayGrantID:   resp.GetPeerRelayGrantId(),
+		PeerRelayClusterID: resp.GetPeerRelaySourceClusterId(),
 	}, nil
 }

@@ -8,6 +8,19 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND status != 'deleted'
 LIMIT 1;
 
+-- name: GetRecordingSource :one
+-- The source of an active recording. The caller checks the node that writes it.
+SELECT tenant_id::text AS tenant_id,
+       COALESCE(dvr_start_dispatch->>'node_id', '')::text AS node_id,
+       COALESCE(dvr_start_dispatch->>'source_node_id', '')::text AS source_node_id,
+       COALESCE(dvr_start_dispatch->>'source_runtime_name', '')::text AS source_runtime_name,
+       COALESCE(dvr_start_dispatch->>'previous_source_runtime_name', '')::text AS previous_source_runtime_name
+FROM foghorn.artifacts
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND artifact_type = 'dvr'
+  AND status IN ('requested', 'starting', 'recording')
+  AND federated_pointer = false;
+
 -- name: GetRelayVodMetadata :one
 SELECT vm.s3_key, vm.source_url, a.size_bytes, a.tenant_id
 FROM foghorn.vod_metadata vm

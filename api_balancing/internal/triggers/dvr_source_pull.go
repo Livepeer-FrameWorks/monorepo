@@ -27,7 +27,12 @@ func (p *Processor) localDVRSourcePull(ctx context.Context, runtimeName string, 
 	if err != nil {
 		return ""
 	}
-	result, err := control.SourcePullURL(base, runtimeName, pull)
+	credentialed, err := control.SourcePullURL(base, runtimeName, pull)
+	if err != nil {
+		return ""
+	}
+	decision := control.DecideRelay(ctx, recording.TenantID, control.LocalRelaySource(recording.RecordingNode), destinationNode)
+	result, err := control.RelaySourceURL(ctx, credentialed, decision, control.RelayNeedsLiteral(runtimeName))
 	if err != nil || ctx.Err() != nil {
 		return ""
 	}

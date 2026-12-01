@@ -265,10 +265,10 @@ func TestHandleGetSourceLbMissArrangesRemoteSource(t *testing.T) {
 		&foghornfederationpb.QueryStreamResponse{
 			OriginClusterId: fedArmsOriginCluster,
 			Candidates: []*foghornfederationpb.EdgeCandidate{
-				{NodeId: "origin-node-1", IsOrigin: true, DtscUrl: "dtsc://origin-edge.example:4200"},
+				{NodeId: "origin-node-1", IsOrigin: true, DtscUrl: "dtsc://9.9.9.9:4200"},
 			},
 		},
-		&foghornfederationpb.OriginPullAck{Accepted: true, DtscUrl: "dtsc://origin-edge.example:4200"},
+		&foghornfederationpb.OriginPullAck{Accepted: true, DtscUrl: "dtsc://9.9.9.9:4200"},
 	)
 	fedArmsCommodore(t, "tenant-fed", fedArmsOriginCluster, peerEnvelopeFedArms(fedArmsOriginCluster))
 
@@ -280,7 +280,7 @@ func TestHandleGetSourceLbMissArrangesRemoteSource(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200: body=%q", w.Code, w.Body.String())
 	}
-	if got := w.Body.String(); got != "dtsc://origin-edge.example:4200" {
+	if got := w.Body.String(); got != "dtsc://9.9.9.9:4200" {
 		t.Fatalf("remote_source body = %q, want the peer DTSC URL", got)
 	}
 	if stack.server.gotQueryStream != "live+show" {
@@ -292,7 +292,7 @@ func TestHandleGetSourceLbMissArrangesRemoteSource(t *testing.T) {
 	// The arrangement must be durably tracked so a second /source doesn't start a
 	// parallel pull: the local registry now holds the replication with the URL.
 	loc, ok := control.StreamRegistryInstance.LocalReplication(context.Background(), "show")
-	if !ok || loc.PullDTSCURL != "dtsc://origin-edge.example:4200" {
+	if !ok || loc.PullDTSCURL != "dtsc://9.9.9.9:4200" {
 		t.Fatalf("registry replication = (%v,%q), want tracked pull DTSC", ok, loc.PullDTSCURL)
 	}
 }
@@ -310,10 +310,10 @@ func TestHandleGetSourceLbMissRevokedPeerRefuses(t *testing.T) {
 		&foghornfederationpb.QueryStreamResponse{
 			OriginClusterId: fedArmsOriginCluster,
 			Candidates: []*foghornfederationpb.EdgeCandidate{
-				{NodeId: "origin-node-1", IsOrigin: true, DtscUrl: "dtsc://origin-edge.example:4200"},
+				{NodeId: "origin-node-1", IsOrigin: true, DtscUrl: "dtsc://9.9.9.9:4200"},
 			},
 		},
-		&foghornfederationpb.OriginPullAck{Accepted: true, DtscUrl: "dtsc://origin-edge.example:4200"},
+		&foghornfederationpb.OriginPullAck{Accepted: true, DtscUrl: "dtsc://9.9.9.9:4200"},
 	)
 	// Envelope authorizes a DIFFERENT cluster, not the origin → revoked.
 	fedArmsCommodore(t, "tenant-fed", fedArmsOriginCluster, peerEnvelopeFedArms("cluster-some-other"))
@@ -349,10 +349,10 @@ func TestHandleGetPullSourceNotPlaceableFederates(t *testing.T) {
 		&foghornfederationpb.QueryStreamResponse{
 			OriginClusterId: fedArmsOriginCluster,
 			Candidates: []*foghornfederationpb.EdgeCandidate{
-				{NodeId: "origin-pull-node", IsOrigin: true, DtscUrl: "dtsc://pull-origin.example:4200"},
+				{NodeId: "origin-pull-node", IsOrigin: true, DtscUrl: "dtsc://9.9.9.10:4200"},
 			},
 		},
-		&foghornfederationpb.OriginPullAck{Accepted: true, DtscUrl: "dtsc://pull-origin.example:4200"},
+		&foghornfederationpb.OriginPullAck{Accepted: true, DtscUrl: "dtsc://9.9.9.10:4200"},
 	)
 
 	// Commodore resolves BOTH the pull-source row (upstream + allowed clusters
@@ -382,7 +382,7 @@ func TestHandleGetPullSourceNotPlaceableFederates(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200: body=%q", w.Code, w.Body.String())
 	}
-	if got := w.Body.String(); got != "dtsc://pull-origin.example:4200" {
+	if got := w.Body.String(); got != "dtsc://9.9.9.10:4200" {
 		t.Fatalf("pull_federated body = %q, want the federated peer DTSC URL (not OfflineNotPlaced)", got)
 	}
 	if stack.server.gotNotifyDestNode != "edge-caller-2" {
@@ -401,7 +401,7 @@ func TestHandleGetPullSourcePeerRejectsStaysNotPlaced(t *testing.T) {
 		&foghornfederationpb.QueryStreamResponse{
 			OriginClusterId: fedArmsOriginCluster,
 			Candidates: []*foghornfederationpb.EdgeCandidate{
-				{NodeId: "origin-pull-node", IsOrigin: true, DtscUrl: "dtsc://pull-origin.example:4200"},
+				{NodeId: "origin-pull-node", IsOrigin: true, DtscUrl: "dtsc://9.9.9.10:4200"},
 			},
 		},
 		&foghornfederationpb.OriginPullAck{Accepted: false, Reason: "capacity"},

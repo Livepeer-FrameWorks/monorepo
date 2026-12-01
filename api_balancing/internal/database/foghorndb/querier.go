@@ -415,6 +415,8 @@ type Querier interface {
 	GetPublisherAuthorityPreflight(ctx context.Context, arg GetPublisherAuthorityPreflightParams) (GetPublisherAuthorityPreflightRow, error)
 	GetPublisherRuntimeBinding(ctx context.Context, arg GetPublisherRuntimeBindingParams) (GetPublisherRuntimeBindingRow, error)
 	GetPublisherSourceLeaseBinding(ctx context.Context, arg GetPublisherSourceLeaseBindingParams) (GetPublisherSourceLeaseBindingRow, error)
+	// The source of an active recording. The caller checks the node that writes it.
+	GetRecordingSource(ctx context.Context, artifactHash string) (GetRecordingSourceRow, error)
 	GetRegistryArtifactByHash(ctx context.Context, artifactHash string) (GetRegistryArtifactByHashRow, error)
 	GetRegistryArtifactByInternalName(ctx context.Context, internalName sql.NullString) (GetRegistryArtifactByInternalNameRow, error)
 	GetRegistryProcessingJob(ctx context.Context, artifactHash sql.NullString) (GetRegistryProcessingJobRow, error)

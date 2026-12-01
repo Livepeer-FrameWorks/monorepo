@@ -150,7 +150,7 @@ func TestFillPeerRelayFromLocalOrigin(t *testing.T) {
 		db = nil
 		t.Cleanup(func() { db = prev })
 		resp := &ipcpb.RelayResolveResponse{}
-		if fillPeerRelayFromLocalOrigin(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h"}, resp, "requester", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
+		if fillPeerRelayFromLocalOrigin(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h"}, resp, "requester", "t1", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
 			t.Fatal("nil DB must return false")
 		}
 	})
@@ -160,7 +160,7 @@ func TestFillPeerRelayFromLocalOrigin(t *testing.T) {
 		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").WillReturnError(sql.ErrNoRows)
 		resp := &ipcpb.RelayResolveResponse{}
 		req := &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod", Ext: ".mp4"}
-		if fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
+		if fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", "t1", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
 			t.Fatal("no origin row must return false")
 		}
 	})
@@ -172,13 +172,14 @@ func TestFillPeerRelayFromLocalOrigin(t *testing.T) {
 		mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("node1").WillReturnError(sql.ErrNoRows)
 		resp := &ipcpb.RelayResolveResponse{}
 		req := &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod", Ext: ".mp4"}
-		if fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
+		if fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", "t1", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
 			t.Fatal("blank base url must return false")
 		}
 	})
 
 	t.Run("fresh complete origin yields peer relay grant", func(t *testing.T) {
 		mock, _, _ := setupArtifactTestDeps(t)
+		t.Cleanup(SetupTestRegistry("requester", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
 		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").
 			WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).
 				AddRow("node1", "https://edge.example.com/view"))
@@ -187,7 +188,7 @@ func TestFillPeerRelayFromLocalOrigin(t *testing.T) {
 		mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("node1").WillReturnError(sql.ErrNoRows)
 		resp := &ipcpb.RelayResolveResponse{}
 		req := &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod", Ext: ".mp4"}
-		ok := fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", sql.NullInt64{Int64: 42, Valid: true}, sql.NullString{}, sql.NullString{}, log)
+		ok := fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", "t1", sql.NullInt64{Int64: 42, Valid: true}, sql.NullString{}, sql.NullString{}, log)
 		if !ok {
 			t.Fatal("fresh complete origin must return true")
 		}
@@ -300,6 +301,7 @@ func TestFillPeerRelayFromLocalOriginAddressesSeededEdgeDomain(t *testing.T) {
 	ctx := context.Background()
 	log := logging.NewLogger()
 	mock, _, _ := setupArtifactTestDeps(t)
+	t.Cleanup(SetupTestRegistry("requester", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).
 			AddRow("fw-stg-edge-eu", "https://edge-eu.staging-media-eu.frameworks.network/view"))
@@ -312,7 +314,7 @@ func TestFillPeerRelayFromLocalOriginAddressesSeededEdgeDomain(t *testing.T) {
 	}
 	resp := &ipcpb.RelayResolveResponse{}
 	req := &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod", Ext: ".mp4"}
-	if !fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
+	if !fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", "t1", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
 		t.Fatal("fresh complete origin must return true")
 	}
 	want := "https://" + edgeDomain + "/internal/artifact/vod/h.mp4"
@@ -330,6 +332,7 @@ func TestFillFileArtifactResolvePeerRelayExcludesRequester(t *testing.T) {
 	ctx := context.Background()
 	log := logging.NewLogger()
 	mock, _, _ := setupArtifactTestDeps(t)
+	t.Cleanup(SetupTestRegistry("node-1", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
 	entitlePlatformNode(t, "node-1")
 	mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 		WillReturnRows(fileArtifactRows().AddRow(
@@ -378,6 +381,7 @@ func TestFillFileArtifactResolveCrossClusterPeerRelayNeverAddressesRequester(t *
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			mock, _, _ := setupArtifactTestDeps(t)
+			t.Cleanup(SetupTestRegistry("edge-node-1", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
 			entitlePlatformNode(t, "edge-node-1")
 			previous := crossClusterDeps
 			t.Cleanup(func() { SetCrossClusterArtifactDeps(previous) })

@@ -84,3 +84,20 @@ func TestPushStreamAdsUsesExactNodeBufferPublisherAndVirtualCluster(t *testing.T
 		}
 	}
 }
+
+func TestStreamAdKeepsTheRecordersCluster(t *testing.T) {
+	previous := control.StreamRegistryInstance
+	registry := control.NewStreamRegistry(nil, "here", time.Minute)
+	control.StreamRegistryInstance = registry
+	t.Cleanup(func() { control.StreamRegistryInstance = previous })
+	if !applyRegistryStreamAdvertisement(&federationpb.StreamAdvertisement{
+		InternalName: "show", TenantId: "tenant", ControlCellId: "there", IsLive: true, Timestamp: time.Now().Unix(),
+		DvrRecordingNodeId: "recorder", DvrRecordingClusterId: "media-origin",
+	}) {
+		t.Fatal("the advertisement was not applied")
+	}
+	entry, err := registry.ResolveSourceByInternalName(t.Context(), "show")
+	if location := entry.Locations["there"]; err != nil || location.RecordingNodeID != "recorder" || location.RecordingClusterID != "media-origin" {
+		t.Fatalf("location = %+v, %v", location, err)
+	}
+}

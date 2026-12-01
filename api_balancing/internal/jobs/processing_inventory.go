@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	"frameworks/api_balancing/internal/control"
@@ -66,6 +67,39 @@ func (t *processingTickInventory) runsIndexJobs(ctx context.Context, nodeID stri
 	features, known := nodeControlFeatures(ctx, nodeID)
 	t.indexJobs[nodeID] = known && features.MediaIndexJobs
 	return t.indexJobs[nodeID]
+}
+
+// clipSourceUsable reports whether the node may be sent a job with its source
+// node. See setClipSourceAccess.
+func clipSourceUsable(ctx context.Context, job *processingJob, nodeID string) bool {
+	if !job.SourceParams.Valid || job.S3URL.Valid || strings.TrimSpace(job.SourceURL.String) != "" {
+		return true
+	}
+	var params map[string]string
+	if json.Unmarshal([]byte(job.SourceParams.String), &params) != nil {
+		return true // dispatch refuses it
+	}
+	return setClipSourceAccess(ctx, job.TenantID, "", params, nodeID)
+}
+
+// setClipSourceAccess decides whether nodeID may use private addresses to read
+// a job from its source node, and replaces any decision stored with the job. A
+// job that does not read another node keeps no source address. It reports false
+// when the node would have to check the address and cannot.
+func setClipSourceAccess(ctx context.Context, tenantID, sourceURL string, params map[string]string, nodeID string) bool {
+	delete(params, mist.ProcessingSourcePrivateParam)
+	sourceNode := strings.TrimSpace(params["source_node_id"])
+	if sourceURL != "" || sourceNode == nodeID {
+		delete(params, "source_base_url")
+	}
+	if strings.TrimSpace(params["source_base_url"]) == "" {
+		return true
+	}
+	decision, ok := control.DecideRelayFetch(ctx, tenantID, control.LocalRelaySource(sourceNode), nodeID)
+	if ok && decision.PrivateAllowed {
+		params[mist.ProcessingSourcePrivateParam] = "true"
+	}
+	return ok
 }
 
 func (t *processingTickInventory) cluster(ctx context.Context, id string) processingClusterInventory {

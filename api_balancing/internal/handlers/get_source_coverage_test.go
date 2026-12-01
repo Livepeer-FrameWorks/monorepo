@@ -94,7 +94,7 @@ func TestHandleGetSourceOriginResolvesToDTSC(t *testing.T) {
 	sm := withSeededBalancer(t)
 	withLoggerGetSource(t)
 	seedNodeWithStream(t, sm, seedNode{
-		nodeID: "origin", host: "origin.example", active: true,
+		nodeID: "origin", host: "9.9.9.9", active: true,
 		ramMax: 100, ramCur: 10, cpu: 50,
 	}, "live+show", 0, 0, 0)
 
@@ -105,8 +105,8 @@ func TestHandleGetSourceOriginResolvesToDTSC(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200: body=%q", w.Code, w.Body.String())
 	}
-	if got := w.Body.String(); got != "dtsc://origin.example:4200" {
-		t.Fatalf("origin source body = %q, want dtsc://origin.example:4200", got)
+	if got := w.Body.String(); got != "dtsc://9.9.9.9:4200" {
+		t.Fatalf("origin source body = %q, want dtsc://9.9.9.9:4200", got)
 	}
 }
 
@@ -117,7 +117,7 @@ func TestHandleGetSourceRedirectMode(t *testing.T) {
 	sm := withSeededBalancer(t)
 	withLoggerGetSource(t)
 	seedNodeWithStream(t, sm, seedNode{
-		nodeID: "origin", host: "origin.example", active: true,
+		nodeID: "origin", host: "9.9.9.9", active: true,
 		ramMax: 100, ramCur: 10, cpu: 50,
 	}, "live+show", 0, 0, 0)
 
@@ -129,8 +129,8 @@ func TestHandleGetSourceRedirectMode(t *testing.T) {
 	if w.Code != 302 {
 		t.Fatalf("status = %d, want 302 redirect", w.Code)
 	}
-	if loc := w.Header().Get("Location"); loc != "dtsc://origin.example:4200" {
-		t.Fatalf("redirect Location = %q, want dtsc://origin.example:4200", loc)
+	if loc := w.Header().Get("Location"); loc != "dtsc://9.9.9.9:4200" {
+		t.Fatalf("redirect Location = %q, want dtsc://9.9.9.9:4200", loc)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestHandleGetSourceAllowsAuthorizedSignedCaller(t *testing.T) {
 	withSourceAuthorizationGetSource(t, "tenant-a", true)
 	lb.SetClusterServeAuthorizer(control.ClusterServeAccessibleForScope)
 	seedNodeWithStream(t, sm, seedNode{
-		nodeID: "origin-a", host: "origin-a.example", active: true,
+		nodeID: "origin-a", host: "9.9.9.9", active: true,
 		tags: []string{"edge"}, ramMax: 100, ramCur: 10, cpu: 50,
 	}, "live+tenanta", 0, 0, 0)
 
@@ -196,7 +196,7 @@ func TestHandleGetSourceAllowsAuthorizedSignedCaller(t *testing.T) {
 	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkeys.KeyAuthenticatedNodeCluster, "cluster-edge-a"))
 	handleGetSource(c, "live+tenanta", q)
 
-	if got := w.Body.String(); got != "dtsc://origin-a.example:4200" {
+	if got := w.Body.String(); got != "dtsc://9.9.9.9:4200" {
 		t.Fatalf("authorized source body = %q, want origin DTSC", got)
 	}
 }

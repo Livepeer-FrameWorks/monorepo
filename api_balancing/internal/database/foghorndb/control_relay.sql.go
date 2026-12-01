@@ -42,6 +42,41 @@ func (q *Queries) GetFreshRelayOriginNode(ctx context.Context, arg GetFreshRelay
 	return i, err
 }
 
+const getRecordingSource = `-- name: GetRecordingSource :one
+SELECT tenant_id::text AS tenant_id,
+       COALESCE(dvr_start_dispatch->>'node_id', '')::text AS node_id,
+       COALESCE(dvr_start_dispatch->>'source_node_id', '')::text AS source_node_id,
+       COALESCE(dvr_start_dispatch->>'source_runtime_name', '')::text AS source_runtime_name,
+       COALESCE(dvr_start_dispatch->>'previous_source_runtime_name', '')::text AS previous_source_runtime_name
+FROM foghorn.artifacts
+WHERE artifact_hash = $1
+  AND artifact_type = 'dvr'
+  AND status IN ('requested', 'starting', 'recording')
+  AND federated_pointer = false
+`
+
+type GetRecordingSourceRow struct {
+	TenantID                  string `db:"tenant_id" json:"tenant_id"`
+	NodeID                    string `db:"node_id" json:"node_id"`
+	SourceNodeID              string `db:"source_node_id" json:"source_node_id"`
+	SourceRuntimeName         string `db:"source_runtime_name" json:"source_runtime_name"`
+	PreviousSourceRuntimeName string `db:"previous_source_runtime_name" json:"previous_source_runtime_name"`
+}
+
+// The source of an active recording. The caller checks the node that writes it.
+func (q *Queries) GetRecordingSource(ctx context.Context, artifactHash string) (GetRecordingSourceRow, error) {
+	row := q.db.QueryRowContext(ctx, getRecordingSource, artifactHash)
+	var i GetRecordingSourceRow
+	err := row.Scan(
+		&i.TenantID,
+		&i.NodeID,
+		&i.SourceNodeID,
+		&i.SourceRuntimeName,
+		&i.PreviousSourceRuntimeName,
+	)
+	return i, err
+}
+
 const getRelayArtifact = `-- name: GetRelayArtifact :one
 SELECT COALESCE(s3_url, '')::text AS s3_url, size_bytes, format, dtsh_synced,
        stream_internal_name, sync_status, origin_cluster_id, storage_cluster_id,

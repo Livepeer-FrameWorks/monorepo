@@ -66,7 +66,16 @@ func activeReplicationSource(ctx context.Context, streamName, callerNodeID strin
 		}
 		return "", false
 	}
-	return loc.PullDTSCURL, true
+	pull, ok := control.StreamRegistryInstance.InboundPullForNode(streamName, callerNodeID)
+	if !ok || pull.Cleared || pull.DTSCURL == "" {
+		return control.OfflineUnavailable, true
+	}
+	sourceURL, err := control.InboundPullSourceURL(ctx, streamName, callerNodeID, pull)
+	if err != nil {
+		logger.WithError(err).WithField("stream", streamName).Warn("Source lookup: origin-pull source address not usable")
+		return control.OfflineUnavailable, true
+	}
+	return sourceURL, true
 }
 
 // SetOriginPullInstanceID identifies this Foghorn instance when taking

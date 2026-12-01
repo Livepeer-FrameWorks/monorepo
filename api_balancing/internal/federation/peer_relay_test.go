@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"frameworks/api_balancing/internal/state"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -81,6 +83,9 @@ func originRows(nodeID, baseURL string) *sqlmock.Rows {
 // The happy path mints one grant covering both the media URL and its .dtsh
 // sidecar, and addresses the origin's relay rather than its playback base.
 func TestMaybePeerRelayMintsGrantForOriginRelay(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	sm.SetNodeConnectionInfo(t.Context(), "node-origin", "", "", "media-origin", nil)
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
@@ -110,6 +115,11 @@ func TestMaybePeerRelayMintsGrantForOriginRelay(t *testing.T) {
 	// control.TestRelayGrantMintLookupAndAuthorize.
 	if got.grantID == "" {
 		t.Fatal("no grant was minted, so the origin edge would refuse the pull")
+	}
+	// The requesting cell needs the node's registered cluster to decide which
+	// addresses its edge may use.
+	if got.clusterID != "media-origin" {
+		t.Fatalf("cluster = %q, want the node's registered cluster", got.clusterID)
 	}
 }
 

@@ -52,9 +52,15 @@ type DTSC struct {
 // NewDTSC returns a DTSC that uses the system resolver.
 func NewDTSC() *DTSC {
 	resolver := &net.Resolver{}
-	return newDTSC(func(ctx context.Context, host string) ([]netip.Addr, error) {
+	return NewDTSCWithLookup(func(ctx context.Context, host string) ([]netip.Addr, error) {
 		return resolver.LookupNetIP(ctx, "ip", host)
-	}, time.Now)
+	})
+}
+
+// NewDTSCWithLookup returns a DTSC that looks up host names with lookup. The
+// addresses that it returns are checked like those of any other answer.
+func NewDTSCWithLookup(lookup func(ctx context.Context, host string) ([]netip.Addr, error)) *DTSC {
+	return newDTSC(lookup, time.Now)
 }
 
 func newDTSC(lookup lookupFunc, now func() time.Time) *DTSC {

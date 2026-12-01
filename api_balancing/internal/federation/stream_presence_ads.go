@@ -149,6 +149,7 @@ func (a *streamPresenceAdvertiser) flush() {
 			continue
 		}
 		ad.DvrRecordingNodeId = dvrRecordingNodes[name]
+		ad.DvrRecordingClusterId = control.LocalRelaySource(ad.DvrRecordingNodeId).ClusterID
 		messages = append(messages, a.pm.streamAdMessage(ad))
 		a.advertised[name] = key
 	}

@@ -39,7 +39,7 @@ func TestLiveSourcePullResolutionUsesCurrentSharedState(t *testing.T) {
 			storageName := "stream"
 			original, err := registry.RecordInboundPull(ctx, storageName, control.InboundPull{
 				TenantID: "tenant", SourceClusterID: "source-cell", SourceNodeID: "publisher",
-				DestClusterID: "dest-cluster", DestNodeID: "edge", DTSCURL: "dtsc://source/" + prefix + "stream",
+				DestClusterID: "dest-cluster", DestNodeID: "edge", DTSCURL: "dtsc://9.9.9.9:4200/" + prefix + "stream",
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -83,7 +83,7 @@ func TestStreamSourcePreparedPullRejectsDestinationReassignment(t *testing.T) {
 	control.SetStreamRegistry(registry)
 	t.Cleanup(func() { control.SetStreamRegistry(previous) })
 	if _, err := registry.RecordInboundPull(context.Background(), "stream", control.InboundPull{
-		TenantID: "tenant", SourceClusterID: "source", SourceNodeID: "publisher", DestClusterID: "old-cluster", DestNodeID: "edge", DTSCURL: "dtsc://source/live+stream",
+		TenantID: "tenant", SourceClusterID: "source", SourceNodeID: "publisher", DestClusterID: "old-cluster", DestNodeID: "edge", DTSCURL: "dtsc://9.9.9.9:4200/live+stream",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestStreamSourceOtherDestinationUsesBoundResolverNotConfiguredFallback(t *t
 	previous := control.StreamRegistryInstance
 	control.SetStreamRegistry(registry)
 	t.Cleanup(func() { control.SetStreamRegistry(previous) })
-	markReplicatingForTest(t, registry, "stream", "source", "dtsc://source/live+stream", "other-edge", "https://other.example", "publisher")
+	markReplicatingForTest(t, registry, "stream", "source", "dtsc://9.9.9.9:4200/live+stream", "other-edge", "https://other.example", "publisher")
 	state.DefaultManager().SetNodeConnectionInfo(context.Background(), "new-edge", "new-edge:18090", "", "cell", nil)
 	processor := newTestProcessor(t)
 	processor.clusterID = "cell"
@@ -115,7 +115,7 @@ func TestStreamSourceCurrentPublisherIgnoresRetiredReplicaPull(t *testing.T) {
 	t.Cleanup(func() { control.SetStreamRegistry(previous) })
 	ctx := context.Background()
 	pull, err := registry.RecordInboundPull(ctx, "stream", control.InboundPull{
-		TenantID: "tenant", SourceClusterID: "source", SourceNodeID: "old-publisher", DestNodeID: "edge", DTSCURL: "dtsc://source/live+stream",
+		TenantID: "tenant", SourceClusterID: "source", SourceNodeID: "old-publisher", DestNodeID: "edge", DTSCURL: "dtsc://9.9.9.9:4200/live+stream",
 	})
 	if err != nil {
 		t.Fatal(err)

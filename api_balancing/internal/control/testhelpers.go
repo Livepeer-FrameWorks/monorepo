@@ -1,8 +1,20 @@
 package control
 
 import (
+	"context"
+	"crypto/ed25519"
+	"database/sql"
+	"net/http"
+	"net/netip"
+	"time"
+
+	localauthority "frameworks/api_balancing/internal/mediaauthority"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/noderelay"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	"github.com/google/uuid"
 )
 
@@ -44,4 +56,49 @@ func CompleteTestStopSessions(nodeID string, req *ipcpb.StopSessionsRequest, res
 		return acceptStopSessionsResult(&ipcpb.StopSessionsResult{RequestId: req.GetRequestId(), TenantId: req.GetTenantId(), StreamNames: req.GetStreamNames(), AuthorizationNonce: uuid.NewString()}, session)
 	}
 	return acceptStopSessionsResult(&ipcpb.StopSessionsResult{RequestId: req.GetRequestId(), TenantId: req.GetTenantId(), StreamNames: req.GetStreamNames(), Error: resultError}, session)
+}
+
+// SetupTestRelayAddresses replaces what relay decisions read: the signed
+// authority of tenants, where nil means that there is none, and the host name
+// lookups of those decisions. Other lookups stay as they are.
+func SetupTestRelayAddresses(authority func(tenantID string) *mediaauthoritypb.TenantAuthority, lookup func(host string) ([]netip.Addr, error)) func() {
+	previousAuthority, previousDTSC := relayTenantAuthority, relayDTSC.Load()
+	relayTenantAuthority = func(_ context.Context, tenantID string) (*mediaauthoritypb.TenantAuthority, time.Time, error) {
+		if authority != nil {
+			if found := authority(tenantID); found != nil {
+				return found, time.Now().Add(time.Hour), nil
+			}
+		}
+		return nil, time.Time{}, errRelayFactsUnavailable
+	}
+	relayDTSC.Store(noderelay.NewDTSCWithLookup(func(_ context.Context, host string) ([]netip.Addr, error) {
+		return lookup(host)
+	}))
+	return func() {
+		relayTenantAuthority = previousAuthority
+		relayDTSC.Store(previousDTSC)
+	}
+}
+
+// SetupTestWarmupProbe answers update warm-up checks without a connection.
+func SetupTestWarmupProbe(do func(req *http.Request, privateAllowed bool) (*http.Response, error)) func() {
+	previous := doWarmupRequest
+	doWarmupRequest = do
+	return func() { doWarmupRequest = previous }
+}
+
+// SetupTestRelayAuthorityDB makes relay decisions read signed authority from
+// database with the real store. Call it after SetupTestRelayAddresses.
+func SetupTestRelayAuthorityDB(database *sql.DB) func() {
+	store, err := localauthority.NewStore(database, "cell", sharedauthority.TrustSet{"test": make(ed25519.PublicKey, ed25519.PublicKeySize)})
+	if err != nil {
+		panic(err)
+	}
+	previousStore, previousRead := LocalMediaAuthorityStore(), relayTenantAuthority
+	SetLocalMediaAuthorityStore(store)
+	relayTenantAuthority = readRelayTenantAuthority
+	return func() {
+		SetLocalMediaAuthorityStore(previousStore)
+		relayTenantAuthority = previousRead
+	}
 }

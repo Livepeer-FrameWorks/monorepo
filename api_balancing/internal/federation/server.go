@@ -856,6 +856,8 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 					PeerRelayUrl:       pr.url,
 					PeerRelayDtshUrl:   pr.dtshURL,
 					PeerRelayGrantId:   pr.grantID,
+
+					PeerRelaySourceClusterId: pr.clusterID,
 				}
 				if sizeBytes.Valid && sizeBytes.Int64 > 0 {
 					resp.SizeBytes = uint64(sizeBytes.Int64)
@@ -963,6 +965,8 @@ type peerRelayResult struct {
 	url     string
 	dtshURL string
 	grantID string
+	// clusterID is the registered cluster of the peer node.
+	clusterID string
 }
 
 func (s *FederationServer) maybePeerRelay(ctx context.Context, artifactHash, format, artifactType, streamInternalName, requestingCluster string, log logrus.FieldLogger) (peerRelayResult, bool) {
@@ -1005,7 +1009,7 @@ func (s *FederationServer) maybePeerRelay(ctx context.Context, artifactHash, for
 		log.WithError(grantErr).Warn("PrepareArtifact mint peer-relay grant failed")
 		return peerRelayResult{}, false
 	}
-	return peerRelayResult{url: origin + path, dtshURL: origin + dtshPath, grantID: grantID}, true
+	return peerRelayResult{url: origin + path, dtshURL: origin + dtshPath, grantID: grantID, clusterID: control.LocalRelaySource(originNodeID).ClusterID}, true
 }
 
 // peerRelayArtifactPath mirrors Helmsman's per-kind route layout so the

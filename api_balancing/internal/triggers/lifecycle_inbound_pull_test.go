@@ -40,7 +40,7 @@ func (f lifecyclePullFixture) arrangeAt(t *testing.T, nodeID string, createdAt t
 	t.Helper()
 	pull, err := f.registry.RecordInboundPull(context.Background(), "stream", control.InboundPull{
 		TenantID: "tenant", SourceClusterID: "source-cell", SourceNodeID: "publisher",
-		DestClusterID: "dest-cluster", DestNodeID: nodeID, DTSCURL: "dtsc://source/live+stream",
+		DestClusterID: "dest-cluster", DestNodeID: nodeID, DTSCURL: "dtsc://9.9.9.9:4200/live+stream",
 		CreatedAt: createdAt,
 	})
 	if err != nil {

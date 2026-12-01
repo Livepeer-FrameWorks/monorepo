@@ -20,7 +20,7 @@ func TestActiveReplicationSource(t *testing.T) {
 	t.Cleanup(func() { control.SetStreamRegistry(prior) })
 
 	const streamName = "frameworks-demo"
-	const sourceURL = "dtsc://edge-eu-1.media-eu-1.frameworks.network:4200/frameworks-demo"
+	const sourceURL = "dtsc://9.9.9.9:4200/frameworks-demo"
 	markReplicatingForTest(t, r, streamName, "media-eu-1", sourceURL, "edge-us-1", "edge-us-1.media-us-1.frameworks.network", "edge-eu-1")
 
 	// Caller matches the pinned dest — returns the URL.

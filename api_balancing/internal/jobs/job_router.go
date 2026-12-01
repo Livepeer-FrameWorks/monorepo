@@ -106,7 +106,7 @@ func routeProcessingJobWithInventory(ctx context.Context, job *processingJob, ti
 		if job.JobType == mist.ProcessingJobTypeIndex && (!tick.runsIndexJobs(ctx, n.NodeID) || !writesIndexVersion(n, job)) {
 			return false
 		}
-		return n.IsHealthy && nodeAcceptsProcessing(n, preferred) && fits(n)
+		return n.IsHealthy && nodeAcceptsProcessing(n, preferred) && fits(n) && clipSourceUsable(ctx, job, n.NodeID)
 	}
 	alive := sm.AliveNodeIDs(60 * time.Second)
 	aliveSet := make(map[string]bool, len(alive))

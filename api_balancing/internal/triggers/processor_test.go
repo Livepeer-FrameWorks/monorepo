@@ -831,7 +831,7 @@ func seedPreparedOriginPull(t *testing.T, processor *Processor, streamName, dest
 
 func TestHandleStreamSource_LiveOriginPullReturnsDTSC(t *testing.T) {
 	processor := newTestProcessor(t)
-	seedPreparedOriginPull(t, processor, "live+stream-1", "edge-local-1", "dtsc://edge-origin:4200/live+stream-1")
+	seedPreparedOriginPull(t, processor, "live+stream-1", "edge-local-1", "dtsc://9.9.9.9:4200/live+stream-1")
 
 	resp, abort, err := processor.handleStreamSource(&ipcpb.MistTrigger{
 		NodeId: "edge-local-1",
@@ -845,7 +845,7 @@ func TestHandleStreamSource_LiveOriginPullReturnsDTSC(t *testing.T) {
 	if abort {
 		t.Fatal("expected non-abort STREAM_SOURCE response")
 	}
-	if resp != "dtsc://edge-origin:4200/live+stream-1" {
+	if resp != "dtsc://9.9.9.9:4200/live+stream-1" {
 		t.Fatalf("STREAM_SOURCE response = %q", resp)
 	}
 }
@@ -901,7 +901,7 @@ func TestHandleStreamSource_LiveWithoutOriginPullDelegatesToSource(t *testing.T)
 // balance:<foghorn> here and re-dialed upstream via /source.
 func TestHandleStreamSource_PullOriginPullReturnsDTSC(t *testing.T) {
 	processor := newTestProcessor(t)
-	seedPreparedOriginPull(t, processor, "pull+stream-pull-1", "edge-local-1", "dtsc://edge-origin:4200/pull+stream-pull-1")
+	seedPreparedOriginPull(t, processor, "pull+stream-pull-1", "edge-local-1", "dtsc://9.9.9.9:4200/pull+stream-pull-1")
 
 	resp, abort, err := processor.handleStreamSource(&ipcpb.MistTrigger{
 		NodeId: "edge-local-1",
@@ -915,14 +915,14 @@ func TestHandleStreamSource_PullOriginPullReturnsDTSC(t *testing.T) {
 	if abort {
 		t.Fatal("expected non-abort STREAM_SOURCE response")
 	}
-	if resp != "dtsc://edge-origin:4200/pull+stream-pull-1" {
+	if resp != "dtsc://9.9.9.9:4200/pull+stream-pull-1" {
 		t.Fatalf("STREAM_SOURCE response = %q", resp)
 	}
 }
 
 func TestHandleStreamSource_DVRWarmPullCannotBypassArtifactAuthority(t *testing.T) {
 	processor := newTestProcessor(t)
-	seedPreparedOriginPull(t, processor, "dvr+abc123", "edge-local-1", "dtsc://edge-origin:4200/dvr+abc123")
+	seedPreparedOriginPull(t, processor, "dvr+abc123", "edge-local-1", "dtsc://9.9.9.9:4200/dvr+abc123")
 	previousCommodore := control.CommodoreClient
 	control.CommodoreClient = nil
 	t.Cleanup(func() { control.CommodoreClient = previousCommodore })
@@ -952,7 +952,7 @@ func TestHandleStreamSource_MistNativeOriginPullReturnsDTSC(t *testing.T) {
 	processor := newTestProcessor(t)
 	// The bare name is the internal name: it must survive registry lookup and
 	// source admission unprefixed, all the way to the returned peer DTSC URL.
-	seedPreparedOriginPull(t, processor, "frameworks-demo", "edge-local-1", "dtsc://edge-origin:4200/frameworks-demo")
+	seedPreparedOriginPull(t, processor, "frameworks-demo", "edge-local-1", "dtsc://9.9.9.9:4200/frameworks-demo")
 
 	resp, abort, err := processor.handleStreamSource(&ipcpb.MistTrigger{
 		NodeId: "edge-local-1",
@@ -966,7 +966,7 @@ func TestHandleStreamSource_MistNativeOriginPullReturnsDTSC(t *testing.T) {
 	if abort {
 		t.Fatal("expected non-abort STREAM_SOURCE response")
 	}
-	if resp != "dtsc://edge-origin:4200/frameworks-demo" {
+	if resp != "dtsc://9.9.9.9:4200/frameworks-demo" {
 		t.Fatalf("STREAM_SOURCE response = %q", resp)
 	}
 }
@@ -1019,7 +1019,7 @@ func TestHandleStreamSource_OriginPullPinnedToOtherEdgeReturnsOffline(t *testing
 	markReplicatingForTest(t, registry,
 		"stream-pinned",
 		"cluster-origin",
-		"dtsc://edge-origin:4200/live+stream-pinned",
+		"dtsc://9.9.9.9:4200/live+stream-pinned",
 		"edge-local-A", // pull pinned to edge-local-A
 		"https://edge-local-A.example/view",
 		"edge-origin-1",

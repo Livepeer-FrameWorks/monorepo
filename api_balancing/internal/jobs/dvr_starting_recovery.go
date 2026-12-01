@@ -333,12 +333,18 @@ func (j *DVRStartingRecoveryJob) reconcileOne(ctx context.Context, r startingDVR
 		j.logger.WithError(regErr).WithField("dvr_hash", r.artifactHash).Warn("DVR starting-recovery: recording-origin re-registration failed; will retry")
 		return
 	}
+	sourceURL, sourceErr := control.DVRSourceURL(ctx, r.tenantID, d.SourceNodeID, d.NodeID, d.SourceBaseURL)
+	if sourceErr != nil {
+		j.logger.WithError(sourceErr).WithFields(logging.Fields{"dvr_hash": r.artifactHash, "node_id": d.NodeID}).
+			Warn("DVR starting-recovery: source address not usable; will retry")
+		return
+	}
 	startReq := &ipcpb.DVRStartRequest{
 		DvrHash:                   r.artifactHash,
 		InternalName:              d.InternalName,
 		SourceRuntimeName:         d.SourceRuntimeName,
 		PreviousSourceRuntimeName: d.PreviousSourceRuntimeName,
-		SourceBaseUrl:             d.SourceBaseURL,
+		SourceBaseUrl:             sourceURL,
 		RequestId:                 r.artifactHash,
 		StreamId:                  d.StreamID,
 		CommandGeneration:         control.DVRStartCommandGeneration,

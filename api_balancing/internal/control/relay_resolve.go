@@ -170,7 +170,7 @@ func fillFileArtifactResolve(ctx context.Context, req *ipcpb.RelayResolveRequest
 		// only origin (the finalizing node probing the .dtsh it is about to
 		// generate) nothing serves it and the answer is SOURCE_MISSING: the
 		// relay's 404 is Mist's signal to build the index from its local copy.
-		if fillPeerRelayFromLocalOrigin(ctx, req, resp, nodeID, sizeBytes, format, streamName, logger) {
+		if fillPeerRelayFromLocalOrigin(ctx, req, resp, nodeID, tenantID, sizeBytes, format, streamName, logger) {
 			return
 		}
 		if peerCluster := relayPeerCluster(storageClusterID, originClusterID); peerCluster != "" {
@@ -199,7 +199,7 @@ func fillFileArtifactResolve(ctx context.Context, req *ipcpb.RelayResolveRequest
 		// opaque capability grant instead of falling through to 404. When
 		// no local origin row qualifies, return empty — the resolver path
 		// MUST NOT chain to another peer URL (recursion invariant).
-		if fillPeerRelayFromLocalOrigin(ctx, req, resp, nodeID, sizeBytes, format, streamName, logger) {
+		if fillPeerRelayFromLocalOrigin(ctx, req, resp, nodeID, tenantID, sizeBytes, format, streamName, logger) {
 			return
 		}
 		return
@@ -223,7 +223,7 @@ func fillFileArtifactResolve(ctx context.Context, req *ipcpb.RelayResolveRequest
 	_, localParseErr := s3Client.ParseLocalS3URL(s3URL)
 	locallyBacked := durableLocal || (localParseErr == nil && originIsLocal)
 	if !locallyBacked {
-		if fillPeerRelayFromLocalOrigin(ctx, req, resp, nodeID, sizeBytes, format, streamName, logger) {
+		if fillPeerRelayFromLocalOrigin(ctx, req, resp, nodeID, tenantID, sizeBytes, format, streamName, logger) {
 			return
 		}
 		if peerCluster := relayPeerCluster(storageClusterID, originClusterID); peerCluster != "" {
@@ -376,7 +376,7 @@ func fillPeerRelayFromLocalOrigin(
 	ctx context.Context,
 	req *ipcpb.RelayResolveRequest,
 	resp *ipcpb.RelayResolveResponse,
-	requestingNodeID string,
+	requestingNodeID, tenantID string,
 	sizeBytes sql.NullInt64,
 	format sql.NullString,
 	streamName sql.NullString,
@@ -457,6 +457,11 @@ func fillPeerRelayFromLocalOrigin(
 	if origin == "" {
 		return false
 	}
+	decision, ok := DecideRelayFetch(ctx, tenantID, LocalRelaySource(originNodeID), requestingNodeID)
+	if !ok {
+		logRelayPeerWithheld(logger, req, requestingNodeID)
+		return false
+	}
 	// One grant authorizes both the media URL and its .dtsh sidecar (Mist
 	// derives the sidecar as media + ".dtsh"). The serving edge validates it
 	// online via AuthorizeRelayPull — no signing key on the edge.
@@ -470,10 +475,10 @@ func fillPeerRelayFromLocalOrigin(
 	resp.PeerRelayUrl = origin + path
 	resp.PeerRelayDtshUrl = origin + dtshPath
 	resp.PeerRelayGrantId = grantID
+	resp.PeerRelayPrivateAllowed = decision.PrivateAllowed
 	// Refresh window stays under the grant TTL so a cached resolve re-resolves
 	// (and re-mints) before the grant expires mid-fetch.
-	ttl := max(relayGrantTTL-30*time.Second, time.Minute)
-	resp.UrlTtlSeconds = int64(ttl.Seconds())
+	resp.UrlTtlSeconds = peerRelayTTLSeconds(decision)
 	if sizeBytes.Valid && sizeBytes.Int64 > 0 {
 		resp.ExpectedSizeBytes = uint64(sizeBytes.Int64)
 	}
@@ -663,6 +668,20 @@ func fillCrossClusterArtifact(ctx context.Context, req *ipcpb.RelayResolveReques
 		}
 		return
 	}
+	var decision RelayDecision
+	if result.PeerRelayURL != "" {
+		// The peer's cell names its node's cluster. The tenant's signed authority
+		// says which cell each cluster belongs to, so that cell can only name its own.
+		source := RelaySource{ClusterID: result.PeerRelayClusterID, PeerClusterID: result.OriginClusterID}
+		if result.StorageClusterID != "" {
+			source.PeerClusterID = result.StorageClusterID
+		}
+		var ok bool
+		if decision, ok = DecideRelayFetch(ctx, tenantID, source, requestingNodeID); !ok {
+			logRelayPeerWithheld(logger, req, requestingNodeID)
+			return
+		}
+	}
 	resp.State = ipcpb.AssetState_ASSET_STATE_PLAYABLE
 	// Origin may have returned an S3 presigned URL (synced case) OR a
 	// peer-relay URL + grant (hot-but-unsynced case). Forward whichever the
@@ -677,8 +696,8 @@ func fillCrossClusterArtifact(ctx context.Context, req *ipcpb.RelayResolveReques
 		// MUST expire (at 0.8×TTL, resolver.go) before the grant does or
 		// the origin starts 401ing mid-session with no self-heal. Bound it
 		// under the grant TTL, exactly as the local-origin path does.
-		ttl := max(relayGrantTTL-30*time.Second, time.Minute)
-		resp.UrlTtlSeconds = int64(ttl.Seconds())
+		resp.PeerRelayPrivateAllowed = decision.PrivateAllowed
+		resp.UrlTtlSeconds = peerRelayTTLSeconds(decision)
 	} else {
 		resp.MediaPresignedUrl = result.URL
 		resp.DtshPresignedGet = result.DtshURL
@@ -706,6 +725,13 @@ func fillCrossClusterArtifact(ctx context.Context, req *ipcpb.RelayResolveReques
 		"storage_cluster_id": result.StorageClusterID,
 		"peer_relay":         result.PeerRelayURL != "",
 	}).Debug("RelayResolve: federated URL from peer cluster")
+}
+
+func logRelayPeerWithheld(logger logging.Logger, req *ipcpb.RelayResolveRequest, nodeID string) {
+	if logger != nil {
+		logger.WithFields(logging.Fields{"asset_hash": req.GetAssetHash(), "node_id": nodeID}).
+			Warn("RelayResolve: no peer source, because this node's Helmsman cannot check its address")
+	}
 }
 
 // relayExtMatchesFormat reports whether the container a vod/clip relay request

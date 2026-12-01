@@ -1362,6 +1362,7 @@ func applyPlatformSharedRefresh(clusters []*quartermasterpb.InfrastructureCluste
 	platformSharedDerived.Store(fresh)
 	now := time.Now()
 	platformSharedDerivedAt.Store(&now)
+	storeRelayOfficialClusters(clusters)
 }
 
 // GetLocalClusterID returns the primary cluster ID for this Foghorn instance.
@@ -2540,6 +2541,8 @@ receiveLoop:
 			// grant is minted here and authorized in AuthorizeRelayPull below against the same canonical id —
 			// mint↔authorize bind to one PROVEN identity, and nodeMayServeTenant reads only canonical state.
 			go processRelayResolveRequest(x.RelayResolveRequest, connSession.NodeID(), stream, registry.log)
+		case *ipcpb.ControlMessage_DvrSourceRequest:
+			go processDVRSourceRequest(x.DvrSourceRequest, connSession.NodeID(), stream, registry.log)
 		case *ipcpb.ControlMessage_AuthorizeRelayPullRequest:
 			// Serving edge asks Foghorn to authorize an inbound peer-relay pull against the grant Foghorn minted
 			// at resolve time, bound to the same authenticated CANONICAL identity as the mint (consistent
@@ -5192,6 +5195,10 @@ const MultipartFreezeProtocolMin int32 = 14
 // MediaIndexProtocolMin is the first sidecar protocol that runs index jobs and reports index versions.
 const MediaIndexProtocolMin int32 = 15
 
+// NodeFetchPolicyProtocolMin is the first sidecar protocol that checks the
+// addresses of clip sources and artifact peers when it connects to them.
+const NodeFetchPolicyProtocolMin int32 = 16
+
 // ControlFeatures is the SINGLE place a sidecar session's protocol-gated capabilities are decided. It is derived
 // once from the negotiated control-protocol version (Register.control_protocol_version) and consumed by placement
 // and handlers, so protocol behavior lives in one contract instead of scattered `if version < X` checks. Registration
@@ -5206,6 +5213,7 @@ type ControlFeatures struct {
 	ConfirmedSessionStop     bool // effect acknowledgement scoped to an exact node connection
 	MultipartFreeze          bool // freeze uploaded in parts (>= MultipartFreezeProtocolMin)
 	MediaIndexJobs           bool // index jobs and index versions (>= MediaIndexProtocolMin)
+	NodeFetchPolicy          bool // addresses of other nodes checked when connecting (>= NodeFetchPolicyProtocolMin)
 	StagedThumbnail          bool // server-minted staged thumbnail publication (>= ThumbnailStagedProtocolMin)
 	AuthoritativeInventory   bool // versioned whole-node artifact inventory (>= AuthoritativeInventoryProtocolMin)
 	RestreamRevisionFence    bool // exact desired-set revision acknowledgements (>= RestreamRevisionFenceProtocolMin)
@@ -5220,6 +5228,7 @@ func ControlFeaturesForProtocol(v int32) ControlFeatures {
 		IsolatedPublisherRuntime: v >= IsolatedPublisherRuntimeProtocolMin, ConfirmedSessionStop: v >= StopSessionsAckProtocolMin, ClaimedPublisherStop: v >= ClaimedPublisherStopProtocolMin,
 		MultipartFreeze:        v >= MultipartFreezeProtocolMin,
 		MediaIndexJobs:         v >= MediaIndexProtocolMin,
+		NodeFetchPolicy:        v >= NodeFetchPolicyProtocolMin,
 		StagedThumbnail:        v >= ThumbnailStagedProtocolMin,
 		AuthoritativeInventory: v >= AuthoritativeInventoryProtocolMin,
 		RestreamRevisionFence:  v >= RestreamRevisionFenceProtocolMin,
@@ -7375,7 +7384,7 @@ func nodeWarmupReady(nodeID string, expectedVersions map[string]string, notBefor
 	if ok, reason := expectedComponentVersionsReported(nodeID, expectedVersions); !ok {
 		return false, reason
 	}
-	if err := probeWarmupEndpoint(node.BaseURL); err != nil {
+	if err := probeWarmupEndpoint(nodeID, node.BaseURL); err != nil {
 		return false, err.Error()
 	}
 	return true, ""
@@ -7406,27 +7415,6 @@ func expectedComponentVersionsReported(nodeID string, expected map[string]string
 		}
 	}
 	return true, ""
-}
-
-func probeWarmupEndpoint(baseURL string) error {
-	baseURL = strings.TrimSpace(baseURL)
-	if baseURL == "" {
-		return fmt.Errorf("node base URL missing")
-	}
-	client := &http.Client{Timeout: 3 * time.Second}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, baseURL, nil)
-	if err != nil {
-		return fmt.Errorf("build warmup probe: %w", err)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("warmup endpoint probe failed: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode >= http.StatusInternalServerError {
-		return fmt.Errorf("warmup endpoint returned HTTP %d", resp.StatusCode)
-	}
-	return nil
 }
 
 func persistNodeUpdateStateWithLog(nodeID, targetRelease, phase, lastError string, log logging.Logger, message string) {

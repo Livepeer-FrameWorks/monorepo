@@ -3165,12 +3165,18 @@ func (p *Processor) federationOriginPullDTSC(ctx context.Context, streamName, no
 	if err = p.checkPreparedSource(ctx, streamName, nodeID, pull); err != nil {
 		return control.OfflineUnavailable, true
 	}
-	p.logger.WithFields(logging.Fields{
+	fields := logging.Fields{
 		"stream_name":    streamName,
 		"node_id":        nodeID,
 		"source_cluster": pull.SourceClusterID,
-	}).Info("STREAM_SOURCE: origin-pull returning peer DTSC URI")
-	return pull.DTSCURL, true
+	}
+	sourceURL, err := control.InboundPullSourceURL(ctx, streamName, nodeID, pull)
+	if err != nil {
+		p.logger.WithError(err).WithFields(fields).Warn("STREAM_SOURCE: origin-pull source address not usable")
+		return control.OfflineUnavailable, true
+	}
+	p.logger.WithFields(fields).Info("STREAM_SOURCE: origin-pull returning peer DTSC URI")
+	return sourceURL, true
 }
 
 // handleStreamSource processes STREAM_SOURCE trigger (blocking)
@@ -7139,7 +7145,7 @@ func (p *Processor) tryArrangeDVRCrossCluster(ctx context.Context, runtimeName s
 	// addressing needs. Entitlement is a different namespace: it is decided per
 	// media cluster, so it is checked against the clusters the location's own
 	// edges report, never against the key.
-	var peerCell, recordingNode string
+	var peerCell, recordingNode, recordingCluster string
 	for cellID, loc := range entry.Locations {
 		if loc.RecordingNodeID == "" || cellID == control.StreamRegistryInstance.LocalLocationKey() {
 			continue
@@ -7149,9 +7155,16 @@ func (p *Processor) tryArrangeDVRCrossCluster(ctx context.Context, runtimeName s
 		// RecordingNodeID must not arrange a pull from a cluster the tenant is
 		// no longer allowed to reach. A location advertising no cluster it is
 		// entitled to serve is skipped rather than trusted.
-		entitled := false
+		// A cell that names the recorder's cluster is checked on that one.
+		cluster := loc.RecordingClusterID
 		for _, edge := range loc.EdgeCandidates {
-			if edge.ClusterID != "" && control.AuthoritativeClusterServableWithPolicy(edge.ClusterID, dispatch.TenantID, dispatch.ClusterPeers, dispatch.AllowPlatformSharedPlayback) {
+			if cluster == "" && edge.NodeID == loc.RecordingNodeID {
+				cluster = edge.ClusterID
+			}
+		}
+		entitled := cluster != "" && control.AuthoritativeClusterServableWithPolicy(cluster, dispatch.TenantID, dispatch.ClusterPeers, dispatch.AllowPlatformSharedPlayback)
+		for _, edge := range loc.EdgeCandidates {
+			if cluster == "" && edge.ClusterID != "" && control.AuthoritativeClusterServableWithPolicy(edge.ClusterID, dispatch.TenantID, dispatch.ClusterPeers, dispatch.AllowPlatformSharedPlayback) {
 				entitled = true
 				break
 			}
@@ -7160,7 +7173,7 @@ func (p *Processor) tryArrangeDVRCrossCluster(ctx context.Context, runtimeName s
 			continue
 		}
 		peerCell = cellID
-		recordingNode = loc.RecordingNodeID
+		recordingNode, recordingCluster = loc.RecordingNodeID, cluster
 		break
 	}
 	peerCluster := peerCell
@@ -7171,7 +7184,7 @@ func (p *Processor) tryArrangeDVRCrossCluster(ctx context.Context, runtimeName s
 		InternalName:      runtimeName,
 		RefreshAcceptance: true,
 		Remote: &foghornfederationpb.EdgeCandidate{
-			NodeId: recordingNode,
+			NodeId: recordingNode, ClusterId: recordingCluster,
 		},
 		RemoteCluster:   peerCluster,
 		TenantID:        entry.TenantID,
@@ -7187,13 +7200,19 @@ func (p *Processor) tryArrangeDVRCrossCluster(ctx context.Context, runtimeName s
 		}).Warn("STREAM_SOURCE dvr+: cross-cluster ArrangeOriginPull failed")
 		return "", false
 	}
-	p.logger.WithFields(logging.Fields{
+	fields := logging.Fields{
 		"stream_name":    runtimeName,
 		"peer_cluster":   peerCluster,
 		"recording_node": recordingNode,
 		"dtsc_url":       control.SourcePullBaseURL(result.PullDTSCURL),
-	}).Info("STREAM_SOURCE dvr+: cross-cluster origin-pull arranged from recording node")
-	return result.PullDTSCURL, true
+	}
+	sourceURL, err := control.InboundPullSourceURL(ctx, runtimeName, callerNodeID, result.InboundPull(entry.TenantID, callerClusterID))
+	if err != nil {
+		p.logger.WithError(err).WithFields(fields).Warn("STREAM_SOURCE dvr+: recording node address not usable")
+		return "", false
+	}
+	p.logger.WithFields(fields).Info("STREAM_SOURCE dvr+: cross-cluster origin-pull arranged from recording node")
+	return sourceURL, true
 }
 
 // resolveClusterOwnerTenantID resolves a cluster_id to its owner_tenant_id.
