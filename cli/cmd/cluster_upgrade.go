@@ -1362,12 +1362,19 @@ func runUpgradeAll(cmd *cobra.Command, rc *resolvedCluster, version string, dryR
 		return nil
 	}
 
+	return finishUpgradeAll(cmd, rc, version, len(succeeded))
+}
+
+// finishUpgradeAll points the edge targets at the exact version the services
+// were upgraded to.
+func finishUpgradeAll(cmd *cobra.Command, rc *resolvedCluster, version string, upgraded int) error {
 	ux.Heading(cmd.OutOrStdout(), "Syncing edge release target")
-	if err := syncClusterEdgeReleaseTargetFromGitOps(cmd, rc, version, nil); err != nil {
-		return fmt.Errorf("edge release target sync after upgrade --all: %w", err)
+	channel, _ := gitops.ResolveVersion(version)
+	if err := syncClusterEdgeReleaseTargetPinned(cmd, rc, channel, version, nil); err != nil {
+		return fmt.Errorf("the services were already upgraded, but the edge release target sync stopped: %w", err)
 	}
 
-	ux.Success(cmd.OutOrStdout(), fmt.Sprintf("All %d services upgraded", len(succeeded)))
+	ux.Success(cmd.OutOrStdout(), fmt.Sprintf("All %d services upgraded", upgraded))
 	ux.PrintNextSteps(cmd.OutOrStdout(), []ux.NextStep{
 		{Cmd: "frameworks cluster status", Why: "Verify deployed versions match the target channel."},
 	})

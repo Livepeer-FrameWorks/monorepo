@@ -259,9 +259,10 @@ plan` and `release apply --dry-run` list every step and, per host, the role task
 
 After postdeploy, `release apply` checks that every replica of the auth services and the web app
 runs the release's version, since a readiness check cannot detect an older web app bundle. It
-then sets the edge release target, from which Foghorn rolls edge nodes through their own update
-flow (see [Edge nodes](#edge-nodes)); it does not wait for them. Contract migrations are printed,
-never run.
+then points the edge release targets at the release and pauses each target it moves. Edge nodes
+start their own update flow when you unpause their cluster's target (see
+[Edge nodes](#edge-nodes)); `release apply` does not wait for them. Contract migrations are
+printed, never run.
 
 A reconciliation transition is a Check, Apply, Verify step that converges a declared invariant
 against the authoritative state. On a rerun it is checked again and skipped when complete. A
@@ -382,19 +383,94 @@ A direct `cluster upgrade <service>` refuses a host where the service is not ins
 
 Deploy and migrate the control plane before the edges. A new Foghorn does not wait for any edge.
 
-After the release sets the edge release target, Foghorn updates Helmsman, MistServer, and Caddy
-over the Helmsman control stream on native and single-image container nodes. A component whose
-version did not change is not rolled.
+Publishing a release can start updates in every cluster whose target is unpaused and follows its
+channel, including clusters outside the manifest. Replacing a Foghorn can also interrupt an update.
+`release apply` pauses the manifest's targets and checks their edges only after it has upgraded the
+services, so **it does not protect an update from the replacement of Foghorn**. Do these steps in
+this order before you run it, or any other command that publishes or replaces Foghorn. Do not
+change targets in another terminal.
 
-`release apply` then prints one line per edge node and reports the release applied only when
-every edge reports the target versions. A node whose update failed (for example, a new Helmsman
-that did not reconnect within two minutes of its self-update) fails the command with Foghorn's
-recorded reason. Edges still updating when the wait ends produce an `EDGES NOT CONVERGED`
-warning; follow them with:
+1. Save the complete list of targets before you change anything:
 
-```bash
-frameworks cluster edges rollout status --wait 15m
-```
+   ```bash
+   frameworks cluster releases target list --output json > targets-before.json
+   ```
+
+2. Run `target pause` for every target in the list, also if it is already paused. Do not use
+   `--accept-update-may-get-stuck`, and do not confirm if the command asks. Do not use
+   `releases target set --paused`: it publishes before it saves, so it can start the updates you
+   want to prevent.
+
+   ```bash
+   frameworks cluster releases target pause --cluster-id <cluster> --output json
+   ```
+
+   Continue only if every command succeeds with `"edge_check": "clear"` and `"result": "paused"` or
+   `"already_paused"`. Otherwise, stop. A pause that an operator confirmed in an emergency
+   (`unclear_confirmed`) does not count.
+
+3. Save the list again:
+
+   ```bash
+   frameworks cluster releases target list --output json > targets-after.json
+   ```
+
+   Stop unless it has the same targets, all of them are paused, and their channel, version and
+   rollout plan are unchanged. `updated_at` changes for each target that you paused.
+
+4. Check each manifest cluster that has edges but no target:
+
+   ```bash
+   frameworks cluster nodes list --cluster-id <cluster> --output json
+   frameworks cluster nodes list --cluster-id <cluster>
+   ```
+
+   The first command shows the status of each registered edge. If `pagination.has_next_page` is
+   true, the list is not complete. Only the second command shows the mode, component versions and
+   streams that Foghorn reports. Neither can **show an edge's update state or prove that no update
+   is running**, and no read-only command shows that state for a cluster without a target. Both
+   leave out every edge of an inactive cluster. Stop if the list is not complete, an edge is missing
+   or unexpected, the mode or versions of an edge are missing, its mode is not normal, or anything
+   else is unclear.
+
+5. Only then start the release.
+
+Nothing enforces these steps, so someone can skip them. They are checks at one point in time, and
+no command can prove that the list of targets is complete. They cannot find hidden work, or stop an
+update that starts while you do them or afterwards. A missing or idle status does not prove that an
+edge has no unfinished work, and a lost or restored Foghorn database can look the same. Do not
+unpause a target to clear unfinished work. Do not use `frameworks admin clusters list` to find
+targets: it can leave out clusters and does not show targets.
+
+If `release apply` stops at its own check, the services were already upgraded. Its error says what
+it did to the targets, and which ones were already paused or on the release. Do not rerun it until
+you have checked the edges that it names.
+
+**After any automatic Foghorn rollback, and after any failed or rerun Foghorn deploy, keep every
+target paused** until you have checked again which version runs on every Foghorn. A rollback can
+bring back a Foghorn without the MistServer update check. `frameworks cluster status` covers the
+Foghorn hosts in the manifest, but it can show the recorded or installed version of a replica
+instead of the version that runs, and it cannot find hosts outside the manifest. No CLI command
+shows the running version of every replica. If you cannot confirm it, keep the targets paused.
+
+When `release apply` changes the release a cluster's edge release target points to, it saves the
+target paused. A cluster whose target already pointed to the release keeps its pause. A pause does
+not stop an update that was already sent, and
+[unfinished work can wait](/operators/cli-reference/#frameworks-cluster-releases-target-sync)
+until the target is unpaused. Keep the targets paused. Do not unpause one with
+`releases target set` during a rollout: it publishes first, replaces the whole target, and does not
+check other clusters. `edges rollout status` compares reported versions, which does not prove that
+an update finished.
+
+While any edge is updating, do not run or rerun `release apply`, restart or upgrade Foghorn, or run
+`cluster provision` or `edge provision`. This applies to every operator. Each of them can interrupt an
+update or start another change. The status cannot prove that no update is running.
+
+Once a target is unpaused, Foghorn updates Helmsman, MistServer, and Caddy over the Helmsman
+control stream on native and single-image container nodes. A component whose version did not
+change is not rolled. `edges rollout status` reports a node whose update failed (for example, a new
+Helmsman that did not reconnect within two minutes of its self-update) with Foghorn's recorded
+reason, and prints an `EDGES NOT CONVERGED` warning when edges are still behind.
 
 A failed MistServer warmup takes the node out of routing (maintenance mode), except on the
 cluster's last routable node, which stays in normal mode so the cluster keeps serving; the

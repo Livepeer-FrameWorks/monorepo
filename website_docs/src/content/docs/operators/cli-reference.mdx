@@ -2275,7 +2275,8 @@ List and manage clusters.
 - `unretire` - Remove a cell's retirement record so its session stops wait for it again (`--reason`)
 
 ```bash
-# List all clusters (shows name and ID)
+# List clusters (shows name and ID). The list can leave out clusters, so do not
+# use it to find every edge release target; see `cluster releases target list`.
 frameworks admin clusters list
 
 # Create an internal cluster
@@ -3252,6 +3253,8 @@ resolver.
 ```bash
 frameworks cluster releases list
 frameworks cluster releases publish --version stable
+frameworks cluster releases target list
+frameworks cluster releases target pause --cluster-id media-eu
 frameworks cluster releases target get
 frameworks cluster releases target set --channel stable --version v1.2.3
 frameworks cluster releases target sync
@@ -3270,9 +3273,15 @@ default the catalog records every platform artifact in the manifest; `--os` and
 provider repair/backfill path. Normal provider `cluster release apply`,
 `cluster upgrade --all` and full `cluster provision` runs publish the selected
 GitOps manifest and set the cluster targets automatically without clearing an
-operator pause or rollout override. Publishing a release can start edge updates:
+operator pause or rollout override. They pause the targets they move, as
+described under [target sync](#frameworks-cluster-releases-target-sync).
+`releases publish` does not pause anything. Publishing a release can start edge updates:
 Foghorn moves every unpaused target without a pinned version to the most recently
-published release on the channel that target follows. Release rows must
+published release on the channel that target follows. That includes targets
+outside the manifest, which no command pauses for you. Find them with
+[`target list`](#frameworks-cluster-releases-target-list) and make sure they are
+paused before you publish. No command can prove that the list is complete.
+Release rows must
 include at least one updateable edge component (`helmsman`, `mist`, or `caddy`);
 config-schema-only rows are rejected because runtime configuration still flows
 through ConfigSeed. Operators do not label releases to change rollout behavior;
@@ -3282,17 +3291,131 @@ disruptive Mist behavior requires a CI-generated update contract.
 
 Inspect or override a cluster's desired edge release target.
 
+### frameworks cluster releases target list
+
+List the edge release targets of every cluster, inside and outside the manifest.
+The command only reads, and works with Quartermaster v0.3.16 and later. It needs
+a platform context, and fails without printing a list if its login cannot list
+every target or the answer is incomplete.
+
+Each target shows its cluster ID, channel, pinned version or `follows-channel`,
+pause, rollout plan and last update time. Targets are sorted by cluster ID, and
+the totals always count every target.
+
+- `--unpaused-following stable|rc` shows only the unpaused targets that follow
+  that channel, which publishing to it can move.
+- `--manifest`, `--gitops-dir`, `--github-repo` or `--cluster` also shows which
+  clusters are in that manifest, and which manifest clusters have no target.
+- `--output json` prints JSON. `complete_confirmed` is always `false`.
+
+```bash
+frameworks cluster releases target list --output json > targets-before.json
+frameworks cluster releases target list --unpaused-following stable
+```
+
+The list has these limits:
+
+- Quartermaster reads every target in one query, without paging or a limit, but
+  returns no total. The command cannot confirm that the list is complete.
+- It shows the targets at the time of the read. A target can be added or changed
+  right after it.
+- A cluster without a target is not listed, even if it has edges. Publishing
+  does not update such a cluster.
+
+`frameworks admin clusters list` cannot be used to find every target, even when
+it shows no further page. Its result can be limited to the clusters that the
+caller's tenant can see, and it does not show targets.
+
+### frameworks cluster releases target pause
+
+Pause one existing target and change nothing else. The channel, version and
+rollout plan stay as they are. The command never publishes or syncs a release,
+never creates a target, and works with Quartermaster v0.3.16 and later. It needs
+a platform context and `--cluster-id`. `--output json` prints the result as JSON.
+
+```bash
+frameworks cluster releases target pause --cluster-id media-eu --output json
+```
+
+The command first checks the update status of the cluster's edges, as described
+under [target sync](#frameworks-cluster-releases-target-sync). If an update can
+be running, or its state is not known, pausing can leave that update stuck and its
+edge drained or fenced. The command shows what it found, and asks you to type the
+cluster ID. In a script, `--accept-update-may-get-stuck` accepts exactly that
+risk. A target that is already paused is checked too. Nothing is saved for it, so
+there is nothing to confirm: the command fails if the check is unclear, unless you
+pass that flag.
+
+`edge_check` says what the check found. It says nothing about whether the target
+was saved; only `result` does. `unclear_edges` has the reasons, and
+`skipped_edges` has the removed edges that were left out, and why.
+
+- `clear`: the status shows no unfinished update. That does not prove that no
+  update is running.
+- `unclear`: an update can be running, or its state is not known, and the operator
+  did not accept that.
+- `unclear_confirmed`: the same, but the operator typed the cluster ID or passed
+  the flag. Only use this in an emergency. It does not count as a check before a
+  rollout.
+- `not_checked`: the command stopped before the check.
+
+If the target is not paused yet, the command reads it before and after this check,
+saves it once, and reads it again. `result` is one of these. Only the first two
+can succeed:
+
+- `paused`: the target is what was read, plus the pause.
+- `already_paused`: nothing was saved. The command still fails if its check is
+  `unclear`.
+- `not_confirmed`: the check found something, and the pause was not confirmed.
+  Nothing was saved.
+- `no_target`: the cluster has no target. The command does not create one, but
+  another client can have removed the target after it was saved.
+- `refused`: a read failed, or Quartermaster would change a number in the rollout
+  plan when it saves it. Nothing was saved. Quartermaster can also refuse a plan
+  itself, which gives `unconfirmed`.
+- `changed`: the target changed before the save, or is not what was saved. The
+  command lists the changes and puts nothing back.
+- `unconfirmed`: the save returned an error, or the target could not be read
+  after it. The target is shown if it could be read. Unless Quartermaster refused
+  the save, it can still be saved later, so read the target again before any
+  other change. The command never sends the save again by itself. A new run
+  starts from the target as it is then.
+
+The save is not conditional, because older Quartermasters refuse conditional
+saves. The command cannot detect a change that was made between its last read and
+its save and that the save replaced. Quartermaster can also retry a save inside
+one request. Do not run other target changes at the same time.
+
+The pause stops new updates only once each Foghorn has read it. A Foghorn that had
+already read the target can still start updates. The pause does not cancel an
+update that was already sent, and does not clear a drained or fenced edge.
+**Pausing is not enough by itself**: check the edges of the cluster as well.
+
 ### frameworks cluster releases target get
 
 Show the active cluster's release target. Pass `--cluster-id` to inspect a
-different cluster.
+different cluster. The command only reads.
 
 ### frameworks cluster releases target set
 
 Set the active cluster's target release track, optional pinned version, and rollout
 plan JSON. Pass `--cluster-id` when scripting. This is an override/repair path;
 see [target sync](#frameworks-cluster-releases-target-sync) for what other
-commands set. Foghorn reconciles
+commands set.
+
+The command replaces the whole target, whatever is stored. It can overwrite a
+newer change by another operator or command without a warning. Without
+`--paused` the target is unpaused, without `--rollout-plan` its plan becomes
+`{}`, and without `--version` it follows the channel. Do not use it to pause or
+unpause a target during a rollout.
+
+In a platform context, the command first publishes the release again as the
+newest one of its channel, even with `--paused`. That can start updates of other
+unpaused targets that follow the channel. Pause those targets first with
+[`target pause`](#frameworks-cluster-releases-target-pause), which does not
+publish. Do not use `target set --paused` for that.
+
+Foghorn reconciles
 targets against reported node component versions and runtime platform metadata.
 Native and container (single edge image) nodes both converge; only the retired
 multi-container docker mode was excluded.
@@ -3330,7 +3453,58 @@ differently:
   `cluster provision --only-services` does not change the targets.
 - `edge provision` from a manifest with `register_qm` nodes keeps an existing pin
   when it syncs the same channel without `--version`. An explicit `--version`
-  behaves like `target sync`.
+  replaces the pin as `target sync` does.
+
+`target sync` and these commands save a target paused when they change the
+release it points to, and create missing targets paused. A target that follows the channel is paused
+before the release is published. A target that is already paused stays paused.
+Targets that already point to the release keep their pause, so a rerun does not
+pause a cluster you have unpaused. If a target changed after the command read it,
+the command stops with `target changed; read it again` and does not overwrite the
+change. It also stops if a Quartermaster replica does not support these
+conditional saves. Keep the targets paused, and do not unpause one with
+[`target set`](#frameworks-cluster-releases-target-set) during a rollout.
+
+Before they save a target or publish, these commands check the edges of each
+cluster whose target they would pause or move. They stop if any edge there:
+
+- has an update phase other than `idle`, for any release, even if it already
+  reports the right versions
+- is not in normal mode, is not connected, or reports no component versions
+- is missing from Foghorn's status, listed there twice, or not enrolled in the
+  cluster
+- is `retired` or `evicted` in Quartermaster, but still reported by Foghorn
+
+An edge that Foghorn does not report is skipped only if its status in
+Quartermaster is exactly `retired` or `evicted`. The command prints which edges it
+skipped and why. This does not prove that the edge's machine or earlier updates
+have stopped. An operator can return such an edge to service, and before v0.3.17
+Quartermaster lets its machine connect again. Any other status, or none, stops
+the command.
+
+They also stop if the cluster is not active, or if its edges or Foghorn's status
+cannot be read. Nothing can skip this check. A cluster without edges, or whose
+target is not changed, is not checked against Foghorn. An edge without a saved
+update state passes if the rest of its status is clear, because Foghorn saves the
+state before it sends an update. **A lost or restored Foghorn database can look
+the same.**
+
+The check cannot prove that no update is running. Foghorn reports only the latest
+saved state of each edge, and one replica's list of edges. An update can also
+start between the check and the save. `cluster release apply`,
+`cluster upgrade --all` and `cluster provision` check only after they have changed
+the services, so **this check does not protect an update from the replacement of
+Foghorn**. If they stop, they say that the services were already changed, what
+this run did to the targets, and which targets were already paused or on the
+release. `--ssh-key` is not used to reach Foghorn for the check.
+
+A paused target does not mean that no update is running. Each Foghorn replica
+skips paused targets when it next reads them, but a pass that already read the
+target as unpaused can still start updates. An update that was already sent keeps
+running, and its result is still processed. Other unfinished work waits until the
+target is unpaused, including drains, retries and most deadline checks, so a node
+can stay drained or out of service. Check the cluster's nodes before you pause or
+unpause its target.
 
 Supported rollout-plan controls are limited to implemented scheduler behavior
 such as `batch_size`, `canary`, `canary_count`, `error_abort`, and `max_failed`;

@@ -417,14 +417,24 @@ func runProvision(cmd *cobra.Command, rc *resolvedCluster, only, version string,
 		seedsRan = true
 	}
 
-	if phaseSyncsEdgeReleaseTarget(phase) && !targetedProvision {
-		ux.Heading(out, "Syncing edge release target")
-		if err := syncClusterEdgeReleaseTargetFollowing(cmd, rc, manifest.ResolvedChannel(), sharedEnv); err != nil {
-			return fmt.Errorf("edge release target sync: %w", err)
-		}
+	if err := syncProvisionedEdgeReleaseTarget(cmd, rc, manifest, phase, targetedProvision, sharedEnv); err != nil {
+		return err
 	}
 
 	renderProvisionSummary(ctx, cmd, rc, only, initRan, seedsRan)
+	return nil
+}
+
+// syncProvisionedEdgeReleaseTarget points the edge targets at the provisioned
+// release. A targeted provision (such as --only-services) leaves them alone.
+func syncProvisionedEdgeReleaseTarget(cmd *cobra.Command, rc *resolvedCluster, manifest *inventory.Manifest, phase orchestrator.Phase, targeted bool, sharedEnv map[string]string) error {
+	if !phaseSyncsEdgeReleaseTarget(phase) || targeted {
+		return nil
+	}
+	ux.Heading(cmd.OutOrStdout(), "Syncing edge release target")
+	if err := syncClusterEdgeReleaseTargetFollowing(cmd, rc, manifest.ResolvedChannel(), sharedEnv); err != nil {
+		return fmt.Errorf("the services were already provisioned, but the edge release target sync stopped: %w", err)
+	}
 	return nil
 }
 

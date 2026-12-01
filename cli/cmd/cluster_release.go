@@ -742,12 +742,17 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 		return nil
 	}
 
-	// Publish this release's edge release and pin the edge target to it. Foghorn
-	// rolls the edges onto it through their own update flow; release apply does
-	// not wait for them.
+	return finishReleaseApply(cmd, rc, releaseChannel, platformVersion, version)
+}
+
+// finishReleaseApply publishes the edge release and pins the edge targets to
+// it. Foghorn rolls the edges of unpaused targets through their own update
+// flow; release apply does not wait for them.
+func finishReleaseApply(cmd *cobra.Command, rc *resolvedCluster, releaseChannel, platformVersion, version string) error {
+	out := cmd.OutOrStdout()
 	ux.Subheading(out, "Syncing edge release target")
 	if err := syncClusterEdgeReleaseTargetPinned(cmd, rc, releaseChannel, platformVersion, nil); err != nil {
-		return fmt.Errorf("edge release target sync: %w", err)
+		return fmt.Errorf("the services were already upgraded, but the edge release target sync stopped: %w", err)
 	}
 	ux.Success(out, fmt.Sprintf("Release %s applied", version))
 	return nil

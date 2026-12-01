@@ -185,6 +185,44 @@ Other commands that set or publish a target do not check Foghorn's version:
 target that follows its channel instead of naming a version. Use those commands
 only once every replica is upgraded.
 
+`cluster releases target sync` and the commands that set targets as part of a
+rollout (`cluster release apply`, `cluster upgrade --all`, `cluster provision`
+and `edge provision` with a cluster manifest) save a target paused when its release changes or the target is new.
+Publishing moves targets that follow the channel, so the commands pause the
+manifest's targets that would move before they publish. If a command pins those
+targets at the end, it first pins them to their current release. Targets outside
+the manifest are not changed, but unpaused ones that follow the channel can start
+the published release. `releases publish` pauses nothing, and `releases target
+set` saves a target paused only with `--paused`.
+
+While a target is paused, Foghorn does not continue unfinished updates of its
+cluster. Before their first write, these commands therefore check every edge of
+each cluster whose target they would save, and stop if an update can be running
+or its state is not known. They use Quartermaster's complete list of edges and
+Foghorn's saved state of each edge, for any release. They do not use the versions
+that the edges report. An edge is skipped only if Quartermaster has it as
+`retired` or `evicted` and Foghorn does not report it. Quartermaster v0.3.16 does
+not stop the machine of such an edge from connecting again. An edge without a
+saved update state passes, so a lost or restored Foghorn database can hide an
+update. The check also cannot see an earlier update that a later one replaced in
+the saved state, and an update can start after it. Commands that also change the
+services check only after that, so the check does not protect an update from the
+replacement of Foghorn. `releases target pause` makes the same check, also for a
+target that is already paused, but lets an operator accept the risk.
+
+These commands send `SetClusterReleaseTargetRequest.conditional`, with the target
+as they read it. Quartermaster saves it only while every stored value and
+`updated_at` are still the same. Only `conditional` is set: a replica without
+that field saves from `target` without a check, and refuses the request when
+`target` is empty. `releases target set` and `releases target pause` save through
+`target`, so both can overwrite a newer change. `releases target pause` does not
+publish, and works with Quartermaster v0.3.16. For a tenant owner, the conditional
+save and the owner check are in one transaction.
+
+Foghorn reads the targets and then each target's release in separate requests.
+A pass that read an unpaused target that follows a channel can therefore start a
+release that is published after the target was paused.
+
 `service_version` in the release manifest is **artefact provenance** — which release actually produced the component's bytes — and may differ from `platform_version` per component. A `v0.2.40` release manifest can legitimately list `helmsman` with `service_version: v0.2.37` when helmsman's source was unchanged since v0.2.37; that older string flows through into `quartermaster.edge_releases.components_json.helmsman.version` and matches what edge nodes already report in `foghorn.node_components.current_version`, so reconciliation correctly decides "no-op." Config-schema versions are reported for visibility and compatibility checks; runtime configuration changes still flow through the existing ConfigSeed path, not release artifact convergence. Provider provision and `cluster upgrade --all` runs publish the selected GitOps release manifest into `quartermaster.edge_releases` and sync every manifest cluster to the selected track/version. `frameworks cluster releases publish` and `frameworks cluster releases target set` are platform repair/override commands, not the normal release path.
 Release rows must include at least one updateable native edge component (`helmsman`, `mist`, or `caddy`); config-schema-only rows are rejected because they do not drive runtime convergence.
 Rollout-plan JSON only accepts controls that are implemented by the current reconciler, such as canary, batch size, and error-abort limits. Capacity-floor fields are rejected until disruptive drain rollouts need them.
