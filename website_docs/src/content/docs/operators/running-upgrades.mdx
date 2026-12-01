@@ -737,9 +737,9 @@ Use the [edge-node procedure](#edge-nodes) above, with these additional rules. T
 requirements, not a guarantee from the CLI that a rollout is safe.
 
 1. **Account for every cluster before changing anything.** Find and pause every existing release
-   target, then check every edge's update state, including customer, disabled, offline and Seattle
-   edges. Compare the CLI lists with your independently maintained inventory. The target list has
-   no total and omits clusters without targets; `admin clusters list` can omit clusters too. Node
+   target, then check every edge's update state, including customer, disabled and offline edges,
+   and edges on older releases. Compare the CLI lists with your independently maintained
+   inventory. The target list has no total and omits clusters without targets; `admin clusters list` can omit clusters too. Node
    lists omit the edges of inactive clusters, and clusters without targets have no read-only CLI
    update-state check. If you cannot account for every cluster and edge, stop. A single unclear
    edge can stop `release apply` after service upgrades but before any target moves. Do not treat
@@ -759,7 +759,8 @@ requirements, not a guarantee from the CLI that a rollout is safe.
    automatic rollback enabled. After any Foghorn failure, rollback or rerun, keep every target
    paused until you have checked all running Foghorn versions again.
 
-3. **Update one edge at a time with an operator watching.** EU and US must never update together.
+3. **Update one edge at a time with an operator watching.** Edges in two
+   clusters must never update at the same time.
    Before unpausing a cluster, confirm that it contains exactly one edge, review its rollout plan,
    and confirm that no other cluster is unpaused, including clusters outside the manifest. Check
    `error_abort` and `max_failed`: either can stop retries after a failed Helmsman-only start;
@@ -789,7 +790,8 @@ requirements, not a guarantee from the CLI that a rollout is safe.
    received the new files. Test and document its own edge steps before using it. There is no
    documented force-update procedure for this case.
 
-The all-cluster inventory, stopped-old-Foghorn check, version rechecks, EU/US exclusion, watched
+The all-cluster inventory, stopped-old-Foghorn check, version rechecks,
+one-cluster-at-a-time rule, watched
 one-edge sequence, membership/mode restrictions, older-Helmsman restriction and re-tag testing
 are operator rules. Nothing enforces them end to end. Conditional saves and unpause checks cover
 only the targets they read, not hidden work or every way of changing a cluster.
