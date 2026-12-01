@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math"
 	"net"
+	"net/netip"
 	"regexp"
 	"slices"
 	"sort"
@@ -6778,10 +6779,13 @@ func (s *QuartermasterServer) ResolveNodeFingerprint(ctx context.Context, req *q
 	if err := requireServiceOrPlatformOperator(ctx, "ResolveNodeFingerprint"); err != nil {
 		return nil, err
 	}
-	peerIP := req.GetPeerIp()
-	if peerIP == "" {
-		return nil, status.Error(codes.InvalidArgument, "peer_ip required")
+	// The address is checked before any lookup. One that the database cannot
+	// read would end the lookup with an error that callers take for an outage.
+	peerAddr, parseErr := netip.ParseAddr(req.GetPeerIp())
+	if parseErr != nil {
+		return nil, status.Error(codes.InvalidArgument, "peer_ip must be an IP address")
 	}
+	peerIP := peerAddr.Unmap().WithZone("").String()
 
 	queries := quartermasterdb.New(s.db)
 	var resolved quartermasterdb.NodeFingerprintRow

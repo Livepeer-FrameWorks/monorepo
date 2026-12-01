@@ -125,25 +125,11 @@ func normalizePreferredEdgeNodeID(raw string) string {
 	return candidate
 }
 
-func buildBootstrapEdgeNodeRequest(ctx context.Context, reg *ipcpb.Register, nodeID, peerAddr, token, targetClusterID string, servedClusterIDs []string) *quartermasterpb.BootstrapEdgeNodeRequest {
-	host := ""
-	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if fwd := md.Get("x-forwarded-for"); len(fwd) > 0 {
-			parts := strings.Split(fwd[0], ",")
-			if len(parts) > 0 {
-				host = strings.TrimSpace(parts[0])
-			}
-		}
+func buildBootstrapEdgeNodeRequest(_ context.Context, reg *ipcpb.Register, nodeID, peerAddr, token, targetClusterID string, servedClusterIDs []string) *quartermasterpb.BootstrapEdgeNodeRequest {
+	req := &quartermasterpb.BootstrapEdgeNodeRequest{Token: token, Hostname: nodeID, ServedClusterIds: servedClusterIDs}
+	if ip := controlPeerIP(peerAddr); ip != "" {
+		req.Ips = []string{ip}
 	}
-	if host == "" {
-		h, _, _ := net.SplitHostPort(peerAddr)
-		if h == "" {
-			h = peerAddr
-		}
-		host = h
-	}
-
-	req := &quartermasterpb.BootstrapEdgeNodeRequest{Token: token, Hostname: nodeID, Ips: []string{host}, ServedClusterIds: servedClusterIDs}
 	if reg != nil {
 		req.NodeIdentityPublicKeyEd25519 = append([]byte(nil), reg.GetNodeIdentityPublicKeyEd25519()...)
 		req.RotateNodeIdentity = reg.GetNodeIdentityRotationRequested()
@@ -1826,6 +1812,10 @@ receiveLoop:
 				registry.log.WithError(proofErr).WithField("node_id", nodeID).Warn("Rejecting control registration without valid node proof")
 				return status.Error(codes.Unauthenticated, "node identity proof is invalid")
 			}
+			if !exactNodeFingerprint(x.Register.GetFingerprint()) {
+				registry.log.WithField("node_id", nodeID).Warn("Rejecting control registration with an invalid fingerprint format")
+				return status.Error(codes.InvalidArgument, "node fingerprint digests must be lowercase SHA-256 hex")
+			}
 
 			cleanup := func() {
 				cleanupControlDisconnect(nodeID, canonicalNodeID, stream, registry.log)
@@ -1849,21 +1839,7 @@ receiveLoop:
 			durableAdmissionEligible := false
 			{
 				// Build resolver request
-				if md, ok := metadata.FromIncomingContext(stream.Context()); ok {
-					if fwd := md.Get("x-forwarded-for"); len(fwd) > 0 {
-						parts := strings.Split(fwd[0], ",")
-						if len(parts) > 0 {
-							host = strings.TrimSpace(parts[0])
-						}
-					}
-				}
-				if host == "" {
-					h, _, _ := net.SplitHostPort(peerAddr)
-					if h == "" {
-						h = peerAddr
-					}
-					host = h
-				}
+				host = controlPeerIP(peerAddr)
 
 				// SECURITY: the node's IP is NOT written to state here — a registration that fails
 				// fingerprint/enrollment below never authenticated, and writing its connection info on the raw,
@@ -1894,10 +1870,17 @@ receiveLoop:
 					if !acquired {
 						incNodeAdmissionEvent("preauth", "saturated")
 						err = status.Error(codes.ResourceExhausted, "node identity authority concurrency limit reached")
+						// Full slots are no outage, so a saved admission may not replace
+						// the authority's answer. Helmsman connects again.
+						if !nodeIdentityAuthority.down(time.Now()) {
+							cleanup()
+							return err
+						}
 					} else {
-						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+						ctx, cancel := context.WithTimeout(context.Background(), nodeIdentityLookupTimeout)
 						resp, err = resolveNodeFingerprintFn(ctx, fpReq)
 						cancel()
+						nodeIdentityAuthority.record(err, time.Now())
 						release()
 					}
 					if err == nil && resp != nil && bytes.Equal(resp.GetNodeIdentityPublicKeyEd25519(), x.Register.GetNodeIdentityPublicKeyEd25519()) {

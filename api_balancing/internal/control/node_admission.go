@@ -8,7 +8,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
@@ -42,6 +45,67 @@ func acquireNodeAdmissionControlPlaneSlot() (func(), bool) {
 	default:
 		return func() {}, false
 	}
+}
+
+// nodeIdentityLookupTimeout limits one fingerprint lookup.
+const nodeIdentityLookupTimeout = 5 * time.Second
+
+// nodeIdentityAuthority has the results of this Foghorn's fingerprint lookups.
+var nodeIdentityAuthority = &nodeIdentityAuthorityHealth{}
+
+// nodeIdentityAuthorityHealth tells an outage apart from a registration that
+// only found no free slot.
+type nodeIdentityAuthorityHealth struct {
+	mu               sync.Mutex
+	answered, failed time.Time
+}
+
+func (h *nodeIdentityAuthorityHealth) record(err error, at time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if nodeIdentityAuthorityUnavailable(err, true) {
+		h.failed = at
+	} else {
+		h.answered = at
+	}
+}
+
+// down reports that lookups fail now and that none was answered for longer than
+// a lookup can take. While the slots are full in an outage, each one ends with
+// a failure within that time, so an older failure does not count.
+func (h *nodeIdentityAuthorityHealth) down(now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.failed.IsZero() && now.Sub(h.failed) <= 2*nodeIdentityLookupTimeout &&
+		(h.answered.IsZero() || now.Sub(h.answered) > nodeIdentityLookupTimeout)
+}
+
+// controlPeerIP returns the IP address of a control connection, or nothing
+// without one. Nodes connect directly, so forwarding metadata is not used: it
+// is only what a node says about itself.
+func controlPeerIP(peerAddr string) string {
+	host, _, err := net.SplitHostPort(peerAddr)
+	if err != nil {
+		host = peerAddr
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return ""
+	}
+	return addr.Unmap().WithZone("").String()
+}
+
+// exactNodeFingerprint reports that the fingerprint's digests are as Helmsman
+// sends them: lowercase hex without spaces. Quartermaster compares the exact
+// text, so another form of a digest would be a different node there.
+func exactNodeFingerprint(fingerprint *ipcpb.NodeFingerprint) bool {
+	for _, value := range []string{fingerprint.GetMachineIdSha256(), fingerprint.GetMacsSha256()} {
+		decoded, err := hex.DecodeString(value)
+		if value != "" && (err != nil || len(decoded) != sha256.Size || hex.EncodeToString(decoded) != value) {
+			return false
+		}
+	}
+	return true
 }
 
 func stableNodeFingerprintDigest(fingerprint *ipcpb.NodeFingerprint, matchSource quartermasterpb.NodeFingerprintMatchSource) ([]byte, error) {

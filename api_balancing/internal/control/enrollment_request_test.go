@@ -27,8 +27,8 @@ func TestBuildBootstrapEdgeNodeRequest_IncludesTargetClusterAndFingerprint(t *te
 	if req.GetTargetClusterId() != "cluster-a" {
 		t.Fatalf("expected target cluster cluster-a, got %q", req.GetTargetClusterId())
 	}
-	if len(req.GetIps()) != 1 || req.GetIps()[0] != "198.51.100.10" {
-		t.Fatalf("expected forwarded IP to be used, got %+v", req.GetIps())
+	if len(req.GetIps()) != 1 || req.GetIps()[0] != "203.0.113.5" {
+		t.Fatalf("expected the connection's IP, got %+v", req.GetIps())
 	}
 	if req.GetMacsSha256() != macs {
 		t.Fatalf("expected macs hash %q, got %q", macs, req.GetMacsSha256())

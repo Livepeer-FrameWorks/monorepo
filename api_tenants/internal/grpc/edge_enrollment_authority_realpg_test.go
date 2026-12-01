@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,6 +195,33 @@ func verifyEdgeEnrollmentAuthority(t *testing.T, db *sql.DB) {
 				}
 				if f.nodeExists(t, renamed) {
 					t.Errorf("enrollment case %d created node %s", index, renamed)
+				}
+			}
+		})
+	}
+
+	for name, change := range map[string]string{
+		"evicted node":               `UPDATE quartermaster.infrastructure_nodes SET status = 'evicted' WHERE node_id = $1`,
+		"retired node":               `UPDATE quartermaster.infrastructure_nodes SET status = 'retired' WHERE node_id = $1`,
+		"node in a disabled cluster": `UPDATE quartermaster.infrastructure_clusters SET is_active = FALSE WHERE cluster_id = (SELECT cluster_id FROM quartermaster.infrastructure_nodes WHERE node_id = $1)`,
+	} {
+		t.Run("invalid address is refused, "+name, func(t *testing.T) {
+			scope := f.scope(t)
+			node := "node-" + scope.cluster
+			f.enroll(t, scope, node)
+			f.exec(t, change, node)
+			for _, req := range []*quartermasterpb.ResolveNodeFingerprintRequest{
+				{MachineIdSha256: ptr(strings.ToUpper("machine-" + node))},
+				{MacsSha256: ptr(strings.ToUpper("macs-" + node))},
+			} {
+				for peerIP, want := range map[string]codes.Code{
+					"not-an-address": codes.InvalidArgument, "192.0.2.0/24": codes.InvalidArgument,
+					"192.0.2.77": codes.NotFound, "2001:db8::77": codes.NotFound,
+				} {
+					req.PeerIp = peerIP
+					if _, err := server.ResolveNodeFingerprint(serviceCtx(), req); status.Code(err) != want {
+						t.Errorf("lookup from %q: %v, want %v", peerIP, err, want)
+					}
 				}
 			}
 		})
