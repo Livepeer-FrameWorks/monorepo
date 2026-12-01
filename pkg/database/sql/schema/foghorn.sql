@@ -1789,6 +1789,10 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_queued_attempt ON foghorn
 CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_node ON foghorn.processing_jobs(processing_node_id) WHERE processing_node_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_parent ON foghorn.processing_jobs(parent_job_id) WHERE parent_job_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_artifact_status ON foghorn.processing_jobs(artifact_hash, status);
+-- Serves reads of all index jobs, which are few among the processing jobs.
+CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_index_jobs_range
+    ON foghorn.processing_jobs(created_at ASC)
+    WHERE job_type = 'index';
 -- Retention scan for terminal jobs, oldest-first by their terminal write.
 CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_terminal_range
     ON foghorn.processing_jobs(updated_at ASC)

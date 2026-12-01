@@ -83,10 +83,10 @@ SELECT
     last_name,
     COALESCE(role, 'member')::text AS role,
     COALESCE(permissions, ARRAY[]::text[])::text[] AS permissions,
-    (COALESCE(is_active, false) AND NOT EXISTS (
-        SELECT 1 FROM commodore.tenant_account_states account
-        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
-    ))::boolean AS is_active,
+    (COALESCE(is_active, false) AND COALESCE((
+        SELECT account.suspended_at IS NULL FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id
+    ), true))::boolean AS is_active,
     COALESCE(verified, false)::boolean AS verified,
     created_at,
     updated_at,
@@ -113,6 +113,8 @@ type GetLoginUserByEmailRow struct {
 }
 
 // is_active is false for every user of a suspended tenant.
+// A value is read by its key here, because NOT EXISTS can be planned as a scan
+// of every account state.
 func (q *Queries) GetLoginUserByEmail(ctx context.Context, email sql.NullString) (GetLoginUserByEmailRow, error) {
 	row := q.db.QueryRowContext(ctx, getLoginUserByEmail, email)
 	var i GetLoginUserByEmailRow
@@ -470,10 +472,10 @@ func (q *Queries) InsertWalletUser(ctx context.Context, arg InsertWalletUserPara
 
 const listSessionRevocationsSince = `-- name: ListSessionRevocationsSince :many
 SELECT id, tenant_id, sessions_revoked_at,
-    (COALESCE(is_active, false) AND NOT EXISTS (
-        SELECT 1 FROM commodore.tenant_account_states account
-        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
-    ))::boolean AS is_active
+    (COALESCE(is_active, false) AND COALESCE((
+        SELECT account.suspended_at IS NULL FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id
+    ), true))::boolean AS is_active
 FROM commodore.users
 WHERE sessions_revoked_at > $1
 ORDER BY sessions_revoked_at
@@ -489,6 +491,8 @@ type ListSessionRevocationsSinceRow struct {
 // Platform-wide by design: Gateway replicas refuse every tenant's signed-out
 // session tokens, so this read spans tenants. is_active is false for every
 // user of a suspended tenant.
+// A value is read by its key here, because NOT EXISTS can be planned as a scan
+// of every account state.
 func (q *Queries) ListSessionRevocationsSince(ctx context.Context, sessionsRevokedAt sql.NullTime) ([]ListSessionRevocationsSinceRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSessionRevocationsSince, sessionsRevokedAt)
 	if err != nil {

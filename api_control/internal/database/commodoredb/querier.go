@@ -243,6 +243,8 @@ type Querier interface {
 	GetLiveStreamMediaAuthoritySource(ctx context.Context, streamID string) (GetLiveStreamMediaAuthoritySourceRow, error)
 	GetLiveVODCatalogStateForUpdate(ctx context.Context, arg GetLiveVODCatalogStateForUpdateParams) (GetLiveVODCatalogStateForUpdateRow, error)
 	// is_active is false for every user of a suspended tenant.
+	// A value is read by its key here, because NOT EXISTS can be planned as a scan
+	// of every account state.
 	GetLoginUserByEmail(ctx context.Context, email sql.NullString) (GetLoginUserByEmailRow, error)
 	GetMediaAuthorityCompilerFingerprint(ctx context.Context) (string, error)
 	// An authority with no use row counts as used when use started being recorded.
@@ -487,6 +489,8 @@ type Querier interface {
 	// Platform-wide by design: Gateway replicas refuse every tenant's signed-out
 	// session tokens, so this read spans tenants. is_active is false for every
 	// user of a suspended tenant.
+	// A value is read by its key here, because NOT EXISTS can be planned as a scan
+	// of every account state.
 	ListSessionRevocationsSince(ctx context.Context, sessionsRevokedAt sql.NullTime) ([]ListSessionRevocationsSinceRow, error)
 	ListSigningKeys(ctx context.Context, arg ListSigningKeysParams) ([]ListSigningKeysRow, error)
 	ListSigningKeysAfter(ctx context.Context, arg ListSigningKeysAfterParams) ([]ListSigningKeysAfterRow, error)

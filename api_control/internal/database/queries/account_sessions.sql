@@ -33,6 +33,8 @@ VALUES (gen_random_uuid(), $1, $2, $3, $4, NOW(), NOW());
 
 -- name: GetLoginUserByEmail :one
 -- is_active is false for every user of a suspended tenant.
+-- A value is read by its key here, because NOT EXISTS can be planned as a scan
+-- of every account state.
 SELECT
     id,
     tenant_id,
@@ -42,10 +44,10 @@ SELECT
     last_name,
     COALESCE(role, 'member')::text AS role,
     COALESCE(permissions, ARRAY[]::text[])::text[] AS permissions,
-    (COALESCE(is_active, false) AND NOT EXISTS (
-        SELECT 1 FROM commodore.tenant_account_states account
-        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
-    ))::boolean AS is_active,
+    (COALESCE(is_active, false) AND COALESCE((
+        SELECT account.suspended_at IS NULL FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id
+    ), true))::boolean AS is_active,
     COALESCE(verified, false)::boolean AS verified,
     created_at,
     updated_at,
@@ -141,11 +143,13 @@ RETURNING sessions_revoked_at;
 -- Platform-wide by design: Gateway replicas refuse every tenant's signed-out
 -- session tokens, so this read spans tenants. is_active is false for every
 -- user of a suspended tenant.
+-- A value is read by its key here, because NOT EXISTS can be planned as a scan
+-- of every account state.
 SELECT id, tenant_id, sessions_revoked_at,
-    (COALESCE(is_active, false) AND NOT EXISTS (
-        SELECT 1 FROM commodore.tenant_account_states account
-        WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
-    ))::boolean AS is_active
+    (COALESCE(is_active, false) AND COALESCE((
+        SELECT account.suspended_at IS NULL FROM commodore.tenant_account_states account
+        WHERE account.tenant_id = users.tenant_id
+    ), true))::boolean AS is_active
 FROM commodore.users
 WHERE sessions_revoked_at > $1
 ORDER BY sessions_revoked_at;
