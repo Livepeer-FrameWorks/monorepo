@@ -561,8 +561,9 @@ const (
 	durableOutboxReadFailureLimit    = 3
 )
 
-// desiredStateComponentApplyTimeout covers one component until its MistServer
-// reload signal, which has its own limits from there on. Tests replace it.
+// desiredStateComponentApplyTimeout covers one component until it first changes
+// its installed files. The steps after that have their own limits. Tests
+// replace it.
 var desiredStateComponentApplyTimeout = 30 * time.Minute
 
 func blockingTimeoutForTrigger(triggerType string) time.Duration {
@@ -1094,9 +1095,11 @@ func handleMistTriggerResponse(response *ipcpb.MistTriggerResponse) {
 	offerResponse(pending.responseCh, response)
 }
 
-// handleDesiredStateUpdate applies an update and delivers its result. ctx must
-// not end with the control connection: the update goes on without it, and the
-// result is sent on a later one.
+// handleDesiredStateUpdate applies an update and delivers its result. ctx ends
+// with the control connection that delivered the update. A component that has
+// not changed anything by then fails, and so do the ones after it. One that has
+// goes on. The result has every component, and can be sent on a later
+// connection.
 //
 // requestID names Foghorn's attempt. An attempt that arrives again is not run
 // again: its result is. Updates without an id are separate attempts.
@@ -2322,7 +2325,7 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 			case *ipcpb.ControlMessage_BalancerCapabilityUpdate:
 				sidecarcfg.ApplyBalancerCapability(x.BalancerCapabilityUpdate)
 			case *ipcpb.ControlMessage_DesiredStateUpdate:
-				go handleDesiredStateUpdate(context.WithoutCancel(stream.Context()), logger, msg.GetRequestId(), x.DesiredStateUpdate, sendControlMessage)
+				go handleDesiredStateUpdate(stream.Context(), logger, msg.GetRequestId(), x.DesiredStateUpdate, sendControlMessage)
 			case *ipcpb.ControlMessage_FreezePermissionResponse:
 				// Handle freeze permission response from Foghorn
 				go handleFreezePermissionResponse(x.FreezePermissionResponse)

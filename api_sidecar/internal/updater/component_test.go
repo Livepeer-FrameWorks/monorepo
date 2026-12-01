@@ -181,7 +181,7 @@ func TestReplaceMistPayloadInPlaceKeepsCanonicalDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	callbackRan := false
-	if replaceErr := replaceMistPayloadInPlace(staged, root, func() error {
+	if replaceErr := replaceMistPayloadInPlace(t.Context(), staged, root, func() error {
 		callbackRan = true
 		binDuring, statErr := os.Stat(filepath.Join(root, "bin"))
 		if statErr != nil {
@@ -231,7 +231,7 @@ func TestReplaceMistPayloadInPlaceRollsBackSignalFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := replaceMistPayloadInPlace(staged, root, func() error { return errors.New("signal failed") })
+	err := replaceMistPayloadInPlace(t.Context(), staged, root, func() error { return errors.New("signal failed") })
 	if err == nil || !strings.Contains(err.Error(), "signal failed") {
 		t.Fatalf("expected signal failure, got %v", err)
 	}

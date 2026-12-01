@@ -137,10 +137,14 @@ func (s *artifactServer) update(release, path string) *ipcpb.DesiredStateUpdate 
 	}
 }
 
-func TestUpdateOutlivesItsConnectionWhileAnotherDownloads(t *testing.T) {
+// A component that has not changed anything ends with the connection that
+// delivered its update, and so do the ones after it. The result still has each
+// of them, in order, and arrives on a later connection. The next update is not
+// held up.
+func TestUpdateEndsWithItsConnectionBeforeItsFirstChange(t *testing.T) {
 	appconfigtest.Setenv(t, "FRAMEWORKS_CONTROL_OUTBOX_DIR", t.TempDir())
 	appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
-	artifacts := startArtifactServer(t, "/first", "/second")
+	artifacts := startArtifactServer(t, "/first", "/later", "/second")
 	foghorn := &updatingFoghorn{
 		connections: make(chan *updatingConnection, 8),
 		results:     make(chan updateResultOnConnection, 8),
@@ -163,38 +167,43 @@ func TestUpdateOutlivesItsConnectionWhileAnotherDownloads(t *testing.T) {
 	}
 
 	first := await(t, foghorn.connections, "the first connection")
-	send(first, artifacts.update("release-1", "/first"))
+	update := artifacts.update("release-1", "/first")
+	names := []string{"test-component", "later-component", "mist"}
+	for _, name := range names[1:] {
+		later := artifacts.update("release-1", "/later").GetComponents()[0]
+		later.Component = name
+		update.Components = append(update.Components, later)
+	}
+	send(first, update)
 	if path := await(t, artifacts.requested, "the first download"); path != "/first" {
 		t.Fatalf("downloaded %s first", path)
 	}
 	close(first.end)
 	second := await(t, foghorn.connections, "the second connection")
-	send(second, artifacts.update("release-2", "/second"))
-	select {
-	case path := <-artifacts.requested:
-		if path != "/second" {
-			t.Fatalf("%s was downloaded, want /second", path)
-		}
-	case result := <-foghorn.results:
-		t.Fatalf("the first update ended with its connection: %v", result.msg.GetUpdateApplyResult())
-	case <-time.After(5 * time.Second):
-		t.Fatal("the second update did not download while the first one still did")
-	}
 
-	close(artifacts.release["/first"])
 	result := await(t, foghorn.results, "the first result")
-	update := result.msg.GetUpdateApplyResult()
-	if result.connection == first.number || result.msg.GetRequestId() != "" || update.GetTargetRelease() != "release-1" {
+	got := result.msg.GetUpdateApplyResult()
+	if result.connection == first.number || result.msg.GetRequestId() != "" || got.GetTargetRelease() != "release-1" {
 		t.Errorf("first result on connection %d, request id %q, release %q; want a later connection than %d, no request id, release-1",
-			result.connection, result.msg.GetRequestId(), update.GetTargetRelease(), first.number)
+			result.connection, result.msg.GetRequestId(), got.GetTargetRelease(), first.number)
 	}
-	// The whole download was used: only the made-up component name was refused.
-	if components := update.GetComponents(); len(components) != 1 || !strings.Contains(components[0].GetDetail(), "unsupported component") {
-		t.Errorf("first result %v, want it to reach the install step", update)
+	if len(got.GetComponents()) != len(names) {
+		t.Fatalf("first result %v, want every component", got)
+	}
+	for i, name := range names {
+		component := got.GetComponents()[i]
+		if component.GetComponent() != name || component.GetSuccess() || component.GetNotStarted() || !strings.Contains(component.GetDetail(), "context canceled") {
+			t.Errorf("component %d: %v, want %s to fail because its update ended", i, component, name)
+		}
 	}
 
+	send(second, artifacts.update("release-2", "/second"))
+	if path := await(t, artifacts.requested, "the second download"); path != "/second" {
+		t.Errorf("downloaded %s, want only /second", path)
+	}
 	close(artifacts.release["/second"])
-	if release := await(t, foghorn.results, "the second result").msg.GetUpdateApplyResult().GetTargetRelease(); release != "release-2" {
-		t.Errorf("second result is for %q", release)
+	components := await(t, foghorn.results, "the second result").msg.GetUpdateApplyResult().GetComponents()
+	if len(components) != 1 || !strings.Contains(components[0].GetDetail(), "unsupported component") {
+		t.Errorf("second result %v, want it to reach the install step", components)
 	}
 }

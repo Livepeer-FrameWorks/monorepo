@@ -52,6 +52,9 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	if name == "config_schema" {
 		componentInstallMu.Lock()
 		defer componentInstallMu.Unlock()
+		if err := checkUpdateActive(ctx); err != nil {
+			return Result{Detail: err.Error()}
+		}
 		if err := WriteComponentVersion(name, version); err != nil {
 			return Result{Detail: err.Error()}
 		}
@@ -78,8 +81,9 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 			return mistWaitsForHelmsman
 		}
 		if err := checkMistLogin(ctx); err != nil {
-			// Mist has answered a refused login, so trying again does not help.
-			return Result{Detail: err.Error(), NotStarted: !errors.Is(err, mist.ErrMistLogin)}
+			// Mist has answered a refused login, so trying again does not help. An
+			// update that ended during the check says nothing about Mist.
+			return Result{Detail: err.Error(), NotStarted: ctx.Err() == nil && !errors.Is(err, mist.ErrMistLogin)}
 		}
 	}
 
@@ -91,9 +95,10 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 
 	componentInstallMu.Lock()
 	defer componentInstallMu.Unlock()
-	// The update may have ended while it waited for another install.
-	if ended := ctx.Err(); ended != nil {
-		return Result{Detail: fmt.Sprintf("%s not installed, its update ended first: %v", name, ended), NotStarted: true}
+	// The update may have ended while it waited for another install. Each
+	// component checks again right before it changes its installed files.
+	if ended := checkUpdateActive(ctx); ended != nil {
+		return Result{Detail: fmt.Sprintf("%s %v", name, ended)}
 	}
 	// A Helmsman update may have been installed since the check above.
 	if name == "mist" && helmsmanRestartPending() {
@@ -104,11 +109,11 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	detail := ""
 	switch name {
 	case "helmsman":
-		restartSelf, err = applyHelmsman(artifact, component)
+		restartSelf, err = applyHelmsman(ctx, artifact, component)
 	case "mist":
 		detail, err = applyMistServer(ctx, artifact, component)
 	case "caddy":
-		err = applyCaddy(ctx, artifact)
+		err = applyCaddy(ctx, artifact, componentInstallDir("caddy"))
 	default:
 		err = fmt.Errorf("unsupported component %q", name)
 	}
@@ -126,6 +131,24 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 		detail = "artifact installed"
 	}
 	return Result{Success: true, Detail: detail, RestartSelf: restartSelf}
+}
+
+// checkUpdateActive is the last check before a component first changes its
+// installed files. An update that has ended, for example with the control
+// connection that delivered it, stops there. Nothing may wait between this
+// check and that change. From the change on, no step ends with the update:
+// each uses withOwnLimit, or does only file work.
+func checkUpdateActive(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("not installed, its update ended first: %w", err)
+	}
+	return nil
+}
+
+// withOwnLimit returns a context for one step after the first change to
+// installed files. It keeps the values of the update's context, but not its end.
+func withOwnLimit(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), limit)
 }
 
 func WriteComponentVersion(component, version string) error {
@@ -320,7 +343,7 @@ func validateChecksumDigest(expected string, hexLen int) error {
 }
 
 // applyHelmsman reports whether it replaced the program, also with an error.
-func applyHelmsman(artifact string, component *ipcpb.DesiredComponent) (bool, error) {
+func applyHelmsman(ctx context.Context, artifact string, component *ipcpb.DesiredComponent) (bool, error) {
 	exe, err := helmsmanExecutable()
 	if err != nil {
 		return false, err
@@ -330,6 +353,9 @@ func applyHelmsman(artifact string, component *ipcpb.DesiredComponent) (bool, er
 		return false, err
 	}
 	defer cleanup()
+	if err := checkUpdateActive(ctx); err != nil {
+		return false, err
+	}
 	if err := installFile(binary, exe, 0o755); err != nil {
 		return false, err
 	}
@@ -357,7 +383,7 @@ func applyMistServer(ctx context.Context, artifact string, component *ipcpb.Desi
 	if err := writeMistManagedMetadata(replacement.src, component); err != nil {
 		return "", err
 	}
-	if err := replaceMistPayloadInPlace(replacement.src, replacement.dst, func() error {
+	if err := replaceMistPayloadInPlace(ctx, replacement.src, replacement.dst, func() error {
 		return signalMistReload(ctx)
 	}); err != nil {
 		return "", err
@@ -378,10 +404,12 @@ var verifyMistReload = func(ctx context.Context, controllerPath string) error {
 	return waitMistAPIReady(ctx)
 }
 
-// The steps from the reload signal on do not depend on the update that started
-// them, so each has its own limit. Together they bound how long an update can
-// run past its own deadline.
+// Each of these steps comes after a change to installed files, so it has its
+// own limit (see checkUpdateActive).
 var (
+	// Covers the admin API or supervisor commands, and Caddy's start.
+	caddyRestartStepTimeout = 75 * time.Second
+
 	mistSignalTimeout = 30 * time.Second
 	// Covers mistReloadTimeout, then mistAPIReadyTimeout and its last attempt.
 	mistReloadCheckTimeout = 160 * time.Second
@@ -389,22 +417,13 @@ var (
 	mistRestartTimeout = 75 * time.Second
 )
 
-// afterMistSignal returns a context for one step from the reload signal on. It
-// keeps the values of the update's context, but not its end.
-func afterMistSignal(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), limit)
-}
-
-// signalMistReload tells MistServer to reload, unless the update has ended. An
-// error makes the caller put the previous files back, which breaks a reload
-// that has begun. So the end of the update does not interrupt the signal, and
-// it only fails when MistServer cannot have received it. When that is unknown,
-// completeMistReload finds out, and restarts a MistServer that did not reload.
+// signalMistReload tells MistServer to reload. An error makes the caller put
+// the previous files back, which breaks a reload that has begun. So the end of
+// the update does not interrupt the signal, and it only fails when MistServer
+// cannot have received it. When that is unknown, completeMistReload finds out,
+// and restarts a MistServer that did not reload.
 func signalMistReload(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("MistServer not reloaded, its update ended first: %w", err)
-	}
-	signalCtx, cancel := afterMistSignal(ctx, mistSignalTimeout)
+	signalCtx, cancel := withOwnLimit(ctx, mistSignalTimeout)
 	defer cancel()
 	if err := currentServiceController().SignalMistUSR1(signalCtx); errors.Is(err, errMistNotSignaled) {
 		return err
@@ -413,7 +432,7 @@ func signalMistReload(ctx context.Context) error {
 }
 
 func checkMistReload(ctx context.Context, controllerPath string) error {
-	checkCtx, cancel := afterMistSignal(ctx, mistReloadCheckTimeout)
+	checkCtx, cancel := withOwnLimit(ctx, mistReloadCheckTimeout)
 	defer cancel()
 	return verifyMistReload(checkCtx, controllerPath)
 }
@@ -431,7 +450,7 @@ func completeMistReload(ctx context.Context, controllerPath string) (string, err
 	if reloadErr == nil {
 		return "", nil
 	}
-	restartCtx, cancel := afterMistSignal(ctx, mistRestartTimeout)
+	restartCtx, cancel := withOwnLimit(ctx, mistRestartTimeout)
 	defer cancel()
 	if err := currentServiceController().RestartMist(restartCtx); err != nil {
 		return "", fmt.Errorf("MistServer rolling reload failed (%w) and restart failed: %w", reloadErr, err)
@@ -624,17 +643,21 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return os.Chmod(dst, mode)
 }
 
-func applyCaddy(ctx context.Context, artifact string) error {
-	root := componentInstallDir("caddy")
+func applyCaddy(ctx context.Context, artifact, root string) error {
 	binary, cleanup, err := executableFromArtifact(artifact, []string{"caddy"}, "")
 	if err != nil {
 		return err
 	}
 	defer cleanup()
+	if err := checkUpdateActive(ctx); err != nil {
+		return err
+	}
 	if err := installFile(binary, filepath.Join(root, "caddy"), 0o755); err != nil {
 		return err
 	}
-	return currentServiceController().RestartCaddy(ctx)
+	restartCtx, cancel := withOwnLimit(ctx, caddyRestartStepTimeout)
+	defer cancel()
+	return currentServiceController().RestartCaddy(restartCtx)
 }
 
 func componentInstallDir(component string) string {
@@ -875,7 +898,7 @@ var mistPayloadDirs = []string{"lib", "share", "opt", "bin"}
 // renaming the install root would make that path follow the old tree. Files are
 // instead replaced with rename(2), which leaves running mappings alive while
 // the canonical bin directory remains the location used by every later exec.
-func replaceMistPayloadInPlace(stagedRoot, root string, after func() error) error {
+func replaceMistPayloadInPlace(ctx context.Context, stagedRoot, root string, after func() error) error {
 	parent := filepath.Dir(root)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
@@ -904,6 +927,9 @@ func replaceMistPayloadInPlace(stagedRoot, root string, after func() error) erro
 			return errors.Join(cause, os.RemoveAll(root))
 		}
 		return errors.Join(cause, syncMistManagedTree(backup, root))
+	}
+	if err := checkUpdateActive(ctx); err != nil {
+		return err
 	}
 	if err := syncMistManagedTree(stagedRoot, root); err != nil {
 		return rollback(err)

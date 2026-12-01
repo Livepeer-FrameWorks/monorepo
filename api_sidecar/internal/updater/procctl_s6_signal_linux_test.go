@@ -170,7 +170,7 @@ func TestReplaceMistPayloadInPlacePreservesExecutableLookupPath(t *testing.T) {
 	defer func() {
 		mistReloadTimeout, mistReloadPoll, mistReloadControllerPIDs = previousTimeout, previousPoll, previousPIDs
 	}()
-	if err := replaceMistPayloadInPlace(staged, root, func() error {
+	if err := replaceMistPayloadInPlace(t.Context(), staged, root, func() error {
 		return cmd.Process.Signal(syscall.SIGUSR1)
 	}); err != nil {
 		t.Fatal(err)

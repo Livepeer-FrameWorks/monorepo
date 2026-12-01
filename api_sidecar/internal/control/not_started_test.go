@@ -1,7 +1,6 @@
 package control
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,12 +19,10 @@ func TestUpdateResultSaysWhenAComponentDidNotStart(t *testing.T) {
 	stopped.Close()
 	appconfigtest.Setenv(t, "MISTSERVER_URL", stopped.URL)
 	appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
-	// Ends the wait for a Mist that does not answer.
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
 
 	var sent []*ipcpb.ControlMessage
-	handleDesiredStateUpdate(ctx, logging.NewLogger(), "req-not-started", &ipcpb.DesiredStateUpdate{
+	// Waits as long as an update waits for a Mist that does not answer.
+	handleDesiredStateUpdate(t.Context(), logging.NewLogger(), "req-not-started", &ipcpb.DesiredStateUpdate{
 		NodeId:        "node-1",
 		TargetRelease: "v9.9.9",
 		Components: []*ipcpb.DesiredComponent{

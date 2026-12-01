@@ -126,7 +126,7 @@ func installMistTree(t *testing.T, ctx context.Context) (string, error) {
 		}
 	}
 	root := filepath.Join(parent, "root")
-	err := replaceMistPayloadInPlace(filepath.Join(parent, "staged"), root, func() error { return signalMistReload(ctx) })
+	err := replaceMistPayloadInPlace(ctx, filepath.Join(parent, "staged"), root, func() error { return signalMistReload(ctx) })
 	installed, readErr := os.ReadFile(filepath.Join(root, "bin", "MistController"))
 	if readErr != nil {
 		t.Fatal(readErr)
@@ -134,8 +134,8 @@ func installMistTree(t *testing.T, ctx context.Context) (string, error) {
 	return string(installed), err
 }
 
-// An update that ended before the signal leaves the previous files, so the
-// next attempt starts from a Mist that matches them.
+// An update that ended before the first change leaves the previous files, and
+// Mist is not signaled.
 func TestSignalMistReloadIsNotSentAfterTheUpdateEnded(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

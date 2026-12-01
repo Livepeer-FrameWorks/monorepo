@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,8 +17,7 @@ import (
 
 // An update that ends while it waits for another install must not install
 // anything afterwards. The component name is made up, so nothing can be
-// installed here: without the check it reaches the install step and is refused
-// there, which is not "not started".
+// installed here: without the check it is refused in the install step.
 func TestApplyDoesNotInstallAfterItsUpdateEnded(t *testing.T) {
 	appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
 	const artifact = "not a program"
@@ -47,8 +47,8 @@ func TestApplyDoesNotInstallAfterItsUpdateEnded(t *testing.T) {
 
 	select {
 	case got := <-result:
-		if got.Success || !got.NotStarted {
-			t.Errorf("result %+v, want not started", got)
+		if got.Success || got.NotStarted || !strings.Contains(got.Detail, "its update ended first") {
+			t.Errorf("result %+v, want a failure because the update ended", got)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Apply did not return")
