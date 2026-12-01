@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"frameworks/api_sidecar/internal/appconfig"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"hash"
 	"io"
@@ -75,9 +76,9 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 		if helmsmanRestartPending() {
 			return mistWaitsForHelmsman
 		}
-		// Without an answer, the login may not work. A new Mist that refuses it
-		// cannot be controlled, so this stops the update as well.
-		if err := checkMistLogin(ctx); err != nil {
+		// Only Mist's own refusal stops the update. No answer says nothing about
+		// the login, and a Mist whose API is stuck can need the update.
+		if err := checkMistLogin(ctx); errors.Is(err, mist.ErrMistLogin) {
 			return Result{Detail: err.Error()}
 		}
 	}

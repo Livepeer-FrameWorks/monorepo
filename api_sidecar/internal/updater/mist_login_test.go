@@ -114,7 +114,9 @@ func TestApplyMistContinuesWhenMistAcceptsTheLogin(t *testing.T) {
 	}
 }
 
-func TestApplyMistStopsWhenMistDoesNotAnswer(t *testing.T) {
+// A Mist whose API is stuck can need the update, and it says nothing about the
+// login.
+func TestApplyMistContinuesWhenMistDoesNotAnswer(t *testing.T) {
 	timeout, poll := mistLoginCheckTimeout, mistAPIReadyPoll
 	mistLoginCheckTimeout, mistAPIReadyPoll = 30*time.Millisecond, 10*time.Millisecond
 	defer func() { mistLoginCheckTimeout, mistAPIReadyPoll = timeout, poll }()
@@ -122,11 +124,11 @@ func TestApplyMistStopsWhenMistDoesNotAnswer(t *testing.T) {
 	stopped := httptest.NewServer(http.NotFoundHandler())
 	stopped.Close()
 	result, downloads, signals := applyMistWithLogin(t, stopped.URL)
-	if result.Success || result.Detail == "" || strings.Contains(result.Detail, mist.ErrMistLogin.Error()) {
-		t.Errorf("result = %+v, want Mist's missing answer as the reason", result)
+	if downloads != 1 || !strings.Contains(result.Detail, "HTTP 418") {
+		t.Errorf("downloads = %d, result = %+v, want the download to start", downloads, result)
 	}
-	if downloads != 0 || signals != 0 {
-		t.Errorf("downloads = %d, signals and restarts = %d, want none", downloads, signals)
+	if signals != 0 {
+		t.Errorf("signals and restarts = %d, want none", signals)
 	}
 }
 

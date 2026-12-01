@@ -38,8 +38,8 @@ func TestUpdateResultNeverSaysThatAComponentDidNotStart(t *testing.T) {
 		t.Fatalf("sent %v, want one result for both components", sent)
 	}
 	components := sent[0].GetUpdateApplyResult().GetComponents()
-	if components[0].GetSuccess() || components[0].GetNotStarted() || !strings.Contains(components[0].GetDetail(), "login check failed") {
-		t.Errorf("Mist that does not answer: %v, want the failed login check", components[0])
+	if components[0].GetSuccess() || components[0].GetNotStarted() || !strings.Contains(components[0].GetDetail(), "download artifact") {
+		t.Errorf("Mist that does not answer: %v, want the failed download", components[0])
 	}
 	if components[1].GetSuccess() || components[1].GetNotStarted() {
 		t.Errorf("invalid update: %v, want a failure", components[1])

@@ -169,7 +169,8 @@ func TestVersionOnlyUpdateEndsOnlyBeforeItsChange(t *testing.T) {
 	}
 }
 
-// The end of the update also ends its login check.
+// An unanswered login check does not stop an update, but the end of the update
+// does.
 func TestMistUpdateThatEndedBeforeItsLoginCheckFails(t *testing.T) {
 	appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
 	ctx, cancel := context.WithCancel(t.Context())
