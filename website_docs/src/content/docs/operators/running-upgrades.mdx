@@ -418,7 +418,7 @@ change targets in another terminal.
    Stop unless it has the same targets, all of them are paused, and their channel, version and
    rollout plan are unchanged. `updated_at` changes for each target that you paused.
 
-4. Check each manifest cluster that has edges but no target:
+4. Check each manifest cluster without a target, including clusters without edges:
 
    ```bash
    frameworks cluster nodes list --cluster-id <cluster> --output json
@@ -454,7 +454,9 @@ instead of the version that runs, and it cannot find hosts outside the manifest.
 shows the running version of every replica. If you cannot confirm it, keep the targets paused.
 
 When `release apply` changes the release a cluster's edge release target points to, it saves the
-target paused. A cluster whose target already pointed to the release keeps its pause. A pause does
+target paused. It also creates missing targets paused for every manifest cluster, including those
+without edges. `releases target sync` uses the same rules. A cluster whose target already pointed
+to the release keeps its pause. A pause does
 not stop an update that was already sent, and
 [unfinished work can wait](/operators/cli-reference/#frameworks-cluster-releases-target-sync)
 until the target is unpaused. Use only `releases target pause` and `releases target unpause` to
@@ -728,6 +730,102 @@ Connections that are already open are not closed. After the upgrade:
 
 A build of Foghorn or Helmsman without this check removes its part of the protection, so do not
 return to one.
+
+### v0.3.17 rollout steps and limits
+
+Use the [edge-node procedure](#edge-nodes) above, with these additional rules. These are operator
+requirements, not a guarantee from the CLI that a rollout is safe.
+
+1. **Account for every cluster before changing anything.** Find and pause every existing release
+   target, then check every edge's update state, including customer, disabled, offline and Seattle
+   edges. Compare the CLI lists with your independently maintained inventory. The target list has
+   no total and omits clusters without targets; `admin clusters list` can omit clusters too. Node
+   lists omit the edges of inactive clusters, and clusters without targets have no read-only CLI
+   update-state check. If you cannot account for every cluster and edge, stop. A single unclear
+   edge can stop `release apply` after service upgrades but before any target moves. Do not treat
+   that refusal as an unchanged deployment.
+
+   A retired or evicted edge may be skipped only when Quartermaster reports exactly `retired` or
+   `evicted` and no Foghorn reports it. On v0.3.16, this does not prove that the edge cannot
+   reconnect. If all other checks are clear, an edge with no saved update row is acceptable.
+   An emergency `target pause` can still save after its warning and confirmation, but that is not
+   a clear check for a planned rollout. Pausing cannot cancel an update already sent. No inventory,
+   status, or waiting period proves that hidden work has ended.
+
+2. **Replace every Foghorn in every cell before any edge update.** Check the running version at
+   each replica's `/health`, and confirm that every old Foghorn has stopped and stays stopped,
+   including replicas outside the manifest. No CLI command lists every Foghorn's running version.
+   Helmsman now advertises control protocol 16; the compatible Foghorn must be live first. Keep
+   automatic rollback enabled. After any Foghorn failure, rollback or rerun, keep every target
+   paused until you have checked all running Foghorn versions again.
+
+3. **Update one edge at a time with an operator watching.** EU and US must never update together.
+   Before unpausing a cluster, confirm that it contains exactly one edge, review its rollout plan,
+   and confirm that no other cluster is unpaused, including clusters outside the manifest. Check
+   `error_abort` and `max_failed`: either can stop retries after a failed Helmsman-only start;
+   without a failure limit, that start can be sent again. Keep clusters with several edges paused
+   until their risks have been reviewed. The CLI's unpause confirmation can accept other unpaused
+   clusters; this rollout requires none. It does not enforce the one-edge rule or a safe rollout
+   plan. It never retries an unpause. After an unclear reply, read every target and check the
+   clusters again before another attempt. Pause the completed cluster and repeat the checks
+   before unpausing the next one. Nobody can stop for a check between an edge's Helmsman and
+   MistServer updates.
+
+4. **Keep the cluster unchanged during its edge update.** Do not enrol, move, restore, or change
+   the mode of any edge in it. Do not replace or restart Foghorn, rerun `release apply`, or run
+   `cluster provision` or `edge provision`. Never use `target set` for this rollout: it saves the
+   whole target without checking for concurrent changes and can publish before saving. These
+   restrictions are not enforced across operators, older CLIs, direct database changes, or
+   commands outside the conditional target path.
+
+5. **Stop after a failed or unfinished update.** Do not select a release with an older Helmsman.
+   Neither 15 nor 40 minutes proves that an update has ended. A failed status or matching
+   component versions does not prove that MistServer stopped changing. There is no supported
+   recovery after an unclear MistServer update, and selecting a new release is not a proven way
+   out. Keep the remaining targets paused and escalate.
+
+6. **Treat a staging re-tag as a separate edge-update case.** It keeps the version while changing
+   the files. Foghorn compares component versions, so a re-tag does not establish that the edge
+   received the new files. Test and document its own edge steps before using it. There is no
+   documented force-update procedure for this case.
+
+The all-cluster inventory, stopped-old-Foghorn check, version rechecks, EU/US exclusion, watched
+one-edge sequence, membership/mode restrictions, older-Helmsman restriction and re-tag testing
+are operator rules. Nothing enforces them end to end. Conditional saves and unpause checks cover
+only the targets they read, not hidden work or every way of changing a cluster.
+
+<Aside type="caution" title="CLI stream checks can miss running streams">
+  With the new MistServer, `frameworks edge diagnose` and the stream check in `frameworks edge
+  doctor` can report no active streams while streams are running. They request the stream list
+  without logging in and can mistake a login response for an empty list. Do not use that message to
+  decide whether an edge has streams or is safe to update.
+</Aside>
+
+### Suspended accounts and private pull sources
+
+Upgrade every Commodore replica before using tenant suspension; earlier replicas ignore it.
+Upgrade Foghorn in every cell and then Helmsman and MistServer before relying on session stops or
+the new private-source behavior. See [tenant suspension](/operators/trial-accounts/#suspend-a-tenant)
+for what existing media can continue to do.
+
+For each cluster intended to accept private pull sources, an operator must enable
+`allow_private_pull_sources: true` in its GitOps cluster declaration, or set
+`--allow-private-pull-sources=true` with `frameworks admin clusters update` for that cluster.
+Verify the saved owner, class and setting with `frameworks cluster diagnose ownership --output json`.
+Check that its cluster read is complete; it does not inspect saved source addresses. `release apply`
+reconciles the GitOps cluster declaration after Quartermaster is upgraded. For a later GitOps edit,
+preview `frameworks cluster control-plane plan --domain quartermaster`, then apply
+`frameworks cluster control-plane reconcile --domain quartermaster` while targets are paused and
+no edge update is running. This is control-plane desired state, not a reason to run `provision`
+during an edge update.
+
+The setting needs a cluster owner. Guests additionally need class `tenant_private` or
+`third_party_marketplace`; a platform-official or unclassified cluster permits only its owner.
+Private-address and listener sources must restrict their source location to consenting clusters.
+Keep the setting off elsewhere. After every Quartermaster replica is upgraded, replace unused
+older service/operator/provider-issued edge tokens for tenants that do not own their cluster;
+already enrolled edges keep their saved identities. See [private pull sources](/builders/pull-streams/)
+and [self-hosted edge rollout](/operators/selfhosted-edge-rollout/) before changing those settings.
 
 ## Rollback behavior
 
