@@ -27,8 +27,9 @@ var (
 
 func (s6Controller) SignalMistUSR1(ctx context.Context) error {
 	signaled, errs := signalMistControllerProcesses()
+	// With a failure for another process, it is unclear which of them reload.
 	if signaled {
-		return nil
+		return errors.Join(errs...)
 	}
 	if err := signalMistWith(ctx, []string{"pkill", "-USR1", "-o", "-x", "MistController"}); err != nil {
 		return errors.Join(append(errs, err)...)

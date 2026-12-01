@@ -4,6 +4,9 @@ package updater
 
 import "context"
 
+// mistReloadShowsProgram: see procctl_mist_reload_linux.go.
+var mistReloadShowsProgram = false
+
 // Linux production edges verify the controller's executable through /proc.
 // launchd has no equivalent stable, unprivileged process-executable interface;
 // its completion is covered by the existing fresh-heartbeat warmup probe.

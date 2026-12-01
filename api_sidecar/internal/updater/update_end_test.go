@@ -97,7 +97,8 @@ func TestUpdateEndsOnlyBeforeTheFirstChange(t *testing.T) {
 			return replaceMistPayloadInPlace(ctx, staged, filepath.Join(folder, "root"), func() error {
 				// The update has ended once its files are in place, also without the check.
 				_ = ctx.Err()
-				return signalMistReload(ctx)
+				unclear, err := signalMistReload(ctx)
+				return errors.Join(unclear, err)
 			})
 		}},
 	}

@@ -352,7 +352,7 @@ func TestCompleteMistReloadRestartsWhenReloadDoesNotServe(t *testing.T) {
 			}
 			defer func() { verifyMistReload = originalVerify }()
 
-			detail, err := completeMistReload(context.Background(), "/opt/frameworks/mistserver/bin/MistController")
+			detail, err := completeMistReload(context.Background(), "/opt/frameworks/mistserver/bin/MistController", nil)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
 			}

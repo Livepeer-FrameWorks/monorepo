@@ -42,7 +42,7 @@ func TestCompleteMistReloadDoesNotRestartMistWhenTheUpdateIsCancelled(t *testing
 		return verifyCtx.Err()
 	})
 
-	detail, err := completeMistReload(ctx, "/opt/frameworks/mistserver/bin/MistController")
+	detail, err := completeMistReload(ctx, "/opt/frameworks/mistserver/bin/MistController", nil)
 	if restarts != 0 {
 		t.Errorf("Mist was restarted %d time(s) because the update was cancelled; detail %q, err %v", restarts, detail, err)
 	}
@@ -64,7 +64,7 @@ func TestCompleteMistReloadRestartsWhenOnlyItsCheckTimesOut(t *testing.T) {
 		return nil
 	})
 
-	if _, err := completeMistReload(context.Background(), "/opt/frameworks/mistserver/bin/MistController"); err != nil {
+	if _, err := completeMistReload(context.Background(), "/opt/frameworks/mistserver/bin/MistController", nil); err != nil {
 		t.Fatalf("completeMistReload: %v", err)
 	}
 	if restarts != 1 {
@@ -87,7 +87,7 @@ func TestCompleteMistReloadFinishesARestartThatBegan(t *testing.T) {
 		return verifyCtx.Err()
 	})
 
-	detail, err := completeMistReload(ctx, "/opt/frameworks/mistserver/bin/MistController")
+	detail, err := completeMistReload(ctx, "/opt/frameworks/mistserver/bin/MistController", nil)
 	if controller.restarts != 1 || controller.restartErr != nil {
 		t.Errorf("restarts = %d with context error %v, want one that keeps going", controller.restarts, controller.restartErr)
 	}
@@ -126,7 +126,10 @@ func installMistTree(t *testing.T, ctx context.Context) (string, error) {
 		}
 	}
 	root := filepath.Join(parent, "root")
-	err := replaceMistPayloadInPlace(ctx, filepath.Join(parent, "staged"), root, func() error { return signalMistReload(ctx) })
+	err := replaceMistPayloadInPlace(ctx, filepath.Join(parent, "staged"), root, func() error {
+		_, err := signalMistReload(ctx)
+		return err
+	})
 	installed, readErr := os.ReadFile(filepath.Join(root, "bin", "MistController"))
 	if readErr != nil {
 		t.Fatal(readErr)
@@ -178,7 +181,7 @@ func TestCompleteMistReloadRecoversAfterTheUpdateEnded(t *testing.T) {
 		return verifyCtx.Err()
 	})
 
-	detail, err := completeMistReload(ctx, "/opt/frameworks/mistserver/bin/MistController")
+	detail, err := completeMistReload(ctx, "/opt/frameworks/mistserver/bin/MistController", nil)
 	if err != nil || detail == "" || calls != 2 || controller.restarts != 1 || controller.restartErr != nil {
 		t.Errorf("detail %q, err %v after %d checks and %d restarts (context error %v); want a recovered reload",
 			detail, err, calls, controller.restarts, controller.restartErr)

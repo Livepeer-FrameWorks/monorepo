@@ -383,16 +383,24 @@ func applyMistServer(ctx context.Context, artifact string, component *ipcpb.Desi
 	if err := writeMistManagedMetadata(replacement.src, component); err != nil {
 		return "", err
 	}
-	if err := replaceMistPayloadInPlace(ctx, replacement.src, replacement.dst, func() error {
-		return signalMistReload(ctx)
+	return installMistPayload(ctx, replacement.src, replacement.dst)
+}
+
+// installMistPayload replaces the installed files and makes MistServer run them.
+func installMistPayload(ctx context.Context, stagedRoot, root string) (string, error) {
+	var unclearSignal error
+	if err := replaceMistPayloadInPlace(ctx, stagedRoot, root, func() error {
+		var err error
+		unclearSignal, err = signalMistReload(ctx)
+		return err
 	}); err != nil {
 		return "", err
 	}
 	// Signal delivery is the commit point: once Mist begins its handoff, the
 	// new payload must remain available for delayed controller/listener execs,
-	// so a failed reload is recovered forward by a restart, never by rolling
-	// files back.
-	return completeMistReload(ctx, filepath.Join(root, "bin", "MistController"))
+	// so a failed reload is never recovered by rolling files back. The same
+	// holds for a signal that may have been delivered.
+	return completeMistReload(ctx, filepath.Join(root, "bin", "MistController"), unclearSignal)
 }
 
 // verifyMistReload is replaced in tests; production waits for the controller
@@ -419,16 +427,16 @@ var (
 
 // signalMistReload tells MistServer to reload. An error makes the caller put
 // the previous files back, which breaks a reload that has begun. So the end of
-// the update does not interrupt the signal, and it only fails when MistServer
-// cannot have received it. When that is unknown, completeMistReload finds out,
-// and restarts a MistServer that did not reload.
-func signalMistReload(ctx context.Context) error {
+// the update does not interrupt the signal, and err is only set when MistServer
+// cannot have received it. unclear is set when it may have.
+func signalMistReload(ctx context.Context) (unclear, err error) {
 	signalCtx, cancel := withOwnLimit(ctx, mistSignalTimeout)
 	defer cancel()
-	if err := currentServiceController().SignalMistUSR1(signalCtx); errors.Is(err, errMistNotSignaled) {
-		return err
+	signalErr := currentServiceController().SignalMistUSR1(signalCtx)
+	if errors.Is(signalErr, errMistNotSignaled) {
+		return nil, signalErr
 	}
-	return nil
+	return signalErr, nil
 }
 
 func checkMistReload(ctx context.Context, controllerPath string) error {
@@ -442,13 +450,24 @@ func checkMistReload(ctx context.Context, controllerPath string) error {
 // in the handoff keeps the node alive for Foghorn while every Mist API call
 // fails. The restart drops active sessions, so the returned detail says so.
 //
+// After an unclear signal, a failed check can mean that a reload has not
+// finished, or that a signal can still arrive. A restart would end sessions or
+// meet that reload, so MistServer is left alone. A check that cannot see which
+// program runs would also pass for the previous MistServer, so it is not used.
+//
 // The end of the update says nothing about the reload. It neither fails the
 // check, which would restart a MistServer that works, nor stops the recovery
 // of one that does not.
-func completeMistReload(ctx context.Context, controllerPath string) (string, error) {
+func completeMistReload(ctx context.Context, controllerPath string, unclearSignal error) (string, error) {
+	if unclearSignal != nil && !mistReloadShowsProgram {
+		return "", fmt.Errorf("MistServer keeps the new files and was not restarted: its reload signal may have been delivered, and this system cannot show whether it runs them: %w", unclearSignal)
+	}
 	reloadErr := checkMistReload(ctx, controllerPath)
 	if reloadErr == nil {
 		return "", nil
+	}
+	if unclearSignal != nil {
+		return "", fmt.Errorf("MistServer keeps the new files and was not restarted: its reload signal may have been delivered (%w), but its check failed: %w", unclearSignal, reloadErr)
 	}
 	restartCtx, cancel := withOwnLimit(ctx, mistRestartTimeout)
 	defer cancel()

@@ -19,6 +19,10 @@ var (
 	mistReloadControllerPIDs = func() ([]int, error) { return mistControllerParentPIDs("/proc") }
 )
 
+// mistReloadShowsProgram says whether waitMistControllerReload sees that the
+// controller runs the installed program. Tests replace it.
+var mistReloadShowsProgram = true
+
 func waitMistControllerReload(ctx context.Context, controllerPath string) error {
 	target, err := os.Stat(controllerPath)
 	if err != nil {
