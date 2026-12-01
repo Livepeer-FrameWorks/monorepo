@@ -239,6 +239,10 @@ keeps trust boundaries intact (no key on edges, no cross-cluster key
 distribution; a grant's access ends when its short TTL expires, with no explicit revoke) while letting
 hot-but-unsynced artifacts serve viewers immediately across the federation.
 
+The origin's answer also names the cluster its node is registered in. The
+requesting Foghorn uses it to decide which addresses its edge may use. See
+[Addresses between media nodes](#addresses-between-media-nodes).
+
 **Recursion invariant**: the peer-relay fallback only ever points at a
 _local_ origin node. A cluster never returns another peer's relay URL, so
 resolution cannot chain through clusters that point back at each other.
@@ -408,6 +412,58 @@ also **excludes remote-owned rows** from its bytes+rows sweep: their bytes can't
 be freed, so reaping them would fail forever and a page of them would starve
 reapable local rows. They are retained (never lost) until cross-cluster deletion
 is enabled.
+
+#### Addresses between media nodes
+
+A media node may use a private address of another node only when both nodes'
+clusters have the same owner, or both are platform clusters. With different or
+unknown owners, only public addresses are allowed. `pkg/noderelay` holds this
+rule, and `control/relay_addresses.go` applies it:
+
+- The receiving Foghorn decides for each use. Cluster owners come from the
+  tenant's signed `TenantClusterGrant`s, the destination's cluster from its
+  registration, and platform clusters from a list that is at most 15 minutes old.
+  A source's cell can only name a cluster that its own signed grant gives it.
+  What the source's side reports can never allow a private address. Missing,
+  hard-expired or conflicting facts allow none. Foghorn makes no control-plane
+  request for this. Update checks, below, are the exception.
+- A decision that allows private addresses lasts at most 5 minutes, and ends
+  sooner when a fact behind it expires.
+- **DTSC** (`STREAM_SOURCE`, `/source`, `dvr+`, recording starts): for public
+  addresses only, the reply has one checked IP literal, because MistServer would
+  look a name up again. Saved pulls and placement keep the original URL. Bare
+  stream names and recording sources get a literal for the same owner too,
+  unless Foghorn cannot resolve the name. A kept name is not checked again by
+  Foghorn when MistServer connects.
+- **HTTP** (artifact peers and clip sources): Helmsman checks each address when
+  it connects, uses no proxy, and follows no redirects. A read from an artifact
+  peer that gets no data for 2.5 seconds is given up. Only the stage timeout of
+  its job, which is 2 to 15 minutes, ends a clip download, because MistServer can
+  wait for more media. Foghorn sends `peer_relay_private_allowed` or the job
+  parameter `source_private_allowed`. Without it, only public addresses are
+  allowed. Clip jobs get a new decision at each dispatch.
+- A Helmsman with a control protocol below 16 cannot check these addresses. For
+  an HTTP fetch that only allows public addresses, Foghorn sends it no peer, and
+  gives the clip job to another node or makes it wait. Same-owner fetches still
+  work.
+- **Recordings**: when MistServer needs a recording's source, Helmsman asks
+  Foghorn (`DVRSourceRequest`). Foghorn only gives a source to the node that
+  writes the recording. Helmsman keeps an answer with a private address in
+  memory until it expires, and a refusal ends it at once. When Foghorn cannot
+  read the recording or the signed authority in time, it does not answer, and
+  the last answer counts until it expires. Recording starts and handoffs then
+  send nothing, and recovery tries again. Without a valid answer, Helmsman
+  allows public addresses only. A same-owner recording that needs a private
+  address therefore cannot restart its input when Foghorn cannot decide and
+  Helmsman has no valid answer.
+- **Update checks**: Foghorn connects to the edge's base URL and compares its own
+  cluster with the edge's. For clusters that are not on the platform list, it
+  asks Quartermaster. Redirects fail the check. An edge with another owner that
+  only has a private address cannot pass it.
+
+Decisions apply to new connections and do not close running ones. They cannot
+show who uses a public IP address. Tenants' own pull sources have a separate
+rule, see [pull-streams.md](pull-streams.md).
 
 #### Rolling DVR (dvr+) cross-cluster arrange
 

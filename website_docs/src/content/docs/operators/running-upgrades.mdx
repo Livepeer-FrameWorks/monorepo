@@ -698,6 +698,37 @@ repairing the catalog until a timestamp-aware Commodore confirms the current rev
 rollout. Publish SDK 0.6 only after a v0.3.16 server is available; it uses ingest session IDs,
 saved-media connections, chapter pages, and durable disconnect operations.
 
+## v0.3.17 addresses between media nodes
+
+From the first v0.3.17 build with this check, media nodes may use each other's private addresses
+only when their clusters have the same owner, or when both are platform clusters. Other nodes
+connect through public addresses. There is nothing to configure. Tenants' own private pull sources
+have a separate rule and are not affected.
+
+Update Foghorn in every cell before you update Helmsman on the edges. During the upgrade:
+
+- A Foghorn that is not updated still returns live sources without this check.
+- An edge whose Helmsman is not updated gets no clip source or saved-media peer that needs the check.
+  Clips wait for an updated node. Saved media that is not in storage yet can be unavailable on that
+  edge. Transfers between nodes with the same owner continue. A recording that an older Helmsman
+  already has keeps its saved source, so update the edges promptly.
+- An updated Helmsman on a Foghorn that is not updated uses only public addresses for clips, saved
+  media and recording sources, also between nodes with the same owner. These transfers can fail when
+  the nodes only have private addresses. Each recording source lookup also waits up to 2 seconds.
+- Between an updated cell and one that is not, saved media and recordings can be limited to public
+  addresses, also with the same owner.
+
+Connections that are already open are not closed. After the upgrade:
+
+- An edge that has another owner than your Foghorn's cluster and only has a private address cannot
+  pass the check at the end of an update. Give it a public address before you update it. Redirects
+  from the edge's base URL fail this check too.
+- A recording between same-owner nodes that needs a private address cannot restart its input while
+  Foghorn is unavailable, unless Helmsman still has a valid answer.
+
+A build of Foghorn or Helmsman without this check removes its part of the protection, so do not
+return to one.
+
 ## Rollback behavior
 
 When a service fails its readiness check after an upgrade, `cluster upgrade` and `release apply`
