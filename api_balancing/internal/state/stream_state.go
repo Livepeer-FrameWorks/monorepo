@@ -2361,7 +2361,7 @@ func (sm *StreamStateManager) GetClusterSnapshot() (streams []*StreamState, node
 // SetNodeConnectionInfo updates connection-related information for a node.
 // It primarily focuses on setting the binary host IP for same-host avoidance in the balancer.
 // Node tags are updated only if explicitly provided, allowing for flexible tag management.
-func (sm *StreamStateManager) SetNodeConnectionInfo(ctx context.Context, nodeID string, host string, tenantID string, clusterID string, tags []string) {
+func (sm *StreamStateManager) SetNodeConnectionInfo(_ context.Context, nodeID string, host string, tenantID string, clusterID string, tags []string) {
 	sm.mu.Lock()
 
 	n := sm.nodes[nodeID]
@@ -2384,7 +2384,7 @@ func (sm *StreamStateManager) SetNodeConnectionInfo(ctx context.Context, nodeID 
 
 	// Compute binary IP for fast comparison in load balancing decisions.
 	if host != "" {
-		n.BinHost = hostToBinary(ctx, host)
+		n.BinHost = hostToBinary(host)
 	}
 
 	n.LastUpdate = time.Now() // Update timestamp since node info changed.
@@ -3516,44 +3516,13 @@ func (sm *StreamStateManager) getBalancerSnapshotInternal(includeStale, includeU
 	}
 }
 
-// hostToBinary converts a hostname/IP to binary format for fast comparison
-func hostToBinary(ctx context.Context, host string) [16]byte {
+// hostToBinary converts an IP address to binary format for fast comparison. Any
+// other host gives zeros. It never looks up a name: a node can choose its own
+// host, and callers hold the state lock.
+func hostToBinary(host string) [16]byte {
 	var binHost [16]byte
-
-	// Try to parse as IP first
-	ip := net.ParseIP(host)
-	if ip != nil {
-		// Convert to 16-byte representation (IPv6 format)
-		if ipv4 := ip.To4(); ipv4 != nil {
-			// IPv4: store in last 4 bytes with IPv4-mapped prefix
-			copy(binHost[10:12], []byte{0xff, 0xff})
-			copy(binHost[12:16], ipv4)
-		} else if ipv6 := ip.To16(); ipv6 != nil {
-			// IPv6: use full 16 bytes
-			copy(binHost[:], ipv6)
-		}
-		return binHost
-	}
-
-	// If not an IP, resolve hostname to IP
-	resolver := &net.Resolver{}
-	addrs, err := resolver.LookupHost(ctx, host)
-	if err != nil || len(addrs) == 0 {
-		// Return zero array if can't resolve
-		return binHost
-	}
-
-	// Use first resolved address
-	ip = net.ParseIP(addrs[0])
-	if ip != nil {
-		if ipv4 := ip.To4(); ipv4 != nil {
-			copy(binHost[10:12], []byte{0xff, 0xff})
-			copy(binHost[12:16], ipv4)
-		} else if ipv6 := ip.To16(); ipv6 != nil {
-			copy(binHost[:], ipv6)
-		}
-	}
-
+	// To16 writes an IPv4 address as an IPv4-mapped IPv6 address.
+	copy(binHost[:], net.ParseIP(host).To16())
 	return binHost
 }
 
