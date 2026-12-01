@@ -1,10 +1,13 @@
 package control
 
 import (
+	"errors"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+
+	"google.golang.org/protobuf/proto"
 )
 
 var (
@@ -12,6 +15,13 @@ var (
 	// restartResultRetry is how often a result that is only in memory is sent
 	// again while a restart waits for it.
 	restartResultRetry = 10 * time.Second
+	// restartResultLimit is how long a restart waits for such a result. After
+	// it, the result is stored if that works within restartStoreLimit, and
+	// Helmsman restarts either way: the new program may hold a needed fix.
+	restartResultLimit = 10 * time.Minute
+	restartStoreLimit  = 10 * time.Second
+	// storeResultForRestart is replaced in tests.
+	storeResultForRestart = enqueueDurableOutbox
 	// resultsBeforeRestart are the update results that a restart waits for.
 	// outboxMu guards it.
 	resultsBeforeRestart = map[*ipcpb.ControlMessage]logging.Logger{}
@@ -20,8 +30,8 @@ var (
 // deliverDesiredStateResult sends the result of an update, and restarts
 // Helmsman after it if the update replaced its program. A restart would lose a
 // result that is only in memory, so then it waits until the result has been
-// sent or has been pushed out of memory. Without the restart the new program
-// would never run.
+// sent or has been pushed out of memory, up to restartResultLimit. Without the
+// restart the new program would never run.
 func deliverDesiredStateResult(msg *ipcpb.ControlMessage, restart bool, logger logging.Logger, send func(*ipcpb.ControlMessage) error) {
 	if restart {
 		// Before the result can get into memory, from where any reconnect sends it.
@@ -40,6 +50,8 @@ func deliverDesiredStateResult(msg *ipcpb.ControlMessage, restart bool, logger l
 		logger.WithField("request_id", msg.GetRequestId()).
 			Error("Helmsman update is installed but not running: the restart waits for its result, which could not be stored and is only in memory")
 	}
+	// On its own timer, because sending and storing can both block.
+	time.AfterFunc(restartResultLimit, func() { restartWithoutDelivery(msg, logger) })
 	// A reconnect sends the result. A connection that stays up does not.
 	go func(retry time.Duration) {
 		for restartWaitsFor(msg) {
@@ -47,6 +59,33 @@ func deliverDesiredStateResult(msg *ipcpb.ControlMessage, restart bool, logger l
 			drainOutbox(getConnection())
 		}
 	}(restartResultRetry)
+}
+
+// restartWithoutDelivery ends the wait for a result that was not delivered in
+// time. It tries to store the result once: each try that fails late can leave a
+// copy behind. Foghorn may get the result twice if it is also being sent.
+func restartWithoutDelivery(msg *ipcpb.ControlMessage, logger logging.Logger) {
+	if !restartWaitsFor(msg) {
+		return
+	}
+	stored := make(chan error, 1)
+	go func(store func(*ipcpb.ControlMessage) error) {
+		stored <- store(proto.CloneOf(msg))
+	}(storeResultForRestart)
+	err := errors.New("storing it took too long")
+	select {
+	case err = <-stored:
+	case <-time.After(restartStoreLimit):
+	}
+	if logger != nil && restartWaitsFor(msg) {
+		entry := logger.WithField("request_id", msg.GetRequestId())
+		if err != nil {
+			entry.WithError(err).Error("Restarting Helmsman without its update result, which was neither delivered nor stored in time")
+		} else {
+			entry.Warn("Restarting Helmsman before its update result is delivered; the result is stored and is sent after the restart")
+		}
+	}
+	restartAfterResult(msg)
 }
 
 func restartWaitsFor(msg *ipcpb.ControlMessage) bool {
