@@ -38,6 +38,9 @@ func deliverDesiredStateResult(msg *ipcpb.ControlMessage, restart bool, logger l
 		outboxMu.Lock()
 		resultsBeforeRestart[msg] = logger
 		outboxMu.Unlock()
+		// On its own timer, from before the first attempt, because sending and
+		// storing can both block.
+		time.AfterFunc(restartResultLimit, func() { restartWithoutDelivery(msg, logger) })
 	}
 	if sendDesiredStateResult(msg, restart, logger, send) {
 		restartAfterResult(msg)
@@ -50,8 +53,6 @@ func deliverDesiredStateResult(msg *ipcpb.ControlMessage, restart bool, logger l
 		logger.WithField("request_id", msg.GetRequestId()).
 			Error("Helmsman update is installed but not running: the restart waits for its result, which could not be stored and is only in memory")
 	}
-	// On its own timer, because sending and storing can both block.
-	time.AfterFunc(restartResultLimit, func() { restartWithoutDelivery(msg, logger) })
 	// A reconnect sends the result. A connection that stays up does not.
 	go func(retry time.Duration) {
 		for restartWaitsFor(msg) {

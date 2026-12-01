@@ -84,6 +84,25 @@ func TestSelfRestartDoesNotWaitForeverForItsResult(t *testing.T) {
 		settled(t, restarts)
 	})
 
+	t.Run("the first attempt never returns", func(t *testing.T) {
+		restarts := withoutDurableOutbox(t, time.Hour)
+		setRestartLimits(t, 300*time.Millisecond, time.Second)
+		release := make(chan struct{})
+		returned := make(chan struct{})
+		go func() {
+			defer close(returned)
+			deliverDesiredStateResult(selfUpdateResult(), true, logging.NewLogger(), func(*ipcpb.ControlMessage) error {
+				<-release
+				return nil
+			})
+		}()
+		t.Cleanup(func() {
+			close(release)
+			<-returned
+		})
+		settled(t, restarts)
+	})
+
 	t.Run("sent just before the limit", func(t *testing.T) {
 		restarts := withoutDurableOutbox(t, time.Hour)
 		setRestartLimits(t, 500*time.Millisecond, time.Second)
