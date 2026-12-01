@@ -1181,14 +1181,17 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 		}
 		result.Components = append(result.Components, applyResult)
 	}
-	if logger != nil {
-		logger.WithFields(logging.Fields{
-			"node_id":        result.GetNodeId(),
-			"target_release": result.GetTargetRelease(),
-			"components":     len(result.GetComponents()),
-		}).Info("Processed desired state update")
+	fields := logging.Fields{
+		"node_id":        result.GetNodeId(),
+		"target_release": result.GetTargetRelease(),
+		"components":     len(result.GetComponents()),
 	}
 	updateAttempts.finish(requestID, attempt, proto.CloneOf(result))
+	// Blocked log output must not hold up the result or a restart that waits
+	// for it, nor the next update.
+	logWithoutWaiting(logger, func() {
+		logger.WithFields(fields).Info("Processed desired state update")
+	})
 	deliverDesiredStateResult(updateResultMessage(requestID, result), restartSelf, logger, send)
 }
 
