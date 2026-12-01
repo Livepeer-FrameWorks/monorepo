@@ -15,6 +15,7 @@ import (
 
 // Foghorn only sends an update again when the result says that it did not start.
 func TestUpdateResultSaysWhenAComponentDidNotStart(t *testing.T) {
+	resetUpdateAttempts(t)
 	stopped := httptest.NewServer(http.NotFoundHandler())
 	stopped.Close()
 	appconfigtest.Setenv(t, "MISTSERVER_URL", stopped.URL)

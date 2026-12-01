@@ -552,14 +552,17 @@ var (
 )
 
 const (
-	blockingTriggerTimeout            = mist.PublisherResponseTimeout
-	lifecycleReconciliationTimeout    = 30 * time.Second
-	mistTriggerTransportSendTimeout   = 5 * time.Second
-	desiredStateComponentApplyTimeout = 30 * time.Minute
-	maxBlockingAttempts               = 3
-	reconnectJitterPct                = 25
-	durableOutboxQuarantineRetention  = 30 * 24 * time.Hour
-	durableOutboxReadFailureLimit     = 3
+	blockingTriggerTimeout          = mist.PublisherResponseTimeout
+	lifecycleReconciliationTimeout  = 30 * time.Second
+	mistTriggerTransportSendTimeout = 5 * time.Second
+	// desiredStateUpdateTimeout covers a whole update until it signals Mist,
+	// with its wait for another one. What follows the signal has its own limits
+	// in the updater. Foghorn waits for the result longer than both together.
+	desiredStateUpdateTimeout        = 30 * time.Minute
+	maxBlockingAttempts              = 3
+	reconnectJitterPct               = 25
+	durableOutboxQuarantineRetention = 30 * 24 * time.Hour
+	durableOutboxReadFailureLimit    = 3
 )
 
 func blockingTimeoutForTrigger(triggerType string) time.Duration {
@@ -1091,13 +1094,52 @@ func handleMistTriggerResponse(response *ipcpb.MistTriggerResponse) {
 	offerResponse(pending.responseCh, response)
 }
 
+// desiredStateUpdateSlot is held by the update that runs. Updates outlive the
+// connection that delivered them, so the next connection can deliver another
+// one meanwhile.
+var desiredStateUpdateSlot = make(chan struct{}, 1)
+
+// acquireDesiredStateUpdateSlot waits until no other update runs. It takes a
+// free slot also when ctx has ended.
+func acquireDesiredStateUpdateSlot(ctx context.Context) error {
+	select {
+	case desiredStateUpdateSlot <- struct{}{}:
+		return nil
+	default:
+	}
+	select {
+	case desiredStateUpdateSlot <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// handleDesiredStateUpdate applies an update and delivers its result. ctx must
+// not end with the control connection: the update goes on without it, and the
+// result is sent on a later one.
+//
+// requestID names Foghorn's attempt. An attempt that arrives again is not run
+// again: its result is. Updates without an id are separate attempts.
 func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, requestID string, update *ipcpb.DesiredStateUpdate, send func(*ipcpb.ControlMessage) error) {
 	if update == nil {
 		return
 	}
+	attempt, first := updateAttempts.begin(requestID)
+	if !first {
+		<-attempt.done
+		deliverDesiredStateResult(updateResultMessage(requestID, proto.CloneOf(attempt.result)), false, logger, send)
+		return
+	}
+	ctx, cancelUpdate := context.WithTimeout(ctx, desiredStateUpdateTimeout)
+	defer cancelUpdate()
 	result := &ipcpb.UpdateApplyResult{
 		NodeId:        update.GetNodeId(),
 		TargetRelease: update.GetTargetRelease(),
+	}
+	waitErr := acquireDesiredStateUpdateSlot(ctx)
+	if waitErr == nil {
+		defer func() { <-desiredStateUpdateSlot }()
 	}
 	restartSelf := false
 	for _, component := range update.GetComponents() {
@@ -1107,6 +1149,12 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 		applyResult := &ipcpb.ComponentApplyResult{
 			Component: component.GetComponent(),
 			Version:   component.GetVersion(),
+		}
+		if waitErr != nil {
+			applyResult.Detail = fmt.Sprintf("not started, another update was still running: %v", waitErr)
+			applyResult.NotStarted = true
+			result.Components = append(result.Components, applyResult)
+			continue
 		}
 		if component.GetDrainRequired() {
 			switch {
@@ -1124,9 +1172,7 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 				continue
 			}
 		}
-		applyCtx, cancel := context.WithTimeout(ctx, desiredStateComponentApplyTimeout)
-		outcome := updater.Apply(applyCtx, component)
-		cancel()
+		outcome := updater.Apply(ctx, component)
 		applyResult.Success = outcome.Success
 		applyResult.Detail = outcome.Detail
 		applyResult.NotStarted = outcome.NotStarted
@@ -1142,12 +1188,16 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 			"components":     len(result.GetComponents()),
 		}).Info("Processed desired state update")
 	}
-	msg := &ipcpb.ControlMessage{
+	updateAttempts.finish(requestID, attempt, proto.CloneOf(result))
+	deliverDesiredStateResult(updateResultMessage(requestID, result), restartSelf, logger, send)
+}
+
+func updateResultMessage(requestID string, result *ipcpb.UpdateApplyResult) *ipcpb.ControlMessage {
+	return &ipcpb.ControlMessage{
 		RequestId: requestID,
 		SentAt:    timestamppb.Now(),
 		Payload:   &ipcpb.ControlMessage_UpdateApplyResult{UpdateApplyResult: result},
 	}
-	deliverDesiredStateResult(msg, restartSelf, logger, send)
 }
 
 func sendDesiredStateResult(msg *ipcpb.ControlMessage, restartSelf bool, logger logging.Logger, send func(*ipcpb.ControlMessage) error) bool {
@@ -2288,7 +2338,7 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 			case *ipcpb.ControlMessage_BalancerCapabilityUpdate:
 				sidecarcfg.ApplyBalancerCapability(x.BalancerCapabilityUpdate)
 			case *ipcpb.ControlMessage_DesiredStateUpdate:
-				go handleDesiredStateUpdate(stream.Context(), logger, msg.GetRequestId(), x.DesiredStateUpdate, sendControlMessage)
+				go handleDesiredStateUpdate(context.WithoutCancel(stream.Context()), logger, msg.GetRequestId(), x.DesiredStateUpdate, sendControlMessage)
 			case *ipcpb.ControlMessage_FreezePermissionResponse:
 				// Handle freeze permission response from Foghorn
 				go handleFreezePermissionResponse(x.FreezePermissionResponse)

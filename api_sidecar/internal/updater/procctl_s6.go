@@ -30,15 +30,10 @@ func (s6Controller) SignalMistUSR1(ctx context.Context) error {
 	if signaled {
 		return nil
 	}
-	if err := runCommand(ctx, "pkill", "-USR1", "-o", "-x", "MistController"); err == nil {
-		return nil
-	} else {
-		errs = append(errs, err)
+	if err := signalMistWith(ctx, []string{"pkill", "-USR1", "-o", "-x", "MistController"}); err != nil {
+		return errors.Join(append(errs, err)...)
 	}
-	if len(errs) == 0 {
-		return fmt.Errorf("no MistController process found")
-	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // RestartMist stops the MistController processes; s6-supervise starts a new one.

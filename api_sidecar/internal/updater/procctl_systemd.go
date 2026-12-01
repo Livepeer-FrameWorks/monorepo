@@ -3,21 +3,53 @@ package updater
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
 )
+
+// mistMainProcessTimeout leaves time for the other ways to signal MistServer.
+const mistMainProcessTimeout = 5 * time.Second
+
+// mainProcessProcRoot is replaced in tests.
+var mainProcessProcRoot = "/proc"
 
 type systemdController struct{}
 
 func (systemdController) SignalMistUSR1(ctx context.Context) error {
 	command, args := linuxMistControllerSignalCommand()
-	errService := runCommand(ctx, command, args...)
-	if errService == nil {
+	errMain := signalMistMainProcess(ctx)
+	if errMain == nil {
 		return nil
 	}
-	errProc := runCommand(ctx, "pkill", "-USR1", "-o", "-x", "MistController")
-	if errProc == nil {
-		return nil
+	// pkill says whether it signaled a process. systemctl does not, so it is last.
+	err := signalMistWith(ctx, []string{"pkill", "-USR1", "-o", "-x", "MistController"},
+		append([]string{command}, args...))
+	if err != nil {
+		return errors.Join(errMain, err)
 	}
-	return errors.Join(errService, errProc)
+	return nil
+}
+
+// signalMistMainProcess signals the unit's main process directly. Helmsman
+// usually has no rights over the unit, but any user may read its main process,
+// and it runs as Mist's user. An error means that nothing was signaled.
+func signalMistMainProcess(ctx context.Context) error {
+	showCtx, cancel := context.WithTimeout(ctx, mistMainProcessTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(showCtx, "systemctl", "show", "-p", "MainPID", "--value", "frameworks-mistserver")
+	cmd.WaitDelay = commandWaitDelay
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("read the main process of frameworks-mistserver: %w", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 1 {
+		return fmt.Errorf("frameworks-mistserver has no main process: %q", strings.TrimSpace(string(out)))
+	}
+	return signalMistProcess(pid)
 }
 
 func linuxMistControllerSignalCommand() (string, []string) {

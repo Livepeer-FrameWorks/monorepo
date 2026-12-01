@@ -125,6 +125,9 @@ func restartMistControllerProcesses(ctx context.Context) error {
 }
 
 func stopMistControllers(ctx context.Context, parents []int, allControllers func() ([]int, error)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var signalErrs []error
 	for _, pid := range parents {
 		if err := unix.Kill(pid, unix.SIGTERM); err != nil && !errors.Is(err, unix.ESRCH) {

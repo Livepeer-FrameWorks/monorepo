@@ -91,6 +91,10 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 
 	componentInstallMu.Lock()
 	defer componentInstallMu.Unlock()
+	// The update may have ended while it waited for another install.
+	if ended := ctx.Err(); ended != nil {
+		return Result{Detail: fmt.Sprintf("%s not installed, its update ended first: %v", name, ended), NotStarted: true}
+	}
 	// A Helmsman update may have been installed since the check above.
 	if name == "mist" && helmsmanRestartPending() {
 		return mistWaitsForHelmsman
@@ -354,7 +358,7 @@ func applyMistServer(ctx context.Context, artifact string, component *ipcpb.Desi
 		return "", err
 	}
 	if err := replaceMistPayloadInPlace(replacement.src, replacement.dst, func() error {
-		return currentServiceController().SignalMistUSR1(ctx)
+		return signalMistReload(ctx)
 	}); err != nil {
 		return "", err
 	}
@@ -374,19 +378,65 @@ var verifyMistReload = func(ctx context.Context, controllerPath string) error {
 	return waitMistAPIReady(ctx)
 }
 
+// The steps from the reload signal on do not depend on the update that started
+// them, so each has its own limit. Together they bound how long an update can
+// run past its own deadline.
+var (
+	mistSignalTimeout = 30 * time.Second
+	// Covers mistReloadTimeout, then mistAPIReadyTimeout and its last attempt.
+	mistReloadCheckTimeout = 160 * time.Second
+	// Covers the supervisor commands and the stop grace periods.
+	mistRestartTimeout = 75 * time.Second
+)
+
+// afterMistSignal returns a context for one step from the reload signal on. It
+// keeps the values of the update's context, but not its end.
+func afterMistSignal(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), limit)
+}
+
+// signalMistReload tells MistServer to reload, unless the update has ended. An
+// error makes the caller put the previous files back, which breaks a reload
+// that has begun. So the end of the update does not interrupt the signal, and
+// it only fails when MistServer cannot have received it. When that is unknown,
+// completeMistReload finds out, and restarts a MistServer that did not reload.
+func signalMistReload(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("MistServer not reloaded, its update ended first: %w", err)
+	}
+	signalCtx, cancel := afterMistSignal(ctx, mistSignalTimeout)
+	defer cancel()
+	if err := currentServiceController().SignalMistUSR1(signalCtx); errors.Is(err, errMistNotSignaled) {
+		return err
+	}
+	return nil
+}
+
+func checkMistReload(ctx context.Context, controllerPath string) error {
+	checkCtx, cancel := afterMistSignal(ctx, mistReloadCheckTimeout)
+	defer cancel()
+	return verifyMistReload(checkCtx, controllerPath)
+}
+
 // completeMistReload restarts MistServer when the rolling reload did not
 // produce a controller that serves its API. Without this a controller wedged
 // in the handoff keeps the node alive for Foghorn while every Mist API call
 // fails. The restart drops active sessions, so the returned detail says so.
+//
+// The end of the update says nothing about the reload. It neither fails the
+// check, which would restart a MistServer that works, nor stops the recovery
+// of one that does not.
 func completeMistReload(ctx context.Context, controllerPath string) (string, error) {
-	reloadErr := verifyMistReload(ctx, controllerPath)
+	reloadErr := checkMistReload(ctx, controllerPath)
 	if reloadErr == nil {
 		return "", nil
 	}
-	if err := currentServiceController().RestartMist(ctx); err != nil {
+	restartCtx, cancel := afterMistSignal(ctx, mistRestartTimeout)
+	defer cancel()
+	if err := currentServiceController().RestartMist(restartCtx); err != nil {
 		return "", fmt.Errorf("MistServer rolling reload failed (%w) and restart failed: %w", reloadErr, err)
 	}
-	if err := verifyMistReload(ctx, controllerPath); err != nil {
+	if err := checkMistReload(ctx, controllerPath); err != nil {
 		return "", fmt.Errorf("MistServer rolling reload failed (%w) and it is still unavailable after a restart: %w", reloadErr, err)
 	}
 	return fmt.Sprintf("artifact installed; MistServer restarted because the rolling reload failed: %v", reloadErr), nil

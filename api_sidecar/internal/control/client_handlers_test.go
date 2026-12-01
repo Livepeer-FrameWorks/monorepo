@@ -19,6 +19,7 @@ import (
 )
 
 func TestHandleDesiredStateUpdatePersistsResultOnSendFailure(t *testing.T) {
+	resetUpdateAttempts(t)
 	outboxDir := t.TempDir()
 	appconfigtest.Setenv(t, "FRAMEWORKS_CONTROL_OUTBOX_DIR", outboxDir)
 	outboxMu.Lock()
@@ -47,6 +48,7 @@ func TestHandleDesiredStateUpdatePersistsResultOnSendFailure(t *testing.T) {
 }
 
 func TestHandleDesiredStateUpdateRejectsDrainRequiredWithoutCordonToken(t *testing.T) {
+	resetUpdateAttempts(t)
 	var sent []*ipcpb.ControlMessage
 	handleDesiredStateUpdate(context.Background(), logging.NewLogger(), "req-update-1", &ipcpb.DesiredStateUpdate{
 		NodeId:        "node-1",
@@ -84,6 +86,7 @@ func TestHandleDesiredStateUpdateRejectsDrainRequiredWithoutCordonToken(t *testi
 }
 
 func TestHandleDesiredStateUpdateRejectsDrainRequiredExpiredCordonToken(t *testing.T) {
+	resetUpdateAttempts(t)
 	var sent []*ipcpb.ControlMessage
 	handleDesiredStateUpdate(context.Background(), logging.NewLogger(), "req-update-1", &ipcpb.DesiredStateUpdate{
 		NodeId:               "node-1",
