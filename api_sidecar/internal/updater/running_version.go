@@ -36,8 +36,7 @@ func keepRunningHelmsmanVersion() {
 // Helmsman update does not run yet. The next Helmsman runs beside the new Mist,
 // and this process cannot tell whether that one can log in to it.
 var mistWaitsForHelmsman = Result{
-	Detail:     "MistServer not updated: an installed Helmsman update first needs its restart",
-	NotStarted: true,
+	Detail: "MistServer not updated: an installed Helmsman update first needs its restart",
 }
 
 func helmsmanRestartPending() bool { return replacedHelmsmanVersion.Load() != nil }

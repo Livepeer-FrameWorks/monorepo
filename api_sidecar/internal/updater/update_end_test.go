@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"frameworks/api_sidecar/internal/appconfig/appconfigtest"
@@ -158,8 +159,8 @@ func TestVersionOnlyUpdateEndsOnlyBeforeItsChange(t *testing.T) {
 				t.Skip("machine has production component-version dirs; refusing to write there")
 			}
 			result := Apply(updateThatEnds(t, afterCheck), &ipcpb.DesiredComponent{Component: "config_schema", Version: "v9"})
-			if result.Success != afterCheck || result.NotStarted {
-				t.Errorf("result %+v, want success %t and never not started", result, afterCheck)
+			if result.Success != afterCheck {
+				t.Errorf("result %+v, want success %t", result, afterCheck)
 			}
 			if recorded := len(ReadComponentVersions()) != 0; recorded != afterCheck {
 				t.Errorf("version recorded: %t, want %t", recorded, afterCheck)
@@ -168,8 +169,7 @@ func TestVersionOnlyUpdateEndsOnlyBeforeItsChange(t *testing.T) {
 	}
 }
 
-// Mist is not asked for its login for an update that has ended, and the result
-// is a failure.
+// The end of the update also ends its login check.
 func TestMistUpdateThatEndedBeforeItsLoginCheckFails(t *testing.T) {
 	appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -177,7 +177,7 @@ func TestMistUpdateThatEndedBeforeItsLoginCheckFails(t *testing.T) {
 	result := Apply(ctx, &ipcpb.DesiredComponent{
 		Component: "mist", Version: "v1", ArtifactUrl: "http://127.0.0.1:1/mist", Checksum: "sha256:00",
 	})
-	if result.Success || result.NotStarted || result.Detail == "" {
+	if result.Success || !strings.Contains(result.Detail, context.Canceled.Error()) {
 		t.Errorf("result %+v, want a failure with its reason", result)
 	}
 }

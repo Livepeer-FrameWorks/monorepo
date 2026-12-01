@@ -1147,7 +1147,6 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 		cancel()
 		applyResult.Success = outcome.Success
 		applyResult.Detail = outcome.Detail
-		applyResult.NotStarted = outcome.NotStarted
 		if outcome.RestartSelf {
 			restartSelf = true
 		}

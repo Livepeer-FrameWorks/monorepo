@@ -81,7 +81,7 @@ func TestApplyMistStopsWhenMistRefusesTheLogin(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mistURL, requests := serveLoginMist(t, "another-password", trustLocal)
 			result, downloads, signals := applyMistWithLogin(t, mistURL)
-			if result.Success || result.NotStarted || !strings.Contains(result.Detail, mist.ErrMistLogin.Error()) {
+			if result.Success || !strings.Contains(result.Detail, mist.ErrMistLogin.Error()) {
 				t.Errorf("result = %+v, want a failure with the refused login as the reason", result)
 			}
 			for _, private := range []string{"helmsman-password", loginTestChallenge, mist.ControllerPasswordHash("helmsman-password", loginTestChallenge)} {
@@ -125,9 +125,6 @@ func TestApplyMistStopsWhenMistDoesNotAnswer(t *testing.T) {
 	if result.Success || result.Detail == "" || strings.Contains(result.Detail, mist.ErrMistLogin.Error()) {
 		t.Errorf("result = %+v, want Mist's missing answer as the reason", result)
 	}
-	if !result.NotStarted {
-		t.Error("the result does not say that the update can be sent again")
-	}
 	if downloads != 0 || signals != 0 {
 		t.Errorf("downloads = %d, signals and restarts = %d, want none", downloads, signals)
 	}
@@ -142,8 +139,8 @@ func TestApplyMistWaitsForAnInstalledHelmsmanToRun(t *testing.T) {
 	t.Run("before the download", func(t *testing.T) {
 		keepRunningHelmsmanVersion()
 		result, downloads, signals := applyMistWithLogin(t, mistURL)
-		if result.Success || !result.NotStarted || !strings.Contains(result.Detail, "restart") {
-			t.Errorf("result = %+v, want an update that waits for the restart", result)
+		if result.Success || !strings.Contains(result.Detail, "restart") {
+			t.Errorf("result = %+v, want a failure that names the restart", result)
 		}
 		if downloads != 0 || signals != 0 {
 			t.Errorf("downloads = %d, signals and restarts = %d, want none", downloads, signals)
@@ -167,8 +164,8 @@ func TestApplyMistWaitsForAnInstalledHelmsmanToRun(t *testing.T) {
 		result := Apply(t.Context(), &ipcpb.DesiredComponent{
 			Component: "mist", Version: "v9.9.9", ArtifactUrl: artifact.URL, Checksum: "sha256:" + hex.EncodeToString(digest[:]),
 		})
-		if result.Success || !result.NotStarted || !strings.Contains(result.Detail, "restart") {
-			t.Errorf("result = %+v, want an update that waits for the restart", result)
+		if result.Success || !strings.Contains(result.Detail, "restart") {
+			t.Errorf("result = %+v, want a failure that names the restart", result)
 		}
 		if got := signals.Load(); got != 0 {
 			t.Errorf("signals and restarts = %d, want none", got)

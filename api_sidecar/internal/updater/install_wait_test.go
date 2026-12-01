@@ -47,7 +47,7 @@ func TestApplyDoesNotInstallAfterItsUpdateEnded(t *testing.T) {
 
 	select {
 	case got := <-result:
-		if got.Success || got.NotStarted || !strings.Contains(got.Detail, "its update ended first") {
+		if got.Success || !strings.Contains(got.Detail, "its update ended first") {
 			t.Errorf("result %+v, want a failure because the update ended", got)
 		}
 	case <-time.After(10 * time.Second):

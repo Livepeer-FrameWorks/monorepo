@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"frameworks/api_sidecar/internal/appconfig"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"hash"
 	"io"
@@ -31,9 +30,6 @@ type Result struct {
 	Success     bool
 	Detail      string
 	RestartSelf bool
-	// NotStarted is set when nothing was installed or restarted for the
-	// component, and the same update can succeed later.
-	NotStarted bool
 }
 
 var componentInstallMu sync.Mutex
@@ -74,16 +70,15 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	if strings.TrimSpace(component.GetChecksum()) == "" {
 		return Result{Detail: "checksum required"}
 	}
-	// Before the download, so an update that Foghorn retries stays cheap while
-	// the login does not work.
+	// Both are checked before the download, which can be large.
 	if name == "mist" {
 		if helmsmanRestartPending() {
 			return mistWaitsForHelmsman
 		}
+		// Without an answer, the login may not work. A new Mist that refuses it
+		// cannot be controlled, so this stops the update as well.
 		if err := checkMistLogin(ctx); err != nil {
-			// Mist has answered a refused login, so trying again does not help. An
-			// update that ended during the check says nothing about Mist.
-			return Result{Detail: err.Error(), NotStarted: ctx.Err() == nil && !errors.Is(err, mist.ErrMistLogin)}
+			return Result{Detail: err.Error()}
 		}
 	}
 

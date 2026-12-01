@@ -19,10 +19,11 @@ var (
 	mistLoginCheckTimeout = 15 * time.Second
 )
 
-// checkMistLogin proves that the running Mist accepts Helmsman's login. With a
-// login that does not work, the new Mist never passes waitMistAPIReady, and
+// checkMistLogin asks the running Mist whether it accepts Helmsman's login. With
+// a login that does not work, the new Mist never passes waitMistAPIReady, and
 // completeMistReload restarts it, which ends its sessions. A refused login
-// fails at once; a Mist that does not answer gets mistLoginCheckTimeout.
+// fails at once, with mist.ErrMistLogin. A Mist that does not answer gets
+// mistLoginCheckTimeout, and its error does not show whether the login works.
 func checkMistLogin(ctx context.Context) error {
 	client := mist.NewClient(logging.NewLoggerWithService("helmsman-updater"), appconfig.MistClient())
 	deadline := time.Now().Add(mistLoginCheckTimeout)

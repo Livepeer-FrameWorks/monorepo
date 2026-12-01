@@ -12,8 +12,9 @@ import (
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
-// Foghorn only sends an update again when the result says that it did not start.
-func TestUpdateResultSaysWhenAComponentDidNotStart(t *testing.T) {
+// Foghorn must not send an update again by itself, so no failed component is
+// reported as one that did not start.
+func TestUpdateResultNeverSaysThatAComponentDidNotStart(t *testing.T) {
 	resetUpdateAttempts(t)
 	stopped := httptest.NewServer(http.NotFoundHandler())
 	stopped.Close()
@@ -37,8 +38,8 @@ func TestUpdateResultSaysWhenAComponentDidNotStart(t *testing.T) {
 		t.Fatalf("sent %v, want one result for both components", sent)
 	}
 	components := sent[0].GetUpdateApplyResult().GetComponents()
-	if components[0].GetSuccess() || !components[0].GetNotStarted() || components[0].GetDetail() == "" {
-		t.Errorf("Mist that does not answer: %v, want a reason and not_started", components[0])
+	if components[0].GetSuccess() || components[0].GetNotStarted() || !strings.Contains(components[0].GetDetail(), "login check failed") {
+		t.Errorf("Mist that does not answer: %v, want the failed login check", components[0])
 	}
 	if components[1].GetSuccess() || components[1].GetNotStarted() {
 		t.Errorf("invalid update: %v, want a failure", components[1])
