@@ -1,7 +1,6 @@
 package control
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,7 +13,6 @@ import (
 
 	"frameworks/api_sidecar/internal/appconfig/appconfigtest"
 
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 
 	"google.golang.org/grpc"
@@ -139,7 +137,7 @@ func (s *artifactServer) update(release, path string) *ipcpb.DesiredStateUpdate 
 	}
 }
 
-func TestUpdateOutlivesItsConnectionAndRunsAlone(t *testing.T) {
+func TestUpdateOutlivesItsConnectionWhileAnotherDownloads(t *testing.T) {
 	appconfigtest.Setenv(t, "FRAMEWORKS_CONTROL_OUTBOX_DIR", t.TempDir())
 	appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
 	artifacts := startArtifactServer(t, "/first", "/second")
@@ -174,13 +172,13 @@ func TestUpdateOutlivesItsConnectionAndRunsAlone(t *testing.T) {
 	send(second, artifacts.update("release-2", "/second"))
 	select {
 	case path := <-artifacts.requested:
-		t.Errorf("%s was downloaded while the first update still ran", path)
+		if path != "/second" {
+			t.Fatalf("%s was downloaded, want /second", path)
+		}
 	case result := <-foghorn.results:
-		t.Errorf("the first update ended with its connection: %v", result.msg.GetUpdateApplyResult())
-	case <-time.After(2 * time.Second):
-	}
-	if t.Failed() {
-		return
+		t.Fatalf("the first update ended with its connection: %v", result.msg.GetUpdateApplyResult())
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second update did not download while the first one still did")
 	}
 
 	close(artifacts.release["/first"])
@@ -195,37 +193,8 @@ func TestUpdateOutlivesItsConnectionAndRunsAlone(t *testing.T) {
 		t.Errorf("first result %v, want it to reach the install step", update)
 	}
 
-	if path := await(t, artifacts.requested, "the second download"); path != "/second" {
-		t.Errorf("downloaded %s second", path)
-	}
 	close(artifacts.release["/second"])
 	if release := await(t, foghorn.results, "the second result").msg.GetUpdateApplyResult().GetTargetRelease(); release != "release-2" {
 		t.Errorf("second result is for %q", release)
-	}
-}
-
-// An update whose time ends while another one runs has not touched anything.
-func TestUpdateThatNeverGetsItsTurnDidNotStart(t *testing.T) {
-	desiredStateUpdateSlot <- struct{}{}
-	t.Cleanup(func() { <-desiredStateUpdateSlot })
-	artifacts := startArtifactServer(t, "/waiting")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	var sent []*ipcpb.ControlMessage
-	handleDesiredStateUpdate(ctx, logging.NewLogger(), "", artifacts.update("release-1", "/waiting"), func(msg *ipcpb.ControlMessage) error {
-		sent = append(sent, msg)
-		return nil
-	})
-	if len(sent) != 1 || len(sent[0].GetUpdateApplyResult().GetComponents()) != 1 {
-		t.Fatalf("sent %v, want one result for the component", sent)
-	}
-	if component := sent[0].GetUpdateApplyResult().GetComponents()[0]; component.GetSuccess() || !component.GetNotStarted() || component.GetDetail() == "" {
-		t.Errorf("result %v, want a reason and not_started", component)
-	}
-	select {
-	case path := <-artifacts.requested:
-		t.Errorf("%s was downloaded", path)
-	default:
 	}
 }

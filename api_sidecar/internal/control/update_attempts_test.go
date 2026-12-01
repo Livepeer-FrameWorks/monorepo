@@ -82,11 +82,10 @@ func TestUpdatesForTheSameFilesAreSeparateAttempts(t *testing.T) {
 			await(t, artifacts.requested, "the first download")
 			select {
 			case <-artifacts.requested:
-				t.Fatal("both attempts ran at once")
-			case <-time.After(500 * time.Millisecond):
+			case <-time.After(5 * time.Second):
+				t.Fatal("the second attempt did not download while the first one still did")
 			}
 			close(artifacts.release["/same"])
-			await(t, artifacts.requested, "the second download")
 			got := map[string]int{}
 			for range ids {
 				got[await(t, running, "a result").GetRequestId()]++

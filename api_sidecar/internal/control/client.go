@@ -552,18 +552,18 @@ var (
 )
 
 const (
-	blockingTriggerTimeout          = mist.PublisherResponseTimeout
-	lifecycleReconciliationTimeout  = 30 * time.Second
-	mistTriggerTransportSendTimeout = 5 * time.Second
-	// desiredStateUpdateTimeout covers a whole update until it signals Mist,
-	// with its wait for another one. What follows the signal has its own limits
-	// in the updater. Foghorn waits for the result longer than both together.
-	desiredStateUpdateTimeout        = 30 * time.Minute
+	blockingTriggerTimeout           = mist.PublisherResponseTimeout
+	lifecycleReconciliationTimeout   = 30 * time.Second
+	mistTriggerTransportSendTimeout  = 5 * time.Second
 	maxBlockingAttempts              = 3
 	reconnectJitterPct               = 25
 	durableOutboxQuarantineRetention = 30 * 24 * time.Hour
 	durableOutboxReadFailureLimit    = 3
 )
+
+// desiredStateComponentApplyTimeout covers one component until its MistServer
+// reload signal, which has its own limits from there on. Tests replace it.
+var desiredStateComponentApplyTimeout = 30 * time.Minute
 
 func blockingTimeoutForTrigger(triggerType string) time.Duration {
 	if triggerType == string(mist.TriggerStreamLifecycle) {
@@ -1094,27 +1094,6 @@ func handleMistTriggerResponse(response *ipcpb.MistTriggerResponse) {
 	offerResponse(pending.responseCh, response)
 }
 
-// desiredStateUpdateSlot is held by the update that runs. Updates outlive the
-// connection that delivered them, so the next connection can deliver another
-// one meanwhile.
-var desiredStateUpdateSlot = make(chan struct{}, 1)
-
-// acquireDesiredStateUpdateSlot waits until no other update runs. It takes a
-// free slot also when ctx has ended.
-func acquireDesiredStateUpdateSlot(ctx context.Context) error {
-	select {
-	case desiredStateUpdateSlot <- struct{}{}:
-		return nil
-	default:
-	}
-	select {
-	case desiredStateUpdateSlot <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 // handleDesiredStateUpdate applies an update and delivers its result. ctx must
 // not end with the control connection: the update goes on without it, and the
 // result is sent on a later one.
@@ -1131,15 +1110,9 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 		deliverDesiredStateResult(updateResultMessage(requestID, proto.CloneOf(attempt.result)), false, logger, send)
 		return
 	}
-	ctx, cancelUpdate := context.WithTimeout(ctx, desiredStateUpdateTimeout)
-	defer cancelUpdate()
 	result := &ipcpb.UpdateApplyResult{
 		NodeId:        update.GetNodeId(),
 		TargetRelease: update.GetTargetRelease(),
-	}
-	waitErr := acquireDesiredStateUpdateSlot(ctx)
-	if waitErr == nil {
-		defer func() { <-desiredStateUpdateSlot }()
 	}
 	restartSelf := false
 	for _, component := range update.GetComponents() {
@@ -1149,12 +1122,6 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 		applyResult := &ipcpb.ComponentApplyResult{
 			Component: component.GetComponent(),
 			Version:   component.GetVersion(),
-		}
-		if waitErr != nil {
-			applyResult.Detail = fmt.Sprintf("not started, another update was still running: %v", waitErr)
-			applyResult.NotStarted = true
-			result.Components = append(result.Components, applyResult)
-			continue
 		}
 		if component.GetDrainRequired() {
 			switch {
@@ -1172,7 +1139,9 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 				continue
 			}
 		}
-		outcome := updater.Apply(ctx, component)
+		applyCtx, cancel := context.WithTimeout(ctx, desiredStateComponentApplyTimeout)
+		outcome := updater.Apply(applyCtx, component)
+		cancel()
 		applyResult.Success = outcome.Success
 		applyResult.Detail = outcome.Detail
 		applyResult.NotStarted = outcome.NotStarted
