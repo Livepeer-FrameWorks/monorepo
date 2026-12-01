@@ -1492,11 +1492,30 @@ message ListClusterReleaseTargetsResponse {
 }
 
 message SetClusterReleaseTargetRequest {
-  // Saves the target whatever is stored. Set this or conditional, not both.
+  // Saves the target whatever is stored. Set only one of these fields.
   ClusterReleaseTarget target = 1;
   // Saves the target only if nothing changed it since it was read. A server
   // that does not know this field finds no target and refuses the request.
   ConditionalClusterReleaseTarget conditional = 2;
+  // Unpauses one target. A server that does not know this field finds no
+  // target and refuses the request.
+  UnpauseClusterReleaseTarget unpause = 3;
+}
+
+// UnpauseClusterReleaseTarget unpauses a target only if none of the targets in
+// expected changed since they were read. The server locks all of them, so two
+// requests for the same targets cannot both unpause one.
+message UnpauseClusterReleaseTarget {
+  // The target to unpause. It must be paused and pinned to a version.
+  string cluster_id = 1;
+  // Every manifest cluster's stored target exactly as it was returned,
+  // including this cluster's and including updated_at.
+  repeated ClusterReleaseTarget expected = 2;
+  // Exactly the other clusters in expected that are unpaused and may be on this
+  // release: pinned to its version, or following a channel, whichever channel
+  // that is. The operator confirmed that they checked them. It does not mean
+  // that they have finished.
+  repeated string checked_cluster_ids = 3;
 }
 
 message ConditionalClusterReleaseTarget {

@@ -995,8 +995,18 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if _, err := queries.SaveClusterReleaseTargetIfUnchanged(ctx, pausedTarget, nil); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("create over an existing cluster release target: %v, want sql.ErrNoRows", err)
 	}
-	if saved, err := queries.SaveClusterReleaseTargetIfUnchanged(ctx, pausedTarget, &releaseTarget); err != nil || !saved.Paused {
+	saved, err := queries.SaveClusterReleaseTargetIfUnchanged(ctx, pausedTarget, &releaseTarget)
+	if err != nil || !saved.Paused {
 		t.Fatalf("save unchanged cluster release target: %+v, %v", saved, err)
+	}
+	if err := queries.LockClusterReleaseTargetIfUnchanged(ctx, releaseTarget); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("lock a changed cluster release target: %v, want sql.ErrNoRows", err)
+	}
+	if err := queries.LockClusterReleaseTargetIfUnchanged(ctx, saved); err != nil {
+		t.Fatalf("lock unchanged cluster release target: %v", err)
+	}
+	if unpaused, err := queries.UnpauseLockedClusterReleaseTarget(ctx, "demo-media"); err != nil || unpaused.Paused || !unpaused.UpdatedAt.After(saved.UpdatedAt) {
+		t.Fatalf("unpause locked cluster release target: %+v, %v", unpaused, err)
 	}
 
 	privateClusterID := "contract-private"

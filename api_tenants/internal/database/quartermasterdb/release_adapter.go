@@ -163,6 +163,35 @@ func (q *Queries) SaveClusterReleaseTargetIfUnchanged(ctx context.Context, arg U
 	return out, err
 }
 
+// LockClusterReleaseTargetIfUnchanged locks the stored target until the
+// transaction ends, only while it still has every value of expected. It returns
+// sql.ErrNoRows when the target changed or is missing. Lock several targets in
+// order of their cluster IDs.
+func (q *Queries) LockClusterReleaseTargetIfUnchanged(ctx context.Context, expected ClusterReleaseTargetRow) error {
+	var locked bool
+	return q.db.QueryRowContext(ctx, `
+		SELECT TRUE FROM quartermaster.cluster_release_targets
+		WHERE cluster_id = $1 AND channel = $2 AND COALESCE(target_version, '') = $3
+			AND rollout_plan = $4::jsonb AND paused = $5 AND updated_at = $6
+		FOR UPDATE`, expected.ClusterID, expected.Channel, expected.TargetVersion,
+		expected.RolloutPlanJSON, expected.Paused, expected.UpdatedAt).Scan(&locked)
+}
+
+// UnpauseLockedClusterReleaseTarget changes only the pause and the update time.
+// LockClusterReleaseTargetIfUnchanged must have locked the target.
+func (q *Queries) UnpauseLockedClusterReleaseTarget(ctx context.Context, clusterID string) (ClusterReleaseTargetRow, error) {
+	row := q.db.QueryRowContext(ctx, `
+		UPDATE quartermaster.cluster_release_targets SET
+			paused = false,
+			updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
+		WHERE cluster_id = $1
+		RETURNING cluster_id, channel, COALESCE(target_version, ''), rollout_plan::text, COALESCE(paused, false), updated_at
+	`, clusterID)
+	var out ClusterReleaseTargetRow
+	err := row.Scan(&out.ClusterID, &out.Channel, &out.TargetVersion, &out.RolloutPlanJSON, &out.Paused, &out.UpdatedAt)
+	return out, err
+}
+
 func (q *Queries) EdgeReleaseTargetExists(ctx context.Context, channel, version string) (bool, error) {
 	var exists bool
 	if strings.TrimSpace(version) == "" {

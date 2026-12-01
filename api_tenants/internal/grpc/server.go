@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"regexp"
@@ -5397,6 +5398,12 @@ func (s *QuartermasterServer) listClusterReleaseTargetsNoRetry(ctx context.Conte
 
 func (s *QuartermasterServer) SetClusterReleaseTarget(ctx context.Context, req *quartermasterpb.SetClusterReleaseTargetRequest) (*quartermasterpb.ClusterReleaseTargetResponse, error) {
 	target, conditional := req.GetTarget(), req.GetConditional()
+	if unpause := req.GetUnpause(); unpause != nil {
+		if target != nil || conditional != nil {
+			return nil, status.Error(codes.InvalidArgument, "set only one of target, conditional and unpause")
+		}
+		return s.unpauseClusterReleaseTarget(ctx, unpause)
+	}
 	if conditional != nil {
 		if target != nil {
 			return nil, status.Error(codes.InvalidArgument, "set either target or conditional, not both")
@@ -5519,6 +5526,94 @@ func saveReleaseTargetIfUnchanged(ctx context.Context, queries *quartermasterdb.
 		return stored, errReleaseTargetChanged
 	}
 	return stored, nil
+}
+
+// unpauseClusterReleaseTarget unpauses one target in the transaction that locks
+// every expected target. A second request from the same read waits for the
+// first and then finds a changed target. Unlike a conditional save, it never
+// succeeds for a target that another attempt unpaused, because a caller whose
+// reply was lost must read the targets again and check the clusters again.
+func (s *QuartermasterServer) unpauseClusterReleaseTarget(ctx context.Context, req *quartermasterpb.UnpauseClusterReleaseTarget) (*quartermasterpb.ClusterReleaseTargetResponse, error) {
+	clusterID := req.GetClusterId()
+	expected := make(map[string]*quartermasterdb.ClusterReleaseTargetRow, len(req.GetExpected()))
+	for _, target := range req.GetExpected() {
+		id := target.GetClusterId()
+		if id == "" || expected[id] != nil {
+			return nil, status.Error(codes.InvalidArgument, "expected targets must each have their own cluster_id")
+		}
+		row, err := expectedReleaseTarget(id, target)
+		if err != nil {
+			return nil, err
+		}
+		expected[id] = row
+	}
+	unpaused := expected[clusterID]
+	if unpaused == nil {
+		return nil, status.Error(codes.InvalidArgument, "expected targets must include the one to unpause")
+	}
+	// Publishing moves a target that follows its channel, so which clusters are
+	// on its release could change right after the check.
+	if !unpaused.Paused || unpaused.TargetVersion == "" {
+		return nil, status.Error(codes.FailedPrecondition, "the target to unpause must be paused and pinned to a version")
+	}
+	// Channels can publish the same version, and an unpaused target that follows
+	// any channel can run this release, so both count as being on it.
+	clusterIDs := slices.Sorted(maps.Keys(expected))
+	var mustBeChecked []string
+	for _, id := range clusterIDs {
+		other := expected[id]
+		if id != clusterID && !other.Paused &&
+			(other.TargetVersion == "" || other.TargetVersion == unpaused.TargetVersion) {
+			mustBeChecked = append(mustBeChecked, id)
+		}
+	}
+	if !slices.Equal(slices.Sorted(slices.Values(req.GetCheckedClusterIds())), mustBeChecked) {
+		return nil, status.Error(codes.FailedPrecondition, "checked_cluster_ids must name exactly the other clusters that are unpaused and may be on this release")
+	}
+
+	owners := make(map[string]string, len(clusterIDs))
+	for _, id := range clusterIDs {
+		ownerTenantID, err := s.authorizeClusterReleaseTarget(ctx, id, authz.ActionManageEdgeCluster)
+		if err != nil {
+			return nil, err
+		}
+		owners[id] = ownerTenantID
+	}
+	var saved *quartermasterpb.ClusterReleaseTarget
+	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		// Other saves lock the cluster before its target. This locks every
+		// cluster first, and both kinds of lock in the same order.
+		for _, id := range clusterIDs {
+			if owners[id] != "" {
+				if err := requireClusterOwnerTx(ctx, tx, id, owners[id]); err != nil {
+					return err
+				}
+			}
+		}
+		queries := quartermasterdb.New(tx)
+		for _, id := range clusterIDs {
+			err := queries.LockClusterReleaseTargetIfUnchanged(ctx, *expected[id])
+			if errors.Is(err, sql.ErrNoRows) {
+				return errReleaseTargetChanged
+			}
+			if err != nil {
+				return err
+			}
+		}
+		row, err := queries.UnpauseLockedClusterReleaseTarget(ctx, clusterID)
+		if err != nil {
+			return err
+		}
+		saved = releaseTargetProto(row)
+		return nil
+	})
+	if err != nil {
+		if _, ok := status.FromError(err); ok {
+			return nil, err
+		}
+		return nil, status.Errorf(codes.Internal, "unpause release target: %v", err)
+	}
+	return &quartermasterpb.ClusterReleaseTargetResponse{Target: saved}, nil
 }
 
 func (s *QuartermasterServer) ensureEdgeReleaseTargetExists(ctx context.Context, channel, version string) error {

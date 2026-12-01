@@ -168,6 +168,7 @@ func newClusterReleaseTargetCmd() *cobra.Command {
 	cmd.AddCommand(newClusterReleaseTargetGetCmd())
 	cmd.AddCommand(newClusterReleaseTargetListCmd())
 	cmd.AddCommand(newClusterReleaseTargetPauseCmd())
+	cmd.AddCommand(newClusterReleaseTargetUnpauseCmd())
 	return cmd
 }
 

@@ -457,10 +457,31 @@ When `release apply` changes the release a cluster's edge release target points 
 target paused. A cluster whose target already pointed to the release keeps its pause. A pause does
 not stop an update that was already sent, and
 [unfinished work can wait](/operators/cli-reference/#frameworks-cluster-releases-target-sync)
-until the target is unpaused. Keep the targets paused. Do not unpause one with
-`releases target set` during a rollout: it publishes first, replaces the whole target, and does not
-check other clusters. `edges rollout status` compares reported versions, which does not prove that
-an update finished.
+until the target is unpaused. Use only `releases target pause` and `releases target unpause` to
+change a pause during a rollout, never `releases target set`: it publishes first, replaces the whole
+target, and does not check other clusters. Unpause the manifest clusters one at a time:
+
+1. Upgrade every Quartermaster replica. After a Foghorn rollback, or a failed or rerun Foghorn
+   deploy, first check every Foghorn's version as described above. `target unpause` does not check
+   Foghorn versions.
+2. Unpause one cluster. The command asks which other clusters you have checked:
+
+   ```bash
+   frameworks cluster releases target unpause --cluster-id <cluster>
+   ```
+
+   Continue only if it prints `result=unpaused`. After `unconfirmed` or `changed`, do not run it
+   again until you have read every target and checked the clusters again.
+
+3. Wait for that cluster's update, and then check its edges. `edges rollout status` compares
+   reported versions, so `converged` does not prove that an update finished. If an edge has failed
+   or anything is unclear, keep the other targets paused.
+4. Only then unpause the next cluster, and name the clusters you have checked.
+
+The [limits of `target unpause`](/operators/cli-reference/#frameworks-cluster-releases-target-unpause)
+apply to every step. The command covers only the clusters in the manifest. Keep customer clusters
+outside it paused until each one has its own plan and its risks have been checked. Within one
+cluster, Foghorn decides how many edges update at the same time.
 
 While any edge is updating, do not run or rerun `release apply`, restart or upgrade Foghorn, or run
 `cluster provision` or `edge provision`. This applies to every operator. Each of them can interrupt an

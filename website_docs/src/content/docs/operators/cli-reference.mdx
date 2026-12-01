@@ -3255,6 +3255,7 @@ frameworks cluster releases list
 frameworks cluster releases publish --version stable
 frameworks cluster releases target list
 frameworks cluster releases target pause --cluster-id media-eu
+frameworks cluster releases target unpause --cluster-id media-eu
 frameworks cluster releases target get
 frameworks cluster releases target set --channel stable --version v1.2.3
 frameworks cluster releases target sync
@@ -3391,6 +3392,60 @@ already read the target can still start updates. The pause does not cancel an
 update that was already sent, and does not clear a drained or fenced edge.
 **Pausing is not enough by itself**: check the edges of the cluster as well.
 
+### frameworks cluster releases target unpause
+
+Unpause the target of one manifest cluster and change nothing else. The command
+needs a platform context for the manifest, `--cluster-id`, and a Quartermaster
+that supports unpause. An older Quartermaster refuses the request and saves
+nothing.
+
+```bash
+frameworks cluster releases target unpause --cluster-id media-us
+```
+
+Every manifest cluster must have a target. The target to unpause must be paused
+and pinned to a version. A target that follows its channel cannot be unpaused
+with this command, because publishing could then move it.
+
+The command:
+
+1. Reads the target of every manifest cluster.
+2. Asks you to name exactly the other manifest clusters that are unpaused and
+   pinned to that version, on any channel, or following any channel. Check those
+   clusters first. Type `none` if there are none. In a script, pass the same
+   names, separated by commas, to `--confirm-checked-clusters`.
+3. Checks the edges of every manifest cluster, including the one to unpause, as
+   described under [target sync](#frameworks-cluster-releases-target-sync). It
+   refuses if an update can be running or its state is not known. **No flag skips
+   this check.**
+4. Reads every target again and stops if any of them changed.
+5. Sends one request. Quartermaster checks the names itself, locks every target
+   in the request, and changes only the pause, and only if none of the targets
+   has changed since step 1. If two operators start from the same read, only one
+   of them can unpause a cluster.
+6. Reads every target again, and reports a change without putting anything back.
+
+In the result, `result` is `unpaused`, `refused`, `not_confirmed`, `changed` or
+`unconfirmed`. Only `unpaused` means that the save and the read after it
+succeeded. The command never sends the request again. After `unconfirmed`, the
+target can be unpaused or not, and the request can still be saved later. Read
+every target, check the clusters again and confirm again before another attempt.
+
+Neither the check nor your confirmation proves that another cluster's update has
+ended. The command also does not prevent these cases:
+
+- `target set`, an older CLI or a direct database change can unpause a cluster.
+  An older Quartermaster replica still accepts those saves.
+- An update can start between the check in step 3 and the save.
+- Quartermaster does not know the manifest. It checks only the targets in the
+  request, so a manifest that leaves out a cluster leaves it unprotected. A target
+  outside the manifest is neither read nor checked.
+- It compares versions, not files. If a version is published again with different
+  files, it still counts as the same release.
+- It does not check which version runs on each Foghorn.
+
+Within one cluster, Foghorn decides how many edges update at the same time.
+
 ### frameworks cluster releases target get
 
 Show the active cluster's release target. Pass `--cluster-id` to inspect a
@@ -3407,7 +3462,8 @@ The command replaces the whole target, whatever is stored. It can overwrite a
 newer change by another operator or command without a warning. Without
 `--paused` the target is unpaused, without `--rollout-plan` its plan becomes
 `{}`, and without `--version` it follows the channel. Do not use it to pause or
-unpause a target during a rollout.
+unpause a target during a rollout. Use `target pause` and
+[`target unpause`](#frameworks-cluster-releases-target-unpause).
 
 In a platform context, the command first publishes the release again as the
 newest one of its channel, even with `--paused`. That can start updates of other
@@ -3462,8 +3518,9 @@ Targets that already point to the release keep their pause, so a rerun does not
 pause a cluster you have unpaused. If a target changed after the command read it,
 the command stops with `target changed; read it again` and does not overwrite the
 change. It also stops if a Quartermaster replica does not support these
-conditional saves. Keep the targets paused, and do not unpause one with
-[`target set`](#frameworks-cluster-releases-target-set) during a rollout.
+conditional saves. Unpause one cluster at a time with
+[`target unpause`](#frameworks-cluster-releases-target-unpause). Do not unpause
+one with [`target set`](#frameworks-cluster-releases-target-set) during a rollout.
 
 Before they save a target or publish, these commands check the edges of each
 cluster whose target they would pause or move. They stop if any edge there:

@@ -219,6 +219,23 @@ that field saves from `target` without a check, and refuses the request when
 publish, and works with Quartermaster v0.3.16. For a tenant owner, the conditional
 save and the owner check are in one transaction.
 
+`releases target unpause` sends only `SetClusterReleaseTargetRequest.unpause`. A
+replica without that field refuses the request, because `target` is empty. The
+request has every manifest target as it was read, and names exactly the other
+clusters that are unpaused and pinned to the same version, on any channel, or
+following any channel. Quartermaster checks those names. In one transaction it
+locks the owners' clusters and then the targets, both in order of cluster ID,
+compares every stored value and `updated_at`, and changes only one target's pause.
+Two requests for the same targets from the same read cannot both succeed.
+Quartermaster can replay the transaction after a database conflict, and a replay
+after a saved commit finds a changed target and fails. The caller must therefore
+treat any error as unclear, read the targets again and confirm again, except a
+refusal by a replica without `unpause`. Quartermaster does not know the manifest,
+so it protects only the targets in the request. `releases target set`, older CLIs,
+older replicas and direct database changes can still unpause a target, and an
+update can start between the CLI's check of every manifest cluster's edges and the
+save.
+
 Foghorn reads the targets and then each target's release in separate requests.
 A pass that read an unpaused target that follows a channel can therefore start a
 release that is published after the target was paused.

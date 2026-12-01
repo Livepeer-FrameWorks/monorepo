@@ -188,11 +188,29 @@ func (s *releaseTargetStore) SetClusterReleaseTarget(_ context.Context, req *qmp
 	resp := &qmpb.ClusterReleaseTargetResponse{}
 	target, conditional := req.GetTarget(), req.GetConditional()
 	s.as(func() {
-		s.bothFields = s.bothFields || target != nil && conditional != nil
+		s.bothFields = s.bothFields || target != nil && conditional != nil || req.GetUnpause() != nil && (target != nil || conditional != nil)
 		if s.oldServer {
 			conditional = nil
 		}
 	})
+	if unpause := req.GetUnpause(); unpause != nil && !s.oldServer {
+		// Unlike Quartermaster, this does not check checked_cluster_ids, so the
+		// tests see what the command refuses by itself.
+		err := s.run("set "+unpause.GetClusterId(), func() error {
+			s.attempts = append(s.attempts, proto.Clone(req).(*qmpb.SetClusterReleaseTargetRequest))
+			for _, expected := range unpause.GetExpected() {
+				if !proto.Equal(s.targets[expected.GetClusterId()], expected) {
+					return status.Error(codes.FailedPrecondition, "cluster release target changed; read it again")
+				}
+			}
+			s.writes = append(s.writes, "unpause "+unpause.GetClusterId())
+			next := proto.Clone(s.targets[unpause.GetClusterId()]).(*qmpb.ClusterReleaseTarget)
+			next.Paused = false
+			resp.Target = s.put(next)
+			return nil
+		})
+		return resp, err
+	}
 	if conditional != nil {
 		target = conditional.GetTarget()
 	}
