@@ -139,7 +139,7 @@ func TestHandleDrainStream_HappyPath(t *testing.T) {
 	t.Cleanup(func() { currentConfig = prev })
 
 	// Pre-seed an override so we can assert it's cleared.
-	RegisterDVRSourceOverride("live+drain-target", "dtsc://old-node/live+drain-target")
+	RegisterDVRSourceOverride("live+drain-target", "dtsc://old-node/live+drain-target", "recording")
 	t.Cleanup(func() { ClearDVRSourceOverride("live+drain-target") })
 
 	var got *ipcpb.DrainStreamResponse

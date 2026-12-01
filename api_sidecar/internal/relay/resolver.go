@@ -49,6 +49,9 @@ type ResolveResult struct {
 	// Bearer on peer fetches; the origin edge authorizes it online with its
 	// Foghorn (no signing key on this edge). Covers media + .dtsh.
 	PeerRelayGrantID string
+	// PeerRelayPrivateAllowed is Foghorn's decision that this node may use
+	// private addresses for both peer URLs. It lasts as long as this result.
+	PeerRelayPrivateAllowed bool
 	// TenantSourceURL is a VOD import's tenant-supplied source, set instead of
 	// MediaPresignedURL. It is fetched only with the relay's public-destination
 	// client (Server.upstreamClient).
@@ -160,7 +163,10 @@ func (r *controlResolver) Resolve(rc ResolveContext) (*ResolveResult, error) {
 		PeerRelayDtshURL:   resp.GetPeerRelayDtshUrl(),
 		PeerRelayGrantID:   resp.GetPeerRelayGrantId(),
 		TenantSourceURL:    resp.GetTenantSourceUrl(),
-		cachedAt:           time.Now(),
+
+		PeerRelayPrivateAllowed: resp.GetPeerRelayPrivateAllowed(),
+
+		cachedAt: time.Now(),
 	}, nil
 }
 

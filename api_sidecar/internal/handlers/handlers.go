@@ -1059,7 +1059,14 @@ func HandleStreamSource(c *gin.Context) {
 			c.String(http.StatusOK, "offline:Processing generation is shutting down")
 			return
 		}
-		if sourceURL, ok := control.GetDVRSourceOverride(ss.GetStreamName()); ok {
+		if sourceURL, ok, sourceErr := control.ResolveDVRSource(c.Request.Context(), ss.GetStreamName()); ok {
+			if sourceErr != nil {
+				logger.WithError(sourceErr).WithField("stream_name", ss.GetStreamName()).
+					Warn("STREAM_SOURCE has no usable address for a DVR source")
+				incMistWebhook("STREAM_SOURCE", "local_dvr_source_refused")
+				c.String(http.StatusOK, "offline:unavailable")
+				return
+			}
 			logger.WithFields(logging.Fields{
 				"stream_name": ss.GetStreamName(),
 			}).Info("STREAM_SOURCE resolved to DVR source override")

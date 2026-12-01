@@ -1390,7 +1390,7 @@ func TestProcessingHeadProbeHasIndependentBudget(t *testing.T) {
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if _, ok := headContentLength(ctx, server.URL); ok || ctx.Err() != nil {
+	if _, ok := headContentLength(ctx, http.DefaultClient, server.URL); ok || ctx.Err() != nil {
 		t.Fatalf("HEAD exhausted download budget: known=%v, context=%v", ok, ctx.Err())
 	}
 }

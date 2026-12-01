@@ -416,9 +416,13 @@ func TestColdBlockConcurrentRequestKeepsInflightTmp(t *testing.T) {
 // response-header and body read-stall bounds.
 func TestRelayDefaultUpstreamClientIsBounded(t *testing.T) {
 	s := New(Options{BasePath: t.TempDir(), Admitter: &fakeAdmitter{}, Resolver: &fakeResolver{}})
-	st, ok := s.httpc.Transport.(*stallBoundTransport)
+	client, isClient := s.httpc.(*http.Client)
+	if !isClient {
+		t.Fatalf("storage client is %T", s.httpc)
+	}
+	st, ok := client.Transport.(*stallBoundTransport)
 	if !ok {
-		t.Fatalf("upstream transport = %T, want *stallBoundTransport", s.httpc.Transport)
+		t.Fatalf("upstream transport = %T, want *stallBoundTransport", client.Transport)
 	}
 	if st.readStall <= 0 || st.readStall >= mistSourceReadTimeout {
 		t.Fatalf("read stall = %s, want under Mist's %s source read budget", st.readStall, mistSourceReadTimeout)

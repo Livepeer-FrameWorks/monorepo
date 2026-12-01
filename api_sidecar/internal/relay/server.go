@@ -69,10 +69,13 @@ type Server struct {
 	freeze   FreezeHandoff
 	heat     HeatToucher
 	logger   logging.Logger
-	httpc    *http.Client
+	httpc    upstreamClient
+	// peerClient returns the client for other nodes' relays. Private addresses
+	// are only allowed where Foghorn's answer allows them.
+	peerClient func(privateAllowed bool) upstreamClient
 	// tenantHTTPC fetches VOD import sources: tenant-supplied URLs, which may
 	// only reach public addresses.
-	tenantHTTPC *http.Client
+	tenantHTTPC upstreamClient
 	cache       *resolveCache
 	// renewals shares one Foghorn re-resolve per (kind, hash, ext) among the
 	// requests whose upstream refused or lost the cached resolution.
@@ -116,10 +119,13 @@ type Options struct {
 	Freeze   FreezeHandoff
 	Heat     HeatToucher
 	Logger   logging.Logger
-	// HTTPClient is used for outbound fetches of presigned URLs and peer
-	// relays. Defaults to newRelayUpstreamClient(relayUpstreamBounds) when
-	// nil; tests inject a recording transport.
+	// HTTPClient is used for outbound fetches of presigned URLs. Defaults to
+	// newRelayUpstreamClient(relayUpstreamBounds) when nil; tests inject a
+	// recording transport.
 	HTTPClient *http.Client
+	// peerClient replaces newPeerClients(relayUpstreamBounds) in tests, whose
+	// peers are on loopback, which no decision allows.
+	peerClient func(privateAllowed bool) upstreamClient
 	// TenantSourceHTTPClient fetches VOD import sources. Defaults to a client
 	// that dials only public addresses (newTenantSourceClient); tests inject
 	// one that admits a loopback source.
@@ -155,6 +161,10 @@ func New(opts Options) *Server {
 	if c == nil {
 		c = newRelayUpstreamClient(relayUpstreamBounds)
 	}
+	peerClient := opts.peerClient
+	if peerClient == nil {
+		peerClient = newPeerClients(relayUpstreamBounds)
+	}
 	blockSize := opts.BlockSize
 	if blockSize <= 0 {
 		blockSize = DefaultBlockSize
@@ -175,6 +185,7 @@ func New(opts Options) *Server {
 		heat:         opts.Heat,
 		logger:       opts.Logger,
 		httpc:        c,
+		peerClient:   peerClient,
 		tenantHTTPC:  tenantClient,
 		cache:        newResolveCache(),
 		blockSize:    blockSize,
@@ -223,11 +234,13 @@ func newTenantSourceClient(policy restream.DestinationPolicy) *http.Client {
 	}
 }
 
-// upstreamClient returns the client for res's upstream: the public-only
-// client for a tenant-supplied import source, the platform client for S3
-// and peer relays.
-func (s *Server) upstreamClient(res *ResolveResult) *http.Client {
-	if res.fromTenantSource() {
+// upstreamClient returns the client for res.UpstreamURL(). It follows that
+// URL, as a resolution can also hold URLs of another kind.
+func (s *Server) upstreamClient(res *ResolveResult) upstreamClient {
+	switch {
+	case res != nil && res.PeerRelayURL != "":
+		return s.peerClient(res.PeerRelayPrivateAllowed)
+	case res.fromTenantSource():
 		return s.tenantHTTPC
 	}
 	return s.httpc

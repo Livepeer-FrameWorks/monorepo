@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/noderelay"
 )
 
 // upstreamBounds limits each phase of a platform upstream fetch (S3 presigned
-// GETs and peer-relay pulls).
+// GETs and peer-relay pulls). Peers have their own fixed dial and TLS bounds.
 type upstreamBounds struct {
 	dial           time.Duration
 	tlsHandshake   time.Duration
@@ -40,14 +42,28 @@ var relayUpstreamBounds = upstreamBounds{
 type upstreamTarget struct {
 	url     string
 	grantID string
-	client  *http.Client
+	client  upstreamClient
+}
+
+// upstreamClient sends requests to one kind of upstream: storage, peers under
+// one address policy, or tenant-supplied sources.
+type upstreamClient interface {
+	Do(req *http.Request) (*http.Response, error)
+}
+
+// newPeerClients returns the clients for other nodes' relays. They have the
+// same bounds as storage fetches, but check every address they connect to, use
+// no proxy and follow no redirects.
+func newPeerClients(b upstreamBounds) func(privateAllowed bool) upstreamClient {
+	clients := noderelay.NewHTTPClients(noderelay.HTTPTimeouts{ResponseHeader: b.responseHeader, ReadStall: b.readStall})
+	return func(privateAllowed bool) upstreamClient { return clients.For(privateAllowed) }
 }
 
 // errUpstreamStalled is the read error of an upstream body that produced no
 // byte within the read-stall bound.
 var errUpstreamStalled = errors.New("upstream read stalled")
 
-// newRelayUpstreamClient returns the client for S3 and peer-relay fetches.
+// newRelayUpstreamClient returns the client for S3 fetches.
 func newRelayUpstreamClient(b upstreamBounds) *http.Client {
 	base, ok := http.DefaultTransport.(*http.Transport)
 	var tr *http.Transport

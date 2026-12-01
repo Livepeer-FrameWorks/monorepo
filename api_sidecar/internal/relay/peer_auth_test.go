@@ -310,10 +310,11 @@ func TestBlockServeGrantHeaderAttachedForPeerURL(t *testing.T) {
 	}
 	resolver := &fakeResolver{out: map[string]*ResolveResult{"vod/abc": res}}
 	s := New(Options{
-		BasePath:  dir,
-		Admitter:  &fakeAdmitter{decision: admission.CacheToDisk},
-		Resolver:  resolver,
-		BlockSize: 16,
+		BasePath:   dir,
+		Admitter:   &fakeAdmitter{decision: admission.CacheToDisk},
+		Resolver:   resolver,
+		BlockSize:  16,
+		peerClient: func(bool) upstreamClient { return newRelayUpstreamClient(relayUpstreamBounds) },
 	})
 	ts := mount(t, s)
 	defer ts.Close()

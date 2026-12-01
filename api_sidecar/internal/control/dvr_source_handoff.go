@@ -338,7 +338,7 @@ func (dm *DVRManager) advanceDVRSourceHandoff(job *DVRJob) error {
 			return err
 		}
 		if handoff.NewURL != "" {
-			RegisterDVRSourceOverride(handoff.NewRuntime, handoff.NewURL)
+			RegisterDVRSourceOverride(handoff.NewRuntime, handoff.NewURL, job.DVRHash)
 		}
 		// Exactly one issuance. A lost response is reconciled by the persisted
 		// identity; it never opens a second writer against the manifest.

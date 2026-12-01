@@ -1758,7 +1758,7 @@ func (h *ProcessingJobHandler) startProcessingPush(log *logrus.Entry, mistClient
 	if sm := GetStorageManager(); sm != nil {
 		var estSize uint64
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if hint, ok := headContentLength(ctx, req.GetSourceUrl()); ok {
+		if hint, ok := headContentLength(ctx, http.DefaultClient, req.GetSourceUrl()); ok {
 			estSize = hint
 		}
 		cancel()

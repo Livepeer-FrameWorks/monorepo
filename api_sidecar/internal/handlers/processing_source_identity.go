@@ -332,14 +332,14 @@ func clipSourceProbeURL(cutURL string) (string, error) {
 
 // probeClipSourceTrackNumbers asks the Mist serving the cut which TrackNumbers
 // its source video tracks carry in an MKV cut of the stream.
-func probeClipSourceTrackNumbers(ctx context.Context, cutURL string) (map[uint64]bool, error) {
+func probeClipSourceTrackNumbers(ctx context.Context, client sourceClient, cutURL string) (map[uint64]bool, error) {
 	probeURL, err := clipSourceProbeURL(cutURL)
 	if err != nil {
 		return nil, fmt.Errorf("source probe URL: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, sourceProbeTimeout)
 	defer cancel()
-	resp, err := httpGetSource(ctx, probeURL)
+	resp, err := httpGetSource(ctx, client, probeURL)
 	if err != nil {
 		return nil, fmt.Errorf("source probe: %w", err)
 	}

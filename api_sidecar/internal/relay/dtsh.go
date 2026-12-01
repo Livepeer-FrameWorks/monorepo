@@ -98,8 +98,8 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 		c.Status(http.StatusNotFound)
 		return
 	}
-	fetchURL, peerBearer := sidecarSource(res)
-	if fetchURL == "" {
+	source := s.sidecarSource(res)
+	if source.url == "" {
 		// No sidecar anywhere yet. 404 is the signal for Mist to generate
 		// one and PUT it back. Generation reads the whole media file, so each
 		// one is logged.
@@ -111,18 +111,21 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 		return
 	}
 
-	key := c.Request.Method + "|" + kind + "|" + streamInternal + "|" + file
-	fetchFrom := func(fetchURL, peerBearer string) func(context.Context) sidecarFetchResult {
+	// Requests share a fetch only under the same address policy.
+	key := func(source upstreamTarget) string {
+		return fmt.Sprintf("%s|%s|%s|%s|%p", c.Request.Method, kind, streamInternal, file, source.client)
+	}
+	fetchFrom := func(source upstreamTarget) func(context.Context) sidecarFetchResult {
 		if c.Request.Method == http.MethodHead {
 			return func(ctx context.Context) sidecarFetchResult {
-				return probeSidecarSize(ctx, s.httpc, fetchURL, peerBearer)
+				return probeSidecarSize(ctx, source)
 			}
 		}
 		return func(ctx context.Context) sidecarFetchResult {
-			return s.fetchSidecarBody(ctx, fetchURL, peerBearer, localPath)
+			return s.fetchSidecarBody(ctx, source, localPath)
 		}
 	}
-	result, err := s.sidecarFetches.do(c.Request.Context(), key, fetchFrom(fetchURL, peerBearer))
+	result, err := s.sidecarFetches.do(c.Request.Context(), key(source), fetchFrom(source))
 	if err != nil {
 		return // the reader left while another request's fetch ran
 	}
@@ -130,8 +133,8 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 	// URL, dead peer grant) gets one more fetch on a renewed resolution.
 	if result.authRefused {
 		if fresh, ok := s.resolveRenewer(c.Request.Context(), kind, hash, ext)(res); ok {
-			if freshURL, freshBearer := sidecarSource(fresh); freshURL != "" {
-				result, err = s.sidecarFetches.do(c.Request.Context(), key, fetchFrom(freshURL, freshBearer))
+			if source = s.sidecarSource(fresh); source.url != "" {
+				result, err = s.sidecarFetches.do(c.Request.Context(), key(source), fetchFrom(source))
 				if err != nil {
 					return
 				}
@@ -180,14 +183,15 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 
 // sidecarSource is where a resolution's sidecar is fetched from: S3 (synced)
 // first, else a peer relay holding the hot sidecar (origin node, not yet
-// S3-synced). Foghorn sets at most one of these per resolve. bearer is
-// non-empty only on the peer path; the grant authorizes both the media and its
-// .dtsh path, validated online by the origin edge's Foghorn.
-func sidecarSource(res *ResolveResult) (fetchURL, bearer string) {
+// S3-synced). Foghorn sets at most one of these per resolve. The grant is
+// only set on the peer path; it authorizes both the media and its .dtsh path,
+// validated online by the origin edge's Foghorn. The client follows the URL
+// that is used here, which can be of another kind than the media's.
+func (s *Server) sidecarSource(res *ResolveResult) upstreamTarget {
 	if res.DtshPresignedGet != "" {
-		return res.DtshPresignedGet, ""
+		return upstreamTarget{url: res.DtshPresignedGet, client: s.httpc}
 	}
-	return res.PeerRelayDtshURL, res.PeerRelayGrantID
+	return upstreamTarget{url: res.PeerRelayDtshURL, grantID: res.PeerRelayGrantID, client: s.peerClient(res.PeerRelayPrivateAllowed)}
 }
 
 // sidecarFetchResult is the outcome of one upstream sidecar fetch, shared by
@@ -281,13 +285,13 @@ func newSidecarRequest(ctx context.Context, fetchURL, bearer string) (*http.Requ
 // valid one at localPath (tmpfile, then atomic rename) so a half-written file
 // never ends up at the canonical path. A body that stalls or breaks is
 // requested again from the first byte not yet copied.
-func (s *Server) fetchSidecarBody(ctx context.Context, fetchURL, bearer, localPath string) sidecarFetchResult {
+func (s *Server) fetchSidecarBody(ctx context.Context, source upstreamTarget, localPath string) sidecarFetchResult {
 	var (
 		body   []byte
 		header http.Header
 	)
 	for resumes := 0; ; resumes++ {
-		attempt, err := s.readSidecarAttempt(ctx, fetchURL, bearer, body)
+		attempt, err := s.readSidecarAttempt(ctx, source, body)
 		if attempt.failure != nil {
 			return *attempt.failure
 		}
@@ -327,13 +331,13 @@ type sidecarAttempt struct {
 // what arrives. The returned error is a body read that failed after the
 // request was answered, which the caller may resume. An upstream that ignores
 // the resume Range and answers 200 restarts the copy from byte zero.
-func (s *Server) readSidecarAttempt(ctx context.Context, fetchURL, bearer string, copied []byte) (sidecarAttempt, error) {
+func (s *Server) readSidecarAttempt(ctx context.Context, source upstreamTarget, copied []byte) (sidecarAttempt, error) {
 	attemptCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	fail := func(r sidecarFetchResult) (sidecarAttempt, error) {
 		return sidecarAttempt{body: copied, failure: &r}, nil
 	}
-	req, err := newSidecarRequest(attemptCtx, fetchURL, bearer)
+	req, err := newSidecarRequest(attemptCtx, source.url, source.grantID)
 	if err != nil {
 		return fail(sidecarFetchResult{status: http.StatusServiceUnavailable, reason: err.Error(), staleResolve: true})
 	}
@@ -341,7 +345,7 @@ func (s *Server) readSidecarAttempt(ctx context.Context, fetchURL, bearer string
 	if from > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", from))
 	}
-	resp, err := s.httpc.Do(req)
+	resp, err := source.client.Do(req)
 	if err != nil {
 		reason := err.Error()
 		if from > 0 {
@@ -368,13 +372,13 @@ func (s *Server) readSidecarAttempt(ctx context.Context, fetchURL, bearer string
 
 // probeSidecarSize answers a HEAD from a one-byte ranged read; a presigned GET
 // URL is not valid for an upstream HEAD. The body is validated when it is read.
-func probeSidecarSize(ctx context.Context, httpc *http.Client, fetchURL, bearer string) sidecarFetchResult {
-	req, err := newSidecarRequest(ctx, fetchURL, bearer)
+func probeSidecarSize(ctx context.Context, source upstreamTarget) sidecarFetchResult {
+	req, err := newSidecarRequest(ctx, source.url, source.grantID)
 	if err != nil {
 		return sidecarFetchResult{status: http.StatusServiceUnavailable, reason: err.Error(), staleResolve: true}
 	}
 	req.Header.Set("Range", "bytes=0-0")
-	resp, err := httpc.Do(req)
+	resp, err := source.client.Do(req)
 	if err != nil {
 		return sidecarFetchResult{status: http.StatusServiceUnavailable, reason: err.Error(), staleResolve: true}
 	}

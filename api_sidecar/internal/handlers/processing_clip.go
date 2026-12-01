@@ -55,7 +55,7 @@ func (h *ProcessingJobHandler) handleClip(req *ipcpb.ProcessingJobRequest, send 
 	}
 	// The staged cut carries no Mist lineage: record which of its tracks are
 	// source tracks now, while the Mist that serves the cut still knows.
-	sourceNumbers, probeErr := probeClipSourceTrackNumbers(context.Background(), sourceURL)
+	sourceNumbers, probeErr := probeClipSourceTrackNumbers(context.Background(), processingSourceClient(req), sourceURL)
 	if probeErr != nil {
 		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("clip source track probe failed: %v", probeErr), nil, "", 0)
 		return

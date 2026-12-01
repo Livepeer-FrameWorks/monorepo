@@ -239,7 +239,7 @@ func TestTriggerHandlersLeaveResourceTenantUnasserted(t *testing.T) {
 
 func TestHandleStreamSourceUsesDVRSourceOverride(t *testing.T) {
 	setupTriggerTest(t, "tenant-39b")
-	control.RegisterDVRSourceOverride("live+stream-1", "dtsc://source-node/live+stream-1")
+	control.RegisterDVRSourceOverride("live+stream-1", "dtsc://9.9.9.9:4200/live+stream-1", "recording")
 	t.Cleanup(func() { control.ClearDVRSourceOverride("live+stream-1") })
 
 	stubSendMistTrigger(t, func(trigger *ipcpb.MistTrigger) (*control.MistTriggerResult, error) {
@@ -253,8 +253,31 @@ func TestHandleStreamSourceUsesDVRSourceOverride(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d", recorder.Code)
 	}
-	if got := recorder.Body.String(); got != "dtsc://source-node/live+stream-1" {
+	if got := recorder.Body.String(); got != "dtsc://9.9.9.9:4200/live+stream-1" {
 		t.Fatalf("expected DVR source override response, got %q", got)
+	}
+}
+
+// Without a decision from Foghorn, as for sources that an older Helmsman
+// stored, Mist may only read a recording's source from a public address.
+func TestHandleStreamSourceKeepsDVRSourcePublic(t *testing.T) {
+	for source, want := range map[string]string{
+		"dtsc://10.1.2.3:4200/live+stream-1":          "offline:unavailable",
+		"dtsc://127.0.0.1:4200/live+stream-1":         "offline:unavailable",
+		"dtsc://[::ffff:10.1.2.3]:4200/live+stream-1": "offline:unavailable",
+		"dtsc://$host:4200/live+stream-1":             "offline:unavailable",
+		"dtsc://9.9.9.9:4200/live+stream-1":           "dtsc://9.9.9.9:4200/live+stream-1",
+	} {
+		t.Run(source, func(t *testing.T) {
+			setupTriggerTest(t, "tenant-39b")
+			control.RegisterDVRSourceOverride("live+stream-1", source, "recording")
+			t.Cleanup(func() { control.ClearDVRSourceOverride("live+stream-1") })
+			ctx, recorder := newWebhookContext("live+stream-1")
+			HandleStreamSource(ctx)
+			if got := recorder.Body.String(); got != want {
+				t.Fatalf("source = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

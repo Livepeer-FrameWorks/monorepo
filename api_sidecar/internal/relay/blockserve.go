@@ -425,7 +425,7 @@ func (s *Server) cleanupRetiredBlockStore(store *BlockStore, retired string) {
 // seek these bytes again. A memory-only read reads the block's memory fill the
 // same way, and streams from the upstream without a fill when maxMemoryFills
 // fills are running.
-func (s *Server) serveBlockSpan(ctx context.Context, httpc *http.Client, w io.Writer, store *BlockStore, span blockSpan, totalSize int64, mediaURL, grantID string, decision admission.CacheDecision, strictCache bool, defrost func(int64), renewMidBlock func() (upstreamTarget, bool), fillFrom func() fillSource) error {
+func (s *Server) serveBlockSpan(ctx context.Context, httpc upstreamClient, w io.Writer, store *BlockStore, span blockSpan, totalSize int64, mediaURL, grantID string, decision admission.CacheDecision, strictCache bool, defrost func(int64), renewMidBlock func() (upstreamTarget, bool), fillFrom func() fillSource) error {
 	object := fillFrom().object
 	if served, err := s.serveWarmBlock(w, store, span, object, totalSize); served || err != nil {
 		return err
@@ -574,7 +574,7 @@ func (s *Server) serveWarmBlock(w io.Writer, store *BlockStore, span blockSpan, 
 // maxBlockFetchResumes times, and the client continues from there without a
 // gap. A resume refused with 401/403 is sent once more on the resolution
 // renewMidBlock returns.
-func (s *Server) streamBlockFromS3(ctx context.Context, httpc *http.Client, w io.Writer, store *BlockStore, span blockSpan, totalSize int64, mediaURL, grantID string, defrost func(int64), renewMidBlock func() (upstreamTarget, bool)) error {
+func (s *Server) streamBlockFromS3(ctx context.Context, httpc upstreamClient, w io.Writer, store *BlockStore, span blockSpan, totalSize int64, mediaURL, grantID string, defrost func(int64), renewMidBlock func() (upstreamTarget, bool)) error {
 	blockStart, blockEnd := store.BlockRange(span.Idx, totalSize)
 	source := upstreamSourceLabel(grantID)
 	fetchStart := time.Now()
@@ -682,7 +682,7 @@ func (s *Server) streamBlockFromS3(ctx context.Context, httpc *http.Client, w io
 const maxBlockFetchResumes = 2
 
 // requestUpstreamRange sends a GET for bytes [from, to] of mediaURL.
-func requestUpstreamRange(ctx context.Context, httpc *http.Client, mediaURL, grantID string, from, to int64) (*http.Request, *http.Response, error) {
+func requestUpstreamRange(ctx context.Context, httpc upstreamClient, mediaURL, grantID string, from, to int64) (*http.Request, *http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, mediaURL, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("build upstream block request: %w", err)
@@ -956,13 +956,13 @@ func definitiveUpstreamStatus(err error) bool {
 }
 
 // sharedProbeTotalSize is probeTotalSize through the server's sizeProbeGroup.
-func (s *Server) sharedProbeTotalSize(ctx context.Context, httpc *http.Client, mediaURL, grantID string, settled func(error)) (int64, error) {
-	return s.sizeProbes.do(ctx, mediaURL+"\x00"+grantID, func(probeCtx context.Context) (int64, error) {
+func (s *Server) sharedProbeTotalSize(ctx context.Context, httpc upstreamClient, mediaURL, grantID string, settled func(error)) (int64, error) {
+	return s.sizeProbes.do(ctx, fmt.Sprintf("%s\x00%s\x00%p", mediaURL, grantID, httpc), func(probeCtx context.Context) (int64, error) {
 		return s.probeTotalSize(probeCtx, httpc, mediaURL, grantID)
 	}, settled)
 }
 
-func (s *Server) probeTotalSize(ctx context.Context, httpc *http.Client, mediaURL, grantID string) (int64, error) {
+func (s *Server) probeTotalSize(ctx context.Context, httpc upstreamClient, mediaURL, grantID string) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, mediaURL, nil)
 	if err != nil {
 		return 0, fmt.Errorf("build upstream size probe: %w", err)
@@ -988,7 +988,7 @@ func (s *Server) probeTotalSize(ctx context.Context, httpc *http.Client, mediaUR
 	return 0, upstreamStatusError{StatusCode: resp.StatusCode}
 }
 
-func (s *Server) preflightFirstColdSpan(ctx context.Context, httpc *http.Client, store *BlockStore, span blockSpan, totalSize int64, mediaURL, grantID string) error {
+func (s *Server) preflightFirstColdSpan(ctx context.Context, httpc upstreamClient, store *BlockStore, span blockSpan, totalSize int64, mediaURL, grantID string) error {
 	// A fill that is running already answered the upstream's status for
 	// this block.
 	if store.HasBlock(span.Idx) || s.fills.running(blockFetchKey(store, span.Idx)) {

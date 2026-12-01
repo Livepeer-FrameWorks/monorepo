@@ -1484,7 +1484,7 @@ func (dm *DVRManager) reconcileDVRJobDescriptorLocked(job *DVRJob, sourceRuntime
 		overrideName = strings.TrimSpace(job.SourceRuntimeName)
 	}
 	if overrideName != "" && strings.TrimSpace(job.SourceURL) != "" {
-		RegisterDVRSourceOverride(overrideName, job.SourceURL)
+		RegisterDVRSourceOverride(overrideName, job.SourceURL, job.DVRHash)
 	}
 }
 
@@ -1565,7 +1565,7 @@ func (dm *DVRManager) recoverOneDVRDir(dir localDVRDirectory, pushes []mist.Push
 	}
 	// Re-pin the source override so a later push recreation keeps the remote source.
 	if meta.SourceURL != "" {
-		RegisterDVRSourceOverride(meta.SourceRuntimeName, meta.SourceURL)
+		RegisterDVRSourceOverride(meta.SourceRuntimeName, meta.SourceURL, dir.dvrHash)
 	}
 	dm.jobs[dir.dvrHash] = job
 	dm.startMonitor(job)
@@ -2138,7 +2138,7 @@ func (dm *DVRManager) startDVRPush(job *DVRJob) error {
 	job.StreamName = streamName
 	sourceOverrideRegistered := false
 	if sourceURL := strings.TrimSpace(job.SourceURL); sourceURL != "" {
-		RegisterDVRSourceOverride(streamName, sourceURL)
+		RegisterDVRSourceOverride(streamName, sourceURL, job.DVRHash)
 		sourceOverrideRegistered = true
 	}
 

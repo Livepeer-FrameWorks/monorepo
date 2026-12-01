@@ -16,6 +16,7 @@ import (
 	"frameworks/api_sidecar/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/noderelay"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/vodupload"
 	"github.com/google/uuid"
@@ -49,6 +50,11 @@ func (h *ProcessingJobHandler) buildLocalProcessingSourceURL(req *ipcpb.Processi
 	params := req.GetParams()
 	sourceStream := strings.TrimSpace(params["source_stream_name"])
 	if sourceStream == "" {
+		return ""
+	}
+	// Only clip sources are read with remoteSourceClient. Mist would read any
+	// other job's source without an address check.
+	if remoteProcessingSource(req) && !isClipProcessingSource(req) {
 		return ""
 	}
 	sourceFormat := strings.TrimSpace(params["source_format"])
@@ -193,7 +199,7 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 	if sourceURL == "" {
 		return "", fmt.Errorf("source URL is required")
 	}
-	stageTimeout := processingSourceStageTimeout(req)
+	stageTimeout := stageTimeoutFor(req)
 	stageCtx, cancel := context.WithTimeout(context.Background(), stageTimeout)
 	defer cancel()
 
@@ -210,7 +216,7 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 	// A bounded extraction from live media has no Content-Length until muxing
 	// finishes. Do not open a second live reader just to probe an unknown size.
 	if !isClipProcessingSource(req) {
-		if size, ok := headContentLength(stageCtx, sourceURL); ok {
+		if size, ok := headContentLength(stageCtx, processingSourceClient(req), sourceURL); ok {
 			sizeBytes = size
 		}
 	}
@@ -232,7 +238,7 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 	if err != nil {
 		return "", fmt.Errorf("create stage tmpfile: %w", err)
 	}
-	resp, err := httpGetSource(stageCtx, sourceURL)
+	resp, err := httpGetSource(stageCtx, processingSourceClient(req), sourceURL)
 	if err != nil {
 		_ = out.Close()
 		_ = os.Remove(tmp)
@@ -276,6 +282,12 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 	return target, nil
 }
 
+// maxClipStageTimeout is the longest time to download the source of a clip.
+const maxClipStageTimeout = 15 * time.Minute
+
+// stageTimeoutFor is replaced by tests.
+var stageTimeoutFor = processingSourceStageTimeout
+
 func processingSourceStageTimeout(req *ipcpb.ProcessingJobRequest) time.Duration {
 	if isClipProcessingSource(req) {
 		params := req.GetParams()
@@ -286,8 +298,8 @@ func processingSourceStageTimeout(req *ipcpb.ProcessingJobRequest) time.Duration
 			if d < 2*time.Minute {
 				return 2 * time.Minute
 			}
-			if d > 15*time.Minute {
-				return 15 * time.Minute
+			if d > maxClipStageTimeout {
+				return maxClipStageTimeout
 			}
 			return d
 		}
@@ -298,14 +310,14 @@ func processingSourceStageTimeout(req *ipcpb.ProcessingJobRequest) time.Duration
 
 // headContentLength issues a HEAD to learn the source size for admission.
 // Returns (size, true) on success.
-func headContentLength(ctx context.Context, sourceURL string) (uint64, bool) {
+func headContentLength(ctx context.Context, client sourceClient, sourceURL string) (uint64, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, sourceURL, nil)
 	if err != nil {
 		return 0, false
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, false
 	}
@@ -316,10 +328,36 @@ func headContentLength(ctx context.Context, sourceURL string) (uint64, bool) {
 	return uint64(resp.ContentLength), true
 }
 
-func httpGetSource(ctx context.Context, sourceURL string) (*http.Response, error) {
+// sourceClient reads a processing job's source.
+type sourceClient interface {
+	Do(req *http.Request) (*http.Response, error)
+}
+
+// remoteSourceClients read clip sources from another node's Mist. A cut can take
+// long to start, and can pause while Mist waits for more media. Both limits are
+// the longest stage timeout, so only the job's own one ends its download.
+var (
+	remoteSourceTimeouts = noderelay.HTTPTimeouts{ResponseHeader: maxClipStageTimeout, ReadStall: maxClipStageTimeout}
+	remoteSourceClients  = noderelay.NewHTTPClients(remoteSourceTimeouts)
+)
+
+// remoteProcessingSource reports a job whose source is another node's Mist.
+// A job with a source URL of its own does not use that node.
+func remoteProcessingSource(req *ipcpb.ProcessingJobRequest) bool {
+	return strings.TrimSpace(req.GetSourceUrl()) == "" && strings.TrimSpace(req.GetParams()["source_base_url"]) != ""
+}
+
+func processingSourceClient(req *ipcpb.ProcessingJobRequest) sourceClient {
+	if remoteProcessingSource(req) {
+		return remoteSourceClients.For(req.GetParams()[mist.ProcessingSourcePrivateParam] == "true")
+	}
+	return http.DefaultClient
+}
+
+func httpGetSource(ctx context.Context, client sourceClient, sourceURL string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	return http.DefaultClient.Do(req)
+	return client.Do(req)
 }

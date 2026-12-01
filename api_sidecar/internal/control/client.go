@@ -68,7 +68,9 @@ const foghornInternalServerName = "foghorn.internal"
 //   - Version 13 = echoes the tenant supplied with every processing job result.
 //   - Version 14 = uploads every clip and VOD freeze in parts (MultipartFreezeProtocolMin on Foghorn).
 //   - Version 15 = runs index jobs and reports index versions (MediaIndexProtocolMin on Foghorn).
-const controlProtocolVersion int32 = 15
+//   - Version 16 = checks the addresses of artifact peers and clip sources when it connects, and allows private
+//     ones only where Foghorn does (NodeFetchPolicyProtocolMin on Foghorn).
+const controlProtocolVersion int32 = 16
 
 // DeleteClipFunc is the function type for clip deletion
 type DeleteClipFunc func(clipHash string) (uint64, error)
@@ -2353,6 +2355,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				// Relay resolve response: route to the waiting goroutine keyed
 				// by request_id.
 				go handleRelayResolveResponse(x.RelayResolveResponse)
+			case *ipcpb.ControlMessage_DvrSourceResponse:
+				handleDVRSourceResponse(x.DvrSourceResponse)
 			case *ipcpb.ControlMessage_AuthorizeRelayPullResponse:
 				// Authorize-relay-pull response: route to the waiting goroutine.
 				go handleAuthorizeRelayPullResponse(x.AuthorizeRelayPullResponse)

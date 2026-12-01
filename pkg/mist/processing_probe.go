@@ -8,7 +8,10 @@ import (
 )
 
 const (
-	ProcessingSourceProbeParam     = "processing_source_probe"
+	ProcessingSourceProbeParam = "processing_source_probe"
+	// ProcessingSourcePrivateParam is "true" when the node that runs a job may
+	// use a private address for source_base_url. Foghorn sets it at dispatch.
+	ProcessingSourcePrivateParam   = "source_private_allowed"
 	ProcessingSourceKeyParam       = "processing_source_key"
 	ProcessingReservedMemoryBytes  = "processing_reserved_memory_bytes"
 	ProcessingProtectedMemoryBytes = "processing_protected_memory_bytes"

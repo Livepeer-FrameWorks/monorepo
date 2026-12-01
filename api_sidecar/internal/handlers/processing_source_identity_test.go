@@ -121,7 +121,7 @@ func TestProbeClipSourceTrackNumbersReadsMistHeader(t *testing.T) {
 	defer srv.Close()
 
 	cutURL := srv.URL + "/live+abc.mkv?audio=all&video=all%2C%21JPEG&meta=all%2C%21thumbvtt&subtitle=all&rate=0&token=cred&tkn=cut-session&startunix=-30&duration=20"
-	numbers, err := probeClipSourceTrackNumbers(context.Background(), cutURL)
+	numbers, err := probeClipSourceTrackNumbers(context.Background(), http.DefaultClient, cutURL)
 	if err != nil {
 		t.Fatalf("probe: %v", err)
 	}

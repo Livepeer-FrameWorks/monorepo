@@ -93,11 +93,16 @@ func TestImportSourceDefaultClientRefusesPrivateAddresses(t *testing.T) {
 	}
 }
 
-// Only the import source uses the tenant client; S3 and peer upstreams keep
-// the platform client.
+// Each kind of upstream URL has its own client, also when a resolution holds
+// several. Without Foghorn's decision a peer only gets public addresses.
 func TestUpstreamClientSelection(t *testing.T) {
-	platform, tenant := &http.Client{}, &http.Client{}
-	s := &Server{httpc: platform, tenantHTTPC: tenant}
+	platform, tenant, public, private := &http.Client{}, &http.Client{}, &http.Client{}, &http.Client{}
+	s := &Server{httpc: platform, tenantHTTPC: tenant, peerClient: func(privateAllowed bool) upstreamClient {
+		if privateAllowed {
+			return private
+		}
+		return public
+	}}
 	for _, tc := range []struct {
 		name string
 		res  *ResolveResult
@@ -105,10 +110,24 @@ func TestUpstreamClientSelection(t *testing.T) {
 	}{
 		{"import source", &ResolveResult{TenantSourceURL: "https://cdn.example/v.mp4"}, tenant},
 		{"s3", &ResolveResult{MediaPresignedURL: "https://s3.example/v.mp4"}, platform},
-		{"peer relay", &ResolveResult{PeerRelayURL: "https://edge.example/internal/artifact/vod/h.mp4"}, platform},
+		{"peer relay", &ResolveResult{PeerRelayURL: "https://edge.example/internal/artifact/vod/h.mp4"}, public},
+		{"allowed peer relay", &ResolveResult{PeerRelayURL: "https://edge.example/internal/artifact/vod/h.mp4", PeerRelayPrivateAllowed: true}, private},
+		{"peer relay beside storage", &ResolveResult{PeerRelayURL: "https://edge.example/internal/artifact/vod/h.mp4", MediaPresignedURL: "https://s3.example/v.mp4"}, public},
 	} {
 		if got := s.upstreamClient(tc.res); got != tc.want {
 			t.Errorf("%s: wrong client", tc.name)
+		}
+	}
+	for name, tc := range map[string]struct {
+		res  *ResolveResult
+		want *http.Client
+	}{
+		"stored index beside a peer": {&ResolveResult{PeerRelayURL: "https://edge.example/v", DtshPresignedGet: "https://s3.example/v.dtsh", PeerRelayDtshURL: "https://edge.example/v.dtsh"}, platform},
+		"peer index":                 {&ResolveResult{PeerRelayDtshURL: "https://edge.example/v.dtsh"}, public},
+		"allowed peer index":         {&ResolveResult{PeerRelayDtshURL: "https://edge.example/v.dtsh", PeerRelayPrivateAllowed: true}, private},
+	} {
+		if got := s.sidecarSource(tc.res); got.client != tc.want {
+			t.Errorf("%s: wrong client", name)
 		}
 	}
 }
