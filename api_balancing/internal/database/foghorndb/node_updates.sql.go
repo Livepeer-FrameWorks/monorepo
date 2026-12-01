@@ -75,6 +75,47 @@ func (q *Queries) GetNodeUpdateProgress(ctx context.Context, nodeID string) (Get
 	return i, err
 }
 
+const insertNodeUpdateProgressIfMissing = `-- name: InsertNodeUpdateProgressIfMissing :execrows
+INSERT INTO foghorn.node_update_state
+    (node_id, target_release, phase, last_error, deadline, expected_components, started_at, updated_at)
+VALUES (
+    $1,
+    NULLIF($2::text, ''),
+    $3,
+    NULLIF($4::text, ''),
+    $5,
+    COALESCE($6::text::jsonb, '{}'::jsonb),
+    NOW(),
+    NOW()
+)
+ON CONFLICT (node_id) DO NOTHING
+`
+
+type InsertNodeUpdateProgressIfMissingParams struct {
+	NodeID             string         `db:"node_id" json:"node_id"`
+	TargetRelease      string         `db:"target_release" json:"target_release"`
+	Phase              string         `db:"phase" json:"phase"`
+	LastError          string         `db:"last_error" json:"last_error"`
+	Deadline           sql.NullTime   `db:"deadline" json:"deadline"`
+	ExpectedComponents sql.NullString `db:"expected_components" json:"expected_components"`
+}
+
+// Saves the state of a node that has none yet.
+func (q *Queries) InsertNodeUpdateProgressIfMissing(ctx context.Context, arg InsertNodeUpdateProgressIfMissingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertNodeUpdateProgressIfMissing,
+		arg.NodeID,
+		arg.TargetRelease,
+		arg.Phase,
+		arg.LastError,
+		arg.Deadline,
+		arg.ExpectedComponents,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const listComponentVersionsForNodes = `-- name: ListComponentVersionsForNodes :many
 SELECT node_id, component, COALESCE(current_version, '')::text AS current_version
 FROM foghorn.node_components
@@ -193,6 +234,59 @@ func (q *Queries) ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateNodeUpdateProgressIfUnchanged = `-- name: UpdateNodeUpdateProgressIfUnchanged :execrows
+UPDATE foghorn.node_update_state
+SET target_release = NULLIF($1::text, ''),
+    phase = $2::text,
+    last_error = NULLIF($3::text, ''),
+    deadline = COALESCE($4::timestamptz, deadline),
+    expected_components = COALESCE($5::text::jsonb, expected_components),
+    updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
+WHERE node_id = $6
+  AND COALESCE(target_release, '') = $7::text
+  AND phase = $8::text
+  AND COALESCE(expected_components, '{}'::jsonb) = $9::text::jsonb
+  AND ($10::timestamptz IS NULL OR updated_at = $10::timestamptz)
+  AND ($11::timestamptz IS NULL OR deadline = $11::timestamptz)
+`
+
+type UpdateNodeUpdateProgressIfUnchangedParams struct {
+	TargetRelease          string         `db:"target_release" json:"target_release"`
+	Phase                  string         `db:"phase" json:"phase"`
+	LastError              string         `db:"last_error" json:"last_error"`
+	Deadline               sql.NullTime   `db:"deadline" json:"deadline"`
+	ExpectedComponents     sql.NullString `db:"expected_components" json:"expected_components"`
+	NodeID                 string         `db:"node_id" json:"node_id"`
+	PrevTargetRelease      string         `db:"prev_target_release" json:"prev_target_release"`
+	PrevPhase              string         `db:"prev_phase" json:"prev_phase"`
+	PrevExpectedComponents string         `db:"prev_expected_components" json:"prev_expected_components"`
+	PrevUpdatedAt          sql.NullTime   `db:"prev_updated_at" json:"prev_updated_at"`
+	PrevDeadline           sql.NullTime   `db:"prev_deadline" json:"prev_deadline"`
+}
+
+// Saves an update's state only if it is still the one that was read or started.
+// updated_at and the deadline are checked when they are given. Neither of them
+// identifies an update.
+func (q *Queries) UpdateNodeUpdateProgressIfUnchanged(ctx context.Context, arg UpdateNodeUpdateProgressIfUnchangedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateNodeUpdateProgressIfUnchanged,
+		arg.TargetRelease,
+		arg.Phase,
+		arg.LastError,
+		arg.Deadline,
+		arg.ExpectedComponents,
+		arg.NodeID,
+		arg.PrevTargetRelease,
+		arg.PrevPhase,
+		arg.PrevExpectedComponents,
+		arg.PrevUpdatedAt,
+		arg.PrevDeadline,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertNodeUpdateProgress = `-- name: UpsertNodeUpdateProgress :exec

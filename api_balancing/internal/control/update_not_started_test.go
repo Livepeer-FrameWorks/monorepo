@@ -17,7 +17,6 @@ import (
 func TestNotStartedComponentKeepsTheWarmupOfAppliedMist(t *testing.T) {
 	for phase, want := range map[string]string{
 		"updating": "warming", "updating_restore": "warming_restore",
-		"warming": "warming", "warming_restore": "warming_restore",
 	} {
 		t.Run(phase, func(t *testing.T) {
 			mock, rec := installUpdateWarmupDoubles(t)
@@ -28,8 +27,8 @@ func TestNotStartedComponentKeepsTheWarmupOfAppliedMist(t *testing.T) {
 			}
 			t.Cleanup(func() { watchUpdateWarmup = previous })
 			mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", phase))
-			mock.ExpectExec("UpsertNodeUpdateProgress").
-				WithArgs("edge-1", "rc:v2", want, "rc:v2: caddy: not started", sqlmock.AnyArg(), `{"mist":"v2"}`).
+			mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").
+				WithArgs("rc:v2", want, "rc:v2: caddy: not started", sqlmock.AnyArg(), `{"mist":"v2"}`, "edge-1", "rc:v2", phase, sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 
 			if err := ProcessUpdateApplyResult(&ipcpb.UpdateApplyResult{

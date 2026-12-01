@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -7040,7 +7041,8 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 		}
 		return fmt.Errorf("load node update state: %w", updateStateErr)
 	}
-	if !foundUpdateState || updateState.TargetRelease == "" || targetRelease == "" || targetRelease != updateState.TargetRelease || !updatePhaseAcceptsApplyResult(updateState.Phase) {
+	if !foundUpdateState || updateState.TargetRelease == "" || targetRelease == "" || targetRelease != updateState.TargetRelease ||
+		!updatePhaseAcceptsApplyResult(updateState.Phase) || !resultIsForComponents(result, updateState.ExpectedComponents) {
 		if log != nil {
 			log.WithFields(logging.Fields{
 				"node_id":                nodeID,
@@ -7068,7 +7070,10 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 		if updatePhaseRestoresRouting(updateState.Phase) {
 			phase = "warming_restore"
 		}
-		if err := persistNodeUpdateStateWithDeadlineAndExpected(nodeID, targetRelease, phase, lastError, time.Now().Add(updateWarmupTimeout), expectedVersions); err != nil {
+		if err := saveUpdateResult(nodeID, updateState, SavedNodeUpdate{
+			TargetRelease: targetRelease, Phase: phase, LastError: lastError,
+			Deadline: time.Now().Add(updateWarmupTimeout), ExpectedComponents: expectedVersions,
+		}); err != nil {
 			if log != nil {
 				log.WithError(err).WithField("node_id", nodeID).Warn("Failed to persist node update warmup phase")
 			}
@@ -7094,7 +7099,10 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 		if updatePhaseRestoresRouting(updateState.Phase) {
 			phase = "warming_restore"
 		}
-		if err := persistNodeUpdateStateWithDeadlineAndExpected(nodeID, targetRelease, phase, lastError, time.Now().Add(HelmsmanReconnectTimeout), expectedVersions); err != nil {
+		if err := saveUpdateResult(nodeID, updateState, SavedNodeUpdate{
+			TargetRelease: targetRelease, Phase: phase, LastError: lastError,
+			Deadline: time.Now().Add(HelmsmanReconnectTimeout), ExpectedComponents: expectedVersions,
+		}); err != nil {
 			if log != nil {
 				log.WithError(err).WithField("node_id", nodeID).Warn("Failed to persist node update reconnect phase")
 			}
@@ -7109,20 +7117,16 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 		}
 		return
 	} else if len(notStarted) > 0 {
-		if updateState.Phase == "warming" || updateState.Phase == "warming_restore" {
-			// Nothing that the running warmup checks has changed.
-			if log != nil {
-				log.WithFields(logging.Fields{"node_id": nodeID, "target_release": targetRelease, "phase": updateState.Phase, "reason": lastError}).
-					Warn("Kept node update warmup after a result for an update that did not start")
-			}
-			return
-		}
 		// Idle without a release: the reconciler sends the update again, and
-		// the node counts as neither failed, active nor completed.
-		if err := endUpdateDrain(nodeID, log); err != nil {
-			return fmt.Errorf("return node to normal mode after an update that did not start: %w", err)
+		// the node counts as neither failed, active nor completed. The drain
+		// ends only after this save, which fails if the update is not current.
+		if err := saveUpdateResult(nodeID, updateState, SavedNodeUpdate{Phase: phase, LastError: lastError}); err != nil {
+			return fmt.Errorf("persist node update result: %w", err)
 		}
-		targetRelease = ""
+		if err := endUpdateDrain(nodeID, log); err != nil && log != nil {
+			log.WithError(err).WithField("node_id", nodeID).Error("Failed to return node to normal mode after an update that did not start")
+		}
+		return nil
 	} else if updatePhaseRestoresRouting(updateState.Phase) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, state.NodeModeNormal, "update-orchestrator"); err != nil && log != nil {
@@ -7133,7 +7137,7 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 			log.WithError(err).WithField("node_id", nodeID).Warn("Failed to push normal mode after update")
 		}
 	}
-	if err := persistNodeUpdateState(nodeID, targetRelease, phase, lastError); err != nil {
+	if err := saveUpdateResult(nodeID, updateState, SavedNodeUpdate{TargetRelease: targetRelease, Phase: phase, LastError: lastError}); err != nil {
 		if log != nil {
 			log.WithError(err).WithField("node_id", nodeID).Warn("Failed to persist node update result")
 		}
@@ -7524,8 +7528,117 @@ func LogNodeUpdatePhase(nodeID, targetRelease, phase, lastError string, deadline
 }
 
 type nodeUpdateProgress struct {
-	TargetRelease string
-	Phase         string
+	TargetRelease      string
+	Phase              string
+	Deadline           time.Time
+	UpdatedAt          time.Time
+	ExpectedComponents map[string]string
+}
+
+// SavedNodeUpdate is the saved state of a node's update. As the state to
+// replace, it leaves out a zero Deadline or UpdatedAt from the comparison. As
+// the new state, it keeps the saved deadline and components that it lacks.
+type SavedNodeUpdate struct {
+	TargetRelease, Phase, LastError string
+	Deadline, UpdatedAt             time.Time
+	ExpectedComponents              map[string]string
+}
+
+// SaveNodeUpdateStateIfUnchanged replaces a node's update state, and returns
+// false if it is not the given one any more. A node without a state has no
+// phase. After an error, the save can still have happened.
+func SaveNodeUpdateStateIfUnchanged(ctx context.Context, nodeID string, prev, next SavedNodeUpdate) (bool, error) {
+	if db == nil {
+		return true, nil
+	}
+	nextExpected, err := encodeExpectedComponents(next.ExpectedComponents)
+	if err != nil {
+		return false, err
+	}
+	prevExpected, err := encodeExpectedComponents(prev.ExpectedComponents)
+	if err != nil {
+		return false, err
+	}
+	var rows int64
+	if prev.Phase == "" {
+		rows, err = foghorndb.New(db).InsertNodeUpdateProgressIfMissing(ctx, foghorndb.InsertNodeUpdateProgressIfMissingParams{
+			NodeID: nodeID, TargetRelease: next.TargetRelease, Phase: next.Phase, LastError: next.LastError,
+			Deadline: nullTime(next.Deadline), ExpectedComponents: nextExpected,
+		})
+	} else {
+		rows, err = foghorndb.New(db).UpdateNodeUpdateProgressIfUnchanged(ctx, foghorndb.UpdateNodeUpdateProgressIfUnchangedParams{
+			NodeID: nodeID, TargetRelease: next.TargetRelease, Phase: next.Phase, LastError: next.LastError,
+			Deadline: nullTime(next.Deadline), ExpectedComponents: nextExpected,
+			PrevTargetRelease: prev.TargetRelease, PrevPhase: prev.Phase, PrevExpectedComponents: cmp.Or(prevExpected.String, "{}"),
+			PrevUpdatedAt: nullTime(prev.UpdatedAt), PrevDeadline: nullTime(prev.Deadline),
+		})
+	}
+	if err != nil || rows == 0 {
+		return false, err
+	}
+	LogNodeUpdatePhase(nodeID, next.TargetRelease, next.Phase, next.LastError, next.Deadline)
+	return true, nil
+}
+
+func nullTime(at time.Time) sql.NullTime {
+	return sql.NullTime{Time: at, Valid: !at.IsZero()}
+}
+
+func encodeExpectedComponents(components map[string]string) (sql.NullString, error) {
+	if len(components) == 0 {
+		return sql.NullString{}, nil
+	}
+	encoded, err := json.Marshal(components)
+	return sql.NullString{String: string(encoded), Valid: err == nil}, err
+}
+
+var errUpdateStateChanged = errors.New("update state changed while its result was handled")
+
+// saveUpdateResult saves what a result means for the update that was read. An
+// error makes Helmsman deliver the result again, to be decided on what is saved
+// then. When a save fails, it can still have happened: reading the state back
+// shows a saved warmup, which has to be followed up.
+func saveUpdateResult(nodeID string, prev nodeUpdateProgress, next SavedNodeUpdate) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	next.Deadline = next.Deadline.Truncate(time.Microsecond)
+	saved, err := SaveNodeUpdateStateIfUnchanged(ctx, nodeID, SavedNodeUpdate{
+		TargetRelease: prev.TargetRelease, Phase: prev.Phase, UpdatedAt: prev.UpdatedAt, ExpectedComponents: prev.ExpectedComponents,
+	}, next)
+	if saved {
+		return nil
+	}
+	if err == nil {
+		return errUpdateStateChanged
+	}
+	current, found, readErr := currentNodeUpdateState(nodeID)
+	if readErr == nil && found && !next.Deadline.IsZero() && current.Deadline.Equal(next.Deadline) &&
+		current.Phase == next.Phase && current.TargetRelease == next.TargetRelease && maps.Equal(current.ExpectedComponents, next.ExpectedComponents) {
+		return nil
+	}
+	return err
+}
+
+// resultIsForComponents reports whether a result lists exactly the components
+// that were sent. A result of an earlier update of the same release, such as
+// Helmsman's, can arrive again at any time and on any replica. An update that
+// was started by a Foghorn that did not save its components matches any result.
+func resultIsForComponents(result *ipcpb.UpdateApplyResult, sent map[string]string) bool {
+	if len(sent) == 0 {
+		return true
+	}
+	seen := make(map[string]bool, len(sent))
+	for _, component := range result.GetComponents() {
+		if component == nil {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(component.GetComponent()))
+		if _, ok := sent[name]; !ok || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return len(seen) == len(sent)
 }
 
 func currentNodeUpdateState(nodeID string) (nodeUpdateProgress, bool, error) {
@@ -7541,7 +7654,16 @@ func currentNodeUpdateState(nodeID string) (nodeUpdateProgress, bool, error) {
 	if err != nil {
 		return nodeUpdateProgress{}, false, err
 	}
-	return nodeUpdateProgress{TargetRelease: row.TargetRelease, Phase: row.Phase}, true, nil
+	progress := nodeUpdateProgress{TargetRelease: row.TargetRelease, Phase: row.Phase, UpdatedAt: row.UpdatedAt}
+	if row.Deadline.Valid {
+		progress.Deadline = row.Deadline.Time
+	}
+	if row.ExpectedComponents != "" {
+		if err := json.Unmarshal([]byte(row.ExpectedComponents), &progress.ExpectedComponents); err != nil {
+			return nodeUpdateProgress{}, false, fmt.Errorf("parse expected components for %s: %w", nodeID, err)
+		}
+	}
+	return progress, true, nil
 }
 
 func updatePhaseRestoresRouting(phase string) bool {
@@ -7562,9 +7684,11 @@ func updatePhaseNeedsMistWarmup(phase string) bool {
 	}
 }
 
+// updatePhaseAcceptsApplyResult reports whether an update still waits for its
+// result. A warmup starts by saving that result, so another one is a repeat.
 func updatePhaseAcceptsApplyResult(phase string) bool {
 	switch phase {
-	case "updating", "updating_restore", "warming", "warming_restore":
+	case "updating", "updating_restore":
 		return true
 	default:
 		return false

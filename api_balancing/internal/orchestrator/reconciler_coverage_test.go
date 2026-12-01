@@ -300,6 +300,7 @@ func TestReconcileTarget_NoEligibleNodesIsNoopOrch(t *testing.T) {
 // reconcileTarget surfaces. This locks the cordon->...->apply SEQUENCING for a
 // fresh node under available budget.
 func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
+	savedAt := time.Now()
 	sm := state.ResetDefaultManagerForTests()
 	control.Init(logging.NewLogger(), nil, nil) // no live control stream
 	mock := installMockDBOrch(t)
@@ -322,7 +323,7 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 	mock.ExpectQuery(loadProgressQ).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("", "idle", nil, time.Now(), "{}"))
+			AddRow("", "idle", nil, savedAt, "{}"))
 	// rolloutBudget: activeUpdateCount queries node_update_state.phase -> idle.
 	mock.ExpectQuery(phaseQ).
 		WithArgs("edge-1").
@@ -331,7 +332,7 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 	mock.ExpectQuery(loadProgressQ).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("", "idle", nil, time.Now(), "{}"))
+			AddRow("", "idle", nil, savedAt, "{}"))
 	// currentNodeComponents: node has no helmsman version yet.
 	mock.ExpectQuery(`FROM foghorn\.node_components`).
 		WithArgs("edge-1").
@@ -340,10 +341,10 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 	mock.ExpectQuery(loadProgressQ).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("", "idle", nil, time.Now(), "{}"))
-	// persistPhase("updating", ...) then persistFailure("failed", ...) once the
-	// control push fails. Both write node_update_state.
-	mock.ExpectExec(`INSERT INTO foghorn\.node_update_state`).
+			AddRow("", "idle", nil, savedAt, "{}"))
+	// The start is saved only over that state, then persistFailure("failed",
+	// ...) once the control push fails.
+	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO foghorn\.node_update_state`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -587,6 +588,8 @@ type rolloutDBOrch struct {
 	components map[string]map[string]string
 	updated    map[string]time.Time // by node, when its update state was last saved
 	saves      int
+	beforeSave func()             // runs once, before the next conditional save
+	failSave   func(func()) error // replaces a conditional save, which it is given
 }
 
 type rolloutRowOrch struct {
@@ -642,6 +645,10 @@ func (c rolloutConnOrch) QueryContext(_ context.Context, query string, args []dr
 			updated, saved := c.db.updated[nodeID]
 			if !saved {
 				updated = time.Now()
+				if c.db.updated == nil {
+					c.db.updated = map[string]time.Time{}
+				}
+				c.db.updated[nodeID] = updated
 			}
 			rows.values = append(rows.values, []driver.Value{row.target, row.phase, row.deadline, updated, expected})
 		}
@@ -676,6 +683,12 @@ func (c rolloutConnOrch) QueryContext(_ context.Context, query string, args []dr
 }
 
 func (c rolloutConnOrch) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if strings.Contains(query, "name: UpdateNodeUpdateProgressIfUnchanged ") {
+		return c.saveIfUnchanged(args)
+	}
+	if strings.Contains(query, "name: InsertNodeUpdateProgressIfMissing ") {
+		return c.saveIfMissing(args)
+	}
 	if !strings.Contains(query, "name: UpsertNodeUpdateProgress ") {
 		return nil, fmt.Errorf("unexpected exec: %s", query)
 	}

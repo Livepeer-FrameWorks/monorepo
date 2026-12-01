@@ -470,6 +470,8 @@ type Querier interface {
 	InsertMediaAuthorityApplyAudit(ctx context.Context, arg InsertMediaAuthorityApplyAuditParams) error
 	InsertMigratedArtifactMetadata(ctx context.Context, arg InsertMigratedArtifactMetadataParams) (int64, error)
 	InsertMintArtifactShell(ctx context.Context, arg InsertMintArtifactShellParams) error
+	// Saves the state of a node that has none yet.
+	InsertNodeUpdateProgressIfMissing(ctx context.Context, arg InsertNodeUpdateProgressIfMissingParams) (int64, error)
 	InsertPendingDVRSegment(ctx context.Context, arg InsertPendingDVRSegmentParams) error
 	InsertPlayablePullBuffer(ctx context.Context, arg InsertPlayablePullBufferParams) (string, error)
 	InsertProcessingJob(ctx context.Context, arg InsertProcessingJobParams) error
@@ -990,6 +992,10 @@ type Querier interface {
 	UpdateArtifactReportMetadata(ctx context.Context, arg UpdateArtifactReportMetadataParams) error
 	UpdateChapterFinalizeProgress(ctx context.Context, arg UpdateChapterFinalizeProgressParams) (UpdateChapterFinalizeProgressRow, error)
 	UpdateCompletedVODMetadata(ctx context.Context, arg UpdateCompletedVODMetadataParams) error
+	// Saves an update's state only if it is still the one that was read or started.
+	// updated_at and the deadline are checked when they are given. Neither of them
+	// identifies an update.
+	UpdateNodeUpdateProgressIfUnchanged(ctx context.Context, arg UpdateNodeUpdateProgressIfUnchangedParams) (int64, error)
 	UpdateProcessingJobCache(ctx context.Context, arg UpdateProcessingJobCacheParams) (int64, error)
 	// updated_at is the lease; progress_advanced_at moves only when the reported percentage or
 	// media position increases, which is what the stale-recovery watchdog reads. The same

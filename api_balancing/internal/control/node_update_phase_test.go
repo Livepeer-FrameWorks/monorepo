@@ -21,9 +21,11 @@ func TestUpdatePhaseRestoresRoutingOnlyForCordonedUpdates(t *testing.T) {
 func TestUpdatePhaseAcceptsRestoreApplyResults(t *testing.T) {
 	t.Parallel()
 
-	for _, phase := range []string{"updating", "updating_restore", "warming", "warming_restore"} {
-		if !updatePhaseAcceptsApplyResult(phase) {
-			t.Fatalf("updatePhaseAcceptsApplyResult(%q) = false, want true", phase)
+	for phase, want := range map[string]bool{
+		"updating": true, "updating_restore": true, "warming": false, "warming_restore": false, "idle": false, "failed": false,
+	} {
+		if got := updatePhaseAcceptsApplyResult(phase); got != want {
+			t.Errorf("updatePhaseAcceptsApplyResult(%q) = %t, want %t", phase, got, want)
 		}
 	}
 }

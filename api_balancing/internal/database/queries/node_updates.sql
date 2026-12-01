@@ -47,6 +47,40 @@ ON CONFLICT (node_id) DO UPDATE SET
     last_error = EXCLUDED.last_error,
     updated_at = NOW();
 
+-- Saves an update's state only if it is still the one that was read or started.
+-- updated_at and the deadline are checked when they are given. Neither of them
+-- identifies an update.
+-- name: UpdateNodeUpdateProgressIfUnchanged :execrows
+UPDATE foghorn.node_update_state
+SET target_release = NULLIF(sqlc.arg(target_release)::text, ''),
+    phase = sqlc.arg(phase)::text,
+    last_error = NULLIF(sqlc.arg(last_error)::text, ''),
+    deadline = COALESCE(sqlc.narg(deadline)::timestamptz, deadline),
+    expected_components = COALESCE(sqlc.narg(expected_components)::text::jsonb, expected_components),
+    updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
+WHERE node_id = sqlc.arg(node_id)
+  AND COALESCE(target_release, '') = sqlc.arg(prev_target_release)::text
+  AND phase = sqlc.arg(prev_phase)::text
+  AND COALESCE(expected_components, '{}'::jsonb) = sqlc.arg(prev_expected_components)::text::jsonb
+  AND (sqlc.narg(prev_updated_at)::timestamptz IS NULL OR updated_at = sqlc.narg(prev_updated_at)::timestamptz)
+  AND (sqlc.narg(prev_deadline)::timestamptz IS NULL OR deadline = sqlc.narg(prev_deadline)::timestamptz);
+
+-- Saves the state of a node that has none yet.
+-- name: InsertNodeUpdateProgressIfMissing :execrows
+INSERT INTO foghorn.node_update_state
+    (node_id, target_release, phase, last_error, deadline, expected_components, started_at, updated_at)
+VALUES (
+    sqlc.arg(node_id),
+    NULLIF(sqlc.arg(target_release)::text, ''),
+    sqlc.arg(phase),
+    NULLIF(sqlc.arg(last_error)::text, ''),
+    sqlc.narg(deadline),
+    COALESCE(sqlc.narg(expected_components)::text::jsonb, '{}'::jsonb),
+    NOW(),
+    NOW()
+)
+ON CONFLICT (node_id) DO NOTHING;
+
 -- name: ListNodeUpdateStatuses :many
 SELECT node_id,
        COALESCE(target_release, '')::text AS target_release,

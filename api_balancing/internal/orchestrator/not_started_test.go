@@ -67,6 +67,11 @@ func TestNotStartedMistIsSentAgainToLastRoutableNodeOrch(t *testing.T) {
 	r.expectPass()
 	delete(r.hold, "edge-1")
 	r.expectPass("edge-1: mist")
+}
+
+func TestSuccessWithNotStartedCountsAsSuccessOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("caddy=v3"), "edge-1")
+	r.expectPass("edge-1: caddy")
 	r.result("edge-1", &ipcpb.ComponentApplyResult{Component: "caddy", Version: "v3", Success: true, NotStarted: true})
 	if row := r.db.row("edge-1"); row.phase != "idle" || row.target != "stable:v1.2.3" || row.lastError != "" {
 		t.Fatalf("recorded state = %+v, want a success that also has not_started to count as a success", row)
@@ -75,9 +80,7 @@ func TestNotStartedMistIsSentAgainToLastRoutableNodeOrch(t *testing.T) {
 
 func TestFailedMistIsNotSentAgainToLastRoutableNodeOrch(t *testing.T) {
 	for name, components := range map[string][]*ipcpb.ComponentApplyResult{
-		"failed":                             {failedOrch("mist")},
-		"failed beside one that did not run": {failedOrch("mist"), notStartedOrch("caddy")},
-		"no components":                      nil,
+		"failed": {failedOrch("mist")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")

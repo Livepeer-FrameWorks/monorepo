@@ -138,6 +138,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 	// startUpdate sends what a node without an update in progress still needs,
 	// if the budget allows it.
 	startUpdate := func(node *state.NodeState, progress updateProgress) error {
+		decided := progress
 		fenced := control.NodeFencedByUpdateOrchestrator(node.NodeID)
 		if budget <= 0 && !fenced {
 			return nil
@@ -186,7 +187,15 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		if budget <= 0 {
 			return nil
 		}
-		if err := applyReleaseUpdate(ctx, node.NodeID, target.GetClusterId(), targetRelease, direct, plan); err != nil {
+		update := DirectUpdateRequest{
+			NodeID: node.NodeID, ClusterID: target.GetClusterId(), TargetRelease: targetRelease, Components: direct,
+		}
+		// For a missing artifact, buildComponentsForNode has just saved a
+		// failure itself. It does not stop the other components.
+		if !releaseArtifactMissing(components, current, node) {
+			update.Decided = &decided
+		}
+		if err := applyDecidedUpdate(ctx, update, plan); err != nil {
 			return err
 		}
 		budget--
@@ -257,7 +266,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 					continue
 				}
 				if len(pending) == 0 && hold != nil {
-					if err = returnHeldNodeToIdle(ctx, node.NodeID, targetRelease, progress, hold); err != nil {
+					if err = returnHeldNodeToIdle(ctx, node.NodeID, targetRelease, progress, progress, hold); err != nil {
 						return err
 					}
 					continue
@@ -332,6 +341,27 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 type updateRetry struct {
 	node     *state.NodeState
 	progress updateProgress
+}
+
+// releaseArtifactMissing reports whether the node needs a component that the
+// release does not have for its platform.
+func releaseArtifactMissing(components map[string]releaseComponent, current map[string]string, node *state.NodeState) bool {
+	for component, desired := range components {
+		if component == "config_schema" || desired.Version == "" || current[component] == desired.Version {
+			continue
+		}
+		if _, ok := releaseComponentForNode(component, desired, node); !ok {
+			return true
+		}
+	}
+	return false
+}
+
+func applyDecidedUpdate(ctx context.Context, update DirectUpdateRequest, plan rolloutPlan) error {
+	if desiredComponentsRequireDrain(update.Components) {
+		return applyReleaseUpdate(ctx, update.NodeID, update.ClusterID, update.TargetRelease, update.Components, plan)
+	}
+	return ApplyDirectUpdate(ctx, update)
 }
 
 func applyReleaseUpdate(ctx context.Context, nodeID, clusterID, targetRelease string, components []*ipcpb.DesiredComponent, plan rolloutPlan) error {

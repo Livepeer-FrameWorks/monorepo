@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -42,6 +43,10 @@ type DirectUpdateRequest struct {
 	ClusterID     string
 	TargetRelease string
 	Components    []*ipcpb.DesiredComponent
+
+	// Decided is the saved state that led to this update. Nothing is sent
+	// once it has changed. Without it, ApplyDirectUpdate reads the state.
+	Decided *updateProgress
 }
 
 func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
@@ -64,12 +69,26 @@ func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
 		}
 		return nil
 	}
+	if req.Decided != nil && !progress.same(*req.Decided) {
+		return nil
+	}
 	if _, hold := withoutHeldMist(req.NodeID, req.Components); hold != nil {
 		return recordHold(ctx, req.NodeID, req.TargetRelease, progress, hold)
 	}
-	deadline := time.Now().Add(desiredStateApplyTimeout)
-	if err := persistPhase(ctx, req.NodeID, req.TargetRelease, "updating", "", deadline); err != nil {
+	// Before the send, so that only a result for exactly these components can
+	// end this update. Only one replica can save its start, and only that one
+	// sends. After an error, it is not known whether the start was saved, so
+	// nothing is sent and a saved one is undone.
+	expected, err := sentComponentVersions(req.Components)
+	if err != nil {
 		return err
+	}
+	deadline := time.Now().Add(desiredStateApplyTimeout).Truncate(time.Microsecond)
+	started := updateProgress{TargetRelease: req.TargetRelease, Phase: "updating", Deadline: deadline, ExpectedComponents: expected}
+	if saved, err := control.SaveNodeUpdateStateIfUnchanged(ctx, req.NodeID, progress.saved(), started.saved()); err != nil {
+		return errors.Join(err, undoUnconfirmedStart(ctx, req.NodeID, progress, started))
+	} else if !saved {
+		return nil
 	}
 	if err := sendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
 		ClusterId:     req.ClusterID,
@@ -77,7 +96,7 @@ func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
 		TargetRelease: req.TargetRelease,
 		Components:    req.Components,
 	}); errors.Is(err, control.ErrMistUpdateHeld) {
-		return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, err)
+		return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, started, err)
 	} else if err != nil {
 		return persistFailure(ctx, req.NodeID, req.TargetRelease, err, deadline)
 	}
@@ -146,8 +165,12 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 		if err != nil {
 			return err
 		}
-		applyDeadline := time.Now().Add(desiredStateApplyTimeout)
-		if err := persistPhaseWithExpected(ctx, req.NodeID, req.TargetRelease, "updating_restore", "", applyDeadline, expectedComponentVersions(req.Components)); err != nil {
+		expected, err := sentComponentVersions(req.Components)
+		if err != nil {
+			return err
+		}
+		applyDeadline := time.Now().Add(desiredStateApplyTimeout).Truncate(time.Microsecond)
+		if err := persistPhaseWithExpected(ctx, req.NodeID, req.TargetRelease, "updating_restore", "", applyDeadline, expected); err != nil {
 			return err
 		}
 		if err := sendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
@@ -158,7 +181,8 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 			CordonToken:          token,
 			CordonTokenExpiresAt: timestamppb.New(applyDeadline),
 		}); errors.Is(err, control.ErrMistUpdateHeld) {
-			return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, err)
+			started := updateProgress{TargetRelease: req.TargetRelease, Phase: "updating_restore", Deadline: applyDeadline, ExpectedComponents: expected}
+			return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, started, err)
 		} else if err != nil {
 			return persistFailure(ctx, req.NodeID, req.TargetRelease, err, applyDeadline)
 		}
@@ -240,25 +264,51 @@ func recordHold(ctx context.Context, nodeID, targetRelease string, progress upda
 		control.LogNodeUpdateHold(nodeID, targetRelease, hold)
 		return nil
 	}
-	return returnHeldNodeToIdle(ctx, nodeID, targetRelease, progress, hold)
+	return returnHeldNodeToIdle(ctx, nodeID, targetRelease, progress, progress, hold)
 }
 
 // returnHeldNodeToIdle leaves the node retryable and outside the rollout
 // budget, and ends a drain this rollout started. progress is the state before
 // this attempt. Its release is kept only if that update finished, so a held
-// node does not count as completed for the release it waits for.
-func returnHeldNodeToIdle(ctx context.Context, nodeID, targetRelease string, progress updateProgress, hold error) error {
+// node does not count as completed for the release it waits for. It changes
+// nothing, also not the node's mode, unless the saved state is still current:
+// another replica can have started an update.
+func returnHeldNodeToIdle(ctx context.Context, nodeID, targetRelease string, progress, current updateProgress, hold error) error {
 	control.LogNodeUpdateHold(nodeID, targetRelease, hold)
-	var restoreErr error
-	node := state.DefaultManager().GetNodeState(nodeID)
-	if node != nil && node.OperationalMode == state.NodeModeDraining && node.OperationalModeSetBy == control.UpdateOrchestratorModeSetter {
-		restoreErr = restoreNodeRouting(ctx, nodeID)
-	}
 	recordedRelease := ""
 	if progress.Phase == "idle" {
 		recordedRelease = progress.TargetRelease
 	}
-	return errors.Join(restoreErr, persistPhase(ctx, nodeID, recordedRelease, "idle", targetRelease+": "+hold.Error(), time.Time{}))
+	saved, err := control.SaveNodeUpdateStateIfUnchanged(ctx, nodeID, current.saved(), control.SavedNodeUpdate{TargetRelease: recordedRelease, Phase: "idle", LastError: targetRelease + ": " + hold.Error()})
+	if err != nil || !saved {
+		return err
+	}
+	node := state.DefaultManager().GetNodeState(nodeID)
+	if node != nil && node.OperationalMode == state.NodeModeDraining && node.OperationalModeSetBy == control.UpdateOrchestratorModeSetter {
+		return restoreNodeRouting(ctx, nodeID)
+	}
+	return nil
+}
+
+// undoUnconfirmedStart puts back the state before a start whose save returned
+// an error. The start may have been saved, and then no replica sends it: this
+// one did not, and the others find a changed state. Only exactly this start is
+// undone. If that fails, or the start is saved later, it ends at its deadline.
+// The deadline and components of the start stay if there were none before:
+// they have no meaning in the idle and failed phases.
+func undoUnconfirmedStart(ctx context.Context, nodeID string, progress, started updateProgress) error {
+	// The error can be the end of ctx.
+	undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	before := progress.saved()
+	if before.Phase == "" {
+		before.Phase = "idle"
+	}
+	before.LastError = started.TargetRelease + ": the start of the update could not be confirmed, and nothing was sent"
+	if _, err := control.SaveNodeUpdateStateIfUnchanged(undoCtx, nodeID, started.saved(), before); err != nil {
+		return fmt.Errorf("undo the unconfirmed start: %w", err)
+	}
+	return nil
 }
 
 func cordonNodeForUpdate(ctx context.Context, nodeID string) error {
@@ -296,6 +346,18 @@ type updateProgress struct {
 	Deadline           time.Time
 	UpdatedAt          time.Time
 	ExpectedComponents map[string]string
+}
+
+func (p updateProgress) saved() control.SavedNodeUpdate {
+	return control.SavedNodeUpdate{
+		TargetRelease: p.TargetRelease, Phase: p.Phase, Deadline: p.Deadline,
+		UpdatedAt: p.UpdatedAt, ExpectedComponents: p.ExpectedComponents,
+	}
+}
+
+func (p updateProgress) same(other updateProgress) bool {
+	return p.TargetRelease == other.TargetRelease && p.Phase == other.Phase && p.Deadline.Equal(other.Deadline) &&
+		p.UpdatedAt.Equal(other.UpdatedAt) && maps.Equal(p.ExpectedComponents, other.ExpectedComponents)
 }
 
 func loadProgress(ctx context.Context, nodeID string) (updateProgress, error) {
@@ -362,6 +424,16 @@ func newCordonToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b[:]), nil
+}
+
+// sentComponentVersions returns the version of every component of an update.
+// Its result must list exactly these names, so it fails if any is left out.
+func sentComponentVersions(components []*ipcpb.DesiredComponent) (map[string]string, error) {
+	expected := expectedComponentVersions(components)
+	if len(expected) != len(components) {
+		return nil, fmt.Errorf("update has a component without a name or version, or twice: %v", components)
+	}
+	return expected, nil
 }
 
 func expectedComponentVersions(components []*ipcpb.DesiredComponent) map[string]string {
