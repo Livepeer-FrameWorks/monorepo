@@ -44,6 +44,20 @@ type loginMist struct {
 	requests   int
 	ran        []string
 	fail       func(w http.ResponseWriter) bool
+
+	// Like MistController, loginMist takes a media path for an API request
+	// while it has no tokens.
+	noTokens   bool
+	received   []mistRequest
+	serveMedia func(w http.ResponseWriter, r *http.Request, media mistMediaRequest)
+}
+
+// mistRequest is a request as it arrives at Mist.
+type mistRequest struct {
+	path   string
+	media  bool
+	host   string
+	header http.Header
 }
 
 func newLoginMist(t *testing.T) *loginMist {
@@ -59,6 +73,20 @@ func newLoginMist(t *testing.T) *loginMist {
 }
 
 func (m *loginMist) serve(w http.ResponseWriter, r *http.Request) {
+	path, media, isMedia := parseMistRequest(r)
+	m.mu.Lock()
+	isMedia = isMedia && !m.noTokens
+	m.received = append(m.received, mistRequest{path: path, media: isMedia, host: r.Host, header: r.Header.Clone()})
+	serveMedia := m.serveMedia
+	m.mu.Unlock()
+	if isMedia {
+		if serveMedia == nil {
+			serveMedia = serveMistSources
+		}
+		serveMedia(w, r, media)
+		return
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.requests++
@@ -78,7 +106,9 @@ func (m *loginMist) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.URL.Path == "/ws" {
-		ws, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		// Like Mist, this does not check the Origin.
+		upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+		ws, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			return
 		}

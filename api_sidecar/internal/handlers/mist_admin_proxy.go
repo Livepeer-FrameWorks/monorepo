@@ -15,7 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"frameworks/api_sidecar/internal/appconfig"
 	"frameworks/api_sidecar/internal/control"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/gin-gonic/gin"
@@ -44,9 +46,9 @@ var (
 // the local Mist controller.
 //
 // The proxy is the auth boundary: requests are forwarded without platform
-// credentials or forwarded-IP headers, and with the login that the login
-// function returns at that moment, so Mist never sees the operator's session
-// and the browser never sees Mist's login.
+// credentials or forwarded-IP headers, and, except for media, with the login
+// that the login function returns at that moment, so Mist never sees the
+// operator's session and the browser never sees Mist's login.
 //
 // Only loopback upstreams are supported — which covers every deployment:
 // native hosts and the edge container, dev compose included, reach Mist on
@@ -74,8 +76,70 @@ func MistAdminProxy(mistURL string, login func() mist.ClientConfig, logger loggi
 	proxy := newMistAdminReverseProxy(target, login, logger)
 
 	return func(c *gin.Context) {
+		if isMistMediaPath(mistAdminUpstreamPath(c.Request.URL.Path)) {
+			serveMistAdminMedia(proxy, c.Writer, c.Request)
+			return
+		}
 		proxy.ServeHTTP(c.Writer, c.Request)
 	}
+}
+
+// mistAdminMediaStallTimeout is how long one write of a media response may block
+// on a client that stopped reading before its connection is dropped. It matches
+// the listener's WriteTimeout, which limits a whole response: media runs for as
+// long as it is played.
+var mistAdminMediaStallTimeout = 30 * time.Second
+
+// serveMistAdminMedia replaces the listener's write deadline for a whole
+// response with one for each write. A writer without deadlines keeps its
+// behavior.
+func serveMistAdminMedia(proxy http.Handler, w http.ResponseWriter, r *http.Request) {
+	media := &mistAdminMediaWriter{ResponseWriter: w, rc: http.NewResponseController(w), stall: mistAdminMediaStallTimeout}
+	if media.rc.SetWriteDeadline(time.Time{}) != nil {
+		proxy.ServeHTTP(w, r)
+		return
+	}
+	// The server writes what it still has buffered after the handler returns.
+	defer media.extend()
+	proxy.ServeHTTP(media, r)
+}
+
+// mistAdminMediaWriter moves the connection's write deadline forward before
+// every body write and flush.
+type mistAdminMediaWriter struct {
+	http.ResponseWriter
+	rc    *http.ResponseController
+	stall time.Duration
+}
+
+// Unwrap lets http.ResponseController reach the connection, which the proxy
+// takes over for a WebSocket. That clears its deadline.
+func (w *mistAdminMediaWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *mistAdminMediaWriter) extend() {
+	_ = w.rc.SetWriteDeadline(time.Now().Add(w.stall)) //nolint:errcheck // support was confirmed on entry
+}
+
+func (w *mistAdminMediaWriter) Write(p []byte) (int, error) {
+	w.extend()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *mistAdminMediaWriter) FlushError() error {
+	w.extend()
+	return w.rc.Flush()
+}
+
+// mistAdminPublicURL returns the address that browsers reach the proxy at: the
+// public address of this edge with the proxy's mount as its path. It comes from
+// the edge's configuration and never from a request. It is nil when that has no
+// usable address.
+func mistAdminPublicURL() *url.URL {
+	public, err := url.Parse(appconfig.EdgePublicURL())
+	if err != nil || public.Hostname() == "" || (public.Scheme != "https" && public.Scheme != "http") {
+		return nil
+	}
+	return &url.URL{Scheme: public.Scheme, Host: public.Host, Path: MistAdminCookiePath}
 }
 
 // newMistAdminReverseProxy is split out so tests can exercise the rewrite
@@ -92,6 +156,10 @@ func newMistAdminReverseProxy(target *url.URL, login func() mist.ClientConfig, l
 				http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
 				return
 			}
+			if errors.Is(err, errMistAdminEmptyToken) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
 			logger.WithError(err).Warn("mist admin proxy request failed")
 			http.Error(w, "MistServer is unavailable", http.StatusBadGateway)
 		},
@@ -102,17 +170,26 @@ func newMistAdminReverseProxy(target *url.URL, login func() mist.ClientConfig, l
 			// API base from window.location and expects to reach the
 			// controller at /api, /api2, /ws — so Helmsman owns the strip
 			// (Caddy preserves /_mist intentionally).
-			stripped := strings.TrimPrefix(pr.In.URL.Path, "/_mist")
-			if stripped == "" {
-				stripped = "/"
-			}
-			pr.Out.URL.Path = stripped
+			// Without RawPath, Mist decodes the path to exactly this one.
+			pr.Out.URL.Path = mistAdminUpstreamPath(pr.In.URL.Path)
 			pr.Out.URL.RawPath = ""
 			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 
+			// Mist builds the addresses that its player uses from these two:
+			// those of HTTP and WebSocket sources from X-Mst-Path, to which
+			// its controller adds the token, and those of other protocols
+			// from the Host.
+			pr.Out.Header.Del("X-Mst-Path")
+			if public := mistAdminPublicURL(); public != nil {
+				pr.Out.Header.Set("X-Mst-Path", public.String())
+				if isMistMediaPath(pr.Out.URL.Path) {
+					pr.Out.Host = public.Host
+				}
+			}
+
 			// The proxy is the auth boundary — operator-platform JWTs and
 			// session cookies must not reach Mist. The transport adds Mist's
-			// own login.
+			// own login, except to media requests.
 			pr.Out.Header.Del("Authorization")
 			pr.Out.Header.Del("Cookie")
 
@@ -143,13 +220,21 @@ const maxMistAdminSends = 3
 
 var (
 	errMistAdminBodyTooLarge = errors.New("request body is too large")
+	errMistAdminEmptyToken   = errors.New("media path has an empty token")
 	errMistAdminLogin        = errors.New("request not run: MistServer refused the login")
 )
 
-// mistAdminTransport adds Mist's login to every request, WebSocket upgrades
-// included. Mist authorizes a connection, and every request has its own: that
-// also keeps net/http from resending a request when a reused connection fails.
-// The base transport has no proxy, so the login only goes to Mist.
+// mistAdminTransport adds Mist's login to every request except media requests,
+// WebSocket upgrades included. Mist authorizes a connection, and every request
+// has its own: that also keeps net/http from resending a request when a reused
+// connection fails. The base transport has no proxy, so the login only goes to
+// Mist.
+//
+// Mist checks the token of a media request instead of a login, and passes all
+// its headers on to its HTTP output, which can put them in the arguments of
+// another process. While Mist has no tokens it takes such a path for an API
+// request. Without a login, it then only runs commands if it trusts local
+// clients.
 type mistAdminTransport struct {
 	login func() mist.ClientConfig
 	base  http.RoundTripper
@@ -159,8 +244,18 @@ type mistAdminTransport struct {
 }
 
 // RoundTrip sends a request again only when Mist answers its login with a new
-// challenge, which Mist does before it runs the request.
+// challenge, which Mist does before it runs the request. It sends a media
+// request once, and takes no challenge from its response.
 func (t *mistAdminTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	token, media := mistMediaToken(req.URL.Path)
+	if media && token == "" {
+		// Whether Mist takes this for media or for an API request depends on
+		// its tokens, so it fits neither with nor without a login.
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, errMistAdminEmptyToken
+	}
 	var body []byte
 	if req.Body != nil {
 		var err error
@@ -173,6 +268,11 @@ func (t *mistAdminTransport) RoundTrip(req *http.Request) (*http.Response, error
 			return nil, errMistAdminBodyTooLarge
 		}
 	}
+	if media {
+		out := mistAdminRequest(req, body)
+		out.Header.Del("Authorization")
+		return t.base.RoundTrip(out)
+	}
 	login := t.login()
 	t.mu.Lock()
 	challenge := t.challenge
@@ -183,13 +283,8 @@ func (t *mistAdminTransport) RoundTrip(req *http.Request) (*http.Response, error
 		if err != nil {
 			return nil, err
 		}
-		out := req.Clone(req.Context())
+		out := mistAdminRequest(req, body)
 		out.Header.Set("Authorization", authorization)
-		out.Body, out.GetBody = http.NoBody, nil
-		out.ContentLength, out.TransferEncoding = int64(len(body)), nil
-		if len(body) > 0 {
-			out.Body = io.NopCloser(bytes.NewReader(body))
-		}
 		resp, err := t.base.RoundTrip(out)
 		if err != nil {
 			return nil, err
@@ -208,6 +303,17 @@ func (t *mistAdminTransport) RoundTrip(req *http.Request) (*http.Response, error
 		t.mu.Unlock()
 	}
 	return nil, errMistAdminLogin
+}
+
+// mistAdminRequest returns a copy of req that sends body.
+func mistAdminRequest(req *http.Request, body []byte) *http.Request {
+	out := req.Clone(req.Context())
+	out.Body, out.GetBody = http.NoBody, nil
+	out.ContentLength, out.TransferEncoding = int64(len(body)), nil
+	if len(body) > 0 {
+		out.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	return out
 }
 
 // mistAdminAuthorization returns the Authorization header that answers

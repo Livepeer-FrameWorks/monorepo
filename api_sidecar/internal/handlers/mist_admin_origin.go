@@ -50,7 +50,7 @@ func mistAdminURLHasNoCommand(u *url.URL) bool {
 	if err != nil {
 		return false
 	}
-	media := isMistAdminMediaPath(u.Path)
+	media := isMistMediaPath(mistAdminUpstreamPath(u.Path))
 	for name := range query {
 		if mistCommandQueryNames[name] || (!media && !mistAdminQueryNames[name]) {
 			return false
@@ -59,17 +59,36 @@ func mistAdminURLHasNoCommand(u *url.URL) bool {
 	return true
 }
 
-// isMistAdminMediaPath reports whether Mist passes a path on to its HTTP output,
-// as the stream details and the player of the admin page need. Those have
+// mistAdminUpstreamPath returns the path that the proxy requests from Mist for a
+// path below its own mount.
+func mistAdminUpstreamPath(path string) string {
+	if path = strings.TrimPrefix(path, MistAdminCookiePath); path != "" {
+		return path
+	}
+	return "/"
+}
+
+// isMistMediaPath reports whether Mist passes a path on to its HTTP output, as
+// the stream details and the player of the admin page need. Those have
 // parameters of their own. Mist treats such a path as an API request while it
 // has no tokens, so the parameters of its API stay refused.
-func isMistAdminMediaPath(path string) bool {
-	rest, ok := strings.CutPrefix(path, "/_mist/http/")
-	if !ok {
-		return false
-	}
-	token, _, ok := strings.Cut(rest, "/")
+//
+// Mist decodes a path once and compares it as it is, with its case, dot segments
+// and repeated slashes. The path has to be the decoded one that the proxy sends.
+func isMistMediaPath(path string) bool {
+	token, ok := mistMediaToken(path)
 	return ok && token != ""
+}
+
+// mistMediaToken returns the token that Mist reads from a media path. Mist can
+// have an empty token, and then takes a path without one for media too.
+func mistMediaToken(path string) (token string, ok bool) {
+	rest, ok := strings.CutPrefix(path, "/http/")
+	if !ok {
+		return "", false
+	}
+	token, _, ok = strings.Cut(rest, "/")
+	return token, ok
 }
 
 // fromMistAdminOrigin reports whether a page of the origin that serves the
