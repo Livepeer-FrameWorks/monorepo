@@ -5396,11 +5396,23 @@ func (s *QuartermasterServer) listClusterReleaseTargetsNoRetry(ctx context.Conte
 }
 
 func (s *QuartermasterServer) SetClusterReleaseTarget(ctx context.Context, req *quartermasterpb.SetClusterReleaseTargetRequest) (*quartermasterpb.ClusterReleaseTargetResponse, error) {
-	target := req.GetTarget()
+	target, conditional := req.GetTarget(), req.GetConditional()
+	if conditional != nil {
+		if target != nil {
+			return nil, status.Error(codes.InvalidArgument, "set either target or conditional, not both")
+		}
+		if target = conditional.GetTarget(); target == nil {
+			return nil, status.Error(codes.InvalidArgument, "conditional target required")
+		}
+	}
 	if target == nil || strings.TrimSpace(target.GetClusterId()) == "" {
 		return nil, status.Error(codes.InvalidArgument, "cluster target required")
 	}
 	clusterID := strings.TrimSpace(target.GetClusterId())
+	expected, err := expectedReleaseTarget(clusterID, conditional.GetExpected())
+	if err != nil {
+		return nil, err
+	}
 	ownerTenantID, err := s.authorizeClusterReleaseTarget(ctx, clusterID, authz.ActionManageEdgeCluster)
 	if err != nil {
 		return nil, err
@@ -5423,10 +5435,17 @@ func (s *QuartermasterServer) SetClusterReleaseTarget(ctx context.Context, req *
 			return existsErr
 		}
 		write := func(queries *quartermasterdb.Queries) error {
-			row, queryErr := queries.UpsertClusterReleaseTarget(ctx, quartermasterdb.UpsertClusterReleaseTargetParams{
+			params := quartermasterdb.UpsertClusterReleaseTargetParams{
 				ClusterID: clusterID, Channel: channel, TargetVersion: targetVersion,
 				RolloutPlanJSON: rolloutPlan, Paused: target.GetPaused(),
-			})
+			}
+			save := queries.UpsertClusterReleaseTarget
+			if conditional != nil {
+				save = func(ctx context.Context, arg quartermasterdb.UpsertClusterReleaseTargetParams) (quartermasterdb.ClusterReleaseTargetRow, error) {
+					return saveReleaseTargetIfUnchanged(ctx, queries, arg, expected)
+				}
+			}
+			row, queryErr := save(ctx, params)
 			if queryErr == nil {
 				saved = releaseTargetProto(row)
 			}
@@ -5449,6 +5468,57 @@ func (s *QuartermasterServer) SetClusterReleaseTarget(ctx context.Context, req *
 		return nil, status.Errorf(codes.Internal, "set release target: %v", err)
 	}
 	return &quartermasterpb.ClusterReleaseTargetResponse{Target: saved}, nil
+}
+
+// errReleaseTargetChanged is not Aborted, because clients retry that code.
+var errReleaseTargetChanged = status.Error(codes.FailedPrecondition, "cluster release target changed; read it again")
+
+// expectedReleaseTarget returns the stored row that a conditional save
+// expects, or nil when there must be none. Decoding the plan could change its
+// numbers, so it stays as it was read.
+func expectedReleaseTarget(clusterID string, expected *quartermasterpb.ClusterReleaseTarget) (*quartermasterdb.ClusterReleaseTargetRow, error) {
+	if expected == nil {
+		return nil, nil
+	}
+	if expected.GetClusterId() != clusterID {
+		return nil, status.Error(codes.InvalidArgument, "expected target must be of the same cluster")
+	}
+	if expected.GetUpdatedAt().CheckValid() != nil {
+		return nil, status.Error(codes.InvalidArgument, "expected target needs the updated_at that was read")
+	}
+	if !json.Valid([]byte(expected.GetRolloutPlanJson())) {
+		return nil, status.Error(codes.InvalidArgument, "expected target needs the rollout plan that was read")
+	}
+	return &quartermasterdb.ClusterReleaseTargetRow{
+		ClusterID: clusterID, Channel: expected.GetChannel(), TargetVersion: expected.GetTargetVersion(),
+		RolloutPlanJSON: expected.GetRolloutPlanJson(), Paused: expected.GetPaused(), UpdatedAt: expected.GetUpdatedAt().AsTime(),
+	}, nil
+}
+
+// saveReleaseTargetIfUnchanged saves arg only while the stored target is
+// expected. If nothing was saved, it succeeds when the stored target already
+// has arg's values: an earlier attempt can commit although its reply was lost.
+func saveReleaseTargetIfUnchanged(ctx context.Context, queries *quartermasterdb.Queries, arg quartermasterdb.UpsertClusterReleaseTargetParams, expected *quartermasterdb.ClusterReleaseTargetRow) (quartermasterdb.ClusterReleaseTargetRow, error) {
+	saved, err := queries.SaveClusterReleaseTargetIfUnchanged(ctx, arg, expected)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return saved, err
+	}
+	stored, err := queries.GetClusterReleaseTarget(ctx, arg.ClusterID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return stored, errReleaseTargetChanged
+	}
+	if err != nil {
+		return stored, err
+	}
+	// arg's plan is normalized, and the stored one is in the database's format.
+	storedPlan, err := normalizeJSONObject(stored.RolloutPlanJSON, "rollout_plan_json")
+	if err != nil {
+		return stored, err
+	}
+	if stored.Channel != arg.Channel || stored.TargetVersion != arg.TargetVersion || storedPlan != arg.RolloutPlanJSON || stored.Paused != arg.Paused {
+		return stored, errReleaseTargetChanged
+	}
+	return stored, nil
 }
 
 func (s *QuartermasterServer) ensureEdgeReleaseTargetExists(ctx context.Context, channel, version string) error {

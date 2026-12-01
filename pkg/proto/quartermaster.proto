@@ -1492,7 +1492,18 @@ message ListClusterReleaseTargetsResponse {
 }
 
 message SetClusterReleaseTargetRequest {
+  // Saves the target whatever is stored. Set this or conditional, not both.
   ClusterReleaseTarget target = 1;
+  // Saves the target only if nothing changed it since it was read. A server
+  // that does not know this field finds no target and refuses the request.
+  ConditionalClusterReleaseTarget conditional = 2;
+}
+
+message ConditionalClusterReleaseTarget {
+  ClusterReleaseTarget target = 1;
+  // The stored target exactly as it was returned, including updated_at. Unset
+  // means that the cluster must not have a target.
+  ClusterReleaseTarget expected = 2;
 }
 
 message ClusterReleaseTargetResponse {

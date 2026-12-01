@@ -2,6 +2,7 @@ package quartermasterdb
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -120,9 +121,43 @@ func (q *Queries) UpsertClusterReleaseTarget(ctx context.Context, arg UpsertClus
 			target_version = EXCLUDED.target_version,
 			rollout_plan = EXCLUDED.rollout_plan,
 			paused = EXCLUDED.paused,
-			updated_at = NOW()
+			updated_at = GREATEST(NOW(), cluster_release_targets.updated_at + INTERVAL '1 microsecond')
 		RETURNING cluster_id, channel, COALESCE(target_version, ''), rollout_plan::text, COALESCE(paused, false), updated_at
 	`, arg.ClusterID, arg.Channel, arg.TargetVersion, arg.RolloutPlanJSON, arg.Paused)
+	var out ClusterReleaseTargetRow
+	err := row.Scan(&out.ClusterID, &out.Channel, &out.TargetVersion, &out.RolloutPlanJSON, &out.Paused, &out.UpdatedAt)
+	return out, err
+}
+
+// SaveClusterReleaseTargetIfUnchanged saves the target only while the stored
+// row still has every value of expected. A nil expected creates the target
+// only when there is none. It returns sql.ErrNoRows when nothing was saved.
+//
+// updated_at alone cannot show a change. A writer that sets it to NOW() can
+// repeat or lower it, so the other values are compared too.
+func (q *Queries) SaveClusterReleaseTargetIfUnchanged(ctx context.Context, arg UpsertClusterReleaseTargetParams, expected *ClusterReleaseTargetRow) (ClusterReleaseTargetRow, error) {
+	var row *sql.Row
+	if expected == nil {
+		row = q.db.QueryRowContext(ctx, `
+			INSERT INTO quartermaster.cluster_release_targets (cluster_id, channel, target_version, rollout_plan, paused, updated_at)
+			VALUES ($1, $2, NULLIF($3, ''), $4::jsonb, $5, NOW())
+			ON CONFLICT (cluster_id) DO NOTHING
+			RETURNING cluster_id, channel, COALESCE(target_version, ''), rollout_plan::text, COALESCE(paused, false), updated_at
+		`, arg.ClusterID, arg.Channel, arg.TargetVersion, arg.RolloutPlanJSON, arg.Paused)
+	} else {
+		row = q.db.QueryRowContext(ctx, `
+			UPDATE quartermaster.cluster_release_targets SET
+				channel = $2,
+				target_version = NULLIF($3, ''),
+				rollout_plan = $4::jsonb,
+				paused = $5,
+				updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
+			WHERE cluster_id = $1 AND channel = $6 AND COALESCE(target_version, '') = $7
+				AND rollout_plan = $8::jsonb AND paused = $9 AND updated_at = $10
+			RETURNING cluster_id, channel, COALESCE(target_version, ''), rollout_plan::text, COALESCE(paused, false), updated_at
+		`, arg.ClusterID, arg.Channel, arg.TargetVersion, arg.RolloutPlanJSON, arg.Paused,
+			expected.Channel, expected.TargetVersion, expected.RolloutPlanJSON, expected.Paused, expected.UpdatedAt)
+	}
 	var out ClusterReleaseTargetRow
 	err := row.Scan(&out.ClusterID, &out.Channel, &out.TargetVersion, &out.RolloutPlanJSON, &out.Paused, &out.UpdatedAt)
 	return out, err

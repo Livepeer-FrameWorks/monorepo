@@ -987,8 +987,16 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 		TargetVersion: "v1.2.3", RolloutPlanJSON: `{"batch":1}`, Paused: false}); err != nil {
 		t.Fatalf("upsert cluster release target: %v", err)
 	}
-	if _, err := queries.GetClusterReleaseTarget(ctx, "demo-media"); err != nil {
+	releaseTarget, err := queries.GetClusterReleaseTarget(ctx, "demo-media")
+	if err != nil {
 		t.Fatalf("get cluster release target: %v", err)
+	}
+	pausedTarget := UpsertClusterReleaseTargetParams{ClusterID: "demo-media", Channel: "rc", RolloutPlanJSON: `{"batch":1}`, Paused: true}
+	if _, err := queries.SaveClusterReleaseTargetIfUnchanged(ctx, pausedTarget, nil); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("create over an existing cluster release target: %v, want sql.ErrNoRows", err)
+	}
+	if saved, err := queries.SaveClusterReleaseTargetIfUnchanged(ctx, pausedTarget, &releaseTarget); err != nil || !saved.Paused {
+		t.Fatalf("save unchanged cluster release target: %+v, %v", saved, err)
 	}
 
 	privateClusterID := "contract-private"
