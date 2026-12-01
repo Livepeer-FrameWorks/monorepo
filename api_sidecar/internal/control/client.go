@@ -1242,13 +1242,14 @@ func scheduleSelfRestart(logger logging.Logger) {
 		case err = <-announced:
 		case <-time.After(selfRestartAnnounceLimit):
 		}
-		if err != nil && logger != nil {
-			logger.WithError(err).Warn("Failed to announce self-update restart to Foghorn")
-		}
-		time.Sleep(500 * time.Millisecond)
-		if logger != nil {
+		logWithoutWaiting(logger, func() {
+			if err != nil {
+				logger.WithError(err).Warn("Failed to announce self-update restart to Foghorn")
+			}
 			logger.Info("Restarting Helmsman after self-update")
-		}
+		})
+		// Also leaves the log lines a moment to be written.
+		time.Sleep(500 * time.Millisecond)
 		exitForSelfRestart(0)
 	}()
 }
@@ -1284,8 +1285,15 @@ func waitForReconnection(timeout time.Duration) ipcpb.HelmsmanControl_ConnectCli
 
 // enqueueOutbox is the bounded, in-memory retry tier for non-terminal control messages.
 func enqueueOutbox(msg *ipcpb.ControlMessage) {
-	if evicted := appendOutbox(msg); evicted != nil {
-		restartAfterResult(evicted)
+	evicted := appendOutbox(msg)
+	if evicted == nil {
+		return
+	}
+	// A log line can block, so it comes last and holds no lock.
+	restartAfterResult(evicted)
+	ControlDeliveryOutcomes.WithLabelValues("bounded", "evicted").Inc()
+	if pkgLogger != nil {
+		pkgLogger.WithField("outbox_size", maxOutbox).Warn("Outbox full, dropping oldest message")
 	}
 }
 
@@ -1295,10 +1303,6 @@ func appendOutbox(msg *ipcpb.ControlMessage) (evicted *ipcpb.ControlMessage) {
 	defer outboxMu.Unlock()
 	if len(outbox) >= maxOutbox {
 		evicted = outbox[0]
-		ControlDeliveryOutcomes.WithLabelValues("bounded", "evicted").Inc()
-		if pkgLogger != nil {
-			pkgLogger.WithField("outbox_size", maxOutbox).Warn("Outbox full, dropping oldest message")
-		}
 		outbox = outbox[1:]
 	}
 	outbox = append(outbox, msg)

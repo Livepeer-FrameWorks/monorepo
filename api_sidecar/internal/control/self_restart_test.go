@@ -35,6 +35,19 @@ func (s *restartStream) Send(msg *ipcpb.ControlMessage) error {
 	return nil
 }
 
+// resetSelfRestart makes this test the first one that can ask for a restart.
+func resetSelfRestart(t *testing.T) {
+	t.Helper()
+	reset := func() {
+		selfRestartClaimed.Store(false)
+		outboxMu.Lock()
+		defer outboxMu.Unlock()
+		clear(resultsBeforeRestart)
+	}
+	reset()
+	t.Cleanup(reset)
+}
+
 // withoutDurableOutbox makes update results unstorable, and counts restarts.
 func withoutDurableOutbox(t *testing.T, retry time.Duration) (restarts func() int) {
 	t.Helper()
@@ -55,6 +68,7 @@ func withoutDurableOutbox(t *testing.T, retry time.Duration) (restarts func() in
 		count++
 	}
 	restartResultRetry = retry
+	resetSelfRestart(t)
 	t.Cleanup(func() { restartHelmsman, restartResultRetry = previousRestart, previousRetry })
 	return func() int {
 		mu.Lock()

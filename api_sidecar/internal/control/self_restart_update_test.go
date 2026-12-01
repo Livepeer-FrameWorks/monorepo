@@ -32,6 +32,7 @@ func TestUpdateThatReplacesHelmsmanRestartsIt(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
 	resetUpdateAttempts(t)
+	resetSelfRestart(t)
 	executable := filepath.Join(t.TempDir(), "helmsman")
 	if err := os.WriteFile(executable, []byte("old program"), 0o755); err != nil {
 		t.Fatal(err)
