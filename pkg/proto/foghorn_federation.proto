@@ -232,6 +232,9 @@ message PrepareArtifactResponse {
   // For a stopped parent DVR: the playback ID of its latest playable chapter,
   // which lives in the owner's catalog. Empty while none has finalized.
   string dvr_latest_chapter_playback_id = 20;
+  // Cluster of the node that peer_relay_url addresses. The requesting cell
+  // only uses it when its signed authority places that cluster in this cell.
+  string peer_relay_source_cluster_id = 21;
   reserved 13, 15;  // retired self-signed peer_relay_token / peer_relay_dtsh_token
   reserved "peer_relay_token", "peer_relay_dtsh_token";
 }
@@ -424,6 +427,8 @@ message StreamAdvertisement {
   string source_cluster_id = 14;
   string source_runtime_name = 15;
   bool source_active = 16;
+  // Registered cluster of dvr_recording_node_id.
+  string dvr_recording_cluster_id = 17;
 }
 
 // PeerStreamEdge describes a single edge node serving a specific stream.

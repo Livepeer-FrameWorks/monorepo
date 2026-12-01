@@ -436,6 +436,10 @@ message ControlMessage {
     // a local copy or for media read from storage. A report alone grants no
     // storage write: see MediaIndexBuilt.
     MediaIndexBuilt media_index_built = 180;
+    // Helmsman -> Foghorn: where this node may read the source of a recording
+    // that it writes. Sent each time Mist asks for that source.
+    DVRSourceRequest dvr_source_request = 181;
+    DVRSourceResponse dvr_source_response = 182;
   }
 }
 
@@ -1390,6 +1394,24 @@ message DVRConfig {
   int64 retention_until = 7;
 }
 
+// DVRSourceRequest asks where the node that writes a recording may read its
+// source. Foghorn only answers for a recording that the authenticated node
+// writes from this source.
+message DVRSourceRequest {
+  string request_id = 1;
+  string source_runtime_name = 2;
+  string dvr_hash = 3;
+}
+
+message DVRSourceResponse {
+  string request_id = 1;
+  // The DTSC URL to give Mist, unchanged. Empty when Foghorn made no decision:
+  // the node may then only use a public address of the source that it stored.
+  string source_url = 2;
+  // How long source_url may be used again while Foghorn cannot be asked.
+  int64 valid_seconds = 3;
+}
+
 message DVRProgress {
   string request_id = 1;
   string dvr_hash = 2;           // DVR identifier
@@ -1788,6 +1810,10 @@ message RelayResolveResponse {
   // place of media_presigned_url. It is not platform storage: the relay
   // fetches it only through the public-destination policy.
   string tenant_source_url = 19;
+  // Whether this node may use a private address for peer_relay_url and
+  // peer_relay_dtsh_url. Foghorn decides it from its own facts about both
+  // nodes' clusters. Unset allows public addresses only.
+  bool peer_relay_private_allowed = 20;
   reserved 15, 17;  // retired self-signed peer_relay_auth_token / _dtsh_auth_token
   reserved "peer_relay_auth_token", "peer_relay_dtsh_auth_token";
 }

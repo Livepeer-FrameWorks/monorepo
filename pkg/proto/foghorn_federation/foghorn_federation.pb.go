@@ -835,8 +835,11 @@ type PrepareArtifactResponse struct {
 	// For a stopped parent DVR: the playback ID of its latest playable chapter,
 	// which lives in the owner's catalog. Empty while none has finalized.
 	DvrLatestChapterPlaybackId string `protobuf:"bytes,20,opt,name=dvr_latest_chapter_playback_id,json=dvrLatestChapterPlaybackId,proto3" json:"dvr_latest_chapter_playback_id,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// Cluster of the node that peer_relay_url addresses. The requesting cell
+	// only uses it when its signed authority places that cluster in this cell.
+	PeerRelaySourceClusterId string `protobuf:"bytes,21,opt,name=peer_relay_source_cluster_id,json=peerRelaySourceClusterId,proto3" json:"peer_relay_source_cluster_id,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *PrepareArtifactResponse) Reset() {
@@ -977,6 +980,13 @@ func (x *PrepareArtifactResponse) GetDtshUrl() string {
 func (x *PrepareArtifactResponse) GetDvrLatestChapterPlaybackId() string {
 	if x != nil {
 		return x.DvrLatestChapterPlaybackId
+	}
+	return ""
+}
+
+func (x *PrepareArtifactResponse) GetPeerRelaySourceClusterId() string {
+	if x != nil {
+		return x.PeerRelaySourceClusterId
 	}
 	return ""
 }
@@ -2244,8 +2254,10 @@ type StreamAdvertisement struct {
 	SourceClusterId   string `protobuf:"bytes,14,opt,name=source_cluster_id,json=sourceClusterId,proto3" json:"source_cluster_id,omitempty"`
 	SourceRuntimeName string `protobuf:"bytes,15,opt,name=source_runtime_name,json=sourceRuntimeName,proto3" json:"source_runtime_name,omitempty"`
 	SourceActive      bool   `protobuf:"varint,16,opt,name=source_active,json=sourceActive,proto3" json:"source_active,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Registered cluster of dvr_recording_node_id.
+	DvrRecordingClusterId string `protobuf:"bytes,17,opt,name=dvr_recording_cluster_id,json=dvrRecordingClusterId,proto3" json:"dvr_recording_cluster_id,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *StreamAdvertisement) Reset() {
@@ -2388,6 +2400,13 @@ func (x *StreamAdvertisement) GetSourceActive() bool {
 		return x.SourceActive
 	}
 	return false
+}
+
+func (x *StreamAdvertisement) GetDvrRecordingClusterId() string {
+	if x != nil {
+		return x.DvrRecordingClusterId
+	}
+	return ""
 }
 
 // PeerStreamEdge describes a single edge node serving a specific stream.
@@ -3781,7 +3800,7 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"\x12requesting_cluster\x18\x03 \x01(\tR\x11requestingCluster\x12#\n" +
 	"\rartifact_type\x18\x04 \x01(\tR\fartifactType\x12\x1b\n" +
 	"\ttenant_id\x18\x05 \x01(\tR\btenantIdJ\x04\b\x06\x10\aJ\x04\b\a\x10\bR\fdvr_start_msR\n" +
-	"dvr_end_ms\"\xcd\x06\n" +
+	"dvr_end_ms\"\x8d\a\n" +
 	"\x17PrepareArtifactResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1d\n" +
 	"\n" +
@@ -3801,7 +3820,8 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"dvr_status\x18\x11 \x01(\tR\tdvrStatus\x121\n" +
 	"\x15dvr_recording_node_id\x18\x12 \x01(\tR\x12dvrRecordingNodeId\x12\x19\n" +
 	"\bdtsh_url\x18\x13 \x01(\tR\adtshUrl\x12B\n" +
-	"\x1edvr_latest_chapter_playback_id\x18\x14 \x01(\tR\x1advrLatestChapterPlaybackId\x1a>\n" +
+	"\x1edvr_latest_chapter_playback_id\x18\x14 \x01(\tR\x1advrLatestChapterPlaybackId\x12>\n" +
+	"\x1cpeer_relay_source_cluster_id\x18\x15 \x01(\tR\x18peerRelaySourceClusterId\x1a>\n" +
 	"\x10SegmentUrlsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\v\x10\fJ\x04\b\r\x10\x0eJ\x04\b\x0f\x10\x10R\x11est_ready_secondsR\fdvr_segmentsR\x10peer_relay_tokenR\x15peer_relay_dtsh_token\"\xe4\x03\n" +
@@ -3918,7 +3938,7 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"\ageo_lat\x18\b \x01(\x01R\x06geoLat\x12\x17\n" +
 	"\ageo_lon\x18\t \x01(\x01R\x06geoLon\x12\x1b\n" +
 	"\ttenant_id\x18\n" +
-	" \x01(\tR\btenantId\"\x9b\x05\n" +
+	" \x01(\tR\btenantId\"\xd4\x05\n" +
 	"\x13StreamAdvertisement\x12#\n" +
 	"\rinternal_name\x18\x01 \x01(\tR\finternalName\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1f\n" +
@@ -3937,7 +3957,8 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"\x0esource_node_id\x18\r \x01(\tR\fsourceNodeId\x12*\n" +
 	"\x11source_cluster_id\x18\x0e \x01(\tR\x0fsourceClusterId\x12.\n" +
 	"\x13source_runtime_name\x18\x0f \x01(\tR\x11sourceRuntimeName\x12#\n" +
-	"\rsource_active\x18\x10 \x01(\bR\fsourceActive\"\xa4\x05\n" +
+	"\rsource_active\x18\x10 \x01(\bR\fsourceActive\x127\n" +
+	"\x18dvr_recording_cluster_id\x18\x11 \x01(\tR\x15dvrRecordingClusterId\"\xa4\x05\n" +
 	"\x0ePeerStreamEdge\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x19\n" +
 	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\x12\x19\n" +
