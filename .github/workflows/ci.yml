@@ -569,6 +569,7 @@ jobs:
               - 'pkg/models/**'
               - 'pkg/monitoring/**'
               - 'pkg/nodeidentity/**'
+              - 'pkg/noderelay/**'
               - 'pkg/outbox/**'
               - 'pkg/pagination/**'
               - 'pkg/periodic/**'
