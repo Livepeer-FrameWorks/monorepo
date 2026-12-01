@@ -11274,6 +11274,12 @@ func stripWildcardSiteWithoutTLS(seed *ipcpb.ConfigSeed) {
 	}
 }
 
+// Tests replace these to check a local server without waiting.
+var (
+	activationProbeRoots = x509.SystemCertPool
+	activationProbeWait  = 5 * time.Second
+)
+
 // probeEdgeActivation verifies an edge node's HTTPS endpoint is serving with a valid
 // TLS certificate after ConfigSeed delivery. Retries every 5s for up to 60s.
 // On success, marks the node as probe-verified so the load balancer includes it.
@@ -11285,7 +11291,7 @@ func probeEdgeActivation(nodeID, edgeDomain, connID string) {
 		return
 	}
 
-	systemRoots, err := x509.SystemCertPool()
+	systemRoots, err := activationProbeRoots()
 	if err != nil {
 		registry.log.WithError(err).Warn("Failed to load system cert pool for activation probe, auto-verifying")
 		state.DefaultManager().SetProbeVerified(nodeID, true)
@@ -11293,6 +11299,8 @@ func probeEdgeActivation(nodeID, edgeDomain, connID string) {
 	}
 	client := &http.Client{
 		Timeout: 5 * time.Second,
+		// A redirect is the edge's answer. Its target could be any address.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
 				RootCAs:    systemRoots,
@@ -11304,7 +11312,7 @@ func probeEdgeActivation(nodeID, edgeDomain, connID string) {
 	probeURL := "https://" + edgeDomain + "/"
 	maxAttempts := 12
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		time.Sleep(5 * time.Second)
+		time.Sleep(activationProbeWait)
 
 		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, probeURL, nil)
 		if err != nil {
