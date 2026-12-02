@@ -11,6 +11,7 @@ import pathlib
 import http.client
 import threading
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
@@ -45,12 +46,61 @@ class BillingProviderTest(unittest.TestCase):
         self.assertEqual(status, 200, value)
         return value
 
-    def subscription(self):
+    def subscription(self, interval="month", interval_count=1):
         customer = self.call("POST", "/v1/customers", b"name=ContractBuyer")
-        price = self.call("POST", "/v1/prices", b"unit_amount=1000&currency=eur")
+        price = self.call("POST", "/v1/prices", f"unit_amount=1000&currency=eur&recurring[interval]={interval}&recurring[interval_count]={interval_count}".encode())
         checkout = self.call("POST", "/v1/checkout/sessions", ("mode=subscription&customer=" + customer["id"] + "&line_items[0][price]=" + price["id"]).encode())
         self.call("POST", "/__test/complete", json.dumps({"session_id": checkout["id"]}).encode())
         return self.provider.objects[checkout["subscription"]]
+
+    def test_subscription_periods_follow_the_price_interval(self):
+        cases = [
+            ("2026-12-02T05:06:08Z", "month", 1, "2027-01-02T05:06:08Z"),
+            ("2024-01-31T12:30:45Z", "month", 1, "2024-02-29T12:30:45Z"),
+            ("2025-11-30T12:30:45Z", "month", 3, "2026-02-28T12:30:45Z"),
+            ("2024-02-29T12:30:45Z", "year", 1, "2025-02-28T12:30:45Z"),
+        ]
+        for start, interval, count, end in cases:
+            with self.subTest(start=start, interval=interval, count=count):
+                anchor = int(datetime.fromisoformat(start.replace("Z", "+00:00")).timestamp())
+                expected_end = int(datetime.fromisoformat(end.replace("Z", "+00:00")).timestamp())
+                with patch.object(MODULE.time, "time", return_value=anchor):
+                    sub = self.subscription(interval, count)
+                item = sub["items"]["data"][0]
+                self.assertEqual((item["current_period_start"], item["current_period_end"]), (anchor, expected_end))
+                self.assertEqual(sub.get("billing_cycle_anchor"), anchor)
+                invoice = self.provider.objects[sub["latest_invoice"]]
+                self.assertEqual(invoice["lines"]["data"][0]["period"], {"start": anchor, "end": expected_end})
+
+    def test_month_end_renewals_keep_the_anchor(self):
+        anchor = int(datetime.fromisoformat("2025-01-31T12:30:45+00:00").timestamp())
+        with patch.object(MODULE.time, "time", return_value=anchor):
+            sub = self.subscription()
+        for start, end in [("2025-02-28", "2025-03-31"), ("2025-03-31", "2025-04-30")]:
+            with self.subTest(end=end):
+                self.call("POST", "/__test/renew", json.dumps({"subscription_id": sub["id"]}).encode())
+                expected = {key: int(datetime.fromisoformat(date + "T12:30:45+00:00").timestamp()) for key, date in [("start", start), ("end", end)]}
+                item = sub["items"]["data"][0]
+                self.assertEqual((item["current_period_start"], item["current_period_end"]), (expected["start"], expected["end"]))
+                self.assertEqual(sub.get("billing_cycle_anchor"), anchor)
+                self.assertEqual(self.provider.objects[sub["latest_invoice"]]["lines"]["data"][0]["period"], expected)
+
+    def test_reset_anchor_keeps_the_paid_invoice_and_uses_a_calendar_month(self):
+        anchor = int(datetime.fromisoformat("2026-12-02T05:06:08+00:00").timestamp())
+        with patch.object(MODULE.time, "time", return_value=anchor):
+            sub = self.subscription()
+        original = self.provider.objects[sub["latest_invoice"]]
+        original_period = dict(original["lines"]["data"][0]["period"])
+        reset = int(datetime.fromisoformat("2026-12-15T05:06:08+00:00").timestamp())
+        end = int(datetime.fromisoformat("2027-01-15T05:06:08+00:00").timestamp())
+        with patch.object(MODULE.time, "time", return_value=reset):
+            self.call("POST", "/v1/subscriptions/" + sub["id"], b"billing_cycle_anchor=now&proration_behavior=none")
+        item = sub["items"]["data"][0]
+        self.assertEqual((item["current_period_start"], item["current_period_end"]), (reset, end))
+        self.assertEqual(sub["billing_cycle_anchor"], reset)
+        self.assertEqual(original["status"], "paid")
+        self.assertEqual(original["lines"]["data"][0]["period"], original_period)
+        self.assertEqual(sum(obj["object"] == "invoice_payment" and obj["invoice"] == original["id"] for obj in self.provider.objects.values()), 1)
 
     def test_metadata_merges_deletes_and_enforces_capacity_before_mutation(self):
         sub = self.subscription()

@@ -5,9 +5,11 @@ Server contracts:
 https://docs.stripe.com/api/idempotent_requests
 https://docs.stripe.com/billing/subscriptions/pause-payment
 https://docs.stripe.com/invoicing/integration/automatic-advancement-collection
+https://docs.stripe.com/billing/subscriptions/billing-cycle
 Collection and settlement advance only through explicit fixture clock controls.
 """
 
+import calendar
 import hashlib
 import copy
 import hmac
@@ -19,6 +21,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from decimal import Decimal, ROUND_HALF_UP
+from datetime import datetime, timezone
 
 
 class Provider:
@@ -65,6 +68,26 @@ class Provider:
     def listing(objects):
         return {"object": "list", "data": list(objects), "has_more": False}
 
+    @staticmethod
+    def period_end(start, anchor, price):
+        recurring = price.get("recurring", {})
+        interval = recurring.get("interval", "month")
+        count = int(recurring.get("interval_count", 1))
+        if count <= 0:
+            raise ValueError("unsupported recurring interval")
+        if interval in ("day", "week"):
+            return start + count * 86400 * (7 if interval == "week" else 1)
+        if interval not in ("month", "year"):
+            raise ValueError("unsupported recurring interval")
+        current = datetime.fromtimestamp(start, timezone.utc)
+        origin = datetime.fromtimestamp(anchor, timezone.utc)
+        months = count * (12 if interval == "year" else 1)
+        year, month = divmod(current.year * 12 + current.month - 1 + months, 12)
+        month += 1
+        # Retain the original anchor day when a short month clamps a boundary.
+        day = min(origin.day, calendar.monthrange(year, month)[1])
+        return int(current.replace(year=year, month=month, day=day, hour=origin.hour, minute=origin.minute, second=origin.second).timestamp())
+
     def original_pdf(self, path):
         obj = self.objects.get(path.rsplit("/", 1)[-1].removesuffix(".pdf"), {})
         lines = ["Simulated provider original - no real payment", obj.get("number", "STACK-INVOICE"), obj.get("account_name", "FrameWorks Stack"), "VAT NL000000000B01", "Customer: " + obj.get("customer_name", "Stack Buyer"), "Currency: " + obj.get("currency", "eur").upper(), "Net: %.2f" % (obj.get("total_excluding_tax", 0) / 100), "VAT: %.2f" % ((obj.get("total", 0) - obj.get("total_excluding_tax", 0)) / 100), "Gross: %.2f" % (obj.get("total", 0) / 100)]
@@ -89,19 +112,19 @@ class Provider:
 
     def invoice(self, sub, draft=False):
         customer = self.objects[sub["customer"]]
-        price = self.objects[sub["items"]["data"][0]["price"]["id"]]
+        item = sub["items"]["data"][0]
+        price = self.objects[item["price"]["id"]]
         net = price["unit_amount"]
         rates = sub.get("default_tax_rates", [])
         taxes = [{"amount": int((Decimal(net) * Decimal(str(rate["percentage"])) / 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)), "taxable_amount": net, "tax_behavior": "exclusive", "tax_rate_details": {"tax_rate": rate["id"], "percentage_decimal": str(rate["percentage"])}} for rate in rates]
         vat = sum(tax["amount"] for tax in taxes)
         now = int(time.time())
-        inv = self.create("in", "invoice", {"customer": customer["id"], "subscription": sub["id"], "parent": {"type": "subscription_details", "subscription_details": {"subscription": sub["id"], "metadata": sub["metadata"]}}, "status": "paid", "currency": "eur", "subtotal": net, "total": net + vat, "amount_paid": net + vat, "amount_due": 0, "total_excluding_tax": net, "total_taxes": taxes, "created": now, "status_transitions": {"finalized_at": now}, "account_name": "FrameWorks-Stack-Test", "account_country": "NL", "account_tax_ids": [{"type": "eu_vat", "value": "NL000000000B01"}], "customer_name": customer.get("name", "Stack Buyer"), "customer_email": customer.get("email", "stack@example.test"), "customer_address": customer.get("address", {}), "customer_tax_ids": customer.get("tax_ids", {}).get("data", []), "lines": self.listing([{"id": "il_stack", "object": "line_item", "amount": net, "currency": "eur", "taxes": taxes, "period": {"start": now, "end": now + 2592000}, "price": price}]), "metadata": sub["metadata"]})
+        inv = self.create("in", "invoice", {"customer": customer["id"], "subscription": sub["id"], "parent": {"type": "subscription_details", "subscription_details": {"subscription": sub["id"], "metadata": sub["metadata"]}}, "status": "paid", "currency": "eur", "subtotal": net, "total": net + vat, "amount_paid": net + vat, "amount_due": 0, "total_excluding_tax": net, "total_taxes": taxes, "created": now, "status_transitions": {"finalized_at": now}, "account_name": "FrameWorks-Stack-Test", "account_country": "NL", "account_tax_ids": [{"type": "eu_vat", "value": "NL000000000B01"}], "customer_name": customer.get("name", "Stack Buyer"), "customer_email": customer.get("email", "stack@example.test"), "customer_address": customer.get("address", {}), "customer_tax_ids": customer.get("tax_ids", {}).get("data", []), "lines": self.listing([{"id": "il_stack", "object": "line_item", "amount": net, "currency": "eur", "taxes": taxes, "period": {"start": item["current_period_start"], "end": item["current_period_end"]}, "price": price}]), "metadata": sub["metadata"]})
         inv["number"] = "STACK-" + inv["id"]
         inv["invoice_pdf"] = "https://invoice.stripe.com/" + inv["id"] + ".pdf"
         inv["default_tax_rates"] = rates
         inv["footer"] = customer.get("invoice_settings", {}).get("footer", "")
         self.snapshot_invoice_buyer(inv)
-        item = sub["items"]["data"][0]
         inv["lines"]["data"][0].update({"id": "il_" + inv["id"], "quantity": 1, "pricing": {"type": "price_details", "price_details": {"price": price["id"], "product": price.get("product")}}, "parent": {"type": "subscription_item_details", "subscription_item_details": {"subscription": sub["id"], "subscription_item": item["id"], "proration": False}}, "period": {"start": item["current_period_start"], "end": item["current_period_end"]}})
         inv["metadata"] = dict(sub["metadata"])
         inv["parent"]["subscription_details"]["metadata"] = dict(sub["metadata"])
@@ -188,7 +211,7 @@ class Provider:
             price = self.objects[form["line_items[0][price]"][0]]
             rate_ids = form.get("subscription_data[default_tax_rates][0]", [])
             metadata = {m[1]: v[-1] for k, v in form.items() if (m := re.fullmatch(r"subscription_data\[metadata\]\[([^\]]+)\]", k))}
-            sub = self.create("sub", "subscription", {"customer": session["customer"], "status": "active", "metadata": metadata, "default_tax_rates": [self.objects[x] for x in rate_ids], "automatic_tax": {"enabled": False}, "items": self.listing([{"id": "si_stack", "object": "subscription_item", "quantity": 1, "price": price, "current_period_start": now, "current_period_end": now + 2592000}])})
+            sub = self.create("sub", "subscription", {"customer": session["customer"], "status": "active", "billing_cycle_anchor": now, "metadata": metadata, "default_tax_rates": [self.objects[x] for x in rate_ids], "automatic_tax": {"enabled": False}, "items": self.listing([{"id": "si_stack", "object": "subscription_item", "quantity": 1, "price": price, "current_period_start": now, "current_period_end": self.period_end(now, now, price)}])})
             session["subscription"] = sub["id"]
             inv = self.invoice(sub)
             return [self.event("checkout.session.completed", session), self.event("customer.subscription.created", sub), self.event("invoice.finalized", inv), self.event("invoice.paid", inv)]
@@ -351,9 +374,8 @@ class Provider:
             if path == "/__test/renew":
                 sub = self.objects[json.loads(body)["subscription_id"]]
                 for item in sub["items"]["data"]:
-                    duration = item["current_period_end"] - item["current_period_start"]
                     item["current_period_start"] = item["current_period_end"]
-                    item["current_period_end"] += duration
+                    item["current_period_end"] = self.period_end(item["current_period_start"], sub.get("billing_cycle_anchor", item["current_period_start"]), item["price"])
                 paused = sub.get("pause_collection", {}).get("behavior") == "keep_as_draft"
                 inv = self.invoice(sub, draft=True)
                 inv["auto_advance"] = not paused
@@ -533,7 +555,8 @@ class Provider:
                     if form.get("billing_cycle_anchor", [""])[-1] == "now":
                         now = int(time.time())
                         self.objects[ident]["billing_cycle_anchor"] = now
-                        self.objects[ident]["items"]["data"][0].update({"current_period_start": now, "current_period_end": now + 2592000})
+                        item = self.objects[ident]["items"]["data"][0]
+                        item.update({"current_period_start": now, "current_period_end": self.period_end(now, now, item["price"])})
                         paused = self.objects[ident].get("pause_collection", {}).get("behavior") == "keep_as_draft"
                         invoice = self.invoice(self.objects[ident], draft=True)
                         if values.get("proration_behavior", "create_prorations") != "none":
@@ -549,7 +572,7 @@ class Provider:
                             credit = self.fields(credit_form)
                             amount = int(credit.get("price_data", {}).get("unit_amount", 0)) * int(credit.get("quantity", 1))
                             rates = [self.objects[r] for r in credit.get("tax_rates", [])]
-                            line = {"id": "il_" + str(self.counter + 1), "object": "line_item", "amount": amount, "currency": credit.get("price_data", {}).get("currency", "eur"), "quantity": int(credit.get("quantity", 1)), "tax_rates": rates, "metadata": credit.get("metadata", {}), "period": {"start": int(credit_form.get("period[start][timestamp]", [str(now)])[-1]), "end": int(credit_form.get("period[end][timestamp]", [str(now + 2592000)])[-1])}}
+                            line = {"id": "il_" + str(self.counter + 1), "object": "line_item", "amount": amount, "currency": credit.get("price_data", {}).get("currency", "eur"), "quantity": int(credit.get("quantity", 1)), "tax_rates": rates, "metadata": credit.get("metadata", {}), "period": {"start": int(credit_form.get("period[start][timestamp]", [str(now)])[-1]), "end": int(credit_form.get("period[end][timestamp]", [str(item["current_period_end"])])[-1])}}
                             self.counter += 1
                             invoice["lines"]["data"].append(line)
                         self.recalculate(invoice)

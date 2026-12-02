@@ -182,18 +182,19 @@ func checkStackCryptoTaxMoney(net, vat, gross int64, money *billingtax.AdvanceMo
 	toEUR := func(original int64) (int64, error) {
 		return round(new(big.Int).Mul(big.NewInt(original), fxRate.Denom()), fxRate.Num())
 	}
-	wantGross, err := toEUR(money.GrossOriginal)
+	wantNet, err := toEUR(money.NetOriginal)
 	if err != nil {
 		return err
 	}
-	wantVAT, err := toEUR(money.VATOriginal)
+	wantVAT, err := round(new(big.Int).Mul(big.NewInt(wantNet), big.NewInt(rate)), big.NewInt(10000))
 	if err != nil {
 		return err
 	}
-	// Native VAT is rounded before conversion. The EUR net retains the
-	// conversion remainder so invoice cash, VAT and service credit reconcile.
-	if money.GrossEUR != wantGross || money.VATEUR != wantVAT || money.NetEUR != wantGross-wantVAT || money.NetEUR <= 0 {
-		return fmt.Errorf("retained EUR totals differ from the locked conversion")
+	// The ledger values the native net at the locked rate, then applies VAT
+	// to that EUR net. Its gross is the sum of those EUR tax figures.
+	wantGross := new(big.Int).Add(big.NewInt(wantNet), big.NewInt(wantVAT))
+	if !wantGross.IsInt64() || money.GrossEUR != wantGross.Int64() || money.VATEUR != wantVAT || money.NetEUR != wantNet || money.NetEUR <= 0 {
+		return fmt.Errorf("retained EUR net and VAT differ from the locked ledger conversion")
 	}
 	if net != money.NetEUR || vat != money.VATEUR || gross != money.GrossEUR || gross != net+vat {
 		return fmt.Errorf("invoice differs from retained native tax and FX: net=%d vat=%d gross=%d advance=%+v", net, vat, gross, money)

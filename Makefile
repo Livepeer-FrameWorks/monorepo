@@ -753,7 +753,7 @@ build-bin-cli: cli-embed-assets
 	cd cli && go build $(GO_TAG_FLAGS) $(call component_ldflags,cli,cli) -o ../bin/cli .
 
 # This driver exists only in the stack test binary; it cannot ship in Purser.
-.PHONY: build-stack-billing-runner build-stack-walletsign verify-stack-fixtures test-stack-lib test-stack-processing-scenarios
+.PHONY: build-stack-billing-runner build-stack-walletsign verify-stack-fixtures test-stack-lib test-stack-processing-scenarios test-stack-billing-provider
 build-stack-walletsign:
 	cd scripts/stack/walletsign && go build -buildvcs=false -o ../../../bin/stack-walletsign .
 
@@ -764,9 +764,13 @@ build-stack-billing-runner:
 test-stack-bootstrap-results:
 	bash scripts/stack/test_bootstrap_results.sh
 
+STACK_BILLING_PROVIDER_TESTS ?=
+test-stack-billing-provider:
+	python3 scripts/stack/test_billing_provider.py $(STACK_BILLING_PROVIDER_TESTS)
+
 verify-stack-fixtures: test-stack-bootstrap-results
 	python3 scripts/stack/test_hosted_alias_ingress.py
-	python3 scripts/stack/test_billing_provider.py
+	$(MAKE) --no-print-directory test-stack-billing-provider
 	python3 scripts/stack/test_s3_fault_proxy.py
 	python3 scripts/stack/test_s3_prefix_empty.py
 	python3 scripts/stack/test_replica_pin.py
