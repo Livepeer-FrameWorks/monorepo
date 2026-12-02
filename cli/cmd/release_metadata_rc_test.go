@@ -38,12 +38,12 @@ func TestReleaseMetadataV0317CLIFloor(t *testing.T) {
 		err := cmd.Execute()
 		return out.String(), err
 	}
-	if out, err := metadata("v0.3.17-rc1"); err == nil {
-		t.Errorf("v0.3.17-rc1 is below the CLI floor but got metadata:\n%s", out)
+	if out, err := metadata("v0.3.17-beta.1"); err == nil {
+		t.Errorf("v0.3.17-beta.1 is below the CLI floor but got metadata:\n%s", out)
 	}
-	for _, version := range []string{"v0.3.17-rc2", "v0.3.17-rc3", "v0.3.17"} {
+	for _, version := range []string{"v0.3.17-rc1", "v0.3.17-rc2", "v0.3.17"} {
 		out, err := metadata(version)
-		if err != nil || !strings.Contains(out, "min_cli_version: v0.3.17-rc2\n") {
+		if err != nil || !strings.Contains(out, "min_cli_version: v0.3.17-rc1\n") {
 			t.Errorf("metadata of %s: err=%v\n%s", version, err, out)
 		}
 	}
@@ -56,11 +56,11 @@ func TestReleaseMetadataV0317CLIFloor(t *testing.T) {
 		ok     bool
 	}{
 		{"v0.3.16", false, false},
-		{"v0.3.17-rc1", false, false},
+		{"v0.3.17-beta.1", false, false},
 		// A build past a tag counts as that tag.
-		{"v0.3.17-rc1-30-gabcdef1-dirty", false, false},
-		{"v0.3.17-rc2-1-gabcdef1-dirty", false, true},
-		{"v0.3.17-rc2", false, true},
+		{"v0.3.17-beta.1-30-gabcdef1-dirty", false, false},
+		{"v0.3.17-rc1-1-gabcdef1-dirty", false, true},
+		{"v0.3.17-rc1", false, true},
 		{"v0.3.17", false, true},
 		{"dev", false, false},
 		{"dev", true, true},

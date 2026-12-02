@@ -199,9 +199,9 @@ releases:
       - foghorn
       - helmsman
   - version: v0.3.17
-    # rc2 is the first CLI that embeds this release's migrations and its
+    # rc1 is the first CLI that embeds this release's migrations and its
     # Commodore, Foghorn and Quartermaster rollback checks.
-    min_cli_version: v0.3.17-rc2
+    min_cli_version: v0.3.17-rc1
     # Prior Helmsman binaries do not log in with every MistServer request.
     rollback_disabled:
       - helmsman

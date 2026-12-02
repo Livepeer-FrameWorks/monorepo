@@ -191,9 +191,9 @@ type rollbackBoundary struct {
 }
 
 var rollbackBoundaries = []rollbackBoundary{
-	{"commodore", "v0.3.17-rc2", "older builds do not apply tenant suspension"},
-	{"foghorn", "v0.3.17-rc2", "older builds do not make the MistServer update check that waits for a compatible Helmsman"},
-	{"quartermaster", "v0.3.17-rc2", "older builds do not make the cluster ownership checks on tenant-issued edge tokens"},
+	{"commodore", "v0.3.17-rc1", "older builds do not apply tenant suspension"},
+	{"foghorn", "v0.3.17-rc1", "older builds do not make the MistServer update check that waits for a compatible Helmsman"},
+	{"quartermaster", "v0.3.17-rc1", "older builds do not make the cluster ownership checks on tenant-issued edge tokens"},
 }
 
 // serviceMove is a deploy name and the version a command is about to deploy for it.

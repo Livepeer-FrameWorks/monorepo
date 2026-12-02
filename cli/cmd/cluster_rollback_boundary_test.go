@@ -196,32 +196,32 @@ func TestUpgradeRefusesRollbackBelowBoundary(t *testing.T) {
 		fleet                 map[string]string
 		refused               []string // empty: the move proceeds
 	}{
-		{"commodore to the previous release", "commodore", "v0.3.16", map[string]string{"commodore@core-1": "v0.3.17-rc2", "commodore@core-2": "v0.3.17-rc2"},
-			[]string{"commodore on core-1", "commodore on core-2", "runs v0.3.17-rc2", "v0.3.16", "tenant suspension", "deploy a fixed release or v0.3.17-rc2 or later"}},
+		{"commodore to the previous release", "commodore", "v0.3.16", map[string]string{"commodore@core-1": "v0.3.17-rc1", "commodore@core-2": "v0.3.17-rc1"},
+			[]string{"commodore on core-1", "commodore on core-2", "runs v0.3.17-rc1", "v0.3.16", "tenant suspension", "deploy a fixed release or v0.3.17-rc1 or later"}},
 		{"quartermaster to the previous release", "quartermaster", "v0.3.16", map[string]string{"quartermaster@core-2": "v0.3.17"},
 			[]string{"quartermaster on core-2", "runs v0.3.17", "v0.3.16", "cluster ownership"}},
 		{"foghorn to the previous release", "foghorn-eu", "v0.3.16", map[string]string{eu: "v0.3.18"},
 			[]string{"foghorn on media-1", "runs v0.3.18", "v0.3.16", "MistServer update"}},
-		{"foghorn of another cell counts", "foghorn-eu", "v0.3.16", map[string]string{eu: "v0.3.16", us: "v0.3.17-rc2"},
-			[]string{"foghorn on media-2", "runs v0.3.17-rc2"}},
+		{"foghorn of another cell counts", "foghorn-eu", "v0.3.16", map[string]string{eu: "v0.3.16", us: "v0.3.17-rc1"},
+			[]string{"foghorn on media-2", "runs v0.3.17-rc1"}},
 		{"one new replica counts", "commodore", "v0.3.16", map[string]string{"commodore@core-1": "v0.3.16", "commodore@core-2": "v0.3.17-rc3"},
 			[]string{"commodore on core-2", "runs v0.3.17-rc3"}},
-		{"rc2 to rc1", "commodore", "v0.3.17-rc1", map[string]string{"commodore@core-1": "v0.3.17-rc2"}, []string{"commodore on core-1", "v0.3.17-rc1"}},
-		{"rc10 is newer than rc2", "commodore", "v0.3.17-rc1", map[string]string{"commodore@core-1": "v0.3.17-rc10"}, []string{"runs v0.3.17-rc10"}},
-		{"a build past rc2", "commodore", "v0.3.16", map[string]string{"commodore@core-1": "0.3.17-rc2-4-gabcdef1"}, []string{"runs v0.3.17-rc2"}},
+		{"rc1 to a beta", "commodore", "v0.3.17-beta.1", map[string]string{"commodore@core-1": "v0.3.17-rc1"}, []string{"commodore on core-1", "v0.3.17-beta.1"}},
+		{"rc10 is newer than rc1", "commodore", "v0.3.16", map[string]string{"commodore@core-1": "v0.3.17-rc10"}, []string{"runs v0.3.17-rc10"}},
+		{"a build past rc1", "commodore", "v0.3.16", map[string]string{"commodore@core-1": "0.3.17-rc1-4-gabcdef1"}, []string{"runs v0.3.17-rc1"}},
 		{"unreadable version", "quartermaster", "v0.3.16", map[string]string{"quartermaster@core-1": "dev"}, []string{"quartermaster on core-1", `"dev"`, "v0.3.16"}},
 
-		{"rc1 has no boundary", "commodore", "v0.3.16", map[string]string{"commodore@core-1": "v0.3.17-rc1"}, nil},
-		{"upgrade from the previous release", "commodore", "v0.3.17-rc2", map[string]string{"commodore@core-1": "v0.3.16"}, nil},
+		{"a build before rc1 has no boundary", "commodore", "v0.3.16", map[string]string{"commodore@core-1": "v0.3.17-beta.1"}, nil},
+		{"upgrade from the previous release", "commodore", "v0.3.17-rc1", map[string]string{"commodore@core-1": "v0.3.16"}, nil},
 		{"upgrade to the final release", "foghorn-us", "v0.3.17", map[string]string{eu: "v0.3.16", us: "v0.3.16"}, nil},
-		{"retry after a partial upgrade", "commodore", "v0.3.17-rc2", map[string]string{"commodore@core-1": "v0.3.17-rc2", "commodore@core-2": "v0.3.16"}, nil},
-		{"redeploy rc2", "quartermaster", "v0.3.17-rc2", map[string]string{"quartermaster@core-1": "v0.3.17-rc2"}, nil},
-		{"rc2 to rc3", "commodore", "v0.3.17-rc3", map[string]string{"commodore@core-1": "v0.3.17-rc2"}, nil},
-		{"rc2 to rc10", "commodore", "v0.3.17-rc10", map[string]string{"commodore@core-1": "v0.3.17-rc2"}, nil},
-		{"rc2 to the final release", "commodore", "v0.3.17", map[string]string{"commodore@core-1": "v0.3.17-rc2"}, nil},
-		{"final release carrying rc2 artifacts", "commodore", "v0.3.17", map[string]string{"commodore@core-1": "v0.3.17-rc2", "commodore@core-2": "v0.3.17"}, nil},
-		{"a safe earlier build", "commodore", "v0.3.17-rc2", map[string]string{"commodore@core-1": "v0.3.17"}, nil},
-		{"another service is not affected", "bridge", "v0.3.16", map[string]string{"bridge@core-1": "v0.3.17-rc2", "commodore@core-1": "v0.3.17-rc2"}, nil},
+		{"retry after a partial upgrade", "commodore", "v0.3.17-rc1", map[string]string{"commodore@core-1": "v0.3.17-rc1", "commodore@core-2": "v0.3.16"}, nil},
+		{"redeploy rc1", "quartermaster", "v0.3.17-rc1", map[string]string{"quartermaster@core-1": "v0.3.17-rc1"}, nil},
+		{"rc1 to rc3", "commodore", "v0.3.17-rc3", map[string]string{"commodore@core-1": "v0.3.17-rc1"}, nil},
+		{"rc1 to rc10", "commodore", "v0.3.17-rc10", map[string]string{"commodore@core-1": "v0.3.17-rc1"}, nil},
+		{"rc1 to the final release", "commodore", "v0.3.17", map[string]string{"commodore@core-1": "v0.3.17-rc1"}, nil},
+		{"final release carrying rc1 artifacts", "commodore", "v0.3.17", map[string]string{"commodore@core-1": "v0.3.17-rc1", "commodore@core-2": "v0.3.17"}, nil},
+		{"a safe earlier build", "commodore", "v0.3.17-rc1", map[string]string{"commodore@core-1": "v0.3.17"}, nil},
+		{"another service is not affected", "bridge", "v0.3.16", map[string]string{"bridge@core-1": "v0.3.17-rc1", "commodore@core-1": "v0.3.17-rc1"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -242,10 +242,10 @@ func TestUpgradeRefusesRollbackBelowBoundary(t *testing.T) {
 
 // A target at or above every boundary reads no replica.
 func TestUpgradeToSafeTargetReadsNoVersions(t *testing.T) {
-	fleet := installRollbackHarness(t, map[string]string{"commodore@core-1": "v0.3.17-rc2"})
+	fleet := installRollbackHarness(t, map[string]string{"commodore@core-1": "v0.3.17-rc1"})
 	cmd := newClusterUpgradeCmd()
 	rollbackCommand(cmd)
-	if _, err := runUpgrade(cmd, rollbackCluster(t, rollbackManifest(), "v0.3.17-rc2"), "commodore", "v0.3.17-rc2", true, false, true, false, true, true, false); !errors.Is(err, errPassedRollbackCheck) {
+	if _, err := runUpgrade(cmd, rollbackCluster(t, rollbackManifest(), "v0.3.17-rc1"), "commodore", "v0.3.17-rc1", true, false, true, false, true, true, false); !errors.Is(err, errPassedRollbackCheck) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(fleet.detected) != 0 {
@@ -255,11 +255,11 @@ func TestUpgradeToSafeTargetReadsNoVersions(t *testing.T) {
 
 // `upgrade --all` refuses before it starts the first service, even when only a later service blocks the move.
 func TestUpgradeAllRefusesRollbackBeforeFirstService(t *testing.T) {
-	installRollbackHarness(t, map[string]string{"quartermaster@core-1": "v0.3.16", "foghorn@media-2": "v0.3.17-rc2"})
+	installRollbackHarness(t, map[string]string{"quartermaster@core-1": "v0.3.16", "foghorn@media-2": "v0.3.17-rc1"})
 	cmd := newClusterUpgradeCmd()
 	out := rollbackCommand(cmd)
 	err := runUpgradeAll(cmd, rollbackCluster(t, rollbackManifest(), "v0.3.16"), "v0.3.16", true, false, true, false, true, true)
-	requireRollbackRefusal(t, err, out.String(), "foghorn on media-2", "runs v0.3.17-rc2", "v0.3.16")
+	requireRollbackRefusal(t, err, out.String(), "foghorn on media-2", "runs v0.3.17-rc1", "v0.3.16")
 	if strings.Contains(out.String(), "] Upgrading ") {
 		t.Fatalf("a service upgrade started before the refusal:\n%s", out)
 	}
@@ -270,10 +270,10 @@ func TestReleaseApplyRollbackBoundary(t *testing.T) {
 		target, running string
 		refused         bool
 	}{
-		{"v0.3.16", "v0.3.17-rc2", true},
-		{"v0.3.17-rc1", "v0.3.17", true},
-		{"v0.3.17-rc2", "v0.3.16", false},
-		{"v0.3.17", "v0.3.17-rc2", false},
+		{"v0.3.16", "v0.3.17-rc1", true},
+		{"v0.3.17-beta.1", "v0.3.17", true},
+		{"v0.3.17-rc1", "v0.3.16", false},
+		{"v0.3.17", "v0.3.17-rc1", false},
 	} {
 		for _, service := range []string{"commodore@core-1", "foghorn@media-2", "quartermaster@core-2"} {
 			t.Run(service+"_"+tt.running+"_to_"+tt.target, func(t *testing.T) {
@@ -312,13 +312,13 @@ func TestProvisionRefusesRollbackBelowBoundary(t *testing.T) {
 		refused              bool
 	}{
 		{"older release", "v0.3.16", "", true},
-		{"older service version in the manifest", "v0.3.17-rc2", "v0.3.16", true},
-		{"channel as service version", "v0.3.17-rc2", "stable", false},
-		{"same release", "v0.3.17-rc2", "", false},
+		{"older service version in the manifest", "v0.3.17-rc1", "v0.3.16", true},
+		{"channel as service version", "v0.3.17-rc1", "stable", false},
+		{"same release", "v0.3.17-rc1", "", false},
 	} {
 		for service, host := range map[string]string{"commodore": "core-1", "quartermaster": "core-1", "foghorn": "core-1"} {
 			t.Run(tt.name+"/"+service, func(t *testing.T) {
-				installRollbackHarness(t, map[string]string{service + "@" + host: "v0.3.17-rc2"})
+				installRollbackHarness(t, map[string]string{service + "@" + host: "v0.3.17-rc1"})
 				privateKey, publicKey, err := mesh.GenerateKeyPair()
 				if err != nil {
 					t.Fatal(err)
@@ -342,7 +342,7 @@ func TestProvisionRefusesRollbackBelowBoundary(t *testing.T) {
 				out := rollbackCommand(cmd)
 				err = runProvision(cmd, rollbackCluster(t, manifest, tt.target), "all", tt.target, true, false, false, false)
 				if tt.refused {
-					requireRollbackRefusal(t, err, out.String(), service+" on "+host, "runs v0.3.17-rc2", "v0.3.16")
+					requireRollbackRefusal(t, err, out.String(), service+" on "+host, "runs v0.3.17-rc1", "v0.3.16")
 				} else if err == nil || !strings.Contains(err.Error(), "missing required operator config") && !strings.Contains(err.Error(), "service env contract fails") {
 					t.Fatalf("err = %v, want provision to reach its service env check\n%s", err, out)
 				}
@@ -352,16 +352,16 @@ func TestProvisionRefusesRollbackBelowBoundary(t *testing.T) {
 }
 
 // TestAutomaticRollbackCrossesBoundary pins that a replica whose new build fails its readiness check returns to
-// v0.3.16 while another replica of the service already runs v0.3.17-rc2, and that retrying the upgrade then works.
+// v0.3.16 while another replica of the service already runs v0.3.17-rc1, and that retrying the upgrade then works.
 func TestAutomaticRollbackCrossesBoundary(t *testing.T) {
 	for _, service := range []string{"commodore", "quartermaster", "foghorn"} {
-		if slices.Contains(releases.RollbackDisabledFor("v0.3.17-rc2"), service) {
+		if slices.Contains(releases.RollbackDisabledFor("v0.3.17-rc1"), service) {
 			t.Errorf("v0.3.17 turns off automatic rollback of %s", service)
 		}
 	}
 	for _, service := range []string{"commodore", "quartermaster"} {
 		t.Run(service, func(t *testing.T) {
-			const target = "v0.3.17-rc2"
+			const target = "v0.3.17-rc1"
 			fleet := installRollbackHarness(t, map[string]string{service + "@core-1": target, service + "@core-2": "v0.3.16"})
 			fleet.unhealthy = target
 			clusterRuntimeDataFn = func(context.Context, *inventory.Manifest, map[string]string, string, string) (map[string]any, error) {
@@ -399,7 +399,7 @@ func TestAutomaticRollbackCrossesBoundary(t *testing.T) {
 	// A whole Foghorn upgrade also reads each cell's authority from the database, so this case starts at the
 	// per-replica upgrade that performs the rollback.
 	t.Run("foghorn", func(t *testing.T) {
-		const target = "v0.3.17-rc2"
+		const target = "v0.3.17-rc1"
 		fleet := installRollbackHarness(t, map[string]string{"foghorn@media-1": "v0.3.16", "foghorn@media-2": target})
 		fleet.unhealthy = target
 		manifest := rollbackManifest()

@@ -958,7 +958,7 @@ func TestReleaseApplySetsTargetsLast(t *testing.T) {
 // The whole `upgrade --all` deploys every replica before it reads, publishes
 // or saves anything. A failed service or a dry run leaves the targets alone.
 func TestUpgradeAllSetsTargetsLast(t *testing.T) {
-	const release = "v0.3.17-rc2"
+	const release = "v0.3.17-rc1"
 	for _, tc := range []struct {
 		name           string
 		dryRun, failed bool

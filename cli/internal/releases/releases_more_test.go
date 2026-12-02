@@ -176,7 +176,7 @@ func TestBaseVersion(t *testing.T) {
 
 func TestHelmsmanRollbackDisabledForRequestLogin(t *testing.T) {
 	t.Parallel()
-	for _, version := range []string{"v0.3.17-rc2", "v0.3.17"} {
+	for _, version := range []string{"v0.3.17-rc1", "v0.3.17"} {
 		if !slices.Contains(RollbackDisabledFor(version), "helmsman") {
 			t.Errorf("%s allows automatic Helmsman rollback", version)
 		}
