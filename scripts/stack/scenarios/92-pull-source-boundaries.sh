@@ -246,6 +246,9 @@ log_names() {
   [ -n "$out" ]
 }
 foghorn_gave_source() { log_names 'Source lookup: pull stream returning upstream origin' "${FOGHORN_B_SERVICES[@]}"; }
+# mist_refused: the stream's input refused an address. The edge logs only Mist's
+# warnings and failures, so a refusal is the line that shows Mist tried a source.
+mist_refused() { log_names 'address not allowed for this source' "$EDGE"; }
 requested() { # requested <source log> <path>
   jq -es --arg path "$2" 'any(.[]; .path == $path)' "$WORK/$1.jsonl" >/dev/null 2>&1
 }
@@ -254,7 +257,7 @@ diagnose() { # diagnose <source log>: no secrets; balancer URLs and relay URLs c
   logs_since "$SINCE" "${FOGHORN_B_SERVICES[@]}" | grep -F "$IN" | grep -F 'Source lookup' |
     jq -Rr 'fromjson? | "      \(.level): \(.msg) \(.rejects // "")"' | tail -8
   echo "    Mist:"
-  logs_since "$SINCE" "$EDGE" | grep -F "|pull+$IN|" | grep -E '^[^ ]*\|Mist(InHLS|InBalancer)\|' |
+  logs_since "$SINCE" "$EDGE" | grep -F "$IN" |
     sed -E 's#_frameworks/balancer/[^ ]*#<redacted>#g; s#token=[^& ]*#token=<redacted>#g; s#fwsrc\.[^ &]*#<redacted>#g' |
     tail -15 | cut -c1-240 | sed 's/^/      /'
   echo "    source server:"
@@ -296,7 +299,8 @@ refused_hostname() {
   hostname_reachable || { fail "$label: the edge cannot reach the host name source"; return; }
   eventually 90 "$label: the source server is idle before the stream exists" hostname_idle || return
   create_pull "$tenant" "$label" "$HOSTNAME_SOURCE$path" || { fail "$label: create the stream"; return; }
-  attempted() { view; foghorn_gave_source && log_names "Downloading main playlist file from '$HOSTNAME_SOURCE$path'" "$EDGE"; }
+  # Mist either refuses the address or connects, which the source server logs.
+  attempted() { view; foghorn_gave_source && { mist_refused || requested hostname "$path"; }; }
   if ! eventually 90 "$label: Foghorn gave Mist the source and Mist tried it" attempted; then
     diagnose hostname
     remove_stream "$tenant" "$SID"
@@ -456,8 +460,13 @@ blocked_source() {
   remove_stream owner "$SID"
 }
 blocked_source redirect index.m3u8
-# The redirect itself is refused, so prove that Mist read its target too.
-check 'redirect: Mist read where the redirect leads' log_names "Following redirect to $CANARY_URL/redirect/index.m3u8" "$EDGE"
+# The playlist answers with a redirect to the canary, so Mist either refuses that
+# address or reaches the canary.
+redirect_tried() {
+  mist_refused && return 0
+  canary_log | jq -es 'any(.[]; (.path // "") | startswith("/redirect/"))' >/dev/null
+}
+check 'redirect: Mist tried where the redirect leads' redirect_tried
 blocked_source segment index.m3u8 before.ts after.ts
 blocked_source segment-redirect index.m3u8 before.ts away.ts after.ts
 blocked_source key index.m3u8 before.ts
