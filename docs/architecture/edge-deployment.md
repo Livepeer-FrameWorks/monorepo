@@ -187,13 +187,13 @@ only once every replica is upgraded.
 
 `cluster releases target sync` and the commands that set targets as part of a
 rollout (`cluster release apply`, `cluster upgrade --all`, `cluster provision`
-and `edge provision` with a cluster manifest) save a target paused when its release changes or the target is new.
-Publishing moves targets that follow the channel, so the commands pause the
-manifest's targets that would move before they publish. If a command pins those
-targets at the end, it first pins them to their current release. Targets outside
-the manifest are not changed, but unpaused ones that follow the channel can start
-the published release. `releases publish` pauses nothing, and `releases target
-set` saves a target paused only with `--paused`.
+and `edge provision` with a cluster manifest) preserve an existing pause and
+create new targets unpaused. Edges of unpaused clusters update automatically.
+Channel followers are temporarily held on their old release before publication;
+the final target save lifts that hold. Targets outside the manifest are not
+changed, but unpaused followers can start the published release. `releases
+publish` holds nothing. `releases target pause` and `target unpause` are
+optional manual holds.
 
 While a target is paused, Foghorn does not continue unfinished updates of its
 cluster. Before their first write, these commands therefore check every edge of

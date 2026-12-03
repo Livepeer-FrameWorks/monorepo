@@ -3511,19 +3511,17 @@ differently:
   when it syncs the same channel without `--version`. An explicit `--version`
   replaces the pin as `target sync` does.
 
-`target sync` and these commands save a target paused when they change the
-release it points to, and create missing targets paused. A target that follows the channel is paused
-before the release is published. A target that is already paused stays paused.
-Targets that already point to the release keep their pause, so a rerun does not
-pause a cluster you have unpaused. If a target changed after the command read it,
-the command stops with `target changed; read it again` and does not overwrite the
-change. It also stops if a Quartermaster replica does not support these
-conditional saves. Unpause one cluster at a time with
-[`target unpause`](#frameworks-cluster-releases-target-unpause). Do not unpause
-one with [`target set`](#frameworks-cluster-releases-target-set) during a rollout.
+`target sync` and these commands preserve each existing target's pause and create
+missing targets unpaused. Unpaused edges update automatically after a target
+moves. A target following the channel is temporarily held on its old release
+before publication; the final save lifts the hold. Operator pauses persist.
+`target pause` and `target unpause` are optional manual holds. If a target changed
+after the command read it, the command stops with `target changed; read it again`
+and does not overwrite the change. It also stops if a Quartermaster replica does
+not support conditional saves.
 
 Before they save a target or publish, these commands check the edges of each
-cluster whose target they would pause or move. They stop if any edge there:
+cluster whose target they would hold or move. They stop if any edge there:
 
 - has an update phase other than `idle`, for any release, even if it already
   reports the right versions

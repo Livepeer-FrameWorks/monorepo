@@ -509,10 +509,8 @@ func (f *releaseTargetSyncFixture) wantNoStart(t *testing.T) {
 	}
 }
 
-// Every command that points a target at another release saves it paused, so
-// no two clusters update at the same time. Whatever the target was, the new
-// release is never unpaused, and the rollout plan stays.
-func TestRolloutCommandsPauseTargetsTheyMove(t *testing.T) {
+// Release commands preserve the operator pause and rollout plan when moving targets.
+func TestRolloutCommandsKeepTargetsUnpaused(t *testing.T) {
 	const plan = `{"max_failed":1}`
 	commands := []struct {
 		name string
@@ -543,9 +541,11 @@ func TestRolloutCommandsPauseTargetsTheyMove(t *testing.T) {
 				if err := command.run(f); err != nil {
 					t.Fatal(err)
 				}
-				f.want(t, "media-eu", fmt.Sprintf("stable/%s paused=true plan=%s", command.want, plan))
-				f.want(t, "media-us", fmt.Sprintf("stable/%s paused=true plan={}", command.want))
-				f.wantNoStart(t)
+				f.want(t, "media-eu", fmt.Sprintf("stable/%s paused=false plan=%s", command.want, plan))
+				f.want(t, "media-us", fmt.Sprintf("stable/%s paused=false plan={}", command.want))
+				if started := f.startedRelease(syncNewRelease); len(started) == 0 && command.want == syncNewRelease {
+					t.Error("edges did not start the new release")
+				}
 			})
 		}
 	}
@@ -555,9 +555,11 @@ func TestRolloutCommandsPauseTargetsTheyMove(t *testing.T) {
 		if err := f.edgeProvision("stable", false); err != nil {
 			t.Fatal(err)
 		}
-		f.want(t, "media-eu", "stable/ paused=true plan="+plan)
+		f.want(t, "media-eu", "stable/ paused=false plan="+plan)
 		f.want(t, "media-us", "stable/"+syncOldRelease+" paused=false plan={}")
-		f.wantNoStart(t)
+		if started := f.startedRelease(syncNewRelease); len(started) == 0 {
+			t.Error("follower did not start the published release")
+		}
 	})
 }
 
@@ -574,20 +576,18 @@ func TestTargetedProvisionLeavesTargetsAlone(t *testing.T) {
 	}
 }
 
-// An operator unpauses one cluster at a time, so a rerun must not pause it
-// again or undo what the operator changed.
+// A rerun preserves changes made by an operator after the first apply.
 func TestRerunKeepsOperatorChanges(t *testing.T) {
 	f := newReleaseTargetSyncFixture(t, stableTarget("media-eu", syncOldRelease, "{}", false), stableTarget("media-us", syncOldRelease, "{}", false))
 	if err := f.apply(); err != nil {
 		t.Fatal(err)
 	}
-	f.wantNoStart(t)
 	f.as(func() { f.put(stableTarget("media-eu", syncNewRelease, `{"batch_size":1}`, false)) })
 	if err := f.apply(); err != nil {
 		t.Fatal(err)
 	}
 	f.want(t, "media-eu", "stable/"+syncNewRelease+` paused=false plan={"batch_size":1}`)
-	f.want(t, "media-us", "stable/"+syncNewRelease+" paused=true plan={}")
+	f.want(t, "media-us", "stable/"+syncNewRelease+" paused=false plan={}")
 }
 
 func TestTargetAtTheReleaseKeepsItsPause(t *testing.T) {
@@ -608,9 +608,8 @@ func TestTargetAtTheReleaseKeepsItsPause(t *testing.T) {
 	}
 }
 
-// Wherever the command stops, the new release is never unpaused, and a rerun
-// finishes the same way.
-func TestInterruptedSyncNeverUnpausesTheRelease(t *testing.T) {
+// An interrupted sync leaves targets on the old release or moved; a rerun finishes.
+func TestInterruptedSyncRerunFinishesTheMove(t *testing.T) {
 	killed := status.Error(codes.Internal, "killed")
 	for _, version := range []string{syncOldRelease, ""} {
 		steps := 0
@@ -625,7 +624,14 @@ func TestInterruptedSyncNeverUnpausesTheRelease(t *testing.T) {
 				return nil
 			}
 			err := f.apply()
-			f.wantNoStart(t)
+			for _, cluster := range []string{"media-eu", "media-us"} {
+				f.as(func() {
+					target := f.targets[cluster]
+					if target.GetTargetVersion() != "" && target.GetTargetVersion() != syncOldRelease && target.GetTargetVersion() != syncNewRelease {
+						t.Errorf("interrupted %s target points to %q", cluster, target.GetTargetVersion())
+					}
+				})
+			}
 			if err == nil {
 				break
 			}
@@ -635,9 +641,11 @@ func TestInterruptedSyncNeverUnpausesTheRelease(t *testing.T) {
 				t.Fatalf("rerun after step %d: %v", stop, err)
 			}
 			for _, cluster := range []string{"media-eu", "media-us"} {
-				f.want(t, cluster, "stable/"+syncNewRelease+" paused=true plan={}")
+				f.want(t, cluster, "stable/"+syncNewRelease+" paused=false plan={}")
 			}
-			f.wantNoStart(t)
+			if started := f.startedRelease(syncNewRelease); len(started) == 0 {
+				t.Error("rerun did not start edges")
+			}
 		}
 		if steps < 4 {
 			t.Errorf("version %q: stopped after %d steps, want at least 4", version, steps)
@@ -687,7 +695,7 @@ func TestSyncRetriesAfterALostReply(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		change bool
-	}{{"unchanged", false}, {"unpaused in between", true}} {
+	}{{"unchanged", false}, {"plan changed in between", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newReleaseTargetSyncFixture(t, stableTarget("media-eu", syncOldRelease, "{}", false))
 			lost := false
@@ -697,7 +705,7 @@ func TestSyncRetriesAfterALostReply(t *testing.T) {
 				}
 				lost = true
 				if tc.change {
-					f.as(func() { f.put(stableTarget("media-eu", syncNewRelease, "{}", false)) })
+					f.as(func() { f.put(stableTarget("media-eu", syncNewRelease, `{"batch_size":1}`, false)) })
 				}
 				return status.Error(codes.Unavailable, "reply lost")
 			}
@@ -709,7 +717,11 @@ func TestSyncRetriesAfterALostReply(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			f.want(t, "media-eu", fmt.Sprintf("stable/%s paused=%t plan={}", syncNewRelease, !tc.change))
+			plan := "{}"
+			if tc.change {
+				plan = `{"batch_size":1}`
+			}
+			f.want(t, "media-eu", fmt.Sprintf("stable/%s paused=false plan=%s", syncNewRelease, plan))
 			for _, attempt := range f.attempts {
 				if attempt.GetConditional() == nil || attempt.GetTarget() != nil {
 					t.Errorf("save = %v, want only the conditional field", attempt)
@@ -754,7 +766,7 @@ func TestSyncStopsAtAServerWithoutConditionalSaves(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "read the target again") || strings.Contains(err.Error(), "nothing was saved") {
 			t.Errorf("apply = %v, want it to say that the target must be read again", err)
 		}
-		f.want(t, "media-eu", "stable/"+syncNewRelease+" paused=true plan={}")
+		f.want(t, "media-eu", "stable/"+syncNewRelease+" paused=false plan={}")
 	})
 }
 
@@ -842,9 +854,8 @@ func TestRepublishingDoesNotReplaceANewerRelease(t *testing.T) {
 	}
 }
 
-// The operator's own sync pauses the targets it moves or creates, and keeps
-// the pause of a target that is already right.
-func TestTargetSyncPausesTargetsItMoves(t *testing.T) {
+// The operator's sync preserves pauses when it moves or creates targets.
+func TestTargetSyncKeepsTargetsUnpaused(t *testing.T) {
 	for _, selector := range []struct{ name, version string }{{syncNewRelease, syncNewRelease}, {"stable", ""}} {
 		for _, from := range []string{syncOldRelease, ""} {
 			t.Run(selector.name+" from "+from, func(t *testing.T) {
@@ -852,9 +863,8 @@ func TestTargetSyncPausesTargetsItMoves(t *testing.T) {
 				if err := syncClusterEdgeReleaseTargetFromGitOps(f.cmd, f.rc, selector.name, nil); err != nil {
 					t.Fatal(err)
 				}
-				f.want(t, "media-eu", "stable/"+selector.version+` paused=true plan={"max_failed":1}`)
-				f.want(t, "media-us", "stable/"+selector.version+" paused=true plan={}")
-				f.wantNoStart(t)
+				f.want(t, "media-eu", "stable/"+selector.version+` paused=false plan={"max_failed":1}`)
+				f.want(t, "media-us", "stable/"+selector.version+" paused=false plan={}")
 			})
 		}
 		for _, paused := range []bool{true, false} {
@@ -943,13 +953,15 @@ func TestReleaseApplySetsTargetsLast(t *testing.T) {
 				t.Errorf("steps = %v, want %v", steps, want)
 			}
 			if stopAt == "" {
-				f.want(t, "media-eu", "stable/"+release+` paused=true plan={"max_failed":1}`)
-				f.want(t, "media-us", "stable/"+release+" paused=true plan={}")
+				f.want(t, "media-eu", "stable/"+release+` paused=false plan={"max_failed":1}`)
+				f.want(t, "media-us", "stable/"+release+" paused=false plan={}")
 			} else {
 				f.want(t, "media-eu", "stable/"+syncOldRelease+` paused=false plan={"max_failed":1}`)
 			}
-			if started := f.startedRelease(release); len(started) != 0 {
-				t.Errorf("edges could start %s: %v", release, started)
+			if stopAt == "" {
+				if started := f.startedRelease(release); len(started) == 0 {
+					t.Errorf("edges did not start %s", release)
+				}
 			}
 		})
 	}
@@ -1013,10 +1025,10 @@ func TestUpgradeAllSetsTargetsLast(t *testing.T) {
 			if want := []string{"get core", "get media-eu", "get media-us", "publish", "set core", "set media-eu", "set media-us"}; !slices.Equal(steps, want) {
 				t.Errorf("target steps = %v, want %v", steps, want)
 			}
-			f.want(t, "media-eu", "rc/"+release+` paused=true plan={"max_failed":1}`)
-			f.want(t, "media-us", "rc/"+release+" paused=true plan={}")
-			if started := f.startedRelease(release); len(started) != 0 {
-				t.Errorf("edges could start %s: %v", release, started)
+			f.want(t, "media-eu", "rc/"+release+` paused=false plan={"max_failed":1}`)
+			f.want(t, "media-us", "rc/"+release+" paused=false plan={}")
+			if started := f.startedRelease(release); len(started) == 0 {
+				t.Errorf("edges did not start %s", release)
 			}
 		})
 	}
@@ -1188,7 +1200,7 @@ func TestStoppedSyncSaysWhatChanged(t *testing.T) {
 			if err == nil {
 				t.Fatal("the command did not stop")
 			}
-			for _, want := range []string{command.want, "this run did not publish, pause or move anything", "already on the release before this run: media-eu", "already paused before this run: media-us"} {
+			for _, want := range []string{command.want, "this run did not publish, pin or move anything", "already on the release before this run: media-eu", "already paused before this run: media-us"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error has no %q: %v", want, err)
 				}
@@ -1204,9 +1216,9 @@ func TestStoppedSyncSaysWhatChanged(t *testing.T) {
 		lost                  bool
 		want                  []string
 	}{
-		{"second pause before the publish", "", "set media-us", false, []string{"paused by this run: media-eu", "not published by this run", "moved by this run: none"}},
-		{"publish", "", "publish", false, []string{"paused by this run: media-eu, media-us", "may have been published by this run", "moved by this run: none"}},
-		{"second final save", syncOldRelease, "set media-us", false, []string{"paused by this run: none", "published by this run", "moved by this run: media-eu"}},
+		{"second pin before the publish", "", "set media-us", false, []string{"pinned before publish by this run: media-eu", "not published by this run", "moved by this run: none"}},
+		{"publish", "", "publish", false, []string{"pinned before publish by this run: media-eu, media-us", "may have been published by this run", "moved by this run: none"}},
+		{"second final save", syncOldRelease, "set media-us", false, []string{"pinned before publish by this run: none", "published by this run", "moved by this run: media-eu"}},
 		{"reply of the second final save", syncOldRelease, "set media-us", true, []string{"moved by this run: media-eu", "media-us can have been saved"}},
 	} {
 		t.Run("stops at the "+tc.name, func(t *testing.T) {
@@ -1981,5 +1993,28 @@ func TestSyncLeavesOtherClustersAlone(t *testing.T) {
 	f.want(t, "customer", "stable/"+syncOldRelease+" paused=false plan={}")
 	if len(f.targets) != 3 {
 		t.Errorf("%d targets, want the two manifest clusters and the customer's", len(f.targets))
+	}
+}
+
+// A release moves a target without pausing it, so its edges update by themselves.
+// Only a target that was already paused stays paused.
+func TestPlanEdgeReleaseTargetChangeKeepsThePause(t *testing.T) {
+	withoutHead := planEdgeReleaseTargetChange("media-eu", stableTarget("media-eu", "", "{}", false), "stable", "", "", "v0.3.17", false)
+	if withoutHead.hold != nil || withoutHead.next.GetPaused() {
+		t.Error("a follower without an old release should not receive a persistent hold")
+	}
+	for _, paused := range []bool{false, true} {
+		existing := &qmpb.ClusterReleaseTarget{ClusterId: "media-eu", Channel: "stable", TargetVersion: "v0.3.16", Paused: paused}
+		change := planEdgeReleaseTargetChange("media-eu", existing, "stable", "v0.3.17", "v0.3.16", "v0.3.17", false)
+		if !change.moved || change.next.GetTargetVersion() != "v0.3.17" {
+			t.Fatalf("paused=%t: target not moved to v0.3.17: %+v", paused, change.next)
+		}
+		if change.next.GetPaused() != paused {
+			t.Errorf("paused=%t: moved target saved with paused=%t", paused, change.next.GetPaused())
+		}
+	}
+	change := planEdgeReleaseTargetChange("media-new", nil, "stable", "v0.3.17", "v0.3.16", "v0.3.17", false)
+	if change.next.GetPaused() {
+		t.Error("a new target was created paused")
 	}
 }

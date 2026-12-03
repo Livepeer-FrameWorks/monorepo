@@ -178,8 +178,8 @@ func newClusterReleaseTargetSyncCmd() *cobra.Command {
 		Use:   "sync",
 		Short: "Sync cluster edge release targets from the GitOps manifest",
 		Long: `Publish the selected release and point every manifest cluster's edge release
-target at it. A target is saved paused when its release changes or the target is
-new. A target that already points to the release keeps its pause.
+target at it. Existing targets keep their pause; new targets are unpaused.
+Unpaused targets update their edges automatically after the release moves.
 
 Publishing can also start updates of unpaused targets outside the manifest. Find
 them with 'cluster releases target list' first. Do not use 'cluster releases
@@ -437,8 +437,7 @@ func syncClusterEdgeReleaseTargetPinned(cmd *cobra.Command, rc *resolvedCluster,
 	return syncEdgeReleaseTargetResolved(cmd, rc, channel, concreteVersion, concreteVersion, sharedEnv, false)
 }
 
-// syncEdgeReleaseTargetResolved saves a target paused when its release changes
-// or the target is new, so that clusters do not update at the same time.
+// syncEdgeReleaseTargetResolved preserves each target's operator-owned pause.
 // keepPin keeps an exact version when the sync only names its channel.
 func syncEdgeReleaseTargetResolved(cmd *cobra.Command, rc *resolvedCluster, channel, fetchVersion, targetSelector string, sharedEnv map[string]string, keepPin bool) (err error) {
 	parent := cmd.Context()
@@ -496,7 +495,7 @@ func syncEdgeReleaseTargetResolved(cmd *cobra.Command, rc *resolvedCluster, chan
 		}
 	}()
 	// While a target is paused, Foghorn does not continue unfinished updates of
-	// its cluster. So every cluster whose target would be paused or moved is
+	// its cluster. So every cluster whose target would be held or moved is
 	// checked before the first write. An update can still start after the check.
 	if err = refuseUnclearEdgeUpdates(operationCtx, cmd.OutOrStdout(), rc, qm, ctxCfg, changes, progress); err != nil {
 		return err
@@ -510,11 +509,11 @@ func syncEdgeReleaseTargetResolved(cmd *cobra.Command, rc *resolvedCluster, chan
 			saved, saveErr := saveReleaseTargetIfUnchanged(operationCtx, qm, ctxCfg, change.hold, change.current)
 			if saveErr != nil {
 				report.unsure = change.hold.GetClusterId()
-				return fmt.Errorf("pause edge release target for cluster %s before publishing: %w", change.hold.GetClusterId(), saveErr)
+				return fmt.Errorf("pin edge release target for cluster %s before publishing: %w", change.hold.GetClusterId(), saveErr)
 			}
-			report.paused = append(report.paused, change.hold.GetClusterId())
+			report.held = append(report.held, change.hold.GetClusterId())
 			change.current = saved
-			progress.Report("edge release target paused for cluster " + change.hold.GetClusterId())
+			progress.Report("edge release target pinned for cluster " + change.hold.GetClusterId())
 		}
 		// Publishing the head again keeps its time, so it cannot move a target
 		// if another release became the head in the meantime.
@@ -579,9 +578,9 @@ type edgeReleaseSyncReport struct {
 	release, publish string
 	// These were so before this run.
 	alreadyPaused, alreadyOnRelease []string
-	// paused has the clusters paused before the publish, and moved the ones
+	// held has the clusters pinned before the publish, and moved the ones
 	// with a final save.
-	paused, moved []string
+	held, moved []string
 	// unsure is the cluster whose save returned an error.
 	unsure string
 }
@@ -603,12 +602,12 @@ func newEdgeReleaseSyncReport(release string, changes []edgeReleaseTargetChange)
 func (r *edgeReleaseSyncReport) String() string {
 	list := func(clusters []string) string { return firstNonEmpty(strings.Join(clusters, ", "), "none") }
 	lines := []string{
-		"paused by this run: " + list(r.paused),
+		"pinned before publish by this run: " + list(r.held),
 		"release " + r.release + ": " + r.publish,
 		"moved by this run: " + list(r.moved),
 	}
-	if len(r.paused)+len(r.moved) == 0 && r.unsure == "" && r.publish == "not published by this run" {
-		lines = []string{"this run did not publish, pause or move anything"}
+	if len(r.held)+len(r.moved) == 0 && r.unsure == "" && r.publish == "not published by this run" {
+		lines = []string{"this run did not publish, pin or move anything"}
 	}
 	if r.unsure != "" {
 		lines = append(lines, "the target of "+r.unsure+" can have been saved although its save returned an error; read it again")
@@ -632,19 +631,19 @@ func planEdgeReleaseTargetChange(clusterID string, existing *quartermasterpb.Clu
 		Channel:         channel,
 		TargetVersion:   targetVersion,
 		RolloutPlanJson: rolloutPlan,
-		Paused:          paused || moved,
+		// A moved target keeps its pause, so edges update by themselves unless
+		// an operator paused them.
+		Paused: paused,
 	}}
 	follows := existing != nil && existing.GetChannel() == channel && strings.TrimSpace(existing.GetTargetVersion()) == ""
-	if !follows || head == nextHead {
+	if !follows || head == "" || head == nextHead {
 		return change
 	}
+	// Pin the old head through publication. Keeping the original pause also
+	// lets an interrupted sync resume without mistaking this hold for an
+	// operator pause.
 	hold := &quartermasterpb.ClusterReleaseTarget{
-		ClusterId: clusterID, Channel: channel, RolloutPlanJson: rolloutPlan, Paused: true,
-	}
-	// When the sync ends with a pin, the hold pins the release the target has
-	// now, so unpausing it before the sync ends does not start the new one.
-	if targetVersion != "" {
-		hold.TargetVersion = head
+		ClusterId: clusterID, Channel: channel, TargetVersion: head, RolloutPlanJson: rolloutPlan, Paused: paused,
 	}
 	if !sameReleaseTarget(existing, hold) {
 		change.hold = hold
@@ -693,7 +692,7 @@ func refuseUnclearEdgeUpdates(ctx context.Context, out io.Writer, rc *resolvedCl
 		progress.Report("edge update status checked for cluster " + clusterID)
 	}
 	if len(unclear) > 0 {
-		return fmt.Errorf("stopped before a target or release was changed, because an update can be running and pausing its target could leave it stuck:\n  %s", strings.Join(unclear, "\n  "))
+		return fmt.Errorf("stopped before a target or release was changed, because an update can be running and changing its target could interrupt it:\n  %s", strings.Join(unclear, "\n  "))
 	}
 	return nil
 }

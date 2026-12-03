@@ -383,64 +383,32 @@ A direct `cluster upgrade <service>` refuses a host where the service is not ins
 
 Deploy and migrate the control plane before the edges. A new Foghorn does not wait for any edge.
 
-Publishing a release can start updates in every cluster whose target is unpaused and follows its
-channel, including clusters outside the manifest. Replacing a Foghorn can also interrupt an update.
-`release apply` pauses the manifest's targets and checks their edges only after it has upgraded the
-services, so **it does not protect an update from the replacement of Foghorn**. Do these steps in
-this order before you run it, or any other command that publishes or replaces Foghorn. Do not
-change targets in another terminal.
+Publishing a release can start updates in every unpaused cluster following its channel,
+including clusters outside the manifest. Replacing Foghorn can interrupt an update.
+Before a release, list all targets and inspect edge rollout status, including
+clusters outside the manifest. `release apply` checks affected edges after it has
+upgraded services, so it cannot protect an update from a Foghorn replacement.
+Coordinate the release so another operator does not change targets in parallel.
 
-1. Save the complete list of targets before you change anything:
+```bash
+frameworks cluster releases target list --output json
+frameworks cluster edges rollout status
+```
 
-   ```bash
-   frameworks cluster releases target list --output json > targets-before.json
-   ```
+Check each manifest cluster without a target, including clusters without edges,
+with `frameworks cluster nodes list --cluster-id <cluster> --output json` and
+`frameworks cluster nodes list --cluster-id <cluster>`. Stop if pagination is
+incomplete, an edge is missing or unexpected, its mode or versions are missing,
+or anything else is unclear. These reads cannot prove that no update is running.
+The target list also has no confirmed total; a cluster with no target is absent.
+Do not use `admin clusters list` as a substitute for the target list.
 
-2. Run `target pause` for every target in the list, also if it is already paused. Do not use
-   `--accept-update-may-get-stuck`, and do not confirm if the command asks. Do not use
-   `releases target set --paused`: it publishes before it saves, so it can start the updates you
-   want to prevent.
-
-   ```bash
-   frameworks cluster releases target pause --cluster-id <cluster> --output json
-   ```
-
-   Continue only if every command succeeds with `"edge_check": "clear"` and `"result": "paused"` or
-   `"already_paused"`. Otherwise, stop. A pause that an operator confirmed in an emergency
-   (`unclear_confirmed`) does not count.
-
-3. Save the list again:
-
-   ```bash
-   frameworks cluster releases target list --output json > targets-after.json
-   ```
-
-   Stop unless it has the same targets, all of them are paused, and their channel, version and
-   rollout plan are unchanged. `updated_at` changes for each target that you paused.
-
-4. Check each manifest cluster without a target, including clusters without edges:
-
-   ```bash
-   frameworks cluster nodes list --cluster-id <cluster> --output json
-   frameworks cluster nodes list --cluster-id <cluster>
-   ```
-
-   The first command shows the status of each registered edge. If `pagination.has_next_page` is
-   true, the list is not complete. Only the second command shows the mode, component versions and
-   streams that Foghorn reports. Neither can **show an edge's update state or prove that no update
-   is running**, and no read-only command shows that state for a cluster without a target. Both
-   leave out every edge of an inactive cluster. Stop if the list is not complete, an edge is missing
-   or unexpected, the mode or versions of an edge are missing, its mode is not normal, or anything
-   else is unclear.
-
-5. Only then start the release.
-
-Nothing enforces these steps, so someone can skip them. They are checks at one point in time, and
-no command can prove that the list of targets is complete. They cannot find hidden work, or stop an
-update that starts while you do them or afterwards. A missing or idle status does not prove that an
-edge has no unfinished work, and a lost or restored Foghorn database can look the same. Do not
-unpause a target to clear unfinished work. Do not use `frameworks admin clusters list` to find
-targets: it can leave out clusters and does not show targets.
+If an operator needs to hold a cluster, use `releases target pause` before the
+release and `releases target unpause` when ready. These are optional manual holds;
+release commands preserve them. A paused target can still have an update already
+in progress, and a lost or restored Foghorn database can hide it. Check the edge
+state before changing a pause. A concurrent operator can change a target or start
+an update after these checks.
 
 If `release apply` stops at its own check, the services were already upgraded. Its error says what
 it did to the targets, and which ones were already paused or on the release. Do not rerun it until
@@ -453,37 +421,14 @@ Foghorn hosts in the manifest, but it can show the recorded or installed version
 instead of the version that runs, and it cannot find hosts outside the manifest. No CLI command
 shows the running version of every replica. If you cannot confirm it, keep the targets paused.
 
-When `release apply` changes the release a cluster's edge release target points to, it saves the
-target paused. It also creates missing targets paused for every manifest cluster, including those
-without edges. `releases target sync` uses the same rules. A cluster whose target already pointed
-to the release keeps its pause. A pause does
-not stop an update that was already sent, and
-[unfinished work can wait](/operators/cli-reference/#frameworks-cluster-releases-target-sync)
-until the target is unpaused. Use only `releases target pause` and `releases target unpause` to
-change a pause during a rollout, never `releases target set`: it publishes first, replaces the whole
-target, and does not check other clusters. Unpause the manifest clusters one at a time:
-
-1. Upgrade every Quartermaster replica. After a Foghorn rollback, or a failed or rerun Foghorn
-   deploy, first check every Foghorn's version as described above. `target unpause` does not check
-   Foghorn versions.
-2. Unpause one cluster. The command asks which other clusters you have checked:
-
-   ```bash
-   frameworks cluster releases target unpause --cluster-id <cluster>
-   ```
-
-   Continue only if it prints `result=unpaused`. After `unconfirmed` or `changed`, do not run it
-   again until you have read every target and checked the clusters again.
-
-3. Wait for that cluster's update, and then check its edges. `edges rollout status` compares
-   reported versions, so `converged` does not prove that an update finished. If an edge has failed
-   or anything is unclear, keep the other targets paused.
-4. Only then unpause the next cluster, and name the clusters you have checked.
-
-The [limits of `target unpause`](/operators/cli-reference/#frameworks-cluster-releases-target-unpause)
-apply to every step. The command covers only the clusters in the manifest. Keep customer clusters
-outside it paused until each one has its own plan and its risks have been checked. Within one
-cluster, Foghorn decides how many edges update at the same time.
+When `release apply` or `releases target sync` moves a cluster's edge release target, it
+preserves an existing operator pause and creates a missing target unpaused. Edges of
+unpaused clusters update automatically. A target following the channel is held on
+its old release before publication; the final save lifts that temporary hold.
+Use `releases target pause` and `releases target unpause` only for optional manual
+holds. A pause does not stop an update already sent, and unfinished work can wait
+until the target is unpaused. Check rollout progress with `cluster edges rollout status`.
+The commands handle only manifest clusters; inspect customer clusters separately.
 
 While any edge is updating, do not run or rerun `release apply`, restart or upgrade Foghorn, or run
 `cluster provision` or `edge provision`. This applies to every operator. Each of them can interrupt an
