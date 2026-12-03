@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"frameworks/api_control/internal/database/commodoredb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -39,10 +40,10 @@ func (s *CommodoreServer) RetrieveDVRChapter(ctx context.Context, req *foghornco
 	}
 	req.TenantId = tenantID
 	req.DvrArtifactId = dvrHash
-	resp, _, err := foghornClient.RetrieveDVRChapter(ctx, req)
+	resp, trailers, err := foghornClient.RetrieveDVRChapter(ctx, req)
 	if err != nil {
-		s.logger.WithError(err).Error("Foghorn.RetrieveDVRChapter failed")
-		return nil, status.Errorf(codes.Internal, "retrieve chapter failed: %v", err)
+		logFoghornCallFailure(s.logger.WithField("operation", "retrieve_chapter"), err, "Foghorn.RetrieveDVRChapter failed")
+		return nil, grpcutil.PropagateError(ctx, err, trailers)
 	}
 	return resp, nil
 }

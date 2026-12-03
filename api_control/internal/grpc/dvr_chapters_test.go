@@ -3,12 +3,71 @@ package grpc
 import (
 	"context"
 	"database/sql"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
+	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+type missingDVRChapterOwner struct {
+	foghornpb.UnimplementedDVRControlServiceServer
+}
+
+func (missingDVRChapterOwner) RetrieveDVRChapter(context.Context, *foghorncontrolpb.RetrieveDVRChapterRequest) (*foghorncontrolpb.RetrieveDVRChapterResponse, error) {
+	return nil, status.Error(codes.NotFound, "chapter not found")
+}
+
+func TestRetrieveDVRChapterPropagatesMissingChapter(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	t.Cleanup(done)
+	logger, logs := logtest.NewNullLogger()
+	logger.SetLevel(logrus.DebugLevel)
+	s.logger = logger
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := grpc.NewServer()
+	foghornpb.RegisterDVRControlServiceServer(rpc, missingDVRChapterOwner{})
+	go func() { _ = rpc.Serve(listener) }()
+	t.Cleanup(func() { rpc.Stop(); _ = listener.Close() })
+	pool := foghornclient.NewPool(foghornclient.PoolConfig{AllowInsecure: true, Timeout: time.Second, Logger: logrus.New()})
+	t.Cleanup(func() { _ = pool.Close() })
+	s.foghornPool, s.routeCacheTTL = pool, time.Minute
+	s.routeCache = map[string]*clusterRoute{"tenant": {
+		clusterID: "primary", foghornAddr: "unreachable.invalid:1", resolvedAt: time.Now(),
+		clusterPeers: []*clusterpeerpb.TenantClusterPeer{{ClusterId: "owner", FoghornGrpcAddr: listener.Addr().String()}},
+	}}
+	mock.ExpectQuery("FROM commodore.dvr_recordings").WithArgs("dvr", "tenant").
+		WillReturnRows(sqlmock.NewRows([]string{"origin_cluster_id", "dvr_hash"}).AddRow("owner", "hash"))
+	_, err = s.RetrieveDVRChapter(ctxAs("user", "tenant", "owner"), &foghorncontrolpb.RetrieveDVRChapterRequest{DvrArtifactId: "dvr", StartMs: 1, EndMs: 2})
+	if status.Code(err) != codes.NotFound {
+		t.Fatalf("missing chapter returned %v, want NotFound", err)
+	}
+	logged := false
+	for _, entry := range logs.AllEntries() {
+		if entry.Message != "Foghorn.RetrieveDVRChapter failed" {
+			continue
+		}
+		logged = true
+		if entry.Level != logrus.InfoLevel {
+			t.Fatalf("missing chapter logged at %s, want info", entry.Level)
+		}
+	}
+	if !logged {
+		t.Fatal("missing chapter was not logged")
+	}
+}
 
 // assertDVRTenant is the ownership gate for the DVR-chapter pass-through: it
 // must reject artifacts not owned by the caller's tenant (NotFound), demand a
