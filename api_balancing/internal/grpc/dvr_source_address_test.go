@@ -17,6 +17,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/grpc/codes"
@@ -228,4 +229,105 @@ func seedRecordingNode(t *testing.T, sm *state.StreamStateManager, nodeID, host,
 	sm.TouchNode(nodeID, true)
 	sm.SetNodeConnectionInfo(t.Context(), nodeID, "", "", cluster, nil)
 	sm.SetProbeVerified(nodeID, true)
+}
+
+// A recording is stored on a node that may read its source. A storage node of
+// another owner with a better score must not win over the source's own storage
+// when it may only use public addresses and the source has a private one.
+func TestStartDVRPicksStorageThatMayReadTheSource(t *testing.T) {
+	const tenant, private = "10000000-0000-0000-0000-000000000001", "10.1.2.3"
+	startCommodoreIngestFake(t, &commodoreIngestFake{})
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	seedRecordingNode(t, sm, "source", private, "source-cluster", true)
+	sm.UpdateNodeMetrics("source", state.NodeMetrics{
+		CPU: 70, RAMMax: 16_000_000_000, BWLimit: 1_000_000_000, UpSpeed: 1_000, CapStorage: true,
+		StorageCapacityBytes: 1 << 40,
+	})
+	seedRecordingNode(t, sm, "storage", "10.9.9.9", "dest-cluster", true)
+	sourceStream, storageStream := &fakeControlStream{}, &fakeControlStream{}
+	t.Cleanup(control.SetupTestRegistryNodes(map[string]ipcpb.HelmsmanControl_ConnectServer{"source": sourceStream, "storage": storageStream}))
+	previousRegistry := control.StreamRegistryInstance
+	control.SetStreamRegistry(nil)
+	t.Cleanup(func() { control.SetStreamRegistry(previousRegistry) })
+	authority := relayAuthorityDB(t)
+	authority.MatchExpectationsInOrder(false)
+	for range 4 {
+		authority.ExpectQuery("GetLocalTenantSourceAuthority").WillReturnRows(relayAuthorityRows(t, tenant, "other"))
+	}
+	database, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	mock.ExpectQuery("FindActiveDVRForStream").WillReturnError(sql.ErrNoRows)
+	mock.ExpectBegin()
+	mock.ExpectExec("AcquireDVRStartLock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("FindDVRStartRaceWinner").WillReturnError(sql.ErrNoRows)
+	mock.ExpectExec("InsertRequestedDVRArtifact").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	mock.ExpectExec("MarkDVRStarting").WillReturnResult(sqlmock.NewResult(0, 1))
+	lb := balancer.NewLoadBalancer(logging.NewLogger())
+	lb.SetClusterAccessAuthorizer(func(string, string) bool { return true })
+	server := NewFoghornGRPCServer(database, logging.NewLogger(), lb, nil, nil, nil, nil, nil)
+
+	resp, err := server.StartDVRWithSourceHint(t.Context(), &sharedpb.StartDVRRequest{TenantId: tenant, InternalName: "stream"}, "source")
+	if err != nil {
+		t.Fatalf("start refused: %v", err)
+	}
+	if resp.GetStorageNodeId() != "source" {
+		t.Errorf("stored on %q, want the source node", resp.GetStorageNodeId())
+	}
+	if got := sentRecordingSources(storageStream); len(got) != 0 {
+		t.Errorf("sent the other owner's storage node %q", got)
+	}
+	if got := sentRecordingSources(sourceStream); len(got) != 1 || got[0] != "" {
+		t.Errorf("sent the source node %q, want one start that reads locally", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Error(err)
+	}
+}
+
+// Choosing among storage nodes never lets one of them read a source the rules refuse it.
+func TestStartDVRRefusedWhenNoStorageMayReadTheSource(t *testing.T) {
+	const tenant = "10000000-0000-0000-0000-000000000001"
+	startCommodoreIngestFake(t, &commodoreIngestFake{})
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	seedRecordingNode(t, sm, "source", "10.1.2.3", "source-cluster", false)
+	seedRecordingNode(t, sm, "storage", "10.9.9.9", "dest-cluster", true)
+	seedRecordingNode(t, sm, "storage-2", "10.9.9.8", "dest-cluster", true)
+	streams := map[string]ipcpb.HelmsmanControl_ConnectServer{"storage": &fakeControlStream{}, "storage-2": &fakeControlStream{}}
+	t.Cleanup(control.SetupTestRegistryNodes(streams))
+	previousRegistry := control.StreamRegistryInstance
+	control.SetStreamRegistry(nil)
+	t.Cleanup(func() { control.SetStreamRegistry(previousRegistry) })
+	authority := relayAuthorityDB(t)
+	authority.MatchExpectationsInOrder(false)
+	for range 4 {
+		authority.ExpectQuery("GetLocalTenantSourceAuthority").WillReturnRows(relayAuthorityRows(t, tenant, "other"))
+	}
+	database, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	mock.ExpectQuery("FindActiveDVRForStream").WillReturnError(sql.ErrNoRows)
+	lb := balancer.NewLoadBalancer(logging.NewLogger())
+	lb.SetClusterAccessAuthorizer(func(string, string) bool { return true })
+	server := NewFoghornGRPCServer(database, logging.NewLogger(), lb, nil, nil, nil, nil, nil)
+
+	_, err = server.StartDVRWithSourceHint(t.Context(), &sharedpb.StartDVRRequest{TenantId: tenant, InternalName: "stream"}, "source")
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("result = %v, want FailedPrecondition", err)
+	}
+	for node, stream := range streams {
+		if got := sentRecordingSources(stream.(*fakeControlStream)); len(got) != 0 {
+			t.Errorf("sent %s %q", node, got)
+		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("saved a start: %v", err)
+	}
 }

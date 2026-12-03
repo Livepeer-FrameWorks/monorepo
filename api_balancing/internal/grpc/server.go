@@ -1944,13 +1944,11 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 	if req.TenantId != "" {
 		sctx = context.WithValue(sctx, ctxkeys.KeyClusterScope, req.TenantId)
 	}
-	storageHost, _, _, _, _, err := s.lb.GetBestNodeWithScore(sctx, "", 0, 0, map[string]int{}, "", false)
+	storageHost, storageNodeID, err := s.selectDVRStorageNode(sctx, req, sourceNodeID)
 	if err != nil {
 		s.emitDVRStartFailure(req, fmt.Sprintf("no storage node available: %v", err))
 		return nil, status.Errorf(codes.Unavailable, "no storage node available: %v", err)
 	}
-
-	storageNodeID := s.lb.GetNodeIDByHost(storageHost)
 	if storageNodeID == "" {
 		s.emitDVRStartFailure(req, "storage node not connected")
 		return nil, status.Error(codes.Unavailable, "storage node not connected")
@@ -5574,4 +5572,48 @@ func storageCapDecision(currentBytes, additionalBytes, limitBytes int64) error {
 		return nil
 	}
 	return grpcutil.StorageLimitError(currentBytes, max(additionalBytes, 0), limitBytes)
+}
+
+// dvrStorageCandidates is how many of the best-scored storage nodes a recording
+// start considers before it falls back to the best one.
+const dvrStorageCandidates = 8
+
+// selectDVRStorageNode returns the best-scored storage node that may read the
+// recording's source. The source address rules allow a private address only
+// between nodes of one owner, so a node of another owner with a better score
+// can be unable to read a source that the source's own storage can. Only a
+// refusal skips a candidate; a decision that cannot be read leaves it to the
+// source address check of the start. When no candidate may read the source,
+// the best one is returned and that check refuses the start.
+func (s *FoghornGRPCServer) selectDVRStorageNode(ctx context.Context, req *sharedpb.StartDVRRequest, sourceNodeID string) (string, string, error) {
+	nodes, err := s.lb.GetTopNodesWithScores(ctx, "", 0, 0, map[string]int{}, "", dvrStorageCandidates, false)
+	if err != nil {
+		return "", "", err
+	}
+	if len(nodes) == 0 {
+		return "", "", fmt.Errorf("no suitable nodes found")
+	}
+	if len(nodes) == 1 {
+		return nodes[0].Host, s.lb.GetNodeIDByHost(nodes[0].Host), nil
+	}
+	var sourceURL string
+	if name, nameErr := dvrBoundSourceStreamName(ctx, req, sourceNodeID); nameErr == nil {
+		sourceURL = control.BuildDTSCURI(sourceNodeID, name, s.logger)
+	}
+	for _, node := range nodes {
+		nodeID := node.NodeID
+		if nodeID == "" {
+			nodeID = s.lb.GetNodeIDByHost(node.Host)
+		}
+		if nodeID == "" {
+			continue
+		}
+		if nodeID == sourceNodeID || sourceURL == "" {
+			return node.Host, nodeID, nil
+		}
+		if _, addressErr := control.DVRSourceURL(ctx, req.GetTenantId(), sourceNodeID, nodeID, sourceURL); !errors.Is(addressErr, noderelay.ErrRefused) {
+			return node.Host, nodeID, nil
+		}
+	}
+	return nodes[0].Host, s.lb.GetNodeIDByHost(nodes[0].Host), nil
 }
