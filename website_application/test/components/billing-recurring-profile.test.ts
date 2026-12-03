@@ -224,9 +224,18 @@ beforeEach(() => {
   fixture.status = "active";
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
 });
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
+afterEach(async () => {
+  vi.useFakeTimers();
+  try {
+    cleanup();
+    // Bits UI restores body scroll styles after unmount, while jsdom must still exist.
+    await vi.runAllTimersAsync();
+    expect(vi.getTimerCount(), "component teardown must finish delayed cleanup").toBe(0);
+    expect(document.body.style.overflow).not.toBe("hidden");
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("recurring collection billing profile", () => {
