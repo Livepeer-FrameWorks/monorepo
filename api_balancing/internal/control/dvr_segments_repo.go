@@ -137,8 +137,8 @@ func InsertDVRSegment(
 		// The 'finalizing' state still needs retry support — FinalizeDVR asks the
 		// sidecar to retry pending rows after claiming finalization. Fully
 		// terminal artifacts still reject retry attempts.
-		existing, err := qtx.GetExistingDVRSegment(ctx, foghorndb.GetExistingDVRSegmentParams{ArtifactHash: artifactHash, SegmentName: segmentName})
-		if err == nil {
+		existing, lookupErr := qtx.GetExistingDVRSegment(ctx, foghorndb.GetExistingDVRSegmentParams{ArtifactHash: artifactHash, SegmentName: segmentName})
+		if lookupErr == nil {
 			// Strict timing match guards against wrong-file-same-name corruption.
 			if existing.MediaStartMs != mediaStartMs || existing.MediaEndMs != mediaEndMs || existing.DurationMs != durationMs {
 				if !sameSegmentDifferentClockDomain(existing.MediaStartMs, existing.MediaEndMs, mediaStartMs, mediaEndMs, durationMs) {
@@ -179,8 +179,8 @@ func InsertDVRSegment(
 			}
 			seq = existing.Sequence
 			return nil
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("lookup existing segment: %w", err)
+		} else if !errors.Is(lookupErr, sql.ErrNoRows) {
+			return fmt.Errorf("lookup existing segment: %w", lookupErr)
 		}
 
 		if _, terminal := dvrSegmentTerminalStatuses[artifactStatus]; terminal {
@@ -193,24 +193,24 @@ func InsertDVRSegment(
 			return ErrDVRSegmentTerminal
 		}
 
-		nextSeq, err := qtx.GetNextDVRSegmentSequence(ctx, artifactHash)
-		if err != nil {
-			return fmt.Errorf("assign sequence: %w", err)
+		nextSeq, seqErr := qtx.GetNextDVRSegmentSequence(ctx, artifactHash)
+		if seqErr != nil {
+			return fmt.Errorf("assign sequence: %w", seqErr)
 		}
 
-		if err := qtx.InsertPendingDVRSegment(ctx, foghorndb.InsertPendingDVRSegmentParams{
+		if insertErr := qtx.InsertPendingDVRSegment(ctx, foghorndb.InsertPendingDVRSegmentParams{
 			ArtifactHash: artifactHash, SegmentName: segmentName, Sequence: nextSeq,
 			MediaStartMs: mediaStartMs, MediaEndMs: mediaEndMs, DurationMs: durationMs, S3Key: s3Key,
-		}); err != nil {
-			return fmt.Errorf("insert segment: %w", err)
+		}); insertErr != nil {
+			return fmt.Errorf("insert segment: %w", insertErr)
 		}
 		// Chapters are laid out from the first recorded media, not from the
 		// moment the recorder reported that it started.
 		if mediaStartMs >= unixEpochMsFloor {
-			if err := qtx.AnchorDVRStartAtFirstMedia(ctx, foghorndb.AnchorDVRStartAtFirstMediaParams{
+			if anchorErr := qtx.AnchorDVRStartAtFirstMedia(ctx, foghorndb.AnchorDVRStartAtFirstMediaParams{
 				ArtifactHash: artifactHash, TenantID: tenantID, MediaStartMs: mediaStartMs,
-			}); err != nil {
-				return fmt.Errorf("anchor recording start: %w", err)
+			}); anchorErr != nil {
+				return fmt.Errorf("anchor recording start: %w", anchorErr)
 			}
 		}
 		seq = nextSeq
