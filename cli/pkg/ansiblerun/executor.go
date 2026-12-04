@@ -14,7 +14,6 @@ import (
 	"frameworks/cli/pkg/watchdog"
 
 	goansible_execute "github.com/apenella/go-ansible/v2/pkg/execute"
-	goansible_exec "github.com/apenella/go-ansible/v2/pkg/execute/exec"
 	goansible_result "github.com/apenella/go-ansible/v2/pkg/execute/result"
 	goansible_playbook "github.com/apenella/go-ansible/v2/pkg/playbook"
 )
@@ -204,9 +203,9 @@ func (e *Executor) Execute(ctx context.Context, opts ExecuteOptions) error {
 	if opts.WorkDir != "" {
 		execOpts = append(execOpts, goansible_execute.WithCmdRunDir(opts.WorkDir))
 	}
-	if len(opts.EnvVars) > 0 {
-		execOpts = append(execOpts, goansible_execute.WithExecutable(envExec{vars: opts.EnvVars}))
-	}
+	// The playbook starts with EnvVars added to the inherited environment and
+	// under a guard that ends it if this process dies first (parent_guard.go).
+	execOpts = append(execOpts, goansible_execute.WithExecutable(guardedExec{vars: opts.EnvVars, dir: opts.WorkDir}))
 	failureTail := newTailWriter(ansibleFailureTailBytes)
 	// Under a watchdog context every output line (task, loop item, recap) counts as progress, so a playbook is
 	// bounded by silence rather than by its total run time.
@@ -256,21 +255,6 @@ func (e *Executor) Execute(ctx context.Context, opts ExecuteOptions) error {
 		return fmt.Errorf("%w\n\nAnsible output tail:\n%s", err, strings.TrimSpace(failureTail.String()))
 	}
 	return nil
-}
-
-// envExec starts commands with vars added to the inherited environment.
-type envExec struct {
-	vars map[string]string
-}
-
-func (e envExec) Command(name string, arg ...string) goansible_exec.Cmder {
-	return e.CommandContext(context.Background(), name, arg...)
-}
-
-func (e envExec) CommandContext(ctx context.Context, name string, arg ...string) goansible_exec.Cmder {
-	cmd := exec.CommandContext(ctx, name, arg...)
-	cmd.Env = append(os.Environ(), goansible_execute.EnvVars(e.vars).Environ()...)
-	return cmd
 }
 
 // exitCauseCapture keeps the cause of a failed command: the process exit error
