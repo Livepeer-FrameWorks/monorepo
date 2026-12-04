@@ -293,24 +293,23 @@ INSERT INTO commodore.clips (
     title, description, start_time, duration, clip_mode, requested_params,
     origin_cluster_id, retention_until, requires_auth, playback_policy,
     playback_webhook_secret_enc, created_at, updated_at
-) VALUES (
-    $1::uuid, $2::uuid, $3::uuid,
-    NULLIF($4::text, '')::uuid, $5,
-    $6, $7, $8,
-    $9, $10, $11,
-    $12, $13::text::jsonb,
-    $14, $15,
-    $16, $17::text::jsonb,
-    $18, NOW(), NOW()
-)
+) SELECT
+    $1::uuid, stream.tenant_id, $2::uuid,
+    stream.id, $3,
+    $4, $5, $6,
+    $7, $8, $9,
+    $10, $11::text::jsonb,
+    $12, $13,
+    stream.requires_auth, stream.playback_policy,
+    stream.playback_webhook_secret_enc, NOW(), NOW()
+FROM commodore.streams AS stream
+WHERE stream.id = $14::uuid AND stream.tenant_id = $15::uuid
 ON CONFLICT (clip_hash) DO NOTHING
 `
 
 type InsertConvergedClipParams struct {
 	ClipID          string         `db:"clip_id" json:"clip_id"`
-	TenantID        string         `db:"tenant_id" json:"tenant_id"`
 	UserID          string         `db:"user_id" json:"user_id"`
-	StreamID        string         `db:"stream_id" json:"stream_id"`
 	ClipHash        string         `db:"clip_hash" json:"clip_hash"`
 	InternalName    string         `db:"internal_name" json:"internal_name"`
 	PlaybackID      string         `db:"playback_id" json:"playback_id"`
@@ -322,17 +321,14 @@ type InsertConvergedClipParams struct {
 	RequestedParams string         `db:"requested_params" json:"requested_params"`
 	OriginClusterID sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
 	RetentionUntil  sql.NullTime   `db:"retention_until" json:"retention_until"`
-	RequiresAuth    bool           `db:"requires_auth" json:"requires_auth"`
-	PlaybackPolicy  sql.NullString `db:"playback_policy" json:"playback_policy"`
-	WebhookSecret   sql.NullString `db:"webhook_secret" json:"webhook_secret"`
+	StreamID        string         `db:"stream_id" json:"stream_id"`
+	TenantID        string         `db:"tenant_id" json:"tenant_id"`
 }
 
 func (q *Queries) InsertConvergedClip(ctx context.Context, arg InsertConvergedClipParams) error {
 	_, err := q.db.ExecContext(ctx, insertConvergedClip,
 		arg.ClipID,
-		arg.TenantID,
 		arg.UserID,
-		arg.StreamID,
 		arg.ClipHash,
 		arg.InternalName,
 		arg.PlaybackID,
@@ -344,9 +340,8 @@ func (q *Queries) InsertConvergedClip(ctx context.Context, arg InsertConvergedCl
 		arg.RequestedParams,
 		arg.OriginClusterID,
 		arg.RetentionUntil,
-		arg.RequiresAuth,
-		arg.PlaybackPolicy,
-		arg.WebhookSecret,
+		arg.StreamID,
+		arg.TenantID,
 	)
 	return err
 }

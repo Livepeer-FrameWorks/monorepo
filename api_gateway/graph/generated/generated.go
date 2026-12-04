@@ -1196,6 +1196,7 @@ type ComplexityRoot struct {
 		IsSynced           func(childComplexity int) int
 		ManifestPath       func(childComplexity int) int
 		PlaybackId         func(childComplexity int) int
+		PlaybackPolicy     func(childComplexity int) int
 		S3Url              func(childComplexity int) int
 		SizeBytes          func(childComplexity int) int
 		SourceStreamID     func(childComplexity int) int
@@ -4920,6 +4921,7 @@ type DVRRequestResolver interface {
 	IsExpired(ctx context.Context, obj *sharedpb.DVRInfo) (bool, error)
 	EffectiveRetention(ctx context.Context, obj *sharedpb.DVRInfo) (*model.EffectiveRetention, error)
 	StorageCost(ctx context.Context, obj *sharedpb.DVRInfo) (*model.StorageCostProjection, error)
+	PlaybackPolicy(ctx context.Context, obj *sharedpb.DVRInfo) (*model.PlaybackPolicy, error)
 	StorageNodeID(ctx context.Context, obj *sharedpb.DVRInfo) (*string, error)
 	Status(ctx context.Context, obj *sharedpb.DVRInfo) (*string, error)
 	StartedAt(ctx context.Context, obj *sharedpb.DVRInfo) (*time.Time, error)
@@ -10438,6 +10440,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.DVRRequest.PlaybackId(childComplexity), true
+	case "DVRRequest.playbackPolicy":
+		if e.ComplexityRoot.DVRRequest.PlaybackPolicy == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DVRRequest.PlaybackPolicy(childComplexity), true
 	case "DVRRequest.s3Url":
 		if e.ComplexityRoot.DVRRequest.S3Url == nil {
 			break
@@ -28583,8 +28591,10 @@ type Mutation {
   revokeSigningKey(id: ID!): RevokeSigningKeyResult!
 
   """
-  Set or clear the playback access policy on a stream, VOD asset, or clip.
-  Exactly one of streamId / vodAssetId / clipId must be set in the input.
+  Set or clear the playback access policy on a stream, VOD asset, clip, or
+  recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId
+  must be set in the input. See SetPlaybackPolicyInput for which recordings,
+  chapters and clips a stream change reaches.
   Webhook secrets are write-only on input and never returned in queries.
   Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for
   affected sessions; valid viewers continue, invalid ones are denied.
@@ -29083,6 +29093,7 @@ union SetPlaybackPolicyResult =
   | Stream
   | VodAsset
   | Clip
+  | DVRRequest
   | ValidationError
   | NotFoundError
   | AuthError
@@ -29520,6 +29531,12 @@ type DVRRequest {
   clusters). Computed from sizeBytes in GiB × the tier's price per GiB-month.
   """
   storageCost: StorageCostProjection
+  """
+  Playback access policy of the recording, which its chapters follow.
+  null/PUBLIC = anyone with the playbackId can watch. Copied from the stream
+  while the recording runs; kept when it ends.
+  """
+  playbackPolicy: PlaybackPolicy
   # Lifecycle data (from Periscope via artifactStatesConnection)
   storageNodeId: String
   status: String
@@ -33181,8 +33198,8 @@ type Clip implements Node {
   """
   Playback access policy snapshotted at clip creation. null/PUBLIC means
   anyone with the playbackId can watch. Independent from the source stream's
-  policy after creation — flipping the source stream's policy does not affect
-  already-shared clip URLs.
+  policy after creation: a later stream change reaches the clip only when it
+  sets applyToExistingMedia.
   """
   playbackPolicy: PlaybackPolicy
   """
@@ -35088,12 +35105,29 @@ input CreateSigningKeyInput {
   name: String!
 }
 
+"""
+Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided.
+
+A stream change applies to the live stream, to its recordings that are still
+running and to their chapters. Ended recordings, their chapters and the stream's
+clips keep their policy unless applyToExistingMedia is true. A recording change
+applies to the recording and all of its chapters. A chapter's policy always
+follows its recording and cannot be set directly.
+"""
 input SetPlaybackPolicyInput {
-  "Exactly one of streamId, vodAssetId, or clipId must be provided."
   streamId: ID
   vodAssetId: ID
   clipId: ID
+  "A recording, by its ID or dvrHash."
+  dvrRecordingId: ID
   policy: PlaybackPolicyInput!
+  """
+  Stream changes only: also write this policy onto every existing recording,
+  chapter and clip of the stream, replacing any policies set on them
+  individually. Uploaded VOD assets are never changed. Any other target rejects
+  true.
+  """
+  applyToExistingMedia: Boolean = false
 }
 
 input PlaybackPolicyInput {
@@ -64810,6 +64844,45 @@ func (ec *executionContext) fieldContext_DVRRequest_storageCost(_ context.Contex
 				return ec.fieldContext_StorageCostProjection_currency(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type StorageCostProjection", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _DVRRequest_playbackPolicy(ctx context.Context, field graphql.CollectedField, obj *sharedpb.DVRInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_DVRRequest_playbackPolicy,
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.DVRRequest().PlaybackPolicy(ctx, obj)
+		},
+		nil,
+		ec.marshalOPlaybackPolicy2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPlaybackPolicy,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_DVRRequest_playbackPolicy(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "DVRRequest",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "type":
+				return ec.fieldContext_PlaybackPolicy_type(ctx, field)
+			case "jwt":
+				return ec.fieldContext_PlaybackPolicy_jwt(ctx, field)
+			case "webhook":
+				return ec.fieldContext_PlaybackPolicy_webhook(ctx, field)
+			case "allowedOrigins":
+				return ec.fieldContext_PlaybackPolicy_allowedOrigins(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PlaybackPolicy", field.Name)
 		},
 	}
 	return fc, nil
@@ -107451,6 +107524,8 @@ func (ec *executionContext) fieldContext_Query_dvrRecording(ctx context.Context,
 				return ec.fieldContext_DVRRequest_effectiveRetention(ctx, field)
 			case "storageCost":
 				return ec.fieldContext_DVRRequest_storageCost(ctx, field)
+			case "playbackPolicy":
+				return ec.fieldContext_DVRRequest_playbackPolicy(ctx, field)
 			case "storageNodeId":
 				return ec.fieldContext_DVRRequest_storageNodeId(ctx, field)
 			case "status":
@@ -151998,7 +152073,11 @@ func (ec *executionContext) unmarshalInputSetPlaybackPolicyInput(ctx context.Con
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"streamId", "vodAssetId", "clipId", "policy"}
+	if _, present := asMap["applyToExistingMedia"]; !present {
+		asMap["applyToExistingMedia"] = false
+	}
+
+	fieldsInOrder := [...]string{"streamId", "vodAssetId", "clipId", "dvrRecordingId", "policy", "applyToExistingMedia"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -152026,6 +152105,13 @@ func (ec *executionContext) unmarshalInputSetPlaybackPolicyInput(ctx context.Con
 				return it, err
 			}
 			it.ClipID = data
+		case "dvrRecordingId":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("dvrRecordingId"))
+			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.DvrRecordingID = data
 		case "policy":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("policy"))
 			data, err := ec.unmarshalNPlaybackPolicyInput2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPlaybackPolicyInput(ctx, v)
@@ -152033,6 +152119,13 @@ func (ec *executionContext) unmarshalInputSetPlaybackPolicyInput(ctx context.Con
 				return it, err
 			}
 			it.Policy = data
+		case "applyToExistingMedia":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("applyToExistingMedia"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ApplyToExistingMedia = data
 		}
 	}
 	return it, nil
@@ -155676,6 +155769,11 @@ func (ec *executionContext) _SetPlaybackPolicyResult(ctx context.Context, sel as
 			return graphql.Null
 		}
 		return ec._AuthError(ctx, sel, obj)
+	case *sharedpb.DVRInfo:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._DVRRequest(ctx, sel, obj)
 	default:
 		if typedObj, ok := obj.(graphql.Marshaler); ok {
 			return typedObj
@@ -168155,7 +168253,7 @@ func (ec *executionContext) _DVRChaptersPage(ctx context.Context, sel ast.Select
 	return out
 }
 
-var dVRRequestImplementors = []string{"DVRRequest", "StartDVRResult"}
+var dVRRequestImplementors = []string{"DVRRequest", "StartDVRResult", "SetPlaybackPolicyResult"}
 
 func (ec *executionContext) _DVRRequest(ctx context.Context, sel ast.SelectionSet, obj *sharedpb.DVRInfo) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, dVRRequestImplementors)
@@ -168499,6 +168597,39 @@ func (ec *executionContext) _DVRRequest(ctx context.Context, sel ast.SelectionSe
 					}
 				}()
 				res = ec._DVRRequest_storageCost(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "playbackPolicy":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._DVRRequest_playbackPolicy(ctx, field, obj)
 				return res
 			}
 

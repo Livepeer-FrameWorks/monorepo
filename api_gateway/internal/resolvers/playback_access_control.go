@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"frameworks/api_gateway/graph/model"
+	"frameworks/api_gateway/internal/demo"
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -108,6 +109,14 @@ func (r *Resolver) DoSetPlaybackPolicy(ctx context.Context, input model.SetPlayb
 		req.VodAssetId = target.id
 	case "clip":
 		req.ClipId = target.id
+	case "dvr":
+		req.DvrRecordingId = target.id
+	}
+	if input.ApplyToExistingMedia != nil && *input.ApplyToExistingMedia {
+		if target.kind != "stream" {
+			return &model.ValidationError{Message: "applyToExistingMedia requires streamId"}, nil
+		}
+		req.ApplyToExistingMedia = true
 	}
 
 	policyType, err := protoPolicyType(input.Policy.Type)
@@ -166,6 +175,8 @@ func (r *Resolver) DoSetPlaybackPolicy(ctx context.Context, input model.SetPlayb
 			return r.DoGetVodAsset(ctx, target.id)
 		case "clip":
 			return r.DoGetClip(ctx, target.id)
+		case "dvr":
+			return demo.GenerateDVRRecording(), nil
 		}
 	}
 
@@ -205,6 +216,15 @@ func (r *Resolver) DoSetPlaybackPolicy(ctx context.Context, input model.SetPlayb
 			return nil, fmt.Errorf("fetch clip after policy update: %w", err)
 		}
 		return clip, nil
+	case resp.GetDvrRecordingId() != "":
+		// Commodore's read accepts the streams:write that saved the policy;
+		// DoGetDVRRecording would demand streams:read on top of it.
+		recording, err := r.Clients.Commodore.GetDVRRecording(ctx, resp.GetDvrRecordingId())
+		if err != nil {
+			r.Logger.WithError(err).Warn("SetPlaybackPolicy: failed to refetch recording")
+			return nil, fmt.Errorf("fetch recording after policy update: %w", err)
+		}
+		return recording, nil
 	}
 	return &model.ValidationError{Message: "no target updated"}, nil
 }
@@ -321,7 +341,7 @@ func (r *Resolver) DoGetPlaybackPolicyByPlaybackID(ctx context.Context, playback
 // ----------------------------------------------------------------------------
 
 type playbackPolicyTarget struct {
-	kind string // "stream" | "vod_asset" | "clip"
+	kind string // "stream" | "vod_asset" | "clip" | "dvr"
 	id   string
 }
 
@@ -367,13 +387,21 @@ func pickPlaybackPolicyTarget(input model.SetPlaybackPolicyInput) (playbackPolic
 		t = playbackPolicyTarget{kind: "clip", id: id}
 		count++
 	}
+	if input.DvrRecordingID != nil && strings.TrimSpace(*input.DvrRecordingID) != "" {
+		id, err := NormalizeDvrID(strings.TrimSpace(*input.DvrRecordingID))
+		if err != nil {
+			return t, &model.ValidationError{Message: err.Error()}
+		}
+		t = playbackPolicyTarget{kind: "dvr", id: id}
+		count++
+	}
 	switch count {
 	case 0:
-		return t, &model.ValidationError{Message: "exactly one of streamId, vodAssetId, clipId is required"}
+		return t, &model.ValidationError{Message: "exactly one of streamId, vodAssetId, clipId, dvrRecordingId is required"}
 	case 1:
 		return t, nil
 	default:
-		return t, &model.ValidationError{Message: "only one of streamId, vodAssetId, clipId may be set"}
+		return t, &model.ValidationError{Message: "only one of streamId, vodAssetId, clipId, dvrRecordingId may be set"}
 	}
 }
 

@@ -3935,6 +3935,9 @@ const types: CompressedTypeMap<number> = {
             "storageCost": [
                 495
             ],
+            "playbackPolicy": [
+                369
+            ],
             "storageNodeId": [
                 1
             ],
@@ -11598,8 +11601,14 @@ const types: CompressedTypeMap<number> = {
             "clipId": [
                 9
             ],
+            "dvrRecordingId": [
+                9
+            ],
             "policy": [
                 370
+            ],
+            "applyToExistingMedia": [
+                2
             ],
             "__typename": [
                 1
@@ -11614,6 +11623,9 @@ const types: CompressedTypeMap<number> = {
             ],
             "on_Clip": [
                 75
+            ],
+            "on_DVRRequest": [
+                162
             ],
             "on_ValidationError": [
                 608

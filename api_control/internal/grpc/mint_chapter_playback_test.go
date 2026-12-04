@@ -48,6 +48,10 @@ func TestMintChapterPlaybackID_FreshChapterRegisters(t *testing.T) {
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(`INSERT INTO commodore.dvr_chapter_playback`).
 		WillReturnRows(sqlmock.NewRows([]string{"playback_id"}).AddRow("pb-chap"))
+	mock.ExpectExec(`FROM commodore\.streams AS stream[\s\S]*FOR SHARE`).
+		WithArgs("t1", "dvr-1").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`FROM commodore\.dvr_recordings[\s\S]*FOR SHARE`).
+		WithArgs("t1", "dvr-1").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO commodore.vod_assets`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()

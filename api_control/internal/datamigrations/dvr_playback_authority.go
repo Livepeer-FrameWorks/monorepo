@@ -19,16 +19,6 @@ WITH batch AS (
     FROM commodore.dvr_recordings AS dvr
     LEFT JOIN commodore.streams AS stream ON stream.id = dvr.stream_id
     WHERE NOT dvr.playback_authority_ready
-       OR (stream.id IS NOT NULL AND (
-              dvr.requires_auth IS DISTINCT FROM stream.requires_auth
-           OR dvr.playback_policy IS DISTINCT FROM stream.playback_policy
-           OR dvr.playback_webhook_secret_enc IS DISTINCT FROM stream.playback_webhook_secret_enc
-          ))
-       OR (stream.id IS NULL AND (
-              dvr.requires_auth IS DISTINCT FROM TRUE
-           OR dvr.playback_policy IS NOT NULL
-           OR dvr.playback_webhook_secret_enc IS NOT NULL
-          ))
     ORDER BY dvr.id
     LIMIT $1
     FOR UPDATE OF dvr SKIP LOCKED
@@ -81,17 +71,7 @@ func verifyDVRPlaybackAuthority(ctx context.Context, db datamigrate.DB) error {
 SELECT COUNT(*)
 FROM commodore.dvr_recordings AS dvr
 LEFT JOIN commodore.streams AS stream ON stream.id = dvr.stream_id
-WHERE NOT dvr.playback_authority_ready
-   OR (stream.id IS NOT NULL AND (
-          dvr.requires_auth IS DISTINCT FROM stream.requires_auth
-       OR dvr.playback_policy IS DISTINCT FROM stream.playback_policy
-       OR dvr.playback_webhook_secret_enc IS DISTINCT FROM stream.playback_webhook_secret_enc
-      ))
-   OR (stream.id IS NULL AND (
-          dvr.requires_auth IS DISTINCT FROM TRUE
-       OR dvr.playback_policy IS NOT NULL
-       OR dvr.playback_webhook_secret_enc IS NOT NULL
-      ))`).Scan(&remaining); err != nil {
+WHERE NOT dvr.playback_authority_ready`).Scan(&remaining); err != nil {
 		return fmt.Errorf("verify DVR playback authority: %w", err)
 	}
 	if remaining != 0 {

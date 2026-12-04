@@ -2680,6 +2680,11 @@ message SetPlaybackPolicyRequest {
   PlaybackJwtPolicy jwt = 5;  // populated when type == "jwt" (active_keys ignored on input)
   PlaybackWebhookPolicy webhook = 6; // populated when type == "webhook"; secret_pt is the plaintext secret
   repeated string allowed_origins = 7; // jwt / webhook only; see ResolvePlaybackPolicyResponse
+  // A recording by ID or dvr_hash. Its chapters follow it.
+  string dvr_recording_id = 8;
+  // Stream target only: also writes the policy onto every recording, chapter
+  // and clip of the stream, replacing their own policies.
+  bool apply_to_existing_media = 9;
 }
 
 message SetPlaybackPolicyResponse {
@@ -2688,6 +2693,7 @@ message SetPlaybackPolicyResponse {
   string vod_asset_id = 2;
   string clip_id = 3;
   bool requires_auth = 4;
+  string dvr_recording_id = 5; // the recording's dvr_hash
 }
 
 message RecordPullSourceEventRequest {

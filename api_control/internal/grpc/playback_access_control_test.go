@@ -45,28 +45,6 @@ func TestSetPlaybackPolicy_DeletedAssetReturnsNotFoundNoMutation(t *testing.T) {
 	}
 }
 
-func TestSetPlaybackPolicy_DVRChapterReturnsFailedPrecondition(t *testing.T) {
-	s, mock, done := newMockServer(t)
-	defer done()
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`(?s)UPDATE commodore.vod_assets AS v.*origin_type.*dvr_chapter`).
-		WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery(`(?s)SELECT EXISTS.*origin_type = 'dvr_chapter'`).
-		WithArgs("chapter-1", "t1").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectRollback()
-
-	_, err := s.SetPlaybackPolicy(ctxAs("u1", "t1", "owner"), &commodorepb.SetPlaybackPolicyRequest{
-		VodAssetId: "chapter-1",
-		Type:       "public",
-	})
-	wantCode(t, err, codes.FailedPrecondition)
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("unmet: %v", err)
-	}
-}
-
 func TestValidateWebhookURL(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -247,6 +225,8 @@ func TestPickPolicyTarget(t *testing.T) {
 		{"two set", mk("stream-1", "vod-1", ""), "", true},
 		{"three set", mk("stream-1", "vod-1", "clip-1"), "", true},
 		{"whitespace only counts as none", mk("  ", "", ""), "", true},
+		{"recording only", &commodorepb.SetPlaybackPolicyRequest{DvrRecordingId: "dvr-1"}, "dvr", false},
+		{"recording and stream", &commodorepb.SetPlaybackPolicyRequest{StreamId: "stream-1", DvrRecordingId: "dvr-1"}, "", true},
 	}
 
 	for _, tc := range cases {

@@ -1,6 +1,7 @@
 import type { Template } from "./explorer";
 import {
   DEMO_CLUSTER_GLOBAL_ID,
+  DEMO_DVR_HASH,
   DEMO_PLAYBACK_ID,
   DEMO_SESSION_ID,
   DEMO_STREAM_GLOBAL_ID,
@@ -1016,6 +1017,39 @@ export const EXPLORER_CATALOG: ExplorerSection[] = [
           },
         },
         tags: ["core", "mutation", "auth"],
+      },
+      {
+        id: "set-stream-playback-policy-existing-media",
+        title: "Set Stream Policy on Existing Media",
+        description:
+          "Change a stream's policy and also write it onto its ended recordings, their chapters and its clips.",
+        operationType: "mutation",
+        templatePath: "operations/mutations/SetPlaybackPolicy.gql",
+        variables: {
+          input: {
+            streamId: DEMO_STREAM_GLOBAL_ID,
+            applyToExistingMedia: true,
+            policy: { type: "PUBLIC" },
+          },
+        },
+        tags: ["advanced", "mutation", "auth"],
+      },
+      {
+        id: "set-recording-playback-policy",
+        title: "Set Recording Playback Policy",
+        description: "Change one recording's policy; its chapters follow it.",
+        operationType: "mutation",
+        templatePath: "operations/mutations/SetPlaybackPolicy.gql",
+        variables: {
+          input: {
+            dvrRecordingId: DEMO_DVR_HASH,
+            policy: {
+              type: "JWT",
+              jwt: { allowedKids: ["kid_example"], requiredAudience: [], requiredClaimsJson: [] },
+            },
+          },
+        },
+        tags: ["advanced", "mutation", "auth"],
       },
       {
         id: "set-media-retention-policy",

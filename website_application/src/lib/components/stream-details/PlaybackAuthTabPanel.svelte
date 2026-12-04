@@ -10,6 +10,8 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
+  import { Checkbox } from "$lib/components/ui/checkbox";
+  import { Label } from "$lib/components/ui/label";
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
   import { Select, SelectTrigger, SelectContent, SelectItem } from "$lib/components/ui/select";
   import { ShieldCheck, Globe, Key as KeyIcon, Webhook, Trash2, Plus } from "lucide-svelte";
@@ -22,13 +24,17 @@
     jsonValue: string;
   }
 
+  // Edits a stream's policy, or with dvrRecordingId a recording's policy,
+  // which its chapters follow.
   let {
-    streamId,
+    streamId = "",
+    dvrRecordingId = "",
     playbackId = "",
     playbackPolicy = null,
     onSaved,
   }: {
-    streamId: string;
+    streamId?: string;
+    dvrRecordingId?: string;
     playbackId?: string;
     playbackPolicy?: PlaybackPolicyFields$data | null;
     onSaved?: () => void;
@@ -38,6 +44,10 @@
   const setPolicyMutation = new SetPlaybackPolicyStore();
 
   let saving = $state(false);
+  // Chosen for each save and cleared after it, never carried to the next change.
+  let applyToExisting = $state(false);
+  let isRecording = $derived(!streamId && !!dvrRecordingId);
+  let targetNoun = $derived(isRecording ? "this recording" : "this stream");
 
   let policyType = $state<PolicyType>("PUBLIC");
   let allowedKids = $state<string[]>([]);
@@ -208,13 +218,13 @@
 
     try {
       saving = true;
+      const mutationPolicy = policy as unknown as Parameters<
+        typeof setPolicyMutation.mutate
+      >[0]["input"]["policy"];
       const result = await setPolicyMutation.mutate({
-        input: {
-          streamId,
-          policy: policy as unknown as Parameters<
-            typeof setPolicyMutation.mutate
-          >[0]["input"]["policy"],
-        },
+        input: isRecording
+          ? { dvrRecordingId, policy: mutationPolicy }
+          : { streamId, applyToExistingMedia: applyToExisting, policy: mutationPolicy },
       });
 
       const data = result.data?.setPlaybackPolicy;
@@ -225,10 +235,12 @@
       if (
         data.__typename === "Stream" ||
         data.__typename === "VodAsset" ||
-        data.__typename === "Clip"
+        data.__typename === "Clip" ||
+        data.__typename === "DVRRequest"
       ) {
         toast.success("Playback policy saved");
         webhookSecret = "";
+        applyToExisting = false;
         onSaved?.();
       } else {
         const err = data as { message?: string };
@@ -511,8 +523,8 @@
           class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
         ></textarea>
         <p class="text-xs text-muted-foreground mt-1">
-          Optional, up to 4 KiB. Sent as <code>context</code> in every access request so your endpoint
-          knows what this stream is without its own lookup.
+          Optional, up to 4 KiB. Sent as <code>context</code> in every access request so your
+          endpoint knows what {targetNoun} is without its own lookup.
         </p>
       </div>
     </div>
@@ -536,7 +548,7 @@
       </div>
       {#if allowedOrigins.length === 0}
         <p class="text-xs text-muted-foreground">
-          Any site may embed this stream. Add origins to restrict embedding.
+          Any site may embed {targetNoun}. Add origins to restrict embedding.
         </p>
       {:else}
         <div class="space-y-2">
@@ -564,6 +576,31 @@
           origin and are refused unless the list contains <code>*</code>.
         </p>
       {/if}
+    </div>
+  {/if}
+
+  {#if isRecording}
+    <p class="text-xs text-muted-foreground">
+      This recording and all of its chapters use this policy. A later change to the stream's policy
+      does not change it once the recording has ended.
+    </p>
+  {:else}
+    <div class="space-y-1">
+      <div class="flex items-start space-x-2">
+        <Checkbox id="playback-policy-apply-existing" bind:checked={applyToExisting} />
+        <Label for="playback-policy-apply-existing" class="text-sm text-foreground">
+          Also apply to existing recordings and clips
+        </Label>
+      </div>
+      <p class="pl-6 text-xs text-muted-foreground">
+        {#if applyToExisting}
+          Existing recordings, their chapters and this stream's clips get this policy, replacing any
+          custom policies set on them. Uploaded VODs are not changed.
+        {:else}
+          Applies to the live stream and to recordings still running. Ended recordings, their
+          chapters and clips keep their current policy.
+        {/if}
+      </p>
     </div>
   {/if}
 

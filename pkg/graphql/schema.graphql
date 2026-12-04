@@ -2043,8 +2043,10 @@ type Mutation {
   revokeSigningKey(id: ID!): RevokeSigningKeyResult!
 
   """
-  Set or clear the playback access policy on a stream, VOD asset, or clip.
-  Exactly one of streamId / vodAssetId / clipId must be set in the input.
+  Set or clear the playback access policy on a stream, VOD asset, clip, or
+  recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId
+  must be set in the input. See SetPlaybackPolicyInput for which recordings,
+  chapters and clips a stream change reaches.
   Webhook secrets are write-only on input and never returned in queries.
   Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for
   affected sessions; valid viewers continue, invalid ones are denied.
@@ -2543,6 +2545,7 @@ union SetPlaybackPolicyResult =
   | Stream
   | VodAsset
   | Clip
+  | DVRRequest
   | ValidationError
   | NotFoundError
   | AuthError
@@ -2980,6 +2983,12 @@ type DVRRequest {
   clusters). Computed from sizeBytes in GiB × the tier's price per GiB-month.
   """
   storageCost: StorageCostProjection
+  """
+  Playback access policy of the recording, which its chapters follow.
+  null/PUBLIC = anyone with the playbackId can watch. Copied from the stream
+  while the recording runs; kept when it ends.
+  """
+  playbackPolicy: PlaybackPolicy
   # Lifecycle data (from Periscope via artifactStatesConnection)
   storageNodeId: String
   status: String
@@ -6641,8 +6650,8 @@ type Clip implements Node {
   """
   Playback access policy snapshotted at clip creation. null/PUBLIC means
   anyone with the playbackId can watch. Independent from the source stream's
-  policy after creation — flipping the source stream's policy does not affect
-  already-shared clip URLs.
+  policy after creation: a later stream change reaches the clip only when it
+  sets applyToExistingMedia.
   """
   playbackPolicy: PlaybackPolicy
   """
@@ -8548,12 +8557,29 @@ input CreateSigningKeyInput {
   name: String!
 }
 
+"""
+Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided.
+
+A stream change applies to the live stream, to its recordings that are still
+running and to their chapters. Ended recordings, their chapters and the stream's
+clips keep their policy unless applyToExistingMedia is true. A recording change
+applies to the recording and all of its chapters. A chapter's policy always
+follows its recording and cannot be set directly.
+"""
 input SetPlaybackPolicyInput {
-  "Exactly one of streamId, vodAssetId, or clipId must be provided."
   streamId: ID
   vodAssetId: ID
   clipId: ID
+  "A recording, by its ID or dvrHash."
+  dvrRecordingId: ID
   policy: PlaybackPolicyInput!
+  """
+  Stream changes only: also write this policy onto every existing recording,
+  chapter and clip of the stream, replacing any policies set on them
+  individually. Uploaded VOD assets are never changed. Any other target rejects
+  true.
+  """
+  applyToExistingMedia: Boolean = false
 }
 
 input PlaybackPolicyInput {

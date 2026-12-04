@@ -25,6 +25,7 @@ class SetPlaybackPolicy(BaseModel):
             "SetPlaybackPolicySetPlaybackPolicyStream",
             "SetPlaybackPolicySetPlaybackPolicyVodAsset",
             "SetPlaybackPolicySetPlaybackPolicyClip",
+            "SetPlaybackPolicySetPlaybackPolicyDVRRequest",
             "SetPlaybackPolicySetPlaybackPolicyValidationError",
             "SetPlaybackPolicySetPlaybackPolicyNotFoundError",
             "SetPlaybackPolicySetPlaybackPolicyAuthError",
@@ -33,9 +34,9 @@ class SetPlaybackPolicy(BaseModel):
         OpenUnion(),
     ] = Field(
         alias="setPlaybackPolicy",
-        description="Set or clear the playback access policy on a stream, VOD asset, or clip.\nExactly one of streamId / vodAssetId / clipId must be set in the input.\nWebhook secrets are write-only on input and never returned in queries.\nMutating a policy invalidates Foghorn caches and re-runs USER_NEW for\naffected sessions; valid viewers continue, invalid ones are denied.",
+        description="Set or clear the playback access policy on a stream, VOD asset, clip, or\nrecording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId\nmust be set in the input. See SetPlaybackPolicyInput for which recordings,\nchapters and clips a stream change reaches.\nWebhook secrets are write-only on input and never returned in queries.\nMutating a policy invalidates Foghorn caches and re-runs USER_NEW for\naffected sessions; valid viewers continue, invalid ones are denied.",
     )
-    "Set or clear the playback access policy on a stream, VOD asset, or clip.\nExactly one of streamId / vodAssetId / clipId must be set in the input.\nWebhook secrets are write-only on input and never returned in queries.\nMutating a policy invalidates Foghorn caches and re-runs USER_NEW for\naffected sessions; valid viewers continue, invalid ones are denied."
+    "Set or clear the playback access policy on a stream, VOD asset, clip, or\nrecording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId\nmust be set in the input. See SetPlaybackPolicyInput for which recordings,\nchapters and clips a stream change reaches.\nWebhook secrets are write-only on input and never returned in queries.\nMutating a policy invalidates Foghorn caches and re-runs USER_NEW for\naffected sessions; valid viewers continue, invalid ones are denied."
 
 
 class SetPlaybackPolicySetPlaybackPolicyStream(BaseModel):
@@ -88,12 +89,33 @@ class SetPlaybackPolicySetPlaybackPolicyClip(BaseModel):
         "SetPlaybackPolicySetPlaybackPolicyClipPlaybackPolicy"
     ] = Field(
         alias="playbackPolicy",
-        description="Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation — flipping the source stream's policy does not affect\nalready-shared clip URLs.",
+        description="Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation: a later stream change reaches the clip only when it\nsets applyToExistingMedia.",
     )
-    "Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation — flipping the source stream's policy does not affect\nalready-shared clip URLs."
+    "Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation: a later stream change reaches the clip only when it\nsets applyToExistingMedia."
 
 
 class SetPlaybackPolicySetPlaybackPolicyClipPlaybackPolicy(PlaybackPolicy):
+    """Per-playback-object access policy. Foghorn reads this in the USER_NEW
+    trigger handler; the requiresAuth marker (on the playback object itself)
+    gates whether the full policy is fetched at all."""
+
+    pass
+
+
+class SetPlaybackPolicySetPlaybackPolicyDVRRequest(BaseModel):
+    typename__: Literal["DVRRequest"] = Field(alias="__typename")
+    recording_id: Optional[str] = Field(alias="recordingId")
+    dvr_hash: str = Field(alias="dvrHash")
+    playback_policy: Optional[
+        "SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy"
+    ] = Field(
+        alias="playbackPolicy",
+        description="Playback access policy of the recording, which its chapters follow.\nnull/PUBLIC = anyone with the playbackId can watch. Copied from the stream\nwhile the recording runs; kept when it ends.",
+    )
+    "Playback access policy of the recording, which its chapters follow.\nnull/PUBLIC = anyone with the playbackId can watch. Copied from the stream\nwhile the recording runs; kept when it ends."
+
+
+class SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy(PlaybackPolicy):
     """Per-playback-object access policy. Foghorn reads this in the USER_NEW
     trigger handler; the requiresAuth marker (on the playback object itself)
     gates whether the full policy is fetched at all."""
@@ -117,3 +139,4 @@ SetPlaybackPolicy.model_rebuild()
 SetPlaybackPolicySetPlaybackPolicyStream.model_rebuild()
 SetPlaybackPolicySetPlaybackPolicyVodAsset.model_rebuild()
 SetPlaybackPolicySetPlaybackPolicyClip.model_rebuild()
+SetPlaybackPolicySetPlaybackPolicyDVRRequest.model_rebuild()

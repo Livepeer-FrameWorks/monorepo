@@ -205,7 +205,9 @@ conferences, and always-on streams this is a feature: viewers can rewind a goal,
 
 ### Archive Chapters
 
-For replay after the broadcast, FrameWorks saves the recording as **chapter VOD artifacts**. Each chapter is its own canonical `.mkv` produced by the chapter finalization pipeline at boundary close and addressed by a Commodore-minted, shareable `playbackId` — pass it to `resolveViewerEndpoint` like any other VOD. The parent DVR's playback policy is snapshotted onto the chapter and still applies.
+For replay after the broadcast, FrameWorks saves the recording as **chapter VOD artifacts**. Each chapter is its own canonical `.mkv` produced by the chapter finalization pipeline at boundary close and addressed by a Commodore-minted, shareable `playbackId` — pass it to `resolveViewerEndpoint` like any other VOD. A chapter always uses its recording's playback policy.
+
+A recording copies the stream's playback policy when it starts and follows the stream's policy changes while it runs, chapters included. Once it ends, it keeps that policy when the stream's policy changes, so a 24/7 stream's running recording follows the stream and its ended recordings do not. To change media that already exists, set the policy on one recording with `setPlaybackPolicy(input: { dvrRecordingId })`, or change the stream with `applyToExistingMedia: true`, which writes the new policy onto every recording, chapter and clip of the stream and replaces policies set on them individually. See [Playback Access Control](/builders/playback-access-control#recordings-chapters-and-clips).
 
 For the full chapter-policy story (modes, defaults, resolution semantics) see [DVR Chapters](/builders/dvr-chapters). Storage cost behavior is covered in [Storage & retention](/builders/storage-and-retention).
 

@@ -38,6 +38,40 @@ func (q *Queries) LockArtifactCatalogKey(ctx context.Context, hashtext string) e
 	return err
 }
 
+const lockChapterParentRecording = `-- name: LockChapterParentRecording :exec
+SELECT id FROM commodore.dvr_recordings
+WHERE tenant_id = $1::uuid AND dvr_hash = $2::text
+FOR SHARE
+`
+
+type LockChapterParentRecordingParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	DvrHash  string `db:"dvr_hash" json:"dvr_hash"`
+}
+
+func (q *Queries) LockChapterParentRecording(ctx context.Context, arg LockChapterParentRecordingParams) error {
+	_, err := q.db.ExecContext(ctx, lockChapterParentRecording, arg.TenantID, arg.DvrHash)
+	return err
+}
+
+const lockChapterParentStream = `-- name: LockChapterParentStream :exec
+SELECT stream.id FROM commodore.streams AS stream
+WHERE stream.tenant_id = $1::uuid
+  AND stream.id = (SELECT parent.stream_id FROM commodore.dvr_recordings AS parent
+                   WHERE parent.tenant_id = $1::uuid AND parent.dvr_hash = $2::text)
+FOR SHARE
+`
+
+type LockChapterParentStreamParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	DvrHash  string `db:"dvr_hash" json:"dvr_hash"`
+}
+
+func (q *Queries) LockChapterParentStream(ctx context.Context, arg LockChapterParentStreamParams) error {
+	_, err := q.db.ExecContext(ctx, lockChapterParentStream, arg.TenantID, arg.DvrHash)
+	return err
+}
+
 const resolveChapterByPlaybackID = `-- name: ResolveChapterByPlaybackID :one
 SELECT cp.chapter_id, cp.tenant_id::text AS tenant_id, cp.artifact_hash
 FROM commodore.dvr_chapter_playback cp

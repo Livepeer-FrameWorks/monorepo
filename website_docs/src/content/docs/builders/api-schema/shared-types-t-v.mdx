@@ -1,0 +1,104 @@
+---
+title: Shared types T–V
+description: Shared types T–V in the generated public GraphQL reference.
+sidebar:
+  order: 21
+---
+
+[GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Shared types](/builders/api-schema/shared/)
+
+## ThumbnailAssets
+
+**object**
+
+Chandler-served thumbnail asset URLs (poster, sprite, VTT cues). URL shape is `&#123;chandlerBase&#125;/assets/&#123;assetKey&#125;/poster.jpg`, `/assets/&#123;assetKey&#125;/sprite.jpg`, `/assets/&#123;assetKey&#125;/sprite.vtt` — Chandler serves the object key directly, no version resolution. assetKey is stream_id for live streams; clip_hash / dvr_hash / vod_hash (= artifact_hash) for artifacts.
+
+- **posterUrl**: `String!`
+- **spriteVttUrl**: `String!`
+- **spriteJpgUrl**: `String!`
+- **assetKey**: `String!`
+
+## Time
+
+**scalar**
+
+## TimeRangeInput
+
+**input_object**
+
+Time range for filtering time-series data.
+
+- **start**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Start of the time range.
+- **end**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — End of the time range.
+
+## ValidationError
+
+**object**
+
+Implements [Error](/builders/api-schema/shared-types-a-s/#error).
+
+- **message**: `String!`
+- **code**: `String`
+- **field**: `String`
+- **constraint**: `String`
+
+## VodAsset
+
+**object**
+
+A Video-on-Demand asset uploaded by the tenant. VOD assets can be played back using the playbackId in playback URLs.
+
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
+
+- **id**: `ID!` — Global unique identifier for Relay compatibility.
+- **artifactHash**: `String!` — Internal hash used for playback URL resolution.
+- **playbackId**: `String!` — Public playback identifier for generating playback URLs.
+- **streamId**: `String` — Source stream UUID for stream-derived VOD artifacts such as DVR chapters.
+- **originType**: `String` — Registry origin kind. Null/user_upload for ordinary uploads; dvr_chapter for finalized DVR chapters.
+- **originId**: `String` — Origin entity id, such as DVR chapter_id when originType=dvr_chapter.
+- **title**: `String` — Optional display title for the asset.
+- **description**: `String` — Optional description of the asset content.
+- **filename**: `String` — Original filename when uploaded.
+- **status**: `VodAssetStatus!` ([VodAssetStatus](/builders/api-schema/shared-types-t-v/#vodassetstatus)) — Current processing/storage status of the asset.
+- **processingWaitReason**: `String` — Why processing is queued: memory, slots, fitting_node_unavailable, cluster_unavailable or dispatch_retry.
+- **storageLocation**: `String!` — Where the asset is stored (s3, local, freezing).
+- **syncStatus**: `String` — Current S3 sync state (pending, in_progress, synced, failed, lost_local).
+- **hasLocalCopy**: `Boolean` — Present full local node copy (origin or cache): true when at least one node holds a complete local copy, false when none remain (playback via Helmsman&#39;s read-through relay from S3). Null when the placement overlay (Periscope) is unavailable — unknown, not &#39;no local copy&#39;. Durable S3-only state is derived by consumers as isSynced &amp;&amp; hasLocalCopy == false.
+- **isSynced**: `Boolean!` — True when S3 has an authoritative copy.
+- **isFinalized**: `Boolean!` — True when the S3 copy includes the Mist .dtsh index.
+- **sizeBytes**: `Float` — File size in bytes (available after validation).
+- **durationMs**: `Int` — Video duration in milliseconds.
+- **resolution**: `String` — Video resolution (e.g., &#39;1920x1080&#39;).
+- **videoCodec**: `String` — Video codec (h264, h265, vp9, av1).
+- **audioCodec**: `String` — Audio codec (aac, opus).
+- **bitrateKbps**: `Int` — Average bitrate in kbps.
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the asset was created/uploaded.
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the asset was last modified.
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Optional expiration time for auto-deletion.
+- **errorMessage**: `String` — Error message if processing failed.
+- **playbackPolicy**: `PlaybackPolicy` ([PlaybackPolicy](/builders/api-schema/shared-types-a-s/#playbackpolicy)) — Playback access policy. null/PUBLIC = anyone with the playbackId can watch.
+- **thumbnailAssets**: `ThumbnailAssets` ([ThumbnailAssets](/builders/api-schema/shared-types-t-v/#thumbnailassets)) — Server-resolved Chandler URLs for the VOD&#39;s poster and sprite thumbnails. Null until Foghorn confirms the thumbnail upload.
+- **effectiveRetention**: `EffectiveRetention` ([EffectiveRetention](/builders/api-schema/shared-types-a-s/#effectiveretention)) — Resolved retention horizon with the source of the decision (per-asset override → per-stream override → tenant default → tier entitlement). Null while the asset&#39;s retention_until column is unset (infinite).
+- **storageCost**: `StorageCostProjection` ([StorageCostProjection](/builders/api-schema/shared-types-a-s/#storagecostprojection)) — Marginal storage cost for this asset on the tenant&#39;s tier. Null when the tenant has no storage meter (self-hosted, fully tenant-private cluster). Computed from sizeBytes in GiB × the tier&#39;s price per GiB-month.
+- **originalFile**: `VodOriginalFile` ([VodOriginalFile](/builders/api-schema/shared-types-t-v/#vodoriginalfile)) — Retained byte-identical upload. Null for imports, failed uploads, and assets without a kept original.
+
+## VodAssetStatus
+
+**enum**
+
+VOD asset processing status.
+
+- `UPLOADING` — S3 multipart upload in progress.
+- `PROCESSING` — Upload complete, validating and extracting metadata.
+- `READY` — Validated and ready for playback.
+- `FAILED` — Validation failed or upload error.
+- `DELETED` — Marked for deletion.
+- `EXPIRED` — Multipart upload session deadline elapsed without completion; client must restart.
+
+## VodOriginalFile
+
+**object**
+
+Metadata of the byte-identical retained upload.
+
+- **sizeBytes**: `Float!`

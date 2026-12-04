@@ -22,7 +22,7 @@ sidebar:
 
 - **edges**: `[AvailableClusterEdge!]!` ([AvailableClusterEdge](/builders/api-schema/clusters-types/#availableclusteredge))
 - **nodes**: `[AvailableCluster!]!` ([AvailableCluster](/builders/api-schema/clusters-types/#availablecluster))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## AvailableClusterEdge
@@ -73,8 +73,8 @@ Result of a successful bootstrapEdge call. Carries everything the edge needs to 
 
 - Member: [BootstrapEdgeResponse](/builders/api-schema/clusters-types/#bootstrapedgeresponse)
 - Member: [BootstrapEdgePending](/builders/api-schema/clusters-types/#bootstrapedgepending)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## BootstrapToken
 
@@ -88,13 +88,13 @@ A bootstrap token for provisioning new infrastructure nodes. Used during initial
 - **kind**: `String!` — Token type (edge_node, service).
 - **clusterId**: `String` — Target cluster UUID for node tokens (not the Relay ID).
 - **expectedIp**: `String` — Expected IP address for validation.
-- **metadata**: `JSON` ([JSON](/builders/api-schema/shared/#json)) — Additional metadata for the token.
+- **metadata**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json)) — Additional metadata for the token.
 - **usageLimit**: `Int` — Maximum number of times this token can be used.
 - **usageCount**: `Int!` — Number of times this token has been used.
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the token expires.
-- **usedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the token was last used.
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token expires.
+- **usedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token was last used.
 - **createdBy**: `String` — User who created the token.
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the token was created.
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token was created.
 
 ## Cluster
 
@@ -102,7 +102,7 @@ A bootstrap token for provisioning new infrastructure nodes. Used during initial
 
 A streaming cluster containing one or more infrastructure nodes. Clusters provide isolated capacity for streaming workloads.
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!` — Global unique identifier for Relay compatibility.
 - **clusterId**: `String!` — Internal cluster identifier (UUID).
@@ -123,8 +123,8 @@ Implements [Node](/builders/api-schema/shared/#node).
 - **isPlatformOfficial**: `Boolean!` — Whether this cluster is a platform-official regional/control cell.
 - **regionId**: `String` — Operational region identifier for this cluster.
 - **isSubscribed**: `Boolean!` — Whether the current tenant is subscribed.
-- **createdAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the cluster was created.
-- **updatedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the cluster was last updated.
+- **createdAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the cluster was created.
+- **updatedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the cluster was last updated.
 - **ownerTenantId**: `ID` — Tenant that owns this cluster (for private clusters).
 - **visibility**: `ClusterVisibility!` ([ClusterVisibility](/builders/api-schema/clusters-types/#clustervisibility)) — Marketplace visibility (PUBLIC, PRIVATE, INVITE_ONLY).
 - **pricingModel**: `ClusterPricingModel!` ([ClusterPricingModel](/builders/api-schema/clusters-types/#clusterpricingmodel)) — Pricing model for subscriptions.
@@ -132,7 +132,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 - **requiresApproval**: `Boolean!` — Whether access requires owner approval.
 - **shortDescription**: `String` — Short marketplace description.
 - **nodesConnection**: `NodesConnection` ([NodesConnection](/builders/api-schema/clusters-types/#nodesconnection)) — Paginated list of nodes in this cluster.
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 ## ClusterAccess
 
@@ -141,7 +141,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 - **clusterId**: `String!`
 - **clusterName**: `String!`
 - **accessLevel**: `String!`
-- **resourceLimits**: `JSON` ([JSON](/builders/api-schema/shared/#json))
+- **resourceLimits**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json))
 - **allowPrivatePullSources**: `Boolean!` — Whether the cluster may pull from private (RFC 1918) and multicast sources.
 
 ## ClusterAccessConnection
@@ -150,7 +150,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ClusterAccessEdge!]!` ([ClusterAccessEdge](/builders/api-schema/clusters-types/#clusteraccessedge))
 - **nodes**: `[ClusterAccess!]!` ([ClusterAccess](/builders/api-schema/clusters-types/#clusteraccess))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## ClusterAccessEdge
@@ -186,12 +186,12 @@ Implements [Node](/builders/api-schema/shared/#node).
 - **invitedTenantId**: `ID!`
 - **inviteToken**: `String`
 - **accessLevel**: `String!`
-- **resourceLimits**: `JSON` ([JSON](/builders/api-schema/shared/#json))
+- **resourceLimits**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json))
 - **status**: `String!`
 - **createdBy**: `ID!`
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **acceptedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **acceptedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **invitedTenantName**: `String`
 - **clusterName**: `String`
 
@@ -201,7 +201,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ClusterInviteEdge!]!` ([ClusterInviteEdge](/builders/api-schema/clusters-types/#clusterinviteedge))
 - **nodes**: `[ClusterInvite!]!` ([ClusterInvite](/builders/api-schema/clusters-types/#clusterinvite))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## ClusterInviteEdge
@@ -230,14 +230,14 @@ Implements [Node](/builders/api-schema/shared/#node).
 - **clusterId**: `String!`
 - **accessLevel**: `String!`
 - **subscriptionStatus**: `ClusterSubscriptionStatus!` ([ClusterSubscriptionStatus](/builders/api-schema/clusters-types/#clustersubscriptionstatus))
-- **resourceLimits**: `JSON` ([JSON](/builders/api-schema/shared/#json))
-- **requestedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **approvedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **resourceLimits**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json))
+- **requestedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **approvedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **approvedBy**: `ID`
 - **rejectionReason**: `String`
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **clusterName**: `String`
 - **tenantName**: `String`
 
@@ -247,7 +247,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ClusterSubscriptionEdge!]!` ([ClusterSubscriptionEdge](/builders/api-schema/clusters-types/#clustersubscriptionedge))
 - **nodes**: `[ClusterSubscription!]!` ([ClusterSubscription](/builders/api-schema/clusters-types/#clustersubscription))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## ClusterSubscriptionEdge
@@ -262,9 +262,9 @@ Implements [Node](/builders/api-schema/shared/#node).
 **union**
 
 - Member: [ClusterSubscription](/builders/api-schema/clusters-types/#clustersubscription)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## ClusterSubscriptionStatus
 
@@ -289,7 +289,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ClusterEdge!]!` ([ClusterEdge](/builders/api-schema/clusters-types/#clusteredge))
 - **nodes**: `[Cluster!]!` ([Cluster](/builders/api-schema/clusters-types/#cluster))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## CreateClusterInviteInput
@@ -301,7 +301,7 @@ Input for creating a cluster access invite.
 - **clusterId**: `ID!` — Target cluster ID.
 - **invitedTenantId**: `ID!` — Tenant to invite.
 - **accessLevel**: `String` — Access level (read, write, admin).
-- **resourceLimits**: `JSON` ([JSON](/builders/api-schema/shared/#json)) — Resource limits for the invited tenant.
+- **resourceLimits**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json)) — Resource limits for the invited tenant.
 - **expiresInDays**: `Int` — Days until invite expires.
 
 ## CreateClusterInviteResult
@@ -309,9 +309,9 @@ Input for creating a cluster access invite.
 **union**
 
 - Member: [ClusterInvite](/builders/api-schema/clusters-types/#clusterinvite)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## CreateEdgeClusterInput
 
@@ -334,8 +334,8 @@ Input for creating a cluster access invite.
 **union**
 
 - Member: [CreateEdgeClusterResponse](/builders/api-schema/clusters-types/#createedgeclusterresponse)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## CreateEnrollmentTokenResponse
 
@@ -348,8 +348,8 @@ Input for creating a cluster access invite.
 **union**
 
 - Member: [CreateEnrollmentTokenResponse](/builders/api-schema/clusters-types/#createenrollmenttokenresponse)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## EdgeTelemetrySetup
 
@@ -385,7 +385,7 @@ Input for creating a cluster access invite.
 
 - **edges**: `[MarketplaceClusterEdge!]!` ([MarketplaceClusterEdge](/builders/api-schema/clusters-types/#marketplaceclusteredge))
 - **nodes**: `[MarketplaceCluster!]!` ([MarketplaceCluster](/builders/api-schema/clusters-types/#marketplacecluster))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## MarketplaceClusterEdge
@@ -418,7 +418,7 @@ Short-lived credentials that let an authorized operator open the MistServer admi
 
 - **edges**: `[MySubscriptionEdge!]!` ([MySubscriptionEdge](/builders/api-schema/clusters-types/#mysubscriptionedge))
 - **nodes**: `[Cluster!]!` ([Cluster](/builders/api-schema/clusters-types/#cluster))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## NodeEdge
@@ -426,15 +426,15 @@ Short-lived credentials that let an authorized operator open the MistServer admi
 **object**
 
 - **cursor**: `String!`
-- **node**: `InfrastructureNode!` ([InfrastructureNode](/builders/api-schema/shared/#infrastructurenode))
+- **node**: `InfrastructureNode!` ([InfrastructureNode](/builders/api-schema/shared-types-a-s/#infrastructurenode))
 
 ## NodesConnection
 
 **object**
 
 - **edges**: `[NodeEdge!]!` ([NodeEdge](/builders/api-schema/clusters-types/#nodeedge))
-- **nodes**: `[InfrastructureNode!]!` ([InfrastructureNode](/builders/api-schema/shared/#infrastructurenode))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **nodes**: `[InfrastructureNode!]!` ([InfrastructureNode](/builders/api-schema/shared-types-a-s/#infrastructurenode))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## OpenMistAdminSessionInput
@@ -448,9 +448,9 @@ Short-lived credentials that let an authorized operator open the MistServer admi
 **union**
 
 - Member: [MistAdminSession](/builders/api-schema/clusters-types/#mistadminsession)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## Orchestrator
 
@@ -460,8 +460,8 @@ Identity-level orchestrator row — keyed by eth address. An orchestrator typica
 
 - **tenantId**: `ID!`
 - **orchAddr**: `String!`
-- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## OrchestratorCapabilityPrice
 
@@ -490,8 +490,8 @@ Per-instance state. One per (tenant, orch_addr, resolved_ip). Multiple instances
 - **capabilityPrices**: `[OrchestratorCapabilityPrice!]!` ([OrchestratorCapabilityPrice](/builders/api-schema/clusters-types/#orchestratorcapabilityprice))
 - **hardware**: `String!`
 - **source**: `String!`
-- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## OrchestratorPerformancePoint
 
@@ -499,7 +499,7 @@ Per-instance state. One per (tenant, orch_addr, resolved_ip). Multiple instances
 
 One sample from discovery and outcome rollups. Discovery metrics are per-vantage; transcode and AI outcome metrics are keyed by the gateway and the resolved instance IP observed by the gateway.
 
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **gatewayId**: `String!`
 - **gatewayRegion**: `String!`
 - **resolvedIp**: `String!`
@@ -536,11 +536,11 @@ Per-vantage observation: one row per (cluster owner tenant, gateway, orch addres
 - **city**: `String!`
 - **countryCode**: `String!`
 - **geoSource**: `String!`
-- **geoResolvedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the vantage&#39;s location was resolved; null while it has not been.
+- **geoResolvedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the vantage&#39;s location was resolved; null while it has not been.
 - **latestLatencyMs**: `Int!`
 - **score**: `Float!`
 - **dialedRecently**: `Boolean!`
-- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## OrchestratorWithDetails
 
@@ -565,35 +565,35 @@ Pagination wrapper for orchestrator listing.
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## SetNodeModeInput
 
 **input_object**
 
 - **nodeId**: `ID!` — Node identifier — accepts the InfrastructureNode.id (Relay global) or nodeId (raw UUID).
-- **mode**: `NodeOperationalMode!` ([NodeOperationalMode](/builders/api-schema/shared/#nodeoperationalmode))
+- **mode**: `NodeOperationalMode!` ([NodeOperationalMode](/builders/api-schema/shared-types-a-s/#nodeoperationalmode))
 - **reason**: `String` — Free-text reason recorded in Foghorn&#39;s audit trail. Defaults to the calling user/agent identity.
 
 ## SetNodeModeResult
 
 **union**
 
-- Member: [InfrastructureNode](/builders/api-schema/shared/#infrastructurenode)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [InfrastructureNode](/builders/api-schema/shared-types-a-s/#infrastructurenode)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## SetPreferredClusterResult
 
 **union**
 
 - Member: [Cluster](/builders/api-schema/clusters-types/#cluster)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## UpdateClusterMarketplaceInput
 
@@ -612,6 +612,6 @@ Input for updating cluster marketplace settings.
 **union**
 
 - Member: [Cluster](/builders/api-schema/clusters-types/#cluster)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)

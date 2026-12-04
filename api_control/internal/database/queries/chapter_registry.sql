@@ -21,6 +21,18 @@ SET artifact_hash = EXCLUDED.artifact_hash,
 WHERE commodore.dvr_chapter_playback.tenant_id = EXCLUDED.tenant_id
 RETURNING playback_id;
 
+-- name: LockChapterParentStream :exec
+SELECT stream.id FROM commodore.streams AS stream
+WHERE stream.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND stream.id = (SELECT parent.stream_id FROM commodore.dvr_recordings AS parent
+                   WHERE parent.tenant_id = sqlc.arg(tenant_id)::uuid AND parent.dvr_hash = sqlc.arg(dvr_hash)::text)
+FOR SHARE;
+
+-- name: LockChapterParentRecording :exec
+SELECT id FROM commodore.dvr_recordings
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND dvr_hash = sqlc.arg(dvr_hash)::text
+FOR SHARE;
+
 -- name: UpsertChapterVODAsset :execrows
 INSERT INTO commodore.vod_assets (
     id, tenant_id, user_id, stream_id, vod_hash, internal_name, playback_id,

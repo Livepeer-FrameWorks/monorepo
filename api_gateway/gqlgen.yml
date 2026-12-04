@@ -547,6 +547,8 @@ models:
     fields:
       streamId:
         resolver: true
+      playbackPolicy:
+        resolver: true
       # Catalog lifecycle fields and scoped placement overlays.
       status:
         resolver: true

@@ -36,7 +36,7 @@ A single balance transaction (top-up, usage deduction, refund, etc.).
 - **description**: `String` — Human-readable description.
 - **referenceId**: `String` — Reference to related object (crypto payment, usage record, etc.).
 - **referenceType**: `String` — Type of the referenced object.
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the transaction occurred.
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the transaction occurred.
 
 ## BalanceTransactionEdge
 
@@ -53,7 +53,7 @@ Balance transaction connection for pagination.
 
 - **edges**: `[BalanceTransactionEdge!]!` ([BalanceTransactionEdge](/builders/api-schema/billing-types/#balancetransactionedge))
 - **nodes**: `[BalanceTransaction!]!` ([BalanceTransaction](/builders/api-schema/billing-types/#balancetransaction))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## BillingAddress
@@ -89,7 +89,7 @@ A billing arrangement FrameWorks set up for an account. Only the terms the accou
 - **basePrice**: `String` — Monthly base fee in EUR in place of the plan&#39;s, as a decimal string. Null keeps the plan&#39;s fee.
 - **waiveUsage**: `Boolean!` — Usage is metered and shown at zero cost.
 - **collection**: `String!` — How invoices are collected: provider (Stripe or Mollie) or invoice (FrameWorks sends invoices to pay by bank transfer).
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the arrangement ends. Null runs until FrameWorks ends it.
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the arrangement ends. Null runs until FrameWorks ends it.
 - **fallbackTierName**: `String` — Plan the account returns to when the arrangement ends, when it is not the current plan.
 - **fallbackTierDisplayName**: `String` — Display name of fallbackTierName.
 
@@ -107,7 +107,7 @@ Billing details for a tenant. These are optional for Free and small simplified t
 - **address**: `BillingAddress` ([BillingAddress](/builders/api-schema/billing-types/#billingaddress)) — Structured billing address.
 - **isComplete**: `Boolean!` — True if all full-invoice fields are present (legal name + email + address).
 - **taxReviewRequired**: `Boolean!` — True while recurring invoices use domestic VAT because saved billing details require review.
-- **updatedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When billing details were last updated.
+- **updatedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When billing details were last updated.
 - **presentmentCurrency**: `Currency` ([Currency](/builders/api-schema/billing-types/#currency)) — Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing address country. It cannot change while a provider subscription, an open invoice, or a card first payment started in the last day exists.
 
 ## BillingFeatures
@@ -133,11 +133,11 @@ A tenant&#39;s plan lifecycle, as its billing page shows it.
 - **operatorGrant**: `BillingArrangement` ([BillingArrangement](/builders/api-schema/billing-types/#billingarrangement)) — Billing arrangement FrameWorks set up for this account, such as a trial or a custom price, while it is in force.
 - **freeFallback**: `FreeFallback` ([FreeFallback](/builders/api-schema/billing-types/#freefallback)) — Scheduled move to the Free plan after a failed renewal payment or a cancellation.
 - **pendingTier**: `BillingTier` ([BillingTier](/builders/api-schema/billing-types/#billingtier)) — Plan the subscription changes to, when a change is scheduled or being confirmed.
-- **pendingEffectiveAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When a scheduled downgrade takes effect.
+- **pendingEffectiveAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When a scheduled downgrade takes effect.
 - **pendingReason**: `PendingTierReason` ([PendingTierReason](/builders/api-schema/billing-types/#pendingtierreason)) — Why pendingTier is set.
 - **pendingTierState**: `PendingTierState` ([PendingTierState](/builders/api-schema/billing-types/#pendingtierstate)) — Progress of pendingTier while pendingReason is DOWNGRADE.
-- **downgradeEffectiveAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When a downgrade chosen now takes effect: the end of the current billing period.
-- **freeMoveFinalAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — For a Stripe- or Mollie-billed subscription: a move to Free chosen now can be undone until this time, when the payment subscription is cancelled. Null when no payment subscription has to be cancelled.
+- **downgradeEffectiveAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When a downgrade chosen now takes effect: the end of the current billing period.
+- **freeMoveFinalAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — For a Stripe- or Mollie-billed subscription: a move to Free chosen now can be undone until this time, when the payment subscription is cancelled. Null when no payment subscription has to be cancelled.
 
 ## BillingStatus
 
@@ -151,8 +151,8 @@ A tenant&#39;s plan lifecycle, as its billing page shows it.
 - **collectionProvider**: `String` — Confirmed postpaid collection provider, when ready.
 - **setupProviders**: `[String!]!` — Fully configured providers that can start postpaid setup.
 - **recentPayments**: `[InvoicePayment!]!` ([InvoicePayment](/builders/api-schema/billing-types/#invoicepayment)) — Recent invoice payments, newest first. Retry or resume through createPayment on the invoice.
-- **nextBillingDate**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **trialEndsAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **nextBillingDate**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **trialEndsAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **outstandingAmount**: `Float!`
 - **currency**: `String!`
 - **liveUsage**: `LiveUsageSummary!` ([LiveUsageSummary](/builders/api-schema/billing-types/#liveusagesummary))
@@ -197,7 +197,7 @@ Result from creating a card top-up checkout session.
 
 - **topupId**: `ID!` — Internal top-up ID for tracking.
 - **checkoutUrl**: `String!` — URL to redirect user for checkout.
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the checkout session expires.
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the checkout session expires.
 - **amountCents**: `Int!` — Amount charged, in cents of `currency`.
 - **currency**: `Currency!` ([Currency](/builders/api-schema/billing-types/#currency)) — Tenant presentment currency the checkout charges in (EUR, USD, GBP).
 - **conversion**: `CurrencyConversion` ([CurrencyConversion](/builders/api-schema/billing-types/#currencyconversion)) — EUR amount the top-up credits, locked at the ECB rate when the checkout was created.
@@ -212,15 +212,15 @@ Result of a postpaid tier change. appliedTier identifies a committed upgrade. pe
 - **message**: `String!` — Human-readable status message.
 - **appliedTier**: `BillingTier` ([BillingTier](/builders/api-schema/billing-types/#billingtier)) — The active tier after the upgrade&#39;s billing boundary commits.
 - **pendingTier**: `BillingTier` ([BillingTier](/builders/api-schema/billing-types/#billingtier)) — The target of a pending upgrade or scheduled downgrade.
-- **effectiveAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When a scheduled downgrade will take effect.
+- **effectiveAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When a scheduled downgrade will take effect.
 
 ## ChangeBillingTierResult
 
 **union**
 
 - Member: [ChangeBillingTierPayload](/builders/api-schema/billing-types/#changebillingtierpayload)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## CostEntry
 
@@ -275,8 +275,8 @@ Input for creating a crypto top-up deposit address.
 **union**
 
 - Member: [Payment](/builders/api-schema/billing-types/#payment)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## CryptoAsset
 
@@ -299,12 +299,12 @@ Result from creating a crypto top-up. The price is locked at this response. Send
 - **asset**: `CryptoAsset!` ([CryptoAsset](/builders/api-schema/billing-types/#cryptoasset)) — Asset to send (ETH or USDC).
 - **assetSymbol**: `String!` — Human-readable asset symbol (&#34;ETH&#34; &#124; &#34;USDC&#34;).
 - **expectedAmountCents**: `Int!` — Echo of input amountCents, in cents of the tenant&#39;s presentment currency.
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When this deposit address expires (24 hours from creation).
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When this deposit address expires (24 hours from creation).
 - **expectedAmountBaseUnits**: `String!` — Token base units to send (decimal string; wei for 18-decimal assets).
 - **expectedAmountToken**: `String!` — Human-friendly decimal of expectedAmountBaseUnits, e.g. &#34;0.01515&#34;.
 - **quotedPriceUsd**: `String!` — Locked USD price per 1 whole token, e.g. &#34;3300.45&#34;.
 - **quoteSource**: `String!` — Source of the price quote (&#34;chainlink&#34; &#124; &#34;one_to_one&#34;).
-- **quotedAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the price was locked.
+- **quotedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the price was locked.
 - **network**: `String!` — Network the deposit address lives on (&#34;ethereum&#34; &#124; &#34;arbitrum&#34; &#124; &#34;base&#34;).
 - **conversion**: `CurrencyConversion` ([CurrencyConversion](/builders/api-schema/billing-types/#currencyconversion)) — Presentment amount and the EUR credit it converts to, locked with the quote.
 
@@ -326,9 +326,9 @@ Status of a crypto top-up (for polling). `status` cycles: pending → confirming
 - **creditedAmountCurrency**: `String` — Ledger currency of the credit, EUR.
 - **quoteSource**: `String` — Source of the locked price quote (&#34;chainlink&#34; &#124; &#34;one_to_one&#34;).
 - **network**: `String` — Network the deposit address lives on.
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the deposit address expires.
-- **detectedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When payment was first detected on-chain.
-- **completedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When balance was credited.
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the deposit address expires.
+- **detectedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When payment was first detected on-chain.
+- **completedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When balance was credited.
 - **conversion**: `CurrencyConversion` ([CurrencyConversion](/builders/api-schema/billing-types/#currencyconversion)) — Presentment amount and the EUR credit it converts to, locked with the quote.
 
 ## Currency
@@ -374,9 +374,9 @@ A key-value entitlement entry. Values are JSON-encoded for type flexibility.
 
 Version-bound review of a scheduled move to Free. Future usage remains payable and is not estimated as zero.
 
-- **quotedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **effectiveAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **quotedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **effectiveAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **fingerprint**: `String!`
 - **dueNowMinor**: `Int!`
 - **refundNowMinor**: `Int!`
@@ -391,7 +391,7 @@ Version-bound review of a scheduled move to Free. Future usage remains payable a
 A scheduled move to the Free plan.
 
 - **reason**: `FreeFallbackReason!` ([FreeFallbackReason](/builders/api-schema/billing-types/#freefallbackreason))
-- **at**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the move happens, or happened once stage is MOVED.
+- **at**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the move happens, or happened once stage is MOVED.
 - **stage**: `FreeFallbackStage!` ([FreeFallbackStage](/builders/api-schema/billing-types/#freefallbackstage))
 - **providerCancelled**: `Boolean!` — The Stripe or Mollie subscription is cancelled, so no renewal follows.
 
@@ -431,15 +431,15 @@ A billing invoice for a subscription period. Includes base subscription and mete
 - **presentmentCurrency**: `String` — Currency the invoice is presented and charged in (EUR, USD, GBP). Empty until the invoice is finalized.
 - **presentmentUnitsPerEur**: `String` — Units of `presentmentCurrency` one euro buys at finalization, as a decimal string. Empty until the invoice is finalized.
 - **presentmentReferenceDate**: `String` — ECB reference date of the presentment rate (YYYY-MM-DD). Empty until the invoice is finalized.
-- **finalizedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the invoice was finalized and its presentment amount fixed.
+- **finalizedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the invoice was finalized and its presentment amount fixed.
 - **status**: `InvoiceStatus!` ([InvoiceStatus](/builders/api-schema/billing-types/#invoicestatus)) — Invoice status (draft, open, paid, void).
-- **dueDate**: `Time!` ([Time](/builders/api-schema/shared/#time)) — Payment due date.
-- **paidAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When payment was received.
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the invoice was created.
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the invoice was last updated.
-- **periodStart**: `Time` ([Time](/builders/api-schema/shared/#time)) — Billing period start date.
-- **periodEnd**: `Time` ([Time](/builders/api-schema/shared/#time)) — Billing period end date.
-- **usageDetails**: `JSON` ([JSON](/builders/api-schema/shared/#json)) — Detailed usage breakdown (JSON).
+- **dueDate**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Payment due date.
+- **paidAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When payment was received.
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the invoice was created.
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the invoice was last updated.
+- **periodStart**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Billing period start date.
+- **periodEnd**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Billing period end date.
+- **usageDetails**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json)) — Detailed usage breakdown (JSON).
 - **lineItems**: `[LineItem!]!` ([LineItem](/builders/api-schema/billing-types/#lineitem)) — Individual line items on the invoice.
 
 ## InvoiceEdge
@@ -461,9 +461,9 @@ A tenant-visible invoice payment record. Provider secrets and raw payloads are n
 - **amount**: `Money!` ([Money](/builders/api-schema/billing-types/#money))
 - **currency**: `Currency!` ([Currency](/builders/api-schema/billing-types/#currency))
 - **status**: `String!`
-- **confirmedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **confirmedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **conversion**: `CurrencyConversion` ([CurrencyConversion](/builders/api-schema/billing-types/#currencyconversion)) — Amount charged and the EUR amount applied to the invoice, at the ECB rate of payment creation.
 
 ## InvoicePaymentEdge
@@ -479,7 +479,7 @@ A tenant-visible invoice payment record. Provider secrets and raw payloads are n
 
 - **edges**: `[InvoicePaymentEdge!]!` ([InvoicePaymentEdge](/builders/api-schema/billing-types/#invoicepaymentedge))
 - **nodes**: `[InvoicePayment!]!` ([InvoicePayment](/builders/api-schema/billing-types/#invoicepayment))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## InvoiceStatus
@@ -503,7 +503,7 @@ Invoice lifecycle status.
 
 - **edges**: `[InvoiceEdge!]!` ([InvoiceEdge](/builders/api-schema/billing-types/#invoiceedge))
 - **nodes**: `[Invoice!]!` ([Invoice](/builders/api-schema/billing-types/#invoice))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## LineItem
@@ -527,15 +527,15 @@ A single line item on an invoice or usage preview, produced by the rating engine
 - **pricingSource**: `String!` — Why the line was priced as it was: tier, cluster_metered, cluster_monthly, cluster_custom, free_unmetered, self_hosted, included_subscription, beta_free (usage waived to zero by the platform waiver) or grant_waived (usage waived to zero by the tenant&#39;s FrameWorks arrangement).
 - **pricingLabel**: `String!` — Human-readable label of pricingSource (e.g. &#39;Self-hosted (no charge)&#39;, &#39;Marketplace metered&#39;). Empty when not populated by the gateway.
 - **unit**: `String!` — Canonical quantity unit.
-- **dimensions**: `JSON!` ([JSON](/builders/api-schema/shared/#json)) — Bounded pricing dimensions such as codec, rendition, backend, or model.
+- **dimensions**: `JSON!` ([JSON](/builders/api-schema/shared-types-a-s/#json)) — Bounded pricing dimensions such as codec, rendition, backend, or model.
 
 ## LiveUsageSummary
 
 **object**
 
 - **tenantId**: `String`
-- **periodStart**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **periodEnd**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **periodStart**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **periodEnd**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **streamHours**: `Float!`
 - **egressGb**: `Float!`
 - **peakBandwidthMbps**: `Float!`
@@ -592,9 +592,9 @@ Mollie First Payment - redirect URL for initial payment that creates a mandate.
 **union**
 
 - Member: [MollieFirstPayment](/builders/api-schema/billing-types/#molliefirstpayment)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## MollieMandate
 
@@ -606,8 +606,8 @@ Mollie Mandate - recurring payment authorization for a customer.
 - **customerId**: `String!` — Mollie customer ID (cst_xxx).
 - **status**: `String!` — Mandate status (valid, pending, invalid, revoked).
 - **method**: `String!` — Mandate method (directdebit, creditcard, ideal).
-- **details**: `JSON` ([JSON](/builders/api-schema/shared/#json)) — Mandate details (bank/card info).
-- **createdAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — Mandate creation timestamp.
+- **details**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json)) — Mandate details (bank/card info).
+- **createdAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Mandate creation timestamp.
 
 ## MollieSubscription
 
@@ -624,9 +624,9 @@ Mollie Subscription - recurring subscription created after mandate is valid.
 **union**
 
 - Member: [MollieSubscription](/builders/api-schema/billing-types/#molliesubscription)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## Money
 
@@ -643,7 +643,7 @@ Mollie Subscription - recurring subscription created after mandate is valid.
 - **currency**: `Currency!` ([Currency](/builders/api-schema/billing-types/#currency))
 - **method**: `PaymentMethod!` ([PaymentMethod](/builders/api-schema/billing-types/#paymentmethod))
 - **status**: `PaymentStatus!` ([PaymentStatus](/builders/api-schema/billing-types/#paymentstatus))
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **qrCode**: `String`
 - **expectedAmountBaseUnits**: `String`
 - **expectedAmountToken**: `String`
@@ -651,8 +651,8 @@ Mollie Subscription - recurring subscription created after mandate is valid.
 - **quoteSource**: `String`
 - **assetSymbol**: `String`
 - **network**: `String`
-- **quotedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **quotedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **conversion**: `CurrencyConversion` ([CurrencyConversion](/builders/api-schema/billing-types/#currencyconversion)) — Amount charged and the EUR amount applied to the invoice, at the ECB rate of payment creation.
 
 ## PaymentGrace
@@ -662,9 +662,9 @@ Mollie Subscription - recurring subscription created after mandate is valid.
 Prepaid balance for wallet-based accounts. Wallet-only accounts MUST use prepaid billing (balance-based, pay first).
 
 - **active**: `Boolean!`
-- **endsAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **endsAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **remainingCreditCents**: `Int!`
-- **mediaRecoveryUntil**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **mediaRecoveryUntil**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## PaymentMethod
 
@@ -720,8 +720,8 @@ Progress of a scheduled downgrade.
 - **lowBalanceThresholdCents**: `Int!` — Alert threshold in cents.
 - **isLowBalance**: `Boolean!` — True if available balance is below threshold.
 - **drainRateCentsPerHour**: `Int!` — Estimated spend rate in cents per hour (based on last hour&#39;s usage).
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the balance was created.
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the balance was last updated.
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the balance was created.
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the balance was last updated.
 
 ## PricingRule
 
@@ -753,8 +753,8 @@ Successful promotion to postpaid billing.
 **union**
 
 - Member: [PromoteToPaidPayload](/builders/api-schema/billing-types/#promotetopaidpayload)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## SetAutomaticTopupInput
 
@@ -774,9 +774,9 @@ Explicit automatic top-up consent. Monthly cash limits include tax and pending c
 **union**
 
 - Member: [StripeBillingPortalSession](/builders/api-schema/billing-types/#stripebillingportalsession)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## StripeBillingPortalSession
 
@@ -791,9 +791,9 @@ Stripe Billing Portal Session - redirect URL for subscription management.
 **union**
 
 - Member: [StripeCheckoutSession](/builders/api-schema/billing-types/#stripecheckoutsession)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## StripeCheckoutSession
 
@@ -809,9 +809,9 @@ Stripe Checkout Session - redirect URL for hosted checkout.
 **union**
 
 - Member: [X402PaymentResult](/builders/api-schema/billing-types/#x402paymentresult)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## TenantSubscription
 
@@ -823,21 +823,21 @@ Stripe Checkout Session - redirect URL for hosted checkout.
 - **tierId**: `String!`
 - **status**: `String!`
 - **billingEmail**: `String!`
-- **startedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **trialEndsAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **nextBillingDate**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **cancelledAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **startedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **trialEndsAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **nextBillingDate**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **cancelledAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **customFeatures**: `BillingFeatures` ([BillingFeatures](/builders/api-schema/billing-types/#billingfeatures))
 - **pricingOverrides**: `[PricingRule!]!` ([PricingRule](/builders/api-schema/billing-types/#pricingrule))
 - **entitlementOverrides**: `[EntitlementEntry!]!` ([EntitlementEntry](/builders/api-schema/billing-types/#entitlemententry))
 - **paymentMethod**: `String`
 - **billingModel**: `String!`
 - **pendingTier**: `BillingTier` ([BillingTier](/builders/api-schema/billing-types/#billingtier))
-- **pendingEffectiveAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **pendingEffectiveAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **pendingReason**: `String` — Why pendingTier is set: downgrade (applies at pendingEffectiveAt; see BillingLifecycle.pendingTierState), tier_upgrade (a paid upgrade being confirmed) or stripe_checkout (a checkout awaiting payment).
 - **presentmentCurrency**: `Currency!` ([Currency](/builders/api-schema/billing-types/#currency)) — Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR.
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## TenantUsage
 
@@ -870,8 +870,8 @@ Input for updating billing details.
 **object**
 
 - **usageType**: `String!`
-- **periodStart**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **periodEnd**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **periodStart**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **periodEnd**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **usageValue**: `Float!`
 - **granularity**: `String!`
 
@@ -891,11 +891,11 @@ Input for updating billing details.
 - **clusterName**: `String`
 - **usageType**: `String!`
 - **unit**: `String!` — Canonical physical unit for usageValue.
-- **dimensions**: `JSON!` ([JSON](/builders/api-schema/shared/#json)) — Bounded dimensions that distinguish records for the same meter.
+- **dimensions**: `JSON!` ([JSON](/builders/api-schema/shared-types-a-s/#json)) — Bounded dimensions that distinguish records for the same meter.
 - **usageValue**: `Float!`
-- **createdAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **periodStart**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **periodEnd**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **periodStart**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **periodEnd**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **granularity**: `String`
 
 ## UsageRecordEdge
@@ -911,7 +911,7 @@ Input for updating billing details.
 
 - **edges**: `[UsageRecordEdge!]!` ([UsageRecordEdge](/builders/api-schema/billing-types/#usagerecordedge))
 - **nodes**: `[UsageRecord!]!` ([UsageRecord](/builders/api-schema/billing-types/#usagerecord))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## X402PaymentResult

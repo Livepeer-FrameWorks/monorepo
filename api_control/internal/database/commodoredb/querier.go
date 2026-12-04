@@ -485,6 +485,10 @@ type Querier interface {
 	ListPullSourceEventsByStream(ctx context.Context, arg ListPullSourceEventsByStreamParams) ([]ListPullSourceEventsByStreamRow, error)
 	ListPushTargetSiblingsForOwner(ctx context.Context, arg ListPushTargetSiblingsForOwnerParams) ([]ListPushTargetSiblingsForOwnerRow, error)
 	ListPushTargets(ctx context.Context, arg ListPushTargetsParams) ([]ListPushTargetsRow, error)
+	// The statements below find rows by key in materialized steps and filter by
+	// tenant_id after them. Without statistics YugabyteDB otherwise reads a whole
+	// tenant for every chapter. ARRAY(SELECT ...) keeps a long list a key lookup.
+	ListRecordingChapterHashes(ctx context.Context, arg ListRecordingChapterHashesParams) ([]string, error)
 	ListRevokedSessionRetentionKeys(ctx context.Context, arg ListRevokedSessionRetentionKeysParams) ([]ListRevokedSessionRetentionKeysRow, error)
 	// Platform-wide by design: Gateway replicas refuse every tenant's signed-out
 	// session tokens, so this read spans tenants. is_active is false for every
@@ -532,6 +536,9 @@ type Querier interface {
 	// Platform-wide discovery only; settlement metadata is retained for 30 days.
 	ListTerminalAccountEmailKeys(ctx context.Context, limit int32) ([]ListTerminalAccountEmailKeysRow, error)
 	ListUnassignedRefreshRetentionKeys(ctx context.Context, arg ListUnassignedRefreshRetentionKeysParams) ([]ListUnassignedRefreshRetentionKeysRow, error)
+	// The stream's chapters that no recording row decides: a chapter with no link
+	// follows the stream, and one whose recording row is gone fails closed.
+	ListUnownedStreamChapters(ctx context.Context, arg ListUnownedStreamChaptersParams) ([]ListUnownedStreamChaptersRow, error)
 	ListUserLiveStreamAuthorityTargets(ctx context.Context, arg ListUserLiveStreamAuthorityTargetsParams) ([]string, error)
 	ListUserWallets(ctx context.Context, arg ListUserWalletsParams) ([]ListUserWalletsRow, error)
 	ListWalletsForTenantUsers(ctx context.Context, arg ListWalletsForTenantUsersParams) ([]ListWalletsForTenantUsersRow, error)
@@ -544,6 +551,8 @@ type Querier interface {
 	LockAuthSessionRefreshTokens(ctx context.Context, arg LockAuthSessionRefreshTokensParams) ([]string, error)
 	LockAuthSessionUser(ctx context.Context, arg LockAuthSessionUserParams) (string, error)
 	LockAuthorizationCode(ctx context.Context, codeHash string) (LockAuthorizationCodeRow, error)
+	LockChapterParentRecording(ctx context.Context, arg LockChapterParentRecordingParams) error
+	LockChapterParentStream(ctx context.Context, arg LockChapterParentStreamParams) error
 	LockCurrentTenantMediaAuthority(ctx context.Context, tenantID string) (LockCurrentTenantMediaAuthorityRow, error)
 	LockDeviceAuthorizationByHash(ctx context.Context, deviceCodeHash string) (LockDeviceAuthorizationByHashRow, error)
 	LockDeviceAuthorizationByUserCode(ctx context.Context, userCode string) (LockDeviceAuthorizationByUserCodeRow, error)
@@ -727,6 +736,7 @@ type Querier interface {
 	RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (sql.NullTime, error)
 	RotateRefreshToken(ctx context.Context, arg RotateRefreshTokenParams) error
 	SetAccountUserActive(ctx context.Context, arg SetAccountUserActiveParams) (SetAccountUserActiveRow, error)
+	SetChaptersPlaybackPolicy(ctx context.Context, arg SetChaptersPlaybackPolicyParams) (int64, error)
 	SetClipPlaybackPolicy(ctx context.Context, arg SetClipPlaybackPolicyParams) (SetClipPlaybackPolicyRow, error)
 	SetCreatedStreamDescription(ctx context.Context, arg SetCreatedStreamDescriptionParams) error
 	SetCreatedStreamLiveVideoABR(ctx context.Context, arg SetCreatedStreamLiveVideoABRParams) error
@@ -735,7 +745,16 @@ type Querier interface {
 	SetMediaPlacementChangeRollout(ctx context.Context, arg SetMediaPlacementChangeRolloutParams) (int64, error)
 	SetPasswordResetToken(ctx context.Context, arg SetPasswordResetTokenParams) error
 	SetPasswordResetTokenIfAllowed(ctx context.Context, arg SetPasswordResetTokenIfAllowedParams) (int64, error)
+	SetRecordingPlaybackPolicy(ctx context.Context, arg SetRecordingPlaybackPolicyParams) (SetRecordingPlaybackPolicyRow, error)
+	SetStreamClipsPlaybackPolicy(ctx context.Context, arg SetStreamClipsPlaybackPolicyParams) (int64, error)
+	// Runs first in a stream policy change. Its row lock serializes the change with
+	// recording registration, chapter minting and clip creation, and the statements
+	// after it take new snapshots, so they see every row those writers committed.
 	SetStreamPlaybackPolicy(ctx context.Context, arg SetStreamPlaybackPolicyParams) (string, error)
+	// An ordinary change reaches recordings that are still capturing, a state
+	// Foghorn projects (NULL before the first projection), and recordings with no
+	// policy of their own, which follow the stream.
+	SetStreamRecordingsPlaybackPolicy(ctx context.Context, arg SetStreamRecordingsPlaybackPolicyParams) ([]string, error)
 	SetTenantTranscodeLadder(ctx context.Context, arg SetTenantTranscodeLadderParams) error
 	// Only the link in the most recent send is valid: each attempt rotates the
 	// stored hash before handing the raw token to SMTP.

@@ -14836,8 +14836,13 @@ type SetPlaybackPolicyRequest struct {
 	Jwt            *PlaybackJwtPolicy     `protobuf:"bytes,5,opt,name=jwt,proto3" json:"jwt,omitempty"`                                             // populated when type == "jwt" (active_keys ignored on input)
 	Webhook        *PlaybackWebhookPolicy `protobuf:"bytes,6,opt,name=webhook,proto3" json:"webhook,omitempty"`                                     // populated when type == "webhook"; secret_pt is the plaintext secret
 	AllowedOrigins []string               `protobuf:"bytes,7,rep,name=allowed_origins,json=allowedOrigins,proto3" json:"allowed_origins,omitempty"` // jwt / webhook only; see ResolvePlaybackPolicyResponse
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// A recording by ID or dvr_hash. Its chapters follow it.
+	DvrRecordingId string `protobuf:"bytes,8,opt,name=dvr_recording_id,json=dvrRecordingId,proto3" json:"dvr_recording_id,omitempty"`
+	// Stream target only: also writes the policy onto every recording, chapter
+	// and clip of the stream, replacing their own policies.
+	ApplyToExistingMedia bool `protobuf:"varint,9,opt,name=apply_to_existing_media,json=applyToExistingMedia,proto3" json:"apply_to_existing_media,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *SetPlaybackPolicyRequest) Reset() {
@@ -14919,15 +14924,30 @@ func (x *SetPlaybackPolicyRequest) GetAllowedOrigins() []string {
 	return nil
 }
 
+func (x *SetPlaybackPolicyRequest) GetDvrRecordingId() string {
+	if x != nil {
+		return x.DvrRecordingId
+	}
+	return ""
+}
+
+func (x *SetPlaybackPolicyRequest) GetApplyToExistingMedia() bool {
+	if x != nil {
+		return x.ApplyToExistingMedia
+	}
+	return false
+}
+
 type SetPlaybackPolicyResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Echoes back which object was updated.
-	StreamId      string `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
-	VodAssetId    string `protobuf:"bytes,2,opt,name=vod_asset_id,json=vodAssetId,proto3" json:"vod_asset_id,omitempty"`
-	ClipId        string `protobuf:"bytes,3,opt,name=clip_id,json=clipId,proto3" json:"clip_id,omitempty"`
-	RequiresAuth  bool   `protobuf:"varint,4,opt,name=requires_auth,json=requiresAuth,proto3" json:"requires_auth,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	StreamId       string `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	VodAssetId     string `protobuf:"bytes,2,opt,name=vod_asset_id,json=vodAssetId,proto3" json:"vod_asset_id,omitempty"`
+	ClipId         string `protobuf:"bytes,3,opt,name=clip_id,json=clipId,proto3" json:"clip_id,omitempty"`
+	RequiresAuth   bool   `protobuf:"varint,4,opt,name=requires_auth,json=requiresAuth,proto3" json:"requires_auth,omitempty"`
+	DvrRecordingId string `protobuf:"bytes,5,opt,name=dvr_recording_id,json=dvrRecordingId,proto3" json:"dvr_recording_id,omitempty"` // the recording's dvr_hash
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SetPlaybackPolicyResponse) Reset() {
@@ -14986,6 +15006,13 @@ func (x *SetPlaybackPolicyResponse) GetRequiresAuth() bool {
 		return x.RequiresAuth
 	}
 	return false
+}
+
+func (x *SetPlaybackPolicyResponse) GetDvrRecordingId() string {
+	if x != nil {
+		return x.DvrRecordingId
+	}
+	return ""
 }
 
 type RecordPullSourceEventRequest struct {
@@ -20490,7 +20517,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\fsigning_keys\x18\x01 \x03(\v2\x15.commodore.SigningKeyR\vsigningKeys\x12\"\n" +
 	"\rnext_after_id\x18\x02 \x01(\tR\vnextAfterId\")\n" +
 	"\x17RevokeSigningKeyRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x9b\x02\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xfc\x02\n" +
 	"\x18SetPlaybackPolicyRequest\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12 \n" +
 	"\fvod_asset_id\x18\x02 \x01(\tR\n" +
@@ -20499,13 +20526,16 @@ const file_commodore_proto_rawDesc = "" +
 	"\x04type\x18\x04 \x01(\tR\x04type\x12.\n" +
 	"\x03jwt\x18\x05 \x01(\v2\x1c.commodore.PlaybackJwtPolicyR\x03jwt\x12:\n" +
 	"\awebhook\x18\x06 \x01(\v2 .commodore.PlaybackWebhookPolicyR\awebhook\x12'\n" +
-	"\x0fallowed_origins\x18\a \x03(\tR\x0eallowedOrigins\"\x98\x01\n" +
+	"\x0fallowed_origins\x18\a \x03(\tR\x0eallowedOrigins\x12(\n" +
+	"\x10dvr_recording_id\x18\b \x01(\tR\x0edvrRecordingId\x125\n" +
+	"\x17apply_to_existing_media\x18\t \x01(\bR\x14applyToExistingMedia\"\xc2\x01\n" +
 	"\x19SetPlaybackPolicyResponse\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12 \n" +
 	"\fvod_asset_id\x18\x02 \x01(\tR\n" +
 	"vodAssetId\x12\x17\n" +
 	"\aclip_id\x18\x03 \x01(\tR\x06clipId\x12#\n" +
-	"\rrequires_auth\x18\x04 \x01(\bR\frequiresAuth\"\xb4\x01\n" +
+	"\rrequires_auth\x18\x04 \x01(\bR\frequiresAuth\x12(\n" +
+	"\x10dvr_recording_id\x18\x05 \x01(\tR\x0edvrRecordingId\"\xb4\x01\n" +
 	"\x1cRecordPullSourceEventRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
 	"\tstream_id\x18\x02 \x01(\tR\bstreamId\x12#\n" +

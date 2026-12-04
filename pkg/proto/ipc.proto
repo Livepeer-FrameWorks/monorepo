@@ -160,6 +160,12 @@ message ClusterEvent {
 message StreamChangeEvent {
   string stream_id = 1;
   repeated string changed_fields = 2;
+  // Rows a stream_playback_policy_applied_to_existing change wrote, including
+  // rows that already had the policy. Optional so a zero count stays in the
+  // JSON the audit trail stores.
+  optional uint32 recordings_updated = 3;
+  optional uint32 chapters_updated = 4;
+  optional uint32 clips_updated = 5;
 }
 
 

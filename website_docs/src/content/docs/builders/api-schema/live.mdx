@@ -23,7 +23,7 @@ liveConnectionEvents(
 ): ConnectionEvent!
 ```
 
-**Returns:** `ConnectionEvent!` ([ConnectionEvent](/builders/api-schema/shared/#connectionevent))
+**Returns:** `ConnectionEvent!` ([ConnectionEvent](/builders/api-schema/shared-types-a-s/#connectionevent))
 
 **Arguments**
 
@@ -45,7 +45,7 @@ liveConversationUpdates(
 ): Conversation!
 ```
 
-**Returns:** `Conversation!` ([Conversation](/builders/api-schema/shared/#conversation))
+**Returns:** `Conversation!` ([Conversation](/builders/api-schema/shared-types-a-s/#conversation))
 
 **Arguments**
 
@@ -99,7 +99,7 @@ liveMessageReceived(
 ): Message!
 ```
 
-**Returns:** `Message!` ([Message](/builders/api-schema/shared/#message))
+**Returns:** `Message!` ([Message](/builders/api-schema/shared-types-a-s/#message))
 
 **Arguments**
 
@@ -121,7 +121,7 @@ liveProcessingEvents(
 ): ProcessingUsageRecord!
 ```
 
-**Returns:** `ProcessingUsageRecord!` ([ProcessingUsageRecord](/builders/api-schema/shared/#processingusagerecord))
+**Returns:** `ProcessingUsageRecord!` ([ProcessingUsageRecord](/builders/api-schema/shared-types-a-s/#processingusagerecord))
 
 **Arguments**
 
@@ -143,7 +143,7 @@ liveStorageEvents(
 ): StorageEvent!
 ```
 
-**Returns:** `StorageEvent!` ([StorageEvent](/builders/api-schema/shared/#storageevent))
+**Returns:** `StorageEvent!` ([StorageEvent](/builders/api-schema/shared-types-a-s/#storageevent))
 
 **Arguments**
 
@@ -165,7 +165,7 @@ liveStreamEvents(
 ): StreamEvent!
 ```
 
-**Returns:** `StreamEvent!` ([StreamEvent](/builders/api-schema/shared/#streamevent))
+**Returns:** `StreamEvent!` ([StreamEvent](/builders/api-schema/shared-types-a-s/#streamevent))
 
 **Arguments**
 
@@ -302,7 +302,7 @@ tenantEvents(
 - **tokenId**: `ID!`
 - **name**: `String!`
 - **permissions**: `[String!]!`
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### ApiTokenRevoked
 
@@ -479,11 +479,11 @@ Change to an incident the subscriber can see.
 
 - **incidentId**: `ID!`
 - **clusterId**: `String`
-- **status**: `IncidentStatus!` ([IncidentStatus](/builders/api-schema/shared/#incidentstatus))
+- **status**: `IncidentStatus!` ([IncidentStatus](/builders/api-schema/shared-types-a-s/#incidentstatus))
 - **severity**: `String!`
 - **title**: `String!`
 - **change**: `String!` — Timeline change that produced the update, e.g. opened, alert_firing, acknowledged, resolved.
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### InvoiceCreated
 
@@ -493,9 +493,9 @@ Change to an incident the subscriber can see.
 
 - **invoiceId**: `ID!`
 - **amountDue**: `EventMoney` ([EventMoney](/builders/api-schema/live/#eventmoney))
-- **periodStart**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **periodEnd**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **dueAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **periodStart**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **periodEnd**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **dueAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### InvoicePaid
 
@@ -539,7 +539,7 @@ A public tenant event as its owning service emitted it. data is the registered m
 
 - **id**: `ID!` — Event ID, stable across redeliveries.
 - **type**: `String!` — Registered event type, e.g. stream.live.
-- **time**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the state change committed.
+- **time**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the state change committed.
 - **subject**: `String!` — The aggregate the event belongs to, as &lt;aggregate&gt;/&lt;id&gt;, e.g. streams/&lt;stream id&gt;.
 - **data**: `PublicEventData!` ([PublicEventData](/builders/api-schema/live/#publiceventdata))
 
@@ -720,7 +720,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 **object**
 
 - **title**: `String!`
-- **payload**: `JSON!` ([JSON](/builders/api-schema/shared/#json))
+- **payload**: `JSON!` ([JSON](/builders/api-schema/shared-types-a-s/#json))
 
 ### SkipperToolEndEvent
 
@@ -839,7 +839,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 - **nodeId**: `ID`
 - **node**: `String!`
 - **location**: `String!`
-- **status**: `NodeStatus!` ([NodeStatus](/builders/api-schema/shared/#nodestatus))
+- **status**: `NodeStatus!` ([NodeStatus](/builders/api-schema/shared-types-a-s/#nodestatus))
 - **cpuTenths**: `Int!`
 - **isHealthy**: `Boolean!`
 - **ramMax**: `Float`
@@ -848,7 +848,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 - **diskUsedBytes**: `Float`
 - **shmTotalBytes**: `Float`
 - **shmUsedBytes**: `Float`
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### TenantEvent
 
@@ -856,15 +856,15 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 
 - **type**: `String!`
 - **channel**: `String!`
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **streamEvent**: `StreamEvent` ([StreamEvent](/builders/api-schema/shared/#streamevent))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **streamEvent**: `StreamEvent` ([StreamEvent](/builders/api-schema/shared-types-a-s/#streamevent))
 - **viewerMetrics**: `ViewerMetrics` ([ViewerMetrics](/builders/api-schema/live/#viewermetrics))
-- **connectionEvent**: `ConnectionEvent` ([ConnectionEvent](/builders/api-schema/shared/#connectionevent))
+- **connectionEvent**: `ConnectionEvent` ([ConnectionEvent](/builders/api-schema/shared-types-a-s/#connectionevent))
 - **trackListUpdate**: `TrackListUpdate` ([TrackListUpdate](/builders/api-schema/live/#tracklistupdate))
-- **storageEvent**: `StorageEvent` ([StorageEvent](/builders/api-schema/shared/#storageevent))
+- **storageEvent**: `StorageEvent` ([StorageEvent](/builders/api-schema/shared-types-a-s/#storageevent))
 - **storageSnapshot**: `StorageSnapshot` ([StorageSnapshot](/builders/api-schema/live/#storagesnapshot))
-- **processingEvent**: `ProcessingUsageRecord` ([ProcessingUsageRecord](/builders/api-schema/shared/#processingusagerecord))
-- **routingEvent**: `RoutingEvent` ([RoutingEvent](/builders/api-schema/shared/#routingevent))
+- **processingEvent**: `ProcessingUsageRecord` ([ProcessingUsageRecord](/builders/api-schema/shared-types-a-s/#processingusagerecord))
+- **routingEvent**: `RoutingEvent` ([RoutingEvent](/builders/api-schema/shared-types-a-s/#routingevent))
 - **systemHealthEvent**: `SystemHealthEvent` ([SystemHealthEvent](/builders/api-schema/live/#systemhealthevent))
 - **skipperInvestigation**: `SkipperInvestigationEvent` ([SkipperInvestigationEvent](/builders/api-schema/live/#skipperinvestigationevent))
 - **incidentUpdated**: `IncidentUpdatedEvent` ([IncidentUpdatedEvent](/builders/api-schema/live/#incidentupdatedevent))
@@ -897,8 +897,8 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 **object**
 
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
-- **tracks**: `[StreamTrack!]` ([StreamTrack](/builders/api-schema/shared/#streamtrack))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
+- **tracks**: `[StreamTrack!]` ([StreamTrack](/builders/api-schema/shared-types-a-s/#streamtrack))
 - **totalTracks**: `Int`
 - **videoTrackCount**: `Int`
 - **audioTrackCount**: `Int`
@@ -965,7 +965,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 
 - **nodeId**: `String!`
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **action**: `String!`
 - **protocol**: `String!`
 - **host**: `String`

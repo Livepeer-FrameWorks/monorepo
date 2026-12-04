@@ -10,7 +10,7 @@ import { Aside } from "@astrojs/starlight/components";
 By default, anyone with a stream's `playbackId` can watch it. To restrict
 playback to authenticated viewers (paid content, NFT-gated streams,
 region-locked corporate video), attach a **playback policy** to the stream,
-VOD asset, or clip. The policy follows the media: the same access model can
+VOD asset, clip, or recording. The policy follows the media: the same access model can
 protect live streams, 24/7 DVR replay, clips, and uploaded VOD.
 
 FrameWorks ships two policy types in v1:
@@ -368,6 +368,55 @@ Rotate signing keys periodically (we recommend quarterly):
    the new one. FrameWorks asks MistServer to invalidate active sessions on
    affected streams so `USER_NEW` re-runs and stale tokens are denied.
 
+## Recordings, chapters and clips
+
+Each recording, chapter and clip keeps its own copy of a playback policy. A
+stream change reaches them as follows:
+
+| Media                                       | Stream change     | With `applyToExistingMedia: true` |
+| ------------------------------------------- | ----------------- | --------------------------------- |
+| The live stream                             | Changed           | Changed                           |
+| A recording still running, and its chapters | Changed           | Changed                           |
+| An ended recording, and its chapters        | Keeps its policy  | Changed                           |
+| The stream's clips                          | Keep their policy | Changed                           |
+| Uploaded VOD assets                         | Not affected      | Not affected                      |
+
+A recording copies the stream's policy when it starts and follows the
+stream's changes while it runs. When it ends, it keeps the policy it had, so
+viewers who could watch it then can still watch it after you change the
+stream. A 24/7 stream records continuously, so its running recording and the
+chapters saved from it follow every stream change; only its ended recordings
+keep their policy.
+
+There are two ways to change media that already exists:
+
+- **Change one recording.** Pass `dvrRecordingId` (the recording's ID or
+  `dvrHash`). The recording and all its chapters take the new policy, whether
+  it is running or ended.
+
+  ```graphql
+  mutation {
+    setPlaybackPolicy(input: { dvrRecordingId: "dvr_hash_abc", policy: { type: PUBLIC } }) {
+      ... on DVRRequest {
+        dvrHash
+        playbackPolicy {
+          type
+        }
+      }
+    }
+  }
+  ```
+
+- **Change the stream and everything recorded from it.** Pass
+  `applyToExistingMedia: true` with `streamId`. Every recording, chapter and
+  clip of the stream takes the new policy, **replacing any policy you set on
+  one of them individually**. The option applies to that change only and is
+  off by default. It is rejected on any other target.
+
+A chapter always follows its recording, so `setPlaybackPolicy` refuses a
+chapter's `vodAssetId` and names the recording's `dvrHash` to change instead.
+`DVRRequest.playbackPolicy` returns a recording's current policy.
+
 ## Removing a policy
 
 Set the policy type back to `PUBLIC`:
@@ -535,14 +584,15 @@ The webapp exposes both flows under the **Playback Auth** tab on a stream's deta
 
 ## API reference
 
-| GraphQL                               | Use                                               |
-| ------------------------------------- | ------------------------------------------------- |
-| `createSigningKey(input: { name })`   | Generate ES256 keypair, return private PEM once   |
-| `signingKey(id)`                      | Fetch one signing key (tenant-scoped)             |
-| `signingKeysConnection(status, page)` | Paginate keys; filter by `"active"` / `"revoked"` |
-| `revokeSigningKey(id)`                | Mark revoked; triggers session re-evaluation      |
-| `setPlaybackPolicy(input)`            | Set policy on stream / vodAsset / clip            |
-| `testPlaybackAccess(input)`           | Dry-run the evaluator against a token / webhook   |
-| `Stream.playbackPolicy`               | Read current policy (webhook secret masked)       |
-| `VodAsset.playbackPolicy`             | Read current policy (webhook secret masked)       |
-| `Clip.playbackPolicy`                 | Read snapshotted clip policy                      |
+| GraphQL                               | Use                                                |
+| ------------------------------------- | -------------------------------------------------- |
+| `createSigningKey(input: { name })`   | Generate ES256 keypair, return private PEM once    |
+| `signingKey(id)`                      | Fetch one signing key (tenant-scoped)              |
+| `signingKeysConnection(status, page)` | Paginate keys; filter by `"active"` / `"revoked"`  |
+| `revokeSigningKey(id)`                | Mark revoked; triggers session re-evaluation       |
+| `setPlaybackPolicy(input)`            | Set policy on stream / vodAsset / clip / recording |
+| `testPlaybackAccess(input)`           | Dry-run the evaluator against a token / webhook    |
+| `Stream.playbackPolicy`               | Read current policy (webhook secret masked)        |
+| `VodAsset.playbackPolicy`             | Read current policy (webhook secret masked)        |
+| `Clip.playbackPolicy`                 | Read snapshotted clip policy                       |
+| `DVRRequest.playbackPolicy`           | Read a recording's policy, which its chapters use  |

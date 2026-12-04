@@ -314,9 +314,9 @@ One of the signed-in user&#39;s own interactive sessions.
 - **clientVersion**: `String`
 - **ipAddress**: `String` — Masked source IP; full addresses are never returned.
 - **location**: `String` — City and country when a local GeoIP database is configured.
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **lastActiveAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **lastActiveAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **current**: `Boolean!`
 
 ### AuthSessionConnection
@@ -325,7 +325,7 @@ One of the signed-in user&#39;s own interactive sessions.
 
 - **edges**: `[AuthSessionEdge!]!` ([AuthSessionEdge](/builders/api-schema/account/#authsessionedge))
 - **nodes**: `[AuthSession!]!` ([AuthSession](/builders/api-schema/account/#authsession))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ### AuthSessionEdge
@@ -347,8 +347,8 @@ One of the signed-in user&#39;s own interactive sessions.
 **union**
 
 - Member: [ChangePasswordPayload](/builders/api-schema/account/#changepasswordpayload)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### CustomDomainStatus
 
@@ -360,9 +360,9 @@ Verification + certificate lifecycle for a tenant&#39;s BYO domain. Returned by 
 - **state**: `String!` — pending_verification &#124; verified &#124; pending_alias &#124; cert_issuing &#124; cert_issued &#124; cert_failed &#124; verification_failed &#124; tearing_down — verbatim from Navigator. pending_alias means the CNAMEs are verified and the domain waits for the tenant alias certificate. verification_failed means the CNAMEs were not verified within the fixed verification period.
 - **requiredTrafficCname**: `String` — CNAME the operator points their public hostname at so the platform&#39;s TLS ingress receives traffic.
 - **requiredAcmeChallengeCname**: `String` — CNAME the operator points `_acme-challenge.&lt;their-domain&gt;` at so Navigator can complete DNS-01 issuance via the `acme-dns.&lt;root&gt;` delegated subzone.
-- **lastVerifiedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — Wall-clock UTC of the last successful verification check (null when never).
-- **certIssuedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — Wall-clock UTC of the most recent successful cert issuance (null when never).
-- **certExpiresAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — Wall-clock UTC of the current cert&#39;s expiry (null when no cert).
+- **lastVerifiedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Wall-clock UTC of the last successful verification check (null when never).
+- **certIssuedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Wall-clock UTC of the most recent successful cert issuance (null when never).
+- **certExpiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Wall-clock UTC of the current cert&#39;s expiry (null when no cert).
 - **lastError**: `String` — Most recent error from verification / issuance, null when clean.
 
 ### LinkEmailInput
@@ -389,25 +389,25 @@ Successful email link response.
 **union**
 
 - Member: [LinkEmailPayload](/builders/api-schema/account/#linkemailpayload)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### LinkWalletResult
 
 **union**
 
 - Member: [WalletIdentity](/builders/api-schema/account/#walletidentity)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### RenameAuthSessionResult
 
 **union**
 
 - Member: [AuthSession](/builders/api-schema/account/#authsession)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### RevokeAuthSessionPayload
 
@@ -421,9 +421,9 @@ Successful email link response.
 **union**
 
 - Member: [RevokeAuthSessionPayload](/builders/api-schema/account/#revokeauthsessionpayload)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### RevokeOtherAuthSessionsPayload
 
@@ -436,8 +436,8 @@ Successful email link response.
 **union**
 
 - Member: [RevokeOtherAuthSessionsPayload](/builders/api-schema/account/#revokeotherauthsessionspayload)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### SecurityActivityConnection
 
@@ -445,7 +445,7 @@ Successful email link response.
 
 - **edges**: `[SecurityActivityEdge!]!` ([SecurityActivityEdge](/builders/api-schema/account/#securityactivityedge))
 - **nodes**: `[SecurityActivityEvent!]!` ([SecurityActivityEvent](/builders/api-schema/account/#securityactivityevent))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ### SecurityActivityEdge
@@ -463,7 +463,7 @@ A security event concerning only the signed-in user.
 
 - **id**: `ID!`
 - **kind**: `SecurityActivityKind!` ([SecurityActivityKind](/builders/api-schema/account/#securityactivitykind))
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **authMethod**: `AuthMethod!` ([AuthMethod](/builders/api-schema/account/#authmethod))
 - **sessionId**: `ID`
 - **reason**: `String`
@@ -489,7 +489,7 @@ A security event concerning only the signed-in user.
 - **name**: `String!`
 - **subdomain**: `String` — Platform-managed tenant DNS label. When set and the tenant alias has issued TLS, playback uses foghorn.&lt;subdomain&gt;.cdn.&lt;root&gt; instead of the global Foghorn host.
 - **cluster**: `String`
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **customDomain**: `String` — BYO domain configured for this tenant. Null when the tenant has not opted in.
 - **customDomainStatus**: `CustomDomainStatus` ([CustomDomainStatus](/builders/api-schema/account/#customdomainstatus)) — Lifecycle state for the BYO domain, surfacing the CNAMEs the operator must publish for verification + traffic plus any current error/expiry timestamps. Null when no customDomain is configured.
 - **monitoringEnabled**: `Boolean!` — Tenant-wide Skipper AI monitoring master switch. Default true.
@@ -498,9 +498,9 @@ A security event concerning only the signed-in user.
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### UpdateTenantInput
 
@@ -509,7 +509,7 @@ A security event concerning only the signed-in user.
 Input for updating tenant settings.
 
 - **name**: `String` — New tenant name.
-- **settings**: `JSON` ([JSON](/builders/api-schema/shared/#json)) — Custom settings JSON. Supports primaryClusterId, subdomain, customDomain, and deploymentModel.
+- **settings**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json)) — Custom settings JSON. Supports primaryClusterId, subdomain, customDomain, and deploymentModel.
 - **customDomain**: `String` — BYO domain. Empty string clears it; null leaves it unchanged. Navigator picks up the change on the next reconciler tick and starts/teardowns the verification + cert lifecycle accordingly.
 - **monitoringEnabled**: `Boolean` — Tenant-wide Skipper AI monitoring master switch. null leaves it unchanged.
 
@@ -518,8 +518,8 @@ Input for updating tenant settings.
 **union**
 
 - Member: [Tenant](/builders/api-schema/account/#tenant)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### User
 
@@ -529,7 +529,7 @@ Input for updating tenant settings.
 - **email**: `String` — User&#39;s email address. Null for wallet-only accounts.
 - **name**: `String`
 - **role**: `String!`
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **wallets**: `[WalletIdentity!]!` ([WalletIdentity](/builders/api-schema/account/#walletidentity)) — Linked wallet addresses for this user.
 
 ### WalletIdentity
@@ -540,8 +540,8 @@ A linked cryptocurrency wallet for authentication. Users can link multiple walle
 
 - **id**: `ID!` — Unique identifier for this wallet link.
 - **address**: `String!` — The wallet address (chain-specific format, e.g. 0x... for Ethereum).
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When this wallet was linked.
-- **lastAuthAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When this wallet was last used for authentication.
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When this wallet was linked.
+- **lastAuthAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When this wallet was last used for authentication.
 
 ### WalletLoginInput
 
@@ -561,7 +561,7 @@ Successful wallet login response containing JWT and user info.
 
 - **token**: `String!` — JWT access token for API authentication.
 - **user**: `User!` ([User](/builders/api-schema/account/#user)) — The authenticated user.
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the token expires.
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token expires.
 - **isNewAccount**: `Boolean!` — True if this was a new account created by the login.
 
 ### WalletLoginResult
@@ -569,4 +569,4 @@ Successful wallet login response containing JWT and user info.
 **union**
 
 - Member: [WalletLoginPayload](/builders/api-schema/account/#walletloginpayload)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)

@@ -55,7 +55,7 @@ node(
 ): Node
 ```
 
-**Returns:** `Node` ([Node](/builders/api-schema/shared/#node))
+**Returns:** `Node` ([Node](/builders/api-schema/shared-types-a-s/#node))
 
 **Arguments**
 
@@ -119,7 +119,7 @@ Enforced gates for the current tenant. Each section is read from the service tha
 
 - **tenant**: `TenantCapabilities` ([TenantCapabilities](/builders/api-schema/platform/#tenantcapabilities))
 - **clusters**: `[ClusterCapabilities!]` ([ClusterCapabilities](/builders/api-schema/platform/#clustercapabilities))
-- **observedAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When the oldest returned section was read from its source.
+- **observedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the oldest returned section was read from its source.
 
 ### ClusterCapabilities
 
@@ -210,7 +210,7 @@ Media verbs a cluster accepts for the tenant now. Each is true only when the cap
 - **serviceInstances**: `[NetworkServiceInstance!]!` ([NetworkServiceInstance](/builders/api-schema/platform/#networkserviceinstance))
 - **totalNodes**: `Int!`
 - **healthyNodes**: `Int!`
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### RecordingRetentionCap
 
@@ -243,10 +243,10 @@ Release and shipped feature set of this server.
 
 **union**
 
-- Member: [InfrastructureNode](/builders/api-schema/shared/#infrastructurenode)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [InfrastructureNode](/builders/api-schema/shared-types-a-s/#infrastructurenode)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### TenantCapabilities
 

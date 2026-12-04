@@ -31,6 +31,9 @@ WITH candidates AS (
 	  ON parent_stream.tenant_id = chapter_asset.tenant_id
 	 AND parent_stream.id = chapter_asset.stream_id
     WHERE chapter_asset.origin_type = 'dvr_chapter'
+	  -- A protected chapter whose recording row is gone keeps its policy: its
+	  -- stream's may be open.
+	  AND NOT (chapter_asset.requires_auth AND chapter_identity.dvr_hash IS NOT NULL AND parent_dvr.id IS NULL)
 	  AND NOT EXISTS (
 	      SELECT 1 FROM commodore.artifact_catalog_tombstones AS tombstone
 	      WHERE tombstone.tenant_id = chapter_asset.tenant_id
@@ -105,6 +108,7 @@ LEFT JOIN commodore.streams AS parent_stream
 	ON parent_stream.tenant_id = chapter_asset.tenant_id
  AND parent_stream.id = chapter_asset.stream_id
 WHERE chapter_asset.origin_type = 'dvr_chapter'
+  AND NOT (chapter_asset.requires_auth AND chapter_identity.dvr_hash IS NOT NULL AND parent_dvr.id IS NULL)
   AND NOT EXISTS (
       SELECT 1 FROM commodore.artifact_catalog_tombstones AS tombstone
       WHERE tombstone.tenant_id = chapter_asset.tenant_id

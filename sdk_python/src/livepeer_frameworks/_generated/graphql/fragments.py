@@ -3298,9 +3298,9 @@ class Clip(BaseModel):
     "Whether the clip has passed its retention date (expiresAt < now)."
     playback_policy: Optional["ClipPlaybackPolicy"] = Field(
         alias="playbackPolicy",
-        description="Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation — flipping the source stream's policy does not affect\nalready-shared clip URLs.",
+        description="Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation: a later stream change reaches the clip only when it\nsets applyToExistingMedia.",
     )
-    "Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation — flipping the source stream's policy does not affect\nalready-shared clip URLs."
+    "Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation: a later stream change reaches the clip only when it\nsets applyToExistingMedia."
     thumbnail_assets: Optional["ClipThumbnailAssets"] = Field(
         alias="thumbnailAssets",
         description="Server-resolved Chandler URLs for the clip's poster and sprite thumbnails.\nNull until Foghorn confirms the thumbnail upload.",
@@ -3453,9 +3453,9 @@ class ClipInNodeDefault(BaseModel):
     "Whether the clip has passed its retention date (expiresAt < now)."
     playback_policy: Optional["ClipInNodeDefaultPlaybackPolicy"] = Field(
         alias="playbackPolicy",
-        description="Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation — flipping the source stream's policy does not affect\nalready-shared clip URLs.",
+        description="Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation: a later stream change reaches the clip only when it\nsets applyToExistingMedia.",
     )
-    "Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation — flipping the source stream's policy does not affect\nalready-shared clip URLs."
+    "Playback access policy snapshotted at clip creation. null/PUBLIC means\nanyone with the playbackId can watch. Independent from the source stream's\npolicy after creation: a later stream change reaches the clip only when it\nsets applyToExistingMedia."
     thumbnail_assets: Optional["ClipInNodeDefaultThumbnailAssets"] = Field(
         alias="thumbnailAssets",
         description="Server-resolved Chandler URLs for the clip's poster and sprite thumbnails.\nNull until Foghorn confirms the thumbnail upload.",

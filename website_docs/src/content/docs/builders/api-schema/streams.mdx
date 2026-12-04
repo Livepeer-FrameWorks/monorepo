@@ -47,7 +47,7 @@ stream(
 ): Stream
 ```
 
-**Returns:** `Stream` ([Stream](/builders/api-schema/shared/#stream))
+**Returns:** `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 
 **Arguments**
 
@@ -83,7 +83,7 @@ streamKeysConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `streamId`: `ID!` — The stream ID to list keys for (Stream.id, Relay global ID).
 
 **SDK:** none; deprecated fields get no generated operation. Use the replacement the deprecation names, or send a GraphQL document through the SDK's raw client.
@@ -119,7 +119,7 @@ streamsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `search`: `String` — Optional server-side name search (title / internal name). Enables an account-wide picker instead of only the first page.
 
 **SDK**
@@ -165,7 +165,7 @@ createPushTarget(
 ): PushTarget!
 ```
 
-**Returns:** `PushTarget!` ([PushTarget](/builders/api-schema/shared/#pushtarget))
+**Returns:** `PushTarget!` ([PushTarget](/builders/api-schema/shared-types-a-s/#pushtarget))
 
 **Arguments**
 
@@ -232,7 +232,7 @@ deletePushTarget(
 ): DeleteSuccess!
 ```
 
-**Returns:** `DeleteSuccess!` ([DeleteSuccess](/builders/api-schema/shared/#deletesuccess))
+**Returns:** `DeleteSuccess!` ([DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess))
 
 **Arguments**
 
@@ -345,7 +345,7 @@ updatePushTarget(
 ): PushTarget!
 ```
 
-**Returns:** `PushTarget!` ([PushTarget](/builders/api-schema/shared/#pushtarget))
+**Returns:** `PushTarget!` ([PushTarget](/builders/api-schema/shared-types-a-s/#pushtarget))
 
 **Arguments**
 
@@ -403,7 +403,7 @@ Input for creating a new live stream.
 - **description**: `String` — Optional description for the stream.
 - **record**: `Boolean` — Enable DVR recording (default: false).
 - **liveVideoAbr**: `String` — Live video renditions: INHERIT uses the tier policy; OFF keeps source video and audio conversion.
-- **ingestMode**: `IngestMode` ([IngestMode](/builders/api-schema/shared/#ingestmode)) — Source ingest model. Defaults to PUSH.
+- **ingestMode**: `IngestMode` ([IngestMode](/builders/api-schema/shared-types-a-s/#ingestmode)) — Source ingest model. Defaults to PUSH.
 - **pullSource**: `PullSourceInput` ([PullSourceInput](/builders/api-schema/streams/#pullsourceinput)) — Pull-source configuration. Required when ingestMode is PULL.
 - **sourceLocation**: `SourceLocationInput` ([SourceLocationInput](/builders/api-schema/streams/#sourcelocationinput)) — Where the source may be ingested. Omitted means ANY. Required for private and multicast pull sources.
 - **transcodeLadder**: `String` — Ladder name allowed by the plan. Empty inherits the account, then plan default.
@@ -423,17 +423,17 @@ Deprecated compatibility type. Use Stream.streamKey and refreshStreamKey.
 Deprecated compatibility type. Use Stream.streamKey and refreshStreamKey.
 
 - Member: [StreamKey](/builders/api-schema/streams/#streamkey)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### CreateStreamResult
 
 **union**
 
-- Member: [Stream](/builders/api-schema/shared/#stream)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [Stream](/builders/api-schema/shared-types-a-s/#stream)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### DeleteStreamKeyResult
 
@@ -441,27 +441,27 @@ Deprecated compatibility type. Use Stream.streamKey and refreshStreamKey.
 
 Deprecated compatibility type. Use Stream.streamKey and refreshStreamKey.
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### DeleteStreamResult
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### DisconnectIngestResult
 
 **union**
 
 - Member: [IngestDisconnectSuccess](/builders/api-schema/streams/#ingestdisconnectsuccess)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### IngestDisconnectSuccess
 
@@ -510,7 +510,7 @@ An accepted request to stop the currently claimed push publisher.
 **object**
 
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **streamKey**: `String!`
 - **tenantId**: `String!`
 - **recordingEnabled**: `Boolean!`
@@ -546,7 +546,7 @@ An accepted request to stop the currently claimed push publisher.
 
 Replaces the stream&#39;s own ingest restriction. Private and multicast pull sources require RESTRICTED with clusters that allow private pull sources.
 
-- **mode**: `SourceLocationMode!` ([SourceLocationMode](/builders/api-schema/shared/#sourcelocationmode)) — ANY or RESTRICTED. CUSTOM is rejected.
+- **mode**: `SourceLocationMode!` ([SourceLocationMode](/builders/api-schema/shared-types-a-s/#sourcelocationmode)) — ANY or RESTRICTED. CUSTOM is rejected.
 - **clusters**: `[SourceLocationClusterInput!]!` ([SourceLocationClusterInput](/builders/api-schema/streams/#sourcelocationclusterinput)) — Required and non-empty for RESTRICTED; must be empty for ANY.
 - **avoidNodeIds**: `[ID!]!` — Nodes the source must never run on. Only nodes of clusters the tenant owns are accepted.
 
@@ -555,7 +555,7 @@ Replaces the stream&#39;s own ingest restriction. Private and multicast pull sou
 **object**
 
 - **cursor**: `String!`
-- **node**: `Stream!` ([Stream](/builders/api-schema/shared/#stream))
+- **node**: `Stream!` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 
 ### StreamKey
 
@@ -565,12 +565,12 @@ Deprecated compatibility type. Use Stream.streamKey and refreshStreamKey.
 
 - **id**: `ID!`
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **keyValue**: `String!` — The publishing secret. Stream keys are read only through operations that need the streams:write scope.
 - **keyName**: `String`
 - **isActive**: `Boolean!`
-- **lastUsedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **lastUsedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### StreamKeyEdge
 
@@ -589,7 +589,7 @@ Deprecated compatibility type. Use Stream.streamKey and refreshStreamKey.
 
 - **edges**: `[StreamKeyEdge!]!` ([StreamKeyEdge](/builders/api-schema/streams/#streamkeyedge))
 - **nodes**: `[StreamKey!]!` ([StreamKey](/builders/api-schema/streams/#streamkey))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ### StreamValidation
@@ -628,8 +628,8 @@ Deprecated compatibility type. Use Stream.streamKey and refreshStreamKey.
 **object**
 
 - **edges**: `[StreamEdge!]!` ([StreamEdge](/builders/api-schema/streams/#streamedge))
-- **nodes**: `[Stream!]!` ([Stream](/builders/api-schema/shared/#stream))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **nodes**: `[Stream!]!` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ### UpdatePushTargetInput
@@ -651,22 +651,22 @@ Input for updating an existing stream. All fields are optional - only provided f
 - **description**: `String` — New description for the stream.
 - **record**: `Boolean` — Enable or disable DVR recording.
 - **liveVideoAbr**: `String` — INHERIT uses the tier policy; OFF disables live video renditions from the next ingest.
-- **ingestMode**: `IngestMode` ([IngestMode](/builders/api-schema/shared/#ingestmode)) — Ingest model cannot be changed after create; sending a different value returns a validation error.
+- **ingestMode**: `IngestMode` ([IngestMode](/builders/api-schema/shared-types-a-s/#ingestmode)) — Ingest model cannot be changed after create; sending a different value returns a validation error.
 - **pullSource**: `PullSourceInput` ([PullSourceInput](/builders/api-schema/streams/#pullsourceinput)) — Update the pull-source configuration for an existing pull stream.
 - **sourceLocation**: `SourceLocationInput` ([SourceLocationInput](/builders/api-schema/streams/#sourcelocationinput)) — Replace where the source may be ingested. Omitted keeps the current location. Rejected for managed streams.
-- **dvrChapterMode**: `DVRChapterMode` ([DVRChapterMode](/builders/api-schema/shared/#dvrchaptermode)) — How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast, not to a recording in progress. NONE keeps live rewind only: viewers can rewind while live, but nothing is kept after the broadcast.
+- **dvrChapterMode**: `DVRChapterMode` ([DVRChapterMode](/builders/api-schema/shared-types-a-s/#dvrchaptermode)) — How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast, not to a recording in progress. NONE keeps live rewind only: viewers can rewind while live, but nothing is kept after the broadcast.
 - **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL. Minimum 3600 (1 hour). Send 0 with any other mode to clear a stored interval.
-- **monitoring**: `MonitoringToggle` ([MonitoringToggle](/builders/api-schema/shared/#monitoringtoggle)) — Per-stream Skipper monitoring override. INHERIT follows the tenant tier.
+- **monitoring**: `MonitoringToggle` ([MonitoringToggle](/builders/api-schema/shared-types-a-s/#monitoringtoggle)) — Per-stream Skipper monitoring override. INHERIT follows the tenant tier.
 - **transcodeLadder**: `String` — Ladder name; empty inherits the account, then plan. Applies from the next broadcast.
 
 ### UpdateStreamResult
 
 **union**
 
-- Member: [Stream](/builders/api-schema/shared/#stream)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [Stream](/builders/api-schema/shared-types-a-s/#stream)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### ValidationStatus
 

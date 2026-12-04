@@ -4365,6 +4365,9 @@ func (s *CommodoreServer) MintChapterPlaybackID(ctx context.Context, req *commod
 				return txStatus(status.Errorf(codes.Internal, "mint chapter playback id: %v", err), err)
 			}
 
+			if err = lockChapterParents(ctx, tx, tenantID, dvrHash); err != nil {
+				return txStatus(status.Errorf(codes.Internal, "lock chapter parents: %v", err), err)
+			}
 			affected, err := chapterQueries.UpsertChapterVODAsset(ctx, commodoredb.UpsertChapterVODAssetParams{
 				ID:               uuid.New().String(),
 				TenantID:         tenantID,
@@ -8807,6 +8810,9 @@ const (
 	eventStreamDeleted          = "stream_deleted"
 	eventArtifactRegistered     = "artifact_registered"
 	eventPlaybackPolicyChanged  = "playback_policy_changed"
+	// eventStreamPlaybackPolicyAppliedToExisting is the internal audit summary
+	// of a stream policy change that also rewrote the stream's existing media.
+	eventStreamPlaybackPolicyAppliedToExisting = "stream_playback_policy_applied_to_existing"
 )
 
 func (s *CommodoreServer) buildAuthEvent(ctx context.Context, eventType, userID, tenantID, authType, walletID, tokenID, errMsg string) *ipcpb.ServiceEvent {

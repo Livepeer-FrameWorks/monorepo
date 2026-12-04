@@ -242,7 +242,7 @@ var operations = map[string]operationInfo{
 	"SetMediaRetentionPolicy":                  {Kind: "mutation", Since: "v0.3.16", Identity: "sha256:0207499dbbefed8bf54c4590a9ae76144e313b965e37dd5553496fdf8c6c2881"},
 	"SetNodeCapacity":                          {Kind: "mutation", Since: "v0.3.16", Identity: "sha256:c55c3c7804b3e17bf8d03a057575bffa13d93f3b9dc71768c28935240cb67e5c"},
 	"SetNodeMode":                              {Kind: "mutation", Since: "v0.3.16", Identity: "sha256:7ad8b65dad84160e06024636cc79b4c2d53e9fe6db50ab8bd9d61f5d26ea8d97"},
-	"SetPlaybackPolicy":                        {Kind: "mutation", Since: "v0.3.16", Identity: "sha256:3039e7963eaa1ac4590403c40eca143c709d3e9bca7b1a5038c886847ec89a24"},
+	"SetPlaybackPolicy":                        {Kind: "mutation", Since: "v0.3.18", Identity: "sha256:5e6d619f855028e4a0be7fc30d51418591c6e5930ef5e37e6dea3e1207a47eeb"},
 	"SetPreferredCluster":                      {Kind: "mutation", Since: "v0.3.16", Identity: "sha256:58e6fd33ee712710a2fb0ca771825aabd044f3e39aada8533f4d0978ee9ae7bf"},
 	"SetStreamRetentionOverrides":              {Kind: "mutation", Since: "v0.3.16", Identity: "sha256:0470393f75d9d6bd26694452db020ddeb1828db4a308423fc3b56260906f3db5"},
 	"SetTranscodeLadderPolicy":                 {Kind: "mutation", Since: "v0.3.16", Identity: "sha256:bd79bc621003f9f66c6726e564bcf0aaa14acd2390d7815f44d6244622f0f47f"},

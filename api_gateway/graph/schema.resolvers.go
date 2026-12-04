@@ -1318,6 +1318,14 @@ func (r *dVRRequestResolver) StorageCost(ctx context.Context, obj *sharedpb.DVRI
 	return r.ProjectStorageCostForCaller(ctx, *obj.SizeBytes)
 }
 
+// PlaybackPolicy is the resolver for the playbackPolicy field.
+func (r *dVRRequestResolver) PlaybackPolicy(ctx context.Context, obj *sharedpb.DVRInfo) (*model.PlaybackPolicy, error) {
+	if obj == nil || obj.GetPlaybackId() == "" {
+		return nil, nil
+	}
+	return r.DoGetPlaybackPolicyByPlaybackID(ctx, obj.GetPlaybackId())
+}
+
 // StorageNodeID is the resolver for the storageNodeId field.
 func (r *dVRRequestResolver) StorageNodeID(ctx context.Context, obj *sharedpb.DVRInfo) (*string, error) {
 	state, err := r.getLifecycleData(ctx, obj.DvrHash)

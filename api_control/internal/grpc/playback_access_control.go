@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -266,7 +268,10 @@ func (s *CommodoreServer) RecordSigningKeyUse(ctx context.Context, req *commodor
 
 // SetPlaybackPolicy persists a per-object playback policy and triggers the
 // cache-invalidate + invalidate_sessions fanout. Validates exactly one of
-// stream_id / vod_asset_id / clip_id.
+// stream_id / vod_asset_id / clip_id / dvr_recording_id. A stream change
+// reaches its running recordings and their chapters; apply_to_existing_media
+// also reaches its ended recordings, their chapters and its clips. A recording
+// change reaches the recording and its chapters in any state but deleted.
 func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorepb.SetPlaybackPolicyRequest) (*commodorepb.SetPlaybackPolicyResponse, error) {
 	userID, tenantID, err := extractUserContext(ctx)
 	if err != nil {
@@ -275,6 +280,10 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 	target, err := pickPolicyTarget(req)
 	if err != nil {
 		return nil, err
+	}
+	applyToExisting := req.GetApplyToExistingMedia()
+	if applyToExisting && target.kind != "stream" {
+		return nil, status.Error(codes.InvalidArgument, "apply_to_existing_media requires stream_id")
 	}
 	policyType := strings.ToLower(strings.TrimSpace(req.GetType()))
 	switch policyType {
@@ -324,11 +333,16 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 		}
 	}
 	// Snapshot the changed object's internal_name so the worker can replay an invalidation for exactly the affected
-	// stream/asset/clip. The name does not depend on the policy being written.
-	scopedNames := s.scopeInternalNames(ctx, tenantID, protectedScopeForTarget(target))
+	// stream/asset/clip. The name does not depend on the policy being written. A recording's name is read in the
+	// transaction instead, because scopeInternalNames answers a failed lookup with the whole tenant.
+	var scopedNames []string
+	if target.kind != "dvr" {
+		scopedNames = s.scopeInternalNames(ctx, tenantID, protectedScopeForTarget(target))
+	}
 	var (
 		responseID string
 		outboxID   string
+		counts     playbackPolicyCounts
 	)
 	txErr := s.withStatusTx(ctx,
 		func(err error) error {
@@ -351,16 +365,30 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 
 			queries := commodoredb.New(tx)
 			var (
-				err      error
-				objectID string
+				err               error
+				objectID          string
+				recordingStreamID string
 			)
 			switch target.kind {
 			case "stream":
-				responseID, err = queries.SetStreamPlaybackPolicy(ctx, commodoredb.SetStreamPlaybackPolicyParams{
-					RequiresAuth: requiresAuth, PlaybackPolicy: string(policyJSON), WebhookSecret: webhookSecretEnc,
-					TargetID: target.id, TenantID: tenantID,
-				})
+				if _, parseErr := uuid.Parse(target.id); parseErr != nil {
+					return status.Errorf(codes.NotFound, "%s not found", target.kind)
+				}
+				responseID, counts, err = changeStreamPlaybackPolicy(ctx, tx, tenantID, target.id,
+					playbackPolicyValue{requiresAuth, string(policyJSON), webhookSecretEnc}, applyToExisting)
 				objectID = responseID
+			case "dvr":
+				var updated commodoredb.SetRecordingPlaybackPolicyRow
+				updated, _, err = changeRecordingPlaybackPolicy(ctx, tx, tenantID, target.id,
+					playbackPolicyValue{requiresAuth, string(policyJSON), webhookSecretEnc})
+				responseID, objectID = updated.DvrHash, updated.ID
+				if err == nil {
+					var scopeErr error
+					if scopedNames, recordingStreamID, scopeErr = recordingScope(ctx, queries, tenantID, objectID); scopeErr != nil {
+						s.logger.WithError(scopeErr).Error("read recording invalidation scope failed; aborting policy change")
+						return txStatus(status.Error(codes.Internal, "database error"), scopeErr)
+					}
+				}
 			case "vod_asset":
 				var updated commodoredb.SetVODPlaybackPolicyRow
 				updated, err = queries.SetVODPlaybackPolicy(ctx, commodoredb.SetVODPlaybackPolicyParams{
@@ -386,10 +414,10 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 						return txStatus(status.Error(codes.Internal, "database error"), chapterErr)
 					}
 					if isChapter {
-						return status.Error(codes.FailedPrecondition, "artifact is a DVR chapter; update playback policy on the recording")
+						return chapterTargetError(ctx, queries, tenantID, target.id)
 					}
 				}
-				return status.Errorf(codes.NotFound, "%s not found", target.kind)
+				return status.Errorf(codes.NotFound, "%s not found", targetNoun(target.kind))
 			}
 			if err != nil {
 				s.logger.WithFields(logging.Fields{
@@ -417,6 +445,13 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 			switch target.kind {
 			case "stream":
 				eventErr = s.enqueueStreamUpdatedTx(ctx, tx, tenantID, userID, responseID, []string{"playback_policy"})
+				if eventErr == nil && applyToExisting {
+					// The audit summary has no domain event, so it reaches neither
+					// webhooks nor the public event stream.
+					eventErr = s.enqueueEventTx(ctx, tx, s.buildStreamPolicyAppliedEvent(tenantID, userID, responseID, counts), nil)
+				}
+			case "dvr":
+				eventErr = s.enqueueEventTx(ctx, tx, s.buildArtifactEvent(eventPlaybackPolicyChanged, tenantID, userID, ipcpb.ArtifactEvent_ARTIFACT_TYPE_DVR, responseID, recordingStreamID, policyType, nil), nil)
 			case "vod_asset":
 				eventErr = s.enqueueEventTx(ctx, tx, s.buildArtifactEvent(eventPlaybackPolicyChanged, tenantID, userID, ipcpb.ArtifactEvent_ARTIFACT_TYPE_VOD, responseID, "", policyType, nil), nil)
 			case "clip":
@@ -442,8 +477,78 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 		resp.VodAssetId = responseID
 	case "clip":
 		resp.ClipId = responseID
+	case "dvr":
+		resp.DvrRecordingId = responseID
 	}
 	return resp, nil
+}
+
+// buildStreamPolicyAppliedEvent is the audit summary of a stream change made
+// with apply_to_existing_media. Counts are rows written, including rows that
+// already had the policy.
+func (s *CommodoreServer) buildStreamPolicyAppliedEvent(tenantID, userID, streamID string, counts playbackPolicyCounts) *ipcpb.ServiceEvent {
+	event := s.buildStreamChangeEvent(eventStreamPlaybackPolicyAppliedToExisting, tenantID, userID, streamID, []string{"playback_policy"})
+	change := event.GetStreamChangeEvent()
+	change.RecordingsUpdated = countField(counts.Recordings)
+	change.ChaptersUpdated = countField(counts.Chapters)
+	change.ClipsUpdated = countField(counts.Clips)
+	return event
+}
+
+func countField(n int64) *uint32 {
+	v := uint32(min(max(n, 0), math.MaxUint32))
+	return &v
+}
+
+// recordingScope returns the session name to invalidate for a recording, and
+// the recording's stream. A recording without an internal name is an error,
+// never an empty list, which would invalidate the whole tenant.
+func recordingScope(ctx context.Context, queries *commodoredb.Queries, tenantID, recordingID string) ([]string, string, error) {
+	recording, err := queries.GetDVRRecordingForTenant(ctx, commodoredb.GetDVRRecordingForTenantParams{TenantID: tenantID, RecordingID: recordingID})
+	if err != nil {
+		return nil, "", err
+	}
+	name := strings.TrimSpace(recording.InternalName)
+	if name == "" {
+		return nil, "", fmt.Errorf("recording %s has no internal name", recordingID)
+	}
+	if !strings.HasPrefix(name, "dvr+") {
+		name = "dvr+" + name
+	}
+	return []string{name}, recording.StreamID, nil
+}
+
+// chapterTargetError rejects a chapter target and names the recording whose
+// policy the chapter follows.
+func chapterTargetError(ctx context.Context, queries *commodoredb.Queries, tenantID, target string) error {
+	const msg = "artifact is a DVR chapter; its playback policy follows its recording"
+	chapter, err := queries.ResolveVODTenantArtifact(ctx, commodoredb.ResolveVODTenantArtifactParams{Identifier: target, TenantID: tenantID})
+	if err != nil {
+		return txStatus(status.Error(codes.Internal, "database error"), err)
+	}
+	parents, err := queries.ListChapterParentRecordings(ctx, commodoredb.ListChapterParentRecordingsParams{
+		TenantID: tenantID, ArtifactHashes: []string{chapter.VodHash},
+	})
+	if err != nil {
+		return txStatus(status.Error(codes.Internal, "database error"), err)
+	}
+	if len(parents) == 0 {
+		return status.Error(codes.FailedPrecondition, msg+", which no longer exists")
+	}
+	recording, err := queries.GetDVRRecordingForTenant(ctx, commodoredb.GetDVRRecordingForTenantParams{
+		TenantID: tenantID, RecordingID: parents[0].RecordingID,
+	})
+	if err != nil {
+		return txStatus(status.Error(codes.Internal, "database error"), err)
+	}
+	return status.Errorf(codes.FailedPrecondition, "%s; set it on recording %s (dvr_recording_id)", msg, recording.DvrHash)
+}
+
+func targetNoun(kind string) string {
+	if kind == "dvr" {
+		return "dvr_recording"
+	}
+	return kind
 }
 
 // ResolvePlaybackPolicy returns policy data for public reads and enforcement.
@@ -556,7 +661,7 @@ func (s *CommodoreServer) ResolvePlaybackPolicy(ctx context.Context, req *commod
 // ----------------------------------------------------------------------------
 
 type policyTarget struct {
-	kind string // "stream" | "vod_asset" | "clip"
+	kind string // "stream" | "vod_asset" | "clip" | "dvr"
 	id   string
 }
 
@@ -571,12 +676,14 @@ func lookupExistingWebhookSecret(ctx context.Context, tx *sql.Tx, target policyT
 		existing, err = queries.GetVODWebhookSecret(ctx, commodoredb.GetVODWebhookSecretParams{TargetID: target.id, TenantID: tenantID})
 	case "clip":
 		existing, err = queries.GetClipWebhookSecret(ctx, commodoredb.GetClipWebhookSecretParams{TargetID: target.id, TenantID: tenantID})
+	case "dvr":
+		existing, err = lookupRecordingWebhookSecret(ctx, queries, target.id, tenantID)
 	default:
 		err = sql.ErrNoRows
 	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return existing, status.Errorf(codes.NotFound, "%s not found", target.kind)
+			return existing, status.Errorf(codes.NotFound, "%s not found", targetNoun(target.kind))
 		}
 		return existing, txStatus(status.Error(codes.Internal, "database error"), err)
 	}
@@ -584,6 +691,23 @@ func lookupExistingWebhookSecret(ctx context.Context, tx *sql.Tx, target policyT
 		return existing, status.Error(codes.InvalidArgument, "webhook policy requires a non-empty secret")
 	}
 	return existing, nil
+}
+
+// lookupRecordingWebhookSecret returns the secret a recording's playback is
+// checked with: its own, or its stream's while it has no policy of its own.
+func lookupRecordingWebhookSecret(ctx context.Context, queries *commodoredb.Queries, target, tenantID string) (sql.NullString, error) {
+	recording, err := queries.GetDVRRecordingForTenant(ctx, commodoredb.GetDVRRecordingForTenantParams{TenantID: tenantID, RecordingID: target})
+	if err != nil {
+		return sql.NullString{}, err
+	}
+	source, err := queries.GetArtifactMediaAuthoritySource(ctx, recording.ID)
+	if err != nil {
+		return sql.NullString{}, err
+	}
+	if source.TenantID != tenantID || source.ArtifactKind != "dvr" {
+		return sql.NullString{}, sql.ErrNoRows
+	}
+	return sql.NullString{String: source.PlaybackWebhookSecretEnc, Valid: source.PlaybackWebhookSecretEnc != ""}, nil
 }
 
 func pickPolicyTarget(req *commodorepb.SetPlaybackPolicyRequest) (policyTarget, error) {
@@ -601,11 +725,15 @@ func pickPolicyTarget(req *commodorepb.SetPlaybackPolicyRequest) (policyTarget, 
 		t = policyTarget{kind: "clip", id: id}
 		count++
 	}
+	if id := strings.TrimSpace(req.GetDvrRecordingId()); id != "" {
+		t = policyTarget{kind: "dvr", id: id}
+		count++
+	}
 	if count == 0 {
-		return t, status.Error(codes.InvalidArgument, "exactly one of stream_id, vod_asset_id, clip_id is required")
+		return t, status.Error(codes.InvalidArgument, "exactly one of stream_id, vod_asset_id, clip_id, dvr_recording_id is required")
 	}
 	if count > 1 {
-		return t, status.Error(codes.InvalidArgument, "only one of stream_id, vod_asset_id, clip_id may be set")
+		return t, status.Error(codes.InvalidArgument, "only one of stream_id, vod_asset_id, clip_id, dvr_recording_id may be set")
 	}
 	return t, nil
 }
@@ -1051,6 +1179,13 @@ func enqueuePlaybackPolicyRefreshes(ctx context.Context, queries *commodoredb.Qu
 			TenantID: tenantID, StreamID: objectID, SourceEventID: sourceEventID,
 		})
 		return err
+	case "dvr":
+		// A recording without its own policy compiled from its stream's, so its
+		// authority can change while its columns keep their values and its row
+		// trigger stays silent. Its chapters compile from their own columns,
+		// which their row triggers queue whenever this change writes new values.
+		return queries.EnqueueMediaAuthorityEvent(ctx, commodoredb.ArtifactMediaAuthorityTarget(objectID), tenantID,
+			"media_object:dvr:"+objectID+":playback_policy_changed", "commodore", sourceEventID)
 	case "vod_asset":
 		return queries.EnqueueMediaAuthorityEvent(ctx, commodoredb.ArtifactMediaAuthorityTarget(objectID), tenantID,
 			"media_object:vod:"+objectID+":playback_policy_changed", "commodore", sourceEventID)

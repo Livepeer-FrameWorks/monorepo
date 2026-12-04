@@ -27,7 +27,7 @@ developerTokensConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 **SDK**
 
@@ -97,7 +97,7 @@ signingKeysConnection(
 **Arguments**
 
 - `status`: `String` — Filter by status: &#39;active&#39; or &#39;revoked&#39;. Empty = all.
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 **SDK**
 
@@ -197,7 +197,7 @@ revokeSigningKey(
 
 ### Mutation.setPlaybackPolicy
 
-Set or clear the playback access policy on a stream, VOD asset, or clip. Exactly one of streamId / vodAssetId / clipId must be set in the input. Webhook secrets are write-only on input and never returned in queries. Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for affected sessions; valid viewers continue, invalid ones are denied.
+Set or clear the playback access policy on a stream, VOD asset, clip, or recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId must be set in the input. See SetPlaybackPolicyInput for which recordings, chapters and clips a stream change reaches. Webhook secrets are write-only on input and never returned in queries. Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for affected sessions; valid viewers continue, invalid ones are denied.
 
 ```graphql
 setPlaybackPolicy(
@@ -256,9 +256,9 @@ Input for creating a developer API token.
 **union**
 
 - Member: [DeveloperToken](/builders/api-schema/access/#developertoken)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [RateLimitError](/builders/api-schema/shared/#ratelimiterror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [RateLimitError](/builders/api-schema/shared-types-a-s/#ratelimiterror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### CreateSigningKeyInput
 
@@ -271,9 +271,9 @@ Input for creating a developer API token.
 **union**
 
 - Member: [CreateSigningKeySuccess](/builders/api-schema/access/#createsigningkeysuccess)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [RateLimitError](/builders/api-schema/shared/#ratelimiterror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [RateLimitError](/builders/api-schema/shared-types-a-s/#ratelimiterror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### CreateSigningKeySuccess
 
@@ -295,9 +295,9 @@ An API token for programmatic access to the GraphQL API. Tokens have scoped perm
 - **tokenValue**: `String` — The secret token value (only returned on creation, null thereafter).
 - **permissions**: `[String!]!` — List of granted permission scopes (streams:read, streams:write, etc.).
 - **status**: `String!` — Token status (active, revoked, expired).
-- **lastUsedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the token was last used for API access.
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the token expires (null for non-expiring).
-- **createdAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the token was created.
+- **lastUsedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token was last used for API access.
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token expires (null for non-expiring).
+- **createdAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token was created.
 
 ### DeveloperTokenEdge
 
@@ -312,7 +312,7 @@ An API token for programmatic access to the GraphQL API. Tokens have scoped perm
 
 - **edges**: `[DeveloperTokenEdge!]!` ([DeveloperTokenEdge](/builders/api-schema/access/#developertokenedge))
 - **nodes**: `[DeveloperToken!]!` ([DeveloperToken](/builders/api-schema/access/#developertoken))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ### MediaViewerProtocol
@@ -375,7 +375,7 @@ Structured result of a dry-run policy evaluation. Mirrors Foghorn&#39;s Playback
 - **bytesDown**: `Float`
 - **totalConnections**: `Int`
 - **inputs**: `Int`
-- **lastUpdate**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **lastUpdate**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### PlaybackJwtClaimRequirementInput
 
@@ -412,15 +412,15 @@ Structured result of a dry-run policy evaluation. Mirrors Foghorn&#39;s Playback
 - **durationSeconds**: `Int`
 - **recordingSizeBytes**: `Float`
 - **clipSource**: `String`
-- **createdAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **thumbnailAssets**: `ThumbnailAssets` ([ThumbnailAssets](/builders/api-schema/shared/#thumbnailassets))
+- **createdAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **thumbnailAssets**: `ThumbnailAssets` ([ThumbnailAssets](/builders/api-schema/shared-types-t-v/#thumbnailassets))
 - **telemetryToken**: `String` — Short-lived signed token binding the resolved serving endpoint. The player echoes it on its boot-telemetry beacon so Bridge can trust cluster attribution. Infrastructure attribution only — carries no viewer identity.
 
 ### PlaybackPolicyInput
 
 **input_object**
 
-- **type**: `PlaybackPolicyType!` ([PlaybackPolicyType](/builders/api-schema/shared/#playbackpolicytype))
+- **type**: `PlaybackPolicyType!` ([PlaybackPolicyType](/builders/api-schema/shared-types-a-s/#playbackpolicytype))
 - **jwt**: `PlaybackJwtPolicyInput` ([PlaybackJwtPolicyInput](/builders/api-schema/access/#playbackjwtpolicyinput)) — Required when type == JWT.
 - **webhook**: `PlaybackWebhookPolicyInput` ([PlaybackWebhookPolicyInput](/builders/api-schema/access/#playbackwebhookpolicyinput)) — Required when type == WEBHOOK.
 - **allowedOrigins**: `[String!]` — JWT and WEBHOOK only: sites allowed to embed the content, each `*` or `scheme://host[:port]` (at most 50). Omit or empty for no restriction.
@@ -444,43 +444,48 @@ Structured result of a dry-run policy evaluation. Mirrors Foghorn&#39;s Playback
 - **url**: `String!` — https URL FrameWorks will POST to on each viewer connect.
 - **secret**: `String` — HMAC-SHA256 secret used to sign outbound webhook bodies. Write-only: persisted via field-level encryption and never returned in queries. Required when creating a webhook policy. Omit when updating an existing webhook policy to keep the currently configured secret.
 - **timeoutMs**: `Int` — Outbound POST timeout in milliseconds. Server caps at 10000; default 5000.
-- **context**: `JSON` ([JSON](/builders/api-schema/shared/#json)) — A JSON object (at most 4 KiB) sent as `context` in every access request, e.g. `&#123;&#34;courseId&#34;: &#34;algebra-101&#34;&#125;`, so the endpoint can decide without its own lookup.
+- **context**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json)) — A JSON object (at most 4 KiB) sent as `context` in every access request, e.g. `&#123;&#34;courseId&#34;: &#34;algebra-101&#34;&#125;`, so the endpoint can decide without its own lookup.
 
 ### RevokeDeveloperTokenResult
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### RevokeSigningKeyResult
 
 **union**
 
 - Member: [SigningKey](/builders/api-schema/access/#signingkey)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### SetPlaybackPolicyInput
 
 **input_object**
 
-- **streamId**: `ID` — Exactly one of streamId, vodAssetId, or clipId must be provided.
+Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided. A stream change applies to the live stream, to its recordings that are still running and to their chapters. Ended recordings, their chapters and the stream&#39;s clips keep their policy unless applyToExistingMedia is true. A recording change applies to the recording and all of its chapters. A chapter&#39;s policy always follows its recording and cannot be set directly.
+
+- **streamId**: `ID`
 - **vodAssetId**: `ID`
 - **clipId**: `ID`
+- **dvrRecordingId**: `ID` — A recording, by its ID or dvrHash.
 - **policy**: `PlaybackPolicyInput!` ([PlaybackPolicyInput](/builders/api-schema/access/#playbackpolicyinput))
+- **applyToExistingMedia**: `Boolean` — Stream changes only: also write this policy onto every existing recording, chapter and clip of the stream, replacing any policies set on them individually. Uploaded VOD assets are never changed. Any other target rejects true.
 
 ### SetPlaybackPolicyResult
 
 **union**
 
-- Member: [Stream](/builders/api-schema/shared/#stream)
-- Member: [VodAsset](/builders/api-schema/shared/#vodasset)
-- Member: [Clip](/builders/api-schema/shared/#clip)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [Stream](/builders/api-schema/shared-types-a-s/#stream)
+- Member: [VodAsset](/builders/api-schema/shared-types-t-v/#vodasset)
+- Member: [Clip](/builders/api-schema/shared-types-a-s/#clip)
+- Member: [DVRRequest](/builders/api-schema/shared-types-a-s/#dvrrequest)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### SigningKey
 
@@ -488,7 +493,7 @@ Structured result of a dry-run policy evaluation. Mirrors Foghorn&#39;s Playback
 
 A customer-managed signing key for issuing viewer playback JWTs. The private key is returned exactly once at creation time (in CreateSigningKeySuccess); FrameWorks stores only the public key. Up to 10 active keys per tenant.
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
 - **kid**: `String!` — Short ID embedded in JWT header (`kid`) for fast key lookup.
@@ -496,9 +501,9 @@ Implements [Node](/builders/api-schema/shared/#node).
 - **algorithm**: `SigningKeyAlgorithm!` ([SigningKeyAlgorithm](/builders/api-schema/access/#signingkeyalgorithm)) — Algorithm — ES256 only for v1.
 - **publicKeyPem**: `String!` — Public key in PEM format. The private key is never stored.
 - **status**: `SigningKeyStatus!` ([SigningKeyStatus](/builders/api-schema/access/#signingkeystatus)) — Lifecycle status.
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **lastUsedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — Last time a JWT signed by this key successfully verified at playback.
-- **revokedAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the key was revoked (null if active).
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **lastUsedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Last time a JWT signed by this key successfully verified at playback.
+- **revokedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the key was revoked (null if active).
 
 ### SigningKeyAlgorithm
 
@@ -530,7 +535,7 @@ Lifecycle status of a signing key.
 
 - **edges**: `[SigningKeyEdge!]!` ([SigningKeyEdge](/builders/api-schema/access/#signingkeyedge))
 - **nodes**: `[SigningKey!]!` ([SigningKey](/builders/api-schema/access/#signingkey))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ### TestPlaybackAccessInput
@@ -555,9 +560,9 @@ Inputs for testPlaybackAccess. Exactly one of playbackId / internalName must be 
 **union**
 
 - Member: [PlaybackAccessDecision](/builders/api-schema/access/#playbackaccessdecision)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### ViewerEndpoint
 
@@ -569,7 +574,7 @@ Inputs for testPlaybackAccess. Exactly one of playbackId / internalName must be 
 - **url**: `String!`
 - **geoDistance**: `Float`
 - **loadScore**: `Float`
-- **outputs**: `JSON` ([JSON](/builders/api-schema/shared/#json))
+- **outputs**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json))
 
 ### ViewerEndpointResponse
 

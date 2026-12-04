@@ -2132,8 +2132,14 @@ type StreamChangeEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	StreamId      string                 `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
 	ChangedFields []string               `protobuf:"bytes,2,rep,name=changed_fields,json=changedFields,proto3" json:"changed_fields,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Rows a stream_playback_policy_applied_to_existing change wrote, including
+	// rows that already had the policy. Optional so a zero count stays in the
+	// JSON the audit trail stores.
+	RecordingsUpdated *uint32 `protobuf:"varint,3,opt,name=recordings_updated,json=recordingsUpdated,proto3,oneof" json:"recordings_updated,omitempty"`
+	ChaptersUpdated   *uint32 `protobuf:"varint,4,opt,name=chapters_updated,json=chaptersUpdated,proto3,oneof" json:"chapters_updated,omitempty"`
+	ClipsUpdated      *uint32 `protobuf:"varint,5,opt,name=clips_updated,json=clipsUpdated,proto3,oneof" json:"clips_updated,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *StreamChangeEvent) Reset() {
@@ -2178,6 +2184,27 @@ func (x *StreamChangeEvent) GetChangedFields() []string {
 		return x.ChangedFields
 	}
 	return nil
+}
+
+func (x *StreamChangeEvent) GetRecordingsUpdated() uint32 {
+	if x != nil && x.RecordingsUpdated != nil {
+		return *x.RecordingsUpdated
+	}
+	return 0
+}
+
+func (x *StreamChangeEvent) GetChaptersUpdated() uint32 {
+	if x != nil && x.ChaptersUpdated != nil {
+		return *x.ChaptersUpdated
+	}
+	return 0
+}
+
+func (x *StreamChangeEvent) GetClipsUpdated() uint32 {
+	if x != nil && x.ClipsUpdated != nil {
+		return *x.ClipsUpdated
+	}
+	return 0
 }
 
 type BillingEvent struct {
@@ -24339,10 +24366,16 @@ const file_ipc_proto_rawDesc = "" +
 	"\x12reject_reason_code\x18\x06 \x01(\x0e2$.helmsmancontrol.ClusterRejectReasonR\x10rejectReasonCode\x12:\n" +
 	"\fbefore_state\x18\a \x01(\v2\x17.google.protobuf.StructR\vbeforeState\x128\n" +
 	"\vafter_state\x18\b \x01(\v2\x17.google.protobuf.StructR\n" +
-	"afterState\"W\n" +
+	"afterState\"\xa3\x02\n" +
 	"\x11StreamChangeEvent\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12%\n" +
-	"\x0echanged_fields\x18\x02 \x03(\tR\rchangedFields\"\xde\x02\n" +
+	"\x0echanged_fields\x18\x02 \x03(\tR\rchangedFields\x122\n" +
+	"\x12recordings_updated\x18\x03 \x01(\rH\x00R\x11recordingsUpdated\x88\x01\x01\x12.\n" +
+	"\x10chapters_updated\x18\x04 \x01(\rH\x01R\x0fchaptersUpdated\x88\x01\x01\x12(\n" +
+	"\rclips_updated\x18\x05 \x01(\rH\x02R\fclipsUpdated\x88\x01\x01B\x15\n" +
+	"\x13_recordings_updatedB\x13\n" +
+	"\x11_chapters_updatedB\x10\n" +
+	"\x0e_clips_updated\"\xde\x02\n" +
 	"\fBillingEvent\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1d\n" +
 	"\n" +
@@ -27934,6 +27967,7 @@ func file_ipc_proto_init() {
 		(*ServiceEvent_ArtifactNodeCopyEvent)(nil),
 		(*ServiceEvent_IncidentEvent)(nil),
 	}
+	file_ipc_proto_msgTypes[5].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[7].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[10].OneofWrappers = []any{
 		(*ControlMessage_Register)(nil),

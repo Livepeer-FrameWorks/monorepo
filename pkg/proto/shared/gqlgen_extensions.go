@@ -13,7 +13,8 @@ func (*ClipInfo) IsCreateClipResult()        {}
 func (*ClipInfo) IsSetPlaybackPolicyResult() {}
 
 // DVRInfo implements union interfaces (GraphQL type: DVRRequest)
-func (*DVRInfo) IsStartDVRResult() {}
+func (*DVRInfo) IsStartDVRResult()          {}
+func (*DVRInfo) IsSetPlaybackPolicyResult() {}
 
 // MarshalGQL implements GraphQL enum serialization for ingest endpoint kinds.
 func (e IngestEndpointKind) MarshalGQL(w io.Writer) {

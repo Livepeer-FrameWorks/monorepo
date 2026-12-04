@@ -362,6 +362,11 @@ If you use Studio signing keys, `playbackPolicy: { type: "jwt" }`, `Livepeer-Jwt
 - `allowedOrigins` carries over as `policy.allowedOrigins` with the same entries. It is checked on
   every browser request. Players without a browser (RTMP, SRT) send no origin and are denied unless
   the list includes `*`.
+- A stream policy change reaches the live stream and recordings still running. Ended recordings,
+  their chapters and the stream's clips keep the policy they had. To change them too, pass
+  `applyToExistingMedia: true` on that change (it replaces policies set on them individually), or
+  set one recording's policy with `dvrRecordingId`. See
+  [Recordings, chapters and clips](/builders/playback-access-control#recordings-chapters-and-clips).
 
 Note that signing keys do not transfer between platforms — reissue on FrameWorks. Migration concierge available via [in-app ticket](%APP_URL%/support) if you have a large library of pre-signed JWTs to roll over.
 

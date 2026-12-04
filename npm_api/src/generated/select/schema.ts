@@ -971,8 +971,8 @@ export interface Clip {
     /**
      * Playback access policy snapshotted at clip creation. null/PUBLIC means
      * anyone with the playbackId can watch. Independent from the source stream's
-     * policy after creation — flipping the source stream's policy does not affect
-     * already-shared clip URLs.
+     * policy after creation: a later stream change reaches the clip only when it
+     * sets applyToExistingMedia.
      */
     playbackPolicy: (PlaybackPolicy | null)
     /**
@@ -1756,6 +1756,12 @@ export interface DVRRequest {
      * clusters). Computed from sizeBytes in GiB × the tier's price per GiB-month.
      */
     storageCost: (StorageCostProjection | null)
+    /**
+     * Playback access policy of the recording, which its chapters follow.
+     * null/PUBLIC = anyone with the playbackId can watch. Copied from the stream
+     * while the recording runs; kept when it ends.
+     */
+    playbackPolicy: (PlaybackPolicy | null)
     storageNodeId: (Scalars['String'] | null)
     status: (Scalars['String'] | null)
     startedAt: (Scalars['Time'] | null)
@@ -3300,8 +3306,10 @@ export interface Mutation {
      */
     revokeSigningKey: RevokeSigningKeyResult
     /**
-     * Set or clear the playback access policy on a stream, VOD asset, or clip.
-     * Exactly one of streamId / vodAssetId / clipId must be set in the input.
+     * Set or clear the playback access policy on a stream, VOD asset, clip, or
+     * recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId
+     * must be set in the input. See SetPlaybackPolicyInput for which recordings,
+     * chapters and clips a stream change reaches.
      * Webhook secrets are write-only on input and never returned in queries.
      * Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for
      * affected sessions; valid viewers continue, invalid ones are denied.
@@ -5120,7 +5128,7 @@ export type SetNodeCapacityResult = (InfrastructureNode | ValidationError | NotF
 
 export type SetNodeModeResult = (InfrastructureNode | ValidationError | NotFoundError | AuthError) & { __isUnion?: true }
 
-export type SetPlaybackPolicyResult = (Stream | VodAsset | Clip | ValidationError | NotFoundError | AuthError) & { __isUnion?: true }
+export type SetPlaybackPolicyResult = (Stream | VodAsset | Clip | DVRRequest | ValidationError | NotFoundError | AuthError) & { __isUnion?: true }
 
 export type SetPreferredClusterResult = (Cluster | ValidationError | NotFoundError | AuthError) & { __isUnion?: true }
 
@@ -8357,8 +8365,8 @@ export interface ClipGenqlSelection{
     /**
      * Playback access policy snapshotted at clip creation. null/PUBLIC means
      * anyone with the playbackId can watch. Independent from the source stream's
-     * policy after creation — flipping the source stream's policy does not affect
-     * already-shared clip URLs.
+     * policy after creation: a later stream change reaches the clip only when it
+     * sets applyToExistingMedia.
      */
     playbackPolicy?: PlaybackPolicyGenqlSelection
     /**
@@ -9465,6 +9473,12 @@ export interface DVRRequestGenqlSelection{
      * clusters). Computed from sizeBytes in GiB × the tier's price per GiB-month.
      */
     storageCost?: StorageCostProjectionGenqlSelection
+    /**
+     * Playback access policy of the recording, which its chapters follow.
+     * null/PUBLIC = anyone with the playbackId can watch. Copied from the stream
+     * while the recording runs; kept when it ends.
+     */
+    playbackPolicy?: PlaybackPolicyGenqlSelection
     storageNodeId?: boolean | number
     status?: boolean | number
     startedAt?: boolean | number
@@ -11327,8 +11341,10 @@ export interface MutationGenqlSelection{
      */
     revokeSigningKey?: (RevokeSigningKeyResultGenqlSelection & { __args: {id: Scalars['ID']} })
     /**
-     * Set or clear the playback access policy on a stream, VOD asset, or clip.
-     * Exactly one of streamId / vodAssetId / clipId must be set in the input.
+     * Set or clear the playback access policy on a stream, VOD asset, clip, or
+     * recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId
+     * must be set in the input. See SetPlaybackPolicyInput for which recordings,
+     * chapters and clips a stream change reaches.
      * Webhook secrets are write-only on input and never returned in queries.
      * Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for
      * affected sessions; valid viewers continue, invalid ones are denied.
@@ -13657,14 +13673,32 @@ export interface SetNodeModeResultGenqlSelection{
     __typename?: boolean | number
 }
 
-export interface SetPlaybackPolicyInput {
-/** Exactly one of streamId, vodAssetId, or clipId must be provided. */
-streamId?: (Scalars['ID'] | null),vodAssetId?: (Scalars['ID'] | null),clipId?: (Scalars['ID'] | null),policy: PlaybackPolicyInput}
+
+/**
+ * Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided.
+ *
+ * A stream change applies to the live stream, to its recordings that are still
+ * running and to their chapters. Ended recordings, their chapters and the stream's
+ * clips keep their policy unless applyToExistingMedia is true. A recording change
+ * applies to the recording and all of its chapters. A chapter's policy always
+ * follows its recording and cannot be set directly.
+ */
+export interface SetPlaybackPolicyInput {streamId?: (Scalars['ID'] | null),vodAssetId?: (Scalars['ID'] | null),clipId?: (Scalars['ID'] | null),
+/** A recording, by its ID or dvrHash. */
+dvrRecordingId?: (Scalars['ID'] | null),policy: PlaybackPolicyInput,
+/**
+ * Stream changes only: also write this policy onto every existing recording,
+ * chapter and clip of the stream, replacing any policies set on them
+ * individually. Uploaded VOD assets are never changed. Any other target rejects
+ * true.
+ */
+applyToExistingMedia?: (Scalars['Boolean'] | null)}
 
 export interface SetPlaybackPolicyResultGenqlSelection{
     on_Stream?:StreamGenqlSelection,
     on_VodAsset?:VodAssetGenqlSelection,
     on_Clip?:ClipGenqlSelection,
+    on_DVRRequest?:DVRRequestGenqlSelection,
     on_ValidationError?:ValidationErrorGenqlSelection,
     on_NotFoundError?:NotFoundErrorGenqlSelection,
     on_AuthError?:AuthErrorGenqlSelection,
@@ -19020,7 +19054,7 @@ export interface X402PaymentResultGenqlSelection{
 
 
 
-    const SetPlaybackPolicyResult_possibleTypes: string[] = ['Stream','VodAsset','Clip','ValidationError','NotFoundError','AuthError']
+    const SetPlaybackPolicyResult_possibleTypes: string[] = ['Stream','VodAsset','Clip','DVRRequest','ValidationError','NotFoundError','AuthError']
     export const isSetPlaybackPolicyResult = (obj?: { __typename?: any } | null): obj is SetPlaybackPolicyResult => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isSetPlaybackPolicyResult"')
       return SetPlaybackPolicyResult_possibleTypes.includes(obj.__typename)

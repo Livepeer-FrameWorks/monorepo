@@ -1049,10 +1049,27 @@ export type SetNodeModeInput = {
   reason?: string | null | undefined;
 };
 
+/**
+ * Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided.
+ *
+ * A stream change applies to the live stream, to its recordings that are still
+ * running and to their chapters. Ended recordings, their chapters and the stream's
+ * clips keep their policy unless applyToExistingMedia is true. A recording change
+ * applies to the recording and all of its chapters. A chapter's policy always
+ * follows its recording and cannot be set directly.
+ */
 export type SetPlaybackPolicyInput = {
+  /**
+   * Stream changes only: also write this policy onto every existing recording,
+   * chapter and clip of the stream, replacing any policies set on them
+   * individually. Uploaded VOD assets are never changed. Any other target rejects
+   * true.
+   */
+  applyToExistingMedia?: boolean | null | undefined;
   clipId?: string | null | undefined;
+  /** A recording, by its ID or dvrHash. */
+  dvrRecordingId?: string | null | undefined;
   policy: PlaybackPolicyInput;
-  /** Exactly one of streamId, vodAssetId, or clipId must be provided. */
   streamId?: string | null | undefined;
   vodAssetId?: string | null | undefined;
 };
@@ -1586,7 +1603,7 @@ clipMode: string | null, /** When the clip was requested. */
 createdAt: string | null, /** When the clip was last updated. */
 updatedAt: string | null, /** When the clip will be auto-deleted. */
 expiresAt: string | null, /** Whether the clip has passed its retention date (expiresAt < now). */
-isExpired: boolean, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation — flipping the source stream's policy does not affect already-shared clip URLs. */
+isExpired: boolean, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation: a later stream change reaches the clip only when it sets applyToExistingMedia. */
 playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the content, as normalized `scheme://host[:port]` origins; `*` allows any. Empty = no restriction. A browser viewer whose Origin (or Referer) is not listed is denied. */
 allowedOrigins: Array<string>, /** JWT-policy details, populated when type == JWT. */
 jwt: { /** Allowed signing key IDs. Empty = any active tenant key. */
@@ -2236,7 +2253,7 @@ playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the conte
 allowedOrigins: Array<string> } | null, /** Server-resolved Chandler URLs for the stream's poster and sprite thumbnails. Derived from active_ingest_cluster_id + stream_id at SELECT time. Null when the stream has never been live; the poster.jpg 404s until Helmsman uploads its first frame, which the player's fallback chain handles. */
 thumbnailAssets: { posterUrl: string, spriteVttUrl: string, spriteJpgUrl: string, assetKey: string } | null, /** Per-stream retention overrides for DVR and clips. Null when the stream has no overrides set (inherits the tenant default). VOD uploads aren't stream-bound, so they don't appear here. */
 retentionOverrides: { streamId: string, /** Null = no override (inherit tenant default). 0 = no auto-expire. */
-dvrRetentionDaysOverride: number | null, clipRetentionDaysOverride: number | null } | null } | null, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation — flipping the source stream's policy does not affect already-shared clip URLs. */
+dvrRetentionDaysOverride: number | null, clipRetentionDaysOverride: number | null } | null } | null, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation: a later stream change reaches the clip only when it sets applyToExistingMedia. */
 playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the content, as normalized `scheme://host[:port]` origins; `*` allows any. Empty = no restriction. A browser viewer whose Origin (or Referer) is not listed is denied. */
 allowedOrigins: Array<string>, /** JWT-policy details, populated when type == JWT. */
 jwt: { /** Allowed signing key IDs. Empty = any active tenant key. */
@@ -7205,7 +7222,7 @@ playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the conte
 allowedOrigins: Array<string> } | null, /** Server-resolved Chandler URLs for the stream's poster and sprite thumbnails. Derived from active_ingest_cluster_id + stream_id at SELECT time. Null when the stream has never been live; the poster.jpg 404s until Helmsman uploads its first frame, which the player's fallback chain handles. */
 thumbnailAssets: { posterUrl: string, spriteVttUrl: string, spriteJpgUrl: string, assetKey: string } | null, /** Per-stream retention overrides for DVR and clips. Null when the stream has no overrides set (inherits the tenant default). VOD uploads aren't stream-bound, so they don't appear here. */
 retentionOverrides: { streamId: string, /** Null = no override (inherit tenant default). 0 = no auto-expire. */
-dvrRetentionDaysOverride: number | null, clipRetentionDaysOverride: number | null } | null } | null, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation — flipping the source stream's policy does not affect already-shared clip URLs. */
+dvrRetentionDaysOverride: number | null, clipRetentionDaysOverride: number | null } | null } | null, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation: a later stream change reaches the clip only when it sets applyToExistingMedia. */
 playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the content, as normalized `scheme://host[:port]` origins; `*` allows any. Empty = no restriction. A browser viewer whose Origin (or Referer) is not listed is denied. */
 allowedOrigins: Array<string>, /** JWT-policy details, populated when type == JWT. */
 jwt: { /** Allowed signing key IDs. Empty = any active tenant key. */
@@ -9555,12 +9572,23 @@ export type SetPlaybackPolicyMutationVariables = Exact<{
 }>;
 
 
-/** Set or clear the playback access policy on a stream, VOD asset, or clip. Exactly one of streamId / vodAssetId / clipId must be set in the input. Webhook secrets are write-only on input and never returned in queries. Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for affected sessions; valid viewers continue, invalid ones are denied. */
-export type SetPlaybackPolicyMutation = { /** Set or clear the playback access policy on a stream, VOD asset, or clip. Exactly one of streamId / vodAssetId / clipId must be set in the input. Webhook secrets are write-only on input and never returned in queries. Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for affected sessions; valid viewers continue, invalid ones are denied. */
+/** Set or clear the playback access policy on a stream, VOD asset, clip, or recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId must be set in the input. See SetPlaybackPolicyInput for which recordings, chapters and clips a stream change reaches. Webhook secrets are write-only on input and never returned in queries. Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for affected sessions; valid viewers continue, invalid ones are denied. */
+export type SetPlaybackPolicyMutation = { /** Set or clear the playback access policy on a stream, VOD asset, clip, or recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId must be set in the input. See SetPlaybackPolicyInput for which recordings, chapters and clips a stream change reaches. Webhook secrets are write-only on input and never returned in queries. Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for affected sessions; valid viewers continue, invalid ones are denied. */
 setPlaybackPolicy:
     | { __typename: 'AuthError', message: string, code: string | null }
     | { __typename: 'Clip', /** Global unique identifier for Relay compatibility. */
-id: string, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation — flipping the source stream's policy does not affect already-shared clip URLs. */
+id: string, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation: a later stream change reaches the clip only when it sets applyToExistingMedia. */
+playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the content, as normalized `scheme://host[:port]` origins; `*` allows any. Empty = no restriction. A browser viewer whose Origin (or Referer) is not listed is denied. */
+allowedOrigins: Array<string>, /** JWT-policy details, populated when type == JWT. */
+jwt: { /** Allowed signing key IDs. Empty = any active tenant key. */
+allowedKids: Array<string>, /** If set, the viewer JWT's `aud` claim must contain at least one of these. */
+requiredAudience: Array<string>, /** Required claim constraints. Each value is the JSON-encoded representation of the expected claim value (so callers can require strings, numbers, booleans, or arrays consistently). Empty = no claim check. */
+requiredClaimsJson: Array<{ name: string, jsonValue: string }> } | null, /** Webhook-policy details, populated when type == WEBHOOK. Secret is masked. */
+webhook: { url: string, /** Outbound POST timeout in milliseconds. Capped server-side at 10000. */
+timeoutMs: number, /** Always 'redacted' on read; the actual secret is fieldcrypt-encrypted at rest. */
+secretMasked: string, /** Your JSON object, sent as `context` in every access request to the URL. Null when unset. */
+context: unknown } | null } | null }
+    | { __typename: 'DVRRequest', dvrHash: string, recordingId: string | null, /** Playback access policy of the recording, which its chapters follow. null/PUBLIC = anyone with the playbackId can watch. Copied from the stream while the recording runs; kept when it ends. */
 playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the content, as normalized `scheme://host[:port]` origins; `*` allows any. Empty = no restriction. A browser viewer whose Origin (or Referer) is not listed is denied. */
 allowedOrigins: Array<string>, /** JWT-policy details, populated when type == JWT. */
 jwt: { /** Allowed signing key IDs. Empty = any active tenant key. */
@@ -9666,7 +9694,7 @@ clipMode: string | null, /** When the clip was requested. */
 createdAt: string | null, /** When the clip was last updated. */
 updatedAt: string | null, /** When the clip will be auto-deleted. */
 expiresAt: string | null, /** Whether the clip has passed its retention date (expiresAt < now). */
-isExpired: boolean, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation — flipping the source stream's policy does not affect already-shared clip URLs. */
+isExpired: boolean, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation: a later stream change reaches the clip only when it sets applyToExistingMedia. */
 playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the content, as normalized `scheme://host[:port]` origins; `*` allows any. Empty = no restriction. A browser viewer whose Origin (or Referer) is not listed is denied. */
 allowedOrigins: Array<string>, /** JWT-policy details, populated when type == JWT. */
 jwt: { /** Allowed signing key IDs. Empty = any active tenant key. */
@@ -10175,7 +10203,7 @@ clipMode: string | null, /** When the clip was requested. */
 createdAt: string | null, /** When the clip was last updated. */
 updatedAt: string | null, /** When the clip will be auto-deleted. */
 expiresAt: string | null, /** Whether the clip has passed its retention date (expiresAt < now). */
-isExpired: boolean, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation — flipping the source stream's policy does not affect already-shared clip URLs. */
+isExpired: boolean, /** Playback access policy snapshotted at clip creation. null/PUBLIC means anyone with the playbackId can watch. Independent from the source stream's policy after creation: a later stream change reaches the clip only when it sets applyToExistingMedia. */
 playbackPolicy: { type: PlaybackPolicyType, /** Sites allowed to embed the content, as normalized `scheme://host[:port]` origins; `*` allows any. Empty = no restriction. A browser viewer whose Origin (or Referer) is not listed is denied. */
 allowedOrigins: Array<string>, /** JWT-policy details, populated when type == JWT. */
 jwt: { /** Allowed signing key IDs. Empty = any active tenant key. */
@@ -31204,7 +31232,7 @@ fragment SigningKeyFields on SigningKey {
   lastUsedAt
   revokedAt
 }`) as unknown as TypedDocumentString<RevokeSigningKeyMutation, RevokeSigningKeyMutationVariables>;
-/** Set or clear the playback access policy on a stream, VOD asset, or clip. Exactly one of streamId / vodAssetId / clipId must be set in the input. Webhook secrets are write-only on input and never returned in queries. Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for affected sessions; valid viewers continue, invalid ones are denied. */
+/** Set or clear the playback access policy on a stream, VOD asset, clip, or recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId must be set in the input. See SetPlaybackPolicyInput for which recordings, chapters and clips a stream change reaches. Webhook secrets are write-only on input and never returned in queries. Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for affected sessions; valid viewers continue, invalid ones are denied. */
 export const SetPlaybackPolicyDocument = /*#__PURE__*/ new TypedDocumentString(`
     mutation SetPlaybackPolicy($input: SetPlaybackPolicyInput!) {
   setPlaybackPolicy(input: $input) {
@@ -31223,6 +31251,13 @@ export const SetPlaybackPolicyDocument = /*#__PURE__*/ new TypedDocumentString(`
     }
     ... on Clip {
       id
+      playbackPolicy {
+        ...PlaybackPolicyFields
+      }
+    }
+    ... on DVRRequest {
+      recordingId: id
+      dvrHash
       playbackPolicy {
         ...PlaybackPolicyFields
       }

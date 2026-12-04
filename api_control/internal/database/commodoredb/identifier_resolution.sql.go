@@ -39,8 +39,8 @@ WITH candidates AS (
     WHERE lower(c.playback_id::text) = lower($2::text)
     UNION ALL
     SELECT 5, d.tenant_id::text, d.user_id::text, d.internal_name, 'dvr_playback_id'::text,
-           false, COALESCE(d.stream_id::text, '')::text, COALESCE(s.requires_auth, true)::boolean, COALESCE(d.dvr_hash, '')::text
-    FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id
+           false, COALESCE(d.stream_id::text, '')::text, (CASE WHEN d.playback_authority_ready THEN d.requires_auth ELSE COALESCE(s.requires_auth, TRUE) END)::boolean, COALESCE(d.dvr_hash, '')::text
+    FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id AND s.tenant_id = d.tenant_id
     WHERE lower(d.playback_id::text) = lower($2::text)
     UNION ALL
     SELECT 6, v.tenant_id::text, v.user_id::text, ''::text, 'vod_playback_id'::text,
@@ -54,8 +54,8 @@ WITH candidates AS (
     WHERE c.internal_name = $2::text
     UNION ALL
     SELECT 8, d.tenant_id::text, d.user_id::text, d.internal_name, 'dvr_internal_name'::text,
-           false, COALESCE(d.stream_id::text, '')::text, COALESCE(s.requires_auth, true)::boolean, COALESCE(d.dvr_hash, '')::text
-    FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id
+           false, COALESCE(d.stream_id::text, '')::text, (CASE WHEN d.playback_authority_ready THEN d.requires_auth ELSE COALESCE(s.requires_auth, TRUE) END)::boolean, COALESCE(d.dvr_hash, '')::text
+    FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id AND s.tenant_id = d.tenant_id
     WHERE d.internal_name = $2::text
     UNION ALL
     SELECT 9, v.tenant_id::text, v.user_id::text, ''::text, 'vod_internal_name'::text,
@@ -69,8 +69,8 @@ WITH candidates AS (
     WHERE c.clip_hash = $2::text
     UNION ALL
     SELECT 11, d.tenant_id::text, d.user_id::text, d.internal_name, 'dvr'::text,
-           false, COALESCE(d.stream_id::text, '')::text, COALESCE(s.requires_auth, true)::boolean, COALESCE(d.dvr_hash, '')::text
-    FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id
+           false, COALESCE(d.stream_id::text, '')::text, (CASE WHEN d.playback_authority_ready THEN d.requires_auth ELSE COALESCE(s.requires_auth, TRUE) END)::boolean, COALESCE(d.dvr_hash, '')::text
+    FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id AND s.tenant_id = d.tenant_id
     WHERE d.dvr_hash = $2::text
     UNION ALL
     SELECT 12, v.tenant_id::text, v.user_id::text, ''::text, 'vod'::text,

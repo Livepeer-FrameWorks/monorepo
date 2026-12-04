@@ -31,7 +31,7 @@ Viewer-experienced QoE summary. Ratios are sum(numerator)/sum(denominator) over 
 
 One toStartOfInterval window of the viewer-experienced QoE summary. Ratios are sum(numerator)/sum(denominator) over the per-session rollup; `sessionCount` and `playedHours` are the per-bucket denominators.
 
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **sessionCount**: `Int!`
 - **playedHours**: `Float!`
 - **rebufferingRatio**: `Float!`
@@ -52,15 +52,15 @@ Sort direction for ordered results.
 **object**
 
 - **cursor**: `String!`
-- **node**: `StorageEvent!` ([StorageEvent](/builders/api-schema/shared/#storageevent))
+- **node**: `StorageEvent!` ([StorageEvent](/builders/api-schema/shared-types-a-s/#storageevent))
 
 ## StorageEventsConnection
 
 **object**
 
 - **edges**: `[StorageEventEdge!]!` ([StorageEventEdge](/builders/api-schema/analytics-types-s-v/#storageeventedge))
-- **nodes**: `[StorageEvent!]!` ([StorageEvent](/builders/api-schema/shared/#storageevent))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **nodes**: `[StorageEvent!]!` ([StorageEvent](/builders/api-schema/shared-types-a-s/#storageevent))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## StorageUsage
@@ -68,10 +68,10 @@ Sort direction for ordered results.
 **object**
 
 - **storageUsageConnection**: `StorageUsageConnection!` ([StorageUsageConnection](/builders/api-schema/analytics-types-s-v/#storageusageconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `nodeId`: `String`
   - `storageScope`: `String`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
 
 ## StorageUsageConnection
@@ -80,7 +80,7 @@ Sort direction for ordered results.
 
 - **edges**: `[StorageUsageEdge!]!` ([StorageUsageEdge](/builders/api-schema/analytics-types-s-v/#storageusageedge))
 - **nodes**: `[StorageUsageRecord!]!` ([StorageUsageRecord](/builders/api-schema/analytics-types-s-v/#storageusagerecord))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## StorageUsageEdge
@@ -94,10 +94,10 @@ Sort direction for ordered results.
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **nodeId**: `String!`
 - **storageScope**: `String!`
 - **totalBytes**: `Float!`
@@ -113,12 +113,12 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **day**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **day**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **totalViews**: `Int!`
 - **uniqueViewers**: `Int!`
 - **uniqueCountries**: `Int!`
@@ -131,7 +131,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[StreamAnalyticsDailyEdge!]!` ([StreamAnalyticsDailyEdge](/builders/api-schema/analytics-types-s-v/#streamanalyticsdailyedge))
 - **nodes**: `[StreamAnalyticsDaily!]!` ([StreamAnalyticsDaily](/builders/api-schema/analytics-types-s-v/#streamanalyticsdaily))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## StreamAnalyticsDailyEdge
@@ -146,7 +146,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 **object**
 
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **timeRange**: `TimeRange!` ([TimeRange](/builders/api-schema/analytics-types-s-v/#timerange))
 - **rangeAvgViewers**: `Float!`
 - **rangePeakConcurrentViewers**: `Int!`
@@ -179,7 +179,7 @@ Connection for paginated stream analytics summaries. Returns pre-aggregated summ
 
 - **edges**: `[StreamAnalyticsSummaryEdge!]!` ([StreamAnalyticsSummaryEdge](/builders/api-schema/analytics-types-s-v/#streamanalyticssummaryedge))
 - **nodes**: `[StreamAnalyticsSummary!]!` ([StreamAnalyticsSummary](/builders/api-schema/analytics-types-s-v/#streamanalyticssummary))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## StreamAnalyticsSummaryEdge
@@ -195,12 +195,12 @@ Edge for StreamAnalyticsSummary connection.
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **hour**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **hour**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **totalBytes**: `Float!`
 - **uniqueViewers**: `Int!`
 - **totalSessions**: `Int!`
@@ -211,7 +211,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[StreamConnectionHourlyEdge!]!` ([StreamConnectionHourlyEdge](/builders/api-schema/analytics-types-s-v/#streamconnectionhourlyedge))
 - **nodes**: `[StreamConnectionHourly!]!` ([StreamConnectionHourly](/builders/api-schema/analytics-types-s-v/#streamconnectionhourly))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## StreamConnectionHourlyEdge
@@ -226,25 +226,25 @@ Implements [Node](/builders/api-schema/shared/#node).
 **object**
 
 - **cursor**: `String!`
-- **node**: `StreamEvent!` ([StreamEvent](/builders/api-schema/shared/#streamevent))
+- **node**: `StreamEvent!` ([StreamEvent](/builders/api-schema/shared-types-a-s/#streamevent))
 
 ## StreamEventsConnection
 
 **object**
 
 - **edges**: `[StreamEventEdge!]!` ([StreamEventEdge](/builders/api-schema/analytics-types-s-v/#streameventedge))
-- **nodes**: `[StreamEvent!]!` ([StreamEvent](/builders/api-schema/shared/#streamevent))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **nodes**: `[StreamEvent!]!` ([StreamEvent](/builders/api-schema/shared-types-a-s/#streamevent))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## StreamHealth5m
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **nodeId**: `String`
 - **rebufferCount**: `Int!`
 - **issueCount**: `Int!`
@@ -263,7 +263,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[StreamHealth5mEdge!]!` ([StreamHealth5mEdge](/builders/api-schema/analytics-types-s-v/#streamhealth5medge))
 - **nodes**: `[StreamHealth5m!]!` ([StreamHealth5m](/builders/api-schema/analytics-types-s-v/#streamhealth5m))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## StreamHealth5mEdge
@@ -277,12 +277,12 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **nodeId**: `String!`
 - **issuesDescription**: `String`
 - **hasIssues**: `Boolean!`
@@ -308,7 +308,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 - **audioSampleRate**: `Int`
 - **audioCodec**: `String`
 - **audioBitrate**: `Int`
-- **trackMetadata**: `JSON` ([JSON](/builders/api-schema/shared/#json))
+- **trackMetadata**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json))
 
 ## StreamHealthMetricEdge
 
@@ -323,7 +323,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[StreamHealthMetricEdge!]!` ([StreamHealthMetricEdge](/builders/api-schema/analytics-types-s-v/#streamhealthmetricedge))
 - **nodes**: `[StreamHealthMetric!]!` ([StreamHealthMetric](/builders/api-schema/analytics-types-s-v/#streamhealthmetric))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## StreamHealthSummary
@@ -359,53 +359,53 @@ Sort field for stream analytics summaries.
 Streaming usage analytics. `streamId` arguments accept Stream.id (Relay global ID).
 
 - **viewerGeographicsConnection**: `ViewerGeographicsConnection!` ([ViewerGeographicsConnection](/builders/api-schema/analytics-types-s-v/#viewergeographicsconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
 - **geographicDistribution**: `GeographicDistribution` ([GeographicDistribution](/builders/api-schema/analytics-types-a-r/#geographicdistribution))
   - `streamId`: `ID`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `topN`: `Int` (default `10`)
 - **streamAnalyticsSummary**: `StreamAnalyticsSummary!` ([StreamAnalyticsSummary](/builders/api-schema/analytics-types-s-v/#streamanalyticssummary))
   - `streamId`: `ID!`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
 - **streamAnalyticsSummariesConnection**: `StreamAnalyticsSummaryConnection!` ([StreamAnalyticsSummaryConnection](/builders/api-schema/analytics-types-s-v/#streamanalyticssummaryconnection)) — Pre-aggregated analytics summaries for multiple streams. Returns sorted, paginated results with tenant-wide share percentages.
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
-  - `timeRange`: `TimeRangeInput!` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
+  - `timeRange`: `TimeRangeInput!` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `sortBy`: `StreamSummarySortField` ([StreamSummarySortField](/builders/api-schema/analytics-types-s-v/#streamsummarysortfield)) (default `EGRESS_GB`) — Sort field (default: EGRESS_GB for cost attribution).
   - `sortOrder`: `SortOrder` ([SortOrder](/builders/api-schema/analytics-types-s-v/#sortorder)) (default `DESC`) — Sort direction (default: DESC for top results first).
 - **viewerHoursHourlyConnection**: `ViewerHoursHourlyConnection!` ([ViewerHoursHourlyConnection](/builders/api-schema/analytics-types-s-v/#viewerhourshourlyconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
 - **viewerGeoHourlyConnection**: `ViewerGeoHourlyConnection!` ([ViewerGeoHourlyConnection](/builders/api-schema/analytics-types-s-v/#viewergeohourlyconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
 - **viewerTimeSeriesConnection**: `ViewerTimeSeriesConnection!` ([ViewerTimeSeriesConnection](/builders/api-schema/analytics-types-s-v/#viewertimeseriesconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID!`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `interval`: `String`
 - **qualityTierDailyConnection**: `QualityTierDailyConnection!` ([QualityTierDailyConnection](/builders/api-schema/analytics-types-a-r/#qualitytierdailyconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
 - **streamConnectionHourlyConnection**: `StreamConnectionHourlyConnection!` ([StreamConnectionHourlyConnection](/builders/api-schema/analytics-types-s-v/#streamconnectionhourlyconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
 - **tenantAnalyticsDailyConnection**: `TenantAnalyticsDailyConnection!` ([TenantAnalyticsDailyConnection](/builders/api-schema/analytics-types-s-v/#tenantanalyticsdailyconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
 - **streamAnalyticsDailyConnection**: `StreamAnalyticsDailyConnection!` ([StreamAnalyticsDailyConnection](/builders/api-schema/analytics-types-s-v/#streamanalyticsdailyconnection))
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID`
-  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+  - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
 
 ## TenantAnalyticsDaily
@@ -413,7 +413,7 @@ Streaming usage analytics. `streamId` arguments accept Stream.id (Relay global I
 **object**
 
 - **id**: `ID!`
-- **day**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **day**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **totalStreams**: `Int!`
 - **totalViews**: `Int!`
 - **uniqueViewers**: `Int!`
@@ -425,7 +425,7 @@ Streaming usage analytics. `streamId` arguments accept Stream.id (Relay global I
 
 - **edges**: `[TenantAnalyticsDailyEdge!]!` ([TenantAnalyticsDailyEdge](/builders/api-schema/analytics-types-s-v/#tenantanalyticsdailyedge))
 - **nodes**: `[TenantAnalyticsDaily!]!` ([TenantAnalyticsDaily](/builders/api-schema/analytics-types-s-v/#tenantanalyticsdaily))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## TenantAnalyticsDailyEdge
@@ -439,10 +439,10 @@ Streaming usage analytics. `streamId` arguments accept Stream.id (Relay global I
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **date**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **date**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **egressGb**: `Float!`
 - **viewerHours**: `Float!`
 - **uniqueViewers**: `Int!`
@@ -455,8 +455,8 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 Time range returned in query results.
 
-- **start**: `Time!` ([Time](/builders/api-schema/shared/#time)) — Start of the time range.
-- **end**: `Time!` ([Time](/builders/api-schema/shared/#time)) — End of the time range.
+- **start**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Start of the time range.
+- **end**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — End of the time range.
 
 ## TopAssetEntry
 
@@ -465,7 +465,7 @@ Time range returned in query results.
 One ranked asset for the Top Assets surface — cross-kind, ranked server-side by audience sessions in the window. `kind` badges the asset type; title/playbackId are composed from the catalog. (Named distinctly from the periscope proto TopAsset to avoid gqlgen autobinding to that message.)
 
 - **artifactHash**: `String!`
-- **kind**: `StorageArtifactKind!` ([StorageArtifactKind](/builders/api-schema/shared/#storageartifactkind))
+- **kind**: `StorageArtifactKind!` ([StorageArtifactKind](/builders/api-schema/shared-types-a-s/#storageartifactkind))
 - **totalSessions**: `Int!`
 - **watchHours**: `Float!`
 - **durationS**: `Int!`
@@ -476,16 +476,16 @@ One ranked asset for the Top Assets surface — cross-kind, ranked server-side b
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **nodeId**: `String`
 - **trackList**: `String!`
 - **trackCount**: `Int!`
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **tracks**: `[StreamTrack!]` ([StreamTrack](/builders/api-schema/shared/#streamtrack))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **tracks**: `[StreamTrack!]` ([StreamTrack](/builders/api-schema/shared-types-a-s/#streamtrack))
 
 ## TrackListEventEdge
 
@@ -500,17 +500,17 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[TrackListEventEdge!]!` ([TrackListEventEdge](/builders/api-schema/analytics-types-s-v/#tracklisteventedge))
 - **nodes**: `[TrackListEvent!]!` ([TrackListEvent](/builders/api-schema/analytics-types-s-v/#tracklistevent))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## ViewerCountBucket
 
 **object**
 
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **viewerCount**: `Int!`
 - **streamId**: `ID`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 
 ## ViewerCountBucketEdge
 
@@ -523,10 +523,10 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **hour**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **hour**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **countryCode**: `String!`
 - **viewerCount**: `Int!`
 - **viewerHours**: `Float!`
@@ -538,7 +538,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ViewerGeoHourlyEdge!]!` ([ViewerGeoHourlyEdge](/builders/api-schema/analytics-types-s-v/#viewergeohourlyedge))
 - **nodes**: `[ViewerGeoHourly!]!` ([ViewerGeoHourly](/builders/api-schema/analytics-types-s-v/#viewergeohourly))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## ViewerGeoHourlyEdge
@@ -552,9 +552,9 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 **object**
 
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **streamId**: `ID`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **nodeId**: `String`
 - **countryCode**: `String`
 - **city**: `String`
@@ -581,19 +581,19 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ViewerGeographicEdge!]!` ([ViewerGeographicEdge](/builders/api-schema/analytics-types-s-v/#viewergeographicedge))
 - **nodes**: `[ViewerGeographic!]!` ([ViewerGeographic](/builders/api-schema/analytics-types-s-v/#viewergeographic))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## ViewerHoursHourly
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **hour**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **hour**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **streamId**: `ID`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **countryCode**: `String`
 - **uniqueViewers**: `Int!`
 - **totalSessionSeconds**: `Int!`
@@ -607,7 +607,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ViewerHoursHourlyEdge!]!` ([ViewerHoursHourlyEdge](/builders/api-schema/analytics-types-s-v/#viewerhourshourlyedge))
 - **nodes**: `[ViewerHoursHourly!]!` ([ViewerHoursHourly](/builders/api-schema/analytics-types-s-v/#viewerhourshourly))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## ViewerHoursHourlyEdge
@@ -621,16 +621,16 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 **object**
 
-Implements [Node](/builders/api-schema/shared/#node).
+Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 
 - **id**: `ID!`
-- **timestamp**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **timestamp**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **streamId**: `ID!`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
+- **stream**: `Stream` ([Stream](/builders/api-schema/shared-types-a-s/#stream))
 - **nodeId**: `String`
 - **sessionId**: `String!`
-- **connectedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **disconnectedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **connectedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **disconnectedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **connector**: `String`
 - **countryCode**: `String`
 - **city**: `String`
@@ -641,7 +641,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 - **bytesDown**: `Float`
 - **connectionQuality**: `Float`
 - **bufferHealth**: `Float`
-- **clientBucket**: `GeoBucket` ([GeoBucket](/builders/api-schema/shared/#geobucket))
+- **clientBucket**: `GeoBucket` ([GeoBucket](/builders/api-schema/shared-types-a-s/#geobucket))
 
 ## ViewerSessionEdge
 
@@ -656,7 +656,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ViewerSessionEdge!]!` ([ViewerSessionEdge](/builders/api-schema/analytics-types-s-v/#viewersessionedge))
 - **nodes**: `[ViewerSession!]!` ([ViewerSession](/builders/api-schema/analytics-types-s-v/#viewersession))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## ViewerTimeSeriesConnection
@@ -665,7 +665,7 @@ Implements [Node](/builders/api-schema/shared/#node).
 
 - **edges**: `[ViewerCountBucketEdge!]!` ([ViewerCountBucketEdge](/builders/api-schema/analytics-types-s-v/#viewercountbucketedge))
 - **nodes**: `[ViewerCountBucket!]!` ([ViewerCountBucket](/builders/api-schema/analytics-types-s-v/#viewercountbucket))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## VodRetention
@@ -688,7 +688,7 @@ A VOD asset with retention data in the window. Eligibility + stats (sessions, du
 - **artifactHash**: `String!`
 - **totalSessions**: `Int!`
 - **durationS**: `Int!`
-- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **title**: `String`
 - **playbackId**: `String`
 
@@ -698,7 +698,7 @@ A VOD asset with retention data in the window. Eligibility + stats (sessions, du
 
 - **edges**: `[VodRetentionAssetEdge!]!` ([VodRetentionAssetEdge](/builders/api-schema/analytics-types-s-v/#vodretentionassetedge))
 - **nodes**: `[VodRetentionAsset!]!` ([VodRetentionAsset](/builders/api-schema/analytics-types-s-v/#vodretentionasset))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ## VodRetentionAssetEdge

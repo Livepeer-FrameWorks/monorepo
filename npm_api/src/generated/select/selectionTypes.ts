@@ -2880,6 +2880,8 @@ export const scalarFields = {
         "streamId",
         "vodAssetId",
         "clipId",
+        "dvrRecordingId",
+        "applyToExistingMedia",
         "__typename"
     ],
     "SetPlaybackPolicyResult": [
@@ -4351,7 +4353,7 @@ export interface PossibleTypes {
     SetMediaRetentionPolicyResult: 'AuthError' | 'MediaRetentionPolicy' | 'ValidationError'
     SetNodeCapacityResult: 'AuthError' | 'InfrastructureNode' | 'NotFoundError' | 'ValidationError'
     SetNodeModeResult: 'AuthError' | 'InfrastructureNode' | 'NotFoundError' | 'ValidationError'
-    SetPlaybackPolicyResult: 'AuthError' | 'Clip' | 'NotFoundError' | 'Stream' | 'ValidationError' | 'VodAsset'
+    SetPlaybackPolicyResult: 'AuthError' | 'Clip' | 'DVRRequest' | 'NotFoundError' | 'Stream' | 'ValidationError' | 'VodAsset'
     SetPreferredClusterResult: 'AuthError' | 'Cluster' | 'NotFoundError' | 'ValidationError'
     SetStreamRetentionOverridesResult: 'AuthError' | 'NotFoundError' | 'StreamRetentionOverrides' | 'ValidationError'
     SetTranscodeLadderPolicyResult: 'AuthError' | 'TranscodeLadderPolicy' | 'ValidationError'

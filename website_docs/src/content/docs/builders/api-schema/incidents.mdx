@@ -50,7 +50,7 @@ incidentsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `filter`: `IncidentFilterInput` ([IncidentFilterInput](/builders/api-schema/incidents/#incidentfilterinput)) — Optional status and cluster filters.
 
 **SDK**
@@ -72,7 +72,7 @@ addIncidentNote(
 ): IncidentMutationResult!
 ```
 
-**Returns:** `IncidentMutationResult!` ([IncidentMutationResult](/builders/api-schema/shared/#incidentmutationresult))
+**Returns:** `IncidentMutationResult!` ([IncidentMutationResult](/builders/api-schema/shared-types-a-s/#incidentmutationresult))
 
 **Arguments**
 
@@ -96,7 +96,7 @@ assignIncident(
 ): IncidentMutationResult!
 ```
 
-**Returns:** `IncidentMutationResult!` ([IncidentMutationResult](/builders/api-schema/shared/#incidentmutationresult))
+**Returns:** `IncidentMutationResult!` ([IncidentMutationResult](/builders/api-schema/shared-types-a-s/#incidentmutationresult))
 
 **Arguments**
 
@@ -119,7 +119,7 @@ resolveIncident(
 ): IncidentMutationResult!
 ```
 
-**Returns:** `IncidentMutationResult!` ([IncidentMutationResult](/builders/api-schema/shared/#incidentmutationresult))
+**Returns:** `IncidentMutationResult!` ([IncidentMutationResult](/builders/api-schema/shared-types-a-s/#incidentmutationresult))
 
 **Arguments**
 
@@ -139,17 +139,17 @@ resolveIncident(
 
 - **fingerprint**: `String!`
 - **status**: `String!` — firing or resolved.
-- **labels**: `JSON!` ([JSON](/builders/api-schema/shared/#json))
-- **annotations**: `JSON!` ([JSON](/builders/api-schema/shared/#json))
-- **startsAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **endsAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **labels**: `JSON!` ([JSON](/builders/api-schema/shared-types-a-s/#json))
+- **annotations**: `JSON!` ([JSON](/builders/api-schema/shared-types-a-s/#json))
+- **startsAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **endsAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **generatorUrl**: `String`
 
 ### IncidentDetail
 
 **object**
 
-- **incident**: `Incident!` ([Incident](/builders/api-schema/shared/#incident))
+- **incident**: `Incident!` ([Incident](/builders/api-schema/shared-types-a-s/#incident))
 - **alerts**: `[IncidentAlert!]!` ([IncidentAlert](/builders/api-schema/incidents/#incidentalert))
 - **timeline**: `[IncidentTimelineEvent!]!` ([IncidentTimelineEvent](/builders/api-schema/incidents/#incidenttimelineevent)) — Oldest first.
 
@@ -158,7 +158,7 @@ resolveIncident(
 **object**
 
 - **cursor**: `String!`
-- **node**: `Incident!` ([Incident](/builders/api-schema/shared/#incident))
+- **node**: `Incident!` ([Incident](/builders/api-schema/shared-types-a-s/#incident))
 
 ### IncidentEventKind
 
@@ -178,7 +178,7 @@ resolveIncident(
 
 **input_object**
 
-- **statuses**: `[IncidentStatus!]` ([IncidentStatus](/builders/api-schema/shared/#incidentstatus)) — Empty or omitted matches every status.
+- **statuses**: `[IncidentStatus!]` ([IncidentStatus](/builders/api-schema/shared-types-a-s/#incidentstatus)) — Empty or omitted matches every status.
 - **clusterId**: `String`
 
 ### IncidentTimelineEvent
@@ -188,12 +188,12 @@ resolveIncident(
 - **id**: `ID!`
 - **kind**: `IncidentEventKind!` ([IncidentEventKind](/builders/api-schema/incidents/#incidenteventkind))
 - **actorUserId**: `ID` — Null for events produced by alerting or services.
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **note**: `String` — NOTE events.
 - **assignedTo**: `ID` — ASSIGNED events; null clears the assignment.
 - **reportId**: `ID` — INVESTIGATION_ATTACHED events: the Skipper report.
 - **channel**: `String` — NOTIFIED events: email, slack, or discord.
-- **resolution**: `IncidentResolution` ([IncidentResolution](/builders/api-schema/shared/#incidentresolution)) — RESOLVED events.
+- **resolution**: `IncidentResolution` ([IncidentResolution](/builders/api-schema/shared-types-a-s/#incidentresolution)) — RESOLVED events.
 - **alertFingerprint**: `String` — ALERT_FIRING and ALERT_RESOLVED events.
 - **alertname**: `String` — ALERT_FIRING and ALERT_RESOLVED events.
 
@@ -202,6 +202,6 @@ resolveIncident(
 **object**
 
 - **edges**: `[IncidentEdge!]!` ([IncidentEdge](/builders/api-schema/incidents/#incidentedge))
-- **nodes**: `[Incident!]!` ([Incident](/builders/api-schema/shared/#incident))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **nodes**: `[Incident!]!` ([Incident](/builders/api-schema/shared-types-a-s/#incident))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`

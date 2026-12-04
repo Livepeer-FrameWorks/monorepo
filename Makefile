@@ -1032,6 +1032,11 @@ verify-dvr-policy-postgres:
 verify-dvr-policy-yugabyte:
 	@$(YUGABYTE_FIXTURE) $(CONTRACT_GO_TEST) api_control yugabyte/dvr-policy -p 1 -tags schema_verify -run 'TestPublisherLease_RealYugabyte|TestMediaAuthorityDVRChapterPolicyRefresh_RealYugabyte|TestGeneratedQueryCatalogPrepares_RealYugabyte' -v -count=1 -timeout 300s ./internal/grpc/ ./internal/database/commodoredb/
 
+.PHONY: verify-recording-policy-yugabyte
+# The recording playback policy races on YugabyteDB, on their own engine.
+verify-recording-policy-yugabyte:
+	@$(YUGABYTE_FIXTURE) $(CONTRACT_GO_TEST) api_control yugabyte/recording-policy -p 1 -tags schema_verify -run '^TestRecordingPolicyConcurrentChanges_RealYugabyte$$' -v -count=1 -timeout 900s ./internal/grpc/
+
 test-helmsman:
 	$(call run-go-tests,helmsman,$(SERVICE_DIR_helmsman))
 
@@ -1452,6 +1457,7 @@ COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|
 COMMODORE_QUERY_CATALOG_REALYB_TESTS := $(COMMODORE_QUERY_CATALOG_REALYB_TESTS)|TestAuthSessionsSchema_RealYugabyte
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestStreamFinalizationCascadeBounded_RealPG
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestMediaChoicesStayTenantScoped_RealPG
+COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestResolveIdentifierCatalogUsesRecordingPolicy_RealPG
 COMMODORE_QUERY_CATALOG_REALYB_TESTS := $(COMMODORE_QUERY_CATALOG_REALYB_TESTS)|TestStreamFinalizationCascadeBounded_RealYugabyte
 COMMODORE_PLACEMENT_REALYB_TESTS_A := TestMediaPlacementRepository_RealYugabyte|TestMediaPlacementManagement_RealYugabyte|TestMediaPlacementOptions_RealYugabyte|TestMediaPlacementPreview_RealYugabyte
 COMMODORE_PLACEMENT_REALYB_TESTS_B := TestMediaPlacementObjectPolicy_RealYugabyte|TestMediaPlacementObjectPolicyRetainedDefault_RealYugabyte|TestMediaPlacementDeliveryClaims_RealYugabyte|TestMediaPlacementDeadlineDelivery_RealYugabyte
@@ -1683,7 +1689,8 @@ verify-schema-migrations-core: verify-foghorn-test-selection test-purser-free-fa
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-operator-accounts -tags schema_verify -run '$(COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-stream-cleanup -tags schema_verify -run 'TestStreamCleanupOutboxLoop_DeliveryOutageConverges_RealPG|TestStreamThumbnailCleanup_DispatchesEveryOwningCell_RealPG|TestStreamThumbnailCleanup_HangingCellDoesNotStarveSiblings_RealPG|TestRecordStreamActiveCluster_ServiceOnly_DoesNotTouchServingSet_RealPG|TestClearStreamActiveCluster_ReleasesManagedClaimAfterSoftDelete_RealPG|TestRegisterStreamThumbnailServingCell_FencesOnDeletion_RealPG|TestRegisterVsDeleteStream_Linearizes_RealPG|TestStreamCleanupOutbox_ThumbnailPhaseMarkedThenSkipped_RealPG|TestDeleteStream_RoutesToEveryServingCell_RealPG|TestClaimStreamCleanupOutboxBatch_TenantFencedLease_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-signing-keys -tags schema_verify -run 'TestSigningKeyRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-playback-policy -tags schema_verify -run 'TestPlaybackPolicyRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_control postgres/commodore-playback-policy -tags schema_verify -run '^(TestPlaybackPolicyRepository_RealPG|TestRecordingPolicySnapshot_RealPG|TestRecordingPolicyConcurrentChanges_RealPG)$$' -count=1 -timeout 900s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_control postgres/commodore-playback-authority-backfills -tags schema_verify -run '^(TestDVRPlaybackAuthorityBackfillKeepsReadyRecordings_RealPG|TestChapterPlaybackAuthorityBackfillKeepsOrphanedChaptersClosed_RealPG)$$' -count=1 -timeout 300s ./internal/datamigrations/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-artifact-intents -tags schema_verify -run 'TestArtifactCreationIntentRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-artifact-catalog -tags schema_verify -run 'TestUpdateArtifactCatalogSnapshot_ServingClusterEqualRevisionRepair_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-media-retention -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG' -count=1 -timeout 600s ./internal/grpc/
@@ -1786,7 +1793,8 @@ verify-commodore-db:
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-operator-accounts -tags schema_verify -run '$(COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-stream-cleanup -tags schema_verify -run 'TestStreamCleanupOutboxLoop_DeliveryOutageConverges_RealPG|TestStreamThumbnailCleanup_DispatchesEveryOwningCell_RealPG|TestStreamThumbnailCleanup_HangingCellDoesNotStarveSiblings_RealPG|TestRecordStreamActiveCluster_ServiceOnly_DoesNotTouchServingSet_RealPG|TestClearStreamActiveCluster_ReleasesManagedClaimAfterSoftDelete_RealPG|TestRegisterStreamThumbnailServingCell_FencesOnDeletion_RealPG|TestRegisterVsDeleteStream_Linearizes_RealPG|TestStreamCleanupOutbox_ThumbnailPhaseMarkedThenSkipped_RealPG|TestDeleteStream_RoutesToEveryServingCell_RealPG|TestClaimStreamCleanupOutboxBatch_TenantFencedLease_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-signing-keys -tags schema_verify -run 'TestSigningKeyRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-playback-policy -tags schema_verify -run 'TestPlaybackPolicyRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_control postgres/commodore-playback-policy -tags schema_verify -run '^(TestPlaybackPolicyRepository_RealPG|TestRecordingPolicySnapshot_RealPG|TestRecordingPolicyConcurrentChanges_RealPG)$$' -count=1 -timeout 900s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_control postgres/commodore-playback-authority-backfills -tags schema_verify -run '^(TestDVRPlaybackAuthorityBackfillKeepsReadyRecordings_RealPG|TestChapterPlaybackAuthorityBackfillKeepsOrphanedChaptersClosed_RealPG)$$' -count=1 -timeout 300s ./internal/datamigrations/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-artifact-intents -tags schema_verify -run 'TestArtifactCreationIntentRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-artifact-catalog -tags schema_verify -run 'TestUpdateArtifactCatalogSnapshot_ServingClusterEqualRevisionRepair_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-media-retention -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG' -count=1 -timeout 600s ./internal/grpc/
@@ -2157,6 +2165,7 @@ verify-yugabyte-commodore-contracts: verify-commodore-placement-test-selection v
 
 verify-yugabyte-commodore-contracts-a: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_control yugabyte/publisher-lease -tags schema_verify -run '^TestPublisherLease_RealYugabyte$$' -count=1 -timeout 300s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_control yugabyte/commodore-recording-policy -tags schema_verify -run '^TestRecordingPolicyConcurrentChanges_RealYugabyte$$' -count=1 -timeout 900s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control yugabyte/commodore-query-catalog -tags schema_verify -run '$(COMMODORE_QUERY_CATALOG_REALYB_TESTS)' -count=1 -timeout 1200s ./internal/database/commodoredb/
 	@$(CONTRACT_GO_TEST) api_control yugabyte/commodore-placement-a -tags schema_verify -run '^($(COMMODORE_PLACEMENT_REALYB_TESTS_A))$$' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control yugabyte/commodore-account-email -tags schema_verify -run '^TestAccountEmailOutbox_(RetriesUntilDelivered|AbandonsRejectedRecipient)_RealYugabyte$$' -count=1 -timeout 600s ./internal/grpc/

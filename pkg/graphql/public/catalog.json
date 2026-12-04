@@ -8067,10 +8067,10 @@
       "name": "SetPlaybackPolicy",
       "kind": "mutation",
       "target": "mutation.setPlaybackPolicy",
-      "since": "v0.3.16",
-      "hash": "sha256:7b1d3395f418bdc8305adf809e9613a169b202afba9390cf4a0bd10d2a6350a8",
-      "identity": "sha256:3039e7963eaa1ac4590403c40eca143c709d3e9bca7b1a5038c886847ec89a24",
-      "document": "mutation SetPlaybackPolicy ($input: SetPlaybackPolicyInput!) {\n  setPlaybackPolicy(input: $input) {\n    __typename\n    ... on Stream {\n      id\n      playbackPolicy {\n        ... PlaybackPolicyFields\n      }\n    }\n    ... on VodAsset {\n      id\n      playbackPolicy {\n        ... PlaybackPolicyFields\n      }\n    }\n    ... on Clip {\n      id\n      playbackPolicy {\n        ... PlaybackPolicyFields\n      }\n    }\n    ... ValidationErrorFields\n    ... NotFoundErrorFields\n    ... AuthErrorFields\n  }\n}\nfragment AuthErrorFields on AuthError {\n  __typename\n  message\n  code\n}\nfragment NotFoundErrorFields on NotFoundError {\n  __typename\n  message\n  code\n  resourceType\n  resourceId\n}\nfragment PlaybackPolicyFields on PlaybackPolicy {\n  type\n  jwt {\n    allowedKids\n    requiredAudience\n    requiredClaimsJson {\n      name\n      jsonValue\n    }\n  }\n  webhook {\n    url\n    timeoutMs\n    secretMasked\n    context\n  }\n  allowedOrigins\n}\nfragment ValidationErrorFields on ValidationError {\n  __typename\n  message\n  code\n  field\n  constraint\n}\n",
+      "since": "v0.3.18",
+      "hash": "sha256:71af85df0dc43d497780bd8cb962d47aa2da9dbb8519414e52fcd864908d585a",
+      "identity": "sha256:5e6d619f855028e4a0be7fc30d51418591c6e5930ef5e37e6dea3e1207a47eeb",
+      "document": "mutation SetPlaybackPolicy ($input: SetPlaybackPolicyInput!) {\n  setPlaybackPolicy(input: $input) {\n    __typename\n    ... on Stream {\n      id\n      playbackPolicy {\n        ... PlaybackPolicyFields\n      }\n    }\n    ... on VodAsset {\n      id\n      playbackPolicy {\n        ... PlaybackPolicyFields\n      }\n    }\n    ... on Clip {\n      id\n      playbackPolicy {\n        ... PlaybackPolicyFields\n      }\n    }\n    ... on DVRRequest {\n      recordingId: id\n      dvrHash\n      playbackPolicy {\n        ... PlaybackPolicyFields\n      }\n    }\n    ... ValidationErrorFields\n    ... NotFoundErrorFields\n    ... AuthErrorFields\n  }\n}\nfragment AuthErrorFields on AuthError {\n  __typename\n  message\n  code\n}\nfragment NotFoundErrorFields on NotFoundError {\n  __typename\n  message\n  code\n  resourceType\n  resourceId\n}\nfragment PlaybackPolicyFields on PlaybackPolicy {\n  type\n  jwt {\n    allowedKids\n    requiredAudience\n    requiredClaimsJson {\n      name\n      jsonValue\n    }\n  }\n  webhook {\n    url\n    timeoutMs\n    secretMasked\n    context\n  }\n  allowedOrigins\n}\nfragment ValidationErrorFields on ValidationError {\n  __typename\n  message\n  code\n  field\n  constraint\n}\n",
       "variables": [
         {
           "name": "input",

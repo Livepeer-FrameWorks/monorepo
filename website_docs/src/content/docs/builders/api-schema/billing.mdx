@@ -43,9 +43,9 @@ balanceTransactionsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `transactionType`: `String` — Filter by transaction type: topup, usage, refund, adjustment.
-- `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput)) — Time range to query.
+- `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput)) — Time range to query.
 
 **SDK**
 
@@ -153,7 +153,7 @@ invoicesConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 
 **SDK**
 
@@ -216,7 +216,7 @@ paymentsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 - `invoiceId`: `ID`
 - `status`: `String`
 - `method`: `String`
@@ -257,7 +257,7 @@ tenantUsage(
 
 **Arguments**
 
-- `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput)) — Time range to query.
+- `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput)) — Time range to query.
 
 **SDK**
 
@@ -281,7 +281,7 @@ usageAggregates(
 
 **Arguments**
 
-- `timeRange`: `TimeRangeInput!` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput)) — Time range to query (required).
+- `timeRange`: `TimeRangeInput!` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput)) — Time range to query (required).
 - `granularity`: `String` (default `&#34;daily&#34;`) — Aggregation granularity: hourly, daily, or monthly.
 - `usageTypes`: `[String!]` — Filter by usage types.
 
@@ -306,8 +306,8 @@ usageRecordsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
-- `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput)) — Time range to query.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
+- `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput)) — Time range to query.
 
 **SDK**
 
@@ -354,7 +354,7 @@ confirmFreeCancellation(
 **Arguments**
 
 - `tierId`: `ID!`
-- `quotedAt`: `Time!` ([Time](/builders/api-schema/shared/#time))
+- `quotedAt`: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - `fingerprint`: `String!`
 
 **SDK**

@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const getClipPolicyScopeName = `-- name: GetClipPolicyScopeName :one
@@ -203,6 +205,108 @@ func (q *Queries) IsDVRChapterPlaybackTarget(ctx context.Context, arg IsDVRChapt
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listRecordingChapterHashes = `-- name: ListRecordingChapterHashes :many
+
+WITH keyed AS MATERIALIZED (
+    SELECT artifact_hash, tenant_id FROM commodore.dvr_chapter_playback
+    WHERE dvr_hash = ANY(ARRAY(SELECT unnest($2::text[])))
+)
+SELECT artifact_hash FROM keyed WHERE tenant_id = $1::uuid
+`
+
+type ListRecordingChapterHashesParams struct {
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	DvrHashes []string `db:"dvr_hashes" json:"dvr_hashes"`
+}
+
+// The statements below find rows by key in materialized steps and filter by
+// tenant_id after them. Without statistics YugabyteDB otherwise reads a whole
+// tenant for every chapter. ARRAY(SELECT ...) keeps a long list a key lookup.
+func (q *Queries) ListRecordingChapterHashes(ctx context.Context, arg ListRecordingChapterHashesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRecordingChapterHashes, arg.TenantID, pq.Array(arg.DvrHashes))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var artifact_hash string
+		if err := rows.Scan(&artifact_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, artifact_hash)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnownedStreamChapters = `-- name: ListUnownedStreamChapters :many
+WITH mine AS MATERIALIZED (
+    SELECT vod_hash FROM commodore.vod_assets
+    WHERE stream_id = $1::uuid AND tenant_id = $2::uuid
+      AND origin_type = 'dvr_chapter'
+), keyed_links AS MATERIALIZED (
+    SELECT artifact_hash, dvr_hash, tenant_id FROM commodore.dvr_chapter_playback
+    WHERE artifact_hash = ANY(ARRAY(SELECT vod_hash FROM mine))
+), links AS MATERIALIZED (
+    SELECT artifact_hash, dvr_hash FROM keyed_links
+    WHERE tenant_id = $2::uuid AND dvr_hash IS NOT NULL
+), keyed_recordings AS MATERIALIZED (
+    SELECT dvr_hash, tenant_id FROM commodore.dvr_recordings
+    WHERE dvr_hash = ANY(ARRAY(SELECT DISTINCT dvr_hash FROM links))
+), gone AS MATERIALIZED (
+    SELECT dvr_hash FROM links
+    EXCEPT
+    SELECT dvr_hash FROM keyed_recordings WHERE tenant_id = $2::uuid
+), unlinked AS MATERIALIZED (
+    SELECT vod_hash FROM mine EXCEPT SELECT artifact_hash FROM links
+)
+SELECT vod_hash::text AS vod_hash, FALSE::boolean AS recording_missing FROM unlinked
+UNION ALL
+SELECT artifact_hash::text, TRUE FROM links
+WHERE dvr_hash = ANY(ARRAY(SELECT dvr_hash FROM gone))
+`
+
+type ListUnownedStreamChaptersParams struct {
+	StreamID string `db:"stream_id" json:"stream_id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+type ListUnownedStreamChaptersRow struct {
+	VodHash          string `db:"vod_hash" json:"vod_hash"`
+	RecordingMissing bool   `db:"recording_missing" json:"recording_missing"`
+}
+
+// The stream's chapters that no recording row decides: a chapter with no link
+// follows the stream, and one whose recording row is gone fails closed.
+func (q *Queries) ListUnownedStreamChapters(ctx context.Context, arg ListUnownedStreamChaptersParams) ([]ListUnownedStreamChaptersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnownedStreamChapters, arg.StreamID, arg.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnownedStreamChaptersRow{}
+	for rows.Next() {
+		var i ListUnownedStreamChaptersRow
+		if err := rows.Scan(&i.VodHash, &i.RecordingMissing); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockPolicyBundleStream = `-- name: LockPolicyBundleStream :exec
@@ -409,6 +513,51 @@ func (q *Queries) NextPolicyBundleVersion(ctx context.Context, arg NextPolicyBun
 	return bundle_version, err
 }
 
+const setChaptersPlaybackPolicy = `-- name: SetChaptersPlaybackPolicy :execrows
+WITH wanted AS MATERIALIZED (
+    SELECT unnest($5::text[]) AS vod_hash
+), live AS MATERIALIZED (
+    SELECT vod_hash FROM wanted
+    EXCEPT
+    SELECT artifact_hash FROM commodore.artifact_catalog_tombstones
+    WHERE tenant_id = $4::uuid AND kind = 'vod'
+      AND artifact_hash = ANY(ARRAY(SELECT vod_hash FROM wanted))
+), keyed AS MATERIALIZED (
+    SELECT id FROM commodore.vod_assets WHERE vod_hash = ANY(ARRAY(SELECT vod_hash FROM live))
+)
+UPDATE commodore.vod_assets
+SET requires_auth = $1,
+    playback_policy = $2::text::jsonb,
+    playback_webhook_secret_enc = $3,
+    updated_at = NOW()
+WHERE id = ANY(ARRAY(SELECT id FROM keyed))
+  AND tenant_id = $4::uuid
+  AND origin_type = 'dvr_chapter'
+  AND COALESCE(lifecycle_status, '') <> 'deleted'
+`
+
+type SetChaptersPlaybackPolicyParams struct {
+	RequiresAuth   bool           `db:"requires_auth" json:"requires_auth"`
+	PlaybackPolicy sql.NullString `db:"playback_policy" json:"playback_policy"`
+	WebhookSecret  sql.NullString `db:"webhook_secret" json:"webhook_secret"`
+	TenantID       string         `db:"tenant_id" json:"tenant_id"`
+	Hashes         []string       `db:"hashes" json:"hashes"`
+}
+
+func (q *Queries) SetChaptersPlaybackPolicy(ctx context.Context, arg SetChaptersPlaybackPolicyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setChaptersPlaybackPolicy,
+		arg.RequiresAuth,
+		arg.PlaybackPolicy,
+		arg.WebhookSecret,
+		arg.TenantID,
+		pq.Array(arg.Hashes),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setClipPlaybackPolicy = `-- name: SetClipPlaybackPolicy :one
 UPDATE commodore.clips AS c
 SET requires_auth = $1,
@@ -450,78 +599,23 @@ func (q *Queries) SetClipPlaybackPolicy(ctx context.Context, arg SetClipPlayback
 	return i, err
 }
 
-const setStreamPlaybackPolicy = `-- name: SetStreamPlaybackPolicy :one
-WITH updated_stream AS (
-    UPDATE commodore.streams AS stream_row
-    SET requires_auth = $1,
-        playback_policy = $2::text::jsonb,
-        playback_webhook_secret_enc = $3,
-        updated_at = NOW()
-    WHERE stream_row.id::text = $4
-      AND stream_row.tenant_id = $5::uuid
-    RETURNING stream_row.id, stream_row.tenant_id, stream_row.requires_auth,
-              stream_row.playback_policy, stream_row.playback_webhook_secret_enc
-), updated_dvrs AS (
-    UPDATE commodore.dvr_recordings AS dvr
-    SET requires_auth = stream.requires_auth,
-        playback_policy = stream.playback_policy,
-        playback_webhook_secret_enc = stream.playback_webhook_secret_enc,
-        playback_authority_ready = TRUE
-    FROM updated_stream AS stream
-    WHERE dvr.tenant_id = stream.tenant_id
-      AND dvr.stream_id = stream.id
-    RETURNING dvr.tenant_id, dvr.dvr_hash, dvr.requires_auth,
-              dvr.playback_policy, dvr.playback_webhook_secret_enc
-), chapter_authority AS (
-	SELECT chapter_asset.id,
-	       CASE WHEN parent_dvr.dvr_hash IS NOT NULL THEN parent_dvr.requires_auth
-	            WHEN chapter_identity.dvr_hash IS NULL THEN stream.requires_auth
-	            ELSE TRUE END AS requires_auth,
-	       CASE WHEN parent_dvr.dvr_hash IS NOT NULL THEN parent_dvr.playback_policy
-	            WHEN chapter_identity.dvr_hash IS NULL THEN stream.playback_policy
-	            ELSE NULL END AS playback_policy,
-	       CASE WHEN parent_dvr.dvr_hash IS NOT NULL THEN parent_dvr.playback_webhook_secret_enc
-	            WHEN chapter_identity.dvr_hash IS NULL THEN stream.playback_webhook_secret_enc
-	            ELSE NULL END AS playback_webhook_secret_enc
-	FROM commodore.vod_assets AS chapter_asset
-	JOIN updated_stream AS stream ON stream.tenant_id = chapter_asset.tenant_id
-	LEFT JOIN commodore.dvr_chapter_playback AS chapter_identity
-	  ON chapter_identity.tenant_id = chapter_asset.tenant_id
-	 AND chapter_identity.artifact_hash = chapter_asset.vod_hash
-	LEFT JOIN commodore.dvr_recordings AS recorded_parent
-	  ON recorded_parent.tenant_id = chapter_identity.tenant_id
-	 AND recorded_parent.dvr_hash = chapter_identity.dvr_hash
-	LEFT JOIN updated_dvrs AS parent_dvr
-	  ON parent_dvr.tenant_id = chapter_asset.tenant_id
-	 AND parent_dvr.dvr_hash = chapter_identity.dvr_hash
-	WHERE chapter_asset.origin_type = 'dvr_chapter'
-	  AND (
-	      parent_dvr.dvr_hash IS NOT NULL
-	      OR (
-	          chapter_asset.stream_id = stream.id
-	          AND (chapter_identity.dvr_hash IS NULL OR recorded_parent.dvr_hash IS NULL)
-	      )
-	  )
-	  AND NOT EXISTS (
-	      SELECT 1 FROM commodore.artifact_catalog_tombstones AS tombstone
-	      WHERE tombstone.tenant_id = chapter_asset.tenant_id
-	        AND tombstone.kind = 'vod'
-	        AND tombstone.artifact_hash = chapter_asset.vod_hash
-	  )
-), updated_chapters AS (
-    UPDATE commodore.vod_assets AS chapter_asset
-	SET requires_auth = authority.requires_auth,
-		playback_policy = authority.playback_policy,
-		playback_webhook_secret_enc = authority.playback_webhook_secret_enc,
-		updated_at = NOW()
-	FROM chapter_authority AS authority
-	WHERE chapter_asset.id = authority.id
-	RETURNING chapter_asset.id
-)
-SELECT id::text FROM updated_stream
+const setRecordingPlaybackPolicy = `-- name: SetRecordingPlaybackPolicy :one
+UPDATE commodore.dvr_recordings AS dvr
+SET requires_auth = $1,
+    playback_policy = $2::text::jsonb,
+    playback_webhook_secret_enc = $3,
+    playback_authority_ready = TRUE
+WHERE (dvr.id::text = $4 OR dvr.dvr_hash = $4)
+  AND dvr.tenant_id = $5::uuid
+  AND COALESCE(dvr.lifecycle_status, '') <> 'deleted'
+  AND NOT EXISTS (
+      SELECT 1 FROM commodore.artifact_catalog_tombstones AS tombstone
+      WHERE tombstone.tenant_id = dvr.tenant_id AND tombstone.kind = 'dvr'
+        AND tombstone.artifact_hash = dvr.dvr_hash)
+RETURNING dvr.dvr_hash, dvr.id::text AS id
 `
 
-type SetStreamPlaybackPolicyParams struct {
+type SetRecordingPlaybackPolicyParams struct {
 	RequiresAuth   bool           `db:"requires_auth" json:"requires_auth"`
 	PlaybackPolicy string         `db:"playback_policy" json:"playback_policy"`
 	WebhookSecret  sql.NullString `db:"webhook_secret" json:"webhook_secret"`
@@ -529,17 +623,162 @@ type SetStreamPlaybackPolicyParams struct {
 	TenantID       string         `db:"tenant_id" json:"tenant_id"`
 }
 
-func (q *Queries) SetStreamPlaybackPolicy(ctx context.Context, arg SetStreamPlaybackPolicyParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, setStreamPlaybackPolicy,
+type SetRecordingPlaybackPolicyRow struct {
+	DvrHash string `db:"dvr_hash" json:"dvr_hash"`
+	ID      string `db:"id" json:"id"`
+}
+
+func (q *Queries) SetRecordingPlaybackPolicy(ctx context.Context, arg SetRecordingPlaybackPolicyParams) (SetRecordingPlaybackPolicyRow, error) {
+	row := q.db.QueryRowContext(ctx, setRecordingPlaybackPolicy,
 		arg.RequiresAuth,
 		arg.PlaybackPolicy,
 		arg.WebhookSecret,
 		arg.TargetID,
 		arg.TenantID,
 	)
+	var i SetRecordingPlaybackPolicyRow
+	err := row.Scan(&i.DvrHash, &i.ID)
+	return i, err
+}
+
+const setStreamClipsPlaybackPolicy = `-- name: SetStreamClipsPlaybackPolicy :execrows
+WITH mine AS MATERIALIZED (
+    SELECT id, clip_hash FROM commodore.clips
+    WHERE stream_id = $5::uuid AND tenant_id = $4::uuid
+      AND COALESCE(lifecycle_status, '') <> 'deleted'
+), live AS MATERIALIZED (
+    SELECT clip_hash FROM mine
+    EXCEPT
+    SELECT artifact_hash FROM commodore.artifact_catalog_tombstones
+    WHERE tenant_id = $4::uuid AND kind = 'clip'
+      AND artifact_hash = ANY(ARRAY(SELECT clip_hash FROM mine))
+), keyed AS MATERIALIZED (
+    SELECT id FROM commodore.clips WHERE clip_hash = ANY(ARRAY(SELECT clip_hash FROM live))
+)
+UPDATE commodore.clips
+SET requires_auth = $1,
+    playback_policy = $2::text::jsonb,
+    playback_webhook_secret_enc = $3,
+    updated_at = NOW()
+WHERE id = ANY(ARRAY(SELECT id FROM keyed)) AND tenant_id = $4::uuid
+`
+
+type SetStreamClipsPlaybackPolicyParams struct {
+	RequiresAuth   bool           `db:"requires_auth" json:"requires_auth"`
+	PlaybackPolicy string         `db:"playback_policy" json:"playback_policy"`
+	WebhookSecret  sql.NullString `db:"webhook_secret" json:"webhook_secret"`
+	TenantID       string         `db:"tenant_id" json:"tenant_id"`
+	StreamID       string         `db:"stream_id" json:"stream_id"`
+}
+
+func (q *Queries) SetStreamClipsPlaybackPolicy(ctx context.Context, arg SetStreamClipsPlaybackPolicyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setStreamClipsPlaybackPolicy,
+		arg.RequiresAuth,
+		arg.PlaybackPolicy,
+		arg.WebhookSecret,
+		arg.TenantID,
+		arg.StreamID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setStreamPlaybackPolicy = `-- name: SetStreamPlaybackPolicy :one
+UPDATE commodore.streams
+SET requires_auth = $1,
+    playback_policy = $2::text::jsonb,
+    playback_webhook_secret_enc = $3,
+    updated_at = NOW()
+WHERE id = $4::uuid AND tenant_id = $5::uuid
+RETURNING id::text
+`
+
+type SetStreamPlaybackPolicyParams struct {
+	RequiresAuth   bool           `db:"requires_auth" json:"requires_auth"`
+	PlaybackPolicy string         `db:"playback_policy" json:"playback_policy"`
+	WebhookSecret  sql.NullString `db:"webhook_secret" json:"webhook_secret"`
+	StreamID       string         `db:"stream_id" json:"stream_id"`
+	TenantID       string         `db:"tenant_id" json:"tenant_id"`
+}
+
+// Runs first in a stream policy change. Its row lock serializes the change with
+// recording registration, chapter minting and clip creation, and the statements
+// after it take new snapshots, so they see every row those writers committed.
+func (q *Queries) SetStreamPlaybackPolicy(ctx context.Context, arg SetStreamPlaybackPolicyParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, setStreamPlaybackPolicy,
+		arg.RequiresAuth,
+		arg.PlaybackPolicy,
+		arg.WebhookSecret,
+		arg.StreamID,
+		arg.TenantID,
+	)
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const setStreamRecordingsPlaybackPolicy = `-- name: SetStreamRecordingsPlaybackPolicy :many
+UPDATE commodore.dvr_recordings AS dvr
+SET requires_auth = $1,
+    playback_policy = $2::text::jsonb,
+    playback_webhook_secret_enc = $3,
+    playback_authority_ready = TRUE
+WHERE dvr.stream_id = $4::uuid
+  AND dvr.tenant_id = $5::uuid
+  AND ($6::boolean
+       OR NOT dvr.playback_authority_ready
+       OR (dvr.ended_at IS NULL
+           AND COALESCE(dvr.lifecycle_status, 'requested') IN ('requested', 'starting', 'recording', 'stopping')))
+  AND COALESCE(dvr.lifecycle_status, '') <> 'deleted'
+  AND NOT EXISTS (
+      SELECT 1 FROM commodore.artifact_catalog_tombstones AS tombstone
+      WHERE tombstone.tenant_id = dvr.tenant_id AND tombstone.kind = 'dvr'
+        AND tombstone.artifact_hash = dvr.dvr_hash)
+RETURNING dvr.dvr_hash
+`
+
+type SetStreamRecordingsPlaybackPolicyParams struct {
+	RequiresAuth    bool           `db:"requires_auth" json:"requires_auth"`
+	PlaybackPolicy  string         `db:"playback_policy" json:"playback_policy"`
+	WebhookSecret   sql.NullString `db:"webhook_secret" json:"webhook_secret"`
+	StreamID        string         `db:"stream_id" json:"stream_id"`
+	TenantID        string         `db:"tenant_id" json:"tenant_id"`
+	ApplyToExisting bool           `db:"apply_to_existing" json:"apply_to_existing"`
+}
+
+// An ordinary change reaches recordings that are still capturing, a state
+// Foghorn projects (NULL before the first projection), and recordings with no
+// policy of their own, which follow the stream.
+func (q *Queries) SetStreamRecordingsPlaybackPolicy(ctx context.Context, arg SetStreamRecordingsPlaybackPolicyParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, setStreamRecordingsPlaybackPolicy,
+		arg.RequiresAuth,
+		arg.PlaybackPolicy,
+		arg.WebhookSecret,
+		arg.StreamID,
+		arg.TenantID,
+		arg.ApplyToExisting,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var dvr_hash string
+		if err := rows.Scan(&dvr_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, dvr_hash)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setVODPlaybackPolicy = `-- name: SetVODPlaybackPolicy :one

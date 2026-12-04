@@ -848,14 +848,6 @@ func clipCatalogRowMutator(r creationIntentRow, p clipCreationPayload, startMs, 
 		if p.RetentionUnixSec != nil {
 			retentionArg = sql.NullTime{Time: time.Unix(*p.RetentionUnixSec, 0).UTC(), Valid: true}
 		}
-		policyArg := sql.NullString{}
-		if p.PlaybackPolicy != nil {
-			policyArg = sql.NullString{String: *p.PlaybackPolicy, Valid: true}
-		}
-		secretArg := sql.NullString{}
-		if p.WebhookSecretEnc != nil {
-			secretArg = sql.NullString{String: *p.WebhookSecretEnc, Valid: true}
-		}
 		// FENCE the parent against a concurrent deletion IN this tx — a clip must not be catalogued behind a stream
 		// that is being torn down (the clip's own artifact would then survive the parent's finalization). On a gone
 		// parent this returns errParentStreamDeleted; a lost-success convergence keeps the intent pending/recoverable
@@ -870,7 +862,7 @@ func clipCatalogRowMutator(r creationIntentRow, p clipCreationPayload, startMs, 
 			Title: sql.NullString{String: p.Title, Valid: true}, Description: sql.NullString{String: p.Description, Valid: true},
 			StartTime: startMs, Duration: durationMs, ClipMode: sql.NullString{String: p.ClipMode, Valid: true},
 			RequestedParams: p.RequestedParams, OriginClusterID: sql.NullString{String: r.originClusterID, Valid: true},
-			RetentionUntil: retentionArg, RequiresAuth: p.RequiresAuth, PlaybackPolicy: policyArg, WebhookSecret: secretArg,
+			RetentionUntil: retentionArg,
 		})
 	}
 }

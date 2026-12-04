@@ -15846,8 +15846,10 @@ class GraphQLClient(BaseClient):
     def set_playback_policy(
         self, input: SetPlaybackPolicyInput, **kwargs: Any
     ) -> SetPlaybackPolicy:
-        """Set or clear the playback access policy on a stream, VOD asset, or clip.
-        Exactly one of streamId / vodAssetId / clipId must be set in the input.
+        """Set or clear the playback access policy on a stream, VOD asset, clip, or
+        recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId
+        must be set in the input. See SetPlaybackPolicyInput for which recordings,
+        chapters and clips a stream change reaches.
         Webhook secrets are write-only on input and never returned in queries.
         Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for
         affected sessions; valid viewers continue, invalid ones are denied."""
@@ -15869,6 +15871,13 @@ class GraphQLClient(BaseClient):
                 }
                 ... on Clip {
                   id
+                  playbackPolicy {
+                    ...PlaybackPolicyFields
+                  }
+                }
+                ... on DVRRequest {
+                  recordingId: id
+                  dvrHash
                   playbackPolicy {
                     ...PlaybackPolicyFields
                   }

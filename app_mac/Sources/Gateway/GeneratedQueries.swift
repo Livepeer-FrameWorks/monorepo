@@ -3332,6 +3332,10 @@ enum GQL {
       status
       startedAt
       endedAt
+      playbackId
+      playbackPolicy {
+        ...PlaybackPolicyFields
+      }
       chapters(page: { first: $first, after: $after }) {
         nodes {
           chapterId
@@ -3347,6 +3351,20 @@ enum GQL {
           endCursor
         }
         totalCount
+      }
+    }
+  }
+  """
+
+  static let GetRecordingPlaybackPolicy = """
+  # The playback policy of a recording, which its chapters follow.
+  query GetRecordingPlaybackPolicy($id: ID!) {
+    dvrRecording(id: $id) {
+      id
+      dvrHash
+      title
+      playbackPolicy {
+        ...PlaybackPolicyFields
       }
     }
   }
@@ -7096,8 +7114,8 @@ enum GQL {
   """
 
   static let SetPlaybackPolicy = """
-  # Set or clear the playback policy on a stream / vod_asset / clip.
-  # Exactly one of streamId, vodAssetId, or clipId must be provided.
+  # Set or clear the playback policy on a stream / vod_asset / clip / recording.
+  # Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided.
   mutation SetPlaybackPolicy($input: SetPlaybackPolicyInput!) {
     setPlaybackPolicy(input: $input) {
       __typename
@@ -7115,6 +7133,13 @@ enum GQL {
       }
       ... on Clip {
         id
+        playbackPolicy {
+          ...PlaybackPolicyFields
+        }
+      }
+      ... on DVRRequest {
+        recordingId: id
+        dvrHash
         playbackPolicy {
           ...PlaybackPolicyFields
         }

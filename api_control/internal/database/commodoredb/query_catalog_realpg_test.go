@@ -503,13 +503,28 @@ INSERT INTO commodore.vod_assets (
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(policyTx).SetStreamPlaybackPolicy(ctx, SetStreamPlaybackPolicyParams{
-		RequiresAuth: true, PlaybackPolicy: `{"type":"webhook"}`,
-		WebhookSecret: sql.NullString{String: "new-secret", Valid: true},
-		TargetID:      streamID, TenantID: tenantID,
+	// The stream change writes the stream, then the chapters no recording
+	// decides; this chapter has no recording link, so it follows the stream.
+	policyQueries := New(policyTx)
+	newSecret := sql.NullString{String: "new-secret", Valid: true}
+	if _, err := policyQueries.SetStreamPlaybackPolicy(ctx, SetStreamPlaybackPolicyParams{
+		RequiresAuth: true, PlaybackPolicy: `{"type":"webhook"}`, WebhookSecret: newSecret,
+		StreamID: streamID, TenantID: tenantID,
 	}); err != nil {
 		_ = policyTx.Rollback()
 		t.Fatal(err)
+	}
+	unowned, err := policyQueries.ListUnownedStreamChapters(ctx, ListUnownedStreamChaptersParams{StreamID: streamID, TenantID: tenantID})
+	if err != nil || len(unowned) != 1 || unowned[0].RecordingMissing {
+		_ = policyTx.Rollback()
+		t.Fatalf("unowned chapters = %+v, err = %v, want the one unlinked chapter", unowned, err)
+	}
+	if written, err := policyQueries.SetChaptersPlaybackPolicy(ctx, SetChaptersPlaybackPolicyParams{
+		Hashes: []string{unowned[0].VodHash}, TenantID: tenantID, RequiresAuth: true,
+		PlaybackPolicy: sql.NullString{String: `{"type":"webhook"}`, Valid: true}, WebhookSecret: newSecret,
+	}); err != nil || written != 1 {
+		_ = policyTx.Rollback()
+		t.Fatalf("chapter policy written = %d, err = %v", written, err)
 	}
 
 	// The policy transaction owns the chapter row. The backfill sees the old
@@ -587,8 +602,8 @@ func TestGeneratedQueryCatalogPrepares_RealYugabyte(t *testing.T) {
 func prepareCommodoreQueryCatalog(t *testing.T, db *sql.DB) {
 	t.Helper()
 	queries := commodoreGeneratedQueries(t)
-	if len(queries) != 516 {
-		t.Fatalf("found %d generated Commodore queries, want 516", len(queries))
+	if len(queries) != 524 {
+		t.Fatalf("found %d generated Commodore queries, want 524", len(queries))
 	}
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)

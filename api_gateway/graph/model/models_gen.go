@@ -2792,12 +2792,25 @@ type SetNodeModeInput struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided.
+//
+// A stream change applies to the live stream, to its recordings that are still
+// running and to their chapters. Ended recordings, their chapters and the stream's
+// clips keep their policy unless applyToExistingMedia is true. A recording change
+// applies to the recording and all of its chapters. A chapter's policy always
+// follows its recording and cannot be set directly.
 type SetPlaybackPolicyInput struct {
-	// Exactly one of streamId, vodAssetId, or clipId must be provided.
-	StreamID   *string              `json:"streamId,omitempty"`
-	VodAssetID *string              `json:"vodAssetId,omitempty"`
-	ClipID     *string              `json:"clipId,omitempty"`
-	Policy     *PlaybackPolicyInput `json:"policy"`
+	StreamID   *string `json:"streamId,omitempty"`
+	VodAssetID *string `json:"vodAssetId,omitempty"`
+	ClipID     *string `json:"clipId,omitempty"`
+	// A recording, by its ID or dvrHash.
+	DvrRecordingID *string              `json:"dvrRecordingId,omitempty"`
+	Policy         *PlaybackPolicyInput `json:"policy"`
+	// Stream changes only: also write this policy onto every existing recording,
+	// chapter and clip of the stream, replacing any policies set on them
+	// individually. Uploaded VOD assets are never changed. Any other target rejects
+	// true.
+	ApplyToExistingMedia *bool `json:"applyToExistingMedia,omitempty"`
 }
 
 type SetStreamRetentionOverridesInput struct {

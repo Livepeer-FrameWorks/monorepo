@@ -149,14 +149,15 @@ INSERT INTO commodore.clips (
     title, description, start_time, duration, clip_mode, requested_params,
     origin_cluster_id, retention_until, requires_auth, playback_policy,
     playback_webhook_secret_enc, created_at, updated_at
-) VALUES (
-    sqlc.arg(clip_id)::uuid, sqlc.arg(tenant_id)::uuid, sqlc.arg(user_id)::uuid,
-    NULLIF(sqlc.arg(stream_id)::text, '')::uuid, sqlc.arg(clip_hash),
+) SELECT
+    sqlc.arg(clip_id)::uuid, stream.tenant_id, sqlc.arg(user_id)::uuid,
+    stream.id, sqlc.arg(clip_hash),
     sqlc.arg(internal_name), sqlc.arg(playback_id), sqlc.arg(title),
     sqlc.arg(description), sqlc.arg(start_time), sqlc.arg(duration),
     sqlc.arg(clip_mode), sqlc.arg(requested_params)::text::jsonb,
     sqlc.arg(origin_cluster_id), sqlc.narg(retention_until),
-    sqlc.arg(requires_auth), sqlc.narg(playback_policy)::text::jsonb,
-    sqlc.narg(webhook_secret), NOW(), NOW()
-)
+    stream.requires_auth, stream.playback_policy,
+    stream.playback_webhook_secret_enc, NOW(), NOW()
+FROM commodore.streams AS stream
+WHERE stream.id = sqlc.arg(stream_id)::uuid AND stream.tenant_id = sqlc.arg(tenant_id)::uuid
 ON CONFLICT (clip_hash) DO NOTHING;

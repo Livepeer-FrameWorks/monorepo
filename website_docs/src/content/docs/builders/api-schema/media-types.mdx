@@ -11,9 +11,9 @@ sidebar:
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## ApplyMediaCapacityConsentInput
 
@@ -64,10 +64,10 @@ Input for completing a multipart VOD upload. Call after all parts have been uplo
 
 **union**
 
-- Member: [VodAsset](/builders/api-schema/shared/#vodasset)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [VodAsset](/builders/api-schema/shared-types-t-v/#vodasset)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## CreateClipInput
 
@@ -92,19 +92,19 @@ Input for creating a clip from a live stream&#39;s DVR buffer. Time specificatio
 
 **union**
 
-- Member: [Clip](/builders/api-schema/shared/#clip)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [Clip](/builders/api-schema/shared-types-a-s/#clip)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## CreateVodOriginalDownloadResult
 
 **union**
 
 - Member: [VodOriginalDownload](/builders/api-schema/media-types/#vodoriginaldownload)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## CreateVodUploadInput
 
@@ -125,8 +125,8 @@ Input for initiating a multipart VOD upload. Returns presigned S3 URLs for uploa
 **union**
 
 - Member: [VodUploadSession](/builders/api-schema/media-types/#voduploadsession)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## DVRChapter
 
@@ -135,7 +135,7 @@ Input for initiating a multipart VOD upload. Returns presigned S3 URLs for uploa
 A single chapter view of a DVR recording. playbackId is the Commodore-minted public key for the chapter&#39;s VOD-shaped artifact; chapter playback uses the same artifact playback path as any VOD (not dvr+).
 
 - **chapterId**: `ID!`
-- **state**: `DVRChapterState!` ([DVRChapterState](/builders/api-schema/media-types/#dvrchapterstate))
+- **state**: `DVRChapterState!` ([DVRChapterState](/builders/api-schema/shared-types-a-s/#dvrchapterstate))
 - **playbackId**: `String` — Public playback key minted by Commodore; null until finalization dispatches.
 - **isCurrent**: `Boolean!`
 - **hasGaps**: `Boolean!`
@@ -145,136 +145,47 @@ A single chapter view of a DVR recording. playbackId is the Commodore-minted pub
 - **playableNow**: `Boolean!` — True when state ∈ &#123;FINALIZED, FROZEN, RECLAIMED&#125;.
 - **lastFailureReason**: `String` — Last finalization failure message (operator-facing); null on success or in-progress.
 
-## DVRChapterConnection
-
-**object**
-
-A keyset-paginated view of a recording&#39;s saved chapters.
-
-- **edges**: `[DVRChapterEdge!]!` ([DVRChapterEdge](/builders/api-schema/media-types/#dvrchapteredge))
-- **nodes**: `[DVRChapterRef!]!` ([DVRChapterRef](/builders/api-schema/media-types/#dvrchapterref))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
-- **totalCount**: `Int!`
-
-## DVRChapterEdge
-
-**object**
-
-- **cursor**: `String!`
-- **node**: `DVRChapterRef!` ([DVRChapterRef](/builders/api-schema/media-types/#dvrchapterref))
-
-## DVRChapterRef
-
-**object**
-
-A reference to a chapter for the chapter list UI. Same shape as DVRChapter without the timeline-zero derivations.
-
-- **chapterId**: `ID!`
-- **mode**: `DVRChapterMode!` ([DVRChapterMode](/builders/api-schema/shared/#dvrchaptermode))
-- **intervalSeconds**: `Int`
-- **startMs**: `Float!`
-- **endMs**: `Float!`
-- **isCurrent**: `Boolean!`
-- **state**: `DVRChapterState!` ([DVRChapterState](/builders/api-schema/media-types/#dvrchapterstate))
-- **playbackId**: `String` — Public playback key minted by Commodore; null until finalization dispatches.
-- **hasGaps**: `Boolean!`
-- **segmentCount**: `Int!`
-- **lastFailureReason**: `String`
-
-## DVRChapterState
-
-**enum**
-
-Chapter finalization state machine. Chapter playback resolves to the chapter artifact&#39;s playbackId once state &gt;= FINALIZED.
-
-- `OPEN` — Recording in progress (chapter sweeper opened the boundary).
-- `CLOSED` — Boundary reached; awaiting finalization.
-- `FINALIZING` — Processing job in flight on the recording origin.
-- `FINALIZED` — Chapter artifact produced; not yet synced to S3.
-- `FROZEN` — Chapter artifact + .dtsh synced to S3; safe to reclaim source segments.
-- `RECLAIMED` — Source segments deleted; row remains as metadata. Playback uses the artifact.
-- `FAILED_SOURCE_MISSING` — Recovery exhausted — at least one source segment was missing from both local and the recovery freeze.
-- `FAILED_PERMANENT` — Unrecoverable input (ledger invariants violated, repeated retries exhausted).
-
 ## DVRChaptersPage
 
 **object**
 
 A page of DVR chapter refs. Paginated for unbounded artifact lifetime: default page size is 200 and maximum page size is 1000.
 
-- **chapters**: `[DVRChapterRef!]!` ([DVRChapterRef](/builders/api-schema/media-types/#dvrchapterref))
+- **chapters**: `[DVRChapterRef!]!` ([DVRChapterRef](/builders/api-schema/shared-types-a-s/#dvrchapterref))
 - **nextPageToken**: `String`
-
-## DVRRequest
-
-**object**
-
-- **chapters**: `DVRChapterConnection` ([DVRChapterConnection](/builders/api-schema/media-types/#dvrchapterconnection)) — Saved chapters, paged by their start time and ID. Range bounds are UTC epoch milliseconds.
-  - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
-  - `rangeStartMs`: `Float`
-  - `rangeEndMs`: `Float`
-- **id**: `ID`
-- **dvrHash**: `ID!`
-- **playbackId**: `String!`
-- **streamId**: `ID!`
-- **sourceStreamId**: `String`
-- **stream**: `Stream` ([Stream](/builders/api-schema/shared/#stream))
-- **title**: `String`
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **isExpired**: `Boolean!` — Whether the DVR has passed its retention date (expiresAt &lt; now).
-- **effectiveRetention**: `EffectiveRetention` ([EffectiveRetention](/builders/api-schema/shared/#effectiveretention)) — Resolved retention horizon for this recording with the source of the decision (per-asset override → tenant default → tier entitlement). Available on finalized recordings; null while the recording is active (retention applies post-finalize).
-- **storageCost**: `StorageCostProjection` ([StorageCostProjection](/builders/api-schema/shared/#storagecostprojection)) — Marginal storage cost for this recording on the tenant&#39;s tier. Null for tenants without a storage meter (self-hosted, fully tenant-private clusters). Computed from sizeBytes in GiB × the tier&#39;s price per GiB-month.
-- **storageNodeId**: `String`
-- **status**: `String`
-- **startedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **endedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **durationSeconds**: `Int`
-- **sizeBytes**: `Float`
-- **manifestPath**: `String`
-- **errorMessage**: `String`
-- **storageLocation**: `String`
-- **syncStatus**: `String` — Current S3 sync state (pending, in_progress, synced, failed, lost_local).
-- **hasLocalCopy**: `Boolean` — Present full local node copy (origin or cache): true when at least one node holds a complete local copy, false when none remain (playback via read-through relay from S3). Null when the placement overlay (Periscope) is unavailable — unknown, not &#39;no local copy&#39;. Durable S3-only state is derived by consumers as isSynced &amp;&amp; hasLocalCopy == false.
-- **isSynced**: `Boolean` — True when S3 has an authoritative copy.
-- **isFinalized**: `Boolean` — Always null for a recording: its replay index is stored per chapter, so read isFinalized on each chapter&#39;s VOD asset.
-- **frozenAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **s3Url**: `String`
-- **thumbnailAssets**: `ThumbnailAssets` ([ThumbnailAssets](/builders/api-schema/shared/#thumbnailassets)) — Server-resolved Chandler URLs for the DVR&#39;s poster and sprite thumbnails. Null until Foghorn confirms the thumbnail upload.
 
 ## DeleteClipResult
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## DeleteDVRResult
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## DeleteVodAssetResult
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## DeleteVodOriginalResult
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## ImportVodAssetInput
 
@@ -292,9 +203,9 @@ Import a video from a public URL for VOD processing.
 
 **union**
 
-- Member: [VodAsset](/builders/api-schema/shared/#vodasset)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [VodAsset](/builders/api-schema/shared-types-t-v/#vodasset)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## MediaCapacityConsent
 
@@ -317,7 +228,7 @@ Import a video from a public URL for VOD processing.
 - **revision**: `String!`
 - **digest**: `String!`
 - **rollout**: `MediaPlacementRollout!` ([MediaPlacementRollout](/builders/api-schema/media-types/#mediaplacementrollout))
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## MediaCapacityConsentChangeResult
 
@@ -325,8 +236,8 @@ Import a video from a public URL for VOD processing.
 
 - Member: [MediaCapacityConsentChange](/builders/api-schema/media-types/#mediacapacityconsentchange)
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 
 ## MediaCapacityConsentResult
 
@@ -334,8 +245,8 @@ Import a video from a public URL for VOD processing.
 
 - Member: [MediaCapacityConsent](/builders/api-schema/media-types/#mediacapacityconsent)
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 
 ## MediaPlacementActions
 
@@ -382,7 +293,7 @@ Import a video from a public URL for VOD processing.
 - **parentRevision**: `String!`
 - **digest**: `String!`
 - **rollout**: `MediaPlacementRollout!` ([MediaPlacementRollout](/builders/api-schema/media-types/#mediaplacementrollout))
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## MediaPlacementChangeResult
 
@@ -390,8 +301,8 @@ Import a video from a public URL for VOD processing.
 
 - Member: [MediaPlacementChange](/builders/api-schema/media-types/#mediaplacementchange)
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 
 ## MediaPlacementCharging
 
@@ -552,7 +463,7 @@ Import a video from a public URL for VOD processing.
 **object**
 
 - **nodes**: `[MediaPlacementOption!]!` ([MediaPlacementOption](/builders/api-schema/media-types/#mediaplacementoption))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 
 ## MediaPlacementOptionsFilter
 
@@ -569,8 +480,8 @@ Import a video from a public URL for VOD processing.
 
 - Member: [MediaPlacementOptionsConnection](/builders/api-schema/media-types/#mediaplacementoptionsconnection)
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 
 ## MediaPlacementOrder
 
@@ -585,8 +496,8 @@ Import a video from a public URL for VOD processing.
 
 - Member: [MediaPlacementPolicyState](/builders/api-schema/media-types/#mediaplacementpolicystate)
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 
 ## MediaPlacementPolicyState
 
@@ -627,8 +538,8 @@ Import a video from a public URL for VOD processing.
 - **selected**: `MediaPlacementCandidateExplanation` ([MediaPlacementCandidateExplanation](/builders/api-schema/media-types/#mediaplacementcandidateexplanation))
 - **candidates**: `[MediaPlacementCandidateExplanation!]!` ([MediaPlacementCandidateExplanation](/builders/api-schema/media-types/#mediaplacementcandidateexplanation))
 - **transitions**: `[MediaPlacementTransition!]!` ([MediaPlacementTransition](/builders/api-schema/media-types/#mediaplacementtransition))
-- **observedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **observedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **complete**: `Boolean!`
 - **sourceEvaluated**: `Boolean!`
 - **activeIngestClusterId**: `ID`
@@ -639,8 +550,8 @@ Import a video from a public URL for VOD processing.
 
 - Member: [MediaPlacementPreview](/builders/api-schema/media-types/#mediaplacementpreview)
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 
 ## MediaPlacementPrice
 
@@ -650,7 +561,7 @@ Import a video from a public URL for VOD processing.
 - **currency**: `String!`
 - **unit**: `String!`
 - **revision**: `String!`
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## MediaPlacementRecipient
 
@@ -660,7 +571,7 @@ Import a video from a public URL for VOD processing.
 - **name**: `String!`
 - **status**: `MediaPlacementRolloutStatus!` ([MediaPlacementRolloutStatus](/builders/api-schema/media-types/#mediaplacementrolloutstatus))
 - **reason**: `String`
-- **authorityExpiresAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **authorityExpiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## MediaPlacementReview
 
@@ -668,7 +579,7 @@ Import a video from a public URL for VOD processing.
 
 - **reviewToken**: `String!`
 - **digest**: `String!`
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **differences**: `[MediaPlacementDifference!]!` ([MediaPlacementDifference](/builders/api-schema/media-types/#mediaplacementdifference))
 - **warnings**: `[MediaPlacementWarning!]!` ([MediaPlacementWarning](/builders/api-schema/media-types/#mediaplacementwarning))
 - **impact**: `MediaPlacementImpact!` ([MediaPlacementImpact](/builders/api-schema/media-types/#mediaplacementimpact))
@@ -679,8 +590,8 @@ Import a video from a public URL for VOD processing.
 
 - Member: [MediaPlacementReview](/builders/api-schema/media-types/#mediaplacementreview)
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 
 ## MediaPlacementRollout
 
@@ -691,7 +602,7 @@ Import a video from a public URL for VOD processing.
 - **appliedRecipients**: `Int!`
 - **pendingRecipients**: `[MediaPlacementRecipient!]!` ([MediaPlacementRecipient](/builders/api-schema/media-types/#mediaplacementrecipient))
 - **existingSessionsRetained**: `Boolean!`
-- **updatedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **updatedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## MediaPlacementRolloutStatus
 
@@ -843,7 +754,7 @@ Tenant-default retention policy: per-class overrides + the values the cascade wo
 
 - **bounds**: `MediaRetentionBounds!` ([MediaRetentionBounds](/builders/api-schema/media-types/#mediaretentionbounds))
 - **updatedBy**: `String` — User who last touched the policy. Null when no tenant override is set.
-- **updatedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **updatedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **defaultVodRetentionDays**: `Int` — Per-class tenant default for VOD uploads. Null = inherit the system default (keep forever). 0 = no auto-expire (paid-tier baseline). Free tier clamps to the tier cap at write time.
 - **defaultDvrRetentionDays**: `Int` — Per-class tenant default for DVR recordings. Null = inherit the system default (30d). 0 = no auto-expire (paid only).
 - **defaultClipRetentionDays**: `Int` — Per-class tenant default for clips. Null = inherit the system default (30d). 0 = no auto-expire (paid only).
@@ -915,8 +826,8 @@ Asset class targeted by a retention operation. Each class has its own column in 
 **union**
 
 - Member: [MediaRetentionPolicy](/builders/api-schema/media-types/#mediaretentionpolicy)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## SetStreamRetentionOverridesInput
 
@@ -932,10 +843,10 @@ Asset class targeted by a retention operation. Each class has its own column in 
 
 **union**
 
-- Member: [StreamRetentionOverrides](/builders/api-schema/shared/#streamretentionoverrides)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [StreamRetentionOverrides](/builders/api-schema/shared-types-a-s/#streamretentionoverrides)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## SetTranscodeLadderPolicyInput
 
@@ -948,8 +859,8 @@ Asset class targeted by a retention operation. Each class has its own column in 
 **union**
 
 - Member: [TranscodeLadderPolicy](/builders/api-schema/media-types/#transcodeladderpolicy)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## SortDirection
 
@@ -962,18 +873,18 @@ Asset class targeted by a retention operation. Each class has its own column in 
 
 **union**
 
-- Member: [DVRRequest](/builders/api-schema/media-types/#dvrrequest)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DVRRequest](/builders/api-schema/shared-types-a-s/#dvrrequest)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## StopDVRResult
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## StorageArtifactKindCounts
 
@@ -1001,7 +912,7 @@ Per-kind artifact counts for the account (or filtered scope), for the library ta
 
 **object**
 
-- **nodes**: `[StorageArtifact!]!` ([StorageArtifact](/builders/api-schema/shared/#storageartifact))
+- **nodes**: `[StorageArtifact!]!` ([StorageArtifact](/builders/api-schema/shared-types-a-s/#storageartifact))
 - **totalCount**: `Int!`
 - **hasNextPage**: `Boolean!`
 - **limit**: `Int!`
@@ -1016,7 +927,7 @@ Per-kind artifact counts for the account (or filtered scope), for the library ta
 - **first**: `Int`
 - **offset**: `Int`
 - **streamId**: `ID`
-- **kinds**: `[StorageArtifactKind!]` ([StorageArtifactKind](/builders/api-schema/shared/#storageartifactkind))
+- **kinds**: `[StorageArtifactKind!]` ([StorageArtifactKind](/builders/api-schema/shared-types-a-s/#storageartifactkind))
 - **search**: `String`
 - **status**: `String` — Account-wide status filter applied server-side before count/facets/pagination: &#34;ready&#34; &#124; &#34;failed&#34; &#124; &#34;processing&#34; &#124; &#34;expired&#34;. Empty = all.
 - **artifactHash**: `String` — Exact artifact-hash match — the canonical lookup for asset detail/analytics routes. Takes precedence over `search`; combine with `first: 1` to fetch a single artifact without a fuzzy scan or page cap.
@@ -1050,16 +961,16 @@ A named video rendition ladder, with rungs skipped for smaller sources.
 - **targetType**: `MediaRetentionTarget!` ([MediaRetentionTarget](/builders/api-schema/media-types/#mediaretentiontarget))
 - **targetId**: `ID!` — Canonical asset ID — accepts either the asset&#39;s UUID or its hash.
 - **retentionDays**: `Int` — Either retentionDays (relative to NOW) or retentionUntil must be set.
-- **retentionUntil**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **retentionUntil**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ## UpdateMediaRetentionResult
 
 **union**
 
-- Member: [EffectiveRetention](/builders/api-schema/shared/#effectiveretention)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [EffectiveRetention](/builders/api-schema/shared-types-a-s/#effectiveretention)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## VodOriginalDownload
 
@@ -1068,7 +979,7 @@ A named video rendition ladder, with rungs skipped for smaller sources.
 Short-lived download of the byte-identical original upload, without playback metering.
 
 - **url**: `String!`
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **sizeBytes**: `Float!`
 - **filename**: `String!`
 
@@ -1102,7 +1013,7 @@ Response from createVodUpload with S3 multipart upload instructions. Use the pre
 - **playbackId**: `String!` — Public playback identifier.
 - **partSize**: `Float!` — Recommended part size in bytes.
 - **parts**: `[VodUploadPart!]!` ([VodUploadPart](/builders/api-schema/media-types/#voduploadpart)) — Presigned URLs for each part.
-- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared/#time)) — When presigned URLs expire (typically 2 hours).
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When presigned URLs expire (typically 2 hours).
 - **keepOriginal**: `Boolean` — Effective original-retention policy accepted for this upload. Null when an older server cannot report it.
 
 ## VodUploadStatus
@@ -1112,9 +1023,9 @@ Response from createVodUpload with S3 multipart upload instructions. Use the pre
 Server-authoritative state of an in-flight multipart upload. Returned as a polling complement to the upload events of the tenantEvents subscription, used for reload-recovery and agent (MCP) workflows.
 
 - **uploadId**: `ID!` — Opaque upload session ID returned by createVodUpload; preserve unchanged when resuming.
-- **state**: `VodAssetStatus!` ([VodAssetStatus](/builders/api-schema/shared/#vodassetstatus)) — Current state of the upload session.
-- **expiresAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — S3 multipart session deadline. Past this point, state is EXPIRED.
-- **retentionUntil**: `Time` ([Time](/builders/api-schema/shared/#time)) — Asset retention deadline (informational; distinct from upload-session expiry).
+- **state**: `VodAssetStatus!` ([VodAssetStatus](/builders/api-schema/shared-types-t-v/#vodassetstatus)) — Current state of the upload session.
+- **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — S3 multipart session deadline. Past this point, state is EXPIRED.
+- **retentionUntil**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Asset retention deadline (informational; distinct from upload-session expiry).
 - **uploadedParts**: `[VodUploadedPart!]!` ([VodUploadedPart](/builders/api-schema/media-types/#voduploadedpart)) — Parts S3 has already received.
 - **missingParts**: `[Int!]!` — Part numbers still missing for completion (1-indexed).
 - **lastErrorCode**: `String` — Last error code emitted by the pipeline, if any.
@@ -1126,9 +1037,9 @@ Server-authoritative state of an in-flight multipart upload. Returned as a polli
 **union**
 
 - Member: [VodUploadStatus](/builders/api-schema/media-types/#voduploadstatus)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ## VodUploadedPart
 

@@ -42,7 +42,10 @@ mutation RevokeSigningKey($id: ID!) {
   }
 }
 
-mutation SetPlaybackPolicy($input: SetPlaybackPolicyInput!) {
+# @genqlient(for: "SetPlaybackPolicyInput.applyToExistingMedia", omitempty: true)
+mutation SetPlaybackPolicy(
+  $input: SetPlaybackPolicyInput!
+) {
   setPlaybackPolicy(input: $input) {
     __typename
     ... on Stream {
@@ -59,6 +62,13 @@ mutation SetPlaybackPolicy($input: SetPlaybackPolicyInput!) {
     }
     ... on Clip {
       id
+      playbackPolicy {
+        ...PlaybackPolicyFields
+      }
+    }
+    ... on DVRRequest {
+      recordingId: id
+      dvrHash
       playbackPolicy {
         ...PlaybackPolicyFields
       }

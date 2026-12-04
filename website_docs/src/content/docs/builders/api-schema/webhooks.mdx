@@ -37,9 +37,9 @@ webhookDeliveriesConnection(
 - `statuses`: `[WebhookDeliveryStatus!]` ([WebhookDeliveryStatus](/builders/api-schema/webhooks/#webhookdeliverystatus)) — Only deliveries in these statuses.
 - `eventType`: `String` — Only deliveries of this event type, e.g. &#34;stream.live&#34;.
 - `eventId`: `ID` — Only deliveries of this event.
-- `createdAfter`: `Time` ([Time](/builders/api-schema/shared/#time)) — Only deliveries created at or after this time.
-- `createdBefore`: `Time` ([Time](/builders/api-schema/shared/#time)) — Only deliveries created before this time.
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `createdAfter`: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Only deliveries created at or after this time.
+- `createdBefore`: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Only deliveries created before this time.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 **SDK**
 
@@ -105,7 +105,7 @@ webhookEndpointsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 **SDK**
 
@@ -236,8 +236,8 @@ replayWebhookDeliveries(
 **Arguments**
 
 - `endpointId`: `ID!`
-- `createdAfter`: `Time!` ([Time](/builders/api-schema/shared/#time))
-- `createdBefore`: `Time!` ([Time](/builders/api-schema/shared/#time))
+- `createdAfter`: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- `createdBefore`: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 **SDK**
 
@@ -353,51 +353,51 @@ updateWebhookEndpoint(
 **union**
 
 - Member: [WebhookEndpointSecret](/builders/api-schema/webhooks/#webhookendpointsecret)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### DeleteWebhookEndpointResult
 
 **union**
 
-- Member: [DeleteSuccess](/builders/api-schema/shared/#deletesuccess)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [DeleteSuccess](/builders/api-schema/shared-types-a-s/#deletesuccess)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### ReplayWebhookDeliveriesResult
 
 **union**
 
 - Member: [WebhookReplayResult](/builders/api-schema/webhooks/#webhookreplayresult)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### ReplayWebhookDeliveryResult
 
 **union**
 
 - Member: [WebhookDelivery](/builders/api-schema/webhooks/#webhookdelivery)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### RotateWebhookEndpointSecretResult
 
 **union**
 
 - Member: [WebhookEndpointSecret](/builders/api-schema/webhooks/#webhookendpointsecret)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### TestWebhookEndpointResult
 
 **union**
 
 - Member: [WebhookTestResult](/builders/api-schema/webhooks/#webhooktestresult)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [RateLimitError](/builders/api-schema/shared/#ratelimiterror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [RateLimitError](/builders/api-schema/shared-types-a-s/#ratelimiterror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### UpdateWebhookEndpointInput
 
@@ -412,9 +412,9 @@ updateWebhookEndpoint(
 **union**
 
 - Member: [WebhookEndpoint](/builders/api-schema/webhooks/#webhookendpoint)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### WebhookDeliveriesConnection
 
@@ -422,7 +422,7 @@ updateWebhookEndpoint(
 
 - **edges**: `[WebhookDeliveryEdge!]!` ([WebhookDeliveryEdge](/builders/api-schema/webhooks/#webhookdeliveryedge))
 - **nodes**: `[WebhookDelivery!]!` ([WebhookDelivery](/builders/api-schema/webhooks/#webhookdelivery))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ### WebhookDelivery
@@ -438,14 +438,14 @@ One delivery of one event to one endpoint, or a test delivery.
 - **kind**: `WebhookDeliveryKind!` ([WebhookDeliveryKind](/builders/api-schema/webhooks/#webhookdeliverykind))
 - **status**: `WebhookDeliveryStatus!` ([WebhookDeliveryStatus](/builders/api-schema/webhooks/#webhookdeliverystatus))
 - **attempts**: `Int!` — Attempts since the delivery was created or last replayed.
-- **nextAttemptAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the next attempt is due; null unless pending.
+- **nextAttemptAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the next attempt is due; null unless pending.
 - **lastStatusCode**: `Int!` — HTTP status of the last attempt; 0 when no response arrived.
 - **lastErrorClass**: `String!` — Failure class of the last attempt: http_status, redirect, timeout, connection, tls, dns, or blocked_destination; internal when FrameWorks could not sign or render the delivery; empty after a success. A blocked_destination failure (the destination policy refuses the address the host resolves to) fails the delivery without a retry.
-- **deliveredAt**: `Time` ([Time](/builders/api-schema/shared/#time))
+- **deliveredAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **replayCount**: `Int!`
-- **lastReplayedAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **lastReplayedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **attemptHistory**: `[WebhookDeliveryAttempt!]!` ([WebhookDeliveryAttempt](/builders/api-schema/webhooks/#webhookdeliveryattempt)) — Every HTTP attempt, oldest first, including attempts before the last replay.
 
 ### WebhookDeliveryAttempt
@@ -460,7 +460,7 @@ One HTTP attempt of a delivery.
 - **errorClass**: `String!`
 - **latencyMs**: `Int!`
 - **responseExcerpt**: `String!` — At most 1 KiB of the response body. For a blocked_destination attempt, which gets no response, the destination policy&#39;s reason.
-- **attemptedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **attemptedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### WebhookDeliveryEdge
 
@@ -498,14 +498,14 @@ An outbound webhook endpoint. FrameWorks POSTs the tenant&#39;s public events of
 - **apiVersion**: `String!` — Public event package version the payloads are rendered with, e.g. &#34;v1&#34;.
 - **status**: `WebhookEndpointStatus!` ([WebhookEndpointStatus](/builders/api-schema/webhooks/#webhookendpointstatus))
 - **disabledReason**: `WebhookEndpointDisabledReason` ([WebhookEndpointDisabledReason](/builders/api-schema/webhooks/#webhookendpointdisabledreason)) — Why the endpoint is disabled; null while enabled.
-- **disabledAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — When the endpoint was disabled; null while enabled.
+- **disabledAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the endpoint was disabled; null while enabled.
 - **consecutiveFailures**: `Int!` — Failed attempts since the last successful delivery.
-- **failingSince**: `Time` ([Time](/builders/api-schema/shared/#time)) — First failed attempt since the last successful delivery.
-- **lastSuccessAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **lastFailureAt**: `Time` ([Time](/builders/api-schema/shared/#time))
-- **previousSecretExpiresAt**: `Time` ([Time](/builders/api-schema/shared/#time)) — Until when the previous signing secret still signs deliveries; null when there is none.
-- **createdAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
-- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared/#time))
+- **failingSince**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — First failed attempt since the last successful delivery.
+- **lastSuccessAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **lastFailureAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **previousSecretExpiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Until when the previous signing secret still signs deliveries; null when there is none.
+- **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
 ### WebhookEndpointDisabledReason
 
@@ -526,8 +526,8 @@ An outbound webhook endpoint. FrameWorks POSTs the tenant&#39;s public events of
 **union**
 
 - Member: [WebhookEndpoint](/builders/api-schema/webhooks/#webhookendpoint)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### WebhookEndpointSecret
 
@@ -551,7 +551,7 @@ An endpoint with its signing secret, returned only when the secret is created or
 
 - **edges**: `[WebhookEndpointEdge!]!` ([WebhookEndpointEdge](/builders/api-schema/webhooks/#webhookendpointedge))
 - **nodes**: `[WebhookEndpoint!]!` ([WebhookEndpoint](/builders/api-schema/webhooks/#webhookendpoint))
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo))
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo))
 - **totalCount**: `Int!`
 
 ### WebhookReplayResult

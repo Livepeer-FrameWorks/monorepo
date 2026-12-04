@@ -1,0 +1,11 @@
+# The playback policy of a recording, which its chapters follow.
+query GetRecordingPlaybackPolicy($id: ID!) {
+  dvrRecording(id: $id) {
+    id
+    dvrHash
+    title
+    playbackPolicy {
+      ...PlaybackPolicyFields @mask_disable
+    }
+  }
+}

@@ -23,7 +23,7 @@ conversation(
 ): Conversation
 ```
 
-**Returns:** `Conversation` ([Conversation](/builders/api-schema/shared/#conversation))
+**Returns:** `Conversation` ([Conversation](/builders/api-schema/shared-types-a-s/#conversation))
 
 **Arguments**
 
@@ -49,7 +49,7 @@ conversationsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 
 **SDK**
 
@@ -73,7 +73,7 @@ messagesConnection(
 **Arguments**
 
 - `conversationId`: `ID!` — The conversation ID.
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 
 **SDK**
 
@@ -135,7 +135,7 @@ sendMessage(
 
 A conversation edge in a connection.
 
-- **node**: `Conversation!` ([Conversation](/builders/api-schema/shared/#conversation)) — The conversation.
+- **node**: `Conversation!` ([Conversation](/builders/api-schema/shared-types-a-s/#conversation)) — The conversation.
 - **cursor**: `String!` — Cursor for this edge.
 
 ### ConversationsConnection
@@ -145,7 +145,7 @@ A conversation edge in a connection.
 Paginated list of conversations.
 
 - **edges**: `[ConversationEdge!]!` ([ConversationEdge](/builders/api-schema/support/#conversationedge)) — List of conversations.
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo)) — Pagination information.
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo)) — Pagination information.
 - **totalCount**: `Int!` — Total count of conversations.
 
 ### CreateConversationInput
@@ -162,9 +162,9 @@ Input for creating a new conversation.
 
 **union**
 
-- Member: [Conversation](/builders/api-schema/shared/#conversation)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [Conversation](/builders/api-schema/shared-types-a-s/#conversation)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
 ### MessageEdge
 
@@ -172,7 +172,7 @@ Input for creating a new conversation.
 
 A message edge in a connection.
 
-- **node**: `Message!` ([Message](/builders/api-schema/shared/#message)) — The message.
+- **node**: `Message!` ([Message](/builders/api-schema/shared-types-a-s/#message)) — The message.
 - **cursor**: `String!` — Cursor for this edge.
 
 ### MessagesConnection
@@ -182,7 +182,7 @@ A message edge in a connection.
 Paginated list of messages.
 
 - **edges**: `[MessageEdge!]!` ([MessageEdge](/builders/api-schema/support/#messageedge)) — List of messages.
-- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared/#pageinfo)) — Pagination information.
+- **pageInfo**: `PageInfo!` ([PageInfo](/builders/api-schema/shared-types-a-s/#pageinfo)) — Pagination information.
 - **totalCount**: `Int!` — Total count of messages.
 
 ### SendMessageInput
@@ -198,7 +198,7 @@ Input for sending a message.
 
 **union**
 
-- Member: [Message](/builders/api-schema/shared/#message)
-- Member: [ValidationError](/builders/api-schema/shared/#validationerror)
-- Member: [NotFoundError](/builders/api-schema/shared/#notfounderror)
-- Member: [AuthError](/builders/api-schema/shared/#autherror)
+- Member: [Message](/builders/api-schema/shared-types-a-s/#message)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)

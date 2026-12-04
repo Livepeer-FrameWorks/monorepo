@@ -1,5 +1,5 @@
-# Set or clear the playback policy on a stream / vod_asset / clip.
-# Exactly one of streamId, vodAssetId, or clipId must be provided.
+# Set or clear the playback policy on a stream / vod_asset / clip / recording.
+# Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided.
 mutation SetPlaybackPolicy($input: SetPlaybackPolicyInput!) {
   setPlaybackPolicy(input: $input) {
     __typename
@@ -17,6 +17,13 @@ mutation SetPlaybackPolicy($input: SetPlaybackPolicyInput!) {
     }
     ... on Clip {
       id
+      playbackPolicy {
+        ...PlaybackPolicyFields @mask_disable
+      }
+    }
+    ... on DVRRequest {
+      recordingId: id
+      dvrHash
       playbackPolicy {
         ...PlaybackPolicyFields @mask_disable
       }

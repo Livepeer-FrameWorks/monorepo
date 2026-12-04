@@ -53,8 +53,9 @@ func RegisterPlaybackAuthTools(server *mcp.Server, serviceClients *clients.Servi
 	addTool(server,
 		&mcp.Tool{
 			Name: "set_playback_policy",
-			Description: "Set or update the playback access policy on a stream, VOD asset, or clip. " +
-				"Exactly one of stream_id / vod_asset_id / clip_id must be provided. " +
+			Description: "Set or update the playback access policy on a stream, VOD asset, clip, or recording. " +
+				"Exactly one of stream_id / vod_asset_id / clip_id / dvr_recording_id must be provided. " +
+				playbackPolicyScopeDescription +
 				"For JWT policy: provide allowed_kids and optionally required_audience / required_claims. " +
 				"For webhook policy: provide url and webhook_secret (HMAC key). " +
 				"Mutating a policy invalidates Foghorn caches and re-fires USER_NEW for affected sessions. Requires confirm=\"SET PLAYBACK POLICY\".",
@@ -66,14 +67,22 @@ func RegisterPlaybackAuthTools(server *mcp.Server, serviceClients *clients.Servi
 
 	addTool(server,
 		&mcp.Tool{
-			Name:        "clear_playback_policy",
-			Description: "Make a stream / VOD asset / clip publicly playable by clearing its access policy. Foghorn caches drop and active sessions re-evaluate. Requires confirm=\"CLEAR PLAYBACK POLICY\".",
+			Name: "clear_playback_policy",
+			Description: "Make a stream / VOD asset / clip / recording publicly playable by clearing its access policy. " +
+				playbackPolicyScopeDescription +
+				"Foghorn caches drop and active sessions re-evaluate. Requires confirm=\"CLEAR PLAYBACK POLICY\".",
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, args ClearPlaybackPolicyInput) (*mcp.CallToolResult, any, error) {
 			return handleClearPlaybackPolicy(ctx, args, serviceClients, logger)
 		},
 	)
 }
+
+// playbackPolicyScopeDescription tells an agent which media a change reaches.
+const playbackPolicyScopeDescription = "A stream change applies to the live stream and to its recordings that are still running, with their chapters; " +
+	"ended recordings, their chapters and the stream's clips keep their policy unless apply_to_existing_media is true, " +
+	"which also writes the policy onto all of them and replaces any policies set on them individually (uploaded VODs never change). " +
+	"A recording change applies to the recording and all its chapters; a chapter cannot be changed on its own. "
 
 // ===== Inputs =====
 
@@ -93,10 +102,12 @@ type RevokeSigningKeyInput struct {
 }
 
 type SetPlaybackPolicyInput struct {
-	StreamID   string `json:"stream_id,omitempty" jsonschema:"Stream ID (Stream.id). Provide exactly one of stream_id / vod_asset_id / clip_id."`
-	VodAssetID string `json:"vod_asset_id,omitempty" jsonschema:"VOD asset ID. Provide exactly one of stream_id, vod_asset_id, or clip_id."`
-	ClipID     string `json:"clip_id,omitempty" jsonschema:"Clip ID. Provide exactly one of stream_id, vod_asset_id, or clip_id."`
-	Type       string `json:"type" jsonschema:"Policy type: 'public' | 'jwt' | 'webhook'."`
+	StreamID             string `json:"stream_id,omitempty" jsonschema:"Stream ID (Stream.id). Provide exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id."`
+	VodAssetID           string `json:"vod_asset_id,omitempty" jsonschema:"VOD asset ID. Provide exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id."`
+	ClipID               string `json:"clip_id,omitempty" jsonschema:"Clip ID. Provide exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id."`
+	DvrRecordingID       string `json:"dvr_recording_id,omitempty" jsonschema:"Recording ID or dvr_hash. Its chapters follow it. Provide exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id."`
+	ApplyToExistingMedia bool   `json:"apply_to_existing_media,omitempty" jsonschema:"stream_id only: also write the policy onto the stream's existing recordings, chapters and clips, replacing their own policies. Default false."`
+	Type                 string `json:"type" jsonschema:"Policy type: 'public' | 'jwt' | 'webhook'."`
 	// JWT fields
 	AllowedKids      []string          `json:"allowed_kids,omitempty" jsonschema:"JWT only: signing-key kids that may mint tokens for this resource. Empty = any active key; blank kids are rejected."`
 	RequiredAudience []string          `json:"required_audience,omitempty" jsonschema:"JWT only: required aud claim values (token must contain at least one)."`
@@ -112,10 +123,12 @@ type SetPlaybackPolicyInput struct {
 }
 
 type ClearPlaybackPolicyInput struct {
-	StreamID   string `json:"stream_id,omitempty" jsonschema:"Stream ID. Provide exactly one of stream_id, vod_asset_id, or clip_id."`
-	VodAssetID string `json:"vod_asset_id,omitempty" jsonschema:"VOD asset ID. Provide exactly one of stream_id, vod_asset_id, or clip_id."`
-	ClipID     string `json:"clip_id,omitempty" jsonschema:"Clip ID. Provide exactly one of stream_id, vod_asset_id, or clip_id."`
-	Confirm    string `json:"confirm" jsonschema:"Must be exactly 'CLEAR PLAYBACK POLICY'."`
+	StreamID             string `json:"stream_id,omitempty" jsonschema:"Stream ID. Provide exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id."`
+	VodAssetID           string `json:"vod_asset_id,omitempty" jsonschema:"VOD asset ID. Provide exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id."`
+	ClipID               string `json:"clip_id,omitempty" jsonschema:"Clip ID. Provide exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id."`
+	DvrRecordingID       string `json:"dvr_recording_id,omitempty" jsonschema:"Recording ID or dvr_hash. Its chapters follow it. Provide exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id."`
+	ApplyToExistingMedia bool   `json:"apply_to_existing_media,omitempty" jsonschema:"stream_id only: also make the stream's existing recordings, chapters and clips public, replacing their own policies. Default false."`
+	Confirm              string `json:"confirm" jsonschema:"Must be exactly 'CLEAR PLAYBACK POLICY'."`
 }
 
 // ===== Result shapes =====
@@ -143,10 +156,11 @@ type ListSigningKeysResult struct {
 }
 
 type PlaybackPolicyResult struct {
-	StreamID     string `json:"stream_id,omitempty"`
-	VodAssetID   string `json:"vod_asset_id,omitempty"`
-	ClipID       string `json:"clip_id,omitempty"`
-	RequiresAuth bool   `json:"requires_auth"`
+	StreamID       string `json:"stream_id,omitempty"`
+	VodAssetID     string `json:"vod_asset_id,omitempty"`
+	ClipID         string `json:"clip_id,omitempty"`
+	DvrRecordingID string `json:"dvr_recording_id,omitempty"`
+	RequiresAuth   bool   `json:"requires_auth"`
 }
 
 // ===== Handlers =====
@@ -218,7 +232,7 @@ func handleSetPlaybackPolicy(ctx context.Context, args SetPlaybackPolicyInput, c
 	if result, meta, err := requireConfirmation(args.Confirm, "SET PLAYBACK POLICY"); result != nil || meta != nil || err != nil {
 		return result, meta, err
 	}
-	if vErr := validatePlaybackTarget(args.StreamID, args.VodAssetID, args.ClipID); vErr != nil {
+	if vErr := validatePlaybackTarget(args.StreamID, args.VodAssetID, args.ClipID, args.DvrRecordingID, args.ApplyToExistingMedia); vErr != nil {
 		return toolError(vErr.Error())
 	}
 	policyType := strings.ToLower(strings.TrimSpace(args.Type))
@@ -229,10 +243,12 @@ func handleSetPlaybackPolicy(ctx context.Context, args SetPlaybackPolicyInput, c
 	}
 
 	req := &commodorepb.SetPlaybackPolicyRequest{
-		StreamId:   args.StreamID,
-		VodAssetId: args.VodAssetID,
-		ClipId:     args.ClipID,
-		Type:       policyType,
+		StreamId:             args.StreamID,
+		VodAssetId:           args.VodAssetID,
+		ClipId:               args.ClipID,
+		DvrRecordingId:       args.DvrRecordingID,
+		ApplyToExistingMedia: args.ApplyToExistingMedia,
+		Type:                 policyType,
 	}
 	if policyType == "jwt" {
 		req.Jwt = &commodorepb.PlaybackJwtPolicy{
@@ -267,12 +283,7 @@ func handleSetPlaybackPolicy(ctx context.Context, args SetPlaybackPolicyInput, c
 		logger.WithError(err).Warn("set_playback_policy failed")
 		return toolError(fmt.Sprintf("set playback policy: %v", err))
 	}
-	return toolSuccess(PlaybackPolicyResult{
-		StreamID:     resp.GetStreamId(),
-		VodAssetID:   resp.GetVodAssetId(),
-		ClipID:       resp.GetClipId(),
-		RequiresAuth: resp.GetRequiresAuth(),
-	})
+	return toolSuccess(playbackPolicyResult(resp))
 }
 
 func handleClearPlaybackPolicy(ctx context.Context, args ClearPlaybackPolicyInput, c *clients.ServiceClients, logger logging.Logger) (*mcp.CallToolResult, any, error) {
@@ -282,38 +293,48 @@ func handleClearPlaybackPolicy(ctx context.Context, args ClearPlaybackPolicyInpu
 	if result, meta, err := requireConfirmation(args.Confirm, "CLEAR PLAYBACK POLICY"); result != nil || meta != nil || err != nil {
 		return result, meta, err
 	}
-	if vErr := validatePlaybackTarget(args.StreamID, args.VodAssetID, args.ClipID); vErr != nil {
+	if vErr := validatePlaybackTarget(args.StreamID, args.VodAssetID, args.ClipID, args.DvrRecordingID, args.ApplyToExistingMedia); vErr != nil {
 		return toolError(vErr.Error())
 	}
 	resp, err := c.Commodore.SetPlaybackPolicy(ctx, &commodorepb.SetPlaybackPolicyRequest{
-		StreamId:   args.StreamID,
-		VodAssetId: args.VodAssetID,
-		ClipId:     args.ClipID,
-		Type:       "public",
+		StreamId:             args.StreamID,
+		VodAssetId:           args.VodAssetID,
+		ClipId:               args.ClipID,
+		DvrRecordingId:       args.DvrRecordingID,
+		ApplyToExistingMedia: args.ApplyToExistingMedia,
+		Type:                 "public",
 	})
 	if err != nil {
 		logger.WithError(err).Warn("clear_playback_policy failed")
 		return toolError(fmt.Sprintf("clear playback policy: %v", err))
 	}
-	return toolSuccess(PlaybackPolicyResult{
-		StreamID:     resp.GetStreamId(),
-		VodAssetID:   resp.GetVodAssetId(),
-		ClipID:       resp.GetClipId(),
-		RequiresAuth: resp.GetRequiresAuth(),
-	})
+	return toolSuccess(playbackPolicyResult(resp))
 }
 
 // ===== helpers =====
 
-func validatePlaybackTarget(streamID, vodAssetID, clipID string) error {
+func playbackPolicyResult(resp *commodorepb.SetPlaybackPolicyResponse) PlaybackPolicyResult {
+	return PlaybackPolicyResult{
+		StreamID:       resp.GetStreamId(),
+		VodAssetID:     resp.GetVodAssetId(),
+		ClipID:         resp.GetClipId(),
+		DvrRecordingID: resp.GetDvrRecordingId(),
+		RequiresAuth:   resp.GetRequiresAuth(),
+	}
+}
+
+func validatePlaybackTarget(streamID, vodAssetID, clipID, dvrRecordingID string, applyToExisting bool) error {
 	count := 0
-	for _, v := range []string{streamID, vodAssetID, clipID} {
+	for _, v := range []string{streamID, vodAssetID, clipID, dvrRecordingID} {
 		if v != "" {
 			count++
 		}
 	}
 	if count != 1 {
-		return fmt.Errorf("exactly one of stream_id, vod_asset_id, or clip_id is required")
+		return fmt.Errorf("exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id is required")
+	}
+	if applyToExisting && streamID == "" {
+		return fmt.Errorf("apply_to_existing_media requires stream_id")
 	}
 	return nil
 }

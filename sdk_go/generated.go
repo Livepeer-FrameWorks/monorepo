@@ -11923,8 +11923,8 @@ type ClipFields struct {
 	IsExpired bool `json:"isExpired"`
 	// Playback access policy snapshotted at clip creation. null/PUBLIC means
 	// anyone with the playbackId can watch. Independent from the source stream's
-	// policy after creation — flipping the source stream's policy does not affect
-	// already-shared clip URLs.
+	// policy after creation: a later stream change reaches the clip only when it
+	// sets applyToExistingMedia.
 	PlaybackPolicy *ClipFieldsPlaybackPolicy `json:"playbackPolicy"`
 	// Server-resolved Chandler URLs for the clip's poster and sprite thumbnails.
 	// Null until Foghorn confirms the thumbnail upload.
@@ -12291,8 +12291,8 @@ type ClipInNodeDefaultFields struct {
 	IsExpired bool `json:"isExpired"`
 	// Playback access policy snapshotted at clip creation. null/PUBLIC means
 	// anyone with the playbackId can watch. Independent from the source stream's
-	// policy after creation — flipping the source stream's policy does not affect
-	// already-shared clip URLs.
+	// policy after creation: a later stream change reaches the clip only when it
+	// sets applyToExistingMedia.
 	PlaybackPolicy *ClipInNodeDefaultFieldsPlaybackPolicy `json:"playbackPolicy"`
 	// Server-resolved Chandler URLs for the clip's poster and sprite thumbnails.
 	// Null until Foghorn confirms the thumbnail upload.
@@ -100693,12 +100693,25 @@ func (v *SetNodeModeSetNodeModeValidationError) __premarshalJSON() (*__premarsha
 	return &retval, nil
 }
 
+// Exactly one of streamId, vodAssetId, clipId, or dvrRecordingId must be provided.
+//
+// A stream change applies to the live stream, to its recordings that are still
+// running and to their chapters. Ended recordings, their chapters and the stream's
+// clips keep their policy unless applyToExistingMedia is true. A recording change
+// applies to the recording and all of its chapters. A chapter's policy always
+// follows its recording and cannot be set directly.
 type SetPlaybackPolicyInput struct {
-	// Exactly one of streamId, vodAssetId, or clipId must be provided.
-	StreamId   *string             `json:"streamId"`
-	VodAssetId *string             `json:"vodAssetId"`
-	ClipId     *string             `json:"clipId"`
-	Policy     PlaybackPolicyInput `json:"policy"`
+	StreamId   *string `json:"streamId"`
+	VodAssetId *string `json:"vodAssetId"`
+	ClipId     *string `json:"clipId"`
+	// A recording, by its ID or dvrHash.
+	DvrRecordingId *string             `json:"dvrRecordingId"`
+	Policy         PlaybackPolicyInput `json:"policy"`
+	// Stream changes only: also write this policy onto every existing recording,
+	// chapter and clip of the stream, replacing any policies set on them
+	// individually. Uploaded VOD assets are never changed. Any other target rejects
+	// true.
+	ApplyToExistingMedia *bool `json:"applyToExistingMedia,omitempty"`
 }
 
 // GetStreamId returns SetPlaybackPolicyInput.StreamId, and is useful for accessing the field via an interface.
@@ -100710,13 +100723,21 @@ func (v *SetPlaybackPolicyInput) GetVodAssetId() *string { return v.VodAssetId }
 // GetClipId returns SetPlaybackPolicyInput.ClipId, and is useful for accessing the field via an interface.
 func (v *SetPlaybackPolicyInput) GetClipId() *string { return v.ClipId }
 
+// GetDvrRecordingId returns SetPlaybackPolicyInput.DvrRecordingId, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicyInput) GetDvrRecordingId() *string { return v.DvrRecordingId }
+
 // GetPolicy returns SetPlaybackPolicyInput.Policy, and is useful for accessing the field via an interface.
 func (v *SetPlaybackPolicyInput) GetPolicy() PlaybackPolicyInput { return v.Policy }
 
+// GetApplyToExistingMedia returns SetPlaybackPolicyInput.ApplyToExistingMedia, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicyInput) GetApplyToExistingMedia() *bool { return v.ApplyToExistingMedia }
+
 // SetPlaybackPolicyResponse is returned by SetPlaybackPolicy on success.
 type SetPlaybackPolicyResponse struct {
-	// Set or clear the playback access policy on a stream, VOD asset, or clip.
-	// Exactly one of streamId / vodAssetId / clipId must be set in the input.
+	// Set or clear the playback access policy on a stream, VOD asset, clip, or
+	// recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId
+	// must be set in the input. See SetPlaybackPolicyInput for which recordings,
+	// chapters and clips a stream change reaches.
 	// Webhook secrets are write-only on input and never returned in queries.
 	// Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for
 	// affected sessions; valid viewers continue, invalid ones are denied.
@@ -100871,8 +100892,8 @@ type SetPlaybackPolicySetPlaybackPolicyClip struct {
 	Id string `json:"id"`
 	// Playback access policy snapshotted at clip creation. null/PUBLIC means
 	// anyone with the playbackId can watch. Independent from the source stream's
-	// policy after creation — flipping the source stream's policy does not affect
-	// already-shared clip URLs.
+	// policy after creation: a later stream change reaches the clip only when it
+	// sets applyToExistingMedia.
 	PlaybackPolicy *SetPlaybackPolicySetPlaybackPolicyClipPlaybackPolicy `json:"playbackPolicy"`
 }
 
@@ -100962,6 +100983,114 @@ func (v *SetPlaybackPolicySetPlaybackPolicyClipPlaybackPolicy) MarshalJSON() ([]
 
 func (v *SetPlaybackPolicySetPlaybackPolicyClipPlaybackPolicy) __premarshalJSON() (*__premarshalSetPlaybackPolicySetPlaybackPolicyClipPlaybackPolicy, error) {
 	var retval __premarshalSetPlaybackPolicySetPlaybackPolicyClipPlaybackPolicy
+
+	retval.Type = v.PlaybackPolicyFields.Type
+	retval.Jwt = v.PlaybackPolicyFields.Jwt
+	retval.Webhook = v.PlaybackPolicyFields.Webhook
+	retval.AllowedOrigins = v.PlaybackPolicyFields.AllowedOrigins
+	return &retval, nil
+}
+
+// SetPlaybackPolicySetPlaybackPolicyDVRRequest includes the requested fields of the GraphQL type DVRRequest.
+type SetPlaybackPolicySetPlaybackPolicyDVRRequest struct {
+	Typename    *string `json:"__typename"`
+	RecordingId *string `json:"recordingId"`
+	DvrHash     string  `json:"dvrHash"`
+	// Playback access policy of the recording, which its chapters follow.
+	// null/PUBLIC = anyone with the playbackId can watch. Copied from the stream
+	// while the recording runs; kept when it ends.
+	PlaybackPolicy *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy `json:"playbackPolicy"`
+}
+
+// GetTypename returns SetPlaybackPolicySetPlaybackPolicyDVRRequest.Typename, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequest) GetTypename() *string { return v.Typename }
+
+// GetRecordingId returns SetPlaybackPolicySetPlaybackPolicyDVRRequest.RecordingId, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequest) GetRecordingId() *string { return v.RecordingId }
+
+// GetDvrHash returns SetPlaybackPolicySetPlaybackPolicyDVRRequest.DvrHash, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequest) GetDvrHash() string { return v.DvrHash }
+
+// GetPlaybackPolicy returns SetPlaybackPolicySetPlaybackPolicyDVRRequest.PlaybackPolicy, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequest) GetPlaybackPolicy() *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy {
+	return v.PlaybackPolicy
+}
+
+// SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy includes the requested fields of the GraphQL type PlaybackPolicy.
+// The GraphQL type's documentation follows.
+//
+// Per-playback-object access policy. Foghorn reads this in the USER_NEW
+// trigger handler; the requiresAuth marker (on the playback object itself)
+// gates whether the full policy is fetched at all.
+type SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy struct {
+	PlaybackPolicyFields `json:"-"`
+}
+
+// GetType returns SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy.Type, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy) GetType() PlaybackPolicyType {
+	return v.PlaybackPolicyFields.Type
+}
+
+// GetJwt returns SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy.Jwt, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy) GetJwt() *PlaybackPolicyFieldsJwtPlaybackJwtPolicy {
+	return v.PlaybackPolicyFields.Jwt
+}
+
+// GetWebhook returns SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy.Webhook, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy) GetWebhook() *PlaybackPolicyFieldsWebhookPlaybackWebhookPolicy {
+	return v.PlaybackPolicyFields.Webhook
+}
+
+// GetAllowedOrigins returns SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy.AllowedOrigins, and is useful for accessing the field via an interface.
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy) GetAllowedOrigins() []string {
+	return v.PlaybackPolicyFields.AllowedOrigins
+}
+
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.PlaybackPolicyFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalSetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy struct {
+	Type PlaybackPolicyType `json:"type"`
+
+	Jwt *PlaybackPolicyFieldsJwtPlaybackJwtPolicy `json:"jwt"`
+
+	Webhook *PlaybackPolicyFieldsWebhookPlaybackWebhookPolicy `json:"webhook"`
+
+	AllowedOrigins []string `json:"allowedOrigins"`
+}
+
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy) __premarshalJSON() (*__premarshalSetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy, error) {
+	var retval __premarshalSetPlaybackPolicySetPlaybackPolicyDVRRequestPlaybackPolicy
 
 	retval.Type = v.PlaybackPolicyFields.Type
 	retval.Jwt = v.PlaybackPolicyFields.Jwt
@@ -101060,6 +101189,7 @@ func (v *SetPlaybackPolicySetPlaybackPolicyNotFoundError) __premarshalJSON() (*_
 // SetPlaybackPolicySetPlaybackPolicySetPlaybackPolicyResult is implemented by the following types:
 // SetPlaybackPolicySetPlaybackPolicyAuthError
 // SetPlaybackPolicySetPlaybackPolicyClip
+// SetPlaybackPolicySetPlaybackPolicyDVRRequest
 // SetPlaybackPolicySetPlaybackPolicyNotFoundError
 // SetPlaybackPolicySetPlaybackPolicyStream
 // SetPlaybackPolicySetPlaybackPolicyValidationError
@@ -101073,6 +101203,8 @@ type SetPlaybackPolicySetPlaybackPolicySetPlaybackPolicyResult interface {
 func (v *SetPlaybackPolicySetPlaybackPolicyAuthError) implementsGraphQLInterfaceSetPlaybackPolicySetPlaybackPolicySetPlaybackPolicyResult() {
 }
 func (v *SetPlaybackPolicySetPlaybackPolicyClip) implementsGraphQLInterfaceSetPlaybackPolicySetPlaybackPolicySetPlaybackPolicyResult() {
+}
+func (v *SetPlaybackPolicySetPlaybackPolicyDVRRequest) implementsGraphQLInterfaceSetPlaybackPolicySetPlaybackPolicySetPlaybackPolicyResult() {
 }
 func (v *SetPlaybackPolicySetPlaybackPolicyNotFoundError) implementsGraphQLInterfaceSetPlaybackPolicySetPlaybackPolicySetPlaybackPolicyResult() {
 }
@@ -101102,6 +101234,9 @@ func __unmarshalSetPlaybackPolicySetPlaybackPolicySetPlaybackPolicyResult(b []by
 		return json.Unmarshal(b, *v)
 	case "Clip":
 		*v = new(SetPlaybackPolicySetPlaybackPolicyClip)
+		return json.Unmarshal(b, *v)
+	case "DVRRequest":
+		*v = new(SetPlaybackPolicySetPlaybackPolicyDVRRequest)
 		return json.Unmarshal(b, *v)
 	case "NotFoundError":
 		*v = new(SetPlaybackPolicySetPlaybackPolicyNotFoundError)
@@ -101146,6 +101281,14 @@ func __marshalSetPlaybackPolicySetPlaybackPolicySetPlaybackPolicyResult(v *SetPl
 		result := struct {
 			TypeName string `json:"__typename"`
 			*SetPlaybackPolicySetPlaybackPolicyClip
+		}{typename, v}
+		return json.Marshal(result)
+	case *SetPlaybackPolicySetPlaybackPolicyDVRRequest:
+		typename = "DVRRequest"
+
+		result := struct {
+			TypeName string `json:"__typename"`
+			*SetPlaybackPolicySetPlaybackPolicyDVRRequest
 		}{typename, v}
 		return json.Marshal(result)
 	case *SetPlaybackPolicySetPlaybackPolicyNotFoundError:
@@ -157021,6 +157164,13 @@ mutation SetPlaybackPolicy ($input: SetPlaybackPolicyInput!) {
 				... PlaybackPolicyFields
 			}
 		}
+		... on DVRRequest {
+			recordingId: id
+			dvrHash
+			playbackPolicy {
+				... PlaybackPolicyFields
+			}
+		}
 		... ValidationErrorFields
 		... NotFoundErrorFields
 		... AuthErrorFields
@@ -157067,8 +157217,10 @@ fragment AuthErrorFields on AuthError {
 
 // SetPlaybackPolicy executes the corresponding GraphQL operation.
 //
-// Set or clear the playback access policy on a stream, VOD asset, or clip.
-// Exactly one of streamId / vodAssetId / clipId must be set in the input.
+// Set or clear the playback access policy on a stream, VOD asset, clip, or
+// recording. Exactly one of streamId / vodAssetId / clipId / dvrRecordingId
+// must be set in the input. See SetPlaybackPolicyInput for which recordings,
+// chapters and clips a stream change reaches.
 // Webhook secrets are write-only on input and never returned in queries.
 // Mutating a policy invalidates Foghorn caches and re-runs USER_NEW for
 // affected sessions; valid viewers continue, invalid ones are denied.

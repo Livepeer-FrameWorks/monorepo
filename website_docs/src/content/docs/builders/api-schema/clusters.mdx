@@ -71,7 +71,7 @@ clusterInvitesConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `clusterId`: `ID!` — The cluster ID.
 
 **SDK**
@@ -116,7 +116,7 @@ clustersAccessConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 **SDK**
 
@@ -160,7 +160,7 @@ clustersAvailableConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 **SDK**
 
@@ -182,7 +182,7 @@ clustersConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 
 **SDK**
 
@@ -202,11 +202,11 @@ discoverServicesConnection(
 ): ServiceInstancesConnection!
 ```
 
-**Returns:** `ServiceInstancesConnection!` ([ServiceInstancesConnection](/builders/api-schema/shared/#serviceinstancesconnection))
+**Returns:** `ServiceInstancesConnection!` ([ServiceInstancesConnection](/builders/api-schema/shared-types-a-s/#serviceinstancesconnection))
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `type`: `String!` — Service type to discover (e.g., mistserver, foghorn).
 - `clusterId`: `String` — Filter by cluster ID.
 
@@ -274,7 +274,7 @@ marketplaceClustersConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 
 **SDK**
 
@@ -310,7 +310,7 @@ myClusterInvitesConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 **SDK**
 
@@ -354,7 +354,7 @@ mySubscriptionsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput))
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
 
 **SDK**
 
@@ -379,9 +379,9 @@ nodesConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `clusterId`: `String` — Filter by cluster ID.
-- `status`: `NodeStatus` ([NodeStatus](/builders/api-schema/shared/#nodestatus)) — Filter by node status.
+- `status`: `NodeStatus` ([NodeStatus](/builders/api-schema/shared-types-a-s/#nodestatus)) — Filter by node status.
 - `type`: `String` — Filter by node type.
 
 **SDK**
@@ -453,7 +453,7 @@ orchestratorPerformanceSeries(
 **Arguments**
 
 - `orchAddr`: `String!`
-- `timeRange`: `TimeRangeInput!` ([TimeRangeInput](/builders/api-schema/shared/#timerangeinput))
+- `timeRange`: `TimeRangeInput!` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
 - `interval`: `String` — Rollup interval. &#34;5m&#34; (default) or &#34;1h&#34;.
 - `gatewayId`: `String` — Optional drill-down filters.
 - `resolvedIp`: `String`
@@ -501,7 +501,7 @@ orchestratorsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `orchAddr`: `String` — Optional filter to a single orchestrator (eth address).
 
 **SDK**
@@ -545,7 +545,7 @@ pendingSubscriptionsConnection(
 
 **Arguments**
 
-- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared/#connectioninput)) — Pagination options.
+- `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput)) — Pagination options.
 - `clusterId`: `ID!` — The cluster ID.
 
 **SDK**
@@ -564,7 +564,7 @@ serviceInstancesHealth(
 ): [ServiceInstanceHealth!]
 ```
 
-**Returns:** `[ServiceInstanceHealth!]` ([ServiceInstanceHealth](/builders/api-schema/shared/#serviceinstancehealth))
+**Returns:** `[ServiceInstanceHealth!]` ([ServiceInstanceHealth](/builders/api-schema/shared-types-a-s/#serviceinstancehealth))
 
 **Arguments**
 
@@ -610,7 +610,7 @@ acknowledgeIncident(
 ): IncidentMutationResult!
 ```
 
-**Returns:** `IncidentMutationResult!` ([IncidentMutationResult](/builders/api-schema/shared/#incidentmutationresult))
+**Returns:** `IncidentMutationResult!` ([IncidentMutationResult](/builders/api-schema/shared-types-a-s/#incidentmutationresult))
 
 **Arguments**
 

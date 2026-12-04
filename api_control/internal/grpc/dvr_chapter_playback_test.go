@@ -31,6 +31,12 @@ func TestMintChapterPlaybackID_IdempotentOnChapterID(t *testing.T) {
 	mock.ExpectQuery(`INSERT INTO commodore\.dvr_chapter_playback`).
 		WithArgs("chap-1", "tenant-1", sqlmock.AnyArg(), "artifact-aaa", "dvr-parent-aaa").
 		WillReturnRows(sqlmock.NewRows([]string{"playback_id"}).AddRow("pb_existing_chapter"))
+	// The chapter copies its recording's policy, so the stream and then the
+	// recording are held against a concurrent policy change.
+	mock.ExpectExec(`FROM commodore\.streams AS stream[\s\S]*FOR SHARE`).
+		WithArgs("tenant-1", "dvr-parent-aaa").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`FROM commodore\.dvr_recordings[\s\S]*FOR SHARE`).
+		WithArgs("tenant-1", "dvr-parent-aaa").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO commodore\.vod_assets`).
 		WithArgs(sqlmock.AnyArg(), "artifact-aaa", "artifact-aaa", "pb_existing_chapter",
 			"DVR chapter", "", "chapter.mkv", "video/x-matroska", "cluster-1", "", "chap-1", "tenant-1", "dvr-parent-aaa").

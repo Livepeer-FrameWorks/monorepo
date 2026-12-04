@@ -6,9 +6,12 @@
   import {
     GetStorageArtifactsConnectionStore,
     GetRecordingChaptersStore,
+    GetRecordingPlaybackPolicyStore,
     type GetRecordingChapters$result,
     type MediaRetentionTarget$options,
+    type PlaybackPolicyFields$data,
   } from "$houdini";
+  import PlaybackAuthTabPanel from "$lib/components/stream-details/PlaybackAuthTabPanel.svelte";
   import { getIconComponent } from "$lib/iconUtils";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
@@ -21,6 +24,13 @@
 
   const artifactsStore = new GetStorageArtifactsConnectionStore();
   const chaptersStore = new GetRecordingChaptersStore();
+  const parentPolicyStore = new GetRecordingPlaybackPolicyStore();
+  // A recording's policy, edited here; a chapter shows its recording's.
+  let recordingPolicy = $state<PlaybackPolicyFields$data | null>(null);
+  let recordingPlaybackId = $state("");
+  let parentPolicy = $state<PlaybackPolicyFields$data | null>(null);
+  let parentPolicyLoaded = $state(false);
+  let parentPolicyError = $state(false);
   type SavedChapter = NonNullable<
     NonNullable<NonNullable<GetRecordingChapters$result["dvrRecording"]>["chapters"]>["nodes"]
   >[number];
@@ -196,6 +206,8 @@
       if (!recording) throw new Error("Recording is unavailable");
       recordingId = recording.id ?? id;
       resolvedHash = recording.dvrHash;
+      recordingPolicy = recording.playbackPolicy ?? null;
+      recordingPlaybackId = recording.playbackId ?? "";
       if (!recording.chapters) throw new Error("Saved chapters are unavailable");
       chapters = more ? [...chapters, ...recording.chapters.nodes] : [...recording.chapters.nodes];
       chaptersCursor = recording.chapters.pageInfo.endCursor;
@@ -204,6 +216,30 @@
       chaptersError = true;
     } finally {
       chaptersLoading = false;
+    }
+  }
+
+  async function loadParentPolicy(id: string) {
+    parentPolicyError = false;
+    try {
+      const result = await parentPolicyStore.fetch({ policy: "NetworkOnly", variables: { id } });
+      if (!result.data?.dvrRecording) throw new Error("Recording is unavailable");
+      parentPolicy = result.data.dvrRecording.playbackPolicy ?? null;
+    } catch {
+      parentPolicyError = true;
+    } finally {
+      parentPolicyLoaded = true;
+    }
+  }
+
+  function policyLabel(policy: PlaybackPolicyFields$data | null): string {
+    switch (policy?.type) {
+      case "JWT":
+        return "JWT";
+      case "WEBHOOK":
+        return "Webhook";
+      default:
+        return "Public";
     }
   }
 
@@ -223,6 +259,8 @@
         (node) => node.hash === (resolvedHash ?? hash)
       );
       if (saved?.kind === "DVR" && !recordingId) await loadChapters(saved.id);
+      if (saved?.kind === "CHAPTER" && saved.parentRecordingId)
+        await loadParentPolicy(saved.parentRecordingId);
       const errs = (result as { errors?: unknown[] })?.errors;
       if (Array.isArray(errs) && errs.length > 0) {
         loadError = true;
@@ -302,7 +340,31 @@
       </div>
     {:else}
       <div class="dashboard-grid">
-        {#if artifact.parentRecordingId}
+        {#if artifact.kind === "CHAPTER" && artifact.parentRecordingId}
+          <section class="slab col-span-full" aria-label="Playback policy">
+            <div class="slab-header">
+              <h3 class="font-semibold text-xs uppercase tracking-wide">Playback policy</h3>
+            </div>
+            <div class="slab-body--padded space-y-2 text-sm">
+              {#if parentPolicyError}
+                <p class="text-destructive">The recording's playback policy is unavailable.</p>
+              {:else if parentPolicyLoaded}
+                <div class="flex items-center gap-2">
+                  <span class="text-muted-foreground">Policy</span>
+                  <Badge variant="outline" class="text-xs">{policyLabel(parentPolicy)}</Badge>
+                </div>
+              {/if}
+              <p class="text-xs text-muted-foreground">
+                A chapter follows its recording's playback policy. Change it on the recording.
+              </p>
+              <a
+                class="text-primary hover:underline"
+                href={resolve("/library/[hash]", { hash: artifact.parentRecordingId })}
+                >Open parent recording</a
+              >
+            </div>
+          </section>
+        {:else if artifact.parentRecordingId}
           <div class="slab col-span-full slab-body--padded">
             <a
               class="text-primary text-sm hover:underline"
@@ -310,6 +372,19 @@
               >Open parent recording</a
             >
           </div>
+        {/if}
+        {#if artifact.kind === "DVR" && recordingId}
+          <section class="slab col-span-full" aria-label="Playback policy">
+            <div class="slab-header">
+              <h3 class="font-semibold text-xs uppercase tracking-wide">Playback policy</h3>
+            </div>
+            <PlaybackAuthTabPanel
+              dvrRecordingId={resolvedHash ?? artifact.hash}
+              playbackId={recordingPlaybackId || artifact.playbackId || ""}
+              playbackPolicy={recordingPolicy}
+              onSaved={() => loadChapters(recordingId ?? artifact.id)}
+            />
+          </section>
         {/if}
         {#if artifact.kind === "DVR"}
           <section class="slab col-span-full">
