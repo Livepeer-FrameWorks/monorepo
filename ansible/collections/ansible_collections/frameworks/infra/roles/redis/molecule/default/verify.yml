@@ -5,6 +5,38 @@
   gather_facts: true
   vars:
     ha_cli: [redis-cli, -a, molecule-test, --no-auth-warning, -h, 127.0.0.1]
+    install_helpers: "{{ playbook_dir }}/../../../../molecule/install/tasks"
+    # The instances whose exporters share /usr/local/bin/redis_exporter, with
+    # the role variables that select each one.
+    redis_exporter_instances:
+      - { name: default, unit: redis-server-exporter, role_vars: {} }
+      - name: ha-a
+        unit: frameworks-redis-ha-a-exporter
+        role_vars: { redis_instance: ha-a, redis_role: primary, redis_port: 6390 }
+      - name: ha-b
+        unit: frameworks-redis-ha-b-exporter
+        role_vars: { redis_instance: ha-b, redis_role: replica, redis_port: 6391 }
+    # The exporter build staged by install/stage-exporter-build.yml, as role
+    # variables. "2 moved" is build 2 under another URL: another install
+    # identity, the same bytes.
+    redis_exporter_builds:
+      "2":
+        redis_exporter_artifact_url: file:///opt/redis-exporter-molecule/build-2.tgz
+        redis_exporter_artifact_checksum: "{{ redis_staged_exporter_checksum }}"
+      "2 moved":
+        redis_exporter_artifact_url: file:///opt/redis-exporter-molecule/build-2-moved.tgz
+        redis_exporter_artifact_checksum: "{{ redis_staged_exporter_checksum }}"
+    # The sentinel the role names after each build.
+    redis_exporter_sentinels:
+      "2": >-
+        .frameworks-redis-exporter-installed-{{
+          (redis_staged_exporter_checksum ~ ':' ~ redis_exporter_builds['2'].redis_exporter_artifact_url) | hash('sha256') }}
+      "2 moved": >-
+        .frameworks-redis-exporter-installed-{{
+          (redis_staged_exporter_checksum ~ ':' ~ redis_exporter_builds['2 moved'].redis_exporter_artifact_url) | hash('sha256') }}
+    # Check-mode runs that report a pending install or a pending restart as a change.
+    redis_exporter_install_reported: 'Report pending redis_exporter install under --check\][^\n]*\n(?:[^\n]*\n)?changed: '
+    redis_exporter_restart_reported: 'Report pending redis_exporter restart under --check\][^\n]*\n(?:[^\n]*\n)?changed: '
   tasks:
     - name: Refresh service facts
       ansible.builtin.service_facts:
@@ -222,3 +254,194 @@
       ansible.builtin.assert:
         that: not ha_log_dir_after_provision.stat.exists
         fail_msg: "re-provisioning left unrotated Redis log files under /var/log/frameworks/redis"
+
+    # The collection's install checks, applied to the exporter tasks of the
+    # unnamed instance: each role run is its own ansible-playbook process, and
+    # the checks read its play recap as the CLI does.
+    - name: Check the redis_exporter install sentinels
+      ansible.builtin.include_tasks: "{{ install_helpers }}/sentinel-cases.yml"
+      vars:
+        sentinel_case: redis_exporter
+        sentinel_case_unit: redis-server-exporter
+        sentinel_case_dir: /usr/local/bin
+        sentinel_case_stem: .frameworks-redis-exporter-installed-
+        sentinel_case_binary: /usr/local/bin/redis_exporter
+        sentinel_case_report: Report pending redis_exporter install under --check
+        sentinel_case_keeps_time: true
+        install_run_role: frameworks.infra.redis
+        install_run_tasks_from: exporter
+
+    # The exporters of all instances on the host run one binary, and the CLI
+    # applies the role once per instance. The run that installs a new binary
+    # restarts its own exporter; the other instances' runs find the binary
+    # installed while their exporters still run the old one.
+    - name: Stage a second redis_exporter build on the host
+      ansible.builtin.include_tasks: install/stage-exporter-build.yml
+
+    - name: Apply the exporter tasks for every instance
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: settled
+
+    - name: Install build 2 through the unnamed instance
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: build 2 first
+        redis_exporter_round_build: "2"
+        redis_exporter_round_instances: [default]
+
+    - name: Check the named instances beside the new binary
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: build 2 pending check
+        redis_exporter_round_build: "2"
+        redis_exporter_round_instances: [ha-a, ha-b]
+        install_run_flags: ["--check"]
+
+    - name: Apply the exporter tasks with build 2 for every instance
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: build 2
+        redis_exporter_round_build: "2"
+
+    - name: Check every instance against build 2
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: build 2 check
+        redis_exporter_round_build: "2"
+        install_run_flags: ["--check"]
+
+    - name: Assert build 2 restarted the exporter of every instance
+      ansible.builtin.assert:
+        that:
+          - redis_exporter_states['build 2 first'].pids[0] != redis_exporter_states['settled'].pids[0]
+          - redis_exporter_states['build 2 first'].pids[1:] == redis_exporter_states['settled'].pids[1:]
+          - install_runs['build 2 pending check ha-a'].stdout is search(redis_exporter_restart_reported)
+          - install_runs['build 2 pending check ha-b'].stdout is search(redis_exporter_restart_reported)
+          - redis_exporter_states['build 2'].pids[0] == redis_exporter_states['build 2 first'].pids[0]
+          - redis_exporter_states['build 2'].pids[1] | int > 0
+          - redis_exporter_states['build 2'].pids[2] | int > 0
+          - redis_exporter_states['build 2'].pids[1] != redis_exporter_states['settled'].pids[1]
+          - redis_exporter_states['build 2'].pids[2] != redis_exporter_states['settled'].pids[2]
+          - redis_exporter_states['build 2'].sentinels | list == [redis_exporter_sentinels['2']]
+          - install_runs['build 2 check default'].stdout is search('changed=0 ')
+          - install_runs['build 2 check ha-a'].stdout is search('changed=0 ')
+          - install_runs['build 2 check ha-b'].stdout is search('changed=0 ')
+        fail_msg: >-
+          a new redis_exporter binary left an exporter on the binary it replaced: MainPIDs of the exporters
+          {{ redis_exporter_instances | map(attribute='name') | list }} {{ redis_exporter_states['settled'].pids }} ->
+          {{ redis_exporter_states['build 2 first'].pids }} after the unnamed instance's run ->
+          {{ redis_exporter_states['build 2'].pids }} after every instance's run;
+          check of the named instances beside the new binary: ha-a
+          {{ install_runs['build 2 pending check ha-a'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          ha-b {{ install_runs['build 2 pending check ha-b'].stdout_lines | select('search', 'changed=') | join(' ') }};
+          sentinels {{ redis_exporter_states['build 2'].sentinels | list }};
+          check after the runs: default
+          {{ install_runs['build 2 check default'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          ha-a {{ install_runs['build 2 check ha-a'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          ha-b {{ install_runs['build 2 check ha-b'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: redis_exporter_assert_build
+      ignore_errors: true
+
+    # The same bytes under another URL are another install identity. The role
+    # installs them again and finds the binary unchanged, so no exporter
+    # restarts and the new sentinel keeps the time of the install whose binary
+    # is on disk.
+    - name: Install build 2 from its second URL for every instance
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: moved
+        redis_exporter_round_build: "2 moved"
+
+    - name: Check every instance against build 2 from its second URL
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: moved check
+        redis_exporter_round_build: "2 moved"
+        install_run_flags: ["--check"]
+
+    - name: Assert an install that leaves the binary unchanged restarts no exporter
+      ansible.builtin.assert:
+        that:
+          - redis_exporter_states['moved'].pids == redis_exporter_states['build 2'].pids
+          - redis_exporter_states['moved'].sentinels | list == [redis_exporter_sentinels['2 moved']]
+          - >-
+            redis_exporter_states['moved'].sentinels[redis_exporter_sentinels['2 moved']]
+            == redis_exporter_states['build 2'].sentinels[redis_exporter_sentinels['2']]
+          - install_runs['moved check default'].stdout is search('changed=0 ')
+          - install_runs['moved check ha-a'].stdout is search('changed=0 ')
+          - install_runs['moved check ha-b'].stdout is search('changed=0 ')
+        fail_msg: >-
+          the binary of build 2 was installed again under another URL: MainPIDs of the exporters
+          {{ redis_exporter_states['build 2'].pids }} -> {{ redis_exporter_states['moved'].pids }};
+          sentinels {{ redis_exporter_states['build 2'].sentinels }} -> {{ redis_exporter_states['moved'].sentinels }};
+          check after the runs: default
+          {{ install_runs['moved check default'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          ha-a {{ install_runs['moved check ha-a'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          ha-b {{ install_runs['moved check ha-b'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: redis_exporter_assert_moved
+      ignore_errors: true
+
+    # A run that died between the binary's install and the sentinel leaves the
+    # marker; no exporter was restarted.
+    - name: Leave the marker of an install that did not finish
+      ansible.builtin.file:
+        path: /usr/local/bin/.frameworks-redis-exporter-install-in-progress
+        state: touch
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Check the unnamed instance beside the marker
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: interrupted check
+        redis_exporter_round_build: "2 moved"
+        redis_exporter_round_instances: [default]
+        install_run_flags: ["--check"]
+
+    - name: Apply the exporter tasks beside the marker for every instance
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: interrupted
+        redis_exporter_round_build: "2 moved"
+
+    - name: Check every instance after the repeated install
+      ansible.builtin.include_tasks: install/run-exporters.yml
+      vars:
+        redis_exporter_round: finished check
+        redis_exporter_round_build: "2 moved"
+        install_run_flags: ["--check"]
+
+    - name: Assert an install that did not finish is repeated and restarts every exporter
+      ansible.builtin.assert:
+        that:
+          - install_runs['interrupted check default'].stdout is search(redis_exporter_install_reported)
+          - redis_exporter_states['interrupted'].pids[0] != redis_exporter_states['moved'].pids[0]
+          - redis_exporter_states['interrupted'].pids[1] != redis_exporter_states['moved'].pids[1]
+          - redis_exporter_states['interrupted'].pids[2] != redis_exporter_states['moved'].pids[2]
+          - not redis_exporter_states['interrupted'].marker
+          - install_runs['finished check default'].stdout is search('changed=0 ')
+          - install_runs['finished check ha-a'].stdout is search('changed=0 ')
+          - install_runs['finished check ha-b'].stdout is search('changed=0 ')
+        fail_msg: >-
+          an install left its in-progress marker: check of the unnamed instance
+          {{ install_runs['interrupted check default'].stdout_lines | select('search', 'changed=') | join(' ') }};
+          MainPIDs of the exporters {{ redis_exporter_states['moved'].pids }} -> {{ redis_exporter_states['interrupted'].pids }};
+          marker after the runs: {{ redis_exporter_states['interrupted'].marker }};
+          check after the runs: default
+          {{ install_runs['finished check default'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          ha-a {{ install_runs['finished check ha-a'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          ha-b {{ install_runs['finished check ha-b'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: redis_exporter_assert_interrupted
+      ignore_errors: true
+
+    - name: Fail when a check of the exporter install failed
+      ansible.builtin.assert:
+        that:
+          - sentinel_case_failed | length == 0
+          - redis_exporter_assert_build is not failed
+          - redis_exporter_assert_moved is not failed
+          - redis_exporter_assert_interrupted is not failed
+        fail_msg: >-
+          install checks failed (sentinel checks: {{ sentinel_case_failed }}); each failed check above prints what it found

@@ -1,0 +1,53 @@
+---
+# Stages a second redis_exporter build on the host: the pinned archive with a
+# few bytes added to the binary, so its checksum and the installed file differ
+# from the converged install as a new exporter version's do. The build is
+# file:///opt/redis-exporter-molecule/build-2.tgz, also offered under a second
+# URL (build-2-moved.tgz); its checksum is kept in redis_staged_exporter_checksum.
+- name: Create the staging directory
+  ansible.builtin.file:
+    path: /opt/redis-exporter-molecule
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the converged redis_exporter archive
+  ansible.builtin.get_url:
+    url: "{{ redis_exporter_artifact_url }}"
+    dest: /opt/redis-exporter-molecule/source.tgz
+    checksum: "{{ redis_exporter_artifact_checksum }}"
+    mode: "0644"
+    timeout: 120
+
+- name: Repack the archive as build 2
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      cd /opt/redis-exporter-molecule
+      rm -rf tree
+      mkdir tree
+      tar -xzf source.tgz -C tree
+      top="$(ls tree)"
+      printf 'molecule-build-2' >> "tree/$top/redis_exporter"
+      tar -czf build.tgz -C tree "$top"
+      mv build.tgz build-2.tgz
+      rm -rf tree
+    executable: /bin/bash
+    creates: /opt/redis-exporter-molecule/build-2.tgz
+
+- name: Offer build 2 under a second URL
+  ansible.builtin.file:
+    src: /opt/redis-exporter-molecule/build-2.tgz
+    dest: /opt/redis-exporter-molecule/build-2-moved.tgz
+    state: hard
+
+- name: Read the checksum of build 2
+  ansible.builtin.stat:
+    path: /opt/redis-exporter-molecule/build-2.tgz
+    checksum_algorithm: sha256
+  register: redis_staged_exporter_stat
+
+- name: Keep the checksum of build 2
+  ansible.builtin.set_fact:
+    redis_staged_exporter_checksum: "sha256:{{ redis_staged_exporter_stat.stat.checksum }}"

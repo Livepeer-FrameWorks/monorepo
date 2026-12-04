@@ -34,5 +34,53 @@ redis_exporter_service_name: "{{ redis_service_name ~ '-exporter' }}"
 redis_exporter_port: "{{ redis_port | int + 10000 }}"
 redis_exporter_env_path: "/etc/frameworks/redis/{{ redis_service_name }}-exporter.env"
 redis_exporter_bin: /usr/local/bin/redis_exporter
+# The exporter's install sentinel is an empty file named <stem><hash of the
+# artifact's checksum and URL>. Its time is when the installed binary last
+# changed, so the newest sentinel names the artifact that is installed and
+# dates the install. (The binary's own time is the archive member's.)
 redis_exporter_install_identity: "{{ redis_exporter_artifact_checksum ~ ':' ~ redis_exporter_artifact_url }}"
-redis_exporter_install_sentinel: "/usr/local/bin/.frameworks-redis-exporter-installed-{{ redis_exporter_install_identity | hash('sha256') }}"
+redis_exporter_install_sentinel_stem: /usr/local/bin/.frameworks-redis-exporter-installed-
+redis_exporter_install_sentinel: "{{ redis_exporter_install_sentinel_stem }}{{ redis_exporter_install_identity | hash('sha256') }}"
+# Written before an install replaces the binary and removed once its sentinel
+# is recorded: found at the start of a run, it means an earlier run died in
+# between, with the binary possibly replaced and no exporter restarted.
+redis_exporter_install_marker: /usr/local/bin/.frameworks-redis-exporter-install-in-progress
+# What the find at the start of the run returned
+# (redis_exporter_install_sentinels): the sentinels with their times by file
+# name, the newest one (empty when there was none), and whether the marker
+# was there.
+redis_exporter_install_sentinel_files: >-
+  {{ redis_exporter_install_sentinels.files | rejectattr('path', 'search', 'install-in-progress$') | list }}
+redis_exporter_install_interrupted: >-
+  {{ redis_exporter_install_sentinels.files | selectattr('path', 'search', 'install-in-progress$') | list | length > 0 }}
+redis_exporter_install_sentinel_mtimes: >-
+  {{ dict(redis_exporter_install_sentinel_files | map(attribute='path') | map('basename')
+          | zip(redis_exporter_install_sentinel_files | map(attribute='mtime'))) }}
+redis_exporter_install_previous_sentinel: >-
+  {{ redis_exporter_install_sentinel_files | sort(attribute='mtime') | map(attribute='path') | list | last | default('') }}
+# When this instance's exporter became active (0 when it is not active) and
+# the host's clock, in seconds since the epoch. Both come from
+# redis_exporter_activation, a systemctl show run under TZ=UTC: the first from
+# its output, the second from the time the command ended.
+redis_exporter_active_since: >-
+  {{
+    ((redis_exporter_activation.stdout
+      | regex_findall('(?m)^ActiveEnterTimestamp=[A-Za-z]+ ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}) UTC$')
+      | first | to_datetime) - ('1970-01-01 00:00:00' | to_datetime)).total_seconds() | int
+    if 'ActiveState=active' in redis_exporter_activation.stdout_lines else 0
+  }}
+redis_exporter_host_clock: >-
+  {{ ((redis_exporter_activation.end[:19] | to_datetime) - ('1970-01-01 00:00:00' | to_datetime)).total_seconds() | int }}
+# The exporter became active before the binary it runs from was installed (the
+# time of the sentinel found at the start of the run), so it still runs the
+# replaced binary. An install within the second in which the exporter became
+# active counts as before the exporter. An install time ahead of the host's
+# clock says nothing about a running exporter and is ignored: it would call for
+# a restart on every run until the clock passed it.
+redis_exporter_predates_binary: >-
+  {{
+    'ActiveState=active' in redis_exporter_activation.stdout_lines and
+    redis_exporter_install_sentinel_mtimes[redis_exporter_install_sentinel | basename] is defined and
+    redis_exporter_install_sentinel_mtimes[redis_exporter_install_sentinel | basename] | int > redis_exporter_active_since | int and
+    redis_exporter_install_sentinel_mtimes[redis_exporter_install_sentinel | basename] | int <= redis_exporter_host_clock | int
+  }}

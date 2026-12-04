@@ -1,0 +1,54 @@
+---
+# Applies the exporter tasks for each Redis instance of the host, one
+# ansible-playbook process per instance as the CLI runs the role, with the
+# exporter artifact of redis_exporter_round_build (a key of
+# redis_exporter_builds; without it, the converged artifact).
+# redis_exporter_round_instances limits the round to some instances. The
+# results are kept in install_runs as "<redis_exporter_round> <instance>", and
+# the exporters' main PIDs and the install sentinels with their times are read
+# into redis_exporter_states[<redis_exporter_round>] (pids in the order of
+# redis_exporter_instances, sentinels, marker).
+- name: "Apply the exporter tasks for each instance: {{ redis_exporter_round }}"
+  ansible.builtin.include_tasks: "{{ install_helpers }}/run-role.yml"
+  vars:
+    install_run_role: frameworks.infra.redis
+    install_run_tasks_from: exporter
+    install_run_name: "{{ redis_exporter_round }} {{ redis_exporter_instance.name }}"
+    install_run_vars: >-
+      {{ redis_exporter_instance.role_vars
+         | combine(redis_exporter_builds[redis_exporter_round_build] if redis_exporter_round_build is defined else {}) }}
+  loop: "{{ redis_exporter_instances }}"
+  loop_control:
+    loop_var: redis_exporter_instance
+    label: "{{ redis_exporter_instance.name }}"
+  when: redis_exporter_instance.name in redis_exporter_round_instances | default(redis_exporter_instances | map(attribute='name') | list)
+
+- name: "Read the exporters' main PIDs: {{ redis_exporter_round }}"
+  ansible.builtin.command: systemctl show -p MainPID --value {{ item.unit }}
+  register: redis_exporter_round_pids
+  changed_when: false
+  loop: "{{ redis_exporter_instances }}"
+  loop_control:
+    label: "{{ item.unit }}"
+
+- name: "Find the exporter's install files: {{ redis_exporter_round }}"
+  ansible.builtin.find:
+    paths: /usr/local/bin
+    file_type: file
+    hidden: true
+    patterns:
+      - ".frameworks-redis-exporter-installed-*"
+      - ".frameworks-redis-exporter-install-in-progress"
+  register: redis_exporter_round_files
+
+- name: "Keep the state: {{ redis_exporter_round }}"
+  ansible.builtin.set_fact:
+    redis_exporter_states: >-
+      {{ redis_exporter_states | default({}) | combine({redis_exporter_round: {
+           'pids': redis_exporter_round_pids.results | map(attribute='stdout') | list,
+           'sentinels': dict(redis_exporter_round_sentinels | map(attribute='path') | map('basename')
+                             | zip(redis_exporter_round_sentinels | map(attribute='mtime'))),
+           'marker': redis_exporter_round_files.files | selectattr('path', 'search', 'install-in-progress$') | list | length > 0
+         }}) }}
+  vars:
+    redis_exporter_round_sentinels: "{{ redis_exporter_round_files.files | selectattr('path', 'search', '-installed-[^/]*$') | list }}"

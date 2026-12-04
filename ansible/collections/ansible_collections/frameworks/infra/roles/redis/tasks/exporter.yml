@@ -10,24 +10,59 @@
       - redis_exporter_artifact_checksum is match('^(sha1|sha224|sha256|sha384|sha512):[0-9a-fA-F]+$')
     fail_msg: "frameworks.infra.redis requires the pinned redis-exporter artifact URL and checksum"
 
-- name: Stat redis_exporter install sentinel
-  ansible.builtin.stat:
-    path: "{{ redis_exporter_install_sentinel }}"
-  register: redis_exporter_install_sentinel_stat
+- name: Find redis_exporter install sentinels
+  ansible.builtin.find:
+    paths: "{{ redis_exporter_install_sentinel_stem | dirname }}"
+    file_type: file
+    hidden: true
+    patterns:
+      - "{{ redis_exporter_install_sentinel_stem | basename }}*"
+      - "{{ redis_exporter_install_marker | basename }}"
+  register: redis_exporter_install_sentinels
   check_mode: false
   changed_when: false
+
+- name: Stat redis_exporter binary
+  ansible.builtin.stat:
+    path: "{{ redis_exporter_bin }}"
+  register: redis_exporter_bin_stat
+  check_mode: false
+  changed_when: false
+
+# A sentinel of another artifact that is newer than the current one means that
+# artifact was installed after the current one and is the one on disk. The
+# marker means an install started and did not finish.
+- name: Decide whether redis_exporter install is required
+  ansible.builtin.set_fact:
+    redis_exporter_install_required: >-
+      {{
+        not (redis_exporter_bin_stat.stat.exists | default(false)) or
+        (redis_exporter_install_interrupted | bool) or
+        redis_exporter_install_sentinel_mtimes[redis_exporter_install_sentinel | basename] is not defined or
+        redis_exporter_install_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > redis_exporter_install_sentinel_mtimes[redis_exporter_install_sentinel | basename]
+      }}
 
 - name: Report pending redis_exporter install under --check
   ansible.builtin.debug:
     msg: "redis_exporter would install {{ redis_exporter_artifact_url }}"
-  changed_when: not (redis_exporter_install_sentinel_stat.stat.exists | default(false))
+  changed_when: redis_exporter_install_required | bool
   when: ansible_check_mode
 
 - name: Install redis_exporter artifact
   when:
     - not ansible_check_mode
-    - not (redis_exporter_install_sentinel_stat.stat.exists | default(false))
+    - redis_exporter_install_required | bool
   block:
+    - name: Mark the redis_exporter install in progress
+      ansible.builtin.file:
+        path: "{{ redis_exporter_install_marker }}"
+        state: touch
+        owner: root
+        group: root
+        mode: "0644"
+      changed_when: false
+
     - name: Create redis_exporter extract directory
       ansible.builtin.tempfile:
         state: directory
@@ -60,6 +95,12 @@
         mode: "0755"
       register: redis_exporter_binary_installed
 
+    # The sentinel's time is when the installed binary last changed: an
+    # exporter that became active before it runs the binary this install
+    # replaced. The install changed it when the copy did. It counts as having
+    # changed it when an earlier run died mid-install (that run may have
+    # replaced the binary and restarted nothing) and when no sentinel dates
+    # the binary on disk.
     - name: Record redis_exporter install sentinel
       ansible.builtin.file:
         path: "{{ redis_exporter_install_sentinel }}"
@@ -67,12 +108,54 @@
         owner: root
         group: root
         mode: "0644"
+      register: redis_exporter_sentinel_dated
+      when: >-
+        redis_exporter_binary_installed is changed or
+        (redis_exporter_install_interrupted | bool) or
+        redis_exporter_install_previous_sentinel | length == 0
+
+    # The installed binary was this artifact's already, under another
+    # sentinel: the same bytes from another URL. The new sentinel takes over
+    # the time of the newest one found, so no exporter counts as older than its
+    # binary and none restarts. A current sentinel that was already there keeps
+    # its own time.
+    - name: Record redis_exporter install sentinel for a binary that did not change
+      ansible.builtin.command:
+        argv:
+          - touch
+          - -r
+          - "{{ redis_exporter_install_previous_sentinel }}"
+          - "{{ redis_exporter_install_sentinel }}"
+        creates: "{{ redis_exporter_install_sentinel }}"
+      when: redis_exporter_sentinel_dated is skipped
+
+    - name: Clear the redis_exporter install-in-progress marker
+      ansible.builtin.file:
+        path: "{{ redis_exporter_install_marker }}"
+        state: absent
+      changed_when: false
   always:
     - name: Remove redis_exporter extract directory
       ansible.builtin.file:
         path: "{{ redis_exporter_extract_dir.path }}"
         state: absent
       when: redis_exporter_extract_dir.path is defined
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. Sentinels of other artifacts are not service
+# state: removing them reports no change and restarts nothing, and a check-mode
+# run does not report them, so they alone never cause a run.
+- name: Remove install sentinels of other redis_exporter artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ redis_exporter_install_sentinel_files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != redis_exporter_install_sentinel | basename
 
 - name: Ensure redis_exporter environment directory
   ansible.builtin.file:
@@ -102,6 +185,40 @@
     mode: "0644"
   register: redis_exporter_unit_rendered
 
+# The exporters of all instances on a host run the one binary, and the CLI
+# applies this role once per instance. The run that installs the binary
+# restarts its own exporter only. An exporter of another instance that became
+# active before the install still runs the replaced binary; its own run
+# restarts it below. TZ=UTC makes systemctl print the time, and the command
+# module report its own end time (the host's clock), in UTC.
+- name: Read when the redis_exporter became active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - --property=ActiveState
+      - --property=ActiveEnterTimestamp
+      - "{{ redis_exporter_service_name }}.service"
+  environment:
+    TZ: UTC
+  register: redis_exporter_activation
+  check_mode: false
+  changed_when: false
+  failed_when: >-
+    redis_exporter_activation.rc != 0 or
+    ('ActiveState=active' in redis_exporter_activation.stdout_lines and
+     redis_exporter_activation.stdout is not search('(?m)^ActiveEnterTimestamp=[A-Za-z]+ [0-9-]+ [0-9:]+ UTC$'))
+
+- name: Report pending redis_exporter restart under --check
+  ansible.builtin.debug:
+    msg: >-
+      {{ redis_exporter_service_name }} became active at {{ redis_exporter_active_since }} and runs a binary installed after that
+      ({{ redis_exporter_install_sentinel_mtimes[redis_exporter_install_sentinel | basename] | int }})
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - redis_exporter_predates_binary | bool
+
 # Restarted here rather than by a handler: a handler resolves this instance's
 # service name when it flushes, which in a play applying the role to several
 # instances can be another instance's.
@@ -109,8 +226,9 @@
   ansible.builtin.systemd:
     name: "{{ redis_exporter_service_name }}"
     state: >-
-      {{ 'restarted' if (redis_exporter_binary_installed is changed or redis_exporter_env_rendered is changed
-      or redis_exporter_unit_rendered is changed) else 'started' }}
+      {{ 'restarted' if (redis_exporter_binary_installed is changed or redis_exporter_sentinel_dated is changed
+      or redis_exporter_env_rendered is changed or redis_exporter_unit_rendered is changed
+      or (redis_exporter_predates_binary | bool)) else 'started' }}
     enabled: true
     daemon_reload: true
   when: not ansible_check_mode
