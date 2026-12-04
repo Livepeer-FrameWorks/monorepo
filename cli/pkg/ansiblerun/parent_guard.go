@@ -22,8 +22,9 @@ import (
 // process ends, the helper's read returns, and it ends the playbook.
 
 // parentGuardScript waits for stdin to close, then ends process $1 if it is
-// still the program named $2.
-const parentGuardScript = `cat >/dev/null; case "$(ps -o command= -p "$1" 2>/dev/null)" in *"$2"*) kill -TERM "$1" 2>/dev/null;; esac`
+// still the program named $2. It waits with the shell's own read, so the wait
+// cannot end early because a helper program is missing or was killed.
+const parentGuardScript = `while read -r _; do :; done; case "$(ps -o command= -p "$1" 2>/dev/null)" in *"$2"*) kill -TERM "$1" 2>/dev/null;; esac`
 
 type parentGuard struct {
 	helper *exec.Cmd
