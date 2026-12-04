@@ -264,6 +264,23 @@ func TestSurveyedDriftConvergesWithoutASecondCheck(t *testing.T) {
 	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 1, "check:init": 1, "provision": 1, "validate": 1})
 }
 
+// A service whose files match can still lack what its init tag creates (a
+// database, a role, a topic). The survey names that, and the step runs the
+// role's initialization and nothing else.
+func TestSurveyedInitDriftRunsOnlyInitialization(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.role.initDrift["media-1"] = true
+	findings := f.surveyHosts("media-1")
+	if findings[0].Verdict != surveyDiffers || findings[0].Detail != "initialization" {
+		t.Fatalf("finding = %q (%q), want differs in initialization", findings[0].Verdict, findings[0].Detail)
+	}
+	if outcome := f.provision("media-1"); !outcome.changed {
+		t.Error("the step did not report the initialization as a change")
+	}
+	// The state is read again after the initialization; no check runs twice.
+	f.wantCalls("media-1", map[string]int{"detect": 2, "check": 1, "check:init": 1, "initialize": 1})
+}
+
 // A role run voids the survey's answers for that role on every host: a node
 // of a clustered service can report differently once another node changed.
 // The next step asks for itself, as it does without a survey.
