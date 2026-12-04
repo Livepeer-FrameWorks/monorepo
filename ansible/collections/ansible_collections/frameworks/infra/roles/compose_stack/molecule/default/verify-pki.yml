@@ -1,0 +1,151 @@
+---
+# A release runs the role under --check first and skips the real run when the
+# check reports no change. For a generic service with internal TLS the check
+# must therefore report what a real run would change, and nothing else.
+- name: Verify check mode for a service with internal TLS
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    pki_fixture_dir: /opt/pki-fixture
+    pki_group: pki-smoke
+    pki_compose_file: /opt/frameworks/pki-smoke/docker-compose.yml
+    pki_ca_bundle: /etc/frameworks/pki/ca.crt
+  tasks:
+    - name: Create the fixture directory
+      ansible.builtin.file:
+        path: "{{ pki_fixture_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create two fixture CAs and a leaf pair signed by the first
+      ansible.builtin.shell: |
+        set -euo pipefail
+        cd {{ pki_fixture_dir | quote }}
+        for ca in ca-a ca-b; do
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
+            -subj "/CN=molecule $ca" -keyout "$ca.key" -out "$ca.crt"
+        done
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+          -subj "/CN=pki-smoke" -keyout leaf.key -out leaf.csr
+        openssl x509 -req -in leaf.csr -CA ca-a.crt -CAkey ca-a.key -CAcreateserial -days 2 -out leaf.crt
+      args:
+        executable: /bin/bash
+        creates: "{{ pki_fixture_dir }}/leaf.crt"
+
+    # The role creates the read group on the first real run only, so the first
+    # check of a new service runs without it.
+    - name: Confirm the PKI read group does not exist before the first install
+      ansible.builtin.command: getent group {{ pki_group }}
+      register: pki_group_before
+      failed_when: pki_group_before.rc != 2
+      changed_when: false
+
+    - name: Check mode before the first install
+      ansible.builtin.include_tasks: pki/run-role.yml
+      vars:
+        pki_cas: [ca-a.crt]
+        pki_flags: [--check]
+
+    - name: Look for a compose file after check mode
+      ansible.builtin.stat:
+        path: "{{ pki_compose_file }}"
+      register: pki_checked_compose
+
+    - name: Assert check mode worked without the read group, reported the install and wrote nothing
+      ansible.builtin.assert:
+        that:
+          - pki_run.rc == 0
+          - pki_run.stdout is search('would update bootstrap internal certificate pair')
+          - pki_run.stdout is not search('changed=0 ')
+          - not pki_checked_compose.stat.exists
+        fail_msg: "{{ pki_run.stdout_lines }}"
+
+    - name: Make the first install
+      ansible.builtin.include_tasks: pki/run-role.yml
+      vars:
+        pki_cas: [ca-a.crt]
+
+    - name: Read the PKI read group the install created
+      ansible.builtin.getent:
+        database: group
+        key: "{{ pki_group }}"
+
+    - name: Read the rendered compose file
+      ansible.builtin.slurp:
+        src: "{{ pki_compose_file }}"
+      register: pki_compose
+
+    - name: Assert the container joins the PKI read group by id
+      ansible.builtin.assert:
+        that:
+          - pki_run.rc == 0
+          - >-
+            ('    group_add:\n      - "' ~ ansible_facts.getent_group[pki_group][1] ~ '"\n')
+            in (pki_compose.content | b64decode)
+        fail_msg: "run: {{ pki_run.stdout_lines }}; compose file: {{ pki_compose.content | b64decode }}"
+
+    - name: Check mode after the install
+      ansible.builtin.include_tasks: pki/run-role.yml
+      vars:
+        pki_cas: [ca-a.crt]
+        pki_flags: [--check, --diff]
+
+    - name: Assert check mode reports no change for an installed service
+      ansible.builtin.assert:
+        that:
+          - pki_run.rc == 0
+          - pki_run.stdout is search('changed=0 ')
+        fail_msg: "{{ pki_run.stdout_lines }}"
+
+    - name: Check mode with a second CA in the trust bundle
+      ansible.builtin.include_tasks: pki/run-role.yml
+      vars:
+        pki_cas: [ca-a.crt, ca-b.crt]
+        pki_flags: [--check, --diff]
+
+    - name: Assert check mode reports the pending trust bundle update
+      ansible.builtin.assert:
+        that:
+          - pki_run.rc == 0
+          - pki_run.stdout is search('would update internal CA trust bundle at ' ~ pki_ca_bundle)
+          - pki_run.stdout is search('changed=1 ')
+        fail_msg: "{{ pki_run.stdout_lines }}"
+
+    - name: Install the trust bundle with the second CA
+      ansible.builtin.include_tasks: pki/run-role.yml
+      vars:
+        pki_cas: [ca-a.crt, ca-b.crt]
+
+    - name: Read the trust bundle and both fixture CAs
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - "{{ pki_ca_bundle }}"
+        - "{{ pki_fixture_dir }}/ca-a.crt"
+        - "{{ pki_fixture_dir }}/ca-b.crt"
+      register: pki_bundle_files
+
+    - name: Assert the trust bundle holds both CAs
+      ansible.builtin.assert:
+        that:
+          - pki_run.rc == 0
+          - >-
+            (pki_bundle_files.results[0].content | b64decode)
+            == (pki_bundle_files.results[1].content | b64decode) ~ (pki_bundle_files.results[2].content | b64decode)
+        fail_msg: "run: {{ pki_run.stdout_lines }}; bundle: {{ pki_bundle_files.results[0].content | b64decode }}"
+
+    - name: Check mode after the trust bundle update
+      ansible.builtin.include_tasks: pki/run-role.yml
+      vars:
+        pki_cas: [ca-a.crt, ca-b.crt]
+        pki_flags: [--check, --diff]
+
+    - name: Assert check mode reports no change after the trust bundle update
+      ansible.builtin.assert:
+        that:
+          - pki_run.rc == 0
+          - pki_run.stdout is search('changed=0 ')
+        fail_msg: "{{ pki_run.stdout_lines }}"

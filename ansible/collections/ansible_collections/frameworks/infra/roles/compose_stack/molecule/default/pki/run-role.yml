@@ -1,0 +1,25 @@
+---
+# Applies the role to the internal TLS stack over the tags a release runs.
+# pki_cas names the fixture CA certificates of the trust bundle and pki_flags
+# adds ansible-playbook flags. Registers pki_run.
+- name: "Apply the role with the CA bundle {{ pki_cas | join(' + ') }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook',
+          '--inventory', lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE'),
+          '--limit', inventory_hostname,
+          '--tags', 'install,configure,service',
+          '--extra-vars', {'pki_fixture_cas': pki_cas} | to_json]
+         + pki_flags | default([])
+         + [playbook_dir ~ '/pki/apply-role.yml'] }}
+  environment:
+    ANSIBLE_FORCE_COLOR: "0"
+    ANSIBLE_NOCOLOR: "1"
+    # Keeps the role's errors in pki_run.stdout, whatever Molecule's
+    # ansible.cfg says.
+    ANSIBLE_DISPLAY_FAILED_STDERR: "false"
+  delegate_to: localhost
+  become: false
+  register: pki_run
+  changed_when: false
+  failed_when: false

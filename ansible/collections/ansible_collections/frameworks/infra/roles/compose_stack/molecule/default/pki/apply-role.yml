@@ -1,0 +1,42 @@
+---
+# Run by pki/run-role.yml as its own ansible-playbook process, so the tests
+# see the role's exit code and the count of changed tasks a release reads. The
+# stack is a generic service with internal TLS, as the CLI renders one in
+# docker mode; pki_fixture_cas names the CA certificates of its trust bundle.
+- name: Apply the role to a service with internal TLS
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    pki_fixture_dir: /opt/pki-fixture
+    compose_stack_name: pki-smoke
+    compose_stack_compose_content: ""
+    compose_stack_tenant_alias_ingress: {}
+    compose_stack_render_only: true
+    compose_stack_service:
+      image: nginx:1.27-alpine
+      port: 18081
+      container_port: 80
+      ports:
+        - port: 18081
+          container_port: 80
+      volumes:
+        - /etc/frameworks/pki:/etc/frameworks/pki:ro
+    compose_stack_pki_group: pki-smoke
+    compose_stack_pki:
+      ca_path: /etc/frameworks/pki/ca.crt
+      cert_path: /etc/frameworks/pki/services/pki-smoke/tls.crt
+      key_path: /etc/frameworks/pki/services/pki-smoke/tls.key
+      ca_bundle_pem: "{{ pki_fixture_files.results[:-2] | map(attribute='content') | map('b64decode') | join('') }}"
+      cert_pem: "{{ pki_fixture_files.results[-2].content | b64decode }}"
+      key_pem: "{{ pki_fixture_files.results[-1].content | b64decode }}"
+  pre_tasks:
+    - name: Read the fixture CA certificates and leaf pair
+      ansible.builtin.slurp:
+        src: "{{ pki_fixture_dir }}/{{ item }}"
+      loop: "{{ pki_fixture_cas + ['leaf.crt', 'leaf.key'] }}"
+      register: pki_fixture_files
+      no_log: true
+      tags: [always]
+  roles:
+    - role: frameworks.infra.compose_stack

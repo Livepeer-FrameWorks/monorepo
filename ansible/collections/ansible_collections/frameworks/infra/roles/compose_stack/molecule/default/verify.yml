@@ -60,3 +60,6 @@
           - "'docker exec frameworks-nginx nginx -s reload' in (docker_ingress_helper.content | b64decode)"
           - "'After=docker.service' in (docker_ingress_service.content | b64decode)"
           - "'/run/frameworks-nginx/tenant-alias.applied' in (docker_ingress_helper.content | b64decode)"
+
+- name: Verify check mode for a service with internal TLS
+  ansible.builtin.import_playbook: verify-pki.yml
