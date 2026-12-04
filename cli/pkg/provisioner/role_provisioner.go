@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"frameworks/cli/internal/runtimeassets"
 	"frameworks/cli/pkg/ansiblerun"
@@ -113,6 +114,11 @@ type RolePlaybookProvisioner struct {
 	// role would change managed state. Services opt in by registering a
 	// fingerprinter that returns expected hashes for the file kinds they model.
 	Fingerprinter RoleFingerprinter
+
+	// HealthURL is optional. When set, ProbeHealth asks the readiness URL it
+	// returns for the rendered role variables instead of running the validate
+	// play.
+	HealthURL RoleHealthURL
 
 	// AnsibleRoot is the absolute path to the ansible/ tree. Resolved once
 	// in NewRolePlaybookProvisioner via FindAnsibleRoot.
@@ -362,6 +368,10 @@ func (r *RolePlaybookProvisioner) runWithOptions(ctx context.Context, host inven
 		}
 	}
 
+	if !opts.Check && !slices.Equal(opts.Tags, []string{"validate"}) {
+		// Recorded before the run: a play that fails midway has changed the host too.
+		RecordMutation(host.Name, r.GetName())
+	}
 	return r.Executor.Execute(ctx, ansiblerun.ExecuteOptions{
 		Playbook:   filepath.Join(r.AnsibleRoot, playbookRel),
 		Inventory:  invPath,
