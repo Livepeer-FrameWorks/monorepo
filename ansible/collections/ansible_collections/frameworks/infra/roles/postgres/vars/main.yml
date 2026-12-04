@@ -9,8 +9,12 @@ postgres_exporter_bin: /usr/local/bin/postgres_exporter
 # postgres_exporter reads ./postgres_exporter.yml by default and warns at every
 # start when it is missing; the role gives it an explicit empty config.
 postgres_exporter_config_path: /etc/postgres_exporter.yml
+# The exporter's install sentinel is an empty file named <stem><hash of the
+# artifact's checksum and URL>. The role touches it when it installs that
+# artifact, so the newest sentinel names the artifact that is installed.
 postgres_exporter_install_identity: "{{ postgres_exporter_artifact_checksum ~ ':' ~ postgres_exporter_artifact_url }}"
-postgres_exporter_install_sentinel: "/usr/local/bin/.frameworks-postgres-exporter-installed-{{ postgres_exporter_install_identity | hash('sha256') }}"
+postgres_exporter_install_sentinel_stem: /usr/local/bin/.frameworks-postgres-exporter-installed-
+postgres_exporter_install_sentinel: "{{ postgres_exporter_install_sentinel_stem }}{{ postgres_exporter_install_identity | hash('sha256') }}"
 
 # Session limits init.yml attaches to every runtime role ("Bound runtime role sessions"). They are written as
 # pg_db_role_setting stores them, which is how init.yml recognises a role that already carries them.

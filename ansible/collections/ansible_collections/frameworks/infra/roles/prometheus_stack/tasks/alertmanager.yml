@@ -28,27 +28,40 @@
   check_mode: false
   changed_when: false
 
-- name: Stat alertmanager install sentinel
-  ansible.builtin.stat:
-    path: "{{ alertmanager_install_sentinel }}"
-  register: alertmanager_install_sentinel_stat
+- name: Find alertmanager install sentinels
+  ansible.builtin.find:
+    paths: "{{ alertmanager_install_sentinel_stem | dirname }}"
+    file_type: file
+    hidden: true
+    patterns: "{{ alertmanager_install_sentinel_stem | basename }}*"
+  register: alertmanager_install_sentinels
   check_mode: false
   changed_when: false
 
+# A sentinel of another artifact that is newer than the current one means that
+# artifact was installed after the current one and is the one on disk.
 - name: Decide whether alertmanager reinstall is required
   ansible.builtin.set_fact:
     alertmanager_reinstall_required: >-
       {{
         not (alertmanager_bin_stat.stat.exists | default(false)) or
-        not (alertmanager_install_sentinel_stat.stat.exists | default(false))
+        alertmanager_sentinel_mtimes[alertmanager_install_sentinel | basename] is not defined or
+        alertmanager_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > alertmanager_sentinel_mtimes[alertmanager_install_sentinel | basename]
       }}
+  vars:
+    alertmanager_sentinel_mtimes: >-
+      {{ dict(alertmanager_install_sentinels.files | map(attribute='path') | map('basename')
+              | zip(alertmanager_install_sentinels.files | map(attribute='mtime'))) }}
 
 - name: Report pending alertmanager reinstall under --check
   ansible.builtin.debug:
     msg: >-
       alertmanager would reinstall:
       binary_exists={{ alertmanager_bin_stat.stat.exists | default(false) }},
-      sentinel={{ alertmanager_install_sentinel }}
+      sentinel={{ alertmanager_install_sentinel }},
+      sentinels_oldest_to_newest={{
+        alertmanager_install_sentinels.files | sort(attribute='mtime') | map(attribute='path') | map('basename') | list }}
   changed_when: alertmanager_reinstall_required | bool
   when: ansible_check_mode
 
@@ -118,6 +131,22 @@
   when:
     - not ansible_check_mode
     - alertmanager_reinstall_required | default(true)
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. Sentinels of other artifacts are not service
+# state: removing them reports no change and restarts nothing, and a check-mode
+# run does not report them, so they alone never cause a run.
+- name: Remove install sentinels of other alertmanager artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ alertmanager_install_sentinels.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != alertmanager_install_sentinel | basename
 
 - name: Ensure alertmanager config directory
   ansible.builtin.file:

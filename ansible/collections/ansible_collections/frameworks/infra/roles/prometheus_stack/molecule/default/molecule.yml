@@ -25,13 +25,52 @@ provisioner:
   inventory:
     group_vars:
       all:
-        # Single-node scenario: prometheus + node_exporter only. VM binaries
-        # are artifact-pinned and exercised in the production path; the
-        # node_exporter pin mirrors config/infrastructure.yaml.
+        # Single-node scenario: converge installs prometheus + node_exporter.
+        # Verify installs the VictoriaMetrics components and Alertmanager one
+        # by one for the install sentinel checks; they point at each other on
+        # loopback and at nothing outside the host. The pins mirror
+        # config/infrastructure.yaml.
         prometheus_stack_components: [prometheus, node_exporter]
         prometheus_version: "2.54.1"
         node_exporter_version: "1.12.1"
         node_exporter_artifact_url: "https://github.com/prometheus/node_exporter/releases/download/v1.12.1/node_exporter-1.12.1.linux-amd64.tar.gz"
         node_exporter_artifact_checksum: "sha256:b51d8a76aa2a9156a55d501aca6276fae09e262259a5e4e831d2c2222f084e63"
+        victoriametrics_version: "v1.143.0"
+        victoriametrics_artifact_url: >-
+          https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.143.0/victoria-metrics-linux-amd64-v1.143.0.tar.gz
+        victoriametrics_artifact_checksum: "sha256:bb6eaed4a3eb28ab09173625bd81750604e8fabec9e37599174cb07807881d0f"
+        # vmagent, vmauth and vmalert ship in one archive.
+        prometheus_stack_vmutils_url: >-
+          https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.143.0/vmutils-linux-amd64-v1.143.0.tar.gz
+        prometheus_stack_vmutils_checksum: "sha256:a2f6f1cec8233c34b3df7ade591adbadbedfa79b96e8845565d3fd75d1d604f7"
+        vmagent_version: "v1.143.0"
+        vmagent_artifact_url: "{{ prometheus_stack_vmutils_url }}"
+        vmagent_artifact_checksum: "{{ prometheus_stack_vmutils_checksum }}"
+        vmagent_remote_write_url: http://127.0.0.1:8428/api/v1/write
+        vmagent_scrape_targets:
+          - job_name: node
+            targets: ["127.0.0.1:9110"]
+        vmauth_version: "v1.143.0"
+        vmauth_artifact_url: "{{ prometheus_stack_vmutils_url }}"
+        vmauth_artifact_checksum: "{{ prometheus_stack_vmutils_checksum }}"
+        vmauth_username: molecule
+        vmauth_password: molecule-test-only-password
+        vmauth_upstream_url: http://127.0.0.1:8428
+        vmalert_version: "v1.143.0"
+        vmalert_artifact_url: "{{ prometheus_stack_vmutils_url }}"
+        vmalert_artifact_checksum: "{{ prometheus_stack_vmutils_checksum }}"
+        vmalert_datasource_url: http://127.0.0.1:8428
+        vmalert_notifier_urls: ["http://127.0.0.1:9093"]
+        # groups: [{name: molecule, rules: [{alert: MoleculeNever, expr: "vector(0) > 1"}]}]
+        vmalert_rule_files:
+          - name: molecule.yml
+            content_b64: >-
+              Z3JvdXBzOgogIC0gbmFtZTogbW9sZWN1bGUKICAgIHJ1bGVzOgogICAgICAtIGFsZXJ0OiBNb2xlY3VsZU5ldmVyCiAgICAgICAgZXhwcjogdmVjdG9yKDApID4gMQo=
+        alertmanager_version: "0.34.0"
+        alertmanager_artifact_url: "https://github.com/prometheus/alertmanager/releases/download/v0.34.0/alertmanager-0.34.0.linux-amd64.tar.gz"
+        alertmanager_artifact_checksum: "sha256:19c75a11d8c03dc4ade7abdbddfb3a8f28c9e7b000d0849cda0cd71dffd74a03"
+        alertmanager_lookout_url: http://127.0.0.1:9/alertmanager
+        alertmanager_lookout_token: molecule-test-only-token
+        alertmanager_external_notifications_enabled: false
 verifier:
   name: ansible

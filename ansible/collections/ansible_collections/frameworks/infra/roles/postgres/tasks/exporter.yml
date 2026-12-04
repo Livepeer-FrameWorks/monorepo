@@ -9,23 +9,49 @@
       - postgres_exporter_artifact_checksum is match('^(sha1|sha224|sha256|sha384|sha512):[0-9a-fA-F]+$')
     fail_msg: "frameworks.infra.postgres requires the pinned postgres-exporter artifact URL and checksum"
 
-- name: Stat postgres_exporter install sentinel
-  ansible.builtin.stat:
-    path: "{{ postgres_exporter_install_sentinel }}"
-  register: postgres_exporter_install_sentinel_stat
+- name: Find postgres_exporter install sentinels
+  ansible.builtin.find:
+    paths: "{{ postgres_exporter_install_sentinel_stem | dirname }}"
+    file_type: file
+    hidden: true
+    patterns: "{{ postgres_exporter_install_sentinel_stem | basename }}*"
+  register: postgres_exporter_install_sentinels
   check_mode: false
   changed_when: false
+
+- name: Stat postgres_exporter binary
+  ansible.builtin.stat:
+    path: "{{ postgres_exporter_bin }}"
+  register: postgres_exporter_bin_stat
+  check_mode: false
+  changed_when: false
+
+# A sentinel of another artifact that is newer than the current one means that
+# artifact was installed after the current one and is the one on disk.
+- name: Decide whether postgres_exporter install is required
+  ansible.builtin.set_fact:
+    postgres_exporter_install_required: >-
+      {{
+        not (postgres_exporter_bin_stat.stat.exists | default(false)) or
+        postgres_exporter_sentinel_mtimes[postgres_exporter_install_sentinel | basename] is not defined or
+        postgres_exporter_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > postgres_exporter_sentinel_mtimes[postgres_exporter_install_sentinel | basename]
+      }}
+  vars:
+    postgres_exporter_sentinel_mtimes: >-
+      {{ dict(postgres_exporter_install_sentinels.files | map(attribute='path') | map('basename')
+              | zip(postgres_exporter_install_sentinels.files | map(attribute='mtime'))) }}
 
 - name: Report pending postgres_exporter install under --check
   ansible.builtin.debug:
     msg: "postgres_exporter would install {{ postgres_exporter_artifact_url }}"
-  changed_when: not (postgres_exporter_install_sentinel_stat.stat.exists | default(false))
+  changed_when: postgres_exporter_install_required | bool
   when: ansible_check_mode
 
 - name: Install postgres_exporter artifact
   when:
     - not ansible_check_mode
-    - not (postgres_exporter_install_sentinel_stat.stat.exists | default(false))
+    - postgres_exporter_install_required | bool
   block:
     - name: Create postgres_exporter extract directory
       ansible.builtin.tempfile:
@@ -72,6 +98,22 @@
         path: "{{ postgres_exporter_extract_dir.path }}"
         state: absent
       when: postgres_exporter_extract_dir.path is defined
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. Sentinels of other artifacts are not service
+# state: removing them reports no change and restarts nothing, and a check-mode
+# run does not report them, so they alone never cause a run.
+- name: Remove install sentinels of other postgres_exporter artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ postgres_exporter_install_sentinels.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != postgres_exporter_install_sentinel | basename
 
 - name: Render postgres_exporter config
   ansible.builtin.copy:

@@ -64,3 +64,23 @@
       ansible.builtin.assert:
         that: idem is not changed
         fail_msg: "postgres role not idempotent"
+
+    # The collection's install checks, applied to the exporter tasks: each role
+    # run is its own ansible-playbook process, and the checks read its play
+    # recap as the CLI does.
+    - name: Check the postgres_exporter install sentinels
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../../../molecule/install/tasks/sentinel-cases.yml"
+      vars:
+        sentinel_case: postgres_exporter
+        sentinel_case_unit: frameworks-postgres-exporter
+        sentinel_case_dir: /usr/local/bin
+        sentinel_case_stem: .frameworks-postgres-exporter-installed-
+        sentinel_case_binary: /usr/local/bin/postgres_exporter
+        sentinel_case_report: Report pending postgres_exporter install under --check
+        install_run_role: frameworks.infra.postgres
+        install_run_tasks_from: exporter
+
+    - name: Fail when a check of the install sentinels failed
+      ansible.builtin.assert:
+        that: sentinel_case_failed | length == 0
+        fail_msg: "install sentinel checks failed for {{ sentinel_case_failed }}; each failed check above prints what it found"

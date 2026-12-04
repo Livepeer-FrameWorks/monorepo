@@ -19,27 +19,40 @@
   check_mode: false
   changed_when: false
 
-- name: Stat vmagent install sentinel
-  ansible.builtin.stat:
-    path: "{{ vmagent_install_sentinel }}"
-  register: vmagent_install_sentinel_stat
+- name: Find vmagent install sentinels
+  ansible.builtin.find:
+    paths: "{{ vmagent_install_sentinel_stem | dirname }}"
+    file_type: file
+    hidden: true
+    patterns: "{{ vmagent_install_sentinel_stem | basename }}*"
+  register: vmagent_install_sentinels
   check_mode: false
   changed_when: false
 
+# A sentinel of another artifact that is newer than the current one means that
+# artifact was installed after the current one and is the one on disk.
 - name: Decide whether vmagent reinstall is required
   ansible.builtin.set_fact:
     vmagent_reinstall_required: >-
       {{
         not (vmagent_bin_stat.stat.exists | default(false)) or
-        not (vmagent_install_sentinel_stat.stat.exists | default(false))
+        vmagent_sentinel_mtimes[vmagent_install_sentinel | basename] is not defined or
+        vmagent_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > vmagent_sentinel_mtimes[vmagent_install_sentinel | basename]
       }}
+  vars:
+    vmagent_sentinel_mtimes: >-
+      {{ dict(vmagent_install_sentinels.files | map(attribute='path') | map('basename')
+              | zip(vmagent_install_sentinels.files | map(attribute='mtime'))) }}
 
 - name: Report pending vmagent reinstall under --check
   ansible.builtin.debug:
     msg: >-
       vmagent would reinstall:
       binary_exists={{ vmagent_bin_stat.stat.exists | default(false) }},
-      sentinel={{ vmagent_install_sentinel }}
+      sentinel={{ vmagent_install_sentinel }},
+      sentinels_oldest_to_newest={{
+        vmagent_install_sentinels.files | sort(attribute='mtime') | map(attribute='path') | map('basename') | list }}
   changed_when: vmagent_reinstall_required | bool
   when: ansible_check_mode
 
@@ -104,6 +117,22 @@
   when:
     - not ansible_check_mode
     - vmagent_reinstall_required | default(true)
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. Sentinels of other artifacts are not service
+# state: removing them reports no change and restarts nothing, and a check-mode
+# run does not report them, so they alone never cause a run.
+- name: Remove install sentinels of other vmagent artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ vmagent_install_sentinels.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != vmagent_install_sentinel | basename
 
 - name: Ensure vmagent config directory
   ansible.builtin.file:

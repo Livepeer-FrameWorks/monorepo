@@ -1,0 +1,26 @@
+---
+# Installs one component of the stack through the role, as its own
+# ansible-playbook process, and checks its install sentinels with the
+# collection's sentinel-cases.yml. prometheus_stack_component names the
+# component and its unit (name), its binary, and the role task that reports a
+# pending install under --check (report).
+- name: "Install the component: {{ prometheus_stack_component.name }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../../../molecule/install/tasks/run-role.yml"
+  vars:
+    install_run_name: "{{ prometheus_stack_component.name }} install"
+    install_run_role: frameworks.infra.prometheus_stack
+    install_run_vars:
+      prometheus_stack_components: ["{{ prometheus_stack_component.name }}"]
+
+- name: "Check the install sentinels: {{ prometheus_stack_component.name }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../../../molecule/install/tasks/sentinel-cases.yml"
+  vars:
+    sentinel_case: "{{ prometheus_stack_component.name }}"
+    sentinel_case_unit: "{{ prometheus_stack_component.name }}"
+    sentinel_case_dir: /usr/local/bin
+    sentinel_case_stem: ".frameworks-{{ prometheus_stack_component.name }}-installed-"
+    sentinel_case_binary: "/usr/local/bin/{{ prometheus_stack_component.binary }}"
+    sentinel_case_report: "{{ prometheus_stack_component.report }}"
+    install_run_role: frameworks.infra.prometheus_stack
+    install_run_vars:
+      prometheus_stack_components: ["{{ prometheus_stack_component.name }}"]

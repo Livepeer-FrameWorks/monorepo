@@ -20,27 +20,40 @@
   check_mode: false
   changed_when: false
 
-- name: Stat vmalert install sentinel
-  ansible.builtin.stat:
-    path: "{{ vmalert_install_sentinel }}"
-  register: vmalert_install_sentinel_stat
+- name: Find vmalert install sentinels
+  ansible.builtin.find:
+    paths: "{{ vmalert_install_sentinel_stem | dirname }}"
+    file_type: file
+    hidden: true
+    patterns: "{{ vmalert_install_sentinel_stem | basename }}*"
+  register: vmalert_install_sentinels
   check_mode: false
   changed_when: false
 
+# A sentinel of another artifact that is newer than the current one means that
+# artifact was installed after the current one and is the one on disk.
 - name: Decide whether vmalert reinstall is required
   ansible.builtin.set_fact:
     vmalert_reinstall_required: >-
       {{
         not (vmalert_bin_stat.stat.exists | default(false)) or
-        not (vmalert_install_sentinel_stat.stat.exists | default(false))
+        vmalert_sentinel_mtimes[vmalert_install_sentinel | basename] is not defined or
+        vmalert_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > vmalert_sentinel_mtimes[vmalert_install_sentinel | basename]
       }}
+  vars:
+    vmalert_sentinel_mtimes: >-
+      {{ dict(vmalert_install_sentinels.files | map(attribute='path') | map('basename')
+              | zip(vmalert_install_sentinels.files | map(attribute='mtime'))) }}
 
 - name: Report pending vmalert reinstall under --check
   ansible.builtin.debug:
     msg: >-
       vmalert would reinstall:
       binary_exists={{ vmalert_bin_stat.stat.exists | default(false) }},
-      sentinel={{ vmalert_install_sentinel }}
+      sentinel={{ vmalert_install_sentinel }},
+      sentinels_oldest_to_newest={{
+        vmalert_install_sentinels.files | sort(attribute='mtime') | map(attribute='path') | map('basename') | list }}
   changed_when: vmalert_reinstall_required | bool
   when: ansible_check_mode
 
@@ -105,6 +118,22 @@
   when:
     - not ansible_check_mode
     - vmalert_reinstall_required | default(true)
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. Sentinels of other artifacts are not service
+# state: removing them reports no change and restarts nothing, and a check-mode
+# run does not report them, so they alone never cause a run.
+- name: Remove install sentinels of other vmalert artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ vmalert_install_sentinels.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != vmalert_install_sentinel | basename
 
 - name: Ensure vmalert rules directory
   ansible.builtin.file:

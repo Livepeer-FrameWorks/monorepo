@@ -26,27 +26,40 @@
   check_mode: false
   changed_when: false
 
-- name: Stat vmauth install sentinel
-  ansible.builtin.stat:
-    path: "{{ vmauth_install_sentinel }}"
-  register: vmauth_install_sentinel_stat
+- name: Find vmauth install sentinels
+  ansible.builtin.find:
+    paths: "{{ vmauth_install_sentinel_stem | dirname }}"
+    file_type: file
+    hidden: true
+    patterns: "{{ vmauth_install_sentinel_stem | basename }}*"
+  register: vmauth_install_sentinels
   check_mode: false
   changed_when: false
 
+# A sentinel of another artifact that is newer than the current one means that
+# artifact was installed after the current one and is the one on disk.
 - name: Decide whether vmauth reinstall is required
   ansible.builtin.set_fact:
     vmauth_reinstall_required: >-
       {{
         not (vmauth_bin_stat.stat.exists | default(false)) or
-        not (vmauth_install_sentinel_stat.stat.exists | default(false))
+        vmauth_sentinel_mtimes[vmauth_install_sentinel | basename] is not defined or
+        vmauth_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > vmauth_sentinel_mtimes[vmauth_install_sentinel | basename]
       }}
+  vars:
+    vmauth_sentinel_mtimes: >-
+      {{ dict(vmauth_install_sentinels.files | map(attribute='path') | map('basename')
+              | zip(vmauth_install_sentinels.files | map(attribute='mtime'))) }}
 
 - name: Report pending vmauth reinstall under --check
   ansible.builtin.debug:
     msg: >-
       vmauth would reinstall:
       binary_exists={{ vmauth_bin_stat.stat.exists | default(false) }},
-      sentinel={{ vmauth_install_sentinel }}
+      sentinel={{ vmauth_install_sentinel }},
+      sentinels_oldest_to_newest={{
+        vmauth_install_sentinels.files | sort(attribute='mtime') | map(attribute='path') | map('basename') | list }}
   changed_when: vmauth_reinstall_required | bool
   when: ansible_check_mode
 
@@ -111,6 +124,22 @@
   when:
     - not ansible_check_mode
     - vmauth_reinstall_required | default(true)
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. Sentinels of other artifacts are not service
+# state: removing them reports no change and restarts nothing, and a check-mode
+# run does not report them, so they alone never cause a run.
+- name: Remove install sentinels of other vmauth artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ vmauth_install_sentinels.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != vmauth_install_sentinel | basename
 
 - name: Ensure vmauth config directory
   ansible.builtin.file:

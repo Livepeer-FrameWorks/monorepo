@@ -24,10 +24,13 @@
     create_home: false
     state: present
 
-- name: Stat node_exporter install sentinel
-  ansible.builtin.stat:
-    path: "{{ node_exporter_install_sentinel }}"
-  register: node_exporter_install_sentinel_stat
+- name: Find node_exporter install sentinels
+  ansible.builtin.find:
+    paths: "{{ node_exporter_install_sentinel_stem | dirname }}"
+    file_type: file
+    hidden: true
+    patterns: "{{ node_exporter_install_sentinel_stem | basename }}*"
+  register: node_exporter_install_sentinels
   check_mode: false
   changed_when: false
 
@@ -39,18 +42,41 @@
     group: root
     mode: "0755"
 
+- name: Stat node_exporter binary
+  ansible.builtin.stat:
+    path: "{{ node_exporter_bin }}"
+  register: node_exporter_bin_stat
+  check_mode: false
+  changed_when: false
+
+# The sentinel names the pinned artifact, so a version bump reinstalls and an
+# unchanged pin never downloads. A sentinel of another artifact that is newer
+# than the current one means that artifact was installed after the current one
+# and is the one on disk.
+- name: Decide whether node_exporter install is required
+  ansible.builtin.set_fact:
+    node_exporter_install_required: >-
+      {{
+        not (node_exporter_bin_stat.stat.exists | default(false)) or
+        node_exporter_sentinel_mtimes[node_exporter_install_sentinel | basename] is not defined or
+        node_exporter_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > node_exporter_sentinel_mtimes[node_exporter_install_sentinel | basename]
+      }}
+  vars:
+    node_exporter_sentinel_mtimes: >-
+      {{ dict(node_exporter_install_sentinels.files | map(attribute='path') | map('basename')
+              | zip(node_exporter_install_sentinels.files | map(attribute='mtime'))) }}
+
 - name: Report pending node_exporter install under --check
   ansible.builtin.debug:
     msg: "node_exporter would install {{ node_exporter_artifact_url }}"
-  changed_when: not (node_exporter_install_sentinel_stat.stat.exists | default(false))
+  changed_when: node_exporter_install_required | bool
   when: ansible_check_mode
 
-# The sentinel names the pinned artifact, so a version bump reinstalls and an
-# unchanged pin never downloads.
 - name: Install node_exporter artifact
   when:
     - not ansible_check_mode
-    - not (node_exporter_install_sentinel_stat.stat.exists | default(false))
+    - node_exporter_install_required | bool
   block:
     - name: Create node_exporter extract directory
       ansible.builtin.tempfile:
@@ -97,6 +123,22 @@
         path: "{{ node_exporter_extract_dir.path }}"
         state: absent
       when: node_exporter_extract_dir.path is defined
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. Sentinels of other artifacts are not service
+# state: removing them reports no change and restarts nothing, and a check-mode
+# run does not report them, so they alone never cause a run.
+- name: Remove install sentinels of other node_exporter artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ node_exporter_install_sentinels.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != node_exporter_install_sentinel | basename
 
 - name: Ensure node_exporter textfile directory
   ansible.builtin.file:

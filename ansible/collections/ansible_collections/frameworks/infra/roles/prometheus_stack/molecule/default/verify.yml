@@ -76,3 +76,46 @@
       ansible.builtin.assert:
         that: idem is not changed
         fail_msg: "prometheus_stack role not idempotent"
+
+    # The checks below apply the role as the CLI does, each run as its own
+    # ansible-playbook process, and read its play recap.
+    - name: Check the node_exporter install sentinels
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../../../molecule/install/tasks/sentinel-cases.yml"
+      vars:
+        sentinel_case: node_exporter
+        sentinel_case_unit: node_exporter
+        sentinel_case_dir: /usr/local/bin
+        sentinel_case_stem: .frameworks-node-exporter-installed-
+        sentinel_case_binary: /usr/local/bin/node_exporter
+        sentinel_case_report: Report pending node_exporter install under --check
+        install_run_role: frameworks.infra.prometheus_stack
+        install_run_vars:
+          prometheus_stack_components: [node_exporter]
+
+    # VictoriaMetrics, vmagent, vmauth, Alertmanager and vmalert each install
+    # through their own copy of the same tasks. Each is installed here, after
+    # the ones it talks to, and then checked.
+    - name: Install each component and check its install sentinels
+      ansible.builtin.include_tasks: install/component.yml
+      loop:
+        - {
+            name: victoriametrics,
+            binary: victoria-metrics,
+            report: Report pending VictoriaMetrics reinstall under --check,
+          }
+        - { name: vmagent, binary: vmagent, report: Report pending vmagent reinstall under --check }
+        - { name: vmauth, binary: vmauth, report: Report pending vmauth reinstall under --check }
+        - {
+            name: alertmanager,
+            binary: alertmanager,
+            report: Report pending alertmanager reinstall under --check,
+          }
+        - { name: vmalert, binary: vmalert, report: Report pending vmalert reinstall under --check }
+      loop_control:
+        loop_var: prometheus_stack_component
+        label: "{{ prometheus_stack_component.name }}"
+
+    - name: Fail when a check of the install sentinels failed
+      ansible.builtin.assert:
+        that: sentinel_case_failed | length == 0
+        fail_msg: "install sentinel checks failed for {{ sentinel_case_failed }}; each failed check above prints what it found"

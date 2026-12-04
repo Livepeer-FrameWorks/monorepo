@@ -17,27 +17,40 @@
   check_mode: false
   changed_when: false
 
-- name: Stat VictoriaMetrics install sentinel
-  ansible.builtin.stat:
-    path: "{{ victoriametrics_install_sentinel }}"
-  register: victoriametrics_install_sentinel_stat
+- name: Find VictoriaMetrics install sentinels
+  ansible.builtin.find:
+    paths: "{{ victoriametrics_install_sentinel_stem | dirname }}"
+    file_type: file
+    hidden: true
+    patterns: "{{ victoriametrics_install_sentinel_stem | basename }}*"
+  register: victoriametrics_install_sentinels
   check_mode: false
   changed_when: false
 
+# A sentinel of another artifact that is newer than the current one means that
+# artifact was installed after the current one and is the one on disk.
 - name: Decide whether VictoriaMetrics reinstall is required
   ansible.builtin.set_fact:
     victoriametrics_reinstall_required: >-
       {{
         not (victoriametrics_bin_stat.stat.exists | default(false)) or
-        not (victoriametrics_install_sentinel_stat.stat.exists | default(false))
+        victoriametrics_sentinel_mtimes[victoriametrics_install_sentinel | basename] is not defined or
+        victoriametrics_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > victoriametrics_sentinel_mtimes[victoriametrics_install_sentinel | basename]
       }}
+  vars:
+    victoriametrics_sentinel_mtimes: >-
+      {{ dict(victoriametrics_install_sentinels.files | map(attribute='path') | map('basename')
+              | zip(victoriametrics_install_sentinels.files | map(attribute='mtime'))) }}
 
 - name: Report pending VictoriaMetrics reinstall under --check
   ansible.builtin.debug:
     msg: >-
       victoriametrics would reinstall:
       binary_exists={{ victoriametrics_bin_stat.stat.exists | default(false) }},
-      sentinel={{ victoriametrics_install_sentinel }}
+      sentinel={{ victoriametrics_install_sentinel }},
+      sentinels_oldest_to_newest={{
+        victoriametrics_install_sentinels.files | sort(attribute='mtime') | map(attribute='path') | map('basename') | list }}
   changed_when: victoriametrics_reinstall_required | bool
   when: ansible_check_mode
 
@@ -102,6 +115,22 @@
   when:
     - not ansible_check_mode
     - victoriametrics_reinstall_required | default(true)
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. Sentinels of other artifacts are not service
+# state: removing them reports no change and restarts nothing, and a check-mode
+# run does not report them, so they alone never cause a run.
+- name: Remove install sentinels of other VictoriaMetrics artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ victoriametrics_install_sentinels.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != victoriametrics_install_sentinel | basename
 
 - name: Ensure VictoriaMetrics storage dir
   ansible.builtin.file:
