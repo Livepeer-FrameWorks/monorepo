@@ -13,7 +13,9 @@ import (
 // pre-deploy gate of every service it upgrades.
 
 // dataMigrationReadConcurrency bounds the data-migration states read at once.
-const dataMigrationReadConcurrency = 8
+// The reads can all land on one host, each on connections of its own, and
+// sshd starts dropping new connections past ten unauthenticated at a time.
+const dataMigrationReadConcurrency = 4
 
 // readAheadDataMigrations reads the states of reqs through src at once and
 // returns a source that answers those from what it read, and any other
