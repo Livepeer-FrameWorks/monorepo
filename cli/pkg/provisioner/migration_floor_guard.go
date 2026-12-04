@@ -77,13 +77,15 @@ func PostgresBelowFloorGap(
 	if err != nil {
 		return nil, err
 	}
-	markers := make(map[string]string, len(dbNames))
-	for _, db := range dbNames {
+	markers, err := readPerDatabase(dbNames, func(db string) (string, error) {
 		floor, mErr := readPostgresBaselineMarker(ctx, sshPool, host, pg, db)
 		if mErr != nil {
-			return nil, fmt.Errorf("read baseline marker %s: %w", db, mErr)
+			return "", fmt.Errorf("read baseline marker %s: %w", db, mErr)
 		}
-		markers[db] = floor
+		return floor, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return belowFloorGap(expected, ledger, markers), nil
 }
@@ -93,16 +95,13 @@ func PostgresBelowFloorGap(
 // STRICTLY BELOW a database's floor (it was born with that folded into its baseline) and check the rest against the
 // ledger. This is the durable fresh-vs-preserved signal (baseline provenance), not database existence or installation.
 func ReadPostgresBaselineFloors(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, pg *inventory.PostgresConfig, databases []SchemaDatabase) (map[string]string, error) {
-	names := migrationLedgerDatabaseNames(databases)
-	out := make(map[string]string, len(names))
-	for _, db := range names {
+	return readPerDatabase(migrationLedgerDatabaseNames(databases), func(db string) (string, error) {
 		floor, err := readPostgresBaselineMarker(ctx, sshPool, host, pg, db)
 		if err != nil {
-			return nil, fmt.Errorf("read baseline marker %s: %w", db, err)
+			return "", fmt.Errorf("read baseline marker %s: %w", db, err)
 		}
-		out[db] = floor
-	}
-	return out, nil
+		return floor, nil
+	})
 }
 
 // belowFloorGap returns the below-floor migrations that a database genuinely still
@@ -169,19 +168,25 @@ func ClickHouseBelowFloorGap(
 	if len(expected) == 0 {
 		return nil, nil
 	}
-	ledger := make(map[string][]LedgerEntry, len(dbNames))
-	markers := make(map[string]string, len(dbNames))
-	for _, db := range dbNames {
+	ledger, err := readPerDatabase(dbNames, func(db string) ([]LedgerEntry, error) {
 		entries, rErr := ReadClickHouseMigrationLedger(ctx, sshPool, host, port, password, db)
 		if rErr != nil {
 			return nil, fmt.Errorf("%s: %w", db, rErr)
 		}
-		ledger[db] = entries
+		return entries, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	markers, err := readPerDatabase(dbNames, func(db string) (string, error) {
 		floor, mErr := readClickHouseBaselineMarker(ctx, sshPool, host, port, password, db)
 		if mErr != nil {
-			return nil, fmt.Errorf("read baseline marker %s: %w", db, mErr)
+			return "", fmt.Errorf("read baseline marker %s: %w", db, mErr)
 		}
-		markers[db] = floor
+		return floor, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return belowFloorGap(expected, ledger, markers), nil
 }

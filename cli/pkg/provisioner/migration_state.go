@@ -70,8 +70,7 @@ func ReadMigrationLedger(
 	if pg == nil {
 		return nil, fmt.Errorf("read migration ledger: nil postgres config")
 	}
-	out := make(map[string][]LedgerEntry, len(dbNames))
-	for _, db := range dbNames {
+	return readPerDatabase(dbNames, func(db string) ([]LedgerEntry, error) {
 		var (
 			entries []LedgerEntry
 			err     error
@@ -84,9 +83,8 @@ func ReadMigrationLedger(
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", db, err)
 		}
-		out[db] = entries
-	}
-	return out, nil
+		return entries, nil
+	})
 }
 
 // MissingMigrations returns the embedded migrations for one phase up to
@@ -157,13 +155,15 @@ func MissingClickHouseMigrationsForDatabases(
 	if len(expected) == 0 {
 		return nil, nil
 	}
-	ledger := make(map[string][]LedgerEntry, len(dbNames))
-	for _, db := range dbNames {
+	ledger, err := readPerDatabase(dbNames, func(db string) ([]LedgerEntry, error) {
 		entries, rErr := ReadClickHouseMigrationLedger(ctx, sshPool, host, port, password, db)
 		if rErr != nil {
 			return nil, fmt.Errorf("%s: %w", db, rErr)
 		}
-		ledger[db] = entries
+		return entries, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return diffExpectedAgainstLedger(expected, ledger), nil
 }
