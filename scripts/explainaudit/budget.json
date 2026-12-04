@@ -666,14 +666,14 @@
     "rows_scanned": 1035
   },
   "foghorn:ClaimUnprojectedPublishedThumbnailAttempts@declared": {
-    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
-    "read_requests": 26,
-    "rows_scanned": 25238
+    "flags": ["MANY_READ_RPCS", "READ_AMPLIFICATION", "SORT_LARGE"],
+    "read_requests": 109,
+    "rows_scanned": 5529
   },
   "foghorn:ClaimUnprojectedPublishedThumbnailAttempts@distributed": {
-    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
-    "read_requests": 26,
-    "rows_scanned": 25238
+    "flags": ["MANY_READ_RPCS", "READ_AMPLIFICATION", "SORT_LARGE"],
+    "read_requests": 109,
+    "rows_scanned": 5529
   },
   "foghorn:CountFederatedPointersWithUnnormalizedPurgeEligibility@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
@@ -1228,14 +1228,14 @@
     "rows_scanned": 4411
   },
   "foghorn:UnprojectedThumbnailRecoveryBacklog@declared": {
-    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
-    "read_requests": 26,
-    "rows_scanned": 25238
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 6,
+    "rows_scanned": 5238
   },
   "foghorn:UnprojectedThumbnailRecoveryBacklog@distributed": {
-    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
-    "read_requests": 26,
-    "rows_scanned": 25238
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 6,
+    "rows_scanned": 5238
   },
   "foghorn:shared:PruneCompleted@declared": {
     "flags": ["SEQ_SCAN_LARGE"],

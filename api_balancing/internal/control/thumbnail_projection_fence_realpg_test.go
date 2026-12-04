@@ -358,3 +358,44 @@ func TestThumbnailServingClusterTriggersReprojection_RealPG(t *testing.T) {
 		t.Fatalf("a serving-cluster-only change must bump catalog_revision (%d -> %d) so it re-projects", rev1, rev2)
 	}
 }
+
+// Reprojection recovery claims and counts only the attempt its asset points
+// at. An attempt that a newer one displaced is neither claimed nor counted,
+// although it is published and was never projected.
+func TestThumbnailReprojectionSkipsDisplacedAttempt_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prevDB := db
+	db = conn
+	t.Cleanup(func() { db = prevDB })
+	ctx := context.Background()
+	files := []string{"poster.jpg", "sprite.jpg", "sprite.vtt"}
+	expiry := time.Now().Add(time.Hour)
+
+	publishThumbnailToActive(t, ctx, conn, "tenant-a", "stream-displaced", "att-old", files, expiry)
+	publishThumbnailToActive(t, ctx, conn, "tenant-a", "stream-displaced", "att-new", files, expiry)
+	publishThumbnailToActive(t, ctx, conn, "tenant-a", "stream-other", "att-other", files, expiry)
+	if _, err := conn.ExecContext(ctx, `UPDATE foghorn.thumbnail_task_assignment SET updated_at = NOW() - INTERVAL '10 minutes', deterministic_projected_at = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	staleBefore := time.Now().Add(-2 * time.Minute)
+
+	backlog, err := UnprojectedThumbnailRecoveryBacklog(ctx, conn, staleBefore)
+	if err != nil || backlog != 2 {
+		t.Fatalf("backlog = %d (error %v), want the 2 attempts their assets point at", backlog, err)
+	}
+	claimed, err := ClaimUnprojectedPublishedThumbnailAttempts(ctx, conn, staleBefore, 10*time.Minute, 10)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	got := map[string]bool{}
+	for _, attempt := range claimed {
+		got[attempt.AttemptID] = true
+	}
+	if len(got) != 2 || !got["att-new"] || !got["att-other"] {
+		t.Fatalf("claimed %v, want att-new and att-other", got)
+	}
+	again, err := ClaimUnprojectedPublishedThumbnailAttempts(ctx, conn, staleBefore, 10*time.Minute, 10)
+	if err != nil || len(again) != 0 {
+		t.Fatalf("leased attempts were claimed again: %v (error %v)", again, err)
+	}
+}

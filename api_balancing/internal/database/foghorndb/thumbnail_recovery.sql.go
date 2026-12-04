@@ -144,15 +144,20 @@ UPDATE foghorn.thumbnail_task_assignment q
 SET recovery_leased_until = NOW() + ($1::bigint * INTERVAL '1 second'),
     recovery_lease_token = gen_random_uuid()::text
 WHERE q.attempt_id IN (
-    SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
-    JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key AND p.active_version = a.attempt_id
-    WHERE a.status = 'published' AND a.deterministic_projected_at IS NULL
-      AND a.updated_at < $2
-      AND (a.recovery_leased_until IS NULL OR a.recovery_leased_until <= NOW())
-      AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
-    ORDER BY COALESCE(a.recovery_next_attempt_at, a.updated_at) ASC
-    LIMIT $3
-    FOR UPDATE SKIP LOCKED
+    -- The due batch is cut first, from attempts that nothing has displaced, and
+    -- its pointers are read in one index lookup. Joining before the cut reads
+    -- the pointer of every asset on each pass.
+    SELECT p.active_version FROM foghorn.thumbnail_active_pointer p
+    WHERE p.active_version = ANY (ARRAY(
+        SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+        WHERE a.status = 'published' AND a.deterministic_projected_at IS NULL AND a.superseded_at IS NULL
+          AND a.updated_at < $2
+          AND (a.recovery_leased_until IS NULL OR a.recovery_leased_until <= NOW())
+          AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
+        ORDER BY COALESCE(a.recovery_next_attempt_at, a.updated_at) ASC
+        LIMIT $3
+        FOR UPDATE SKIP LOCKED
+    ))
 )
 RETURNING q.attempt_id, q.recovery_attempts, q.recovery_lease_token
 `
@@ -226,11 +231,13 @@ func (q *Queries) ThumbnailRecoveryBacklog(ctx context.Context, updatedAt time.T
 
 const unprojectedThumbnailRecoveryBacklog = `-- name: UnprojectedThumbnailRecoveryBacklog :one
 SELECT COUNT(*)::integer FROM foghorn.thumbnail_task_assignment a
-JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key AND p.active_version = a.attempt_id
 WHERE a.status = 'published' AND a.deterministic_projected_at IS NULL
   AND a.updated_at < $1
   AND (a.recovery_leased_until IS NULL OR a.recovery_leased_until <= NOW())
   AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
+  -- An attempt that nothing has displaced is the one its asset points at, so
+  -- the count needs no pointer read.
+  AND a.superseded_at IS NULL
 `
 
 func (q *Queries) UnprojectedThumbnailRecoveryBacklog(ctx context.Context, updatedAt time.Time) (int32, error) {
