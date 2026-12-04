@@ -3,7 +3,6 @@ package provisioner
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"frameworks/cli/pkg/detect"
@@ -105,9 +104,7 @@ func clickhouseRoleDetect(ctx context.Context, host inventory.Host, _ ServiceCon
 	if err != nil {
 		return nil, err
 	}
-	result, err := runner.Run(ctx, "systemctl is-active clickhouse-server 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING")
-	running := err == nil && strings.Contains(result.Stdout, "RUNNING") && !strings.Contains(result.Stdout, "NOT_RUNNING")
-	bin, binErr := runner.Run(ctx, "command -v clickhouse-client >/dev/null && echo EXISTS")
-	exists := binErr == nil && bin != nil && strings.Contains(bin.Stdout, "EXISTS")
-	return &detect.ServiceState{Exists: exists, Running: running}, nil
+	return detectByProbes(ctx, runner,
+		"systemctl is-active clickhouse-server 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING",
+		"command -v clickhouse-client >/dev/null && echo EXISTS")
 }

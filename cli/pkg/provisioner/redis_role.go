@@ -111,11 +111,9 @@ func redisRoleDetect(ctx context.Context, host inventory.Host, config ServiceCon
 	if serviceName := redisSystemdServiceName(config); serviceName != "" {
 		return detectSystemdUnit(ctx, runner, serviceName)
 	}
-	result, err := runner.Run(ctx, "(pgrep -x redis-server || pgrep -x valkey-server) >/dev/null && echo RUNNING || echo NOT_RUNNING")
-	running := err == nil && strings.Contains(result.Stdout, "RUNNING") && !strings.Contains(result.Stdout, "NOT_RUNNING")
-	bin, binErr := runner.Run(ctx, "command -v redis-cli >/dev/null && echo EXISTS")
-	exists := binErr == nil && bin != nil && strings.Contains(bin.Stdout, "EXISTS")
-	return &detect.ServiceState{Exists: exists, Running: running}, nil
+	return detectByProbes(ctx, runner,
+		"(pgrep -x redis-server || pgrep -x valkey-server) >/dev/null && echo RUNNING || echo NOT_RUNNING",
+		"command -v redis-cli >/dev/null && echo EXISTS")
 }
 
 func redisSystemdServiceName(config ServiceConfig) string {

@@ -164,13 +164,9 @@ func yugabyteRoleDetect(ctx context.Context, host inventory.Host, _ ServiceConfi
 	if err != nil {
 		return nil, err
 	}
-	result, err := runner.Run(ctx, "pgrep -x yb-master >/dev/null && pgrep -x yb-tserver >/dev/null && echo RUNNING || echo NOT_RUNNING")
-	running := err == nil && strings.Contains(result.Stdout, "RUNNING") && !strings.Contains(result.Stdout, "NOT_RUNNING")
-
-	bin, binErr := runner.Run(ctx, YugabyteBinaryResolverShell+"\nfw_yb_bin yb-master >/dev/null && echo EXISTS")
-	exists := binErr == nil && bin != nil && strings.Contains(bin.Stdout, "EXISTS")
-
-	return &detect.ServiceState{Exists: exists, Running: running}, nil
+	return detectByProbes(ctx, runner,
+		"pgrep -x yb-master >/dev/null && pgrep -x yb-tserver >/dev/null && echo RUNNING || echo NOT_RUNNING",
+		YugabyteBinaryResolverShell+"\nfw_yb_bin yb-master >/dev/null && echo EXISTS")
 }
 
 // yugabyteRestartScope is the processes a Yugabyte restart touches: all, or only master or tserver when cluster

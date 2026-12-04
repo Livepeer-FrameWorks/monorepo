@@ -268,9 +268,12 @@ func prometheusStackRoleDetect(ctx context.Context, host inventory.Host, config 
 	if serviceName := prometheusStackSystemdServiceName(config); serviceName != "" {
 		return detectSystemdUnit(ctx, runner, serviceName)
 	}
-	result, runErr := runner.Run(ctx, "systemctl is-active prometheus victoriametrics vmagent vmauth vmalert alertmanager node_exporter 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING")
-	running := runErr == nil && result != nil && strings.Contains(result.Stdout, "RUNNING") && !strings.Contains(result.Stdout, "NOT_RUNNING")
-	return &detect.ServiceState{Exists: running, Running: running}, nil
+	running, err := probeOutput(ctx, runner, "systemctl is-active prometheus victoriametrics vmagent vmauth vmalert alertmanager node_exporter 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING")
+	if err != nil {
+		return nil, fmt.Errorf("probe the prometheus stack units: %w", err)
+	}
+	active := strings.Contains(running, "RUNNING") && !strings.Contains(running, "NOT_RUNNING")
+	return &detect.ServiceState{Exists: active, Running: active}, nil
 }
 
 func prometheusStackSystemdServiceName(config ServiceConfig) string {

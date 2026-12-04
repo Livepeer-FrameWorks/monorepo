@@ -138,12 +138,11 @@ func kafkaMirrorMakerRoleDetect(ctx context.Context, host inventory.Host, _ Serv
 		return nil, err
 	}
 	svc := "frameworks-kafka-mirrormaker"
-	result, runErr := runner.Run(ctx, "systemctl is-active "+svc+" 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING")
-	running := runErr == nil && result != nil && strings.Contains(result.Stdout, "RUNNING") && !strings.Contains(result.Stdout, "NOT_RUNNING")
-	unit, unitErr := runner.Run(ctx, "test -f "+kafkaMirrorMakerUnitPath+" && echo EXISTS || echo MISSING")
-	if unitErr != nil {
-		return nil, fmt.Errorf("kafka-mirrormaker: probe worker unit on %s: %w", host.Name, unitErr)
+	state, err := detectByProbes(ctx, runner,
+		"systemctl is-active "+svc+" 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING",
+		"test -f "+kafkaMirrorMakerUnitPath+" && echo EXISTS || echo MISSING")
+	if err != nil {
+		return nil, fmt.Errorf("kafka-mirrormaker on %s: %w", host.Name, err)
 	}
-	exists := unit != nil && strings.Contains(unit.Stdout, "EXISTS")
-	return &detect.ServiceState{Exists: exists, Running: running}, nil
+	return state, nil
 }

@@ -167,9 +167,7 @@ func privateerRoleDetect(ctx context.Context, host inventory.Host, _ ServiceConf
 	if err != nil {
 		return nil, err
 	}
-	result, runErr := runner.Run(ctx, "systemctl is-active frameworks-privateer 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING")
-	running := runErr == nil && result != nil && strings.Contains(result.Stdout, "RUNNING") && !strings.Contains(result.Stdout, "NOT_RUNNING")
-	bin, binErr := runner.Run(ctx, "test -x /opt/privateer/privateer && echo EXISTS")
-	exists := binErr == nil && bin != nil && strings.Contains(bin.Stdout, "EXISTS")
-	return &detect.ServiceState{Exists: exists, Running: running}, nil
+	return detectByProbes(ctx, runner,
+		"systemctl is-active frameworks-privateer 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING",
+		"test -x /opt/privateer/privateer && echo EXISTS")
 }

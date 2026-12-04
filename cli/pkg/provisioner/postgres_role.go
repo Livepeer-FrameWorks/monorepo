@@ -171,11 +171,7 @@ func postgresRoleDetect(ctx context.Context, host inventory.Host, _ ServiceConfi
 	if err != nil {
 		return nil, err
 	}
-	result, err := runner.Run(ctx, "systemctl is-active postgresql 2>/dev/null | grep -qx active && pg_isready -h 127.0.0.1 -q && echo RUNNING || echo NOT_RUNNING")
-	running := err == nil && strings.Contains(result.Stdout, "RUNNING") && !strings.Contains(result.Stdout, "NOT_RUNNING")
-
-	bin, binErr := runner.Run(ctx, "command -v psql >/dev/null && echo EXISTS")
-	exists := binErr == nil && bin != nil && strings.Contains(bin.Stdout, "EXISTS")
-
-	return &detect.ServiceState{Exists: exists, Running: running}, nil
+	return detectByProbes(ctx, runner,
+		"systemctl is-active postgresql 2>/dev/null | grep -qx active && pg_isready -h 127.0.0.1 -q && echo RUNNING || echo NOT_RUNNING",
+		"command -v psql >/dev/null && echo EXISTS")
 }
