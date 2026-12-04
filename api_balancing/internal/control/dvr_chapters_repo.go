@@ -604,21 +604,55 @@ func chaptersByStart(ctx context.Context, tx foghorndb.DBTX, artifactHash, mode 
 	return out, nil
 }
 
-// GetChapterAtStart returns the stored chapter that begins at startMs under
-// the given policy, or sql.ErrNoRows.
-func GetChapterAtStart(ctx context.Context, artifactHash, mode string, intervalSeconds int32, startMs int64) (*DVRChapterRow, error) {
+// ErrChapterRangeMismatch is returned for a range that starts where a stored
+// chapter starts but ends elsewhere.
+var ErrChapterRangeMismatch = errors.New("chapter range does not match the stored chapter")
+
+// ListedChapterRange returns the range that a chapter list reports for a
+// chapter: the media it holds once it is finalized, and its scheduled range
+// before that. The gateway applies the same rule to the list it serves.
+func ListedChapterRange(c DVRChapterRow) (startMs, endMs int64) {
+	startMs, endMs = c.StartMs, c.EndMs
+	if c.ActualMediaStartMs.Valid && c.ActualMediaStartMs.Int64 > 0 {
+		startMs = c.ActualMediaStartMs.Int64
+	}
+	if c.ActualMediaEndMs.Valid && c.ActualMediaEndMs.Int64 > startMs {
+		endMs = c.ActualMediaEndMs.Int64
+	}
+	return startMs, endMs
+}
+
+// GetChapterForRange returns the stored chapter that a caller names by its
+// scheduled range or by the range a chapter list reported for it. It returns
+// sql.ErrNoRows when no stored chapter starts there, and
+// ErrChapterRangeMismatch when one does but neither range matches.
+func GetChapterForRange(ctx context.Context, artifactHash, mode string, intervalSeconds int32, startMs, endMs int64) (*DVRChapterRow, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone
 	}
-	found, err := chaptersByStart(ctx, db, artifactHash, mode, intervalSeconds, []int64{startMs})
+	rows, err := foghorndb.New(db).GetDVRChaptersStartingAt(ctx, foghorndb.GetDVRChaptersStartingAtParams{
+		ArtifactHash: artifactHash, Mode: mode, IntervalSeconds: intervalSeconds, StartMs: startMs,
+	})
 	if err != nil {
 		return nil, err
 	}
-	row, ok := found[startMs]
-	if !ok {
+	if len(rows) == 0 {
 		return nil, sql.ErrNoRows
 	}
-	return &row, nil
+	var listed *DVRChapterRow
+	for _, row := range rows {
+		c := mapDVRChapter(row.FoghornDvrChapter)
+		if c.StartMs == startMs && c.EndMs == endMs {
+			return &c, nil
+		}
+		if listedStart, listedEnd := ListedChapterRange(c); listed == nil && listedStart == startMs && listedEnd == endMs {
+			listed = &c
+		}
+	}
+	if listed == nil {
+		return nil, ErrChapterRangeMismatch
+	}
+	return listed, nil
 }
 
 // CurrentChapter returns the in-flight chapter for an artifact, if any.

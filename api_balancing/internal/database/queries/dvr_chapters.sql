@@ -123,6 +123,17 @@ WHERE c.artifact_hash = sqlc.arg(artifact_hash)
   AND COALESCE(c.interval_seconds, 0) = sqlc.arg(interval_seconds)::integer
   AND c.start_ms = ANY(sqlc.arg(start_ms)::bigint[]);
 
+-- A chapter list reports a finalized chapter by the media it holds, so a
+-- caller can name a chapter by either start.
+-- name: GetDVRChaptersStartingAt :many
+SELECT sqlc.embed(c)
+FROM foghorn.dvr_chapters c
+WHERE c.artifact_hash = sqlc.arg(artifact_hash)
+  AND c.mode = sqlc.arg(mode)
+  AND COALESCE(c.interval_seconds, 0) = sqlc.arg(interval_seconds)::integer
+  AND (c.start_ms = sqlc.arg(start_ms)::bigint OR c.actual_media_start_ms = sqlc.arg(start_ms)::bigint)
+ORDER BY c.start_ms, c.chapter_id;
+
 -- name: GetCurrentDVRChapter :one
 SELECT sqlc.embed(c)
 FROM foghorn.dvr_chapters c

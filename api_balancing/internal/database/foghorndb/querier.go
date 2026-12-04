@@ -337,6 +337,9 @@ type Querier interface {
 	// Stored ids are opaque: rows written before ids were start-derived keep
 	// theirs and are still found here.
 	GetDVRChaptersByStart(ctx context.Context, arg GetDVRChaptersByStartParams) ([]GetDVRChaptersByStartRow, error)
+	// A chapter list reports a finalized chapter by the media it holds, so a
+	// caller can name a chapter by either start.
+	GetDVRChaptersStartingAt(ctx context.Context, arg GetDVRChaptersStartingAtParams) ([]GetDVRChaptersStartingAtRow, error)
 	GetDVRDispatchOwner(ctx context.Context, arg GetDVRDispatchOwnerParams) (string, error)
 	GetDVRDispatchStatus(ctx context.Context, artifactHash string) (sql.NullString, error)
 	GetDVREffectiveWindowSeconds(ctx context.Context, artifactHash string) (sql.NullInt32, error)

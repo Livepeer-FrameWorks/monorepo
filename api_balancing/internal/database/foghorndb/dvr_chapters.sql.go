@@ -418,6 +418,80 @@ func (q *Queries) GetDVRChaptersByStart(ctx context.Context, arg GetDVRChaptersB
 	return items, nil
 }
 
+const getDVRChaptersStartingAt = `-- name: GetDVRChaptersStartingAt :many
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at
+FROM foghorn.dvr_chapters c
+WHERE c.artifact_hash = $1
+  AND c.mode = $2
+  AND COALESCE(c.interval_seconds, 0) = $3::integer
+  AND (c.start_ms = $4::bigint OR c.actual_media_start_ms = $4::bigint)
+ORDER BY c.start_ms, c.chapter_id
+`
+
+type GetDVRChaptersStartingAtParams struct {
+	ArtifactHash    string `db:"artifact_hash" json:"artifact_hash"`
+	Mode            string `db:"mode" json:"mode"`
+	IntervalSeconds int32  `db:"interval_seconds" json:"interval_seconds"`
+	StartMs         int64  `db:"start_ms" json:"start_ms"`
+}
+
+type GetDVRChaptersStartingAtRow struct {
+	FoghornDvrChapter FoghornDvrChapter `db:"foghorn_dvr_chapter" json:"foghorn_dvr_chapter"`
+}
+
+// A chapter list reports a finalized chapter by the media it holds, so a
+// caller can name a chapter by either start.
+func (q *Queries) GetDVRChaptersStartingAt(ctx context.Context, arg GetDVRChaptersStartingAtParams) ([]GetDVRChaptersStartingAtRow, error) {
+	rows, err := q.db.QueryContext(ctx, getDVRChaptersStartingAt,
+		arg.ArtifactHash,
+		arg.Mode,
+		arg.IntervalSeconds,
+		arg.StartMs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetDVRChaptersStartingAtRow{}
+	for rows.Next() {
+		var i GetDVRChaptersStartingAtRow
+		if err := rows.Scan(
+			&i.FoghornDvrChapter.ChapterID,
+			&i.FoghornDvrChapter.ArtifactHash,
+			&i.FoghornDvrChapter.Mode,
+			&i.FoghornDvrChapter.IntervalSeconds,
+			&i.FoghornDvrChapter.StartMs,
+			&i.FoghornDvrChapter.EndMs,
+			&i.FoghornDvrChapter.IsCurrent,
+			&i.FoghornDvrChapter.State,
+			&i.FoghornDvrChapter.PlaybackArtifactHash,
+			&i.FoghornDvrChapter.PlaybackID,
+			&i.FoghornDvrChapter.FinalizeAttempts,
+			&i.FoghornDvrChapter.FrozenAt,
+			&i.FoghornDvrChapter.FinalizeStartedAt,
+			&i.FoghornDvrChapter.FinalizeNodeID,
+			&i.FoghornDvrChapter.FinalizeProcessesJson,
+			&i.FoghornDvrChapter.LastFailureReason,
+			&i.FoghornDvrChapter.ReclaimStartedAt,
+			&i.FoghornDvrChapter.SegmentCount,
+			&i.FoghornDvrChapter.HasGaps,
+			&i.FoghornDvrChapter.ActualMediaStartMs,
+			&i.FoghornDvrChapter.ActualMediaEndMs,
+			&i.FoghornDvrChapter.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDVRParentArtifactStatus = `-- name: GetDVRParentArtifactStatus :one
 SELECT status FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND artifact_type = 'dvr' AND federated_pointer = false

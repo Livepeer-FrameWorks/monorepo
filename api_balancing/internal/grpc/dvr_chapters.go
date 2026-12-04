@@ -61,8 +61,14 @@ func (s *FoghornGRPCServer) RetrieveDVRChapter(ctx context.Context, req *foghorn
 			intervalSeconds = policy.EffectiveIntervalSeconds()
 		}
 	}
-	row, err := control.GetChapterAtStart(ctx, req.GetDvrArtifactId(), mode, intervalSeconds, req.GetStartMs())
+	// The request names an exact range: the chapter's scheduled one, or the one
+	// a chapter list reported for it. A stored chapter that starts there with
+	// another end is a different range.
+	row, err := control.GetChapterForRange(ctx, req.GetDvrArtifactId(), mode, intervalSeconds, req.GetStartMs(), req.GetEndMs())
 	if err != nil {
+		if errors.Is(err, control.ErrChapterRangeMismatch) {
+			return nil, status.Error(codes.NotFound, "chapter not found")
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			rows, _, virtualErr := control.ListVirtualChaptersForArtifact(ctx, req.GetDvrArtifactId(), mode, intervalSeconds,
 				req.GetStartMs(), req.GetEndMs(), 2, "")
@@ -83,11 +89,6 @@ func (s *FoghornGRPCServer) RetrieveDVRChapter(ctx context.Context, req *foghorn
 			s.logger.WithError(err).WithField("dvr_artifact_id", req.GetDvrArtifactId()).Error("Failed to read chapter row")
 			return nil, status.Error(codes.Internal, "failed to read chapter")
 		}
-	}
-	// The request names an exact range; a chapter whose end differs is a
-	// different range.
-	if row.EndMs != req.GetEndMs() {
-		return nil, status.Error(codes.NotFound, "chapter not found")
 	}
 	resp := &foghorncontrolpb.RetrieveDVRChapterResponse{
 		ChapterId:    row.ChapterID,
