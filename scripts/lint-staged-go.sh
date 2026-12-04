@@ -105,6 +105,6 @@ for module_dir in "${modules[@]}"; do
   printf '\n'
   (
     cd "$module_dir"
-    golangci-lint run --timeout=5m --new-from-rev=HEAD "${packages[@]}"
+    golangci-lint run --allow-serial-runners --timeout=5m --new-from-rev=HEAD "${packages[@]}"
   )
 done
