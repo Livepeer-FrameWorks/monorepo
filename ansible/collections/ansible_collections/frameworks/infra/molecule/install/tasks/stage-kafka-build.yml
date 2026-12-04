@@ -1,0 +1,54 @@
+---
+# Stages Kafka build kafka_stage_build on the host: the tarball of
+# kafka_stage_source_url with a MOLECULE_BUILD file and a jar of its own in
+# libs/, so its checksum and its files differ from the converged install and
+# from every other staged build, as a new Kafka version's do. The build is
+# file:///opt/kafka-molecule/build-<n>.tgz and its checksum is kept in
+# kafka_staged_checksums[<n>].
+- name: Create the staging directory
+  ansible.builtin.file:
+    path: /opt/kafka-molecule
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the converged Kafka tarball
+  ansible.builtin.get_url:
+    url: "{{ kafka_stage_source_url }}"
+    dest: /opt/kafka-molecule/source.tgz
+    checksum: "{{ kafka_stage_source_checksum }}"
+    mode: "0644"
+    timeout: 300
+
+- name: "Repack the tarball as build {{ kafka_stage_build }}"
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      cd /opt/kafka-molecule
+      build={{ kafka_stage_build | quote }}
+      gzip -dc source.tgz > build.tar
+      top="$(tar -tf build.tar | sed -n '1s,/.*,,p')"
+      mkdir -p "$top/libs"
+      echo "$build" > "$top/MOLECULE_BUILD"
+      python3 -c 'import sys, zipfile
+      with zipfile.ZipFile(sys.argv[1], "w") as jar:
+          jar.writestr("molecule-build.txt", sys.argv[2])' "$top/libs/molecule-build-$build.jar" "$build"
+      tar -rf build.tar "$top/MOLECULE_BUILD" "$top/libs/molecule-build-$build.jar"
+      gzip -1 build.tar
+      mv build.tar.gz "build-$build.tgz"
+      rm -rf "$top"
+    executable: /bin/bash
+    creates: "/opt/kafka-molecule/build-{{ kafka_stage_build }}.tgz"
+
+- name: "Read the checksum of build {{ kafka_stage_build }}"
+  ansible.builtin.stat:
+    path: "/opt/kafka-molecule/build-{{ kafka_stage_build }}.tgz"
+    checksum_algorithm: sha256
+  register: kafka_staged_stat
+
+- name: "Keep the checksum of build {{ kafka_stage_build }}"
+  ansible.builtin.set_fact:
+    kafka_staged_checksums: >-
+      {{ kafka_staged_checksums | default({})
+         | combine({(kafka_stage_build | string): 'sha256:' ~ kafka_staged_stat.stat.checksum}) }}

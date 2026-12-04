@@ -1,0 +1,22 @@
+---
+# Applies the Kafka role and then the MirrorMaker role, in the CLI's order,
+# each as its own ansible-playbook process, with the artifact of
+# kafka_mm_round_build (a key of kafka_mm_builds; without it, the converged
+# artifact). kafka_mm_round_units limits the round to the broker or the worker,
+# and kafka_mm_round_vars adds role variables. The results are kept in
+# install_runs as "<kafka_mm_round> broker" and "<kafka_mm_round> worker".
+- name: "Apply each role: {{ kafka_mm_round }}"
+  ansible.builtin.include_tasks: "{{ install_helpers }}/run-role.yml"
+  vars:
+    install_run_role: "{{ kafka_mm_round_unit.role }}"
+    install_run_name: "{{ kafka_mm_round }} {{ kafka_mm_round_unit.name }}"
+    install_run_vars: >-
+      {{ (kafka_mm_builds[kafka_mm_round_build] if kafka_mm_round_build is defined else {})
+         | combine(kafka_mm_round_vars | default({})) }}
+  loop:
+    - { name: broker, role: frameworks.infra.kafka }
+    - { name: worker, role: frameworks.infra.kafka_mirrormaker }
+  loop_control:
+    loop_var: kafka_mm_round_unit
+    label: "{{ kafka_mm_round_unit.name }}"
+  when: kafka_mm_round_unit.name in kafka_mm_round_units | default(['broker', 'worker'])

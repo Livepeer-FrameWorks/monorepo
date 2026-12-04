@@ -1,0 +1,517 @@
+---
+# One Kafka install under /opt/kafka serves the broker and the MirrorMaker2
+# worker, and the CLI applies the Kafka role and then the MirrorMaker role. The
+# checks below apply them that way, each run as its own ansible-playbook
+# process, and read its play recap. Where the MirrorMaker role must be the one
+# that installs, it runs first. A failed check does not stop the ones after it;
+# the last task fails when any of them failed.
+- name: Verify the install the worker shares with the broker
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    install_helpers: "{{ playbook_dir }}/../../../../molecule/install/tasks"
+    # MainPIDs are read in this order: the broker, then the worker.
+    kafka_state_units: [frameworks-kafka, frameworks-kafka-mirrormaker]
+    # The builds staged by stage-kafka-build.yml, as the inventory variables
+    # both roles take their artifact from. "3 moved" is build 3 under another
+    # URL: another install identity, the same bytes.
+    kafka_mm_builds:
+      "2":
+        kafka_mm_test_artifact_url: file:///opt/kafka-molecule/build-2.tgz
+        kafka_mm_test_artifact_checksum: "{{ kafka_staged_checksums['2'] }}"
+      "3":
+        kafka_mm_test_artifact_url: file:///opt/kafka-molecule/build-3.tgz
+        kafka_mm_test_artifact_checksum: "{{ kafka_staged_checksums['3'] }}"
+      "3 moved":
+        kafka_mm_test_artifact_url: file:///opt/kafka-molecule/build-3-moved.tgz
+        kafka_mm_test_artifact_checksum: "{{ kafka_staged_checksums['3'] }}"
+    # The sentinel both roles name after each build.
+    kafka_mm_sentinels:
+      "2": >-
+        .installed-{{ (kafka_mm_builds['2'].kafka_mm_test_artifact_checksum ~ kafka_mm_builds['2'].kafka_mm_test_artifact_url)
+                      | hash('sha256') }}
+      "3": >-
+        .installed-{{ (kafka_mm_builds['3'].kafka_mm_test_artifact_checksum ~ kafka_mm_builds['3'].kafka_mm_test_artifact_url)
+                      | hash('sha256') }}
+      "3 moved": >-
+        .installed-{{ (kafka_mm_builds['3 moved'].kafka_mm_test_artifact_checksum
+                       ~ kafka_mm_builds['3 moved'].kafka_mm_test_artifact_url) | hash('sha256') }}
+    # A check-mode run that reports the pending reinstall as a change.
+    kafka_mm_reinstall_reported: 'Report pending MirrorMaker reinstall under --check\][^\n]*\n(?:[^\n]*\n)?changed: '
+  tasks:
+    - name: Stage two more Kafka builds on the host
+      ansible.builtin.include_tasks: "{{ install_helpers }}/stage-kafka-build.yml"
+      vars:
+        kafka_stage_source_url: "{{ kafka_mm_test_artifact_url }}"
+        kafka_stage_source_checksum: "{{ kafka_mm_test_artifact_checksum }}"
+      loop: ["2", "3"]
+      loop_control:
+        loop_var: kafka_stage_build
+
+    - name: Offer build 3 under a second URL
+      ansible.builtin.file:
+        src: /opt/kafka-molecule/build-3.tgz
+        dest: /opt/kafka-molecule/build-3-moved.tgz
+        state: hard
+
+    - name: Read the converged host
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: converged
+
+    - name: Check the roles against the converged install
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: converged check
+        install_run_flags: ["--check"]
+
+    - name: Assert the check of a converged host reports no change
+      ansible.builtin.assert:
+        that:
+          - install_runs['converged check broker'].stdout is search('changed=0 ')
+          - install_runs['converged check worker'].stdout is search('changed=0 ')
+        fail_msg: >-
+          the check of a converged host reported changes:
+          broker {{ install_runs['converged check broker'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          worker {{ install_runs['converged check worker'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: kafka_mm_assert_converged
+      ignore_errors: true
+
+    # The Kafka role's run installs the build and restarts the broker. The
+    # MirrorMaker role's run finds the build installed; the worker still runs
+    # the old one.
+    - name: Install build 2 for the broker and then the worker
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: build 2
+        kafka_mm_round_build: "2"
+
+    - name: Read the host after build 2
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: build 2
+
+    - name: Check the roles against build 2
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: build 2 check
+        kafka_mm_round_build: "2"
+        install_run_flags: ["--check"]
+
+    - name: Assert build 2 restarted the broker and the worker
+      ansible.builtin.assert:
+        that:
+          - kafka_states['build 2'].pids[0] | int > 0
+          - kafka_states['build 2'].pids[1] | int > 0
+          - kafka_states['build 2'].pids[0] != kafka_states['converged'].pids[0]
+          - kafka_states['build 2'].pids[1] != kafka_states['converged'].pids[1]
+          - install_runs['build 2 check broker'].stdout is search('changed=0 ')
+          - install_runs['build 2 check worker'].stdout is search('changed=0 ')
+        fail_msg: >-
+          a new Kafka install left a unit on the code it replaced: MainPIDs of the broker and the worker
+          {{ kafka_states['converged'].pids }} -> {{ kafka_states['build 2'].pids }};
+          check after the runs: broker
+          {{ install_runs['build 2 check broker'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          worker {{ install_runs['build 2 check worker'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: kafka_mm_assert_build_2
+      ignore_errors: true
+
+    # `cluster release apply` passes kafka_mm_defer_restart: the worker keeps
+    # running, the role leaves the restart-pending marker, and the CLI restarts
+    # every marked worker together through the role's restart tasks.
+    - name: Install build 3 with the worker's restart deferred
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: build 3 deferred
+        kafka_mm_round_build: "3"
+        kafka_mm_round_vars: { kafka_mm_defer_restart: true }
+
+    - name: Read the host after build 3
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: build 3 deferred
+
+    - name: Stat the restart-pending marker after build 3
+      ansible.builtin.stat:
+        path: /var/lib/kafka-mirrormaker/restart-pending
+      register: kafka_mm_pending_after_deferred
+
+    - name: Check the worker with its restart pending
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: build 3 pending check
+        kafka_mm_round_build: "3"
+        kafka_mm_round_units: [worker]
+        kafka_mm_round_vars: { kafka_mm_defer_restart: true }
+        install_run_flags: ["--check"]
+
+    - name: Restart the worker through the role, as the CLI restarts a pending worker
+      ansible.builtin.include_role:
+        name: frameworks.infra.kafka_mirrormaker
+        tasks_from: restart
+
+    - name: Read the host after the pending restart
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: build 3
+
+    - name: Stat the restart-pending marker after the pending restart
+      ansible.builtin.stat:
+        path: /var/lib/kafka-mirrormaker/restart-pending
+      register: kafka_mm_pending_after_restart
+
+    - name: Check the roles after the pending restart
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: build 3 check
+        kafka_mm_round_build: "3"
+        kafka_mm_round_vars: { kafka_mm_defer_restart: true }
+        install_run_flags: ["--check"]
+
+    - name: Assert build 3 left the worker's restart to the deferred restart
+      ansible.builtin.assert:
+        that:
+          - kafka_states['build 3 deferred'].pids[0] != kafka_states['build 2'].pids[0]
+          - kafka_states['build 3 deferred'].pids[1] == kafka_states['build 2'].pids[1]
+          - kafka_mm_pending_after_deferred.stat.exists
+          - install_runs['build 3 pending check worker'].stdout is search('changed=0 ')
+          - kafka_states['build 3'].pids[1] | int > 0
+          - kafka_states['build 3'].pids[1] != kafka_states['build 3 deferred'].pids[1]
+          - not kafka_mm_pending_after_restart.stat.exists
+          - install_runs['build 3 check broker'].stdout is search('changed=0 ')
+          - install_runs['build 3 check worker'].stdout is search('changed=0 ')
+        fail_msg: >-
+          a new Kafka install with a deferred worker restart: MainPIDs of the broker and the worker
+          {{ kafka_states['build 2'].pids }} -> {{ kafka_states['build 3 deferred'].pids }} ->
+          {{ kafka_states['build 3'].pids }} after the pending restart;
+          restart-pending marker after the runs: {{ kafka_mm_pending_after_deferred.stat.exists }},
+          after the pending restart: {{ kafka_mm_pending_after_restart.stat.exists }};
+          check with the restart pending: worker
+          {{ install_runs['build 3 pending check worker'].stdout_lines | select('search', 'changed=') | join(' ') }};
+          check after the pending restart: broker
+          {{ install_runs['build 3 check broker'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          worker {{ install_runs['build 3 check worker'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: kafka_mm_assert_deferred
+      ignore_errors: true
+
+    # The same bytes under another URL are another install identity. The
+    # MirrorMaker role installs them again and finds nothing to change, so no
+    # unit restarts and the new sentinel keeps the time of the install whose
+    # bytes are on disk.
+    - name: Install build 3 from its second URL through the MirrorMaker role
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: moved by worker
+        kafka_mm_round_build: "3 moved"
+        kafka_mm_round_units: [worker]
+
+    - name: Apply both roles with build 3 from its second URL
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: moved
+        kafka_mm_round_build: "3 moved"
+
+    - name: Read the host after the install from the second URL
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: moved
+
+    - name: Check the roles against build 3 from its second URL
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: moved check
+        kafka_mm_round_build: "3 moved"
+        install_run_flags: ["--check"]
+
+    - name: Assert an install that changes no bytes restarts nothing
+      ansible.builtin.assert:
+        that:
+          - kafka_states['moved'].pids == kafka_states['build 3'].pids
+          - kafka_states['moved'].sentinels | list == [kafka_mm_sentinels['3 moved']]
+          - kafka_states['moved'].sentinels[kafka_mm_sentinels['3 moved']] == kafka_states['build 3'].sentinels[kafka_mm_sentinels['3']]
+          - install_runs['moved check broker'].stdout is search('changed=0 ')
+          - install_runs['moved check worker'].stdout is search('changed=0 ')
+        fail_msg: >-
+          the bytes of build 3 were installed again under another URL: MainPIDs of the broker and the worker
+          {{ kafka_states['build 3'].pids }} -> {{ kafka_states['moved'].pids }};
+          sentinels {{ kafka_states['build 3'].sentinels }} -> {{ kafka_states['moved'].sentinels }};
+          check after the runs: broker
+          {{ install_runs['moved check broker'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          worker {{ install_runs['moved check worker'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: kafka_mm_assert_moved
+      ignore_errors: true
+
+    # A run that died between the extract and the sentinel leaves the marker.
+    # The files on disk may be any mix of two builds and no unit was restarted.
+    - name: Leave the marker of an install that did not finish
+      ansible.builtin.file:
+        path: /opt/kafka/.install-in-progress
+        state: touch
+        owner: kafka
+        group: kafka
+        mode: "0644"
+
+    - name: Check the worker beside the marker
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: interrupted check
+        kafka_mm_round_build: "3 moved"
+        kafka_mm_round_units: [worker]
+        install_run_flags: ["--check"]
+
+    - name: Apply the MirrorMaker role beside the marker
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: interrupted by worker
+        kafka_mm_round_build: "3 moved"
+        kafka_mm_round_units: [worker]
+
+    - name: Read the host after the MirrorMaker role's run beside the marker
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: interrupted by worker
+
+    - name: Apply both roles after the repeated install
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: interrupted
+        kafka_mm_round_build: "3 moved"
+
+    - name: Read the host after both roles' runs
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: interrupted
+
+    - name: Check the roles after the repeated install
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: finished check
+        kafka_mm_round_build: "3 moved"
+        install_run_flags: ["--check"]
+
+    - name: Assert an install that did not finish is repeated and restarts both units
+      ansible.builtin.assert:
+        that:
+          - install_runs['interrupted check worker'].stdout is search(kafka_mm_reinstall_reported)
+          - kafka_states['interrupted by worker'].pids[1] != kafka_states['moved'].pids[1]
+          - not kafka_states['interrupted by worker'].marker
+          - kafka_states['interrupted'].pids[0] != kafka_states['moved'].pids[0]
+          - kafka_states['interrupted'].pids[1] == kafka_states['interrupted by worker'].pids[1]
+          - install_runs['finished check broker'].stdout is search('changed=0 ')
+          - install_runs['finished check worker'].stdout is search('changed=0 ')
+        fail_msg: >-
+          an install left its in-progress marker: check of the worker
+          {{ install_runs['interrupted check worker'].stdout_lines | select('search', 'changed=') | join(' ') }};
+          MainPIDs of the broker and the worker {{ kafka_states['moved'].pids }} ->
+          {{ kafka_states['interrupted by worker'].pids }} after the MirrorMaker role's run ->
+          {{ kafka_states['interrupted'].pids }} after both roles' runs;
+          marker after the MirrorMaker role's run: {{ kafka_states['interrupted by worker'].marker }};
+          check after the runs: broker
+          {{ install_runs['finished check broker'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          worker {{ install_runs['finished check worker'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: kafka_mm_assert_interrupted
+      ignore_errors: true
+
+    # Build 2 lacks the jar build 3 has in libs/. Kafka puts every file in
+    # libs/ on the classpath, so a jar the installed build does not ship must go.
+    - name: Install build 2 through the MirrorMaker role
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: build 2 by worker
+        kafka_mm_round_build: "2"
+        kafka_mm_round_units: [worker]
+
+    - name: Read the host after the MirrorMaker role installed build 2
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: build 2 by worker
+
+    - name: Apply both roles with build 2
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: build 2 again
+        kafka_mm_round_build: "2"
+
+    - name: Read the host after both roles' runs with build 2
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: build 2 again
+
+    - name: Check the roles against build 2 again
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: build 2 again check
+        kafka_mm_round_build: "2"
+        install_run_flags: ["--check"]
+
+    - name: Assert each build's install removed the jar only the other build ships
+      ansible.builtin.assert:
+        that:
+          - kafka_states['build 2'].jars == ['molecule-build-2.jar']
+          - kafka_states['build 3'].jars == ['molecule-build-3.jar']
+          - kafka_states['build 2 by worker'].jars == ['molecule-build-2.jar']
+          - kafka_states['build 2 by worker'].sentinels | list == [kafka_mm_sentinels['2']]
+          - kafka_states['build 2 by worker'].pids[1] != kafka_states['interrupted'].pids[1]
+          - kafka_states['build 2 again'].pids[0] != kafka_states['interrupted'].pids[0]
+          - kafka_states['build 2 again'].pids[1] == kafka_states['build 2 by worker'].pids[1]
+          - install_runs['build 2 again check broker'].stdout is search('changed=0 ')
+          - install_runs['build 2 again check worker'].stdout is search('changed=0 ')
+        fail_msg: >-
+          jars of the staged builds in libs/ after build 2 {{ kafka_states['build 2'].jars }}, after build 3
+          {{ kafka_states['build 3'].jars }}, after the MirrorMaker role installed build 2
+          {{ kafka_states['build 2 by worker'].jars }}; MainPIDs of the broker and the worker
+          {{ kafka_states['interrupted'].pids }} -> {{ kafka_states['build 2 by worker'].pids }} ->
+          {{ kafka_states['build 2 again'].pids }}; sentinels {{ kafka_states['build 2 by worker'].sentinels | list }};
+          check after the runs: broker
+          {{ install_runs['build 2 again check broker'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          worker {{ install_runs['build 2 again check worker'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: kafka_mm_assert_libs
+      ignore_errors: true
+
+    # A host carries the sentinel of every artifact it ever ran. One that is
+    # older than the current sentinel was replaced by the current install.
+    - name: Leave the sentinel of an artifact installed long before
+      ansible.builtin.file:
+        path: "/opt/kafka/.installed-{{ '0' * 64 }}"
+        state: touch
+        owner: kafka
+        group: kafka
+        mode: "0644"
+        modification_time: "202001010000.00"
+        access_time: "202001010000.00"
+
+    - name: Check the worker beside the older sentinel
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: older sentinel check
+        kafka_mm_round_build: "2"
+        kafka_mm_round_units: [worker]
+        install_run_flags: ["--check"]
+
+    - name: Apply the MirrorMaker role beside the older sentinel
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: older sentinel
+        kafka_mm_round_build: "2"
+        kafka_mm_round_units: [worker]
+
+    - name: Read the host after the run beside the older sentinel
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: older sentinel
+
+    - name: Assert an older sentinel causes no reinstall and no restart
+      ansible.builtin.assert:
+        that:
+          - install_runs['older sentinel check worker'].stdout is search('changed=0 ')
+          - kafka_states['older sentinel'].pids == kafka_states['build 2 again'].pids
+          - >-
+            kafka_states['older sentinel'].sentinels[kafka_mm_sentinels['2']]
+            == kafka_states['build 2 again'].sentinels[kafka_mm_sentinels['2']]
+        fail_msg: >-
+          an older sentinel of another artifact changed the host: check of the worker
+          {{ install_runs['older sentinel check worker'].stdout_lines | select('search', 'changed=') | join(' ') }};
+          MainPIDs of the broker and the worker {{ kafka_states['build 2 again'].pids }} -> {{ kafka_states['older sentinel'].pids }}
+      register: kafka_mm_assert_older_sentinel
+      ignore_errors: true
+
+    - name: Assert only the installed artifact's sentinel is left
+      ansible.builtin.assert:
+        that:
+          - kafka_states['build 2'].sentinels | list == [kafka_mm_sentinels['2']]
+          - kafka_states['build 3'].sentinels | list == [kafka_mm_sentinels['3']]
+          - kafka_states['older sentinel'].sentinels | list == [kafka_mm_sentinels['2']]
+        fail_msg: >-
+          sentinels of other artifacts are left: after build 2 {{ kafka_states['build 2'].sentinels | list }},
+          after build 3 {{ kafka_states['build 3'].sentinels | list }},
+          after the run beside the older sentinel {{ kafka_states['older sentinel'].sentinels | list }}
+      register: kafka_mm_assert_one_sentinel
+      ignore_errors: true
+
+    # A sentinel newer than the current one names the artifact that was
+    # installed last, so the current one is installed again. Here its bytes are
+    # already on disk: the sentinel keeps its time and no unit restarts.
+    - name: Leave the sentinel of an artifact installed after the current one
+      ansible.builtin.file:
+        path: "/opt/kafka/.installed-{{ 'f' * 64 }}"
+        state: touch
+        owner: kafka
+        group: kafka
+        mode: "0644"
+
+    - name: Check the worker beside the newer sentinel
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: newer sentinel check
+        kafka_mm_round_build: "2"
+        kafka_mm_round_units: [worker]
+        install_run_flags: ["--check"]
+
+    - name: Apply the MirrorMaker role beside the newer sentinel
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: newer sentinel
+        kafka_mm_round_build: "2"
+        kafka_mm_round_units: [worker]
+
+    - name: Read the host after the run beside the newer sentinel
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: newer sentinel
+
+    - name: Apply both roles after the reinstall
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: reinstalled
+        kafka_mm_round_build: "2"
+
+    - name: Read the host after both roles' runs
+      ansible.builtin.include_tasks: "{{ install_helpers }}/read-kafka-state.yml"
+      vars:
+        kafka_state: reinstalled
+
+    - name: Check the roles after the reinstall
+      ansible.builtin.include_tasks: install/run-host.yml
+      vars:
+        kafka_mm_round: reinstalled check
+        kafka_mm_round_build: "2"
+        install_run_flags: ["--check"]
+
+    - name: Assert a newer sentinel of another artifact reinstalls the current one
+      ansible.builtin.assert:
+        that:
+          - install_runs['newer sentinel check worker'].stdout is search(kafka_mm_reinstall_reported)
+          - kafka_states['newer sentinel'].sentinels | list == [kafka_mm_sentinels['2']]
+          - >-
+            kafka_states['newer sentinel'].sentinels[kafka_mm_sentinels['2']]
+            == kafka_states['older sentinel'].sentinels[kafka_mm_sentinels['2']]
+          - kafka_states['newer sentinel'].pids == kafka_states['older sentinel'].pids
+          - kafka_states['reinstalled'].pids == kafka_states['older sentinel'].pids
+          - install_runs['reinstalled check broker'].stdout is search('changed=0 ')
+          - install_runs['reinstalled check worker'].stdout is search('changed=0 ')
+        fail_msg: >-
+          another artifact's sentinel was newer than the installed one: check of the worker
+          {{ install_runs['newer sentinel check worker'].stdout_lines | select('search', 'changed=') | join(' ') }};
+          sentinels {{ kafka_states['older sentinel'].sentinels }} -> {{ kafka_states['newer sentinel'].sentinels }};
+          MainPIDs of the broker and the worker {{ kafka_states['older sentinel'].pids }} ->
+          {{ kafka_states['newer sentinel'].pids }} -> {{ kafka_states['reinstalled'].pids }};
+          check after the runs: broker
+          {{ install_runs['reinstalled check broker'].stdout_lines | select('search', 'changed=') | join(' ') }},
+          worker {{ install_runs['reinstalled check worker'].stdout_lines | select('search', 'changed=') | join(' ') }}
+      register: kafka_mm_assert_newer_sentinel
+      ignore_errors: true
+
+    - name: Fail when a check of the install failed
+      ansible.builtin.assert:
+        that:
+          - kafka_mm_assert_converged is not failed
+          - kafka_mm_assert_build_2 is not failed
+          - kafka_mm_assert_deferred is not failed
+          - kafka_mm_assert_moved is not failed
+          - kafka_mm_assert_interrupted is not failed
+          - kafka_mm_assert_libs is not failed
+          - kafka_mm_assert_older_sentinel is not failed
+          - kafka_mm_assert_one_sentinel is not failed
+          - kafka_mm_assert_newer_sentinel is not failed
+        fail_msg: "install checks failed; each failed check above prints what it found"

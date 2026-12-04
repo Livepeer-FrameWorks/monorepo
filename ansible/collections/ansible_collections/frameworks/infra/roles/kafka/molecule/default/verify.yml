@@ -193,3 +193,6 @@
           kafka split roles not idempotent: broker {{ kafka_broker_pid_before.stdout }} ->
           {{ kafka_split_pids_rerun.results[0].stdout }}, controller {{ kafka_controller_pid_before.stdout }} ->
           {{ kafka_split_pids_rerun.results[1].stdout }}
+
+- name: Verify the install the controller and the broker share
+  ansible.builtin.import_playbook: verify-install.yml

@@ -1,0 +1,13 @@
+---
+# Run by run-role.yml as its own ansible-playbook process, so a scenario reads
+# the play recap the CLI reads to decide whether a host needs a run.
+- name: Apply a role to the host
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: "Apply {{ install_run_role }}"
+      ansible.builtin.include_role:
+        name: "{{ install_run_role }}"
+        tasks_from: "{{ install_run_tasks_from | default('main') }}"
+      tags: [always]

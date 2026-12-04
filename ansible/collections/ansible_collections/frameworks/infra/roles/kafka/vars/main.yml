@@ -2,6 +2,25 @@
 kafka_bin_dir: "{{ kafka_install_dir }}/bin"
 kafka_conf_dir: "{{ kafka_install_dir }}/config"
 kafka_install_sentinel: "{{ kafka_install_dir }}/.installed-{{ (kafka_artifact_checksum ~ kafka_artifact_url) | hash('sha256') }}"
+# Written before an install replaces files and removed once its sentinel is
+# recorded: found at the start of a run, it means an earlier run died in
+# between and the files on disk may be any mix of two artifacts.
+kafka_install_marker: "{{ kafka_install_dir }}/.install-in-progress"
+# What the find at the start of the run returned (kafka_install_sentinels): the
+# sentinels, and whether the marker was there.
+kafka_install_sentinel_files: "{{ kafka_install_sentinels.files | rejectattr('path', 'search', '/[.]install-in-progress$') | list }}"
+kafka_install_interrupted: "{{ kafka_install_sentinels.files | selectattr('path', 'search', '/[.]install-in-progress$') | list | length > 0 }}"
+# Modification times of those sentinels, by file name. A sentinel's time is
+# when the installed files last changed, so the newest one names the artifact
+# that is installed and dates the install.
+kafka_install_sentinel_mtimes: >-
+  {{ dict(kafka_install_sentinel_files | map(attribute='path') | map('basename')
+          | zip(kafka_install_sentinel_files | map(attribute='mtime'))) }}
+# The newest of those sentinels, empty when there was none.
+kafka_install_previous_sentinel: "{{ kafka_install_sentinel_files | sort(attribute='mtime') | map(attribute='path') | list | last | default('') }}"
+# The files the extracted tarball ships in libs/ (kafka_extract lists its
+# members relative to kafka_install_dir).
+kafka_tarball_libs: "{{ kafka_extract.files | select('match', 'libs/.') | map('regex_replace', '^', kafka_install_dir ~ '/') | list }}"
 kafka_service_name: >-
   {{ 'frameworks-kafka-controller' if kafka_role == 'controller' else 'frameworks-kafka' }}
 kafka_role_data_dir: >-
@@ -16,6 +35,39 @@ kafka_properties_path: "{{ kafka_conf_dir }}/{{ kafka_service_name }}.properties
 # deletes.
 kafka_jmx_exporter_jar: "{{ kafka_jmx_exporter_dir }}/jmx_prometheus_javaagent.jar"
 kafka_jmx_exporter_config_path: "{{ kafka_jmx_exporter_dir }}/{{ kafka_service_name }}.yml"
+
+# When the unit became active (0 for a unit that is not active) and the host's
+# clock, in seconds since the epoch. Both come from kafka_unit_activation, a
+# systemctl show run under TZ=UTC: the first from its output, the second from
+# the time the command ended.
+kafka_unit_active_since: >-
+  {{
+    ((kafka_unit_activation.stdout
+      | regex_findall('(?m)^ActiveEnterTimestamp=[A-Za-z]+ ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}) UTC$')
+      | first | to_datetime) - ('1970-01-01 00:00:00' | to_datetime)).total_seconds() | int
+    if 'ActiveState=active' in kafka_unit_activation.stdout_lines else 0
+  }}
+kafka_host_clock: >-
+  {{ ((kafka_unit_activation.end[:19] | to_datetime) - ('1970-01-01 00:00:00' | to_datetime)).total_seconds() | int }}
+# When the code the unit runs from was installed: the times of the install
+# sentinel and of the JMX exporter javaagent, as far as they exist.
+kafka_installed_code_mtimes: >-
+  {{
+    ([kafka_install_sentinel_mtimes[kafka_install_sentinel | basename]]
+     if kafka_install_sentinel_mtimes[kafka_install_sentinel | basename] is defined else [])
+    + ([kafka_jmx_exporter_stat.stat.mtime] if (kafka_jmx_exporter_stat.stat.exists | default(false)) else [])
+  }}
+# The unit became active before the code it runs from was installed, so its JVM
+# still runs the replaced code. An install within the second in which the unit
+# became active counts as before the unit. An install time ahead of the host's
+# clock says nothing about a running unit and is ignored: it would call for a
+# restart on every run until the clock passed it.
+kafka_unit_predates_code: >-
+  {{
+    'ActiveState=active' in kafka_unit_activation.stdout_lines and
+    kafka_installed_code_mtimes | map('int') | select('gt', kafka_unit_active_since | int)
+    | select('le', kafka_host_clock | int) | list | length > 0
+  }}
 
 kafka_java_package_by_family:
   Debian: default-jre-headless

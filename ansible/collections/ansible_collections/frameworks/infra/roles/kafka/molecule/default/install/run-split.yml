@@ -1,0 +1,23 @@
+---
+# Applies the role to the controller and then to the broker, in the CLI's
+# order, with the artifact of kafka_split_build (a key of kafka_builds; without
+# it, the converged artifact). kafka_split_units limits the round to one unit.
+# The results are kept in install_runs as "<kafka_split_round> controller" and
+# "<kafka_split_round> broker".
+- name: "Apply the role to each unit: {{ kafka_split_round }}"
+  ansible.builtin.include_tasks: "{{ install_helpers }}/run-role.yml"
+  vars:
+    install_run_role: frameworks.infra.kafka
+    install_run_name: "{{ kafka_split_round }} {{ kafka_split_unit.name }}"
+    install_run_vars: >-
+      {{ kafka_split_unit.role_vars | combine(kafka_builds[kafka_split_build] if kafka_split_build is defined else {}) }}
+  loop:
+    - {
+        name: controller,
+        role_vars: { kafka_role: controller, kafka_node_id: 1, kafka_jmx_port: 9406 },
+      }
+    - { name: broker, role_vars: { kafka_role: broker, kafka_node_id: 2, kafka_jmx_port: 9405 } }
+  loop_control:
+    loop_var: kafka_split_unit
+    label: "{{ kafka_split_unit.name }}"
+  when: kafka_split_unit.name in kafka_split_units | default(['controller', 'broker'])

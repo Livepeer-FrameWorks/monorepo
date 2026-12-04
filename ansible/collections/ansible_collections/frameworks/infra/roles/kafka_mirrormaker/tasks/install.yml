@@ -81,19 +81,30 @@
   check_mode: false
   changed_when: false
 
-- name: Stat MirrorMaker install sentinel
-  ansible.builtin.stat:
-    path: "{{ kafka_mm_install_sentinel }}"
-  register: kafka_mm_sentinel_stat
+- name: Find Kafka install sentinels
+  ansible.builtin.find:
+    paths: "{{ kafka_mm_install_dir }}"
+    file_type: file
+    hidden: true
+    patterns:
+      - ".installed-*"
+      - "{{ kafka_mm_install_marker | basename }}"
+  register: kafka_mm_install_sentinels
   check_mode: false
   changed_when: false
 
+# A sentinel of another artifact that is newer than the current one means that
+# artifact was installed after the current one and is the one on disk. The
+# marker means an install started and did not finish.
 - name: Decide whether MirrorMaker reinstall is required
   ansible.builtin.set_fact:
     kafka_mm_reinstall_required: >-
       {{
         not (kafka_mm_bin_stat.stat.exists | default(false)) or
-        not (kafka_mm_sentinel_stat.stat.exists | default(false))
+        (kafka_mm_install_interrupted | bool) or
+        kafka_mm_install_sentinel_mtimes[kafka_mm_install_sentinel | basename] is not defined or
+        kafka_mm_install_sentinel_mtimes | dict2items | map(attribute='value') | max
+          > kafka_mm_install_sentinel_mtimes[kafka_mm_install_sentinel | basename]
       }}
 
 - name: Report pending MirrorMaker reinstall under --check
@@ -101,17 +112,11 @@
     msg: >-
       kafka-mirrormaker would reinstall:
       binary_exists={{ kafka_mm_bin_stat.stat.exists | default(false) }},
-      sentinel={{ kafka_mm_install_sentinel }}
+      unfinished_install={{ kafka_mm_install_interrupted }},
+      sentinel={{ kafka_mm_install_sentinel }},
+      sentinels_oldest_to_newest={{ kafka_mm_install_sentinel_mtimes | dict2items | sort(attribute='value') | map(attribute='key') | list }}
   changed_when: kafka_mm_reinstall_required | bool
   when: ansible_check_mode
-
-- name: Remove stale MirrorMaker install sentinel before reinstall
-  ansible.builtin.file:
-    path: "{{ kafka_mm_install_sentinel }}"
-    state: absent
-  when:
-    - not ansible_check_mode
-    - kafka_mm_reinstall_required | default(false)
 
 # The always section runs on every pass, so a tarball an earlier run left
 # behind is removed (and reported under --check) even when nothing reinstalls.
@@ -122,6 +127,15 @@
         - not ansible_check_mode
         - kafka_mm_reinstall_required | bool
       block:
+        - name: Mark the Kafka install in progress
+          ansible.builtin.file:
+            path: "{{ kafka_mm_install_marker }}"
+            state: touch
+            owner: "{{ kafka_mm_user }}"
+            group: "{{ kafka_mm_group }}"
+            mode: "0644"
+          changed_when: false
+
         - name: Download Kafka tarball (shared with broker/controller role)
           ansible.builtin.get_url:
             url: "{{ kafka_mm_artifact_url }}"
@@ -130,6 +144,9 @@
             mode: "0644"
             timeout: 300
 
+        # Reports a change only when a file of the tarball is missing on disk
+        # or differs from it, so installing the bytes that are already there
+        # restarts nothing.
         - name: Extract Kafka
           ansible.builtin.unarchive:
             src: "{{ kafka_mm_tarball_path }}"
@@ -139,7 +156,33 @@
             group: "{{ kafka_mm_group }}"
             extra_opts:
               - --strip-components=1
-            creates: "{{ kafka_mm_install_sentinel }}"
+            list_files: true
+          register: kafka_mm_extract
+          notify: kafka_mirrormaker restart
+
+        - name: Find the files in libs
+          ansible.builtin.find:
+            paths: "{{ kafka_mm_install_dir }}/libs"
+            file_type: file
+            hidden: true
+            recurse: true
+          register: kafka_mm_libs_files
+
+        # An empty listing would have the next task empty libs/.
+        - name: Assert the tarball's listing names its libs
+          ansible.builtin.assert:
+            that: kafka_mm_tarball_libs | length > 0
+            fail_msg: "the listing of {{ kafka_mm_artifact_url }} names no file under libs/; nothing was removed"
+
+        # The tarball is extracted over the install it replaces, and Kafka puts
+        # every file in libs/ on the classpath: a jar only the replaced version
+        # ships would load beside the new version's.
+        - name: Remove files in libs the tarball does not ship
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: "{{ kafka_mm_libs_files.files | map(attribute='path') | reject('in', kafka_mm_tarball_libs) | list }}"
+          register: kafka_mm_libs_removed
           notify: kafka_mirrormaker restart
   always:
     - name: Remove downloaded Kafka tarball
@@ -147,6 +190,28 @@
         path: "{{ kafka_mm_tarball_path }}"
         state: absent
 
+# The sentinel's time is when the installed files last changed: a unit that
+# became active before it runs the code this install replaced. The install
+# changed them when the extract or the libs cleanup changed a file. It counts
+# as having changed them when an earlier run died mid-install (that run may
+# have changed them and restarted nothing) and when no sentinel dates the files
+# on disk.
+- name: Decide whether the install changed the installed files
+  ansible.builtin.set_fact:
+    kafka_mm_install_changed_files: >-
+      {{
+        kafka_mm_extract is changed or
+        kafka_mm_libs_removed is changed or
+        (kafka_mm_install_interrupted | bool) or
+        kafka_mm_install_previous_sentinel | length == 0
+      }}
+  when:
+    - not ansible_check_mode
+    - kafka_mm_reinstall_required | bool
+
+# The restart handler restarts the worker or marks its restart pending. The
+# broker and controller of the Kafka role's runs on this host compare their own
+# start with the sentinel's time.
 - name: Record install sentinel
   ansible.builtin.file:
     path: "{{ kafka_mm_install_sentinel }}"
@@ -154,10 +219,67 @@
     owner: "{{ kafka_mm_user }}"
     group: "{{ kafka_mm_group }}"
     mode: "0644"
+  notify: kafka_mirrormaker restart
+  when:
+    - not ansible_check_mode
+    - kafka_mm_reinstall_required | bool
+    - kafka_mm_install_changed_files | bool
+
+# The installed files were this artifact's already, under another sentinel:
+# the same bytes from another URL. The new sentinel takes over the time of the
+# newest one found, so no unit counts as older than its code and none restarts.
+# A current sentinel that was already there keeps its own time.
+- name: Record install sentinel for files that did not change
+  ansible.builtin.command:
+    argv:
+      - touch
+      - -r
+      - "{{ kafka_mm_install_previous_sentinel }}"
+      - "{{ kafka_mm_install_sentinel }}"
+    creates: "{{ kafka_mm_install_sentinel }}"
+  when:
+    - not ansible_check_mode
+    - kafka_mm_reinstall_required | bool
+    - not (kafka_mm_install_changed_files | bool)
+
+- name: Set the owner of the install sentinel for files that did not change
+  ansible.builtin.file:
+    path: "{{ kafka_mm_install_sentinel }}"
+    owner: "{{ kafka_mm_user }}"
+    group: "{{ kafka_mm_group }}"
+    mode: "0644"
   changed_when: false
   when:
     - not ansible_check_mode
-    - kafka_mm_reinstall_required | default(true)
+    - kafka_mm_reinstall_required | bool
+    - not (kafka_mm_install_changed_files | bool)
+
+- name: Clear the Kafka install-in-progress marker
+  ansible.builtin.file:
+    path: "{{ kafka_mm_install_marker }}"
+    state: absent
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - kafka_mm_reinstall_required | bool
+
+# With the current sentinel as the only one, no older run's sentinel can name
+# the installed artifact again. The Kafka role names the current sentinel the
+# same way, so this never removes the one it reads. Sentinels of other
+# artifacts are not service state: removing them reports no change and
+# restarts nothing, and a check-mode run does not report them, so they alone
+# never cause a run.
+- name: Remove install sentinels of other Kafka artifacts
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ kafka_mm_install_sentinel_files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - item.path | basename != kafka_mm_install_sentinel | basename
 
 - name: Assert JMX exporter javaagent artifact is pinned
   ansible.builtin.assert:
@@ -209,3 +331,52 @@
     timeout: 120
   notify: kafka_mirrormaker restart
   when: not ansible_check_mode
+
+# The worker runs from the Kafka install it shares with the broker and
+# controller on this host. The Kafka role's run that replaces the install
+# restarts its own unit only, and this role's run then finds the install
+# current: a worker that became active before the install still runs the
+# replaced code. The restart handler restarts it or, with
+# kafka_mm_defer_restart, marks the restart pending; a pending restart that is
+# already marked is not reported again. A worker that is not active, or became
+# active after the install and the javaagent jar, is left alone.
+# TZ=UTC makes systemctl print the time, and the command module report its own
+# end time (the host's clock), in UTC.
+- name: Read when the worker became active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - --property=ActiveState
+      - --property=ActiveEnterTimestamp
+      - frameworks-kafka-mirrormaker.service
+  environment:
+    TZ: UTC
+  register: kafka_mm_worker_activation
+  check_mode: false
+  changed_when: false
+  failed_when: >-
+    kafka_mm_worker_activation.rc != 0 or
+    ('ActiveState=active' in kafka_mm_worker_activation.stdout_lines and
+     kafka_mm_worker_activation.stdout is not search('(?m)^ActiveEnterTimestamp=[A-Za-z]+ [0-9-]+ [0-9:]+ UTC$'))
+
+- name: Stat Kafka MirrorMaker restart marker for a worker that predates its code
+  ansible.builtin.stat:
+    path: "{{ kafka_mm_restart_pending_path }}"
+  register: kafka_mm_predating_restart_pending_stat
+  check_mode: false
+  changed_when: false
+  when:
+    - kafka_mm_worker_predates_code | bool
+    - kafka_mm_defer_restart | bool
+
+- name: Restart the worker that became active before its code was installed
+  ansible.builtin.debug:
+    msg: >-
+      frameworks-kafka-mirrormaker became active at {{ kafka_mm_worker_active_since }} and runs from code installed after that
+      (install sentinel and JMX exporter javaagent: {{ kafka_mm_installed_code_mtimes | map('int') | list }})
+  changed_when: true
+  notify: kafka_mirrormaker restart
+  when:
+    - kafka_mm_worker_predates_code | bool
+    - not (kafka_mm_predating_restart_pending_stat.stat.exists | default(false))

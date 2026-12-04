@@ -1,0 +1,46 @@
+---
+# Applies install_run_role to this host as its own ansible-playbook process.
+# The whole role runs with the tags the CLI passes: install, configure and
+# service under --check, and validate as well in a real run. With
+# install_run_tasks_from only that task file runs, which carries no tags.
+# install_run_vars overrides role variables and install_run_flags adds
+# ansible-playbook flags. The result is kept in install_runs under
+# install_run_name. The playbook it runs, ../apply-role.yml, is addressed from
+# the including scenario: roles/<role>/molecule/<scenario> lies four
+# directories below the collection.
+- name: "Apply the role: {{ install_run_name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook',
+          '--inventory', lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE'),
+          '--limit', inventory_hostname,
+          '--extra-vars', install_run_identity | combine(install_run_vars | default({})) | to_json]
+         + ([] if install_run_tasks_from is defined else ['--tags', install_run_tags])
+         + install_run_flags | default([])
+         + [playbook_dir ~ '/../../../../molecule/install/apply-role.yml'] }}
+  environment:
+    ANSIBLE_FORCE_COLOR: "0"
+    ANSIBLE_NOCOLOR: "1"
+    # Keeps the role's errors in install_run.stdout, whatever Molecule's
+    # ansible.cfg says.
+    ANSIBLE_DISPLAY_FAILED_STDERR: "false"
+  delegate_to: localhost
+  become: false
+  register: install_run
+  changed_when: false
+  failed_when: false
+  vars:
+    install_run_identity: >-
+      {{ {'install_run_role': install_run_role}
+         | combine({'install_run_tasks_from': install_run_tasks_from} if install_run_tasks_from is defined else {}) }}
+    install_run_tags: >-
+      {{ 'install,configure,service' ~ ('' if '--check' in install_run_flags | default([]) else ',validate') }}
+
+- name: "Keep the result: {{ install_run_name }}"
+  ansible.builtin.set_fact:
+    install_runs: "{{ install_runs | default({}) | combine({install_run_name: install_run}) }}"
+
+- name: "Fail when the run failed: {{ install_run_name }}"
+  ansible.builtin.assert:
+    that: install_run.rc == 0
+    fail_msg: "{{ install_run.stdout_lines[-60:] | join('\n') }}"

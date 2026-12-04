@@ -1,0 +1,38 @@
+---
+# Reads what the install checks of a Kafka host compare, into
+# kafka_states[<kafka_state>]: the main PID of each unit in kafka_state_units
+# (pids), the install sentinels in /opt/kafka with their times (sentinels),
+# whether the install-in-progress marker exists (marker), and the staged
+# builds' jars in libs/ (jars).
+- name: "Read the main PIDs: {{ kafka_state }}"
+  ansible.builtin.command:
+    argv: [systemctl, show, --property=MainPID, --value, "{{ item }}"]
+  register: kafka_state_pids
+  changed_when: false
+  loop: "{{ kafka_state_units }}"
+
+- name: "Find the install files: {{ kafka_state }}"
+  ansible.builtin.find:
+    paths:
+      - /opt/kafka
+      - /opt/kafka/libs
+    file_type: file
+    hidden: true
+    patterns:
+      - ".installed-*"
+      - ".install-in-progress"
+      - "molecule-build-*.jar"
+  register: kafka_state_files
+
+- name: "Keep the state: {{ kafka_state }}"
+  ansible.builtin.set_fact:
+    kafka_states: >-
+      {{ kafka_states | default({}) | combine({kafka_state: {
+           'pids': kafka_state_pids.results | map(attribute='stdout') | list,
+           'sentinels': dict(kafka_state_sentinels | map(attribute='path') | map('basename')
+                             | zip(kafka_state_sentinels | map(attribute='mtime'))),
+           'marker': kafka_state_files.files | selectattr('path', 'search', '/[.]install-in-progress$') | list | length > 0,
+           'jars': kafka_state_files.files | map(attribute='path') | map('basename') | select('match', 'molecule-build-') | sort | list
+         }}) }}
+  vars:
+    kafka_state_sentinels: "{{ kafka_state_files.files | selectattr('path', 'search', '/[.]installed-[^/]*$') | list }}"

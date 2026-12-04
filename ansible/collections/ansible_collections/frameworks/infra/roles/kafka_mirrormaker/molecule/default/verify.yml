@@ -70,3 +70,6 @@
         that:
           - '"Failed to reconfigure connector''s tasks" not in kafka_mm_journal_after.stdout'
           - "'NotLeaderException' not in kafka_mm_journal_after.stdout"
+
+- name: Verify the install the worker shares with the broker
+  ansible.builtin.import_playbook: verify-install.yml

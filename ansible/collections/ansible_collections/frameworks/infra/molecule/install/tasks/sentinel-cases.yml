@@ -1,0 +1,223 @@
+---
+# Checks the install sentinels of one artifact a role installs:
+#   sentinel_case             name of the artifact, for results and messages
+#   sentinel_case_unit        the systemd unit that runs it
+#   sentinel_case_dir         the directory that holds its sentinels
+#   sentinel_case_stem        the sentinel file name without the artifact hash
+#   sentinel_case_binary      the installed binary
+#   sentinel_case_report      the role task that reports a pending install under --check
+#   sentinel_case_keeps_time  true when a reinstall that changes no bytes keeps the sentinel's time
+# The role runs through run-role.yml (install_run_role, install_run_tasks_from
+# and install_run_vars pass through). A host carries the sentinel of every
+# artifact it ever ran, and the newest one names the artifact that is
+# installed. A failed check does not stop the ones after it; the artifact's
+# name is added to sentinel_case_failed, which the scenario asserts is empty.
+- name: "Find the install sentinels of the converged host: {{ sentinel_case }}"
+  ansible.builtin.find: &sentinel_case_find
+    paths: "{{ sentinel_case_dir }}"
+    file_type: file
+    hidden: true
+    patterns: "{{ sentinel_case_stem }}*"
+  register: sentinel_case_converged
+
+- name: "Assert the converged host has one install sentinel: {{ sentinel_case }}"
+  ansible.builtin.assert:
+    that: sentinel_case_converged.files | length == 1
+    fail_msg: "{{ sentinel_case_converged.files | map(attribute='path') | list }}"
+
+- name: "Read the main PID of the converged host: {{ sentinel_case }}"
+  ansible.builtin.command: &sentinel_case_main_pid
+    argv: [systemctl, show, --property=MainPID, --value, "{{ sentinel_case_unit }}"]
+  register: sentinel_case_pid_converged
+  changed_when: false
+
+- name: "Check the role against the converged install: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} converged check"
+    install_run_flags: ["--check"]
+
+# A sentinel older than the current one names an artifact the current install
+# replaced.
+- name: "Leave the sentinel of an artifact installed long before: {{ sentinel_case }}"
+  ansible.builtin.file:
+    path: "{{ sentinel_case_dir }}/{{ sentinel_case_stem }}{{ '0' * 64 }}"
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+    modification_time: "202001010000.00"
+    access_time: "202001010000.00"
+
+- name: "Check the role beside the older sentinel: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} older sentinel check"
+    install_run_flags: ["--check"]
+
+- name: "Apply the role beside the older sentinel: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} older sentinel"
+
+- name: "Read the main PID after the run beside the older sentinel: {{ sentinel_case }}"
+  ansible.builtin.command: *sentinel_case_main_pid
+  register: sentinel_case_pid_older
+  changed_when: false
+
+- name: "Find the install sentinels after the run beside the older sentinel: {{ sentinel_case }}"
+  ansible.builtin.find: *sentinel_case_find
+  register: sentinel_case_older
+
+# A sentinel newer than the current one names the artifact that was installed
+# last: the host went from the current artifact to that one, and the role is
+# now asked for the current one again.
+- name: "Leave the sentinel of an artifact installed after the current one: {{ sentinel_case }}"
+  ansible.builtin.file:
+    path: "{{ sentinel_case_dir }}/{{ sentinel_case_stem }}{{ 'f' * 64 }}"
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: "Check the role beside the newer sentinel: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} newer sentinel check"
+    install_run_flags: ["--check"]
+
+- name: "Apply the role beside the newer sentinel: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} newer sentinel"
+
+- name: "Read the main PID after the run beside the newer sentinel: {{ sentinel_case }}"
+  ansible.builtin.command: *sentinel_case_main_pid
+  register: sentinel_case_pid_newer
+  changed_when: false
+
+- name: "Find the install sentinels after the run beside the newer sentinel: {{ sentinel_case }}"
+  ansible.builtin.find: *sentinel_case_find
+  register: sentinel_case_newer
+
+- name: "Check the role after the reinstall: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} reinstalled check"
+    install_run_flags: ["--check"]
+
+# The sentinel says the artifact is installed; the binary is gone.
+- name: "Remove the installed binary: {{ sentinel_case }}"
+  ansible.builtin.file:
+    path: "{{ sentinel_case_binary }}"
+    state: absent
+
+- name: "Check the role without the binary: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} missing binary check"
+    install_run_flags: ["--check"]
+
+- name: "Apply the role without the binary: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} missing binary"
+
+- name: "Stat the binary after the run: {{ sentinel_case }}"
+  ansible.builtin.stat:
+    path: "{{ sentinel_case_binary }}"
+  register: sentinel_case_binary_restored
+
+- name: "Check the role with the binary restored: {{ sentinel_case }}"
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    install_run_name: "{{ sentinel_case }} restored binary check"
+    install_run_flags: ["--check"]
+
+- name: "Assert the check of a converged host reports no change: {{ sentinel_case }}"
+  ansible.builtin.assert:
+    that:
+      - install_runs[sentinel_case ~ ' converged check'].stdout is search('changed=0 ')
+    fail_msg: >-
+      the check of a converged host reported changes:
+      {{ install_runs[sentinel_case ~ ' converged check'].stdout_lines | select('search', 'changed=') | join(' ') }}
+  register: sentinel_case_assert_converged
+  ignore_errors: true
+
+- name: "Assert an older sentinel causes no reinstall and no restart: {{ sentinel_case }}"
+  ansible.builtin.assert:
+    that:
+      - install_runs[sentinel_case ~ ' older sentinel check'].stdout is search('changed=0 ')
+      - sentinel_case_pid_older.stdout | int > 0
+      - sentinel_case_pid_older.stdout == sentinel_case_pid_converged.stdout
+      - >-
+        sentinel_case_older.files | selectattr('path', 'equalto', sentinel_case_converged.files[0].path) | map(attribute='mtime') | list
+        == [sentinel_case_converged.files[0].mtime]
+    fail_msg: >-
+      an older sentinel of another artifact changed the host: check
+      {{ install_runs[sentinel_case ~ ' older sentinel check'].stdout_lines | select('search', 'changed=') | join(' ') }};
+      MainPID {{ sentinel_case_pid_converged.stdout }} -> {{ sentinel_case_pid_older.stdout }}
+  register: sentinel_case_assert_older
+  ignore_errors: true
+
+- name: "Assert only the installed artifact's sentinel is left: {{ sentinel_case }}"
+  ansible.builtin.assert:
+    that:
+      - sentinel_case_older.files | map(attribute='path') | list == [sentinel_case_converged.files[0].path]
+    fail_msg: >-
+      sentinels of other artifacts are left beside {{ sentinel_case_converged.files[0].path | basename }}:
+      {{ sentinel_case_older.files | map(attribute='path') | map('basename') | list }}
+  register: sentinel_case_assert_one
+  ignore_errors: true
+
+# The reinstall writes the binary that is already there, so the unit keeps running.
+- name: "Assert a newer sentinel of another artifact reinstalls the current one: {{ sentinel_case }}"
+  ansible.builtin.assert:
+    that:
+      - install_runs[sentinel_case ~ ' newer sentinel check'].stdout is search(sentinel_case_reported)
+      - sentinel_case_newer.files | map(attribute='path') | list == [sentinel_case_converged.files[0].path]
+      - >-
+        ((sentinel_case_newer.files[0].mtime == sentinel_case_converged.files[0].mtime)
+         if (sentinel_case_keeps_time | default(false) | bool)
+         else (sentinel_case_newer.files[0].mtime > sentinel_case_converged.files[0].mtime))
+      - sentinel_case_pid_newer.stdout == sentinel_case_pid_converged.stdout
+      - install_runs[sentinel_case ~ ' reinstalled check'].stdout is search('changed=0 ')
+    fail_msg: >-
+      another artifact was installed last and the role left it in place: check
+      {{ install_runs[sentinel_case ~ ' newer sentinel check'].stdout_lines | select('search', 'changed=') | join(' ') }};
+      sentinels after the run {{ sentinel_case_newer.files | map(attribute='path') | map('basename') | list }},
+      times {{ sentinel_case_converged.files | map(attribute='mtime') | list }} ->
+      {{ sentinel_case_newer.files | map(attribute='mtime') | list }};
+      MainPID {{ sentinel_case_pid_converged.stdout }} -> {{ sentinel_case_pid_newer.stdout }};
+      check after the run
+      {{ install_runs[sentinel_case ~ ' reinstalled check'].stdout_lines | select('search', 'changed=') | join(' ') }}
+  vars: &sentinel_case_reported
+    sentinel_case_reported: "{{ sentinel_case_report | regex_escape }}\\][^\\n]*\\n(?:[^\\n]*\\n)?changed: "
+  register: sentinel_case_assert_newer
+  ignore_errors: true
+
+- name: "Assert a missing binary is installed again: {{ sentinel_case }}"
+  ansible.builtin.assert:
+    that:
+      - install_runs[sentinel_case ~ ' missing binary check'].stdout is search(sentinel_case_reported)
+      - sentinel_case_binary_restored.stat.exists
+      - install_runs[sentinel_case ~ ' restored binary check'].stdout is search('changed=0 ')
+    fail_msg: >-
+      the binary {{ sentinel_case_binary }} was removed: check
+      {{ install_runs[sentinel_case ~ ' missing binary check'].stdout_lines | select('search', 'changed=') | join(' ') }};
+      binary exists after the run: {{ sentinel_case_binary_restored.stat.exists }};
+      check after the run
+      {{ install_runs[sentinel_case ~ ' restored binary check'].stdout_lines | select('search', 'changed=') | join(' ') }}
+  vars: *sentinel_case_reported
+  register: sentinel_case_assert_binary
+  ignore_errors: true
+
+- name: "Keep the failed checks: {{ sentinel_case }}"
+  ansible.builtin.set_fact:
+    sentinel_case_failed: >-
+      {{ sentinel_case_failed | default([])
+         + ([sentinel_case]
+            if (sentinel_case_assert_converged is failed or sentinel_case_assert_older is failed
+                or sentinel_case_assert_one is failed or sentinel_case_assert_newer is failed
+                or sentinel_case_assert_binary is failed)
+            else []) }}
