@@ -14,8 +14,8 @@ import (
 // A playbook must not outlive the command that started it. Cancelling the
 // command's context kills ansible-playbook, but a command that dies without
 // running any code (killed, or ended by SIGPIPE when its output pipe closes)
-// cancels nothing, and ansible-playbook ignores a closed output pipe: it kept
-// polling a migration for days after the release that started it was gone.
+// cancels nothing, and ansible-playbook ignores a closed output pipe: it goes
+// on changing hosts, and polling its async jobs, for a release nobody runs.
 //
 // Each playbook therefore gets a guard: a helper process reading a pipe whose
 // write end only this process holds. The kernel closes that end however this
@@ -32,7 +32,7 @@ type parentGuard struct {
 
 // startParentGuard guards the running process pid, a program named name. It
 // returns nil when the guard cannot be started; the playbook then runs
-// unguarded, as it did before the guard existed.
+// unguarded rather than not at all.
 func startParentGuard(pid int, name string) *parentGuard {
 	read, held, err := os.Pipe()
 	if err != nil {

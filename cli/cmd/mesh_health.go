@@ -13,8 +13,8 @@ import (
 // active, the system resolver answers for quartermaster.internal, wg0 allows
 // every expected peer, and the route to every other gated host leaves through
 // wg0. Each host answers all of them in one command, and the hosts are asked
-// at once: asked one command and one host at a time the gate cost a new SSH
-// connection per question, which grew with the square of the host count.
+// at once: every command is a new SSH connection, and the route question
+// alone is one per pair of hosts.
 
 // meshProbeConcurrency bounds how many hosts the gate asks at once.
 const meshProbeConcurrency = 8

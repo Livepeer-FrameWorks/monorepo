@@ -67,8 +67,8 @@ func runMeshProbe(t *testing.T, host meshProbeHost, readAllowedIPs bool, peerIPs
 	return parseMeshProbe(string(stdout))
 }
 
-// The gate asks each host everything in one command. Every answer must still
-// be read as its own, and each problem named as the per-command gate named it.
+// The gate asks each host everything in one command. Every answer must be
+// read as its own, and each problem named by host, peer and cause.
 func TestMeshProbeReportsEachProblemOfAHost(t *testing.T) {
 	expectedPeers := map[string]string{"core-2": "10.88.0.2", "core-3": "10.88.0.3"}
 	routedPeers := map[string]string{"core-2": "10.88.0.2", "core-3": "10.88.0.3"}
