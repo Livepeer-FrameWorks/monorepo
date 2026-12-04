@@ -617,10 +617,13 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 		return envErr
 	}
 
-	// Ask every host step's read-only questions at once; the steps below read
-	// the answers from the survey instead of asking host by host.
+	// Ask every host step, at once, for its service state and role check, so
+	// the operator sees what the release would change before confirming it.
+	// Each stage asks for its steps' validations when it starts.
 	if hostConvergence != nil {
-		surveyCluster(cmd.Context(), out, "Host survey", hostConvergence.surveySteps(hostSteps, pinnedDependencies, opts.dryRun))
+		if surveyErr := surveyCluster(cmd.Context(), out, "Host survey", hostConvergence.surveySteps(hostSteps, pinnedDependencies, opts.dryRun, false)); surveyErr != nil {
+			return surveyErr
+		}
 	}
 
 	var env *reconcileEnv
@@ -1131,7 +1134,9 @@ func runReleaseUpgradesInterleaved(cmd *cobra.Command, rc *resolvedCluster, env 
 	// each upgrade reads its answers (cluster_release_survey.go).
 	replicas := newReleaseReplicaSurvey(cmd, rc, version, opts.dryRun)
 	defer replicas.close()
-	replicas.all(services)
+	if surveyErr := replicas.all(services); surveyErr != nil {
+		return nil, surveyErr
+	}
 	upgradeIdx, total := 0, len(services)
 	for _, step := range steps {
 		if step.transition != nil {
@@ -1142,7 +1147,13 @@ func runReleaseUpgradesInterleaved(cmd *cobra.Command, rc *resolvedCluster, env 
 		}
 		upgradeIdx++
 		fmt.Fprintf(cmd.OutOrStdout(), "\n[upgrade %d/%d] %s\n", upgradeIdx, total, step.upgradeService)
-		replicas.refresh(step.upgradeService)
+		// A cancelled command starts no further upgrade.
+		if surveyErr := replicas.refresh(step.upgradeService); surveyErr != nil {
+			return nil, surveyErr
+		}
+		if ctxErr := cmd.Context().Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		result, err := runUpgrade(cmd, rc, step.upgradeService, version, opts.dryRun, opts.skipValidation, true, opts.noRollback, false, false, true)
 		if err != nil {
 			return nil, fmt.Errorf("upgrade %s: %w", step.upgradeService, err)

@@ -100,7 +100,6 @@ func NewServiceRoleProvisioner(cfg ServiceRoleConfig, pool *ssh.Pool) (Provision
 		Builder:          serviceVarsBuilderFor(cfg),
 		Detector:         serviceRoleDetect(cfg.ServiceName),
 		Fingerprinter:    serviceRoleFingerprint(cfg),
-		HealthURL:        serviceHealthURL,
 		InspectionVars:   serviceInspectionVars,
 		PlaybookSelector: serviceRolePlaybookSelector,
 		AnsibleRoot:      root,

@@ -107,6 +107,7 @@ func (u *sshYugabyteUniverse) EngineState(ctx context.Context, host inventory.Ho
 }
 
 func (u *sshYugabyteUniverse) SetFinalizePending(ctx context.Context, host inventory.Host, version string) error {
+	provisioner.RecordMutation(host.Name, "yugabyte")
 	_, err := yugabyteNodeScript(ctx, u.pool, host, fmt.Sprintf(yugabyteFinalizePendingScript, fwssh.ShellQuote(version)))
 	return err
 }

@@ -466,6 +466,7 @@ EOF
 const yugabyteFinalizeKillScript = `pkill -f 'yb-admin.*[f]inalize_upgrade' || true`
 
 func (u *sshYugabyteUniverse) FinalizeUpgrade(ctx context.Context, observer inventory.Host) (err error) {
+	provisioner.RecordMutation(observer.Name, "yugabyte")
 	ctx, progress := watchdog.Start(ctx, "yugabyte finalize_upgrade through "+observer.Name, yugabyteFinalizeStallWindow)
 	defer progress.Stop()
 	defer func() { err = progress.Err(err) }()

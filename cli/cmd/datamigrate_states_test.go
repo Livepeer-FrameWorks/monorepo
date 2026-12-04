@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/cli/pkg/provisioner"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/datamigrate"
 )
 
@@ -115,6 +117,26 @@ func TestCompletedDataMigrationIsReadOncePerCommand(t *testing.T) {
 	src(context.Background(), "commodore", "done")
 	if got := counting.n("commodore/done"); got != 2 {
 		t.Errorf("a command without a survey must read the state: %d reads", got)
+	}
+}
+
+// A migration's state is read through the installed binary of the service
+// that registers it, and an upgraded binary can register it differently. A
+// completed state is therefore remembered only until this command changes
+// something.
+func TestCompletedDataMigrationIsReadAgainAfterAChange(t *testing.T) {
+	counting := &countingStateSource{status: map[string]datamigrate.Status{"periscope-metering/attribution": datamigrate.StatusCompleted}}
+	ctx := withConvergeSurvey(context.Background(), newConvergeSurvey())
+	src := rememberCompletedDataMigrations(ctx, counting.source)
+	src(ctx, "periscope-metering", "attribution")
+	src(ctx, "periscope-metering", "attribution")
+	if got := counting.n("periscope-metering/attribution"); got != 1 {
+		t.Fatalf("read %d times with nothing changed in between, want 1", got)
+	}
+	provisioner.RecordMutation("core-1", "periscope-metering")
+	src(ctx, "periscope-metering", "attribution")
+	if got := counting.n("periscope-metering/attribution"); got != 2 {
+		t.Fatalf("read %d times, want the state read again after its service was changed", got)
 	}
 }
 

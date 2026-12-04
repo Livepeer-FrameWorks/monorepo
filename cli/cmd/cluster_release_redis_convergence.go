@@ -7,7 +7,6 @@ import (
 	"io"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"frameworks/cli/pkg/orchestrator"
@@ -209,17 +208,16 @@ func (c *releaseHostConvergence) runRedis(ctx context.Context, steps []releaseHo
 }
 
 func (c *releaseHostConvergence) convergeRedisGroup(ctx context.Context, g redisConvergenceGroup, dryRun bool, out io.Writer) error {
-	converge := func(task *orchestrator.Task, beforeChange func() error) (bool, error) {
+	converge := func(task *orchestrator.Task, beforeChange func() error) error {
 		fmt.Fprintf(out, "  %s %s on %s\n", redisTaskRole(task), redisTaskInstance(task), task.Host)
-		changed, err := c.convergeTaskChanged(ctx, task, dryRun, out, beforeChange)
-		if err != nil {
-			return changed, fmt.Errorf("%s on %s: %w", redisTaskRole(task), task.Host, err)
+		if err := c.convergeTaskBefore(ctx, task, dryRun, out, beforeChange); err != nil {
+			return fmt.Errorf("%s on %s: %w", redisTaskRole(task), task.Host, err)
 		}
-		return changed, nil
+		return nil
 	}
 	if len(g.Sentinels) == 0 {
 		for _, task := range g.servers() {
-			if _, err := converge(task, nil); err != nil {
+			if err := converge(task, nil); err != nil {
 				return err
 			}
 		}
@@ -247,40 +245,28 @@ func (c *releaseHostConvergence) convergeRedisGroup(ctx context.Context, g redis
 		}
 	}
 
-	// A host its role changed must be healthy again before the next host
-	// starts. The hosts no role changed are proven healthy together, once the
-	// group is done (verifyUnchangedRedis).
-	var unchangedReplicas, unchangedSentinels []*orchestrator.Task
+	// Every replica must be linked and every Sentinel must reach quorum before
+	// the next host starts, whether or not its role changed it: these gates
+	// are what makes the primary's failover below safe, and each is one
+	// command on its host.
 	for _, task := range others {
-		changed, err := converge(task, nil)
-		if err != nil {
+		if err := converge(task, nil); err != nil {
 			return err
 		}
-		if dryRun || !livePrimary {
-			continue
-		}
-		if !changed {
-			unchangedReplicas = append(unchangedReplicas, task)
-			continue
-		}
-		if err := waitRedisReplicaSynced(ctx, ops, timing, task); err != nil {
-			return err
+		if !dryRun && livePrimary {
+			if err := waitRedisReplicaSynced(ctx, ops, timing, task); err != nil {
+				return err
+			}
 		}
 	}
 	for _, sentinel := range g.Sentinels {
-		changed, err := converge(sentinel, nil)
-		if err != nil {
+		if err := converge(sentinel, nil); err != nil {
 			return err
 		}
-		if dryRun {
-			continue
-		}
-		if !changed {
-			unchangedSentinels = append(unchangedSentinels, sentinel)
-			continue
-		}
-		if err := waitRedisSentinelQuorum(ctx, ops, timing, sentinel); err != nil {
-			return err
+		if !dryRun {
+			if err := waitRedisSentinelQuorum(ctx, ops, timing, sentinel); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -299,31 +285,13 @@ func (c *releaseHostConvergence) convergeRedisGroup(ctx context.Context, g redis
 		failedOver = true
 		return nil
 	}
-	if _, err := converge(primary, beforePrimaryChange); err != nil {
+	if err := converge(primary, beforePrimaryChange); err != nil {
 		return err
 	}
 	if failedOver {
-		if err := waitRedisReplicaSynced(ctx, ops, timing, primary); err != nil {
-			return err
-		}
+		return waitRedisReplicaSynced(ctx, ops, timing, primary)
 	}
-	return verifyUnchangedRedis(ctx, ops, timing, unchangedReplicas, unchangedSentinels)
-}
-
-// verifyUnchangedRedis proves, in one round, what the per-host gates prove
-// for a changed host: every replica the stage left unchanged is linked to the
-// primary, and every unchanged Sentinel reaches quorum.
-func verifyUnchangedRedis(ctx context.Context, ops redisReleaseOps, timing redisGateTiming, replicas, sentinels []*orchestrator.Task) error {
-	errs := make([]error, len(replicas)+len(sentinels))
-	var wg sync.WaitGroup
-	for i, replica := range replicas {
-		wg.Go(func() { errs[i] = waitRedisReplicaSynced(ctx, ops, timing, replica) })
-	}
-	for i, sentinel := range sentinels {
-		wg.Go(func() { errs[len(replicas)+i] = waitRedisSentinelQuorum(ctx, ops, timing, sentinel) })
-	}
-	wg.Wait()
-	return errors.Join(errs...)
+	return nil
 }
 
 // redisLivePrimary returns the one server reporting the master role, nil when
@@ -544,6 +512,8 @@ func (o sshRedisReleaseOps) SentinelMaster(ctx context.Context, sentinel *orches
 }
 
 func (o sshRedisReleaseOps) SentinelFailover(ctx context.Context, sentinel *orchestrator.Task) error {
+	// A failover changes the role of servers on other hosts without a role run.
+	provisioner.RecordMutation(sentinel.Host, "redis")
 	reply, err := o.sentinel(ctx, sentinel, "FAILOVER")
 	if err != nil {
 		return err

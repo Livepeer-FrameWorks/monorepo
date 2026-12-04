@@ -21,11 +21,65 @@ func keyOf(t *testing.T, vars map[string]any, tags ...string) string {
 		},
 		InspectionVars: serviceInspectionVars,
 	}
-	key, err := prov.InspectionKey(context.Background(), inventory.Host{Name: "core-1", ExternalIP: "192.0.2.10", User: "root"}, ServiceConfig{Mode: "native"}, tags)
+	render, err := prov.Render(context.Background(), inventory.Host{Name: "core-1", ExternalIP: "192.0.2.10", User: "root"}, ServiceConfig{Mode: "native"})
 	if err != nil {
-		t.Fatalf("InspectionKey: %v", err)
+		t.Fatalf("Render: %v", err)
+	}
+	key, err := render.Key(tags)
+	if err != nil {
+		t.Fatalf("Key: %v", err)
 	}
 	return key
+}
+
+// A kept answer is the answer of the render that asked. A builder reads
+// release artifacts through a cache that can change between two renders, so
+// the render that names a question is the one that runs it: every key and run
+// of one render comes from one call of the builder.
+func TestRoleRenderNamesAndRunsOneRender(t *testing.T) {
+	builds := 0
+	prov := &RolePlaybookProvisioner{
+		BaseProvisioner: NewBaseProvisioner("vmagent", nil),
+		RoleName:        "frameworks.infra.prometheus_stack",
+		PlaybookRel:     "playbooks/prometheus_stack.yml",
+		Builder: func(context.Context, inventory.Host, ServiceConfig, RoleBuildHelpers) (map[string]any, error) {
+			builds++
+			// The second build misses the artifact the first resolved.
+			vars := map[string]any{"vmagent_port": 8429}
+			if builds == 1 {
+				vars["vmagent_artifact_url"] = "https://releases.example/vmagent-v1.2.3.tar.gz"
+			}
+			return vars, nil
+		},
+	}
+	host := inventory.Host{Name: "core-1", ExternalIP: "192.0.2.10", User: "root"}
+	render, err := prov.Render(context.Background(), host, ServiceConfig{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	check, err := render.Key(nil)
+	if err != nil {
+		t.Fatalf("Key: %v", err)
+	}
+	again, err := render.Key(nil)
+	if err != nil {
+		t.Fatalf("Key: %v", err)
+	}
+	if check != again || builds != 1 {
+		t.Fatalf("one render built its variables %d time(s) and named itself %q then %q; want one build and one name", builds, check, again)
+	}
+	held, ok := render.(*roleRender)
+	if !ok || held.vars["vmagent_artifact_url"] == nil {
+		t.Fatalf("the render does not run with the variables it is named by: %#v", render)
+	}
+
+	other, err := prov.Render(context.Background(), host, ServiceConfig{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if otherKey, _ := other.Key(nil); otherKey == check { //nolint:errcheck // an empty key differs too
+		t.Fatal("a render with other variables has the same name")
+	}
 }
 
 // Every render issues a new bootstrap gRPC leaf, and the role writes it only

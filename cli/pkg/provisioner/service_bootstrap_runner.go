@@ -148,6 +148,10 @@ func RunServiceBootstrap(ctx context.Context, pool *ssh.Pool, opts ServiceBootst
 		vars["service_bootstrap_target_version"] = opts.TargetVersion
 	}
 
+	if mode != ServiceBootstrapModeValidate {
+		// The apply and dry_run modes both manage the service state directories.
+		RecordMutation(host.Name, opts.Service+"-bootstrap")
+	}
 	return exec.Execute(ctx, ansiblerun.ExecuteOptions{
 		Playbook:   filepath.Join(root, "playbooks/service_bootstrap.yml"),
 		Inventory:  invPath,

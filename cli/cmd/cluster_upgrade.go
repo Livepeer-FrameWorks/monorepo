@@ -1080,7 +1080,7 @@ func upgradeServiceOnHost(ctx context.Context, cmd *cobra.Command, rc *resolvedC
 // from the cluster survey in ctx when that still holds (converge_survey.go).
 func detectUpgradeReplica(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, deployName string) (*detect.ServiceState, error) {
 	if survey := convergeSurveyFrom(ctx); survey != nil {
-		if state, ok := survey.stateByKey(surveyServiceStateKey(host.Name, deployName), host.Name, deployName); ok {
+		if state, ok := survey.stateByKey(surveyServiceStateKey(host.Name, deployName), host.Name, deployName, surveyLivenessMaxAge); ok {
 			return state, nil
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/ssh"
@@ -68,6 +69,31 @@ func TestSurveyGateOnceKeepsOnlyAPass(t *testing.T) {
 	_ = surveyGateOnce(context.Background(), io.Discard, "postgres/purser", func(io.Writer) error { other++; return nil }) //nolint:errcheck // counts runs
 	if other != 3 {
 		t.Errorf("gates ran %d times, want 3", other)
+	}
+}
+
+// A pass stands for a bounded time, like every other answer: nothing tells the
+// command what someone else did to a ledger.
+func TestSurveyGateOnceEvaluatesAgainOnceAPassAgedOut(t *testing.T) {
+	survey := newConvergeSurvey()
+	ctx := withConvergeSurvey(context.Background(), survey)
+	runs := 0
+	evaluate := func() {
+		t.Helper()
+		if err := surveyGateOnce(ctx, io.Discard, "postgres/periscope", func(io.Writer) error { runs++; return nil }); err != nil {
+			t.Fatalf("gate: %v", err)
+		}
+	}
+	evaluate()
+	evaluate()
+	if runs != 1 {
+		t.Fatalf("gate ran %d times within its age bound, want 1", runs)
+	}
+	asked := time.Now()
+	survey.now = func() time.Time { return asked.Add(surveyAnswerMaxAge + time.Second) }
+	evaluate()
+	if runs != 2 {
+		t.Fatalf("gate ran %d times, want it evaluated again once its pass aged out", runs)
 	}
 }
 

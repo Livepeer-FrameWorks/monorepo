@@ -26,9 +26,9 @@ import (
 //
 //   - The node baseline (operator tools, journald and logrotate retention,
 //     key-only sshd, fail2ban) and OS tuning on every planned host, in
-//     criticality waves; a new SSH login to each host a wave changed must
-//     succeed before the next wave starts. Only sshd reloads and journald
-//     restarts, and only on hosts whose config changed.
+//     criticality waves; a new SSH login to each host of a wave that changed
+//     a host must succeed before the next wave starts. Only sshd reloads and
+//     journald restarts, and only on hosts whose config changed.
 //   - Privateer on every mesh host (binary, seed peers, seed DNS). Seeds carry
 //     the names both the previous and the target release dial, so converging
 //     them first breaks no running service.
@@ -44,16 +44,18 @@ import (
 // Every release runs the stage. Each host step renders the desired role state
 // and asks the role's check-mode precheck first, so an unchanged host is
 // skipped without a restart and a rerun after a failure resumes where the
-// cluster diverges. The prechecks of all steps are asked at once before the
-// stage starts, and each step reads its answer (converge_survey.go,
+// cluster diverges. The questions of a stage's steps (service state, role
+// check, role validation) are asked for all of them at once before the stage
+// walks its hosts, and each step reads its answer (converge_survey.go,
 // cluster_release_survey.go). Privateer hosts converge in criticality waves
 // (release_rollout_waves.go): a CONTROL canary alone, the other CONTROL hosts
 // one at a time, MEDIA hosts one per cell with cells in parallel, then OTHER
-// hosts together; mesh health is verified on the hosts a wave changed before
-// the next wave starts, and a failed wave leaves every later host untouched.
-// Hosts no wave changed pass the same gate once, together, after the waves:
-// a gate between waves exists to stop a rollout that breaks something, which
-// an unchanged host cannot have done. MirrorMaker2 workers converge their config
+// hosts together; after a wave that changed a host, mesh health is verified
+// on every host of that wave before the next wave starts, and a failed wave
+// leaves every later host untouched. The hosts of waves that changed nothing
+// pass the same gate once, together, after the waves: a gate between waves
+// exists to stop a rollout that breaks something, which a wave that changed
+// nothing cannot have done. MirrorMaker2 workers converge their config
 // one at a time without restarting; every worker left with a pending restart
 // then restarts together, so the workers of a target never run mixed configs
 // through a sequence of rebalances.
@@ -182,13 +184,13 @@ func writeReleaseHostConvergencePlan(out io.Writer, heading string, manifest *in
 	}
 	fmt.Fprintf(out, "  %s (hosts already converged are skipped):\n", heading)
 	if waves := releaseNodeBaselineWaves(manifest, steps); len(waves) > 0 {
-		fmt.Fprintln(out, "     · Node baseline and OS tuning (tools, journald/logrotate retention, key-only sshd, fail2ban), in waves (a new SSH login to each changed host gates each wave; only sshd reloads and journald restarts):")
+		fmt.Fprintln(out, "     · Node baseline and OS tuning (tools, journald/logrotate retention, key-only sshd, fail2ban), in waves (a new SSH login to each host gates a wave that changed one; only sshd reloads and journald restarts):")
 		for i, wave := range waves {
 			fmt.Fprintf(out, "         %d. %s\n", i+1, wave.describe())
 		}
 	}
 	if waves := releasePrivateerWaves(manifest, steps); len(waves) > 0 {
-		fmt.Fprintln(out, "     · Privateer binary, seed peers, and seed DNS, in waves (mesh health of the changed hosts gates each wave):")
+		fmt.Fprintln(out, "     · Privateer binary, seed peers, and seed DNS, in waves (mesh health gates a wave that changed a host):")
 		for i, wave := range waves {
 			fmt.Fprintf(out, "         %d. %s\n", i+1, wave.describe())
 		}
@@ -394,24 +396,34 @@ func (c *releaseHostConvergence) preflightEnvContract(steps []releaseHostConverg
 // the remaining steps in order.
 func (c *releaseHostConvergence) run(ctx context.Context, steps []releaseHostConvergenceStep, dryRun bool) error {
 	out := c.cmd.OutOrStdout()
-	// Each stage reads the cluster survey. A stage that starts after earlier
-	// stages changed hosts first has the answers that no longer hold asked
-	// again, at once (refreshSurvey).
+	// Each stage reads the cluster survey. A stage that starts first has asked,
+	// for all its steps at once, what the survey does not hold by then: the
+	// service states and validations, and the role checks a change voided
+	// (refreshSurvey).
+	if err := c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepNodeBaseline), nil, dryRun); err != nil {
+		return err
+	}
 	if err := c.runNodeBaselineWaves(ctx, steps, dryRun); err != nil {
 		return err
 	}
-	c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepPrivateer), nil, dryRun)
+	if err := c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepPrivateer), nil, dryRun); err != nil {
+		return err
+	}
 	if err := c.runPrivateerWaves(ctx, steps, dryRun); err != nil {
 		return err
 	}
-	c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepRedis), nil, dryRun)
+	if err := c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepRedis), nil, dryRun); err != nil {
+		return err
+	}
 	if err := c.runRedis(ctx, steps, dryRun); err != nil {
 		return err
 	}
 	if err := c.runReleaseServices(ctx, steps, dryRun); err != nil {
 		return err
 	}
-	c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepMirrorMaker), nil, dryRun)
+	if err := c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepMirrorMaker), nil, dryRun); err != nil {
+		return err
+	}
 	var mirrorMakers []*orchestrator.Task
 	for i, step := range steps {
 		switch step.Kind {
@@ -499,19 +511,19 @@ func (c *releaseHostConvergence) runNodeBaselineWaves(ctx context.Context, steps
 		},
 		func(wave rolloutWave) error {
 			// The gate stops a baseline that locks the operator out; a wave
-			// whose hosts did not change cannot have.
-			changed, _ := changes.split(wave.hosts())
-			if dryRun || len(changed) == 0 {
+			// that changed no host cannot have.
+			if dryRun || !changes.any(wave.hosts()) {
 				return nil
 			}
-			return verify(ctx, changed)
+			changes.gated(wave.hosts())
+			return verify(ctx, wave.hosts())
 		})
 	if err != nil {
 		return fmt.Errorf("node baseline: %w", err)
 	}
-	// The hosts no wave changed prove a new login once, together.
-	if _, unchanged := changes.split(releaseWaveHosts(waves)); !dryRun && len(unchanged) > 0 {
-		if err := verify(ctx, unchanged); err != nil {
+	// The hosts of waves that changed nothing prove a new login once, together.
+	if ungated := changes.ungated(releaseWaveHosts(waves)); !dryRun && len(ungated) > 0 {
+		if err := verify(ctx, ungated); err != nil {
 			return fmt.Errorf("node baseline: %w", err)
 		}
 	}
@@ -552,13 +564,13 @@ func (c *releaseHostConvergence) runPrivateerWaves(ctx context.Context, steps []
 			return err
 		},
 		func(wave rolloutWave) error {
-			// The gate stops a rollout that breaks the mesh; a wave whose
-			// hosts did not change cannot have broken it.
-			changed, _ := changes.split(wave.hosts())
-			if dryRun || len(changed) == 0 {
+			// The gate stops a rollout that breaks the mesh; a wave that
+			// changed no host cannot have broken it.
+			if dryRun || !changes.any(wave.hosts()) {
 				return nil
 			}
-			if err := c.verifyMesh(ctx, changed); err != nil {
+			changes.gated(wave.hosts())
+			if err := c.verifyMesh(ctx, wave.hosts()); err != nil {
 				return fmt.Errorf("mesh health after Privateer convergence: %w", err)
 			}
 			return nil
@@ -566,9 +578,9 @@ func (c *releaseHostConvergence) runPrivateerWaves(ctx context.Context, steps []
 	if err != nil {
 		return fmt.Errorf("privateer: %w", err)
 	}
-	// The hosts no wave changed are verified once, together.
-	if _, unchanged := changes.split(releaseWaveHosts(waves)); !dryRun && len(unchanged) > 0 {
-		if err := c.verifyMesh(ctx, unchanged); err != nil {
+	// The hosts of waves that changed nothing are verified once, together.
+	if ungated := changes.ungated(releaseWaveHosts(waves)); !dryRun && len(ungated) > 0 {
+		if err := c.verifyMesh(ctx, ungated); err != nil {
 			return fmt.Errorf("privateer: mesh health of the unchanged hosts: %w", err)
 		}
 	}
@@ -576,10 +588,48 @@ func (c *releaseHostConvergence) runPrivateerWaves(ctx context.Context, steps []
 }
 
 // hostChanges records, from hosts that converge concurrently, which of them a
-// role run changed.
+// role run changed, and which hosts passed their wave's gate.
 type hostChanges struct {
 	mu      sync.Mutex
 	changed map[string]bool
+	passed  map[string]bool
+}
+
+// any reports whether a role run changed one of hosts.
+func (h *hostChanges) any(hosts []string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, host := range hosts {
+		if h.changed[host] {
+			return true
+		}
+	}
+	return false
+}
+
+// gated notes that hosts are put through their wave's gate.
+func (h *hostChanges) gated(hosts []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.passed == nil {
+		h.passed = map[string]bool{}
+	}
+	for _, host := range hosts {
+		h.passed[host] = true
+	}
+}
+
+// ungated returns the hosts no wave gate covered, in the order of hosts.
+func (h *hostChanges) ungated(hosts []string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var rest []string
+	for _, host := range hosts {
+		if !h.passed[host] {
+			rest = append(rest, host)
+		}
+	}
+	return rest
 }
 
 func (h *hostChanges) record(host string, changed bool) {
@@ -589,21 +639,6 @@ func (h *hostChanges) record(host string, changed bool) {
 		h.changed = map[string]bool{}
 	}
 	h.changed[host] = h.changed[host] || changed
-}
-
-// split returns the hosts recorded as changed and the others, each in the
-// order of hosts.
-func (h *hostChanges) split(hosts []string) (changed, unchanged []string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, host := range hosts {
-		if h.changed[host] {
-			changed = append(changed, host)
-		} else {
-			unchanged = append(unchanged, host)
-		}
-	}
-	return changed, unchanged
 }
 
 // convergeTask runs one host step through provisionTask, which detects the

@@ -83,7 +83,8 @@ func (c *releaseHostConvergence) runReleasePinnedDependencies(ctx context.Contex
 	if len(tasks) == 0 {
 		return nil
 	}
-	// The release's upgrades ran since the host survey asked about these hosts.
-	c.refreshSurvey(ctx, nil, tasks, dryRun)
+	if err := c.refreshSurvey(ctx, nil, tasks, dryRun); err != nil {
+		return err
+	}
 	return c.runDependencyConvergence(ctx, "Release-pinned managed dependencies", tasks, dryRun)
 }

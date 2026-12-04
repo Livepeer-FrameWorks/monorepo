@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 
+	"frameworks/cli/pkg/provisioner"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/datamigrate"
 )
 
@@ -63,9 +65,11 @@ func readAheadDataMigrations(ctx context.Context, src datamigrate.StateSource, r
 }
 
 // rememberCompletedDataMigrations returns src behind the completed states the
-// cluster survey in ctx holds. A required data migration that completed stays
-// completed for the rest of the command, so every later gate reads it from
-// the survey; any other state is read again each time.
+// cluster survey in ctx holds. A state is read through the installed binary
+// of the service that registers the migration, and an upgraded binary may
+// register it under another state. A completed state is therefore remembered
+// while this command has changed nothing since it was read, and for
+// surveyAnswerMaxAge at most; any other state is read again each time.
 func rememberCompletedDataMigrations(ctx context.Context, src datamigrate.StateSource) datamigrate.StateSource {
 	survey := convergeSurveyFrom(ctx)
 	if survey == nil {
@@ -75,26 +79,34 @@ func rememberCompletedDataMigrations(ctx context.Context, src datamigrate.StateS
 		if live, ok := survey.completedDataMigration(service, id); ok {
 			return live
 		}
+		// Read before the state is, so a change that overlaps the read voids it.
+		mutations := provisioner.MutationCount()
 		live := src(ctx, service, id)
 		if live.Reportable() && live.Status == datamigrate.StatusCompleted {
-			survey.keepCompletedDataMigration(service, id, live)
+			survey.keepCompletedDataMigration(service, id, live, mutations)
 		}
 		return live
 	}
 }
 
 func (s *convergeSurvey) completedDataMigration(service, id string) (datamigrate.LiveStatus, bool) {
+	mutations := provisioner.MutationCount()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	live, ok := s.completedMigrations[service+"\x00"+id]
-	return live, ok
+	kept, ok := s.completedMigrations[service+"\x00"+id]
+	if !ok || kept.mutations != mutations || s.now().Sub(kept.at) >= surveyAnswerMaxAge {
+		return datamigrate.LiveStatus{}, false
+	}
+	return kept.live, true
 }
 
-func (s *convergeSurvey) keepCompletedDataMigration(service, id string, live datamigrate.LiveStatus) {
+// keepCompletedDataMigration keeps live, read while the command's mutation
+// count was mutations.
+func (s *convergeSurvey) keepCompletedDataMigration(service, id string, live datamigrate.LiveStatus, mutations uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.completedMigrations == nil {
-		s.completedMigrations = map[string]datamigrate.LiveStatus{}
+		s.completedMigrations = map[string]surveyedMigration{}
 	}
-	s.completedMigrations[service+"\x00"+id] = live
+	s.completedMigrations[service+"\x00"+id] = surveyedMigration{live: live, mutations: mutations, at: s.now()}
 }

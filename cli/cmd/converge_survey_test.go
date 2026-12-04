@@ -25,21 +25,22 @@ import (
 type surveyRole struct {
 	name string
 
-	mu        sync.Mutex
-	absent    map[string]bool
-	stopped   map[string]bool
-	drifted   map[string]bool
-	initDrift map[string]bool
-	checkErr  map[string]error
-	render    map[string]string
-	calls     map[string]int
+	mu          sync.Mutex
+	absent      map[string]bool
+	stopped     map[string]bool
+	drifted     map[string]bool
+	initDrift   map[string]bool
+	checkErr    map[string]error
+	validateErr map[string]error
+	render      map[string]string
+	calls       map[string]int
 }
 
 func newSurveyRole(name string) *surveyRole {
 	return &surveyRole{
 		name:   name,
 		absent: map[string]bool{}, stopped: map[string]bool{}, drifted: map[string]bool{}, initDrift: map[string]bool{},
-		checkErr: map[string]error{}, render: map[string]string{}, calls: map[string]int{},
+		checkErr: map[string]error{}, validateErr: map[string]error{}, render: map[string]string{}, calls: map[string]int{},
 	}
 }
 
@@ -64,10 +65,44 @@ func (r *surveyRole) Detect(_ context.Context, host inventory.Host) (*detect.Ser
 	return &detect.ServiceState{Exists: !r.absent[host.Name], Running: !r.absent[host.Name] && !r.stopped[host.Name]}, nil
 }
 
-func (r *surveyRole) InspectionKey(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig, tags []string) (string, error) {
+func (r *surveyRole) Render(_ context.Context, host inventory.Host, config provisioner.ServiceConfig) (provisioner.RoleRender, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return fmt.Sprintf("%s|%s|%s|%s", r.name, host.Name, strings.Join(tags, ","), r.render[host.Name]), nil
+	return testRoleRender{
+		name: fmt.Sprintf("%s|%s|%s", r.name, host.Name, r.render[host.Name]),
+		host: host, config: config,
+		inspect: r.InspectChanges, diff: r.CheckDiff, validate: r.Validate,
+	}, nil
+}
+
+// testRoleRender is a render of a test role: it is named by what the role
+// rendered when it was made, and its runs are the role's own.
+type testRoleRender struct {
+	name     string
+	host     inventory.Host
+	config   provisioner.ServiceConfig
+	inspect  func(context.Context, inventory.Host, provisioner.ServiceConfig, []string) (provisioner.ChangeInspection, error)
+	diff     func(context.Context, inventory.Host, provisioner.ServiceConfig) error
+	validate func(context.Context, inventory.Host, provisioner.ServiceConfig) error
+}
+
+func (r testRoleRender) Key(tags []string) (string, error) {
+	return r.name + "|" + strings.Join(tags, ","), nil
+}
+
+func (r testRoleRender) InspectChanges(ctx context.Context, tags []string) (provisioner.ChangeInspection, error) {
+	return r.inspect(ctx, r.host, r.config, tags)
+}
+
+func (r testRoleRender) CheckDiff(ctx context.Context) error {
+	if r.diff == nil {
+		return nil
+	}
+	return r.diff(ctx, r.host, r.config)
+}
+
+func (r testRoleRender) Validate(ctx context.Context) error {
+	return r.validate(ctx, r.host, r.config)
 }
 
 func (r *surveyRole) InspectChanges(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig, tags []string) (provisioner.ChangeInspection, error) {
@@ -120,7 +155,9 @@ func (r *surveyRole) Deploy(ctx context.Context, host inventory.Host, config pro
 
 func (r *surveyRole) Validate(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig) error {
 	r.count("validate", host.Name)
-	return nil
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.validateErr[host.Name]
 }
 
 func (r *surveyRole) Initialize(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig) error {
@@ -175,7 +212,7 @@ func (f *surveyFixture) step(host string) surveyStep {
 	if err != nil {
 		f.t.Fatalf("render: %v", err)
 	}
-	return roleSurveyStep("redis on "+host, prov, inventory.Host{Name: host}, config, true, true)
+	return roleSurveyStep("redis on "+host, prov, inventory.Host{Name: host}, config, roleSurveyQuestions{State: true, Validate: true, Init: true})
 }
 
 func (f *surveyFixture) surveyHosts(hosts ...string) []surveyFinding {
@@ -205,9 +242,10 @@ func (f *surveyFixture) wantCalls(host string, want map[string]int) {
 	}
 }
 
-// On a cluster that needs no change every question is asked once, by the
-// survey, and each step then runs no role at all: no check, no validation.
-func TestSurveyedConvergedStepsRunNoRole(t *testing.T) {
+// On a cluster that needs no change every question a step asks (the service
+// state, the role check, the role's validation, the init check) is asked
+// once, by the survey, and each step then runs nothing itself.
+func TestSurveyedConvergedStepsAskNothingAgain(t *testing.T) {
 	f := newSurveyFixture(t)
 	hosts := []string{"media-1", "media-2", "media-3"}
 	for _, finding := range f.surveyHosts(hosts...) {
@@ -219,10 +257,43 @@ func TestSurveyedConvergedStepsRunNoRole(t *testing.T) {
 		if outcome := f.provision(host); outcome.changed || !outcome.running {
 			t.Errorf("%s: outcome changed=%v running=%v, want an unchanged running service", host, outcome.changed, outcome.running)
 		}
-		f.wantCalls(host, map[string]int{"detect": 1, "check": 1, "check:init": 1})
+		f.wantCalls(host, map[string]int{"detect": 1, "check": 1, "check:init": 1, "validate": 1})
 	}
 	if reused, asked := f.survey.stats(); reused != 6 || asked != 0 {
 		t.Errorf("steps read %d answer(s) from the survey and asked %d themselves, want 6 and 0", reused, asked)
+	}
+}
+
+// Whether a service runs can change without anyone changing the host, so that
+// answer stands for minutes at most: a service that stopped after the survey
+// is found stopped by its step, and restored.
+func TestSurveyedServiceThatStoppedIsRestoredByItsStep(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.surveyHosts("media-1")
+	f.role.mu.Lock()
+	f.role.stopped["media-1"] = true
+	f.role.mu.Unlock()
+	asked := time.Now()
+	f.survey.now = func() time.Time { return asked.Add(surveyLivenessMaxAge + time.Second) }
+	if outcome := f.provision("media-1"); !outcome.changed || !outcome.running {
+		t.Fatalf("outcome changed=%v running=%v, want the stopped service restored", outcome.changed, outcome.running)
+	}
+	if got := f.role.n("provision", "media-1"); got != 1 {
+		t.Errorf("the role ran %d time(s), want once to restore the service", got)
+	}
+}
+
+// A validation that failed is not an answer: the step runs the role's
+// validation itself and fails on it.
+func TestSurveyedValidationFailureFailsTheStep(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.role.mu.Lock()
+	f.role.validateErr["media-1"] = errors.New("PING via redis-cli failed")
+	f.role.mu.Unlock()
+	f.surveyHosts("media-1")
+	_, err := provisionTask(f.ctx, f.task, inventory.Host{Name: "media-1"}, nil, f.manifest, false, false, map[string]any{}, "", nil, nil, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "PING via redis-cli failed") {
+		t.Fatalf("provisionTask error = %v, want the validation failure", err)
 	}
 }
 
@@ -266,7 +337,7 @@ func TestSurveyedDriftConvergesWithoutASecondCheck(t *testing.T) {
 
 // A service whose files match can still lack what its init tag creates (a
 // database, a role, a topic). The survey names that, and the step runs the
-// role's initialization and nothing else.
+// role's initialization and asks nothing again before it.
 func TestSurveyedInitDriftRunsOnlyInitialization(t *testing.T) {
 	f := newSurveyFixture(t)
 	f.role.initDrift["media-1"] = true
@@ -277,8 +348,8 @@ func TestSurveyedInitDriftRunsOnlyInitialization(t *testing.T) {
 	if outcome := f.provision("media-1"); !outcome.changed {
 		t.Error("the step did not report the initialization as a change")
 	}
-	// The state is read again after the initialization; no check runs twice.
-	f.wantCalls("media-1", map[string]int{"detect": 2, "check": 1, "check:init": 1, "initialize": 1})
+	// The state is read again after the initialization; no check or validation runs twice.
+	f.wantCalls("media-1", map[string]int{"detect": 2, "check": 1, "check:init": 1, "validate": 1, "initialize": 1})
 }
 
 // A role run voids the survey's answers for that role on every host: a node
@@ -290,19 +361,22 @@ func TestSurveyAnswerIsVoidAfterARunOfItsRole(t *testing.T) {
 	f.surveyHosts("media-1", "media-2")
 	f.provision("media-1")
 	f.provision("media-2")
-	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+	f.wantCalls("media-2", map[string]int{"detect": 3, "check": 2, "check:init": 2, "validate": 2})
+}
 
-	// A run of another role leaves the answers standing; a run of a
-	// host-level role voids them on that host only.
-	g := newSurveyFixture(t)
-	g.role.name += "-second"
-	g.surveyHosts("media-1", "media-2")
-	provisioner.RecordMutation("media-1", "some-other-role")
-	provisioner.RecordMutation("media-2", "node-baseline")
-	g.provision("media-1")
-	g.provision("media-2")
-	g.wantCalls("media-1", map[string]int{"detect": 1, "check": 1, "check:init": 1})
-	g.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+// Roles on one host share files, packages and directories, so any change to a
+// host voids every answer about that host, whatever made it: another role, a
+// bootstrap, a failover. A change to another host through another role leaves
+// the answers standing.
+func TestSurveyAnswerIsVoidAfterAnyChangeToItsHost(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.surveyHosts("survey-host-1", "survey-host-2")
+	provisioner.RecordMutation("survey-host-9", "some-other-role")
+	provisioner.RecordMutation("survey-host-2", "some-other-role")
+	f.provision("survey-host-1")
+	f.provision("survey-host-2")
+	f.wantCalls("survey-host-1", map[string]int{"detect": 1, "check": 1, "check:init": 1, "validate": 1})
+	f.wantCalls("survey-host-2", map[string]int{"detect": 3, "check": 2, "check:init": 2, "validate": 2})
 }
 
 // A question the survey could not get answered is not an answer: the step
@@ -323,8 +397,10 @@ func TestSurveyFailedQuestionIsNoAnswer(t *testing.T) {
 	f.role.mu.Lock()
 	delete(f.role.checkErr, "media-1")
 	f.role.mu.Unlock()
+	// The survey's state answer stands; the step asks the check, validates,
+	// asks the init check, and reads the state again after its validation.
 	f.provision("media-1")
-	f.wantCalls("media-1", map[string]int{"detect": 1, "check": 2, "check:init": 1})
+	f.wantCalls("media-1", map[string]int{"detect": 2, "check": 2, "check:init": 1, "validate": 1})
 }
 
 // An answer stands only for the render it was asked about and only for a
@@ -337,13 +413,15 @@ func TestSurveyAnswerHoldsOnlyForItsRenderAndAge(t *testing.T) {
 	f.role.mu.Lock()
 	f.role.render["media-1"] = "another seed peer list"
 	f.role.mu.Unlock()
+	// The step asks everything itself, as without a survey: state, check,
+	// validation, init check, and the state again after its validation.
 	f.provision("media-1")
-	f.wantCalls("media-1", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+	f.wantCalls("media-1", map[string]int{"detect": 3, "check": 2, "check:init": 2, "validate": 2})
 
 	asked := time.Now()
 	f.survey.now = func() time.Time { return asked.Add(surveyAnswerMaxAge + time.Second) }
 	f.provision("media-2")
-	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+	f.wantCalls("media-2", map[string]int{"detect": 3, "check": 2, "check:init": 2, "validate": 2})
 }
 
 // A dry run prints the role's check-and-diff preview of every replica it
@@ -360,7 +438,15 @@ func TestSurveyKeepsTheDryRunPreviewOfAReplicaItWouldChange(t *testing.T) {
 	if _, held := f.survey.diff(f.ctx, prov, host, config); held {
 		t.Fatal("a preview nobody asked for is held")
 	}
-	f.survey.askDiff(f.ctx, prov, host, config)
+	askDiff := func(host inventory.Host) {
+		t.Helper()
+		q, ok := f.survey.question(f.ctx, prov, host, config)
+		if !ok {
+			t.Fatalf("the role could not be rendered for %s", host.Name)
+		}
+		q.askDiff(f.ctx)
+	}
+	askDiff(host)
 	printed, held := f.survey.diff(f.ctx, prov, host, config)
 	if !held || !strings.Contains(printed, "+LOG_LEVEL=debug") {
 		t.Fatalf("preview held=%v printed=%q, want the role's diff", held, printed)
@@ -377,7 +463,7 @@ func TestSurveyKeepsTheDryRunPreviewOfAReplicaItWouldChange(t *testing.T) {
 
 	failing := inventory.Host{Name: "media-2"}
 	f.role.checkErr["media-2"] = errors.New("fatal: [media-2]: UNREACHABLE!")
-	f.survey.askDiff(f.ctx, prov, failing, config)
+	askDiff(failing)
 	if _, held = f.survey.diff(f.ctx, prov, failing, config); held {
 		t.Error("a failed preview is held as if it had printed nothing")
 	}
@@ -410,12 +496,24 @@ func TestSurveyAsksAgainOnlyWhatNoLongerHolds(t *testing.T) {
 	if stale = f.survey.unanswered(f.ctx, steps); len(stale) != 0 {
 		t.Fatalf("unanswered after asking again = %v, want none", surveyStepHosts(stale))
 	}
-	f.wantCalls("media-1", map[string]int{"detect": 1, "check": 1, "check:init": 1})
-	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+	f.wantCalls("media-1", map[string]int{"detect": 1, "check": 1, "check:init": 1, "validate": 1})
+	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2, "validate": 2})
+
+	// A stage that starts later asks every service again whether it runs and
+	// validates, and no role check: those answers still hold.
+	asked := time.Now()
+	f.survey.now = func() time.Time { return asked.Add(surveyLivenessRefreshAge + time.Second) }
+	if stale = f.survey.unanswered(f.ctx, steps); len(stale) != len(steps) {
+		t.Fatalf("unanswered once the liveness answers are due = %v, want every step", surveyStepHosts(stale))
+	}
+	f.survey.run(f.ctx, &bytes.Buffer{}, stale)
+	if stale = f.survey.unanswered(f.ctx, steps); len(stale) != 0 {
+		t.Fatalf("unanswered after asking again = %v, want none", surveyStepHosts(stale))
+	}
+	f.wantCalls("media-1", map[string]int{"detect": 2, "check": 1, "check:init": 1, "validate": 2})
 
 	// Answers that aged out are all asked again.
-	asked := time.Now()
-	f.survey.now = func() time.Time { return asked.Add(surveyAnswerMaxAge + time.Second) }
+	f.survey.now = func() time.Time { return asked.Add(surveyAnswerMaxAge + time.Minute) }
 	if stale = f.survey.unanswered(f.ctx, steps); len(stale) != len(steps) {
 		t.Fatalf("unanswered after the answers aged out = %v, want every step", surveyStepHosts(stale))
 	}
@@ -473,5 +571,57 @@ func TestSurveyBoundsConcurrentQuestions(t *testing.T) {
 		if n > surveyPerHost {
 			t.Errorf("%d questions ran at once on %s, limit %d", n, host, surveyPerHost)
 		}
+	}
+}
+
+// A command cancelled while a survey runs must stop: the survey reports the
+// cancellation, so its caller starts no step on answers that were never read.
+func TestSurveyOfACancelledCommandReportsTheCancellation(t *testing.T) {
+	f := newSurveyFixture(t)
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	err := surveyCluster(ctx, &bytes.Buffer{}, "Host survey", []surveyStep{f.step("media-1"), f.step("media-2")})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("surveyCluster of a cancelled command returned %v, want its cancellation", err)
+	}
+	if got := f.role.n("detect", "media-1") + f.role.n("check", "media-1"); got != 0 {
+		t.Errorf("a cancelled survey still asked %d question(s)", got)
+	}
+}
+
+// blockedDetector never answers until its context ends, like a remote command
+// that hangs on an established SSH session.
+type blockedDetector struct{}
+
+func (blockedDetector) Detect(ctx context.Context, _ string) (*detect.ServiceState, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// Reading a replica's installed state is several SSH commands with no bound
+// of their own. The survey bounds the read, so one host that never answers
+// cannot hold up the release; the upgrade then reads the state itself.
+func TestSurveyBoundsTheReadOfAReplicaState(t *testing.T) {
+	previousDetector, previousTimeout := newServiceDetectorFn, surveyReplicaStateTimeout
+	t.Cleanup(func() { newServiceDetectorFn, surveyReplicaStateTimeout = previousDetector, previousTimeout })
+	newServiceDetectorFn = func(*ssh.Pool, inventory.Host) serviceDetector { return blockedDetector{} }
+	surveyReplicaStateTimeout = 20 * time.Millisecond
+
+	survey := newConvergeSurvey()
+	done := make(chan error, 1)
+	go func() {
+		_, err := survey.askServiceState(context.Background(), nil, inventory.Host{Name: "core-1"}, "bridge")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("err = %v, want the read to time out", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read of a replica state that never answers did not return")
+	}
+	if _, held := survey.stateByKey(surveyServiceStateKey("core-1", "bridge"), "core-1", "bridge", surveyLivenessMaxAge); held {
+		t.Error("a read that timed out left an answer")
 	}
 }

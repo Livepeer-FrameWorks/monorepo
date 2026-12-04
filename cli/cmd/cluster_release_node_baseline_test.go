@@ -129,10 +129,11 @@ func TestReleaseNodeBaselineConvergesInWavesGatedBySSHLogin(t *testing.T) {
 	}
 }
 
-// The login gate stops a baseline that locks the operator out, so it gates the
-// hosts a wave changed. Hosts whose baseline already matches open their new
-// login once, together, after the waves.
-func TestReleaseNodeBaselineGatesUnchangedHostsOnceTogether(t *testing.T) {
+// The login gate stops a baseline that locks the operator out, so a wave that
+// changed a host is gated, on every host of the wave, before the next wave
+// starts. The hosts of waves that changed nothing open their new login once,
+// together, after the waves.
+func TestReleaseNodeBaselineGatesChangedWavesAndTheRestOnceTogether(t *testing.T) {
 	changedTuning := map[string]bool{}
 	original := nodeHostProvisioners
 	nodeHostProvisioners = func(*ssh.Pool) (provisioner.Provisioner, provisioner.Provisioner, error) {
@@ -157,8 +158,8 @@ func TestReleaseNodeBaselineGatesUnchangedHostsOnceTogether(t *testing.T) {
 	if err := convergence.run(context.Background(), steps, false); err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if want := []string{"ssh-login:central-eu-1", "ssh-login:regional-eu-1,regional-us-1"}; !slices.Equal(run.events, want) {
-		t.Fatalf("events = %v, want the changed host gated in its wave and the others once after: %v", run.events, want)
+	if want := []string{"ssh-login:central-eu-1,regional-us-1", "ssh-login:regional-eu-1"}; !slices.Equal(run.events, want) {
+		t.Fatalf("events = %v, want the changed wave gated on all its hosts and the canary's wave once after: %v", run.events, want)
 	}
 }
 

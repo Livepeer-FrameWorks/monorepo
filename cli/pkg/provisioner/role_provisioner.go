@@ -120,11 +120,6 @@ type RolePlaybookProvisioner struct {
 	// than its bytes (inspection.go). Nil means every variable counts as is.
 	InspectionVars RoleInspectionVars
 
-	// HealthURL is optional. When set, ProbeHealth asks the readiness URL it
-	// returns for the rendered role variables instead of running the validate
-	// play.
-	HealthURL RoleHealthURL
-
 	// AnsibleRoot is the absolute path to the ansible/ tree. Resolved once
 	// in NewRolePlaybookProvisioner via FindAnsibleRoot.
 	AnsibleRoot string
@@ -209,7 +204,11 @@ func (r *RolePlaybookProvisioner) Deploy(ctx context.Context, host inventory.Hos
 
 // Validate re-runs only the validate tag. No state mutation.
 func (r *RolePlaybookProvisioner) Validate(ctx context.Context, host inventory.Host, config ServiceConfig) error {
-	return r.runWithTags(ctx, host, config, []string{"validate"})
+	render, err := r.Render(ctx, host, config)
+	if err != nil {
+		return err
+	}
+	return render.Validate(ctx)
 }
 
 // Initialize runs the init tag (one-time data setup — databases, topics,
@@ -262,11 +261,11 @@ func (r *RolePlaybookProvisioner) ApplyMigrations(ctx context.Context, host inve
 // mutation. Powers `cluster provision --dry-run` and `cluster upgrade
 // --dry-run`.
 func (r *RolePlaybookProvisioner) CheckDiff(ctx context.Context, host inventory.Host, config ServiceConfig) error {
-	return r.runWithOptions(ctx, host, config, roleRunOptions{
-		Tags:  []string{"install", "configure", "service"},
-		Check: true,
-		Diff:  true,
-	})
+	render, err := r.Render(ctx, host, config)
+	if err != nil {
+		return err
+	}
+	return render.CheckDiff(ctx)
 }
 
 // WouldChange runs selected tags in Ansible check mode and parses the recap.
@@ -280,22 +279,11 @@ func (r *RolePlaybookProvisioner) WouldChange(ctx context.Context, host inventor
 // InspectChanges runs the same check-mode plan as WouldChange and preserves
 // the names of tasks that reported changes for operator-facing diagnostics.
 func (r *RolePlaybookProvisioner) InspectChanges(ctx context.Context, host inventory.Host, config ServiceConfig, tags []string) (ChangeInspection, error) {
-	if len(tags) == 0 {
-		tags = []string{"install", "configure", "service"}
-	}
-	recap := &ansiblerun.RecapOutputer{}
-	if err := r.runWithOptions(ctx, host, config, roleRunOptions{
-		Tags:     tags,
-		Check:    true,
-		Diff:     false,
-		Outputer: recap,
-	}); err != nil {
+	render, err := r.Render(ctx, host, config)
+	if err != nil {
 		return ChangeInspection{Changed: true}, err
 	}
-	if !recap.HasRecap() {
-		return ChangeInspection{Changed: true}, fmt.Errorf("%s: ansible check emitted no PLAY RECAP", r.RoleName)
-	}
-	return ChangeInspection{Changed: recap.Changed(), Tasks: recap.Tasks()}, nil
+	return render.InspectChanges(ctx, tags)
 }
 
 // Restart runs the role's restart tag, which knows the correct unit or
@@ -318,19 +306,31 @@ func (r *RolePlaybookProvisioner) runWithTags(ctx context.Context, host inventor
 }
 
 func (r *RolePlaybookProvisioner) runWithOptions(ctx context.Context, host inventory.Host, config ServiceConfig, opts roleRunOptions) error {
+	playbookRel, vars, err := r.render(ctx, host, config)
+	if err != nil {
+		return err
+	}
+	return r.runRendered(ctx, host, playbookRel, vars, opts)
+}
+
+// render selects the playbook and builds the role variables for config.
+func (r *RolePlaybookProvisioner) render(ctx context.Context, host inventory.Host, config ServiceConfig) (string, map[string]any, error) {
 	vars, err := r.Builder(ctx, host, config, r.helpers())
 	if err != nil {
-		return fmt.Errorf("%s: build role vars: %w", r.RoleName, err)
+		return "", nil, fmt.Errorf("%s: build role vars: %w", r.RoleName, err)
 	}
-
 	playbookRel := r.PlaybookRel
 	if r.PlaybookSelector != nil {
 		playbookRel = r.PlaybookSelector(config)
 	}
 	if playbookRel == "" {
-		return fmt.Errorf("%s: no playbook selected for mode %q", r.RoleName, config.Mode)
+		return "", nil, fmt.Errorf("%s: no playbook selected for mode %q", r.RoleName, config.Mode)
 	}
+	return playbookRel, vars, nil
+}
 
+// runRendered runs playbookRel against host with vars as its extra-vars.
+func (r *RolePlaybookProvisioner) runRendered(ctx context.Context, host inventory.Host, playbookRel string, vars map[string]any, opts roleRunOptions) error {
 	// Preflight: resolve requirements.yml into the user-level cache. No-op
 	// when the sha256 matches the last install's sentinel.
 	cache, err := r.Ensurer.Ensure(ctx)

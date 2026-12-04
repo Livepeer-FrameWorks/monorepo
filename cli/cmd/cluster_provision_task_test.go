@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"frameworks/cli/pkg/detect"
@@ -17,6 +18,7 @@ import (
 type fakeTaskProvisioner struct {
 	state       *detect.ServiceState
 	detectErr   error
+	validateErr error
 	wouldChange bool
 	calls       []string
 }
@@ -27,17 +29,6 @@ func (f *fakeTaskProvisioner) Detect(context.Context, inventory.Host) (*detect.S
 		return nil, f.detectErr
 	}
 	return f.state, nil
-}
-
-// fakeHealthProvisioner adds a Go readiness probe to fakeTaskProvisioner.
-type fakeHealthProvisioner struct {
-	fakeTaskProvisioner
-	healthErr error
-}
-
-func (f *fakeHealthProvisioner) ProbeHealth(context.Context, inventory.Host, provisioner.ServiceConfig) (bool, error) {
-	f.calls = append(f.calls, "health")
-	return true, f.healthErr
 }
 
 func (f *fakeTaskProvisioner) WouldChange(_ context.Context, _ inventory.Host, _ provisioner.ServiceConfig, tags []string) (bool, error) {
@@ -62,7 +53,7 @@ func (f *fakeTaskProvisioner) Deploy(context.Context, inventory.Host, provisione
 
 func (f *fakeTaskProvisioner) Validate(context.Context, inventory.Host, provisioner.ServiceConfig) error {
 	f.calls = append(f.calls, "validate")
-	return nil
+	return f.validateErr
 }
 
 func (f *fakeTaskProvisioner) Initialize(context.Context, inventory.Host, provisioner.ServiceConfig) error {
@@ -105,12 +96,10 @@ func TestProvisionTaskGatesOnlyAppliedChanges(t *testing.T) {
 		wantCalls   []string
 	}{
 		{
-			// Nothing changed, so there is no new state to validate or detect:
-			// the probe that found it running is the health check.
-			name:        "running service that already matches skips the gate and the role validation",
+			name:        "running service that already matches skips the gate and is validated by its role",
 			state:       &detect.ServiceState{Exists: true, Running: true},
 			wouldChange: false,
-			wantCalls:   []string{"detect", "precheck", "precheck:init"},
+			wantCalls:   []string{"detect", "precheck", "validate", "precheck:init", "detect"},
 		},
 		{
 			name:        "running service with drift gates before provisioning",
@@ -158,27 +147,17 @@ func TestProvisionTaskValidatesAConvergedStepWhoseProbeFailed(t *testing.T) {
 	}
 }
 
-// A converged service with a Go readiness probe is asked through it instead of
-// the validate playbook; when the probe does not pass, the role's validation
-// runs and decides.
-func TestProvisionTaskFallsBackToRoleValidationWhenTheHealthProbeFails(t *testing.T) {
-	healthy := &fakeHealthProvisioner{fakeTaskProvisioner: fakeTaskProvisioner{state: &detect.ServiceState{Exists: true, Running: true}}}
-	if _, err := runFakeProvisionTaskWith(t, healthy, nil); err != nil {
-		t.Fatalf("provisionTask: %v", err)
+// The role's validation is the proof that a service whose files match is
+// also serving: it runs on a step that changed nothing, and its failure
+// fails the step.
+func TestProvisionTaskFailsAConvergedStepWhoseValidationFails(t *testing.T) {
+	fake := &fakeTaskProvisioner{state: &detect.ServiceState{Exists: true, Running: true}, validateErr: errors.New("YSQL is not listening on 10.0.0.4:5433")}
+	_, err := runFakeProvisionTask(t, fake, nil)
+	if err == nil || !strings.Contains(err.Error(), "YSQL is not listening") {
+		t.Fatalf("provisionTask error = %v, want the validation failure", err)
 	}
-	if want := []string{"detect", "precheck", "health", "precheck:init"}; !reflect.DeepEqual(healthy.calls, want) {
-		t.Fatalf("healthy calls = %v, want %v", healthy.calls, want)
-	}
-
-	failing := &fakeHealthProvisioner{
-		fakeTaskProvisioner: fakeTaskProvisioner{state: &detect.ServiceState{Exists: true, Running: true}},
-		healthErr:           errors.New("HTTP 503"),
-	}
-	if _, err := runFakeProvisionTaskWith(t, failing, nil); err != nil {
-		t.Fatalf("provisionTask: %v", err)
-	}
-	if want := []string{"detect", "precheck", "health", "validate", "precheck:init", "detect"}; !reflect.DeepEqual(failing.calls, want) {
-		t.Fatalf("failing calls = %v, want %v", failing.calls, want)
+	if want := []string{"detect", "precheck", "validate"}; !reflect.DeepEqual(fake.calls, want) {
+		t.Fatalf("calls = %v, want %v", fake.calls, want)
 	}
 }
 

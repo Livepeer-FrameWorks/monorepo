@@ -289,52 +289,50 @@ func TestReleaseRedisConvergenceSkipsFailoverForConvergedPrimary(t *testing.T) {
 	}
 }
 
-// togetherRedisCluster answers a Sentinel quorum check only once all three
-// Sentinels are being asked at the same time.
-type togetherRedisCluster struct {
-	*fakeRedisCluster
-	mu      sync.Mutex
-	waiting int
-	all     chan struct{}
-}
-
-func (c *togetherRedisCluster) SentinelCheckQuorum(ctx context.Context, sentinel *orchestrator.Task) error {
-	c.mu.Lock()
-	c.waiting++
-	if c.waiting == 3 {
-		close(c.all)
-	}
-	c.mu.Unlock()
-	select {
-	case <-c.all:
-		return c.fakeRedisCluster.SentinelCheckQuorum(ctx, sentinel)
-	case <-time.After(300 * time.Millisecond):
-		return errors.New("the Sentinels were asked one at a time")
-	}
-}
-
-// A host its role changed must be healthy before the next host starts. A
-// group no role changed has no such order to keep: every replica's link and
-// every Sentinel's quorum are read in one round.
-func TestReleaseRedisConvergenceProvesAnUnchangedGroupHealthyInOneRound(t *testing.T) {
+// The replica and Sentinel gates are what makes the primary's failover safe,
+// so they run whether or not the role changed the host. When only the live
+// primary differs, the failover promotes a replica the stage left unchanged:
+// that server is the primary afterwards and must not be waited on as a
+// replica.
+func TestReleaseRedisConvergenceFailsOverToAnUnchangedReplica(t *testing.T) {
 	log := &redisReleaseLog{}
-	cluster := &togetherRedisCluster{
-		fakeRedisCluster: &fakeRedisCluster{log: log, roles: map[string]string{"redis-a": "master", "redis-b": "slave", "redis-c": "slave"}},
-		all:              make(chan struct{}),
-	}
+	cluster := &fakeRedisCluster{log: log, roles: map[string]string{"redis-a": "master", "redis-b": "slave", "redis-c": "slave"}}
 	converged := map[string]bool{
-		"foghorn/primary:redis-a": true, "foghorn/replica:redis-b": true, "foghorn/replica:redis-c": true,
+		"foghorn/replica:redis-b": true, "foghorn/replica:redis-c": true,
 		"foghorn/sentinel:redis-a": true, "foghorn/sentinel:redis-b": true, "foghorn/sentinel:redis-c": true,
 		"platform/primary:redis-a": true,
 	}
-	run := runRedisConvergenceWith(t, cluster, log, converged, false)
+	run := runRedisConvergence(t, cluster, converged, false)
 	if run.err != nil {
 		t.Fatalf("run: %v\n%s", run.err, run.out)
 	}
-	events := slices.Clone(run.events)
-	slices.Sort(events)
-	if want := []string{"quorum:redis-a", "quorum:redis-b", "quorum:redis-c"}; !slices.Equal(events, want) {
-		t.Fatalf("events = %v, want every Sentinel's quorum read and nothing provisioned: %v", run.events, want)
+	want := []string{
+		"quorum:redis-a",
+		"quorum:redis-b",
+		"quorum:redis-c",
+		"quorum:redis-a",
+		"failover:redis-a",
+		"provision:foghorn/primary:redis-a",
+	}
+	if !slices.Equal(run.events, want) {
+		t.Fatalf("events = %v\nwant     %v\n%s", run.events, want, run.out)
+	}
+	if cluster.roles["redis-b"] != "master" || cluster.roles["redis-a"] != "slave" {
+		t.Fatalf("roles after convergence = %v, want redis-b promoted", cluster.roles)
+	}
+}
+
+// An unchanged replica that lost its link to the primary stops the stage
+// where it is found, before any later host changes.
+func TestReleaseRedisConvergenceStopsAtAnUnlinkedUnchangedReplica(t *testing.T) {
+	log := &redisReleaseLog{}
+	cluster := &fakeRedisCluster{log: log, roles: map[string]string{"redis-a": "master", "redis-b": "slave", "redis-c": "slave"}, unsynced: map[string]bool{"redis-b": true}}
+	run := runRedisConvergence(t, cluster, map[string]bool{"foghorn/replica:redis-b": true}, false)
+	if run.err == nil || !strings.Contains(run.err.Error(), "replica on redis-b did not sync") {
+		t.Fatalf("err = %v, want the unlinked replica to fail the stage", run.err)
+	}
+	if len(run.events) != 0 {
+		t.Fatalf("events = %v, want no host changed after the unlinked replica", run.events)
 	}
 }
 

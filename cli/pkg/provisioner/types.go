@@ -162,15 +162,6 @@ type ChangeInspector interface {
 	InspectChanges(ctx context.Context, host inventory.Host, config ServiceConfig, tags []string) (ChangeInspection, error)
 }
 
-// HealthProber is the optional capability a Provisioner implements when Go can
-// ask a running service whether it is ready, without a playbook. asked is
-// false when the provisioner has no such probe for config; err is the probe
-// not passing. Commands use it on a service their precheck found converged,
-// where the role's validate play would only re-read unchanged state.
-type HealthProber interface {
-	ProbeHealth(ctx context.Context, host inventory.Host, config ServiceConfig) (asked bool, err error)
-}
-
 // Restarter is the optional capability a Provisioner implements when it can
 // cleanly restart its managed service(s) via Ansible. cluster restart
 // type-asserts to this so services with non-standard unit names

@@ -17,16 +17,29 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The release survey asks, before the first step of `release apply` runs, the
-// questions the host convergence stage and the release-pinned dependencies
-// ask host by host (converge_survey.go). Each question is rendered the way
-// its step renders it, so the step finds the answer under its own key; a step
-// rendered differently here simply finds no answer and asks for itself.
+// The release surveys ask the questions of `release apply`'s steps for many
+// steps at once (converge_survey.go):
+//
+//   - the host survey, before the confirmation prompt, asks every host step
+//     and release-pinned dependency for its service state and role check, so
+//     the operator sees what the release will change before agreeing to it;
+//   - each stage, when it starts, asks its own steps again for what the
+//     survey does not hold by then: the service state and the role's
+//     validation, which stand for minutes only, and any role check a change
+//     voided (refreshSurvey);
+//   - the replica survey, before the first service upgrade, asks every
+//     replica for its installed state and role check.
+//
+// Each question is rendered the way its step renders it, so the step finds
+// the answer under its own key; a step rendered differently here simply
+// finds no answer and asks for itself.
 
 // surveySteps lists the questions of the host convergence steps and the
-// release-pinned dependency tasks. A step that cannot be rendered is left
-// out: its own run reports the error where the operator expects it.
-func (c *releaseHostConvergence) surveySteps(steps []releaseHostConvergenceStep, pinned []*orchestrator.Task, dryRun bool) []surveyStep {
+// release-pinned dependency tasks. With validate, a step that provisionTask
+// runs is also asked for its role's validation. A step that cannot be
+// rendered is left out: its own run reports the error where the operator
+// expects it.
+func (c *releaseHostConvergence) surveySteps(steps []releaseHostConvergenceStep, pinned []*orchestrator.Task, dryRun, validate bool) []surveyStep {
 	var questions []surveyStep
 	for _, step := range steps {
 		switch step.Kind {
@@ -36,12 +49,12 @@ func (c *releaseHostConvergence) surveySteps(steps []releaseHostConvergenceStep,
 			// Topic initialization has no precheck; its step runs the role.
 		default:
 			if step.Task != nil {
-				questions = append(questions, c.taskSurveySteps(step.Task, dryRun)...)
+				questions = append(questions, c.taskSurveySteps(step.Task, dryRun, validate)...)
 			}
 		}
 	}
 	for _, task := range pinned {
-		questions = append(questions, c.taskSurveySteps(task, dryRun)...)
+		questions = append(questions, c.taskSurveySteps(task, dryRun, validate)...)
 	}
 	return questions
 }
@@ -62,36 +75,34 @@ func (c *releaseHostConvergence) nodeBaselineSurveySteps(hostName string) []surv
 	questions := make([]surveyStep, 0, len(roles))
 	for _, role := range roles {
 		if surveyable(role.prov) {
-			questions = append(questions, roleSurveyStep(role.name+" on "+hostName, role.prov, host, role.config, false, false))
+			// The node roles manage no service: their step asks the role check alone.
+			questions = append(questions, roleSurveyStep(role.name+" on "+hostName, role.prov, host, role.config, roleSurveyQuestions{}))
 		}
 	}
 	return questions
 }
 
-// surveyable reports whether a role's answers can be kept: a role that cannot
-// name its checks is asked by its step alone.
-func surveyable(prov provisioner.Provisioner) bool {
-	_, ok := prov.(provisioner.InspectionKeyer)
-	return ok
-}
-
-// refreshSurvey asks again, at once, the questions of steps and tasks whose
-// answers the survey no longer holds: they aged out while earlier stages
-// changed hosts, or a role run voided them. While every answer holds it asks
-// nothing.
-func (c *releaseHostConvergence) refreshSurvey(ctx context.Context, steps []releaseHostConvergenceStep, tasks []*orchestrator.Task, dryRun bool) {
+// refreshSurvey asks, at once, the questions of the stage that is about to
+// walk steps and tasks whose answers the survey does not hold: the service
+// states and validations, which stand for that stage only, and the role
+// checks that aged out or that a change voided. While every answer holds it
+// asks nothing. It returns ctx's error when the command was cancelled, so no
+// stage starts on a survey that was cut short.
+func (c *releaseHostConvergence) refreshSurvey(ctx context.Context, steps []releaseHostConvergenceStep, tasks []*orchestrator.Task, dryRun bool) error {
 	survey := convergeSurveyFrom(ctx)
 	if survey == nil {
-		return
+		return ctx.Err()
 	}
-	stale := survey.unanswered(ctx, c.surveySteps(steps, tasks, dryRun))
+	// A dry run validates nothing, as its steps do not.
+	stale := survey.unanswered(ctx, c.surveySteps(steps, tasks, dryRun, !dryRun))
 	if len(stale) == 0 {
-		return
+		return ctx.Err()
 	}
 	out := c.cmd.OutOrStdout()
-	fmt.Fprintf(out, "\nAsking %d step(s) again at once: their survey answers no longer hold\n", len(stale))
+	fmt.Fprintf(out, "\nAsking %d step(s) at once what the survey does not hold: service state, role validation, and role checks a change voided\n", len(stale))
 	started := time.Now()
 	writeSurveyFindings(out, survey.run(ctx, out, stale), time.Since(started))
+	return ctx.Err()
 }
 
 // taskSurveySteps renders task as convergeTaskBefore does: through
@@ -99,7 +110,7 @@ func (c *releaseHostConvergence) refreshSurvey(ctx context.Context, steps []rele
 // render otherwise. A Yugabyte node of a real run is asked what its two passes
 // ask: the role rendered for the master restart scope, with the service
 // state, and the role rendered for the tserver restart scope.
-func (c *releaseHostConvergence) taskSurveySteps(task *orchestrator.Task, dryRun bool) []surveyStep {
+func (c *releaseHostConvergence) taskSurveySteps(task *orchestrator.Task, dryRun, validate bool) []surveyStep {
 	host, ok := c.manifest.GetHost(task.Host)
 	if !ok {
 		return nil
@@ -108,23 +119,24 @@ func (c *releaseHostConvergence) taskSurveySteps(task *orchestrator.Task, dryRun
 	if task.Type == "yugabyte" && !dryRun {
 		var questions []surveyStep
 		master := withReleaseRuntimeOverrides(task, map[string]any{"restart_scope": "master"})
-		if step, ok := c.provisionTaskSurveyStep(label+" (master)", master, false); ok {
+		if step, ok := c.provisionTaskSurveyStep(label+" (master)", master, false, validate); ok {
 			questions = append(questions, step)
 		}
 		if ops, live := c.yugabyteOps().(sshYugabyteReleaseOps); live {
 			if prov, config, _, err := ops.render(task, map[string]any{"restart_scope": "tserver"}); err == nil && surveyable(prov) {
-				questions = append(questions, roleSurveyStep(label+" (tserver)", prov, host, config, false, false))
+				// The tserver pass reads the role check alone (TserverConfigDrift).
+				questions = append(questions, roleSurveyStep(label+" (tserver)", prov, host, config, roleSurveyQuestions{}))
 			}
 		}
 		return questions
 	}
-	if step, ok := c.provisionTaskSurveyStep(label, task, dryRun); ok {
+	if step, ok := c.provisionTaskSurveyStep(label, task, dryRun, validate); ok {
 		return []surveyStep{step}
 	}
 	return nil
 }
 
-func (c *releaseHostConvergence) provisionTaskSurveyStep(label string, task *orchestrator.Task, dryRun bool) (surveyStep, bool) {
+func (c *releaseHostConvergence) provisionTaskSurveyStep(label string, task *orchestrator.Task, dryRun, validate bool) (surveyStep, bool) {
 	host, ok := c.manifest.GetHost(task.Host)
 	if !ok {
 		return surveyStep{}, false
@@ -145,9 +157,13 @@ func (c *releaseHostConvergence) provisionTaskSurveyStep(label string, task *orc
 	if len(missingRequiredExternalEnv(task.Type, config.EnvVars)) > 0 {
 		return surveyStep{}, false
 	}
-	initCheck := !dryRun && task.Phase == orchestrator.PhaseInfrastructure &&
-		!deferInfrastructureInitialize(task.Type) && infrastructureInitializePrecheckReliable(task.Type)
-	return roleSurveyStep(label, prov, host, config, true, initCheck), true
+	return roleSurveyStep(label, prov, host, config, roleSurveyQuestions{
+		State: true,
+		// provisionTask validates a started service; a dry run validates nothing.
+		Validate: validate && !dryRun && !config.DeferStart,
+		Init: !dryRun && task.Phase == orchestrator.PhaseInfrastructure &&
+			!deferInfrastructureInitialize(task.Type) && infrastructureInitializePrecheckReliable(task.Type),
+	}), true
 }
 
 // releaseUpgradeSurveySteps lists the questions upgradeServiceOnHost asks of
@@ -171,19 +187,20 @@ func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *
 		}
 		for _, host := range hosts {
 			label := fmt.Sprintf("%s on %s", serviceName, host.Name)
+			stateKey := surveyServiceStateKey(host.Name, deployName)
 			render := func(state *detect.ServiceState) (provisioner.ServiceConfig, provisioner.Provisioner, error) {
 				return renderUpgradeReplica(rc, sshPool, manifest, host, serviceName, deployName, svcInfo, maps.Clone(runtimeData), state, !state.Exists)
 			}
 			// previewed reports whether the survey holds what a dry run prints for a replica it would change.
-			previewed := func(ctx context.Context, s *convergeSurvey, prov provisioner.Provisioner, config provisioner.ServiceConfig) bool {
-				if _, canPreview := prov.(provisioner.CheckDiffer); !dryRun || !canPreview {
+			previewed := func(q surveyQuestion) bool {
+				if _, canPreview := q.prov.(provisioner.CheckDiffer); !dryRun || !canPreview {
 					return true
 				}
-				_, held := s.diff(ctx, prov, host, config)
+				_, held := q.heldDiff()
 				return held
 			}
 			answered := func(ctx context.Context, s *convergeSurvey) bool {
-				state, ok := s.stateByKey(surveyServiceStateKey(host.Name, deployName), host.Name, deployName)
+				state, ok := s.stateByKey(stateKey, host.Name, deployName, surveyLivenessRefreshAge)
 				if !ok {
 					return false
 				}
@@ -192,19 +209,26 @@ func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *
 					// Nothing to ask: the upgrade reports the render error.
 					return true
 				}
+				q, ok := s.question(ctx, prov, host, config)
+				if !ok {
+					return false
+				}
 				// A replica to install or move to the release's artifact is deployed without a role check.
 				if !state.Exists || !deployedArtifactMatches(state, svcInfo) {
-					return previewed(ctx, s, prov, config)
+					return previewed(q)
 				}
-				inspection, ok := s.heldInspection(ctx, prov, host, config, nil)
-				return ok && (!inspection.Changed || previewed(ctx, s, prov, config))
+				inspection, held := q.heldInspection(nil)
+				return held && (!inspection.Changed || previewed(q))
 			}
 			questions = append(questions, surveyStep{Label: label, Host: host.Name, answered: answered, ask: func(ctx context.Context, s *convergeSurvey) surveyFinding {
 				finding := surveyFinding{Verdict: surveyUnknown}
-				state, err := s.askServiceState(ctx, sshPool, host, deployName)
-				if err != nil {
-					finding.Err = err
-					return finding
+				state, held := s.stateByKey(stateKey, host.Name, deployName, surveyLivenessRefreshAge)
+				if !held {
+					var err error
+					if state, err = s.askServiceState(ctx, sshPool, host, deployName); err != nil {
+						finding.Err = err
+						return finding
+					}
 				}
 				firstInstall, err := classifyUpgradeFirstInstall(state, true, serviceName, host.ExternalIP)
 				if err != nil {
@@ -216,26 +240,37 @@ func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *
 					finding.Err = err
 					return finding
 				}
+				q, ok := s.question(ctx, prov, host, config)
+				if !ok {
+					finding.Err = fmt.Errorf("%s could not be rendered for the survey", prov.GetName())
+					return finding
+				}
 				switch {
 				case firstInstall:
 					finding.Verdict = surveyInstall
 				case !deployedArtifactMatches(state, svcInfo):
 					finding.Verdict, finding.Detail = surveyUpgrade, fmt.Sprintf("%s -> %s", state.Version, upgradeTargetLabel(svcInfo))
+					if state.Version == svcInfo.Version {
+						// deployedArtifactMatches refused on the image digest alone.
+						finding.Detail = fmt.Sprintf("%s was rebuilt: same version, another image digest", state.Version)
+					}
 				default:
-					inspection, checkErr := s.askInspection(ctx, prov, host, config, nil)
-					if checkErr != nil {
-						finding.Err = checkErr
-						return finding
+					inspection, inspected := q.heldInspection(nil)
+					if !inspected {
+						if inspection, err = q.askInspection(ctx, nil); err != nil {
+							finding.Err = err
+							return finding
+						}
 					}
 					if !inspection.Changed {
 						finding.Verdict = surveyConverged
 						return finding
 					}
-					finding.Verdict, finding.Detail, finding.Tasks = surveyDiffers, "configuration", inspection.Tasks
+					finding.Verdict, finding.Detail, finding.Tasks = surveyDiffers, "its role would change the host", inspection.Tasks
 				}
 				// A dry run prints the role's check-and-diff preview of a replica it would change.
-				if dryRun {
-					s.askDiff(ctx, prov, host, config)
+				if dryRun && !previewed(q) {
+					q.askDiff(ctx)
 				}
 				return finding
 			}})
@@ -285,44 +320,54 @@ func (r *releaseReplicaSurvey) close() {
 
 // all asks the questions of every replica of services at once, right before
 // the first upgrade, so the answers are fresh when each upgrade reads them,
-// and reads the migration gates of the services.
-func (r *releaseReplicaSurvey) all(services []string) {
+// and reads the migration gates of the services. It returns the command's
+// context error when the command was cancelled meanwhile: an upgrade must not
+// start on a survey that was cut short.
+func (r *releaseReplicaSurvey) all(services []string) error {
 	if r == nil || len(services) == 0 {
-		return
+		return nil
 	}
 	ctx, out := r.cmd.Context(), r.cmd.OutOrStdout()
-	surveyCluster(ctx, out, "Replica survey", releaseUpgradeSurveySteps(r.rc, r.pool, r.release, services, r.runtimeData, r.dryRun))
+	if err := surveyCluster(ctx, out, "Replica survey", releaseUpgradeSurveySteps(r.rc, r.pool, r.release, services, r.runtimeData, r.dryRun)); err != nil {
+		return err
+	}
 	// Each upgrade's pre-deploy gate reads its service's migration ledgers;
 	// reading them for every service now leaves each gate its answer.
 	started := time.Now()
 	prefetchUpgradeSchemaGates(ctx, r.rc, r.pool, r.rc.Manifest, r.release.PlatformVersion, services)
 	fmt.Fprintf(out, "  migration gates of %d service(s) read in %s\n", len(services), time.Since(started).Round(time.Second))
+	return ctx.Err()
 }
 
-// refresh asks again, at once, the questions of service's replicas whose
-// answers no longer hold by the time its upgrade starts: they aged out while
-// earlier services upgraded. While every answer holds it asks nothing.
-func (r *releaseReplicaSurvey) refresh(service string) {
+// refresh asks, at once, the questions of service's replicas whose answers
+// the survey does not hold by the time its upgrade starts: they aged out, or
+// an earlier upgrade changed their host. While every answer holds it asks
+// nothing. It returns the command's context error when the command was
+// cancelled.
+func (r *releaseReplicaSurvey) refresh(service string) error {
 	if r == nil {
-		return
+		return nil
 	}
 	ctx := r.cmd.Context()
 	stale := convergeSurveyFrom(ctx).unanswered(ctx, releaseUpgradeSurveySteps(r.rc, r.pool, r.release, []string{service}, r.runtimeData, r.dryRun))
-	if len(stale) == 0 {
-		return
+	if len(stale) > 0 {
+		convergeSurveyFrom(ctx).run(ctx, r.cmd.OutOrStdout(), stale)
 	}
-	convergeSurveyFrom(ctx).run(ctx, r.cmd.OutOrStdout(), stale)
+	return ctx.Err()
 }
 
 // surveyCluster runs a survey of questions and prints what it found. The
-// answers stay in the survey carried by ctx for the steps to read.
-func surveyCluster(ctx context.Context, out io.Writer, heading string, questions []surveyStep) {
+// answers stay in the survey carried by ctx for the steps to read. It returns
+// ctx's error when the command was cancelled while the survey ran: its steps
+// would otherwise go on, each asking for itself.
+func surveyCluster(ctx context.Context, out io.Writer, heading string, questions []surveyStep) error {
 	survey := convergeSurveyFrom(ctx)
 	if survey == nil || len(questions) == 0 {
-		return
+		return ctx.Err()
 	}
 	ux.Subheading(out, fmt.Sprintf("%s (%d step(s), read-only)", heading, len(questions)))
 	started := time.Now()
 	findings := survey.run(ctx, out, questions)
 	writeSurveyFindings(out, findings, time.Since(started))
+	return ctx.Err()
 }

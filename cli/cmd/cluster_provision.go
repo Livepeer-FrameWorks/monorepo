@@ -6708,11 +6708,11 @@ func provisionTask(ctx context.Context, task *orchestrator.Task, host inventory.
 		}, nil
 	}
 
-	// A step that changed nothing has no new state for the role to validate.
-	// Its validation runs only when the probe could not show the unchanged
-	// service healthy, and then it decides.
+	// The role's validation proves the service serves, changed or not. A step
+	// that changed nothing reads a pass from the cluster survey when its stage
+	// just asked it for this render (converge_survey.go); otherwise it runs.
 	changed := !provisionSkipped
-	if changed || !convergedTaskHealthy(ctx, prov, host, config, beforeState, probed) {
+	if changed || !probed || !surveyValidated(ctx, prov, host, config) {
 		if err := runProvisionPhase(ctx, provisionValidateTimeout, "validate", func(phaseCtx context.Context) error {
 			return prov.Validate(phaseCtx, host, config)
 		}); err != nil {
@@ -6772,26 +6772,11 @@ func provisionTask(ctx context.Context, task *orchestrator.Task, host inventory.
 	}, nil
 }
 
-// convergedTaskHealthy reports whether a step its precheck found converged is
-// shown healthy without the role's validate play: a probe of the host found
-// the service running, and the provisioner's readiness probe, when it has one,
-// passes. Anything else is not proof of ill health, only no proof of health.
-func convergedTaskHealthy(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig, state *detect.ServiceState, probed bool) bool {
-	if !probed || !serviceRunning(state) {
-		return false
-	}
-	prober, ok := prov.(provisioner.HealthProber)
-	if !ok {
-		return true
-	}
-	var probeErr error
-	if phaseErr := runProvisionPhase(ctx, provisionDetectTimeout, "health probe", func(phaseCtx context.Context) error {
-		_, probeErr = prober.ProbeHealth(phaseCtx, host, config)
-		return nil
-	}); phaseErr != nil {
-		return false
-	}
-	return probeErr == nil
+// surveyValidated reports whether the cluster survey in ctx holds a pass of
+// the role's validation for this render.
+func surveyValidated(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig) bool {
+	survey := convergeSurveyFrom(ctx)
+	return survey != nil && survey.validated(ctx, prov, host, config)
 }
 
 // provisionTaskManifest returns the manifest provisionTask renders task with:

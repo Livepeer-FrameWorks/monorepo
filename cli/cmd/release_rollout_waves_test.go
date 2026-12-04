@@ -450,10 +450,11 @@ func TestReleasePrivateerConvergenceRunsWavesGatedOnMeshHealth(t *testing.T) {
 	}
 }
 
-// The mesh gate stops a rollout that breaks the mesh, so it gates the hosts a
-// wave changed. Hosts no wave changed cannot have broken it: they are verified
-// once, together, after the waves, instead of wave by wave.
-func TestReleasePrivateerConvergenceGatesUnchangedHostsOnceTogether(t *testing.T) {
+// The mesh gate stops a rollout that breaks the mesh, so a wave that changed a
+// host is gated, on every host of the wave, before the next wave starts. The
+// hosts of waves that changed nothing are verified once, together, after the
+// waves.
+func TestReleasePrivateerConvergenceGatesChangedWavesAndTheRestOnceTogether(t *testing.T) {
 	events, err := runPrivateerConvergenceOn(t, "", "", "regional-eu-1", "regional-us-1", "central-eu-1")
 	if err != nil {
 		t.Fatalf("run: %v", err)
@@ -466,9 +467,9 @@ func TestReleasePrivateerConvergenceGatesUnchangedHostsOnceTogether(t *testing.T
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	want := []string{"provision:central-eu-1", "mesh:central-eu-1", "mesh:regional-eu-1,regional-us-1"}
+	want := []string{"provision:central-eu-1", "mesh:regional-us-1,central-eu-1", "mesh:regional-eu-1"}
 	if !slices.Equal(events, want) {
-		t.Fatalf("events = %v, want the changed host gated in its wave and the others once after: %v", events, want)
+		t.Fatalf("events = %v, want the changed wave gated on all its hosts and the canary's wave once after: %v", events, want)
 	}
 }
 
