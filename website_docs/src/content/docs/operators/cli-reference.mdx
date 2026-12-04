@@ -3274,14 +3274,16 @@ default the catalog records every platform artifact in the manifest; `--os` and
 provider repair/backfill path. Normal provider `cluster release apply`,
 `cluster upgrade --all` and full `cluster provision` runs publish the selected
 GitOps manifest and set the cluster targets automatically without clearing an
-operator pause or rollout override. They pause the targets they move, as
-described under [target sync](#frameworks-cluster-releases-target-sync).
+operator pause or rollout override, as described under
+[target sync](#frameworks-cluster-releases-target-sync).
 `releases publish` does not pause anything. Publishing a release can start edge updates:
 Foghorn moves every unpaused target without a pinned version to the most recently
-published release on the channel that target follows. That includes targets
-outside the manifest, which no command pauses for you. Find them with
-[`target list`](#frameworks-cluster-releases-target-list) and make sure they are
-paused before you publish. No command can prove that the list is complete.
+published release on the channel that target follows. That includes self-hosted
+clusters outside the manifest. Quartermaster creates an unpaused `stable`
+follower for a self-hosted edge cluster that has no target, including an older
+cluster. It never changes an existing pause, pin, channel, or rollout plan.
+Find targets with [`target list`](#frameworks-cluster-releases-target-list)
+before publishing.
 Release rows must
 include at least one updateable edge component (`helmsman`, `mist`, or `caddy`);
 config-schema-only rows are rejected because runtime configuration still flows

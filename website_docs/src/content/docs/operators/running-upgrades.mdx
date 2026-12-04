@@ -459,6 +459,14 @@ identity and undelivered control acknowledgements.
 
 ### Edge configuration
 
+Quartermaster gives each self-hosted edge cluster without a release target an
+unpaused target that follows `stable`. This also fills gaps for clusters created
+before the default existed. An existing target is never rewritten: a manual
+pause, pinned version, channel, or rollout plan remains in force. Foghorn
+reconciles the stored target when the cluster has connected edges; an offline
+cluster keeps its target and catches up after reconnecting. Operators can use
+`cluster releases target set`, `pause`, and `unpause` to override the default.
+
 Foghorn rolls component versions; it does not change an edge's rendered configuration (env
 files, systemd units, the compose file). A new CLI carries the current edge configuration, and
 re-running `edge provision` with it is how that configuration reaches the edges:

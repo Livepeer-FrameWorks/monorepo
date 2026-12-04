@@ -80,6 +80,17 @@ type ClusterReleaseTargetRow struct {
 }
 
 func (q *Queries) ListClusterReleaseTargets(ctx context.Context, filter ClusterReleaseTargetFilter) ([]ClusterReleaseTargetRow, error) {
+	if _, err := q.db.ExecContext(ctx, `
+		INSERT INTO quartermaster.cluster_release_targets (cluster_id, channel, target_version, rollout_plan, paused)
+		SELECT cluster.cluster_id, 'stable', NULL, '{}'::jsonb, false
+		FROM quartermaster.infrastructure_clusters AS cluster
+		LEFT JOIN quartermaster.cluster_release_targets AS target ON target.cluster_id = cluster.cluster_id
+		WHERE cluster.cluster_type = 'edge' AND cluster.deployment_model = 'self-hosted'
+			AND target.cluster_id IS NULL
+		ON CONFLICT (cluster_id) DO NOTHING
+	`); err != nil {
+		return nil, err
+	}
 	where := "TRUE"
 	args := []any{}
 	if filter.ClusterID != nil {
