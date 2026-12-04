@@ -1,7 +1,8 @@
 # RFC: Fast release convergence (ask once, touch only what differs)
 
-Status: stage 2 is implemented on branch `claude/fast-convergence-20261204` and measured on staging with
-`release apply --dry-run`. A real apply with this CLI has not been run. Not merged.
+Status: stage 2 is implemented on branch `claude/fast-convergence-20261204`. Its first version was measured on
+staging with `release apply --dry-run` and then reviewed read-only by four independent reviewers; the review's
+findings are fixed (see [Review](#review-2026-12-04)). A real apply with this CLI has not been run. Not merged.
 
 ## Problem
 
@@ -43,10 +44,18 @@ started, 26-44 s per Redis instance.
 
 ### The cluster survey
 
-Each step asks two questions before it changes anything: is the service installed and running, and would its role
-change the host. The survey (`cli/cmd/converge_survey.go`) asks those questions for all steps at once, at most 16 at
-a time and 4 per host, keeps the answers, and prints what it found: the host survey before the confirmation prompt,
-the replica survey before the first upgrade. From the staging run:
+Each step asks three questions: is the service installed and running, would its role change the host, and does the
+role's validation pass. The survey (`cli/cmd/converge_survey.go`) asks those questions for many steps at once, at
+most 16 at a time and 4 per host, and keeps the answers. It asks nothing a step does not ask and leaves out nothing
+a step asks. There are three rounds:
+
+- the host survey, before the confirmation prompt: every host step's service state and role check, so the operator
+  sees what the release would change before agreeing to it;
+- each stage of the host convergence, when it starts: for its own steps, the service state and the role's
+  validation, and any role check that no longer holds;
+- the replica survey, before the first service upgrade: every replica's installed state and role check.
+
+From the staging run:
 
 ```
 Host survey (90 step(s), read-only)
@@ -62,43 +71,58 @@ and extra-vars, one process per host as before, run side by side. Nothing about 
 
 An answer is reused only while it still describes the host:
 
-- the step renders the same playbook, tags and role variables the survey asked about. The key is a hash of them
-  (`provisioner.InspectionKeyer`); a service role's bootstrap gRPC leaf, issued anew on every render and written only
-  when the installed pair is unusable, counts as present or absent, not by its bytes;
-- since the survey asked, no run of that role changed any host and no host-level role (node baseline, node tuning)
-  changed that host. Every role run outside check mode is recorded (`provisioner.RecordMutation`);
-- it is younger than 15 minutes.
+- it was asked about the render the step makes. One render of the role (playbook, tags, role variables) both names
+  the answer and runs the question (`provisioner.RoleRender`), so an answer is never filed under variables other than
+  the ones it was asked with. A service role's bootstrap gRPC leaf, issued anew on every render and written only when
+  the installed pair is unusable, counts as present or absent, not by its bytes;
+- since the question was asked, the command changed nothing on that host and nothing through that role on any host.
+  Every role run outside check mode records itself, and so does every change made without a role run: a Sentinel
+  failover, the Yugabyte finalize steps, the service bootstrap playbook (`provisioner.RecordMutation`);
+- a role check or a `--check --diff` preview is younger than 15 minutes; a service state or a validation, which
+  describe a running process that can stop without anyone changing the host, is younger than 2 minutes.
 
-A step whose answer is missing or no longer holds asks for itself, exactly as before. A failed survey question is not
-an answer. Before each stage starts, the answers that no longer hold are asked again together, so a long release does
-not fall back to asking host by host.
+A step whose answer is missing or no longer holds asks for itself, exactly as before the surveys existed. A failed
+question is not an answer: a detector that could not reach its host reports an error, never "not installed". A
+command that is cancelled while a survey runs stops there.
 
 The upgrade stage has its own survey right before the first upgrade (fresh answers): each replica's installed state
-and, for a replica already on the release's artifact, its role check. In a dry run it also runs the `--check --diff`
+and, for a replica already on the release's artifact, its role check. Before each service's upgrade the answers of
+its replicas that no longer hold are asked again together. In a dry run the survey also runs the `--check --diff`
 preview of every replica the release would change, and the dry run prints what each printed.
 
-### A converged step runs no role
+### Every step is still validated by its role
 
-A step its precheck found converged no longer runs the role's validate play. The probe that found the service running
-is its health check; a generic service role is also asked once for its readiness URL from the host
-(`provisioner.HealthProber`). When the probe failed or the readiness probe does not pass, the role's validation runs
-and decides, as before. A step that changed still validates through its role.
+The role's validate play is what proves a service whose files match is also serving (Yugabyte's YSQL port, an
+authenticated Redis PING on every bind address, Kafka's API and quorum, a ClickHouse client query, and so on), and
+Yugabyte's validation also records the node's successful bootstrap. It runs for every step, changed or not. For a
+step that changes nothing it runs with the other steps of its stage when the stage starts, instead of after each
+step's check; a step that changed validates after its change, as before. A validation that failed in a survey is
+not kept: the step runs it again and fails on it.
 
-### Gates gate what changed
+The first version of this branch replaced the validation of an unchanged step by a probe in Go. The review showed
+how much less that proved, and the maintainer chose to keep the role's validation.
 
-A gate between waves exists to stop a rollout that breaks something. The new-SSH-login gate (node baseline), the mesh
-gate (Privateer) and the Redis sync and quorum gates now gate the hosts a wave or step changed before the next
-starts, and prove the unchanged hosts healthy once, together, afterwards. The mesh gate asks each host everything in
-one command and all hosts at once.
+### Gates
+
+A gate between waves exists to stop a rollout that breaks something. The new-SSH-login gate (node baseline) and the
+mesh gate (Privateer) run after a wave that changed a host, on every host of that wave, before the next wave starts.
+A wave that changed nothing is not gated on its own: its hosts pass the same gate once, together, after the last
+wave. The mesh gate asks each host everything in one command and all its hosts at once.
+
+The Redis replica-sync and Sentinel-quorum gates are unchanged: they run after every host, changed or not, because
+they are what makes the primary's failover safe, and each is one command.
 
 ### A release reads each fact once
 
-- Required data-migration states are read at once, and a state read as completed is not read again by the gates of
-  later services (it stays completed).
-- A schema gate (expand applied, earlier postdeploy applied, baseline floor) that passed is not read again; the gates
-  of all services are read at once before the first upgrade, and each upgrade prints what its gate reported. The
-  baseline-floor guard that passed before expand is not read again before postdeploy. Only a pass is kept.
-- Ledgers, baseline markers and service database states are read four databases at a time.
+- Required data-migration states are read at once. A state read as completed is not read again by the gates of
+  later services while the command has changed nothing since: a state is read through the installed binary of the
+  service that registers the migration, and an upgraded binary can register it differently.
+- A schema gate (expand applied, earlier postdeploy applied, baseline floor) that passed is not read again for 15
+  minutes; the gates of all services are read at once before the first upgrade, and each upgrade prints what its
+  gate reported. The baseline-floor guard that passed before expand is not read again before postdeploy. Only a pass
+  is kept. What these gates require only becomes more true while the release runs.
+- Ledgers, baseline markers and service database states are read four databases at a time across the whole process.
+  Each upload of a SQL file to the database host has a random name.
 - The ansible-core version and each host's architecture are read once per process.
 
 ### Related defect fixed
@@ -117,8 +141,9 @@ local process start.
 
 ## Measured result
 
-Same cluster, same command, CLI built from the branch (the operator's machine was at load average 50-87 during both
-runs):
+Same cluster, same command, CLI built from the first version of the branch (`8b7141534a`; the operator's machine
+was at load average 50-87 during both runs). A dry run validates nothing, in either version, so these figures do
+not include the validations a real apply asks at the start of each stage; that has not been measured.
 
 | Stage                                                  | Before              | After             |
 | ------------------------------------------------------ | ------------------- | ----------------- |
@@ -139,25 +164,76 @@ All 147 role checks of the stages were answered by the surveys; none was asked a
 
 In `make test-cli`. Failing assertions recorded on the base commit before each change:
 
-- `cluster_provision_task_test.go`: a converged step ran `[detect precheck validate precheck:init detect]`, now
-  `[detect precheck precheck:init]`; with a readiness probe `[detect precheck health precheck:init]`.
 - `cluster_release_node_baseline_test.go`, `release_rollout_waves_test.go`: a converged cluster got one gate per wave
   (`[ssh-login:regional-eu-1 ssh-login:central-eu-1,regional-us-1]`), now one over every host.
-- `cluster_release_redis_convergence_test.go`: an unchanged group's Sentinels were asked one at a time.
 - `parent_guard_test.go`: `ansible-playbook (pid 88677) still runs 10s after the command that started it was killed`.
 - `collection_compat_test.go`: `ansible-galaxy --version ran 3 times for 3 role runs on one cache, want 1`.
 - `inspection_test.go`: `the key changed with the bytes of the issued leaf`.
 
-New behaviour: `converge_survey_test.go` (reuse, voiding by a role run, age, render, failed question, concurrency
-bounds, asking again only what no longer holds), `cluster_release_survey_test.go` (a converged fixture cluster runs
-no role after its survey; a drifted one changes and validates only what drifted), `mesh_health_test.go` (the probe
+New behaviour: `converge_survey_test.go` (reuse, voiding by a role run and by any change to the host, the two age
+bounds, render, failed question, concurrency bounds, asking again only what no longer holds),
+`cluster_release_survey_test.go` (a converged fixture cluster asks each question once and provisions nothing; a
+drifted one changes only what drifted; the replica survey answers each upgrade), `mesh_health_test.go` (the probe
 script run through `sh` against stand-in commands), `datamigrate_states_test.go`, `survey_gate_test.go`,
 `per_database_test.go`.
+
+## Review (2026-12-04)
+
+Four read-only reviews of `56d2799145..8b7141534a` (what a step still checks against the old flow; whether a reused
+answer can be wrong; concurrency and failure handling; releases that carry services forward). Each finding below was
+confirmed in the code and has a test that failed before its fix; the failing assertions are in
+`make test-cli` output recorded before the fixes:
+
+| Finding                                                                                                                                                               | Failing assertion before the fix                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| An unchanged step ran no role validation; the Go probe proved only that a unit was active. Yugabyte's bootstrap marker, written by its validation, was never written. | `calls = [detect precheck precheck:init], want [detect precheck validate precheck:init detect]`                          |
+| A failing validation of an unchanged step did not fail the release.                                                                                                   | `provisionTask error = <nil>, want the validation failure`                                                               |
+| A "running" answer stood for 15 minutes: a service that stopped after the survey was neither restored nor noticed.                                                    | `outcome changed=false running=true, want the stopped service restored`                                                  |
+| Redis: with only the primary differing, the failover promoted an unchanged replica and the deferred gate then waited for it to be a replica.                          | `replica on redis-b did not sync with the primary: not reached within 50ms (last: role master)`                          |
+| Redis: an unlinked unchanged replica no longer stopped later hosts from changing.                                                                                     | `events = [provision:foghorn/replica:redis-c ...], want no host changed after the unlinked replica`                      |
+| Wave gates covered only the changed hosts of a wave, not the wave (the maintainer's decision was per wave).                                                           | `events = [ssh-login:central-eu-1 ssh-login:regional-eu-1,regional-us-1], want [ssh-login:central-eu-1,regional-us-1 …]` |
+| Parallel database reads uploaded SQL to a remote path named by the clock, which repeats within a microsecond on macOS: one database could run another's query.        | `remote path /tmp/frameworks-sql-1796398986890181000.sql was handed out twice among 20000`                               |
+| A completed data-migration state was remembered for the whole command, also across the upgrade of the service whose binary reads it.                                  | `read 1 times, want the state read again after its service was changed`                                                  |
+| A schema gate pass had no age bound.                                                                                                                                  | `gate ran 1 times, want it evaluated again once its pass aged out`                                                       |
+| A role run on a host did not void other roles' answers about that host (shared files, directories, packages).                                                         | `TestSurveyAnswerIsVoidAfterAnyChangeToItsHost` (new rule; the old test asserted the opposite)                           |
+| Cancelling during a survey was swallowed: the survey returned nothing and the release went on, each step asking for itself.                                           | `surveyCluster` and `refreshSurvey` returned no value; `TestSurveyOfACancelledCommandReportsTheCancellation`             |
+| A role detector read a refused SSH connection as "not installed" or "not running"; the survey stored that and the step provisioned a healthy node.                    | `TestDetectByProbesReportsAnUnreachableHostAsAnError` (the detectors had no seam to fail on before)                      |
+| The replica survey's state read and `--check --diff` preview had no time bound.                                                                                       | `TestSurveyBoundsTheReadOfAReplicaState`                                                                                 |
+| The key of a stored role check and the check itself came from two renders.                                                                                            | `TestRoleRenderNamesAndRunsOneRender`                                                                                    |
+| The replica survey had no test.                                                                                                                                       | `TestReplicaSurveyAnswersTheUpgradeOfEachReplica`                                                                        |
+
+Also changed: database reads share one bound of four across the process (the gate prefetch could reach twelve at
+once on one host), a Yugabyte ledger or marker read over SSH has 15 s instead of 5 s (it is four connections), and
+the parent guard waits with the shell's own `read` instead of `cat`.
+
+Confirmed unchanged by the review: every role is invoked with the same playbook, tags and extra-vars as before; no
+role or playbook file was changed; the file fingerprints of `cluster diff` are untouched and are not an input of
+`release apply`; a failed question stores nothing.
+
+Releases that carry services forward: the surveys keep nothing between runs. A carried-forward service keeps the
+build label (and, in docker mode, the image digest) of the release that built it, the replica's installed label is
+compared with that, and on a match the role check decides. A replica of a carried-forward service whose
+configuration is unchanged is left alone; one whose configuration changed converges; a rebuilt service deploys. No
+release version is rendered into a service's env file, unit or compose file, so moving from a release candidate to
+the stable release restarts nothing that was carried forward.
+
+The review also found defects in the roles themselves that this branch did not cause; they are listed under Not
+done until fixed.
 
 ## Not done
 
 - A real `release apply` with this CLI. The dry run exercises every question and gate read; the role runs, the
-  per-wave gates of changed hosts and the unchanged-host gates only run for real.
+  validations asked per stage and the wave gates only run for real.
+- After the first change in a stage, the remaining steps of that stage whose answers the change voided ask for
+  themselves one by one, as before the surveys; only the next stage asks at once again.
+- The service upgrades of a release show what they would change after the confirmation prompt (the replica survey
+  runs when the stage starts); the plan before the prompt lists the services, not what differs per replica.
+- Role defects the review found, not caused by this branch: ClickHouse's init check cannot report a missing
+  database; `compose_stack` cannot read its PKI group id in check mode, so a docker-mode service with internal TLS
+  always checks as changed, and it has no check-mode report for a changed CA bundle; on a host with a Kafka
+  controller and broker, a version bump restarts only the first of them; install markers of Kafka, the Prometheus
+  stack and the exporters are never pruned, so a rollback to an earlier version checks as converged; the service
+  bootstrap and the Yugabyte role disagree on the group of `/var/lib/frameworks`.
 - Roles that still run on every real apply of a converged cluster: PostgreSQL instance init (its check mode cannot
   tell an initialized instance from a fresh one), Kafka topic init, and the migrate playbooks when nothing is pending
   (the migrate role also reconciles schema ownership, so skipping it needs that step looked at first).
@@ -170,8 +246,15 @@ script run through `sh` against stand-in commands), `datamigrate_states_test.go`
 - A disposable container cluster the CLI can provision, break and re-apply, so drift and upgrade paths are exercised
   without staging.
 
-## Maintainer decisions (2026-11-29)
+## Maintainer decisions
+
+2026-11-29:
 
 1. Validate on a converged step: "Go health probe".
 2. Health-only gates: "Per wave only if changed".
 3. Sequencing: "Straight to stage 2".
+
+2026-12-04, after the review, on what should prove a service healthy on a step whose role check finds nothing to
+change (replaces decision 1):
+
+4. "Keep role validation (Recommended)".
