@@ -974,16 +974,16 @@ func ListVirtualChaptersForArtifact(
 	if mode == "" {
 		mode = policy.Mode
 	}
-	if intervalSeconds <= 0 {
-		if mode == policy.Mode {
-			intervalSeconds = policy.EffectiveIntervalSeconds()
-		} else {
-			intervalSeconds = EffectiveChapterInterval(mode, intervalSeconds, policy.WindowSeconds)
-		}
-	}
-	if mode != policy.Mode && mode != ChapterModeFixedInterval {
+	// The generator materializes only the recording's own mode and interval,
+	// so any other grid would list ranges that never get a row.
+	policyInterval := policy.EffectiveIntervalSeconds()
+	if mode != policy.Mode {
 		return nil, "", nil
 	}
+	if mode == ChapterModeFixedInterval && intervalSeconds > 0 && intervalSeconds != policyInterval {
+		return nil, "", nil
+	}
+	intervalSeconds = policyInterval
 	if intervalSeconds <= 0 {
 		return nil, "", nil
 	}
@@ -991,9 +991,11 @@ func ListVirtualChaptersForArtifact(
 	if startBound <= 0 || startBound < policy.StartedAtMs {
 		startBound = policy.StartedAtMs
 	}
-	endBound := rangeEndMs
-	if endBound <= 0 {
-		endBound = time.Now().UnixMilli()
+	// A chapter exists once its start has passed; later ranges are not
+	// listed even when the requested range extends past now.
+	endBound := time.Now().UnixMilli()
+	if rangeEndMs > 0 && rangeEndMs < endBound {
+		endBound = rangeEndMs
 	}
 	if policy.EndedAtMs > 0 && endBound > policy.EndedAtMs {
 		endBound = policy.EndedAtMs

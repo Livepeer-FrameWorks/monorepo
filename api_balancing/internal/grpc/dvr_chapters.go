@@ -23,8 +23,9 @@ import (
 const minAutomaticChapterIntervalSeconds int32 = 3600
 
 // RetrieveDVRChapter returns the chapter metadata for a single range.
-// A virtual range listed before the sweeper materializes its row is
-// returned as open and unplayable without writing a chapter row.
+// A range without a stored row is found only when ListDVRChapters lists
+// it with the same boundaries; it is returned as open and unplayable
+// without writing a chapter row.
 func (s *FoghornGRPCServer) RetrieveDVRChapter(ctx context.Context, req *foghorncontrolpb.RetrieveDVRChapterRequest) (*foghorncontrolpb.RetrieveDVRChapterResponse, error) {
 	if req.GetDvrArtifactId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "dvr_artifact_id is required")
@@ -117,8 +118,8 @@ func (s *FoghornGRPCServer) RetrieveDVRChapter(ctx context.Context, req *foghorn
 
 // ListDVRChapters returns a paginated chapter index for player UI.
 // Virtual chapters (computed from the artifact's policy) overlay
-// materialized rows so the player can address future boundaries
-// before the sweeper opens them.
+// materialized rows so the player can address a chapter whose start
+// has passed before the sweeper opens its row.
 func (s *FoghornGRPCServer) ListDVRChapters(ctx context.Context, req *foghorncontrolpb.ListDVRChaptersRequest) (*foghorncontrolpb.ListDVRChaptersResponse, error) {
 	if req.GetDvrArtifactId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "dvr_artifact_id is required")
