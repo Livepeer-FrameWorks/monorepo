@@ -382,23 +382,28 @@ func (q *Queries) LockDVRDispatchOwner(ctx context.Context, arg LockDVRDispatchO
 const lockDVRFinalizationPrior = `-- name: LockDVRFinalizationPrior :one
 SELECT COALESCE(status, '')::text AS status, revision,
        COALESCE(stream_id::text, '')::text AS stream_id,
-       COALESCE(dvr_start_dispatch->>'source_runtime_name', '')::text AS source_runtime_name
+       COALESCE(dvr_start_dispatch->>'source_runtime_name', '')::text AS source_runtime_name,
+       COALESCE(dvr_start_dispatch->>'previous_source_runtime_name', '')::text AS previous_source_runtime_name,
+       COALESCE(dvr_start_dispatch->>'state', '')::text AS dispatch_state
 FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND artifact_type = 'dvr'
 FOR UPDATE
 `
 
 type LockDVRFinalizationPriorRow struct {
-	Status            string `db:"status" json:"status"`
-	Revision          int64  `db:"revision" json:"revision"`
-	StreamID          string `db:"stream_id" json:"stream_id"`
-	SourceRuntimeName string `db:"source_runtime_name" json:"source_runtime_name"`
+	Status                    string `db:"status" json:"status"`
+	Revision                  int64  `db:"revision" json:"revision"`
+	StreamID                  string `db:"stream_id" json:"stream_id"`
+	SourceRuntimeName         string `db:"source_runtime_name" json:"source_runtime_name"`
+	PreviousSourceRuntimeName string `db:"previous_source_runtime_name" json:"previous_source_runtime_name"`
+	DispatchState             string `db:"dispatch_state" json:"dispatch_state"`
 }
 
 // Locks the recording and reads what the finalization claim replaces. Before
 // finalization the only lifecycle event that advances a recording's revision
 // is recording.started, so revision > 0 means capture was confirmed and
-// published.
+// published. previous_source_runtime_name is present only while a handoff to
+// source_runtime_name has not been acknowledged by the writer's progress.
 func (q *Queries) LockDVRFinalizationPrior(ctx context.Context, artifactHash string) (LockDVRFinalizationPriorRow, error) {
 	row := q.db.QueryRowContext(ctx, lockDVRFinalizationPrior, artifactHash)
 	var i LockDVRFinalizationPriorRow
@@ -407,6 +412,8 @@ func (q *Queries) LockDVRFinalizationPrior(ctx context.Context, artifactHash str
 		&i.Revision,
 		&i.StreamID,
 		&i.SourceRuntimeName,
+		&i.PreviousSourceRuntimeName,
+		&i.DispatchState,
 	)
 	return i, err
 }

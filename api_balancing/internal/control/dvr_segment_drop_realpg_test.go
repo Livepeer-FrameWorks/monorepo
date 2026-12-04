@@ -105,13 +105,13 @@ func TestDeletedRecordingSegmentRetryKeepsItTerminal_RealPG(t *testing.T) {
 		return s
 	}
 
-	if _, err := InsertDVRSegment(t.Context(), tenant, hash, "lost.ts", "dvr/lost.ts", start, start+6000, 6000, false); !errors.Is(err, ErrDVRSegmentTerminal) {
+	if _, _, err := InsertDVRSegment(t.Context(), tenant, hash, "lost.ts", "dvr/lost.ts", start, start+6000, 6000, false); !errors.Is(err, ErrDVRSegmentTerminal) {
 		t.Fatalf("retry of a lost segment of a deleted recording: err = %v, want ErrDVRSegmentTerminal", err)
 	}
 	if got := status("lost.ts"); got != "lost_local" {
 		t.Fatalf("lost segment of a deleted recording reopened as %s", got)
 	}
-	if _, err := InsertDVRSegment(t.Context(), tenant, hash, "pending.ts", "dvr/pending.ts", start+6000, start+12000, 6000, false); !errors.Is(err, ErrDVRSegmentTerminal) {
+	if _, _, err := InsertDVRSegment(t.Context(), tenant, hash, "pending.ts", "dvr/pending.ts", start+6000, start+12000, 6000, false); !errors.Is(err, ErrDVRSegmentTerminal) {
 		t.Fatalf("retry of a pending segment of a deleted recording: err = %v, want ErrDVRSegmentTerminal", err)
 	}
 	if changed, err := recordLostDVRSegment(t.Context(), conn, tenant, hash, "pending.ts", "artifact_terminal", start+6000, start+12000, 6000, 0); err != nil || !changed {

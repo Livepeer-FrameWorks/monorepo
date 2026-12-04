@@ -87,7 +87,9 @@ var dvrSegmentRecoveryInsertStatuses = map[string]struct{}{
 }
 
 // InsertDVRSegment inserts a new segment row in 'pending' status and assigns
-// a monotonic sequence per artifact. Returns the assigned sequence.
+// a monotonic sequence per artifact. Returns the assigned sequence, and
+// uploaded=true when the row already exists settled in S3 (uploaded or
+// deleted_local): the segment needs no upload.
 //
 // Refuses inserts when the parent artifact is in a terminal state — that
 // path returns ErrDVRSegmentTerminal so the caller can emit
@@ -104,13 +106,12 @@ func InsertDVRSegment(
 	artifactHash, segmentName, s3Key string,
 	mediaStartMs, mediaEndMs, durationMs int64,
 	allowRecoveryInsert bool,
-) (int64, error) {
+) (seq int64, uploaded bool, err error) {
 	if db == nil {
-		return 0, sql.ErrConnDone
+		return 0, false, sql.ErrConnDone
 	}
-	var seq int64
-	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
-		seq = 0
+	err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+		seq, uploaded = 0, false
 		// Lock the tenant-owned parent under (hash, tenant_id): confirming and holding the tenant-owned
 		// artifact row scopes every segment read/write in this transaction to that tenant. A hash not owned
 		// by tenantID resolves to no row and is rejected as not-found.
@@ -168,12 +169,13 @@ func InsertDVRSegment(
 				// Pre-upload state — retry is always permitted, parent state
 				// doesn't matter. Caller mints a fresh presigned URL.
 			case "uploaded", "deleted_local":
-				// Settled. Only block when the parent is also terminal — for
-				// 'finalizing' the upload is still in-flight and the sidecar
-				// may retry.
+				// Settled: the object is already in S3, so the caller mints no
+				// upload. A terminal parent (other than 'finalizing') rejects the
+				// report outright.
 				if _, terminal := dvrSegmentTerminalStatuses[artifactStatus]; terminal && artifactStatus != "finalizing" {
 					return ErrDVRSegmentTerminal
 				}
+				uploaded = true
 			}
 			seq = existing.Sequence
 			return nil
@@ -215,9 +217,9 @@ func InsertDVRSegment(
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return seq, nil
+	return seq, uploaded, nil
 }
 
 // unixEpochMsFloor separates wall-clock segment times (Unix ms) from

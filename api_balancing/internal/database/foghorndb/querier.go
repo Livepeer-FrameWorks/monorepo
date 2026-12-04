@@ -690,7 +690,8 @@ type Querier interface {
 	// Locks the recording and reads what the finalization claim replaces. Before
 	// finalization the only lifecycle event that advances a recording's revision
 	// is recording.started, so revision > 0 means capture was confirmed and
-	// published.
+	// published. previous_source_runtime_name is present only while a handoff to
+	// source_runtime_name has not been acknowledged by the writer's progress.
 	LockDVRFinalizationPrior(ctx context.Context, artifactHash string) (LockDVRFinalizationPriorRow, error)
 	LockDVRProgressArtifact(ctx context.Context, artifactHash string) (LockDVRProgressArtifactRow, error)
 	LockDVRRecordingOrigin(ctx context.Context, arg LockDVRRecordingOriginParams) (LockDVRRecordingOriginRow, error)

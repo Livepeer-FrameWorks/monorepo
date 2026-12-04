@@ -421,6 +421,55 @@ func TestProcessRecordDVRSegment_TerminalInsertRejected(t *testing.T) {
 	}
 }
 
+// Invariant: a segment the ledger already holds as uploaded is accepted with
+// its sequence and key but no presigned PUT. The object is already in S3, so a
+// re-report (Helmsman resyncing a recovered recording on every stop re-send)
+// must not make the edge upload it again.
+func TestProcessRecordDVRSegment_UploadedSegmentGetsNoUploadURL(t *testing.T) {
+	mock, s3, _ := setupArtifactTestDeps(t)
+	cs := &captureStream{}
+
+	mock.ExpectQuery("SELECT tenant_id::text, stream_internal_name").
+		WithArgs("dvr-stopping").
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
+			AddRow("tenant-1", "live+demo"))
+	mock.ExpectQuery(dvrNodeAuthSelectRe).
+		WithArgs("dvr-stopping", "tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("stopping", "node-9"))
+	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
+		WithArgs("dvr-stopping", "node-9").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT status FROM foghorn.artifacts").
+		WithArgs("dvr-stopping", "tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("stopping"))
+	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
+		WithArgs("dvr-stopping", "seg-5.ts").
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
+			AddRow(int64(5), "uploaded", int64(1000), int64(2000), int64(1000)))
+	mock.ExpectCommit()
+
+	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
+		RequestId:    "r5",
+		DvrHash:      "dvr-stopping",
+		SegmentName:  "seg-5.ts",
+		MediaStartMs: 1000,
+		MediaEndMs:   2000,
+		DurationMs:   1000,
+	}, "node-9", cs, logging.NewLogger())
+
+	resp := extractRecordResp(t, cs)
+	if !resp.GetAccepted() || resp.GetSequence() != 5 {
+		t.Fatalf("an uploaded segment's re-report must be accepted with its sequence, got accepted=%v sequence=%d reason=%q", resp.GetAccepted(), resp.GetSequence(), resp.GetReason())
+	}
+	if resp.GetPresignedPutUrl() != "" || len(s3.presignPUTCalls) != 0 {
+		t.Fatalf("an uploaded segment was handed an upload URL %q (presign calls %v); the edge would upload it again", resp.GetPresignedPutUrl(), s3.presignPUTCalls)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Invariant: with no S3 client wired the record is refused with
 // s3_client_unavailable AFTER tenant resolution — the prefix can't be minted.
 func TestProcessRecordDVRSegment_NoS3Client(t *testing.T) {

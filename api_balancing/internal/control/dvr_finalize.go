@@ -103,7 +103,7 @@ func claimDVRFinalization(ctx context.Context, dvrHash string, options ...Finali
 		if err != nil {
 			return err
 		}
-		if !dvrWriterReportMatches(ctx, prior.SourceRuntimeName) {
+		if !dvrStopReportMatches(ctx, prior) {
 			return errStaleDVRWriter
 		}
 		if len(options) > 0 && options[0].ReportingNodeID != "" {

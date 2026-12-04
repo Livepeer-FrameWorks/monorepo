@@ -2,10 +2,13 @@
 -- Locks the recording and reads what the finalization claim replaces. Before
 -- finalization the only lifecycle event that advances a recording's revision
 -- is recording.started, so revision > 0 means capture was confirmed and
--- published.
+-- published. previous_source_runtime_name is present only while a handoff to
+-- source_runtime_name has not been acknowledged by the writer's progress.
 SELECT COALESCE(status, '')::text AS status, revision,
        COALESCE(stream_id::text, '')::text AS stream_id,
-       COALESCE(dvr_start_dispatch->>'source_runtime_name', '')::text AS source_runtime_name
+       COALESCE(dvr_start_dispatch->>'source_runtime_name', '')::text AS source_runtime_name,
+       COALESCE(dvr_start_dispatch->>'previous_source_runtime_name', '')::text AS previous_source_runtime_name,
+       COALESCE(dvr_start_dispatch->>'state', '')::text AS dispatch_state
 FROM foghorn.artifacts
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND artifact_type = 'dvr'
 FOR UPDATE;

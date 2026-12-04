@@ -135,7 +135,7 @@ func processRecordDVRSegment(
 	// even if the upload itself stalls or fails. Live trigger writes reject
 	// terminal DVRs; startup reconciliation can opt in only after recovering
 	// timing from a local DVR manifest.
-	sequence, err := InsertDVRSegment(
+	sequence, uploaded, err := InsertDVRSegment(
 		ctx,
 		tenantID,
 		dvrHash, segmentName, s3Key,
@@ -177,6 +177,20 @@ func processRecordDVRSegment(
 		return
 	}
 	publishDVRSegmentProgress(ctx, dvrHash, "recording", sequence+1, 0, nodeID, logger)
+
+	// The object is already in S3 under this key. Accepted without a URL tells the sidecar
+	// there is nothing to upload; a fresh PUT would re-send the bytes on every re-report.
+	if uploaded {
+		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
+			RequestId:   requestID,
+			DvrHash:     dvrHash,
+			SegmentName: segmentName,
+			Accepted:    true,
+			Sequence:    sequence,
+			S3Key:       s3Key,
+		}, logger)
+		return
+	}
 
 	presignedURL, err := s3Client.GeneratePresignedPUT(s3Key, presignTTL)
 	if err != nil {
