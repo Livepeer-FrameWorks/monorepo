@@ -160,6 +160,13 @@ not include the validations a real apply asks at the start of each stage; that h
 
 All 147 role checks of the stages were answered by the surveys; none was asked a second time.
 
+After the review fixes (`61b9742936`), measured the same evening as a rerun of the first version, with staging
+answering slower than at midday: the first version took 360 s, the fixed one 391 s, 418 s and 468 s (one binary;
+the host survey alone varied between 119 s and 163 s). The fixed version adds, in a dry run, a state probe of every
+step when its stage starts (about 14 s over the eleven stages) and of every replica before its service's upgrade
+(about 30 s over 23 services); the surveys themselves take the same time. All 147 role checks were again answered
+by the surveys.
+
 ## Tests
 
 In `make test-cli`. Failing assertions recorded on the base commit before each change:
