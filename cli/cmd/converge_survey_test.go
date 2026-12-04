@@ -312,6 +312,52 @@ func TestSurveyAnswerHoldsOnlyForItsRenderAndAge(t *testing.T) {
 	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
 }
 
+// A stage that starts late in a release must not fall back to asking host by
+// host: the answers that no longer hold are asked again together, and only
+// those.
+func TestSurveyAsksAgainOnlyWhatNoLongerHolds(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.role.drifted["media-3"] = true
+	f.role.absent["media-4"] = true
+	hosts := []string{"media-1", "media-2", "media-3", "media-4"}
+	steps := make([]surveyStep, 0, len(hosts))
+	for _, host := range hosts {
+		steps = append(steps, f.step(host))
+	}
+	f.survey.run(f.ctx, &bytes.Buffer{}, steps)
+	if stale := f.survey.unanswered(f.ctx, steps); len(stale) != 0 {
+		t.Fatalf("%d step(s) count as unanswered right after the survey, want none: a drifted or absent service is answered too", len(stale))
+	}
+
+	// A host-level role changed media-2: only its answers are void.
+	provisioner.RecordMutation("media-2", "node-tuning")
+	stale := f.survey.unanswered(f.ctx, steps)
+	if len(stale) != 1 || stale[0].Host != "media-2" {
+		t.Fatalf("unanswered = %v, want media-2 alone", surveyStepHosts(stale))
+	}
+	f.survey.run(f.ctx, &bytes.Buffer{}, stale)
+	if stale = f.survey.unanswered(f.ctx, steps); len(stale) != 0 {
+		t.Fatalf("unanswered after asking again = %v, want none", surveyStepHosts(stale))
+	}
+	f.wantCalls("media-1", map[string]int{"detect": 1, "check": 1, "check:init": 1})
+	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+
+	// Answers that aged out are all asked again.
+	asked := time.Now()
+	f.survey.now = func() time.Time { return asked.Add(surveyAnswerMaxAge + time.Second) }
+	if stale = f.survey.unanswered(f.ctx, steps); len(stale) != len(steps) {
+		t.Fatalf("unanswered after the answers aged out = %v, want every step", surveyStepHosts(stale))
+	}
+}
+
+func surveyStepHosts(steps []surveyStep) []string {
+	hosts := make([]string, 0, len(steps))
+	for _, step := range steps {
+		hosts = append(hosts, step.Host)
+	}
+	return hosts
+}
+
 // The survey asks hosts side by side but never more than surveyPerHost
 // questions of one host, or surveyConcurrency in total.
 func TestSurveyBoundsConcurrentQuestions(t *testing.T) {

@@ -125,6 +125,7 @@ func (c *releaseHostConvergence) runReleaseServices(ctx context.Context, steps [
 		if len(tasks) == 0 {
 			continue
 		}
+		c.refreshSurvey(ctx, nil, tasks, dryRun)
 		if err := stage.run(ctx, c, tasks, dryRun); err != nil {
 			return fmt.Errorf("%s: %w", stage.name, err)
 		}

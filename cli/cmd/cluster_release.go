@@ -1127,7 +1127,11 @@ func runReleaseUpgradesInterleaved(cmd *cobra.Command, rc *resolvedCluster, env 
 	if err != nil {
 		return nil, err
 	}
-	surveyReleaseUpgrades(cmd, rc, services, version)
+	// Every replica's questions are asked at once before the first upgrade;
+	// each upgrade reads its answers (cluster_release_survey.go).
+	replicas := newReleaseReplicaSurvey(cmd, rc, version)
+	defer replicas.close()
+	replicas.all(services)
 	upgradeIdx, total := 0, len(services)
 	for _, step := range steps {
 		if step.transition != nil {
@@ -1138,6 +1142,7 @@ func runReleaseUpgradesInterleaved(cmd *cobra.Command, rc *resolvedCluster, env 
 		}
 		upgradeIdx++
 		fmt.Fprintf(cmd.OutOrStdout(), "\n[upgrade %d/%d] %s\n", upgradeIdx, total, step.upgradeService)
+		replicas.refresh(step.upgradeService)
 		result, err := runUpgrade(cmd, rc, step.upgradeService, version, opts.dryRun, opts.skipValidation, true, opts.noRollback, false, false, true)
 		if err != nil {
 			return nil, fmt.Errorf("upgrade %s: %w", step.upgradeService, err)

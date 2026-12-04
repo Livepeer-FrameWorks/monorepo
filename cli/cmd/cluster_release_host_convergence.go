@@ -389,18 +389,24 @@ func (c *releaseHostConvergence) preflightEnvContract(steps []releaseHostConverg
 // the remaining steps in order.
 func (c *releaseHostConvergence) run(ctx context.Context, steps []releaseHostConvergenceStep, dryRun bool) error {
 	out := c.cmd.OutOrStdout()
+	// Each stage reads the cluster survey. A stage that starts after earlier
+	// stages changed hosts first has the answers that no longer hold asked
+	// again, at once (refreshSurvey).
 	if err := c.runNodeBaselineWaves(ctx, steps, dryRun); err != nil {
 		return err
 	}
+	c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepPrivateer), nil, dryRun)
 	if err := c.runPrivateerWaves(ctx, steps, dryRun); err != nil {
 		return err
 	}
+	c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepRedis), nil, dryRun)
 	if err := c.runRedis(ctx, steps, dryRun); err != nil {
 		return err
 	}
 	if err := c.runReleaseServices(ctx, steps, dryRun); err != nil {
 		return err
 	}
+	c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepMirrorMaker), nil, dryRun)
 	var mirrorMakers []*orchestrator.Task
 	for i, step := range steps {
 		switch step.Kind {
@@ -433,6 +439,17 @@ func (c *releaseHostConvergence) run(ctx context.Context, steps []releaseHostCon
 		}
 	}
 	return c.restartPendingMirrorMakers(ctx, mirrorMakers, dryRun)
+}
+
+// releaseStepsOfKind returns the steps of one kind, in order.
+func releaseStepsOfKind(steps []releaseHostConvergenceStep, kind string) []releaseHostConvergenceStep {
+	var selected []releaseHostConvergenceStep
+	for _, step := range steps {
+		if step.Kind == kind {
+			selected = append(selected, step)
+		}
+	}
+	return selected
 }
 
 // runNodeBaselineWaves converges each planned host's node baseline and OS

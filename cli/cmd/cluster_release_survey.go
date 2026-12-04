@@ -10,6 +10,7 @@ import (
 	"frameworks/cli/internal/ux"
 	"frameworks/cli/pkg/gitops"
 	"frameworks/cli/pkg/orchestrator"
+	"frameworks/cli/pkg/provisioner"
 	"frameworks/cli/pkg/ssh"
 
 	"github.com/spf13/cobra"
@@ -59,9 +60,37 @@ func (c *releaseHostConvergence) nodeBaselineSurveySteps(hostName string) []surv
 	}
 	questions := make([]surveyStep, 0, len(roles))
 	for _, role := range roles {
-		questions = append(questions, roleSurveyStep(role.name+" on "+hostName, role.prov, host, role.config, false, false))
+		if surveyable(role.prov) {
+			questions = append(questions, roleSurveyStep(role.name+" on "+hostName, role.prov, host, role.config, false, false))
+		}
 	}
 	return questions
+}
+
+// surveyable reports whether a role's answers can be kept: a role that cannot
+// name its checks is asked by its step alone.
+func surveyable(prov provisioner.Provisioner) bool {
+	_, ok := prov.(provisioner.InspectionKeyer)
+	return ok
+}
+
+// refreshSurvey asks again, at once, the questions of steps and tasks whose
+// answers the survey no longer holds: they aged out while earlier stages
+// changed hosts, or a role run voided them. While every answer holds it asks
+// nothing.
+func (c *releaseHostConvergence) refreshSurvey(ctx context.Context, steps []releaseHostConvergenceStep, tasks []*orchestrator.Task, dryRun bool) {
+	survey := convergeSurveyFrom(ctx)
+	if survey == nil {
+		return
+	}
+	stale := survey.unanswered(ctx, c.surveySteps(steps, tasks, dryRun))
+	if len(stale) == 0 {
+		return
+	}
+	out := c.cmd.OutOrStdout()
+	fmt.Fprintf(out, "\nAsking %d step(s) again at once: their survey answers no longer hold\n", len(stale))
+	started := time.Now()
+	writeSurveyFindings(out, survey.run(ctx, out, stale), time.Since(started))
 }
 
 // taskSurveySteps renders task as convergeTaskBefore does: through
@@ -82,7 +111,7 @@ func (c *releaseHostConvergence) taskSurveySteps(task *orchestrator.Task, dryRun
 			questions = append(questions, step)
 		}
 		if ops, live := c.yugabyteOps().(sshYugabyteReleaseOps); live {
-			if prov, config, _, err := ops.render(task, map[string]any{"restart_scope": "tserver"}); err == nil {
+			if prov, config, _, err := ops.render(task, map[string]any{"restart_scope": "tserver"}); err == nil && surveyable(prov) {
 				questions = append(questions, roleSurveyStep(label+" (tserver)", prov, host, config, false, false))
 			}
 		}
@@ -108,7 +137,7 @@ func (c *releaseHostConvergence) provisionTaskSurveyStep(label string, task *orc
 		manifest = view
 	}
 	prov, config, err := renderProvisionTask(task, c.pool, manifest, false, c.taskRuntimeData(task), c.manifestDir, c.sharedEnv, c.clusterEnvs, c.releaseRepos)
-	if err != nil {
+	if err != nil || !surveyable(prov) {
 		return surveyStep{}, false
 	}
 	// A task missing required operator input is refused by its step.
@@ -139,7 +168,24 @@ func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *
 		}
 		for _, host := range hosts {
 			label := fmt.Sprintf("%s on %s", serviceName, host.Name)
-			questions = append(questions, surveyStep{Label: label, Host: host.Name, ask: func(ctx context.Context, s *convergeSurvey) surveyFinding {
+			answered := func(ctx context.Context, s *convergeSurvey) bool {
+				state, ok := s.stateByKey(surveyServiceStateKey(host.Name, deployName), host.Name, deployName)
+				if !ok {
+					return false
+				}
+				// A replica to install or move to the release's artifact is deployed without a role check.
+				if !state.Exists || !deployedArtifactMatches(state, svcInfo) {
+					return true
+				}
+				config, prov, renderErr := renderUpgradeReplica(rc, sshPool, manifest, host, serviceName, deployName, svcInfo, maps.Clone(runtimeData), state, false)
+				if renderErr != nil {
+					// Nothing to ask: the upgrade reports the render error.
+					return true
+				}
+				_, ok = s.heldInspection(ctx, prov, host, config, nil)
+				return ok
+			}
+			questions = append(questions, surveyStep{Label: label, Host: host.Name, answered: answered, ask: func(ctx context.Context, s *convergeSurvey) surveyFinding {
 				finding := surveyFinding{Verdict: surveyUnknown}
 				state, err := s.askServiceState(ctx, sshPool, host, deployName)
 				if err != nil {
@@ -181,34 +227,73 @@ func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *
 	return questions
 }
 
-// surveyReleaseUpgrades asks the replica questions of the release's service
-// upgrades at once, right before the first upgrade, so the answers are fresh
-// when each upgrade reads them. A release whose manifest or runtime data
-// cannot be read here asks nothing; each upgrade reports that error itself.
-func surveyReleaseUpgrades(cmd *cobra.Command, rc *resolvedCluster, services []string, version string) {
+// releaseReplicaSurvey asks the replica questions of a release's service
+// upgrades. A nil survey asks nothing.
+type releaseReplicaSurvey struct {
+	cmd         *cobra.Command
+	rc          *resolvedCluster
+	pool        *ssh.Pool
+	release     *gitops.Manifest
+	runtimeData map[string]any
+}
+
+// newReleaseReplicaSurvey prepares the replica survey of the release at
+// version. It returns nil when the command carries no cluster survey, or when
+// the release manifest or runtime data cannot be read here; each upgrade
+// reports that error itself.
+func newReleaseReplicaSurvey(cmd *cobra.Command, rc *resolvedCluster, version string) *releaseReplicaSurvey {
 	ctx := cmd.Context()
-	if convergeSurveyFrom(ctx) == nil || len(services) == 0 {
-		return
+	if convergeSurveyFrom(ctx) == nil {
+		return nil
 	}
 	channel, resolved := gitops.ResolveVersion(defaultUpgradeVersion(rc.Manifest, version))
 	release, err := gitops.FetchFromRepositories(gitops.FetchOptions{}, rc.ReleaseRepos, channel, resolved)
 	if err != nil {
-		return
+		return nil
 	}
 	sshKey := stringFlag(cmd, "ssh-key").Value
 	runtimeData, err := rc.RuntimeData(ctx, sshKey)
 	if err != nil {
+		return nil
+	}
+	return &releaseReplicaSurvey{cmd: cmd, rc: rc, pool: ssh.NewPool(30*time.Second, sshKey), release: release, runtimeData: runtimeData}
+}
+
+func (r *releaseReplicaSurvey) close() {
+	if r != nil {
+		_ = r.pool.Close() //nolint:errcheck // nothing to do about a pool that did not close
+	}
+}
+
+// all asks the questions of every replica of services at once, right before
+// the first upgrade, so the answers are fresh when each upgrade reads them,
+// and reads the migration gates of the services.
+func (r *releaseReplicaSurvey) all(services []string) {
+	if r == nil || len(services) == 0 {
 		return
 	}
-	pool := ssh.NewPool(30*time.Second, sshKey)
-	defer pool.Close()
-	out := cmd.OutOrStdout()
-	surveyCluster(ctx, out, "Replica survey", releaseUpgradeSurveySteps(rc, pool, release, services, runtimeData))
+	ctx, out := r.cmd.Context(), r.cmd.OutOrStdout()
+	surveyCluster(ctx, out, "Replica survey", releaseUpgradeSurveySteps(r.rc, r.pool, r.release, services, r.runtimeData))
 	// Each upgrade's pre-deploy gate reads its service's migration ledgers;
 	// reading them for every service now leaves each gate its answer.
 	started := time.Now()
-	prefetchUpgradeSchemaGates(ctx, rc, pool, rc.Manifest, release.PlatformVersion, services)
+	prefetchUpgradeSchemaGates(ctx, r.rc, r.pool, r.rc.Manifest, r.release.PlatformVersion, services)
 	fmt.Fprintf(out, "  migration gates of %d service(s) read in %s\n", len(services), time.Since(started).Round(time.Second))
+}
+
+// refresh asks again, at once, the questions of service's replicas whose
+// answers no longer hold by the time its upgrade starts: they aged out while
+// earlier services upgraded. While every answer holds it asks nothing.
+func (r *releaseReplicaSurvey) refresh(service string) {
+	if r == nil {
+		return
+	}
+	ctx := r.cmd.Context()
+	stale := convergeSurveyFrom(ctx).unanswered(ctx, releaseUpgradeSurveySteps(r.rc, r.pool, r.release, []string{service}, r.runtimeData))
+	if len(stale) == 0 {
+		return
+	}
+	convergeSurveyFrom(ctx).run(ctx, r.cmd.OutOrStdout(), stale)
 }
 
 // surveyCluster runs a survey of questions and prints what it found. The

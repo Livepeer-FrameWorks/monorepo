@@ -227,11 +227,42 @@ func (s *convergeSurvey) askServiceState(ctx context.Context, pool *ssh.Pool, ho
 }
 
 // surveyStep is one step's questions: ask puts them to the cluster, keeps the
-// answers in the survey, and reports what it learned.
+// answers in the survey, and reports what it learned. answered reports
+// whether the survey still holds every answer the step will read; a step
+// without it always counts as unanswered.
 type surveyStep struct {
-	Label string
-	Host  string
-	ask   func(ctx context.Context, survey *convergeSurvey) surveyFinding
+	Label    string
+	Host     string
+	ask      func(ctx context.Context, survey *convergeSurvey) surveyFinding
+	answered func(ctx context.Context, survey *convergeSurvey) bool
+}
+
+// unanswered returns the steps whose answers the survey no longer holds: they
+// aged out, or a role run voided them.
+func (s *convergeSurvey) unanswered(ctx context.Context, steps []surveyStep) []surveyStep {
+	var stale []surveyStep
+	for _, step := range steps {
+		if step.answered == nil || !step.answered(ctx, s) {
+			stale = append(stale, step)
+		}
+	}
+	return stale
+}
+
+// heldInspection returns the survey's answer to the role check when it still
+// holds, without counting it as read by a step.
+func (s *convergeSurvey) heldInspection(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig, tags []string) (provisioner.ChangeInspection, bool) {
+	key, ok := surveyKey(ctx, prov, host, config, tags)
+	if !ok {
+		return provisioner.ChangeInspection{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, found := s.inspections[key]
+	if !found || !s.holds(entry.mark, entry.at, host.Name, prov.GetName()) {
+		return provisioner.ChangeInspection{}, false
+	}
+	return entry.inspection, true
 }
 
 type surveyVerdict string
@@ -262,7 +293,29 @@ type surveyFinding struct {
 // does. With initCheck it also asks whether the role's init tag would change
 // the host.
 func roleSurveyStep(label string, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig, detectState, initCheck bool) surveyStep {
-	return surveyStep{Label: label, Host: host.Name, ask: func(ctx context.Context, s *convergeSurvey) surveyFinding {
+	answered := func(ctx context.Context, s *convergeSurvey) bool {
+		if detectState {
+			state, ok := s.state(ctx, prov, host, config)
+			if !ok {
+				return false
+			}
+			// A service to install or restore is provisioned without a role check.
+			if !serviceExists(state) || provisionNeededWithoutPrecheck(state, config.DeferStart) {
+				return true
+			}
+		}
+		inspection, ok := s.heldInspection(ctx, prov, host, config, nil)
+		if !ok {
+			return false
+		}
+		// A step that changes its host asks about initialization afterwards.
+		if inspection.Changed || !initCheck {
+			return true
+		}
+		_, ok = s.heldInspection(ctx, prov, host, config, []string{"init"})
+		return ok
+	}
+	return surveyStep{Label: label, Host: host.Name, answered: answered, ask: func(ctx context.Context, s *convergeSurvey) surveyFinding {
 		finding := surveyFinding{Verdict: surveyUnknown}
 		if detectState {
 			state, err := s.askState(ctx, prov, host, config)
