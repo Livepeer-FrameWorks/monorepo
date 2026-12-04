@@ -26,6 +26,7 @@ import (
 
 	"frameworks/api_sidecar/internal/appconfig"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/maintenance"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -1479,8 +1480,21 @@ func repairCaddyTLSFiles(bundles []CaddyfileBundle) error {
 	return nil
 }
 
+// persistCaddyfile writes the rendered Caddyfile and the maintenance page that
+// its error handler serves from the same directory. The page is written here
+// because an edge installed before the page existed has none, and the
+// Caddyfile refers to it on every edge.
 func (m *Manager) persistCaddyfile(content []byte) error {
 	path := caddyConfigPath()
+	if err := replaceManagedFile(filepath.Join(filepath.Dir(path), "maintenance.html"), maintenance.HTML); err != nil {
+		return fmt.Errorf("maintenance page: %w", err)
+	}
+	return replaceManagedFile(path, content)
+}
+
+// replaceManagedFile makes path hold content, replacing it in one step. A
+// file that already holds content is left untouched.
+func replaceManagedFile(path string, content []byte) error {
 	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, content) {
 		return nil
 	}

@@ -13,6 +13,7 @@ import (
 	"frameworks/api_sidecar/internal/appconfig/appconfigtest"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/maintenance"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
@@ -311,6 +312,38 @@ func TestPersistCaddyfileUsesConfiguredPath(t *testing.T) {
 	}
 	if mode := fileMode(t, path); mode != 0o644 {
 		t.Fatalf("Caddyfile mode = %o, want 0644", mode)
+	}
+}
+
+// The rendered Caddyfile serves maintenance.html from its own directory when
+// an upstream fails. An edge installed before that page existed has no such
+// file, so the writer of the Caddyfile also keeps the page beside it.
+func TestPersistCaddyfileKeepsTheMaintenancePageBesideIt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Caddyfile")
+	page := filepath.Join(dir, "maintenance.html")
+	appconfigtest.Setenv(t, "CADDY_CONFIG_PATH", path)
+	m := &Manager{logger: logging.NewLogger()}
+
+	if err := m.persistCaddyfile([]byte("edge.example { respond ok }\n")); err != nil {
+		t.Fatalf("persistCaddyfile: %v", err)
+	}
+	if got := readFileString(t, page); got != string(maintenance.HTML) {
+		t.Fatalf("maintenance page has %d bytes, want the embedded %d", len(got), len(maintenance.HTML))
+	}
+	if mode := fileMode(t, page); mode != 0o644 {
+		t.Fatalf("maintenance page mode = %o, want 0644", mode)
+	}
+
+	// An unchanged Caddyfile still repairs a page that went missing or stale.
+	if err := os.WriteFile(page, []byte("old page"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.persistCaddyfile([]byte("edge.example { respond ok }\n")); err != nil {
+		t.Fatalf("persistCaddyfile again: %v", err)
+	}
+	if got := readFileString(t, page); got != string(maintenance.HTML) {
+		t.Fatal("a stale maintenance page was kept")
 	}
 }
 
