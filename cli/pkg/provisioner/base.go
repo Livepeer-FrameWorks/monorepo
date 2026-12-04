@@ -127,14 +127,65 @@ func (b *BaseProvisioner) DetectRemoteArch(ctx context.Context, host inventory.H
 	if host.ExternalIP == "127.0.0.1" || host.ExternalIP == "localhost" || host.ExternalIP == "" {
 		return runtime.GOOS, runtime.GOARCH, nil
 	}
-	result, err := b.RunCommand(ctx, host, "uname -sm")
+	return remoteArchs.resolve(remoteArchKey{address: host.ExternalIP, user: host.User}, func() (string, string, error) {
+		result, err := b.RunCommand(ctx, host, "uname -sm")
+		if err != nil {
+			return "", "", fmt.Errorf("failed to detect remote architecture: %w", err)
+		}
+		if result.ExitCode != 0 {
+			return "", "", fmt.Errorf("uname failed: %s", result.Stderr)
+		}
+		return ParseUnameOutput(result.Stdout)
+	})
+}
+
+// remoteArchKey names one host as SSH reaches it.
+type remoteArchKey struct {
+	address string
+	user    string
+}
+
+// remoteArchCache remembers each host's OS and architecture for the life of
+// the process: neither changes while a command runs, every role render asks
+// for them, and a release creates an SSH pool per stage. A failed probe is not
+// remembered. Concurrent first requests for one host share a single probe.
+type remoteArchCache struct {
+	mu      sync.Mutex
+	entries map[remoteArchKey]*remoteArchEntry
+}
+
+type remoteArchEntry struct {
+	mu       sync.Mutex
+	resolved bool
+	osName   string
+	goArch   string
+}
+
+var remoteArchs = &remoteArchCache{}
+
+func (c *remoteArchCache) resolve(key remoteArchKey, probe func() (string, string, error)) (string, string, error) {
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = map[remoteArchKey]*remoteArchEntry{}
+	}
+	entry := c.entries[key]
+	if entry == nil {
+		entry = &remoteArchEntry{}
+		c.entries[key] = entry
+	}
+	c.mu.Unlock()
+
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.resolved {
+		return entry.osName, entry.goArch, nil
+	}
+	osName, goArch, err := probe()
 	if err != nil {
-		return "", "", fmt.Errorf("failed to detect remote architecture: %w", err)
+		return "", "", err
 	}
-	if result.ExitCode != 0 {
-		return "", "", fmt.Errorf("uname failed: %s", result.Stderr)
-	}
-	return ParseUnameOutput(result.Stdout)
+	entry.osName, entry.goArch, entry.resolved = osName, goArch, true
+	return osName, goArch, nil
 }
 
 // ParseUnameOutput converts `uname -sm` output (e.g. "Linux x86_64") to Go GOOS/GOARCH values.

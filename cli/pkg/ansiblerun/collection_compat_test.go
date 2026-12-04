@@ -114,3 +114,35 @@ func TestRequiresAnsibleSpecParsing(t *testing.T) {
 		t.Error("an operator the CLI cannot evaluate must be an error, not a pass")
 	}
 }
+
+// Every role run resolves the collection cache first. The ansible-core version cannot change
+// while one CLI process runs, so a release that runs hundreds of playbooks reads it once per
+// cache and requirements file, not once per playbook.
+func TestEnsureReadsAnsibleCoreVersionOncePerProcess(t *testing.T) {
+	dir := t.TempDir()
+	requirements := filepath.Join(dir, "requirements.yml")
+	if err := os.WriteFile(requirements, []byte("collections: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	galaxy := fakeGalaxy(t, dir, "2.18.7", ">=2.12.0,<=2.18.99")
+	counter := filepath.Join(dir, "version-calls")
+	counting := filepath.Join(dir, "counting-galaxy")
+	script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo call >> " + counter + "; fi\nexec " + galaxy + " \"$@\"\n"
+	if err := os.WriteFile(counting, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		// A new ensurer per run, as each role provisioner holds its own.
+		e := &CollectionEnsurer{RequirementsFile: requirements, CacheDir: filepath.Join(dir, "cache"), Binary: counting}
+		if _, err := e.Ensure(context.Background()); err != nil {
+			t.Fatalf("Ensure: %v", err)
+		}
+	}
+	raw, err := os.ReadFile(counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := strings.Count(string(raw), "call"); calls != 1 {
+		t.Fatalf("ansible-galaxy --version ran %d times for 3 role runs on one cache, want 1", calls)
+	}
+}

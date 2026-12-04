@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"syscall"
 )
 
@@ -93,7 +94,7 @@ func (e *CollectionEnsurer) Ensure(ctx context.Context) (EnsureResult, error) {
 		return EnsureResult{}, sentinelErr
 	}
 	if fresh {
-		return e.checked(ctx, collectionsPath, rolesPath)
+		return e.checked(ctx, hash, collectionsPath, rolesPath)
 	}
 
 	lock, err := acquireInstallLock(root)
@@ -107,7 +108,7 @@ func (e *CollectionEnsurer) Ensure(ctx context.Context) (EnsureResult, error) {
 	if fresh, err := sentinelMatches(root, hash); err != nil {
 		return EnsureResult{}, err
 	} else if fresh {
-		return e.checked(ctx, collectionsPath, rolesPath)
+		return e.checked(ctx, hash, collectionsPath, rolesPath)
 	}
 
 	if err := runGalaxyCollectionInstall(ctx, e.galaxyBinary(), e.RequirementsFile, collectionsPath); err != nil {
@@ -119,15 +120,25 @@ func (e *CollectionEnsurer) Ensure(ctx context.Context) (EnsureResult, error) {
 	if err := writeSentinel(root, hash); err != nil {
 		return EnsureResult{}, fmt.Errorf("write sentinel: %w", err)
 	}
-	return e.checked(ctx, collectionsPath, rolesPath)
+	return e.checked(ctx, hash, collectionsPath, rolesPath)
 }
+
+// compatibleCaches holds the caches this process already found compatible with the operator's
+// ansible-core, keyed by galaxy binary, collections path and requirements hash. Only a passing
+// check is remembered, so a refused ansible-core is refused on every call.
+var compatibleCaches sync.Map
 
 // checked returns the cache paths once the operator's ansible-core is inside every installed
 // collection's supported range. It runs on the fresh-cache path too, since ansible-core can be
-// upgraded after the cache was filled.
-func (e *CollectionEnsurer) checked(ctx context.Context, collectionsPath, rolesPath string) (EnsureResult, error) {
-	if err := checkAnsibleCompatibility(ctx, e.galaxyBinary(), collectionsPath); err != nil {
-		return EnsureResult{}, err
+// upgraded after the cache was filled; within one process the version cannot change, so each
+// cache is checked once.
+func (e *CollectionEnsurer) checked(ctx context.Context, requirementsHash, collectionsPath, rolesPath string) (EnsureResult, error) {
+	key := e.galaxyBinary() + "\x00" + collectionsPath + "\x00" + requirementsHash
+	if _, ok := compatibleCaches.Load(key); !ok {
+		if err := checkAnsibleCompatibility(ctx, e.galaxyBinary(), collectionsPath); err != nil {
+			return EnsureResult{}, err
+		}
+		compatibleCaches.Store(key, struct{}{})
 	}
 	return EnsureResult{CollectionsPath: collectionsPath, RolesPath: rolesPath}, nil
 }
