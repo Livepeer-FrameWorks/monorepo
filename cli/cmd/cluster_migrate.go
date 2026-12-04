@@ -142,6 +142,11 @@ func runMigrate(cmd *cobra.Command, rc *resolvedCluster, dryRun bool, phase stri
 	sshPool := ssh.NewPool(30*time.Second, sshKey)
 	defer sshPool.Close()
 
+	// The steps below run under their own watchdogs, not under the command's
+	// context; they still read through the cluster survey of a release that
+	// runs this phase.
+	base := withConvergeSurvey(context.Background(), convergeSurveyFrom(cmd.Context()))
+
 	// Service databases a live cluster lacks (a database introduced by this
 	// release) are created with their roles and current baseline before the
 	// floor guard and any migration read their ledgers. In dry-run nothing is
@@ -160,7 +165,7 @@ func runMigrate(cmd *cobra.Command, rc *resolvedCluster, dryRun bool, phase stri
 		rc.dryRunExpandMigrations = map[string]struct{}{}
 	}
 	if phase == "expand" {
-		created, ensureErr := ensureServiceDatabasesFn(context.Background(), cmd, rc, sshPool, dryRun, completeInterruptedBaselines)
+		created, ensureErr := ensureServiceDatabasesFn(base, cmd, rc, sshPool, dryRun, completeInterruptedBaselines)
 		if ensureErr != nil {
 			return fmt.Errorf("service databases: %w", ensureErr)
 		}
@@ -172,7 +177,7 @@ func runMigrate(cmd *cobra.Command, rc *resolvedCluster, dryRun bool, phase stri
 
 	// The preflight checks and each engine branch run under their own watchdog, so a slow step is never cut short by
 	// a budget an earlier step used up, and one branch cannot starve the next.
-	preflightCtx, preflight := watchdog.Start(context.Background(), "migration preflight checks", migrateStallWindow)
+	preflightCtx, preflight := watchdog.Start(base, "migration preflight checks", migrateStallWindow)
 	defer preflight.Stop()
 
 	if phase == "postdeploy" || phase == "contract" {
@@ -193,7 +198,12 @@ func runMigrate(cmd *cobra.Command, rc *resolvedCluster, dryRun bool, phase stri
 	// Minimum-upgrade-version guard: refuse if the cluster is missing any migration
 	// folded below the baseline floor (it would be silently skipped). Runs before
 	// any migration is applied. See docs/standards/schema-migrations.md.
-	if err := migrateBelowFloorGuardFn(preflightCtx, rc, sshPool, plannedDatabases); err != nil {
+	// A release runs the guard before its expand and its postdeploy phase. A migration folded below the floor that
+	// is present stays present, so a guard that passed for one phase has passed for the other.
+	floorGuard := "below-floor\x00" + strings.Join(sortedKeys(plannedDatabases), ",")
+	if err := surveyGateOnce(preflightCtx, io.Discard, floorGuard, func(io.Writer) error {
+		return migrateBelowFloorGuardFn(preflightCtx, rc, sshPool, plannedDatabases)
+	}); err != nil {
 		return preflight.Err(err)
 	}
 	preflight.Stop()
@@ -203,7 +213,7 @@ func runMigrate(cmd *cobra.Command, rc *resolvedCluster, dryRun bool, phase stri
 	branchErrors := map[string]error{}
 
 	runBranch := func(engine string, branch func(context.Context) error) {
-		branchCtx, w := watchdog.Start(context.Background(), engine+" migrations", migrateStallWindow)
+		branchCtx, w := watchdog.Start(base, engine+" migrations", migrateStallWindow)
 		defer w.Stop()
 		if err := w.Err(branch(branchCtx)); err != nil {
 			branchErrors[engine] = err

@@ -202,7 +202,13 @@ func surveyReleaseUpgrades(cmd *cobra.Command, rc *resolvedCluster, services []s
 	}
 	pool := ssh.NewPool(30*time.Second, sshKey)
 	defer pool.Close()
-	surveyCluster(ctx, cmd.OutOrStdout(), "Replica survey", releaseUpgradeSurveySteps(rc, pool, release, services, runtimeData))
+	out := cmd.OutOrStdout()
+	surveyCluster(ctx, out, "Replica survey", releaseUpgradeSurveySteps(rc, pool, release, services, runtimeData))
+	// Each upgrade's pre-deploy gate reads its service's migration ledgers;
+	// reading them for every service now leaves each gate its answer.
+	started := time.Now()
+	prefetchUpgradeSchemaGates(ctx, rc, pool, rc.Manifest, release.PlatformVersion, services)
+	fmt.Fprintf(out, "  migration gates of %d service(s) read in %s\n", len(services), time.Since(started).Round(time.Second))
 }
 
 // surveyCluster runs a survey of questions and prints what it found. The

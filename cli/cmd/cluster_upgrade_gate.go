@@ -6,6 +6,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"sync"
 
 	"frameworks/cli/internal/releases"
 	"frameworks/cli/pkg/inventory"
@@ -374,6 +375,59 @@ func effectiveS3Region(region string) string {
 	return region
 }
 
+// runUpgradeSchemaGates checks the engines that hold serviceName's schema. Each branch checks only the databases this
+// service's binary reads: expand, prior-release postdeploy, and the baseline floor. `cluster migrate` (step 2 of
+// `release apply`) floor-checks every manifest database. The Postgres and ClickHouse branches are independent.
+//
+// Everything a branch requires only becomes more true while a command runs: an applied migration stays applied. A
+// branch that passed is therefore kept in the cluster survey of ctx and not read again (surveyGateOnce), which lets a
+// release read the gates of all its services at once before the first upgrade (prefetchUpgradeSchemaGates).
+func runUpgradeSchemaGates(ctx context.Context, out io.Writer, rc *resolvedCluster, sshPool *ssh.Pool, manifest *inventory.Manifest, target, serviceName, dbName string, pgBacked, chBacked bool) error {
+	if pgBacked {
+		if err := surveyGateOnce(ctx, out, "postgres\x00"+serviceName+"\x00"+dbName+"\x00"+target, func(w io.Writer) error {
+			return checkPostgresMigrationGateFn(ctx, w, rc, sshPool, manifest, dbName, serviceName, target)
+		}); err != nil {
+			return err
+		}
+	}
+	if chBacked {
+		if err := surveyGateOnce(ctx, out, "clickhouse\x00"+serviceName+"\x00"+target, func(w io.Writer) error {
+			return checkClickHouseMigrationGateFn(ctx, w, rc, sshPool, manifest, serviceName, target)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// upgradeSchemaGateConcurrency bounds the schema gates read at once; they all read through one database host.
+const upgradeSchemaGateConcurrency = 4
+
+// prefetchUpgradeSchemaGates reads the schema gates of services at once and keeps those that pass. A gate that does
+// not pass, or cannot be read, is left for the service's own upgrade to evaluate and report.
+func prefetchUpgradeSchemaGates(ctx context.Context, rc *resolvedCluster, sshPool *ssh.Pool, manifest *inventory.Manifest, target string, services []string) {
+	if convergeSurveyFrom(ctx) == nil {
+		return
+	}
+	slots := make(chan struct{}, upgradeSchemaGateConcurrency)
+	var wg sync.WaitGroup
+	for _, serviceName := range services {
+		deployName := releaseDeployName(manifest, serviceName)
+		pgBacked := serviceIsDatabaseBacked(deployName)
+		chBacked := serviceDependsOnClickHouse(deployName)
+		dbName, declared := releases.ServiceDatabaseLookup(deployName)
+		if (!pgBacked && !chBacked) || (pgBacked && !declared) {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			_ = runUpgradeSchemaGates(ctx, io.Discard, rc, sshPool, manifest, target, serviceName, dbName, pgBacked, chBacked) //nolint:errcheck // a gate that does not pass is evaluated and reported by the upgrade
+		})
+	}
+	wg.Wait()
+}
+
 func runUpgradePreDeployGate(
 	ctx context.Context,
 	cmd *cobra.Command,
@@ -418,18 +472,8 @@ func runUpgradePreDeployGate(
 	if skipMigrationCheck {
 		fmt.Fprintln(cmd.OutOrStderr(), "[gate] WARNING: --skip-migration-check active; pre-deploy schema gate bypassed.")
 	} else if pgBacked || chBacked {
-		// Each branch checks only the databases this service's binary reads: expand, prior-release postdeploy, and the
-		// baseline floor. `cluster migrate` (step 2 of `release apply`) floor-checks every manifest database.
-		if pgBacked {
-			if err := checkPostgresMigrationGateFn(ctx, cmd.OutOrStdout(), rc, sshPool, manifest, dbName, serviceName, targetPlatformVersion); err != nil {
-				return err
-			}
-		}
-		// ClickHouse branch (INDEPENDENT): the analytics databases.
-		if chBacked {
-			if err := checkClickHouseMigrationGateFn(ctx, cmd.OutOrStdout(), rc, sshPool, manifest, serviceName, targetPlatformVersion); err != nil {
-				return err
-			}
+		if err := runUpgradeSchemaGates(ctx, cmd.OutOrStdout(), rc, sshPool, manifest, targetPlatformVersion, serviceName, dbName, pgBacked, chBacked); err != nil {
+			return err
 		}
 	} else {
 		fmt.Fprintf(cmd.OutOrStdout(), "[gate] %s (deploy %q) has no primary-database or ClickHouse dependency; no engine schema checks.\n", serviceName, deployName)

@@ -751,6 +751,10 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 	}
 	fmt.Fprintf(out, "  Contract migrations remain deferred. After the rollback window closes, run `frameworks cluster migrate --phase contract --to-version %s --dry-run`: its backup gate prints the `backup create` command for exactly the databases it changes. Take that backup, then repeat with --backup <completed-backup-path> --yes in place of --dry-run.\n", platformVersion)
 
+	if reused, asked := convergeSurveyFrom(cmd.Context()).stats(); reused+asked > 0 {
+		fmt.Fprintf(out, "  Role checks: %d answered by the surveys, %d asked by their own step.\n", reused, asked)
+	}
+
 	if opts.dryRun {
 		ux.Success(out, "Dry-run complete: all gates and reconciliation Checks passed; nothing was mutated")
 		return nil

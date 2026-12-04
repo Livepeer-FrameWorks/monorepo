@@ -45,7 +45,9 @@ func runPhaseDataMigrationGate(
 		fmt.Fprintf(cmd.OutOrStdout(), "[gate] no required data migrations declared up to %s.\n", targetVersion)
 		return nil
 	}
-	src := preflight.SSHStateSource(sshPool, manifestHostFor(rc.Manifest), manifestRuntimeFor(rc.Manifest))
+	// The states are read at once; one a release already read as completed is not read again.
+	src := rememberCompletedDataMigrations(ctx, preflight.SSHStateSource(sshPool, manifestHostFor(rc.Manifest), manifestRuntimeFor(rc.Manifest)))
+	src = readAheadDataMigrations(ctx, src, datamigrate.PrePhaseRequirements(reqs, phase, targetVersion, releases.CompareSemver, releases.BaseVersion))
 	blockers, err := datamigrate.PrePhaseBlockers(ctx, src, reqs, phase, targetVersion, releases.CompareSemver, releases.BaseVersion)
 	if err != nil {
 		return fmt.Errorf("[gate] check %s data migrations: %w", phase, err)

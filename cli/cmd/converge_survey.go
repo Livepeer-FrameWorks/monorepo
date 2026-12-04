@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -42,8 +43,11 @@ type convergeSurvey struct {
 	// completedMigrations holds the required data migrations a gate of this
 	// command read as completed (datamigrate_states.go).
 	completedMigrations map[string]datamigrate.LiveStatus
-	reused              int
-	asked               int
+	// passedGates holds, by gate, what each read-only gate that passed wrote
+	// (surveyGateOnce).
+	passedGates map[string]string
+	reused      int
+	asked       int
 	// now replaces the clock in tests.
 	now func() time.Time
 }
@@ -400,6 +404,40 @@ func writeSurveyFindings(out io.Writer, findings []surveyFinding, elapsed time.D
 			writeProvisionChangeTasks(out, "      ", finding.Tasks)
 		}
 	}
+}
+
+// surveyGateOnce runs a read-only gate, which writes its findings to the writer
+// it is given, unless the cluster survey in ctx already saw the gate named key
+// pass; then it writes what that pass wrote. Only a pass is kept: a gate that
+// refused or could not be read runs again the next time. It is for gates whose
+// requirements only become more true while a command runs.
+func surveyGateOnce(ctx context.Context, out io.Writer, key string, gate func(out io.Writer) error) error {
+	survey := convergeSurveyFrom(ctx)
+	if survey == nil {
+		return gate(out)
+	}
+	survey.mu.Lock()
+	written, passed := survey.passedGates[key]
+	survey.mu.Unlock()
+	if passed {
+		_, err := io.WriteString(out, written)
+		return err
+	}
+	var findings bytes.Buffer
+	err := gate(&findings)
+	if _, writeErr := out.Write(findings.Bytes()); err == nil {
+		err = writeErr
+	}
+	if err != nil {
+		return err
+	}
+	survey.mu.Lock()
+	defer survey.mu.Unlock()
+	if survey.passedGates == nil {
+		survey.passedGates = map[string]string{}
+	}
+	survey.passedGates[key] = findings.String()
+	return nil
 }
 
 // stats reports how many role checks the steps read from the survey and how

@@ -188,15 +188,8 @@ func PrePhaseBlockers(ctx context.Context, src StateSource, reqs []Requirement, 
 	if phase == "" {
 		return nil, errors.New("PrePhaseBlockers: empty phase")
 	}
-	targetBase := baseVersion(targetVersion)
 	var out []Blocker
-	for _, r := range reqs {
-		if r.RequiredBeforePhase != phase {
-			continue
-		}
-		if semverCompare(baseVersion(r.IntroducedIn), targetBase) > 0 {
-			continue
-		}
+	for _, r := range PrePhaseRequirements(reqs, phase, targetVersion, semverCompare, baseVersion) {
 		live, err := readLiveStatus(ctx, src, r)
 		if err != nil {
 			return nil, err
@@ -206,6 +199,23 @@ func PrePhaseBlockers(ctx context.Context, src StateSource, reqs []Requirement, 
 		}
 	}
 	return out, nil
+}
+
+// PrePhaseRequirements returns, in order, the requirements of reqs whose live state PrePhaseBlockers reads for phase
+// and targetVersion. See PreDeployRequirements.
+func PrePhaseRequirements(reqs []Requirement, phase, targetVersion string, semverCompare func(a, b string) int, baseVersion func(v string) string) []Requirement {
+	targetBase := baseVersion(targetVersion)
+	var selected []Requirement
+	for _, r := range reqs {
+		if r.RequiredBeforePhase != phase {
+			continue
+		}
+		if semverCompare(baseVersion(r.IntroducedIn), targetBase) > 0 {
+			continue
+		}
+		selected = append(selected, r)
+	}
+	return selected
 }
 
 func classify(r Requirement, live LiveStatus) (Blocker, bool) {
