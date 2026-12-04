@@ -517,9 +517,10 @@ func sendProgressEnd(streamer TokenStreamer, name string) {
 	}
 }
 
-// docsAllowedTools lists tools permitted when mode=docs.
-// Read-only search, introspection, stream reads, and diagnostic tools only;
-// all mutation tools blocked.
+// docsAllowedTools lists tools permitted when mode=docs. Docs-mode chat is
+// authenticated as the tenant, so it gets the read-only lookups of the tenant's
+// own streams and VOD assets alongside search, introspection, and diagnostics;
+// all mutation tools are blocked.
 var docsAllowedTools = map[string]bool{
 	"list_mcp_tools":             true,
 	"search_knowledge":           true,
@@ -532,6 +533,9 @@ var docsAllowedTools = map[string]bool{
 	"get_stream_health":          true,
 	"get_stream_metrics":         true,
 	"check_stream_health":        true,
+	"get_vod_asset":              true,
+	"list_vod_assets":            true,
+	"get_vod_upload_status":      true,
 	"diagnose_rebuffering":       true,
 	"diagnose_buffer_health":     true,
 	"diagnose_packet_loss":       true,
@@ -746,7 +750,7 @@ func mcpToolCategory(name string) string {
 		return "Clips"
 	case "start_dvr", "stop_dvr":
 		return "DVR"
-	case "create_vod_upload", "import_vod_asset", "complete_vod_upload", "abort_vod_upload", "delete_vod_asset", "get_vod_upload_status":
+	case "create_vod_upload", "import_vod_asset", "complete_vod_upload", "abort_vod_upload", "delete_vod_asset", "get_vod_upload_status", "get_vod_asset", "list_vod_assets":
 		return "VOD"
 	case "resolve_playback_endpoint":
 		return "Playback"

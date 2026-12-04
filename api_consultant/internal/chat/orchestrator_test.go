@@ -282,7 +282,11 @@ func TestModeAllowsTool(t *testing.T) {
 		{"docs", "search_support_history", true},
 		{"docs", "list_support_conversations", true},
 		{"docs", "diagnose_rebuffering", true},
+		{"docs", "get_vod_asset", true},
+		{"docs", "list_vod_assets", true},
+		{"docs", "get_vod_upload_status", true},
 		{"docs", "create_stream", false},
+		{"docs", "delete_vod_asset", false},
 		{"docs", "delete_stream", false},
 		{"docs", "start_dvr", false},
 
@@ -291,6 +295,8 @@ func TestModeAllowsTool(t *testing.T) {
 		{"spoke", "search_web", true},
 		{"spoke", "diagnose_rebuffering", true},
 		{"spoke", "get_stream", true},
+		{"spoke", "get_vod_asset", true},
+		{"spoke", "list_vod_assets", true},
 		{"spoke", "execute_query", true},
 		{"spoke", "create_stream", false},
 		{"spoke", "delete_stream", false},
@@ -317,6 +323,7 @@ func TestModeAllowsTool(t *testing.T) {
 		// default (empty): everything allowed
 		{"", "create_stream", true},
 		{"", "search_knowledge", true},
+		{"", "get_vod_asset", true},
 	}
 	for _, tt := range tests {
 		name := tt.mode + "/" + tt.tool
@@ -556,5 +563,13 @@ func TestSearchWebTool_RewritesInlineInputQuery(t *testing.T) {
 	}
 	if resp.Query != "rewritten troubleshooting query" {
 		t.Fatalf("expected payload query rewritten, got %q", resp.Query)
+	}
+}
+
+func TestVODLookupToolsAreCataloguedAsVOD(t *testing.T) {
+	for _, name := range []string{"get_vod_asset", "list_vod_assets", "get_vod_upload_status"} {
+		if got := mcpToolCategory(name); got != "VOD" {
+			t.Errorf("mcpToolCategory(%q) = %q, want VOD", name, got)
+		}
 	}
 }

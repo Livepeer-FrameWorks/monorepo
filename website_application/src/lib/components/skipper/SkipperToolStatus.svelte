@@ -40,6 +40,8 @@
     complete_vod_upload: { label: "Completing upload", icon: "Upload" },
     abort_vod_upload: { label: "Aborting upload", icon: "Upload" },
     delete_vod_asset: { label: "Deleting VOD asset", icon: "Trash2" },
+    get_vod_asset: { label: "Checking VOD asset", icon: "Film" },
+    list_vod_assets: { label: "Listing VOD assets", icon: "Film" },
     resolve_playback_endpoint: { label: "Resolving playback", icon: "Play" },
     update_billing_details: { label: "Updating billing", icon: "CreditCard" },
     get_payment_options: { label: "Loading payment options", icon: "CreditCard" },

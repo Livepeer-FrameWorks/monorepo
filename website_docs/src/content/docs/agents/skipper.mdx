@@ -33,6 +33,10 @@ Examples: "How do I configure SRT encryption in MistServer?", "What codec settin
 
 A question like "My viewers are buffering on the European edge" triggers diagnostic tools that analyze rebuffering patterns, packet loss, buffer health, and CDN routing for your stream.
 
+### Your own uploads and streams
+
+Ask about a specific upload, stream, or recording, such as "my upload 20261201151145... failed processing", and Skipper looks it up first: the upload's status, the error recorded when processing failed, or why processing is still queued. It answers from that record and tags any cause the record does not state as `best_guess`. This works in the dashboard and in docs mode.
+
 ### Platform operations
 
 In authenticated dashboard chat, Skipper can use Gateway tools for stream, recording, billing, and diagnostic workflows. Through MCP `ask_consultant`, mutation tools are blocked; use the dedicated MCP tools directly when your agent intends to create, update, or delete resources.

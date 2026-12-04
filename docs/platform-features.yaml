@@ -641,6 +641,8 @@ features:
             abort_vod_upload,
             import_vod_asset,
             get_vod_upload_status,
+            get_vod_asset,
+            list_vod_assets,
             delete_vod_asset,
           ]
       webapp:

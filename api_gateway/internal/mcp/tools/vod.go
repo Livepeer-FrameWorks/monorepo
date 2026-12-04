@@ -120,6 +120,8 @@ func RegisterVODTools(server *mcp.Server, clients *clients.ServiceClients, resol
 			return handleGetVodUploadStatus(ctx, args, resolver, logger)
 		},
 	)
+
+	registerVODAssetLookupTools(server, resolver)
 }
 
 // CreateVodUploadInput represents input for create_vod_upload tool.

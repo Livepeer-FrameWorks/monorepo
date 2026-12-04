@@ -19,3 +19,45 @@ func TestSystemPromptRoutesBrowserGoLiveToTheDashboardStudio(t *testing.T) {
 		}
 	}
 }
+
+// A question about the user's own upload, stream or recording is answered from
+// a lookup of that resource, not from a knowledge search or a guess.
+func TestSystemPromptLooksUpTheUsersOwnResourceFirst(t *testing.T) {
+	for _, want := range []string{
+		"look the resource up first",
+		"get_vod_asset",
+		"list_vod_assets",
+		"Never say you cannot see processing state",
+	} {
+		if !strings.Contains(SystemPrompt, want) {
+			t.Errorf("system prompt does not contain %q", want)
+		}
+	}
+}
+
+// A failed VOD upload has its own decision tree that starts from the asset's
+// recorded status and error_message.
+func TestSystemPromptHasVODProcessingFailureTree(t *testing.T) {
+	start := strings.Index(SystemPrompt, "VOD upload / processing failed:")
+	if start < 0 {
+		t.Fatal("system prompt has no VOD upload / processing failed decision tree")
+	}
+	tree := SystemPrompt[start:]
+	if end := strings.Index(tree, "\n\n"); end >= 0 {
+		tree = tree[:end]
+	}
+	for _, want := range []string{"get_vod_asset", "error_message", "processing_wait_reason", "best_guess"} {
+		if !strings.Contains(tree, want) {
+			t.Errorf("VOD failure tree does not mention %q:\n%s", want, tree)
+		}
+	}
+}
+
+// Docs mode lists the VOD lookups among its read-only tools.
+func TestDocsPromptListsVODLookups(t *testing.T) {
+	for _, want := range []string{"get_vod_asset", "list_vod_assets"} {
+		if !strings.Contains(DocsSystemPromptSuffix, want) {
+			t.Errorf("docs prompt suffix does not list %q", want)
+		}
+	}
+}

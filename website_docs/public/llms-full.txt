@@ -307,6 +307,8 @@ Actions the agent can perform.
 | `create_vod_upload`                   | Start a VOD upload                                                                                     | Auth + Balance                                                                        |
 | `import_vod_asset`                    | Import a video from a URL as a VOD asset                                                               | Auth + Balance                                                                        |
 | `get_vod_upload_status`               | Inspect uploaded and missing VOD parts                                                                 | Auth                                                                                  |
+| `get_vod_asset`                       | Read a VOD asset's status, error message, wait reason and tracks                                       | streams:read                                                                          |
+| `list_vod_assets`                     | List VOD assets with status and error message; filter by status                                        | streams:read                                                                          |
 | `complete_vod_upload`                 | Finalize a VOD upload                                                                                  | Auth + Balance                                                                        |
 | `abort_vod_upload`                    | Cancel an upload                                                                                       | Auth; API tokens also need mcp:high-risk                                              |
 | `delete_vod_asset`                    | Delete a VOD asset                                                                                     | Auth + Confirm; API tokens also need mcp:high-risk                                    |
@@ -532,6 +534,19 @@ fetches and validates the tenant's mandate before creating the subscription.
 - Deletion also requires `confirm: "DELETE ORIGINAL"` and waits for processed sync
 - Download links expire after 15 minutes; originals count as storage
 
+**get_vod_asset**
+
+- `id`: Asset ID (artifact hash, the 30-character ID in the dashboard library and `upload.*` events), VodAsset relay ID, or playback ID
+- `upload_id`: Upload session ID from `create_vod_upload`, when the asset ID is not known
+- Returns `status`, `error_message` (failed processing), `processing_wait_reason` (queued processing), timestamps, `duration_ms`, the track list and summary, and `original_file_retained`
+- Assets of other accounts are reported as not found
+
+**list_vod_assets**
+
+- `status`: `ready`, `processing`, `failed`, or `expired`
+- `search`: Title or filename match
+- `first` (1-100, default 25), `offset`: Page with `next_offset` from the previous page
+
 **complete_vod_upload**
 
 - `upload_id` (required): Upload session ID
@@ -641,6 +656,10 @@ Each tool returns structured results with status, metrics, analysis, and recomme
   ]
 }
 ```
+
+### Upload Processing
+
+`get_vod_asset` and `list_vod_assets` (status `failed`) return an upload's recorded processing state. A failed asset carries the `error_message` its processing reported; a queued one carries `processing_wait_reason` (`memory`, `slots`, `fitting_node_unavailable`, `cluster_unavailable`, or `dispatch_retry`).
 
 ### Support History
 

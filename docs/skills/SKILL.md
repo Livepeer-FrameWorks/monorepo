@@ -56,7 +56,7 @@ Multi-tenant live streaming platform with three access layers and crypto-native 
 | Streams         | create, update, delete, refresh keys          | list, details, health                              | mutations + queries + subscriptions |
 | Clips           | create, list by stream, delete                | —                                                  | mutations + queries                 |
 | DVR             | start/stop, list recordings, read chapters    | —                                                  | mutation                            |
-| VOD             | upload, complete, abort, delete               | list, details                                      | mutations + queries                 |
+| VOD             | upload, complete, abort, delete, list, status | list, details                                      | mutations + queries                 |
 | Playback        | resolve viewer endpoints (geo-routed)         | —                                                  | query                               |
 | Billing         | top up, submit payment, check deposits        | balance, pricing, transactions, invoices, payments | queries                             |
 | Analytics       | —                                             | itemized usage, viewers, geographic                | queries                             |

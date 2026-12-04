@@ -68,7 +68,7 @@ func buildToolPolicies() map[string]ToolPolicy {
 	add("streams:write", ToolRiskWrite, "set_stream_retention_overrides", "update_asset_retention")
 	add("streams:write", ToolRiskHigh, "reset_asset_retention")
 	add("streams:read", ToolRiskRead,
-		"get_vod_original_download", "get_transcode_ladder_policy", "get_vod_upload_status", "list_push_targets", "list_signing_keys",
+		"get_vod_original_download", "get_transcode_ladder_policy", "get_vod_upload_status", "get_vod_asset", "list_vod_assets", "list_push_targets", "list_signing_keys",
 		"resolve_playback_endpoint", "test_playback_access", "validate_stream_key", "get_stream_ingest", "list_stream_recordings", "list_stream_clips", "get_dvr_recording")
 	add("streams:write", ToolRiskWrite,
 		"complete_vod_upload", "create_clip", "create_push_target", "create_stream", "create_vod_upload",

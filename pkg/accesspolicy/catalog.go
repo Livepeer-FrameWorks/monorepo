@@ -176,6 +176,8 @@ var mcpToolClasses = map[string]Class{
 	"update_billing_details":              PaymentRecovery,
 	"get_retention_policy":                Read,
 	"get_vod_upload_status":               Read,
+	"get_vod_asset":                       Read,
+	"list_vod_assets":                     Read,
 	"list_push_targets":                   Read,
 	"list_signing_keys":                   Read,
 	"resolve_playback_endpoint":           Read,

@@ -214,6 +214,8 @@
     complete_vod_upload: "Completing upload",
     abort_vod_upload: "Aborting upload",
     delete_vod_asset: "Deleting VOD asset",
+    get_vod_asset: "Checking VOD asset",
+    list_vod_assets: "Listing VOD assets",
     check_topup: "Checking billing",
     topup_balance: "Processing top-up",
     resolve_playback_endpoint: "Resolving playback",

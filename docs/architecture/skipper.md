@@ -47,9 +47,15 @@ LLM can invoke these tools during orchestration. Local tools run inside the Skip
 | `diagnose_routing`          | Viewer routing analysis                                                          |
 | `get_stream_health_summary` | Overall stream health report                                                     |
 | `get_anomaly_report`        | Anomaly detection across metrics                                                 |
+| `get_vod_asset`             | One VOD asset's processing status, error message, wait reason and tracks         |
+| `list_vod_assets`           | The tenant's VOD assets, filterable by status                                    |
 | `create_stream`, etc.       | Direct dashboard/Gateway tool access to stream, clip, VOD, and billing mutations |
 
 The `execute_query` tool gives Skipper GraphQL access for listing streams, checking billing, fetching analytics, and other resolver-backed operations, with authorization enforced by existing resolvers. In docs mode and external `ask_consultant` spoke mode, GraphQL mutations are blocked; mutation tools are also removed from the tool list in those modes. Agents that intend to mutate resources should call the Gateway MCP mutation tools directly rather than asking the consultant to do it.
+
+### Own-resource lookups
+
+Questions about the tenant's own streams, uploads, clips or recordings are answered from a lookup of that resource first (`get_vod_asset` / `list_vod_assets` for uploads, stream and recording read tools otherwise), and the knowledge base explains what the lookup returned. The system prompt carries a decision tree for failed or stuck VOD processing keyed on the asset's `status`, `error_message` and `processing_wait_reason`. Causes the lookup does not state are tagged `best_guess`.
 
 ### Confidence Tagging
 
@@ -57,7 +63,7 @@ Every response section is tagged: `verified`, `sourced`, `best_guess`, or `unkno
 
 ### Docs Mode
 
-When `?mode=docs` is passed, Skipper restricts tool use to a read-only whitelist (knowledge search, web search when configured, schema introspection, read-only `execute_query`, stream reads, support history, and diagnostics). GraphQL mutations through `execute_query` are blocked. This powers the documentation site chat widget.
+When `?mode=docs` is passed, Skipper restricts tool use to a read-only whitelist (knowledge search, web search when configured, schema introspection, read-only `execute_query`, stream reads, VOD asset reads (`get_vod_asset`, `list_vod_assets`, `get_vod_upload_status`), support history, and diagnostics). Docs-mode chat is authenticated as the tenant, so these reads return only that tenant's resources. GraphQL mutations through `execute_query` are blocked. This powers the documentation site chat widget.
 
 ### Conversation Persistence
 
