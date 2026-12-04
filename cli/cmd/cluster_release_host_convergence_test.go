@@ -113,8 +113,8 @@ func TestReleaseHostConvergenceOrdersMeshTopicsThenMirrorMaker(t *testing.T) {
 	var out bytes.Buffer
 	writeReleaseHostConvergencePlan(&out, "1. pre-upgrade host convergence", manifest, steps, "")
 	for _, line := range []string{
-		"Node baseline and OS tuning (tools, journald/logrotate retention, key-only sshd, fail2ban), in waves (a new SSH login to each host gates each wave; only sshd reloads and journald restarts):",
-		"Privateer binary, seed peers, and seed DNS, in waves (mesh health gates each wave):",
+		"Node baseline and OS tuning (tools, journald/logrotate retention, key-only sshd, fail2ban), in waves (a new SSH login to each changed host gates each wave; only sshd reloads and journald restarts):",
+		"Privateer binary, seed peers, and seed DNS, in waves (mesh health of the changed hosts gates each wave):",
 		"1. canary: regional-eu-1",
 		"2. batch 1 (2 at a time): regional-us-1, central-eu-1",
 		"Kafka topics created when missing, topic config applied (no broker restart): eu-west, us-east",

@@ -26,9 +26,9 @@ import (
 //
 //   - The node baseline (operator tools, journald and logrotate retention,
 //     key-only sshd, fail2ban) and OS tuning on every planned host, in
-//     criticality waves; a new SSH login to each host of a wave must succeed
-//     before the next wave starts. Only sshd reloads and journald restarts,
-//     and only on hosts whose config changed.
+//     criticality waves; a new SSH login to each host a wave changed must
+//     succeed before the next wave starts. Only sshd reloads and journald
+//     restarts, and only on hosts whose config changed.
 //   - Privateer on every mesh host (binary, seed peers, seed DNS). Seeds carry
 //     the names both the previous and the target release dial, so converging
 //     them first breaks no running service.
@@ -42,13 +42,18 @@ import (
 //     region's mirrored topics exist before Signalman and Bridge roll.
 //
 // Every release runs the stage. Each host step renders the desired role state
-// and runs the role's check-mode precheck first, so an unchanged host is
+// and asks the role's check-mode precheck first, so an unchanged host is
 // skipped without a restart and a rerun after a failure resumes where the
-// cluster diverges. Privateer hosts converge in criticality waves
+// cluster diverges. The prechecks of all steps are asked at once before the
+// stage starts, and each step reads its answer (converge_survey.go,
+// cluster_release_survey.go). Privateer hosts converge in criticality waves
 // (release_rollout_waves.go): a CONTROL canary alone, the other CONTROL hosts
 // one at a time, MEDIA hosts one per cell with cells in parallel, then OTHER
-// hosts together; mesh health is verified on each wave's hosts before the next
-// wave starts, and a failed wave leaves every later host untouched. MirrorMaker2 workers converge their config
+// hosts together; mesh health is verified on the hosts a wave changed before
+// the next wave starts, and a failed wave leaves every later host untouched.
+// Hosts no wave changed pass the same gate once, together, after the waves:
+// a gate between waves exists to stop a rollout that breaks something, which
+// an unchanged host cannot have done. MirrorMaker2 workers converge their config
 // one at a time without restarting; every worker left with a pending restart
 // then restarts together, so the workers of a target never run mixed configs
 // through a sequence of rebalances.
@@ -177,13 +182,13 @@ func writeReleaseHostConvergencePlan(out io.Writer, heading string, manifest *in
 	}
 	fmt.Fprintf(out, "  %s (hosts already converged are skipped):\n", heading)
 	if waves := releaseNodeBaselineWaves(manifest, steps); len(waves) > 0 {
-		fmt.Fprintln(out, "     · Node baseline and OS tuning (tools, journald/logrotate retention, key-only sshd, fail2ban), in waves (a new SSH login to each host gates each wave; only sshd reloads and journald restarts):")
+		fmt.Fprintln(out, "     · Node baseline and OS tuning (tools, journald/logrotate retention, key-only sshd, fail2ban), in waves (a new SSH login to each changed host gates each wave; only sshd reloads and journald restarts):")
 		for i, wave := range waves {
 			fmt.Fprintf(out, "         %d. %s\n", i+1, wave.describe())
 		}
 	}
 	if waves := releasePrivateerWaves(manifest, steps); len(waves) > 0 {
-		fmt.Fprintln(out, "     · Privateer binary, seed peers, and seed DNS, in waves (mesh health gates each wave):")
+		fmt.Fprintln(out, "     · Privateer binary, seed peers, and seed DNS, in waves (mesh health of the changed hosts gates each wave):")
 		for i, wave := range waves {
 			fmt.Fprintf(out, "         %d. %s\n", i+1, wave.describe())
 		}

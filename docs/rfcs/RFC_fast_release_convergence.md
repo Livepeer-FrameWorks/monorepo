@@ -1,205 +1,172 @@
-# RFC: Fast release convergence (plan once, touch only what differs)
+# RFC: Fast release convergence (ask once, touch only what differs)
 
-Status: draft for maintainer review.
+Status: stage 2 is implemented on branch `claude/fast-convergence-20261204` and measured on staging with
+`release apply --dry-run`. A real apply with this CLI has not been run. Not merged.
 
 ## Problem
 
-`frameworks cluster release apply` re-proves every step on every host, every run. On a converged cluster, or on the
-rerun of an interrupted apply, nearly all of the time is spent establishing that nothing needs to change.
+`frameworks cluster release apply` re-proved every step on every host, every run, one step at a time. On a converged
+cluster, or on the rerun of an interrupted apply, nearly all of the time went into establishing that nothing needs to
+change.
 
-Measured on the production v0.3.16 rerun of 2026-11-29 (all of these steps were already converged; the timings come
-from timestamping each line of the apply log):
+Measured on staging (7 hosts, already on v0.3.17) with `release apply --version v0.3.17 --dry-run`, the CLI built from
+`56d2799145`, every line timestamped:
 
-| Step | Units | Wall time | Per unit |
-|---|---|---|---|
-| Node baseline + tuning | 11 hosts, 4 waves | ~5 min | |
-| Privateer + mesh gate | 11 hosts, 4 waves | ~3 min | ~25 s per wave |
-| Redis (servers + Sentinels) | 14 instances, serial | ~7 min | 26-30 s EU, 36-44 s US |
+| Stage | Before |
+|---|---|
+| Preflight (artifacts, earlier releases complete) | 74 s |
+| Host convergence (78 steps) | 1060 s |
+| Expand migrations | 90 s |
+| Service upgrades (23 services, 63 replicas) | 1005 s |
+| Quartermaster bootstrap reconcile | 9 s |
+| Release-pinned dependencies (6 hosts) | 102 s |
+| Postdeploy migrations, Purser and Commodore reconciles | 75 s |
+| **Total** | **2415 s (40 min)** |
 
-That is ~15 minutes before Yugabyte starts. US hosts are ~40% slower than EU hosts for the same role: the cost is
-dominated by per-task SSH round trips from the operator's machine, not by work on the hosts.
+Production (11 hosts) showed the same shape on the v0.3.16 rerun of 2026-11-29: about 15 minutes before Yugabyte
+started, 26-44 s per Redis instance.
 
-## Where the time goes today
+## Where the time went
 
-One `ansible-playbook` process per (host, role, action), with a single-host temp inventory, no forks, no fact cache
-(`cli/pkg/provisioner/role_provisioner.go` `runWithOptions`). An unchanged step costs:
+- One `ansible-playbook` process per (host, role, action), run one after another: a check-mode run, then a validate
+  run even when the check found nothing, and for Redis and ClickHouse a third check for the init tag. A check is
+  9-14 s on staging, 41 s for a Yugabyte node.
+- Every SSH command the CLI itself runs is a new connection (`ControlPath=none`, deliberately: a dropped shared
+  master used to hang release commands), 0.6 s to an EU host from the operator's machine and more to the US. Detectors,
+  gates and preflights each ran several, serially. The mesh gate ran 3 + (hosts - 1) commands per host.
+- The pre-deploy gate of every service re-read the state of every required data migration (12 on staging, about 2 s
+  each): 23 services x 24 s, more than half of the upgrade stage.
+- Migration ledgers, baseline markers and service database states were read one database at a time.
+- Every playbook run spawned `ansible-galaxy --version`, and every role render ran `uname -sm` over SSH.
 
-- a check-mode run (`provisionInspectChanges`, `cli/cmd/cluster_provision.go:1431`), and
-- a validate run, which runs even when the check found nothing (`cli/cmd/cluster_provision.go:6669`), and
-- for Redis and ClickHouse a third `--check --tags init` run; for Postgres instances a real `--tags init` every time
-  (`infrastructureInitializePrecheckReliable`, `:6883`); for Yugabyte a second `--check` per node for tserver drift
-  (`yugabyte_convergence.go:196`).
+## What was built
 
-Every playbook process also:
+### The cluster survey
 
-- spawns `ansible-galaxy --version` and re-parses every collection's `meta/runtime.yml` (`ansiblerun/collection_compat.go:94`);
-- re-runs the vars builder, which sends an uncached `uname -sm` over SSH (`provisioner/base.go:126`);
-- gathers facts again (full facts for privateer, nginx, caddy, prometheus_stack, chatwoot, listmonk, service_bootstrap);
-- loads the SOPS vars plugin.
+Each step asks two questions before it changes anything: is the service installed and running, and would its role
+change the host. The survey (`cli/cmd/converge_survey.go`) asks those questions for all steps at once, at most 16 at
+a time and 4 per host, keeps the answers, and prints what it found: the host survey before the confirmation prompt,
+the replica survey before the first upgrade. From the staging run:
 
-Per-step gates run whether or not anything changed: the fresh-SSH-login gate after each baseline wave, the mesh-health
-gate after each Privateer wave (~N+2 serial execs per host), Redis replica-sync and Sentinel-quorum waits, and the
-Foghorn media-cell gate in upgrades. The upgrade phase opens a new SSH pool per service (`cluster_upgrade.go:460`),
-re-reads migration ledgers per service, and runs one `--check` per replica, mostly one replica at a time (CONTROL tier).
+```
+Host survey (90 step(s), read-only)
+  90 step(s) on 7 host(s) surveyed in 1m40s: 90 converged, 0 to change or check again
 
-Estimated total for an ~11-host cluster where nothing changes: ~150 `ansible-playbook` processes plus ~150
-`ansible-galaxy` spawns, ~110 of them strictly serial (estimate from the code walk, not yet counted on a run).
+Replica survey (63 step(s), read-only)
+  63 step(s) on 7 host(s) surveyed in 42s: 57 converged, 6 to change or check again
+    chartroom on fw-stg-eu-1: not on the release's artifact (v0.3.17-rc1 -> v0.3.17)
+```
 
-What already exists and is unused by `release apply`:
+Each step then reads its answer instead of asking again. The questions are the steps' own: the same playbook, tags
+and extra-vars, one process per host as before, run side by side. Nothing about how a role is invoked changed.
 
-- `cluster diff` (`cli/cmd/cluster_diff.go`): desired vs observed with typed kinds, `inspectClusterDiffTargets`
-  concurrency 6, but covers only services, interfaces and observability, and still uses check mode for every target.
-- `detect.Fingerprint` + `detect.ProbeSHA256` (`cli/pkg/detect/fingerprint.go`): expected sha256 per file, all paths
-  probed in one SSH call per host. Only `serviceRoleFingerprint` (native Go services: binary sentinel, env, unit)
-  implements it (`cli/pkg/provisioner/service_role.go:904`).
+An answer is reused only while it still describes the host:
 
-## What the roles manage (feasibility of computing desired state in Go)
+- the step renders the same playbook, tags and role variables the survey asked about. The key is a hash of them
+  (`provisioner.InspectionKeyer`); a service role's bootstrap gRPC leaf, issued anew on every render and written only
+  when the installed pair is unusable, counts as present or absent, not by its bytes;
+- since the survey asked, no run of that role changed any host and no host-level role (node baseline, node tuning)
+  changed that host. Every role run outside check mode is recorded (`provisioner.RecordMutation`);
+- it is younger than 15 minutes.
 
-From an inventory of the 16 control-plane roles: 59 templates (~1,900 lines) plus ~50 inline `copy: content:` blocks.
-The templates read almost no Ansible facts; every cross-host value is already computed in Go and passed as vars.
-Of ~466 state-changing tasks: files/dirs/users/sysctl 35%, rendered files 21%, systemd state 18%, imperative 9%,
-artifacts 9%, packages 8%.
+A step whose answer is missing or no longer holds asks for itself, exactly as before. A failed survey question is not
+an answer. Before each stage starts, the answers that no longer hold are asked again together, so a long release does
+not fall back to asking host by host.
 
-- Easy to fingerprint from Go: go_service (done), node_tuning, kafka_mirrormaker, prometheus_stack, caddy (already
-  rendered in Go for docker mode), nginx (likewise, needs the host nginx version), kafka configs.
-- Hard: yugabyte (release symlink, deferred-restart receipt, THP runtime, YSQL init), clickhouse (idealista's 1,700
-  template lines, regex patch), postgres (geerlingguy `lineinfile` edits, initdb, roles), redis (runtime config owned
-  by Sentinel/`CONFIG REWRITE`), privateer (PKI set-containment checks, resolvectl path in a unit), edge.
-- Check mode is blind to some state today: service enabled/running for most roles (covered only by `detect`), owner
-  drift where `owner: omit if ansible_check_mode`, and runtime state behind gated `command`/`shell` (THP,
-  `sysctl --system`, topic and database creation). A Go probe would see more than check mode does now.
+The upgrade stage has its own survey right before the first upgrade (fresh answers): each replica's installed state
+and, for a replica already on the release's artifact, its role check.
 
-## Prior art
+### A converged step runs no role
 
-The fast systems compare identifiers instead of re-running the procedure: Nix (store-path hashes; restart only units
-whose file changed), bootc/OSTree (image digest), Nomad `job plan` (no-op exit code, `-check-index` against stale
-plans), Terraform (saved plan). pyinfra is the closest to the requested shape: facts collected once in parallel,
-operations diffed on the controller before anything runs. Within Ansible, the largest native lever is one playbook over
-all hosts with forks instead of one process per host; fact caching saves 1-5 s per process. Mitogen is maintained
-(v0.3.55 supports Ansible 15) and measures ~7x faster, but it is a third-party strategy plugin, a mechanism Ansible has
-deprecated; not a foundation.
+A step its precheck found converged no longer runs the role's validate play. The probe that found the service running
+is its health check; a generic service role is also asked once for its readiness URL from the host
+(`provisioner.HealthProber`). When the probe failed or the readiness probe does not pass, the role's validation runs
+and decides, as before. A step that changed still validates through its role.
 
-## Proposal
+### Gates gate what changed
 
-The design goal is the maintainer's: compare the whole manifest with the whole cluster once, up front, and run only
-the steps that differ. Desired state comes from the manifest and release artifacts; actual state is always probed from
-the hosts (no stored "applied" marker is trusted as authority, so hand-made drift is still seen). The migration ledger
-stays the authority for migrations.
+A gate between waves exists to stop a rollout that breaks something. The new-SSH-login gate (node baseline), the mesh
+gate (Privateer) and the Redis sync and quorum gates now gate the hosts a wave or step changed before the next
+starts, and prove the unchanged hosts healthy once, together, afterwards. The mesh gate asks each host everything in
+one command and all hosts at once.
 
-### Stage 1: remove repeated work (no new architecture)
+### A release reads each fact once
 
-Each item lands with a test that fails on today's behaviour.
+- Required data-migration states are read at once, and a state read as completed is not read again by the gates of
+  later services (it stays completed).
+- A schema gate (expand applied, earlier postdeploy applied, baseline floor) that passed is not read again; the gates
+  of all services are read at once before the first upgrade, and each upgrade prints what its gate reported. The
+  baseline-floor guard that passed before expand is not read again before postdeploy. Only a pass is kept.
+- Ledgers, baseline markers and service database states are read four databases at a time.
+- The ansible-core version and each host's architecture are read once per process.
 
-1. Validate only steps that changed; an unchanged running step gets a Go health probe (unit active, health endpoint)
-   instead of a full validate playbook.
-2. One ansible compatibility check per CLI process, not per playbook.
-3. Cache remote OS/arch per host per apply.
-4. Fact cache (`jsonfile`) in a per-apply run directory; `gather_subset: [min]` where full facts are not used.
-5. One SSH pool for the whole apply; reuse detect results between the source floor, upgrades and the auth verify.
-6. Fold Redis/ClickHouse init checks and the Yugabyte tserver drift check into the step's main check run; give
-   Postgres init a reliable precheck (probe roles, databases, extensions) instead of always running it.
-7. Gates that only prove health on unchanged hosts (mesh, Redis sync/quorum, SSH login) run once per phase in parallel,
-   not per wave; per-wave gating stays for waves that changed something.
+### Related defect fixed
 
-Expected effect: roughly half the playbook processes and none of the galaxy spawns. Per the maintainer's sequencing
-decision, these items are built as part of stage 2 instead of as a separate stage.
+`ansible-playbook` outlived a CLI that died without running any code (killed, or SIGPIPE when its output pipe
+closed): a playbook kept polling a migration for days after the v0.3.16 apply that started it was gone. Each playbook
+now has a guard process that ends it when the CLI's end of a pipe closes (`cli/pkg/ansiblerun/parent_guard.go`).
 
-### Stage 2: a batch plan before any change
+## Why not one multi-host check per role
 
-A new first phase of `release apply` (and the engine behind `cluster diff` and `--dry-run`):
+The first draft of this RFC proposed one `ansible-playbook --check` per role over all its hosts, with per-host
+variables moved from extra-vars into inventory `host_vars`. That changes variable precedence (12 roles carry a
+`vars/` directory, which outranks `host_vars`; extra-vars outrank everything) and so changes what a check means. Running
+the unchanged per-host checks side by side gets the same wall-clock gain: the cost is SSH round trips per task, not
+local process start.
 
-1. Probe: one SSH script per host, all hosts in parallel, returning JSON with file hashes, unit states
-   (`ActiveState`, `NeedDaemonReload`), install sentinels and release symlinks, package versions, runtime sysctl/THP,
-   and the cheap service-level probes already used by gates (Yugabyte masters, Kafka quorum, Redis role).
-2. Desired: per-role fingerprints computed in Go (today only go_service).
-3. Roles without a complete fingerprint: one multi-host `ansible-playbook --check` per role over all of that role's
-   hosts with forks, replacing per-host check processes.
-4. Output: the plan, the list of (host, step) pairs that differ and why, printed before execution.
-5. Execute only the plan, in the existing dependency order and waves, with the existing gates. Re-probe a host right
-   before changing it and stop if it moved since the plan.
+## Measured result
 
-A converged cluster then costs the probe plus the per-role check runs, in parallel. An interrupted rerun goes straight
-to the unfinished steps.
+Same cluster, same command, CLI built from the branch (the operator's machine was at load average 50-87 during both
+runs):
 
-### Stage 3: render config in Go, role by role
+| Stage | Before | After |
+|---|---|---|
+| Preflight | 74 s | 23 s |
+| Host survey | - | 112 s |
+| Host convergence | 1060 s | 6 s |
+| Expand migrations | 90 s | 49 s |
+| Replica survey and migration gates | - | 76 s |
+| Service upgrades | 1005 s | 8 s |
+| Quartermaster bootstrap reconcile | 9 s | 9 s |
+| Release-pinned dependencies | 102 s | 0 s |
+| Postdeploy migrations, Purser and Commodore reconciles | 75 s | 32 s |
+| **Total** | **2415 s (40 min)** | **315 s (5 min)** |
 
-Move rendering of each role's files into the CLI, as already done for go_service env and unit files, with a byte-parity
-test per file (`service_role_test.go:743` is the pattern). The role then only places files, installs artifacts and
-restarts. Each ported role drops out of stage 2's check runs; the plan for that role becomes the probe alone.
-Order: node_tuning, kafka_mirrormaker, prometheus_stack, caddy, nginx (also removes the docker/native duplicate),
-kafka, node_baseline, yugabyte configs, privateer. External roles (idealista.clickhouse, geerlingguy.postgresql) stay in
-check mode until replaced by our own templates.
+All 147 role checks of the stages were answered by the surveys; none was asked a second time.
 
-### Stage 2 design
+## Tests
 
-**Plan model** (new package `cli/pkg/convergeplan`):
+In `make test-cli`. Failing assertions recorded on the base commit before each change:
 
-- `Plan{Steps []PlannedStep, ProbedAt}`; `PlannedStep{Host, Step, Component, Verdict, Reasons, Evidence}`.
-- `Verdict`: `noop` (converged and healthy), `converge` (state differs), `restore` (installed, not running),
-  `install` (absent). There is no "unknown" verdict that skips: a step whose survey fails is `converge`.
-- `Reasons` reuse `orchestrator.DiffKind` (binary, env, unit, cert, infra) plus `runtime` (unit state, sysctl, THP) and
-  `init` (database, roles, topics).
+- `cluster_provision_task_test.go`: a converged step ran `[detect precheck validate precheck:init detect]`, now
+  `[detect precheck precheck:init]`; with a readiness probe `[detect precheck health precheck:init]`.
+- `cluster_release_node_baseline_test.go`, `release_rollout_waves_test.go`: a converged cluster got one gate per wave
+  (`[ssh-login:regional-eu-1 ssh-login:central-eu-1,regional-us-1]`), now one over every host.
+- `cluster_release_redis_convergence_test.go`: an unchanged group's Sentinels were asked one at a time.
+- `parent_guard_test.go`: `ansible-playbook (pid 88677) still runs 10s after the command that started it was killed`.
+- `collection_compat_test.go`: `ansible-galaxy --version ran 3 times for 3 role runs on one cache, want 1`.
+- `inspection_test.go`: `the key changed with the bytes of the issued leaf`.
 
-**Survey contract per role**, added to `RoleProvisioner` next to `Fingerprint`:
+New behaviour: `converge_survey_test.go` (reuse, voiding by a role run, age, render, failed question, concurrency
+bounds, asking again only what no longer holds), `cluster_release_survey_test.go` (a converged fixture cluster runs
+no role after its survey; a drifted one changes and validates only what drifted), `mesh_health_test.go` (the probe
+script run through `sh` against stand-in commands), `datamigrate_states_test.go`, `survey_gate_test.go`,
+`per_database_test.go`.
 
-- `ProbeSpec(config) detect.ProbeSpec`: the read-only facts the role needs from the host: file paths to hash, unit
-  names, sentinel paths, release symlinks, package names, sysctl keys, and named read-only commands (the same probes
-  the role's check-mode tasks already run with `check_mode: false`).
-- `Survey(desired config, probe result) (Verdict, Reasons, complete bool)`: `complete` is true only when the role's
-  fingerprint covers all of its managed state. Today that is go_service only; stage 3 widens it.
+## Not done
 
-**Probe**: `detect.ProbeHost(ctx, pool, host, specs)` merges every spec for a host into one shell script and returns
-JSON. All hosts run in parallel over the release's single SSH pool. It replaces the per-step `detect` chains,
-`uname -sm` (which comes back in the same JSON) and the mesh-gate probe loop.
-
-**Check batching** for roles whose survey is not `complete`: one `ansible-playbook --check` per role over every host
-that runs it, `forks` = host count. Per-host vars move from extra-vars into the temp inventory's `host_vars`. Because a
-role's `vars/` outranks inventory `host_vars` (extra-vars outrank both today), a unit test fails when any key a vars
-builder sets also appears in a role's `vars/` or in its `set_fact` names. The per-host recap is already parsed by
-`RecapOutputer`; it is keyed by host.
-
-**Execution** consumes the plan:
-
-- `noop`: no Ansible. The decided Go health probe runs instead of validate: unit `ActiveState=active` plus the
-  service's health endpoint where it has one.
-- `converge`/`restore`/`install`: provision without a separate check run, because the plan already holds it. Before
-  touching a host, re-probe it and stop if its probe result changed since the plan.
-- Waves keep their order and size. The decided gate rule: a wave gates before the next wave only if it changed
-  something; unchanged waves are covered by one parallel health check of the whole phase at its end.
-- Init (Postgres roles and databases, Redis/ClickHouse init, Kafka topics) gets read-only probes in the spec
-  (`SELECT` roles and databases, topic describe), so init runs only when they differ.
-- Migrations: Go computes the pending set from one ledger read per engine and skips the migrate playbook when it is
-  empty; the role keeps applying files and writing the ledger.
-- Upgrades: the plan covers platform-service replicas through the go_service fingerprint, plus the PKI checks the
-  role does today. One SSH pool for the whole apply.
-
-**Surfaces**: `cluster diff` and `release apply --dry-run` print the same plan. Edge hosts are never in it.
-
-**Tests that fail first**:
-
-- A converged fixture cluster (fake executor that counts `ansible-playbook` invocations, fake probe results): today's
-  code runs one or more check plus validate processes per step; the target is zero for complete roles and one
-  multi-host check per incomplete role.
-- A drifted file, a stopped unit, a missing Postgres role and a changed artifact each produce `converge`/`restore`
-  with the right reason.
-- A probe result that changes between plan and execution stops the apply.
-- The vars-precedence collision test above.
-- The invocation counts above run in `make test-cli`. Wall-clock before and after is measured with
-  `release apply --dry-run` on staging, the only CLI-provisioned cluster besides production; the compose stack on
-  remotedev does not exercise Ansible roles.
-
-## Out of scope
-
-- Markers/stamps as the source of truth for "converged" (they hide drift).
-- Mitogen, ansible-pull, Nix/bootc.
-- Edge hosts: they converge through their own rolling flow, never through `release apply`.
-
-## Related defects found while measuring
-
-- The CLI can exit on SIGINT/SIGTERM while its `ansible-playbook` child keeps running, orphaned (observed on the
-  production apply): go-ansible returns when its output readers stop, and the CLI exits before the context kill.
-- `foghorn/v0.3.16/expand/006_pull_ingest_sessions.sql` took 34 minutes for 12 DDL statements on an empty table with
-  zero retries: Yugabyte DDL cost under production connection load, to be investigated separately.
+- A real `release apply` with this CLI. The dry run exercises every question and gate read; the role runs, the
+  per-wave gates of changed hosts and the unchanged-host gates only run for real.
+- Roles that still run on every real apply of a converged cluster: PostgreSQL instance init (its check mode cannot
+  tell an initialized instance from a fresh one), Kafka topic init, and the migrate playbooks when nothing is pending
+  (the migrate role also reconciles schema ownership, so skipping it needs that step looked at first).
+- `release apply --dry-run` still runs one `--check --diff` per replica that is not on the release's artifact.
+- `cluster provision` reads a survey when one is present but does not start one; its batches already run in parallel.
+- Stage 3: render role files in Go and compare hashes, role by role, so a converged role needs no check run at all.
+  The generic service role already fingerprints its binary, env file and unit; it would be first, which takes the
+  role checks out of the replica survey.
+- A disposable container cluster the CLI can provision, break and re-apply, so drift and upgrade paths are exercised
+  without staging.
 
 ## Maintainer decisions (2026-11-29)
 
