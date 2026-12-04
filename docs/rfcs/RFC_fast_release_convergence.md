@@ -214,7 +214,7 @@ once on one host), a Yugabyte ledger or marker read over SSH has 15 s instead of
 the parent guard waits with the shell's own `read` instead of `cat`.
 
 Confirmed unchanged by the review: every role is invoked with the same playbook, tags and extra-vars as before; no
-role or playbook file was changed; the file fingerprints of `cluster diff` are untouched and are not an input of
+role or playbook file was changed in the reviewed range; the file fingerprints of `cluster diff` are untouched and are not an input of
 `release apply`; a failed question stores nothing.
 
 Releases that carry services forward: the surveys keep nothing between runs. A carried-forward service keeps the
@@ -224,8 +224,48 @@ configuration is unchanged is left alone; one whose configuration changed conver
 release version is rendered into a service's env file, unit or compose file, so moving from a release candidate to
 the stable release restarts nothing that was carried forward.
 
-The review also found defects in the roles themselves that this branch did not cause; they are listed under Not
-done until fixed.
+The review also found defects in the roles themselves that this branch did not cause. They are fixed on the branch
+(next section); the survey trusts a role's check, so a check that cannot see a difference hides it from the release.
+
+## Role fixes (2026-12-04)
+
+Each fix has a Molecule scenario that failed on the unfixed role and passes with it (remotedev, ansible-core 2.17.14);
+`make ansible-lint` and `make ansible-yamllint` pass.
+
+| Defect                                                                                                                                                                                                                     | Failing assertion before the fix                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| ClickHouse: `--check --tags init` could not report a missing database (the create task is skipped under `--check`).                                                                                                        | `init_run.stdout is search('ClickHouse would create analytics, tenants')`: `changed=0`                                                       |
+| `compose_stack`: the PKI group id was not read under `--check`, so a docker-mode service with internal TLS always checked as changed.                                                                                      | `pki_run.stdout is search('changed=0 ')`: the compose file diff dropped `group_add`                                                          |
+| `compose_stack`: a changed CA bundle had no check-mode report.                                                                                                                                                             | `pki_run.stdout is search('would update internal CA trust bundle at …')`: `changed=0`                                                        |
+| `service_bootstrap` set `/var/lib/frameworks` to group `frameworks`; the Yugabyte and Redis roles set it to `root`, so each run undid the other's.                                                                         | `plan_state_dirs.results[0].stat.gr_name == 'root'`                                                                                          |
+| Kafka: the units on a host share one install and one JMX jar, and a run restarted only its own unit: the others kept running the replaced code.                                                                            | `a new Kafka install left a unit on the code it replaced: controller MainPID 13072 -> 22997, broker MainPID 6521 -> 6521`                    |
+| Kafka: a new version was extracted over the old one, so jars only the old version ships stayed on the classpath.                                                                                                           | `jars of the staged builds in libs/ … after build 3 ['molecule-build-2.jar', 'molecule-build-3.jar']`                                        |
+| Kafka, MirrorMaker, VictoriaMetrics, vmagent, vmauth, vmalert, Alertmanager, node_exporter, the PostgreSQL and Redis exporters: install markers of other artifacts were never removed, so a rollback checked as converged. | `another artifact was installed last and the role left it in place: check … changed=0`                                                       |
+| Redis: the exporters of all instances on a host share one binary and only the installing run restarted its exporter.                                                                                                       | `a new redis_exporter binary left an exporter on the binary it replaced: MainPIDs … ['2317', '8317', '10979'] -> ['37455', '8317', '10979']` |
+| node_exporter and the PostgreSQL and Redis exporters did not notice a missing binary.                                                                                                                                      | `the binary /usr/local/bin/node_exporter was removed: check … changed=0 …; binary exists after the run: False`                               |
+
+How the install markers work now:
+
+- A marker's time is when the installed files last changed. A marker of another artifact that is newer than the
+  current one means that artifact is on disk, so the role installs again. Markers of other artifacts are removed after
+  an install; removing them reports no change, so old markers alone never cause a run.
+- A Kafka unit or Redis exporter that is active and became active before its marker's time (for Kafka also before
+  the JMX jar's) is restarted by its own run. One that started after it is left alone.
+- An install that leaves the files as they were (the same bytes under another URL) keeps the previous marker's time
+  and restarts nothing. An install that an earlier run started and did not finish counts as a change.
+
+Read-only check on production before these fixes are applied there: on the six Kafka hosts the current pin's marker
+is the newest and every Kafka, controller and MirrorMaker unit became active after its marker and JMX jar; every
+other marker type has one file per host; every Redis exporter became active after its marker. The fixes reinstall
+and restart nothing there. `central-eu-1` is the one host whose `/var/lib/frameworks` is in group `frameworks`; it
+changes once.
+
+Staging, read-only dry run of `release apply --version v0.3.17` with the fixed roles (`879ef143cd`): all 90 host
+steps check as converged, the replica survey reports the same six chartroom replicas as before, 341 s, exit 0.
+
+Not changed: the edge role installs Caddy, vmagent and node_exporter with the same marker pattern and no pruning, and
+on a host that is both a platform host and an edge the edge role and `prometheus_stack` manage the same
+node_exporter binary from two pins. Edge changes need the maintainer's consent.
 
 ## Not done
 
@@ -235,12 +275,8 @@ done until fixed.
   themselves one by one, as before the surveys; only the next stage asks at once again.
 - The service upgrades of a release show what they would change after the confirmation prompt (the replica survey
   runs when the stage starts); the plan before the prompt lists the services, not what differs per replica.
-- Role defects the review found, not caused by this branch: ClickHouse's init check cannot report a missing
-  database; `compose_stack` cannot read its PKI group id in check mode, so a docker-mode service with internal TLS
-  always checks as changed, and it has no check-mode report for a changed CA bundle; on a host with a Kafka
-  controller and broker, a version bump restarts only the first of them; install markers of Kafka, the Prometheus
-  stack and the exporters are never pruned, so a rollback to an earlier version checks as converged; the service
-  bootstrap and the Yugabyte role disagree on the group of `/var/lib/frameworks`.
+- The edge role's install markers (Caddy, vmagent, node_exporter) are never pruned, so a rollback of those checks as
+  converged; see Role fixes.
 - Roles that still run on every real apply of a converged cluster: PostgreSQL instance init (its check mode cannot
   tell an initialized instance from a fresh one), Kafka topic init, and the migrate playbooks when nothing is pending
   (the migrate role also reconciles schema ownership, so skipping it needs that step looked at first).
