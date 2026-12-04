@@ -280,8 +280,10 @@ func TestNativeLinuxEdgeCaddyAdminIsNotOnTCP(t *testing.T) {
 	if !slices.Equal(notifyTopics(move), []string{"edge caddy reload"}) {
 		t.Fatalf("the admin move notifies %v, want the reload that loads it into the running Caddy", notifyTopics(move))
 	}
-	handlers := readRepoFile(t, edgeRoleDir+"handlers/main.yml")
-	if !strings.Contains(handlers, "--address, localhost:2019") {
-		t.Fatal("the reload handler cannot reach a running Caddy whose admin API is still on TCP")
+	tcpReload := roleTaskByName(t, edgeRoleDir+"handlers/main.yml", "Edge caddy reload through the TCP admin API")
+	command, _ := tcpReload["ansible.builtin.command"].(map[string]any)
+	argv, _ := command["argv"].([]any)
+	if tcpReload["listen"] != "edge caddy reload" || !slices.Contains(argv, any("--address")) || !slices.Contains(argv, any("localhost:2019")) {
+		t.Fatalf("the reload handler cannot reach a running Caddy whose admin API is still on TCP: listen %v, argv %v", tcpReload["listen"], argv)
 	}
 }
