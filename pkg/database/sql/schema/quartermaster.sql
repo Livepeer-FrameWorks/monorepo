@@ -777,6 +777,23 @@ CREATE TABLE IF NOT EXISTS quartermaster.cluster_release_targets (
     CONSTRAINT chk_qm_cluster_release_rollout_plan_object CHECK (jsonb_typeof(rollout_plan) = 'object')
 );
 
+CREATE OR REPLACE FUNCTION quartermaster.ensure_self_hosted_edge_release_target()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NEW.cluster_type = 'edge' AND NEW.deployment_model = 'self-hosted' THEN
+        INSERT INTO quartermaster.cluster_release_targets (cluster_id, channel, target_version, rollout_plan, paused)
+        VALUES (NEW.cluster_id, 'stable', NULL, '{}'::jsonb, false)
+        ON CONFLICT (cluster_id) DO NOTHING;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER trg_self_hosted_edge_release_target
+AFTER INSERT OR UPDATE OF cluster_type, deployment_model ON quartermaster.infrastructure_clusters
+FOR EACH ROW EXECUTE FUNCTION quartermaster.ensure_self_hosted_edge_release_target();
+
 ALTER TABLE quartermaster.edge_releases
     DROP COLUMN IF EXISTS metadata,
     DROP CONSTRAINT IF EXISTS chk_qm_edge_release_channel,

@@ -3325,6 +3325,10 @@ The list has these limits:
 - A cluster without a target is not listed, even if it has edges. Publishing
   does not update such a cluster.
 
+Quartermaster creates a default unpaused `stable` target with each new
+self-hosted edge cluster. The v0.3.18 migration fills missing targets for older
+clusters without changing existing targets.
+
 `frameworks admin clusters list` cannot be used to find every target, even when
 it shows no further page. Its result can be limited to the clusters that the
 caller's tenant can see, and it does not show targets.

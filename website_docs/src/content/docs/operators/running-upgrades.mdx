@@ -459,9 +459,9 @@ identity and undelivered control acknowledgements.
 
 ### Edge configuration
 
-Quartermaster gives each self-hosted edge cluster without a release target an
-unpaused target that follows `stable`. This also fills gaps for clusters created
-before the default existed. An existing target is never rewritten: a manual
+Quartermaster creates an unpaused `stable` release target in the transaction
+that creates a self-hosted edge cluster. The v0.3.18 migration fills gaps for
+clusters created earlier. An existing target is never rewritten: a manual
 pause, pinned version, channel, or rollout plan remains in force. Foghorn
 reconciles the stored target when the cluster has connected edges; an offline
 cluster keeps its target and catches up after reconnecting. Operators can use

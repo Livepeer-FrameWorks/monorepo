@@ -112,7 +112,7 @@ startup, so cross-cell key placement is rejected before media serving begins.
 Quartermaster owns the release catalog and cluster target:
 
 - `quartermaster.edge_releases` stores release-track/version rows with the per-component release manifest. Valid tracks are `stable`, `candidate`, and legacy `rc`; `edge` is the component family, not a track.
-- `quartermaster.cluster_release_targets` stores the target track/version, pause/resume state, and operational rollout plan for each cluster. Quartermaster inserts an unpaused `stable` follower for any self-hosted edge cluster missing a row, including clusters created before this default. It does not update an existing row, so operator pauses, pins, channels, and rollout plans remain authoritative. Foghorn reads these rows and reconciles connected edges; an offline edge catches up when it reconnects.
+- `quartermaster.cluster_release_targets` stores the target track/version, pause/resume state, and operational rollout plan for each cluster. Quartermaster creates an unpaused `stable` follower in the same transaction as a new self-hosted edge cluster. The v0.3.18 migration fills missing targets for older clusters. Existing rows stay authoritative, including operator pauses, pins, channels, and rollout plans. Foghorn reads these rows and reconciles connected edges; an offline edge catches up when it reconnects.
 
 Foghorn owns runtime state:
 
