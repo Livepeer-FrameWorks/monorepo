@@ -910,7 +910,7 @@ func (dm *DVRManager) syncSpecificSegment(job *DVRJob, filePath string) {
 		return
 	}
 	if resp.GetPresignedPutUrl() == "" {
-		job.Logger.WithField("segment", segName).Warn("No presigned URL returned for DVR segment")
+		dm.markDVRSegmentSynced(job, segName, filePath, info.Size())
 		return
 	}
 
@@ -1910,6 +1910,7 @@ func (dm *DVRManager) stopRecoveredRecording(dvrHash string, sendFunc func(*ipcp
 	// in the push target since the runtime stream name is unknown here. If we cannot
 	// confirm (list failed, or a found push would not stop), emit NO terminal report
 	// so Foghorn's durable stop_pending obligation re-sends DVRStop and re-drives it.
+	writerless := false
 	if dm.mistClient != nil {
 		if pushes, listErr := dm.mistClient.PushList(); listErr != nil {
 			dm.logger.WithError(listErr).WithField("dvr_hash", dvrHash).Warn("Recovered DVR stop: cannot list pushes to confirm; leaving stop obligation open")
@@ -1933,10 +1934,17 @@ func (dm *DVRManager) stopRecoveredRecording(dvrHash string, sendFunc func(*ipcp
 				return nil
 			}
 			dm.clearAbsenceEvidence(dvrHash)
+			writerless = true
 		}
 	}
 
 	dm.syncNewSegments(job)
+	if writerless {
+		// No push writes this recording and this node holds no job for it, so the report names
+		// no writer. The runtime in the on-disk metadata is the last one this node ran, which
+		// Foghorn may have rebound since; naming it would fence the report as a previous writer's.
+		job.SourceRuntimeName, job.handoff = "", nil
+	}
 	dm.sendCompletion(job, "completed", "")
 	return nil
 }
@@ -3107,6 +3115,7 @@ func (dm *DVRManager) syncNewSegments(job *DVRJob) {
 		}
 		if resp.GetPresignedPutUrl() == "" {
 			cancel()
+			dm.markDVRSegmentSynced(job, seg.name, segPath, info.Size())
 			continue
 		}
 		if upErr := dm.uploadSegmentToS3(ctx, segPath, resp.GetPresignedPutUrl()); upErr != nil {
@@ -3148,6 +3157,19 @@ func (dm *DVRManager) syncNewSegments(job *DVRJob) {
 			"skipped":  skippedNoClock,
 			"dvr_hash": job.DVRHash,
 		}).Warn("Skipped DVR reconciliation segments without program-date-time")
+	}
+}
+
+// markDVRSegmentSynced records a segment Foghorn accepted without an upload URL:
+// its ledger already holds the segment as uploaded, so the object is in S3 and
+// the segment is neither uploaded nor offered to the ledger again.
+func (dm *DVRManager) markDVRSegmentSynced(job *DVRJob, segName, segPath string, size int64) {
+	job.syncMutex.Lock()
+	job.SyncedSegments[segName] = true
+	delete(job.UnmarkedSegments, segName)
+	job.syncMutex.Unlock()
+	if idx := localSegmentIndex; idx != nil {
+		idx.MarkUploaded(job.DVRHash, segName, segPath, size)
 	}
 }
 
