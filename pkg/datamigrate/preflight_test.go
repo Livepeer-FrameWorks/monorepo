@@ -144,6 +144,38 @@ func TestPreDeployBlockers_TargetMigrationsExcluded(t *testing.T) {
 	}
 }
 
+// A caller that reads state ahead of the gate must read exactly the states the gate asks for: the selection and the
+// gate's own reads may not drift apart.
+func TestPreDeployRequirements_AreExactlyTheStatesTheGateReads(t *testing.T) {
+	reqs := []Requirement{
+		{ID: "prior", Service: "purser", IntroducedIn: "v0.4.0"},
+		{ID: "unversioned", Service: "purser"},
+		{ID: "target", Service: "purser", IntroducedIn: "v0.5.0"},
+		{ID: "not-yet-required", Service: "commodore", IntroducedIn: "v0.4.0", RequiredBeforeVersion: "v0.6.0"},
+		{ID: "required-now", Service: "commodore", IntroducedIn: "v0.3.0", RequiredBeforeVersion: "v0.5.0"},
+		{ID: "later-release", Service: "commodore", IntroducedIn: "v0.6.0"},
+	}
+	var read []string
+	src := func(_ context.Context, service, id string) LiveStatus {
+		read = append(read, service+"."+id)
+		return LiveStatus{ID: id, Service: service, Status: StatusCompleted}
+	}
+	if _, err := PreDeployBlockers(context.Background(), src, reqs, "v0.5.0-rc2", trivialSemver, trivialBase); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	var selected []string
+	for _, r := range PreDeployRequirements(reqs, "v0.5.0-rc2", trivialSemver, trivialBase) {
+		selected = append(selected, r.Service+"."+r.ID)
+	}
+	want := []string{"purser.prior", "commodore.required-now"}
+	if strings.Join(selected, ",") != strings.Join(want, ",") {
+		t.Errorf("selected = %v, want %v", selected, want)
+	}
+	if strings.Join(read, ",") != strings.Join(selected, ",") {
+		t.Errorf("the gate read %v but the selection is %v", read, selected)
+	}
+}
+
 func TestPrePostdeployBlockers_TargetPendingBlocks(t *testing.T) {
 	reqs := []Requirement{
 		{ID: "m1", Service: "purser", IntroducedIn: "v0.5.0", RequiredBeforePhase: "postdeploy"},

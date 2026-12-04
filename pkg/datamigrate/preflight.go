@@ -116,8 +116,25 @@ func PreDeployBlockers(ctx context.Context, src StateSource, reqs []Requirement,
 	if baseVersion == nil {
 		return nil, errors.New("PreDeployBlockers: nil baseVersion")
 	}
-	targetBase := baseVersion(targetVersion)
 	var out []Blocker
+	for _, r := range PreDeployRequirements(reqs, targetVersion, semverCompare, baseVersion) {
+		live, err := readLiveStatus(ctx, src, r)
+		if err != nil {
+			return nil, err
+		}
+		if blocker, blocked := classify(r, live); blocked {
+			out = append(out, blocker)
+		}
+	}
+	return out, nil
+}
+
+// PreDeployRequirements returns, in order, the requirements of reqs whose live state PreDeployBlockers reads for
+// targetVersion: the prior data migrations that must be completed before it deploys. A caller that reads live state
+// ahead of the gate uses it to read exactly the states the gate will ask for.
+func PreDeployRequirements(reqs []Requirement, targetVersion string, semverCompare func(a, b string) int, baseVersion func(v string) string) []Requirement {
+	targetBase := baseVersion(targetVersion)
+	var selected []Requirement
 	for _, r := range reqs {
 		introBase := baseVersion(r.IntroducedIn)
 		// Exclude unversioned requirements and the target's OWN release-line migration (its postdeploy runs after the
@@ -139,16 +156,9 @@ func PreDeployBlockers(ctx context.Context, src StateSource, reqs []Requirement,
 		} else if semverCompare(targetBase, baseVersion(rbv)) < 0 {
 			continue
 		}
-
-		live, err := readLiveStatus(ctx, src, r)
-		if err != nil {
-			return nil, err
-		}
-		if blocker, blocked := classify(r, live); blocked {
-			out = append(out, blocker)
-		}
+		selected = append(selected, r)
 	}
-	return out, nil
+	return selected
 }
 
 // PrePostdeployBlockers returns every required TARGET-version data migration

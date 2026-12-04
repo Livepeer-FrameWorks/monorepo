@@ -453,7 +453,10 @@ func runUpgradePreDeployGate(
 			if len(reqs) == 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "[gate] no required data migrations declared up to %s.\n", targetPlatformVersion)
 			} else {
-				src := preflight.SSHStateSource(sshPool, manifestHostFor(manifest), manifestRuntimeFor(manifest))
+				// A release reads these states in its preflight and in the gate of every service; a state read
+				// as completed is not read again, and the others are read at once.
+				src := rememberCompletedDataMigrations(ctx, preflight.SSHStateSource(sshPool, manifestHostFor(manifest), manifestRuntimeFor(manifest)))
+				src = readAheadDataMigrations(ctx, src, datamigrate.PreDeployRequirements(reqs, targetPlatformVersion, releases.CompareSemver, releases.BaseVersion))
 				blockers, err := datamigrate.PreDeployBlockers(ctx, src, reqs, targetPlatformVersion, releases.CompareSemver, releases.BaseVersion)
 				if err != nil {
 					return fmt.Errorf("[gate] check prior data migrations: %w", err)

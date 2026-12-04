@@ -395,7 +395,9 @@ func priorDataMigrationGaps(ctx context.Context, out io.Writer, sshPool *ssh.Poo
 	if len(reqs) == 0 {
 		return nil, nil, nil
 	}
-	src := progressDataMigrationSource(out, manifestHostFor(manifest), priorDataMigrationSourceFn(sshPool, manifest))
+	// The states are read at once, so each read's progress line goes through one lock.
+	src := rememberCompletedDataMigrations(ctx, progressDataMigrationSource(&lockedWriter{w: out}, manifestHostFor(manifest), priorDataMigrationSourceFn(sshPool, manifest)))
+	src = readAheadDataMigrations(ctx, src, datamigrate.PreDeployRequirements(reqs, target, releases.CompareSemver, releases.BaseVersion))
 	blockers, err := datamigrate.PreDeployBlockers(ctx, src, reqs, target, releases.CompareSemver, releases.BaseVersion)
 	if err != nil {
 		return nil, nil, err
