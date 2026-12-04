@@ -1129,7 +1129,7 @@ func runReleaseUpgradesInterleaved(cmd *cobra.Command, rc *resolvedCluster, env 
 	}
 	// Every replica's questions are asked at once before the first upgrade;
 	// each upgrade reads its answers (cluster_release_survey.go).
-	replicas := newReleaseReplicaSurvey(cmd, rc, version)
+	replicas := newReleaseReplicaSurvey(cmd, rc, version, opts.dryRun)
 	defer replicas.close()
 	replicas.all(services)
 	upgradeIdx, total := 0, len(services)

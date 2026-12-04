@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"frameworks/cli/internal/ux"
+	"frameworks/cli/pkg/detect"
 	"frameworks/cli/pkg/gitops"
 	"frameworks/cli/pkg/orchestrator"
 	"frameworks/cli/pkg/provisioner"
@@ -152,8 +153,10 @@ func (c *releaseHostConvergence) provisionTaskSurveyStep(label string, task *orc
 // releaseUpgradeSurveySteps lists the questions upgradeServiceOnHost asks of
 // every replica of the release's services: its installed state, and, for a
 // replica already on the release's artifact, whether its role would change it.
-// Each replica is rendered as runUpgrade renders it for a release.
-func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *gitops.Manifest, services []string, runtimeData map[string]any) []surveyStep {
+// With dryRun it also asks for the check-and-diff preview a dry run prints for
+// a replica it would change. Each replica is rendered as runUpgrade renders it
+// for a release.
+func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *gitops.Manifest, services []string, runtimeData map[string]any, dryRun bool) []surveyStep {
 	manifest := rc.Manifest
 	var questions []surveyStep
 	for _, serviceName := range services {
@@ -168,22 +171,33 @@ func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *
 		}
 		for _, host := range hosts {
 			label := fmt.Sprintf("%s on %s", serviceName, host.Name)
+			render := func(state *detect.ServiceState) (provisioner.ServiceConfig, provisioner.Provisioner, error) {
+				return renderUpgradeReplica(rc, sshPool, manifest, host, serviceName, deployName, svcInfo, maps.Clone(runtimeData), state, !state.Exists)
+			}
+			// previewed reports whether the survey holds what a dry run prints for a replica it would change.
+			previewed := func(ctx context.Context, s *convergeSurvey, prov provisioner.Provisioner, config provisioner.ServiceConfig) bool {
+				if _, canPreview := prov.(provisioner.CheckDiffer); !dryRun || !canPreview {
+					return true
+				}
+				_, held := s.diff(ctx, prov, host, config)
+				return held
+			}
 			answered := func(ctx context.Context, s *convergeSurvey) bool {
 				state, ok := s.stateByKey(surveyServiceStateKey(host.Name, deployName), host.Name, deployName)
 				if !ok {
 					return false
 				}
-				// A replica to install or move to the release's artifact is deployed without a role check.
-				if !state.Exists || !deployedArtifactMatches(state, svcInfo) {
-					return true
-				}
-				config, prov, renderErr := renderUpgradeReplica(rc, sshPool, manifest, host, serviceName, deployName, svcInfo, maps.Clone(runtimeData), state, false)
+				config, prov, renderErr := render(state)
 				if renderErr != nil {
 					// Nothing to ask: the upgrade reports the render error.
 					return true
 				}
-				_, ok = s.heldInspection(ctx, prov, host, config, nil)
-				return ok
+				// A replica to install or move to the release's artifact is deployed without a role check.
+				if !state.Exists || !deployedArtifactMatches(state, svcInfo) {
+					return previewed(ctx, s, prov, config)
+				}
+				inspection, ok := s.heldInspection(ctx, prov, host, config, nil)
+				return ok && (!inspection.Changed || previewed(ctx, s, prov, config))
 			}
 			questions = append(questions, surveyStep{Label: label, Host: host.Name, answered: answered, ask: func(ctx context.Context, s *convergeSurvey) surveyFinding {
 				finding := surveyFinding{Verdict: surveyUnknown}
@@ -197,29 +211,32 @@ func releaseUpgradeSurveySteps(rc *resolvedCluster, sshPool *ssh.Pool, release *
 					finding.Err = err
 					return finding
 				}
-				if firstInstall {
+				config, prov, err := render(state)
+				if err != nil {
+					finding.Err = err
+					return finding
+				}
+				switch {
+				case firstInstall:
 					finding.Verdict = surveyInstall
-					return finding
-				}
-				if !deployedArtifactMatches(state, svcInfo) {
+				case !deployedArtifactMatches(state, svcInfo):
 					finding.Verdict, finding.Detail = surveyUpgrade, fmt.Sprintf("%s -> %s", state.Version, upgradeTargetLabel(svcInfo))
-					return finding
-				}
-				config, prov, err := renderUpgradeReplica(rc, sshPool, manifest, host, serviceName, deployName, svcInfo, maps.Clone(runtimeData), state, false)
-				if err != nil {
-					finding.Err = err
-					return finding
-				}
-				inspection, err := s.askInspection(ctx, prov, host, config, nil)
-				if err != nil {
-					finding.Err = err
-					return finding
-				}
-				if inspection.Changed {
+				default:
+					inspection, checkErr := s.askInspection(ctx, prov, host, config, nil)
+					if checkErr != nil {
+						finding.Err = checkErr
+						return finding
+					}
+					if !inspection.Changed {
+						finding.Verdict = surveyConverged
+						return finding
+					}
 					finding.Verdict, finding.Detail, finding.Tasks = surveyDiffers, "configuration", inspection.Tasks
-					return finding
 				}
-				finding.Verdict = surveyConverged
+				// A dry run prints the role's check-and-diff preview of a replica it would change.
+				if dryRun {
+					s.askDiff(ctx, prov, host, config)
+				}
 				return finding
 			}})
 		}
@@ -235,13 +252,14 @@ type releaseReplicaSurvey struct {
 	pool        *ssh.Pool
 	release     *gitops.Manifest
 	runtimeData map[string]any
+	dryRun      bool
 }
 
 // newReleaseReplicaSurvey prepares the replica survey of the release at
 // version. It returns nil when the command carries no cluster survey, or when
 // the release manifest or runtime data cannot be read here; each upgrade
 // reports that error itself.
-func newReleaseReplicaSurvey(cmd *cobra.Command, rc *resolvedCluster, version string) *releaseReplicaSurvey {
+func newReleaseReplicaSurvey(cmd *cobra.Command, rc *resolvedCluster, version string, dryRun bool) *releaseReplicaSurvey {
 	ctx := cmd.Context()
 	if convergeSurveyFrom(ctx) == nil {
 		return nil
@@ -256,7 +274,7 @@ func newReleaseReplicaSurvey(cmd *cobra.Command, rc *resolvedCluster, version st
 	if err != nil {
 		return nil
 	}
-	return &releaseReplicaSurvey{cmd: cmd, rc: rc, pool: ssh.NewPool(30*time.Second, sshKey), release: release, runtimeData: runtimeData}
+	return &releaseReplicaSurvey{cmd: cmd, rc: rc, pool: ssh.NewPool(30*time.Second, sshKey), release: release, runtimeData: runtimeData, dryRun: dryRun}
 }
 
 func (r *releaseReplicaSurvey) close() {
@@ -273,7 +291,7 @@ func (r *releaseReplicaSurvey) all(services []string) {
 		return
 	}
 	ctx, out := r.cmd.Context(), r.cmd.OutOrStdout()
-	surveyCluster(ctx, out, "Replica survey", releaseUpgradeSurveySteps(r.rc, r.pool, r.release, services, r.runtimeData))
+	surveyCluster(ctx, out, "Replica survey", releaseUpgradeSurveySteps(r.rc, r.pool, r.release, services, r.runtimeData, r.dryRun))
 	// Each upgrade's pre-deploy gate reads its service's migration ledgers;
 	// reading them for every service now leaves each gate its answer.
 	started := time.Now()
@@ -289,7 +307,7 @@ func (r *releaseReplicaSurvey) refresh(service string) {
 		return
 	}
 	ctx := r.cmd.Context()
-	stale := convergeSurveyFrom(ctx).unanswered(ctx, releaseUpgradeSurveySteps(r.rc, r.pool, r.release, []string{service}, r.runtimeData))
+	stale := convergeSurveyFrom(ctx).unanswered(ctx, releaseUpgradeSurveySteps(r.rc, r.pool, r.release, []string{service}, r.runtimeData, r.dryRun))
 	if len(stale) == 0 {
 		return
 	}

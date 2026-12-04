@@ -74,7 +74,8 @@ an answer. Before each stage starts, the answers that no longer hold are asked a
 not fall back to asking host by host.
 
 The upgrade stage has its own survey right before the first upgrade (fresh answers): each replica's installed state
-and, for a replica already on the release's artifact, its role check.
+and, for a replica already on the release's artifact, its role check. In a dry run it also runs the `--check --diff`
+preview of every replica the release would change, and the dry run prints what each printed.
 
 ### A converged step runs no role
 
@@ -160,7 +161,8 @@ script run through `sh` against stand-in commands), `datamigrate_states_test.go`
 - Roles that still run on every real apply of a converged cluster: PostgreSQL instance init (its check mode cannot
   tell an initialized instance from a fresh one), Kafka topic init, and the migrate playbooks when nothing is pending
   (the migrate role also reconciles schema ownership, so skipping it needs that step looked at first).
-- `release apply --dry-run` still runs one `--check --diff` per replica that is not on the release's artifact.
+- The dry run of a release that changes services has not been measured: staging already runs v0.3.17, so only
+  chartroom's six replicas took the preview path.
 - `cluster provision` reads a survey when one is present but does not start one; its batches already run in parallel.
 - Stage 3: render role files in Go and compare hashes, role by role, so a converged role needs no check run at all.
   The generic service role already fingerprints its binary, env file and unit; it would be first, which takes the

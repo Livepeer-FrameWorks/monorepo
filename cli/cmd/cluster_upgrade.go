@@ -972,6 +972,13 @@ func upgradeServiceOnHost(ctx context.Context, cmd *cobra.Command, rc *resolvedC
 			return result, nil
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "    Running ansible-playbook --check --diff against the target...")
+		// A release's replica survey ran this preview with every other replica's; print what it printed.
+		if survey := convergeSurveyFrom(ctx); survey != nil {
+			if printed, ok := survey.diff(ctx, prov, host, config); ok {
+				_, writeErr := io.WriteString(cmd.OutOrStdout(), printed)
+				return result, writeErr
+			}
+		}
 		if checkErr := checker.CheckDiff(ctx, host, config); checkErr != nil {
 			return result, fmt.Errorf("dry-run: %w", checkErr)
 		}

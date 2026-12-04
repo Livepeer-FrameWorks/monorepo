@@ -109,6 +109,12 @@ func WithOutputWriter(ctx context.Context, w io.Writer) context.Context {
 	return context.WithValue(ctx, outputWriterKey{}, w)
 }
 
+// OutputWriter returns the writer WithOutputWriter stored in ctx, or nil. A
+// provisioner that prints a playbook's output without Execute writes there.
+func OutputWriter(ctx context.Context) io.Writer {
+	return outputWriterFrom(ctx)
+}
+
 func outputWriterFrom(ctx context.Context) io.Writer {
 	if ctx == nil {
 		return nil

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"frameworks/cli/pkg/ansiblerun"
 	"frameworks/cli/pkg/detect"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/provisioner"
@@ -40,6 +41,7 @@ type convergeSurvey struct {
 	mu          sync.Mutex
 	inspections map[string]surveyedInspection
 	states      map[string]surveyedState
+	diffs       map[string]surveyedDiff
 	// completedMigrations holds the required data migrations a gate of this
 	// command read as completed (datamigrate_states.go).
 	completedMigrations map[string]datamigrate.LiveStatus
@@ -62,6 +64,12 @@ type surveyedState struct {
 	state *detect.ServiceState
 	mark  provisioner.MutationMark
 	at    time.Time
+}
+
+type surveyedDiff struct {
+	printed string
+	mark    provisioner.MutationMark
+	at      time.Time
 }
 
 // surveySubstrateRoles are the host-level roles every service on a host sits
@@ -91,6 +99,7 @@ func newConvergeSurvey() *convergeSurvey {
 	return &convergeSurvey{
 		inspections: map[string]surveyedInspection{},
 		states:      map[string]surveyedState{},
+		diffs:       map[string]surveyedDiff{},
 		now:         time.Now,
 	}
 }
@@ -224,6 +233,50 @@ func (s *convergeSurvey) askServiceState(ctx context.Context, pool *ssh.Pool, ho
 		s.keepState(surveyServiceStateKey(host.Name, deployName), state, mark)
 	}
 	return state, nil
+}
+
+// surveyDiffTag keys the check-and-diff preview of a render apart from its
+// role checks.
+const surveyDiffTag = "\x00diff"
+
+// askDiff runs the role's check-and-diff preview, which a dry run prints for
+// a replica it would change, and keeps what it printed. A role without a
+// preview, or a preview that failed, keeps nothing: the dry run then runs it
+// and reports its error.
+func (s *convergeSurvey) askDiff(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig) {
+	checker, ok := prov.(provisioner.CheckDiffer)
+	if !ok {
+		return
+	}
+	key, keyed := surveyKey(ctx, prov, host, config, []string{surveyDiffTag})
+	if !keyed {
+		return
+	}
+	mark := surveyMark(host.Name, prov.GetName())
+	var printed bytes.Buffer
+	// The playbook's stdout and stderr are copied from two goroutines.
+	if err := checker.CheckDiff(ansiblerun.WithOutputWriter(ctx, &lockedWriter{w: &printed}), host, config); err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.diffs[key] = surveyedDiff{printed: printed.String(), mark: mark, at: s.now()}
+}
+
+// diff returns what the survey's check-and-diff preview of this render
+// printed, when that still holds.
+func (s *convergeSurvey) diff(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig) (string, bool) {
+	key, ok := surveyKey(ctx, prov, host, config, []string{surveyDiffTag})
+	if !ok {
+		return "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, found := s.diffs[key]
+	if !found || !s.holds(entry.mark, entry.at, host.Name, prov.GetName()) {
+		return "", false
+	}
+	return entry.printed, true
 }
 
 // surveyStep is one step's questions: ask puts them to the cluster, keeps the

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/cli/pkg/ansiblerun"
 	"frameworks/cli/pkg/detect"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/orchestrator"
@@ -86,6 +87,22 @@ func (r *surveyRole) InspectChanges(_ context.Context, host inventory.Host, _ pr
 		return provisioner.ChangeInspection{Changed: true, Tasks: []string{"Render " + r.name + " config"}}, nil
 	}
 	return provisioner.ChangeInspection{}, nil
+}
+
+// CheckDiff prints a preview the way a role run does: to the writer the
+// caller routed playbook output to.
+func (r *surveyRole) CheckDiff(ctx context.Context, host inventory.Host, _ provisioner.ServiceConfig) error {
+	r.count("diff", host.Name)
+	r.mu.Lock()
+	err := r.checkErr[host.Name]
+	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if w := ansiblerun.OutputWriter(ctx); w != nil {
+		fmt.Fprintf(w, "--- before: /etc/frameworks/%s.env\n+++ after\n+LOG_LEVEL=debug\n", r.name)
+	}
+	return nil
 }
 
 func (r *surveyRole) Provision(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig) error {
@@ -310,6 +327,43 @@ func TestSurveyAnswerHoldsOnlyForItsRenderAndAge(t *testing.T) {
 	f.survey.now = func() time.Time { return asked.Add(surveyAnswerMaxAge + time.Second) }
 	f.provision("media-2")
 	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+}
+
+// A dry run prints the role's check-and-diff preview of every replica it
+// would change. The survey runs those previews with everything else and the
+// dry run prints what they printed; a preview that failed is run, and
+// reported, by the dry run itself.
+func TestSurveyKeepsTheDryRunPreviewOfAReplicaItWouldChange(t *testing.T) {
+	f := newSurveyFixture(t)
+	prov, config, err := renderProvisionTask(f.task, nil, f.manifest, false, map[string]any{}, "", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	host := inventory.Host{Name: "media-1"}
+	if _, held := f.survey.diff(f.ctx, prov, host, config); held {
+		t.Fatal("a preview nobody asked for is held")
+	}
+	f.survey.askDiff(f.ctx, prov, host, config)
+	printed, held := f.survey.diff(f.ctx, prov, host, config)
+	if !held || !strings.Contains(printed, "+LOG_LEVEL=debug") {
+		t.Fatalf("preview held=%v printed=%q, want the role's diff", held, printed)
+	}
+	if got := f.role.n("diff", "media-1"); got != 1 {
+		t.Fatalf("preview ran %d times, want once", got)
+	}
+
+	// A role run on any host voids it, like every other answer.
+	provisioner.RecordMutation("media-9", f.role.name)
+	if _, held = f.survey.diff(f.ctx, prov, host, config); held {
+		t.Error("a preview from before a run of its role is still held")
+	}
+
+	failing := inventory.Host{Name: "media-2"}
+	f.role.checkErr["media-2"] = errors.New("fatal: [media-2]: UNREACHABLE!")
+	f.survey.askDiff(f.ctx, prov, failing, config)
+	if _, held = f.survey.diff(f.ctx, prov, failing, config); held {
+		t.Error("a failed preview is held as if it had printed nothing")
+	}
 }
 
 // A stage that starts late in a release must not fall back to asking host by
