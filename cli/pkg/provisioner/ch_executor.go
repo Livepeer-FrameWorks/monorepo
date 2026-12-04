@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"time"
 
 	"frameworks/cli/pkg/ssh"
 
@@ -76,7 +75,7 @@ func (s *SSHCHExecutor) Exec(ctx context.Context, _ string, port int, user, pass
 	}
 	localFile.Close()
 
-	remotePath := fmt.Sprintf("/tmp/frameworks-chsql-%d.sql", time.Now().UnixNano())
+	remotePath := remoteTempPath("frameworks-chsql", ".sql")
 
 	if uploadErr := s.Runner.Upload(ctx, ssh.UploadOptions{
 		LocalPath:  localPath,

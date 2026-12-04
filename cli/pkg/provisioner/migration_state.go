@@ -249,7 +249,7 @@ func readLedgerYugabyteSSH(ctx context.Context, sshPool *ssh.Pool, host inventor
 	if err != nil {
 		return nil, fmt.Errorf("ssh connect: %w", err)
 	}
-	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	queryCtx, cancel := context.WithTimeout(ctx, yugabyteSSHReadTimeout)
 	defer cancel()
 
 	exec := &SSHExecutor{Runner: runner, UseYugabyteTools: true}

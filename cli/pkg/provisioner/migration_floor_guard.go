@@ -402,7 +402,7 @@ func readBaselineMarkerYugabyteSSH(ctx context.Context, sshPool *ssh.Pool, host 
 	if err != nil {
 		return "", fmt.Errorf("ssh connect: %w", err)
 	}
-	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	queryCtx, cancel := context.WithTimeout(ctx, yugabyteSSHReadTimeout)
 	defer cancel()
 	exec := &SSHExecutor{Runner: runner, UseYugabyteTools: true}
 	conn := ConnParams{Port: pg.EffectivePort(), User: "yugabyte", Database: dbName}

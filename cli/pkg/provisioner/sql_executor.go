@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"frameworks/cli/pkg/ssh"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
@@ -167,7 +166,7 @@ func (s *SSHExecutor) uploadSQL(ctx context.Context, sqlContent string) (remoteP
 	}
 	localFile.Close()
 
-	remotePath = fmt.Sprintf("/tmp/frameworks-sql-%d.sql", time.Now().UnixNano())
+	remotePath = remoteTempPath("frameworks-sql", ".sql")
 
 	if err := s.Runner.Upload(ctx, ssh.UploadOptions{
 		LocalPath:  localPath,
@@ -200,7 +199,7 @@ func (s *SSHExecutor) uploadPgpass(ctx context.Context, conn ConnParams) (string
 	}
 	localFile.Close()
 
-	remotePath := fmt.Sprintf("/tmp/.pgpass-%d", time.Now().UnixNano())
+	remotePath := remoteTempPath(".pgpass", "")
 	if err := s.Runner.Upload(ctx, ssh.UploadOptions{
 		LocalPath:  localPath,
 		RemotePath: remotePath,
