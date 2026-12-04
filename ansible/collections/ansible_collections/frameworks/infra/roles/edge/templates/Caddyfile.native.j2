@@ -1,5 +1,12 @@
 {
+{% if ansible_facts.os_family == 'Darwin' %}
     admin localhost:2019
+{% else %}
+{# The admin API reconfigures every route. Only the caddy group can enter
+   /run/caddy, and the Helmsman unit alone holds that group; port 2019 serves
+   metrics only (the last site). #}
+    admin unix//run/caddy/admin.sock|0660
+{% endif %}
 {# The internal CA's root stays out of the host's system trust store. #}
     skip_install_trust
     servers {
@@ -31,3 +38,12 @@
 {{ edge_domain }}:80 {
     respond "Node bootstrapping" 503
 }
+{% if ansible_facts.os_family != 'Darwin' %}
+
+http://127.0.0.1:2019 {
+    handle /metrics {
+        metrics
+    }
+    respond 404
+}
+{% endif %}

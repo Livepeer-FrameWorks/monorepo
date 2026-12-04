@@ -16,6 +16,7 @@
     standin_unrelated_unit: mist-unrelated
     standin_unrelated_state: "{{ standin_root }}/unrelated/state"
     standin_builds: ["1", "2", "3"]
+    standin_account: frameworks
   tasks:
     - name: Install the compiler for the stand-in
       ansible.builtin.apt:
@@ -218,6 +219,16 @@
         - stale-marker
       loop_control:
         loop_var: standin_case
+
+    - name: Check the unit sandbox and record a failure
+      block:
+        - name: Check the unit sandbox
+          ansible.builtin.include_tasks: takeover/assert-sandbox.yml
+      rescue:
+        - name: Record the failed sandbox check
+          ansible.builtin.set_fact:
+            standin_failures: >-
+              {{ standin_failures + ['sandbox: ' ~ (ansible_failed_result.msg | default(ansible_failed_task.name))] }}
 
     - name: Check that every case passed
       ansible.builtin.assert:

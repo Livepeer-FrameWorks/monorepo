@@ -42,6 +42,9 @@ type CaddyfileParams struct {
 	// host. Empty means the admin route is not rendered (the proxy stays
 	// off; tenant/customer hosts importing common_handlers cannot match).
 	EdgeDomain string
+	// MetricsListen is the loopback host:port of a site that serves Caddy's
+	// metrics and nothing else. Empty renders no such site.
+	MetricsListen string
 }
 
 const caddyfileTmpl = `{
@@ -249,6 +252,15 @@ const caddyfileTmpl = `{
 https:// {
 	tls {{.TLSCertPath}} {{.TLSKeyPath}}
 	respond 421
+}
+{{end}}
+{{- with .MetricsListen}}
+# Caddy's metrics for the local scraper; the admin API is not on TCP.
+http://{{.}} {
+	handle /metrics {
+		metrics
+	}
+	respond 404
 }
 {{end}}`
 

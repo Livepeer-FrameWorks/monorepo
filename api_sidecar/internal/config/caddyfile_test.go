@@ -651,3 +651,49 @@ func caddyBlock(t *testing.T, caddyfile, header string) string {
 	t.Fatalf("block %q not found:\n%s", header, caddyfile)
 	return ""
 }
+
+// A native edge serves Caddy's admin API on a unix socket that only the caddy
+// group reaches; the TCP port vmagent scrapes then carries the metrics and
+// nothing that reconfigures Caddy. The edge image keeps no TCP listener at all.
+func TestCaddyfileForSeed_SocketAdminServesOnlyMetricsOnLoopback(t *testing.T) {
+	seed := &ipcpb.ConfigSeed{
+		Site:       &ipcpb.SiteConfig{SiteAddress: "*.media-eu.example.com", EdgeDomain: "edge-1.media-eu.example.com"},
+		TlsBundles: []*ipcpb.TLSCertBundle{{BundleId: "cluster_media-eu", SiteAddresses: []string{"*.media-eu.example.com"}}},
+	}
+	render := func(t *testing.T) string {
+		t.Helper()
+		out, err := RenderCaddyfile(caddyfileParamsForSeed(seed, composeCaddyBundles(seed)))
+		if err != nil {
+			t.Fatalf("RenderCaddyfile: %v", err)
+		}
+		return out
+	}
+	const metricsSite = "http://127.0.0.1:2019 {\n\thandle /metrics {\n\t\tmetrics\n\t}\n\trespond 404\n}\n"
+
+	t.Run("native", func(t *testing.T) {
+		appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
+		appconfigtest.Setenv(t, "CADDY_ADMIN_SOCKET", "/run/caddy/admin.sock")
+		out := render(t)
+		if !strings.Contains(out, "\tadmin unix//run/caddy/admin.sock|0660\n") {
+			t.Fatalf("admin API is not on the unix socket:\n%s", out)
+		}
+		if !strings.Contains(out, metricsSite) {
+			t.Fatalf("no loopback metrics-only site:\n%s", out)
+		}
+	})
+	t.Run("container", func(t *testing.T) {
+		appconfigtest.Setenv(t, "DEPLOY_MODE", "container")
+		appconfigtest.Setenv(t, "CADDY_ADMIN_SOCKET", "/run/caddy/admin.sock")
+		if out := render(t); strings.Contains(out, "2019") {
+			t.Fatalf("the edge image renders a TCP listener on 2019:\n%s", out)
+		}
+	})
+	t.Run("tcp admin", func(t *testing.T) {
+		appconfigtest.Setenv(t, "DEPLOY_MODE", "native")
+		appconfigtest.Setenv(t, "CADDY_ADMIN_URL", "http://localhost:2019")
+		out := render(t)
+		if strings.Contains(out, "http://127.0.0.1:2019") {
+			t.Fatalf("a metrics site would collide with the TCP admin API, which serves metrics itself:\n%s", out)
+		}
+	})
+}

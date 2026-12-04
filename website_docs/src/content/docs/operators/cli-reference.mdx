@@ -1741,9 +1741,10 @@ For each host the planned ports come from the manifest: SQL, ClickHouse and
 Kafka (regional clusters included), Redis instances and Sentinels, and every
 enabled service, interface and observability component with its gRPC and
 auxiliary ports. Edges are checked for every socket of the edge bundle, by
-protocol: Caddy (TCP 80 and 443, UDP 443, and the loopback admin port 2019 on
-native edges), Helmsman (18007 and management 18017), MistServer (HTTP 8080,
-API 4242, RTMP 1935, DTSC 4200, RTSP 5554, SRT UDP 8889, WebRTC UDP 18203),
+protocol: Caddy (TCP 80 and 443, UDP 443, and the loopback metrics port 2019 on
+native edges, whose admin API is a unix socket), Helmsman (18007 and management
+18017), MistServer (HTTP 8080, API 4242, RTMP 1935, DTSC 4200, RTSP 5554, SRT
+UDP 8889, WebRTC UDP 18203),
 and node_exporter (9110) wherever the edge runs vmagent. A planned port
 without a listener fails. Catalog ports held on a host the manifest does not
 place them on are listed so a conflicting process is visible.

@@ -35,15 +35,55 @@
   failed_when: false
   when: not ansible_check_mode
 
+# caddy reload reaches the admin API the Caddyfile names, the unix socket. A
+# Caddy started from a Caddyfile with the admin API on TCP still listens
+# there until this load moves it, so that address is the fallback.
 - name: Edge caddy reload
   listen: edge caddy reload
   ansible.builtin.command:
     argv:
       [/opt/frameworks/caddy/caddy, reload, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
-  changed_when: true
+  register: edge_caddy_reload_socket
+  changed_when: edge_caddy_reload_socket.rc == 0
+  failed_when: false
   when:
     - not ansible_check_mode
     - edge_caddy_reload_active.rc | default(1) == 0
+
+- name: Edge caddy reload through the TCP admin API
+  listen: edge caddy reload
+  ansible.builtin.command:
+    argv:
+      [
+        /opt/frameworks/caddy/caddy,
+        reload,
+        --config,
+        /etc/caddy/Caddyfile,
+        --adapter,
+        caddyfile,
+        --address,
+        localhost:2019,
+      ]
+  register: edge_caddy_reload_tcp
+  changed_when: edge_caddy_reload_tcp.rc == 0
+  failed_when: false
+  when:
+    - not ansible_check_mode
+    - edge_caddy_reload_active.rc | default(1) == 0
+    - edge_caddy_reload_socket.rc | default(0) != 0
+
+- name: Fail when neither admin address loaded the Caddyfile
+  listen: edge caddy reload
+  ansible.builtin.fail:
+    msg: |
+      Caddy did not load /etc/caddy/Caddyfile.
+      Through the admin socket: {{ edge_caddy_reload_socket.stderr | default('') }}
+      Through localhost:2019: {{ edge_caddy_reload_tcp.stderr | default('') }}
+  when:
+    - not ansible_check_mode
+    - edge_caddy_reload_active.rc | default(1) == 0
+    - edge_caddy_reload_socket.rc | default(0) != 0
+    - edge_caddy_reload_tcp.rc | default(0) != 0
 
 # The unit and caddy.env only shape the process systemd starts (the
 # Caddyfiles read no env placeholders), so a change to either waits for

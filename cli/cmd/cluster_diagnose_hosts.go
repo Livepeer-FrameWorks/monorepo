@@ -358,10 +358,11 @@ type plannedListener struct {
 // edgeBundleListeners returns the sockets an edge holds on its host. Both
 // modes run Caddy (HTTP, HTTPS and HTTP/3), Helmsman (webhook and management
 // listeners) and MistServer (controller API, HTTP output and the RTMP, DTSC,
-// RTSP, SRT and WebRTC listeners of Helmsman's managed protocol set). Native
-// Caddy serves its admin API on loopback TCP; the edge image serves it on a
-// unix socket. vmagent is installed only with telemetry and node_exporter is
-// installed beside it, so a listening vmagent plans node_exporter.
+// RTSP, SRT and WebRTC listeners of Helmsman's managed protocol set). Both
+// serve Caddy's admin API on a unix socket; native Caddy also serves its
+// metrics on loopback TCP for the edge vmagent. vmagent is installed only with
+// telemetry and node_exporter is installed beside it, so a listening vmagent
+// plans node_exporter.
 func edgeBundleListeners(mode string, vmagentRunning bool) []plannedListener {
 	listeners := []plannedListener{
 		{80, "tcp", "caddy-http"},
@@ -378,7 +379,7 @@ func edgeBundleListeners(mode string, vmagentRunning bool) []plannedListener {
 		{servicedefs.MistWebRTCPort, "udp", "mist-webrtc"},
 	}
 	if templates.NormalizeEdgeMode(mode) == "native" {
-		listeners = append(listeners, plannedListener{edgeNativeCaddyAdminPort, "tcp", "caddy-admin"})
+		listeners = append(listeners, plannedListener{edgeNativeCaddyMetricsPort, "tcp", "caddy-metrics"})
 	}
 	if vmagentRunning {
 		listeners = append(listeners,
@@ -394,8 +395,9 @@ func edgeBundleListeners(mode string, vmagentRunning bool) []plannedListener {
 	return listeners
 }
 
-// edgeNativeCaddyAdminPort is the admin listener of Caddyfile.native.j2.
-const edgeNativeCaddyAdminPort = servicedefs.CaddyAdminPort
+// edgeNativeCaddyMetricsPort is the loopback metrics site of
+// Caddyfile.native.j2 and of the Caddyfile Helmsman renders on native edges.
+const edgeNativeCaddyMetricsPort = servicedefs.CaddyAdminPort
 
 // diagnosePlannedPorts returns, per host, every port the manifest places
 // there and the owner that binds it: SQL, ClickHouse and Kafka (including

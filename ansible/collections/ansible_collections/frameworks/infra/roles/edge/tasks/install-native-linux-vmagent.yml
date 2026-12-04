@@ -12,6 +12,9 @@
     mode: "0755"
   loop:
     - /opt/frameworks/vmagent-edge
+    # vmagent's default -remoteWrite.tmpDataPath under its working directory,
+    # the one path its unit keeps writable.
+    - /opt/frameworks/vmagent-edge/vmagent-remotewrite-data
     - /etc/frameworks/telemetry
     - /var/log/frameworks
 
@@ -151,6 +154,36 @@
       Restart=always
       RestartSec=5
       LimitNOFILE=1048576
+
+      # vmagent shares its account with MistServer, whose processes could
+      # otherwise use /proc/<vmagent pid>/root to reach the files the
+      # MistServer unit hides; vmagent's own view is just as narrow. It writes
+      # only its remote-write queue.
+      NoNewPrivileges=yes
+      CapabilityBoundingSet=
+      ProtectSystem=strict
+      ReadWritePaths=/opt/frameworks/vmagent-edge/vmagent-remotewrite-data
+      InaccessiblePaths=-/etc/frameworks/helmsman.env -/etc/frameworks/helmsman-enroll.env -/etc/frameworks/mistserver.env
+      InaccessiblePaths=-/etc/frameworks/certs -/var/lib/frameworks/helmsman
+      InaccessiblePaths=-/etc/caddy -/var/lib/caddy -/run/caddy
+      ProtectHome=yes
+      PrivateTmp=yes
+      PrivateDevices=yes
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectHostname=yes
+      ProtectProc=invisible
+      RestrictSUIDSGID=yes
+      RestrictNamespaces=yes
+      RestrictRealtime=yes
+      LockPersonality=yes
+      MemoryDenyWriteExecute=yes
+      RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+      SystemCallArchitectures=native
+      SystemCallFilter=@system-service
+      SystemCallErrorNumber=EPERM
 
       [Install]
       WantedBy=multi-user.target

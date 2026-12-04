@@ -1457,6 +1457,7 @@ func caddyfileParamsForSeed(seed *ipcpb.ConfigSeed, bundles []CaddyfileBundle) C
 		params.AcmeEmail = site.GetAcmeEmail()
 		params.EdgeDomain = site.GetEdgeDomain()
 	}
+	params.MetricsListen = caddyMetricsListen()
 	// Strip http:// prefix for Caddy reverse_proxy upstream
 	params.HelmsmanUpstream = strings.TrimPrefix(params.HelmsmanUpstream, "http://")
 	params.MistUpstream = strings.TrimPrefix(params.MistUpstream, "http://")
@@ -1607,6 +1608,18 @@ func caddyfileAdminAddr() string {
 	return raw
 }
 
+// caddyMetricsListen is where a native edge's Caddy serves its metrics when its
+// admin API is on a unix socket: the loopback port the edge vmagent scrapes,
+// which the TCP admin API serves otherwise. The edge image scrapes no Caddy
+// metrics and keeps no such listener.
+func caddyMetricsListen() string {
+	rt := appconfig.Runtime()
+	if rt.CaddyAdminSocket == "" || strings.TrimSpace(rt.DeployMode) != "native" {
+		return ""
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(servicedefs.CaddyAdminPort))
+}
+
 func caddyConfigPath() string {
 	return appconfig.Runtime().CaddyConfigPath
 }
@@ -1614,8 +1627,8 @@ func caddyConfigPath() string {
 // reloadCaddy triggers a Caddy config reload via the admin API.
 // If content is provided, it is POSTed directly. Otherwise reads from CADDY_CONFIG_PATH.
 //
-// Container (single edge image): CADDY_ADMIN_SOCKET=/run/caddy/admin.sock (Unix socket, no network exposure)
-// Native: CADDY_ADMIN_URL=http://localhost:2019 (loopback only)
+// The edge image and native Linux edges: CADDY_ADMIN_SOCKET=/run/caddy/admin.sock (unix socket, caddy group)
+// Native macOS: CADDY_ADMIN_URL=http://localhost:2019 (loopback only)
 // reloadCaddy returns true on success.
 func (m *Manager) reloadCaddy(content []byte) bool {
 	rt := appconfig.Runtime()

@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User={{ helmsman_user }}
 Group={{ helmsman_group }}
-{% if helmsman_extra_groups is defined and (helmsman_extra_groups | string | length) > 0 %}
+{% if helmsman_extra_groups | string | trim | length > 0 %}
 SupplementaryGroups={{ helmsman_extra_groups }}
 {% endif %}
 WorkingDirectory={{ helmsman_install_dir }}
@@ -15,6 +15,36 @@ EnvironmentFile=-{{ helmsman_enroll_env_file }}
 ExecStart={{ helmsman_install_dir }}/helmsman
 Restart=always
 RestartSec=5
+
+# Helmsman updates its own binary, MistServer and Caddy, and writes its env
+# files, certificates, Caddyfile, state and media storage; everything else is
+# read-only. It needs no devices and no capabilities: it signals MistServer as
+# the same account and reaches Caddy's admin socket through the group above.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+{% for path in helmsman_effective_read_write_paths %}
+ReadWritePaths=-{{ path }}
+{% endfor %}
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

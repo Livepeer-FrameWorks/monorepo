@@ -473,8 +473,11 @@ func TestWriteEdgeTemplates_NativeMode(t *testing.T) {
 	if !strings.Contains(content, "localhost:18007") {
 		t.Error("Bootstrap Caddyfile should contain native upstream localhost:18007 for webhooks")
 	}
-	if !strings.Contains(content, "localhost:2019") {
-		t.Error("Bootstrap Caddyfile should contain native admin localhost:2019")
+	if !strings.Contains(content, "admin unix//run/caddy/admin.sock|0660") || strings.Contains(content, "admin localhost:2019") {
+		t.Error("Bootstrap Caddyfile should serve the native admin API on the unix socket, not on TCP")
+	}
+	if !strings.Contains(content, "http://127.0.0.1:2019 {\n  handle /metrics {\n    metrics\n  }\n  respond 404\n}") {
+		t.Errorf("Bootstrap Caddyfile should serve only metrics on 127.0.0.1:2019:\n%s", content)
 	}
 	if !strings.Contains(content, "handle /health") || !strings.Contains(content, `respond "ok" 200`) {
 		t.Error("Bootstrap Caddyfile should expose a 200 /health endpoint")
@@ -483,6 +486,9 @@ func TestWriteEdgeTemplates_NativeMode(t *testing.T) {
 	envContent, _ := os.ReadFile(filepath.Join(tmpDir, ".edge.env"))
 	if !strings.Contains(string(envContent), "DEPLOY_MODE=native") {
 		t.Error(".edge.env should contain DEPLOY_MODE=native")
+	}
+	if !strings.Contains(string(envContent), "\nCADDY_ADMIN_SOCKET=/run/caddy/admin.sock\n") {
+		t.Error(".edge.env should point native Helmsman at the Caddy admin socket")
 	}
 }
 

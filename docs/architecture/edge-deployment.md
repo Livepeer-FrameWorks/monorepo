@@ -37,7 +37,7 @@ One image — `livepeerframeworks/frameworks-edge` (also on GHCR) — runs the w
   code. Foghorn can rebuild ConfigSeed from its durable last complete record
   while central services are unavailable.
 - **Process control**: the updater's `ServiceController` seam (`api_sidecar/internal/updater/procctl*.go`) selects systemd/launchd/s6 via `HELMSMAN_SUPERVISOR` or auto-detection. Under s6: Caddy restart = admin-API `/stop` + s6 relaunch (ambient `CAP_NET_BIND_SERVICE` re-granted by the run script via `setpriv`); Mist reload = direct same-uid `SIGUSR1`; helmsman self-update = `os.Exit(0)` + s6 relaunch.
-- **Users**: native parity — `frameworks` (1001) runs helmsman + Mist, `caddy` runs the proxy, `frameworks` is in the `caddy` group for the 0640 cert/key contract. The admin socket is `unix//run/caddy/admin.sock|0660`.
+- **Users**: native parity — `frameworks` (1001) runs helmsman + Mist, `caddy` runs the proxy. The account is not in the `caddy` group: helmsman's run script adds that group (`setpriv --groups caddy`) for the 0640 cert/key contract and the admin socket `unix//run/caddy/admin.sock|0660`, so Mist and everything it starts run without it. The container has no per-process file system view, so Mist can still write what the account owns there; see [Process isolation](#process-isolation).
 - **Networking**:
   - Linux: `network_mode: host`. Media UDP at native speed, loopback semantics, and the host `node_tuning` sysctls (rmem/wmem max, BBR, somaxconn) apply directly to container traffic.
   - macOS (Docker Desktop/OrbStack): bridge with the bounded published port set — 80, 443, 1935 (RTMP), 4200 (DTSC), 5554 (RTSP), 8080 (HTTP), 8889/udp (SRT), 18203/udp (WebRTC). Mist pins WebRTC and SRT to those single UDP ports in `managedProtocolDefinitions`. Docker Desktop's host networking is deliberately NOT used (broken UDP semantics on macOS). A privileged `edge-tuning` oneshot applies the non-namespaced media sysctls inside the Docker Linux VM on every `compose up`.
@@ -287,6 +287,47 @@ macOS system-domain paths follow Homebrew conventions (`/usr/local/` prefix). Lo
 | Logs    | `journalctl -u frameworks-helmsman`     | `tail -f /usr/local/var/log/frameworks/com.livepeer.frameworks.helmsman.log` |
 
 For local user-domain launchd, replace `system/` with `gui/$(id -u)/` and use `~/.local/var/log/frameworks`. launchd plists use `RunAtLoad: true` and `KeepAlive: true`; the role loads and starts them during provisioning.
+
+### Process isolation
+
+MistServer runs media from the network and the commands its inputs and
+processes start, so the edge keeps it away from what only Helmsman and Caddy
+need. Mist and Helmsman share the `frameworks` account: Helmsman signals the
+controller for rolling reloads and reads its `/proc` entries to confirm them,
+which needs the same account. Isolation therefore comes from what each process
+can see, not from file ownership.
+
+- **Native Linux.** The `frameworks-mistserver` unit mounts the file system
+  read-only (`ProtectSystem=strict`) except the Mist config file and the edge
+  storage path, hides `/etc/frameworks`, `/var/lib/frameworks/helmsman`,
+  `/etc/caddy`, `/var/lib/caddy` and `/run/caddy`, gives Mist a private `/tmp`,
+  shows it only its own processes (`ProtectProc=invisible`), drops every
+  capability and denies mount, module, raw I/O, reboot and swap system calls.
+  Device access is not restricted, so GPU, VAAPI/QSV, OpenVINO and capture
+  devices open as before. systemd reads the env file before it hides
+  `/etc/frameworks`. The edge role creates the hidden directories before Mist
+  first starts; the sandbox applies when the controller next starts (a USR1
+  reload keeps the running one's), which `edge provision` reports as a pending
+  restart. The `frameworks-helmsman` unit can write only the install root
+  (`/opt/frameworks`, for its own, Mist's and Caddy's updates),
+  `/etc/frameworks`, the Caddyfile directory, its state and trigger WAL and the
+  edge storage, and runs with no devices, no capabilities and the
+  `@system-service` system calls. It alone holds the `caddy` group
+  (`SupplementaryGroups=`); the role removes the account from that group.
+  Helmsman marks itself not dumpable at start, so a process of the account
+  cannot read its environment or memory or enter its mount namespace through
+  `/proc/<pid>`. vmagent, the other process of the account, gets the same kind
+  of sandbox so its `/proc/<pid>/root` exposes nothing more.
+- **Caddy admin API.** Native Linux and the edge image serve it on
+  `/run/caddy/admin.sock` (mode 0660, group `caddy`, directory 0750), never on
+  TCP. A native Linux Caddy serves only its metrics on `127.0.0.1:2019` for
+  the edge vmagent; the edge role moves an installed Caddyfile's TCP admin
+  line to the socket and loads it through the old address once.
+- **Edge image.** s6 has no per-service mount namespaces, so Mist can still
+  write what the account owns inside the container. It runs without the
+  `caddy` group and Helmsman is not dumpable.
+- **macOS.** launchd offers no equivalent sandbox; Mist, Helmsman and Caddy run
+  as one user and Caddy's admin API stays on loopback TCP.
 
 ### Preflight Checks
 

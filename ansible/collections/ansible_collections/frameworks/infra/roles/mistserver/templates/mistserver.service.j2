@@ -24,5 +24,45 @@ TasksMax=infinity
 TimeoutStopSec=8
 LimitNOFILE=1048576
 
+# MistServer runs media from the network and the commands its inputs and
+# processes start. It shares its account with Helmsman, which signals the
+# controller and reads its /proc entries for rolling reloads, so this sandbox,
+# not file ownership, keeps MistServer from Helmsman's binary, state and
+# secrets. The rolling reload re-executes MistController inside it, from the
+# read-only install directory that Helmsman and this role update.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths={{ mistserver_config_file }}
+{% for path in mistserver_read_write_paths %}
+ReadWritePaths=-{{ path }}
+{% endfor %}
+{% for path in mistserver_inaccessible_paths %}
+InaccessiblePaths=-{{ path }}
+{% endfor %}
+# Read-only rather than hidden: ONNX model caches may live in the account's
+# home directory.
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+# A deny list of system calls no media, GPU or ONNX runtime makes. Device
+# access is not restricted (no PrivateDevices=, DeviceAllow= or ProtectClock=,
+# which closes the device policy): NVIDIA, VAAPI/QSV, OpenVINO and capture
+# devices open as before. No MemoryDenyWriteExecute=: GPU and ONNX runtimes
+# generate code at run time.
+SystemCallFilter=~@cpu-emulation @module @mount @obsolete @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
+
 [Install]
 WantedBy=multi-user.target

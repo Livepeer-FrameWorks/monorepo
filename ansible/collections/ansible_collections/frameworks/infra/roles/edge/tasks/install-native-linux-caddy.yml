@@ -2,20 +2,8 @@
 # Edge-native Caddy install. Distinct from frameworks.infra.caddy (which is
 # an apt-based install for cluster nodes) because edge uses a pinned binary
 # tarball and a dedicated systemd unit name so both can coexist on hosts
-# that happen to run both.
-
-- name: Ensure caddy group exists
-  ansible.builtin.group:
-    name: caddy
-    system: true
-
-- name: Ensure caddy user exists
-  ansible.builtin.user:
-    name: caddy
-    group: caddy
-    system: true
-    shell: /usr/sbin/nologin
-    create_home: false
+# that happen to run both. The caddy account and Caddy's directories come from
+# install-native-linux-paths.yml, before MistServer starts.
 
 - name: Ensure ConfigSeed-managed edge TLS directories
   ansible.builtin.file:
@@ -75,18 +63,6 @@
   loop: "{{ edge_tls_bundle_keys.files }}"
   loop_control:
     label: "{{ item.path }}"
-
-- name: Ensure caddy directories
-  ansible.builtin.file:
-    path: "{{ item.path }}"
-    state: directory
-    owner: "{{ item.owner | default('root') }}"
-    group: "{{ item.group | default('root') }}"
-    mode: "{{ item.mode | default('0755') }}"
-  loop:
-    - { path: /opt/frameworks/caddy }
-    - { path: /etc/caddy, owner: frameworks, group: caddy, mode: "2775" }
-    - { path: /var/lib/caddy, owner: caddy, group: caddy }
 
 - name: Set caddy install sentinel path
   ansible.builtin.set_fact:
@@ -188,6 +164,38 @@
     group: caddy
     mode: "0644"
     force: "{{ edge_force_bootstrap_caddyfile | bool }}"
+  notify: edge caddy reload
+
+# A Caddyfile that the bootstrap render above or an earlier Helmsman wrote can
+# still serve the admin API on TCP. The admin line moves to the socket and the
+# loopback metrics site Helmsman renders is added; the reload handler loads
+# that through the TCP admin API the running Caddy still listens on.
+- name: Move the Caddy admin API of the installed Caddyfile to its unix socket
+  ansible.builtin.replace:
+    path: /etc/caddy/Caddyfile
+    regexp: '^([ \t]*)admin[ \t]+(?!unix//run/caddy/admin\.sock\|0660[ \t]*$)\S.*$'
+    replace: '\1admin unix//run/caddy/admin.sock|0660'
+  notify: edge caddy reload
+
+- name: Read the installed Caddyfile
+  ansible.builtin.slurp:
+    src: /etc/caddy/Caddyfile
+  register: edge_installed_caddyfile
+
+- name: Serve Caddy metrics alone on loopback port 2019
+  ansible.builtin.blockinfile:
+    path: /etc/caddy/Caddyfile
+    marker: "# {mark} loopback metrics"
+    block: |
+      http://127.0.0.1:2019 {
+          handle /metrics {
+              metrics
+          }
+          respond 404
+      }
+  when: >-
+    'http://127.0.0.1:2019 {' not in (edge_installed_caddyfile.content | b64decode)
+    or '# BEGIN loopback metrics' in (edge_installed_caddyfile.content | b64decode)
   notify: edge caddy reload
 
 # The Caddyfile Helmsman renders serves this page from the Caddyfile's

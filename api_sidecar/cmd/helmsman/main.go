@@ -53,6 +53,9 @@ func main() {
 
 	// Setup structured logger
 	logger := logging.NewLoggerWithService("helmsman")
+	if err := hideProcessFromAccount(); err != nil {
+		logger.WithError(err).Warn("Could not make the process undumpable; processes of the same account can read its memory and environment")
+	}
 
 	// Load environment variables
 	config.LoadEnv(logger)

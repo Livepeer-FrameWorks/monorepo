@@ -259,6 +259,16 @@ PY
   expect "the owner listing names the process of a socket this test opens" grep -qx ok "$work/owners.out"
 fi
 
+# ---- edge process privileges -----------------------------------------------------
+# The edge image before the caddy group left the frameworks account: every
+# MistController and output held the caddy group (999) that opens Caddy's admin
+# socket, and Helmsman, dumpable, left its environ to its account (1001).
+printf 'caddy 999\n1\ts6-svscan\t0\t0\t\n212\tMistController\t1001\t1001\t1001 999\n230\tMistOutHTTP\t1001\t1001\t1001 999\n241\thelmsman\t1001\t1001\t1001 999\n255\tcaddy\t999\t999\t999\n' >"$work/privileges.txt"
+expect "Mist processes with the caddy group and a dumpable Helmsman fail" fails privileges "$work/privileges.txt"
+expect "  ...naming each of them" bash -c "[ \"\$(grep -c . '$work/out')\" = 3 ] && grep -q 'MistController (pid 212) holds the caddy group 999' '$work/out' && grep -q 'helmsman (pid 241) is dumpable' '$work/out'"
+printf 'caddy 999\n1\ts6-svscan\t0\t0\t\n212\tMistController\t1001\t1001\t1001\n230\tMistOutHTTP\t1001\t1001\t1001\n241\thelmsman\t1001\t0\t1001 999\n255\tcaddy\t999\t999\t999\n' >"$work/privileges-ok.txt"
+expect "Mist processes without the caddy group and an undumpable Helmsman pass" passes privileges "$work/privileges-ok.txt"
+
 # ---- deleted artifacts' edge files ---------------------------------------------
 # Staging 2026-10-21: deleting a VOD removed vod/<hash>.mkv(.dtsh) on the edge
 # that cataloged it and left its upload/ relay cache there and the .mkv/.mp4

@@ -41,6 +41,23 @@ mistserver_systemd_name: frameworks-mistserver
 mistserver_unit_path: "/etc/systemd/system/{{ mistserver_systemd_name }}.service"
 # The upstream unit must not run beside the managed service: both bind the same media ports.
 mistserver_legacy_systemd_name: mistserver
+# The unit mounts the file system read-only for MistServer (ProtectSystem=strict).
+# Besides mistserver_config_file it may write only these directories: where it
+# records, keeps DVR and processing output. A path that does not exist is
+# skipped.
+mistserver_read_write_paths:
+  - /var/lib/frameworks/edge-storage
+# Hidden from every MistServer process. MistServer shares its account with
+# Helmsman, so file permissions do not keep it from Helmsman's secrets, node
+# identity and state, or from Caddy's config, admin socket and certificates;
+# this list does. systemd reads mistserver_env_file before it hides
+# /etc/frameworks. A path that does not exist is skipped.
+mistserver_inaccessible_paths:
+  - /etc/frameworks
+  - /var/lib/frameworks/helmsman
+  - /etc/caddy
+  - /var/lib/caddy
+  - /run/caddy
 mistserver_controller_port: 4242
 mistserver_controller_interface: 127.0.0.1
 # Lines that set the controller's start-time environment. A USR1 reload

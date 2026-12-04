@@ -38,6 +38,8 @@ Subcommands:
   renditions <file> owed renditions of {"processes":[...],"tracks":[...]}
   listeners <file> wildcard listeners of {"proc":{...},"public":{...},"owners":{...}}
   edge-listeners <container>  the same, read from a running stack edge container
+  privileges <file> edge process privileges of the EDGE_PRIVILEGES_SH output in <file>
+  edge-privileges <container>  the same, read from a running stack edge container
   leftovers <file> edge files of deleted artifacts in {"deleted":[...],"edges":{...}}
   lifecycle <file> lifecycle alerts of {"first":[exposition...],"last":[exposition...]}
   lifecycle-rules <file>  LIFECYCLE_ALERTS against the alert rule file
@@ -404,6 +406,46 @@ SOCKET_OWNERS_SH = r"""for p in /proc/[0-9]*; do
     case "$l" in "socket:["*"]") i=${l#socket:[}; printf '%s\t%s\t%s\t%s\n' "${i%]}" "${p#/proc/}" "$c" "$w" ;; esac
   done
 done; true"""
+
+
+# EDGE_PRIVILEGES_SH prints "caddy <gid>", then per process "<pid>\t<comm>\t
+# <uid>\t<uid owning its environ>\t<supplementary gids>".
+EDGE_PRIVILEGES_SH = r"""echo "caddy $(getent group caddy | cut -d: -f3)"
+for p in /proc/[0-9]*; do
+  c=$(cat "$p/comm" 2>/dev/null) || continue
+  u=$(awk '/^Uid:/ {print $2}' "$p/status" 2>/dev/null)
+  g=$(awk '/^Groups:/ {$1=""; print}' "$p/status" 2>/dev/null | xargs)
+  o=$(stat -c %u "$p/environ" 2>/dev/null)
+  printf '%s\t%s\t%s\t%s\t%s\n' "${p#/proc/}" "$c" "$u" "$o" "$g"
+done; true"""
+
+
+def edge_privilege_problems_from(text):
+    """Edge processes holding more than their part needs, from EDGE_PRIVILEGES_SH
+    output. MistServer shares Helmsman's account: a Mist process must not hold
+    the caddy group, which opens Caddy's admin socket and the TLS keys, and a
+    non-root Helmsman must not be dumpable, or Mist processes read its
+    environment and memory through /proc."""
+    caddy = ""
+    problems = []
+    for line in (text or "").splitlines():
+        if line.startswith("caddy "):
+            caddy = line.split(" ", 1)[1].strip()
+            continue
+        f = line.split("\t")
+        if len(f) != 5:
+            continue
+        pid, comm, uid, environ_owner, groups = f
+        if comm.startswith("Mist") and caddy and caddy in groups.split():
+            problems.append(f"{comm} (pid {pid}) holds the caddy group {caddy}")
+        if comm == "helmsman" and uid not in ("", "0") and environ_owner == uid:
+            problems.append(f"helmsman (pid {pid}) is dumpable: its account reads its environment")
+    return problems
+
+
+def edge_privilege_problems(cid):
+    """edge_privilege_problems_from for a running edge container, read as root."""
+    return edge_privilege_problems_from(docker("exec", cid, "sh", "-c", EDGE_PRIVILEGES_SH))
 
 
 def parse_socket_owners(text):
@@ -1270,6 +1312,7 @@ def host_checks(report, args):
         cores = docker("exec", cid, "sh", "-c", "find / -xdev \\( -name core -o -name 'core.[0-9]*' \\) -type f 2>/dev/null | head -5")
         report.check("host", f"container {svc}", [f"core dump {c}" for c in (cores or "").split()], scenario="run")
         report.check("host", f"container {svc}", edge_listener_problems(cid), scenario="run")
+        report.check("host", f"container {svc}", edge_privilege_problems(cid), scenario="run")
 
 
 def edge_listener_problems(cid):
@@ -1350,6 +1393,10 @@ def main(argv):
     li.add_argument("file")
     el = sub.add_parser("edge-listeners")
     el.add_argument("container")
+    pv = sub.add_parser("privileges")
+    pv.add_argument("file")
+    ep = sub.add_parser("edge-privileges")
+    ep.add_argument("container")
     lo = sub.add_parser("leftovers")
     lo.add_argument("file")
     lc = sub.add_parser("lifecycle")
@@ -1408,6 +1455,10 @@ def main(argv):
                     for p, port, owner in wildcard_listeners(doc["proc"], doc["public"], doc.get("owners"))]
     elif o.cmd == "edge-listeners":
         problems = edge_listener_problems(o.container)
+    elif o.cmd == "privileges":
+        problems = edge_privilege_problems_from(open(o.file).read())
+    elif o.cmd == "edge-privileges":
+        problems = edge_privilege_problems(o.container)
     elif o.cmd == "leftovers":
         doc = json.load(open(o.file))
         problems = [f"{k}: {p}" for k, ps in sorted(deleted_leftovers(doc["deleted"], doc["edges"]).items()) for p in ps]

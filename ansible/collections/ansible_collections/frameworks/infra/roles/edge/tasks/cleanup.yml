@@ -32,6 +32,12 @@
     - frameworks-vmagent-edge
   when: edge_mode == 'native' and ansible_facts.os_family != 'Darwin'
 
+- name: Remove the Caddy admin socket directory entry from tmpfiles.d
+  ansible.builtin.file:
+    path: /etc/tmpfiles.d/frameworks-caddy.conf
+    state: absent
+  when: edge_mode == 'native' and ansible_facts.os_family != 'Darwin'
+
 - name: Reload systemd after unit removal
   ansible.builtin.systemd:
     daemon_reload: true

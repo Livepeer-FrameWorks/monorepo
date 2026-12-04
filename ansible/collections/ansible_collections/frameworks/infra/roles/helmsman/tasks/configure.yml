@@ -34,16 +34,37 @@
           else helmsman_enroll_env_file
         ),
         'HELMSMAN_RUNTIME_ENV_FILE': (helmsman_darwin_conf_dir ~ '/helmsman.env') if ansible_facts.os_family == 'Darwin' else helmsman_env_file,
-        'CADDY_ADMIN_URL': helmsman_caddy_admin_url,
         'CADDY_CONFIG_PATH': helmsman_caddy_config_path,
         'HELMSMAN_BIND_ADDR': helmsman_bind_addr,
         'MIST_API_USERNAME': helmsman_mist_api_user,
         'MIST_API_PASSWORD': helmsman_mist_api_password,
         }
+        | combine({'CADDY_ADMIN_SOCKET': helmsman_caddy_admin_socket}
+                  if helmsman_caddy_admin_socket | length > 0
+                  else {'CADDY_ADMIN_URL': helmsman_caddy_admin_url})
         | combine({'GRPC_TLS_CA_PATH': helmsman_grpc_tls_ca_path}
                   if helmsman_grpc_tls_ca_path | length > 0 else {})
         | combine(helmsman_extra_env | default({}, true))
       }}
+
+# Everything Helmsman writes on Linux: its own binary and the MistServer and
+# Caddy installs it updates (the install root), its env files, the component
+# versions, CA bundle, TLS files and telemetry token (/etc/frameworks), the
+# Caddyfile directory, its state and trigger WAL, and the media storage. The
+# unit keeps the rest of the file system read-only.
+- name: Derive Helmsman writable paths
+  ansible.builtin.set_fact:
+    helmsman_effective_read_write_paths: >-
+      {{ ([helmsman_install_dir | dirname,
+           helmsman_env_file | dirname,
+           helmsman_enroll_env_file | dirname,
+           helmsman_state_dir,
+           helmsman_effective_trigger_wal_dir,
+           helmsman_caddy_config_path | dirname]
+          + ([helmsman_env_full['HELMSMAN_STORAGE_LOCAL_PATH']]
+             if helmsman_env_full['HELMSMAN_STORAGE_LOCAL_PATH'] | default('', true) | length > 0 else [])
+          + (helmsman_extra_read_write_paths | default([], true)))
+         | map('regex_replace', '/+$', '') | select | unique | sort }}
 
 # EDGE_PUBLIC_URL is built from helmsman_edge_domain and is never blank, so
 # the required-env check below cannot catch a missing domain.

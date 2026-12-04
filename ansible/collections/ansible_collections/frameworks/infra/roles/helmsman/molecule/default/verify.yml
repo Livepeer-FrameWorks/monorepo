@@ -35,6 +35,51 @@
         port: "{{ helmsman_port }}"
         timeout: 30
 
+    # A probe that fails in Helmsman's mount namespace is shown to succeed on
+    # the host with the same credentials.
+    - name: Probe Helmsman's sandbox
+      ansible.builtin.shell: |
+        set -u
+        pid=$(systemctl show -p MainPID --value frameworks-helmsman)
+        user='--reuid frameworks --regid frameworks --init-groups'
+        ok() { "$@" >/dev/null 2>&1 && echo yes || echo no; }
+        as_account() { ok setpriv $user sh -c "$1"; }
+        in_unit() { ok nsenter --target "$pid" --mount setpriv $user sh -c "$1"; }
+        install='touch /opt/frameworks/helmsman/.sandbox-probe && rm /opt/frameworks/helmsman/.sandbox-probe'
+        state='touch /var/lib/frameworks/helmsman/.sandbox-probe && rm /var/lib/frameworks/helmsman/.sandbox-probe'
+        install -d -o frameworks -g frameworks -m 0755 /etc/frameworks-sandbox-dir
+        probe_dir='touch /etc/frameworks-sandbox-dir/probe && rm /etc/frameworks-sandbox-dir/probe'
+        echo "host_outside=$(as_account "$probe_dir")"
+        echo "unit_outside=$(in_unit "$probe_dir")"
+        echo "unit_install=$(in_unit "$install")"
+        echo "unit_state=$(in_unit "$state")"
+        rmdir /etc/frameworks-sandbox-dir
+        echo "proc_owner=$(stat -c %u /proc/$pid/environ)"
+        echo "no_new_privs=$(awk '/^NoNewPrivs:/ {print $2}' /proc/$pid/status)"
+        echo "seccomp=$(awk '/^Seccomp:/ {print $2}' /proc/$pid/status)"
+        echo "cap_bounding=$(awk '/^CapBnd:/ {print $2}' /proc/$pid/status)"
+      args:
+        executable: /bin/bash
+      register: helmsman_sandbox_probe
+      changed_when: false
+
+    - name: Read the sandbox probe results
+      ansible.builtin.set_fact:
+        helmsman_sandbox: "{{ dict(helmsman_sandbox_probe.stdout_lines | map('split', '=', 1)) }}"
+
+    - name: Assert Helmsman's sandbox
+      ansible.builtin.assert:
+        that:
+          - helmsman_sandbox.host_outside == 'yes'
+          - helmsman_sandbox.unit_outside == 'no'
+          - helmsman_sandbox.unit_install == 'yes'
+          - helmsman_sandbox.unit_state == 'yes'
+          - helmsman_sandbox.proc_owner == '0'
+          - helmsman_sandbox.no_new_privs == '1'
+          - helmsman_sandbox.seccomp == '2'
+          - helmsman_sandbox.cap_bounding == '0000000000000000'
+        fail_msg: "Helmsman sandbox: {{ helmsman_sandbox }}"
+
     - name: Rerun role (idempotence)
       ansible.builtin.include_role:
         name: frameworks.infra.helmsman

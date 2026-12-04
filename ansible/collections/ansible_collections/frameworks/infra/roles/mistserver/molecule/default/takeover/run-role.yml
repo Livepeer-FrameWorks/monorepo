@@ -33,6 +33,7 @@
       mistserver_config_file: "{{ standin_root }}/mistserver.conf"
       mistserver_component_versions_file: "{{ standin_versions_file }}"
       mistserver_systemd_name: "{{ standin_unit }}"
+      mistserver_read_write_paths: ["{{ standin_state }}"]
       mistserver_controller_port: "{{ standin_port | int }}"
       mistserver_runtime_packages: []
       mistserver_takeover_timeout: 20

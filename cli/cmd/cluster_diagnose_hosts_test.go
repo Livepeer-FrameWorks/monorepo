@@ -275,7 +275,7 @@ func TestDiagnosePortsChecksEveryEdgeBundleListener(t *testing.T) {
 			wantDown:     []string{"9110 node-exporter (tcp)"},
 			wantUp: []string{
 				"1935 mist-rtmp (tcp)", "8889 mist-srt (udp)", "18203 mist-webrtc (udp)",
-				"18017 helmsman-management (tcp)", "4242 mist-api (tcp)", "2019 caddy-admin (tcp)", "443 caddy-http3 (udp)",
+				"18017 helmsman-management (tcp)", "4242 mist-api (tcp)", "2019 caddy-metrics (tcp)", "443 caddy-http3 (udp)",
 			},
 		},
 		{
@@ -294,8 +294,8 @@ func TestDiagnosePortsChecksEveryEdgeBundleListener(t *testing.T) {
 				"udp   UNCONN 0      0                  *:443              *:*\n" +
 				"udp   UNCONN 0      0      [::ffff:127.0.0.1]:4242          *:*\n",
 			// Helmsman x2 and Mist HTTP, API, RTMP, DTSC, RTSP, SRT, WebRTC. No
-			// Caddy admin port (a unix socket in the image) and no vmagent, so
-			// no node_exporter either.
+			// Caddy metrics port (the image keeps no TCP listener for Caddy's
+			// admin API or metrics) and no vmagent, so no node_exporter either.
 			wantFailures: 9,
 			wantDown:     []string{"4242 mist-api (tcp)", "18007 helmsman (tcp)", "18203 mist-webrtc (udp)"},
 			wantUp:       []string{"80 caddy-http (tcp)", "443 caddy-http3 (udp)"},
@@ -326,8 +326,11 @@ func TestDiagnosePortsChecksEveryEdgeBundleListener(t *testing.T) {
 					t.Errorf("%q not reported listening", want)
 				}
 			}
-			if tc.mode == "container" && strings.Contains(out, "caddy-admin") {
-				t.Errorf("container edge planned the Caddy admin TCP port; its admin API is a unix socket")
+			if tc.mode == "container" && strings.Contains(out, "caddy-metrics") {
+				t.Errorf("container edge planned the Caddy metrics TCP port; the image keeps none")
+			}
+			if strings.Contains(out, "caddy-admin") {
+				t.Errorf("an edge planned a Caddy admin TCP port; its admin API is a unix socket")
 			}
 			if t.Failed() {
 				t.Logf("output:\n%s", out)

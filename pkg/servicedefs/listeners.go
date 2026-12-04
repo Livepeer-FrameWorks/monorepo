@@ -57,7 +57,9 @@ const (
 	LivepeerGatewayRTMPPort = 1936
 	LivepeerSignerCLIPort   = 3935
 
-	// CaddyAdminPort is the admin API of a native edge's Caddy.
+	// CaddyAdminPort is the loopback admin API of a cluster node's Caddy. A
+	// native Linux edge's Caddy serves only its metrics there and its admin
+	// API on a unix socket.
 	CaddyAdminPort = 2019
 
 	// MetabaseContainerPort is where the Metabase image listens inside its

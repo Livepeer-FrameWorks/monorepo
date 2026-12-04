@@ -84,6 +84,99 @@
       become_user: caddy
       changed_when: false
 
+    # Caddy's admin API is on its unix socket; port 2019 serves metrics only.
+    - name: Try to load a config through port 2019
+      ansible.builtin.uri:
+        url: http://127.0.0.1:2019/load
+        method: POST
+        body_format: json
+        body: {}
+        status_code: [404]
+
+    - name: Read Caddy metrics on port 2019
+      ansible.builtin.uri:
+        url: http://127.0.0.1:2019/metrics
+        return_content: true
+      register: edge_caddy_metrics
+      failed_when: "'caddy_' not in edge_caddy_metrics.content and 'process_' not in edge_caddy_metrics.content"
+
+    - name: Read the Caddy config through the admin socket
+      ansible.builtin.uri:
+        url: http://caddy/config/
+        unix_socket: /run/caddy/admin.sock
+
+    # Each probe runs as the frameworks account: with Helmsman's groups, with
+    # the account's own groups on the host, and with them inside MistServer's
+    # mount namespace, so a probe that fails in the sandbox is shown to
+    # succeed without it.
+    - name: Probe what MistServer and Helmsman processes can reach
+      ansible.builtin.shell: |
+        set -u
+        mist=$(systemctl show -p MainPID --value frameworks-mistserver)
+        helmsman=$(systemctl show -p MainPID --value frameworks-helmsman)
+        connect='python3 -c "import socket; socket.socket(socket.AF_UNIX).connect(\"/run/caddy/admin.sock\")"'
+        install='touch /opt/frameworks/helmsman/.sandbox-probe && rm /opt/frameworks/helmsman/.sandbox-probe'
+        secret='head -c1 /etc/frameworks/helmsman.env'
+        state='ls /var/lib/frameworks/helmsman'
+        traverse="ls /proc/$helmsman/root/etc/frameworks"
+        environ="head -c1 /proc/$helmsman/environ"
+        user='--reuid frameworks --regid frameworks'
+        ok() { "$@" >/dev/null 2>&1 && echo yes || echo no; }
+        as_helmsman() { ok setpriv $user --groups caddy sh -c "$1"; }
+        as_account() { ok setpriv $user --init-groups sh -c "$1"; }
+        in_mist() { ok nsenter --target "$mist" --mount setpriv $user --init-groups sh -c "$1"; }
+        echo "account_groups=$(id -nG frameworks | tr ' ' ',')"
+        echo "helmsman_admin=$(as_helmsman "$connect")"
+        echo "account_admin=$(as_account "$connect")"
+        echo "host_install=$(as_account "$install")"
+        echo "mist_install=$(in_mist "$install")"
+        echo "host_secret=$(as_account "$secret")"
+        echo "mist_secret=$(in_mist "$secret")"
+        echo "mist_state=$(in_mist "$state")"
+        echo "mist_admin=$(in_mist "$connect")"
+        echo "mist_storage=$(in_mist 'touch /var/lib/frameworks/edge-storage/.sandbox-probe && rm /var/lib/frameworks/edge-storage/.sandbox-probe')"
+        echo "mist_traverse=$(in_mist "$traverse")"
+        echo "account_environ=$(as_account "$environ")"
+        echo "helmsman_proc_owner=$(stat -c %u /proc/$helmsman/environ)"
+        for unit in mist helmsman; do
+          pid=$(eval echo \$$unit)
+          echo "${unit}_no_new_privs=$(awk '/^NoNewPrivs:/ {print $2}' /proc/$pid/status)"
+          echo "${unit}_seccomp=$(awk '/^Seccomp:/ {print $2}' /proc/$pid/status)"
+          echo "${unit}_cap_bounding=$(awk '/^CapBnd:/ {print $2}' /proc/$pid/status)"
+        done
+      args:
+        executable: /bin/bash
+      register: edge_sandbox_probe
+      changed_when: false
+
+    - name: Read the sandbox probe results
+      ansible.builtin.set_fact:
+        edge_sandbox: "{{ dict(edge_sandbox_probe.stdout_lines | map('split', '=', 1)) }}"
+
+    - name: Assert the native edge sandbox
+      ansible.builtin.assert:
+        that:
+          - "'caddy' not in edge_sandbox.account_groups.split(',')"
+          - edge_sandbox.helmsman_admin == 'yes'
+          - edge_sandbox.account_admin == 'no'
+          - edge_sandbox.host_install == 'yes'
+          - edge_sandbox.mist_install == 'no'
+          - edge_sandbox.host_secret == 'yes'
+          - edge_sandbox.mist_secret == 'no'
+          - edge_sandbox.mist_state == 'no'
+          - edge_sandbox.mist_admin == 'no'
+          - edge_sandbox.mist_storage == 'yes'
+          - edge_sandbox.mist_traverse == 'no'
+          - edge_sandbox.account_environ == 'no'
+          - edge_sandbox.helmsman_proc_owner == '0'
+          - edge_sandbox.mist_no_new_privs == '1'
+          - edge_sandbox.mist_seccomp == '2'
+          - edge_sandbox.mist_cap_bounding == '0000000000000000'
+          - edge_sandbox.helmsman_no_new_privs == '1'
+          - edge_sandbox.helmsman_seccomp == '2'
+          - edge_sandbox.helmsman_cap_bounding == '0000000000000000'
+        fail_msg: "native edge sandbox: {{ edge_sandbox }}"
+
     - name: Rerun role (idempotence)
       ansible.builtin.include_role:
         name: frameworks.infra.edge

@@ -1,0 +1,69 @@
+---
+# Checks the role's unit sandbox on the running stand-in. Each probe runs as
+# the MistServer account, once on the host and once in the mount namespace of
+# the unit's main process, so a probe that fails in the sandbox is shown to
+# succeed without it.
+- name: Return the stand-in to its first install
+  ansible.builtin.include_tasks: reset.yml
+
+- name: Place a file where the unit hides /etc/frameworks
+  ansible.builtin.copy:
+    dest: /etc/frameworks/sandbox-probe
+    content: "secret\n"
+    owner: "{{ standin_account }}"
+    group: "{{ standin_account }}"
+    mode: "0600"
+
+- name: Probe the stand-in's file system access
+  ansible.builtin.shell: |
+    set -u
+    pid=$(systemctl show -p MainPID --value {{ standin_unit | quote }})
+    user='--reuid {{ standin_account }} --regid {{ standin_account }} --clear-groups'
+    ok() { "$@" >/dev/null 2>&1 && echo yes || echo no; }
+    as_account() { ok setpriv $user sh -c "$1"; }
+    in_unit() { ok nsenter --target "$pid" --mount setpriv $user sh -c "$1"; }
+    install='touch {{ standin_install_dir | quote }}/bin/.sandbox-probe && rm {{ standin_install_dir | quote }}/bin/.sandbox-probe'
+    state='touch {{ standin_state | quote }}/.sandbox-probe && rm {{ standin_state | quote }}/.sandbox-probe'
+    config='test -w {{ standin_root | quote }}/mistserver.conf && : >> {{ standin_root | quote }}/mistserver.conf'
+    secret='cat /etc/frameworks/sandbox-probe'
+    tmp='test -z "$(ls -A /tmp)"'
+    echo "host_install=$(as_account "$install")"
+    echo "unit_install=$(in_unit "$install")"
+    echo "host_secret=$(as_account "$secret")"
+    echo "unit_secret=$(in_unit "$secret")"
+    echo "unit_state=$(in_unit "$state")"
+    echo "unit_config=$(in_unit "$config")"
+    echo "unit_private_tmp=$(in_unit "$tmp")"
+    echo "no_new_privs=$(awk '/^NoNewPrivs:/ {print $2}' /proc/$pid/status)"
+    echo "seccomp=$(awk '/^Seccomp:/ {print $2}' /proc/$pid/status)"
+    echo "cap_bounding=$(awk '/^CapBnd:/ {print $2}' /proc/$pid/status)"
+  args:
+    executable: /bin/bash
+  register: standin_sandbox_probe
+  changed_when: false
+
+- name: Read the probe results
+  ansible.builtin.set_fact:
+    standin_sandbox: "{{ dict(standin_sandbox_probe.stdout_lines | map('split', '=', 1)) }}"
+
+- name: Check that the unit keeps MistServer from binaries and secrets
+  ansible.builtin.assert:
+    that:
+      # Without the sandbox the account writes its install and reads the secret.
+      - standin_sandbox.host_install == 'yes'
+      - standin_sandbox.host_secret == 'yes'
+      - standin_sandbox.unit_install == 'no'
+      - standin_sandbox.unit_secret == 'no'
+      # What MistServer writes stays writable.
+      - standin_sandbox.unit_state == 'yes'
+      - standin_sandbox.unit_config == 'yes'
+      - standin_sandbox.unit_private_tmp == 'yes'
+      - standin_sandbox.no_new_privs == '1'
+      - standin_sandbox.seccomp == '2'
+      - standin_sandbox.cap_bounding == '0000000000000000'
+    fail_msg: "MistServer sandbox: {{ standin_sandbox }}"
+
+- name: Remove the hidden file
+  ansible.builtin.file:
+    path: /etc/frameworks/sandbox-probe
+    state: absent

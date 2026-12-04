@@ -1,0 +1,59 @@
+---
+# The MistServer unit hides Caddy's and Helmsman's directories
+# (mistserver_inaccessible_paths) only when they exist as it starts, so they
+# are created before MistServer's first start. The Caddy and Helmsman tasks
+# later keep these owners and modes.
+
+- name: Ensure caddy group exists
+  ansible.builtin.group:
+    name: caddy
+    system: true
+
+- name: Ensure caddy user exists
+  ansible.builtin.user:
+    name: caddy
+    group: caddy
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+# Caddy's admin socket lives here. Only the caddy group may enter, which the
+# Helmsman unit grants to Helmsman alone. tmpfiles.d recreates the directory at
+# boot, before any edge service starts.
+- name: Keep the Caddy admin socket directory across boots
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/frameworks-caddy.conf
+    content: |
+      d /run/caddy 0750 caddy caddy -
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Ensure the Caddy admin socket directory
+  ansible.builtin.file:
+    path: /run/caddy
+    state: directory
+    owner: caddy
+    group: caddy
+    mode: "0750"
+
+- name: Ensure caddy directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop:
+    - { path: /opt/frameworks/caddy }
+    - { path: /etc/caddy, owner: frameworks, group: caddy, mode: "2775" }
+    - { path: /var/lib/caddy, owner: caddy, group: caddy }
+
+# helmsman_state_dir of the Helmsman role, which keeps the same owner and mode.
+- name: Ensure Helmsman state directory
+  ansible.builtin.file:
+    path: /var/lib/frameworks/helmsman
+    state: directory
+    owner: frameworks
+    group: frameworks
+    mode: "0700"

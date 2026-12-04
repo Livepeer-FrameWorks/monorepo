@@ -68,7 +68,7 @@ type EdgeVars struct {
 	EdgeOS           string
 	HelmsmanUpstream string // localhost:18007 in both modes (loopback inside the container)
 	MistUpstream     string // localhost:8080 in both modes
-	CaddyAdminAddr   string // Container: "unix//run/caddy/admin.sock", Native: "localhost:2019"
+	CaddyAdminAddr   string // Container: "unix//run/caddy/admin.sock", Native: "unix//run/caddy/admin.sock|0660"
 	SiteAddress      string // Caddy site address: "*.cluster.root" (wildcard) or "edge.cluster.root" (single)
 	MistAPIPassword  string // MistServer API auth password (MIST_API_PASSWORD for MistController's API account and helmsman)
 	EdgeImage        string // Single edge image (helmsman+Mist+Caddy); manifest-pinned (image@digest) when a release is selected.
@@ -122,7 +122,9 @@ func (v *EdgeVars) SetModeDefaults() {
 	}
 	if v.CaddyAdminAddr == "" {
 		if v.Mode == "native" {
-			v.CaddyAdminAddr = "localhost:2019"
+			// Helmsman reaches the socket through the caddy group; MistServer,
+			// which shares Helmsman's account, must not have that group.
+			v.CaddyAdminAddr = "unix//run/caddy/admin.sock|0660"
 		} else {
 			v.CaddyAdminAddr = "unix//run/caddy/admin.sock"
 		}
@@ -209,6 +211,26 @@ func edgeTuningService(edgeOS string) string {
     restart: "no"
 ` + composelog.Block("    ") + `
 `
+}
+
+// caddyAdminEnvBlock points a native Helmsman at Caddy's admin socket; the
+// edge image sets CADDY_ADMIN_SOCKET in its own environment.
+func caddyAdminEnvBlock(v EdgeVars) string {
+	socket, ok := strings.CutPrefix(v.CaddyAdminAddr, "unix/")
+	if v.Mode != "native" || !ok {
+		return ""
+	}
+	socket, _, _ = strings.Cut(socket, "|")
+	return "\n# Caddy admin API socket (caddy group; Helmsman's unit grants the group)\nCADDY_ADMIN_SOCKET=" + socket + "\n"
+}
+
+// caddyMetricsSite serves a native edge Caddy's metrics on the loopback port
+// the edge vmagent scrapes, which its admin API serves when that is on TCP.
+func caddyMetricsSite(v EdgeVars) string {
+	if v.Mode != "native" || !strings.HasPrefix(v.CaddyAdminAddr, "unix/") {
+		return ""
+	}
+	return "\n\nhttp://127.0.0.1:2019 {\n  handle /metrics {\n    metrics\n  }\n  respond 404\n}"
 }
 
 // storageCapacityBlock renders the optional hot-storage logical cap. On
@@ -413,6 +435,8 @@ func RenderEdgeTemplates(vars EdgeVars) ([]EdgeRenderedFile, error) {
 		content = strings.ReplaceAll(content, "{{HELMSMAN_UPSTREAM}}", vars.HelmsmanUpstream)
 		content = strings.ReplaceAll(content, "{{MIST_UPSTREAM}}", vars.MistUpstream)
 		content = strings.ReplaceAll(content, "{{CADDY_ADMIN_ADDR}}", vars.CaddyAdminAddr)
+		content = strings.ReplaceAll(content, "{{CADDY_ADMIN_ENV_BLOCK}}", caddyAdminEnvBlock(vars))
+		content = strings.ReplaceAll(content, "{{CADDY_METRICS_SITE}}", caddyMetricsSite(vars))
 		content = strings.ReplaceAll(content, "{{SITE_ADDRESS}}", vars.SiteAddress)
 		content = strings.ReplaceAll(content, "{{DEPLOY_MODE}}", vars.Mode)
 		content = strings.ReplaceAll(content, "{{MIST_ONNX_PROFILE}}", vars.ONNXProfile)

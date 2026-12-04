@@ -19,7 +19,18 @@ helmsman_mist_api_upstream: "localhost:4242"
 helmsman_mist_http_upstream: "localhost:8080"
 helmsman_webhook_upstream: "localhost:18007"
 helmsman_caddy_admin_url: "http://localhost:2019"
+# Unix socket of Caddy's admin API. When set, Helmsman uses it
+# (CADDY_ADMIN_SOCKET) instead of helmsman_caddy_admin_url.
+helmsman_caddy_admin_socket: ""
 helmsman_caddy_config_path: /etc/caddy/Caddyfile
+# Groups the Helmsman unit grants to Helmsman alone (SupplementaryGroups=,
+# space separated). The install tasks remove the account from them: MistServer
+# runs under the same account and must not get them.
+helmsman_extra_groups: ""
+# Directories the unit keeps writable besides the ones configure.yml derives
+# (helmsman_effective_read_write_paths); the rest of the file system is
+# read-only for Helmsman.
+helmsman_extra_read_write_paths: []
 # :18007 carries webhooks and relay traffic. Node-mode management is isolated
 # on the hard-loopback :18017 listener inside the Helmsman process.
 helmsman_bind_addr: "127.0.0.1"

@@ -40,8 +40,10 @@ RUN set -eu; \
     rm -f /tmp/s6-overlay-*.tar.xz
 
 # Native-parity accounts: frameworks (1001) runs helmsman + MistController,
-# caddy runs the proxy; frameworks joins the caddy group for the shared
-# cert/Caddyfile dirs (helmsman writes keys 0640 group caddy).
+# caddy runs the proxy. The account is not a member of the caddy group: only
+# helmsman's run script adds that group, for the shared cert/Caddyfile dirs
+# (helmsman writes keys 0640 group caddy) and Caddy's admin socket, so
+# MistController and everything it starts run without it.
 #
 # 1001 is fixed, not incidental: the persistent volumes (/opt/frameworks,
 # /data/*) carry that numeric owner across image variants, across upgrades and
@@ -54,8 +56,7 @@ RUN set -eu; \
 RUN groupadd --gid 1001 --non-unique frameworks \
  && useradd --uid 1001 --gid 1001 --non-unique --home-dir /var/lib/frameworks --create-home --shell /usr/sbin/nologin frameworks \
  && groupadd --system caddy \
- && useradd --system --gid caddy --home-dir /var/lib/caddy --shell /usr/sbin/nologin caddy \
- && usermod -aG caddy frameworks
+ && useradd --system --gid caddy --home-dir /var/lib/caddy --shell /usr/sbin/nologin caddy
 
 COPY dist/ /usr/share/frameworks/dist/
 COPY rootfs/ /
