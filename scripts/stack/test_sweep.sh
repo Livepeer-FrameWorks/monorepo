@@ -89,6 +89,23 @@ expect "a chapter still FINALIZING after the wait fails" fails chapters "$work/s
 chapters "$work/none.json" 1000 1240
 expect "an ended recording without chapters fails" fails chapters "$work/none.json"
 
+# A chapter is fetched with the range its list reports. The production API
+# listed a finalized chapter with its media range and answered that range with
+# "not found".
+lookups() { # lookups <file> <listed chapter json> <fetched chapter json | null> [error]
+  jq -cn --argjson c "$2" --argjson f "$3" --arg e "${4:-}" '{lookups:[{listed:$c, fetched:$f, error:(if $e == "" then null else $e end)}]}' >"$1"
+}
+lookups "$work/lookup-ok.json" "$(chapter a 1000 1120 FROZEN)" "$(chapter a 1000 1120 FROZEN)"
+expect "a listed chapter fetched by its listed range passes" passes lookups "$work/lookup-ok.json"
+lookups "$work/lookup-missing.json" "$(chapter a 1000 1120 FROZEN)" null
+expect "a listed chapter that cannot be fetched fails" fails lookups "$work/lookup-missing.json"
+expect "  ...naming the range" said 'cannot be fetched with its listed range'
+lookups "$work/lookup-error.json" "$(chapter a 1000 1120 FROZEN)" null "chapter lookup failed"
+expect "a lookup that errors fails" fails lookups "$work/lookup-error.json"
+expect "  ...naming the error" said 'chapter lookup failed'
+lookups "$work/lookup-other.json" "$(chapter a 1000 1120 FROZEN)" "$(chapter b 1000 1120 FROZEN)"
+expect "a lookup that returns another chapter fails" fails lookups "$work/lookup-other.json"
+
 # ---- analytics completeness -------------------------------------------------
 cat >"$work/analytics-ok.json" <<'JSON'
 {"events": [

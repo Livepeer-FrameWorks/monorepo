@@ -29,6 +29,7 @@ Subcommands:
   run ...          collect from the API, ClickHouse, Postgres and Docker, check
   vtt <s> <file>   sprite coverage of a WebVTT file for an asset of <s> seconds
   chapters <file>  chapter coverage of {"recording":{...},"chapters":[...]}
+  lookups <file>   chapter lookups of {"lookups":[{"listed":{...},"fetched":{...},"error":null}]}
   analytics <file> stream completeness of {"events":[...],"finals":[...],"sessions":[...]}
   runtime <file>   runtime ledger of {"finals":[...],"runtime":{...},"processed_ms":N,"live":[...]}
   doctor <file>    FAIL lines of a doctor log not explained by the allowlist
@@ -139,6 +140,23 @@ def chapter_violations(recording, chapters, end_slack_ms=60000, start_slack_ms=5
         out.append(f"first chapter starts at {fmt_ms(ordered[0].get('startMs'))}, the recording at {fmt_ms(start)}")
     if end and (ordered[-1].get("endMs") or 0) < end - end_slack_ms:
         out.append(f"last chapter ends at {fmt_ms(ordered[-1].get('endMs'))}, the recording at {fmt_ms(end)}")
+    return out
+
+
+def chapter_lookup_violations(lookups):
+    """A listed chapter is fetched with the range its list reports. lookups
+    carry the listed chapter, the fetched one (None when the API had none)
+    and the API error, if any."""
+    out = []
+    for lookup in lookups:
+        listed, fetched = lookup["listed"], lookup.get("fetched")
+        where = f"chapter {str(listed.get('chapterId', '?'))[:12]} [{fmt_ms(listed.get('startMs'))}..{fmt_ms(listed.get('endMs'))})"
+        if lookup.get("error"):
+            out.append(f"{where} cannot be fetched with its listed range: {lookup['error']}")
+        elif not fetched:
+            out.append(f"{where} cannot be fetched with its listed range: the API has no such chapter")
+        elif fetched.get("chapterId") != listed.get("chapterId"):
+            out.append(f"{where} fetched with its listed range is chapter {str(fetched.get('chapterId', '?'))[:12]}")
     return out
 
 
@@ -895,6 +913,16 @@ def dvr_chapters(src, dvr_hash):
             return chapters, None
 
 
+def dvr_chapter_lookups(src, dvr_hash, chapters):
+    """Fetches every listed chapter with the range the list gave for it."""
+    lookups = []
+    for c in chapters:
+        r = src.gql("query($d:ID!,$s:Float!,$e:Float!){dvrChapter(dvrId:$d,startMs:$s,endMs:$e){chapterId startMs endMs state}}",
+                    {"d": dvr_hash, "s": c.get("startMs"), "e": c.get("endMs")})
+        lookups.append({"listed": c, "fetched": (r.get("data") or {}).get("dvrChapter"), "error": gql_errors(r) or None})
+    return lookups
+
+
 def recording_range(src, foghorn_dbs, dvr_hash):
     for db in foghorn_dbs:
         rows = src.pg(db, f"SELECT COALESCE(floor(EXTRACT(EPOCH FROM started_at)*1000)::bigint,0), "
@@ -1102,6 +1130,7 @@ def run(args):
                 report.check("dvr", entity, [f"dvrChapters: {cerr}"], at=at)
             else:
                 report.check("dvr", entity, chapter_violations(recording_range(src, foghorn_dbs, a["hash"]), chapters), at=at)
+                report.check("dvr", entity, chapter_lookup_violations(dvr_chapter_lookups(src, a["hash"], chapters)), at=at)
     report.note("artifacts", "checked " + (", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "no artifacts"))
     report.note("dvr", f"checked the chapters of {recordings} ended recording(s)")
     deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120))
@@ -1375,6 +1404,8 @@ def main(argv):
     v.add_argument("file")
     c = sub.add_parser("chapters")
     c.add_argument("file")
+    lk = sub.add_parser("lookups")
+    lk.add_argument("file")
     a = sub.add_parser("analytics")
     a.add_argument("file")
     rt = sub.add_parser("runtime")
@@ -1416,6 +1447,8 @@ def main(argv):
     elif o.cmd == "chapters":
         doc = json.load(open(o.file))
         problems = chapter_violations(doc.get("recording") or {}, doc["chapters"])
+    elif o.cmd == "lookups":
+        problems = chapter_lookup_violations(json.load(open(o.file))["lookups"])
     elif o.cmd == "analytics":
         doc = json.load(open(o.file))
         problems = [f"{k}: {p}" for k, ps in sorted(analytics_violations(doc["events"], doc["finals"], doc.get("sessions")).items()) for p in ps]
