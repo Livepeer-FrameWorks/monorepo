@@ -68,10 +68,10 @@ func (s *CommodoreServer) ListDVRChapters(ctx context.Context, req *foghorncontr
 	}
 	req.TenantId = tenantID
 	req.DvrArtifactId = dvrHash
-	resp, _, err := foghornClient.ListDVRChapters(ctx, req)
+	resp, trailers, err := foghornClient.ListDVRChapters(ctx, req)
 	if err != nil {
-		s.logger.WithError(err).Error("Foghorn.ListDVRChapters failed")
-		return nil, status.Errorf(codes.Internal, "list chapters failed: %v", err)
+		logFoghornCallFailure(s.logger.WithField("operation", "list_chapters"), err, "Foghorn.ListDVRChapters failed")
+		return nil, grpcutil.PropagateError(ctx, err, trailers)
 	}
 	return resp, nil
 }

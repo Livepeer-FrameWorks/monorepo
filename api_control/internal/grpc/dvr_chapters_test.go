@@ -27,6 +27,54 @@ func (missingDVRChapterOwner) RetrieveDVRChapter(context.Context, *foghorncontro
 	return nil, status.Error(codes.NotFound, "chapter not found")
 }
 
+func (missingDVRChapterOwner) ListDVRChapters(context.Context, *foghorncontrolpb.ListDVRChaptersRequest) (*foghorncontrolpb.ListDVRChaptersResponse, error) {
+	return nil, status.Error(codes.FailedPrecondition, "DVR has no chapter policy")
+}
+
+// Foghorn's refusal of a chapter list is a decision about the request. The
+// caller gets that code, and it is not logged as a fault.
+func TestListDVRChaptersPropagatesARefusal(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	t.Cleanup(done)
+	logger, logs := logtest.NewNullLogger()
+	logger.SetLevel(logrus.DebugLevel)
+	s.logger = logger
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := grpc.NewServer()
+	foghornpb.RegisterDVRControlServiceServer(rpc, missingDVRChapterOwner{})
+	go func() { _ = rpc.Serve(listener) }()
+	t.Cleanup(func() { rpc.Stop(); _ = listener.Close() })
+	pool := foghornclient.NewPool(foghornclient.PoolConfig{AllowInsecure: true, Timeout: time.Second, Logger: logrus.New()})
+	t.Cleanup(func() { _ = pool.Close() })
+	s.foghornPool, s.routeCacheTTL = pool, time.Minute
+	s.routeCache = map[string]*clusterRoute{"tenant": {
+		clusterID: "primary", foghornAddr: "unreachable.invalid:1", resolvedAt: time.Now(),
+		clusterPeers: []*clusterpeerpb.TenantClusterPeer{{ClusterId: "owner", FoghornGrpcAddr: listener.Addr().String()}},
+	}}
+	mock.ExpectQuery("FROM commodore.dvr_recordings").WithArgs("dvr", "tenant").
+		WillReturnRows(sqlmock.NewRows([]string{"origin_cluster_id", "dvr_hash"}).AddRow("owner", "hash"))
+	_, err = s.ListDVRChapters(ctxAs("user", "tenant", "owner"), &foghorncontrolpb.ListDVRChaptersRequest{DvrArtifactId: "dvr"})
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("refused list returned %v, want FailedPrecondition", err)
+	}
+	logged := false
+	for _, entry := range logs.AllEntries() {
+		if entry.Message != "Foghorn.ListDVRChapters failed" {
+			continue
+		}
+		logged = true
+		if entry.Level != logrus.InfoLevel {
+			t.Fatalf("refused list logged at %s, want info", entry.Level)
+		}
+	}
+	if !logged {
+		t.Fatal("refused list was not logged")
+	}
+}
+
 func TestRetrieveDVRChapterPropagatesMissingChapter(t *testing.T) {
 	s, mock, done := newMockServer(t)
 	t.Cleanup(done)
