@@ -38,7 +38,8 @@ func startParentGuard(pid int, name string) *parentGuard {
 	if err != nil {
 		return nil
 	}
-	helper := exec.Command("/bin/sh", "-c", parentGuardScript, "sh", strconv.Itoa(pid), name)
+	// The helper belongs to no context: it must be there after every context of this process is gone.
+	helper := exec.CommandContext(context.Background(), "/bin/sh", "-c", parentGuardScript, "sh", strconv.Itoa(pid), name)
 	helper.Stdin = read
 	startErr := helper.Start()
 	_ = read.Close() //nolint:errcheck // the helper holds its own copy

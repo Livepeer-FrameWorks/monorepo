@@ -156,8 +156,8 @@ func ClickHouseBelowFloorGap(
 	if err != nil {
 		return nil, fmt.Errorf("discover clickhouse migrations: %w", err)
 	}
-	if err := releases.LoadError(); err != nil {
-		return nil, fmt.Errorf("load release source certificates: %w", err)
+	if catalogErr := releases.LoadError(); catalogErr != nil {
+		return nil, fmt.Errorf("load release source certificates: %w", catalogErr)
 	}
 	all = append(all, schemaSentinelMigrations("clickhouse")...)
 	databases := make([]SchemaDatabase, 0, len(dbNames))

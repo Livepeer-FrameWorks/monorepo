@@ -36,7 +36,7 @@ func startPlaybookUnderHelper(t *testing.T) (helper *exec.Cmd, playbookPID int) 
 	if err := os.WriteFile(playbook, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	helper = exec.Command(os.Args[0], "-test.run=^TestHelperProcessRunsPlaybook$")
+	helper = exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestHelperProcessRunsPlaybook$")
 	helper.Env = append(os.Environ(), guardHelperEnv+"=1", "FAKE_PLAYBOOK="+playbook, "PLAYBOOK_PID_FILE="+pidFile)
 	if err := helper.Start(); err != nil {
 		t.Fatalf("start helper: %v", err)
@@ -87,7 +87,7 @@ func TestPlaybookDoesNotOutliveAKilledCommand(t *testing.T) {
 // The guard of a finished playbook must not act on its process id afterwards:
 // the id can belong to another process by then.
 func TestParentGuardOfAFinishedPlaybookEndsNothing(t *testing.T) {
-	bystander := exec.Command("/bin/sh", "-c", "while :; do sleep 0.2; done")
+	bystander := exec.CommandContext(context.Background(), "/bin/sh", "-c", "while :; do sleep 0.2; done")
 	if err := bystander.Start(); err != nil {
 		t.Fatal(err)
 	}
