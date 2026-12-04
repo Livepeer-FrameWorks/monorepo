@@ -9870,7 +9870,7 @@ func (s *CommodoreServer) ResolveViewerEndpoint(ctx context.Context, req *shared
 		ViewerOrigin: req.ViewerOrigin, ViewerReferer: req.ViewerReferer,
 	})
 	if err != nil {
-		s.logger.WithError(err).Error("Failed to resolve viewer endpoint from Foghorn")
+		logFoghornCallFailure(s.logger.WithField("operation", "resolve_viewer"), err, "Failed to resolve viewer endpoint from Foghorn")
 		return nil, grpcutil.PropagateError(ctx, err, trailers)
 	}
 
