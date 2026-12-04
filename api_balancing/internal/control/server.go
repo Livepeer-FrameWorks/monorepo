@@ -5735,6 +5735,56 @@ func mistTriggerRefusal(err error) bool {
 	}
 }
 
+// blockingTriggerErrorResponse is the answer to a blocking trigger whose
+// processing returned an error. Helmsman tells MistServer that the handler is
+// unavailable for the internal and timeout codes, and that the request is
+// denied for every other one.
+//
+// A viewer of a stream that is offline is denied with that reason: nothing is
+// unavailable, and a player retries an unavailable handler every second. A
+// stream that is still starting stays retryable.
+func blockingTriggerErrorResponse(requestID, triggerType string, err error) *ipcpb.MistTriggerResponse {
+	response := &ipcpb.MistTriggerResponse{RequestId: requestID, Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL}
+	if ingestErr, ok := errors.AsType[*ingesterrors.IngestError](err); ok {
+		response.ErrorCode = ingestErr.Code
+		return response
+	}
+	if triggerType == string(mist.TriggerPlayRewrite) && errors.Is(err, ErrLiveSourceOffline) {
+		response.ErrorCode = ipcpb.IngestErrorCode_INGEST_ERROR_NONE
+		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY
+		response.Reason = "offline"
+	}
+	return response
+}
+
+// blockingTriggerResponse is the answer to a blocking trigger that was
+// processed without an error.
+func blockingTriggerResponse(requestID, triggerType, responseText string, shouldAbort bool) *ipcpb.MistTriggerResponse {
+	response := &ipcpb.MistTriggerResponse{RequestId: requestID, Response: responseText, Abort: shouldAbort}
+	offlineReason, offline := strings.CutPrefix(responseText, "offline:")
+	switch {
+	case shouldAbort:
+		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY
+	case offline && triggerType == string(mist.TriggerStreamSource):
+		// MistServer opens the value of a response that has an action as a
+		// source, so an offline answer is the action with its reason.
+		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_OFFLINE
+		response.Response, response.Reason = "", offlineReason
+	case responseText != "":
+		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE
+	default:
+		switch triggerType {
+		case string(mist.TriggerStreamSource), string(mist.TriggerStreamProcess):
+			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_CONFIGURED
+		case string(mist.TriggerPushOutStart):
+			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_KEEP
+		case string(mist.TriggerPlayRewrite), string(mist.TriggerPushRewrite), string(mist.TriggerUserNew), string(mist.TriggerConnPlay):
+			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY
+		}
+	}
+	return response
+}
+
 func sendMistTriggerAck(stream ipcpb.HelmsmanControl_ConnectServer, requestID string, err error, logger logging.Logger) {
 	if stream == nil {
 		return
@@ -5966,17 +6016,7 @@ func processMistTrigger(trigger *ipcpb.MistTrigger, session NodeSession, stream 
 		}
 
 		if blocking {
-			errorCode := ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL
-			if ingestErr, ok := errors.AsType[*ingesterrors.IngestError](err); ok {
-				errorCode = ingestErr.Code
-			}
-			// Send error response for blocking triggers
-			response := &ipcpb.MistTriggerResponse{
-				RequestId: requestID,
-				Response:  "",
-				Abort:     true,
-				ErrorCode: errorCode,
-			}
+			response := blockingTriggerErrorResponse(requestID, triggerType, err)
 			if replayEntry != nil {
 				// A terminal business rejection is a completed trigger outcome and
 				// must replay exactly like an approval. Retryable infrastructure
@@ -6013,25 +6053,7 @@ func processMistTrigger(trigger *ipcpb.MistTrigger, session NodeSession, stream 
 	}
 
 	// For blocking triggers, send the response back to Helmsman
-	response := &ipcpb.MistTriggerResponse{
-		RequestId: requestID,
-		Response:  responseText,
-		Abort:     shouldAbort,
-	}
-	if shouldAbort {
-		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY
-	} else if responseText != "" {
-		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE
-	} else {
-		switch triggerType {
-		case string(mist.TriggerStreamSource), string(mist.TriggerStreamProcess):
-			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_CONFIGURED
-		case string(mist.TriggerPushOutStart):
-			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_KEEP
-		case string(mist.TriggerPlayRewrite), string(mist.TriggerPushRewrite), string(mist.TriggerUserNew), string(mist.TriggerConnPlay):
-			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY
-		}
-	}
+	response := blockingTriggerResponse(requestID, triggerType, responseText, shouldAbort)
 	if !shouldAbort && trigger.GetPushRewrite() != nil {
 		response.IngestGeneration = trigger.GetEventId()
 		response.IngestConnectorPid = trigger.GetPushRewrite().GetPid()

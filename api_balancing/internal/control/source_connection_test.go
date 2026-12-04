@@ -89,7 +89,7 @@ func TestStreamSourceRetryReadsCurrentResolution(t *testing.T) {
 	trigger.RequestId = "retry"
 	processMistTrigger(trigger, session, stream, logging.NewLogger())
 	response := stream.lastSent().GetMistTriggerResponse()
-	if capture.calls != 2 || response.GetResponse() != OfflineNotPlaced || response.GetAction() != ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE {
+	if capture.calls != 2 || response.GetResponse() != "" || response.GetReason() != "not_placed" || response.GetAction() != ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_OFFLINE {
 		t.Fatal("source retry replayed a cached URL or enabled configured-source fallback")
 	}
 	blockingTriggerReplay.Lock()
