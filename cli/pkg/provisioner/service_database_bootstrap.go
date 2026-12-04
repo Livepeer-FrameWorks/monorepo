@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/cli/pkg/inventory"
@@ -85,24 +86,47 @@ func readServiceDatabaseStates(ctx context.Context, reader serviceDatabaseProbe,
 	if err != nil {
 		return nil, fmt.Errorf("list databases: %w", err)
 	}
-	states := make(map[string]ServiceDatabaseState, len(databases))
-	for _, database := range databases {
+	// Each database is its own connection and a handful of SELECTs, so the
+	// databases are probed side by side; the first error in database order
+	// is the one reported.
+	probed := make([]ServiceDatabaseState, len(databases))
+	errs := make([]error, len(databases))
+	slots := make(chan struct{}, serviceDatabaseProbeConcurrency)
+	var wg sync.WaitGroup
+	for i, database := range databases {
 		if _, ok := existing[database.Name]; !ok {
-			states[database.Name] = ServiceDatabaseState{}
 			continue
 		}
-		hasTables, err := reader.schemaHasTables(ctx, database.Name, database.Schema)
-		if err != nil {
-			return nil, fmt.Errorf("%s: probe schema %s: %w", database.Name, database.Schema, err)
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			hasTables, err := reader.schemaHasTables(ctx, database.Name, database.Schema)
+			if err != nil {
+				errs[i] = fmt.Errorf("%s: probe schema %s: %w", database.Name, database.Schema, err)
+				return
+			}
+			initialized, err := probeDatabaseInitialized(ctx, reader, database.Name)
+			if err != nil {
+				errs[i] = fmt.Errorf("%s: probe baseline marker and migration ledger: %w", database.Name, err)
+				return
+			}
+			probed[i] = ServiceDatabaseState{Exists: true, HasTables: hasTables, Initialized: initialized}
+		})
+	}
+	wg.Wait()
+	states := make(map[string]ServiceDatabaseState, len(databases))
+	for i, database := range databases {
+		if errs[i] != nil {
+			return nil, errs[i]
 		}
-		initialized, err := probeDatabaseInitialized(ctx, reader, database.Name)
-		if err != nil {
-			return nil, fmt.Errorf("%s: probe baseline marker and migration ledger: %w", database.Name, err)
-		}
-		states[database.Name] = ServiceDatabaseState{Exists: true, HasTables: hasTables, Initialized: initialized}
+		states[database.Name] = probed[i]
 	}
 	return states, nil
 }
+
+// serviceDatabaseProbeConcurrency bounds the service databases probed at once
+// on the one host that answers for them.
+const serviceDatabaseProbeConcurrency = 4
 
 func validateSchemaDatabaseIdentifiers(databases []SchemaDatabase) error {
 	for _, database := range databases {
