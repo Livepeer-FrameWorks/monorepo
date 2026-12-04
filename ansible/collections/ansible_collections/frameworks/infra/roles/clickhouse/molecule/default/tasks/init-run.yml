@@ -1,0 +1,23 @@
+---
+# Runs the role over the init tag, as initialization does. init_flags adds
+# ansible-playbook flags. Registers init_run.
+- name: Run the role over the init tag
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook',
+          '--inventory', lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE'),
+          '--limit', inventory_hostname,
+          '--tags', 'init']
+         + init_flags | default([])
+         + [playbook_dir ~ '/tasks/init-playbook.yml'] }}
+  environment:
+    ANSIBLE_FORCE_COLOR: "0"
+    ANSIBLE_NOCOLOR: "1"
+    # Keeps the role's errors in init_run.stdout, whatever Molecule's
+    # ansible.cfg says.
+    ANSIBLE_DISPLAY_FAILED_STDERR: "false"
+  delegate_to: localhost
+  become: false
+  register: init_run
+  changed_when: false
+  failed_when: false

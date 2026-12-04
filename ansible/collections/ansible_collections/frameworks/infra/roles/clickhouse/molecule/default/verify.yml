@@ -114,3 +114,6 @@
 
     - name: Apply, rerun and refuse fixture migrations
       ansible.builtin.include_tasks: tasks/migrate.yml
+
+    - name: Check, create and recheck the declared databases
+      ansible.builtin.include_tasks: tasks/init.yml

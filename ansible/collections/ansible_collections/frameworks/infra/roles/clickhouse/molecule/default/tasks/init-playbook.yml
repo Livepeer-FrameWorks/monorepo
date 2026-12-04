@@ -1,0 +1,10 @@
+---
+# Run by tasks/init-run.yml as its own ansible-playbook process, so the tests
+# see the role's exit code and the count of changed tasks that initialization
+# reads from its --check run.
+- name: Initialize ClickHouse
+  hosts: all
+  become: true
+  gather_facts: true
+  roles:
+    - role: frameworks.infra.clickhouse

@@ -1,0 +1,51 @@
+---
+# Initialization runs the role over the init tag under --check first and skips
+# the real run when the check reports no change. Converge never runs the init
+# tasks, so the databases the scenario declares are still missing here.
+- name: Check mode with the declared databases missing
+  ansible.builtin.include_tasks: init-run.yml
+  vars:
+    init_flags: [--check]
+
+- name: Assert check mode reported the databases the init tasks would create
+  ansible.builtin.assert:
+    that:
+      - init_run.rc == 0
+      - init_run.stdout is search('ClickHouse would create ' ~ (clickhouse_databases | join(', ')))
+      - init_run.stdout is search('changed=1 ')
+    fail_msg: "{{ init_run.stdout_lines }}"
+
+- name: Create the declared databases
+  ansible.builtin.include_tasks: init-run.yml
+
+- name: List the databases after the init tasks
+  ansible.builtin.command:
+    argv:
+      - clickhouse-client
+      - --host=127.0.0.1
+      - --port=9000
+      - -q
+      - SHOW DATABASES
+  environment:
+    CLICKHOUSE_PASSWORD: "{{ clickhouse_default_password }}"
+  register: init_databases
+  changed_when: false
+
+- name: Assert the init tasks created the declared databases
+  ansible.builtin.assert:
+    that:
+      - init_run.rc == 0
+      - clickhouse_databases | difference(init_databases.stdout_lines) | length == 0
+    fail_msg: "run: {{ init_run.stdout_lines }}; databases: {{ init_databases.stdout_lines }}"
+
+- name: Check mode with the declared databases created
+  ansible.builtin.include_tasks: init-run.yml
+  vars:
+    init_flags: [--check]
+
+- name: Assert check mode reports no change once the databases exist
+  ansible.builtin.assert:
+    that:
+      - init_run.rc == 0
+      - init_run.stdout is search('changed=0 ')
+    fail_msg: "{{ init_run.stdout_lines }}"
