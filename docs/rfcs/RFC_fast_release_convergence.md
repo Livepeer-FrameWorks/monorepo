@@ -12,16 +12,16 @@ change.
 Measured on staging (7 hosts, already on v0.3.17) with `release apply --version v0.3.17 --dry-run`, the CLI built from
 `56d2799145`, every line timestamped:
 
-| Stage | Before |
-|---|---|
-| Preflight (artifacts, earlier releases complete) | 74 s |
-| Host convergence (78 steps) | 1060 s |
-| Expand migrations | 90 s |
-| Service upgrades (23 services, 63 replicas) | 1005 s |
-| Quartermaster bootstrap reconcile | 9 s |
-| Release-pinned dependencies (6 hosts) | 102 s |
-| Postdeploy migrations, Purser and Commodore reconciles | 75 s |
-| **Total** | **2415 s (40 min)** |
+| Stage                                                  | Before              |
+| ------------------------------------------------------ | ------------------- |
+| Preflight (artifacts, earlier releases complete)       | 74 s                |
+| Host convergence (78 steps)                            | 1060 s              |
+| Expand migrations                                      | 90 s                |
+| Service upgrades (23 services, 63 replicas)            | 1005 s              |
+| Quartermaster bootstrap reconcile                      | 9 s                 |
+| Release-pinned dependencies (6 hosts)                  | 102 s               |
+| Postdeploy migrations, Purser and Commodore reconciles | 75 s                |
+| **Total**                                              | **2415 s (40 min)** |
 
 Production (11 hosts) showed the same shape on the v0.3.16 rerun of 2026-11-29: about 15 minutes before Yugabyte
 started, 26-44 s per Redis instance.
@@ -120,18 +120,18 @@ local process start.
 Same cluster, same command, CLI built from the branch (the operator's machine was at load average 50-87 during both
 runs):
 
-| Stage | Before | After |
-|---|---|---|
-| Preflight | 74 s | 23 s |
-| Host survey | - | 112 s |
-| Host convergence | 1060 s | 6 s |
-| Expand migrations | 90 s | 49 s |
-| Replica survey and migration gates | - | 76 s |
-| Service upgrades | 1005 s | 8 s |
-| Quartermaster bootstrap reconcile | 9 s | 9 s |
-| Release-pinned dependencies | 102 s | 0 s |
-| Postdeploy migrations, Purser and Commodore reconciles | 75 s | 32 s |
-| **Total** | **2415 s (40 min)** | **315 s (5 min)** |
+| Stage                                                  | Before              | After             |
+| ------------------------------------------------------ | ------------------- | ----------------- |
+| Preflight                                              | 74 s                | 23 s              |
+| Host survey                                            | -                   | 112 s             |
+| Host convergence                                       | 1060 s              | 6 s               |
+| Expand migrations                                      | 90 s                | 49 s              |
+| Replica survey and migration gates                     | -                   | 76 s              |
+| Service upgrades                                       | 1005 s              | 8 s               |
+| Quartermaster bootstrap reconcile                      | 9 s                 | 9 s               |
+| Release-pinned dependencies                            | 102 s               | 0 s               |
+| Postdeploy migrations, Purser and Commodore reconciles | 75 s                | 32 s              |
+| **Total**                                              | **2415 s (40 min)** | **315 s (5 min)** |
 
 All 147 role checks of the stages were answered by the surveys; none was asked a second time.
 
