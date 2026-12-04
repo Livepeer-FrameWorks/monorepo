@@ -129,6 +129,54 @@ func TestReleaseNodeBaselineConvergesInWavesGatedBySSHLogin(t *testing.T) {
 	}
 }
 
+// The login gate stops a baseline that locks the operator out, so it gates the
+// hosts a wave changed. Hosts whose baseline already matches open their new
+// login once, together, after the waves.
+func TestReleaseNodeBaselineGatesUnchangedHostsOnceTogether(t *testing.T) {
+	changedTuning := map[string]bool{}
+	original := nodeHostProvisioners
+	nodeHostProvisioners = func(*ssh.Pool) (provisioner.Provisioner, provisioner.Provisioner, error) {
+		return &inspectingProvisioner{}, &hostInspectingProvisioner{changed: changedTuning}, nil
+	}
+	t.Cleanup(func() { nodeHostProvisioners = original })
+
+	run := &nodeBaselineRun{}
+	convergence, steps, _ := nodeBaselineConvergence(t, multiRegionReleaseManifest(), run, nil)
+	convergence.nodeHostFn = nil
+	if err := convergence.run(context.Background(), steps, false); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if want := []string{"ssh-login:central-eu-1,regional-eu-1,regional-us-1"}; !slices.Equal(run.events, want) {
+		t.Fatalf("converged cluster events = %v, want one login gate over every host: %v", run.events, want)
+	}
+
+	changedTuning["central-eu-1"] = true
+	run = &nodeBaselineRun{}
+	convergence, steps, _ = nodeBaselineConvergence(t, multiRegionReleaseManifest(), run, nil)
+	convergence.nodeHostFn = nil
+	if err := convergence.run(context.Background(), steps, false); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if want := []string{"ssh-login:central-eu-1", "ssh-login:regional-eu-1,regional-us-1"}; !slices.Equal(run.events, want) {
+		t.Fatalf("events = %v, want the changed host gated in its wave and the others once after: %v", run.events, want)
+	}
+}
+
+// hostInspectingProvisioner is a role whose precheck reports a change on the
+// hosts in changed.
+type hostInspectingProvisioner struct {
+	fakeTaskProvisioner
+	changed map[string]bool
+}
+
+func (p *hostInspectingProvisioner) InspectChanges(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig, _ []string) (provisioner.ChangeInspection, error) {
+	return provisioner.ChangeInspection{Changed: p.changed[host.Name]}, nil
+}
+
+func (p *hostInspectingProvisioner) Provision(context.Context, inventory.Host, provisioner.ServiceConfig) error {
+	return nil
+}
+
 // A host that refuses a new SSH login after the canary converged stops the
 // stage: no later host is touched.
 func TestReleaseNodeBaselineStopsWhenSSHLoginFails(t *testing.T) {

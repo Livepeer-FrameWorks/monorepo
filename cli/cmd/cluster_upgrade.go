@@ -451,7 +451,8 @@ func runUpgrade(cmd *cobra.Command, rc *resolvedCluster, serviceName, version st
 	if deployName == "foghorn" {
 		stall += mediaCellGateStallWindow
 	}
-	ctx, progress := watchdog.Start(context.Background(), "upgrade "+serviceName, stall)
+	// The cluster survey of a release that drives this upgrade answers its replica questions.
+	ctx, progress := watchdog.Start(withConvergeSurvey(context.Background(), convergeSurveyFrom(cmd.Context())), "upgrade "+serviceName, stall)
 	defer progress.Stop()
 	defer func() { err = progress.Err(err) }()
 
@@ -903,8 +904,7 @@ func upgradeServiceOnHost(ctx context.Context, cmd *cobra.Command, rc *resolvedC
 	var result upgradeResult
 	// Detect current state on this replica.
 	fmt.Fprintf(cmd.OutOrStdout(), "  [detect] %s...\n", host.ExternalIP)
-	detector := newServiceDetectorFn(sshPool, host)
-	state, err := detector.Detect(ctx, deployName)
+	state, err := detectUpgradeReplica(ctx, sshPool, host, deployName)
 	if err != nil {
 		return result, fmt.Errorf("failed to detect service on %s: %w", host.ExternalIP, err)
 	}
@@ -934,48 +934,9 @@ func upgradeServiceOnHost(ctx context.Context, cmd *cobra.Command, rc *resolvedC
 		fmt.Fprintf(cmd.OutOrStdout(), "    New image: %s\n", svcInfo.FullImage)
 	}
 
-	config, task, err := buildUpgradeTaskConfig(rc, manifest, host, serviceName, deployName, runtimeData)
+	config, prov, err := renderUpgradeReplica(rc, sshPool, manifest, host, serviceName, deployName, svcInfo, runtimeData, state, firstInstall)
 	if err != nil {
 		return result, err
-	}
-	if validateErr := validateTaskServiceEnvContract(manifest, task, config); validateErr != nil {
-		return result, fmt.Errorf("upgrade target %s: %w", deployName, validateErr)
-	}
-	if missing := missingRequiredExternalEnv(deployName, config.EnvVars); len(missing) > 0 {
-		return result, requiredEnvPreflightError([]requiredEnvGap{{Target: fmt.Sprintf("%s on %s", serviceName, host.Name), Missing: missing}})
-	}
-	// Foghorn's S3 descriptor env must agree with the cluster row Quartermaster persists and Chandler serves from —
-	// catch a divergent/repointed backend before deploying, not at Foghorn's crash-on-boot immutability guard.
-	if agreeErr := validateStorageBackendAgreement(manifest, serviceName, deployName, task.ClusterID, config.EnvVars); agreeErr != nil {
-		return result, fmt.Errorf("upgrade target %s: %w", deployName, agreeErr)
-	}
-	// Use the concrete artifact version from the selected GitOps release; selectors such as "stable" are not
-	// installable service versions. The image is resolved from this version by the provisioner
-	// (resolveGenericImage → selectedReleaseImage), which is REGISTRY-AWARE (honors image_registry /
-	// FRAMEWORKS_IMAGE_REGISTRY) and digest-pinned — so we do NOT pin config.Image here. Pinning it to the target
-	// digest would (a) ignore the selected registry and (b) leak into the rollback config below, "restoring" the
-	// failed target image instead of the previous one; leaving Version to drive resolution restores the correct
-	// image for whichever version is being deployed (forward or rollback). Interfaces still pin by digest because
-	// their config.Version is now a real version (GetServiceInfo stamps service_version / platform version).
-	config.Version = svcInfo.Version
-	if !firstInstall {
-		config.Mode = state.Mode
-	}
-	rc.applyReleaseMetadata(config.Metadata)
-	if serviceName == "yugabyte" {
-		// The install pass of the ordered engine upgrade restarts only the master; every tserver keeps its running
-		// binary until all masters run the new one. The role refuses to change the engine of a node that already joined
-		// the universe unless the ordered upgrade allows it.
-		if config.Metadata == nil {
-			config.Metadata = map[string]any{}
-		}
-		config.Metadata["restart_scope"] = "master"
-		config.Metadata["allow_engine_change"] = true
-	}
-
-	prov, err := taskProvisioner(deployName, sshPool)
-	if err != nil {
-		return result, fmt.Errorf("failed to get provisioner: %w", err)
 	}
 
 	// A Docker tag is not an artifact identity. Release manifests pin an OCI digest, so a corrected image under the
@@ -1106,6 +1067,69 @@ func upgradeServiceOnHost(ctx context.Context, cmd *cobra.Command, rc *resolvedC
 		ux.Success(cmd.OutOrStdout(), fmt.Sprintf("  %s upgraded from %s to %s", host.ExternalIP, previousVersion, upgradeTargetLabel(svcInfo)))
 	}
 	return upgradeResult{changed: true, installed: firstInstall}, nil
+}
+
+// detectUpgradeReplica reads the installed state of a platform service replica,
+// from the cluster survey in ctx when that still holds (converge_survey.go).
+func detectUpgradeReplica(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, deployName string) (*detect.ServiceState, error) {
+	if survey := convergeSurveyFrom(ctx); survey != nil {
+		if state, ok := survey.stateByKey(surveyServiceStateKey(host.Name, deployName), host.Name, deployName); ok {
+			return state, nil
+		}
+	}
+	return newServiceDetectorFn(sshPool, host).Detect(ctx, deployName)
+}
+
+// renderUpgradeReplica renders what an upgrade deploys to one replica whose
+// detected state is state: the ServiceConfig pinned to the release artifact
+// and the role that applies it. It refuses an env that fails the schema
+// contract, lacks required operator input, or names a storage backend other
+// than the cluster's.
+func renderUpgradeReplica(rc *resolvedCluster, sshPool *ssh.Pool, manifest *inventory.Manifest, host inventory.Host, serviceName, deployName string, svcInfo *gitops.ServiceInfo, runtimeData map[string]any, state *detect.ServiceState, firstInstall bool) (provisioner.ServiceConfig, provisioner.Provisioner, error) {
+	config, task, err := buildUpgradeTaskConfig(rc, manifest, host, serviceName, deployName, runtimeData)
+	if err != nil {
+		return config, nil, err
+	}
+	if validateErr := validateTaskServiceEnvContract(manifest, task, config); validateErr != nil {
+		return config, nil, fmt.Errorf("upgrade target %s: %w", deployName, validateErr)
+	}
+	if missing := missingRequiredExternalEnv(deployName, config.EnvVars); len(missing) > 0 {
+		return config, nil, requiredEnvPreflightError([]requiredEnvGap{{Target: fmt.Sprintf("%s on %s", serviceName, host.Name), Missing: missing}})
+	}
+	// Foghorn's S3 descriptor env must agree with the cluster row Quartermaster persists and Chandler serves from —
+	// catch a divergent/repointed backend before deploying, not at Foghorn's crash-on-boot immutability guard.
+	if agreeErr := validateStorageBackendAgreement(manifest, serviceName, deployName, task.ClusterID, config.EnvVars); agreeErr != nil {
+		return config, nil, fmt.Errorf("upgrade target %s: %w", deployName, agreeErr)
+	}
+	// Use the concrete artifact version from the selected GitOps release; selectors such as "stable" are not
+	// installable service versions. The image is resolved from this version by the provisioner
+	// (resolveGenericImage → selectedReleaseImage), which is REGISTRY-AWARE (honors image_registry /
+	// FRAMEWORKS_IMAGE_REGISTRY) and digest-pinned — so we do NOT pin config.Image here. Pinning it to the target
+	// digest would (a) ignore the selected registry and (b) leak into the rollback config below, "restoring" the
+	// failed target image instead of the previous one; leaving Version to drive resolution restores the correct
+	// image for whichever version is being deployed (forward or rollback). Interfaces still pin by digest because
+	// their config.Version is now a real version (GetServiceInfo stamps service_version / platform version).
+	config.Version = svcInfo.Version
+	if !firstInstall {
+		config.Mode = state.Mode
+	}
+	rc.applyReleaseMetadata(config.Metadata)
+	if serviceName == "yugabyte" {
+		// The install pass of the ordered engine upgrade restarts only the master; every tserver keeps its running
+		// binary until all masters run the new one. The role refuses to change the engine of a node that already joined
+		// the universe unless the ordered upgrade allows it.
+		if config.Metadata == nil {
+			config.Metadata = map[string]any{}
+		}
+		config.Metadata["restart_scope"] = "master"
+		config.Metadata["allow_engine_change"] = true
+	}
+
+	prov, err := taskProvisioner(deployName, sshPool)
+	if err != nil {
+		return config, nil, fmt.Errorf("failed to get provisioner: %w", err)
+	}
+	return config, prov, nil
 }
 
 // upgradeTargetLabel names what an upgrade deployed. A carried-forward

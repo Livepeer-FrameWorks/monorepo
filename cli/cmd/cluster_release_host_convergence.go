@@ -445,11 +445,19 @@ func (c *releaseHostConvergence) runNodeBaselineWaves(ctx context.Context, steps
 		return nil
 	}
 	out := c.cmd.OutOrStdout()
-	fmt.Fprintf(out, "\nNode baseline and OS tuning on %d host(s) in %d wave(s)\n", len(releaseNodeBaselineHosts(waves)), len(waves))
-	converge := c.nodeHostFn
-	if converge == nil {
+	fmt.Fprintf(out, "\nNode baseline and OS tuning on %d host(s) in %d wave(s)\n", len(releaseWaveHosts(waves)), len(waves))
+	changes := &hostChanges{}
+	converge := func(ctx context.Context, host inventory.Host, dryRun bool, out io.Writer) error {
+		changed, err := convergeNodeHostChanged(ctx, out, c.pool, c.manifest, host, false, dryRun)
+		changes.record(host.Name, changed)
+		return err
+	}
+	if c.nodeHostFn != nil {
+		// A replaced convergence does not say what it changed, so every host
+		// it ran on is gated as changed.
 		converge = func(ctx context.Context, host inventory.Host, dryRun bool, out io.Writer) error {
-			return convergeNodeHost(ctx, out, c.pool, c.manifest, host, false, dryRun)
+			changes.record(host.Name, true)
+			return c.nodeHostFn(ctx, host, dryRun, out)
 		}
 	}
 	verify := c.verifySSHFn
@@ -468,18 +476,28 @@ func (c *releaseHostConvergence) runNodeBaselineWaves(ctx context.Context, steps
 			return converge(ctx, host, dryRun, hostOut)
 		},
 		func(wave rolloutWave) error {
-			if dryRun {
+			// The gate stops a baseline that locks the operator out; a wave
+			// whose hosts did not change cannot have.
+			changed, _ := changes.split(wave.hosts())
+			if dryRun || len(changed) == 0 {
 				return nil
 			}
-			return verify(ctx, wave.hosts())
+			return verify(ctx, changed)
 		})
 	if err != nil {
 		return fmt.Errorf("node baseline: %w", err)
 	}
+	// The hosts no wave changed prove a new login once, together.
+	if _, unchanged := changes.split(releaseWaveHosts(waves)); !dryRun && len(unchanged) > 0 {
+		if err := verify(ctx, unchanged); err != nil {
+			return fmt.Errorf("node baseline: %w", err)
+		}
+	}
 	return nil
 }
 
-func releaseNodeBaselineHosts(waves []rolloutWave) []string {
+// releaseWaveHosts lists every host of waves in wave order.
+func releaseWaveHosts(waves []rolloutWave) []string {
 	var hosts []string
 	for _, wave := range waves {
 		hosts = append(hosts, wave.hosts()...)
@@ -503,16 +521,22 @@ func (c *releaseHostConvergence) runPrivateerWaves(ctx context.Context, steps []
 	}
 	out := c.cmd.OutOrStdout()
 	fmt.Fprintf(out, "\nPrivateer on %d host(s) in %d wave(s)\n", len(tasks), len(waves))
+	changes := &hostChanges{}
 	err := runRolloutWaves(ctx, out, waves,
 		func(ctx context.Context, host string, hostOut io.Writer) error {
 			fmt.Fprintf(hostOut, "privateer on %s\n", host)
-			return c.convergeTask(ctx, tasks[host], dryRun, hostOut)
+			changed, err := c.convergeTaskChanged(ctx, tasks[host], dryRun, hostOut, nil)
+			changes.record(host, changed)
+			return err
 		},
 		func(wave rolloutWave) error {
-			if dryRun {
+			// The gate stops a rollout that breaks the mesh; a wave whose
+			// hosts did not change cannot have broken it.
+			changed, _ := changes.split(wave.hosts())
+			if dryRun || len(changed) == 0 {
 				return nil
 			}
-			if err := c.verifyMesh(ctx, wave.hosts()); err != nil {
+			if err := c.verifyMesh(ctx, changed); err != nil {
 				return fmt.Errorf("mesh health after Privateer convergence: %w", err)
 			}
 			return nil
@@ -520,7 +544,44 @@ func (c *releaseHostConvergence) runPrivateerWaves(ctx context.Context, steps []
 	if err != nil {
 		return fmt.Errorf("privateer: %w", err)
 	}
+	// The hosts no wave changed are verified once, together.
+	if _, unchanged := changes.split(releaseWaveHosts(waves)); !dryRun && len(unchanged) > 0 {
+		if err := c.verifyMesh(ctx, unchanged); err != nil {
+			return fmt.Errorf("privateer: mesh health of the unchanged hosts: %w", err)
+		}
+	}
 	return nil
+}
+
+// hostChanges records, from hosts that converge concurrently, which of them a
+// role run changed.
+type hostChanges struct {
+	mu      sync.Mutex
+	changed map[string]bool
+}
+
+func (h *hostChanges) record(host string, changed bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.changed == nil {
+		h.changed = map[string]bool{}
+	}
+	h.changed[host] = h.changed[host] || changed
+}
+
+// split returns the hosts recorded as changed and the others, each in the
+// order of hosts.
+func (h *hostChanges) split(hosts []string) (changed, unchanged []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, host := range hosts {
+		if h.changed[host] {
+			changed = append(changed, host)
+		} else {
+			unchanged = append(unchanged, host)
+		}
+	}
+	return changed, unchanged
 }
 
 // convergeTask runs one host step through provisionTask, which detects the
@@ -532,14 +593,10 @@ func (c *releaseHostConvergence) convergeTask(ctx context.Context, task *orchest
 	return c.convergeTaskBefore(ctx, task, dryRun, out, nil)
 }
 
-// convergeTaskBefore is convergeTask with beforeChange run right before the
-// role changes the host, or, with dryRun, where it would; its error aborts
-// the step. A host the precheck finds converged never calls it.
-func (c *releaseHostConvergence) convergeTaskBefore(ctx context.Context, task *orchestrator.Task, dryRun bool, out io.Writer, beforeChange func() error) error {
-	host, ok := c.manifest.GetHost(task.Host)
-	if !ok {
-		return fmt.Errorf("host %s not found in manifest", task.Host)
-	}
+// taskRuntimeData returns the runtime data a host step renders task with: its
+// own copy of the stage's data, since hosts of one wave converge concurrently,
+// with the task's release overrides.
+func (c *releaseHostConvergence) taskRuntimeData(task *orchestrator.Task) map[string]any {
 	runtimeData := maps.Clone(c.runtimeData)
 	if runtimeData == nil {
 		runtimeData = map[string]any{}
@@ -548,18 +605,41 @@ func (c *releaseHostConvergence) convergeTaskBefore(ctx context.Context, task *o
 		runtimeData[provisioner.KafkaMirrorMakerDeferRestartKey] = true
 	}
 	maps.Copy(runtimeData, releaseRuntimeOverrides(task))
+	return runtimeData
+}
+
+// convergeTaskBefore is convergeTask with beforeChange run right before the
+// role changes the host, or, with dryRun, where it would; its error aborts
+// the step. A host the precheck finds converged never calls it.
+func (c *releaseHostConvergence) convergeTaskBefore(ctx context.Context, task *orchestrator.Task, dryRun bool, out io.Writer, beforeChange func() error) error {
+	_, err := c.convergeTaskChanged(ctx, task, dryRun, out, beforeChange)
+	return err
+}
+
+// convergeTaskChanged is convergeTaskBefore that also reports whether a role
+// run changed the host, so a caller gates only what changed. A dry run changes
+// nothing; a failed step reports changed, since its role may have run.
+func (c *releaseHostConvergence) convergeTaskChanged(ctx context.Context, task *orchestrator.Task, dryRun bool, out io.Writer, beforeChange func() error) (bool, error) {
+	host, ok := c.manifest.GetHost(task.Host)
+	if !ok {
+		return false, fmt.Errorf("host %s not found in manifest", task.Host)
+	}
+	runtimeData := c.taskRuntimeData(task)
 	if !dryRun {
-		_, err := provisionTask(ctx, task, host, c.pool, c.manifest, false, false, runtimeData, c.manifestDir, c.sharedEnv, c.clusterEnvs, c.releaseRepos, beforeChange)
-		return err
+		outcome, err := provisionTask(ctx, task, host, c.pool, c.manifest, false, false, runtimeData, c.manifestDir, c.sharedEnv, c.clusterEnvs, c.releaseRepos, beforeChange)
+		if err != nil {
+			return true, err
+		}
+		return outcome.changed, nil
 	}
 	prov, config, err := renderProvisionTask(task, c.pool, c.manifest, false, runtimeData, c.manifestDir, c.sharedEnv, c.clusterEnvs, c.releaseRepos)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if missing := missingRequiredExternalEnv(task.Type, config.EnvVars); len(missing) > 0 {
-		return requiredEnvPreflightError([]requiredEnvGap{{Target: fmt.Sprintf("%s on %s", task.Name, task.Host), Missing: missing}})
+		return false, requiredEnvPreflightError([]requiredEnvGap{{Target: fmt.Sprintf("%s on %s", task.Name, task.Host), Missing: missing}})
 	}
-	state := detectProvisionTaskState(ctx, prov, host, config)
+	state, _ := detectProvisionTaskState(ctx, prov, host, config)
 	switch {
 	case !serviceExists(state):
 		fmt.Fprintln(out, "    [DRY-RUN] would install")
@@ -568,17 +648,17 @@ func (c *releaseHostConvergence) convergeTaskBefore(ctx context.Context, task *o
 	default:
 		inspection, checkErr := provisionInspectChanges(ctx, prov, host, config, nil)
 		if checkErr != nil {
-			return fmt.Errorf("precheck: %w", checkErr)
+			return false, fmt.Errorf("precheck: %w", checkErr)
 		}
 		if !inspection.Changed {
 			ux.Success(out, "    already converged; would skip")
-			return nil
+			return false, nil
 		}
 		fmt.Fprintln(out, "    [DRY-RUN] would converge (role check reports changes; the service restarts)")
 		writeProvisionChangeTasks(out, "      ", inspection.Tasks)
 	}
 	if beforeChange != nil {
-		return beforeChange()
+		return false, beforeChange()
 	}
-	return nil
+	return false, nil
 }

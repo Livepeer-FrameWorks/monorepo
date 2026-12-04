@@ -781,6 +781,9 @@ type taskProvisionOutcome struct {
 	preexisting bool
 	running     bool
 	deferred    bool
+	// changed is true when the role's provision or initialize ran; a step
+	// its prechecks found converged leaves it false.
+	changed bool
 }
 
 // plannedDeployNames returns the set of DEPLOY names scheduled in this provision plan (the application-tier services
@@ -1456,9 +1459,21 @@ func provisionWouldChange(ctx context.Context, prov provisioner.Provisioner, hos
 	return inspection.Changed, err
 }
 
-// provisionInspectChanges runs the role check-mode precheck and keeps the names
-// of the tasks that would change when the provisioner can report them.
+// provisionInspectChanges answers the role check-mode precheck, with the names
+// of the tasks that would change when the provisioner can report them. It
+// reads the answer from the cluster survey in ctx when that still holds
+// (converge_survey.go) and runs the check otherwise.
 func provisionInspectChanges(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig, tags []string) (provisioner.ChangeInspection, error) {
+	if survey := convergeSurveyFrom(ctx); survey != nil {
+		if inspection, ok := survey.inspection(ctx, prov, host, config, tags); ok {
+			return inspection, nil
+		}
+	}
+	return runProvisionInspectChanges(ctx, prov, host, config, tags)
+}
+
+// runProvisionInspectChanges runs the role check-mode precheck.
+func runProvisionInspectChanges(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig, tags []string) (provisioner.ChangeInspection, error) {
 	inspector, canInspect := prov.(provisioner.ChangeInspector)
 	planner, canPlan := prov.(provisioner.ChangePlanner)
 	if !canInspect && !canPlan {
@@ -6640,21 +6655,18 @@ test -f /etc/privateer/privateer.env && sed 's/=.*/=<redacted>/' /etc/privateer/
 // provisionTask provisions one task on its host. beforeChange, when set, runs right before the provisioner applies a
 // change to the host, and its error aborts the task; a task whose precheck finds nothing to change never calls it.
 func provisionTask(ctx context.Context, task *orchestrator.Task, host inventory.Host, pool *ssh.Pool, manifest *inventory.Manifest, force, ignoreValidation bool, runtimeData map[string]any, manifestDir string, sharedEnv map[string]string, clusterEnvs map[string]map[string]string, releaseRepos []string, beforeChange func() error) (*taskProvisionOutcome, error) {
-	if task.Type == "yugabyte" || task.Type == "postgres" {
-		view, err := manifest.SQLDeploymentForHost(task.Host)
-		if err != nil {
-			return nil, err
-		}
-		manifest = view
-	}
-	if err := ctx.Err(); err != nil {
+	manifest, err := provisionTaskManifest(task, manifest)
+	if err != nil {
 		return nil, err
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
 	}
 	prov, config, err := renderProvisionTask(task, pool, manifest, force, runtimeData, manifestDir, sharedEnv, clusterEnvs, releaseRepos)
 	if err != nil {
 		return nil, err
 	}
-	beforeState := detectProvisionTaskState(ctx, prov, host, config)
+	beforeState, probed := detectProvisionTaskState(ctx, prov, host, config)
 
 	if err := deferStartForMissingExternalEnv(os.Stdout, task, &config, ignoreValidation); err != nil {
 		return nil, err
@@ -6696,14 +6708,22 @@ func provisionTask(ctx context.Context, task *orchestrator.Task, host inventory.
 		}, nil
 	}
 
-	if err := runProvisionPhase(ctx, provisionValidateTimeout, "validate", func(phaseCtx context.Context) error {
-		return prov.Validate(phaseCtx, host, config)
-	}); err != nil {
-		if ignoreValidation {
-			fmt.Printf("    Warning: validation failed (ignored due to --ignore-validation): %v\n", err)
-		} else {
-			return nil, fmt.Errorf("validation failed for %s: %w (use --ignore-validation to continue anyway)", task.Name, err)
+	// A step that changed nothing has no new state for the role to validate.
+	// Its validation runs only when the probe could not show the unchanged
+	// service healthy, and then it decides.
+	changed := !provisionSkipped
+	if changed || !convergedTaskHealthy(ctx, prov, host, config, beforeState, probed) {
+		if err := runProvisionPhase(ctx, provisionValidateTimeout, "validate", func(phaseCtx context.Context) error {
+			return prov.Validate(phaseCtx, host, config)
+		}); err != nil {
+			if ignoreValidation {
+				fmt.Printf("    Warning: validation failed (ignored due to --ignore-validation): %v\n", err)
+			} else {
+				return nil, fmt.Errorf("validation failed for %s: %w (use --ignore-validation to continue anyway)", task.Name, err)
+			}
 		}
+		// The role's validation ran, so the state below is read again.
+		probed = false
 	}
 
 	// Infrastructure tasks: run Initialize after Provision/Validate.
@@ -6721,6 +6741,7 @@ func provisionTask(ctx context.Context, task *orchestrator.Task, host inventory.
 				}
 			}
 			if !initSkipped {
+				changed = true
 				if initErr := runProvisionWatchedPhase(ctx, provisionInitializeStallWindow, "initialize", func(phaseCtx context.Context) error {
 					return prov.Initialize(phaseCtx, host, config)
 				}); initErr != nil {
@@ -6730,20 +6751,56 @@ func provisionTask(ctx context.Context, task *orchestrator.Task, host inventory.
 		}
 	}
 
-	var afterState *detect.ServiceState
-	if err := runProvisionPhase(ctx, provisionDetectTimeout, "detect", func(phaseCtx context.Context) error {
-		var detectErr error
-		afterState, detectErr = provisioner.DetectWithConfig(phaseCtx, prov, host, config)
-		return detectErr
-	}); err != nil {
+	// The state probed before an unchanged step is still its state.
+	afterState := beforeState
+	if changed || !probed {
 		afterState = nil
+		if err := runProvisionPhase(ctx, provisionDetectTimeout, "detect", func(phaseCtx context.Context) error {
+			var detectErr error
+			afterState, detectErr = provisioner.DetectWithConfig(phaseCtx, prov, host, config)
+			return detectErr
+		}); err != nil {
+			afterState = nil
+		}
 	}
 
 	return &taskProvisionOutcome{
 		config:      config,
 		preexisting: serviceExists(beforeState),
 		running:     serviceRunning(afterState),
+		changed:     changed,
 	}, nil
+}
+
+// convergedTaskHealthy reports whether a step its precheck found converged is
+// shown healthy without the role's validate play: a probe of the host found
+// the service running, and the provisioner's readiness probe, when it has one,
+// passes. Anything else is not proof of ill health, only no proof of health.
+func convergedTaskHealthy(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig, state *detect.ServiceState, probed bool) bool {
+	if !probed || !serviceRunning(state) {
+		return false
+	}
+	prober, ok := prov.(provisioner.HealthProber)
+	if !ok {
+		return true
+	}
+	var probeErr error
+	if phaseErr := runProvisionPhase(ctx, provisionDetectTimeout, "health probe", func(phaseCtx context.Context) error {
+		_, probeErr = prober.ProbeHealth(phaseCtx, host, config)
+		return nil
+	}); phaseErr != nil {
+		return false
+	}
+	return probeErr == nil
+}
+
+// provisionTaskManifest returns the manifest provisionTask renders task with:
+// for a SQL node, the view of the deployment its host belongs to.
+func provisionTaskManifest(task *orchestrator.Task, manifest *inventory.Manifest) (*inventory.Manifest, error) {
+	if task.Type == "yugabyte" || task.Type == "postgres" {
+		return manifest.SQLDeploymentForHost(task.Host)
+	}
+	return manifest, nil
 }
 
 // taskProvisioner resolves the provisioner for a task type; tests replace it to drive provisionTask without hosts.
@@ -6795,19 +6852,34 @@ func renderTaskConfig(task *orchestrator.Task, manifest *inventory.Manifest, for
 	return config, nil
 }
 
-// detectProvisionTaskState reports the task's installed state. A failed probe
-// reads as installed and running, so the no-op precheck decides instead of a
-// blind first install.
-func detectProvisionTaskState(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig) *detect.ServiceState {
+// detectProvisionTaskState reports the task's installed state, from the
+// cluster survey in ctx when that still holds. A failed probe reads as
+// installed and running, so the no-op precheck decides instead of a blind
+// first install; probed is false then.
+func detectProvisionTaskState(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig) (state *detect.ServiceState, probed bool) {
+	if survey := convergeSurveyFrom(ctx); survey != nil {
+		if surveyed, ok := survey.state(ctx, prov, host, config); ok {
+			return surveyed, true
+		}
+	}
+	state, err := probeProvisionTaskState(ctx, prov, host, config)
+	if err != nil {
+		return &detect.ServiceState{Exists: true, Running: true}, false
+	}
+	return state, true
+}
+
+// probeProvisionTaskState probes the task's installed state on the host.
+func probeProvisionTaskState(ctx context.Context, prov provisioner.Provisioner, host inventory.Host, config provisioner.ServiceConfig) (*detect.ServiceState, error) {
 	var state *detect.ServiceState
 	if phaseErr := runProvisionPhase(ctx, provisionDetectTimeout, "detect", func(phaseCtx context.Context) error {
 		var detectErr error
 		state, detectErr = provisioner.DetectWithConfig(phaseCtx, prov, host, config)
 		return detectErr
 	}); phaseErr != nil {
-		return &detect.ServiceState{Exists: true, Running: true}
+		return nil, phaseErr
 	}
-	return state
+	return state, nil
 }
 
 // missingRequiredExternalEnv returns the operator-supplied env vars serviceType
@@ -9601,10 +9673,10 @@ func loadEnvFile(path string, target map[string]string) error {
 // policy was actually applied on privateer hosts.
 // Called as a gate between Privateer provisioning and application service provisioning.
 func verifyMeshHealth(ctx context.Context, cmd *cobra.Command, manifest *inventory.Manifest, pool *ssh.Pool, privateerHosts []string) error {
-	fmt.Fprintf(cmd.OutOrStdout(), "  Verifying mesh health on %d privateer host(s)...\n", len(privateerHosts))
+	out := cmd.OutOrStdout()
+	fmt.Fprintf(out, "  Verifying mesh health on %d privateer host(s)...\n", len(privateerHosts))
 
 	base := provisioner.NewBaseProvisioner("mesh-verify", pool)
-	var failures []string
 	meshIPs := make(map[string]string, len(privateerHosts))
 	for _, hostName := range privateerHosts {
 		if ip := manifest.MeshAddress(hostName); net.ParseIP(ip) != nil {
@@ -9612,85 +9684,58 @@ func verifyMeshHealth(ctx context.Context, cmd *cobra.Command, manifest *invento
 		}
 	}
 
-	for _, hostName := range privateerHosts {
+	// Every host answers the whole gate in one command (mesh_health.go), and
+	// the hosts are asked at once.
+	type hostResult struct {
+		resolved string
+		problems []string
+	}
+	results := make([]hostResult, len(privateerHosts))
+	slots := make(chan struct{}, meshProbeConcurrency)
+	var wg sync.WaitGroup
+	for i, hostName := range privateerHosts {
 		hostInfo, ok := manifest.Hosts[hostName]
 		if !ok {
-			failures = append(failures, fmt.Sprintf("%s: not found in manifest", hostName))
+			results[i].problems = []string{fmt.Sprintf("%s: not found in manifest", hostName)}
 			continue
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "    Checking %s (%s)...\n", hostName, hostInfo.ExternalIP)
-
-		// Check Privateer is running
-		result, err := base.RunCommand(ctx, hostInfo, "systemctl is-active frameworks-privateer 2>/dev/null || echo inactive")
-		if err != nil {
-			failures = append(failures, fmt.Sprintf("%s: SSH failed: %v", hostName, err))
-			continue
-		}
-		svcStatus := strings.TrimSpace(result.Stdout)
-		if svcStatus != "active" {
-			failures = append(failures, fmt.Sprintf("%s: privateer is %s", hostName, svcStatus))
-			continue
-		}
-
-		// Check normal host resolution, not only Privateer's DNS listener.
-		result, err = base.RunCommand(ctx, hostInfo, "command -v getent >/dev/null 2>&1 || { echo 'MISSING_GETENT'; exit 0; }; getent hosts quartermaster.internal 2>/dev/null | awk '{print $1}' | head -n1")
-		if err != nil {
-			failures = append(failures, fmt.Sprintf("%s: DNS check failed: %v", hostName, err))
-			continue
-		}
-		resolved := strings.TrimSpace(result.Stdout)
-		if resolved == "MISSING_GETENT" {
-			failures = append(failures, fmt.Sprintf("%s: 'getent' is not installed - required for mesh DNS verification", hostName))
-			continue
-		}
-		if resolved == "" {
-			failures = append(failures, fmt.Sprintf("%s: system resolver cannot resolve 'quartermaster.internal'", hostName))
-			continue
-		}
-
-		expectedPeerIPs := privateerExpectedPeerIPs(manifest, hostName)
-		if len(expectedPeerIPs) > 0 {
-			peerCmd := meshAllowedIPsCommand()
-			peerResult, peerErr := base.RunCommand(ctx, hostInfo, peerCmd)
-			if peerErr != nil {
-				detail := strings.TrimSpace(routeResultOutput(peerResult))
-				if detail == "" {
-					detail = peerErr.Error()
-				}
-				failures = append(failures, fmt.Sprintf("%s: cannot read wg0 peer allowed-ips: %s", hostName, detail))
-			} else {
-				applied := strings.TrimSpace(peerResult.Stdout)
-				for peerName, peerIP := range expectedPeerIPs {
-					if !strings.Contains(applied, peerIP+"/32") {
-						failures = append(failures, fmt.Sprintf("%s: expected mesh peer %s (%s/32) is missing from wg0 allowed-ips", hostName, peerName, peerIP))
-					}
-				}
-			}
-		}
-
+		expectedPeers := privateerExpectedPeerIPs(manifest, hostName)
+		routedPeers := make(map[string]string, len(meshIPs))
 		for peerName, peerIP := range meshIPs {
-			if peerName == hostName {
-				continue
-			}
-			routeCmd := fmt.Sprintf("ip route get %s | grep -q ' dev wg0 ' && echo OK || { ip route get %s; exit 1; }", peerIP, peerIP)
-			routeResult, routeErr := base.RunCommand(ctx, hostInfo, routeCmd)
-			if routeErr != nil {
-				detail := strings.TrimSpace(routeResultOutput(routeResult))
-				if detail == "" {
-					detail = routeErr.Error()
-				}
-				failures = append(failures, fmt.Sprintf("%s: mesh route to %s (%s) is not via wg0: %s", hostName, peerName, peerIP, detail))
+			if peerName != hostName {
+				routedPeers[peerName] = peerIP
 			}
 		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			script := meshProbeScript(len(expectedPeers) > 0, slices.Sorted(maps.Values(routedPeers)))
+			result, err := base.RunCommand(ctx, hostInfo, script)
+			if err != nil {
+				results[i].problems = []string{fmt.Sprintf("%s: SSH failed: %v", hostName, err)}
+				return
+			}
+			probe := parseMeshProbe(result.Stdout)
+			results[i] = hostResult{resolved: probe.Resolved, problems: meshProbeProblems(hostName, probe, expectedPeers, routedPeers)}
+		})
+	}
+	wg.Wait()
 
-		ux.Success(cmd.OutOrStdout(), fmt.Sprintf("privateer active, system resolver maps quartermaster.internal to %s", resolved))
+	var failures []string
+	for i, hostName := range privateerHosts {
+		fmt.Fprintf(out, "    Checking %s (%s)...\n", hostName, manifest.Hosts[hostName].ExternalIP)
+		if len(results[i].problems) > 0 {
+			failures = append(failures, results[i].problems...)
+			continue
+		}
+		ux.Success(out, fmt.Sprintf("privateer active, system resolver maps quartermaster.internal to %s", results[i].resolved))
 	}
 
 	if len(failures) > 0 {
 		return fmt.Errorf("mesh health check failed on %d host(s):\n  %s", len(failures), strings.Join(failures, "\n  "))
 	}
 
-	ux.Success(cmd.OutOrStdout(), "Mesh healthy on all privateer hosts")
+	ux.Success(out, "Mesh healthy on all privateer hosts")
 	return nil
 }
 

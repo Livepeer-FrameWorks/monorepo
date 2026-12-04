@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 
 	"frameworks/cli/internal/ux"
 	"frameworks/cli/pkg/inventory"
@@ -70,15 +71,23 @@ func nodeReservedPorts(manifest *inventory.Manifest, host inventory.Host) []int 
 // would change and applies nothing. The roles restart no platform service:
 // only sshd reloads, and journald restarts, when their config changed.
 func convergeNodeHost(ctx context.Context, out io.Writer, pool *ssh.Pool, manifest *inventory.Manifest, host inventory.Host, force, dryRun bool) error {
+	_, err := convergeNodeHostChanged(ctx, out, pool, manifest, host, force, dryRun)
+	return err
+}
+
+// convergeNodeHostChanged is convergeNodeHost that also reports whether a role
+// was applied to the host.
+func convergeNodeHostChanged(ctx context.Context, out io.Writer, pool *ssh.Pool, manifest *inventory.Manifest, host inventory.Host, force, dryRun bool) (bool, error) {
 	roles, err := nodeHostRoles(pool, manifest, host, force)
 	if err != nil {
-		return err
+		return false, err
 	}
+	changed := false
 	for _, role := range roles {
 		if !force {
 			inspection, checkErr := provisionInspectChanges(ctx, role.prov, host, role.config, nil)
 			if checkErr != nil {
-				return fmt.Errorf("%s precheck: %w", role.name, checkErr)
+				return changed, fmt.Errorf("%s precheck: %w", role.name, checkErr)
 			}
 			if !inspection.Changed {
 				ux.Success(out, fmt.Sprintf("    %s already converged", role.name))
@@ -95,34 +104,48 @@ func convergeNodeHost(ctx context.Context, out io.Writer, pool *ssh.Pool, manife
 			fmt.Fprintf(out, "    [DRY-RUN] %s would converge (forced)\n", role.name)
 			continue
 		}
+		changed = true
 		if err := runProvisionWatchedPhase(ctx, provisionApplyStallWindow, role.name, func(phaseCtx context.Context) error {
 			return role.prov.Provision(phaseCtx, host, role.config)
 		}); err != nil {
-			return fmt.Errorf("%s: %w", role.name, err)
+			return changed, fmt.Errorf("%s: %w", role.name, err)
 		}
 	}
-	return nil
+	return changed, nil
 }
 
-// verifyFreshSSHLogin opens a new SSH session to each host, proving sshd still
-// accepts the operator's key after the baseline reloaded it.
+// verifyFreshSSHLogin opens a new SSH session to each host, all at once,
+// proving sshd still accepts the operator's key after the baseline reloaded it.
 func verifyFreshSSHLogin(ctx context.Context, pool *ssh.Pool, manifest *inventory.Manifest, hosts []string) error {
-	var failed []string
-	for _, name := range hosts {
+	configs := make([]*ssh.ConnectionConfig, len(hosts))
+	for i, name := range hosts {
 		host, ok := manifest.GetHost(name)
 		if !ok {
 			return fmt.Errorf("host %s not found in manifest", name)
 		}
-		cfg := sshConfigFor(host)
-		// A cached session from before the reload would prove nothing; the
-		// login below reports any connection problem.
-		_ = pool.CloseHost(cfg) //nolint:errcheck // superseded by the login result
-		result, err := pool.Run(ctx, cfg, "true")
-		switch {
-		case err != nil:
-			failed = append(failed, fmt.Sprintf("%s (%v)", name, err))
-		case result.ExitCode != 0:
-			failed = append(failed, fmt.Sprintf("%s (exit %d: %s)", name, result.ExitCode, strings.TrimSpace(result.Stderr)))
+		configs[i] = sshConfigFor(host)
+	}
+	failures := make([]string, len(hosts))
+	var wg sync.WaitGroup
+	for i, name := range hosts {
+		wg.Go(func() {
+			// A cached session from before the reload would prove nothing; the
+			// login below reports any connection problem.
+			_ = pool.CloseHost(configs[i]) //nolint:errcheck // superseded by the login result
+			result, err := pool.Run(ctx, configs[i], "true")
+			switch {
+			case err != nil:
+				failures[i] = fmt.Sprintf("%s (%v)", name, err)
+			case result.ExitCode != 0:
+				failures[i] = fmt.Sprintf("%s (exit %d: %s)", name, result.ExitCode, strings.TrimSpace(result.Stderr))
+			}
+		})
+	}
+	wg.Wait()
+	var failed []string
+	for _, failure := range failures {
+		if failure != "" {
+			failed = append(failed, failure)
 		}
 	}
 	if len(failed) > 0 {

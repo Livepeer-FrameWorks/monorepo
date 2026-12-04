@@ -457,6 +457,14 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 	if err := validateRequiredServiceDependencies(manifest); err != nil {
 		return fmt.Errorf("invalid manifest: %w", err)
 	}
+	// Every stage of the release reads the cluster through one survey, so a
+	// read-only answer one stage got is not asked for again by the next
+	// (converge_survey.go).
+	surveyCtx := cmd.Context()
+	if surveyCtx == nil {
+		surveyCtx = context.Background()
+	}
+	cmd.SetContext(withConvergeSurvey(surveyCtx, newConvergeSurvey()))
 	// Resolve once so every release step uses the same concrete version.
 	version := resolveUpgradeVersion(cmd, manifest, opts.version)
 	platformVersion, err := resolveReleasePlatformVersion(rc, version)
@@ -607,6 +615,12 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 	}
 	if envErr := preflightReleaseRequiredEnv(cmd.Context(), rc, services, sshKey); envErr != nil {
 		return envErr
+	}
+
+	// Ask every host step's read-only questions at once; the steps below read
+	// the answers from the survey instead of asking host by host.
+	if hostConvergence != nil {
+		surveyCluster(cmd.Context(), out, "Host survey", hostConvergence.surveySteps(hostSteps, pinnedDependencies, opts.dryRun))
 	}
 
 	var env *reconcileEnv
@@ -1109,6 +1123,7 @@ func runReleaseUpgradesInterleaved(cmd *cobra.Command, rc *resolvedCluster, env 
 	if err != nil {
 		return nil, err
 	}
+	surveyReleaseUpgrades(cmd, rc, services, version)
 	upgradeIdx, total := 0, len(services)
 	for _, step := range steps {
 		if step.transition != nil {

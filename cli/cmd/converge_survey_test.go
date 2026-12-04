@@ -1,0 +1,360 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"frameworks/cli/pkg/detect"
+	"frameworks/cli/pkg/inventory"
+	"frameworks/cli/pkg/orchestrator"
+	"frameworks/cli/pkg/provisioner"
+	"frameworks/cli/pkg/ssh"
+)
+
+// surveyRole is a role whose hosts the test declares converged, drifted,
+// stopped or absent. It counts every question and role run per host, names
+// its questions the way a role provisioner does, and records a role run in
+// the mutation log the way one does.
+type surveyRole struct {
+	name string
+
+	mu        sync.Mutex
+	absent    map[string]bool
+	stopped   map[string]bool
+	drifted   map[string]bool
+	initDrift map[string]bool
+	checkErr  map[string]error
+	render    map[string]string
+	calls     map[string]int
+}
+
+func newSurveyRole(name string) *surveyRole {
+	return &surveyRole{
+		name:   name,
+		absent: map[string]bool{}, stopped: map[string]bool{}, drifted: map[string]bool{}, initDrift: map[string]bool{},
+		checkErr: map[string]error{}, render: map[string]string{}, calls: map[string]int{},
+	}
+}
+
+func (r *surveyRole) count(call, host string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls[call+":"+host]++
+}
+
+func (r *surveyRole) n(call, host string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls[call+":"+host]
+}
+
+func (r *surveyRole) GetName() string { return r.name }
+
+func (r *surveyRole) Detect(_ context.Context, host inventory.Host) (*detect.ServiceState, error) {
+	r.count("detect", host.Name)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return &detect.ServiceState{Exists: !r.absent[host.Name], Running: !r.absent[host.Name] && !r.stopped[host.Name]}, nil
+}
+
+func (r *surveyRole) InspectionKey(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig, tags []string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return fmt.Sprintf("%s|%s|%s|%s", r.name, host.Name, strings.Join(tags, ","), r.render[host.Name]), nil
+}
+
+func (r *surveyRole) InspectChanges(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig, tags []string) (provisioner.ChangeInspection, error) {
+	if len(tags) > 0 {
+		r.count("check:"+tags[0], host.Name)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return provisioner.ChangeInspection{Changed: r.initDrift[host.Name]}, nil
+	}
+	r.count("check", host.Name)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.checkErr[host.Name]; err != nil {
+		return provisioner.ChangeInspection{Changed: true}, err
+	}
+	if r.drifted[host.Name] {
+		return provisioner.ChangeInspection{Changed: true, Tasks: []string{"Render " + r.name + " config"}}, nil
+	}
+	return provisioner.ChangeInspection{}, nil
+}
+
+func (r *surveyRole) Provision(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig) error {
+	r.count("provision", host.Name)
+	provisioner.RecordMutation(host.Name, r.name)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.absent[host.Name], r.stopped[host.Name], r.drifted[host.Name] = false, false, false
+	return nil
+}
+
+func (r *surveyRole) Deploy(ctx context.Context, host inventory.Host, config provisioner.ServiceConfig) error {
+	return r.Provision(ctx, host, config)
+}
+
+func (r *surveyRole) Validate(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig) error {
+	r.count("validate", host.Name)
+	return nil
+}
+
+func (r *surveyRole) Initialize(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig) error {
+	r.count("initialize", host.Name)
+	provisioner.RecordMutation(host.Name, r.name)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.initDrift[host.Name] = false
+	return nil
+}
+
+func (r *surveyRole) Cleanup(context.Context, inventory.Host, provisioner.ServiceConfig) error {
+	return nil
+}
+
+// surveyFixture is a Redis instance task the tests provision on any host name:
+// the role under test is the fake, so only the host differs between steps.
+type surveyFixture struct {
+	t        *testing.T
+	role     *surveyRole
+	manifest *inventory.Manifest
+	task     *orchestrator.Task
+	survey   *convergeSurvey
+	ctx      context.Context
+}
+
+func newSurveyFixture(t *testing.T) *surveyFixture {
+	t.Helper()
+	// A name of its own keeps this test's role runs out of other tests' marks.
+	role := newSurveyRole("survey-" + strings.ReplaceAll(t.Name(), "/", "-"))
+	original := taskProvisioner
+	taskProvisioner = func(string, *ssh.Pool) (provisioner.Provisioner, error) { return role, nil }
+	t.Cleanup(func() { taskProvisioner = original })
+	survey := newConvergeSurvey()
+	return &surveyFixture{
+		t:    t,
+		role: role,
+		manifest: &inventory.Manifest{Infrastructure: inventory.InfrastructureConfig{Redis: &inventory.RedisConfig{
+			Enabled:   true,
+			Mode:      "docker",
+			Instances: []inventory.RedisInstance{{Name: "foghorn", Host: "media-1", Port: 6380}},
+		}}},
+		task:   &orchestrator.Task{Name: "redis-foghorn", Type: "redis", ServiceID: "redis", InstanceID: "foghorn", Host: "media-1", Phase: orchestrator.PhaseInfrastructure},
+		survey: survey,
+		ctx:    withConvergeSurvey(context.Background(), survey),
+	}
+}
+
+func (f *surveyFixture) step(host string) surveyStep {
+	f.t.Helper()
+	prov, config, err := renderProvisionTask(f.task, nil, f.manifest, false, map[string]any{}, "", nil, nil, nil)
+	if err != nil {
+		f.t.Fatalf("render: %v", err)
+	}
+	return roleSurveyStep("redis on "+host, prov, inventory.Host{Name: host}, config, true, true)
+}
+
+func (f *surveyFixture) surveyHosts(hosts ...string) []surveyFinding {
+	f.t.Helper()
+	steps := make([]surveyStep, 0, len(hosts))
+	for _, host := range hosts {
+		steps = append(steps, f.step(host))
+	}
+	return f.survey.run(f.ctx, &bytes.Buffer{}, steps)
+}
+
+func (f *surveyFixture) provision(host string) *taskProvisionOutcome {
+	f.t.Helper()
+	outcome, err := provisionTask(f.ctx, f.task, inventory.Host{Name: host}, nil, f.manifest, false, false, map[string]any{}, "", nil, nil, nil, nil)
+	if err != nil {
+		f.t.Fatalf("provisionTask on %s: %v", host, err)
+	}
+	return outcome
+}
+
+func (f *surveyFixture) wantCalls(host string, want map[string]int) {
+	f.t.Helper()
+	for _, call := range []string{"detect", "check", "check:init", "provision", "validate", "initialize"} {
+		if got := f.role.n(call, host); got != want[call] {
+			f.t.Errorf("%s on %s ran %d time(s), want %d", call, host, got, want[call])
+		}
+	}
+}
+
+// On a cluster that needs no change every question is asked once, by the
+// survey, and each step then runs no role at all: no check, no validation.
+func TestSurveyedConvergedStepsRunNoRole(t *testing.T) {
+	f := newSurveyFixture(t)
+	hosts := []string{"media-1", "media-2", "media-3"}
+	for _, finding := range f.surveyHosts(hosts...) {
+		if finding.Verdict != surveyConverged || finding.Err != nil {
+			t.Fatalf("%s: verdict %q err %v, want converged", finding.Label, finding.Verdict, finding.Err)
+		}
+	}
+	for _, host := range hosts {
+		if outcome := f.provision(host); outcome.changed || !outcome.running {
+			t.Errorf("%s: outcome changed=%v running=%v, want an unchanged running service", host, outcome.changed, outcome.running)
+		}
+		f.wantCalls(host, map[string]int{"detect": 1, "check": 1, "check:init": 1})
+	}
+	if reused, asked := f.survey.stats(); reused != 6 || asked != 0 {
+		t.Errorf("steps read %d answer(s) from the survey and asked %d themselves, want 6 and 0", reused, asked)
+	}
+}
+
+// The survey names what differs before anything changes, and the drifted step
+// converges on that answer without asking again.
+func TestSurveyedDriftConvergesWithoutASecondCheck(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.role.drifted["media-2"] = true
+	f.role.stopped["media-3"] = true
+	f.role.absent["media-4"] = true
+	findings := f.surveyHosts("media-1", "media-2", "media-3", "media-4")
+	want := []surveyVerdict{surveyConverged, surveyDiffers, surveyRestore, surveyInstall}
+	for i, finding := range findings {
+		if finding.Verdict != want[i] {
+			t.Errorf("%s: verdict %q, want %q", finding.Label, finding.Verdict, want[i])
+		}
+	}
+	if got := findings[1].Tasks; len(got) != 1 || !strings.Contains(got[0], "Render") {
+		t.Errorf("drifted host tasks = %v, want the changing task named", got)
+	}
+	var summary bytes.Buffer
+	writeSurveyFindings(&summary, findings, 3*time.Second)
+	for _, line := range []string{
+		"4 step(s) on 4 host(s) surveyed in 3s: 1 converged, 3 to change or check again",
+		"redis on media-2: differs",
+		"redis on media-3: installed but not running",
+		"redis on media-4: not installed",
+	} {
+		if !strings.Contains(summary.String(), line) {
+			t.Errorf("summary lacks %q:\n%s", line, summary.String())
+		}
+	}
+
+	if outcome := f.provision("media-2"); !outcome.changed {
+		t.Error("the drifted host was not provisioned")
+	}
+	// The survey's check stands; the role validates what it changed, the init
+	// state is checked once it has, and the state is read again after it.
+	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 1, "check:init": 1, "provision": 1, "validate": 1})
+}
+
+// A role run voids the survey's answers for that role on every host: a node
+// of a clustered service can report differently once another node changed.
+// The next step asks for itself, as it does without a survey.
+func TestSurveyAnswerIsVoidAfterARunOfItsRole(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.role.drifted["media-1"] = true
+	f.surveyHosts("media-1", "media-2")
+	f.provision("media-1")
+	f.provision("media-2")
+	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+
+	// A run of another role leaves the answers standing; a run of a
+	// host-level role voids them on that host only.
+	g := newSurveyFixture(t)
+	g.role.name += "-second"
+	g.surveyHosts("media-1", "media-2")
+	provisioner.RecordMutation("media-1", "some-other-role")
+	provisioner.RecordMutation("media-2", "node-baseline")
+	g.provision("media-1")
+	g.provision("media-2")
+	g.wantCalls("media-1", map[string]int{"detect": 1, "check": 1, "check:init": 1})
+	g.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+}
+
+// A question the survey could not get answered is not an answer: the step
+// asks again and gets the error, or the result, for itself.
+func TestSurveyFailedQuestionIsNoAnswer(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.role.checkErr["media-1"] = errors.New("UNREACHABLE! ssh: connect to host timed out\nfatal")
+	findings := f.surveyHosts("media-1")
+	if findings[0].Verdict != surveyUnknown || findings[0].Err == nil {
+		t.Fatalf("finding = %q err %v, want not established with the error", findings[0].Verdict, findings[0].Err)
+	}
+	var summary bytes.Buffer
+	writeSurveyFindings(&summary, findings, time.Second)
+	if want := "redis on media-1: not established; its step checks it again (provision precheck: UNREACHABLE! ssh: connect to host timed out)"; !strings.Contains(summary.String(), "its step checks it again") || !strings.Contains(summary.String(), "UNREACHABLE") {
+		t.Errorf("summary = %q, want like %q", summary.String(), want)
+	}
+
+	f.role.mu.Lock()
+	delete(f.role.checkErr, "media-1")
+	f.role.mu.Unlock()
+	f.provision("media-1")
+	f.wantCalls("media-1", map[string]int{"detect": 1, "check": 2, "check:init": 1})
+}
+
+// An answer stands only for the render it was asked about and only for a
+// bounded time: a step that renders different role variables, or runs after
+// the answer aged out, asks for itself.
+func TestSurveyAnswerHoldsOnlyForItsRenderAndAge(t *testing.T) {
+	f := newSurveyFixture(t)
+	f.surveyHosts("media-1", "media-2")
+
+	f.role.mu.Lock()
+	f.role.render["media-1"] = "another seed peer list"
+	f.role.mu.Unlock()
+	f.provision("media-1")
+	f.wantCalls("media-1", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+
+	asked := time.Now()
+	f.survey.now = func() time.Time { return asked.Add(surveyAnswerMaxAge + time.Second) }
+	f.provision("media-2")
+	f.wantCalls("media-2", map[string]int{"detect": 2, "check": 2, "check:init": 2})
+}
+
+// The survey asks hosts side by side but never more than surveyPerHost
+// questions of one host, or surveyConcurrency in total.
+func TestSurveyBoundsConcurrentQuestions(t *testing.T) {
+	var (
+		mu                 sync.Mutex
+		running, maxTotal  int
+		perHost, maxOnHost = map[string]int{}, map[string]int{}
+	)
+	var steps []surveyStep
+	for h := range 6 {
+		host := fmt.Sprintf("host-%d", h)
+		for q := range 10 {
+			steps = append(steps, surveyStep{Label: fmt.Sprintf("q%d on %s", q, host), Host: host, ask: func(context.Context, *convergeSurvey) surveyFinding {
+				mu.Lock()
+				running++
+				perHost[host]++
+				maxTotal = max(maxTotal, running)
+				maxOnHost[host] = max(maxOnHost[host], perHost[host])
+				mu.Unlock()
+				time.Sleep(2 * time.Millisecond)
+				mu.Lock()
+				running--
+				perHost[host]--
+				mu.Unlock()
+				return surveyFinding{Verdict: surveyConverged}
+			}})
+		}
+	}
+	findings := newConvergeSurvey().run(context.Background(), &bytes.Buffer{}, steps)
+	for i, finding := range findings {
+		if finding.Verdict != surveyConverged || finding.Label != steps[i].Label {
+			t.Fatalf("finding %d = %q %q, want the step's own converged finding in step order", i, finding.Label, finding.Verdict)
+		}
+	}
+	if maxTotal > surveyConcurrency {
+		t.Errorf("%d questions ran at once, limit %d", maxTotal, surveyConcurrency)
+	}
+	if maxTotal < 2 {
+		t.Errorf("questions ran one at a time; the survey must ask hosts side by side")
+	}
+	for host, n := range maxOnHost {
+		if n > surveyPerHost {
+			t.Errorf("%d questions ran at once on %s, limit %d", n, host, surveyPerHost)
+		}
+	}
+}

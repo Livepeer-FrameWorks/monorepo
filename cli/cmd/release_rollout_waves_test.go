@@ -343,21 +343,23 @@ func (c *closeOnWrite) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// meshProvisioner is a Privateer provisioner whose role always reports drift
-// and records each converged host; it fails the hosts in fail.
+// meshProvisioner is a Privateer provisioner whose role reports drift on every
+// host outside converged and records each host it provisions; it fails the
+// hosts in fail.
 type meshProvisioner struct {
 	fakeTaskProvisioner
-	mu     *sync.Mutex
-	events *[]string
-	fail   map[string]bool
+	mu        *sync.Mutex
+	events    *[]string
+	fail      map[string]bool
+	converged map[string]bool
 }
 
 func (m *meshProvisioner) Detect(context.Context, inventory.Host) (*detect.ServiceState, error) {
 	return &detect.ServiceState{Exists: true, Running: true}, nil
 }
 
-func (m *meshProvisioner) WouldChange(context.Context, inventory.Host, provisioner.ServiceConfig, []string) (bool, error) {
-	return true, nil
+func (m *meshProvisioner) WouldChange(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig, _ []string) (bool, error) {
+	return !m.converged[host.Name], nil
 }
 
 func (m *meshProvisioner) Provision(_ context.Context, host inventory.Host, _ provisioner.ServiceConfig) error {
@@ -372,6 +374,17 @@ func (m *meshProvisioner) Provision(_ context.Context, host inventory.Host, _ pr
 
 func runPrivateerConvergence(t *testing.T, failHost, unhealthyHost string) ([]string, error) {
 	t.Helper()
+	return runPrivateerConvergenceOn(t, failHost, unhealthyHost)
+}
+
+// runPrivateerConvergenceOn runs the Privateer waves with the role already
+// converged on the hosts in converged.
+func runPrivateerConvergenceOn(t *testing.T, failHost, unhealthyHost string, converged ...string) ([]string, error) {
+	t.Helper()
+	convergedHosts := map[string]bool{}
+	for _, host := range converged {
+		convergedHosts[host] = true
+	}
 	manifest := multiRegionReleaseManifest()
 	for name, host := range manifest.Hosts {
 		host.WireguardPrivateKey = "private-" + name
@@ -395,7 +408,7 @@ func runPrivateerConvergence(t *testing.T, failHost, unhealthyHost string) ([]st
 	// Production builds a provisioner per task, and hosts in a batch converge
 	// concurrently, so each task gets its own fake sharing only the event log.
 	taskProvisioner = func(string, *ssh.Pool) (provisioner.Provisioner, error) {
-		return &meshProvisioner{mu: &mu, events: &events, fail: fail}, nil
+		return &meshProvisioner{mu: &mu, events: &events, fail: fail, converged: convergedHosts}, nil
 	}
 	t.Cleanup(func() { taskProvisioner = original })
 
@@ -434,6 +447,36 @@ func TestReleasePrivateerConvergenceRunsWavesGatedOnMeshHealth(t *testing.T) {
 	slices.Sort(batch)
 	if !slices.Equal(batch, []string{"provision:central-eu-1", "provision:regional-us-1"}) || !strings.HasPrefix(events[4], "mesh:") {
 		t.Fatalf("events = %v, want both remaining hosts provisioned before the batch mesh gate", events)
+	}
+}
+
+// The mesh gate stops a rollout that breaks the mesh, so it gates the hosts a
+// wave changed. Hosts no wave changed cannot have broken it: they are verified
+// once, together, after the waves, instead of wave by wave.
+func TestReleasePrivateerConvergenceGatesUnchangedHostsOnceTogether(t *testing.T) {
+	events, err := runPrivateerConvergenceOn(t, "", "", "regional-eu-1", "regional-us-1", "central-eu-1")
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if want := []string{"mesh:regional-eu-1,regional-us-1,central-eu-1"}; !slices.Equal(events, want) {
+		t.Fatalf("converged cluster events = %v, want one mesh gate over every host: %v", events, want)
+	}
+
+	events, err = runPrivateerConvergenceOn(t, "", "", "regional-eu-1", "regional-us-1")
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	want := []string{"provision:central-eu-1", "mesh:central-eu-1", "mesh:regional-eu-1,regional-us-1"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("events = %v, want the changed host gated in its wave and the others once after: %v", events, want)
+	}
+}
+
+// An unhealthy mesh on hosts the waves left unchanged still fails the stage.
+func TestReleasePrivateerConvergenceFailsOnUnhealthyUnchangedHost(t *testing.T) {
+	_, err := runPrivateerConvergenceOn(t, "", "regional-us-1", "regional-eu-1", "regional-us-1", "central-eu-1")
+	if err == nil || !strings.Contains(err.Error(), "mesh health of the unchanged hosts") {
+		t.Fatalf("err = %v, want the mesh gate of the unchanged hosts to fail the stage", err)
 	}
 }
 

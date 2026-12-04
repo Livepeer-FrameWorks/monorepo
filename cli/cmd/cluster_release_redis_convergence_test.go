@@ -208,9 +208,16 @@ type redisConvergenceRun struct {
 
 func runRedisConvergence(t *testing.T, cluster *fakeRedisCluster, converged map[string]bool, dryRun bool) redisConvergenceRun {
 	t.Helper()
+	return runRedisConvergenceWith(t, cluster, cluster.log, converged, dryRun)
+}
+
+// runRedisConvergenceWith runs the Redis stage with ops as its live Redis
+// operations, which record into log.
+func runRedisConvergenceWith(t *testing.T, ops redisReleaseOps, log *redisReleaseLog, converged map[string]bool, dryRun bool) redisConvergenceRun {
+	t.Helper()
 	manifest := redisReleaseManifest()
 	steps := redisConvergenceSteps(t, manifest)
-	fake := &redisReleaseProvisioner{log: cluster.log, converged: converged}
+	fake := &redisReleaseProvisioner{log: log, converged: converged}
 	original := taskProvisioner
 	taskProvisioner = func(string, *ssh.Pool) (provisioner.Provisioner, error) { return fake, nil }
 	t.Cleanup(func() { taskProvisioner = original })
@@ -223,11 +230,11 @@ func runRedisConvergence(t *testing.T, cluster *fakeRedisCluster, converged map[
 		manifest:    manifest,
 		runtimeData: map[string]any{},
 		sharedEnv:   map[string]string{},
-		redisOps:    cluster,
+		redisOps:    ops,
 		redisTiming: &redisGateTiming{Sync: 50 * time.Millisecond, Quorum: 50 * time.Millisecond, Failover: 50 * time.Millisecond, Interval: time.Millisecond},
 	}
 	err := c.run(context.Background(), steps, dryRun)
-	return redisConvergenceRun{events: cluster.log.snapshot(), out: out.String(), err: err}
+	return redisConvergenceRun{events: log.snapshot(), out: out.String(), err: err}
 }
 
 // Sentinel moved the primary to redis-b after provisioning: the stage must
@@ -279,6 +286,70 @@ func TestReleaseRedisConvergenceSkipsFailoverForConvergedPrimary(t *testing.T) {
 	}
 	if cluster.roles["redis-a"] != "master" {
 		t.Fatalf("roles = %v, want redis-a still primary", cluster.roles)
+	}
+}
+
+// togetherRedisCluster answers a Sentinel quorum check only once all three
+// Sentinels are being asked at the same time.
+type togetherRedisCluster struct {
+	*fakeRedisCluster
+	mu      sync.Mutex
+	waiting int
+	all     chan struct{}
+}
+
+func (c *togetherRedisCluster) SentinelCheckQuorum(ctx context.Context, sentinel *orchestrator.Task) error {
+	c.mu.Lock()
+	c.waiting++
+	if c.waiting == 3 {
+		close(c.all)
+	}
+	c.mu.Unlock()
+	select {
+	case <-c.all:
+		return c.fakeRedisCluster.SentinelCheckQuorum(ctx, sentinel)
+	case <-time.After(300 * time.Millisecond):
+		return errors.New("the Sentinels were asked one at a time")
+	}
+}
+
+// A host its role changed must be healthy before the next host starts. A
+// group no role changed has no such order to keep: every replica's link and
+// every Sentinel's quorum are read in one round.
+func TestReleaseRedisConvergenceProvesAnUnchangedGroupHealthyInOneRound(t *testing.T) {
+	log := &redisReleaseLog{}
+	cluster := &togetherRedisCluster{
+		fakeRedisCluster: &fakeRedisCluster{log: log, roles: map[string]string{"redis-a": "master", "redis-b": "slave", "redis-c": "slave"}},
+		all:              make(chan struct{}),
+	}
+	converged := map[string]bool{
+		"foghorn/primary:redis-a": true, "foghorn/replica:redis-b": true, "foghorn/replica:redis-c": true,
+		"foghorn/sentinel:redis-a": true, "foghorn/sentinel:redis-b": true, "foghorn/sentinel:redis-c": true,
+		"platform/primary:redis-a": true,
+	}
+	run := runRedisConvergenceWith(t, cluster, log, converged, false)
+	if run.err != nil {
+		t.Fatalf("run: %v\n%s", run.err, run.out)
+	}
+	events := slices.Clone(run.events)
+	slices.Sort(events)
+	if want := []string{"quorum:redis-a", "quorum:redis-b", "quorum:redis-c"}; !slices.Equal(events, want) {
+		t.Fatalf("events = %v, want every Sentinel's quorum read and nothing provisioned: %v", run.events, want)
+	}
+}
+
+// An unchanged replica that lost its link to the primary still fails the stage.
+func TestReleaseRedisConvergenceFailsOnAnUnlinkedUnchangedReplica(t *testing.T) {
+	log := &redisReleaseLog{}
+	cluster := &fakeRedisCluster{log: log, roles: map[string]string{"redis-a": "master", "redis-b": "slave", "redis-c": "slave"}, unsynced: map[string]bool{"redis-c": true}}
+	converged := map[string]bool{
+		"foghorn/primary:redis-a": true, "foghorn/replica:redis-b": true, "foghorn/replica:redis-c": true,
+		"foghorn/sentinel:redis-a": true, "foghorn/sentinel:redis-b": true, "foghorn/sentinel:redis-c": true,
+		"platform/primary:redis-a": true,
+	}
+	run := runRedisConvergence(t, cluster, converged, false)
+	if run.err == nil || !strings.Contains(run.err.Error(), "replica on redis-c did not sync") {
+		t.Fatalf("err = %v, want the unlinked replica to fail the stage", run.err)
 	}
 }
 
