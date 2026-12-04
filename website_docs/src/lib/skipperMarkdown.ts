@@ -216,7 +216,7 @@ function renderInline(value: string, classes: SkipperMarkdownClasses) {
   let working = value.replace(/`([^`\n]+)`/g, (_match, code) => {
     const index = codeSpans.length;
     codeSpans.push(`<code class="${classes.inlineCode}">${escapeHtml(code)}</code>`);
-    return `\u0000CODE_${index}\u0000`;
+    return `\uE000${index}\uE000`;
   });
 
   working = escapeHtml(working);
@@ -228,13 +228,9 @@ function renderInline(value: string, classes: SkipperMarkdownClasses) {
   working = working.replace(/\*\*([^*\n][\s\S]*?[^*\n])\*\*/g, "<strong>$1</strong>");
   working = working.replace(/__([^_\n][\s\S]*?[^_\n])__/g, "<strong>$1</strong>");
   working = working.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
-  working = working.replace(/_([^_\n]+)_/g, "<em>$1</em>");
+  working = working.replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>");
 
-  codeSpans.forEach((span, index) => {
-    working = working.replace(`\u0000CODE_${index}\u0000`, span);
-  });
-
-  return working;
+  return working.replace(/\uE000(\d+)\uE000/g, (match, index) => codeSpans[Number(index)] ?? match);
 }
 
 function escapeHtml(value: string) {
