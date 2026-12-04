@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -72,7 +73,9 @@ func TestManagedStreamsHoldSpentTenantRowInACompleteSet(t *testing.T) {
 		}
 		digest := sha256.Sum256(payload)
 		rows.AddRow(authorityID, 2, payload, digest[:], until, until, true, false, 3)
-		tenantOrder = append(tenantOrder, stream.tenant)
+		if !slices.Contains(tenantOrder, stream.tenant) {
+			tenantOrder = append(tenantOrder, stream.tenant)
+		}
 	}
 	mock.ExpectQuery("ListLocalManagedStreamAuthorities").WillReturnRows(rows)
 	tenants := map[string]*mediapb.TenantAuthority{

@@ -158,6 +158,11 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 		return result, nil
 	}
 	result.Complete = true
+	type tenantRead struct {
+		snapshot TenantSnapshot
+		err      error
+	}
+	tenants := make(map[string]tenantRead)
 	unavailable := make(map[string]struct{})
 	rowUnavailable := func(authorityID string, cause error) {
 		result.Complete = false
@@ -213,7 +218,18 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 			rowUnavailable(row.AuthorityID, fmt.Errorf("managed-stream authority %q has no live-stream payload", row.AuthorityID))
 			continue
 		}
-		tenant, err := s.TenantSourceForObject(ctx, object)
+		// A tenant is read once per pass: its streams share that read, and each
+		// stream is still checked against the tenant version it was signed under.
+		tenantID := authority.GetTenantId()
+		read, seen := tenants[tenantID]
+		if !seen {
+			read.snapshot, read.err = s.TenantSource(ctx, tenantID)
+			tenants[tenantID] = read
+		}
+		tenant, err := read.snapshot, read.err
+		if err == nil && tenant.Version != object.ParentVersion {
+			tenant, err = s.recheckObjectParent(ctx, object, tenant)
+		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return result, ctxErr
 		}
