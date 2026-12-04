@@ -230,6 +230,8 @@ func TestRetrieveDVRChapter_DefaultPolicyUsesConfiguredInterval(t *testing.T) {
 	mock.ExpectQuery(`FROM foghorn\.dvr_chapters`).
 		WithArgs(artifactID, control.ChapterModeFixedInterval, int32(3600), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()))
+	mock.ExpectQuery(`FROM foghorn\.artifacts`).WithArgs(artifactID).
+		WillReturnRows(sqlmock.NewRows([]string{"mode", "interval_seconds", "started_at_ms", "ended_at_ms", "window_seconds"}))
 	_, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
 		DvrArtifactId: artifactID, TenantId: tenantID, StartMs: startMs, EndMs: endMs,
 	})
@@ -241,9 +243,8 @@ func TestRetrieveDVRChapter_DefaultPolicyUsesConfiguredInterval(t *testing.T) {
 	}
 }
 
-// TestRetrieveDVRChapter_NotFound pins the not-found arm of the chapter read:
-// when GetChapter finds no row, the RPC surfaces codes.NotFound (not Internal),
-// so the caller can distinguish "chapter not yet materialized" from a failure.
+// TestRetrieveDVRChapter_NotFound pins the not-found arm when neither a stored
+// row nor a valid virtual window exists.
 func TestRetrieveDVRChapter_NotFound(t *testing.T) {
 	srv, mock := withControlDBRpcMore(t)
 
@@ -252,6 +253,11 @@ func TestRetrieveDVRChapter_NotFound(t *testing.T) {
 	mock.ExpectQuery(`FROM foghorn\.dvr_chapters`).
 		WithArgs("dvr-x", control.ChapterModeFixedInterval, interval, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()))
+	mock.ExpectQuery(`FROM foghorn\.artifacts`).
+		WithArgs("dvr-x").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"dvr_chapter_mode", "dvr_chapter_interval", "started_at_ms", "ended_at_ms", "dvr_window_seconds",
+		}))
 
 	_, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
 		DvrArtifactId:   "dvr-x",
@@ -265,6 +271,46 @@ func TestRetrieveDVRChapter_NotFound(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func TestRetrieveDVRChapterReturnsListedVirtualWindow(t *testing.T) {
+	srv, mock := withControlDBRpcMore(t)
+	const artifactID = "dvr-virtual"
+	const startMs = int64(1_000_000_800_000)
+	const interval = int32(3600)
+	const endMs = startMs + int64(interval)*1000
+
+	mock.ExpectQuery(`FROM foghorn\.dvr_chapters`).
+		WithArgs(artifactID, control.ChapterModeFixedInterval, interval, sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()))
+	mock.ExpectQuery(`FROM foghorn\.artifacts`).
+		WithArgs(artifactID).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"dvr_chapter_mode", "dvr_chapter_interval", "started_at_ms", "ended_at_ms", "dvr_window_seconds",
+		}).AddRow(control.ChapterModeFixedInterval, interval, startMs, endMs, interval))
+	mock.ExpectQuery(`MAX\(media_start_ms\)`).
+		WithArgs(artifactID).
+		WillReturnRows(sqlmock.NewRows([]string{"last_start_ms"}).AddRow(endMs - 1000))
+	mock.ExpectQuery(`SELECT status FROM foghorn\.artifacts`).
+		WithArgs(artifactID).
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("completed"))
+	mock.ExpectQuery(`c\.start_ms = ANY\(\$4::bigint\[\]\)`).
+		WithArgs(artifactID, control.ChapterModeFixedInterval, interval, sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()))
+
+	resp, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+		DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval,
+		IntervalSeconds: interval, StartMs: startMs, EndMs: endMs,
+	})
+	if err != nil {
+		t.Fatalf("retrieve a window listed before materialization: %v", err)
+	}
+	if resp.GetState() != control.ChapterStateOpen || resp.GetPlaybackId() != "" || resp.GetStartMs() != startMs || resp.GetEndMs() != endMs {
+		t.Fatalf("virtual chapter = %+v, want an unplayable open window", resp)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

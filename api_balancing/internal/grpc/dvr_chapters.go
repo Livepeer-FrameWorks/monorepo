@@ -22,10 +22,9 @@ import (
 
 const minAutomaticChapterIntervalSeconds int32 = 3600
 
-// RetrieveDVRChapter returns the chapter row metadata for a single
-// chapter. The chapter must already exist (the chapter sweeper opens
-// rows at boundary rotation); cache-on-request synthesis is not
-// supported in the new finalization model.
+// RetrieveDVRChapter returns the chapter metadata for a single range.
+// A virtual range listed before the sweeper materializes its row is
+// returned as open and unplayable without writing a chapter row.
 func (s *FoghornGRPCServer) RetrieveDVRChapter(ctx context.Context, req *foghorncontrolpb.RetrieveDVRChapterRequest) (*foghorncontrolpb.RetrieveDVRChapterResponse, error) {
 	if req.GetDvrArtifactId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "dvr_artifact_id is required")
@@ -64,10 +63,25 @@ func (s *FoghornGRPCServer) RetrieveDVRChapter(ctx context.Context, req *foghorn
 	row, err := control.GetChapterAtStart(ctx, req.GetDvrArtifactId(), mode, intervalSeconds, req.GetStartMs())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, status.Error(codes.NotFound, "chapter not found")
+			rows, _, virtualErr := control.ListVirtualChaptersForArtifact(ctx, req.GetDvrArtifactId(), mode, intervalSeconds,
+				req.GetStartMs(), req.GetEndMs(), 2, "")
+			if virtualErr != nil {
+				s.logger.WithError(virtualErr).WithField("dvr_artifact_id", req.GetDvrArtifactId()).Error("Failed to read virtual chapter")
+				return nil, status.Error(codes.Internal, "failed to read chapter")
+			}
+			for i := range rows {
+				if rows[i].StartMs == req.GetStartMs() && rows[i].EndMs == req.GetEndMs() {
+					row = &rows[i]
+					break
+				}
+			}
+			if row == nil {
+				return nil, status.Error(codes.NotFound, "chapter not found")
+			}
+		} else {
+			s.logger.WithError(err).WithField("dvr_artifact_id", req.GetDvrArtifactId()).Error("Failed to read chapter row")
+			return nil, status.Error(codes.Internal, "failed to read chapter")
 		}
-		s.logger.WithError(err).WithField("dvr_artifact_id", req.GetDvrArtifactId()).Error("Failed to read chapter row")
-		return nil, status.Error(codes.Internal, "failed to read chapter")
 	}
 	// The request names an exact range; a chapter whose end differs is a
 	// different range.
