@@ -1346,7 +1346,7 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 		return
 	}
 	if uprightConfig != effectiveProcessesJSON {
-		admitted, err := h.admitProcessingPolicy(log, req, streamName, localEncoderConfig(uprightConfig), source, readinessVideoTracks(outputs), send)
+		admitted, err := h.admitProcessingPolicy(log, req, streamName, uprightConfig, source, readinessVideoTracks(outputs), send)
 		if err != nil {
 			h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
 			h.sendResult(send, req.GetJobId(), processingMemoryFailureStatus(err), fmt.Sprintf("rotation memory admission: %v", err), processingMemoryFailureOutputs(err), "", 0)
@@ -1409,9 +1409,11 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 	if req.GetDeadlineUnixMs() > 0 {
 		absoluteRemaining = max(time.Duration(0), time.Until(time.UnixMilli(req.GetDeadlineUnixMs())))
 	}
+	absoluteDeadline := time.Now().Add(absoluteRemaining)
 	absoluteTimeout := time.After(absoluteRemaining)
 
 	stallWatch := newRecorderStallWatch(time.Now())
+	renditions := &renditionProgressWatch{}
 	var recordingEnd *ProcessingRecordingEndEvent
 	pushStartWallMs := time.Now().UnixMilli()
 	speedSampler := &processingSpeedSampler{}
@@ -1464,6 +1466,7 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 			return false
 		}
 		stallWatch = newRecorderStallWatch(time.Now())
+		renditions = &renditionProgressWatch{}
 		fallbackAttempted = true
 		hasLivepeer = false
 		h.sendProgress(send, req.GetJobId(), 0, 0, sourceDurationMs)
@@ -1604,10 +1607,16 @@ loop:
 					return
 				}
 			}
-		case <-processAVCh:
+		case evt := <-processAVCh:
+			renditions.observe(time.Now(), evt)
 		case <-progressTicker.C:
 			sampleSourceEnd()
 			recorder, stalledFor := stallWatch.observe(time.Now(), sampleProcessingRecorderProgress(mistClient, streamName, pushTargetURI, activePushID, outputPath))
+			if stalledFor == 0 {
+				// A source read failure the recording advanced past is not
+				// what a later stall waits on.
+				relay.TakeProcessingInputFailure(req.GetArtifactHash())
+			}
 			currentMs := recorder.mediaMs
 			speedSampler.observe(time.Now().UnixMilli(), currentMs)
 
@@ -1621,7 +1630,17 @@ loop:
 
 			h.sendProgress(send, req.GetJobId(), progressPct, currentMs, sourceDurationMs)
 
-			if !awaitRecordingEnd.active() && stalledFor >= processingRecorderStallWindow {
+			if awaitRecordingEnd.active() {
+				continue loop
+			}
+			stalled, tooSlow := processingStallVerdict(time.Now(), stalledFor, renditions, sourceEndMs, absoluteDeadline)
+			if tooSlow != nil {
+				log.WithFields(recorderProgressFields(recorder)).WithError(tooSlow).Warn("Processing cannot finish before its deadline")
+				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+				h.sendResult(send, req.GetJobId(), "failed", tooSlow.Error(), nil, "", 0)
+				return
+			}
+			if stalled {
 				stallFields := recorderProgressFields(recorder)
 				stallFields["progress_pct"] = progressPct
 				if hasLivepeer && !fallbackAttempted {
@@ -1633,8 +1652,8 @@ loop:
 				}
 				log.WithFields(stallFields).Warn("Processing stalled")
 				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
-				h.sendResult(send, req.GetJobId(), "failed",
-					fmt.Sprintf("processing stalled at %d%%", progressPct), nil, "", 0)
+				stallErr := processingStallFailure(req.GetArtifactHash(), progressPct, renditions.describe())
+				h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(stallErr), stallErr.Error(), processingReadinessFailureOutputs(stallErr), "", 0)
 				return
 			}
 
@@ -2970,7 +2989,9 @@ type ProcessAVSegmentCompleteEvent struct {
 	OutputWidth  int
 	OutputHeight int
 	OutputFrames int64
-	IsFinal      bool
+	// SinkMs is the media time of the latest packet the process wrote.
+	SinkMs  int64
+	IsFinal bool
 }
 
 type LivepeerSegmentCompleteEvent struct {

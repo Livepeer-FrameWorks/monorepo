@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"frameworks/api_sidecar/internal/relay"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 )
@@ -148,9 +149,10 @@ type processingSourceUnavailableError struct{ message string }
 
 func (e *processingSourceUnavailableError) Error() string { return e.message }
 
-// processingSourceStallError is a processing stream that did not boot while
-// the relay could not read its source from upstream storage. Another attempt
-// can succeed once storage answers again.
+// processingSourceStallError is a processing attempt that did not boot, or
+// whose recording stopped advancing, while the relay could not read its source
+// from upstream storage. Another attempt can succeed once storage answers
+// again.
 type processingSourceStallError struct {
 	boot       error
 	sourceRead string
@@ -192,4 +194,24 @@ func processingReadinessFailureOutputs(err error) map[string]string {
 		return map[string]string{mist.ProcessingResultRetryCause: mist.ProcessingRetryCauseSourceStall}
 	}
 	return nil
+}
+
+// processingStallFailure is the error for a processing attempt whose recording
+// went the stall window without advancing. A source defect the relay noted
+// names the stall's cause and keeps it terminal; a transient source read
+// failure noted since the recording last advanced makes it a source stall,
+// which another attempt can get past once storage answers again. detail, when
+// set, says how far the local renditions got.
+func processingStallFailure(artifactHash string, progressPct int32, detail string) error {
+	stall := fmt.Errorf("processing stalled at %d%%", progressPct)
+	if detail != "" {
+		stall = fmt.Errorf("processing stalled at %d%%: %s", progressPct, detail)
+	}
+	if defect, ok := relay.TakeProcessingInputDefect(artifactHash); ok {
+		return fmt.Errorf("%w (source unreadable: %s)", stall, defect)
+	}
+	if reason, ok := relay.TakeProcessingInputFailure(artifactHash); ok {
+		return &processingSourceStallError{boot: stall, sourceRead: reason}
+	}
+	return stall
 }

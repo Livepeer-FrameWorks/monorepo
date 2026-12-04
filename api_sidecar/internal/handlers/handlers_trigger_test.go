@@ -554,11 +554,14 @@ func TestHandleStreamProcessUsesLocalOverride(t *testing.T) {
 		return &control.MistTriggerResult{Response: "should-not-be-used"}, nil
 	})
 
-	// A node with an NVIDIA runtime gets the override verbatim; a CPU-only node
-	// gets its AV processes pinned to the software encoder.
+	// Every runtime profile gets the override verbatim: MistProcAV picks a
+	// hardware codec the node has (NVIDIA, QSV, VAAPI, VideoToolbox) and falls
+	// back to software on its own.
 	for profile, want := range map[string]string{
-		"cuda": override,
-		"cpu":  `[{"accel":"sw","codec":"H264","process":"AV","track_select":"video=maxbps"}]`,
+		"cuda":     override,
+		"cpu":      override,
+		"openvino": override,
+		"coreml":   override,
 	} {
 		appconfigtest.Setenv(t, "MIST_ONNX_PROFILE", profile)
 		ctx, recorder := newWebhookContext(streamName)

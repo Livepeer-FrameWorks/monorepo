@@ -19,30 +19,6 @@ func TestStripLiveVideoRenditionsKeepsAudioAndThumbnails(t *testing.T) {
 	}
 }
 
-func TestSoftwareEncodingOnlyMarksAVProcessesWithoutAnExplicitChoice(t *testing.T) {
-	input := `[{"process":"AV","codec":"H264"},{"process":"AV","codec":"H264","accel":"hw"},{"process":"Thumbs"},{"process":"Livepeer"}]`
-	var got []map[string]any
-	if err := json.Unmarshal([]byte(SoftwareEncodingOnly(input)), &got); err != nil {
-		t.Fatal(err)
-	}
-	for i, want := range []any{"sw", "hw", nil, nil} {
-		if got[i]["accel"] != want {
-			t.Errorf("process %d accel = %v, want %v", i, got[i]["accel"], want)
-		}
-	}
-	if out := SoftwareEncodingOnly("not json"); out != "not json" {
-		t.Errorf("malformed input changed: %q", out)
-	}
-}
-
-func TestSoftwareEncoderProfile(t *testing.T) {
-	for profile, want := range map[string]bool{"cpu": true, "CoreML": true, "openvino": true, "cuda": false, "tensorrt": false, "auto": false, "": false} {
-		if got := SoftwareEncoderProfile(profile); got != want {
-			t.Errorf("SoftwareEncoderProfile(%q) = %v, want %v", profile, got, want)
-		}
-	}
-}
-
 func TestDisableProcessRestartsMarksEveryEntry(t *testing.T) {
 	input := `[{"process":"Livepeer","target_profiles":[{"name":"360p","height":360}]},{"process":"AV","codec":"opus"},{"process":"Thumbs","restart_type":"backoff"}]`
 	var got []map[string]any

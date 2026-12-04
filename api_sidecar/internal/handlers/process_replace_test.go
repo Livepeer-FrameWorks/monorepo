@@ -249,8 +249,10 @@ func TestLivepeerExitFallbackDecision(t *testing.T) {
 	}
 }
 
-func TestProcessReplaceEncoderAccelerationFollowsNodeRuntime(t *testing.T) {
-	for profile, wantAccel := range map[string]any{"cpu": "sw", "openvino": "sw", "cuda": nil} {
+// A replacement leaves the codec choice to MistProcAV on every runtime
+// profile, so a node's hardware decoders and encoders stay in use.
+func TestProcessReplaceKeepsHardwareCodecsOnEveryRuntime(t *testing.T) {
+	for profile, wantAccel := range map[string]any{"cpu": nil, "openvino": nil, "coreml": nil, "cuda": nil} {
 		appconfigtest.Setenv(t, "MIST_ONNX_PROFILE", profile)
 		replacement, _ := processReplacementFor(ProcessReplaceEvent{StreamName: "live+abc", ProcessType: "Livepeer", Config: failedLivepeerConfig})
 		var procs []map[string]any

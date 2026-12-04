@@ -202,3 +202,40 @@ func TestProcessingBootFailureOnShortSourceIsTerminal(t *testing.T) {
 		t.Fatalf("error %q must name the short source", err)
 	}
 }
+
+// An upload whose storage stops answering after its push started leaves the
+// recording without new media. The stall that ends the attempt is retryable
+// with a source stall as its cause and names the stalled source read.
+func TestProcessingStallOnStalledSourceIsRetryable(t *testing.T) {
+	const hash = "stalledmidpush01"
+	relay.TakeProcessingInputFailure(hash)
+	t.Cleanup(func() { relay.TakeProcessingInputFailure(hash) })
+	readUploadThroughRelay(t, func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}, hash)
+
+	err := processingStallFailure(hash, 37, "")
+	if got := processingReadinessFailureStatus(err); got != processingResultRetryable {
+		t.Fatalf("status = %q (%v), want %q", got, err, processingResultRetryable)
+	}
+	if got := processingReadinessFailureOutputs(err)[mist.ProcessingResultRetryCause]; got != mist.ProcessingRetryCauseSourceStall {
+		t.Fatalf("retry cause = %q, want %q", got, mist.ProcessingRetryCauseSourceStall)
+	}
+	if !strings.Contains(err.Error(), "processing stalled at 37%") || !strings.Contains(err.Error(), "upstream did not answer") {
+		t.Fatalf("error %q must name the stall and the stalled source read", err)
+	}
+}
+
+// A stall without a source read failure stays terminal and carries no retry
+// cause.
+func TestProcessingStallWithoutSourceFailureIsTerminal(t *testing.T) {
+	const hash = "stalledreadsok01"
+	relay.TakeProcessingInputFailure(hash)
+	err := processingStallFailure(hash, 0, "")
+	if got := processingReadinessFailureStatus(err); got != "failed" {
+		t.Fatalf("status = %q (%v), want failed", got, err)
+	}
+	if outputs := processingReadinessFailureOutputs(err); outputs[mist.ProcessingResultRetryCause] != "" {
+		t.Fatalf("a stall without a source failure carries retry cause %v", outputs)
+	}
+}

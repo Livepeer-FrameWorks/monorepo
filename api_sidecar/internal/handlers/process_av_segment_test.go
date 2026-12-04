@@ -138,3 +138,34 @@ func TestProcessBillingEventsAssertNoNodeTenant(t *testing.T) {
 		t.Fatalf("AV billing event asserts tenant %q; the stream owner is Foghorn's to resolve", got)
 	}
 }
+
+// A processing job hears each rendition's report with the media time it last
+// wrote, which is how it tells a recorder waiting on its renditions from a
+// stalled one.
+func TestProcessAVReportRoutesRenditionOutputPosition(t *testing.T) {
+	setupTriggerTest(t, "tenant-procav")
+	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) {
+		return &control.MistTriggerResult{}, nil
+	})
+	const stream = "processing+renditionposition"
+	ch := RegisterProcessAVSegmentCompleteListener(stream)
+	t.Cleanup(func() { UnregisterProcessAVSegmentCompleteListener(stream) })
+
+	fields := strings.Split(processAVPayload("video", "1", "25", "1", "hevc", "libx264", "0"), "\n")
+	fields[0] = stream
+	fields[16], fields[17] = "1190", "1080"
+	fields[23] = "8400"
+	ctx, recorder := newWebhookContext(strings.Join(fields, "\n"))
+	HandleProcessAVSegmentComplete(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("report answered %d", recorder.Code)
+	}
+	select {
+	case evt := <-ch:
+		if evt.SinkMs != 8400 || evt.OutputWidth != 1190 || evt.OutputHeight != 1080 {
+			t.Fatalf("routed report = %+v, want 1190x1080 at 8400ms", evt)
+		}
+	default:
+		t.Fatal("the report did not reach the processing job")
+	}
+}

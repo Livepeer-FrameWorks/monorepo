@@ -43,7 +43,7 @@ func TestProcessingRenditionGeometry_RealMist(t *testing.T) {
 	for _, dimensions := range [][2]int{{360, 360}, {960, 540}, {1920, 1200}, {2560, 1440}, {3840, 2160}, {720, 1280}, {1080, 1920}, {1080, 1080}, {1440, 1080}, {3840, 1080}} {
 		t.Run(fmt.Sprintf("%dx%d", dimensions[0], dimensions[1]), func(t *testing.T) {
 			source := SourceMediaInfo{Width: dimensions[0], Height: dimensions[1], FPS: 10}
-			policy := SoftwareEncodingOnly(DisableProcessRestarts(ReplaceLivepeerWithLocal(MaskLivepeerSourceForVOD(ladder))))
+			policy := DisableProcessRestarts(ReplaceLivepeerWithLocal(MaskLivepeerSourceForVOD(ladder)))
 			expected, err := ExpectedVideoRenditions(policy, source)
 			if err != nil {
 				t.Fatal(err)

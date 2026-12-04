@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -147,5 +148,108 @@ func TestRecorderStallWatchCountsOutputFileGrowth(t *testing.T) {
 		if _, stalledFor := watch.observe(start.Add(time.Duration(tick)*recorderProgressTick), sample); stalledFor >= processingRecorderStallWindow {
 			t.Fatalf("tick %d: growing output file judged stalled for %s", tick, stalledFor)
 		}
+	}
+}
+
+// renditionReport is one MistProcAV segment report for a video rendition.
+func renditionReport(width, height int, sinkMs int64) ProcessAVSegmentCompleteEvent {
+	return ProcessAVSegmentCompleteEvent{StreamName: "processing+x", TrackType: "video", OutputCodec: "H264", OutputWidth: width, OutputHeight: height, OutputFrames: sinkMs / 40, SinkMs: sinkMs}
+}
+
+// A 2160p HEVC source transcoded in software to four rungs: the recorder
+// writes nothing past its header while it waits for the slowest rung to cross
+// a cluster boundary, yet every rung keeps producing at about 0.04x. That
+// attempt is waiting on its renditions, not stalled, while the slowest one can
+// still finish before the deadline.
+func TestProcessingRecorderWaitingOnAdvancingRenditionsIsNotStalled(t *testing.T) {
+	start := time.Now()
+	renditions := &renditionProgressWatch{}
+	rungs := [][2]int{{1190, 1080}, {792, 720}, {528, 480}, {396, 360}}
+	recorder := newRecorderStallWatch(start)
+	deadline := start.Add(4 * time.Hour)
+	const sourceEndMs = 60000
+	for tick := 1; tick <= 120; tick++ { // ten minutes
+		now := start.Add(time.Duration(tick) * recorderProgressTick)
+		for i, rung := range rungs {
+			// 0.04x for the slowest rung, faster for the smaller ones.
+			renditions.observe(now, renditionReport(rung[0], rung[1], int64(float64(tick)*float64(recorderProgressTick.Milliseconds())*0.04*float64(i+1))))
+		}
+		_, stalledFor := recorder.observe(now, processingRecorderProgress{fileBytes: 751, fileSeen: true, pushSeen: true})
+		stalled, tooSlow := processingStallVerdict(now, stalledFor, renditions, sourceEndMs, deadline)
+		if stalled || tooSlow != nil {
+			t.Fatalf("tick %d (%s in): recorder waiting on advancing renditions judged stalled=%t tooSlow=%v", tick, now.Sub(start), stalled, tooSlow)
+		}
+	}
+}
+
+// The same wait ends as a stall once one rendition stops producing: the
+// recorder cannot write past it, and the stall names that rendition.
+func TestProcessingRecorderWaitingOnAStoppedRenditionStalls(t *testing.T) {
+	start := time.Now()
+	renditions := &renditionProgressWatch{}
+	recorder := newRecorderStallWatch(start)
+	deadline := start.Add(4 * time.Hour)
+	stalledAt := 0
+	for tick := 1; tick <= 120 && stalledAt == 0; tick++ {
+		now := start.Add(time.Duration(tick) * recorderProgressTick)
+		renditions.observe(now, renditionReport(792, 720, int64(tick)*400))
+		stoppedMs := int64(min(tick, 6)) * 200
+		renditions.observe(now, renditionReport(1190, 1080, stoppedMs))
+		_, stalledFor := recorder.observe(now, processingRecorderProgress{fileBytes: 751, fileSeen: true})
+		if stalled, tooSlow := processingStallVerdict(now, stalledFor, renditions, 60000, deadline); tooSlow != nil {
+			t.Fatalf("tick %d: %v", tick, tooSlow)
+		} else if stalled {
+			stalledAt = tick
+		}
+	}
+	// The stopped rung last advanced at tick 6; the stall window runs from there.
+	if want := 6 + int(processingRecorderStallWindow/recorderProgressTick); stalledAt != want {
+		t.Fatalf("stalled at tick %d, want %d", stalledAt, want)
+	}
+	if got := renditions.describe(); !strings.Contains(got, "H264 1190x1080 wrote up to 1200ms") {
+		t.Fatalf("stall detail %q must name the rendition that stopped", got)
+	}
+}
+
+// A rendition that keeps advancing, but too slowly to cover the rest of the
+// source before the job deadline, ends the attempt with that projection rather
+// than waiting out the deadline.
+func TestProcessingRenditionTooSlowForDeadlineFails(t *testing.T) {
+	start := time.Now()
+	renditions := &renditionProgressWatch{}
+	recorder := newRecorderStallWatch(start)
+	deadline := start.Add(30 * time.Minute)
+	var tooSlow error
+	for tick := 1; tick <= 40 && tooSlow == nil; tick++ {
+		now := start.Add(time.Duration(tick) * recorderProgressTick)
+		// 0.04x: 30 minutes cover 72s of a 600s source.
+		renditions.observe(now, renditionReport(1190, 1080, int64(tick)*200))
+		_, stalledFor := recorder.observe(now, processingRecorderProgress{fileBytes: 751, fileSeen: true})
+		var stalled bool
+		stalled, tooSlow = processingStallVerdict(now, stalledFor, renditions, 600000, deadline)
+		if stalled {
+			t.Fatalf("tick %d: an advancing rendition judged stalled", tick)
+		}
+	}
+	if tooSlow == nil || !strings.Contains(tooSlow.Error(), "cannot finish before the job deadline") || !strings.Contains(tooSlow.Error(), "0.040x real time") {
+		t.Fatalf("too-slow verdict = %v, want the deadline projection with the rendition's rate", tooSlow)
+	}
+}
+
+// Reports before the encoder opens, audio reports and finished renditions do
+// not hold a recording that has stopped advancing.
+func TestRenditionProgressIgnoresReportsThatNameNoRunningRendition(t *testing.T) {
+	start := time.Now()
+	renditions := &renditionProgressWatch{}
+	renditions.observe(start, ProcessAVSegmentCompleteEvent{TrackType: "video", OutputCodec: "none"})
+	renditions.observe(start, ProcessAVSegmentCompleteEvent{TrackType: "audio", OutputCodec: "opus", SinkMs: 5000})
+	done := renditionReport(640, 360, 60000)
+	done.IsFinal = true
+	renditions.observe(start, done)
+	if _, ok := renditions.slowest(); ok {
+		t.Fatal("no running rendition reported, yet one holds the recording")
+	}
+	if stalled, _ := processingStallVerdict(start.Add(processingRecorderStallWindow), processingRecorderStallWindow, renditions, 60000, start.Add(time.Hour)); !stalled {
+		t.Fatal("a recorder stopped past the window with no running rendition must stall")
 	}
 }

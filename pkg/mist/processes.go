@@ -293,48 +293,6 @@ func ReplaceLivepeerWithLocal(processesJSON string) string {
 	return string(out)
 }
 
-// SoftwareEncoderProfile reports whether a MistServer runtime profile has no
-// hardware video encoder MistProcAV can use: MistProcAV only tries NVIDIA
-// encoders, which ship with the cuda and tensorrt profiles.
-func SoftwareEncoderProfile(onnxProfile string) bool {
-	switch strings.ToLower(strings.TrimSpace(onnxProfile)) {
-	case "cpu", "coreml", "openvino":
-		return true
-	default:
-		return false
-	}
-}
-
-// SoftwareEncodingOnly sets "accel":"sw" on every AV process without an
-// explicit accel choice. Without it MistProcAV probes NVENC first and logs each
-// failed probe as FAIL before falling back to the software encoder it was
-// always going to use on a node without an NVIDIA runtime.
-func SoftwareEncodingOnly(processesJSON string) string {
-	var processes []map[string]interface{}
-	if err := json.Unmarshal([]byte(processesJSON), &processes); err != nil {
-		return processesJSON
-	}
-	changed := false
-	for _, proc := range processes {
-		if procType, isString := proc["process"].(string); !isString || procType != "AV" {
-			continue
-		}
-		if _, set := proc["accel"]; set {
-			continue
-		}
-		proc["accel"] = "sw"
-		changed = true
-	}
-	if !changed {
-		return processesJSON
-	}
-	out, err := json.Marshal(processes)
-	if err != nil {
-		return processesJSON
-	}
-	return string(out)
-}
-
 // MaskLivepeerSourceForVOD hides the source video track from processing output
 // recordings while keeping it readable by Mist processes. Source codecs and GOPs
 // are not guaranteed to be compatible with the delivery ladder; original upload
