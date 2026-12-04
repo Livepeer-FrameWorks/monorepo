@@ -709,9 +709,26 @@ func TestConvertStreamAPI_ResolutionTiers(t *testing.T) {
 
 // --- convertClientAPIToMistTrigger ---
 
+// A viewer session is reported under the stream's internal name. A stream that
+// runs under a runtime name carries a suffix that is not part of that name.
+func TestConvertClientAPI_RuntimeNameReportsTheInternalName(t *testing.T) {
+	for stream, want := range map[string]string{
+		"live+stream": "stream",
+		"live+stream_fw1p_84ed1d3113d2468db7b5ef132d4e3ee9": "stream",
+		"live+stream_fw1r_84ed1d3113d2468db7b5ef132d4e3ee9": "stream",
+		"vod+artifact": "artifact",
+		"plain":        "plain",
+	} {
+		trigger := convertClientAPIToMistTrigger("node-1", stream, "HLS", "1.2.3.4", "sess", 0, 0, 0, 0, 0, 0, 0, 0, 0, logging.NewLogger())
+		if got := trigger.GetClientLifecycleUpdate().GetInternalName(); got != want {
+			t.Errorf("stream %q reported as %q, want %q", stream, got, want)
+		}
+	}
+}
+
 func TestConvertClientAPI_FullPayload(t *testing.T) {
 	trigger := convertClientAPIToMistTrigger(
-		"node-1", "live+stream", "stream",
+		"node-1", "live+stream",
 		"HLS", "1.2.3.4", "session-abc",
 		120.5, 45.2,
 		512000, 2048000,
@@ -778,7 +795,7 @@ func TestConvertClientAPI_GeneratesUniqueEventID(t *testing.T) {
 	seen := make(map[string]struct{}, n)
 	for i := range n {
 		trigger := convertClientAPIToMistTrigger(
-			"node-1", "live+s", "s", "HLS", "1.2.3.4", "sess",
+			"node-1", "live+s", "HLS", "1.2.3.4", "sess",
 			0, 0, 0, 0, 0, 0, 0, 0, 0,
 			logging.NewLogger(),
 		)
@@ -796,7 +813,7 @@ func TestConvertClientAPI_GeneratesUniqueEventID(t *testing.T) {
 
 func TestConvertClientAPI_ZeroValues(t *testing.T) {
 	trigger := convertClientAPIToMistTrigger(
-		"node-1", "live+s", "s",
+		"node-1", "live+s",
 		"RTMP", "0.0.0.0", "",
 		0, 0,
 		0, 0,

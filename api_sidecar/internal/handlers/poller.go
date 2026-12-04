@@ -2471,12 +2471,6 @@ func (pm *PrometheusMonitor) emitClientLifecycleSnapshotRuntime(runtime *mistNod
 					}
 				}
 
-				// Extract internal name from stream name
-				internalName := streamName
-				if idx := strings.Index(streamName, "+"); idx != -1 && idx+1 < len(streamName) {
-					internalName = streamName[idx+1:]
-				}
-
 				// Extract client data directly for protobuf
 				sessionID := getString(client[fieldMap["sessid"]])
 				if sessionID != "" {
@@ -2554,7 +2548,7 @@ func (pm *PrometheusMonitor) emitClientLifecycleSnapshotRuntime(runtime *mistNod
 				}()
 
 				// Convert API response to MistTrigger using converter
-				mistTrigger := convertClientAPIToMistTrigger(nodeID, streamName, internalName, protocol, host, sessionID, connectionTime, position, bandwidthIn, bandwidthOut, bytesDown, bytesUp, packetsSent, packetsLost, packetsRetransmitted, monitorLogger)
+				mistTrigger := convertClientAPIToMistTrigger(nodeID, streamName, protocol, host, sessionID, connectionTime, position, bandwidthIn, bandwidthOut, bytesDown, bytesUp, packetsSent, packetsLost, packetsRetransmitted, monitorLogger)
 
 				// Send
 				if _, err := pm.sendMistTriggerContext(runtime.ctx, mistTrigger); err != nil {
@@ -4204,10 +4198,10 @@ func hasMistTag(value any, want string) bool {
 }
 
 // convertClientAPIToMistTrigger converts client API response data to a MistTrigger protobuf
-func convertClientAPIToMistTrigger(nodeID, _streamName, internalName, protocol, host, sessionID string, connectionTime, position float64, bandwidthIn, bandwidthOut float64, bytesDown, bytesUp, packetsSent, packetsLost, packetsRetransmitted int64, _logger logging.Logger) *ipcpb.MistTrigger {
+func convertClientAPIToMistTrigger(nodeID, streamName, protocol, host, sessionID string, connectionTime, position float64, bandwidthIn, bandwidthOut float64, bytesDown, bytesUp, packetsSent, packetsLost, packetsRetransmitted int64, _logger logging.Logger) *ipcpb.MistTrigger {
 	clientLifecycleUpdate := &ipcpb.ClientLifecycleUpdate{
 		NodeId:       nodeID,
-		InternalName: internalName,
+		InternalName: mist.ExtractInternalName(streamName),
 		Action:       "connect",
 		Protocol:     protocol,
 		Host:         host,
