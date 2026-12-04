@@ -5723,6 +5723,10 @@ func mistTriggerRefusal(err error) bool {
 	if errors.Is(err, ErrLiveSourceOffline) || errors.Is(err, ErrLiveSourceStarting) {
 		return true
 	}
+	var refusal *PlaybackRefusal
+	if errors.As(err, &refusal) {
+		return true
+	}
 	ingestErr, ok := errors.AsType[*ingesterrors.IngestError](err)
 	if !ok {
 		return false
@@ -5749,10 +5753,19 @@ func blockingTriggerErrorResponse(requestID, triggerType string, err error) *ipc
 		response.ErrorCode = ingestErr.Code
 		return response
 	}
-	if triggerType == string(mist.TriggerPlayRewrite) && errors.Is(err, ErrLiveSourceOffline) {
+	if triggerType != string(mist.TriggerPlayRewrite) {
+		return response
+	}
+	reason := ""
+	if refusal, refused := errors.AsType[*PlaybackRefusal](err); refused {
+		reason = refusal.Reason
+	} else if errors.Is(err, ErrLiveSourceOffline) {
+		reason = "offline"
+	}
+	if reason != "" {
 		response.ErrorCode = ipcpb.IngestErrorCode_INGEST_ERROR_NONE
 		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY
-		response.Reason = "offline"
+		response.Reason = reason
 	}
 	return response
 }

@@ -794,6 +794,22 @@ type BillingStatus struct {
 	DeniedReason      string
 }
 
+// viewerBillingRefusal is the refusal of a viewer that the owner's billing
+// status calls for, or nil when the owner may be watched.
+func viewerBillingRefusal(billing BillingStatus) error {
+	switch {
+	case billing.IsSuspended:
+		return &control.PlaybackRefusal{Reason: "owner_suspended", Message: "stream unavailable - owner account suspended"}
+	case billing.BillingModel == "prepaid" && billing.IsBalanceNegative:
+		return &control.PlaybackRefusal{Reason: "payment_required", Message: "payment required - stream owner needs to top up balance"}
+	case billing.DeniedReason != "":
+		return &control.PlaybackRefusal{Reason: billing.DeniedReason, Message: "stream unavailable: " + billing.DeniedReason}
+	case billing.State == BillingStatusDenied:
+		return &control.PlaybackRefusal{Reason: "billing_denied", Message: "stream unavailable"}
+	}
+	return nil
+}
+
 // GetBillingStatus looks up billing status for a stream/artifact owner.
 // First checks the stream cache (populated during ingest), then falls back to Quartermaster.
 // Parameters:
@@ -2922,19 +2938,16 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 			"tenant_id":   billing.TenantID,
 			"from_cache":  billing.FromCache,
 		}).Warn("Rejecting viewer: stream owner suspended")
-		return "", true, fmt.Errorf("stream unavailable - owner account suspended")
-	}
-	if billing.BillingModel == "prepaid" && billing.IsBalanceNegative {
+	} else if billing.BillingModel == "prepaid" && billing.IsBalanceNegative {
 		p.logger.WithFields(logging.Fields{
 			"playback_id":   playbackID,
 			"tenant_id":     billing.TenantID,
 			"billing_model": billing.BillingModel,
 			"from_cache":    billing.FromCache,
 		}).Warn("Rejecting viewer: stream owner balance exhausted (402)")
-		return "", true, fmt.Errorf("payment required - stream owner needs to top up balance")
 	}
-	if billing.State == BillingStatusDenied || billing.DeniedReason != "" {
-		return "", true, fmt.Errorf("stream unavailable: %s", billing.DeniedReason)
+	if refusal := viewerBillingRefusal(*billing); refusal != nil {
+		return "", true, refusal
 	}
 	var placementValidUntil time.Time
 	acceptedPull := p.acceptedSourcePull(requestCtx, target.InternalName, trigger.GetNodeId(), playRewrite.GetOutputType(), playRewrite.GetRequestUrl())

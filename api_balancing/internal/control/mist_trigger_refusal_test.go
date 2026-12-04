@@ -22,6 +22,8 @@ func TestBlockingTriggerErrorResponse(t *testing.T) {
 	}{
 		"offline stream": {fmt.Errorf("playback placement admission failed for connector %q: %w", "HTTP", ErrLiveSourceOffline),
 			ipcpb.IngestErrorCode_INGEST_ERROR_NONE, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY, "offline"},
+		"owner suspended": {fmt.Errorf("playback: %w", &PlaybackRefusal{Reason: "owner_suspended", Message: "stream unavailable - owner account suspended"}),
+			ipcpb.IngestErrorCode_INGEST_ERROR_NONE, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY, "owner_suspended"},
 		"starting stream": {fmt.Errorf("resolve: %w", ErrLiveSourceStarting),
 			ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_UNSPECIFIED, ""},
 		"placement denied": {ingesterrors.New(ipcpb.IngestErrorCode_INGEST_ERROR_PLACEMENT_DENIED, "denied"),
@@ -88,6 +90,7 @@ func TestMistTriggerRefusal(t *testing.T) {
 	}{
 		{"offline stream", fmt.Errorf("playback placement admission failed for connector %q: %w", "HTTP", ErrLiveSourceOffline), true},
 		{"starting stream", fmt.Errorf("resolve: %w", ErrLiveSourceStarting), true},
+		{"owner out of balance", &PlaybackRefusal{Reason: "payment_required", Message: "payment required"}, true},
 		{"invalid stream key", ingesterrors.New(ipcpb.IngestErrorCode_INGEST_ERROR_INVALID_STREAM_KEY, "invalid"), true},
 		{"placement denied", fmt.Errorf("push: %w", ingesterrors.New(ipcpb.IngestErrorCode_INGEST_ERROR_PLACEMENT_DENIED, "denied")), true},
 		{"internal ingest error", ingesterrors.New(ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, "db down"), false},
