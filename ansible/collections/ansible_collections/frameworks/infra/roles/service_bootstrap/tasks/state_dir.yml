@@ -1,12 +1,13 @@
 ---
-# The state root stays traversable for the service group; the state dir that
+# The state root is shared with the yugabyte and redis roles, which set it to
+# the same root:root 0755, so every user can traverse it; the state dir that
 # holds rendered desired-state files is the service user's own.
 - name: Service_bootstrap | ensure state root is traversable
   ansible.builtin.file:
     path: "{{ service_bootstrap_state_dir | dirname }}"
     state: directory
     owner: root
-    group: "{{ service_bootstrap_group }}"
+    group: root
     mode: "0755"
 
 - name: Service_bootstrap | ensure state dir exists

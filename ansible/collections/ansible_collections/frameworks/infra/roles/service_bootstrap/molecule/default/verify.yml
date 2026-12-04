@@ -45,12 +45,13 @@
       register: plan_state_dirs
 
     # The host never ran a bootstrap apply, so the dry run created both, with
-    # the owners and modes the apply gives them.
+    # the owners and modes the apply gives them. The state root is root's, as
+    # the yugabyte and redis roles create it.
     - name: Assert the plan created the state dirs as the apply does
       ansible.builtin.assert:
         that:
           - plan_state_dirs.results[0].stat.pw_name == 'root'
-          - plan_state_dirs.results[0].stat.gr_name == 'frameworks'
+          - plan_state_dirs.results[0].stat.gr_name == 'root'
           - plan_state_dirs.results[0].stat.mode == '0755'
           - plan_state_dirs.results[1].stat.pw_name == 'frameworks'
           - plan_state_dirs.results[1].stat.gr_name == 'frameworks'
@@ -99,6 +100,21 @@
         content: "1\n"
         mode: "0644"
 
+    # A host with a Yugabyte node or a named Redis instance: those roles own
+    # the state root too and set it to root:root 0755 on every run.
+    - name: Set the state root as the yugabyte and redis roles do
+      ansible.builtin.file:
+        path: /var/lib/frameworks
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Stat the state root before the role runs again
+      ansible.builtin.stat:
+        path: /var/lib/frameworks
+      register: state_root_before
+
     - name: Plan that the binary refuses
       block:
         - name: Run the failing plan
@@ -129,3 +145,19 @@
           - "'commodore bootstrap --dry-run exited 1' in failed_plan_error"
           - not plan_file_after_failure.stat.exists
         fail_msg: "error: {{ failed_plan_error }}"
+
+    - name: Stat the state root after the role ran again
+      ansible.builtin.stat:
+        path: /var/lib/frameworks
+      register: state_root_after
+
+    # A change of owner, group or mode moves the directory's ctime; the run
+    # added and removed nothing in the state root itself.
+    - name: Assert the role left a root-owned state root as it was
+      ansible.builtin.assert:
+        that:
+          - state_root_after.stat.pw_name == 'root'
+          - state_root_after.stat.gr_name == 'root'
+          - state_root_after.stat.mode == '0755'
+          - state_root_after.stat.ctime == state_root_before.stat.ctime
+        fail_msg: "state root before: {{ state_root_before.stat }}; after: {{ state_root_after.stat }}"
