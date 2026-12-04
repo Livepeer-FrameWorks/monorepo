@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -37,6 +38,9 @@ func (r *RolePlaybookProvisioner) InspectionKey(ctx context.Context, host invent
 	if playbookRel == "" {
 		return "", fmt.Errorf("%s: no playbook selected for mode %q", r.RoleName, config.Mode)
 	}
+	if r.InspectionVars != nil {
+		vars = r.InspectionVars(vars)
+	}
 	// encoding/json writes map keys in sorted order, so equal variables hash
 	// equally whatever order the builder set them in.
 	rendered, err := json.Marshal(vars)
@@ -51,6 +55,39 @@ func (r *RolePlaybookProvisioner) InspectionKey(ctx context.Context, host invent
 	}
 	sum.Write(rendered)
 	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// RoleInspectionVars returns role variables as a check of the role depends on
+// them. It must return a copy when it changes anything: the variables it is
+// given are the ones the role runs with.
+type RoleInspectionVars func(vars map[string]any) map[string]any
+
+// issuedLeafPlaceholder stands in for the bytes of a bootstrap gRPC leaf.
+const issuedLeafPlaceholder = "<bootstrap leaf issued per render>"
+
+// serviceInspectionVars is the generic service roles' view of their variables.
+// Every render issues a new bootstrap gRPC leaf certificate and key, and both
+// roles (go_service and compose_stack tasks/pki.yml) write the rendered pair
+// only when the pair installed on the host does not verify against the CA
+// bundle. A check therefore depends on whether a leaf is rendered, on the CA
+// bundle and on the paths, never on the leaf's bytes.
+func serviceInspectionVars(vars map[string]any) map[string]any {
+	view := maps.Clone(vars)
+	for _, key := range []string{"go_service_internal_tls_cert_pem", "go_service_internal_tls_key_pem"} {
+		if pem, ok := view[key].(string); ok && pem != "" {
+			view[key] = issuedLeafPlaceholder
+		}
+	}
+	if pki, ok := view["compose_stack_pki"].(map[string]any); ok {
+		pki = maps.Clone(pki)
+		for _, key := range []string{"cert_pem", "key_pem"} {
+			if pem, isString := pki[key].(string); isString && pem != "" {
+				pki[key] = issuedLeafPlaceholder
+			}
+		}
+		view["compose_stack_pki"] = pki
+	}
+	return view
 }
 
 // mutationLog counts, for the life of the process, the role runs that may

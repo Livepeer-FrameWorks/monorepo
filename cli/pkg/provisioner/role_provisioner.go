@@ -115,6 +115,11 @@ type RolePlaybookProvisioner struct {
 	// fingerprinter that returns expected hashes for the file kinds they model.
 	Fingerprinter RoleFingerprinter
 
+	// InspectionVars is optional. It returns the role variables as a check
+	// depends on them, for a role that reads a variable for something other
+	// than its bytes (inspection.go). Nil means every variable counts as is.
+	InspectionVars RoleInspectionVars
+
 	// HealthURL is optional. When set, ProbeHealth asks the readiness URL it
 	// returns for the rendered role variables instead of running the validate
 	// play.
