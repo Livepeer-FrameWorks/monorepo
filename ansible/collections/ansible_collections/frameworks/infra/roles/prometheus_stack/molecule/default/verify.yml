@@ -98,19 +98,21 @@
     - name: Install each component and check its install sentinels
       ansible.builtin.include_tasks: install/component.yml
       loop:
-        - {
-            name: victoriametrics,
-            binary: victoria-metrics,
-            report: Report pending VictoriaMetrics reinstall under --check,
-          }
-        - { name: vmagent, binary: vmagent, report: Report pending vmagent reinstall under --check }
-        - { name: vmauth, binary: vmauth, report: Report pending vmauth reinstall under --check }
-        - {
-            name: alertmanager,
-            binary: alertmanager,
-            report: Report pending alertmanager reinstall under --check,
-          }
-        - { name: vmalert, binary: vmalert, report: Report pending vmalert reinstall under --check }
+        - name: victoriametrics
+          binary: victoria-metrics
+          report: Report pending VictoriaMetrics reinstall under --check
+        - name: vmagent
+          binary: vmagent
+          report: Report pending vmagent reinstall under --check
+        - name: vmauth
+          binary: vmauth
+          report: Report pending vmauth reinstall under --check
+        - name: alertmanager
+          binary: alertmanager
+          report: Report pending alertmanager reinstall under --check
+        - name: vmalert
+          binary: vmalert
+          report: Report pending vmalert reinstall under --check
       loop_control:
         loop_var: prometheus_stack_component
         label: "{{ prometheus_stack_component.name }}"
