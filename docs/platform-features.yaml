@@ -405,7 +405,7 @@ features:
 
       - slug: playback-access-control
         name: Playback access control
-        description: Public / JWT / webhook playback authorization policy on streams, clips, and VOD assets, with allowed embedding origins, a per-policy webhook context object, a dry-run tester, and full agent management surface.
+        description: Public / JWT / webhook playback authorization policy on streams, recordings, clips, and VOD assets, with allowed embedding origins, a per-policy webhook context object, a dry-run tester, and full agent management surface. Ended recordings keep their policy when the stream's changes; a stream change can also be applied to its existing recordings, chapters, and clips.
         status: shipped
         depends_on: [signing-keys]
         required_surfaces:
@@ -426,7 +426,7 @@ features:
           mcp:
             tools: [test_playback_access, set_playback_policy, clear_playback_policy]
           webapp:
-            routes: ["/streams/:id"]
+            routes: ["/streams/:id", "/library/:hash"]
           docs:
             pages: [builders/playback-access-control.mdx]
         examples:

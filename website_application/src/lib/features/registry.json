@@ -631,7 +631,7 @@
           "area": "",
           "kind": "product",
           "audience": "product",
-          "description": "Public / JWT / webhook playback authorization policy on streams, clips, and VOD assets, with allowed embedding origins, a per-policy webhook context object, a dry-run tester, and full agent management surface.",
+          "description": "Public / JWT / webhook playback authorization policy on streams, recordings, clips, and VOD assets, with allowed embedding origins, a per-policy webhook context object, a dry-run tester, and full agent management surface. Ended recordings keep their policy when the stream's changes; a stream change can also be applied to its existing recordings, chapters, and clips.",
           "status": "shipped",
           "horizon": "now",
           "required_surfaces": {
@@ -673,7 +673,8 @@
             "cli": {},
             "webapp": {
               "routes": [
-                "/streams/:id"
+                "/streams/:id",
+                "/library/:hash"
               ]
             },
             "docs": {
