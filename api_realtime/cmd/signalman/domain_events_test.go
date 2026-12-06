@@ -43,18 +43,22 @@ func TestSignalmanAppliesLocalRevocationBeforeBroadcast(t *testing.T) {
 			feed := sessionrevocations.Start(context.Background(), sessionrevocations.Config{})
 			defer feed.Close()
 			tenant, user, sid := uuid.NewString(), uuid.NewString(), uuid.NewString()
-			var payload proto.Message = &internalv1.UserSessionsRevoked{UserId: user, RevokedAt: timestamppb.Now()}
+			revokedAt := time.Now()
+			// A user-wide cutoff covers sessions issued up to its second, so the
+			// checked session is one issued before the revocation, not at check time.
+			issuedAt := revokedAt.Add(-time.Minute)
+			var payload proto.Message = &internalv1.UserSessionsRevoked{UserId: user, RevokedAt: timestamppb.New(revokedAt)}
 			if named {
-				payload = &internalv1.AuthSessionRevoked{UserId: user, SessionId: sid, RevokedAt: timestamppb.Now()}
+				payload = &internalv1.AuthSessionRevoked{UserId: user, SessionId: sid, RevokedAt: timestamppb.New(revokedAt)}
 			}
 			record, _ := domainRecord(t, "domain.events", tenant, user, payload)
 			broadcast := false
 			hub := observingTenantHub(func(_ string, _ signalmanpb.EventType, _ signalmanpb.Channel, _ *signalmanpb.EventData) {
 				broadcast = true
-				if !feed.Cache().SessionRevoked(tenant, user, sid, time.Now()) {
+				if !feed.Cache().SessionRevoked(tenant, user, sid, issuedAt) {
 					t.Fatal("Signalman broadcast revocation before applying its local authority")
 				}
-				if named && feed.Cache().SessionRevoked(tenant, user, "other-device", time.Now()) {
+				if named && feed.Cache().SessionRevoked(tenant, user, "other-device", issuedAt) {
 					t.Fatal("named event revoked another device")
 				}
 			})
