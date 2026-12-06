@@ -189,6 +189,7 @@ releases:
         service: periscope-metering
         introduced_in: v0.3.15
         required_before_phase: postdeploy
+        state_namespace: metering_source
   - version: v0.3.16
     min_cli_version: v0.3.16-rc1
     # Prior binaries require removed stream keys and cluster bandwidth columns, or cannot interpret isolated runtimes, in-flight writer transitions and durable observation receipts.

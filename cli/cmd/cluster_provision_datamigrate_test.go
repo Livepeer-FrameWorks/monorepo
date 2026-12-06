@@ -42,24 +42,24 @@ func TestDataMigrationLiveStatus(t *testing.T) {
 	const id = "backfill_x"
 	completed := string(datamigrate.StatusCompleted)
 
-	if got := dataMigrationLiveStatus("purser", id, "v0.3.0", dbMigrationState{hasDB: false}); got.FetchError == nil {
+	if got := dataMigrationLiveStatus("purser", id, "v0.3.0", []string{id}, dbMigrationState{hasDB: false}); got.FetchError == nil {
 		t.Fatalf("no owning database must fail closed (FetchError), got %+v", got)
 	}
-	folded := dataMigrationLiveStatus("purser", id, "v0.3.0", dbMigrationState{hasDB: true, floors: map[string]string{"purser": "v0.4.0"}})
+	folded := dataMigrationLiveStatus("purser", id, "v0.3.0", []string{id}, dbMigrationState{hasDB: true, floors: map[string]string{"purser": "v0.4.0"}})
 	if folded.Status != datamigrate.StatusCompleted || folded.FetchError != nil {
 		t.Fatalf("a strictly-below-floor migration must be folded/completed, got %+v", folded)
 	}
 	preservedState := func(status string) dbMigrationState {
 		return dbMigrationState{hasDB: true, floors: map[string]string{"purser": "v0.2.0"}, ledgers: map[string]provisioner.DataMigrationLedger{"purser": {Exists: true, Statuses: map[string]string{id: status}}}}
 	}
-	if got := dataMigrationLiveStatus("purser", id, "v0.3.0", preservedState(completed)); got.Status != datamigrate.StatusCompleted || got.FetchError != nil {
+	if got := dataMigrationLiveStatus("purser", id, "v0.3.0", []string{id}, preservedState(completed)); got.Status != datamigrate.StatusCompleted || got.FetchError != nil {
 		t.Fatalf("a completed migration on a preserved DB must pass, got %+v", got)
 	}
-	if got := dataMigrationLiveStatus("purser", id, "v0.3.0", preservedState("running")); got.Status == datamigrate.StatusCompleted {
+	if got := dataMigrationLiveStatus("purser", id, "v0.3.0", []string{id}, preservedState("running")); got.Status == datamigrate.StatusCompleted {
 		t.Fatalf("an incomplete migration on a preserved DB must not report completed, got %+v", got)
 	}
 	unrecorded := dbMigrationState{hasDB: true, floors: map[string]string{"purser": "v0.2.0"}, ledgers: map[string]provisioner.DataMigrationLedger{"purser": {Exists: true, Statuses: map[string]string{}}}}
-	if got := dataMigrationLiveStatus("purser", id, "v0.3.0", unrecorded); got.Status == datamigrate.StatusCompleted {
+	if got := dataMigrationLiveStatus("purser", id, "v0.3.0", []string{id}, unrecorded); got.Status == datamigrate.StatusCompleted {
 		t.Fatalf("an unrecorded migration on a preserved DB must not report completed, got %+v", got)
 	}
 }
@@ -90,7 +90,7 @@ func TestProvisionDataMigrationStateSource_WindowBeforeIO(t *testing.T) {
 		}}, nil
 	}
 
-	src := provisionDataMigrationStateSource(introduced, stateFor)
+	src := provisionDataMigrationStateSource(introduced, nil, stateFor)
 	blockers, err := datamigrate.PreDeployBlockers(ctx, src, reqs, target, releases.CompareSemver, releases.BaseVersion)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -120,14 +120,14 @@ func TestProvisionDataMigration_DBInfraPendingLazy(t *testing.T) {
 	for _, r := range excluded {
 		introduced[dataMigrationKey(r.Service, r.ID)] = r.IntroducedIn
 	}
-	src := provisionDataMigrationStateSource(introduced, stateFor)
+	src := provisionDataMigrationStateSource(introduced, nil, stateFor)
 	if blockers, err := datamigrate.PreDeployBlockers(ctx, src, excluded, target, releases.CompareSemver, releases.BaseVersion); err != nil || len(blockers) != 0 {
 		t.Fatalf("only out-of-window requirements must not trigger the DB-infra-pending refusal, got blockers=%d err=%v", len(blockers), err)
 	}
 
 	inWindow := append(excluded, datamigrate.Requirement{ID: "backfill_x", Service: "purser", IntroducedIn: "v0.3.0", RequiredBeforeVersion: "v0.4.0"})
 	introduced[dataMigrationKey("purser", "backfill_x")] = "v0.3.0"
-	src = provisionDataMigrationStateSource(introduced, stateFor)
+	src = provisionDataMigrationStateSource(introduced, nil, stateFor)
 	if blockers, err := datamigrate.PreDeployBlockers(ctx, src, inWindow, target, releases.CompareSemver, releases.BaseVersion); err != nil || len(blockers) != 1 {
 		t.Fatalf("an in-window migration with DB infra pending must block, got blockers=%d err=%v", len(blockers), err)
 	}

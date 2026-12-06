@@ -384,6 +384,18 @@ Fail-closed: an unreadable ledger/marker blocks rather than risk an unsafe upgra
 the marker is persisted (not inferred from ledger emptiness or newest-applied version), a
 dropped `_migrations` table or a non-monotonic history cannot fake "fresh".
 
+The marker row also records `created_release`: the release whose CLI created the database
+from the baseline. The CLI prepends `SET frameworks.baseline_release = '<release>';` to the
+baseline file it hands the schema role for a database without tables, and the marker insert
+reads that setting; a reapplied baseline, a baseline applied any other way, and a marker from
+before the column record none (`to_jsonb` reads a missing column as none, so older databases
+need no migration). No code older than that release wrote the database's rows, so
+`cluster provision` treats the data migrations of that release and earlier as having nothing
+to convert there: its pre-deploy gate does not wait for them, and it runs them through the
+deployed services before its postdeploy step so their own ledgers record completion. The
+schema introspection that compares catalogs ignores `_schema_baseline`, so the column takes
+no part in baseline equivalence.
+
 ## Why we consolidate
 
 Without folding, a fresh node replays the entire migration history on top of the

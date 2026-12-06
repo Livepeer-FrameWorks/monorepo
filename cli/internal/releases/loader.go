@@ -76,7 +76,15 @@ type DataMigrationRequirement struct {
 	IntroducedIn          string `yaml:"introduced_in"`
 	RequiredBeforePhase   string `yaml:"required_before_phase"` // postdeploy | contract
 	RequiredBeforeVersion string `yaml:"required_before_version,omitempty"`
+	// StateNamespace names how the service keys this migration's state. Empty
+	// means its plain id. StateNamespaceMeteringSource means one state per
+	// metering source, stored as <id>@<METERING_SOURCE_ID>.
+	StateNamespace string `yaml:"state_namespace,omitempty"`
 }
+
+// StateNamespaceMeteringSource marks a periscope-metering data migration whose
+// state is kept per metering source (datamigrate.Migration.StateNamespace).
+const StateNamespaceMeteringSource = "metering_source"
 
 type catalogFile struct {
 	ServiceDatabases         map[string]string              `yaml:"service_databases"`
@@ -278,6 +286,15 @@ func validateCatalog(cf *catalogFile) error {
 				if err := validVersion(fmt.Sprintf("release %s data migration %s required_before_version", rel.Version, dm.ID), dm.RequiredBeforeVersion); err != nil {
 					return err
 				}
+			}
+			switch dm.StateNamespace {
+			case "":
+			case StateNamespaceMeteringSource:
+				if dm.Service != "periscope-metering" {
+					return fmt.Errorf("release %s data migration %s: state_namespace %q needs service periscope-metering, got %q", rel.Version, dm.ID, dm.StateNamespace, dm.Service)
+				}
+			default:
+				return fmt.Errorf("release %s data migration %s has invalid state_namespace %q (want %s)", rel.Version, dm.ID, dm.StateNamespace, StateNamespaceMeteringSource)
 			}
 		}
 	}

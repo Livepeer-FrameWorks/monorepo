@@ -60,6 +60,25 @@ func (f envContractFailures) err() error {
 // with, after the role-level additions (provisioner.FinalServiceEnv).
 type requiredEnvConfigRenderer func(task *orchestrator.Task) (map[string]string, error)
 
+// provisionTaskEnvRenderer renders a planned task's final env from host-free
+// inputs. The runtime values bootstrap resolves later (system tenant, owner
+// tenants, Quartermaster address) are absent; the service token is the only
+// runtime value it renders with.
+func provisionTaskEnvRenderer(manifest *inventory.Manifest, manifestDir string, sharedEnv map[string]string, clusterEnvs map[string]map[string]string, releaseRepos []string) requiredEnvConfigRenderer {
+	runtimeData := map[string]any{}
+	if token := strings.TrimSpace(sharedEnv["SERVICE_TOKEN"]); token != "" {
+		runtimeData["service_token"] = token
+	}
+	return func(task *orchestrator.Task) (map[string]string, error) {
+		config, buildErr := buildTaskConfig(task, manifest, runtimeData, false, manifestDir, sharedEnv, clusterEnvs, releaseRepos)
+		if buildErr != nil {
+			return nil, buildErr
+		}
+		host, _ := manifest.GetHost(task.Host)
+		return provisioner.FinalServiceEnv(task.Type, host, config), nil
+	}
+}
+
 // collectPlanRequiredEnvGaps renders every planned task that is not
 // infrastructure or declares operator inputs. A schema-contract failure on
 // any of them is returned as the error, because nothing may be deployed
@@ -107,18 +126,7 @@ func collectPlanRequiredEnvGaps(manifest *inventory.Manifest, plan *orchestrator
 // operator inputs are reported and the affected services deploy without
 // starting, as provisionTask does per task; contract failures still refuse.
 func preflightProvisionRequiredEnv(out io.Writer, plan *orchestrator.ExecutionPlan, manifest *inventory.Manifest, manifestDir string, sharedEnv map[string]string, clusterEnvs map[string]map[string]string, releaseRepos []string, ignoreValidation bool) error {
-	runtimeData := map[string]any{}
-	if token := strings.TrimSpace(sharedEnv["SERVICE_TOKEN"]); token != "" {
-		runtimeData["service_token"] = token
-	}
-	gaps, err := collectPlanRequiredEnvGaps(manifest, plan, func(task *orchestrator.Task) (map[string]string, error) {
-		config, buildErr := buildTaskConfig(task, manifest, runtimeData, false, manifestDir, sharedEnv, clusterEnvs, releaseRepos)
-		if buildErr != nil {
-			return nil, buildErr
-		}
-		host, _ := manifest.GetHost(task.Host)
-		return provisioner.FinalServiceEnv(task.Type, host, config), nil
-	})
+	gaps, err := collectPlanRequiredEnvGaps(manifest, plan, provisionTaskEnvRenderer(manifest, manifestDir, sharedEnv, clusterEnvs, releaseRepos))
 	if err != nil {
 		return err
 	}

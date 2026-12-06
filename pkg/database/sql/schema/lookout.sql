@@ -216,10 +216,17 @@ CREATE INDEX IF NOT EXISTS idx_lookout_incidents_open_cluster
 -- below-floor migrations as folded into the baseline (not missing). An existing
 -- cluster upgraded in place has no marker and is checked for ledger completeness
 -- instead. The floor value is kept in sync with provisioner.schemaMigrationBaselineFloor
--- by TestBaselineMarkerFloorMatchesConst. See docs/standards/schema-migrations.md.
+-- by TestBaselineMarkerFloorMatchesConst. created_release is the release that
+-- created the database, set from frameworks.baseline_release when cluster init or
+-- provisioning applies the baseline to a schema without tables; no code older than that release wrote
+-- its rows, so provisioning does not wait for that release's or earlier data
+-- migrations on it. It is NULL otherwise. See docs/standards/schema-migrations.md.
 CREATE TABLE IF NOT EXISTS public._schema_baseline (
     floor TEXT NOT NULL,
-    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_release TEXT
 );
-INSERT INTO public._schema_baseline (floor)
-    SELECT 'v0.3.0' WHERE NOT EXISTS (SELECT 1 FROM public._schema_baseline);
+ALTER TABLE public._schema_baseline ADD COLUMN IF NOT EXISTS created_release TEXT;
+INSERT INTO public._schema_baseline (floor, created_release)
+    SELECT 'v0.3.0', NULLIF(current_setting('frameworks.baseline_release', true), '')
+    WHERE NOT EXISTS (SELECT 1 FROM public._schema_baseline);

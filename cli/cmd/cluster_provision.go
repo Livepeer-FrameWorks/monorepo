@@ -372,10 +372,14 @@ func runProvision(cmd *cobra.Command, rc *resolvedCluster, only, version string,
 		if skipDataMigrationCheck {
 			fmt.Fprintln(out, "[provision] WARNING: --skip-data-migration-check active; deploy runners, complete and verify every required migration, then rerun without this flag.")
 		} else {
+			meteringSources, msErr := plannedMeteringSources(plan, provisionTaskEnvRenderer(manifest, manifestDir, sharedEnv, clusterEnvs, rc.ReleaseRepos))
+			if msErr != nil {
+				return fmt.Errorf("[provision] %w", msErr)
+			}
 			dmPool := ssh.NewPool(30*time.Second, stringFlag(cmd, "ssh-key").Value)
 			// PhaseApplications: the pre-init above already initialized the (already-live) infrastructure, so no database
 			// task is pending — dbInfraPending is false.
-			dmErr := runProvisionDataMigrationPreflight(ctx, cmd, rc, dmPool, manifest, releaseVersion, false)
+			dmErr := runProvisionDataMigrationPreflight(ctx, cmd, rc, dmPool, manifest, releaseVersion, false, meteringSources)
 			dmPool.Close()
 			if dmErr != nil {
 				return dmErr
@@ -407,7 +411,15 @@ func runProvision(cmd *cobra.Command, rc *resolvedCluster, only, version string,
 		// clean redeploy onto PRESERVED databases the release's postdeploy work (e.g. backfills, added constraints) would
 		// otherwise stay unapplied. Run it here — after services are deployed (executeProvision) and expand is applied
 		// (init), before the edge target sync and success — mirroring release apply's postdeploy phase. Pinned to the
-		// frozen concrete releaseVersion; a no-op when the target declares no postdeploy migrations.
+		// frozen concrete releaseVersion; a no-op when the target declares no postdeploy migrations. Its gate requires the
+		// data migrations the pre-deploy gate let through on databases created at or after their release, so those run
+		// first, through the services just deployed.
+		dmPool := ssh.NewPool(30*time.Second, stringFlag(cmd, "ssh-key").Value)
+		dmErr := runCreatedDatabaseDataMigrations(ctx, cmd, rc, dmPool, releaseVersion)
+		dmPool.Close()
+		if dmErr != nil {
+			return dmErr
+		}
 		if err := runMigrate(cmd, rc, false, "postdeploy", true, releaseVersion, false, false); err != nil {
 			return fmt.Errorf("postdeploy migrations: %w", err)
 		}
@@ -873,7 +885,11 @@ func executeProvision(ctx context.Context, cmd *cobra.Command, rc *resolvedClust
 				// EARLIER batch. If a database task is co-scheduled with (or after) this first application batch, the gate
 				// fails closed rather than reading a half-initialized database.
 				dbInfraPending := batchesContainDatabaseInfra(plan.Batches[batchNum:])
-				if err := runProvisionDataMigrationPreflight(ctx, cmd, rc, sshPool, manifest, releaseVersion, dbInfraPending); err != nil {
+				meteringSources, msErr := plannedMeteringSources(plan, provisionTaskEnvRenderer(manifest, manifestDir, sharedEnv, clusterEnvs, releaseRepos))
+				if msErr != nil {
+					return fmt.Errorf("[provision] %w", msErr)
+				}
+				if err := runProvisionDataMigrationPreflight(ctx, cmd, rc, sshPool, manifest, releaseVersion, dbInfraPending, meteringSources); err != nil {
 					return err
 				}
 			}
@@ -1805,7 +1821,7 @@ func initializeDeferredYugabyte(ctx context.Context, cmd *cobra.Command, manifes
 	if err := prov.Initialize(ctx, host, config); err != nil {
 		return err
 	}
-	if err := applyPostgresSchemasAndMigrations(ctx, cmd.OutOrStdout(), "yugabyte", host, config, prov, schemaDatabases, targetVersion, pool, pg, password); err != nil {
+	if err := applyPostgresSchemasAndMigrations(ctx, cmd.OutOrStdout(), "yugabyte", host, config, prov, schemaDatabases, targetVersion, targetVersion, pool, pg, password); err != nil {
 		return err
 	}
 	ux.Success(cmd.OutOrStdout(), "YugabyteDB initialized")

@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 
+	"frameworks/cli/internal/releases"
+
 	dbsql "github.com/Livepeer-FrameWorks/monorepo/pkg/database/sql"
 )
 
@@ -23,6 +25,21 @@ type SchemaDatabase struct {
 	// service schema already has tables. Baselines are idempotent, so a second
 	// apply only creates the objects that are missing.
 	ReapplyBaseline bool
+	// CreatedRelease is recorded as the release that created the database
+	// (_schema_baseline.created_release) when the role applies the baseline to a
+	// schema without tables. A reapplied baseline completes a database that may
+	// hold older rows, so it never records one.
+	CreatedRelease string
+}
+
+// baselineReleaseSetting is the session setting the baseline's marker insert
+// reads into created_release. The release is validated as a version first, so
+// it holds no quote.
+func baselineReleaseSetting(release string) (string, error) {
+	if err := releases.ValidateVersion(release); err != nil {
+		return "", fmt.Errorf("created release %q: %w", release, err)
+	}
+	return "SET frameworks.baseline_release = '" + release + "';\n", nil
 }
 
 // ValidateRuntimeRoleMetadata rejects unusable runtime-role credentials before
@@ -112,7 +129,7 @@ func normalizeSchemaDatabase(database SchemaDatabase) (SchemaDatabase, bool) {
 	if runtimeRole == "" {
 		runtimeRole = owner + "_runtime"
 	}
-	return SchemaDatabase{Name: db, Owner: owner, RuntimeRole: runtimeRole, SourceName: source, Schema: schema, ReapplyBaseline: database.ReapplyBaseline}, true
+	return SchemaDatabase{Name: db, Owner: owner, RuntimeRole: runtimeRole, SourceName: source, Schema: schema, ReapplyBaseline: database.ReapplyBaseline, CreatedRelease: strings.TrimSpace(database.CreatedRelease)}, true
 }
 
 // embeddedBaselineSQL returns the embedded baseline for a source database and
@@ -200,6 +217,14 @@ func BuildSchemaItemsForEngine(databases []SchemaDatabase, engine SQLEngine) ([]
 				return nil, func() {}, fmt.Errorf("apply YugabyteDB layout to %s baseline: %w", database.SourceName, rewriteErr)
 			}
 			schemaSQL = rewritten
+		}
+		if database.CreatedRelease != "" && !database.ReapplyBaseline {
+			setting, settingErr := baselineReleaseSetting(database.CreatedRelease)
+			if settingErr != nil {
+				cleanup()
+				return nil, func() {}, fmt.Errorf("%s baseline: %w", db, settingErr)
+			}
+			schemaSQL = setting + schemaSQL
 		}
 		file, err := os.CreateTemp("", fmt.Sprintf("frameworks-schema-%s-*.sql", safeSchemaFilePrefix(db)))
 		if err != nil {

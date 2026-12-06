@@ -276,7 +276,7 @@ func bootstrapServiceDatabases(ctx context.Context, cmd *cobra.Command, rc *reso
 	if err := prov.Initialize(ctx, host, init.config); err != nil {
 		return fmt.Errorf("initialize %s databases: %w", init.service, err)
 	}
-	return applyPostgresBaselineSchemas(ctx, cmd.OutOrStdout(), init.service, host, init.config, prov, databases)
+	return applyPostgresBaselineSchemas(ctx, cmd.OutOrStdout(), init.service, host, init.config, prov, databases, "")
 }
 
 // serviceDatabaseBootstrapRefusal is the pre-deploy gate refusal for a service

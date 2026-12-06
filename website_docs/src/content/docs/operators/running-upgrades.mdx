@@ -584,8 +584,15 @@ A release can require data migrations to complete before a later phase. `release
 `cluster upgrade`, `cluster migrate --phase postdeploy|contract`, and `cluster provision` check
 them and refuse to continue. The one exception is `release apply`, which runs the pending required
 data migrations of earlier releases itself before it changes anything (see [Preflight](#preflight));
-the target release's own migrations still stop it at postdeploy. Run them with
-`cluster data-migrate`:
+the target release's own migrations still stop it at postdeploy.
+
+A database that `cluster provision` or `cluster init` creates records the release that created it.
+No older code wrote its rows, so data migrations of that release and earlier have nothing to convert
+there: `cluster provision` does not wait for them before it deploys, then runs them through the
+deployed services before its postdeploy step, where they finish at once and record completion. A
+database without that record, such as one an earlier release created, keeps every check above.
+
+Run the others with `cluster data-migrate`:
 
 | Command                           | Purpose                                         |
 | --------------------------------- | ----------------------------------------------- |

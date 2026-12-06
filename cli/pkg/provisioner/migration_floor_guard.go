@@ -312,21 +312,15 @@ func isClickHouseUnknownTable(stderr string) bool {
 // marker" (an existing in-place cluster).
 const baselineMarkerQuery = "SELECT COALESCE((SELECT floor FROM public._schema_baseline ORDER BY applied_at DESC LIMIT 1), '')"
 
+// baselineCreatedReleaseQuery reads the release that created the database. It
+// reads the column through to_jsonb so a marker table from before the column
+// existed answers "" instead of failing.
+const baselineCreatedReleaseQuery = "SELECT COALESCE((SELECT to_jsonb(b)->>'created_release' FROM public._schema_baseline b ORDER BY applied_at DESC LIMIT 1), '')"
+
 // readPostgresBaselineMarker returns the floor a Postgres/Yugabyte database was born
 // at, or "" if the marker table is absent (existing in-place cluster).
 func readPostgresBaselineMarker(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, pg *inventory.PostgresConfig, dbName string) (string, error) {
-	if !simpleDBIdentifier.MatchString(dbName) {
-		return "", fmt.Errorf("invalid database name %q", dbName)
-	}
-	var (
-		floor string
-		err   error
-	)
-	if pg != nil && pg.IsYugabyte() {
-		floor, err = readBaselineMarkerYugabyteSSH(ctx, sshPool, host, pg, dbName)
-	} else {
-		floor, err = readBaselineMarkerPsqlSSH(ctx, sshPool, host, dbName)
-	}
+	floor, err := readPostgresBaselineValue(ctx, sshPool, host, pg, dbName, baselineMarkerQuery)
 	if err != nil {
 		return "", err
 	}
@@ -336,7 +330,39 @@ func readPostgresBaselineMarker(ctx context.Context, sshPool *ssh.Pool, host inv
 	return floor, nil
 }
 
-func readBaselineMarkerPsqlSSH(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, dbName string) (string, error) {
+// ReadPostgresBaselineCreatedReleases returns the release that created each database from its baseline, keyed by
+// physical database name. "" means none is recorded: the database predates the record, has no marker, or got its
+// baseline outside a release (a reapplied baseline or a test). No code older than a recorded release wrote the
+// database's rows, so a data migration introduced in that release or earlier has nothing to convert on it.
+func ReadPostgresBaselineCreatedReleases(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, pg *inventory.PostgresConfig, databases []SchemaDatabase) (map[string]string, error) {
+	names := migrationLedgerDatabaseNames(databases)
+	out := make(map[string]string, len(names))
+	for _, db := range names {
+		release, err := readPostgresBaselineValue(ctx, sshPool, host, pg, db, baselineCreatedReleaseQuery)
+		if err != nil {
+			return nil, fmt.Errorf("read baseline created release %s: %w", db, err)
+		}
+		if release != "" {
+			if vErr := releases.ValidateVersion(release); vErr != nil {
+				return nil, fmt.Errorf("database %q has a corrupt _schema_baseline created_release %q: %w; refusing (cannot trust baseline provenance)", db, release, vErr)
+			}
+		}
+		out[db] = release
+	}
+	return out, nil
+}
+
+func readPostgresBaselineValue(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, pg *inventory.PostgresConfig, dbName, query string) (string, error) {
+	if !simpleDBIdentifier.MatchString(dbName) {
+		return "", fmt.Errorf("invalid database name %q", dbName)
+	}
+	if pg != nil && pg.IsYugabyte() {
+		return readBaselineMarkerYugabyteSSH(ctx, sshPool, host, pg, dbName, query)
+	}
+	return readBaselineMarkerPsqlSSH(ctx, sshPool, host, dbName, query)
+}
+
+func readBaselineMarkerPsqlSSH(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, dbName, query string) (string, error) {
 	if sshPool == nil {
 		return "", errors.New("ssh pool is nil")
 	}
@@ -344,7 +370,7 @@ func readBaselineMarkerPsqlSSH(ctx context.Context, sshPool *ssh.Pool, host inve
 		return "", errors.New("host has no external IP")
 	}
 	cfg := &ssh.ConnectionConfig{Address: host.ExternalIP, Port: 22, User: host.User, HostName: host.Name, Timeout: 30 * time.Second}
-	cmd := fmt.Sprintf("sudo -u postgres psql -tAc %s -d %s", shellQuote(baselineMarkerQuery), shellQuote(dbName))
+	cmd := fmt.Sprintf("sudo -u postgres psql -tAc %s -d %s", shellQuote(query), shellQuote(dbName))
 	runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	result, err := sshPool.Run(runCtx, cfg, cmd)
@@ -360,7 +386,7 @@ func readBaselineMarkerPsqlSSH(ctx context.Context, sshPool *ssh.Pool, host inve
 	return strings.TrimSpace(result.Stdout), nil
 }
 
-func readBaselineMarkerYugabyteSSH(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, pg *inventory.PostgresConfig, dbName string) (string, error) {
+func readBaselineMarkerYugabyteSSH(ctx context.Context, sshPool *ssh.Pool, host inventory.Host, pg *inventory.PostgresConfig, dbName, query string) (string, error) {
 	if sshPool == nil {
 		return "", errors.New("ssh pool is nil")
 	}
@@ -376,7 +402,7 @@ func readBaselineMarkerYugabyteSSH(ctx context.Context, sshPool *ssh.Pool, host 
 	exec := &SSHExecutor{Runner: runner, UseYugabyteTools: true}
 	conn := ConnParams{Port: pg.EffectivePort(), User: "yugabyte", Database: dbName}
 	var floor string
-	if qErr := exec.QueryRow(queryCtx, conn, baselineMarkerQuery, nil, &floor); qErr != nil {
+	if qErr := exec.QueryRow(queryCtx, conn, query, nil, &floor); qErr != nil {
 		if strings.Contains(qErr.Error(), "does not exist") {
 			return "", nil // marker table absent → existing cluster
 		}

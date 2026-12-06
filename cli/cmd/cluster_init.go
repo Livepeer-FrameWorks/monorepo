@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -147,17 +148,25 @@ func initPostgres(ctx context.Context, cmd *cobra.Command, rc *resolvedCluster, 
 		return initErr
 	}
 
-	target := ""
-	if hasMigrations, hasErr := provisioner.HasMigrationsForDatabases(init.schemaDatabases, "expand"); hasErr != nil {
+	// Expand migrations need the target. Without them it only names the release
+	// a new database records as its creator, so an unresolvable channel then
+	// records none instead of failing init.
+	hasMigrations, hasErr := provisioner.HasMigrationsForDatabases(init.schemaDatabases, "expand")
+	if hasErr != nil {
 		return hasErr
-	} else if hasMigrations {
-		var targetErr error
-		target, targetErr = resolveMigrationTarget(rc, "")
-		if targetErr != nil {
+	}
+	resolved, targetErr := resolveMigrationTarget(rc, "")
+	if targetErr != nil {
+		if hasMigrations {
 			return fmt.Errorf("resolve init target version: %w", targetErr)
 		}
+		resolved = ""
 	}
-	return applyPostgresSchemasAndMigrations(ctx, cmd.OutOrStdout(), init.service, host, init.config, prov, init.schemaDatabases, target, pool, pg, init.password)
+	target := ""
+	if hasMigrations {
+		target = resolved
+	}
+	return applyPostgresSchemasAndMigrations(ctx, cmd.OutOrStdout(), init.service, host, init.config, prov, init.schemaDatabases, target, resolved, pool, pg, init.password)
 }
 
 // postgresRoleInit is the configuration the postgres or yugabyte role's init
@@ -257,7 +266,8 @@ func postgresInitConfig(rc *resolvedCluster, only map[string]struct{}) (postgres
 // applyPostgresBaselineSchemas runs the role's schema tag for the databases that
 // have an embedded baseline. The role applies a baseline only to a service
 // schema without base tables and then grants owner and runtime privileges.
-// Yugabyte baselines carry each source database's declared layout.
+// Yugabyte baselines carry each source database's declared layout. A database the
+// role creates from the baseline records createdRelease ("" records none).
 func applyPostgresBaselineSchemas(
 	ctx context.Context,
 	out io.Writer,
@@ -266,10 +276,17 @@ func applyPostgresBaselineSchemas(
 	config provisioner.ServiceConfig,
 	prov provisioner.Provisioner,
 	databases []provisioner.SchemaDatabase,
+	createdRelease string,
 ) error {
 	engine := provisioner.SQLEnginePostgres
 	if service == "yugabyte" {
 		engine = provisioner.SQLEngineYugabyte
+	}
+	if createdRelease != "" {
+		databases = slices.Clone(databases)
+		for i := range databases {
+			databases[i].CreatedRelease = createdRelease
+		}
 	}
 	schemaItems, schemaCleanup, err := provisioner.BuildSchemaItemsForEngine(databases, engine)
 	defer schemaCleanup()
@@ -306,6 +323,7 @@ func applyPostgresSchemasAndMigrations(
 	prov provisioner.Provisioner,
 	databases []provisioner.SchemaDatabase,
 	targetVersion string,
+	createdRelease string,
 	sshPool *ssh.Pool,
 	pg *inventory.PostgresConfig,
 	password string,
@@ -314,7 +332,7 @@ func applyPostgresSchemasAndMigrations(
 	if service == "yugabyte" {
 		engine = provisioner.SQLEngineYugabyte
 	}
-	if err := applyPostgresBaselineSchemas(ctx, out, service, host, config, prov, databases); err != nil {
+	if err := applyPostgresBaselineSchemas(ctx, out, service, host, config, prov, databases, createdRelease); err != nil {
 		return err
 	}
 

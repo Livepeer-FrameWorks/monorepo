@@ -67,8 +67,11 @@ CREATE TABLE IF NOT EXISTS network_observer.observation_inbox (
 CREATE INDEX IF NOT EXISTS idx_network_observer_inbox_pending ON network_observer.observation_inbox(tenant_id,observer_id,received_at,id) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS idx_network_observer_inbox_completed ON network_observer.observation_inbox(tenant_id,completed_at) WHERE status!='pending';
 
+-- created_release: the release that created the database (see commodore.sql).
 CREATE TABLE IF NOT EXISTS public._schema_baseline (
- floor TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+ floor TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now(), created_release TEXT
 );
-INSERT INTO public._schema_baseline (floor)
- SELECT 'v0.3.0' WHERE NOT EXISTS (SELECT 1 FROM public._schema_baseline);
+ALTER TABLE public._schema_baseline ADD COLUMN IF NOT EXISTS created_release TEXT;
+INSERT INTO public._schema_baseline (floor, created_release)
+ SELECT 'v0.3.0', NULLIF(current_setting('frameworks.baseline_release', true), '')
+ WHERE NOT EXISTS (SELECT 1 FROM public._schema_baseline);
