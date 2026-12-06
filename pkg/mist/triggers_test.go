@@ -954,7 +954,7 @@ func TestIsRetryableExitReason(t *testing.T) {
 	retryable := []string{
 		"SHM_LOST", "WRITE_FAILURE", "EXEC_FAILURE", "OUT_OF_MEMORY", "INTERNAL_ERROR",
 		"SEGFAULT", "SIGABRT", "SIGBUS", "SIGFPE", "SIGILL", "SIGTRAP",
-		ExitReasonProcessTracksChanged, "UNKNOWN", "", "SOME_FUTURE_REASON", " SHM_LOST ",
+		ExitReasonProcessTracksChanged, "TRACK_CUT_SHORT", "UNKNOWN", "", "SOME_FUTURE_REASON", " SHM_LOST ",
 	}
 	for _, reason := range retryable {
 		if !IsRetryableExitReason(reason) {

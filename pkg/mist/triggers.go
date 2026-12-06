@@ -123,8 +123,10 @@ var deterministicExitReasons = map[string]struct{}{
 // can be avoided by a fresh attempt. Every non-clean reason outside
 // deterministicExitReasons is: SHM_LOST (the stream buffer or its data pages
 // went away), WRITE_FAILURE, EXEC_FAILURE, OUT_OF_MEMORY, INTERNAL_ERROR, the
-// crash signals (SEGFAULT, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGTRAP) and
-// PROCESS_TRACKS_CHANGED end on the node's state, not on the media.
+// crash signals (SEGFAULT, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGTRAP),
+// PROCESS_TRACKS_CHANGED and TRACK_CUT_SHORT (a processing recording whose
+// rendition process stopped before its source ended) end on the node's state,
+// not on the media.
 //
 // UNKNOWN, an empty reason and any reason this list does not name are
 // retryable too. Mist uses UNKNOWN both as the default for an exit that never
