@@ -18,6 +18,10 @@ restore_limits() {
   limits=()
 }
 cleanup() {
+  # The OOM fixture unpauses the edge itself; this covers a fixture that was killed.
+  if [ -n "${EDGE_CONTAINER:-}" ] && [ "$(docker inspect -f '{{.State.Paused}}' "$EDGE_CONTAINER" 2>/dev/null)" = true ]; then
+    docker unpause "$EDGE_CONTAINER" >/dev/null || fail 'unpause edge after OOM fixture'
+  fi
   restore_limits
   [ -z "$GATEWAY_STOPPED" ] || stack_ctl start "$GATEWAY" >/dev/null || true
   [ -z "$VOD_ID" ] || gql 'mutation($id:ID!){deleteVodAsset(id:$id){__typename}}' "$(jq -cn --arg id "$VOD_ID" '{id:$id}')" >/dev/null
