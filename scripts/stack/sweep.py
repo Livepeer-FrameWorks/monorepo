@@ -917,7 +917,7 @@ def dvr_chapter_lookups(src, dvr_hash, chapters):
     """Fetches every listed chapter with the range the list gave for it."""
     lookups = []
     for c in chapters:
-        r = src.gql("query($d:ID!,$s:Float!,$e:Float!){dvrChapter(dvrId:$d,startMs:$s,endMs:$e){chapterId startMs endMs state}}",
+        r = src.gql("query($d:ID!,$s:Float!,$e:Float!){dvrChapter(dvrId:$d,startMs:$s,endMs:$e){chapterId state wallClockStartUnixMs wallClockEndUnixMs}}",
                     {"d": dvr_hash, "s": c.get("startMs"), "e": c.get("endMs")})
         lookups.append({"listed": c, "fetched": (r.get("data") or {}).get("dvrChapter"), "error": gql_errors(r) or None})
     return lookups
