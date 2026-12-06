@@ -40,6 +40,18 @@ SELECT COUNT(*)
 FROM quartermaster.tenants
 WHERE billing_entitlements_observed_at = 'epoch'::timestamptz`
 
+// previewTenantDNSEntitlementsSQL counts the tenants the next
+// backfillTenantDNSEntitlementsSQL batch would close, without locking them,
+// for a dry run's read-only transaction.
+const previewTenantDNSEntitlementsSQL = `
+SELECT COUNT(*) FROM (
+	SELECT id
+	FROM quartermaster.tenants
+	WHERE billing_entitlements_observed_at = 'epoch'::timestamptz
+	ORDER BY id
+	LIMIT $1
+) AS batch`
+
 func registerTenantDNSEntitlementsMigration() {
 	datamigrate.Register(datamigrate.Migration{
 		ID:                  TenantDNSEntitlementsID,
@@ -65,6 +77,9 @@ func runTenantDNSEntitlements(ctx context.Context, db datamigrate.DB, opts datam
 	if batchSize <= 0 {
 		batchSize = 1000
 	}
+	if opts.DryRun {
+		return previewTenantDNSEntitlements(ctx, db, batchSize)
+	}
 	result, err := db.ExecContext(ctx, backfillTenantDNSEntitlementsSQL, batchSize)
 	if err != nil {
 		return datamigrate.Progress{}, fmt.Errorf("backfill tenant DNS entitlements: %w", err)
@@ -82,6 +97,24 @@ func runTenantDNSEntitlements(ctx context.Context, db datamigrate.DB, opts datam
 		done = remaining == 0
 	}
 	return datamigrate.Progress{Scanned: changed, Changed: changed, Done: done}, nil
+}
+
+// previewTenantDNSEntitlements reports the next batch as would-change rows. It
+// is done when that batch would close every remaining unobserved tenant.
+func previewTenantDNSEntitlements(ctx context.Context, db datamigrate.DB, batchSize int) (datamigrate.Progress, error) {
+	var pending int64
+	if err := db.QueryRowContext(ctx, previewTenantDNSEntitlementsSQL, batchSize).Scan(&pending); err != nil {
+		return datamigrate.Progress{}, fmt.Errorf("preview tenant DNS entitlements: %w", err)
+	}
+	done := false
+	if pending < int64(batchSize) {
+		var remaining int64
+		if err := db.QueryRowContext(ctx, countUnobservedTenantDNSEntitlementsSQL).Scan(&remaining); err != nil {
+			return datamigrate.Progress{}, fmt.Errorf("count remaining tenant DNS entitlements: %w", err)
+		}
+		done = remaining == pending
+	}
+	return datamigrate.Progress{Scanned: pending, Changed: pending, Done: done}, nil
 }
 
 func verifyTenantDNSEntitlements(ctx context.Context, db datamigrate.DB) error {

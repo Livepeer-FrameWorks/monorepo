@@ -59,3 +59,24 @@ func (q *Queries) CountTerminalArtifactsWithSyncInProgress(ctx context.Context) 
 	err := row.Scan(&column_1)
 	return column_1, err
 }
+
+const countTerminalSyncStatusBatch = `-- name: CountTerminalSyncStatusBatch :one
+SELECT COUNT(*)::bigint
+FROM (
+    SELECT artifact_hash
+    FROM foghorn.artifacts
+    WHERE status IN ('deleted', 'expired', 'aborted')
+      AND sync_status = 'in_progress'
+    ORDER BY artifact_hash
+    LIMIT $1::integer
+) AS batch
+`
+
+// Counts the rows the next BackfillTerminalSyncStatusBatch would select,
+// without locking them, for a dry run's read-only transaction.
+func (q *Queries) CountTerminalSyncStatusBatch(ctx context.Context, batchSize int32) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTerminalSyncStatusBatch, batchSize)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}

@@ -56,6 +56,13 @@ func runFederatedPointerPurgeEligibility(ctx context.Context, db datamigrate.DB,
 	if err != nil {
 		return datamigrate.Progress{}, err
 	}
+	if opts.DryRun {
+		pending, countErr := queries.CountFederatedPointerPurgeEligibilityBatch(ctx, int32(batchSize))
+		if countErr != nil {
+			return datamigrate.Progress{}, fmt.Errorf("preview federated pointer purge eligibility: %w", countErr)
+		}
+		return previewProgress(pending, batchSize), nil
+	}
 	row, err := queries.BackfillFederatedPointerPurgeEligibilityBatch(ctx, int32(batchSize))
 	if err != nil {
 		return datamigrate.Progress{}, fmt.Errorf("backfill federated pointer purge eligibility: %w", err)
@@ -86,6 +93,13 @@ func runFederatedArtifactLifecycle(ctx context.Context, db datamigrate.DB, opts 
 	queries, err := generatedQueries(db)
 	if err != nil {
 		return datamigrate.Progress{}, err
+	}
+	if opts.DryRun {
+		pending, countErr := queries.CountFederatedArtifactLifecycleBatch(ctx, int32(batchSize))
+		if countErr != nil {
+			return datamigrate.Progress{}, fmt.Errorf("preview federated artifact lifecycle: %w", countErr)
+		}
+		return previewProgress(pending, batchSize), nil
 	}
 	row, err := queries.BackfillFederatedArtifactLifecycleBatch(ctx, int32(batchSize))
 	if err != nil {
@@ -118,6 +132,13 @@ func runTerminalSyncStatus(ctx context.Context, db datamigrate.DB, opts datamigr
 	if err != nil {
 		return datamigrate.Progress{}, err
 	}
+	if opts.DryRun {
+		pending, countErr := queries.CountTerminalSyncStatusBatch(ctx, int32(batchSize))
+		if countErr != nil {
+			return datamigrate.Progress{}, fmt.Errorf("preview terminal sync status: %w", countErr)
+		}
+		return previewProgress(pending, batchSize), nil
+	}
 	row, err := queries.BackfillTerminalSyncStatusBatch(ctx, int32(batchSize))
 	if err != nil {
 		return datamigrate.Progress{}, fmt.Errorf("backfill terminal sync status: %w", err)
@@ -138,6 +159,13 @@ func verifyTerminalSyncStatus(ctx context.Context, db datamigrate.DB) error {
 		return fmt.Errorf("terminal sync status has %d rows remaining", remaining)
 	}
 	return nil
+}
+
+// previewProgress reports a dry run's next batch as would-change rows. A dry
+// run receives a read-only transaction, so it counts that batch instead of
+// locking and updating it; the Done rule matches the writing batch.
+func previewProgress(pending int64, batchSize int) datamigrate.Progress {
+	return datamigrate.Progress{Scanned: pending, Changed: pending, Done: pending < int64(batchSize)}
 }
 
 func generatedQueries(db datamigrate.DB) (*foghorndb.Queries, error) {

@@ -162,6 +162,55 @@ func (q *Queries) BackfillFederatedPointerPurgeEligibilityBatch(ctx context.Cont
 	return i, err
 }
 
+const countFederatedArtifactLifecycleBatch = `-- name: CountFederatedArtifactLifecycleBatch :one
+SELECT COUNT(*)::bigint
+FROM (
+    SELECT artifact_hash
+    FROM foghorn.artifacts
+    WHERE status = 'active'
+      AND COALESCE(origin_cluster_id, '') <> ''
+      AND NOT EXISTS (
+          SELECT 1
+          FROM foghorn.artifact_nodes invalid_origin
+          WHERE invalid_origin.artifact_hash = foghorn.artifacts.artifact_hash
+            AND invalid_origin.role = 'origin'
+      )
+    ORDER BY artifact_hash
+    LIMIT $1::integer
+) AS batch
+`
+
+// Counts the rows the next BackfillFederatedArtifactLifecycleBatch would
+// select, without locking them, for a dry run's read-only transaction.
+func (q *Queries) CountFederatedArtifactLifecycleBatch(ctx context.Context, batchSize int32) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFederatedArtifactLifecycleBatch, batchSize)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countFederatedPointerPurgeEligibilityBatch = `-- name: CountFederatedPointerPurgeEligibilityBatch :one
+SELECT COUNT(*)::bigint
+FROM (
+    SELECT artifact_hash
+    FROM foghorn.artifacts
+    WHERE federated_pointer = true
+      AND updated_at IS NOT NULL
+      AND federated_purge_eligible_at > updated_at
+    ORDER BY artifact_hash
+    LIMIT $1::integer
+) AS batch
+`
+
+// Counts the rows the next BackfillFederatedPointerPurgeEligibilityBatch would
+// select, without locking them, for a dry run's read-only transaction.
+func (q *Queries) CountFederatedPointerPurgeEligibilityBatch(ctx context.Context, batchSize int32) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFederatedPointerPurgeEligibilityBatch, batchSize)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countFederatedPointersWithUnnormalizedPurgeEligibility = `-- name: CountFederatedPointersWithUnnormalizedPurgeEligibility :one
 SELECT COUNT(*)::bigint
 FROM foghorn.artifacts

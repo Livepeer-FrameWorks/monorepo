@@ -79,6 +79,52 @@ SELECT
     (SELECT COUNT(*) FROM updated),
     0::bigint`
 
+// clusterAccessProvenancePreviewSQL counts, without locking or writing, the
+// derived grants the next insertMissingDerivedClusterAccessSQL would add and
+// the unknown-provenance grants the next clusterAccessProvenanceBatchSQL batch
+// would select, for a dry run's read-only transaction.
+const clusterAccessProvenancePreviewSQL = `
+SELECT
+    (SELECT COUNT(*) FROM (
+        SELECT tenant.id AS tenant_id, tenant.official_cluster_id AS cluster_id
+        FROM quartermaster.tenants tenant
+        JOIN quartermaster.infrastructure_clusters cluster
+          ON cluster.cluster_id = tenant.official_cluster_id
+         AND cluster.is_platform_official = true
+         AND cluster.is_active = true
+        LEFT JOIN quartermaster.tenant_cluster_access access
+          ON access.tenant_id = tenant.id AND access.cluster_id = tenant.official_cluster_id
+        WHERE tenant.is_active = true
+          AND tenant.official_cluster_id IS NOT NULL
+          AND access.id IS NULL
+        UNION ALL
+        SELECT cluster.owner_tenant_id, cluster.cluster_id
+        FROM quartermaster.infrastructure_clusters cluster
+        JOIN quartermaster.tenants tenant ON tenant.id = cluster.owner_tenant_id AND tenant.is_active = true
+        LEFT JOIN quartermaster.tenant_cluster_access access
+          ON access.tenant_id = cluster.owner_tenant_id AND access.cluster_id = cluster.cluster_id
+        WHERE cluster.owner_tenant_id IS NOT NULL
+          AND cluster.is_active = true
+          AND cluster.is_platform_official = false
+          AND access.id IS NULL
+        ORDER BY tenant_id, cluster_id
+        LIMIT $1
+    ) AS missing),
+    (SELECT COUNT(*) FROM (
+        SELECT access.tenant_id, access.cluster_id
+        FROM quartermaster.tenant_cluster_access access
+        JOIN quartermaster.infrastructure_clusters cluster ON cluster.cluster_id = access.cluster_id
+        JOIN quartermaster.tenants tenant ON tenant.id = access.tenant_id
+        WHERE access.access_source = 'unknown'
+          AND (
+              (cluster.is_platform_official = true AND tenant.official_cluster_id = access.cluster_id)
+              OR cluster.owner_tenant_id = access.tenant_id
+              OR COALESCE(access.invite_token, '') <> ''
+          )
+        ORDER BY access.tenant_id, access.cluster_id
+        LIMIT $1
+    ) AS batch)`
+
 // Register installs Quartermaster's service-owned background migrations.
 func Register() {
 	datamigrate.Register(datamigrate.Migration{
@@ -98,6 +144,9 @@ func runClusterAccessProvenance(ctx context.Context, db datamigrate.DB, opts dat
 	batchSize := opts.BatchSize
 	if batchSize <= 0 {
 		batchSize = 1000
+	}
+	if opts.DryRun {
+		return previewClusterAccessProvenance(ctx, db, batchSize)
 	}
 	result, err := db.ExecContext(ctx, insertMissingDerivedClusterAccessSQL, batchSize)
 	if err != nil {
@@ -119,6 +168,20 @@ func runClusterAccessProvenance(ctx context.Context, db datamigrate.DB, opts dat
 		Changed: inserted + changed - unresolved,
 		Skipped: unresolved,
 		Done:    scanned < int64(batchSize) && inserted < int64(batchSize),
+	}, nil
+}
+
+// previewClusterAccessProvenance reports the grants the next batch would add
+// and the provenance it would derive as would-change rows.
+func previewClusterAccessProvenance(ctx context.Context, db datamigrate.DB, batchSize int) (datamigrate.Progress, error) {
+	var missing, scanned int64
+	if err := db.QueryRowContext(ctx, clusterAccessProvenancePreviewSQL, batchSize).Scan(&missing, &scanned); err != nil {
+		return datamigrate.Progress{}, fmt.Errorf("preview cluster access provenance: %w", err)
+	}
+	return datamigrate.Progress{
+		Scanned: scanned,
+		Changed: missing + scanned,
+		Done:    scanned < int64(batchSize) && missing < int64(batchSize),
 	}, nil
 }
 

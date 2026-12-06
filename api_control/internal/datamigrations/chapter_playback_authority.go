@@ -70,6 +70,44 @@ SELECT (SELECT COUNT(*) FROM batch),
        (SELECT COUNT(*) FROM updated),
 	   0::bigint`
 
+// chapterPlaybackAuthorityPreviewSQL counts the chapters the next batch of
+// ChapterPlaybackAuthorityBatchSQL would select, without locking them, for a
+// dry run's read-only transaction.
+const chapterPlaybackAuthorityPreviewSQL = `
+SELECT COUNT(*) FROM (
+    SELECT chapter_asset.id
+    FROM commodore.vod_assets AS chapter_asset
+    LEFT JOIN commodore.dvr_chapter_playback AS chapter_identity
+      ON chapter_identity.tenant_id = chapter_asset.tenant_id
+     AND chapter_identity.artifact_hash = chapter_asset.vod_hash
+    LEFT JOIN commodore.dvr_recordings AS parent_dvr
+      ON parent_dvr.tenant_id = chapter_asset.tenant_id
+     AND parent_dvr.dvr_hash = chapter_identity.dvr_hash
+    LEFT JOIN commodore.streams AS parent_stream
+      ON parent_stream.tenant_id = chapter_asset.tenant_id
+     AND parent_stream.id = chapter_asset.stream_id
+    WHERE chapter_asset.origin_type = 'dvr_chapter'
+      AND NOT (chapter_asset.requires_auth AND chapter_identity.dvr_hash IS NOT NULL AND parent_dvr.id IS NULL)
+      AND NOT EXISTS (
+          SELECT 1 FROM commodore.artifact_catalog_tombstones AS tombstone
+          WHERE tombstone.tenant_id = chapter_asset.tenant_id
+            AND tombstone.kind = 'vod'
+            AND tombstone.artifact_hash = chapter_asset.vod_hash
+      )
+      AND (chapter_asset.requires_auth IS DISTINCT FROM
+          CASE WHEN parent_dvr.id IS NOT NULL AND parent_dvr.playback_authority_ready
+               THEN parent_dvr.requires_auth ELSE COALESCE(parent_stream.requires_auth, TRUE) END
+       OR chapter_asset.playback_policy IS DISTINCT FROM
+          CASE WHEN parent_dvr.id IS NOT NULL AND parent_dvr.playback_authority_ready THEN parent_dvr.playback_policy
+               WHEN parent_stream.id IS NOT NULL THEN parent_stream.playback_policy ELSE NULL END
+       OR chapter_asset.playback_webhook_secret_enc IS DISTINCT FROM
+          CASE WHEN parent_dvr.id IS NOT NULL AND parent_dvr.playback_authority_ready THEN parent_dvr.playback_webhook_secret_enc
+               WHEN parent_stream.id IS NOT NULL THEN parent_stream.playback_webhook_secret_enc ELSE NULL END
+      )
+    ORDER BY chapter_asset.id
+    LIMIT $1
+) AS batch`
+
 func registerChapterPlaybackAuthority() {
 	datamigrate.Register(datamigrate.Migration{
 		ID: ChapterPlaybackAuthorityID, Service: "commodore", IntroducedIn: "v0.3.0",
@@ -86,11 +124,23 @@ func runChapterPlaybackAuthority(ctx context.Context, db datamigrate.DB, opts da
 	if batchSize <= 0 {
 		batchSize = 1000
 	}
+	if opts.DryRun {
+		return previewChapterPlaybackAuthority(ctx, db, batchSize)
+	}
 	var scanned, changed, skipped int64
 	if err := db.QueryRowContext(ctx, ChapterPlaybackAuthorityBatchSQL, batchSize).Scan(&scanned, &changed, &skipped); err != nil {
 		return datamigrate.Progress{}, fmt.Errorf("backfill chapter playback authority: %w", err)
 	}
 	return datamigrate.Progress{Scanned: scanned, Changed: changed, Skipped: skipped, Done: scanned < int64(batchSize)}, nil
+}
+
+// previewChapterPlaybackAuthority reports the next batch as would-change rows.
+func previewChapterPlaybackAuthority(ctx context.Context, db datamigrate.DB, batchSize int) (datamigrate.Progress, error) {
+	var pending int64
+	if err := db.QueryRowContext(ctx, chapterPlaybackAuthorityPreviewSQL, batchSize).Scan(&pending); err != nil {
+		return datamigrate.Progress{}, fmt.Errorf("preview chapter playback authority: %w", err)
+	}
+	return datamigrate.Progress{Scanned: pending, Changed: pending, Done: pending < int64(batchSize)}, nil
 }
 
 func verifyChapterPlaybackAuthority(ctx context.Context, db datamigrate.DB) error {

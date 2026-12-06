@@ -95,6 +95,25 @@ WITH batch AS (
 SELECT (SELECT COUNT(*) FROM batch)::bigint AS scanned_count,
        (SELECT COUNT(*) FROM updated)::bigint AS changed_count;
 
+-- Counts the rows the next BackfillFederatedArtifactLifecycleBatch would
+-- select, without locking them, for a dry run's read-only transaction.
+-- name: CountFederatedArtifactLifecycleBatch :one
+SELECT COUNT(*)::bigint
+FROM (
+    SELECT artifact_hash
+    FROM foghorn.artifacts
+    WHERE status = 'active'
+      AND COALESCE(origin_cluster_id, '') <> ''
+      AND NOT EXISTS (
+          SELECT 1
+          FROM foghorn.artifact_nodes invalid_origin
+          WHERE invalid_origin.artifact_hash = foghorn.artifacts.artifact_hash
+            AND invalid_origin.role = 'origin'
+      )
+    ORDER BY artifact_hash
+    LIMIT sqlc.arg(batch_size)::integer
+) AS batch;
+
 -- name: CountLegacyFederatedArtifactPointers :one
 SELECT COUNT(*)::bigint
 FROM foghorn.artifacts
@@ -126,6 +145,20 @@ WITH batch AS (
 )
 SELECT (SELECT COUNT(*) FROM batch)::bigint AS scanned_count,
        (SELECT COUNT(*) FROM updated)::bigint AS changed_count;
+
+-- Counts the rows the next BackfillFederatedPointerPurgeEligibilityBatch would
+-- select, without locking them, for a dry run's read-only transaction.
+-- name: CountFederatedPointerPurgeEligibilityBatch :one
+SELECT COUNT(*)::bigint
+FROM (
+    SELECT artifact_hash
+    FROM foghorn.artifacts
+    WHERE federated_pointer = true
+      AND updated_at IS NOT NULL
+      AND federated_purge_eligible_at > updated_at
+    ORDER BY artifact_hash
+    LIMIT sqlc.arg(batch_size)::integer
+) AS batch;
 
 -- name: CountFederatedPointersWithUnnormalizedPurgeEligibility :one
 SELECT COUNT(*)::bigint

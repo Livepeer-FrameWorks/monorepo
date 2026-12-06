@@ -22,6 +22,19 @@ WITH batch AS (
 SELECT (SELECT COUNT(*) FROM batch)::bigint AS scanned_count,
        (SELECT COUNT(*) FROM updated)::bigint AS changed_count;
 
+-- Counts the rows the next BackfillTerminalSyncStatusBatch would select,
+-- without locking them, for a dry run's read-only transaction.
+-- name: CountTerminalSyncStatusBatch :one
+SELECT COUNT(*)::bigint
+FROM (
+    SELECT artifact_hash
+    FROM foghorn.artifacts
+    WHERE status IN ('deleted', 'expired', 'aborted')
+      AND sync_status = 'in_progress'
+    ORDER BY artifact_hash
+    LIMIT sqlc.arg(batch_size)::integer
+) AS batch;
+
 -- name: CountTerminalArtifactsWithSyncInProgress :one
 SELECT COUNT(*)::bigint
 FROM foghorn.artifacts

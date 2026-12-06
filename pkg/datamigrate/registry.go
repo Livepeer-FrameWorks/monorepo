@@ -214,6 +214,22 @@ func ByService(service string) []Migration {
 	return out
 }
 
+// ReplaceRegistryForTest empties the process-wide registry and returns a
+// function that restores its previous contents. Service tests use it to hold
+// exactly the migrations their binary registers, independent of what other
+// tests in the same process registered.
+func ReplaceRegistryForTest() (restore func()) {
+	registryMu.Lock()
+	previous := registry
+	registry = map[string]Migration{}
+	registryMu.Unlock()
+	return func() {
+		registryMu.Lock()
+		registry = previous
+		registryMu.Unlock()
+	}
+}
+
 // resetForTest clears the registry. Tests only.
 func resetForTest() {
 	registryMu.Lock()

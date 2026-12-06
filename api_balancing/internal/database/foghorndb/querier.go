@@ -152,6 +152,12 @@ type Querier interface {
 	CountActiveTenantIngestSessions(ctx context.Context, tenantID string) (int32, error)
 	CountActiveThumbnailJobs(ctx context.Context) (int64, error)
 	CountDVRFinalSegments(ctx context.Context, artifactHash string) (CountDVRFinalSegmentsRow, error)
+	// Counts the rows the next BackfillFederatedArtifactLifecycleBatch would
+	// select, without locking them, for a dry run's read-only transaction.
+	CountFederatedArtifactLifecycleBatch(ctx context.Context, batchSize int32) (int64, error)
+	// Counts the rows the next BackfillFederatedPointerPurgeEligibilityBatch would
+	// select, without locking them, for a dry run's read-only transaction.
+	CountFederatedPointerPurgeEligibilityBatch(ctx context.Context, batchSize int32) (int64, error)
 	CountFederatedPointersWithUnnormalizedPurgeEligibility(ctx context.Context) (int64, error)
 	CountLegacyFederatedArtifactPointers(ctx context.Context) (int64, error)
 	// How many stored assets of each format are current, outdated, unknown and
@@ -162,6 +168,9 @@ type Querier interface {
 	CountSavedDVRChapters(ctx context.Context, arg CountSavedDVRChaptersParams) (int32, error)
 	CountStaleUnconsumedCreationCommands(ctx context.Context, retentionSeconds int64) (int64, error)
 	CountTerminalArtifactsWithSyncInProgress(ctx context.Context) (int64, error)
+	// Counts the rows the next BackfillTerminalSyncStatusBatch would select,
+	// without locking them, for a dry run's read-only transaction.
+	CountTerminalSyncStatusBatch(ctx context.Context, batchSize int32) (int64, error)
 	CountUnreclaimedDVRSegments(ctx context.Context, arg CountUnreclaimedDVRSegmentsParams) (int64, error)
 	CountUnverifiedThumbnailObjects(ctx context.Context, attemptID string) (int64, error)
 	CountWaitingProcessingJobs(ctx context.Context) ([]CountWaitingProcessingJobsRow, error)

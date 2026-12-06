@@ -439,6 +439,16 @@
     "read_requests": 3,
     "rows_scanned": 3000
   },
+  "commodore:hw:previewDVRPlaybackAuthority@declared": {
+    "flags": ["SORT_FEEDS_LIMIT"],
+    "read_requests": 1,
+    "rows_scanned": 800
+  },
+  "commodore:hw:previewDVRPlaybackAuthority@distributed": {
+    "flags": ["SORT_FEEDS_LIMIT"],
+    "read_requests": 1,
+    "rows_scanned": 800
+  },
   "commodore:hw:runDVRPlaybackAuthority@declared": {
     "flags": [
       "MANY_READ_RPCS",
@@ -674,6 +684,26 @@
     "flags": ["MANY_READ_RPCS", "READ_AMPLIFICATION", "SORT_LARGE"],
     "read_requests": 109,
     "rows_scanned": 5529
+  },
+  "foghorn:CountFederatedArtifactLifecycleBatch@declared": {
+    "flags": ["READ_AMPLIFICATION", "SORT_LARGE"],
+    "read_requests": 9,
+    "rows_scanned": 4176
+  },
+  "foghorn:CountFederatedArtifactLifecycleBatch@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SORT_LARGE"],
+    "read_requests": 9,
+    "rows_scanned": 4176
+  },
+  "foghorn:CountFederatedPointerPurgeEligibilityBatch@declared": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE", "SORT_LARGE"],
+    "read_requests": 8,
+    "rows_scanned": 20000
+  },
+  "foghorn:CountFederatedPointerPurgeEligibilityBatch@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE", "SORT_LARGE"],
+    "read_requests": 8,
+    "rows_scanned": 20000
   },
   "foghorn:CountFederatedPointersWithUnnormalizedPurgeEligibility@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
@@ -2372,6 +2402,26 @@
     "flags": ["READ_AMPLIFICATION"],
     "read_requests": 7,
     "rows_scanned": 1564
+  },
+  "quartermaster:hw:previewClusterAccessProvenance@declared": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 12,
+    "rows_scanned": 7633
+  },
+  "quartermaster:hw:previewClusterAccessProvenance@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 11,
+    "rows_scanned": 5521
+  },
+  "quartermaster:hw:previewTenantDNSEntitlements@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "rows_scanned": 3000
+  },
+  "quartermaster:hw:previewTenantDNSEntitlements@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 1,
+    "rows_scanned": 3000
   },
   "quartermaster:hw:runClusterAccessProvenance#2@declared": {
     "flags": ["MANY_READ_RPCS", "NESTED_LOOP_UNBATCHED", "READ_AMPLIFICATION", "SLOW"],

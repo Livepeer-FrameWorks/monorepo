@@ -39,6 +39,17 @@ WITH batch AS (
 )
 SELECT (SELECT COUNT(*) FROM batch), (SELECT COUNT(*) FROM updated)`
 
+// dvrPlaybackAuthorityPreviewSQL counts the rows the next batch would select,
+// without locking them, for a dry run's read-only transaction.
+const dvrPlaybackAuthorityPreviewSQL = `
+SELECT COUNT(*) FROM (
+    SELECT dvr.id
+    FROM commodore.dvr_recordings AS dvr
+    WHERE NOT dvr.playback_authority_ready
+    ORDER BY dvr.id
+    LIMIT $1
+) AS batch`
+
 // Register adds Commodore's data migrations to the datamigrate registry.
 func Register(fieldEncryption FieldEncryptionSettings) {
 	datamigrate.Register(datamigrate.Migration{
@@ -58,11 +69,23 @@ func runDVRPlaybackAuthority(ctx context.Context, db datamigrate.DB, opts datami
 	if batchSize <= 0 {
 		batchSize = 1000
 	}
+	if opts.DryRun {
+		return previewDVRPlaybackAuthority(ctx, db, batchSize)
+	}
 	var scanned, changed int64
 	if err := db.QueryRowContext(ctx, dvrPlaybackAuthorityBatchSQL, batchSize).Scan(&scanned, &changed); err != nil {
 		return datamigrate.Progress{}, fmt.Errorf("backfill DVR playback authority: %w", err)
 	}
 	return datamigrate.Progress{Scanned: scanned, Changed: changed, Done: scanned < int64(batchSize)}, nil
+}
+
+// previewDVRPlaybackAuthority reports the next batch as would-change rows.
+func previewDVRPlaybackAuthority(ctx context.Context, db datamigrate.DB, batchSize int) (datamigrate.Progress, error) {
+	var pending int64
+	if err := db.QueryRowContext(ctx, dvrPlaybackAuthorityPreviewSQL, batchSize).Scan(&pending); err != nil {
+		return datamigrate.Progress{}, fmt.Errorf("preview DVR playback authority: %w", err)
+	}
+	return datamigrate.Progress{Scanned: pending, Changed: pending, Done: pending < int64(batchSize)}, nil
 }
 
 func verifyDVRPlaybackAuthority(ctx context.Context, db datamigrate.DB) error {
