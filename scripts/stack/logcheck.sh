@@ -86,7 +86,9 @@ trap 'rm -rf "$work"' EXIT
 #   told to stop it, and Mist hands the stream to local renditions.
 #   503: the gateway had no orchestrator session for the stream (ErrNoOrchs: its orchestrator
 #   declined under dynamic capacity management while the host was loaded). Mist gives up on the
-#   gateway and Foghorn records the stream as degraded to local renditions.
+#   gateway and Foghorn records the stream as degraded to local renditions. A gateway that keeps
+#   declining while segments wait gives the same give-up as a spent segment budget ("no result for
+#   segment N within its budget"), allowed for the same streams only.
 # The refusing side logs before it answers, so its line is read after every
 # service's candidate hits: a refusal that lands while the check runs, as a
 # scenario's teardown settles, is then never missing from its allowlist.
@@ -120,6 +122,8 @@ drop_designed_refusals() { # stdin: log lines; drops each allowlisted refusal of
       (/"discovery_unreachable":true/ || ENVIRON["GATEWAY_HEALTH_CHANGED"] != "") { next }
     /Livepeer upload fatal HTTP status 403 Forbidden/ && names($0, s403, n403) { next }
     /Livepeer upload fatal HTTP status 503 Service Unavailable/ && names($0, s503, n503) { next }
+    /Process `Livepeer` [(]PID [0-9]+[)] exited with unrecoverable error [(]code 2: Livepeer gateway had no result for segment [0-9]+ within its [0-9]+ ms budget/ &&
+      names($0, s503, n503) { next }
     $0 ~ rotation && names($0, srot, nrot) &&
       (/Process `Livepeer` \(PID [0-9]+\) exited with unrecoverable error \(code 2:/ ||
        /FAIL[|]MistProcLivepeer[|].*Logging unclean exit reason:/) { next }

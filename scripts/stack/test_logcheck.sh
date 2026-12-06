@@ -27,8 +27,8 @@ version) echo amd64; exit 0 ;;
 esac
 args=" $* "
 case "$args" in
-*" config --services "*) echo edge; echo foghorn; echo quartermaster; exit 0 ;;
-*" ps --services "*) echo edge; echo foghorn; echo quartermaster; exit 0 ;;
+*" config --services "*) echo edge; echo foghorn; echo quartermaster; echo livepeer-gateway; exit 0 ;;
+*" ps --services "*) echo edge; echo foghorn; echo quartermaster; echo livepeer-gateway; exit 0 ;;
 *" logs "*)
   step=$(($(cat "$FIXTURE_DIR/clock" 2>/dev/null || echo 0) + 1))
   echo "$step" >"$FIXTURE_DIR/clock"
@@ -73,6 +73,20 @@ expect "a 403 for a stream Foghorn never refused still fails" \
 expect "a 403 for another stream than the refused one still fails" \
   fails "0 foghorn ${refusal//abcDEF123/otherStream9}
 0 edge $mist_403"
+
+no_orchs='W1206 08:45:09.414236       1 broadcast.go:1308] manifestID=processing+uhd420-l42s0Aez nonce=2110982209797910717 seqNo=0 clientIP=10.231.77.42 Not retrying current segment because no orchestrator session is available err="ErrNoOrchs"'
+budget_exit='[2026-12-06 08:46:13] MistInBuffer:processing+uhd420 (481) WARN: Process `Livepeer` (PID 493) exited with unrecoverable error (code 2: Livepeer gateway had no result for segment 0 within its 32000 ms budget (5 consecutive)), disabling restart'
+expect "a segment-budget give-up for a stream the gateway had no orchestrator for passes" \
+  passes "0 livepeer-gateway $no_orchs
+0 edge $budget_exit"
+expect "a segment-budget give-up without the gateway declining the stream still fails" \
+  fails "0 edge $budget_exit"
+expect "a segment-budget give-up for another stream than the declined one still fails" \
+  fails "0 livepeer-gateway ${no_orchs//uhd420/other420}
+0 edge $budget_exit"
+expect "a 503 for a stream the gateway had no orchestrator for passes" \
+  passes "0 livepeer-gateway $no_orchs
+0 edge ${budget_exit//Livepeer gateway had no result for segment 0 within its 32000 ms budget (5 consecutive)/Livepeer upload fatal HTTP status 503 Service Unavailable}"
 
 rotation_routed='{"routing":"source_rotated","stream_name":"processing+portrait1"}'
 rotation_exit='WARN|MistInBuffer|12|input.cpp:1|processing+portrait1|Process `Livepeer` (PID 14) exited with unrecoverable error (code 2: Source requires 90 degree display rotation or reflection; local AV must rotate or reflect it), disabling restart'
