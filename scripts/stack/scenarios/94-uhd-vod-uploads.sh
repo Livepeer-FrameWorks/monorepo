@@ -8,6 +8,9 @@
 # 2 s and 20 s keyframe intervals. The pure-local pass caps both edges at
 # HEVC_EDGE_CPUS (default 1) so the ProcAV rungs run well below real time and
 # fall behind the buffer window, as on a small CPU edge.
+# On the Livepeer pass each ladder comes from Livepeer, unless Mist gave the job
+# to local renditions because the orchestrator ran below the job's minimum speed:
+# the stack's two-CPU orchestrator does about 0.3x on a 20 s DCI 4K segment.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 docker || finish
@@ -88,6 +91,15 @@ render_source() {
     -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t "$seconds" "${video[@]}" \
     -c:a aac -b:a 128k -movflags +faststart "$1.tmp.mp4" && mv "$1.tmp.mp4" "$1"
 }
+# livepeer_gave_up <since> <hash>: the Livepeer process of the upload's job exited with a give-up.
+livepeer_gave_up() {
+  log_has "$1" "processing\\+$2[^ ]* .*Process .Livepeer. [(]PID [0-9]+[)] exited with unrecoverable error" $EDGES
+}
+# gave_up_below_min_speed <since> <hash>: that give-up named the job's minimum speed.
+gave_up_below_min_speed() {
+  log_has "$1" "processing\\+$2[^ ]* .*Livepeer gateway had no result for segment [0-9]+ within its [0-9]+ ms budget [(][0-9]+ consecutive[)]: the time the job.s minimum speed of [0-9.]+x allows" $EDGES
+}
+LIVEPEER_LADDERS=0
 sample_stats() { # one line per 5 s: time, container, CPU %, memory
   while true; do
     docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null |
@@ -145,6 +157,15 @@ for path in $PATHS; do
       uploaded=$(date +%s)
       if eventually "$WAIT" "$tag reaches READY" ready_or_failed "$id"; then
         check "$tag has the four H.264 rungs" recorded_rungs "$hash"
+        if [ "$path" = livepeer ]; then
+          if ! livepeer_gave_up "$since" "$hash"; then
+            LIVEPEER_LADDERS=$((LIVEPEER_LADDERS + 1))
+            pass "$tag ladder came from Livepeer"
+          else
+            check "$tag left Livepeer only because its orchestrator ran below the job's minimum speed" \
+              gave_up_below_min_speed "$since" "$hash"
+          fi
+        fi
       fi
       done_at=$(date +%s)
       echo "RESULT $tag hash=$hash upload_s=$((uploaded - started)) processing_s=$((done_at - uploaded)) node=$(error_message "$id") processes=$(job_processes "$hash")" |
@@ -155,5 +176,8 @@ for path in $PATHS; do
     # shellcheck disable=SC2086
     logs_since "$since" $EDGES "$GATEWAY" livepeer-orch-a >"$OUT/$tag.log" 2>&1
   done
+  if [ "$path" = livepeer ]; then
+    check "Livepeer produced at least one ladder ($LIVEPEER_LADDERS)" [ "$LIVEPEER_LADDERS" -ge 1 ]
+  fi
 done
 finish

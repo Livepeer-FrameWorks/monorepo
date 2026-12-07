@@ -89,6 +89,11 @@ trap 'rm -rf "$work"' EXIT
 #   gateway and Foghorn records the stream as degraded to local renditions. A gateway that keeps
 #   declining while segments wait gives the same give-up as a spent segment budget ("no result for
 #   segment N within its budget"), allowed for the same streams only.
+# A VOD job's segment budget is the time the job's minimum speed allows, so when its orchestrator
+# keeps a segment past that, the gateway's own deadline ends the segment ("Not retrying current
+# segment due to context cancellation") and Mist gives the job to local renditions, naming that
+# speed. That give-up is allowed for the streams whose deadline the gateway spent this way; the
+# stack's orchestrators run on two CPUs, below that speed for long DCI 4K segments.
 # The refusing side logs before it answers, so its line is read after every
 # service's candidate hits: a refusal that lands while the check runs, as a
 # scenario's teardown settles, is then never missing from its allowlist.
@@ -99,6 +104,7 @@ stream_names_logged_by() { # stream_names_logged_by <service regex> <fixed text>
 }
 drop_designed_refusals() { # stdin: log lines; drops each allowlisted refusal of the streams named below
   ENDED_SESSION_STREAMS="$ended_session_streams" NO_ORCHESTRATOR_STREAMS="$no_orchestrator_streams" \
+    DEADLINE_SPENT_STREAMS="$deadline_spent_streams" \
     ROUTED_ROTATION_STREAMS="$routed_rotation_streams" REPLACED_CODEC_STREAMS="$replaced_codec_streams" \
     REPLACED_REFUSED_STREAMS="$replaced_refused_streams" GATEWAY_HEALTH_CHANGED="$gateway_health_changed" \
     BOUNDARY_STREAMS="$boundary_streams" awk '
@@ -106,6 +112,7 @@ drop_designed_refusals() { # stdin: log lines; drops each allowlisted refusal of
       nboundary = split(ENVIRON["BOUNDARY_STREAMS"], sboundary, "\n")
       n403 = split(ENVIRON["ENDED_SESSION_STREAMS"], s403, "\n")
       n503 = split(ENVIRON["NO_ORCHESTRATOR_STREAMS"], s503, "\n")
+      nslow = split(ENVIRON["DEADLINE_SPENT_STREAMS"], sslow, "\n")
       nrot = split(ENVIRON["ROUTED_ROTATION_STREAMS"], srot, "\n")
       ncodec = split(ENVIRON["REPLACED_CODEC_STREAMS"], scodec, "\n")
       nrefused = split(ENVIRON["REPLACED_REFUSED_STREAMS"], srefused, "\n")
@@ -124,6 +131,8 @@ drop_designed_refusals() { # stdin: log lines; drops each allowlisted refusal of
     /Livepeer upload fatal HTTP status 503 Service Unavailable/ && names($0, s503, n503) { next }
     /Process `Livepeer` [(]PID [0-9]+[)] exited with unrecoverable error [(]code 2: Livepeer gateway had no result for segment [0-9]+ within its [0-9]+ ms budget/ &&
       names($0, s503, n503) { next }
+    /Process `Livepeer` [(]PID [0-9]+[)] exited with unrecoverable error [(]code 2: Livepeer gateway had no result for segment [0-9]+ within its [0-9]+ ms budget [(][0-9]+ consecutive[)]: the time the job.s minimum speed of [0-9.]+x allows[)]/ &&
+      names($0, sslow, nslow) { next }
     $0 ~ rotation && names($0, srot, nrot) &&
       (/Process `Livepeer` \(PID [0-9]+\) exited with unrecoverable error \(code 2:/ ||
        /FAIL[|]MistProcLivepeer[|].*Logging unclean exit reason:/) { next }
@@ -173,6 +182,8 @@ ended_session_streams="$(stream_names_logged_by '^foghorn' 'livepeer auth: refus
   '"stream":"live\+[A-Za-z0-9_-]+"' | cut -d'"' -f4)"
 # The gateway's manifest ID is the stream name plus a per-process suffix after the last '-'.
 no_orchestrator_streams="$(stream_names_logged_by '^livepeer-gateway' 'err="ErrNoOrchs"' \
+  'manifestID=[A-Za-z0-9_+]+-[A-Za-z0-9]+' | sed -E 's/^manifestID=//; s/-[A-Za-z0-9]+$//' | sort -u)"
+deadline_spent_streams="$(stream_names_logged_by '^livepeer-gateway' 'Not retrying current segment due to context cancellation' \
   'manifestID=[A-Za-z0-9_+]+-[A-Za-z0-9]+' | sed -E 's/^manifestID=//; s/-[A-Za-z0-9]+$//' | sort -u)"
 # A rotation refusal is normal only when Helmsman actually routed the same source to local AV.
 routed_rotation_streams="$(stream_names_logged_by '^edge' '"routing":"source_rotated"' \

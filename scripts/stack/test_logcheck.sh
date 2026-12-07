@@ -88,6 +88,20 @@ expect "a 503 for a stream the gateway had no orchestrator for passes" \
   passes "0 livepeer-gateway $no_orchs
 0 edge ${budget_exit//Livepeer gateway had no result for segment 0 within its 32000 ms budget (5 consecutive)/Livepeer upload fatal HTTP status 503 Service Unavailable}"
 
+deadline_spent='W1207 09:27:43.994823       1 broadcast.go:1346] manifestID=processing+uhd600-zqfIXjcW nonce=5269066771872460882 seqNo=0 orchSessionID=483636a0 orchestrator=https://livepeer-orch-a:8935 clientIP=10.231.118.41 Not retrying current segment due to context cancellation'
+speed_exit='[2026-12-07 09:29:18] MistInBuffer:processing+uhd600 (18602) WARN: Process `Livepeer` (PID 18614) exited with unrecoverable error (code 2: Livepeer gateway had no result for segment 0 within its 43040 ms budget (5 consecutive): the time the job'"'"'s minimum speed of 0.50x allows), disabling restart'
+expect "a minimum-speed give-up for a stream whose segment deadline the gateway spent on an orchestrator passes" \
+  passes "0 livepeer-gateway $deadline_spent
+0 edge $speed_exit"
+expect "a minimum-speed give-up without the gateway spending the deadline still fails" \
+  fails "0 edge $speed_exit"
+expect "a minimum-speed give-up for another stream than the one whose deadline was spent still fails" \
+  fails "0 livepeer-gateway ${deadline_spent//uhd600/other600}
+0 edge $speed_exit"
+expect "a budget give-up that names no minimum speed still fails when the gateway spent the deadline" \
+  fails "0 livepeer-gateway $deadline_spent
+0 edge ${budget_exit//uhd420/uhd600}"
+
 rotation_routed='{"routing":"source_rotated","stream_name":"processing+portrait1"}'
 rotation_exit='WARN|MistInBuffer|12|input.cpp:1|processing+portrait1|Process `Livepeer` (PID 14) exited with unrecoverable error (code 2: Source requires 90 degree display rotation or reflection; local AV must rotate or reflect it), disabling restart'
 rotation_fail='FAIL|MistProcLivepeer|14|config.cpp:113|processing+portrait1|Logging unclean exit reason: Source requires 90 degree display rotation or reflection; local AV must rotate or reflect it'
