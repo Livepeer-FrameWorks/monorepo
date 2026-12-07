@@ -5697,6 +5697,7 @@ func releaseTargetProto(row quartermasterdb.ClusterReleaseTargetRow) *quartermas
 	return &quartermasterpb.ClusterReleaseTarget{
 		ClusterId: row.ClusterID, Channel: row.Channel, TargetVersion: row.TargetVersion,
 		RolloutPlanJson: row.RolloutPlanJSON, Paused: row.Paused, UpdatedAt: timestamppb.New(row.UpdatedAt),
+		ControlCellSwitching: row.ControlCellSwitching,
 	}
 }
 

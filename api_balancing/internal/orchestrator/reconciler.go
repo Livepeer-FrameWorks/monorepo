@@ -89,7 +89,10 @@ func ReconcileReleaseTargets(ctx context.Context, qm *qmclient.GRPCClient) error
 		return errors.Join(append(errs, err)...)
 	}
 	for _, target := range targets.GetTargets() {
-		if target == nil || target.GetPaused() {
+		// While the cluster's control moves to another cell, nothing starts:
+		// the new cell does not have this cell's saved updates, and would start
+		// its own beside one that still runs.
+		if target == nil || target.GetPaused() || target.GetControlCellSwitching() {
 			continue
 		}
 		if err := reconcileTarget(ctx, qm, target); err != nil {

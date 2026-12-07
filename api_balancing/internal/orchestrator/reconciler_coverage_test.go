@@ -915,8 +915,8 @@ type rolloutOrch struct {
 	// relayed names the nodes whose connection another replica holds.
 	relayed  map[string]bool
 	manifest string
-	// paused and noRelease shape the target that reconcileAll reads.
-	paused, noRelease bool
+	// paused, noRelease and switching shape the target that reconcileAll reads.
+	paused, noRelease, switching bool
 }
 
 func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch {
@@ -961,6 +961,7 @@ func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch
 		listTargets: func(context.Context, *quartermasterpb.ListClusterReleaseTargetsRequest) (*quartermasterpb.ListClusterReleaseTargetsResponse, error) {
 			return &quartermasterpb.ListClusterReleaseTargetsResponse{Targets: []*quartermasterpb.ClusterReleaseTarget{{
 				ClusterId: "cluster-a", Channel: "stable", TargetVersion: "v1.2.3", RolloutPlanJson: `{"batch_size":1}`, Paused: r.paused,
+				ControlCellSwitching: r.switching,
 			}}}, nil
 		},
 		listReleases: func(context.Context, *quartermasterpb.ListEdgeReleasesRequest) (*quartermasterpb.ListEdgeReleasesResponse, error) {

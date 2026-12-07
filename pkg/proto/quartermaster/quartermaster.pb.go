@@ -8790,8 +8790,12 @@ type ClusterReleaseTarget struct {
 	RolloutPlanJson string                 `protobuf:"bytes,5,opt,name=rollout_plan_json,json=rolloutPlanJson,proto3" json:"rollout_plan_json,omitempty"`
 	UpdatedAt       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	Paused          bool                   `protobuf:"varint,7,opt,name=paused,proto3" json:"paused,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// True while the cluster's control moves to another cell. Foghorn starts
+	// no edge update for such a cluster; updates already sent still end. Only
+	// ListClusterReleaseTargets sets it, and an older Quartermaster never does.
+	ControlCellSwitching bool `protobuf:"varint,8,opt,name=control_cell_switching,json=controlCellSwitching,proto3" json:"control_cell_switching,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ClusterReleaseTarget) Reset() {
@@ -8862,6 +8866,13 @@ func (x *ClusterReleaseTarget) GetUpdatedAt() *timestamppb.Timestamp {
 func (x *ClusterReleaseTarget) GetPaused() bool {
 	if x != nil {
 		return x.Paused
+	}
+	return false
+}
+
+func (x *ClusterReleaseTarget) GetControlCellSwitching() bool {
+	if x != nil {
+		return x.ControlCellSwitching
 	}
 	return false
 }
@@ -16718,7 +16729,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x18UpsertEdgeReleaseRequest\x124\n" +
 	"\arelease\x18\x01 \x01(\v2\x1a.quartermaster.EdgeReleaseR\arelease\"K\n" +
 	"\x13EdgeReleaseResponse\x124\n" +
-	"\arelease\x18\x01 \x01(\v2\x1a.quartermaster.EdgeReleaseR\arelease\"\x83\x02\n" +
+	"\arelease\x18\x01 \x01(\v2\x1a.quartermaster.EdgeReleaseR\arelease\"\xb9\x02\n" +
 	"\x14ClusterReleaseTarget\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12\x18\n" +
@@ -16727,7 +16738,8 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x11rollout_plan_json\x18\x05 \x01(\tR\x0frolloutPlanJson\x129\n" +
 	"\n" +
 	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x16\n" +
-	"\x06paused\x18\a \x01(\bR\x06pausedJ\x04\b\x04\x10\x05R\x06policy\"?\n" +
+	"\x06paused\x18\a \x01(\bR\x06paused\x124\n" +
+	"\x16control_cell_switching\x18\b \x01(\bR\x14controlCellSwitchingJ\x04\b\x04\x10\x05R\x06policy\"?\n" +
 	"\x1eGetClusterReleaseTargetRequest\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\"O\n" +

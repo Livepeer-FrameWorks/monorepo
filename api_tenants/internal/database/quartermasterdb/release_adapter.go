@@ -77,20 +77,25 @@ type ClusterReleaseTargetRow struct {
 	ClusterID, Channel, TargetVersion, RolloutPlanJSON string
 	Paused                                             bool
 	UpdatedAt                                          time.Time
+	// ControlCellSwitching is set only by ListClusterReleaseTargets: the
+	// cluster's control is moving to another cell.
+	ControlCellSwitching bool
 }
 
 func (q *Queries) ListClusterReleaseTargets(ctx context.Context, filter ClusterReleaseTargetFilter) ([]ClusterReleaseTargetRow, error) {
 	where := "TRUE"
 	args := []any{}
 	if filter.ClusterID != nil {
-		where = "cluster_id = $1"
+		where = "t.cluster_id = $1"
 		args = append(args, *filter.ClusterID)
 	}
 	rows, err := q.db.QueryContext(ctx, fmt.Sprintf(`
-			SELECT cluster_id, channel, COALESCE(target_version, ''), rollout_plan::text, COALESCE(paused, false), updated_at
-		FROM quartermaster.cluster_release_targets
+			SELECT t.cluster_id, t.channel, COALESCE(t.target_version, ''), t.rollout_plan::text, COALESCE(t.paused, false), t.updated_at,
+			       COALESCE(c.reassignment_state = 'switching', false)
+		FROM quartermaster.cluster_release_targets t
+		LEFT JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = t.cluster_id
 		WHERE %s
-		ORDER BY updated_at DESC, cluster_id
+		ORDER BY t.updated_at DESC, t.cluster_id
 	`, where), args...)
 	if err != nil {
 		return nil, err
@@ -99,7 +104,7 @@ func (q *Queries) ListClusterReleaseTargets(ctx context.Context, filter ClusterR
 	result := []ClusterReleaseTargetRow{}
 	for rows.Next() {
 		var row ClusterReleaseTargetRow
-		if err := rows.Scan(&row.ClusterID, &row.Channel, &row.TargetVersion, &row.RolloutPlanJSON, &row.Paused, &row.UpdatedAt); err != nil {
+		if err := rows.Scan(&row.ClusterID, &row.Channel, &row.TargetVersion, &row.RolloutPlanJSON, &row.Paused, &row.UpdatedAt, &row.ControlCellSwitching); err != nil {
 			return nil, err
 		}
 		result = append(result, row)

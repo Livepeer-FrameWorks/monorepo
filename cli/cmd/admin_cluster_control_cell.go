@@ -8,12 +8,19 @@ import (
 	"time"
 
 	"frameworks/cli/internal/ux"
+	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // adminControlCellClient is the Quartermaster surface of the control-cell
 // reassignment commands.
+// openEdgeUpdatesFunc lists the edge updates the cluster's current control
+// cell has open, as "node phase".
+type openEdgeUpdatesFunc func(ctx context.Context, clusterID string) ([]string, error)
+
 type adminControlCellClient interface {
 	ReassignClusterControlCell(ctx context.Context, req *quartermasterpb.ReassignClusterControlCellRequest) (*quartermasterpb.ClusterControlCellReassignment, error)
 	GetClusterControlCellReassignment(ctx context.Context, clusterID string) (*quartermasterpb.ClusterControlCellReassignment, error)
@@ -30,7 +37,10 @@ func newAdminClustersReassignControlCellCmd() *cobra.Command {
 The previous cell releases the cluster's edges and they reconnect to the new
 cell. The reassignment completes when no live edge is still observed by another
 cell and fails if edges have not moved by the timeout. Reassigning back to the
-previous cell is the rollback. Follow progress with "control-cell <cluster-id>".`,
+previous cell is the rollback. Follow progress with "control-cell <cluster-id>".
+
+A cluster whose current cell has an edge update open is not moved; while the
+move runs, no cell starts an edge update for the cluster.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			qm, ctxCfg, cleanup, err := qmGRPCClientFromContext(cmd.Context())
@@ -39,12 +49,50 @@ previous cell is the rollback. Follow progress with "control-cell <cluster-id>".
 			}
 			defer cleanup()
 			defer func() { _ = qm.Close() }()
-			return runClusterReassignControlCell(cmd.Context(), cmd.OutOrStdout(), qm, ctxCfg.Auth.JWT, args[0], target, timeout, output == "json")
+			return runClusterReassignControlCell(cmd.Context(), cmd.OutOrStdout(), qm, ctxCfg.Auth.JWT, args[0], target, timeout, output == "json", openEdgeUpdatesOf(cmd))
 		},
 	}
 	cmd.Flags().StringVar(&target, "to", "", "Target platform control cell ID")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Minute, "Time edges have to move before the reassignment fails")
 	return cmd
+}
+
+// openEdgeUpdatesOf asks the cluster's current control cell, through its
+// done proof, which edges have an update open: every edge its Foghorn tracks
+// or has a saved update for.
+func openEdgeUpdatesOf(cmd *cobra.Command) openEdgeUpdatesFunc {
+	return func(ctx context.Context, clusterID string) ([]string, error) {
+		fh, fhCtx, cleanup, err := clusterNodesFoghornClientFor(cmd, clusterID)
+		if err != nil {
+			return nil, fmt.Errorf("reach the cluster's control cell: %w", err)
+		}
+		defer cleanup()
+		defer func() { _ = fh.Close() }()
+		cctx, cancel := clusterNodesRPCContext(ctx, fhCtx, edgeRolloutRPCTimeout)
+		defer cancel()
+		statuses, err := fh.ListNodeUpdateStatus(cctx, clusterID)
+		if err != nil {
+			return nil, fmt.Errorf("list the cluster's edges: %w", err)
+		}
+		nodeIDs := make([]string, 0, len(statuses.GetNodes()))
+		for _, node := range statuses.GetNodes() {
+			nodeIDs = append(nodeIDs, node.GetNodeId())
+		}
+		if len(nodeIDs) == 0 {
+			return nil, nil
+		}
+		resp, err := fh.GetClusterUpdateCompletion(cctx, &foghorncontrolpb.GetClusterUpdateCompletionRequest{ClusterId: clusterID, NodeIds: nodeIDs})
+		if err != nil {
+			return nil, err
+		}
+		var open []string
+		for _, node := range resp.GetNodes() {
+			if node.GetState() == "open" {
+				open = append(open, node.GetNodeId()+" "+node.GetPhase())
+			}
+		}
+		return open, nil
+	}
 }
 
 func newAdminClustersControlCellCmd() *cobra.Command {
@@ -64,13 +112,26 @@ func newAdminClustersControlCellCmd() *cobra.Command {
 	}
 }
 
-func runClusterReassignControlCell(ctx context.Context, w io.Writer, qm adminControlCellClient, jwt, clusterID, target string, timeout time.Duration, outputJSON bool) error {
+func runClusterReassignControlCell(ctx context.Context, w io.Writer, qm adminControlCellClient, jwt, clusterID, target string, timeout time.Duration, outputJSON bool, openUpdates openEdgeUpdatesFunc) error {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return fmt.Errorf("--to is required")
 	}
 	if timeout < time.Minute {
 		return fmt.Errorf("--timeout must be at least 1m")
+	}
+	// The new cell has none of the current cell's saved edge updates and
+	// would start its own beside one that still runs, so a cluster with an
+	// open update is not moved.
+	open, err := openUpdates(ctx, strings.TrimSpace(clusterID))
+	switch {
+	case status.Code(err) == codes.Unimplemented:
+		ux.Warn(w, "The cluster's current control cell runs a Foghorn before v0.3.18 and cannot say whether an edge update is open; moving anyway")
+	case err != nil:
+		return fmt.Errorf("check the cluster's open edge updates before the move: %w", err)
+	case len(open) > 0:
+		return fmt.Errorf("cluster %s has open edge updates (%s); move it once they end, see `%s`",
+			strings.TrimSpace(clusterID), strings.Join(open, ", "), edgeRolloutStatusCommand)
 	}
 	cctx, cancel := adminRPCContext(ctx, jwt)
 	defer cancel()

@@ -1475,6 +1475,10 @@ message ClusterReleaseTarget {
   string rollout_plan_json = 5;
   google.protobuf.Timestamp updated_at = 6;
   bool paused = 7;
+  // True while the cluster's control moves to another cell. Foghorn starts
+  // no edge update for such a cluster; updates already sent still end. Only
+  // ListClusterReleaseTargets sets it, and an older Quartermaster never does.
+  bool control_cell_switching = 8;
 }
 
 message GetClusterReleaseTargetRequest {
