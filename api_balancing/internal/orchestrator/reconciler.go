@@ -154,14 +154,17 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		if err != nil {
 			return err
 		}
-		// An attempt at this target that failed, or whose result never came,
-		// may still run on the node, so Mist is never sent there again by
-		// itself; only a target change or an operator retry starts it. Not every
+		// An attempt at this target that included Mist and failed, or whose
+		// result never came, may still run on the node, so Mist is never sent
+		// there again by itself; only a target change or an operator retry
+		// starts it. An attempt that sent no Mist ran no Mist update, and one a
+		// replica below update feature level 1 started may have. Not every
 		// failure fences the node, so the fence below does not cover this. This
 		// looks at all that the node needs, before Mist can be held back: the
 		// success of the rest would clear the failure, and Mist would be sent
 		// again.
-		if progress.Phase == "failed" && progress.TargetRelease == targetRelease && desiredComponentsInclude(direct, "mist") {
+		if progress.Phase == "failed" && progress.TargetRelease == targetRelease && desiredComponentsInclude(direct, "mist") &&
+			(!progress.AttemptIncludesMist.Valid || progress.AttemptIncludesMist.Bool) {
 			return nil
 		}
 		direct, hold := holdComponents(node.NodeID, components, current, direct)

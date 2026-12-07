@@ -117,7 +117,11 @@ Quartermaster owns the release catalog and cluster target:
 Foghorn owns runtime state:
 
 - `foghorn.node_components` stores component versions reported by Helmsman in `NodeLifecycleUpdate`.
-- `foghorn.node_update_state` stores the latest node update phase and error state.
+- `foghorn.node_update_state` stores the latest node update phase and error state, and the attempt it follows: its ID, whether it included Mist, its cluster, and a row version every save raises.
+- `foghorn.node_update_results` stores every update result a node delivered, saved before Foghorn acknowledges it, also one that matched no saved update.
+- `foghorn.node_mist_sends` records each Mist package sent to a node, in the transaction that saves the start of its update.
+
+Each update a replica sends on a connection it holds carries an attempt ID as `ControlMessage.request_id`, which Helmsman echoes on its result; a result ends only the attempt whose ID it echoes, so a late result of an earlier attempt never ends a later one. An update relayed through a peer replica goes without an ID, because the relay forwards none, and its result is matched by release and components. New updates start only while every live replica heartbeats `foghorn.control_replicas.update_feature_level` 1 or higher: an older replica saves updates without IDs and acknowledges results without saving them. Updates already sent still end. A failed attempt that included Mist, or one an older replica started, keeps Mist from being sent to that node again by itself at the same target; one that sent only Helmsman or Caddy does not.
 
 Helmsman reports installed component versions on every lifecycle update. Initial native installs pass Helmsman, MistServer, Caddy, and config-schema versions into the Helmsman environment from the same GitOps manifest that supplied the artifact pins; after an agent-pull update, Helmsman records the applied component version in `/etc/frameworks/component-versions.env` (or the platform-equivalent config directory). Foghorn persists those versions and includes them in node health, so `frameworks cluster nodes list --health` can show component versions next to mode and stream counts.
 
