@@ -24,9 +24,12 @@ type moleculeArtifactSource struct {
 // scenario reads from the environment. They resolve as edge provisioning
 // resolves them.
 var moleculeArtifactSources = map[string][]moleculeArtifactSource{
-	"helmsman":   {{"HELMSMAN_ARTIFACT", "service", "helmsman"}},
-	"privateer":  {{"PRIVATEER_ARTIFACT", "service", "privateer"}},
-	"mistserver": {{"MISTSERVER_ARTIFACT", "mistserver", "cpu"}},
+	"helmsman":  {{"HELMSMAN_ARTIFACT", "service", "helmsman"}},
+	"privateer": {{"PRIVATEER_ARTIFACT", "service", "privateer"}},
+	"mistserver": {
+		{"MISTSERVER_ARTIFACT", "mistserver", "cpu"},
+		{"MISTSERVER_RUNTIME", "mistserver_host", "cpu"},
+	},
 	"edge": {
 		{"EDGE_MISTSERVER_ARTIFACT", "mistserver", "cpu"},
 		{"EDGE_MISTSERVER_RUNTIME", "mistserver_host", "cpu"},

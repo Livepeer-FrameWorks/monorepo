@@ -40,6 +40,12 @@ provisioner:
           {{ lookup('env', 'MISTSERVER_ARTIFACT_URL') | default('', true) }}
         mistserver_artifact_checksum: >-
           {{ lookup('env', 'MISTSERVER_ARTIFACT_CHECKSUM') | default('', true) }}
+        # The host packages the release names for that tarball, which edge
+        # provisioning passes to this role.
+        mistserver_runtime_packages: >-
+          {{ lookup('env', 'MISTSERVER_RUNTIME_PACKAGES') | default('[]', true) | from_json }}
+        mistserver_runtime_package_manager: >-
+          {{ lookup('env', 'MISTSERVER_RUNTIME_PACKAGE_MANAGER') | default('', true) }}
         mistserver_api_password: "molecule-test-only-password"
 verifier:
   name: ansible

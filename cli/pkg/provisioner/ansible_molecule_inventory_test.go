@@ -77,7 +77,49 @@ func TestAnsibleMoleculeRoleListsMatchScenarios(t *testing.T) {
 // moleculeArtifactLookup matches a molecule.yml variable read from the
 // environment with an empty default: the scenario skips its artifact cases
 // when the variable is unset.
-var moleculeArtifactLookup = regexp.MustCompile(`lookup\('(?:ansible\.builtin\.)?env', '([A-Z0-9_]+_ARTIFACT_(?:URL|CHECKSUM))'\)\s*\|\s*default\(''`)
+var moleculeArtifactLookup = regexp.MustCompile(`lookup\('(?:ansible\.builtin\.)?env', '([A-Z0-9_]+_(?:ARTIFACT_URL|ARTIFACT_CHECKSUM|RUNTIME_PACKAGES|RUNTIME_PACKAGE_MANAGER))'\)\s*\|\s*default\('(?:\[\])?'`)
+
+// A scenario that installs a released MistServer tarball also installs the
+// host packages the release names for that tarball, as edge provisioning
+// does; the role's own default list is not what production installs.
+func TestMoleculeMistServerScenariosTakeTheReleaseRuntimePackages(t *testing.T) {
+	_, source, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve source path")
+	}
+	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	scenarios, err := filepath.Glob(filepath.Join(root, "ansible/collections/ansible_collections/frameworks/infra/roles/*/molecule/default/molecule.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, scenario := range scenarios {
+		content, readErr := os.ReadFile(scenario)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		role := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(scenario))))
+		var reads []string
+		for _, match := range moleculeArtifactLookup.FindAllSubmatch(content, -1) {
+			reads = append(reads, string(match[1]))
+		}
+		for _, name := range reads {
+			prefix, isMist := strings.CutSuffix(name, "MISTSERVER_ARTIFACT_URL")
+			if !isMist {
+				continue
+			}
+			found++
+			for _, want := range []string{prefix + "MISTSERVER_RUNTIME_PACKAGES", prefix + "MISTSERVER_RUNTIME_PACKAGE_MANAGER"} {
+				if !slices.Contains(reads, want) {
+					t.Errorf("role %s installs a released MistServer from %s but does not read %s", role, name, want)
+				}
+			}
+		}
+	}
+	if found < 2 {
+		t.Fatalf("found %d scenarios reading a MistServer artifact; want the mistserver and edge scenarios", found)
+	}
+}
 
 // A role whose Molecule scenario reads its artifacts from the environment gets
 // every one of them from the CI job: .github/molecule-release-artifacts.yaml
