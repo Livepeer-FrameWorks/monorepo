@@ -1,0 +1,137 @@
+---
+# Runs while install-linux.yml holds the install lock, so a Helmsman update
+# changes no file here between the read of the markers and the last marker
+# this install writes or removes.
+- name: Set install sentinel and binary receipt paths
+  ansible.builtin.set_fact:
+    helmsman_install_sentinel: "{{ helmsman_install_dir }}/.installed-{{ helmsman_artifact_checksum | default('') | hash('sha1') }}"
+    helmsman_binary_receipt: "{{ helmsman_install_dir }}/.binary-sha256"
+
+- name: Inspect Helmsman install sentinel
+  ansible.builtin.stat:
+    path: "{{ helmsman_install_sentinel }}"
+  register: helmsman_sentinel_stat
+  check_mode: false
+
+# The receipt is the sha256 of the binary this role installed; a binary the
+# component updater replaced no longer matches it.
+- name: Compare installed Helmsman binary with its install receipt
+  ansible.builtin.shell: |
+    set -euo pipefail
+    installed="$(sha256sum "{{ helmsman_install_dir }}/helmsman" | awk '{print $1}')"
+    printf '%s\n' "$installed"
+    test "$installed" = "$(cat "{{ helmsman_binary_receipt }}")"
+  args:
+    executable: /bin/bash
+  register: helmsman_binary_receipt_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# The sentinel names the pinned artifact, so the archive is fetched once per
+# pin, or again only when the installed binary no longer matches its receipt.
+- name: Decide whether Helmsman reinstall is required
+  ansible.builtin.set_fact:
+    helmsman_reinstall_required: >-
+      {{
+        not (helmsman_sentinel_stat.stat.exists | default(false))
+        or (helmsman_binary_receipt_check.rc | default(1)) != 0
+      }}
+
+- name: Report Helmsman artifact drift in check mode
+  ansible.builtin.debug:
+    msg: "Helmsman would be installed from {{ helmsman_artifact_url }}"
+  changed_when: helmsman_reinstall_required | bool
+  when: ansible_check_mode
+
+# The always section runs on every pass, so an asset an earlier run left
+# behind is removed (and reported under --check) even when nothing installs.
+- name: Install Helmsman artifact
+  block:
+    - name: Download and extract Helmsman artifact
+      when:
+        - not ansible_check_mode
+        - helmsman_reinstall_required | bool
+      block:
+        - name: Remove stale Helmsman install sentinel before reinstall
+          ansible.builtin.file:
+            path: "{{ helmsman_install_sentinel }}"
+            state: absent
+
+        - name: Download Helmsman asset
+          ansible.builtin.get_url:
+            url: "{{ helmsman_artifact_url }}"
+            dest: "/tmp/helmsman.asset"
+            checksum: "{{ helmsman_artifact_checksum }}"
+            mode: "0644"
+            timeout: 300
+            headers:
+              Cache-Control: no-cache
+          register: helmsman_download
+          until: helmsman_download is succeeded
+          retries: 4
+          delay: 3
+
+        - name: Extract Helmsman
+          ansible.builtin.unarchive:
+            src: "/tmp/helmsman.asset"
+            dest: "{{ helmsman_install_dir }}"
+            remote_src: true
+            owner: "{{ helmsman_user }}"
+            group: "{{ helmsman_group }}"
+            creates: "{{ helmsman_install_sentinel }}"
+          register: helmsman_extract_result
+  always:
+    - name: Remove downloaded Helmsman asset
+      ansible.builtin.file:
+        path: /tmp/helmsman.asset
+        state: absent
+
+# Release archives ship the binary under one of three names; normalize to
+# "helmsman", record its receipt and mark the sentinel. The task reports a
+# change, and restarts Helmsman, only when the binary differs from the one it
+# replaced, so recording a receipt for an unchanged binary restarts nothing.
+- name: Normalize extracted binary name
+  ansible.builtin.shell: |
+    set -eo pipefail
+    previous={{ (helmsman_binary_receipt_check.stdout_lines | default([''], true) | first) | quote }}
+    if ls "{{ helmsman_install_dir }}"/frameworks-helmsman-* >/dev/null 2>&1; then
+      mv "{{ helmsman_install_dir }}"/frameworks-helmsman-* "{{ helmsman_install_dir }}/helmsman"
+    elif [ -f "{{ helmsman_install_dir }}/frameworks" ]; then
+      mv "{{ helmsman_install_dir }}/frameworks" "{{ helmsman_install_dir }}/helmsman"
+    fi
+    chmod 0755 "{{ helmsman_install_dir }}/helmsman"
+    chown {{ helmsman_user }}:{{ helmsman_group }} "{{ helmsman_install_dir }}/helmsman"
+    installed="$(sha256sum "{{ helmsman_install_dir }}/helmsman" | awk '{print $1}')"
+    printf '%s\n' "$installed" > "{{ helmsman_binary_receipt }}"
+    touch "{{ helmsman_install_sentinel }}"
+    chown {{ helmsman_user }}:{{ helmsman_group }} "{{ helmsman_install_sentinel }}" "{{ helmsman_binary_receipt }}"
+    if [ "$installed" != "$previous" ]; then echo binary-changed; fi
+  args:
+    creates: "{{ helmsman_install_sentinel }}"
+    executable: /bin/bash
+  register: helmsman_normalize
+  changed_when: "'binary-changed' in helmsman_normalize.stdout"
+  notify: helmsman restart
+  when: not ansible_check_mode
+
+# The component updater writes .installed-<sha1(checksum)> sentinels here too,
+# but nothing reads them back; only the current pin's sentinel decides an
+# install, so every other one is dropped.
+- name: Find obsolete Helmsman install sentinels
+  ansible.builtin.find:
+    paths: "{{ helmsman_install_dir }}"
+    file_type: file
+    recurse: false
+    hidden: true
+    patterns: ".installed-*"
+    excludes: "{{ helmsman_install_sentinel | basename }}"
+  register: helmsman_obsolete_install_sentinels
+
+- name: Remove obsolete Helmsman install sentinels
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ helmsman_obsolete_install_sentinels.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"

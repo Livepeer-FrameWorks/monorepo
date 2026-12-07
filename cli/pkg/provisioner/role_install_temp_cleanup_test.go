@@ -66,8 +66,8 @@ func TestRoleInstallTemporaryFilesAreRemovedInAlways(t *testing.T) {
 	for _, want := range []string{
 		"go_service/install.yml: Download pinned artifact",
 		"yugabyte/install.yml: Download pinned YugabyteDB tarball",
-		"mistserver/install-linux.yml: Download MistServer tarball",
-		"helmsman/install-linux.yml: Download Helmsman asset",
+		"mistserver/install-linux-files.yml: Download MistServer tarball",
+		"helmsman/install-linux-files.yml: Download Helmsman asset",
 		"edge/install-native-linux-caddy.yml: Download Caddy tarball",
 		"prometheus_stack/victoriametrics.yml: Extract VictoriaMetrics",
 	} {

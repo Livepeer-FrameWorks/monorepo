@@ -50,8 +50,8 @@ func TestNativeInstallsLeaveOneBinaryAndOneSentinel(t *testing.T) {
 		// Helmsman's component updater writes .installed-<sha1(checksum)>
 		// sentinels into the same directory but never reads them, so only the
 		// current pin's sentinel is kept.
-		{roles + "helmsman/tasks/install-linux.yml", "Find obsolete Helmsman install sentinels", "Remove obsolete Helmsman install sentinels"},
-		{roles + "helmsman/tasks/install-darwin.yml", "Find obsolete Helmsman install sentinels", "Remove obsolete Helmsman install sentinels"},
+		{roles + "helmsman/tasks/install-linux-files.yml", "Find obsolete Helmsman install sentinels", "Remove obsolete Helmsman install sentinels"},
+		{roles + "helmsman/tasks/install-darwin-files.yml", "Find obsolete Helmsman install sentinels", "Remove obsolete Helmsman install sentinels"},
 	} {
 		spec, _ := moduleSpec(roleTaskByName(t, tc.file, tc.find), "find")
 		if spec["hidden"] != true || spec["patterns"] != ".installed-*" {
@@ -72,7 +72,7 @@ func TestNativeInstallsLeaveOneBinaryAndOneSentinel(t *testing.T) {
 // component updater replaced, so an apply with nothing to change downloads
 // nothing and reports nothing changed.
 func TestHelmsmanDownloadsOncePerPin(t *testing.T) {
-	const file = "ansible/collections/ansible_collections/frameworks/infra/roles/helmsman/tasks/install-linux.yml"
+	const file = "ansible/collections/ansible_collections/frameworks/infra/roles/helmsman/tasks/install-linux-files.yml"
 	var tasks []any
 	if err := yaml.Unmarshal([]byte(readRepoFile(t, file)), &tasks); err != nil {
 		t.Fatal(err)

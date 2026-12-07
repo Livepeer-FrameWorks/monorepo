@@ -1,0 +1,169 @@
+---
+# Another installer holds the install lock, the flock(2) on .install.lock that
+# a Helmsman update holds while it replaces files. flock(1) takes the same
+# lock here. The role waits for it before it reads or changes any file, and
+# fails without changing files when the lock stays held past its timeout.
+# The role without the lock installs at once, so the first check fails there.
+- name: Find the lock script
+  ansible.builtin.stat:
+    path: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/files/install-lock.py"
+  delegate_to: localhost
+  become: false
+  register: standin_lock_script
+
+- name: Check that the role has the lock script
+  ansible.builtin.assert:
+    that: standin_lock_script.stat.exists
+
+- name: Copy the lock script and its tests
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ standin_root }}/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: "{{ standin_lock_script.stat.path }}", dest: install-lock.py }
+    - { src: test_install_lock.py, dest: test_install_lock.py }
+
+- name: Run the lock script's tests
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - "{{ standin_root }}/test_install_lock.py"
+      - "{{ standin_root }}/install-lock.py"
+  changed_when: false
+
+- name: Hold the install lock like a Helmsman update for 10 seconds
+  ansible.builtin.command:
+    argv:
+      - flock
+      - --exclusive
+      - --close
+      - "{{ standin_install_dir }}/.install.lock"
+      - /bin/sh
+      - -c
+      - >-
+        touch {{ standin_state | quote }}/lock-held && sleep 10
+        && date +%s > {{ standin_state | quote }}/lock-released
+  async: 120
+  poll: 0
+  register: standin_lock_holder
+  changed_when: true
+
+- name: Wait until the other installer holds the lock
+  ansible.builtin.wait_for:
+    path: "{{ standin_state }}/lock-held"
+    timeout: 15
+
+- name: Install build 2 while the lock is held
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "2"
+
+- name: Wait for the other installer to end
+  ansible.builtin.async_status:
+    jid: "{{ standin_lock_holder.ansible_job_id }}"
+  register: standin_lock_holder_result
+  until: standin_lock_holder_result.finished
+  retries: 30
+  delay: 1
+
+- name: Read when the other installer released the lock
+  ansible.builtin.slurp:
+    src: "{{ standin_state }}/lock-released"
+  register: standin_lock_released
+
+- name: Read the marker of build 2
+  ansible.builtin.stat:
+    path: "{{ standin_install_dir }}/.installed-{{ standin_checksums['2'] | hash('sha1') }}"
+  register: standin_lock_marker
+
+- name: Check that the role installed build 2 only after the lock was released
+  ansible.builtin.assert:
+    that:
+      - standin_run.rc == 0
+      - standin_lock_marker.stat.exists
+      - standin_lock_marker.stat.mtime >= (standin_lock_released.content | b64decode | trim | int)
+      - standin_run.stdout is search('TASK \[[^\n]*Take the MistServer install lock\]')
+    fail_msg: "{{ standin_run.stdout_lines }}"
+
+- name: Check the upgrade
+  ansible.builtin.include_tasks: assert-complete.yml
+  vars:
+    standin_build: "2"
+    standin_signals: "1"
+
+- name: Find the lock handles the role left
+  ansible.builtin.find:
+    paths: /tmp
+    file_type: directory
+    patterns: "frameworks-install-lock-*"
+  register: standin_lock_handles
+
+- name: Check that the role released its lock
+  ansible.builtin.assert:
+    that: standin_lock_handles.files | length == 0
+    fail_msg: "{{ standin_lock_handles.files | map(attribute='path') | list }}"
+
+- name: Hold the install lock past the role's timeout
+  ansible.builtin.command:
+    argv:
+      - flock
+      - --exclusive
+      - --close
+      - "{{ standin_install_dir }}/.install.lock"
+      - /bin/sh
+      - -c
+      - touch {{ standin_state | quote }}/lock-held-long && sleep 60
+  async: 120
+  poll: 0
+  register: standin_long_holder
+  changed_when: true
+
+- name: Wait until the other installer holds the lock again
+  ansible.builtin.wait_for:
+    path: "{{ standin_state }}/lock-held-long"
+    timeout: 15
+
+- name: Read the files before the run that cannot take the lock
+  ansible.builtin.shell: |
+    set -euo pipefail
+    cd {{ standin_install_dir | quote }}
+    find . -type f ! -name .install.lock -printf '%p %i %s %T@\n' | sort
+  args:
+    executable: /bin/bash
+  register: standin_files_before
+  changed_when: false
+
+- name: Try build 3 while the lock stays held
+  ansible.builtin.include_tasks: run-role.yml
+  vars:
+    standin_build: "3"
+    standin_extra:
+      mistserver_install_lock_timeout: 3
+
+- name: Read the files after the run that cannot take the lock
+  ansible.builtin.shell: |
+    set -euo pipefail
+    cd {{ standin_install_dir | quote }}
+    find . -type f ! -name .install.lock -printf '%p %i %s %T@\n' | sort
+  args:
+    executable: /bin/bash
+  register: standin_files_after
+  changed_when: false
+
+# With --close only flock itself holds the lock, so ending it frees the lock.
+- name: End the other installer
+  ansible.builtin.command:
+    argv: [pkill, -f, lock-held-long]
+  changed_when: true
+  failed_when: false
+
+- name: Check that the role failed and changed no file
+  ansible.builtin.assert:
+    that:
+      - standin_run.rc != 0
+      - standin_run.stdout is search('another installer held')
+      - standin_files_after.stdout == standin_files_before.stdout
+      - standin_after.version == 'v2'
+    fail_msg: "{{ standin_run.stdout_lines }}"

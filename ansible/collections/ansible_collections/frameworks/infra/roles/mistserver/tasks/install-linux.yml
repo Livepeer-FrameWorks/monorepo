@@ -44,211 +44,27 @@
   async: 600
   poll: 5
 
-- name: Set install identity
-  ansible.builtin.set_fact:
-    mistserver_install_identity: >-
-      {{ mistserver_artifact_checksum
-         if mistserver_artifact_checksum | length > 0
-         else mistserver_artifact_url }}
-
-- name: Set install sentinel path
-  ansible.builtin.set_fact:
-    mistserver_install_sentinel: "{{ mistserver_install_dir }}/.installed-{{ mistserver_install_identity | hash('sha1') }}"
-
-- name: Inspect MistServer binary
-  ansible.builtin.stat:
-    path: "{{ mistserver_install_dir }}/bin/MistController"
-  register: mistserver_binary_stat
-
-- name: Find MistServer install sentinels
-  ansible.builtin.find:
-    paths: "{{ mistserver_install_dir }}"
-    file_type: file
-    hidden: true
-    patterns: ".installed-*"
-  register: mistserver_sentinels
-
-# With more than one sentinel, any of their artifacts can be the installed one.
-- name: Determine whether MistServer reinstall is required
-  ansible.builtin.set_fact:
-    mistserver_reinstall_required: >-
-      {{
-        not (mistserver_binary_stat.stat.exists | default(false))
-        or (mistserver_sentinels.files | map(attribute='path') | map('basename') | list
-            != [mistserver_install_sentinel | basename])
-      }}
-
-- name: Report MistServer artifact drift in check mode
-  ansible.builtin.debug:
-    msg: "MistServer artifact would be installed from {{ mistserver_artifact_url }}"
-  changed_when: mistserver_reinstall_required | bool
-  when: ansible_check_mode
-
-# The always section runs on every pass, so a tarball an earlier run left
-# behind is removed (and reported under --check) even when nothing reinstalls.
-- name: Install MistServer tarball
-  block:
-    - name: Download and extract MistServer tarball
-      when:
-        - not ansible_check_mode
-        - mistserver_reinstall_required | bool
-      block:
-        - name: Download MistServer tarball
-          ansible.builtin.get_url:
-            url: "{{ mistserver_artifact_url }}"
-            dest: "/tmp/mistserver.tar.gz"
-            checksum: "{{ mistserver_artifact_checksum if mistserver_artifact_checksum | length > 0 else omit }}"
-            mode: "0644"
-            timeout: 300
-
-        # A takeover that Helmsman started must not read files that this run
-        # is replacing, or get the reload signal of this install. The reload
-        # handler does not wait again after an extract that replaced files.
-        - name: Wait for a running MistServer takeover before reinstall
-          ansible.builtin.command:
-            argv: "{{ mistserver_controller_program_argv + [mistserver_takeover_timeout | string] }}"
-          changed_when: false
-
-        # The list above can be old after the download and the wait. Every
-        # sentinel goes before the files change, so a partial install has none.
-        - name: Find MistServer install sentinels before reinstall
-          ansible.builtin.find:
-            paths: "{{ mistserver_install_dir }}"
-            file_type: file
-            hidden: true
-            patterns: ".installed-*"
-          register: mistserver_old_sentinels
-
-        - name: Remove MistServer install sentinels before reinstall
-          ansible.builtin.file:
-            path: "{{ item.path }}"
-            state: absent
-          loop: "{{ mistserver_old_sentinels.files }}"
-          loop_control:
-            label: "{{ item.path }}"
-
-        - name: Extract MistServer
-          ansible.builtin.unarchive:
-            src: "/tmp/mistserver.tar.gz"
-            dest: "{{ mistserver_install_dir }}"
-            remote_src: true
-            owner: "{{ mistserver_user }}"
-            group: "{{ mistserver_group }}"
-            creates: "{{ mistserver_install_sentinel }}"
-          register: mistserver_extracted
-          notify: mistserver reload
-  always:
-    - name: Remove downloaded MistServer tarball
-      ansible.builtin.file:
-        path: /tmp/mistserver.tar.gz
-        state: absent
-
-- name: Ensure MistServer binary is executable
-  ansible.builtin.shell: |
-    set -e
-    test -x "{{ mistserver_install_dir }}/bin/MistController"
-    find "{{ mistserver_install_dir }}/bin" -maxdepth 1 -type f -name 'Mist*' -exec chmod 0755 {} \;
-    chown -R {{ mistserver_user }}:{{ mistserver_group }} "{{ mistserver_install_dir }}/bin"
-    [ ! -d "{{ mistserver_install_dir }}/lib" ] || chown -R {{ mistserver_user }}:{{ mistserver_group }} "{{ mistserver_install_dir }}/lib"
-  changed_when: true
-  when:
-    - not ansible_check_mode
-    - mistserver_reinstall_required | bool
-
-- name: Remove stale MistServer ONNX provider runtime
-  ansible.builtin.file:
-    path: /opt/mist-onnx
-    state: absent
-  when:
-    - not ansible_check_mode
-    - mistserver_reinstall_required | bool
-
-- name: Remove stale MistServer ONNX loader configuration
-  ansible.builtin.file:
-    path: /etc/ld.so.conf.d/mist-onnx.conf
-    state: absent
-  register: mistserver_onnx_loader_removed
-
-- name: Link MistServer ONNX provider runtime to managed release
-  ansible.builtin.file:
-    src: "{{ mistserver_install_dir }}/opt/mist-onnx"
-    dest: /opt/mist-onnx
-    state: link
-    force: true
-  when:
-    - not ansible_check_mode
-    - mistserver_reinstall_required | bool
-    - mistserver_onnx_profile in ['cuda', 'tensorrt', 'openvino']
-
-- name: Refresh shared library cache after removing MistServer ONNX provider
-  ansible.builtin.command: ldconfig
-  changed_when: true
-  when:
-    - not ansible_check_mode
-    - mistserver_onnx_loader_removed.changed | default(false)
-
-- name: Preflight MistServer native binary shared libraries
-  ansible.builtin.shell: |
-    set -o pipefail
-    find "{{ mistserver_install_dir }}/bin" -maxdepth 1 -type f -name 'Mist*' -perm -111 -print0 \
-      | xargs -0 -r ldd 2>&1 \
-      | awk '/not found/ { print }'
-  args:
-    executable: /bin/bash
-  register: mistserver_ldd_missing
-  environment:
-    LD_LIBRARY_PATH: >-
-      {{ [
-          mistserver_install_dir ~ '/opt/mist-onnx/lib',
-          mistserver_install_dir ~ '/lib',
-          mistserver_install_dir ~ '/lib/x86_64-linux-gnu',
-          mistserver_install_dir ~ '/lib/aarch64-linux-gnu',
-          '/opt/mist-onnx/lib'
-        ] | join(':') }}
+# Helmsman and the container seed hold the same lock while they change these
+# files. Check mode changes nothing and takes no lock.
+- name: Take the MistServer install lock
+  ansible.builtin.command:
+    argv: >-
+      {{ mistserver_install_lock_argv
+         + ['take', mistserver_install_dir, mistserver_install_lock_timeout | string, '3600'] }}
+  register: mistserver_install_lock
   changed_when: false
-  failed_when: false
   when: not ansible_check_mode
 
-- name: Fail when MistServer native binary dependencies are missing
-  ansible.builtin.fail:
-    msg: |
-      MistServer native artifact has unresolved shared libraries:
-      {{ mistserver_ldd_missing.stdout }}
-  when:
-    - not ansible_check_mode
-    - mistserver_ldd_missing.stdout | trim | length > 0
-
-- name: Mark successful MistServer install
-  ansible.builtin.file:
-    path: "{{ mistserver_install_sentinel }}"
-    state: touch
-    owner: "{{ mistserver_user }}"
-    group: "{{ mistserver_group }}"
-    mode: "0644"
-  when:
-    - not ansible_check_mode
-    - mistserver_reinstall_required | bool
-
-- name: Write MistServer artifact manifest
-  ansible.builtin.copy:
-    dest: "{{ mistserver_manifest_file }}"
-    owner: "{{ mistserver_user }}"
-    group: "{{ mistserver_group }}"
-    mode: "0644"
-    content: |
-      {{
-        {
-          "component": "mistserver",
-          "version": mistserver_version,
-          "onnx_profile": mistserver_onnx_profile,
-          "artifact_url": mistserver_artifact_url,
-          "artifact_checksum": mistserver_artifact_checksum,
-          "debug_artifact_url": mistserver_debug_artifact_url,
-          "debug_artifact_checksum": mistserver_debug_artifact_checksum,
-          "install_dir": mistserver_install_dir,
-          "controller_binary": mistserver_install_dir ~ "/bin/MistController"
-        } | to_nice_json
-      }}
+- name: Install MistServer files under the install lock
+  block:
+    - name: Install MistServer files
+      ansible.builtin.import_tasks: install-linux-files.yml
+  always:
+    - name: Release the MistServer install lock
+      ansible.builtin.command:
+        argv: "{{ mistserver_install_lock_argv + ['release', (mistserver_install_lock.stdout | from_json).handle] }}"
+      changed_when: false
+      when: not ansible_check_mode
 
 # The files can be new while the controller still runs the old ones: an update
 # or an earlier run can stop between replacing them and the reload. The extract

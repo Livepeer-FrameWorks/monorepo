@@ -218,6 +218,7 @@
         - other-install
         - stale-marker
         - crash-after-file-sync
+        - install-lock
       loop_control:
         loop_var: standin_case
 

@@ -1,0 +1,87 @@
+---
+# Runs while install-darwin.yml holds the install lock, so a Helmsman update
+# changes no file here between the read of the markers and the last marker
+# this install writes or removes.
+- name: Set install sentinel path
+  ansible.builtin.set_fact:
+    helmsman_install_sentinel: "{{ helmsman_darwin_base_dir }}/helmsman/.installed-{{ helmsman_artifact_checksum | default('') | hash('sha1') }}"
+
+# The sentinel names the pinned artifact, so the archive is fetched once per
+# pin rather than kept on disk to make the download a no-op.
+- name: Inspect Helmsman install sentinel
+  ansible.builtin.stat:
+    path: "{{ helmsman_install_sentinel }}"
+  register: helmsman_sentinel_stat
+
+- name: Report Helmsman artifact drift in check mode
+  ansible.builtin.debug:
+    msg: "Helmsman would be installed from {{ helmsman_artifact_url }}"
+  changed_when: not (helmsman_sentinel_stat.stat.exists | default(false))
+  when: ansible_check_mode
+
+# The always section runs on every pass, so an asset an earlier run left
+# behind is removed (and reported under --check) even when nothing installs.
+- name: Install Helmsman artifact
+  block:
+    - name: Download and extract Helmsman artifact
+      when:
+        - not ansible_check_mode
+        - not (helmsman_sentinel_stat.stat.exists | default(false))
+      block:
+        - name: Download Helmsman asset
+          ansible.builtin.get_url:
+            url: "{{ helmsman_artifact_url }}"
+            dest: "/tmp/helmsman.asset"
+            checksum: "{{ helmsman_artifact_checksum }}"
+            mode: "0644"
+            timeout: 300
+
+        - name: Extract Helmsman
+          ansible.builtin.unarchive:
+            src: "/tmp/helmsman.asset"
+            dest: "{{ helmsman_darwin_base_dir }}/helmsman"
+            remote_src: true
+            creates: "{{ helmsman_install_sentinel }}"
+          register: helmsman_extract_result
+          notify: helmsman restart
+  always:
+    - name: Remove downloaded Helmsman asset
+      ansible.builtin.file:
+        path: /tmp/helmsman.asset
+        state: absent
+
+- name: Normalize extracted binary name
+  ansible.builtin.shell: |
+    set -e
+    cd "{{ helmsman_darwin_base_dir }}/helmsman"
+    if ls frameworks-helmsman-* >/dev/null 2>&1; then
+      mv frameworks-helmsman-* helmsman
+    elif [ -f frameworks ]; then
+      mv frameworks helmsman
+    fi
+    chmod 0755 helmsman
+    touch "{{ helmsman_install_sentinel }}"
+  args:
+    creates: "{{ helmsman_install_sentinel }}"
+  when: not ansible_check_mode
+
+# The component updater writes .installed-<sha1(checksum)> sentinels here too,
+# but nothing reads them back; only the current pin's sentinel decides an
+# install, so every other one is dropped.
+- name: Find obsolete Helmsman install sentinels
+  ansible.builtin.find:
+    paths: "{{ helmsman_darwin_base_dir }}/helmsman"
+    file_type: file
+    recurse: false
+    hidden: true
+    patterns: ".installed-*"
+    excludes: "{{ helmsman_install_sentinel | basename }}"
+  register: helmsman_obsolete_install_sentinels
+
+- name: Remove obsolete Helmsman install sentinels
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ helmsman_obsolete_install_sentinels.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"

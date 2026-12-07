@@ -88,6 +88,18 @@ mistserver_controller_program_argv:
   - "{{ lookup('ansible.builtin.file', 'controller-program.py') }}"
   - "{{ mistserver_systemd_name }}"
   - "{{ mistserver_install_dir }}/bin/MistController"
+# Takes and releases the install lock of a component directory
+# (files/install-lock.py), the flock that Helmsman and the edge container's
+# seed hold while they change its files. The install tasks hold it from the
+# first read of the install markers to the last marker they write.
+mistserver_install_lock_argv:
+  - "{{ ansible_python_interpreter | default(ansible_facts.python.executable) }}"
+  - -I
+  - -c
+  - "{{ lookup('ansible.builtin.file', 'install-lock.py') }}"
+# Seconds the install waits for another installer, such as a Helmsman update
+# that downloads and reloads, before the role fails without changing files.
+mistserver_install_lock_timeout: 900
 # Seconds a USR1 takeover gets to finish, as in Helmsman's mistReloadTimeout. A
 # second USR1 can end a new controller that has not set its signal handler.
 mistserver_takeover_timeout: 90

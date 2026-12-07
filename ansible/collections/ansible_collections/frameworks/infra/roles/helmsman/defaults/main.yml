@@ -58,6 +58,17 @@ helmsman_required_env:
 helmsman_user: frameworks
 helmsman_group: frameworks
 helmsman_install_dir: /opt/frameworks/helmsman
+# Takes and releases the install lock of a component directory, the flock that
+# a Helmsman update holds while it replaces its own files. The script is the
+# mistserver role's, so both roles take the lock the same way.
+helmsman_install_lock_argv:
+  - "{{ ansible_python_interpreter | default(ansible_facts.python.executable) }}"
+  - -I
+  - -c
+  - "{{ lookup('ansible.builtin.file', role_path ~ '/../mistserver/files/install-lock.py') }}"
+# Seconds the install waits for a Helmsman update that holds the lock before
+# the role fails without changing files.
+helmsman_install_lock_timeout: 900
 helmsman_env_file: /etc/frameworks/helmsman.env
 # Enrollment token lives in its own write-once env file so a fresh token on
 # re-provision doesn't diff helmsman.env and restart the service (Foghorn
