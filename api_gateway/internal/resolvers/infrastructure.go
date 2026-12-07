@@ -15,6 +15,7 @@ import (
 	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
@@ -1633,11 +1634,19 @@ func (r *Resolver) DoUpdateClusterMarketplace(ctx context.Context, clusterID str
 			pricingReq.BasePrice = &basePrice
 		}
 
-		_, err := r.Clients.Purser.SetClusterPricing(ctx, pricingReq)
+		// One attempt: a re-sent edit whose first reply was lost could land after a
+		// newer edit and put the older price back.
+		_, err := r.Clients.Purser.SetClusterPricing(clients.WithSingleAttempt(ctx), pricingReq)
 		if err != nil {
 			r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to update cluster pricing in Purser")
+			switch status.Code(err) {
+			case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled, codes.Unknown:
+				return &model.ValidationError{
+					Message: "The pricing change may have been saved, but Purser did not confirm it. Reload the cluster to see its current pricing before changing it again.",
+				}, nil
+			}
 			return &model.ValidationError{
-				Message: fmt.Sprintf("Failed to update pricing: %v", err),
+				Message: fmt.Sprintf("Failed to update pricing: %s", status.Convert(err).Message()),
 			}, nil
 		}
 	}
