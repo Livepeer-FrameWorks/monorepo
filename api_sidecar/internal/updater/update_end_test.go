@@ -89,7 +89,7 @@ func TestUpdateEndsOnlyBeforeTheFirstChange(t *testing.T) {
 			return err
 		}},
 		"caddy": {program: "caddy", steps: 1, install: func(_ *testing.T, ctx context.Context, artifact, folder string) error {
-			return applyCaddy(ctx, artifact, folder)
+			return applyCaddy(ctx, artifact, folder, &ipcpb.DesiredComponent{Component: "caddy", Version: "v1"})
 		}},
 		"mist": {program: "root/bin/MistController", steps: 1, install: func(t *testing.T, ctx context.Context, _, folder string) error {
 			t.Helper()

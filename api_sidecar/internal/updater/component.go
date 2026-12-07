@@ -109,7 +109,7 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	case "mist":
 		detail, err = applyMistServer(ctx, artifact, component)
 	case "caddy":
-		err = applyCaddy(ctx, artifact, componentInstallDir("caddy"))
+		err = applyCaddy(ctx, artifact, componentInstallDir("caddy"), component)
 	default:
 		err = fmt.Errorf("unsupported component %q", name)
 	}
@@ -352,13 +352,72 @@ func applyHelmsman(ctx context.Context, artifact string, component *ipcpb.Desire
 	if err := checkUpdateActive(ctx); err != nil {
 		return false, err
 	}
-	if err := installFile(binary, exe, 0o755); err != nil {
-		return false, err
-	}
-	if err := writeComponentInstallSentinel(filepath.Dir(exe), component); err != nil {
-		return true, err
+	if err := installMarkedFile(binary, exe, component); err != nil {
+		return fileChanged(err), err
 	}
 	return true, nil
+}
+
+// errMarkerAfterChange marks an error that came after the installed file
+// changed.
+var errMarkerAfterChange = errors.New("the new file is installed, but its install marker could not be written")
+
+func fileChanged(err error) bool { return errors.Is(err, errMarkerAfterChange) }
+
+// installMarkedFile replaces dst with src and keeps the install markers of its
+// directory true: every marker goes before the file changes, and only the
+// marker of component follows it. When the file could not be replaced, the
+// markers are put back.
+func installMarkedFile(src, dst string, component *ipcpb.DesiredComponent) error {
+	dir := filepath.Dir(dst)
+	removed, err := removeInstallMarkers(dir)
+	if err != nil {
+		return errors.Join(err, restoreInstallMarkers(dir, removed))
+	}
+	if err := installFile(src, dst, 0o755); err != nil {
+		return errors.Join(err, restoreInstallMarkers(dir, removed))
+	}
+	if err := writeComponentInstallSentinel(dir, component); err != nil {
+		return fmt.Errorf("%w: %w", errMarkerAfterChange, err)
+	}
+	return nil
+}
+
+// removeInstallMarkers deletes every install marker in dir and returns the
+// names it deleted. A marker says which package the directory holds, and
+// Ansible skips an install whose marker is present, so none may outlive the
+// first change to the files it describes.
+func removeInstallMarkers(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var removed []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), ".installed-") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
+			return removed, err
+		}
+		removed = append(removed, entry.Name())
+	}
+	return removed, nil
+}
+
+func restoreInstallMarkers(dir string, names []string) error {
+	var errs []error
+	for _, name := range names {
+		file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY, 0o644)
+		if err == nil {
+			err = file.Close()
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 func applyMistServer(ctx context.Context, artifact string, component *ipcpb.DesiredComponent) (string, error) {
@@ -658,7 +717,7 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return os.Chmod(dst, mode)
 }
 
-func applyCaddy(ctx context.Context, artifact, root string) error {
+func applyCaddy(ctx context.Context, artifact, root string, component *ipcpb.DesiredComponent) error {
 	binary, cleanup, err := executableFromArtifact(artifact, []string{"caddy"}, "")
 	if err != nil {
 		return err
@@ -667,12 +726,13 @@ func applyCaddy(ctx context.Context, artifact, root string) error {
 	if err := checkUpdateActive(ctx); err != nil {
 		return err
 	}
-	if err := installFile(binary, filepath.Join(root, "caddy"), 0o755); err != nil {
-		return err
+	markerErr := installMarkedFile(binary, filepath.Join(root, "caddy"), component)
+	if markerErr != nil && !fileChanged(markerErr) {
+		return markerErr
 	}
 	restartCtx, cancel := withOwnLimit(ctx, caddyRestartStepTimeout)
 	defer cancel()
-	return currentServiceController().RestartCaddy(restartCtx)
+	return errors.Join(currentServiceController().RestartCaddy(restartCtx), markerErr)
 }
 
 func componentInstallDir(component string) string {
@@ -960,6 +1020,11 @@ func replaceMistPayloadInPlace(ctx context.Context, stagedRoot, root string, aft
 func syncMistManagedTree(srcRoot, dstRoot string) error {
 	if err := os.MkdirAll(dstRoot, 0o755); err != nil {
 		return err
+	}
+	// The markers of srcRoot follow the files; a sync that stops before them
+	// leaves none.
+	if _, err := removeInstallMarkers(dstRoot); err != nil {
+		return fmt.Errorf("remove MistServer install markers: %w", err)
 	}
 	// Libraries and support data land before binaries. MistController is
 	// installed last within bin/, so it cannot restart against a partial tree.
