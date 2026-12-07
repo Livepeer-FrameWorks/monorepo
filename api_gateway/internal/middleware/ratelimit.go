@@ -131,9 +131,9 @@ func (rl *RateLimiter) cleanup() {
 
 // Allow checks if a request is allowed for the given tenant
 // Returns: allowed, remaining tokens, reset time (seconds until bucket refills)
-// IMPORTANT: limit and burst must be provided by the caller (from Quartermaster)
+// IMPORTANT: limit and burst must be provided by the caller from the billing tier policy.
 func (rl *RateLimiter) Allow(tenantID string, limit, burst int) (allowed bool, remaining int, resetSeconds int) {
-	// Limits must come from Quartermaster - no fallbacks here
+	// A missing policy never creates an accidental deny-all bucket.
 	if limit <= 0 || burst <= 0 {
 		// This should never happen if properly configured
 		// Log and allow the request rather than block incorrectly
@@ -607,7 +607,27 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 		} else if getLimits != nil {
 			limit, burst = getLimits(rlTenant)
 		}
-		allowed, remaining, resetSeconds := rl.Allow(rlTenant, limit, burst)
+		resolution := req.OperationName == "resolveViewerEndpoint" || req.OperationName == "resolveIngestEndpoint"
+		if resolution {
+			limit, burst = 12000, 2000
+		}
+		bucket := rlTenant
+		if !rlIsPublic {
+			switch ctxkeys.GetAuthType(ctx) {
+			case "api_token":
+				if tokenHash, ok := ctx.Value(ctxkeys.KeyAPITokenHash).(uint64); ok {
+					bucket = fmt.Sprintf("%s:token:%x", rlTenant, tokenHash)
+				} else {
+					bucket = rlTenant + ":token"
+				}
+			case "jwt", "wallet", "session":
+				bucket = rlTenant + ":interactive"
+			}
+		}
+		if resolution {
+			bucket = "resolution:" + req.OperationName + ":" + req.ClientIP
+		}
+		allowed, remaining, resetSeconds := rl.Allow(bucket, limit, burst)
 		headers["X-RateLimit-Limit"] = strconv.Itoa(limit)
 		headers["X-RateLimit-Remaining"] = strconv.Itoa(remaining)
 		headers["X-RateLimit-Reset"] = strconv.Itoa(resetSeconds)
@@ -1559,9 +1579,13 @@ func (tc *TenantCache) fetchTenantInfo(ctx context.Context, tenantID string) (*T
 		return &kept, nil
 	}
 
+	limit, burst := int(resp.RateLimitPerMinute), int(resp.RateLimitBurst)
+	if strings.TrimSpace(resp.TierName) != "" || limit <= 0 || burst <= 0 {
+		limit, burst = billingTierRateLimits(resp.TierName)
+	}
 	limits := &TenantRateLimits{
-		Limit:                    int(resp.RateLimitPerMinute),
-		Burst:                    int(resp.RateLimitBurst),
+		Limit:                    limit,
+		Burst:                    burst,
 		BillingModel:             resp.BillingModel,
 		TierName:                 resp.TierName,
 		CollectionReady:          resp.CollectionReady,
@@ -1679,4 +1703,15 @@ func (tc *TenantCache) claimRefresh(tenantID string, now time.Time) bool {
 // GetLimitsFunc returns a function suitable for use with RateLimitMiddleware
 func (tc *TenantCache) GetLimitsFunc() func(tenantID string) (limit, burst int) {
 	return tc.GetLimits
+}
+
+// The current contract grants the same API allowance to every billing tier.
+// Tier-specific values can be introduced here when the catalog is approved.
+func billingTierRateLimits(tier string) (int, int) {
+	switch strings.ToLower(strings.TrimSpace(tier)) {
+	case "payg", "free", "supporter", "developer", "production", "enterprise":
+		return 100, 20
+	default:
+		return 100, 20
+	}
 }

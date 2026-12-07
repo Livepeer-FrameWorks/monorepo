@@ -169,8 +169,8 @@ func TestTenantCacheServesLastGoodAcrossFetchErrors(t *testing.T) {
 		if err != nil || status.BillingModel != "prepaid" || status.IsSuspended {
 			t.Fatalf("known-active tenant answered (%+v, %v) on a failed lookup", status, err)
 		}
-		if limit, _ := tc.GetLimits("t1"); limit != 600 {
-			t.Fatalf("rate limit = %d on a failed lookup, want the last known 600", limit)
+		if limit, _ := tc.GetLimits("t1"); limit != 100 {
+			t.Fatalf("rate limit = %d on a failed lookup, want the last known tier limit 100", limit)
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -286,5 +286,15 @@ func TestRefreshBillingAccessStatusIsSharedAcrossConcurrentRefusals(t *testing.T
 	wg.Wait()
 	if got := v.calls.Load(); got != 2 {
 		t.Fatalf("ValidateTenant called %d times, want 2 (one load, one shared refresh)", got)
+	}
+}
+
+func TestTenantCacheZeroRowLimitUsesBillingTierDefault(t *testing.T) {
+	validator := &countingTenantValidator{}
+	validator.set(&quartermasterpb.ValidateTenantResponse{Valid: true, TierName: "production", RateLimitPerMinute: 0, RateLimitBurst: 0}, nil)
+	cache := NewTenantCache(validator, logging.NewLogger())
+	limit, burst := cache.GetLimits("tenant-a")
+	if limit != 100 || burst != 20 {
+		t.Fatalf("limits = %d/%d, want billing tier default 100/20", limit, burst)
 	}
 }

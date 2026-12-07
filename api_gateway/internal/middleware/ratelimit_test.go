@@ -104,8 +104,8 @@ func TestEvaluateAccessPublicTenantSkipsGetLimits(t *testing.T) {
 	}
 }
 
-// Public (unauthenticated) callers are throttled per client IP so key-authenticated
-// endpoints like resolveIngestEndpoint can't be used as an unmetered oracle.
+// General public operations share a per-IP throttle; resolution uses its own
+// bounded bucket so playback rushes do not consume general API capacity.
 func TestEvaluateAccessPublicRateLimitedPerIP(t *testing.T) {
 	rl := NewRateLimiter(RateLimitConfig{Settings: onePublicRequestSettings})
 	defer rl.Stop()
@@ -113,8 +113,8 @@ func TestEvaluateAccessPublicRateLimitedPerIP(t *testing.T) {
 	req := AccessRequest{
 		TenantID:          "",
 		ClientIP:          "203.0.113.7",
-		Path:              "ingest://resolve",
-		OperationName:     "resolveIngestEndpoint",
+		Path:              "graphql://networkStatus",
+		OperationName:     "networkStatus",
 		PublicAllowlisted: true,
 	}
 
@@ -1384,5 +1384,54 @@ func TestEvaluateAccessRereadsBillingBeforeRefusing(t *testing.T) {
 	admitted := &refreshingBillingChecker{cached: BillingAccessStatus{BillingModel: "prepaid", TierName: "payg"}}
 	if decision := EvaluateAccess(context.Background(), req, rl, func(string) (int, int) { return 100, 10 }, admitted, nil, nil, nil, nil); !decision.Allowed || admitted.refreshes != 0 {
 		t.Fatalf("an admitted request must not re-read billing: %+v refreshes=%d", decision, admitted.refreshes)
+	}
+}
+
+func TestViewerRushHasIndependentResolutionCapacity(t *testing.T) {
+	rl := NewRateLimiter(RateLimitConfig{})
+	defer rl.Stop()
+	for i := 0; i < 100; i++ {
+		decision := EvaluateAccess(context.Background(), AccessRequest{
+			ClientIP: "198.51.100.42", Path: "viewer://popular", OperationName: "resolveViewerEndpoint", PublicAllowlisted: true,
+		}, rl, nil, nil, nil, nil, nil, nil)
+		if !decision.Allowed {
+			t.Fatalf("viewer %d refused: status %d", i+1, decision.Status)
+		}
+	}
+}
+
+func TestIntegrationCannotExhaustDashboardBucket(t *testing.T) {
+	rl := NewRateLimiter(RateLimitConfig{})
+	defer rl.Stop()
+	limits := func(string) (int, int) { return 1, 1 }
+	request := AccessRequest{TenantID: "tenant-a", ClientIP: "198.51.100.42", Path: "graphql://me"}
+	tokenCtx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "api_token")
+	tokenCtx = context.WithValue(tokenCtx, ctxkeys.KeyAPITokenHash, uint64(42))
+	for i := 0; i < 3; i++ {
+		EvaluateAccess(tokenCtx, request, rl, limits, nil, nil, nil, nil, nil)
+	}
+	sessionCtx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "session")
+	sessionCtx = context.WithValue(sessionCtx, ctxkeys.KeySessionID, "session-a")
+	if decision := EvaluateAccess(sessionCtx, request, rl, limits, nil, nil, nil, nil, nil); !decision.Allowed {
+		t.Fatalf("dashboard blocked by integration: %d", decision.Status)
+	}
+}
+
+func TestAuthenticatedViewerRushDoesNotConsumeDashboardLimit(t *testing.T) {
+	rl := NewRateLimiter(RateLimitConfig{})
+	defer rl.Stop()
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt")
+	limits := func(string) (int, int) { return 1, 1 }
+	request := AccessRequest{TenantID: "tenant-a", ClientIP: "198.51.100.42", Path: "viewer://popular", OperationName: "resolveViewerEndpoint"}
+	for i := 0; i < 10; i++ {
+		if decision := EvaluateAccess(ctx, request, rl, limits, nil, nil, nil, nil, nil); !decision.Allowed {
+			t.Fatalf("viewer %d refused: %d", i+1, decision.Status)
+		}
+	}
+	dashboard := request
+	dashboard.OperationName = "me"
+	dashboard.Path = "graphql://me"
+	if decision := EvaluateAccess(ctx, dashboard, rl, limits, nil, nil, nil, nil, nil); !decision.Allowed {
+		t.Fatalf("viewer rush exhausted dashboard bucket: %d", decision.Status)
 	}
 }
