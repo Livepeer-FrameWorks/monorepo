@@ -314,10 +314,10 @@ func (s *Service) processAutomaticTopup(ctx context.Context, tenant, attempt str
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var row purserdb.GetAutomaticTopupAttemptRow
-	skip := false
+	skip, withdrawn := false, false
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		// A replay decides again from what it reads; a rolled-back attempt's decision must not suppress the charge.
-		skip = false
+		skip, withdrawn = false, false
 		if _, err := subscriptions.LockChange(ctx, tx, tenant, subscriptions.PreservePricing); err != nil {
 			return err
 		}
@@ -351,10 +351,22 @@ func (s *Service) processAutomaticTopup(ctx context.Context, tenant, attempt str
 			}
 			return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: attempt, Status: "submitted"})
 		}
+		// A submitted attempt without a provider payment may or may not have reached Stripe. Once the consent it was
+		// made under is gone, it is held before any provider call, so no replica charges it again.
+		if row.ProviderPaymentID == "" && (!settings.Enabled || settings.Revision != row.SettingsRevision) {
+			withdrawn = true
+			return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: attempt, Status: "needs_review"})
+		}
 		return nil
 	})
-	if err != nil || skip {
+	if err != nil {
 		return err
+	}
+	if withdrawn {
+		return s.recordWithdrawnAutomaticTopup(ctx, row)
+	}
+	if skip {
+		return nil
 	}
 	if s.stripeClient == nil {
 		return fmt.Errorf("stripe automatic top-up unavailable")
@@ -380,6 +392,34 @@ func (s *Service) processAutomaticTopup(ctx context.Context, tenant, attempt str
 	}
 	return s.settleAutomaticTopup(ctx, automaticTopupReceipt{TenantID: tenant, TopupID: row.TopupID, PaymentID: result.PaymentIntentID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, AmountMinor: row.GrossAmountMinor, Currency: row.Currency})
 }
+
+// recordWithdrawnAutomaticTopup reads, without charging, what Stripe holds for an attempt held because its consent
+// was withdrawn after submission. A capture is credited, a cancelled payment fails the attempt, and anything else,
+// including a failed lookup, leaves it held for staff.
+func (s *Service) recordWithdrawnAutomaticTopup(ctx context.Context, row purserdb.GetAutomaticTopupAttemptRow) error {
+	if s.stripeClient == nil {
+		return nil
+	}
+	found, err := s.stripeClient.FindAutomaticTopupPayment(ctx, billingstripe.AutomaticTopupCharge{TenantID: row.TenantID, TopupID: row.TopupID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, Currency: row.Currency, AmountMinor: row.GrossAmountMinor, CreatedAt: row.CreatedAt})
+	if err != nil {
+		s.logger.WithError(err).WithField("tenant_id", row.TenantID).WithField("attempt_id", row.ID).Warn("Automatic top-up held for review; the Stripe payment lookup failed")
+		return nil
+	}
+	if found == nil {
+		return nil
+	}
+	if found.Status == "failed" {
+		return s.pauseAutomaticTopupAttempt(ctx, row, "failed", "Automatic payment failed or required authentication. Add funds manually, then review automatic top-ups to resume.", found.PaymentIntentID)
+	}
+	if err := purserdb.New(s.db).UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: row.TenantID, AttemptID: row.ID, Status: "needs_review", ProviderPaymentID: found.PaymentIntentID}); err != nil {
+		return err
+	}
+	if found.Status != "succeeded" || found.AmountReceived != row.GrossAmountMinor {
+		return nil
+	}
+	return s.settleAutomaticTopup(ctx, automaticTopupReceipt{TenantID: row.TenantID, TopupID: row.TopupID, PaymentID: found.PaymentIntentID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, AmountMinor: row.GrossAmountMinor, Currency: row.Currency})
+}
+
 func (s *Service) pauseAutomaticTopupAttempt(ctx context.Context, row purserdb.GetAutomaticTopupAttemptRow, state, reason, payment string) error {
 	return database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		q := purserdb.New(tx)

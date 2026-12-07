@@ -74,3 +74,28 @@ func (c *Client) ChargeAutomaticTopup(ctx context.Context, in AutomaticTopupChar
 	}
 	return &OffSessionChargeResult{PaymentIntentID: pi.ID, Status: state, AmountReceived: pi.AmountReceived}, nil
 }
+
+// FindAutomaticTopupPayment looks up, without creating or changing anything, the PaymentIntent an earlier charge of
+// the attempt may have created. It lists the customer's PaymentIntents from shortly before the attempt was created,
+// because Stripe's search index lags behind writes. A nil result means Stripe holds none for the attempt.
+func (c *Client) FindAutomaticTopupPayment(ctx context.Context, in AutomaticTopupCharge) (*OffSessionChargeResult, error) {
+	params := &api.PaymentIntentListParams{Customer: api.String(in.CustomerID)}
+	params.Context = ctx
+	params.CreatedRange = &api.RangeQueryParams{GreaterThanOrEqual: in.CreatedAt.Add(-time.Hour).Unix()}
+	iter := paymentintent.List(params)
+	for iter.Next() {
+		pi := iter.PaymentIntent()
+		if pi.Metadata["automatic_topup_attempt_id"] != in.AttemptID {
+			continue
+		}
+		if pi.Customer == nil || pi.Customer.ID != in.CustomerID || pi.PaymentMethod == nil || pi.PaymentMethod.ID != in.PaymentMethodID || pi.Amount != in.AmountMinor || !strings.EqualFold(string(pi.Currency), in.Currency) || pi.Metadata["tenant_id"] != in.TenantID || pi.Metadata["topup_id"] != in.TopupID {
+			return nil, fmt.Errorf("automatic Stripe payment does not match its consent and reservation")
+		}
+		state := string(pi.Status)
+		if state == "canceled" {
+			state = "failed"
+		}
+		return &OffSessionChargeResult{PaymentIntentID: pi.ID, Status: state, AmountReceived: pi.AmountReceived}, nil
+	}
+	return nil, iter.Err()
+}
