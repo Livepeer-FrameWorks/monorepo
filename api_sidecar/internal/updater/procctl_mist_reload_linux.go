@@ -23,35 +23,49 @@ var (
 // controller runs the installed program. Tests replace it.
 var mistReloadShowsProgram = true
 
+// controllerRunsFile reports whether every running MistController runs the
+// file at controllerPath.
+func controllerRunsFile(controllerPath string) bool {
+	target, err := os.Stat(controllerPath)
+	if err != nil {
+		return false
+	}
+	running, _ := controllersRun(target)
+	return running
+}
+
+// controllersRun reports whether at least one MistController runs and every one
+// runs target, and otherwise what it saw.
+func controllersRun(target os.FileInfo) (bool, string) {
+	pids, err := mistReloadControllerPIDs()
+	if err != nil {
+		return false, err.Error()
+	}
+	if len(pids) == 0 {
+		return false, "controller process not found"
+	}
+	for _, pid := range pids {
+		running, statErr := os.Stat(filepath.Join("/proc", fmt.Sprint(pid), "exe"))
+		if statErr != nil {
+			return false, fmt.Sprintf("MistController PID %d executable unavailable: %v", pid, statErr)
+		}
+		if !os.SameFile(target, running) {
+			return false, fmt.Sprintf("MistController PID %d still runs the previous executable", pid)
+		}
+	}
+	return true, ""
+}
+
 func waitMistControllerReload(ctx context.Context, controllerPath string) error {
 	target, err := os.Stat(controllerPath)
 	if err != nil {
 		return fmt.Errorf("stat replacement MistController: %w", err)
 	}
 	deadline := time.Now().Add(mistReloadTimeout)
-	lastState := "controller process not found"
 	for {
-		pids, scanErr := mistReloadControllerPIDs()
-		if scanErr != nil {
-			lastState = scanErr.Error()
-		} else if len(pids) > 0 {
-			allReloaded := true
-			for _, pid := range pids {
-				running, statErr := os.Stat(filepath.Join("/proc", fmt.Sprint(pid), "exe"))
-				if statErr != nil {
-					allReloaded = false
-					lastState = fmt.Sprintf("MistController PID %d executable unavailable: %v", pid, statErr)
-					break
-				}
-				if !os.SameFile(target, running) {
-					allReloaded = false
-					lastState = fmt.Sprintf("MistController PID %d still runs the previous executable", pid)
-					break
-				}
-			}
-			if allReloaded {
-				return nil
-			}
+		allReloaded, lastState := controllersRun(target)
+		if allReloaded {
+			return nil
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("MistController did not re-exec %s within %s: %s", controllerPath, mistReloadTimeout, lastState)

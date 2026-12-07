@@ -76,6 +76,12 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 		if helmsmanRestartPending() {
 			return mistWaitsForHelmsman
 		}
+		componentInstallMu.Lock()
+		result, running := runningMistPackageResult(component, version)
+		componentInstallMu.Unlock()
+		if running {
+			return result
+		}
 		// Only Mist's own refusal stops the update. No answer says nothing about
 		// the login, and a Mist whose API is stuck can need the update.
 		if err := checkMistLogin(ctx); errors.Is(err, mist.ErrMistLogin) {
@@ -96,9 +102,15 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	if ended := checkUpdateActive(ctx); ended != nil {
 		return Result{Detail: fmt.Sprintf("%s %v", name, ended)}
 	}
-	// A Helmsman update may have been installed since the check above.
+	// A Helmsman update, or this Mist package, may have been installed since
+	// the checks above.
 	if name == "mist" && helmsmanRestartPending() {
 		return mistWaitsForHelmsman
+	}
+	if name == "mist" {
+		if result, running := runningMistPackageResult(component, version); running {
+			return result
+		}
 	}
 
 	var restartSelf bool
@@ -421,7 +433,7 @@ func restoreInstallMarkers(dir string, names []string) error {
 }
 
 func applyMistServer(ctx context.Context, artifact string, component *ipcpb.DesiredComponent) (string, error) {
-	root := componentInstallDir("mistserver")
+	root := mistInstallRoot()
 	staging, err := extractArtifactSibling(root, artifact)
 	if err != nil {
 		return "", err
