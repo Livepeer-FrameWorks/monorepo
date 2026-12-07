@@ -85,7 +85,8 @@ stack_qa_runs_as_qa_tenant() {
 expect "on the compose stack a tenant: qa scenario runs as the QA customer too" stack_qa_runs_as_qa_tenant
 safe_scenarios_declare_a_tenant() {
   local f missing=''
-  for f in "$here"/scenarios/[0-9][0-9]-*.sh; do
+  for f in "$here"/scenarios/[0-9][0-9]-*.sh "$here"/scenarios/[0-9][0-9][0-9]-*.sh; do
+    [ -e "$f" ] || continue
     grep -qx '# staging: safe' "$f" || continue
     grep -q '^# tenant: ' "$f" || missing+=" $(basename "$f")"
   done

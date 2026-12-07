@@ -27,6 +27,7 @@ fixture 01-safe.sh default safe
 fixture 02-restarts.sh default 'unsafe, restarts a replica'
 fixture 03-undeclared.sh default
 fixture 04-manual-safe.sh manual safe
+fixture 100-three-digit.sh manual safe
 
 list() { # list <target> <selection>: names on stdout, refusals in $work/err
   STACK_TARGET=$1 STACK_SCENARIOS=$2 bash "$work/scenarios/list.sh" 2>"$work/err" | xargs -n1 basename 2>/dev/null | tr '\n' ' '
@@ -39,15 +40,18 @@ refuses() { # refuses <selection> <file named in the refusal>
 
 expect "stack default selects every default scenario" selects stack default "01-safe.sh 02-restarts.sh 03-undeclared.sh "
 expect "staging default selects only safe scenarios" selects staging default "01-safe.sh "
-expect "staging manual selects only safe scenarios" selects staging manual "04-manual-safe.sh "
-expect "staging all selects only safe scenarios" selects staging all "01-safe.sh 04-manual-safe.sh "
+expect "staging manual selects only safe scenarios" selects staging manual "04-manual-safe.sh 100-three-digit.sh "
+expect "staging all selects only safe scenarios" selects staging all "01-safe.sh 04-manual-safe.sh 100-three-digit.sh "
+expect "a three-digit scenario is selected by its number" selects stack 100 "100-three-digit.sh "
+expect "a two-digit number does not select a three-digit scenario" selects stack 10 ""
 expect "staging refuses a named unsafe scenario" refuses 01,02 02-restarts.sh
 expect "staging refuses a named undeclared scenario" refuses 03 03-undeclared.sh
 expect "stack runs a named unsafe scenario" selects stack 02 "02-restarts.sh "
 
 every_declared() {
   local f ok=0
-  for f in "$here"/scenarios/[0-9][0-9]-*.sh; do
+  for f in "$here"/scenarios/[0-9][0-9]-*.sh "$here"/scenarios/[0-9][0-9][0-9]-*.sh; do
+    [ -e "$f" ] || continue
     if ! grep -Eq '^# staging: (safe|unsafe, .+)$' "$f"; then
       echo "      $(basename "$f") has no staging declaration"
       ok=1

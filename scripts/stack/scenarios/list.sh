@@ -3,7 +3,7 @@
 #   (unset) | default  every "stack-scenario: default" scenario
 #   manual             every "stack-scenario: manual" scenario
 #   all                both
-#   01,04,…            those numbers, whatever their tag
+#   01,04,100,…        those numbers, whatever their tag
 #
 # Every scenario declares "staging: safe" or "staging: unsafe, <what it does>".
 # With STACK_TARGET=staging only safe scenarios are selected: a scenario that
@@ -15,10 +15,13 @@ want=${STACK_SCENARIOS:-default}
 staging=0
 [ "${STACK_TARGET:-stack}" = staging ] && staging=1
 refused=0
-for f in "$dir"/[0-9][0-9]-*.sh; do
+# Two-digit scenarios first, then three-digit ones (100 and up).
+for f in "$dir"/[0-9][0-9]-*.sh "$dir"/[0-9][0-9][0-9]-*.sh; do
+  [ -e "$f" ] || continue
   tag=$(sed -n 's/^# stack-scenario: //p' "$f" | head -1)
   safety=$(sed -n 's/^# staging: //p' "$f" | head -1)
-  num=$(basename "$f" | cut -c1-2)
+  num=$(basename "$f")
+  num=${num%%-*}
   selected=0
   named=0
   case "$want" in
