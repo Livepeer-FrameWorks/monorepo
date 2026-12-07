@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -22,10 +23,7 @@ func TestRestartRequestOnlyOnTheStreamThatDeliveredTheResult(t *testing.T) {
 			ensureRegistry(t)
 			stream := &fakeControlStream{}
 			installConn("node-1", &conn{stream: stream, release: make(chan struct{}), registeredAt: tc.registered})
-			sent, err := RequestHelmsmanRestart("node-1", "attempt-1", "stable:v2", "v2", tc.since)
-			if err != nil {
-				t.Fatal(err)
-			}
+			sent := RequestHelmsmanRestart("node-1", "attempt-1", "stable:v2", "v2", tc.since)
 			if sent != tc.want || len(stream.sent) != map[bool]int{true: 1, false: 0}[tc.want] {
 				t.Fatalf("sent = %t, messages %v; want sent %t", sent, stream.sent, tc.want)
 			}
@@ -40,7 +38,24 @@ func TestRestartRequestOnlyOnTheStreamThatDeliveredTheResult(t *testing.T) {
 	}
 
 	ensureRegistry(t)
-	if sent, err := RequestHelmsmanRestart("node-1", "attempt-1", "stable:v2", "v2", warmingSince); sent || err != nil {
-		t.Fatalf("without a connection here: sent %t, err %v; want nothing sent", sent, err)
+	if RequestHelmsmanRestart("node-1", "attempt-1", "stable:v2", "v2", warmingSince) {
+		t.Fatal("without a connection here a restart request was sent")
 	}
+}
+
+// A restart request that could not be sent is logged as such, not as a held
+// update.
+func TestRestartRequestSendFailureIsLoggedAsItself(t *testing.T) {
+	ensureRegistry(t)
+	hook := captureRegistryLog(t)
+	installConn("node-1", &conn{stream: &fakeControlStream{err: errors.New("stream closed")}, release: make(chan struct{}), registeredAt: time.Now().Add(-time.Hour)})
+	if RequestHelmsmanRestart("node-1", "attempt-1", "stable:v2", "v2", time.Now().Add(-time.Minute)) {
+		t.Fatal("a request whose send failed counts as sent")
+	}
+	for _, entry := range hook.AllEntries() {
+		if entry.Message == "Helmsman restart request not sent" && entry.Data["node_id"] == "node-1" && entry.Data["attempt_id"] == "attempt-1" {
+			return
+		}
+	}
+	t.Fatalf("log entries %v, want \"Helmsman restart request not sent\" for node-1", hook.AllEntries())
 }

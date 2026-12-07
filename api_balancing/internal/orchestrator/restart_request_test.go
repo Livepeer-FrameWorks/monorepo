@@ -13,9 +13,9 @@ func restartRequestsOrch(t *testing.T) *[]string {
 	t.Helper()
 	var asked []string
 	prev := requestHelmsmanRestart
-	requestHelmsmanRestart = func(nodeID, attemptID, targetRelease, version string, _ time.Time) (bool, error) {
+	requestHelmsmanRestart = func(nodeID, attemptID, targetRelease, version string, _ time.Time) bool {
 		asked = append(asked, nodeID+" "+attemptID+" "+targetRelease+" "+version)
-		return true, nil
+		return true
 	}
 	t.Cleanup(func() { requestHelmsmanRestart = prev })
 	return &asked

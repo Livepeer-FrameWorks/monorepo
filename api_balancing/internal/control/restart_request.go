@@ -19,16 +19,17 @@ var HelmsmanRestartRequestDelay = 30 * time.Second
 // warmingSince, when the update's result was saved: that connection belongs
 // to the process that installed the update and has not restarted. It waits
 // HelmsmanRestartRequestDelay after warmingSince first. Helmsman ignores the
-// request unless that process installed version and does not run it yet.
-func RequestHelmsmanRestart(nodeID, attemptID, targetRelease, version string, warmingSince time.Time) (bool, error) {
+// request unless that process installed version and does not run it yet. A
+// request that cannot be sent is logged here; the caller asks again later.
+func RequestHelmsmanRestart(nodeID, attemptID, targetRelease, version string, warmingSince time.Time) bool {
 	if registry == nil || version == "" || time.Since(warmingSince) < HelmsmanRestartRequestDelay {
-		return false, nil
+		return false
 	}
 	registry.mu.RLock()
 	c := registry.conns[nodeID]
 	registry.mu.RUnlock()
 	if c == nil || !c.registeredAt.Before(warmingSince) {
-		return false, nil
+		return false
 	}
 	msg := &ipcpb.ControlMessage{
 		RequestId: attemptID,
@@ -38,11 +39,15 @@ func RequestHelmsmanRestart(nodeID, attemptID, targetRelease, version string, wa
 		}},
 	}
 	if err := c.stream.Send(msg); err != nil {
-		return false, err
+		if registry.log != nil {
+			registry.log.WithError(err).WithField("node_id", nodeID).WithField("attempt_id", attemptID).WithField("helmsman_version", version).
+				Warn("Helmsman restart request not sent")
+		}
+		return false
 	}
 	if registry.log != nil {
 		registry.log.WithField("node_id", nodeID).WithField("attempt_id", attemptID).WithField("helmsman_version", version).
 			Info("Asked Helmsman to restart into its installed update")
 	}
-	return true, nil
+	return true
 }

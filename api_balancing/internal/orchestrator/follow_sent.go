@@ -100,10 +100,10 @@ func followWarmup(ctx context.Context, nodeID, targetRelease string, progress up
 		// A Helmsman update waits for the new Helmsman. The process that
 		// installed it may not have restarted, for example because its restart
 		// waited for a result it could not send; it is asked to.
+		// One that could not be sent is asked again on the next pass, and the
+		// warm-up's deadline still applies.
 		if version, helmsman := expected["helmsman"]; helmsman {
-			if _, err := requestHelmsmanRestart(nodeID, progress.AttemptID, targetRelease, version, progress.UpdatedAt); err != nil {
-				control.LogNodeUpdateHold(nodeID, targetRelease, fmt.Errorf("ask Helmsman to restart into %s: %w", version, err))
-			}
+			requestHelmsmanRestart(nodeID, progress.AttemptID, targetRelease, version, progress.UpdatedAt)
 		}
 		return nil
 	}
