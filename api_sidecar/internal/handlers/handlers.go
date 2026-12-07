@@ -108,9 +108,29 @@ func respondMistAction(c *gin.Context, status int, action ipcpb.MistTriggerActio
 	c.String(status, body)
 }
 
+// grantBasis names why the edge may decide a new viewer request on its saved
+// playback grant, or is empty when it may not: "not_sent" when the request
+// never reached Foghorn, "use_grant" when Foghorn answered that it cannot
+// decide. A request Foghorn received but did not answer in time is not one:
+// Foghorn may still refuse it, and a slow Foghorn's refusals must hold.
+func grantBasis(result *control.MistTriggerResult, err error) string {
+	switch {
+	case result == nil:
+		return ""
+	case err != nil && !result.Forwarded:
+		return "not_sent"
+	case err == nil && result.Action == ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT:
+		return "use_grant"
+	}
+	return ""
+}
+
 func respondMistResult(c *gin.Context, result *control.MistTriggerResult, emptyAction ipcpb.MistTriggerAction) {
+	// Use-grant is an answer to Helmsman; a request the grant did not admit
+	// is unavailable to MistServer.
 	if result.Abort && (result.ErrorCode == ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL ||
-		result.ErrorCode == ipcpb.IngestErrorCode_INGEST_ERROR_TIMEOUT) {
+		result.ErrorCode == ipcpb.IngestErrorCode_INGEST_ERROR_TIMEOUT) ||
+		result.Action == ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT {
 		c.String(http.StatusServiceUnavailable, "trigger handler unavailable")
 		return
 	}
@@ -866,21 +886,21 @@ func HandlePlayRewrite(c *gin.Context) {
 
 	// Forward trigger to Foghorn via gRPC and get response
 	result, err := sendMistTrigger(mistTriggerForwardContext(c.Request.Context(), mistTrigger), mistTrigger, logger)
-	if err != nil && viewerRequest {
-		// Foghorn cannot be asked. A new session of a stream whose grant this
-		// edge holds is mapped on the grant; its credential and origin are
-		// checked when Mist runs USER_NEW for it.
+	if basis := grantBasis(result, err); viewerRequest && basis != "" {
+		// A new session of a stream whose grant this edge holds is mapped on
+		// the grant; its credential and origin are checked when Mist runs
+		// USER_NEW for it.
 		decision := playbackGrants.DecideNewRequest(play.GetRequestedStream())
 		if decision.Allow {
 			playbackGrants.AdmitRequest(play.GetRequestedStream(), decision.Internal, play.GetViewerHost(), play.GetOutputType(), play.GetRequestUrl())
 			incMistWebhook("PLAY_REWRITE", "admitted_on_grant")
-			logger.WithError(err).WithFields(logging.Fields{"requested_stream": play.GetRequestedStream(), "response": decision.Internal}).
-				Info("PLAY_REWRITE admitted on the playback grant; Foghorn unreachable")
+			logger.WithError(err).WithFields(logging.Fields{"requested_stream": play.GetRequestedStream(), "response": decision.Internal, "grant_basis": basis}).
+				Info("PLAY_REWRITE admitted on the playback grant")
 			respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE, "", decision.Internal)
 			return
 		}
-		logger.WithFields(logging.Fields{"requested_stream": play.GetRequestedStream(), "reason": decision.Reason}).
-			Warn("PLAY_REWRITE refused: Foghorn unreachable and no playback grant admits a new session")
+		logger.WithFields(logging.Fields{"requested_stream": play.GetRequestedStream(), "reason": decision.Reason, "grant_basis": basis}).
+			Warn("PLAY_REWRITE refused: Foghorn did not decide and no playback grant admits a new session")
 	}
 	if err != nil {
 		incMistWebhook("PLAY_REWRITE", "forward_error")
@@ -904,6 +924,7 @@ func HandlePlayRewrite(c *gin.Context) {
 		logger.WithFields(logging.Fields{
 			"response":   result.Response,
 			"error_code": result.ErrorCode.String(),
+			"reason":     result.Reason,
 		}).Info("PLAY_REWRITE aborted by Foghorn")
 
 		if metrics != nil {
@@ -1797,26 +1818,25 @@ func HandleUserNew(c *gin.Context) {
 
 	// Forward trigger to Foghorn via gRPC and get response
 	result, err := sendMistTrigger(mistTriggerForwardContext(c.Request.Context(), mistTrigger), mistTrigger, logger)
-	if err != nil {
-		if viewer != nil && playbackGrants != nil {
-			// Foghorn cannot be asked: a public or JWT stream's new session is
-			// checked against the held grant. Foghorn re-decides and accounts
-			// it once the control stream is back.
-			decision := playbackGrants.DecideNewSession(viewer)
-			if decision.Allow {
-				playbackGrants.AdmitSession(viewer, true)
-				acquireViewerLeaseForSession(viewer.GetSessionId(), viewer.GetStreamName())
-				incMistWebhook("USER_NEW", "admitted_on_grant")
-				logger.WithError(err).WithFields(logging.Fields{
-					"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "kid": decision.Kid,
-				}).Info("USER_NEW admitted on the playback grant; Foghorn unreachable")
-				respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE, "", "true")
-				return
-			}
-			logger.WithFields(logging.Fields{
-				"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": decision.Reason,
-			}).Warn("USER_NEW refused: Foghorn unreachable and the playback grant does not admit the session")
+	if basis := grantBasis(result, err); basis != "" && viewer != nil && playbackGrants != nil {
+		// A public or JWT stream's new session is checked against the held
+		// grant. Foghorn re-decides and accounts it once it can.
+		decision := playbackGrants.DecideNewSession(viewer)
+		if decision.Allow {
+			playbackGrants.AdmitSession(viewer, true)
+			acquireViewerLeaseForSession(viewer.GetSessionId(), viewer.GetStreamName())
+			incMistWebhook("USER_NEW", "admitted_on_grant")
+			logger.WithError(err).WithFields(logging.Fields{
+				"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "kid": decision.Kid, "grant_basis": basis,
+			}).Info("USER_NEW admitted on the playback grant")
+			respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE, "", "true")
+			return
 		}
+		logger.WithFields(logging.Fields{
+			"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": decision.Reason, "grant_basis": basis,
+		}).Warn("USER_NEW refused: Foghorn did not decide and the playback grant does not admit the session")
+	}
+	if err != nil {
 		incMistWebhook("USER_NEW", "forward_error")
 		logger.WithError(err).Error("Failed to forward USER_NEW to Foghorn")
 		c.String(http.StatusServiceUnavailable, "trigger handler unavailable")

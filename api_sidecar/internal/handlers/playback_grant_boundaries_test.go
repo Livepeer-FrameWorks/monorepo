@@ -1,0 +1,157 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+
+	"frameworks/api_sidecar/internal/control"
+	"frameworks/api_sidecar/internal/playbackgrant/playbackgranttest"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+)
+
+// grantBoundaryFixture holds a public grant for live+open, so any refusal
+// below is the boundary under test and not the grant.
+func grantBoundaryFixture(t *testing.T, answer func() (*control.MistTriggerResult, error)) {
+	t.Helper()
+	setupTriggerTest(t, "tenant-grant")
+	store := installTestPlaybackGrants(t, &fakeMistSessions{}, noGrantFetch(t))
+	store.ApplyGrant(playbackgranttest.Grant("live+open", ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_PUBLIC, nil, "pbopen"))
+	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) { return answer() })
+}
+
+func notSent() (*control.MistTriggerResult, error) {
+	return &control.MistTriggerResult{Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_TIMEOUT}, errors.New("gRPC control stream not connected")
+}
+
+func sentNoAnswer() (*control.MistTriggerResult, error) {
+	return &control.MistTriggerResult{Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_TIMEOUT, Forwarded: true}, errors.New("blocking trigger timed out")
+}
+
+func foghornSaysUseGrant() (*control.MistTriggerResult, error) {
+	return &control.MistTriggerResult{Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, Action: ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT, Forwarded: true}, nil
+}
+
+func foghornFault() (*control.MistTriggerResult, error) {
+	return &control.MistTriggerResult{Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, Forwarded: true}, nil
+}
+
+const openRequest = "http://edge:8080/hls/pbopen/index.m3u8"
+
+// A request Foghorn received may still be refused there after the edge
+// admitted it, and a slow Foghorn's refusals must not be bypassed.
+func TestPlayRewriteDoesNotAdmitOnGrantAfterForwardedTimeout(t *testing.T) {
+	grantBoundaryFixture(t, sentNoAnswer)
+	if code, body, _ := playRewrite(t, playRewriteBody("pbopen", "198.51.100.5", openRequest)); code != http.StatusServiceUnavailable {
+		t.Fatalf("forwarded PLAY_REWRITE without an answer = %d %q, want 503", code, body)
+	}
+}
+
+func TestPlayRewriteAdmitsOnGrantOnlyWhenNotSent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer func() (*control.MistTriggerResult, error)
+		want   int
+	}{
+		"not sent":           {notSent, http.StatusOK},
+		"sent, no answer":    {sentNoAnswer, http.StatusServiceUnavailable},
+		"Foghorn fault":      {foghornFault, http.StatusServiceUnavailable},
+		"Foghorn uses grant": {foghornSaysUseGrant, http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			grantBoundaryFixture(t, tc.answer)
+			code, body, _ := playRewrite(t, playRewriteBody("pbopen", "198.51.100.5", openRequest))
+			if code != tc.want || (code == http.StatusOK && body != "live+open") {
+				t.Fatalf("PLAY_REWRITE = %d %q, want %d", code, body, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlayRewriteAdmitsOnGrantWhenFoghornAnswersUseGrant(t *testing.T) {
+	grantBoundaryFixture(t, foghornSaysUseGrant)
+	code, body, action := playRewrite(t, playRewriteBody("pbopen", "198.51.100.5", openRequest))
+	if code != http.StatusOK || body != "live+open" || action != "value" {
+		t.Fatalf("use-grant PLAY_REWRITE = %d %q action %q, want the grant's mapping", code, body, action)
+	}
+}
+
+func TestUserNewDoesNotAdmitOnGrantAfterForwardedTimeout(t *testing.T) {
+	grantBoundaryFixture(t, sentNoAnswer)
+	if code, body, _ := userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open")); code != http.StatusServiceUnavailable {
+		t.Fatalf("forwarded USER_NEW without an answer = %d %q, want 503", code, body)
+	}
+}
+
+func TestUserNewAdmitsOnGrantOnlyWhenNotSent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer func() (*control.MistTriggerResult, error)
+		want   int
+	}{
+		"not sent":           {notSent, http.StatusOK},
+		"sent, no answer":    {sentNoAnswer, http.StatusServiceUnavailable},
+		"Foghorn fault":      {foghornFault, http.StatusServiceUnavailable},
+		"Foghorn uses grant": {foghornSaysUseGrant, http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			grantBoundaryFixture(t, tc.answer)
+			code, body, _ := userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open"))
+			if code != tc.want || (code == http.StatusOK && body != "true") {
+				t.Fatalf("USER_NEW = %d %q, want %d", code, body, tc.want)
+			}
+		})
+	}
+}
+
+func TestUserNewAdmitsOnGrantWhenFoghornAnswersUseGrant(t *testing.T) {
+	grantBoundaryFixture(t, foghornSaysUseGrant)
+	code, body, action := userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open"))
+	if code != http.StatusOK || body != "true" || action != "value" {
+		t.Fatalf("use-grant USER_NEW = %d %q action %q, want admitted", code, body, action)
+	}
+}
+
+// Use-grant is an answer to Helmsman only. Without a grant that admits the
+// request, Mist gets the unavailable answer, never the action.
+func TestUseGrantIsNeverSentToMist(t *testing.T) {
+	grantBoundaryFixture(t, foghornSaysUseGrant)
+	for name, request := range map[string]func() (int, string, string){
+		"PLAY_REWRITE without a grant": func() (int, string, string) {
+			return playRewrite(t, playRewriteBody("pbunknown", "198.51.100.6", "http://edge:8080/hls/pbunknown/index.m3u8"))
+		},
+		"USER_NEW without a grant": func() (int, string, string) {
+			return userNew(t, userNewBody("live+unknown", "198.51.100.6", "tkn-unknown", "sess-unknown"))
+		},
+	} {
+		code, _, action := request()
+		if code != http.StatusServiceUnavailable || action != "" {
+			t.Fatalf("%s = %d action %q, want 503 without an action", name, code, action)
+		}
+	}
+	for _, errorCode := range []ipcpb.IngestErrorCode{ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, ipcpb.IngestErrorCode_INGEST_ERROR_NONE} {
+		ctx, rec := newWebhookContext("")
+		respondMistResult(ctx, &control.MistTriggerResult{Abort: true, ErrorCode: errorCode, Action: ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT}, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY)
+		if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("X-Mist-Trigger-Action") != "" {
+			t.Fatalf("use-grant with %s relayed to Mist as %d %q", errorCode, rec.Code, rec.Header().Get("X-Mist-Trigger-Action"))
+		}
+	}
+}
+
+// An older Helmsman reads the answer through the abort path, which turns the
+// internal code into the unavailable answer before it looks at any action.
+// That path is what keeps a new Foghorn safe for it, so it must not change.
+func TestOldHelmsmanReadsUseGrantAsUnavailable(t *testing.T) {
+	answer := &control.MistTriggerResult{Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, Action: ipcpb.MistTriggerAction(99)}
+	ctx, rec := newWebhookContext("")
+	respondMistResult(ctx, answer, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY)
+	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != "trigger handler unavailable" {
+		t.Fatalf("internal code with an unknown action = %d %q, want the unavailable answer", rec.Code, rec.Body.String())
+	}
+	// Without a grant store, as on a Helmsman that holds no grants, the
+	// use-grant answer is the unavailable answer too.
+	setupTriggerTest(t, "tenant-grant")
+	playbackGrants = nil
+	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) { return foghornSaysUseGrant() })
+	if code, _, _ := playRewrite(t, playRewriteBody("pbopen", "198.51.100.5", openRequest)); code != http.StatusServiceUnavailable {
+		t.Fatalf("use-grant without a grant store = %d, want 503", code)
+	}
+}
