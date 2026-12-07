@@ -597,6 +597,7 @@ jobs:
               - 'pkg/version/**'
               - 'pkg/vodupload/**'
               - 'pkg/x402/**'
+              - 'pkg/ingestsession/**'
       # One Yugabyte database contract job per target in the Makefile's YUGABYTE_CI_JOBS, the targets
       # verify-yugabyte-contracts runs on one machine.
       - name: List the Yugabyte contract jobs
