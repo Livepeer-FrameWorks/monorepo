@@ -1500,6 +1500,12 @@ PURSER_LIVEPEER_FUNDING_REALYB_TESTS := TestLivepeerFundingSignerLostLock_RealYu
 PURSER_RESERVATION_BILLING_REALYB_TESTS := TestProviderReservationBilling_RealYugabyte
 PURSER_RESERVATION_RECOVERY_REALYB_TESTS := TestProviderReservationRecovery_RealYugabyte
 PURSER_RESERVATION_DEADLINES_REALYB_TESTS := TestProviderReservationDeadlines_RealYugabyte
+PURSER_RESERVATION_DEADLINES_2_REALYB_TESTS := TestProviderReservationDeadlines2_RealYugabyte
+PURSER_RESERVATION_DEADLINES_3_REALYB_TESTS := TestProviderReservationDeadlines3_RealYugabyte
+PURSER_RESERVATION_DEADLINES_4_REALYB_TESTS := TestProviderReservationDeadlines4_RealYugabyte
+PURSER_RESERVATION_DEADLINES_5_REALYB_TESTS := TestProviderReservationDeadlines5_RealYugabyte
+PURSER_RESERVATION_DEADLINES_6_REALYB_TESTS := TestProviderReservationDeadlines6_RealYugabyte
+PURSER_RESERVATION_DEADLINES_7_REALYB_TESTS := TestProviderReservationDeadlines7_RealYugabyte
 PURSER_WEBHOOK_RECOVERY_REALYB_TESTS := TestProviderWebhookRecovery_RealYugabyte
 PURSER_QUERY_CATALOG_REALYB_TESTS := TestGeneratedQueryCatalogPrepares_RealYugabyte|TestSettlementValuationQueueHasBoundedWork_RealYugabyte|TestBillingEventOutboxPrunesDelivered_RealYugabyte
 PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS := TestBootstrapDeclaredGrantIsIdempotent_RealYugabyte
@@ -1561,7 +1567,7 @@ verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-
 	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_HANDLERS_REALPG_TESTS)|$(PURSER_HANDLERS_DOMAIN_EVENTS_REALPG_TESTS)|$(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)|$(PURSER_TIER_DOWNGRADE_HANDLERS_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_GRPC_REALPG_TESTS)|$(PURSER_EUR_LEDGER_GRPC_REALPG_TESTS)|$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|$(PURSER_DOMAIN_EVENTS_REALPG_TESTS)|$(PURSER_FREE_FALLBACK_GRPC_REALPG_TESTS)|$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS)|$(PURSER_TIER_DOWNGRADE_GRPC_REALYB_TESTS)|$(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|$(PURSER_WEBHOOK_RETRY_REALYB_TESTS)' 'RealYugabyte$$'
-	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS)|$(PURSER_FUNDED_FREE_REALYB_TESTS)|$(PURSER_LIVEPEER_FUNDING_REALYB_TESTS)|$(PURSER_RESERVATION_BILLING_REALYB_TESTS)|$(PURSER_RESERVATION_RECOVERY_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_REALYB_TESTS)|$(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS)|$(PURSER_FUNDED_FREE_REALYB_TESTS)|$(PURSER_LIVEPEER_FUNDING_REALYB_TESTS)|$(PURSER_RESERVATION_BILLING_REALYB_TESTS)|$(PURSER_RESERVATION_RECOVERY_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_2_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_3_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_4_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_5_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_6_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_7_REALYB_TESTS)|$(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/database/purserdb '$(PURSER_QUERY_CATALOG_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/bootstrap '$(PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/datamigrations '$(PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS)' 'RealYugabyte$$'
@@ -2232,6 +2238,12 @@ verify-yugabyte-purser-contracts: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-billing -tags schema_verify -run '^($(PURSER_RESERVATION_BILLING_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-recovery -tags schema_verify -run '^($(PURSER_RESERVATION_RECOVERY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-2 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_2_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-3 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_3_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-4 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_4_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-5 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_5_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-6 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_6_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-7 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_7_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-webhook-recovery -tags schema_verify -run '^($(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-webhook-retry -tags schema_verify -run '^($(PURSER_WEBHOOK_RETRY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 

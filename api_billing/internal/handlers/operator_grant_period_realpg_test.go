@@ -733,17 +733,81 @@ func runProviderReservationCases(t *testing.T, first, last int) {
 	}
 }
 
+func providerReservationShardRanges() [][2]int {
+	count := len(providerReservationCases())
+	third := count / 3
+	ranges := [][2]int{{0, third}, {third, 2 * third}}
+	for first := 2 * third; first < count; first += 4 {
+		last := first + 4
+		if last > count {
+			last = count
+		}
+		ranges = append(ranges, [2]int{first, last})
+	}
+	return ranges
+}
+
+func TestProviderReservationDeadlinesShardsBounded(t *testing.T) {
+	ranges := providerReservationShardRanges()
+	if len(ranges) != 9 {
+		t.Fatalf("reservation shard count=%d, want 9", len(ranges))
+	}
+	if ranges[0][0] != 0 || ranges[len(ranges)-1][1] != len(providerReservationCases()) {
+		t.Fatal("reservation shard ranges do not cover every case")
+	}
+	for i, bounds := range ranges {
+		if i > 0 && bounds[0] != ranges[i-1][1] {
+			t.Fatalf("reservation shard %d has a gap", i)
+		}
+		if i >= 2 && bounds[1]-bounds[0] > 4 {
+			t.Fatalf("deadline shard %d contains %d cases, want at most 4", i, bounds[1]-bounds[0])
+		}
+	}
+}
+
 func TestProviderReservationBilling_RealYugabyte(t *testing.T) {
-	runProviderReservationCases(t, 0, len(providerReservationCases())/3)
+	bounds := providerReservationShardRanges()[0]
+	runProviderReservationCases(t, bounds[0], bounds[1])
 }
 
 func TestProviderReservationRecovery_RealYugabyte(t *testing.T) {
-	third := len(providerReservationCases()) / 3
-	runProviderReservationCases(t, third, 2*third)
+	bounds := providerReservationShardRanges()[1]
+	runProviderReservationCases(t, bounds[0], bounds[1])
 }
 
 func TestProviderReservationDeadlines_RealYugabyte(t *testing.T) {
-	runProviderReservationCases(t, 2*(len(providerReservationCases())/3), len(providerReservationCases()))
+	bounds := providerReservationShardRanges()[2]
+	runProviderReservationCases(t, bounds[0], bounds[1])
+}
+
+func TestProviderReservationDeadlines2_RealYugabyte(t *testing.T) {
+	bounds := providerReservationShardRanges()[3]
+	runProviderReservationCases(t, bounds[0], bounds[1])
+}
+
+func TestProviderReservationDeadlines3_RealYugabyte(t *testing.T) {
+	bounds := providerReservationShardRanges()[4]
+	runProviderReservationCases(t, bounds[0], bounds[1])
+}
+
+func TestProviderReservationDeadlines4_RealYugabyte(t *testing.T) {
+	bounds := providerReservationShardRanges()[5]
+	runProviderReservationCases(t, bounds[0], bounds[1])
+}
+
+func TestProviderReservationDeadlines5_RealYugabyte(t *testing.T) {
+	bounds := providerReservationShardRanges()[6]
+	runProviderReservationCases(t, bounds[0], bounds[1])
+}
+
+func TestProviderReservationDeadlines6_RealYugabyte(t *testing.T) {
+	bounds := providerReservationShardRanges()[7]
+	runProviderReservationCases(t, bounds[0], bounds[1])
+}
+
+func TestProviderReservationDeadlines7_RealYugabyte(t *testing.T) {
+	bounds := providerReservationShardRanges()[8]
+	runProviderReservationCases(t, bounds[0], bounds[1])
 }
 
 func testCheckoutCompletionWaitsForBinding(t *testing.T) {
