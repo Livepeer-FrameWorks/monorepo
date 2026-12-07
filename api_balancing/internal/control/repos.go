@@ -1374,13 +1374,13 @@ func (r *artifactRepositoryDB) ListAllNodeArtifacts(ctx context.Context) (map[st
 
 // ReconcileNodeCopies emits GAINED for present local copies that have never been emitted
 // (last_emitted_version = 0) — i.e. rows created by non-emitting writers (DVR-start / reconciler /
-// segment inserts, which leave last_emitted_version at its default 0). Each row is handled in its
-// own transaction under `FOR UPDATE`, so it cannot race a concurrent LOST: the LOST either
-// commits first (row is then orphaned/gone and skipped) or waits and then supersedes
-// this GAINED with a higher version. Once emitted a row's last_emitted_version is > 0 and
-// it is never re-emitted, so this never mints fake transition history for stable rows.
-// Safe to run on every replica (the FOR UPDATE + version guard makes it idempotent) and
-// on a timer (it only touches the small set of un-emitted rows). Returns the count emitted.
+// segment inserts, which leave last_emitted_version at its default 0). The rows are announced
+// under `FOR UPDATE`, so they cannot race a concurrent LOST: the LOST either commits first
+// (row is then orphaned/gone and skipped) or waits and then supersedes this GAINED with a
+// higher version. Once emitted a row's last_emitted_version is > 0 and it is never re-emitted,
+// so this never mints fake transition history for stable rows. Safe to run on every replica
+// (the row locks and the version guard make it idempotent) and on a timer (a partial index
+// holds only the un-emitted rows). Returns the count emitted.
 func (r *artifactRepositoryDB) ReconcileNodeCopies(ctx context.Context) (int, error) {
 	if db == nil {
 		return 0, sql.ErrConnDone
@@ -1395,26 +1395,74 @@ func (r *artifactRepositoryDB) ReconcileNodeCopies(ctx context.Context) (int, er
 	}
 
 	// (2) Seed never-emitted present copies (last_emitted_version = 0): copies created by
-	// non-emitting writers (DVR-start / reconciler / segment inserts). Candidate keys only
-	// (the authoritative read happens under FOR UPDATE per row), bounded to seedBatch per
-	// pass so a large un-emitted set is not loaded at once — the next pass picks up the
-	// remainder.
-	const seedBatch = 1000
-	keys, err := foghorndb.New(backgroundDB()).ListUnemittedArtifactNodeKeys(ctx, seedBatch)
-	if err != nil {
-		return emitted, err
-	}
-
-	for _, k := range keys {
-		did, rerr := r.reconcileOne(ctx, backgroundDB(), k.ArtifactHash, k.NodeID)
-		if rerr != nil {
-			return emitted, rerr
+	// non-emitting writers (DVR-start / reconciler / segment inserts). Each transaction locks
+	// up to reconcileSeedBatch of them in one statement and announces them with the set-based
+	// node-copy statements, so its round trips do not grow with the batch. A pass stops after
+	// reconcileSeedPassMax copies or a short batch; the next pass picks up the remainder.
+	for seeded := 0; seeded < reconcileSeedPassMax; {
+		n, serr := r.seedUnemittedNodeCopies(ctx)
+		emitted += n
+		seeded += n
+		if serr != nil {
+			return emitted, serr
 		}
-		if did {
-			emitted++ // count only rows that actually emitted (the row may have raced away)
+		if n < reconcileSeedBatch {
+			break
 		}
 	}
 	return emitted, nil
+}
+
+// reconcileSeedBatch is how many copies one reconcile transaction locks and announces,
+// reconcileSeedPassMax bounds the copies one pass announces, and reconcileSeedTimeout one batch.
+const (
+	reconcileSeedBatch   = 200
+	reconcileSeedPassMax = 1000
+	reconcileSeedTimeout = 30 * time.Second
+)
+
+// seedUnemittedNodeCopies announces one batch of present copies no event has announced yet. The rows are locked
+// with SKIP LOCKED, so replicas running the same pass split the backlog instead of waiting for each other, and a
+// row that a concurrent LOST orphaned or deleted is no longer selected.
+func (r *artifactRepositoryDB) seedUnemittedNodeCopies(ctx context.Context) (int, error) {
+	batchCtx, cancel := context.WithTimeout(ctx, reconcileSeedTimeout)
+	defer cancel()
+	var seeded int
+	err := database.WithRetryablePostgresTx(batchCtx, backgroundDB(), nil, func(tx *sql.Tx) error {
+		seeded = 0
+		rows, err := foghorndb.New(tx).LockUnemittedArtifactNodes(batchCtx, reconcileSeedBatch)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return errTxRollbackNoop
+		}
+		changes := make([]nodeCopyChange, 0, len(rows))
+		for _, row := range rows {
+			role := row.Role
+			if role == "" {
+				role = "cache"
+			}
+			changes = append(changes, nodeCopyChange{
+				tenantID: row.TenantID, hash: row.ArtifactHash, nodeID: row.NodeID, role: role,
+				transition: ipcpb.ArtifactNodeCopyEvent_GAINED, isComplete: row.IsComplete, sizeBytes: row.SizeBytes,
+			})
+		}
+		// enqueueNodeCopies mints a fresh version per copy and records it on the row, so later passes skip it and
+		// any later LOST supersedes it.
+		if err := enqueueNodeCopies(batchCtx, tx, changes, 0); err != nil {
+			return err
+		}
+		seeded = len(changes)
+		return nil
+	})
+	if errors.Is(err, errTxRollbackNoop) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return seeded, nil
 }
 
 // sweepStalePresent orphans present rows whose last_seen_at is well past the 10-minute

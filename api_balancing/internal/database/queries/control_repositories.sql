@@ -417,12 +417,6 @@ WHERE an.is_orphaned = false
   AND a.status != 'deleted'
 ORDER BY an.node_id;
 
--- name: ListUnemittedArtifactNodeKeys :many
-SELECT artifact_hash, node_id FROM foghorn.artifact_nodes
-WHERE is_orphaned = false AND last_emitted_version = 0
-ORDER BY artifact_hash, node_id
-LIMIT $1;
-
 -- name: OrphanGloballyStaleArtifactNodes :many
 WITH stale AS (
     SELECT artifact_hash, node_id FROM foghorn.artifact_nodes

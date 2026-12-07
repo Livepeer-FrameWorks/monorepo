@@ -634,41 +634,6 @@ func (q *Queries) ListOriginNodes(ctx context.Context, artifactHash string) ([]s
 	return items, nil
 }
 
-const listUnemittedArtifactNodeKeys = `-- name: ListUnemittedArtifactNodeKeys :many
-SELECT artifact_hash, node_id FROM foghorn.artifact_nodes
-WHERE is_orphaned = false AND last_emitted_version = 0
-ORDER BY artifact_hash, node_id
-LIMIT $1
-`
-
-type ListUnemittedArtifactNodeKeysRow struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	NodeID       string `db:"node_id" json:"node_id"`
-}
-
-func (q *Queries) ListUnemittedArtifactNodeKeys(ctx context.Context, limit int32) ([]ListUnemittedArtifactNodeKeysRow, error) {
-	rows, err := q.db.QueryContext(ctx, listUnemittedArtifactNodeKeys, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListUnemittedArtifactNodeKeysRow{}
-	for rows.Next() {
-		var i ListUnemittedArtifactNodeKeysRow
-		if err := rows.Scan(&i.ArtifactHash, &i.NodeID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockArtifactNodeRole = `-- name: LockArtifactNodeRole :one
 SELECT role FROM foghorn.artifact_nodes
 WHERE artifact_hash = $1 AND node_id = $2

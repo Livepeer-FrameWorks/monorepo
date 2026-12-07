@@ -113,3 +113,15 @@ FROM (SELECT unnest(sqlc.arg(ids)::text[]) AS id,
              unnest(sqlc.arg(tenant_ids)::text[]) AS tenant_id,
              unnest(sqlc.arg(artifact_ids)::text[]) AS artifact_id,
              unnest(sqlc.arg(payloads)::text[]) AS payload) AS e;
+
+-- name: LockUnemittedArtifactNodes :many
+-- Present copies no event has announced yet, in key order. Rows another
+-- transaction holds are skipped; the next pass picks them up.
+SELECT an.artifact_hash, an.node_id, an.role, an.is_complete,
+       COALESCE(an.size_bytes, 0)::bigint AS size_bytes, a.tenant_id::text AS tenant_id
+FROM foghorn.artifact_nodes an
+JOIN foghorn.artifacts a ON a.artifact_hash = an.artifact_hash
+WHERE an.is_orphaned = false AND an.last_emitted_version = 0
+ORDER BY an.artifact_hash, an.node_id
+LIMIT sqlc.arg(row_limit)::int
+FOR UPDATE OF an SKIP LOCKED;

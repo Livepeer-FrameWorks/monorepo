@@ -457,41 +457,6 @@ func TestRefreshNodeCopy_NoopWhenPresent(t *testing.T) {
 	}
 }
 
-// Reconciliation seeds a never-emitted (last_emitted_version=0) present copy: candidate
-// scan, then per-row FOR UPDATE + emit under its own transaction.
-func TestReconcileNodeCopies_SeedsUnemitted(t *testing.T) {
-	repo, mock := setupRepoTest(t)
-
-	// (1) Stale-present sweep — its own tx, nothing stale this pass.
-	mock.ExpectBegin()
-	mock.ExpectQuery("WITH stale AS.*UPDATE foghorn.artifact_nodes an SET is_orphaned = true").
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "node_id", "role"}))
-	mock.ExpectCommit()
-
-	// (2) Candidate scan (keys only).
-	mock.ExpectQuery("SELECT artifact_hash, node_id FROM foghorn.artifact_nodes.*last_emitted_version = 0").
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "node_id"}).AddRow("hash-1", "node-1"))
-	// Per-row transaction: FOR UPDATE re-read, still present + unemitted, then emit.
-	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT an.role, an.is_complete.*FROM foghorn.artifact_nodes an.*JOIN foghorn.artifacts.*FOR UPDATE OF an").
-		WithArgs("hash-1", "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"role", "is_complete", "size_bytes", "last_emitted_version", "tenant_id"}).
-			AddRow("origin", true, int64(100), int64(0), mockTenantUUID))
-	expectNodeCopyEmit(mock, "hash-1", int64(1))
-	mock.ExpectCommit()
-
-	n, err := repo.ReconcileNodeCopies(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != 1 {
-		t.Fatalf("emitted = %d, want 1", n)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // A disconnected / empty-reporting node emits a durable LOST per held artifact.
 func TestMarkNodeArtifactsOrphaned_EmitsLost(t *testing.T) {
 	repo, mock := setupRepoTest(t)

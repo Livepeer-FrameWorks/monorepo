@@ -253,6 +253,58 @@ func (q *Queries) LockArtifactPlacementParentsForReport(ctx context.Context, art
 	return items, nil
 }
 
+const lockUnemittedArtifactNodes = `-- name: LockUnemittedArtifactNodes :many
+SELECT an.artifact_hash, an.node_id, an.role, an.is_complete,
+       COALESCE(an.size_bytes, 0)::bigint AS size_bytes, a.tenant_id::text AS tenant_id
+FROM foghorn.artifact_nodes an
+JOIN foghorn.artifacts a ON a.artifact_hash = an.artifact_hash
+WHERE an.is_orphaned = false AND an.last_emitted_version = 0
+ORDER BY an.artifact_hash, an.node_id
+LIMIT $1::int
+FOR UPDATE OF an SKIP LOCKED
+`
+
+type LockUnemittedArtifactNodesRow struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	NodeID       string `db:"node_id" json:"node_id"`
+	Role         string `db:"role" json:"role"`
+	IsComplete   bool   `db:"is_complete" json:"is_complete"`
+	SizeBytes    int64  `db:"size_bytes" json:"size_bytes"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// Present copies no event has announced yet, in key order. Rows another
+// transaction holds are skipped; the next pass picks them up.
+func (q *Queries) LockUnemittedArtifactNodes(ctx context.Context, rowLimit int32) ([]LockUnemittedArtifactNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, lockUnemittedArtifactNodes, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockUnemittedArtifactNodesRow{}
+	for rows.Next() {
+		var i LockUnemittedArtifactNodesRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.NodeID,
+			&i.Role,
+			&i.IsComplete,
+			&i.SizeBytes,
+			&i.TenantID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setArtifactNodeLastEmittedVersions = `-- name: SetArtifactNodeLastEmittedVersions :exec
 UPDATE foghorn.artifact_nodes AS an
 SET last_emitted_version = v.version

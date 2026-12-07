@@ -687,7 +687,6 @@ type Querier interface {
 	// retained until its cell-local derivatives have been fenced and swept.
 	ListTombstonedFederatedArtifactPointersForPurge(ctx context.Context, retentionInterval string) ([]ListTombstonedFederatedArtifactPointersForPurgeRow, error)
 	ListUnattributedStoragePairs(ctx context.Context, arg ListUnattributedStoragePairsParams) ([]ListUnattributedStoragePairsRow, error)
-	ListUnemittedArtifactNodeKeys(ctx context.Context, limit int32) ([]ListUnemittedArtifactNodeKeysRow, error)
 	LoadPlacementMembershipSnapshot(ctx context.Context, cellID string) (LoadPlacementMembershipSnapshotRow, error)
 	LocalArtifactTenant(ctx context.Context, artifactHash string) (string, error)
 	LockActiveStreamIngestSession(ctx context.Context, arg LockActiveStreamIngestSessionParams) (LockActiveStreamIngestSessionRow, error)
@@ -731,6 +730,9 @@ type Querier interface {
 	LockThumbnailAttemptAsset(ctx context.Context, arg LockThumbnailAttemptAssetParams) error
 	LockThumbnailParentTerminal(ctx context.Context, artifactHash string) (bool, error)
 	LockUnemittedArtifactNode(ctx context.Context, arg LockUnemittedArtifactNodeParams) (LockUnemittedArtifactNodeRow, error)
+	// Present copies no event has announced yet, in key order. Rows another
+	// transaction holds are skipped; the next pass picks them up.
+	LockUnemittedArtifactNodes(ctx context.Context, rowLimit int32) ([]LockUnemittedArtifactNodesRow, error)
 	LockVodOriginalArtifact(ctx context.Context, arg LockVodOriginalArtifactParams) (string, error)
 	LookupDVRSegmentsByName(ctx context.Context, arg LookupDVRSegmentsByNameParams) ([]FoghornDvrSegment, error)
 	// Fenced on the instant the caller confirmed against, so a fence raised again
