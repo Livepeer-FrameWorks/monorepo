@@ -2040,8 +2040,8 @@
     },
     {
       "name": "GetAutomaticTopup",
-      "document": "query GetAutomaticTopup {\n  automaticTopup {\n    ... AutomaticTopupSettingsDefaultFields\n  }\n}\nfragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {\n  enabled\n  thresholdEurCents\n  netAmountMinor\n  monthlyGrossLimitMinor\n  currency\n  pausedReason\n  monthlyReservedOrSpentMinor\n  available\n  unavailableReason\n  consentVersion\n}\n",
-      "identity": "sha256:37f77323a8e4ceb25cc21efac0c6ad64f2ba36f2937a50d4bfa2bcd4de501d3e",
+      "document": "query GetAutomaticTopup {\n  automaticTopup {\n    ... AutomaticTopupSettingsDefaultFields\n  }\n}\nfragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {\n  enabled\n  thresholdEurCents\n  netAmountMinor\n  monthlyGrossLimitMinor\n  currency\n  pausedReason\n  monthlyReservedOrSpentMinor\n  available\n  unavailableReason\n  consentVersion\n  revision\n}\n",
+      "identity": "sha256:6e25c4f136718d34209a8b9841bc432210f8154fd3c16ea3cd208cf978fa2096",
       "kind": "query",
       "variables": {},
       "response": {
@@ -2055,6 +2055,7 @@
             "monthlyReservedOrSpentMinor": 1,
             "netAmountMinor": 1,
             "pausedReason": "text",
+            "revision": "text",
             "thresholdEurCents": 1,
             "unavailableReason": "text"
           }
@@ -12426,8 +12427,8 @@
     },
     {
       "name": "SetAutomaticTopup",
-      "document": "mutation SetAutomaticTopup ($input: SetAutomaticTopupInput!) {\n  setAutomaticTopup(input: $input) {\n    ... AutomaticTopupSettingsDefaultFields\n  }\n}\nfragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {\n  enabled\n  thresholdEurCents\n  netAmountMinor\n  monthlyGrossLimitMinor\n  currency\n  pausedReason\n  monthlyReservedOrSpentMinor\n  available\n  unavailableReason\n  consentVersion\n}\n",
-      "identity": "sha256:053c3b886864933f936e7b2b3fcb542379bbf1fc28def8ef906f387be7107857",
+      "document": "mutation SetAutomaticTopup ($input: SetAutomaticTopupInput!) {\n  setAutomaticTopup(input: $input) {\n    ... AutomaticTopupSettingsDefaultFields\n  }\n}\nfragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {\n  enabled\n  thresholdEurCents\n  netAmountMinor\n  monthlyGrossLimitMinor\n  currency\n  pausedReason\n  monthlyReservedOrSpentMinor\n  available\n  unavailableReason\n  consentVersion\n  revision\n}\n",
+      "identity": "sha256:bf8d121a6916deb426346dbca584baeb37bf771364344a721fa78d186aec99df",
       "kind": "mutation",
       "variables": {
         "input": {
@@ -12446,6 +12447,7 @@
             "monthlyReservedOrSpentMinor": 1,
             "netAmountMinor": 1,
             "pausedReason": "text",
+            "revision": "text",
             "thresholdEurCents": 1,
             "unavailableReason": "text"
           }

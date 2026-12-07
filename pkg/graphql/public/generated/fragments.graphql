@@ -394,6 +394,7 @@ fragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {
   available
   unavailableReason
   consentVersion
+  revision
 }
 
 fragment AvailableClusterDefaultFields on AvailableCluster {

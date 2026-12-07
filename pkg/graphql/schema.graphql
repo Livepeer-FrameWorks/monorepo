@@ -10970,6 +10970,8 @@ input SetAutomaticTopupInput {
   monthlyGrossLimitMinor: Int! = 10000
   currency: String!
   consentVersion: String! = ""
+  "The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies."
+  expectedRevision: String! = ""
 }
 type AutomaticTopupSettings {
   enabled: Boolean!
@@ -10982,6 +10984,8 @@ type AutomaticTopupSettings {
   available: Boolean!
   unavailableReason: String!
   consentVersion: String!
+  "Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision."
+  revision: String!
 }
 type PlatformInvoiceRefund {
   requestId: ID!

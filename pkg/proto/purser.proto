@@ -2566,6 +2566,9 @@ message SetAutomaticTopupRequest {
  string tenant_id=1;bool enabled=2;int64 threshold_eur_cents=3;
  int64 net_amount_minor=4;int64 monthly_gross_limit_minor=5;
  string currency=6;string consent_version=7;
+ // The settings revision the customer reviewed, from AutomaticTopupSettings.revision; empty when they saw no saved
+ // settings. An enable is refused when the saved settings have moved on; a disable is always applied.
+ string expected_revision=8;
 }
 message AdminDisableAutomaticTopupRequest {string tenant_id=1;string reason=2;}
 message AutomaticTopupSettings {
@@ -2573,6 +2576,8 @@ message AutomaticTopupSettings {
  int64 monthly_gross_limit_minor=4;string currency=5;string paused_reason=6;
  int64 monthly_reserved_or_spent_minor=7;bool available=8;string unavailable_reason=9;
  string consent_version=10;
+ // Changes on every enable and disable; empty when the tenant has no saved settings.
+ string revision=11;
 }
 
 message FreeCancellationQuote {

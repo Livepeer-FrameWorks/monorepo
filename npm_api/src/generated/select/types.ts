@@ -1371,6 +1371,9 @@ const types: CompressedTypeMap<number> = {
             "consentVersion": [
                 1
             ],
+            "revision": [
+                1
+            ],
             "__typename": [
                 1
             ]
@@ -12360,6 +12363,9 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "consentVersion": [
+                1
+            ],
+            "expectedRevision": [
                 1
             ],
             "__typename": [

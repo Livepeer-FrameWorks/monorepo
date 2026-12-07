@@ -16947,8 +16947,11 @@ type SetAutomaticTopupRequest struct {
 	MonthlyGrossLimitMinor int64                  `protobuf:"varint,5,opt,name=monthly_gross_limit_minor,json=monthlyGrossLimitMinor,proto3" json:"monthly_gross_limit_minor,omitempty"`
 	Currency               string                 `protobuf:"bytes,6,opt,name=currency,proto3" json:"currency,omitempty"`
 	ConsentVersion         string                 `protobuf:"bytes,7,opt,name=consent_version,json=consentVersion,proto3" json:"consent_version,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// The settings revision the customer reviewed, from AutomaticTopupSettings.revision; empty when they saw no saved
+	// settings. An enable is refused when the saved settings have moved on; a disable is always applied.
+	ExpectedRevision string `protobuf:"bytes,8,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SetAutomaticTopupRequest) Reset() {
@@ -17030,6 +17033,13 @@ func (x *SetAutomaticTopupRequest) GetConsentVersion() string {
 	return ""
 }
 
+func (x *SetAutomaticTopupRequest) GetExpectedRevision() string {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return ""
+}
+
 type AdminDisableAutomaticTopupRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -17094,8 +17104,10 @@ type AutomaticTopupSettings struct {
 	Available                   bool                   `protobuf:"varint,8,opt,name=available,proto3" json:"available,omitempty"`
 	UnavailableReason           string                 `protobuf:"bytes,9,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailable_reason,omitempty"`
 	ConsentVersion              string                 `protobuf:"bytes,10,opt,name=consent_version,json=consentVersion,proto3" json:"consent_version,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	// Changes on every enable and disable; empty when the tenant has no saved settings.
+	Revision      string `protobuf:"bytes,11,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AutomaticTopupSettings) Reset() {
@@ -17194,6 +17206,13 @@ func (x *AutomaticTopupSettings) GetUnavailableReason() string {
 func (x *AutomaticTopupSettings) GetConsentVersion() string {
 	if x != nil {
 		return x.ConsentVersion
+	}
+	return ""
+}
+
+func (x *AutomaticTopupSettings) GetRevision() string {
+	if x != nil {
+		return x.Revision
 	}
 	return ""
 }
@@ -19161,7 +19180,7 @@ const file_purser_proto_rawDesc = "" +
 	"\x06detail\x18\b \x01(\tR\x06detail\x12,\n" +
 	"\x12provider_refund_id\x18\t \x01(\tR\x10providerRefundId\"7\n" +
 	"\x18GetAutomaticTopupRequest\x12\x1b\n" +
-	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\xab\x02\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\xd8\x02\n" +
 	"\x18SetAutomaticTopupRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x18\n" +
 	"\aenabled\x18\x02 \x01(\bR\aenabled\x12.\n" +
@@ -19169,10 +19188,11 @@ const file_purser_proto_rawDesc = "" +
 	"\x10net_amount_minor\x18\x04 \x01(\x03R\x0enetAmountMinor\x129\n" +
 	"\x19monthly_gross_limit_minor\x18\x05 \x01(\x03R\x16monthlyGrossLimitMinor\x12\x1a\n" +
 	"\bcurrency\x18\x06 \x01(\tR\bcurrency\x12'\n" +
-	"\x0fconsent_version\x18\a \x01(\tR\x0econsentVersion\"X\n" +
+	"\x0fconsent_version\x18\a \x01(\tR\x0econsentVersion\x12+\n" +
+	"\x11expected_revision\x18\b \x01(\tR\x10expectedRevision\"X\n" +
 	"!AdminDisableAutomaticTopupRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xc4\x03\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xe0\x03\n" +
 	"\x16AutomaticTopupSettings\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12.\n" +
 	"\x13threshold_eur_cents\x18\x02 \x01(\x03R\x11thresholdEurCents\x12(\n" +
@@ -19184,7 +19204,8 @@ const file_purser_proto_rawDesc = "" +
 	"\tavailable\x18\b \x01(\bR\tavailable\x12-\n" +
 	"\x12unavailable_reason\x18\t \x01(\tR\x11unavailableReason\x12'\n" +
 	"\x0fconsent_version\x18\n" +
-	" \x01(\tR\x0econsentVersion\"\xbf\x03\n" +
+	" \x01(\tR\x0econsentVersion\x12\x1a\n" +
+	"\brevision\x18\v \x01(\tR\brevision\"\xbf\x03\n" +
 	"\x15FreeCancellationQuote\x127\n" +
 	"\tquoted_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\bquotedAt\x129\n" +
 	"\n" +

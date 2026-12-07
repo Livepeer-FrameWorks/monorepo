@@ -221,6 +221,7 @@ export const scalarFields = {
         "available",
         "unavailableReason",
         "consentVersion",
+        "revision",
         "__typename"
     ],
     "AvailableCluster": [
@@ -3127,6 +3128,7 @@ export const scalarFields = {
         "monthlyGrossLimitMinor",
         "currency",
         "consentVersion",
+        "expectedRevision",
         "__typename"
     ],
     "SetMediaRetentionPolicyInput": [

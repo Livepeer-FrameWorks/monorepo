@@ -433,6 +433,7 @@ type ComplexityRoot struct {
 		MonthlyReservedOrSpentMinor func(childComplexity int) int
 		NetAmountMinor              func(childComplexity int) int
 		PausedReason                func(childComplexity int) int
+		Revision                    func(childComplexity int) int
 		ThresholdEurCents           func(childComplexity int) int
 		UnavailableReason           func(childComplexity int) int
 	}
@@ -7602,6 +7603,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AutomaticTopupSettings.PausedReason(childComplexity), true
+	case "AutomaticTopupSettings.revision":
+		if e.ComplexityRoot.AutomaticTopupSettings.Revision == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AutomaticTopupSettings.Revision(childComplexity), true
 	case "AutomaticTopupSettings.thresholdEurCents":
 		if e.ComplexityRoot.AutomaticTopupSettings.ThresholdEurCents == nil {
 			break
@@ -39514,6 +39521,8 @@ input SetAutomaticTopupInput {
   monthlyGrossLimitMinor: Int! = 10000
   currency: String!
   consentVersion: String! = ""
+  "The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies."
+  expectedRevision: String! = ""
 }
 type AutomaticTopupSettings {
   enabled: Boolean!
@@ -39526,6 +39535,8 @@ type AutomaticTopupSettings {
   available: Boolean!
   unavailableReason: String!
   consentVersion: String!
+  "Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision."
+  revision: String!
 }
 type PlatformInvoiceRefund {
   requestId: ID!
@@ -50737,6 +50748,35 @@ func (ec *executionContext) _AutomaticTopupSettings_consentVersion(ctx context.C
 }
 
 func (ec *executionContext) fieldContext_AutomaticTopupSettings_consentVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AutomaticTopupSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AutomaticTopupSettings_revision(ctx context.Context, field graphql.CollectedField, obj *purserpb.AutomaticTopupSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AutomaticTopupSettings_revision,
+		func(ctx context.Context) (any, error) {
+			return obj.Revision, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AutomaticTopupSettings_revision(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "AutomaticTopupSettings",
 		Field:      field,
@@ -92493,6 +92533,8 @@ func (ec *executionContext) fieldContext_Mutation_setAutomaticTopup(ctx context.
 				return ec.fieldContext_AutomaticTopupSettings_unavailableReason(ctx, field)
 			case "consentVersion":
 				return ec.fieldContext_AutomaticTopupSettings_consentVersion(ctx, field)
+			case "revision":
+				return ec.fieldContext_AutomaticTopupSettings_revision(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type AutomaticTopupSettings", field.Name)
 		},
@@ -92556,6 +92598,8 @@ func (ec *executionContext) fieldContext_Mutation_platformDisableAutomaticTopup(
 				return ec.fieldContext_AutomaticTopupSettings_unavailableReason(ctx, field)
 			case "consentVersion":
 				return ec.fieldContext_AutomaticTopupSettings_consentVersion(ctx, field)
+			case "revision":
+				return ec.fieldContext_AutomaticTopupSettings_revision(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type AutomaticTopupSettings", field.Name)
 		},
@@ -114607,6 +114651,8 @@ func (ec *executionContext) fieldContext_Query_automaticTopup(_ context.Context,
 				return ec.fieldContext_AutomaticTopupSettings_unavailableReason(ctx, field)
 			case "consentVersion":
 				return ec.fieldContext_AutomaticTopupSettings_consentVersion(ctx, field)
+			case "revision":
+				return ec.fieldContext_AutomaticTopupSettings_revision(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type AutomaticTopupSettings", field.Name)
 		},
@@ -114659,6 +114705,8 @@ func (ec *executionContext) fieldContext_Query_platformAutomaticTopup(ctx contex
 				return ec.fieldContext_AutomaticTopupSettings_unavailableReason(ctx, field)
 			case "consentVersion":
 				return ec.fieldContext_AutomaticTopupSettings_consentVersion(ctx, field)
+			case "revision":
+				return ec.fieldContext_AutomaticTopupSettings_revision(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type AutomaticTopupSettings", field.Name)
 		},
@@ -163070,8 +163118,11 @@ func (ec *executionContext) unmarshalInputSetAutomaticTopupInput(ctx context.Con
 	if _, present := asMap["consentVersion"]; !present {
 		asMap["consentVersion"] = ""
 	}
+	if _, present := asMap["expectedRevision"]; !present {
+		asMap["expectedRevision"] = ""
+	}
 
-	fieldsInOrder := [...]string{"enabled", "thresholdEurCents", "netAmountMinor", "monthlyGrossLimitMinor", "currency", "consentVersion"}
+	fieldsInOrder := [...]string{"enabled", "thresholdEurCents", "netAmountMinor", "monthlyGrossLimitMinor", "currency", "consentVersion", "expectedRevision"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -163120,6 +163171,13 @@ func (ec *executionContext) unmarshalInputSetAutomaticTopupInput(ctx context.Con
 				return it, err
 			}
 			it.ConsentVersion = data
+		case "expectedRevision":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("expectedRevision"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExpectedRevision = data
 		}
 	}
 	return it, nil
@@ -172190,6 +172248,11 @@ func (ec *executionContext) _AutomaticTopupSettings(ctx context.Context, sel ast
 			}
 		case "consentVersion":
 			out.Values[i] = ec._AutomaticTopupSettings_consentVersion(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "revision":
+			out.Values[i] = ec._AutomaticTopupSettings_revision(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

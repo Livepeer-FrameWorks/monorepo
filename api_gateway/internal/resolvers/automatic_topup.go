@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/middleware"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
@@ -43,7 +44,9 @@ func (r *Resolver) DoSetAutomaticTopup(ctx context.Context, input model.SetAutom
 	if middleware.IsDemoMode(ctx) {
 		return nil, middleware.InvalidInput("automatic payments are unavailable in demo mode")
 	}
-	out, err := r.Clients.Purser.SetAutomaticTopup(ctx, &purserpb.SetAutomaticTopupRequest{TenantId: tenant, Enabled: input.Enabled, ThresholdEurCents: int64(input.ThresholdEurCents), NetAmountMinor: int64(input.NetAmountMinor), MonthlyGrossLimitMinor: int64(input.MonthlyGrossLimitMinor), Currency: input.Currency, ConsentVersion: input.ConsentVersion})
+	// One attempt: a re-sent enable whose first reply was lost could land after a newer disable. The customer retries
+	// from a reloaded page instead, with the revision they then see.
+	out, err := r.Clients.Purser.SetAutomaticTopup(clients.WithSingleAttempt(ctx), &purserpb.SetAutomaticTopupRequest{TenantId: tenant, Enabled: input.Enabled, ThresholdEurCents: int64(input.ThresholdEurCents), NetAmountMinor: int64(input.NetAmountMinor), MonthlyGrossLimitMinor: int64(input.MonthlyGrossLimitMinor), Currency: input.Currency, ConsentVersion: input.ConsentVersion, ExpectedRevision: input.ExpectedRevision})
 	if err != nil {
 		return nil, err
 	}

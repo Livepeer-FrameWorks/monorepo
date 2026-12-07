@@ -1036,6 +1036,8 @@ export type SetAutomaticTopupInput = {
   consentVersion?: string;
   currency: string;
   enabled: boolean;
+  /** The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies. */
+  expectedRevision?: string;
   monthlyGrossLimitMinor?: number;
   netAmountMinor?: number;
   thresholdEurCents?: number;
@@ -1902,7 +1904,8 @@ export type AuthSessionDefaultFieldsFragment = { id: string, clientKind: AuthCli
 ipAddress: string | null, /** City and country when a local GeoIP database is configured. */
 location: string | null, createdAt: string, lastActiveAt: string, expiresAt: string, current: boolean };
 
-export type AutomaticTopupSettingsDefaultFieldsFragment = { enabled: boolean, thresholdEurCents: number, netAmountMinor: number, monthlyGrossLimitMinor: number, currency: string, pausedReason: string, monthlyReservedOrSpentMinor: number, available: boolean, unavailableReason: string, consentVersion: string };
+export type AutomaticTopupSettingsDefaultFieldsFragment = { enabled: boolean, thresholdEurCents: number, netAmountMinor: number, monthlyGrossLimitMinor: number, currency: string, pausedReason: string, monthlyReservedOrSpentMinor: number, available: boolean, unavailableReason: string, consentVersion: string, /** Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision. */
+revision: string };
 
 export type AvailableClusterDefaultFieldsFragment = { clusterId: string, clusterName: string, tiers: Array<string>, autoEnroll: boolean };
 
@@ -5758,7 +5761,8 @@ export type SetAutomaticTopupMutationVariables = Exact<{
 }>;
 
 
-export type SetAutomaticTopupMutation = { setAutomaticTopup: { enabled: boolean, thresholdEurCents: number, netAmountMinor: number, monthlyGrossLimitMinor: number, currency: string, pausedReason: string, monthlyReservedOrSpentMinor: number, available: boolean, unavailableReason: string, consentVersion: string } };
+export type SetAutomaticTopupMutation = { setAutomaticTopup: { enabled: boolean, thresholdEurCents: number, netAmountMinor: number, monthlyGrossLimitMinor: number, currency: string, pausedReason: string, monthlyReservedOrSpentMinor: number, available: boolean, unavailableReason: string, consentVersion: string, /** Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision. */
+revision: string } };
 
 export type SetMediaRetentionPolicyMutationVariables = Exact<{
   input: SetMediaRetentionPolicyInput;
@@ -6272,7 +6276,8 @@ authSessionsConnection: { totalCount: number, edges: Array<{ cursor: string, nod
 export type GetAutomaticTopupQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetAutomaticTopupQuery = { automaticTopup: { enabled: boolean, thresholdEurCents: number, netAmountMinor: number, monthlyGrossLimitMinor: number, currency: string, pausedReason: string, monthlyReservedOrSpentMinor: number, available: boolean, unavailableReason: string, consentVersion: string } };
+export type GetAutomaticTopupQuery = { automaticTopup: { enabled: boolean, thresholdEurCents: number, netAmountMinor: number, monthlyGrossLimitMinor: number, currency: string, pausedReason: string, monthlyReservedOrSpentMinor: number, available: boolean, unavailableReason: string, consentVersion: string, /** Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision. */
+revision: string } };
 
 export type GetBalanceTransactionsConnectionQueryVariables = Exact<{
   page?: ConnectionInput | null | undefined;
@@ -11527,6 +11532,7 @@ export const AutomaticTopupSettingsDefaultFieldsFragmentDoc = /*#__PURE__*/ new 
   available
   unavailableReason
   consentVersion
+  revision
 }
     `, {"fragmentName":"AutomaticTopupSettingsDefaultFields"}) as unknown as TypedDocumentString<AutomaticTopupSettingsDefaultFieldsFragment, unknown>;
 export const AvailableClusterDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
@@ -20358,6 +20364,7 @@ export const SetAutomaticTopupDocument = /*#__PURE__*/ new TypedDocumentString(`
   available
   unavailableReason
   consentVersion
+  revision
 }`) as unknown as TypedDocumentString<SetAutomaticTopupMutation, SetAutomaticTopupMutationVariables>;
 /** Set the tenant per-class retention default. `targetType` picks the asset class (VOD, DVR, or CLIP). `days` is in [0, tier cap] where 0 means "keep forever" — only honored on uncapped (paid) tiers; Free clamps to its cap at write time. `clear: true` NULLs the column so the tenant inherits the per-class system default (VOD: keep forever; DVR/clip: 30d). The tier cap is exposed via `mediaRetentionPolicy.bounds.maxRecordingRetentionDays`. */
 export const SetMediaRetentionPolicyDocument = /*#__PURE__*/ new TypedDocumentString(`
@@ -21550,6 +21557,7 @@ export const GetAutomaticTopupDocument = /*#__PURE__*/ new TypedDocumentString(`
   available
   unavailableReason
   consentVersion
+  revision
 }`) as unknown as TypedDocumentString<GetAutomaticTopupQuery, GetAutomaticTopupQueryVariables>;
 /** List balance transactions for the tenant with pagination. */
 export const GetBalanceTransactionsConnectionDocument = /*#__PURE__*/ new TypedDocumentString(`

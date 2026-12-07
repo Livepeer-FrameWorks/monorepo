@@ -10,5 +10,6 @@ query GetAutomaticTopup {
     available
     unavailableReason
     consentVersion
+    revision
   }
 }

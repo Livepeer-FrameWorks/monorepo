@@ -772,6 +772,12 @@ class SetAutomaticTopupInput(BaseModel):
     )
     currency: str
     consent_version: str = Field(alias="consentVersion", default="")
+    expected_revision: str = Field(
+        alias="expectedRevision",
+        default="",
+        description="The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies.",
+    )
+    "The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies."
 
 
 class SetMediaRetentionPolicyInput(BaseModel):

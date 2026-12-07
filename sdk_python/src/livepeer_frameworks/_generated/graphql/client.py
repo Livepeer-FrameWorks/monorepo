@@ -3085,6 +3085,7 @@ class GraphQLClient(BaseClient):
               available
               unavailableReason
               consentVersion
+              revision
             }
             """)
         variables: dict[str, object] = {"input": input}
@@ -4749,6 +4750,7 @@ class GraphQLClient(BaseClient):
               available
               unavailableReason
               consentVersion
+              revision
             }
             """)
         variables: dict[str, object] = {}

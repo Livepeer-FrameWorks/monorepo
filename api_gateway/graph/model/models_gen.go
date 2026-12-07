@@ -3212,6 +3212,8 @@ type SetAutomaticTopupInput struct {
 	MonthlyGrossLimitMinor int    `json:"monthlyGrossLimitMinor"`
 	Currency               string `json:"currency"`
 	ConsentVersion         string `json:"consentVersion"`
+	// The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies.
+	ExpectedRevision string `json:"expectedRevision"`
 }
 
 type SetMediaRetentionPolicyInput struct {

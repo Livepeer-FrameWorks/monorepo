@@ -5863,9 +5863,9 @@
         {
           "name": "GetAutomaticTopup",
           "kind": "query",
-          "since": "v0.3.16",
-          "hash": "sha256:0f650e2b3f9abca5474b42ec5aedaf10bbc2fad89d6e4f4daac57d1d8be208d8",
-          "document": "query GetAutomaticTopup {\n  automaticTopup {\n    ... AutomaticTopupSettingsDefaultFields\n  }\n}\nfragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {\n  enabled\n  thresholdEurCents\n  netAmountMinor\n  monthlyGrossLimitMinor\n  currency\n  pausedReason\n  monthlyReservedOrSpentMinor\n  available\n  unavailableReason\n  consentVersion\n}\n"
+          "since": "v0.3.18",
+          "hash": "sha256:e80afee05261ff4e394afc9033e520775e0d3a626b382c1072055da19b9ac8ab",
+          "document": "query GetAutomaticTopup {\n  automaticTopup {\n    ... AutomaticTopupSettingsDefaultFields\n  }\n}\nfragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {\n  enabled\n  thresholdEurCents\n  netAmountMinor\n  monthlyGrossLimitMinor\n  currency\n  pausedReason\n  monthlyReservedOrSpentMinor\n  available\n  unavailableReason\n  consentVersion\n  revision\n}\n"
         },
         {
           "name": "GetBalanceTransactionsConnection",
@@ -7095,9 +7095,9 @@
         {
           "name": "SetAutomaticTopup",
           "kind": "mutation",
-          "since": "v0.3.16",
-          "hash": "sha256:4cca513fde903e2f67e3d8385e26c01be0ae6a5e195d06995d89052eb5066ac3",
-          "document": "mutation SetAutomaticTopup ($input: SetAutomaticTopupInput!) {\n  setAutomaticTopup(input: $input) {\n    ... AutomaticTopupSettingsDefaultFields\n  }\n}\nfragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {\n  enabled\n  thresholdEurCents\n  netAmountMinor\n  monthlyGrossLimitMinor\n  currency\n  pausedReason\n  monthlyReservedOrSpentMinor\n  available\n  unavailableReason\n  consentVersion\n}\n"
+          "since": "v0.3.18",
+          "hash": "sha256:95dc1d2edbdb11123f9531afee4b4ea79fc2c7390374b18471470a3cb652b715",
+          "document": "mutation SetAutomaticTopup ($input: SetAutomaticTopupInput!) {\n  setAutomaticTopup(input: $input) {\n    ... AutomaticTopupSettingsDefaultFields\n  }\n}\nfragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {\n  enabled\n  thresholdEurCents\n  netAmountMinor\n  monthlyGrossLimitMinor\n  currency\n  pausedReason\n  monthlyReservedOrSpentMinor\n  available\n  unavailableReason\n  consentVersion\n  revision\n}\n"
         },
         {
           "name": "SetMediaRetentionPolicy",

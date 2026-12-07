@@ -325,10 +325,10 @@ exports[`public API > operation manifest 1`] = `
       "since": "v0.3.16",
     },
     "GetAutomaticTopup": {
-      "hash": "sha256:0f650e2b3f9abca5474b42ec5aedaf10bbc2fad89d6e4f4daac57d1d8be208d8",
-      "identity": "sha256:37f77323a8e4ceb25cc21efac0c6ad64f2ba36f2937a50d4bfa2bcd4de501d3e",
+      "hash": "sha256:e80afee05261ff4e394afc9033e520775e0d3a626b382c1072055da19b9ac8ab",
+      "identity": "sha256:6e25c4f136718d34209a8b9841bc432210f8154fd3c16ea3cd208cf978fa2096",
       "kind": "query",
-      "since": "v0.3.16",
+      "since": "v0.3.18",
     },
     "GetBalanceTransactionsConnection": {
       "hash": "sha256:df19de070c9bc4b155de95cb603ac8d4127a2f7b78d32ea40a05961b2116d51d",
@@ -1381,10 +1381,10 @@ exports[`public API > operation manifest 1`] = `
       "since": "v0.3.16",
     },
     "SetAutomaticTopup": {
-      "hash": "sha256:4cca513fde903e2f67e3d8385e26c01be0ae6a5e195d06995d89052eb5066ac3",
-      "identity": "sha256:053c3b886864933f936e7b2b3fcb542379bbf1fc28def8ef906f387be7107857",
+      "hash": "sha256:95dc1d2edbdb11123f9531afee4b4ea79fc2c7390374b18471470a3cb652b715",
+      "identity": "sha256:bf8d121a6916deb426346dbca584baeb37bf771364344a721fa78d186aec99df",
       "kind": "mutation",
-      "since": "v0.3.16",
+      "since": "v0.3.18",
     },
     "SetMediaRetentionPolicy": {
       "hash": "sha256:07e05c0c2d5873170ac3ff134c4e732086a7ac33702e21e44f3081d985ff10fb",

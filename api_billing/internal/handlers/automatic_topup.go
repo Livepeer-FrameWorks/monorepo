@@ -24,9 +24,12 @@ type AutomaticTopupPolicy struct {
 	Enabled                                              bool
 	ThresholdEUR, NetAmountMinor, MonthlyGrossLimitMinor int64
 	Currency, ConsentVersion, Actor                      string
+	// ExpectedRevision is the settings revision the customer reviewed before enabling; disabling ignores it.
+	ExpectedRevision string
 }
 type AutomaticTopupState struct {
 	AutomaticTopupPolicy
+	Revision          string
 	PausedReason      string
 	MonthlySpentMinor int64
 	Available         bool
@@ -43,6 +46,10 @@ type automaticTopupContext struct {
 // ErrNoBillingSubscription reports a tenant without a tenant_subscriptions
 // row: a state of the account, not a read failure.
 var ErrNoBillingSubscription = errors.New("this account has no billing subscription")
+
+// ErrAutomaticTopupSettingsChanged refuses an enable reviewed against settings that have since been enabled or
+// disabled again, such as a re-sent request whose first reply was lost.
+var ErrAutomaticTopupSettingsChanged = errors.New("automatic top-up settings changed since they were loaded; reload them and review again")
 
 const automaticTopupRequirements = "Automatic top-ups require prepaid PAYG, settled Stripe funding, complete billing details and a saved Stripe card. Monthly plans and explicit Free choices are preserved."
 
@@ -82,6 +89,7 @@ func (s *Service) GetAutomaticTopup(ctx context.Context, tenant string) (Automat
 		return out, err
 	}
 	out.AutomaticTopupPolicy = AutomaticTopupPolicy{Enabled: row.Enabled, ThresholdEUR: row.ThresholdEurCents, NetAmountMinor: row.NetAmountMinor, MonthlyGrossLimitMinor: row.MonthlyGrossLimitMinor, Currency: row.Currency, ConsentVersion: row.ConsentVersion, Actor: row.ConsentActor}
+	out.Revision = row.Revision
 	out.PausedReason = row.PausedReason
 	spent, err := q.GetAutomaticTopupMonthlySpend(ctx, purserdb.GetAutomaticTopupMonthlySpendParams{TenantID: tenant, Currency: row.Currency})
 	if err != nil {
@@ -167,6 +175,13 @@ func (s *Service) SetAutomaticTopup(ctx context.Context, tenant string, policy A
 		q := purserdb.New(tx)
 		if markErr := q.MarkAutomaticTopupWriter(ctx); markErr != nil {
 			return markErr
+		}
+		saved, savedErr := q.LockAutomaticTopupSettings(ctx, tenant)
+		if savedErr != nil && !errors.Is(savedErr, sql.ErrNoRows) {
+			return savedErr
+		}
+		if saved.Revision != policy.ExpectedRevision {
+			return ErrAutomaticTopupSettingsChanged
 		}
 		current, readErr := readAutomaticTopupContext(ctx, q, tenant)
 		if readErr != nil {

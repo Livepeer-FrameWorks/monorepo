@@ -10,5 +10,6 @@ mutation SetAutomaticTopup($input: SetAutomaticTopupInput!) {
     available
     unavailableReason
     consentVersion
+    revision
   }
 }

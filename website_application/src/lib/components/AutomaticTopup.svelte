@@ -26,8 +26,11 @@
     monthlyReservedOrSpentMinor: number;
     available: boolean;
     unavailableReason: string;
+    revision: string;
   };
   let settings = $state<Settings | null>(null);
+  // Turning top-ups off must not depend on reading them: when the read fails, Disable is still offered.
+  let readFailed = $state(false);
   let busy = $state(false);
   let error = $state("");
   let message = $state("");
@@ -46,17 +49,19 @@
           result.errors?.[0]?.message ?? "Automatic top-up settings are unavailable."
         );
       settings = result.data.automaticTopup;
+      readFailed = false;
       if (settings.enabled) {
         threshold = (settings.thresholdEurCents / 100).toFixed(2);
         amount = (settings.netAmountMinor / 100).toFixed(2);
         ceiling = (settings.monthlyGrossLimitMinor / 100).toFixed(2);
       }
     } catch (e) {
+      readFailed = true;
       error = e instanceof Error ? e.message : "Settings are unavailable.";
     }
   }
   async function save(enabled: boolean) {
-    if (busy || !settings) return;
+    if (busy || (!settings && enabled)) return;
     if (enabled && !consent) {
       error = "Authorise the displayed automatic charges before saving.";
       return;
@@ -65,23 +70,33 @@
     error = "";
     message = "";
     try {
+      // A disable is applied whatever these values are, so a failed read still sends one.
+      const current = settings ?? {
+        thresholdEurCents: 0,
+        netAmountMinor: 0,
+        monthlyGrossLimitMinor: 0,
+        currency: "",
+        revision: "",
+      };
       const response = await mutation.mutate({
         input: {
           enabled,
           thresholdEurCents: enabled
             ? cashMinor(threshold, "EUR", true)
-            : settings.thresholdEurCents,
-          netAmountMinor: enabled ? cashMinor(amount, settings.currency) : settings.netAmountMinor,
+            : current.thresholdEurCents,
+          netAmountMinor: enabled ? cashMinor(amount, current.currency) : current.netAmountMinor,
           monthlyGrossLimitMinor: enabled
-            ? cashMinor(ceiling, settings.currency)
-            : settings.monthlyGrossLimitMinor,
-          currency: settings.currency,
+            ? cashMinor(ceiling, current.currency)
+            : current.monthlyGrossLimitMinor,
+          currency: current.currency,
           consentVersion: enabled ? "prepaid_auto_topup_v1" : "",
+          expectedRevision: current.revision,
         },
       });
       if (!response.data?.setAutomaticTopup || response.errors?.length)
         throw new Error(response.errors?.[0]?.message ?? "Settings could not be saved.");
       settings = response.data.setAutomaticTopup;
+      readFailed = false;
       consent = false;
       message = enabled
         ? "Automatic top-ups enabled with your spending limit."
@@ -165,12 +180,12 @@
           >
         </form>
       {/if}
-      {#if settings.enabled}<Button
-          variant="outline"
-          disabled={busy}
-          onclick={() => void save(false)}>Disable automatic top-ups</Button
-        >{/if}
     {/if}
+    {#if settings?.enabled || (!settings && readFailed)}<Button
+        variant="outline"
+        disabled={busy}
+        onclick={() => void save(false)}>Disable automatic top-ups</Button
+      >{/if}
     {#if message}<p role="status" class="text-sm">{message}</p>{/if}
     {#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
   </div>

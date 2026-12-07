@@ -3116,6 +3116,7 @@ class AsyncGraphQLClient(AsyncBaseClient):
               available
               unavailableReason
               consentVersion
+              revision
             }
             """)
         variables: dict[str, object] = {"input": input}
@@ -4786,6 +4787,7 @@ class AsyncGraphQLClient(AsyncBaseClient):
               available
               unavailableReason
               consentVersion
+              revision
             }
             """)
         variables: dict[str, object] = {}

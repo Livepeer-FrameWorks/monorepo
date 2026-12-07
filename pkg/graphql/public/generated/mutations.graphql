@@ -568,6 +568,7 @@ mutation SendMessage(
 }
 
 # @genqlient(for: "SetAutomaticTopupInput.consentVersion", omitempty: true, pointer: true)
+# @genqlient(for: "SetAutomaticTopupInput.expectedRevision", omitempty: true, pointer: true)
 # @genqlient(for: "SetAutomaticTopupInput.monthlyGrossLimitMinor", omitempty: true, pointer: true)
 # @genqlient(for: "SetAutomaticTopupInput.netAmountMinor", omitempty: true, pointer: true)
 # @genqlient(for: "SetAutomaticTopupInput.thresholdEurCents", omitempty: true, pointer: true)

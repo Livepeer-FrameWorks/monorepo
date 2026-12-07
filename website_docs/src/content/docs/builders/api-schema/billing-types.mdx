@@ -21,6 +21,7 @@ sidebar:
 - **available**: `Boolean!`
 - **unavailableReason**: `String!`
 - **consentVersion**: `String!`
+- **revision**: `String!` — Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision.
 
 ## BalanceTransaction
 
@@ -768,6 +769,7 @@ Explicit automatic top-up consent. Monthly cash limits include tax and pending c
 - **monthlyGrossLimitMinor**: `Int!`
 - **currency**: `String!`
 - **consentVersion**: `String!`
+- **expectedRevision**: `String!` — The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies.
 
 ## StripeBillingPortalResult
 

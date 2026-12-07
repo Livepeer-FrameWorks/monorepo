@@ -446,6 +446,8 @@ export interface AutomaticTopupSettings {
     available: Scalars['Boolean']
     unavailableReason: Scalars['String']
     consentVersion: Scalars['String']
+    /** Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision. */
+    revision: Scalars['String']
     __typename: 'AutomaticTopupSettings'
 }
 
@@ -8295,6 +8297,8 @@ export interface AutomaticTopupSettingsGenqlSelection{
     available?: boolean | number
     unavailableReason?: boolean | number
     consentVersion?: boolean | number
+    /** Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision. */
+    revision?: boolean | number
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -14680,7 +14684,9 @@ export interface SessionQoeTimeSeriesBucketGenqlSelection{
 
 
 /** Explicit automatic top-up consent. Monthly cash limits include tax and pending charges, using UTC calendar months. */
-export interface SetAutomaticTopupInput {enabled: Scalars['Boolean'],thresholdEurCents?: Scalars['Int'],netAmountMinor?: Scalars['Int'],monthlyGrossLimitMinor?: Scalars['Int'],currency: Scalars['String'],consentVersion?: Scalars['String']}
+export interface SetAutomaticTopupInput {enabled: Scalars['Boolean'],thresholdEurCents?: Scalars['Int'],netAmountMinor?: Scalars['Int'],monthlyGrossLimitMinor?: Scalars['Int'],currency: Scalars['String'],consentVersion?: Scalars['String'],
+/** The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies. */
+expectedRevision?: Scalars['String']}
 
 export interface SetMediaRetentionPolicyInput {
 /** Which class to write: VOD, DVR, or CLIP. */

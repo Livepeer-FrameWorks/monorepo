@@ -14,7 +14,7 @@ import (
 )
 
 func automaticTopupProto(v handlers.AutomaticTopupState) *purserpb.AutomaticTopupSettings {
-	return &purserpb.AutomaticTopupSettings{Enabled: v.Enabled, ThresholdEurCents: v.ThresholdEUR, NetAmountMinor: v.NetAmountMinor, MonthlyGrossLimitMinor: v.MonthlyGrossLimitMinor, Currency: v.Currency, PausedReason: v.PausedReason, MonthlyReservedOrSpentMinor: v.MonthlySpentMinor, Available: v.Available, UnavailableReason: v.UnavailableReason, ConsentVersion: v.ConsentVersion}
+	return &purserpb.AutomaticTopupSettings{Enabled: v.Enabled, ThresholdEurCents: v.ThresholdEUR, NetAmountMinor: v.NetAmountMinor, MonthlyGrossLimitMinor: v.MonthlyGrossLimitMinor, Currency: v.Currency, PausedReason: v.PausedReason, MonthlyReservedOrSpentMinor: v.MonthlySpentMinor, Available: v.Available, UnavailableReason: v.UnavailableReason, ConsentVersion: v.ConsentVersion, Revision: v.Revision}
 }
 func (s *PurserServer) GetAutomaticTopup(ctx context.Context, req *purserpb.GetAutomaticTopupRequest) (*purserpb.AutomaticTopupSettings, error) {
 	if _, err := uuid.Parse(req.GetTenantId()); err != nil {
@@ -45,7 +45,7 @@ func (s *PurserServer) SetAutomaticTopup(ctx context.Context, req *purserpb.SetA
 			return nil, err
 		}
 	}
-	out, err := s.billing.SetAutomaticTopup(ctx, req.TenantId, handlers.AutomaticTopupPolicy{Enabled: req.Enabled, ThresholdEUR: req.ThresholdEurCents, NetAmountMinor: req.NetAmountMinor, MonthlyGrossLimitMinor: req.MonthlyGrossLimitMinor, Currency: strings.ToUpper(strings.TrimSpace(req.Currency)), ConsentVersion: req.ConsentVersion, Actor: middleware.GetUserID(ctx)})
+	out, err := s.billing.SetAutomaticTopup(ctx, req.TenantId, handlers.AutomaticTopupPolicy{Enabled: req.Enabled, ThresholdEUR: req.ThresholdEurCents, NetAmountMinor: req.NetAmountMinor, MonthlyGrossLimitMinor: req.MonthlyGrossLimitMinor, Currency: strings.ToUpper(strings.TrimSpace(req.Currency)), ConsentVersion: req.ConsentVersion, Actor: middleware.GetUserID(ctx), ExpectedRevision: req.ExpectedRevision})
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "automatic top-up settings not saved: %v", err)
 	}

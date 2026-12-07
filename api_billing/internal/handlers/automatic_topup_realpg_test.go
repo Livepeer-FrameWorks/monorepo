@@ -69,6 +69,7 @@ func TestAutomaticTopupConsentAndBudget_RealPG(t *testing.T) {
 	if len(fixture.matching("POST", "/v1/payment_intents")) != 0 {
 		t.Fatal("disabled an undispatched attempt but still charged")
 	}
+	policy.ExpectedRevision = currentAutomaticTopupRevision(t, tenant)
 	if _, err := tenant.svc.SetAutomaticTopup(ctx, tenant.id, policy); err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +117,7 @@ func TestAutomaticTopupConsentAndBudget_RealPG(t *testing.T) {
 	if balance := admissionBalanceCents(t, db, tenant.id); balance != 2000 {
 		t.Fatalf("settled funding credited tax or replayed money: %d", balance)
 	}
+	policy.ExpectedRevision = currentAutomaticTopupRevision(t, tenant)
 	if _, err = tenant.svc.SetAutomaticTopup(ctx, tenant.id, policy); err != nil {
 		t.Fatal(err)
 	}
@@ -127,4 +129,14 @@ func TestAutomaticTopupConsentAndBudget_RealPG(t *testing.T) {
 	if err = db.QueryRow(`SELECT count(*) FROM purser.automatic_topup_attempts WHERE tenant_id=$1`, tenant.id).Scan(&attempts); err != nil || attempts != 2 || len(fixture.matching("POST", "/v1/payment_intents")) != 1 {
 		t.Fatalf("disable/re-enable reset monthly cash spending: attempts=%d err=%v", attempts, err)
 	}
+}
+
+// currentAutomaticTopupRevision is the revision a customer sees before saving, which an enable must send back.
+func currentAutomaticTopupRevision(t *testing.T, tenant *phaseTenant) string {
+	t.Helper()
+	state, err := tenant.svc.GetAutomaticTopup(t.Context(), tenant.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.Revision
 }

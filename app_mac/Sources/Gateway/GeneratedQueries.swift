@@ -1440,6 +1440,7 @@ enum GQL {
       available
       unavailableReason
       consentVersion
+      revision
     }
   }
   """
@@ -7415,6 +7416,7 @@ enum GQL {
       available
       unavailableReason
       consentVersion
+      revision
     }
   }
   """

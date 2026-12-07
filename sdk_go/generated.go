@@ -6950,6 +6950,8 @@ type AutomaticTopupSettingsDefaultFields struct {
 	Available                   bool   `json:"available"`
 	UnavailableReason           string `json:"unavailableReason"`
 	ConsentVersion              string `json:"consentVersion"`
+	// Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision.
+	Revision string `json:"revision"`
 }
 
 // GetEnabled returns AutomaticTopupSettingsDefaultFields.Enabled, and is useful for accessing the field via an interface.
@@ -6987,6 +6989,9 @@ func (v *AutomaticTopupSettingsDefaultFields) GetUnavailableReason() string {
 
 // GetConsentVersion returns AutomaticTopupSettingsDefaultFields.ConsentVersion, and is useful for accessing the field via an interface.
 func (v *AutomaticTopupSettingsDefaultFields) GetConsentVersion() string { return v.ConsentVersion }
+
+// GetRevision returns AutomaticTopupSettingsDefaultFields.Revision, and is useful for accessing the field via an interface.
+func (v *AutomaticTopupSettingsDefaultFields) GetRevision() string { return v.Revision }
 
 // AvailableClusterDefaultFields includes the GraphQL fields of AvailableCluster requested by the fragment AvailableClusterDefaultFields.
 type AvailableClusterDefaultFields struct {
@@ -33640,6 +33645,11 @@ func (v *GetAutomaticTopupAutomaticTopupAutomaticTopupSettings) GetConsentVersio
 	return v.AutomaticTopupSettingsDefaultFields.ConsentVersion
 }
 
+// GetRevision returns GetAutomaticTopupAutomaticTopupAutomaticTopupSettings.Revision, and is useful for accessing the field via an interface.
+func (v *GetAutomaticTopupAutomaticTopupAutomaticTopupSettings) GetRevision() string {
+	return v.AutomaticTopupSettingsDefaultFields.Revision
+}
+
 func (v *GetAutomaticTopupAutomaticTopupAutomaticTopupSettings) UnmarshalJSON(b []byte) error {
 
 	if string(b) == "null" {
@@ -33685,6 +33695,8 @@ type __premarshalGetAutomaticTopupAutomaticTopupAutomaticTopupSettings struct {
 	UnavailableReason string `json:"unavailableReason"`
 
 	ConsentVersion string `json:"consentVersion"`
+
+	Revision string `json:"revision"`
 }
 
 func (v *GetAutomaticTopupAutomaticTopupAutomaticTopupSettings) MarshalJSON() ([]byte, error) {
@@ -33708,6 +33720,7 @@ func (v *GetAutomaticTopupAutomaticTopupAutomaticTopupSettings) __premarshalJSON
 	retval.Available = v.AutomaticTopupSettingsDefaultFields.Available
 	retval.UnavailableReason = v.AutomaticTopupSettingsDefaultFields.UnavailableReason
 	retval.ConsentVersion = v.AutomaticTopupSettingsDefaultFields.ConsentVersion
+	retval.Revision = v.AutomaticTopupSettingsDefaultFields.Revision
 	return &retval, nil
 }
 
@@ -100315,6 +100328,8 @@ type SetAutomaticTopupInput struct {
 	MonthlyGrossLimitMinor *int    `json:"monthlyGrossLimitMinor,omitempty"`
 	Currency               string  `json:"currency"`
 	ConsentVersion         *string `json:"consentVersion,omitempty"`
+	// The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies.
+	ExpectedRevision *string `json:"expectedRevision,omitempty"`
 }
 
 // GetEnabled returns SetAutomaticTopupInput.Enabled, and is useful for accessing the field via an interface.
@@ -100334,6 +100349,9 @@ func (v *SetAutomaticTopupInput) GetCurrency() string { return v.Currency }
 
 // GetConsentVersion returns SetAutomaticTopupInput.ConsentVersion, and is useful for accessing the field via an interface.
 func (v *SetAutomaticTopupInput) GetConsentVersion() *string { return v.ConsentVersion }
+
+// GetExpectedRevision returns SetAutomaticTopupInput.ExpectedRevision, and is useful for accessing the field via an interface.
+func (v *SetAutomaticTopupInput) GetExpectedRevision() *string { return v.ExpectedRevision }
 
 // SetAutomaticTopupResponse is returned by SetAutomaticTopup on success.
 type SetAutomaticTopupResponse struct {
@@ -100400,6 +100418,11 @@ func (v *SetAutomaticTopupSetAutomaticTopupAutomaticTopupSettings) GetConsentVer
 	return v.AutomaticTopupSettingsDefaultFields.ConsentVersion
 }
 
+// GetRevision returns SetAutomaticTopupSetAutomaticTopupAutomaticTopupSettings.Revision, and is useful for accessing the field via an interface.
+func (v *SetAutomaticTopupSetAutomaticTopupAutomaticTopupSettings) GetRevision() string {
+	return v.AutomaticTopupSettingsDefaultFields.Revision
+}
+
 func (v *SetAutomaticTopupSetAutomaticTopupAutomaticTopupSettings) UnmarshalJSON(b []byte) error {
 
 	if string(b) == "null" {
@@ -100445,6 +100468,8 @@ type __premarshalSetAutomaticTopupSetAutomaticTopupAutomaticTopupSettings struct
 	UnavailableReason string `json:"unavailableReason"`
 
 	ConsentVersion string `json:"consentVersion"`
+
+	Revision string `json:"revision"`
 }
 
 func (v *SetAutomaticTopupSetAutomaticTopupAutomaticTopupSettings) MarshalJSON() ([]byte, error) {
@@ -100468,6 +100493,7 @@ func (v *SetAutomaticTopupSetAutomaticTopupAutomaticTopupSettings) __premarshalJ
 	retval.Available = v.AutomaticTopupSettingsDefaultFields.Available
 	retval.UnavailableReason = v.AutomaticTopupSettingsDefaultFields.UnavailableReason
 	retval.ConsentVersion = v.AutomaticTopupSettingsDefaultFields.ConsentVersion
+	retval.Revision = v.AutomaticTopupSettingsDefaultFields.Revision
 	return &retval, nil
 }
 
@@ -141816,6 +141842,7 @@ fragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {
 	available
 	unavailableReason
 	consentVersion
+	revision
 }
 `
 
@@ -158897,6 +158924,7 @@ fragment AutomaticTopupSettingsDefaultFields on AutomaticTopupSettings {
 	available
 	unavailableReason
 	consentVersion
+	revision
 }
 `
 

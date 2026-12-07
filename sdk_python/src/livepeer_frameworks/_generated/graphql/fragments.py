@@ -1273,6 +1273,10 @@ class AutomaticTopupSettingsDefault(BaseModel):
     available: bool
     unavailable_reason: str = Field(alias="unavailableReason")
     consent_version: str = Field(alias="consentVersion")
+    revision: str = Field(
+        description="Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision."
+    )
+    "Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision."
 
 
 class AvailableClusterDefault(BaseModel):

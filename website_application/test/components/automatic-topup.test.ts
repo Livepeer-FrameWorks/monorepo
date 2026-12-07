@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
+  readFails: false,
   settings: {
     enabled: false,
     thresholdEurCents: 500,
@@ -13,11 +14,14 @@ const mocks = vi.hoisted(() => ({
     available: true,
     unavailableReason: "",
     consentVersion: "",
+    revision: "rev-1",
   },
 }));
 vi.mock("$houdini", () => ({
   GetAutomaticTopupStore: class {
     async fetch() {
+      if (mocks.readFails)
+        return { data: null, errors: [{ message: "service temporarily unavailable" }] };
       return { data: { automaticTopup: { ...mocks.settings } } };
     }
   },
@@ -29,6 +33,7 @@ const { default: AutomaticTopup } = await import("$lib/components/AutomaticTopup
 beforeEach(() => {
   mocks.settings.enabled = false;
   mocks.settings.pausedReason = "";
+  mocks.readFails = false;
   mocks.mutate.mockReset();
   mocks.mutate.mockImplementation(async ({ input }) => ({
     data: { setAutomaticTopup: { ...mocks.settings, ...input } },
@@ -54,8 +59,21 @@ describe("automatic top-up consent", () => {
         monthlyGrossLimitMinor: 10000,
         currency: "USD",
         consentVersion: "prepaid_auto_topup_v1",
+        expectedRevision: "rev-1",
       },
     });
+  });
+  it("keeps disabling reachable when the settings cannot be read", async () => {
+    mocks.readFails = true;
+    mocks.mutate.mockImplementation(async () => ({
+      data: { setAutomaticTopup: { ...mocks.settings, enabled: false, revision: "rev-2" } },
+    }));
+    render(AutomaticTopup);
+    const disable = await screen.findByRole("button", { name: "Disable automatic top-ups" });
+    expect(screen.queryByRole("button", { name: "Enable automatic top-ups" })).toBeNull();
+    await fireEvent.click(disable);
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    expect(mocks.mutate.mock.calls[0][0].input.enabled).toBe(false);
   });
   it("allows disabling without new consent and explains an in-flight settlement", async () => {
     mocks.settings.enabled = true;
