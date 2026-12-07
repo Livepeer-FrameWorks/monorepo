@@ -188,6 +188,7 @@
     marker: "# {mark} loopback metrics"
     block: |
       http://127.0.0.1:2019 {
+          bind 127.0.0.1
           handle /metrics {
               metrics
           }

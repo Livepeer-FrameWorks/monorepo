@@ -251,12 +251,18 @@ func TestNativeLinuxEdgeCaddyAdminIsNotOnTCP(t *testing.T) {
 	if !strings.Contains(linuxAdmin, "admin unix//run/caddy/admin.sock|0660") || strings.Contains(linuxAdmin, "localhost:2019") {
 		t.Fatalf("Caddyfile.native.j2 Linux admin endpoint is not the unix socket:\n%s", linuxAdmin)
 	}
-	if !strings.Contains(tmpl, "http://127.0.0.1:2019 {\n    handle /metrics {\n        metrics\n    }\n    respond 404\n}") {
+	// A site address only names the host Caddy answers; bind keeps the
+	// listener on loopback.
+	if !strings.Contains(tmpl, "http://127.0.0.1:2019 {\n    bind 127.0.0.1\n    handle /metrics {\n        metrics\n    }\n    respond 404\n}") {
 		t.Fatalf("Caddyfile.native.j2 does not serve metrics alone on 127.0.0.1:2019:\n%s", tmpl)
 	}
 
-	if caddy := readRepoFile(t, edgeRoleDir+"tasks/install-native-linux-caddy.yml"); !strings.Contains(caddy, "admin unix//run/caddy/admin.sock|0660") {
+	caddy := readRepoFile(t, edgeRoleDir+"tasks/install-native-linux-caddy.yml")
+	if !strings.Contains(caddy, "admin unix//run/caddy/admin.sock|0660") {
 		t.Error("install-native-linux-caddy.yml does not move an installed Caddyfile's admin API to the socket")
+	}
+	if !strings.Contains(caddy, "http://127.0.0.1:2019 {\n          bind 127.0.0.1\n") {
+		t.Error("install-native-linux-caddy.yml adds a metrics site that listens on every interface")
 	}
 
 	// The MistServer unit hides a directory only when it exists as MistServer

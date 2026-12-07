@@ -476,7 +476,7 @@ func TestWriteEdgeTemplates_NativeMode(t *testing.T) {
 	if !strings.Contains(content, "admin unix//run/caddy/admin.sock|0660") || strings.Contains(content, "admin localhost:2019") {
 		t.Error("Bootstrap Caddyfile should serve the native admin API on the unix socket, not on TCP")
 	}
-	if !strings.Contains(content, "http://127.0.0.1:2019 {\n  handle /metrics {\n    metrics\n  }\n  respond 404\n}") {
+	if !strings.Contains(content, "http://127.0.0.1:2019 {\n  bind 127.0.0.1\n  handle /metrics {\n    metrics\n  }\n  respond 404\n}") {
 		t.Errorf("Bootstrap Caddyfile should serve only metrics on 127.0.0.1:2019:\n%s", content)
 	}
 	if !strings.Contains(content, "handle /health") || !strings.Contains(content, `respond "ok" 200`) {
