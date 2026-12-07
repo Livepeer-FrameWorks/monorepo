@@ -79,6 +79,7 @@ func NewRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newUpdateCmd())
 	rootCmd.AddCommand(newLivepeerCmd())
 	rootCmd.AddCommand(newReleaseMetadataCmd())
+	rootCmd.AddCommand(newMoleculeArtifactsCmd())
 	rootCmd.AddCommand(newValidateReleaseManifestCmd())
 	rootCmd.AddCommand(newCryptoCmd())
 	return rootCmd

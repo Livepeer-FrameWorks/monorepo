@@ -1,7 +1,7 @@
 package provisioner
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"frameworks/cli/internal/releases"
+	"frameworks/cli/pkg/gitops"
 )
 
 // node_tuning runs in its own cross-version CI job on several Ubuntu images,
@@ -107,19 +108,16 @@ func TestCIMoleculeJobSetsEveryArtifactVariable(t *testing.T) {
 		t.Fatalf("found no artifact variables for helmsman or edge in %v; the lookup pattern no longer matches", need)
 	}
 
-	set, err := loadMoleculeReleaseArtifacts(filepath.Join(root, ".github/molecule-release-artifacts.yaml"))
-	if err != nil {
-		t.Fatalf("read the CI Molecule artifact map: %v", err)
-	}
 	roles := make([]string, 0, len(need))
 	for role := range need {
 		roles = append(roles, role)
 	}
 	slices.Sort(roles)
 	for _, role := range roles {
+		set := MoleculeArtifactVariables(role)
 		for _, name := range need[role] {
-			if !slices.Contains(set[role], name) {
-				t.Errorf("role %s: molecule.yml reads %s, which the CI molecule job does not set", role, name)
+			if !slices.Contains(set, name) {
+				t.Errorf("role %s: molecule.yml reads %s, which frameworks molecule-artifacts does not set", role, name)
 			}
 		}
 	}
@@ -132,52 +130,60 @@ func TestCIMoleculeJobSetsEveryArtifactVariable(t *testing.T) {
 	if job == nil {
 		t.Fatal("ansible.yml has no molecule job")
 	}
-	resolve := strings.Index(string(job[1]), `scripts/molecule-release-artifacts.py .github/molecule-release-artifacts.yaml "${{ matrix.role }}" >> "$GITHUB_ENV"`)
+	resolve := strings.Index(string(job[1]), `go run . molecule-artifacts "${{ matrix.role }}" >> "$GITHUB_ENV"`)
 	run := strings.Index(string(job[1]), "molecule test -s default")
 	if resolve < 0 || run < 0 || resolve > run {
 		t.Error("the molecule job must export the role's released artifacts to $GITHUB_ENV before it runs molecule test")
 	}
 }
 
-// loadMoleculeReleaseArtifacts returns, per role, the environment variables
-// the CI artifact map sets: <PREFIX>_URL and <PREFIX>_CHECKSUM for an
-// artifact, <PREFIX>_PACKAGES and <PREFIX>_PACKAGE_MANAGER for a Mist host.
-func loadMoleculeReleaseArtifacts(path string) (map[string][]string, error) {
-	content, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return map[string][]string{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var doc struct {
-		Release     string                       `yaml:"release"`
-		ManifestURL string                       `yaml:"manifest_url"`
-		Arch        string                       `yaml:"arch"`
-		Roles       map[string]map[string]string `yaml:"roles"`
-	}
-	if err := yaml.Unmarshal(content, &doc); err != nil {
-		return nil, err
-	}
-	if doc.Release == "" || !strings.Contains(doc.ManifestURL, "{release}") || doc.Arch == "" {
-		return nil, fmt.Errorf("release, manifest_url with {release} and arch are required")
-	}
-	set := map[string][]string{}
-	for role, entries := range doc.Roles {
-		for prefix, source := range entries {
-			kind, _, found := strings.Cut(source, ":")
-			if !found {
-				return nil, fmt.Errorf("role %s: %s source %q is not kind:name", role, prefix, source)
+// The Molecule artifacts come from the newest published release whose
+// version the release catalog declares: the candidate channel (every release
+// tag, release candidates included), then stable, then each catalog version
+// newest first. A published release newer than the catalog is not used.
+func TestMoleculeReleaseFollowsTheCatalog(t *testing.T) {
+	catalog := []releases.Release{{Version: "v0.3.16"}, {Version: "v0.3.17"}, {Version: "v0.3.18"}}
+	published := func(pointers map[string]string, pinned ...string) func(channel, version string) (*gitops.Manifest, error) {
+		return func(channel, version string) (*gitops.Manifest, error) {
+			if version == "latest" {
+				if v, ok := pointers[channel]; ok {
+					return &gitops.Manifest{PlatformVersion: v}, nil
+				}
+			} else if slices.Contains(pinned, version) {
+				return &gitops.Manifest{PlatformVersion: version}, nil
 			}
-			switch kind {
-			case "native_binary", "mistserver", "infrastructure":
-				set[role] = append(set[role], prefix+"_URL", prefix+"_CHECKSUM")
-			case "mistserver_host":
-				set[role] = append(set[role], prefix+"_PACKAGES", prefix+"_PACKAGE_MANAGER")
-			default:
-				return nil, fmt.Errorf("role %s: %s has unknown source kind %q", role, prefix, kind)
-			}
+			return nil, errors.New("not published")
 		}
 	}
-	return set, nil
+	for _, c := range []struct {
+		name  string
+		fetch func(channel, version string) (*gitops.Manifest, error)
+		want  string
+	}{
+		{"release candidate of the pending version", published(map[string]string{"candidate": "v0.3.18-rc1", "stable": "v0.3.17"}), "v0.3.18-rc1"},
+		{"stable after the pending version shipped", published(map[string]string{"candidate": "v0.3.18", "stable": "v0.3.18"}), "v0.3.18"},
+		{"candidate newer than the catalog", published(map[string]string{"candidate": "v0.3.19-rc1", "stable": "v0.3.17"}), "v0.3.17"},
+		{"both channels newer than the catalog", published(map[string]string{"candidate": "v0.3.19-rc1", "stable": "v0.3.19"}, "v0.3.17", "v0.3.16"), "v0.3.17"},
+	} {
+		got, err := SelectMoleculeRelease(c.fetch, catalog)
+		if err != nil || got.PlatformVersion != c.want {
+			t.Errorf("%s: release = %v, %v; want %s", c.name, got, err, c.want)
+		}
+	}
+	if _, err := SelectMoleculeRelease(published(nil), catalog); err == nil {
+		t.Error("no published release of a catalog version must be an error")
+	}
+
+	// The embedded catalog: a release candidate of its newest version is chosen.
+	embedded := releases.Catalog()
+	newest := embedded[len(embedded)-1].Version
+	for _, r := range embedded {
+		if releases.CompareSemver(r.Version, newest) > 0 {
+			newest = r.Version
+		}
+	}
+	got, err := SelectMoleculeRelease(published(map[string]string{"candidate": newest + "-rc1"}), embedded)
+	if err != nil || got.PlatformVersion != newest+"-rc1" {
+		t.Errorf("embedded catalog: release = %v, %v; want %s-rc1", got, err, newest)
+	}
 }

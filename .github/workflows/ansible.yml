@@ -12,8 +12,9 @@ on:
       - "cli/pkg/provisioner/seed_helpers.go"
       - "cli/pkg/provisioner/migrate_helpers.go"
       - ".github/workflows/ansible.yml"
-      - ".github/molecule-release-artifacts.yaml"
-      - "scripts/molecule-release-artifacts.py"
+      - "cli/cmd/molecule_artifacts.go"
+      - "cli/pkg/provisioner/molecule_artifacts.go"
+      - "cli/internal/releases/catalog.yaml"
   pull_request:
     paths:
       - "ansible/**"
@@ -24,8 +25,9 @@ on:
       - "cli/pkg/provisioner/seed_helpers.go"
       - "cli/pkg/provisioner/migrate_helpers.go"
       - ".github/workflows/ansible.yml"
-      - ".github/molecule-release-artifacts.yaml"
-      - "scripts/molecule-release-artifacts.py"
+      - "cli/cmd/molecule_artifacts.go"
+      - "cli/pkg/provisioner/molecule_artifacts.go"
+      - "cli/internal/releases/catalog.yaml"
 
 permissions:
   contents: read
@@ -112,14 +114,20 @@ jobs:
           ansible-galaxy collection install -r requirements.yml -p .cache/collections
           ansible-galaxy role install -r requirements.yml --roles-path .cache/roles
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: cli/go.sum
+
       # A scenario that reads its artifacts from the environment skips its
-      # artifact cases without them. The released ones come from the public
-      # release manifest that .github/molecule-release-artifacts.yaml pins;
-      # roles it does not list get nothing.
+      # artifact cases without them. The CLI prints the released ones from the
+      # newest published release its release catalog declares; roles without
+      # artifacts get nothing.
       - name: Export the role's released artifacts
+        working-directory: cli
         run: |
           set -euo pipefail
-          python -I scripts/molecule-release-artifacts.py .github/molecule-release-artifacts.yaml "${{ matrix.role }}" >> "$GITHUB_ENV"
+          go run . molecule-artifacts "${{ matrix.role }}" >> "$GITHUB_ENV"
 
       - name: Run molecule default scenario
         working-directory: ansible/collections/ansible_collections/frameworks/infra/roles/${{ matrix.role }}

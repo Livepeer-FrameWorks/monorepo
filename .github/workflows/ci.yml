@@ -50,7 +50,6 @@ jobs:
           filters: |
             go:
               - '.github/workflows/**'
-              - '.github/molecule-release-artifacts.yaml'
               - '**/*.go'
               - '**/*.proto'
               - '**/*.sql'
