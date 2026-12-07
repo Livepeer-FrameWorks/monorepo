@@ -1683,6 +1683,7 @@ frameworks cluster diagnose billing --tenant-id <uuid>
 frameworks cluster diagnose webhooks --tenant-id <uuid>
 frameworks cluster diagnose stream <stream-or-playback-id>
 frameworks cluster diagnose node <node-id>
+frameworks cluster diagnose playback [--stream <stream-or-playback-id>] [--since 1h]
 ```
 
 Each supports `--output json`. Stream and node diagnosis select the manifest's
@@ -1717,6 +1718,19 @@ applied config names an edge domain. A Helmsman that predates these facts shows
 without no-new-privileges (service sandbox inactive), no edge domain (peer relay
 reads fall back to plain HTTP), a controller that does not run the installed
 package, and on edges that report no host facts.
+
+Playback diagnosis asks every cell's Foghorn (or the `--service` entry) for the
+viewer answers its replicas gave, per stream and edge: `PLAY_REWRITE` refusals
+with their reason (offline, owner suspended, payment required, capacity,
+placement, ...), policy denials with their reason and the token's key ID, and
+use-grant answers (Foghorn could not decide and let the edge's saved playback
+grant decide). Without `--stream` it shows every stream. Each Foghorn replica
+counts in memory per minute for 24 hours, up to 20,000 series, so the counts
+start again when a replica restarts; the replica that answers reads the other
+replicas of its cell over the HA relay and names any it could not read, which
+makes the command exit non-zero while still printing what it read. The read
+needs no metrics backend and accepts a platform-operator session or a service
+token only.
 
 ### frameworks cluster diagnose cluster-pricing
 

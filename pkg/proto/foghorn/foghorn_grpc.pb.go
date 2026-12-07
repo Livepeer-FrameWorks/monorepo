@@ -24,6 +24,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	MediaPlacementControlService_DiagnoseStream_FullMethodName                  = "/foghorn.MediaPlacementControlService/DiagnoseStream"
+	MediaPlacementControlService_DiagnosePlayback_FullMethodName                = "/foghorn.MediaPlacementControlService/DiagnosePlayback"
 	MediaPlacementControlService_ObserveMediaPlacementCapacity_FullMethodName   = "/foghorn.MediaPlacementControlService/ObserveMediaPlacementCapacity"
 	MediaPlacementControlService_ObserveMediaPlacementPushSource_FullMethodName = "/foghorn.MediaPlacementControlService/ObserveMediaPlacementPushSource"
 )
@@ -36,6 +37,9 @@ const (
 type MediaPlacementControlServiceClient interface {
 	// Local stream evidence; requires a platform-operator JWT.
 	DiagnoseStream(ctx context.Context, in *DiagnoseStreamRequest, opts ...grpc.CallOption) (*DiagnoseStreamResponse, error)
+	// Viewer refusals, denials and use-grant answers counted in memory on each
+	// Foghorn replica of this cell; a platform-operator JWT or a service token.
+	DiagnosePlayback(ctx context.Context, in *DiagnosePlaybackRequest, opts ...grpc.CallOption) (*DiagnosePlaybackResponse, error)
 	ObserveMediaPlacementCapacity(ctx context.Context, in *media_placement.CapacityPreviewQuery, opts ...grpc.CallOption) (*media_placement.CapacityPreviewObservation, error)
 	ObserveMediaPlacementPushSource(ctx context.Context, in *media_placement.PushSourcePreviewQuery, opts ...grpc.CallOption) (*media_placement.PushSourcePreviewObservation, error)
 }
@@ -52,6 +56,16 @@ func (c *mediaPlacementControlServiceClient) DiagnoseStream(ctx context.Context,
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DiagnoseStreamResponse)
 	err := c.cc.Invoke(ctx, MediaPlacementControlService_DiagnoseStream_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mediaPlacementControlServiceClient) DiagnosePlayback(ctx context.Context, in *DiagnosePlaybackRequest, opts ...grpc.CallOption) (*DiagnosePlaybackResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiagnosePlaybackResponse)
+	err := c.cc.Invoke(ctx, MediaPlacementControlService_DiagnosePlayback_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +100,9 @@ func (c *mediaPlacementControlServiceClient) ObserveMediaPlacementPushSource(ctx
 type MediaPlacementControlServiceServer interface {
 	// Local stream evidence; requires a platform-operator JWT.
 	DiagnoseStream(context.Context, *DiagnoseStreamRequest) (*DiagnoseStreamResponse, error)
+	// Viewer refusals, denials and use-grant answers counted in memory on each
+	// Foghorn replica of this cell; a platform-operator JWT or a service token.
+	DiagnosePlayback(context.Context, *DiagnosePlaybackRequest) (*DiagnosePlaybackResponse, error)
 	ObserveMediaPlacementCapacity(context.Context, *media_placement.CapacityPreviewQuery) (*media_placement.CapacityPreviewObservation, error)
 	ObserveMediaPlacementPushSource(context.Context, *media_placement.PushSourcePreviewQuery) (*media_placement.PushSourcePreviewObservation, error)
 	mustEmbedUnimplementedMediaPlacementControlServiceServer()
@@ -100,6 +117,9 @@ type UnimplementedMediaPlacementControlServiceServer struct{}
 
 func (UnimplementedMediaPlacementControlServiceServer) DiagnoseStream(context.Context, *DiagnoseStreamRequest) (*DiagnoseStreamResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseStream not implemented")
+}
+func (UnimplementedMediaPlacementControlServiceServer) DiagnosePlayback(context.Context, *DiagnosePlaybackRequest) (*DiagnosePlaybackResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiagnosePlayback not implemented")
 }
 func (UnimplementedMediaPlacementControlServiceServer) ObserveMediaPlacementCapacity(context.Context, *media_placement.CapacityPreviewQuery) (*media_placement.CapacityPreviewObservation, error) {
 	return nil, status.Error(codes.Unimplemented, "method ObserveMediaPlacementCapacity not implemented")
@@ -143,6 +163,24 @@ func _MediaPlacementControlService_DiagnoseStream_Handler(srv interface{}, ctx c
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MediaPlacementControlServiceServer).DiagnoseStream(ctx, req.(*DiagnoseStreamRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MediaPlacementControlService_DiagnosePlayback_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiagnosePlaybackRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MediaPlacementControlServiceServer).DiagnosePlayback(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MediaPlacementControlService_DiagnosePlayback_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MediaPlacementControlServiceServer).DiagnosePlayback(ctx, req.(*DiagnosePlaybackRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -193,6 +231,10 @@ var MediaPlacementControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseStream",
 			Handler:    _MediaPlacementControlService_DiagnoseStream_Handler,
+		},
+		{
+			MethodName: "DiagnosePlayback",
+			Handler:    _MediaPlacementControlService_DiagnosePlayback_Handler,
 		},
 		{
 			MethodName: "ObserveMediaPlacementCapacity",

@@ -729,6 +729,10 @@ func (c *GRPCClient) DiagnoseStream(ctx context.Context, req *foghornpb.Diagnose
 	return c.placement.DiagnoseStream(ctx, req)
 }
 
+func (c *GRPCClient) DiagnosePlayback(ctx context.Context, req *foghornpb.DiagnosePlaybackRequest) (*foghornpb.DiagnosePlaybackResponse, error) {
+	return c.placement.DiagnosePlayback(ctx, req)
+}
+
 func (c *GRPCClient) CreateVodOriginalDownload(ctx context.Context, req *sharedpb.CreateVodOriginalDownloadRequest) (*sharedpb.CreateVodOriginalDownloadResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

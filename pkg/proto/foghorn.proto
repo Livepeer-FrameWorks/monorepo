@@ -20,6 +20,9 @@ import "google/protobuf/timestamp.proto";
 service MediaPlacementControlService {
   // Local stream evidence; requires a platform-operator JWT.
   rpc DiagnoseStream(DiagnoseStreamRequest) returns (DiagnoseStreamResponse);
+  // Viewer refusals, denials and use-grant answers counted in memory on each
+  // Foghorn replica of this cell; a platform-operator JWT or a service token.
+  rpc DiagnosePlayback(DiagnosePlaybackRequest) returns (DiagnosePlaybackResponse);
   rpc ObserveMediaPlacementCapacity(media_placement.CapacityPreviewQuery) returns (media_placement.CapacityPreviewObservation);
   rpc ObserveMediaPlacementPushSource(media_placement.PushSourcePreviewQuery) returns (media_placement.PushSourcePreviewObservation);
 }
@@ -517,6 +520,41 @@ message DiagnoseStreamRequest {
   string tenant_id = 1;
   string stream_id = 2;
   string internal_name = 3;
+}
+
+message DiagnosePlaybackRequest {
+  // Names of one stream (internal name, playback ID); empty reads every stream.
+  repeated string stream_names = 1;
+  // Counts from this time on; unset reads everything the replicas keep.
+  google.protobuf.Timestamp since = 2;
+  // Answer with this replica's counts only. Replicas set it when they ask
+  // each other; operators leave it unset.
+  bool local_only = 3;
+}
+message DiagnosePlaybackResponse {
+  repeated PlaybackOutcomeCount counts = 1;
+  // Replicas whose counts are included, and the ones that could not be read.
+  repeated string replicas = 2;
+  repeated PlaybackReplicaError replica_errors = 3;
+  // How far back the replicas keep counts.
+  int64 retention_seconds = 4;
+  // Outcomes not counted because a replica's series limit was reached.
+  int64 dropped = 5;
+}
+message PlaybackOutcomeCount {
+  string replica = 1;
+  string stream = 2;
+  string node_id = 3;
+  // refusal, denial or use_grant.
+  string kind = 4;
+  string reason = 5;
+  string kid = 6;
+  int64 count = 7;
+  google.protobuf.Timestamp last = 8;
+}
+message PlaybackReplicaError {
+  string replica = 1;
+  string error = 2;
 }
 message DiagnoseStreamResponse {
   string tenant_id = 1;

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/playbackdiag"
+
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/golang-jwt/jwt/v5"
@@ -141,5 +143,35 @@ func TestPlaybackDenyLogNamesNodeAndPolicySource(t *testing.T) {
 				t.Fatalf("%s: %s = %v, want %v (%v)", tc.source, k, entry.Data[k], v, entry.Data)
 			}
 		}
+	}
+}
+
+// A real viewer denial is counted for `cluster diagnose playback` with its
+// edge, reason and key ID; the tenant's own access test (no policy source)
+// is not a viewer and is not counted.
+func TestPlaybackDenialsAreCountedForDiagnosis(t *testing.T) {
+	recorder := playbackdiag.New(playbackdiag.Options{MaxSeries: 100})
+	saved := playbackDenials
+	playbackDenials = recorder
+	t.Cleanup(func() { playbackDenials = saved })
+
+	priv, pub := mustGeneratePlaybackAuthKey(t)
+	policy := &commodorepb.ResolvePlaybackPolicyResponse{Type: "jwt", TenantId: "tenant-x", JwtPolicy: &commodorepb.PlaybackJwtPolicy{
+		ActiveKeys: []*commodorepb.PlaybackSigningKey{{Kid: "kid-active", PublicKeyPem: pub}},
+	}}
+	token := mintJWTWithClaims(t, priv, "kid-active", jwt.MapClaims{"exp": time.Now().Add(-time.Hour).Unix()})
+	viewer := &ipcpb.ViewerConnectTrigger{StreamName: "live+counted", SessionId: "s", Connector: "HLS", ViewerToken: token}
+	logger, _ := logtest.NewNullLogger()
+
+	ctx := WithPlaybackPolicySource(WithPlaybackDenyNode(context.Background(), "edge-9"), PlaybackPolicySourceCommodore, 0)
+	EvaluatePlaybackPolicyDetailed(ctx, logger, "live+counted", viewer, policy, nil)
+	EvaluatePlaybackPolicyDetailed(context.Background(), logger, "live+counted", viewer, policy, nil)
+
+	rows := recorder.Read([]string{"live+counted"}, time.Time{})
+	if len(rows) != 1 {
+		t.Fatalf("counted %+v, want the one real denial", rows)
+	}
+	if row := rows[0]; row.Kind != playbackdiag.KindDenial || row.Reason != "jwt-expired" || row.Kid != "kid-active" || row.Node != "edge-9" || row.Count != 1 {
+		t.Fatalf("denial row = %+v", row)
 	}
 }

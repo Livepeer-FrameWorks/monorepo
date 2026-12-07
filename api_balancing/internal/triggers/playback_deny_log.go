@@ -7,8 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_balancing/internal/playbackdiag"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 )
+
+// playbackDenials counts viewer denials for `cluster diagnose playback`;
+// tests replace it.
+var playbackDenials = playbackdiag.Default
 
 // Policy sources named in a viewer denial: the cell's signed local authority,
 // or the policy read from Commodore.

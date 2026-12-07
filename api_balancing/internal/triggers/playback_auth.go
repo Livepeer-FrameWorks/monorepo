@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/playbackdiag"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -555,6 +556,22 @@ func (p *Processor) logPlaybackDeny(ctx context.Context, internalName string, us
 			}
 		}
 	}
+	scope := playbackDenyScopeFrom(ctx)
+	nodeID := scope.nodeID
+	if nodeID == "" {
+		nodeID = userNew.GetNodeId()
+	}
+	// Only a real viewer's denial is counted: enforcement and resolve paths
+	// name their policy source; the tenant's own access test does not.
+	if scope.policySource != "" {
+		kid := ""
+		for _, facts := range extra {
+			if facts.kid != "" {
+				kid = facts.kid
+			}
+		}
+		playbackDenials.Record(playbackdiag.Outcome{Stream: internalName, Node: nodeID, Kind: playbackdiag.KindDenial, Reason: reason, Kid: kid, At: time.Now()})
+	}
 	if p.logger == nil {
 		return
 	}
@@ -567,11 +584,6 @@ func (p *Processor) logPlaybackDeny(ctx context.Context, internalName string, us
 	}
 	if detail != "" {
 		fields["detail"] = detail
-	}
-	scope := playbackDenyScopeFrom(ctx)
-	nodeID := scope.nodeID
-	if nodeID == "" {
-		nodeID = userNew.GetNodeId()
 	}
 	for key, value := range map[string]string{"node_id": nodeID, "tenant_id": scope.tenantID, "policy_source": scope.policySource} {
 		if value != "" {

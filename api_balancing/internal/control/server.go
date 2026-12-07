@@ -5052,6 +5052,7 @@ func jwtCapableMethods() []string {
 		foghornpb.DVRControlService_DiagnoseDVR_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnoseStream_FullMethodName,
+		foghornpb.MediaPlacementControlService_DiagnosePlayback_FullMethodName,
 	}
 }
 
@@ -6080,6 +6081,7 @@ func processMistTrigger(trigger *ipcpb.MistTrigger, session NodeSession, stream 
 
 		if blocking {
 			response := blockingTriggerErrorResponse(requestID, triggerType, err)
+			recordPlaybackAnswer(trigger, response)
 			if replayEntry != nil {
 				// A terminal business rejection is a completed trigger outcome and
 				// must replay exactly like an approval. Retryable infrastructure

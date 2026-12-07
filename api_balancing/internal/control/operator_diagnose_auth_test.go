@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -80,6 +81,16 @@ func TestCommonInterceptorsAdmitOperatorJWTForDiagnoseDVROnly(t *testing.T) {
 	if _, err := streamClient.DiagnoseStream(call("service-token"), &foghornpb.DiagnoseStreamRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("service token admitted to DiagnoseStream: %v", err)
 	}
+	// The playback diagnosis takes an operator session or a replica's
+	// service token; a bearer that is neither is refused at the interceptor.
+	for name, token := range map[string]string{"operator": operatorJWT, "service": "service-token"} {
+		if _, err := streamClient.DiagnosePlayback(call(token), &foghornpb.DiagnosePlaybackRequest{}); err != nil {
+			t.Fatalf("%s refused on DiagnosePlayback: %v", name, err)
+		}
+	}
+	if _, err := streamClient.DiagnosePlayback(call("not-a-token"), &foghornpb.DiagnosePlaybackRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("unknown bearer on DiagnosePlayback: got %v, want Unauthenticated", err)
+	}
 	if _, err := client.StopDVR(call(operatorJWT), &sharedpb.StopDVRRequest{DvrHash: "h"}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("operator JWT on StopDVR: got %v, want Unauthenticated", err)
 	}
@@ -94,4 +105,13 @@ func (operatorDiagnoseStreamServer) DiagnoseStream(ctx context.Context, _ *fogho
 		return nil, err
 	}
 	return &foghornpb.DiagnoseStreamResponse{}, nil
+}
+
+func (operatorDiagnoseStreamServer) DiagnosePlayback(ctx context.Context, _ *foghornpb.DiagnosePlaybackRequest) (*foghornpb.DiagnosePlaybackResponse, error) {
+	if ctxkeys.GetAuthType(ctx) != "service" {
+		if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return &foghornpb.DiagnosePlaybackResponse{}, nil
 }

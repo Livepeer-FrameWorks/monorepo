@@ -32,6 +32,10 @@ func TestDiagnosticAccessHistory(t *testing.T) {
 	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "inventory", TargetId: "all-cells"}); err != nil {
 		t.Fatalf("inventory read: %v", err)
 	}
+	m.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, actor, "pbabc", "diagnose.playback", `CLI diagnostic access requested; service=""`).WillReturnResult(sqlmock.NewResult(0, 1))
+	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "playback", TargetId: "pbabc"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "media", TargetId: "rebuild"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unknown kind: %v", err)
 	}
