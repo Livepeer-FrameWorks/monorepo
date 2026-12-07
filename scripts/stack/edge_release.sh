@@ -71,6 +71,55 @@ release_target() {
       RETURNING 1" | grep -q 1
 }
 
+# release_drop_target: removes the cluster's target, so the reconciler sends
+# nothing more for it.
+release_drop_target() {
+  pg_fixture quartermaster "DELETE FROM quartermaster.cluster_release_targets WHERE cluster_id='$RELEASE_CLUSTER'" >/dev/null
+}
+
+# release_image_mist_version: the version of the Mist build in the edge image.
+release_image_mist_version() {
+  stack_exec "$RELEASE_EDGE" /command/s6-setuidgid frameworks /usr/share/frameworks/dist/mistserver/bin/MistController -v 2>&1 |
+    tr -d '\r' | sed -n 's/^Version: \([^,]*\),.*/\1/p' | head -1
+}
+
+# release_stage_previous_mist <version>: makes the cluster's target a release
+# whose only component is the newest released Mist older than the edge
+# image's build (mist_release.py, read from STACK_GITOPS_URL); sets PREV_MIST
+# (its tag), WANT_MIST and an empty WANT_HELMSMAN. Fails before staging when no
+# such release can be fetched. The artifacts are served at port 18990.
+release_stage_previous_mist() {
+  local v=$1 arch build release url sum got
+  arch=$(release_edge_arch) || return 1
+  build=$(release_image_mist_version)
+  release=$(python3 "$STACK_LIB_DIR/mist_release.py" previous --gitops "$STACK_GITOPS_URL" \
+    --catalog "$STACK_REPO/cli/internal/releases/catalog.yaml" --arch "$arch" --build "$build") || return 1
+  read -r PREV_MIST url sum <<<"$release"
+  echo "    rolling from Mist $PREV_MIST to the edge's build $build"
+  release_serve 18990 || return 1
+  # The release tarball carries bin/MistController at its root, the layout
+  # Helmsman's Mist updater installs.
+  curl -fsSL -m 900 -o "$RELEASE_DIR/previous-mist.tar.gz" "$url" || { echo "    download $url failed"; return 1; }
+  got=sha256:$(sha256sum "$RELEASE_DIR/previous-mist.tar.gz" | cut -d' ' -f1)
+  [ "$got" = "$sum" ] || { echo "    $url is $got, its release manifest names $sum"; return 1; }
+  WANT_HELMSMAN="" WANT_MIST="$v-$PREV_MIST"
+  release_target "$v" "{\"mist\":$(release_component "$WANT_MIST" "$arch" "$RELEASE_BASE/previous-mist.tar.gz" "$sum")}"
+}
+
+# release_stage_image <version>: makes the cluster's target a release of the
+# edge image's own Helmsman binary and Mist tree under new version labels;
+# sets WANT_HELMSMAN and WANT_MIST.
+release_stage_image() {
+  local v=$1 arch hs ms
+  arch=$(release_edge_arch) && release_serve 18990 || return 1
+  stack_exec "$RELEASE_EDGE" tar -C /usr/share/frameworks/dist/helmsman -czf - helmsman >"$RELEASE_DIR/helmsman.tar.gz" || return 1
+  ms=$(release_pack_image_mist mist.tar.gz) || return 1
+  hs=sha256:$(sha256sum "$RELEASE_DIR/helmsman.tar.gz" | cut -d' ' -f1)
+  WANT_HELMSMAN="$v-helmsman" WANT_MIST="$v-mist"
+  release_target "$v" "{\"helmsman\":$(release_component "$WANT_HELMSMAN" "$arch" "$RELEASE_BASE/helmsman.tar.gz" "$hs"),
+    \"mist\":$(release_component "$WANT_MIST" "$arch" "$RELEASE_BASE/mist.tar.gz" "$ms")}"
+}
+
 # release_pause <true|false>: pauses or resumes the cluster's target.
 release_pause() {
   pg_fixture quartermaster "UPDATE quartermaster.cluster_release_targets SET paused = $1, updated_at = NOW()

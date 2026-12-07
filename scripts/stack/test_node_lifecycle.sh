@@ -56,24 +56,25 @@ mkdir -p "$work/repo/cli/internal/releases"
 printf 'releases:\n  - version: v9.0.1\n  - version: v9.0.2\n  - version: v9.0.3\n  - version: v9.0.4\n' \
   >"$work/repo/cli/internal/releases/catalog.yaml"
 
-# stage <mist version of the build under test>: runs the scenario's
-# stage_previous_mist; prints the Mist it staged.
+# stage <mist version of the build under test>: runs the release fixtures'
+# release_stage_previous_mist, which the scenario stages with; prints the Mist
+# it staged.
 stage() (
   # Used by the function loaded through eval below.
   # shellcheck disable=SC2034,SC2329
   {
-  UPDATE_DIR="$work/update" UPDATE_BASE="http://runner" STACK_GITOPS_URL=${GITOPS_URL:-$base} STACK_LIB_DIR=$here STACK_REPO="$work/repo"
+  RELEASE_DIR="$work/update" RELEASE_BASE="http://runner" STACK_GITOPS_URL=${GITOPS_URL:-$base} STACK_LIB_DIR=$here STACK_REPO="$work/repo"
   image_build=$1
-  edge_arch() { echo amd64; }
-  serve_release_dir() { :; }
-  image_mist_version() { echo "$image_build"; }
+  release_edge_arch() { echo amd64; }
+  release_serve() { :; }
+  release_image_mist_version() { echo "$image_build"; }
   sha256sum() { if command -v sha256sum >/dev/null; then command sha256sum "$@"; else shasum -a 256 "$@"; fi; }
   release_component() { printf '"%s"' "$1"; }
-  stage_release() { echo "$PREV_MIST" >"$work/staged"; }
+  release_target() { echo "$PREV_MIST" >"$work/staged"; }
   }
   rm -f "$work/staged"
-  eval "$(sed -n '/^stage_previous_mist() {/,/^}$/p' "$scenario")"
-  stage_previous_mist test-previous >"$work/stage.log" 2>&1
+  eval "$(sed -n '/^release_stage_previous_mist() {/,/^}$/p' "$here/edge_release.sh")"
+  release_stage_previous_mist test-previous >"$work/stage.log" 2>&1
 )
 stages() { stage "$1" && [ "$(cat "$work/staged" 2>/dev/null)" = "$2" ]; }
 refuses() { ! stage "$1" && [ ! -e "$work/staged" ]; }

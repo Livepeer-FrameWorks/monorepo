@@ -24,6 +24,7 @@
 # restarts) needs systemd and resolved, so the privateer role's Molecule verify
 # covers it (molecule/default/dns_restart.yml).
 . "$(dirname "$0")/../lib.sh"
+. "$STACK_LIB_DIR/edge_release.sh"
 
 EDGE_SERVICE=${STACK_EDGE_A_SERVICE:-edge}
 need ffmpeg jq curl || finish
@@ -74,112 +75,19 @@ log "2. edge auto-update while live, rolling Mist from the previous release"
 # labels. A staging run stages its target with STACK_EDGE_UPDATE_CMD and names
 # the versions it rolls out in STACK_EDGE_UPDATE_HELMSMAN_VERSION and
 # STACK_EDGE_UPDATE_MIST_VERSION.
-UPDATE_CLUSTER=${FOGHORN_A_CLUSTER:-demo-media}
-UPDATE_DIR="$STACK_STATE_DIR/edge-release"
+# The release fixtures are scripts/stack/edge_release.sh; this scenario
+# refuses to replace a release target the cluster already has.
 : "${STACK_GITOPS_URL:=https://raw.githubusercontent.com/Livepeer-FrameWorks/gitops/main}"
-UPDATE_SRV="" UPDATE_BASE="" UPDATE_STAGED="" SID="" PUB="" NEW_SID="" NEW_PUB="" VIEWER=""
-drop_release_target() {
-  pg_fixture quartermaster "DELETE FROM quartermaster.cluster_release_targets WHERE cluster_id='$UPDATE_CLUSTER'" >/dev/null
-}
+SID="" PUB="" NEW_SID="" NEW_PUB="" VIEWER=""
 update_cleanup() {
-  local v
   [ -n "$VIEWER" ] && kill "$VIEWER" 2>/dev/null
   [ -n "$PUB" ] && kill "$PUB" 2>/dev/null
   [ -n "$NEW_PUB" ] && kill "$NEW_PUB" 2>/dev/null
   [ -n "$SID" ] && delete_stream "$SID"
   [ -n "$NEW_SID" ] && delete_stream "$NEW_SID"
-  [ -n "$UPDATE_SRV" ] && kill "$UPDATE_SRV" 2>/dev/null
-  if [ -n "$UPDATE_STAGED" ]; then
-    # The target goes first so the reconciler cannot push a release again.
-    # The edge then reports its image-seeded version labels again: the edge
-    # seed replaces an installed component on a later image only while its
-    # label is the image-seeded one.
-    drop_release_target
-    for v in $UPDATE_STAGED; do
-      pg_fixture quartermaster "DELETE FROM quartermaster.edge_releases WHERE channel='stable' AND version='$v'" >/dev/null
-    done
-    # shellcheck disable=SC2016 # expanded by the edge's shell
-    stack_exec "$EDGE_SERVICE" sh -c 'f=/etc/frameworks/component-versions.env
-      [ -e "$f.stack-update" ] || exit 0
-      mv "$f.stack-update" "$f" && chown frameworks:frameworks "$f"' &&
-      stack_exec "$EDGE_SERVICE" /command/s6-svc -r /run/service/helmsman
-  fi
+  release_cleanup
 }
 trap update_cleanup EXIT
-edge_arch() {
-  case "$(stack_exec "$EDGE_SERVICE" uname -m | tr -d '\r')" in
-    x86_64) echo amd64 ;;
-    aarch64) echo arm64 ;;
-    *) echo "    unknown edge architecture" >&2; return 1 ;;
-  esac
-}
-# serve_release_dir: serves UPDATE_DIR to the edge at UPDATE_BASE, once per run.
-serve_release_dir() {
-  [ -z "$UPDATE_SRV" ] || return 0
-  rm -rf "$UPDATE_DIR" && mkdir -p "$UPDATE_DIR" && touch "$UPDATE_DIR/ready" || return 1
-  python3 -m http.server 18990 --bind 0.0.0.0 --directory "$UPDATE_DIR" >"$UPDATE_DIR.log" 2>&1 &
-  UPDATE_SRV=$!
-  UPDATE_BASE="http://$(hostname -i | awk '{print $1}'):18990"
-  served() { stack_exec "$EDGE_SERVICE" curl -sf -o /dev/null -m 5 "$UPDATE_BASE/ready"; }
-  eventually 30 "the edge reaches the staged artifacts at $UPDATE_BASE" served
-}
-release_component() { # release_component <version> <arch> <artifact url> <checksum>: one components entry
-  printf '{"version":"%s","artifacts":{"linux/%s":{"artifact_url":"%s","checksum":"%s"}}}' "$1" "$2" "$3" "$4"
-}
-# stage_release <version> <components json>: publishes the release and makes
-# it cell A's release target.
-stage_release() {
-  [ -z "$(pg quartermaster "SELECT 1 FROM quartermaster.cluster_release_targets WHERE cluster_id='$UPDATE_CLUSTER'")" ] ||
-    { echo "    $UPDATE_CLUSTER already has a release target"; return 1; }
-  # The first copy holds the image-seeded labels cleanup restores; Helmsman
-  # rewrites the file as it records each update.
-  # shellcheck disable=SC2016 # expanded by the edge's shell
-  stack_exec "$EDGE_SERVICE" sh -c 'f=/etc/frameworks/component-versions.env
-    [ -e "$f.stack-update" ] || cp -p "$f" "$f.stack-update"' || return 1
-  UPDATE_STAGED="$UPDATE_STAGED $1"
-  pg_fixture quartermaster "INSERT INTO quartermaster.edge_releases (channel, version, components) VALUES ('stable', '$1', '$2'::jsonb);
-    INSERT INTO quartermaster.cluster_release_targets (cluster_id, channel, target_version, rollout_plan, paused)
-      VALUES ('$UPDATE_CLUSTER', 'stable', '$1', '{}', false) RETURNING 1" | grep -q 1
-}
-# image_mist_version: the version of the Mist build the edge rolls to.
-image_mist_version() {
-  stack_exec "$EDGE_SERVICE" /command/s6-setuidgid frameworks /usr/share/frameworks/dist/mistserver/bin/MistController -v 2>&1 |
-    tr -d '\r' | sed -n 's/^Version: \([^,]*\),.*/\1/p' | head -1
-}
-# stage_previous_mist <version>: stages the previous Mist release's artifact as
-# the only component; sets PREV_MIST (its tag) and WANT_MIST. Fails before
-# staging when no release older than the edge's own build can be fetched.
-stage_previous_mist() {
-  local v=$1 arch build release url sum got
-  arch=$(edge_arch) || return 1
-  build=$(image_mist_version)
-  release=$(python3 "$STACK_LIB_DIR/mist_release.py" previous --gitops "$STACK_GITOPS_URL" \
-    --catalog "$STACK_REPO/cli/internal/releases/catalog.yaml" --arch "$arch" --build "$build") || return 1
-  read -r PREV_MIST url sum <<<"$release"
-  echo "    rolling from Mist $PREV_MIST to the edge's build $build"
-  serve_release_dir || return 1
-  # The release tarball carries bin/MistController at its root, the layout
-  # Helmsman's Mist updater installs.
-  curl -fsSL -m 900 -o "$UPDATE_DIR/previous-mist.tar.gz" "$url" || { echo "    download $url failed"; return 1; }
-  got=sha256:$(sha256sum "$UPDATE_DIR/previous-mist.tar.gz" | cut -d' ' -f1)
-  [ "$got" = "$sum" ] || { echo "    $url is $got, its release manifest names $sum"; return 1; }
-  WANT_HELMSMAN="" WANT_MIST="$v-$PREV_MIST"
-  stage_release "$v" "{\"mist\":$(release_component "$WANT_MIST" "$arch" "$UPDATE_BASE/previous-mist.tar.gz" "$sum")}"
-}
-# stage_stack_release <version>: sets WANT_HELMSMAN and WANT_MIST.
-stage_stack_release() {
-  local v=$1 arch hs ms
-  arch=$(edge_arch) && serve_release_dir || return 1
-  stack_exec "$EDGE_SERVICE" tar -C /usr/share/frameworks/dist/helmsman -czf - helmsman >"$UPDATE_DIR/helmsman.tar.gz" || return 1
-  # Mist's updater wants bin/MistController at the archive root and keeps no
-  # hard links.
-  stack_exec "$EDGE_SERVICE" tar --hard-dereference -C /usr/share/frameworks/dist/mistserver -czf - . >"$UPDATE_DIR/mist.tar.gz" || return 1
-  hs=sha256:$(sha256sum "$UPDATE_DIR/helmsman.tar.gz" | cut -d' ' -f1)
-  ms=sha256:$(sha256sum "$UPDATE_DIR/mist.tar.gz" | cut -d' ' -f1)
-  WANT_HELMSMAN="$v-helmsman" WANT_MIST="$v-mist"
-  stage_release "$v" "{\"helmsman\":$(release_component "$WANT_HELMSMAN" "$arch" "$UPDATE_BASE/helmsman.tar.gz" "$hs"),
-    \"mist\":$(release_component "$WANT_MIST" "$arch" "$UPDATE_BASE/mist.tar.gz" "$ms")}"
-}
 WANT_HELMSMAN="" WANT_MIST="" STAGED=0 PREV_MIST="" FROM_STATE=skipped
 if [ "${STACK_TARGET:-stack}" = stack ]; then
   if need python3 sha256sum; then
@@ -209,7 +117,9 @@ components_at_target() {
 }
 if [ "$stage_ready" = 1 ] && [ "${STACK_TARGET:-stack}" = stack ]; then
   FROM_STATE=failed
-  if ! stage_previous_mist "stack-$(date +%s)-previous"; then
+  if release_has_target; then
+    fail "$RELEASE_CLUSTER already has a release target; the rolling update did not run"
+  elif ! release_stage_previous_mist "stack-$(date +%s)-previous"; then
     fail "stage an older Mist release than the edge's own build as the edge release target"
   else
     pass "edge release target staged (mist $WANT_MIST, released Mist $PREV_MIST)"
@@ -237,7 +147,7 @@ if [ "$stage_ready" = 1 ] && [ "${STACK_TARGET:-stack}" = stack ]; then
       fi
     fi
   fi
-  drop_release_target
+  release_drop_target
   [ "$FROM_STATE" = ready ] || fail "the live rolling update did not run: the edge is not serving on an older Mist release"
 elif [ "$stage_ready" = 1 ]; then
   FROM_STATE=skipped
@@ -276,7 +186,7 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
     fi
     UPDATE_FROM=$(date +%s)
     if [ "${STACK_TARGET:-stack}" = stack ]; then
-      stage_stack_release "stack-$(date +%s)" && STAGED=1
+      release_stage_image "stack-$(date +%s)" && STAGED=1
     else
       WANT_HELMSMAN=$STACK_EDGE_UPDATE_HELMSMAN_VERSION WANT_MIST=$STACK_EDGE_UPDATE_MIST_VERSION
       bash -c "$STACK_EDGE_UPDATE_CMD" && STAGED=1
@@ -350,5 +260,5 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
   fi
 fi
 update_cleanup
-UPDATE_STAGED="" UPDATE_SRV="" SID="" PUB="" NEW_SID="" NEW_PUB="" VIEWER=""
+SID="" PUB="" NEW_SID="" NEW_PUB="" VIEWER=""
 finish
