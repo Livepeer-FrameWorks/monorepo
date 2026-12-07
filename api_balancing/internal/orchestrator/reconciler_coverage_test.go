@@ -323,7 +323,7 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 	mock.ExpectQuery(loadProgressQ).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("", "idle", nil, savedAt, "{}"))
+			AddRow("", "idle", nil, savedAt, "{}", "", nil, "", 0))
 	// rolloutBudget: activeUpdateCount queries node_update_state.phase -> idle.
 	mock.ExpectQuery(phaseQ).
 		WithArgs("edge-1").
@@ -332,7 +332,7 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 	mock.ExpectQuery(loadProgressQ).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("", "idle", nil, savedAt, "{}"))
+			AddRow("", "idle", nil, savedAt, "{}", "", nil, "", 0))
 	// currentNodeComponents: node has no helmsman version yet.
 	mock.ExpectQuery(`FROM foghorn\.node_components`).
 		WithArgs("edge-1").
@@ -341,14 +341,14 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 	mock.ExpectQuery(loadProgressQ).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("", "idle", nil, savedAt, "{}"))
+			AddRow("", "idle", nil, savedAt, "{}", "", nil, "", 0))
 	// The start is saved only over that state, then its failure only over the
 	// start once the control push fails.
 	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
 		WithArgs("stable:v1.2.3", "failed", sqlmock.AnyArg(), sqlmock.AnyArg(), nil,
-			"edge-1", "stable:v1.2.3", "updating", `{"helmsman":"v0.4.5"}`, nil, sqlmock.AnyArg()).
+			"edge-1", "stable:v1.2.3", "updating", `{"helmsman":"v0.4.5"}`, nil, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	qm := startQMFakeOrch(t, &clusterReleaseFakeOrch{
@@ -599,6 +599,20 @@ type rolloutDBOrch struct {
 type rolloutRowOrch struct {
 	target, phase, lastError, expected string
 	deadline                           driver.Value
+	// The saved attempt: its ID, whether it included Mist (nil when unknown)
+	// and its cluster. rowVersion is raised by every conditional save.
+	attemptID, clusterID string
+	includesMist         driver.Value
+	rowVersion           int64
+}
+
+// progressValues is the row as GetNodeUpdateProgress returns it.
+func (row rolloutRowOrch) progressValues(updated time.Time) []driver.Value {
+	expected := row.expected
+	if expected == "" {
+		expected = "{}"
+	}
+	return []driver.Value{row.target, row.phase, row.deadline, updated, expected, row.attemptID, row.includesMist, row.clusterID, row.rowVersion}
 }
 
 func (d *rolloutDBOrch) Connect(context.Context) (driver.Conn, error) {
@@ -655,10 +669,6 @@ func (d *rolloutDBOrch) openUpdates() driver.Rows {
 		if !slices.Contains([]string{"updating", "updating_restore", "warming", "warming_restore"}, row.phase) {
 			continue
 		}
-		expected := row.expected
-		if expected == "" {
-			expected = "{}"
-		}
 		updated, saved := d.updated[nodeID]
 		if !saved {
 			updated = time.Now()
@@ -667,7 +677,7 @@ func (d *rolloutDBOrch) openUpdates() driver.Rows {
 			}
 			d.updated[nodeID] = updated
 		}
-		rows.values = append(rows.values, []driver.Value{nodeID, row.target, row.phase, row.deadline, updated, expected})
+		rows.values = append(rows.values, append([]driver.Value{nodeID}, row.progressValues(updated)...))
 	}
 	return rows
 }
@@ -696,10 +706,6 @@ func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.Na
 	case strings.Contains(query, "name: GetNodeUpdateProgress "):
 		rows := &rolloutRowsOrch{columns: loadProgressColumns()}
 		if found {
-			expected := row.expected
-			if expected == "" {
-				expected = "{}"
-			}
 			updated, saved := c.db.updated[nodeID]
 			if !saved {
 				updated = time.Now()
@@ -708,7 +714,7 @@ func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.Na
 				}
 				c.db.updated[nodeID] = updated
 			}
-			rows.values = append(rows.values, []driver.Value{row.target, row.phase, row.deadline, updated, expected})
+			rows.values = append(rows.values, row.progressValues(updated))
 		}
 		return rows, nil
 	case strings.Contains(query, "name: GetNodeComponentVersion "):
@@ -743,6 +749,9 @@ func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.Na
 func (c rolloutConnOrch) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	if strings.Contains(query, "name: UpdateNodeUpdateProgressIfUnchanged ") {
 		return c.saveIfUnchanged(args)
+	}
+	if strings.Contains(query, "name: StartNodeUpdateAttemptIfUnchanged ") {
+		return c.startIfUnchanged(args)
 	}
 	if strings.Contains(query, "name: InsertNodeUpdateProgressIfMissing ") {
 		return c.saveIfMissing(args)

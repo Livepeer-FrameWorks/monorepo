@@ -96,7 +96,7 @@ func TestRecordReplicaHeartbeatWritesCurrentEnforcementState(t *testing.T) {
 		withPlacementEnforced(t, enforced)
 		store, mock, closeDB := newFixtureStore(t, "cell-a")
 		mock.ExpectExec(regexp.QuoteMeta("INSERT INTO foghorn.control_replicas")).
-			WithArgs("replica-1", "v0.3.0", int32(sharedauthority.PublisherAdmissionSchemaVersion), enforced, int32(replicaAuthorityFeatureLevel)).WillReturnResult(sqlmock.NewResult(1, 1))
+			WithArgs("replica-1", "v0.3.0", int32(sharedauthority.PublisherAdmissionSchemaVersion), enforced, int32(replicaAuthorityFeatureLevel), int32(ReplicaUpdateFeatureLevel)).WillReturnResult(sqlmock.NewResult(1, 1))
 		if err := store.RecordReplicaHeartbeat(context.Background(), " replica-1 ", "v0.3.0"); err != nil {
 			t.Fatal(err)
 		}

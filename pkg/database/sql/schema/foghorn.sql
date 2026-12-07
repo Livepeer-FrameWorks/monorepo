@@ -1383,6 +1383,19 @@ CREATE TABLE IF NOT EXISTS foghorn.node_update_state (
     expected_components JSONB NOT NULL DEFAULT '{}',
     last_error TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- The update this row follows, sent to Helmsman as ControlMessage.request_id
+    -- and echoed on its result. NULL for an update sent without one: started by
+    -- a replica below update feature level 1, or relayed through a peer replica,
+    -- whose relay forwards no request ID.
+    attempt_id TEXT,
+    -- Whether that update included Mist. NULL when a replica below update
+    -- feature level 1 started it.
+    attempt_includes_mist BOOLEAN,
+    cluster_id VARCHAR(100),
+    -- Raised by every save of a replica at update feature level 1 or higher.
+    -- Older replicas leave it, so a save also compares updated_at.
+    row_version BIGINT NOT NULL DEFAULT 0,
+    operator_note TEXT,
     CONSTRAINT chk_foghorn_node_update_phase CHECK (phase IN (
         'idle', 'cordoning', 'draining', 'drained', 'updating', 'updating_restore', 'warming', 'warming_restore', 'failed'
     )),
@@ -1390,6 +1403,52 @@ CREATE TABLE IF NOT EXISTS foghorn.node_update_state (
 );
 
 CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_state_phase ON foghorn.node_update_state(phase);
+
+-- Every update result a node delivered, saved before it is acknowledged, also
+-- one that matched no saved update. A resend of the same outbox row is saved
+-- once.
+CREATE TABLE IF NOT EXISTS foghorn.node_update_results (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    node_id VARCHAR(100) NOT NULL,
+    -- Helmsman's durable outbox row; NULL from a Helmsman without delivery acks.
+    delivery_id TEXT,
+    -- The echoed ControlMessage.request_id; NULL for an update sent without one.
+    attempt_id TEXT,
+    target_release TEXT NOT NULL DEFAULT '',
+    components JSONB NOT NULL DEFAULT '[]',
+    -- matched: it was the result of the saved update. unmatched: it was not.
+    -- other_node: it named another node than the connection that delivered it.
+    outcome VARCHAR(16) NOT NULL,
+    replica_id VARCHAR(255) NOT NULL DEFAULT '',
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_foghorn_node_update_results_outcome CHECK (outcome IN ('matched', 'unmatched', 'other_node')),
+    CONSTRAINT chk_foghorn_node_update_results_components_array CHECK (jsonb_typeof(components) = 'array')
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_foghorn_node_update_results_delivery
+    ON foghorn.node_update_results(node_id, delivery_id);
+CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_node
+    ON foghorn.node_update_results(node_id, received_at DESC);
+
+-- Every Mist package sent to a node, saved in the transaction that saves the
+-- start of its update, so a package is never sent without this row.
+-- unchanged_count and next_retry_at bound automatic resends of a package whose
+-- result proved that nothing changed.
+CREATE TABLE IF NOT EXISTS foghorn.node_mist_sends (
+    node_id VARCHAR(100) NOT NULL,
+    -- The package's checksum, or its artifact URL when the release names no
+    -- checksum: the identity Helmsman installs it under.
+    package TEXT NOT NULL,
+    mist_version TEXT NOT NULL,
+    target_release TEXT NOT NULL,
+    attempt_id TEXT,
+    first_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    unchanged_count INTEGER NOT NULL DEFAULT 0,
+    next_retry_at TIMESTAMPTZ,
+    PRIMARY KEY (node_id, package),
+    CONSTRAINT chk_foghorn_node_mist_sends_unchanged_count CHECK (unchanged_count >= 0)
+);
 
 -- ============================================================================
 -- VOD UPLOAD METADATA
@@ -2198,7 +2257,12 @@ CREATE TABLE IF NOT EXISTS foghorn.control_replicas (
     -- predates the column stays at 0; the cell attests the minimum.
     authority_feature_level INTEGER NOT NULL DEFAULT 0,
     started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Level 1: starts each edge update with an attempt ID, saves every update
+    -- result before acknowledging it, records each Mist package sent and raises
+    -- node_update_state.row_version. New edge updates start only while no live
+    -- replica is below level 1. A replica that predates the column stays at 0.
+    update_feature_level INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_foghorn_control_replicas_seen_range

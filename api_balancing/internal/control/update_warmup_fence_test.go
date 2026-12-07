@@ -50,9 +50,15 @@ func installUpdateWarmupDoubles(t *testing.T) (sqlmock.Sqlmock, *recordedModes) 
 	return mock, rec
 }
 
+// updateProgressColumns are the columns of GetNodeUpdateProgress.
+var updateProgressColumns = []string{
+	"target_release", "phase", "deadline", "updated_at", "expected_components",
+	"attempt_id", "attempt_includes_mist", "cluster_id", "row_version",
+}
+
 func updateProgressRow(target, phase string) *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"target_release", "phase", "deadline", "updated_at", "expected_components"}).
-		AddRow(target, phase, nil, time.Now(), "{}")
+	return sqlmock.NewRows(updateProgressColumns).
+		AddRow(target, phase, nil, time.Now(), "{}", "", nil, "", 0)
 }
 
 // mistWarmup is the warm-up a Mist result saves.
@@ -129,7 +135,7 @@ func TestCompleteUpdateWarmupLiftsOnlyOrchestratorFence(t *testing.T) {
 			mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "failed"))
 			mock.ExpectQuery("GetNodeComponentVersion").WillReturnRows(sqlmock.NewRows([]string{"current_version"}).AddRow("v2"))
 			mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").
-				WithArgs("rc:v2", "idle", "", nil, nil, "edge-1", "rc:v2", "failed", "{}", sqlmock.AnyArg(), nil).
+				WithArgs("rc:v2", "idle", "", nil, nil, "edge-1", "rc:v2", "failed", "{}", sqlmock.AnyArg(), nil, sqlmock.AnyArg()).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 
 			ready, reason, err := CompleteUpdateWarmupIfReady(context.Background(), "edge-1", "rc:v2", map[string]string{"mist": "v2"}, notBefore, nil)
@@ -168,7 +174,7 @@ func TestUpdateWarmupFailureKeepsClusterLastRoutableNodeNormal(t *testing.T) {
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "warming_restore"))
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "warming_restore"))
 	mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").
-		WithArgs("rc:v2", "failed", "warmup probe timed out", nil, nil, "edge-1", "rc:v2", "warming_restore", `{"mist":"v2"}`, nil, sqlmock.AnyArg()).
+		WithArgs("rc:v2", "failed", "warmup probe timed out", nil, nil, "edge-1", "rc:v2", "warming_restore", `{"mist":"v2"}`, nil, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	completeUpdateWarmup("edge-1", mistWarmup("warming_restore"), time.Now(), attempt, nil)
 
@@ -197,7 +203,7 @@ func TestHelmsmanSelfUpdateResultWaitsForReconnect(t *testing.T) {
 
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "updating"))
 	mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").
-		WithArgs("rc:v2", "warming", "", sqlmock.AnyArg(), `{"helmsman":"v2"}`, "edge-1", "rc:v2", "updating", sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
+		WithArgs("rc:v2", "warming", "", sqlmock.AnyArg(), `{"helmsman":"v2"}`, "edge-1", "rc:v2", "updating", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	ProcessUpdateApplyResult(&ipcpb.UpdateApplyResult{
@@ -228,8 +234,8 @@ func TestUpdateWarmupWatcherLeavesANewerAttemptAlone(t *testing.T) {
 	sm.TouchNode("edge-2", true)
 
 	attempt := updateWarmups.begin("edge-1")
-	newer := sqlmock.NewRows([]string{"target_release", "phase", "deadline", "updated_at", "expected_components"}).
-		AddRow("rc:v2", "updating", time.Now().Add(time.Hour), time.Now(), `{"mist":"v2"}`)
+	newer := sqlmock.NewRows(updateProgressColumns).
+		AddRow("rc:v2", "updating", time.Now().Add(time.Hour), time.Now(), `{"mist":"v2"}`, "", nil, "", 0)
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(newer)
 	completeUpdateWarmup("edge-1", mistWarmup("warming"), time.Now(), attempt, nil)
 

@@ -164,6 +164,9 @@ type Querier interface {
 	CountFederatedPointerPurgeEligibilityBatch(ctx context.Context, batchSize int32) (int64, error)
 	CountFederatedPointersWithUnnormalizedPurgeEligibility(ctx context.Context) (int64, error)
 	CountLegacyFederatedArtifactPointers(ctx context.Context) (int64, error)
+	// The live replicas below an edge update feature level. New edge updates start
+	// only when there is none.
+	CountLiveReplicasBelowUpdateFeatureLevel(ctx context.Context, arg CountLiveReplicasBelowUpdateFeatureLevelParams) (int64, error)
 	// How many stored assets of each format are current, outdated, unknown and
 	// being rebuilt. The arrays are those of ListOutdatedMediaIndexes. The active
 	// index jobs are read as one set, not per asset.
@@ -490,7 +493,8 @@ type Querier interface {
 	InsertMediaAuthorityApplyAudit(ctx context.Context, arg InsertMediaAuthorityApplyAuditParams) error
 	InsertMigratedArtifactMetadata(ctx context.Context, arg InsertMigratedArtifactMetadataParams) (int64, error)
 	InsertMintArtifactShell(ctx context.Context, arg InsertMintArtifactShellParams) error
-	// Saves the state of a node that has none yet.
+	// Saves the state of a node that has none yet. An empty attempt ID with a
+	// NULL attempt_includes_mist saves no attempt.
 	InsertNodeUpdateProgressIfMissing(ctx context.Context, arg InsertNodeUpdateProgressIfMissingParams) (int64, error)
 	InsertPendingDVRSegment(ctx context.Context, arg InsertPendingDVRSegmentParams) error
 	InsertPlayablePullBuffer(ctx context.Context, arg InsertPlayablePullBufferParams) (string, error)
@@ -608,9 +612,11 @@ type Querier interface {
 	ListNodeFinalizingDVRChapters(ctx context.Context, arg ListNodeFinalizingDVRChaptersParams) ([]ListNodeFinalizingDVRChaptersRow, error)
 	ListNodeIngestGenerations(ctx context.Context, arg ListNodeIngestGenerationsParams) ([]ListNodeIngestGenerationsRow, error)
 	ListNodeMaintenance(ctx context.Context) ([]ListNodeMaintenanceRow, error)
+	ListNodeMistSends(ctx context.Context, nodeID string) ([]ListNodeMistSendsRow, error)
 	// Node-scoped registration reconciliation; returned tenant scopes each retirement.
 	ListNodeOpenPullSessionsBefore(ctx context.Context, arg ListNodeOpenPullSessionsBeforeParams) ([]ListNodeOpenPullSessionsBeforeRow, error)
 	ListNodeProjectedIngestSessionsBefore(ctx context.Context, arg ListNodeProjectedIngestSessionsBeforeParams) ([]ListNodeProjectedIngestSessionsBeforeRow, error)
+	ListNodeUpdateResults(ctx context.Context, arg ListNodeUpdateResultsParams) ([]ListNodeUpdateResultsRow, error)
 	ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) ([]ListNodeUpdateStatusesRow, error)
 	// Legacy edge replies carry the authenticated node and generation, not a tenant.
 	// Resolve only that immutable identity; every following mutation remains tenant-scoped.
@@ -898,6 +904,13 @@ type Querier interface {
 	// job) matches no row.
 	RecordImportSourceStaged(ctx context.Context, arg RecordImportSourceStagedParams) (int64, error)
 	RecordIngestAdmissionAbandonment(ctx context.Context, arg RecordIngestAdmissionAbandonmentParams) error
+	// Records a Mist package sent to a node. It runs in the transaction that saves
+	// the start of the update, so a package is never sent without this row.
+	RecordNodeMistSend(ctx context.Context, arg RecordNodeMistSendParams) error
+	// Saves a delivered update result before it is acknowledged. A resend of the
+	// same outbox row keeps the first save, whose outcome was decided before the
+	// state it matched was changed.
+	RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpdateResultParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
 	// counts as an attempt and the asset is not reconsidered every pass.
@@ -1003,6 +1016,10 @@ type Querier interface {
 	SoftDeleteDVRParent(ctx context.Context, arg SoftDeleteDVRParentParams) (int64, error)
 	SoftDeleteVodArtifact(ctx context.Context, arg SoftDeleteVodArtifactParams) (int64, error)
 	StampVodOriginal(ctx context.Context, arg StampVodOriginalParams) (int64, error)
+	// Saves the start of an update attempt over the state it was decided on, with
+	// the same conditions as UpdateNodeUpdateProgressIfUnchanged. It replaces the
+	// saved attempt; an empty attempt ID saves an attempt sent without one.
+	StartNodeUpdateAttemptIfUnchanged(ctx context.Context, arg StartNodeUpdateAttemptIfUnchangedParams) (int64, error)
 	StoreAdmissionPushTargetRevision(ctx context.Context, arg StoreAdmissionPushTargetRevisionParams) error
 	// Writes only a different revision observed no earlier than the stored one, so
 	// an unchanged membership costs no write and a replica that received an older
@@ -1028,8 +1045,8 @@ type Querier interface {
 	UpdateChapterFinalizeProgress(ctx context.Context, arg UpdateChapterFinalizeProgressParams) (UpdateChapterFinalizeProgressRow, error)
 	UpdateCompletedVODMetadata(ctx context.Context, arg UpdateCompletedVODMetadataParams) error
 	// Saves an update's state only if it is still the one that was read or started.
-	// updated_at and the deadline are checked when they are given. Neither of them
-	// identifies an update.
+	// updated_at, the deadline and the row version are checked when they are given.
+	// None of them identifies an update. The saved attempt stays.
 	UpdateNodeUpdateProgressIfUnchanged(ctx context.Context, arg UpdateNodeUpdateProgressIfUnchangedParams) (int64, error)
 	UpdateProcessingJobCache(ctx context.Context, arg UpdateProcessingJobCacheParams) (int64, error)
 	// updated_at is the lease; progress_advanced_at moves only when the reported percentage or

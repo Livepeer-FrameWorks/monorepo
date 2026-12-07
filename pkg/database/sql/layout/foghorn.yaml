@@ -27,6 +27,8 @@ colocated_tables:
   - foghorn.node_relay_delete_cursor
   - public._schema_baseline
 distributed_tables:
+  - foghorn.node_update_results
+  - foghorn.node_mist_sends
   - foghorn.config_seed_apply_ack_outbox
   - foghorn.signing_key_use_outbox
   - foghorn.artifacts

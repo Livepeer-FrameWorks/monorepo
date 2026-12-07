@@ -30,10 +30,10 @@ func TestReconcileTargetFailsHelmsmanSelfUpdateWithoutReconnect(t *testing.T) {
 	expired := time.Now().Add(-time.Minute).UTC()
 	mock.ExpectQuery(`name: ListOpenNodeUpdates`).
 		WillReturnRows(sqlmock.NewRows(append([]string{"node_id"}, loadProgressColumns()...)).
-			AddRow("edge-1", "stable:v1.2.3", "warming", expired, time.Now().Add(-3*time.Minute), `{"helmsman":"v0.4.5"}`))
+			AddRow("edge-1", "stable:v1.2.3", "warming", expired, time.Now().Add(-3*time.Minute), `{"helmsman":"v0.4.5"}`, "", nil, "", 0))
 	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
 		WithArgs("stable:v1.2.3", "failed", "helmsman did not reconnect after self-update", sqlmock.AnyArg(), nil,
-			"edge-1", "stable:v1.2.3", "warming", `{"helmsman":"v0.4.5"}`, sqlmock.AnyArg(), sqlmock.AnyArg()).
+			"edge-1", "stable:v1.2.3", "warming", `{"helmsman":"v0.4.5"}`, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	if err := followSentUpdates(context.Background()); err != nil {
@@ -59,7 +59,7 @@ func TestReconcileTargetWaitsForHelmsmanReconnectBeforeDeadline(t *testing.T) {
 
 	mock.ExpectQuery(`name: ListOpenNodeUpdates`).
 		WillReturnRows(sqlmock.NewRows(append([]string{"node_id"}, loadProgressColumns()...)).
-			AddRow("edge-1", "stable:v1.2.3", "warming", time.Now().Add(time.Minute), time.Now(), `{"helmsman":"v0.4.5"}`))
+			AddRow("edge-1", "stable:v1.2.3", "warming", time.Now().Add(time.Minute), time.Now(), `{"helmsman":"v0.4.5"}`, "", nil, "", 0))
 
 	if err := followSentUpdates(context.Background()); err != nil {
 		t.Fatal(err)

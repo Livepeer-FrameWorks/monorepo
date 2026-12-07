@@ -31,6 +31,12 @@ const (
 	// Level 2 also preserves retained VOD originals during sync and cleanup.
 	// Creates that request retention wait until every live replica advertises it.
 	replicaAuthorityFeatureLevel = 2
+	// ReplicaUpdateFeatureLevel is what this binary does with edge updates.
+	// Level 1: each update it sends carries an attempt ID, every update result
+	// is saved before it is acknowledged, each Mist package sent is recorded,
+	// and every save of an update state raises its row version. New edge
+	// updates start only while no live replica is below it.
+	ReplicaUpdateFeatureLevel = 1
 )
 
 // placementEnforced is process state: startup sets it only after the public
@@ -224,7 +230,7 @@ func (s *Store) RecordReplicaHeartbeat(ctx context.Context, replicaID, release s
 	return foghorndb.New(s.db).UpsertControlReplicaHeartbeat(ctx, foghorndb.UpsertControlReplicaHeartbeatParams{
 		ReplicaID: replicaID, ReleaseVersion: strings.TrimSpace(release),
 		PlacementSchemaVersion: int32(sharedauthority.PublisherAdmissionSchemaVersion), PlacementEnforced: PlacementEnforced(),
-		AuthorityFeatureLevel: replicaAuthorityFeatureLevel,
+		AuthorityFeatureLevel: replicaAuthorityFeatureLevel, UpdateFeatureLevel: ReplicaUpdateFeatureLevel,
 	})
 }
 

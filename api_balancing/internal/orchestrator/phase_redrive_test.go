@@ -55,7 +55,7 @@ func sampleHelmsmanComponents() []*ipcpb.DesiredComponent {
 }
 
 func loadProgressColumns() []string {
-	return []string{"target_release", "phase", "deadline", "updated_at", "expected_components"}
+	return []string{"target_release", "phase", "deadline", "updated_at", "expected_components", "attempt_id", "attempt_includes_mist", "cluster_id", "row_version"}
 }
 
 func TestDesiredComponentsRequireDrain(t *testing.T) {
@@ -160,7 +160,7 @@ func TestApplyMistUpdatePreservesUpdatingRestoreOnReDrive(t *testing.T) {
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("stable:v1.2.3", "updating_restore", deadline, time.Now(), "{}"))
+			AddRow("stable:v1.2.3", "updating_restore", deadline, time.Now(), "{}", "", nil, "", 0))
 
 	err := ApplyMistUpdate(context.Background(), MistUpdateRequest{
 		NodeID:        "node-1",
@@ -186,10 +186,10 @@ func TestApplyMistUpdateExpiresUpdatingRestoreOnDeadline(t *testing.T) {
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("stable:v1.2.3", "updating_restore", expired, time.Now(), "{}"))
+			AddRow("stable:v1.2.3", "updating_restore", expired, time.Now(), "{}", "", nil, "", 0))
 	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
 		WithArgs("stable:v1.2.3", "failed", "update apply result deadline reached", sqlmock.AnyArg(), nil,
-			"node-1", "stable:v1.2.3", "updating_restore", "{}", sqlmock.AnyArg(), sqlmock.AnyArg()).
+			"node-1", "stable:v1.2.3", "updating_restore", "{}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	err := ApplyMistUpdate(context.Background(), MistUpdateRequest{

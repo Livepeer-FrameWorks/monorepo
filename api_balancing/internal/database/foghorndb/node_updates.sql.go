@@ -49,17 +49,25 @@ SELECT COALESCE(target_release, '')::text AS target_release,
        phase,
        deadline,
        updated_at,
-       COALESCE(expected_components::text, '{}')::text AS expected_components
+       COALESCE(expected_components::text, '{}')::text AS expected_components,
+       COALESCE(attempt_id, '')::text AS attempt_id,
+       attempt_includes_mist,
+       COALESCE(cluster_id, '')::text AS cluster_id,
+       row_version
 FROM foghorn.node_update_state
 WHERE node_id = $1
 `
 
 type GetNodeUpdateProgressRow struct {
-	TargetRelease      string       `db:"target_release" json:"target_release"`
-	Phase              string       `db:"phase" json:"phase"`
-	Deadline           sql.NullTime `db:"deadline" json:"deadline"`
-	UpdatedAt          time.Time    `db:"updated_at" json:"updated_at"`
-	ExpectedComponents string       `db:"expected_components" json:"expected_components"`
+	TargetRelease       string       `db:"target_release" json:"target_release"`
+	Phase               string       `db:"phase" json:"phase"`
+	Deadline            sql.NullTime `db:"deadline" json:"deadline"`
+	UpdatedAt           time.Time    `db:"updated_at" json:"updated_at"`
+	ExpectedComponents  string       `db:"expected_components" json:"expected_components"`
+	AttemptID           string       `db:"attempt_id" json:"attempt_id"`
+	AttemptIncludesMist sql.NullBool `db:"attempt_includes_mist" json:"attempt_includes_mist"`
+	ClusterID           string       `db:"cluster_id" json:"cluster_id"`
+	RowVersion          int64        `db:"row_version" json:"row_version"`
 }
 
 func (q *Queries) GetNodeUpdateProgress(ctx context.Context, nodeID string) (GetNodeUpdateProgressRow, error) {
@@ -71,13 +79,18 @@ func (q *Queries) GetNodeUpdateProgress(ctx context.Context, nodeID string) (Get
 		&i.Deadline,
 		&i.UpdatedAt,
 		&i.ExpectedComponents,
+		&i.AttemptID,
+		&i.AttemptIncludesMist,
+		&i.ClusterID,
+		&i.RowVersion,
 	)
 	return i, err
 }
 
 const insertNodeUpdateProgressIfMissing = `-- name: InsertNodeUpdateProgressIfMissing :execrows
 INSERT INTO foghorn.node_update_state
-    (node_id, target_release, phase, last_error, deadline, expected_components, started_at, updated_at)
+    (node_id, target_release, phase, last_error, deadline, expected_components, started_at, updated_at,
+     attempt_id, attempt_includes_mist, cluster_id)
 VALUES (
     $1,
     NULLIF($2::text, ''),
@@ -86,21 +99,28 @@ VALUES (
     $5,
     COALESCE($6::text::jsonb, '{}'::jsonb),
     NOW(),
-    NOW()
+    NOW(),
+    NULLIF($7::text, ''),
+    $8::boolean,
+    NULLIF($9::text, '')
 )
 ON CONFLICT (node_id) DO NOTHING
 `
 
 type InsertNodeUpdateProgressIfMissingParams struct {
-	NodeID             string         `db:"node_id" json:"node_id"`
-	TargetRelease      string         `db:"target_release" json:"target_release"`
-	Phase              string         `db:"phase" json:"phase"`
-	LastError          string         `db:"last_error" json:"last_error"`
-	Deadline           sql.NullTime   `db:"deadline" json:"deadline"`
-	ExpectedComponents sql.NullString `db:"expected_components" json:"expected_components"`
+	NodeID              string         `db:"node_id" json:"node_id"`
+	TargetRelease       string         `db:"target_release" json:"target_release"`
+	Phase               string         `db:"phase" json:"phase"`
+	LastError           string         `db:"last_error" json:"last_error"`
+	Deadline            sql.NullTime   `db:"deadline" json:"deadline"`
+	ExpectedComponents  sql.NullString `db:"expected_components" json:"expected_components"`
+	AttemptID           string         `db:"attempt_id" json:"attempt_id"`
+	AttemptIncludesMist sql.NullBool   `db:"attempt_includes_mist" json:"attempt_includes_mist"`
+	ClusterID           string         `db:"cluster_id" json:"cluster_id"`
 }
 
-// Saves the state of a node that has none yet.
+// Saves the state of a node that has none yet. An empty attempt ID with a
+// NULL attempt_includes_mist saves no attempt.
 func (q *Queries) InsertNodeUpdateProgressIfMissing(ctx context.Context, arg InsertNodeUpdateProgressIfMissingParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertNodeUpdateProgressIfMissing,
 		arg.NodeID,
@@ -109,6 +129,9 @@ func (q *Queries) InsertNodeUpdateProgressIfMissing(ctx context.Context, arg Ins
 		arg.LastError,
 		arg.Deadline,
 		arg.ExpectedComponents,
+		arg.AttemptID,
+		arg.AttemptIncludesMist,
+		arg.ClusterID,
 	)
 	if err != nil {
 		return 0, err
@@ -186,6 +209,117 @@ func (q *Queries) ListNodeComponents(ctx context.Context, nodeID string) ([]List
 	return items, nil
 }
 
+const listNodeMistSends = `-- name: ListNodeMistSends :many
+SELECT package, mist_version, target_release, COALESCE(attempt_id, '')::text AS attempt_id,
+       first_sent_at, last_sent_at, unchanged_count, next_retry_at
+FROM foghorn.node_mist_sends
+WHERE node_id = $1
+ORDER BY last_sent_at DESC
+`
+
+type ListNodeMistSendsRow struct {
+	Package        string       `db:"package" json:"package"`
+	MistVersion    string       `db:"mist_version" json:"mist_version"`
+	TargetRelease  string       `db:"target_release" json:"target_release"`
+	AttemptID      string       `db:"attempt_id" json:"attempt_id"`
+	FirstSentAt    time.Time    `db:"first_sent_at" json:"first_sent_at"`
+	LastSentAt     time.Time    `db:"last_sent_at" json:"last_sent_at"`
+	UnchangedCount int32        `db:"unchanged_count" json:"unchanged_count"`
+	NextRetryAt    sql.NullTime `db:"next_retry_at" json:"next_retry_at"`
+}
+
+func (q *Queries) ListNodeMistSends(ctx context.Context, nodeID string) ([]ListNodeMistSendsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeMistSends, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeMistSendsRow{}
+	for rows.Next() {
+		var i ListNodeMistSendsRow
+		if err := rows.Scan(
+			&i.Package,
+			&i.MistVersion,
+			&i.TargetRelease,
+			&i.AttemptID,
+			&i.FirstSentAt,
+			&i.LastSentAt,
+			&i.UnchangedCount,
+			&i.NextRetryAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodeUpdateResults = `-- name: ListNodeUpdateResults :many
+SELECT COALESCE(delivery_id, '')::text AS delivery_id,
+       COALESCE(attempt_id, '')::text AS attempt_id,
+       target_release,
+       components::text AS components,
+       outcome,
+       replica_id,
+       received_at
+FROM foghorn.node_update_results
+WHERE node_id = $1
+ORDER BY received_at DESC
+LIMIT $2
+`
+
+type ListNodeUpdateResultsParams struct {
+	NodeID   string `db:"node_id" json:"node_id"`
+	RowLimit int32  `db:"row_limit" json:"row_limit"`
+}
+
+type ListNodeUpdateResultsRow struct {
+	DeliveryID    string    `db:"delivery_id" json:"delivery_id"`
+	AttemptID     string    `db:"attempt_id" json:"attempt_id"`
+	TargetRelease string    `db:"target_release" json:"target_release"`
+	Components    string    `db:"components" json:"components"`
+	Outcome       string    `db:"outcome" json:"outcome"`
+	ReplicaID     string    `db:"replica_id" json:"replica_id"`
+	ReceivedAt    time.Time `db:"received_at" json:"received_at"`
+}
+
+func (q *Queries) ListNodeUpdateResults(ctx context.Context, arg ListNodeUpdateResultsParams) ([]ListNodeUpdateResultsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeUpdateResults, arg.NodeID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeUpdateResultsRow{}
+	for rows.Next() {
+		var i ListNodeUpdateResultsRow
+		if err := rows.Scan(
+			&i.DeliveryID,
+			&i.AttemptID,
+			&i.TargetRelease,
+			&i.Components,
+			&i.Outcome,
+			&i.ReplicaID,
+			&i.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeUpdateStatuses = `-- name: ListNodeUpdateStatuses :many
 SELECT node_id,
        COALESCE(target_release, '')::text AS target_release,
@@ -242,19 +376,27 @@ SELECT node_id,
        phase,
        deadline,
        updated_at,
-       COALESCE(expected_components::text, '{}')::text AS expected_components
+       COALESCE(expected_components::text, '{}')::text AS expected_components,
+       COALESCE(attempt_id, '')::text AS attempt_id,
+       attempt_includes_mist,
+       COALESCE(cluster_id, '')::text AS cluster_id,
+       row_version
 FROM foghorn.node_update_state
 WHERE phase IN ('updating', 'updating_restore', 'warming', 'warming_restore')
 ORDER BY node_id
 `
 
 type ListOpenNodeUpdatesRow struct {
-	NodeID             string       `db:"node_id" json:"node_id"`
-	TargetRelease      string       `db:"target_release" json:"target_release"`
-	Phase              string       `db:"phase" json:"phase"`
-	Deadline           sql.NullTime `db:"deadline" json:"deadline"`
-	UpdatedAt          time.Time    `db:"updated_at" json:"updated_at"`
-	ExpectedComponents string       `db:"expected_components" json:"expected_components"`
+	NodeID              string       `db:"node_id" json:"node_id"`
+	TargetRelease       string       `db:"target_release" json:"target_release"`
+	Phase               string       `db:"phase" json:"phase"`
+	Deadline            sql.NullTime `db:"deadline" json:"deadline"`
+	UpdatedAt           time.Time    `db:"updated_at" json:"updated_at"`
+	ExpectedComponents  string       `db:"expected_components" json:"expected_components"`
+	AttemptID           string       `db:"attempt_id" json:"attempt_id"`
+	AttemptIncludesMist sql.NullBool `db:"attempt_includes_mist" json:"attempt_includes_mist"`
+	ClusterID           string       `db:"cluster_id" json:"cluster_id"`
+	RowVersion          int64        `db:"row_version" json:"row_version"`
 }
 
 // Every update that was sent and has not ended, whatever its node or target.
@@ -274,6 +416,10 @@ func (q *Queries) ListOpenNodeUpdates(ctx context.Context) ([]ListOpenNodeUpdate
 			&i.Deadline,
 			&i.UpdatedAt,
 			&i.ExpectedComponents,
+			&i.AttemptID,
+			&i.AttemptIncludesMist,
+			&i.ClusterID,
+			&i.RowVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -288,6 +434,147 @@ func (q *Queries) ListOpenNodeUpdates(ctx context.Context) ([]ListOpenNodeUpdate
 	return items, nil
 }
 
+const recordNodeMistSend = `-- name: RecordNodeMistSend :exec
+INSERT INTO foghorn.node_mist_sends (node_id, package, mist_version, target_release, attempt_id)
+VALUES (
+    $1, $2, $3, $4,
+    NULLIF($5::text, '')
+)
+ON CONFLICT (node_id, package) DO UPDATE SET
+    mist_version = EXCLUDED.mist_version,
+    target_release = EXCLUDED.target_release,
+    attempt_id = EXCLUDED.attempt_id,
+    last_sent_at = NOW()
+`
+
+type RecordNodeMistSendParams struct {
+	NodeID        string `db:"node_id" json:"node_id"`
+	Package       string `db:"package" json:"package"`
+	MistVersion   string `db:"mist_version" json:"mist_version"`
+	TargetRelease string `db:"target_release" json:"target_release"`
+	AttemptID     string `db:"attempt_id" json:"attempt_id"`
+}
+
+// Records a Mist package sent to a node. It runs in the transaction that saves
+// the start of the update, so a package is never sent without this row.
+func (q *Queries) RecordNodeMistSend(ctx context.Context, arg RecordNodeMistSendParams) error {
+	_, err := q.db.ExecContext(ctx, recordNodeMistSend,
+		arg.NodeID,
+		arg.Package,
+		arg.MistVersion,
+		arg.TargetRelease,
+		arg.AttemptID,
+	)
+	return err
+}
+
+const recordNodeUpdateResult = `-- name: RecordNodeUpdateResult :exec
+INSERT INTO foghorn.node_update_results
+    (node_id, delivery_id, attempt_id, target_release, components, outcome, replica_id)
+VALUES (
+    $1,
+    NULLIF($2::text, ''),
+    NULLIF($3::text, ''),
+    $4,
+    $5::text::jsonb,
+    $6,
+    $7
+)
+ON CONFLICT (node_id, delivery_id) DO NOTHING
+`
+
+type RecordNodeUpdateResultParams struct {
+	NodeID        string `db:"node_id" json:"node_id"`
+	DeliveryID    string `db:"delivery_id" json:"delivery_id"`
+	AttemptID     string `db:"attempt_id" json:"attempt_id"`
+	TargetRelease string `db:"target_release" json:"target_release"`
+	Components    string `db:"components" json:"components"`
+	Outcome       string `db:"outcome" json:"outcome"`
+	ReplicaID     string `db:"replica_id" json:"replica_id"`
+}
+
+// Saves a delivered update result before it is acknowledged. A resend of the
+// same outbox row keeps the first save, whose outcome was decided before the
+// state it matched was changed.
+func (q *Queries) RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpdateResultParams) error {
+	_, err := q.db.ExecContext(ctx, recordNodeUpdateResult,
+		arg.NodeID,
+		arg.DeliveryID,
+		arg.AttemptID,
+		arg.TargetRelease,
+		arg.Components,
+		arg.Outcome,
+		arg.ReplicaID,
+	)
+	return err
+}
+
+const startNodeUpdateAttemptIfUnchanged = `-- name: StartNodeUpdateAttemptIfUnchanged :execrows
+UPDATE foghorn.node_update_state
+SET target_release = NULLIF($1::text, ''),
+    phase = $2::text,
+    last_error = NULLIF($3::text, ''),
+    deadline = COALESCE($4::timestamptz, deadline),
+    expected_components = COALESCE($5::text::jsonb, expected_components),
+    attempt_id = NULLIF($6::text, ''),
+    attempt_includes_mist = $7::boolean,
+    cluster_id = NULLIF($8::text, ''),
+    row_version = row_version + 1,
+    updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
+WHERE node_id = $9
+  AND COALESCE(target_release, '') = $10::text
+  AND phase = $11::text
+  AND COALESCE(expected_components, '{}'::jsonb) = $12::text::jsonb
+  AND ($13::timestamptz IS NULL OR updated_at = $13::timestamptz)
+  AND ($14::timestamptz IS NULL OR deadline = $14::timestamptz)
+  AND ($15::bigint IS NULL OR row_version = $15::bigint)
+`
+
+type StartNodeUpdateAttemptIfUnchangedParams struct {
+	TargetRelease          string         `db:"target_release" json:"target_release"`
+	Phase                  string         `db:"phase" json:"phase"`
+	LastError              string         `db:"last_error" json:"last_error"`
+	Deadline               sql.NullTime   `db:"deadline" json:"deadline"`
+	ExpectedComponents     sql.NullString `db:"expected_components" json:"expected_components"`
+	AttemptID              string         `db:"attempt_id" json:"attempt_id"`
+	AttemptIncludesMist    bool           `db:"attempt_includes_mist" json:"attempt_includes_mist"`
+	ClusterID              string         `db:"cluster_id" json:"cluster_id"`
+	NodeID                 string         `db:"node_id" json:"node_id"`
+	PrevTargetRelease      string         `db:"prev_target_release" json:"prev_target_release"`
+	PrevPhase              string         `db:"prev_phase" json:"prev_phase"`
+	PrevExpectedComponents string         `db:"prev_expected_components" json:"prev_expected_components"`
+	PrevUpdatedAt          sql.NullTime   `db:"prev_updated_at" json:"prev_updated_at"`
+	PrevDeadline           sql.NullTime   `db:"prev_deadline" json:"prev_deadline"`
+	PrevRowVersion         sql.NullInt64  `db:"prev_row_version" json:"prev_row_version"`
+}
+
+// Saves the start of an update attempt over the state it was decided on, with
+// the same conditions as UpdateNodeUpdateProgressIfUnchanged. It replaces the
+// saved attempt; an empty attempt ID saves an attempt sent without one.
+func (q *Queries) StartNodeUpdateAttemptIfUnchanged(ctx context.Context, arg StartNodeUpdateAttemptIfUnchangedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, startNodeUpdateAttemptIfUnchanged,
+		arg.TargetRelease,
+		arg.Phase,
+		arg.LastError,
+		arg.Deadline,
+		arg.ExpectedComponents,
+		arg.AttemptID,
+		arg.AttemptIncludesMist,
+		arg.ClusterID,
+		arg.NodeID,
+		arg.PrevTargetRelease,
+		arg.PrevPhase,
+		arg.PrevExpectedComponents,
+		arg.PrevUpdatedAt,
+		arg.PrevDeadline,
+		arg.PrevRowVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateNodeUpdateProgressIfUnchanged = `-- name: UpdateNodeUpdateProgressIfUnchanged :execrows
 UPDATE foghorn.node_update_state
 SET target_release = NULLIF($1::text, ''),
@@ -295,6 +582,7 @@ SET target_release = NULLIF($1::text, ''),
     last_error = NULLIF($3::text, ''),
     deadline = COALESCE($4::timestamptz, deadline),
     expected_components = COALESCE($5::text::jsonb, expected_components),
+    row_version = row_version + 1,
     updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
 WHERE node_id = $6
   AND COALESCE(target_release, '') = $7::text
@@ -302,6 +590,7 @@ WHERE node_id = $6
   AND COALESCE(expected_components, '{}'::jsonb) = $9::text::jsonb
   AND ($10::timestamptz IS NULL OR updated_at = $10::timestamptz)
   AND ($11::timestamptz IS NULL OR deadline = $11::timestamptz)
+  AND ($12::bigint IS NULL OR row_version = $12::bigint)
 `
 
 type UpdateNodeUpdateProgressIfUnchangedParams struct {
@@ -316,11 +605,12 @@ type UpdateNodeUpdateProgressIfUnchangedParams struct {
 	PrevExpectedComponents string         `db:"prev_expected_components" json:"prev_expected_components"`
 	PrevUpdatedAt          sql.NullTime   `db:"prev_updated_at" json:"prev_updated_at"`
 	PrevDeadline           sql.NullTime   `db:"prev_deadline" json:"prev_deadline"`
+	PrevRowVersion         sql.NullInt64  `db:"prev_row_version" json:"prev_row_version"`
 }
 
 // Saves an update's state only if it is still the one that was read or started.
-// updated_at and the deadline are checked when they are given. Neither of them
-// identifies an update.
+// updated_at, the deadline and the row version are checked when they are given.
+// None of them identifies an update. The saved attempt stays.
 func (q *Queries) UpdateNodeUpdateProgressIfUnchanged(ctx context.Context, arg UpdateNodeUpdateProgressIfUnchangedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateNodeUpdateProgressIfUnchanged,
 		arg.TargetRelease,
@@ -334,6 +624,7 @@ func (q *Queries) UpdateNodeUpdateProgressIfUnchanged(ctx context.Context, arg U
 		arg.PrevExpectedComponents,
 		arg.PrevUpdatedAt,
 		arg.PrevDeadline,
+		arg.PrevRowVersion,
 	)
 	if err != nil {
 		return 0, err

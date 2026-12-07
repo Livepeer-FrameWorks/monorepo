@@ -25,18 +25,40 @@ func (c rolloutConnOrch) hooked(save func()) error {
 
 // saveIfUnchanged applies UpdateNodeUpdateProgressIfUnchanged as its query does.
 func (c rolloutConnOrch) saveIfUnchanged(args []driver.NamedValue) (driver.Result, error) {
-	if err := c.hooked(func() { _, _ = c.saveIfUnchanged(args) }); err != nil {
+	return c.saveOver(args, false)
+}
+
+// startIfUnchanged applies StartNodeUpdateAttemptIfUnchanged as its query does.
+func (c rolloutConnOrch) startIfUnchanged(args []driver.NamedValue) (driver.Result, error) {
+	return c.saveOver(args, true)
+}
+
+// saveOver applies a conditional save. A start has its attempt as arguments
+// 5 to 7, before the conditions.
+func (c rolloutConnOrch) saveOver(args []driver.NamedValue, start bool) (driver.Result, error) {
+	if err := c.hooked(func() { _, _ = c.saveOver(args, start) }); err != nil {
 		return nil, err
 	}
 	c.db.mu.Lock()
 	defer c.db.mu.Unlock()
-	nodeID, _ := args[5].Value.(string)
+	where := args[5:]
+	if start {
+		where = args[8:]
+	}
+	nodeID, _ := where[0].Value.(string)
 	row, found := c.db.progress[nodeID]
 	updated, saved := c.db.updated[nodeID]
-	if !found || row.target != args[6].Value || row.phase != args[7].Value || !sameComponents(row.expected, args[8].Value) ||
-		(saved && !matchesIfGiven(args[9].Value, updated)) || !matchesIfGiven(args[10].Value, row.deadline) {
+	if !found || row.target != where[1].Value || row.phase != where[2].Value || !sameComponents(row.expected, where[3].Value) ||
+		(saved && !matchesIfGiven(where[4].Value, updated)) || !matchesIfGiven(where[5].Value, row.deadline) ||
+		(where[6].Value != nil && where[6].Value != row.rowVersion) {
 		return driver.RowsAffected(0), nil
 	}
+	if start {
+		row.attemptID, _ = args[5].Value.(string)
+		row.includesMist = args[6].Value
+		row.clusterID, _ = args[7].Value.(string)
+	}
+	row.rowVersion++
 	row.target, _ = args[0].Value.(string)
 	row.phase, _ = args[1].Value.(string)
 	row.lastError, _ = args[2].Value.(string)
@@ -90,6 +112,9 @@ func (c rolloutConnOrch) saveIfMissing(args []driver.NamedValue) (driver.Result,
 	row.lastError, _ = args[3].Value.(string)
 	row.deadline = args[4].Value
 	row.expected, _ = args[5].Value.(string)
+	row.attemptID, _ = args[6].Value.(string)
+	row.includesMist = args[7].Value
+	row.clusterID, _ = args[8].Value.(string)
 	c.db.progress[nodeID] = row
 	return driver.RowsAffected(1), nil
 }

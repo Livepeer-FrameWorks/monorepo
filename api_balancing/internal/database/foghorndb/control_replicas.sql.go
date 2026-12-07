@@ -9,6 +9,27 @@ import (
 	"context"
 )
 
+const countLiveReplicasBelowUpdateFeatureLevel = `-- name: CountLiveReplicasBelowUpdateFeatureLevel :one
+SELECT COUNT(*)::bigint AS below
+FROM foghorn.control_replicas
+WHERE last_seen_at > NOW() - ($1::integer * INTERVAL '1 second')
+  AND update_feature_level < $2::integer
+`
+
+type CountLiveReplicasBelowUpdateFeatureLevelParams struct {
+	LivenessSeconds int32 `db:"liveness_seconds" json:"liveness_seconds"`
+	Level           int32 `db:"level" json:"level"`
+}
+
+// The live replicas below an edge update feature level. New edge updates start
+// only when there is none.
+func (q *Queries) CountLiveReplicasBelowUpdateFeatureLevel(ctx context.Context, arg CountLiveReplicasBelowUpdateFeatureLevelParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countLiveReplicasBelowUpdateFeatureLevel, arg.LivenessSeconds, arg.Level)
+	var below int64
+	err := row.Scan(&below)
+	return below, err
+}
+
 const deleteStaleControlReplicas = `-- name: DeleteStaleControlReplicas :execrows
 DELETE FROM foghorn.control_replicas
 WHERE last_seen_at < NOW() - ($1::integer * INTERVAL '1 second')
@@ -53,16 +74,17 @@ func (q *Queries) ReadControlCellPlacementCapability(ctx context.Context, livene
 const upsertControlReplicaHeartbeat = `-- name: UpsertControlReplicaHeartbeat :exec
 INSERT INTO foghorn.control_replicas (
     replica_id, release_version, placement_schema_version, placement_enforced,
-    authority_feature_level, started_at, last_seen_at
+    authority_feature_level, started_at, last_seen_at, update_feature_level
 ) VALUES (
     $1, $2, $3, $4,
-    $5, NOW(), NOW()
+    $5, NOW(), NOW(), $6
 )
 ON CONFLICT (replica_id) DO UPDATE SET
     release_version = EXCLUDED.release_version,
     placement_schema_version = EXCLUDED.placement_schema_version,
     placement_enforced = EXCLUDED.placement_enforced,
     authority_feature_level = EXCLUDED.authority_feature_level,
+    update_feature_level = EXCLUDED.update_feature_level,
     last_seen_at = NOW()
 `
 
@@ -72,6 +94,7 @@ type UpsertControlReplicaHeartbeatParams struct {
 	PlacementSchemaVersion int32  `db:"placement_schema_version" json:"placement_schema_version"`
 	PlacementEnforced      bool   `db:"placement_enforced" json:"placement_enforced"`
 	AuthorityFeatureLevel  int32  `db:"authority_feature_level" json:"authority_feature_level"`
+	UpdateFeatureLevel     int32  `db:"update_feature_level" json:"update_feature_level"`
 }
 
 func (q *Queries) UpsertControlReplicaHeartbeat(ctx context.Context, arg UpsertControlReplicaHeartbeatParams) error {
@@ -81,6 +104,7 @@ func (q *Queries) UpsertControlReplicaHeartbeat(ctx context.Context, arg UpsertC
 		arg.PlacementSchemaVersion,
 		arg.PlacementEnforced,
 		arg.AuthorityFeatureLevel,
+		arg.UpdateFeatureLevel,
 	)
 	return err
 }

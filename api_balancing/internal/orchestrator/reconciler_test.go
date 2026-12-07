@@ -139,7 +139,7 @@ func TestReconcileEligibleNodesRedrivesOnlyOrchestratedDrain(t *testing.T) {
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
 		WithArgs("rollout-drain").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("stable:v1.2.3", "draining", now.Add(time.Hour), now, "{}"))
+			AddRow("stable:v1.2.3", "draining", now.Add(time.Hour), now, "{}", "", nil, "", 0))
 	eligible, err := reconcileEligibleNodes(context.Background(), nodes, "cluster-a")
 	if err != nil {
 		t.Fatalf("reconcileEligibleNodes: %v", err)

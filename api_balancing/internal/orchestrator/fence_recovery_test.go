@@ -45,11 +45,11 @@ func TestReconcileTargetLiftsOrchestratorFenceOnceNodeRunsTarget(t *testing.T) {
 
 	loadProgressQ := `COALESCE\(target_release`
 	mock.ExpectQuery(loadProgressQ).WithArgs("edge-1").
-		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).AddRow("stable:v1.2.2", "failed", nil, time.Now(), "{}"))
+		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).AddRow("stable:v1.2.2", "failed", nil, time.Now(), "{}", "", nil, "", 0))
 	mock.ExpectQuery(`SELECT phase`).WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows([]string{"phase"}).AddRow("failed"))
 	mock.ExpectQuery(loadProgressQ).WithArgs("edge-1").
-		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).AddRow("stable:v1.2.2", "failed", nil, time.Now(), "{}"))
+		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).AddRow("stable:v1.2.2", "failed", nil, time.Now(), "{}", "", nil, "", 0))
 	mock.ExpectQuery(`FROM foghorn\.node_components`).WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows([]string{"component", "current_version"}).AddRow("helmsman", "v0.4.5"))
 
