@@ -337,7 +337,7 @@ func TestGetTopNodesWithScores_ClusterScopeUsesAuthoritativeClusterAccess(t *tes
 
 func TestHostToBinaryIPv4Mapped(t *testing.T) {
 	lb := NewLoadBalancer(logging.NewLoggerWithService("test"))
-	bin := lb.hostToBinary(context.Background(), "203.0.113.10")
+	bin := lb.hostToBinary("203.0.113.10")
 
 	if bin[10] != 0xff || bin[11] != 0xff {
 		t.Fatalf("expected IPv4-mapped marker bytes, got %x %x", bin[10], bin[11])

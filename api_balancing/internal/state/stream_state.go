@@ -1730,17 +1730,15 @@ func (sm *StreamStateManager) UpdateStreamInstanceInfo(internalName, nodeID stri
 // puller via the load balancer).
 //
 // Matching is tolerant: tries exact host==IP first (covers deployments
-// that publish raw IPs in BaseURL), then resolves the host via DNS and
-// checks each resolved address. DNS lookup is cached only by the OS
-// resolver — if this becomes a hot-path cost, layer a per-host TTL
-// cache on top.
+// that publish raw IPs in BaseURL), then the addresses the host resolved
+// to (nodeHostAddrs). An unspecified client address names no node.
 func (sm *StreamStateManager) NodeIDByClientIP(clientIP string) string {
 	clientIP = strings.TrimSpace(clientIP)
 	if clientIP == "" {
 		return ""
 	}
 	parsed := net.ParseIP(clientIP)
-	if parsed == nil {
+	if parsed == nil || parsed.IsUnspecified() {
 		return ""
 	}
 	sm.mu.RLock()
@@ -3600,9 +3598,18 @@ func hostToBinary(host string) [16]byte {
 	return binHost
 }
 
-// compareBinaryHosts checks if two binary host addresses are equal
-func CompareBinaryHosts(host1, host2 [16]byte) bool {
-	return host1 == host2
+// KnownHost reports whether a binary host address names a host. All zeros
+// (no IP, or an address this replica never saw) and the unspecified addresses
+// name none.
+func KnownHost(host [16]byte) bool {
+	return host != [16]byte{} && !net.IP(host[:]).IsUnspecified()
+}
+
+// SameKnownHost reports whether two binary host addresses name the same host.
+// It is false when either address is unknown, so two unknown addresses never
+// count as one host.
+func SameKnownHost(host1, host2 [16]byte) bool {
+	return KnownHost(host1) && host1 == host2
 }
 
 // runStalenessChecker runs a background goroutine to detect stale nodes
@@ -5540,22 +5547,35 @@ type hostAddrCache struct {
 	entries map[string]hostAddrEntry
 }
 
+// failedHostLookupTTL is how long a failed lookup is remembered before the
+// host is looked up again. With DNS down, an unmatched request waits on at
+// most one lookup per host in this window instead of one per request.
+const failedHostLookupTTL = 30 * time.Second
+
 type hostAddrEntry struct {
 	addrs      []string
 	resolvedAt time.Time
+	failedAt   time.Time
 }
 
 // cached returns the last addresses resolved for host and whether they are
-// within the TTL.
+// fresh: resolved within the TTL, or last looked up in a failed lookup within
+// failedHostLookupTTL.
 func (c *hostAddrCache) cached(host string) ([]string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[host]
-	return entry.addrs, ok && time.Since(entry.resolvedAt) < c.ttl
+	if !ok {
+		return nil, false
+	}
+	fresh := time.Since(entry.resolvedAt) < c.ttl ||
+		(!entry.failedAt.IsZero() && time.Since(entry.failedAt) < failedHostLookupTTL)
+	return entry.addrs, fresh
 }
 
 // resolve looks host up and caches the answer. A failed lookup keeps the
-// last known addresses: a DNS hiccup does not make a node unknown.
+// last known addresses, so a DNS hiccup does not make a node unknown, and is
+// remembered so the host is not looked up again within failedHostLookupTTL.
 func (c *hostAddrCache) resolve(host string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()
@@ -5563,7 +5583,10 @@ func (c *hostAddrCache) resolve(host string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
-		return c.entries[host].addrs
+		entry := c.entries[host]
+		entry.failedAt = time.Now()
+		c.entries[host] = entry
+		return entry.addrs
 	}
 	c.entries[host] = hostAddrEntry{addrs: addrs, resolvedAt: time.Now()}
 	return addrs

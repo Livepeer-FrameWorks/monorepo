@@ -53,44 +53,13 @@ func NewLoadBalancer(logger logging.Logger) *LoadBalancer {
 	return lb
 }
 
-// hostToBinary converts hostname to 16-byte binary representation (IPv6 compatible)
-func (lb *LoadBalancer) hostToBinary(ctx context.Context, hostname string) [16]byte {
+// hostToBinary converts a client IP to its 16-byte form, with IPv4 as an
+// IPv4-mapped IPv6 address. Anything that is not an IP gives zeros (unknown)
+// and is never looked up: the client address is the request's peer IP, and a
+// lookup would stall the routing request.
+func (lb *LoadBalancer) hostToBinary(clientIP string) [16]byte {
 	var binHost [16]byte
-
-	// Try to parse as IP first
-	if ip := net.ParseIP(hostname); ip != nil {
-		if ipv4 := ip.To4(); ipv4 != nil {
-			// IPv4 - store in IPv6 mapped format
-			copy(binHost[12:], ipv4)
-			binHost[10] = 0xff
-			binHost[11] = 0xff
-		} else if ipv6 := ip.To16(); ipv6 != nil {
-			// IPv6
-			copy(binHost[:], ipv6)
-		}
-		return binHost
-	}
-
-	// Try to resolve hostname to IP
-	resolver := &net.Resolver{}
-	addrs, err := resolver.LookupIPAddr(ctx, hostname)
-	if err != nil || len(addrs) == 0 {
-		lb.logger.WithField("hostname", hostname).Warn("Could not resolve hostname to IP")
-		return binHost // Return zero-filled array
-	}
-
-	// Use first IP address
-	ip := addrs[0].IP
-	if ipv4 := ip.To4(); ipv4 != nil {
-		// IPv4 - store in IPv6 mapped format
-		copy(binHost[12:], ipv4)
-		binHost[10] = 0xff
-		binHost[11] = 0xff
-	} else if ipv6 := ip.To16(); ipv6 != nil {
-		// IPv6
-		copy(binHost[:], ipv6)
-	}
-
+	copy(binHost[:], net.ParseIP(clientIP).To16())
 	return binHost
 }
 
@@ -132,6 +101,9 @@ func (lb *LoadBalancer) GetNodeByID(nodeID string) (string, error) {
 func (lb *LoadBalancer) GetNodeIDByHost(host string) string {
 	snapshot := state.DefaultManager().GetBalancerSnapshotAtomic()
 	if snapshot == nil {
+		return ""
+	}
+	if host == "" {
 		return ""
 	}
 	for _, snap := range snapshot.Nodes {
@@ -257,7 +229,7 @@ func (lb *LoadBalancer) GetTopNodesWithScores(ctx context.Context, streamName st
 
 	var clientBinHost [16]byte
 	if clientIP != "" {
-		clientBinHost = lb.hostToBinary(ctx, clientIP)
+		clientBinHost = lb.hostToBinary(clientIP)
 	}
 
 	rejections := map[nodeRejectionReason]int{}
@@ -301,7 +273,7 @@ func (lb *LoadBalancer) GetTopNodesWithScores(ctx context.Context, streamName st
 
 		seenCandidates++
 
-		if streamName != "" && clientIP != "" && state.CompareBinaryHosts(snap.BinHost, clientBinHost) {
+		if streamName != "" && state.SameKnownHost(snap.BinHost, clientBinHost) {
 			lb.logger.WithFields(logging.Fields{
 				"stream": streamName, "host": snap.Host, "client_ip": clientIP,
 			}).Info("Ignoring same-host entry for source selection")
@@ -316,7 +288,7 @@ func (lb *LoadBalancer) GetTopNodesWithScores(ctx context.Context, streamName st
 			continue
 		}
 
-		if clientIP != "" && streamName == "" && state.CompareBinaryHosts(snap.BinHost, clientBinHost) {
+		if streamName == "" && state.SameKnownHost(snap.BinHost, clientBinHost) {
 			score = score * 5
 		}
 
