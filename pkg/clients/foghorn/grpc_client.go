@@ -726,6 +726,14 @@ func (c *GRPCClient) RetryNodeUpdate(ctx context.Context, req *foghorncontrolpb.
 	return c.nodeMgmt.RetryNodeUpdate(ctx, req)
 }
 
+// GetClusterUpdateCompletion answers from the cell's saved rows whether every
+// named edge runs the named release with no update open.
+func (c *GRPCClient) GetClusterUpdateCompletion(ctx context.Context, req *foghorncontrolpb.GetClusterUpdateCompletionRequest) (*foghorncontrolpb.GetClusterUpdateCompletionResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.nodeMgmt.GetClusterUpdateCompletion(ctx, req)
+}
+
 // DiagnoseInventory returns the cell's durable node inventory state per node and per Foghorn replica.
 func (c *GRPCClient) DiagnoseInventory(ctx context.Context) (*foghornpb.DiagnoseInventoryResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)

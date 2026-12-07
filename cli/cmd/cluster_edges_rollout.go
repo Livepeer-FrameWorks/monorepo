@@ -17,6 +17,8 @@ import (
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -258,7 +260,63 @@ func evaluateEdgeCluster(ctx context.Context, src edgeRolloutSource, clusterID s
 		result.Nodes = append(result.Nodes, edgeNodeRollout{ClusterID: clusterID, NodeID: nodeID, State: edgeNodeMissing})
 	}
 	sort.Slice(result.Nodes, func(i, j int) bool { return result.Nodes[i].NodeID < result.Nodes[j].NodeID })
+	if err := applyDoneProof(ctx, src, &result); err != nil {
+		result.Err = fmt.Errorf("read the done proof from Foghorn: %w", err)
+	}
 	return result
+}
+
+// edgeCompletionSource reads Foghorn's done proof: from its saved rows alone,
+// whether every named edge runs the release with no update open.
+type edgeCompletionSource interface {
+	Completion(ctx context.Context, clusterID string, nodeIDs []string, exp edgeRolloutExpectation) (*foghorncontrolpb.GetClusterUpdateCompletionResponse, error)
+}
+
+// applyDoneProof checks a cluster whose edges all report the target versions
+// against Foghorn's done proof, which also sees saved updates that are still
+// open. An edge the proof does not count as done is not converged. A Foghorn
+// before the proof answers Unimplemented, and the versions decide.
+func applyDoneProof(ctx context.Context, src edgeRolloutSource, result *edgeClusterRollout) error {
+	completion, ok := src.(edgeCompletionSource)
+	if !ok || len(result.Nodes) == 0 {
+		return nil
+	}
+	nodeIDs := make([]string, 0, len(result.Nodes))
+	for _, node := range result.Nodes {
+		if node.State != edgeNodeConverged {
+			return nil
+		}
+		nodeIDs = append(nodeIDs, node.NodeID)
+	}
+	resp, err := completion.Completion(ctx, result.Expectation.ClusterID, nodeIDs, result.Expectation)
+	if status.Code(err) == codes.Unimplemented {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	proof := make(map[string]*foghorncontrolpb.NodeUpdateCompletion, len(resp.GetNodes()))
+	for _, node := range resp.GetNodes() {
+		proof[node.GetNodeId()] = node
+	}
+	for i := range result.Nodes {
+		node := &result.Nodes[i]
+		answer := proof[node.NodeID]
+		switch answer.GetState() {
+		case "done":
+		case "failed":
+			node.State, node.Phase = edgeNodeFailed, answer.GetPhase()
+		default:
+			node.State = edgeNodePending
+			if answer.GetPhase() != "" {
+				node.Phase = answer.GetPhase()
+			}
+			if answer.GetDetail() != "" {
+				node.Behind = append(node.Behind, answer.GetDetail())
+			}
+		}
+	}
+	return nil
 }
 
 func evaluateEdgeRollout(ctx context.Context, src edgeRolloutSource, clusterIDs []string) edgeRolloutOutcome {
@@ -464,6 +522,25 @@ func (s *liveEdgeRolloutSource) NodeStatuses(ctx context.Context, clusterID stri
 		return nil, err
 	}
 	return resp.GetNodes(), nil
+}
+
+func (s *liveEdgeRolloutSource) Completion(ctx context.Context, clusterID string, nodeIDs []string, exp edgeRolloutExpectation) (*foghorncontrolpb.GetClusterUpdateCompletionResponse, error) {
+	fh, ok := s.foghorns[clusterID]
+	if !ok {
+		var err error
+		fh, err = clusterNodesFoghornClient(ctx, s.resolver, s.fhCtx, clusterID)
+		if err != nil {
+			return nil, err
+		}
+		s.foghorns[clusterID] = fh
+	}
+	req := &foghorncontrolpb.GetClusterUpdateCompletionRequest{ClusterId: clusterID, NodeIds: nodeIDs, TargetRelease: exp.TargetRelease}
+	for component, version := range exp.Components {
+		req.Components = append(req.Components, &foghorncontrolpb.NodeComponentVersion{Component: component, Version: version})
+	}
+	cctx, cancel := clusterNodesRPCContext(ctx, s.fhCtx, edgeRolloutRPCTimeout)
+	defer cancel()
+	return fh.GetClusterUpdateCompletion(cctx, req)
 }
 
 // openEdgeRolloutSource connects the rollout check for a manifest-selected

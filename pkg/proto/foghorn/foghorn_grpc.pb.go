@@ -1557,12 +1557,13 @@ var EdgeProvisioningService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	NodeControlService_PushNodeCapacity_FullMethodName       = "/foghorn.NodeControlService/PushNodeCapacity"
-	NodeControlService_SetNodeOperationalMode_FullMethodName = "/foghorn.NodeControlService/SetNodeOperationalMode"
-	NodeControlService_GetNodeHealth_FullMethodName          = "/foghorn.NodeControlService/GetNodeHealth"
-	NodeControlService_ListNodeUpdateStatus_FullMethodName   = "/foghorn.NodeControlService/ListNodeUpdateStatus"
-	NodeControlService_RetryNodeUpdate_FullMethodName        = "/foghorn.NodeControlService/RetryNodeUpdate"
-	NodeControlService_DiagnoseInventory_FullMethodName      = "/foghorn.NodeControlService/DiagnoseInventory"
+	NodeControlService_PushNodeCapacity_FullMethodName           = "/foghorn.NodeControlService/PushNodeCapacity"
+	NodeControlService_SetNodeOperationalMode_FullMethodName     = "/foghorn.NodeControlService/SetNodeOperationalMode"
+	NodeControlService_GetNodeHealth_FullMethodName              = "/foghorn.NodeControlService/GetNodeHealth"
+	NodeControlService_ListNodeUpdateStatus_FullMethodName       = "/foghorn.NodeControlService/ListNodeUpdateStatus"
+	NodeControlService_RetryNodeUpdate_FullMethodName            = "/foghorn.NodeControlService/RetryNodeUpdate"
+	NodeControlService_GetClusterUpdateCompletion_FullMethodName = "/foghorn.NodeControlService/GetClusterUpdateCompletion"
+	NodeControlService_DiagnoseInventory_FullMethodName          = "/foghorn.NodeControlService/DiagnoseInventory"
 )
 
 // NodeControlServiceClient is the client API for NodeControlService service.
@@ -1589,6 +1590,11 @@ type NodeControlServiceClient interface {
 	// the named failed attempt at the named row version, and an attempt that
 	// may have included Mist only once Helmsman's own limit for it has passed.
 	RetryNodeUpdate(ctx context.Context, in *foghorn_control.RetryNodeUpdateRequest, opts ...grpc.CallOption) (*foghorn_control.RetryNodeUpdateResponse, error)
+	// GetClusterUpdateCompletion answers, from this cell's saved update rows
+	// and reported component versions alone, whether every edge the caller
+	// names runs the named release and has no update open. Computed on each
+	// call; nothing records a finished release. Only a service caller may ask.
+	GetClusterUpdateCompletion(ctx context.Context, in *foghorn_control.GetClusterUpdateCompletionRequest, opts ...grpc.CallOption) (*foghorn_control.GetClusterUpdateCompletionResponse, error)
 	// DiagnoseInventory is a read-only view of durable node inventory on this
 	// cell: per node the last presence refresh, the last inventory write and its
 	// result, write failures by kind and copies held; per Foghorn replica its
@@ -1656,6 +1662,16 @@ func (c *nodeControlServiceClient) RetryNodeUpdate(ctx context.Context, in *fogh
 	return out, nil
 }
 
+func (c *nodeControlServiceClient) GetClusterUpdateCompletion(ctx context.Context, in *foghorn_control.GetClusterUpdateCompletionRequest, opts ...grpc.CallOption) (*foghorn_control.GetClusterUpdateCompletionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(foghorn_control.GetClusterUpdateCompletionResponse)
+	err := c.cc.Invoke(ctx, NodeControlService_GetClusterUpdateCompletion_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *nodeControlServiceClient) DiagnoseInventory(ctx context.Context, in *DiagnoseInventoryRequest, opts ...grpc.CallOption) (*DiagnoseInventoryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DiagnoseInventoryResponse)
@@ -1690,6 +1706,11 @@ type NodeControlServiceServer interface {
 	// the named failed attempt at the named row version, and an attempt that
 	// may have included Mist only once Helmsman's own limit for it has passed.
 	RetryNodeUpdate(context.Context, *foghorn_control.RetryNodeUpdateRequest) (*foghorn_control.RetryNodeUpdateResponse, error)
+	// GetClusterUpdateCompletion answers, from this cell's saved update rows
+	// and reported component versions alone, whether every edge the caller
+	// names runs the named release and has no update open. Computed on each
+	// call; nothing records a finished release. Only a service caller may ask.
+	GetClusterUpdateCompletion(context.Context, *foghorn_control.GetClusterUpdateCompletionRequest) (*foghorn_control.GetClusterUpdateCompletionResponse, error)
 	// DiagnoseInventory is a read-only view of durable node inventory on this
 	// cell: per node the last presence refresh, the last inventory write and its
 	// result, write failures by kind and copies held; per Foghorn replica its
@@ -1721,6 +1742,9 @@ func (UnimplementedNodeControlServiceServer) ListNodeUpdateStatus(context.Contex
 }
 func (UnimplementedNodeControlServiceServer) RetryNodeUpdate(context.Context, *foghorn_control.RetryNodeUpdateRequest) (*foghorn_control.RetryNodeUpdateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RetryNodeUpdate not implemented")
+}
+func (UnimplementedNodeControlServiceServer) GetClusterUpdateCompletion(context.Context, *foghorn_control.GetClusterUpdateCompletionRequest) (*foghorn_control.GetClusterUpdateCompletionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetClusterUpdateCompletion not implemented")
 }
 func (UnimplementedNodeControlServiceServer) DiagnoseInventory(context.Context, *DiagnoseInventoryRequest) (*DiagnoseInventoryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseInventory not implemented")
@@ -1836,6 +1860,24 @@ func _NodeControlService_RetryNodeUpdate_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeControlService_GetClusterUpdateCompletion_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(foghorn_control.GetClusterUpdateCompletionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeControlServiceServer).GetClusterUpdateCompletion(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeControlService_GetClusterUpdateCompletion_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeControlServiceServer).GetClusterUpdateCompletion(ctx, req.(*foghorn_control.GetClusterUpdateCompletionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _NodeControlService_DiagnoseInventory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DiagnoseInventoryRequest)
 	if err := dec(in); err != nil {
@@ -1880,6 +1922,10 @@ var NodeControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RetryNodeUpdate",
 			Handler:    _NodeControlService_RetryNodeUpdate_Handler,
+		},
+		{
+			MethodName: "GetClusterUpdateCompletion",
+			Handler:    _NodeControlService_GetClusterUpdateCompletion_Handler,
 		},
 		{
 			MethodName: "DiagnoseInventory",

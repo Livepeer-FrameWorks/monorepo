@@ -316,6 +316,11 @@ service NodeControlService {
   // the named failed attempt at the named row version, and an attempt that
   // may have included Mist only once Helmsman's own limit for it has passed.
   rpc RetryNodeUpdate(foghorn_control.RetryNodeUpdateRequest) returns (foghorn_control.RetryNodeUpdateResponse);
+  // GetClusterUpdateCompletion answers, from this cell's saved update rows
+  // and reported component versions alone, whether every edge the caller
+  // names runs the named release and has no update open. Computed on each
+  // call; nothing records a finished release. Only a service caller may ask.
+  rpc GetClusterUpdateCompletion(foghorn_control.GetClusterUpdateCompletionRequest) returns (foghorn_control.GetClusterUpdateCompletionResponse);
   // DiagnoseInventory is a read-only view of durable node inventory on this
   // cell: per node the last presence refresh, the last inventory write and its
   // result, write failures by kind and copies held; per Foghorn replica its

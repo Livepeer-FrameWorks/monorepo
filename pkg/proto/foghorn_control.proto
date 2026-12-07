@@ -198,8 +198,7 @@ message NodeUpdateStatus {
 }
 
 message NodeUpdateAttemptStatus {
-  // Empty for an update sent without one: relayed, or started by an older
-  // Foghorn.
+  // Empty for an update an older Foghorn sent without one.
   string attempt_id = 1;
   // included, not_included or unknown.
   string includes_mist = 2;
@@ -231,6 +230,38 @@ message RetryNodeUpdateRequest {
 
 message RetryNodeUpdateResponse {
   int64 row_version = 1;
+}
+
+// GetClusterUpdateCompletionRequest names every edge Quartermaster has
+// enrolled in the cluster, whether or not this Foghorn tracks it, and the
+// release and component versions they should run.
+message GetClusterUpdateCompletionRequest {
+  string cluster_id = 1;
+  repeated string node_ids = 2;
+  // channel:version, as Foghorn records it.
+  string target_release = 3;
+  repeated NodeComponentVersion components = 4;
+}
+
+// NodeUpdateCompletion is one named edge's state from saved rows.
+message NodeUpdateCompletion {
+  string node_id = 1;
+  // done: no update open, not failed at the target, and every named
+  // component saved at its version. open: an update of any target is in a
+  // phase other than idle or failed. failed: the update to the target failed.
+  // behind: a named component is saved at another version or not at all.
+  // unknown: nothing is saved for the node.
+  string state = 2;
+  string phase = 3;
+  string target_release = 4;
+  // For behind: "component saved->want", joined by ", ".
+  string detail = 5;
+}
+
+message GetClusterUpdateCompletionResponse {
+  // True only when every named edge is done and at least one was named.
+  bool done = 1;
+  repeated NodeUpdateCompletion nodes = 2;
 }
 
 message InvalidateTenantCacheRequest {
