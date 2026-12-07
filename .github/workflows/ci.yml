@@ -339,6 +339,9 @@ jobs:
               - 'pkg/webhooksig/**'
             yugabyte_network_observer:
               - 'api_network_observer/**'
+              - 'pkg/auth/**'
+              - 'pkg/authz/**'
+              - 'pkg/ctxkeys/**'
               - 'pkg/go.mod'
               - 'pkg/go.sum'
               - 'pkg/config/**'
@@ -346,6 +349,7 @@ jobs:
               - 'pkg/email/**'
               - 'pkg/kafka/**'
               - 'pkg/logging/**'
+              - 'pkg/middleware/**'
               - 'pkg/networkobservation/**'
               - 'pkg/proto/**'
               - 'pkg/servicedefs/**'
