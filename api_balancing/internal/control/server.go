@@ -7235,13 +7235,10 @@ func ProcessDeliveredUpdateApplyResult(result *ipcpb.UpdateApplyResult, delivery
 		return
 	} else if updatePhaseRestoresRouting(updateState.Phase) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, state.NodeModeNormal, "update-orchestrator"); err != nil && log != nil {
+		if err := applyUpdateNodeMode(ctx, nodeID, state.NodeModeNormal); err != nil && log != nil {
 			log.WithError(err).WithField("node_id", nodeID).Warn("Failed to return node to normal mode after update")
 		}
 		cancel()
-		if err := PushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_NORMAL); err != nil && log != nil {
-			log.WithError(err).WithField("node_id", nodeID).Warn("Failed to push normal mode after update")
-		}
 	}
 	if err := saveUpdateResult(nodeID, updateState, SavedNodeUpdate{TargetRelease: targetRelease, Phase: phase, LastError: lastError}); err != nil {
 		if log != nil {
@@ -7319,9 +7316,11 @@ var (
 	updateWarmups       = &updateWarmupAttempts{current: make(map[string]uint64)}
 
 	// applyUpdateNodeMode records a node mode chosen by the update flow and
-	// pushes it to the node's Helmsman.
+	// pushes it to the node's Helmsman. A mode saved since it was read, such as
+	// an operator's, stays, and nothing is pushed.
 	applyUpdateNodeMode = func(ctx context.Context, nodeID string, mode state.NodeOperationalMode) error {
-		if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, mode, UpdateOrchestratorModeSetter); err != nil {
+		applied, err := state.DefaultManager().SetNodeOperationalModeForUpdateFlow(ctx, nodeID, mode, UpdateOrchestratorModeSetter)
+		if err != nil || !applied {
 			return err
 		}
 		return PushOperationalMode(nodeID, protoNodeOperationalMode(mode))

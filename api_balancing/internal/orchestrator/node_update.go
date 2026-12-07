@@ -417,9 +417,17 @@ func undoUnconfirmedStart(ctx context.Context, nodeID string, progress, started 
 	return nil
 }
 
+// errNodeModeTaken is the cordon's failure when another mode was saved since
+// the node's mode was read: an operator's, or a newer one.
+var errNodeModeTaken = errors.New("node mode changed since it was read; the update flow does not replace it")
+
 func cordonNodeForUpdate(ctx context.Context, nodeID string) error {
-	if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, state.NodeModeDraining, "update-orchestrator"); err != nil {
+	applied, err := state.DefaultManager().SetNodeOperationalModeForUpdateFlow(ctx, nodeID, state.NodeModeDraining, control.UpdateOrchestratorModeSetter)
+	if err != nil {
 		return err
+	}
+	if !applied {
+		return errNodeModeTaken
 	}
 	return pushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_DRAINING)
 }
@@ -428,8 +436,11 @@ func fenceNodeAfterUpdateFailure(ctx context.Context, nodeID string) error {
 	return control.FenceNodeAfterUpdateFailure(ctx, nodeID, nil)
 }
 
+// restoreNodeRouting returns the node to normal mode unless another mode was
+// saved since it was read, which stays.
 func restoreNodeRouting(ctx context.Context, nodeID string) error {
-	if err := state.DefaultManager().SetNodeOperationalMode(ctx, nodeID, state.NodeModeNormal, "update-orchestrator"); err != nil {
+	applied, err := state.DefaultManager().SetNodeOperationalModeForUpdateFlow(ctx, nodeID, state.NodeModeNormal, control.UpdateOrchestratorModeSetter)
+	if err != nil || !applied {
 		return err
 	}
 	return pushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_NORMAL)

@@ -106,6 +106,34 @@ type nodeModeRecord struct {
 	Mode   NodeOperationalMode `json:"mode"`
 	SetBy  string              `json:"set_by,omitempty"`
 	SetAt  time.Time           `json:"set_at"`
+	// Version is node_maintenance.mode_version of this mode; 0 from a replica
+	// that keeps no versions.
+	Version int64 `json:"version,omitempty"`
+}
+
+// setNodeModeIfNewerScript replaces a node's mode record unless the stored one
+// has the same or a higher version. A record without a version is written as
+// before.
+var setNodeModeIfNewerScript = goredis.NewScript(`
+local version = tonumber(ARGV[2])
+if version > 0 then
+  local current = redis.call('GET', KEYS[1])
+  if current then
+    local ok, record = pcall(cjson.decode, current)
+    if ok and type(record) == 'table' and tonumber(record['version'] or 0) >= version then
+      return 0
+    end
+  end
+end
+redis.call('SET', KEYS[1], ARGV[1])
+return 1
+`)
+
+// setNodeModeIfNewer writes a node's mode record at version and reports
+// whether it was written.
+func (r *RedisStateStore) setNodeModeIfNewer(ctx context.Context, nodeID string, payload []byte, version int64) (bool, error) {
+	written, err := setNodeModeIfNewerScript.Run(ctx, r.client, []string{r.keyNodeMode(nodeID)}, string(payload), version).Int()
+	return written == 1, err
 }
 
 type NodeArtifactState struct {

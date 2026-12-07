@@ -1339,7 +1339,11 @@ CREATE TABLE IF NOT EXISTS foghorn.node_maintenance (
     node_id VARCHAR(100) PRIMARY KEY,
     mode VARCHAR(20) NOT NULL DEFAULT 'normal',
     set_at TIMESTAMP DEFAULT NOW(),
-    set_by VARCHAR(100)
+    set_by VARCHAR(100),
+    -- Raised by every mode write of a replica at update feature level 2 or
+    -- higher; memory and Redis take only a higher version. The update flow
+    -- writes only over the version it read. Older replicas leave it.
+    mode_version BIGINT NOT NULL DEFAULT 0
 );
 
 -- ============================================================================
@@ -2264,7 +2268,9 @@ CREATE TABLE IF NOT EXISTS foghorn.control_replicas (
     -- Level 1: starts each edge update with an attempt ID, saves every update
     -- result before acknowledging it, records each Mist package sent and raises
     -- node_update_state.row_version. New edge updates start only while no live
-    -- replica is below level 1. A replica that predates the column stays at 0.
+    -- replica is below the level this binary requires. Level 2 also writes
+    -- node modes with node_maintenance.mode_version. A replica that predates
+    -- the column stays at 0.
     update_feature_level INTEGER NOT NULL DEFAULT 0
 );
 

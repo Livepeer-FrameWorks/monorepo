@@ -497,6 +497,8 @@ type Querier interface {
 	InsertMediaAuthorityApplyAudit(ctx context.Context, arg InsertMediaAuthorityApplyAuditParams) error
 	InsertMigratedArtifactMetadata(ctx context.Context, arg InsertMigratedArtifactMetadataParams) (int64, error)
 	InsertMintArtifactShell(ctx context.Context, arg InsertMintArtifactShellParams) error
+	// The update flow's first mode write of a node that has none.
+	InsertNodeMaintenanceIfMissing(ctx context.Context, arg InsertNodeMaintenanceIfMissingParams) (int64, error)
 	// Saves the state of a node that has none yet. An empty attempt ID with a
 	// NULL attempt_includes_mist saves no attempt.
 	InsertNodeUpdateProgressIfMissing(ctx context.Context, arg InsertNodeUpdateProgressIfMissingParams) (int64, error)
@@ -1016,6 +1018,9 @@ type Querier interface {
 	SetFreezePublicationLedgerCursor(ctx context.Context, lastKey string) error
 	SetLegacyActiveObjectKey(ctx context.Context, arg SetLegacyActiveObjectKeyParams) (int64, error)
 	SetLocalMediaAuthorityLockTimeout(ctx context.Context, lockTimeout string) error
+	// The update flow's mode write: only over the version it read, and only over
+	// a mode it set itself or the normal mode, so it never replaces an operator's.
+	SetNodeMaintenanceIfOwned(ctx context.Context, arg SetNodeMaintenanceIfOwnedParams) (int64, error)
 	SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (int64, error)
 	SettleDeliveredConfigSeedApplyAck(ctx context.Context, arg SettleDeliveredConfigSeedApplyAckParams) (int64, error)
 	// Adopted rows are a local routing pointer, not this cell's authoritative
@@ -1084,7 +1089,9 @@ type Querier interface {
 	UpsertNodeAdmission(ctx context.Context, arg UpsertNodeAdmissionParams) (string, error)
 	UpsertNodeComponents(ctx context.Context, arg UpsertNodeComponentsParams) error
 	UpsertNodeLifecycles(ctx context.Context, arg UpsertNodeLifecyclesParams) error
-	UpsertNodeMaintenance(ctx context.Context, arg UpsertNodeMaintenanceParams) error
+	// An operator's or Helmsman's mode write: it replaces any mode and raises the
+	// version.
+	UpsertNodeMaintenance(ctx context.Context, arg UpsertNodeMaintenanceParams) (int64, error)
 	UpsertNodeOutputs(ctx context.Context, arg UpsertNodeOutputsParams) error
 	UpsertNodeUpdateProgress(ctx context.Context, arg UpsertNodeUpdateProgressParams) error
 	UpsertOpenDVRChapter(ctx context.Context, arg UpsertOpenDVRChapterParams) error

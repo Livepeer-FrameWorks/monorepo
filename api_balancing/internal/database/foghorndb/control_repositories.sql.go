@@ -221,6 +221,27 @@ func (q *Queries) GetArtifactSyncInfo(ctx context.Context, artifactHash string) 
 	return i, err
 }
 
+const insertNodeMaintenanceIfMissing = `-- name: InsertNodeMaintenanceIfMissing :one
+INSERT INTO foghorn.node_maintenance (node_id, mode, set_at, set_by, mode_version)
+VALUES ($1, $2, NOW(), $3::text, 1)
+ON CONFLICT (node_id) DO NOTHING
+RETURNING mode_version
+`
+
+type InsertNodeMaintenanceIfMissingParams struct {
+	NodeID string `db:"node_id" json:"node_id"`
+	Mode   string `db:"mode" json:"mode"`
+	SetBy  string `db:"set_by" json:"set_by"`
+}
+
+// The update flow's first mode write of a node that has none.
+func (q *Queries) InsertNodeMaintenanceIfMissing(ctx context.Context, arg InsertNodeMaintenanceIfMissingParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertNodeMaintenanceIfMissing, arg.NodeID, arg.Mode, arg.SetBy)
+	var mode_version int64
+	err := row.Scan(&mode_version)
+	return mode_version, err
+}
+
 const isArtifactSynced = `-- name: IsArtifactSynced :one
 SELECT EXISTS (
     SELECT 1 FROM foghorn.artifacts
@@ -563,15 +584,16 @@ func (q *Queries) ListArtifactsNeedingDtshSync(ctx context.Context, arg ListArti
 }
 
 const listNodeMaintenance = `-- name: ListNodeMaintenance :many
-SELECT node_id, mode, set_at, COALESCE(set_by, '')::text AS set_by
+SELECT node_id, mode, set_at, COALESCE(set_by, '')::text AS set_by, mode_version
 FROM foghorn.node_maintenance
 `
 
 type ListNodeMaintenanceRow struct {
-	NodeID string       `db:"node_id" json:"node_id"`
-	Mode   string       `db:"mode" json:"mode"`
-	SetAt  sql.NullTime `db:"set_at" json:"set_at"`
-	SetBy  string       `db:"set_by" json:"set_by"`
+	NodeID      string       `db:"node_id" json:"node_id"`
+	Mode        string       `db:"mode" json:"mode"`
+	SetAt       sql.NullTime `db:"set_at" json:"set_at"`
+	SetBy       string       `db:"set_by" json:"set_by"`
+	ModeVersion int64        `db:"mode_version" json:"mode_version"`
 }
 
 func (q *Queries) ListNodeMaintenance(ctx context.Context) ([]ListNodeMaintenanceRow, error) {
@@ -588,6 +610,7 @@ func (q *Queries) ListNodeMaintenance(ctx context.Context) ([]ListNodeMaintenanc
 			&i.Mode,
 			&i.SetAt,
 			&i.SetBy,
+			&i.ModeVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -1237,6 +1260,39 @@ func (q *Queries) SetArtifactSyncStatus(ctx context.Context, arg SetArtifactSync
 	return err
 }
 
+const setNodeMaintenanceIfOwned = `-- name: SetNodeMaintenanceIfOwned :one
+UPDATE foghorn.node_maintenance
+SET mode = $1,
+    set_at = NOW(),
+    set_by = $2::text,
+    mode_version = mode_version + 1
+WHERE node_id = $3
+  AND mode_version = $4::bigint
+  AND (set_by = $2::text OR mode = 'normal')
+RETURNING mode_version
+`
+
+type SetNodeMaintenanceIfOwnedParams struct {
+	Mode        string `db:"mode" json:"mode"`
+	SetBy       string `db:"set_by" json:"set_by"`
+	NodeID      string `db:"node_id" json:"node_id"`
+	ReadVersion int64  `db:"read_version" json:"read_version"`
+}
+
+// The update flow's mode write: only over the version it read, and only over
+// a mode it set itself or the normal mode, so it never replaces an operator's.
+func (q *Queries) SetNodeMaintenanceIfOwned(ctx context.Context, arg SetNodeMaintenanceIfOwnedParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, setNodeMaintenanceIfOwned,
+		arg.Mode,
+		arg.SetBy,
+		arg.NodeID,
+		arg.ReadVersion,
+	)
+	var mode_version int64
+	err := row.Scan(&mode_version)
+	return mode_version, err
+}
+
 const updateArtifactReportMetadata = `-- name: UpdateArtifactReportMetadata :exec
 UPDATE foghorn.artifacts SET
     stream_internal_name = COALESCE(stream_internal_name, $2::text),
@@ -1375,13 +1431,15 @@ func (q *Queries) UpsertNodeLifecycles(ctx context.Context, arg UpsertNodeLifecy
 	return err
 }
 
-const upsertNodeMaintenance = `-- name: UpsertNodeMaintenance :exec
-INSERT INTO foghorn.node_maintenance (node_id, mode, set_at, set_by)
-VALUES ($1, $2, NOW(), NULLIF($3::text, ''))
+const upsertNodeMaintenance = `-- name: UpsertNodeMaintenance :one
+INSERT INTO foghorn.node_maintenance (node_id, mode, set_at, set_by, mode_version)
+VALUES ($1, $2, NOW(), NULLIF($3::text, ''), 1)
 ON CONFLICT (node_id) DO UPDATE SET
     mode = EXCLUDED.mode,
     set_at = NOW(),
-    set_by = EXCLUDED.set_by
+    set_by = EXCLUDED.set_by,
+    mode_version = foghorn.node_maintenance.mode_version + 1
+RETURNING mode_version
 `
 
 type UpsertNodeMaintenanceParams struct {
@@ -1390,9 +1448,13 @@ type UpsertNodeMaintenanceParams struct {
 	SetBy  string `db:"set_by" json:"set_by"`
 }
 
-func (q *Queries) UpsertNodeMaintenance(ctx context.Context, arg UpsertNodeMaintenanceParams) error {
-	_, err := q.db.ExecContext(ctx, upsertNodeMaintenance, arg.NodeID, arg.Mode, arg.SetBy)
-	return err
+// An operator's or Helmsman's mode write: it replaces any mode and raises the
+// version.
+func (q *Queries) UpsertNodeMaintenance(ctx context.Context, arg UpsertNodeMaintenanceParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, upsertNodeMaintenance, arg.NodeID, arg.Mode, arg.SetBy)
+	var mode_version int64
+	err := row.Scan(&mode_version)
+	return mode_version, err
 }
 
 const upsertNodeOutputs = `-- name: UpsertNodeOutputs :exec

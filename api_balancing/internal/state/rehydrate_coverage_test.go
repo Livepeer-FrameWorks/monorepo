@@ -41,8 +41,11 @@ func (r *rehydrateNodeRepo) UpsertNodeLifecycles(_ context.Context, _ []*ipcpb.N
 func (r *rehydrateNodeRepo) UpsertNodeComponents(_ context.Context, _ []*ipcpb.NodeLifecycleUpdate) error {
 	return nil
 }
-func (r *rehydrateNodeRepo) UpsertNodeMaintenance(_ context.Context, _ string, _ NodeOperationalMode, _ string) error {
-	return nil
+func (r *rehydrateNodeRepo) UpsertNodeMaintenance(_ context.Context, _ string, _ NodeOperationalMode, _ string) (int64, error) {
+	return 1, nil
+}
+func (r *rehydrateNodeRepo) SetNodeMaintenanceIfOwned(_ context.Context, _ string, _ NodeOperationalMode, _ string, read int64) (int64, bool, error) {
+	return read + 1, true, nil
 }
 
 type rehydrateDVRRepo struct {

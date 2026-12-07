@@ -147,6 +147,7 @@ func mergeIncomingNode(incoming, local *NodeState) {
 	if local.OperationalMode != "" {
 		incoming.OperationalMode = local.OperationalMode
 		incoming.OperationalModeSetBy = local.OperationalModeSetBy
+		incoming.OperationalModeVersion = local.OperationalModeVersion
 	}
 	incoming.AddBandwidth = local.AddBandwidth
 	incoming.IngressReservedBytesPerSec = local.IngressReservedBytesPerSec
@@ -290,8 +291,7 @@ func (sm *StreamStateManager) rehydrateFromRedis(store *RedisStateStore) error {
 			continue
 		}
 		if n := sm.nodes[nodeID]; n != nil {
-			n.OperationalMode = mode
-			n.OperationalModeSetBy = rec.SetBy
+			applyNodeModeLocked(n, mode, rec.SetBy, rec.Version)
 		}
 	}
 	for k, v := range streams {
@@ -436,9 +436,10 @@ func (sm *StreamStateManager) applyRedisChange(change StateChange) {
 			n = newNodeState(nodeID)
 			sm.nodes[nodeID] = n
 		}
-		capacityImproved = n.OperationalMode != mode && mode == NodeModeNormal
-		n.OperationalMode = mode
-		n.OperationalModeSetBy = rec.SetBy
+		wasMode := n.OperationalMode
+		if applyNodeModeLocked(n, mode, rec.SetBy, rec.Version) {
+			capacityImproved = wasMode != mode && mode == NodeModeNormal
+		}
 	case StateEntityStream:
 		if change.Operation == StateOpDelete {
 			delete(sm.streams, change.StreamName)

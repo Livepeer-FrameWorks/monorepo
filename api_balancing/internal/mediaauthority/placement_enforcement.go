@@ -34,9 +34,12 @@ const (
 	// ReplicaUpdateFeatureLevel is what this binary does with edge updates.
 	// Level 1: each update it sends carries an attempt ID, every update result
 	// is saved before it is acknowledged, each Mist package sent is recorded,
-	// and every save of an update state raises its row version. New edge
-	// updates start only while no live replica is below it.
-	ReplicaUpdateFeatureLevel = 1
+	// and every save of an update state raises its row version. Level 2: every
+	// node mode write raises node_maintenance.mode_version, memory and Redis
+	// take only a higher one, and the update flow writes a mode only over the
+	// version it read. New edge updates start only while no live replica is
+	// below it.
+	ReplicaUpdateFeatureLevel = 2
 )
 
 // placementEnforced is process state: startup sets it only after the public

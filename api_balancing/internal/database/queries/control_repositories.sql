@@ -93,7 +93,7 @@ FROM foghorn.node_outputs;
 DELETE FROM foghorn.node_outputs WHERE node_id = sqlc.arg(node_id);
 
 -- name: ListNodeMaintenance :many
-SELECT node_id, mode, set_at, COALESCE(set_by, '')::text AS set_by
+SELECT node_id, mode, set_at, COALESCE(set_by, '')::text AS set_by, mode_version
 FROM foghorn.node_maintenance;
 
 -- name: UpsertNodeOutputs :exec
@@ -121,13 +121,37 @@ ON CONFLICT (node_id, component) DO UPDATE SET
     current_version = EXCLUDED.current_version,
     last_reported_at = NOW();
 
--- name: UpsertNodeMaintenance :exec
-INSERT INTO foghorn.node_maintenance (node_id, mode, set_at, set_by)
-VALUES (sqlc.arg(node_id), sqlc.arg(mode), NOW(), NULLIF(sqlc.arg(set_by)::text, ''))
+-- An operator's or Helmsman's mode write: it replaces any mode and raises the
+-- version.
+-- name: UpsertNodeMaintenance :one
+INSERT INTO foghorn.node_maintenance (node_id, mode, set_at, set_by, mode_version)
+VALUES (sqlc.arg(node_id), sqlc.arg(mode), NOW(), NULLIF(sqlc.arg(set_by)::text, ''), 1)
 ON CONFLICT (node_id) DO UPDATE SET
     mode = EXCLUDED.mode,
     set_at = NOW(),
-    set_by = EXCLUDED.set_by;
+    set_by = EXCLUDED.set_by,
+    mode_version = foghorn.node_maintenance.mode_version + 1
+RETURNING mode_version;
+
+-- The update flow's mode write: only over the version it read, and only over
+-- a mode it set itself or the normal mode, so it never replaces an operator's.
+-- name: SetNodeMaintenanceIfOwned :one
+UPDATE foghorn.node_maintenance
+SET mode = sqlc.arg(mode),
+    set_at = NOW(),
+    set_by = sqlc.arg(set_by)::text,
+    mode_version = mode_version + 1
+WHERE node_id = sqlc.arg(node_id)
+  AND mode_version = sqlc.arg(read_version)::bigint
+  AND (set_by = sqlc.arg(set_by)::text OR mode = 'normal')
+RETURNING mode_version;
+
+-- The update flow's first mode write of a node that has none.
+-- name: InsertNodeMaintenanceIfMissing :one
+INSERT INTO foghorn.node_maintenance (node_id, mode, set_at, set_by, mode_version)
+VALUES (sqlc.arg(node_id), sqlc.arg(mode), NOW(), sqlc.arg(set_by)::text, 1)
+ON CONFLICT (node_id) DO NOTHING
+RETURNING mode_version;
 
 -- name: AdvanceNodeArtifactReportWatermark :one
 INSERT INTO foghorn.node_artifact_report_watermark AS w (node_id, connection_fence, seq)

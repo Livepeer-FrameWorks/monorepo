@@ -414,12 +414,15 @@ type NodeState struct {
 	IsStale              bool                `json:"is_stale"` // Node hasn't reported recently
 	OperationalMode      NodeOperationalMode `json:"operational_mode,omitempty"`
 	OperationalModeSetBy string              `json:"operational_mode_set_by,omitempty"`
-	TenantID             string              `json:"tenant_id,omitempty"`  // Tenant owning this dedicated node
-	ClusterID            string              `json:"cluster_id,omitempty"` // Virtual cluster this node belongs to
-	DeployMode           string              `json:"deploy_mode,omitempty"`
-	OS                   string              `json:"os,omitempty"`
-	Arch                 string              `json:"arch,omitempty"`
-	ONNXProfile          string              `json:"onnx_profile,omitempty"`
+	// OperationalModeVersion is the node_maintenance.mode_version of the mode;
+	// a mode replaces it only with a higher one.
+	OperationalModeVersion int64  `json:"operational_mode_version,omitempty"`
+	TenantID               string `json:"tenant_id,omitempty"`  // Tenant owning this dedicated node
+	ClusterID              string `json:"cluster_id,omitempty"` // Virtual cluster this node belongs to
+	DeployMode             string `json:"deploy_mode,omitempty"`
+	OS                     string `json:"os,omitempty"`
+	Arch                   string `json:"arch,omitempty"`
+	ONNXProfile            string `json:"onnx_profile,omitempty"`
 	// Edge config marker the node reports: the CLI release that rendered its
 	// config, the digest of that rendered set, and the digest of that CLI's
 	// render logic.
@@ -1212,14 +1215,20 @@ func (sm *StreamStateManager) nodePersistenceLock(nodeID string) *sync.Mutex {
 // persistNodeModeWriteThrough publishes a node's operational mode as its own
 // keyed entity so the mode's changelog ordering is independent of node
 // heartbeat snapshots (see StateEntityNodeMode).
-func (sm *StreamStateManager) persistNodeModeWriteThrough(nodeID string, payload json.RawMessage) {
+// persistNodeModeWriteThrough writes a mode record to Redis unless Redis holds
+// a record of the same or a higher version, and announces it when written.
+func (sm *StreamStateManager) persistNodeModeWriteThrough(nodeID string, payload json.RawMessage, version int64) {
 	if sm.redisStore == nil {
 		return
 	}
-	if err := sm.redisStore.setJSONRaw(context.Background(), sm.redisStore.keyNodeMode(nodeID), payload); err != nil {
+	written, err := sm.redisStore.setNodeModeIfNewer(context.Background(), nodeID, payload, version)
+	if err != nil {
 		if stateLogger != nil {
 			stateLogger.WithError(err).WithField("node_id", nodeID).Warn("Failed to write node mode to redis")
 		}
+		return
+	}
+	if !written {
 		return
 	}
 	sm.publishStateChange(StateChange{InstanceID: sm.instanceID, Entity: StateEntityNodeMode, Operation: StateOpUpsert, NodeID: nodeID, Payload: payload})
@@ -2118,12 +2127,69 @@ func (sm *StreamStateManager) SetNodeOperationalMode(ctx context.Context, nodeID
 	}
 
 	// Persist first so we don't change in-memory balancing behavior unless the DB write succeeds.
+	var version int64
 	if sm.nodeRepo != nil {
-		if err := sm.nodeRepo.UpsertNodeMaintenance(ctx, nodeID, normalized, setBy); err != nil {
+		saved, err := sm.nodeRepo.UpsertNodeMaintenance(ctx, nodeID, normalized, setBy)
+		if err != nil {
 			return err
 		}
+		version = saved
 	}
+	sm.recordNodeMode(nodeID, normalized, setBy, version)
+	return nil
+}
 
+// SetNodeOperationalModeForUpdateFlow sets a mode the edge update flow chose,
+// only over the mode version this replica holds and only over a mode setBy
+// set or the normal mode, so it never replaces an operator's or a newer mode.
+// It reports whether the mode was set.
+func (sm *StreamStateManager) SetNodeOperationalModeForUpdateFlow(ctx context.Context, nodeID string, mode NodeOperationalMode, setBy string) (bool, error) {
+	normalized, err := normalizeNodeOperationalMode(mode)
+	if err != nil {
+		return false, err
+	}
+	sm.mu.RLock()
+	var read int64
+	held, heldBy := NodeModeNormal, setBy
+	if n := sm.nodes[nodeID]; n != nil {
+		read = n.OperationalModeVersion
+		if n.OperationalMode != "" {
+			held, heldBy = n.OperationalMode, n.OperationalModeSetBy
+		}
+	}
+	sm.mu.RUnlock()
+	var version int64
+	if sm.nodeRepo != nil {
+		saved, ok, err := sm.nodeRepo.SetNodeMaintenanceIfOwned(ctx, nodeID, normalized, setBy, read)
+		if err != nil || !ok {
+			return false, err
+		}
+		version = saved
+	} else if held != NodeModeNormal && heldBy != setBy {
+		return false, nil
+	}
+	sm.recordNodeMode(nodeID, normalized, setBy, version)
+	return true, nil
+}
+
+// applyNodeModeLocked sets the node's mode when version is higher than the one
+// it holds. Version 0 is a write of a replica that keeps no versions and
+// applies as before. It reports whether the mode was set.
+func applyNodeModeLocked(n *NodeState, mode NodeOperationalMode, setBy string, version int64) bool {
+	if version > 0 && version <= n.OperationalModeVersion {
+		return false
+	}
+	n.OperationalMode = mode
+	n.OperationalModeSetBy = setBy
+	if version > 0 {
+		n.OperationalModeVersion = version
+	}
+	return true
+}
+
+// recordNodeMode applies a saved mode at its version to memory, Redis and the
+// node snapshot. Without a database the next version is counted here.
+func (sm *StreamStateManager) recordNodeMode(nodeID string, mode NodeOperationalMode, setBy string, version int64) {
 	now := time.Now()
 	sm.mu.Lock()
 	n := sm.nodes[nodeID]
@@ -2131,25 +2197,30 @@ func (sm *StreamStateManager) SetNodeOperationalMode(ctx context.Context, nodeID
 		n = newNodeState(nodeID)
 		sm.nodes[nodeID] = n
 	}
+	if version == 0 {
+		version = n.OperationalModeVersion + 1
+	}
 	wasMode := n.OperationalMode
-	n.OperationalMode = normalized
-	n.OperationalModeSetBy = setBy
+	if !applyNodeModeLocked(n, mode, setBy, version) {
+		// A peer's newer mode arrived first; it is already in memory and Redis.
+		sm.mu.Unlock()
+		return
+	}
 	n.LastUpdate = now
 	nodePayload := marshalNodeState(n)
-	modePayload, modeMarshalErr := json.Marshal(nodeModeRecord{NodeID: nodeID, Mode: normalized, SetBy: setBy, SetAt: now})
+	modePayload, modeMarshalErr := json.Marshal(nodeModeRecord{NodeID: nodeID, Mode: mode, SetBy: setBy, SetAt: now, Version: version})
 	sm.mu.Unlock()
 
 	// Dedicated entity is authoritative for replicas; the node snapshot still
 	// carries the mode so not-yet-upgraded peers converge during a rolling
 	// deploy (they ignore the unknown node_mode entity).
 	if modeMarshalErr == nil {
-		sm.persistNodeModeWriteThrough(nodeID, modePayload)
+		sm.persistNodeModeWriteThrough(nodeID, modePayload, version)
 	}
 	sm.persistNodeWriteThrough(nodeID, nodePayload)
-	if normalized == NodeModeNormal && wasMode != normalized {
+	if mode == NodeModeNormal && wasMode != mode {
 		sm.processingCapacityChanged(nodeID)
 	}
-	return nil
 }
 
 func (sm *StreamStateManager) GetNodeOperationalMode(nodeID string) NodeOperationalMode {
@@ -3937,6 +4008,7 @@ func (sm *StreamStateManager) Rehydrate(ctx context.Context) error {
 				}
 				node.OperationalMode = mode
 				node.OperationalModeSetBy = rec.SetBy
+				node.OperationalModeVersion = rec.Version
 			}
 			sm.mu.Unlock()
 		}
@@ -4404,10 +4476,11 @@ type NodeRecord struct {
 }
 
 type NodeMaintenanceRecord struct {
-	NodeID string
-	Mode   NodeOperationalMode
-	SetAt  time.Time
-	SetBy  string
+	NodeID  string
+	Mode    NodeOperationalMode
+	SetAt   time.Time
+	SetBy   string
+	Version int64
 }
 
 // Repository interfaces
@@ -4433,7 +4506,12 @@ type NodeRepository interface {
 	UpsertNodeOutputs(ctx context.Context, nodeID string, baseURL string, outputsJSON string) error
 	UpsertNodeLifecycles(ctx context.Context, updates []*ipcpb.NodeLifecycleUpdate) error
 	UpsertNodeComponents(ctx context.Context, updates []*ipcpb.NodeLifecycleUpdate) error
-	UpsertNodeMaintenance(ctx context.Context, nodeID string, mode NodeOperationalMode, setBy string) error
+	// UpsertNodeMaintenance saves a mode over any other and returns its version.
+	UpsertNodeMaintenance(ctx context.Context, nodeID string, mode NodeOperationalMode, setBy string) (int64, error)
+	// SetNodeMaintenanceIfOwned saves the update flow's mode only over
+	// readVersion and over a mode setBy set or the normal mode; saved is false
+	// when the saved mode is another.
+	SetNodeMaintenanceIfOwned(ctx context.Context, nodeID string, mode NodeOperationalMode, setBy string, readVersion int64) (version int64, saved bool, err error)
 }
 
 type NodeArtifactDeletionOutcome string

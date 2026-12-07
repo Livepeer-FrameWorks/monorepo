@@ -279,7 +279,7 @@ func (r *nodeRepositoryDB) ListNodeMaintenance(ctx context.Context) ([]state.Nod
 	out := make([]state.NodeMaintenanceRecord, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, state.NodeMaintenanceRecord{
-			NodeID: row.NodeID, Mode: state.NodeOperationalMode(row.Mode), SetAt: row.SetAt.Time, SetBy: row.SetBy,
+			NodeID: row.NodeID, Mode: state.NodeOperationalMode(row.Mode), SetAt: row.SetAt.Time, SetBy: row.SetBy, Version: row.ModeVersion,
 		})
 	}
 	return out, nil
@@ -406,13 +406,39 @@ func dedupeNodeComponentUpdates(updates []*ipcpb.NodeLifecycleUpdate) []nodeComp
 	return out
 }
 
-func (r *nodeRepositoryDB) UpsertNodeMaintenance(ctx context.Context, nodeID string, mode state.NodeOperationalMode, setBy string) error {
+func (r *nodeRepositoryDB) UpsertNodeMaintenance(ctx context.Context, nodeID string, mode state.NodeOperationalMode, setBy string) (int64, error) {
 	if db == nil {
-		return sql.ErrConnDone
+		return 0, sql.ErrConnDone
 	}
 	return foghorndb.New(db).UpsertNodeMaintenance(ctx, foghorndb.UpsertNodeMaintenanceParams{
 		NodeID: nodeID, Mode: string(mode), SetBy: setBy,
 	})
+}
+
+// SetNodeMaintenanceIfOwned saves the update flow's mode over readVersion. A
+// node without a saved mode is read at version 0, as is one an older replica
+// saved.
+func (r *nodeRepositoryDB) SetNodeMaintenanceIfOwned(ctx context.Context, nodeID string, mode state.NodeOperationalMode, setBy string, readVersion int64) (int64, bool, error) {
+	if db == nil {
+		return 0, false, sql.ErrConnDone
+	}
+	q := foghorndb.New(db)
+	if readVersion == 0 {
+		version, err := q.InsertNodeMaintenanceIfMissing(ctx, foghorndb.InsertNodeMaintenanceIfMissingParams{NodeID: nodeID, Mode: string(mode), SetBy: setBy})
+		if err == nil {
+			return version, true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, false, err
+		}
+	}
+	version, err := q.SetNodeMaintenanceIfOwned(ctx, foghorndb.SetNodeMaintenanceIfOwnedParams{
+		Mode: string(mode), SetBy: setBy, NodeID: nodeID, ReadVersion: readVersion,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return version, err == nil, err
 }
 
 // ============================================================================
