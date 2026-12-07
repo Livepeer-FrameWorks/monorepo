@@ -37,9 +37,11 @@ const (
 	// and every save of an update state raises its row version. Level 2: every
 	// node mode write raises node_maintenance.mode_version, memory and Redis
 	// take only a higher one, and the update flow writes a mode only over the
-	// version it read. New edge updates start only while no live replica is
-	// below it.
-	ReplicaUpdateFeatureLevel = 2
+	// version it read. Level 3: only the replica that holds a node's
+	// connection starts and sends its updates, never relays one, refuses one
+	// relayed to it, and stamps each with the connection's update connection
+	// ID. New edge updates start only while no live replica is below it.
+	ReplicaUpdateFeatureLevel = 3
 )
 
 // placementEnforced is process state: startup sets it only after the public

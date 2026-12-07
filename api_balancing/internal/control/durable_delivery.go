@@ -1,6 +1,9 @@
 package control
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"sync"
 	"time"
 
@@ -64,10 +67,16 @@ func newDurableDeliveryTracker() *durableDeliveryTracker {
 
 // announceControlCapabilities is the first message on every control stream.
 // Helmsman settles its delivery contract from the first message it receives,
-// so nothing may be sent on the stream before it.
-func announceControlCapabilities(stream ipcpb.HelmsmanControl_ConnectServer) error {
-	return stream.Send(&ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_ControlCapabilities{
-		ControlCapabilities: &ipcpb.ControlCapabilities{DurableDeliveryAcks: true},
+// so nothing may be sent on the stream before it. It returns the stream's new
+// update connection ID, which every update sent on the stream carries.
+func announceControlCapabilities(stream ipcpb.HelmsmanControl_ConnectServer) (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("new update connection ID: %w", err)
+	}
+	connectionID := hex.EncodeToString(b[:])
+	return connectionID, stream.Send(&ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_ControlCapabilities{
+		ControlCapabilities: &ipcpb.ControlCapabilities{DurableDeliveryAcks: true, UpdateConnectionId: connectionID},
 	}})
 }
 

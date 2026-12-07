@@ -4108,8 +4108,14 @@ type ControlCapabilities struct {
 	// state). Without it Helmsman keeps the older contract: a row is confirmed
 	// by the next heartbeat sent after it.
 	DurableDeliveryAcks bool `protobuf:"varint,1,opt,name=durable_delivery_acks,json=durableDeliveryAcks,proto3" json:"durable_delivery_acks,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The ID of this control stream. Every DesiredStateUpdate this Foghorn sends
+	// on the stream carries it in connection_id and an attempt ID in
+	// ControlMessage.request_id. Helmsman refuses an update on this stream that
+	// lacks either or names another stream. Empty from an older Foghorn, which
+	// can relay updates without either; Helmsman then checks nothing.
+	UpdateConnectionId string `protobuf:"bytes,2,opt,name=update_connection_id,json=updateConnectionId,proto3" json:"update_connection_id,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ControlCapabilities) Reset() {
@@ -4147,6 +4153,13 @@ func (x *ControlCapabilities) GetDurableDeliveryAcks() bool {
 		return x.DurableDeliveryAcks
 	}
 	return false
+}
+
+func (x *ControlCapabilities) GetUpdateConnectionId() string {
+	if x != nil {
+		return x.UpdateConnectionId
+	}
+	return ""
 }
 
 // Possession binds unary admission to this authenticated control connection.
@@ -5274,8 +5287,11 @@ type DesiredStateUpdate struct {
 	Components           []*DesiredComponent    `protobuf:"bytes,4,rep,name=components,proto3" json:"components,omitempty"`
 	CordonToken          string                 `protobuf:"bytes,5,opt,name=cordon_token,json=cordonToken,proto3" json:"cordon_token,omitempty"`
 	CordonTokenExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=cordon_token_expires_at,json=cordonTokenExpiresAt,proto3" json:"cordon_token_expires_at,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The ControlCapabilities.update_connection_id of the stream Foghorn sent
+	// this update on.
+	ConnectionId  string `protobuf:"bytes,7,opt,name=connection_id,json=connectionId,proto3" json:"connection_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DesiredStateUpdate) Reset() {
@@ -5348,6 +5364,13 @@ func (x *DesiredStateUpdate) GetCordonTokenExpiresAt() *timestamppb.Timestamp {
 		return x.CordonTokenExpiresAt
 	}
 	return nil
+}
+
+func (x *DesiredStateUpdate) GetConnectionId() string {
+	if x != nil {
+		return x.ConnectionId
+	}
+	return ""
 }
 
 type ComponentApplyResult struct {
@@ -24704,9 +24727,10 @@ const file_ipc_proto_rawDesc = "" +
 	"\x11media_index_built\x18\xb4\x01 \x01(\v2 .helmsmancontrol.MediaIndexBuiltH\x00R\x0fmediaIndexBuilt\x12R\n" +
 	"\x12dvr_source_request\x18\xb5\x01 \x01(\v2!.helmsmancontrol.DVRSourceRequestH\x00R\x10dvrSourceRequest\x12U\n" +
 	"\x13dvr_source_response\x18\xb6\x01 \x01(\v2\".helmsmancontrol.DVRSourceResponseH\x00R\x11dvrSourceResponseB\t\n" +
-	"\apayloadJ\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b+\x10,J\x04\b,\x10-J\x04\b-\x10.J\x04\b.\x10/J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x06\b\xa4\x01\x10\xa5\x01J\x06\b\xa5\x01\x10\xa6\x01R\x11dvr_ready_requestR\x12dvr_ready_responseR\x0ffreeze_completeR\x0fdefrost_requestR\x10defrost_progressR\x10defrost_completeR\x11clip_pull_requestR\rclip_progressR\tclip_doneR\x19dvr_update_source_requestR\x1advr_update_source_response\"I\n" +
+	"\apayloadJ\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b+\x10,J\x04\b,\x10-J\x04\b-\x10.J\x04\b.\x10/J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x06\b\xa4\x01\x10\xa5\x01J\x06\b\xa5\x01\x10\xa6\x01R\x11dvr_ready_requestR\x12dvr_ready_responseR\x0ffreeze_completeR\x0fdefrost_requestR\x10defrost_progressR\x10defrost_completeR\x11clip_pull_requestR\rclip_progressR\tclip_doneR\x19dvr_update_source_requestR\x1advr_update_source_response\"{\n" +
 	"\x13ControlCapabilities\x122\n" +
-	"\x15durable_delivery_acks\x18\x01 \x01(\bR\x13durableDeliveryAcks\"J\n" +
+	"\x15durable_delivery_acks\x18\x01 \x01(\bR\x13durableDeliveryAcks\x120\n" +
+	"\x14update_connection_id\x18\x02 \x01(\tR\x12updateConnectionId\"J\n" +
 	"\x19PublisherAdmissionSession\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\fR\x05token\"\x8d\x01\n" +
@@ -24797,7 +24821,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\bchecksum\x18\x04 \x01(\tR\bchecksum\x12%\n" +
 	"\x0edrain_required\x18\x05 \x01(\bR\rdrainRequired\x12#\n" +
 	"\rswap_strategy\x18\x06 \x01(\tR\fswapStrategy\x12!\n" +
-	"\fonnx_profile\x18\a \x01(\tR\vonnxProfile\"\xac\x02\n" +
+	"\fonnx_profile\x18\a \x01(\tR\vonnxProfile\"\xd1\x02\n" +
 	"\x12DesiredStateUpdate\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12\x17\n" +
@@ -24807,7 +24831,8 @@ const file_ipc_proto_rawDesc = "" +
 	"components\x18\x04 \x03(\v2!.helmsmancontrol.DesiredComponentR\n" +
 	"components\x12!\n" +
 	"\fcordon_token\x18\x05 \x01(\tR\vcordonToken\x12Q\n" +
-	"\x17cordon_token_expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x14cordonTokenExpiresAt\"\xa1\x01\n" +
+	"\x17cordon_token_expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x14cordonTokenExpiresAt\x12#\n" +
+	"\rconnection_id\x18\a \x01(\tR\fconnectionId\"\xa1\x01\n" +
 	"\x14ComponentApplyResult\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x18\n" +

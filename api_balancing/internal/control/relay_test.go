@@ -811,7 +811,6 @@ func TestSendRelayCoverageMatchesForwardCommandOneof(t *testing.T) {
 		"processing_memory_reservation": func() error {
 			return SendProcessingMemoryReservation(context.Background(), "node-1", &ipcpb.ProcessingMemoryReservation{})
 		},
-		"desired_state_update":   func() error { return SendDesiredStateUpdate("node-1", "", &ipcpb.DesiredStateUpdate{}) },
 		"apply_managed_stream":   func() error { return SendApplyManagedStream("node-1", &ipcpb.ApplyManagedStream{Name: "demo"}) },
 		"retract_managed_stream": func() error { return SendRetractManagedStream("node-1", &ipcpb.RetractManagedStream{Name: "demo"}) },
 		"drain_stream": func() error {
@@ -825,6 +824,8 @@ func TestSendRelayCoverageMatchesForwardCommandOneof(t *testing.T) {
 	for i := 0; i < oneofFields.Len(); i++ {
 		fieldsFromProto[string(oneofFields.Get(i).Name())] = struct{}{}
 	}
+	// Only older replicas relay an update; TestUpdatesAreNeverRelayed covers it.
+	delete(fieldsFromProto, "desired_state_update")
 
 	if !maps.Equal(fieldsFromProto, toSet(sendByField)) {
 		t.Fatalf("send relay coverage mismatch: proto=%v senders=%v", sortedKeys(fieldsFromProto), sortedKeys(toSet(sendByField)))

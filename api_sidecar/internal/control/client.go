@@ -93,6 +93,9 @@ type streamConn struct {
 	ended chan struct{}
 	// delivery is how this connection confirms durable outbox rows; see durable_delivery.go.
 	delivery *durableDeliveryContract
+	// updates is what Foghorn announced for edge updates on this stream; see
+	// update_stream.go.
+	updates *updateStream
 }
 
 // lockedClientStream serializes Send on the single Helmsman→Foghorn control
@@ -497,7 +500,7 @@ func storeConn(stream ipcpb.HelmsmanControl_ConnectClient, nodeID string) *strea
 }
 
 func newStreamConn(stream ipcpb.HelmsmanControl_ConnectClient, nodeID string) *streamConn {
-	return &streamConn{stream: stream, nodeID: nodeID, epoch: uuid.NewString(), ended: make(chan struct{}), delivery: newDurableDeliveryContract(), publisher: &publisherAdmissionConnection{}}
+	return &streamConn{stream: stream, nodeID: nodeID, epoch: uuid.NewString(), ended: make(chan struct{}), delivery: newDurableDeliveryContract(), updates: newUpdateStream(), publisher: &publisherAdmissionConnection{}}
 }
 
 func publishConn(conn *streamConn) {
@@ -508,7 +511,7 @@ func updateConnNodeID(conn *streamConn, nodeID string) {
 	if conn == nil || strings.TrimSpace(nodeID) == "" {
 		return
 	}
-	updated := &streamConn{stream: conn.stream, nodeID: nodeID, epoch: conn.epoch, ended: conn.ended, delivery: conn.delivery, publisher: conn.publisher}
+	updated := &streamConn{stream: conn.stream, nodeID: nodeID, epoch: conn.epoch, ended: conn.ended, delivery: conn.delivery, updates: conn.updates, publisher: conn.publisher}
 	activeConn.CompareAndSwap(conn, updated)
 }
 
@@ -2312,6 +2315,7 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				return
 			}
 			connection.delivery.observe(msg)
+			connection.updates.observe(msg)
 			switch x := msg.GetPayload().(type) {
 			case *ipcpb.ControlMessage_PublisherAdmissionSession:
 				connection.publisher.session.Store(proto.CloneOf(x.PublisherAdmissionSession))
@@ -2416,7 +2420,15 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 			case *ipcpb.ControlMessage_BalancerCapabilityUpdate:
 				sidecarcfg.ApplyBalancerCapability(x.BalancerCapabilityUpdate)
 			case *ipcpb.ControlMessage_DesiredStateUpdate:
-				go handleDesiredStateUpdate(stream.Context(), logger, msg.GetRequestId(), x.DesiredStateUpdate, sendControlMessage)
+				if reason := desiredStateUpdateRefusal(connection, msg); reason != "" {
+					logger.WithFields(logging.Fields{
+						"request_id":     msg.GetRequestId(),
+						"target_release": x.DesiredStateUpdate.GetTargetRelease(),
+						"reason":         reason,
+					}).Warn("Refused desired state update")
+				} else {
+					go handleDesiredStateUpdate(stream.Context(), logger, msg.GetRequestId(), x.DesiredStateUpdate, sendControlMessage)
+				}
 			case *ipcpb.ControlMessage_FreezePermissionResponse:
 				// Handle freeze permission response from Foghorn
 				go handleFreezePermissionResponse(x.FreezePermissionResponse)

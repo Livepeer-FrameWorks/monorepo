@@ -39,15 +39,26 @@ func TestStartSavesTheAttemptItSendsOrch(t *testing.T) {
 	}
 }
 
-// A replica without the node's connection relays the update, and the relay
-// forwards no request ID, so its start saves an attempt without one.
-func TestRelayedStartSavesNoAttemptIDOrch(t *testing.T) {
-	r := newRolloutOrch(t, manifestOrch("helmsman=v2"), "edge-1")
-	r.relayed["edge-1"] = true
-	r.db.setRow("edge-1", rolloutRowOrch{target: "stable:v1.2.2", phase: "idle", attemptID: "earlier", includesMist: true})
-	r.expectPass("edge-1: helmsman")
-	if row := r.db.row("edge-1"); r.attempts[0] != "" || row.attemptID != "" || row.includesMist != false || row.phase != "updating" {
-		t.Fatalf("sent attempt %q, saved %+v; want a start without an attempt ID that replaced the earlier one", r.attempts[0], row)
+// Only the replica that holds the node's connection starts an update: a
+// replica without it saves no start and sends nothing, so no update is ever
+// relayed.
+func TestReplicaWithoutTheConnectionStartsNothingOrch(t *testing.T) {
+	for name, manifest := range map[string]string{"helmsman": manifestOrch("helmsman=v2"), "caddy": manifestOrch("caddy=v3")} {
+		t.Run(name, func(t *testing.T) {
+			r := newRolloutOrch(t, manifest, "edge-1")
+			r.relayed["edge-1"] = true
+			before := rolloutRowOrch{target: "stable:v1.2.2", phase: "idle", attemptID: "earlier", includesMist: true}
+			r.db.setRow("edge-1", before)
+			r.expectPass()
+			if row := r.db.row("edge-1"); row != before {
+				t.Fatalf("saved %+v, want the state left to the replica with the connection", row)
+			}
+			delete(r.relayed, "edge-1")
+			r.expectPass("edge-1: " + name)
+			if row := r.db.row("edge-1"); r.attempts[0] == "" || row.attemptID != r.attempts[0] {
+				t.Fatalf("sent attempt %q, saved %+v; want the owner's start with its attempt ID", r.attempts[0], row)
+			}
+		})
 	}
 }
 

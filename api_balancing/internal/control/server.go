@@ -204,6 +204,10 @@ type conn struct {
 	// mistRequestLogin is what this connection reported in Register.mist_request_login.
 	// It is never stored anywhere that outlives the connection.
 	mistRequestLogin bool
+	// updateConnectionID is what the stream announced in
+	// ControlCapabilities.update_connection_id; every update sent on this
+	// connection carries it.
+	updateConnectionID string
 	// release is closed once when this connection is retired, this instance shuts down, or the node's
 	// cluster control moves to another Foghorn cell; the Connect loop then ends the stream so
 	// Helmsman redials.
@@ -1721,7 +1725,8 @@ func (s *Server) Connect(stream ipcpb.HelmsmanControl_ConnectServer) error {
 	// downstream use (conn.stream storage, stream-identity comparisons, handler
 	// dispatch) shares this one wrapper, so all sends funnel through its mutex.
 	stream = &lockedStream{HelmsmanControl_ConnectServer: stream}
-	if err := announceControlCapabilities(stream); err != nil {
+	updateConnectionID, err := announceControlCapabilities(stream)
+	if err != nil {
 		return err
 	}
 	var nodeID string
@@ -2137,6 +2142,7 @@ receiveLoop:
 				identityDigest:  nodeIdentityDigest(x.Register.GetNodeIdentityPublicKeyEd25519()),
 			}
 			newConn.mistRequestLogin = x.Register.GetMistRequestLogin()
+			newConn.updateConnectionID = updateConnectionID
 
 			// Identity is now RESOLVED and authenticated. Acquire fenced Redis ownership of the CANONICAL id
 			// (fail CLOSED on err/superseded) — this is the FIRST ownership mutation, so a registration rejected
@@ -6957,24 +6963,15 @@ func SendConfigSeedWithFallback(nodeID string, seed *ipcpb.ConfigSeed, fallback 
 }
 
 // SendDesiredStateUpdate sends an update with attemptID as the message's
-// request_id, which Helmsman echoes on its result. It relays via HA if needed,
-// except for an update that includes MistServer, which only the replica that
-// owns the connection may send, and one with an attempt ID, which the relay
-// would deliver without it.
+// request_id, which Helmsman echoes on its result, on the node's connection
+// this replica holds. It is never relayed: a relayed update can reach the node
+// after a newer one, so only the replica that holds the connection sends.
 func SendDesiredStateUpdate(nodeID, attemptID string, update *ipcpb.DesiredStateUpdate) error {
-	err := SendLocalDesiredStateUpdate(nodeID, attemptID, update)
-	if attemptID != "" || updateIncludesMist(update) || !shouldRelay(nodeID, err) {
-		return err
-	}
-	if commandRelay == nil || update == nil {
-		return ErrNotConnected
-	}
-	return relayFailure(err, commandRelay.forward(context.Background(), &foghornrelaypb.ForwardCommandRequest{
-		TargetNodeId: nodeID,
-		Command:      &foghornrelaypb.ForwardCommandRequest_DesiredStateUpdate{DesiredStateUpdate: update},
-	}))
+	return SendLocalDesiredStateUpdate(nodeID, attemptID, update)
 }
 
+// SendLocalDesiredStateUpdate sends an update on the node's connection this
+// replica holds, stamped with that connection's update connection ID.
 func SendLocalDesiredStateUpdate(nodeID, attemptID string, update *ipcpb.DesiredStateUpdate) error {
 	if update == nil {
 		return fmt.Errorf("nil DesiredStateUpdate")
@@ -6982,16 +6979,18 @@ func SendLocalDesiredStateUpdate(nodeID, attemptID string, update *ipcpb.Desired
 	registry.mu.RLock()
 	c := registry.conns[nodeID]
 	registry.mu.RUnlock()
-	msg := &ipcpb.ControlMessage{
-		RequestId: attemptID,
-		Payload:   &ipcpb.ControlMessage_DesiredStateUpdate{DesiredStateUpdate: update},
-		SentAt:    timestamppb.Now(),
-	}
 	if c == nil {
 		if updateIncludesMist(update) {
 			return connMistUpdateHold(nodeID, nil)
 		}
 		return ErrNotConnected
+	}
+	stamped := proto.CloneOf(update)
+	stamped.ConnectionId = c.updateConnectionID
+	msg := &ipcpb.ControlMessage{
+		RequestId: attemptID,
+		Payload:   &ipcpb.ControlMessage_DesiredStateUpdate{DesiredStateUpdate: stamped},
+		SentAt:    timestamppb.Now(),
 	}
 	if updateIncludesMist(update) {
 		return sendMistUpdate(nodeID, c, msg)

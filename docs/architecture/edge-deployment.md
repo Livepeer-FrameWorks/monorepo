@@ -121,7 +121,7 @@ Foghorn owns runtime state:
 - `foghorn.node_update_results` stores every update result a node delivered, saved before Foghorn acknowledges it, also one that matched no saved update.
 - `foghorn.node_mist_sends` records each Mist package sent to a node, in the transaction that saves the start of its update.
 
-Each update a replica sends on a connection it holds carries an attempt ID as `ControlMessage.request_id`, which Helmsman echoes on its result; a result ends only the attempt whose ID it echoes, so a late result of an earlier attempt never ends a later one. An update relayed through a peer replica goes without an ID, because the relay forwards none, and its result is matched by release and components. New updates start only while every live replica heartbeats `foghorn.control_replicas.update_feature_level` 2 or higher: an older replica saves updates without IDs, acknowledges results without saving them, and writes node modes without a version. Updates already sent still end. A failed attempt that included Mist, or one an older replica started, keeps Mist from being sent to that node again by itself at the same target; one that sent only Helmsman or Caddy does not. `frameworks cluster edges rollout retry` returns one named failed attempt to idle; for an attempt that may have included Mist, only 20 minutes after its result deadline. Rollout slots are counted from the cluster's saved open updates, also of an edge this Foghorn no longer tracks.
+Only the replica that holds a node's control connection starts and sends the node's updates; no update is ever relayed between replicas, because a relayed update can reach Helmsman after a newer one. A replica refuses an update relayed to it by an older replica, which then records that update as failed. Each update carries an attempt ID as `ControlMessage.request_id`, which Helmsman echoes on its result; a result ends only the attempt whose ID it echoes, so a late result of an earlier attempt never ends a later one. A result without an ID ends only an update an older replica saved without one, matched by release and components. Each control stream opens with `ControlCapabilities.update_connection_id`, and every update sent on it carries that ID in `DesiredStateUpdate.connection_id`. On a stream that announced an ID, Helmsman refuses an update without an attempt ID or with another stream's ID; on a stream from an older Foghorn it checks nothing. New updates start only while every live replica heartbeats `foghorn.control_replicas.update_feature_level` 3 or higher: an older replica relays updates without IDs, saves updates without IDs, acknowledges results without saving them, or writes node modes without a version. Updates already sent still end. A failed attempt that included Mist, or one an older replica started, keeps Mist from being sent to that node again by itself at the same target; one that sent only Helmsman or Caddy does not. `frameworks cluster edges rollout retry` returns one named failed attempt to idle; for an attempt that may have included Mist, only 20 minutes after its result deadline. Rollout slots are counted from the cluster's saved open updates, also of an edge this Foghorn no longer tracks.
 
 Every node mode write raises `foghorn.node_maintenance.mode_version`, and memory and Redis take a mode only with a higher version, so a late write never replaces a newer mode. The update flow writes a mode only over the version it read and only over a mode it set itself or the normal mode, so an operator's mode stays.
 
@@ -150,11 +150,10 @@ records its new version before it restarts.
 Only the Foghorn replica that owns the node's current connection can allow a
 MistServer update. It checks before it starts a drain or records an update, and
 again on the sending connection while holding that connection's send gate. If
-the node reconnects in between, nothing is sent. A MistServer update is never
-relayed, because a peer on an earlier release would send it unchecked. Every
-replica runs the reconciler, so the owning replica sends it. A replica that
-cannot confirm ownership leaves the MistServer update and any drain to the
-owner, and can still send other components.
+the node reconnects in between, nothing is sent. Like every update, a
+MistServer update is never relayed. Every replica runs the reconciler, so the
+owning replica sends it. A replica that cannot confirm ownership leaves the
+MistServer update, any drain and every other component to the owner.
 
 While MistServer is held, Helmsman and Caddy still update, and the node stays
 in service and does not use rollout budget. Foghorn logs a warning when the
@@ -180,8 +179,8 @@ edge release target from moving to an older release.
 
 These checks need every Foghorn replica of the cell to run a release that has
 them. A replica without them can send MistServer to any connection it holds. If
-it relays a MistServer update to a replica with the checks, that replica refuses
-it and the sender records the update as `failed`. `cluster release apply` and
+it relays an update to a replica with the checks, that replica refuses it and
+the sender records the update as `failed`. `cluster release apply` and
 `cluster upgrade --all` set the edge release target only after every service
 upgrade in the run succeeds, and stop before that if a Foghorn replica fails.
 With `--skip-validation`, success means deployed, not confirmed healthy.

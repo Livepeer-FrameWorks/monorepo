@@ -459,6 +459,12 @@ message ControlCapabilities {
   // state). Without it Helmsman keeps the older contract: a row is confirmed
   // by the next heartbeat sent after it.
   bool durable_delivery_acks = 1;
+  // The ID of this control stream. Every DesiredStateUpdate this Foghorn sends
+  // on the stream carries it in connection_id and an attempt ID in
+  // ControlMessage.request_id. Helmsman refuses an update on this stream that
+  // lacks either or names another stream. Empty from an older Foghorn, which
+  // can relay updates without either; Helmsman then checks nothing.
+  string update_connection_id = 2;
 }
 
 // Possession binds unary admission to this authenticated control connection.
@@ -633,6 +639,9 @@ message DesiredStateUpdate {
   repeated DesiredComponent components = 4;
   string cordon_token = 5;
   google.protobuf.Timestamp cordon_token_expires_at = 6;
+  // The ControlCapabilities.update_connection_id of the stream Foghorn sent
+  // this update on.
+  string connection_id = 7;
 }
 
 message ComponentApplyResult {

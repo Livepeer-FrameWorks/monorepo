@@ -40,6 +40,9 @@ message ForwardCommandRequest {
     helmsmancontrol.DeactivatePushTargets deactivate_push_targets = 21;
     helmsmancontrol.ProcessingJobRequest processing_job = 22;
     helmsmancontrol.FreezeRequest freeze = 23;
+    // Only replicas below update feature level 3 send this. A replica at that
+    // level never relays an update and refuses this one: only the replica
+    // that holds the node's connection sends updates.
     helmsmancontrol.DesiredStateUpdate desired_state_update = 24;
     helmsmancontrol.InvalidateSessionsRequest invalidate_sessions = 25;
     // Managed-stream Apply/Retract: routed via the relay when the elected

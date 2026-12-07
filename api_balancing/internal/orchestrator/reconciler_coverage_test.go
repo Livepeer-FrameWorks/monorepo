@@ -304,7 +304,12 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	control.Init(logging.NewLogger(), nil, nil) // no live control stream
 	mock := installMockDBOrch(t)
+	// This replica held the node's connection when it decided; the connection
+	// is gone by the send.
+	prevHere := nodeConnectedHere
+	nodeConnectedHere = func(string) bool { return true }
 	t.Cleanup(func() {
+		nodeConnectedHere = prevHere
 		state.ResetDefaultManagerForTests()
 		control.Init(logging.NewLogger(), nil, nil)
 	})

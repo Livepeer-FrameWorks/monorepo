@@ -113,7 +113,6 @@ func TestForwardCommand_AllCommandTypes(t *testing.T) {
 		{"processing_job", &foghornrelaypb.ForwardCommandRequest{TargetNodeId: "node-1", Command: &foghornrelaypb.ForwardCommandRequest_ProcessingJob{ProcessingJob: &ipcpb.ProcessingJobRequest{}}}, "processing_job_request"},
 		{"freeze", &foghornrelaypb.ForwardCommandRequest{TargetNodeId: "node-1", Command: &foghornrelaypb.ForwardCommandRequest_Freeze{Freeze: &ipcpb.FreezeRequest{}}}, "freeze_request"},
 		{"processing_memory_reservation", &foghornrelaypb.ForwardCommandRequest{TargetNodeId: "node-1", Command: &foghornrelaypb.ForwardCommandRequest_ProcessingMemoryReservation{ProcessingMemoryReservation: &ipcpb.ProcessingMemoryReservation{}}}, "processing_memory_reservation"},
-		{"desired_state_update", &foghornrelaypb.ForwardCommandRequest{TargetNodeId: "node-1", Command: &foghornrelaypb.ForwardCommandRequest_DesiredStateUpdate{DesiredStateUpdate: &ipcpb.DesiredStateUpdate{}}}, "desired_state_update"},
 		{"apply_managed_stream", &foghornrelaypb.ForwardCommandRequest{TargetNodeId: "node-1", Command: &foghornrelaypb.ForwardCommandRequest_ApplyManagedStream{ApplyManagedStream: &ipcpb.ApplyManagedStream{Name: "demo"}}}, "apply_managed_stream"},
 		{"retract_managed_stream", &foghornrelaypb.ForwardCommandRequest{TargetNodeId: "node-1", Command: &foghornrelaypb.ForwardCommandRequest_RetractManagedStream{RetractManagedStream: &ipcpb.RetractManagedStream{Name: "demo"}}}, "retract_managed_stream"},
 		{"drain_stream", &foghornrelaypb.ForwardCommandRequest{TargetNodeId: "node-1", Command: &foghornrelaypb.ForwardCommandRequest_DrainStream{DrainStream: &ipcpb.DrainStreamRequest{RuntimeName: "live+demo"}}}, "drain_stream_request"},
@@ -125,6 +124,8 @@ func TestForwardCommand_AllCommandTypes(t *testing.T) {
 	for i := 0; i < oneofFields.Len(); i++ {
 		protoFields[string(oneofFields.Get(i).Name())] = struct{}{}
 	}
+	// TestRelayedUpdateIsRefused covers the one command that is never delivered.
+	delete(protoFields, "desired_state_update")
 	commandFields := map[string]struct{}{}
 	for _, tc := range commands {
 		commandFields[tc.field] = struct{}{}
@@ -151,6 +152,34 @@ func TestForwardCommand_AllCommandTypes(t *testing.T) {
 				t.Fatalf("ForwardCommand(%s): expected payload=%s got=%s", tc.field, tc.payload, gotPayload)
 			}
 		})
+	}
+}
+
+// An update relayed by a replica below update feature level 3 is refused,
+// also for a node whose connection this replica holds: a relayed update can
+// arrive after a newer one, and it carries no attempt ID. The sender records
+// its update as failed.
+func TestRelayedUpdateIsRefused(t *testing.T) {
+	stream := setupLocalRegistry(t, "node-1")
+	srv := NewRelayServer(logging.NewLogger())
+	resp, err := srv.ForwardCommand(context.Background(), &foghornrelaypb.ForwardCommandRequest{
+		TargetNodeId: "node-1",
+		Command: &foghornrelaypb.ForwardCommandRequest_DesiredStateUpdate{DesiredStateUpdate: &ipcpb.DesiredStateUpdate{
+			NodeId: "node-1", TargetRelease: "stable:v2", Components: []*ipcpb.DesiredComponent{{Component: "helmsman", Version: "v2"}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("ForwardCommand: %v", err)
+	}
+	if resp.GetDelivered() || resp.GetError() == "" {
+		t.Fatalf("response = %+v, want not delivered with a reason", resp)
+	}
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	for _, msg := range stream.sent {
+		if msg.GetDesiredStateUpdate() != nil {
+			t.Fatalf("the relayed update was sent to the node: %v", msg)
+		}
 	}
 }
 

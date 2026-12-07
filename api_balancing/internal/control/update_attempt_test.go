@@ -27,9 +27,10 @@ func TestUpdatesCarryARequestID(t *testing.T) {
 	}
 }
 
-// A relayed update reaches Helmsman without its request ID, so one with an
-// attempt ID is only sent on the connection this replica holds.
-func TestUpdateWithAnAttemptIDIsNeverRelayed(t *testing.T) {
+// An update is only sent on the connection this replica holds; a relayed one
+// could arrive after a newer one. With or without an attempt ID, nothing is
+// relayed.
+func TestUpdatesAreNeverRelayed(t *testing.T) {
 	ensureRegistry(t)
 	store, _ := newTestStore(t)
 	if ok, err := store.AcquireConnOwnerFenced(context.Background(), "node-1", "peer", "10.0.0.2:9090", 1); err != nil || !ok {
@@ -38,11 +39,57 @@ func TestUpdateWithAnAttemptIDIsNeverRelayed(t *testing.T) {
 	relay := &fakeFoghornRelayClient{resp: &foghornrelaypb.ForwardCommandResponse{Delivered: true}}
 	setCommandRelay(t, buildRelay(t, store, "self", "10.0.0.1:9090", &mockRelayPool{client: &mockRelayClient{relay: relay}}))
 
-	if err := SendDesiredStateUpdate("node-1", "attempt-1", desiredUpdate("helmsman")); !errors.Is(err, ErrNotConnected) || relay.last != nil {
-		t.Fatalf("err = %v, relayed = %t, want ErrNotConnected and nothing relayed", err, relay.last != nil)
+	for _, attemptID := range []string{"attempt-1", ""} {
+		if err := SendDesiredStateUpdate("node-1", attemptID, desiredUpdate("helmsman")); !errors.Is(err, ErrNotConnected) || relay.last != nil {
+			t.Fatalf("attempt %q: err = %v, relayed = %t, want ErrNotConnected and nothing relayed", attemptID, err, relay.last != nil)
+		}
 	}
-	if err := SendDesiredStateUpdate("node-1", "", desiredUpdate("helmsman")); err != nil || relay.last == nil {
-		t.Fatalf("err = %v, relayed = %t, want an update without an attempt ID relayed", err, relay.last != nil)
+}
+
+// Every update names the stream it is sent on, the ID that stream announced
+// in ControlCapabilities, and the caller's update is left as it was.
+func TestUpdateCarriesItsConnectionID(t *testing.T) {
+	for _, component := range []string{"mist", "helmsman"} {
+		t.Run(component, func(t *testing.T) {
+			ensureRegistry(t)
+			stream := &fakeControlStream{}
+			installConn("node-1", &conn{stream: stream, release: make(chan struct{}), mistRequestLogin: true, updateConnectionID: "stream-7"})
+			update := desiredUpdate(component)
+			if err := SendDesiredStateUpdate("node-1", "attempt-1", update); err != nil {
+				t.Fatal(err)
+			}
+			if len(stream.sent) != 1 || stream.sent[0].GetDesiredStateUpdate().GetConnectionId() != "stream-7" {
+				t.Fatalf("sent %v, want one update with connection_id stream-7", stream.sent)
+			}
+			if update.GetConnectionId() != "" {
+				t.Fatalf("the caller's update was changed: %v", update)
+			}
+		})
+	}
+}
+
+// Each control stream announces its own update connection ID first.
+func TestEachStreamAnnouncesItsOwnConnectionID(t *testing.T) {
+	first, second := &fakeControlStream{}, &fakeControlStream{}
+	firstID, err := announceControlCapabilities(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondID, err := announceControlCapabilities(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, announced := range []struct {
+		stream *fakeControlStream
+		id     string
+	}{{first, firstID}, {second, secondID}} {
+		caps := announced.stream.sent[0].GetControlCapabilities()
+		if len(announced.stream.sent) != 1 || !caps.GetDurableDeliveryAcks() || caps.GetUpdateConnectionId() == "" || caps.GetUpdateConnectionId() != announced.id {
+			t.Fatalf("stream %d announced %v, want acks and the returned ID %q", i, announced.stream.sent, announced.id)
+		}
+	}
+	if firstID == secondID {
+		t.Fatalf("two streams announced the same ID %q", firstID)
 	}
 }
 

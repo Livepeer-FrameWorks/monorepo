@@ -315,6 +315,9 @@ type ForwardCommandRequest_Freeze struct {
 }
 
 type ForwardCommandRequest_DesiredStateUpdate struct {
+	// Only replicas below update feature level 3 send this. A replica at that
+	// level never relays an update and refuses this one: only the replica
+	// that holds the node's connection sends updates.
 	DesiredStateUpdate *ipc.DesiredStateUpdate `protobuf:"bytes,24,opt,name=desired_state_update,json=desiredStateUpdate,proto3,oneof"`
 }
 

@@ -31,9 +31,8 @@ var (
 	nodeConnectedHere      = control.NodeConnectedHere
 )
 
-// newUpdateAttempt is the attempt a start saves and sends. An update gets an
-// ID only when this replica holds the node's connection: a relayed update
-// reaches Helmsman without its request_id, and Helmsman would echo none.
+// newUpdateAttempt is the attempt a start saves and sends, with its own ID.
+// Only the replica that holds the node's connection starts one.
 func newUpdateAttempt(nodeID, clusterID, targetRelease string, components []*ipcpb.DesiredComponent) (control.UpdateAttempt, error) {
 	attempt := control.UpdateAttempt{ClusterID: clusterID}
 	for _, component := range components {
@@ -44,9 +43,6 @@ func newUpdateAttempt(nodeID, clusterID, targetRelease string, components []*ipc
 		}
 	}
 	attempt.IncludesMist.Valid = true
-	if !nodeConnectedHere(nodeID) {
-		return attempt, nil
-	}
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return control.UpdateAttempt{}, fmt.Errorf("new update attempt ID for %s at %s: %w", nodeID, targetRelease, err)
@@ -139,6 +135,11 @@ func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
 	expected, err := sentComponentVersions(req.Components)
 	if err != nil {
 		return err
+	}
+	// Updates are never relayed: the replica that holds the connection starts
+	// this one.
+	if !nodeConnectedHere(req.NodeID) {
+		return nil
 	}
 	if wait, waitErr := startsWait(ctx, req.NodeID, req.TargetRelease); wait || waitErr != nil {
 		return waitErr
@@ -269,6 +270,9 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 		expected, err := sentComponentVersions(req.Components)
 		if err != nil {
 			return err
+		}
+		if !nodeConnectedHere(req.NodeID) {
+			return nil
 		}
 		if wait, waitErr := startsWait(ctx, req.NodeID, req.TargetRelease); wait || waitErr != nil {
 			return waitErr

@@ -133,7 +133,12 @@ func TestApplyReleaseUpdateKeepsNonMistUpdatesDirect(t *testing.T) {
 	control.SetDB(nil)
 	control.Init(logging.NewLogger(), nil, nil)
 	sm := state.ResetDefaultManagerForTests()
+	// This replica held the node's connection when it decided; the connection
+	// is gone by the send.
+	prevHere := nodeConnectedHere
+	nodeConnectedHere = func(string) bool { return true }
 	t.Cleanup(func() {
+		nodeConnectedHere = prevHere
 		control.SetDB(prevDB)
 		control.Init(logging.NewLogger(), nil, nil)
 		state.ResetDefaultManagerForTests()

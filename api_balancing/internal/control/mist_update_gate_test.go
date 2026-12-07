@@ -163,10 +163,6 @@ func TestMistUpdateIsNeverRelayed(t *testing.T) {
 	relay := &fakeFoghornRelayClient{resp: &foghornrelaypb.ForwardCommandResponse{Delivered: true}}
 	setCommandRelay(t, buildRelay(t, store, "self", "10.0.0.1:9090", &mockRelayPool{client: &mockRelayClient{relay: relay}}))
 
-	if err := SendDesiredStateUpdate("node-1", "", desiredUpdate("helmsman")); err != nil || relay.last == nil {
-		t.Fatalf("helmsman update: err=%v relayed=%v, want it relayed", err, relay.last != nil)
-	}
-	relay.last = nil
 	err := SendDesiredStateUpdate("node-1", "", desiredUpdate("mist"))
 	if relay.last != nil {
 		t.Error("the MistServer update was relayed")

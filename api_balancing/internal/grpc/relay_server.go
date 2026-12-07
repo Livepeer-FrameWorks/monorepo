@@ -15,6 +15,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// errRelayedUpdateRefused is the answer to a relayed edge update.
+var errRelayedUpdateRefused = errors.New("edge updates are sent only by the Foghorn replica that holds the node's connection; a relayed update is refused")
+
 // RelayServer implements FoghornRelay for intra-cluster HA command forwarding.
 // When a peer Foghorn instance needs to push a command to a node connected to
 // this instance, it calls ForwardCommand. The handler dispatches to the local
@@ -88,7 +91,10 @@ func (s *RelayServer) ForwardCommand(ctx context.Context, req *foghornrelaypb.Fo
 	case *foghornrelaypb.ForwardCommandRequest_ProcessingMemoryReservation:
 		err = control.SendLocalProcessingMemoryReservation(req.TargetNodeId, cmd.ProcessingMemoryReservation)
 	case *foghornrelaypb.ForwardCommandRequest_DesiredStateUpdate:
-		err = control.SendLocalDesiredStateUpdate(req.TargetNodeId, "", cmd.DesiredStateUpdate)
+		// Only a replica below update feature level 3 relays an update. It can
+		// arrive after a newer one and carries no attempt ID, so it is never
+		// sent; the sender records its update as failed.
+		err = errRelayedUpdateRefused
 	case *foghornrelaypb.ForwardCommandRequest_ApplyManagedStream:
 		err = control.SendLocalApplyManagedStream(req.TargetNodeId, cmd.ApplyManagedStream)
 	case *foghornrelaypb.ForwardCommandRequest_RetractManagedStream:
