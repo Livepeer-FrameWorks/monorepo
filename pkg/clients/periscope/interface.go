@@ -35,6 +35,7 @@ type Interface interface {
 	GetNetworkLiveStats(ctx context.Context) (*periscopepb.GetNetworkLiveStatsResponse, error)
 	GetPublicNetworkSummary(ctx context.Context, clusterIDs, excludeTenantIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error)
 	GetPublicLiveBroadcasters(ctx context.Context, clusterIDs, excludeTenantIDs []string) (*periscopepb.GetPublicLiveBroadcastersResponse, error)
+	DiagnoseStreamRuntimeTotals(ctx context.Context, req *periscopepb.DiagnoseStreamRuntimeTotalsRequest) (*periscopepb.DiagnoseStreamRuntimeTotalsResponse, error)
 	GetClipEvents(ctx context.Context, tenantID string, streamID *string, stage *string, contentType *string, timeRange *TimeRangeOpts, opts *CursorPaginationOpts) (*periscopepb.GetClipEventsResponse, error)
 	GetArtifactState(ctx context.Context, tenantID string, requestID string) (*periscopepb.GetArtifactStateResponse, error)
 	GetArtifactNodeCopies(ctx context.Context, tenantID string, artifactHash string) (*periscopepb.GetArtifactNodeCopiesResponse, error)

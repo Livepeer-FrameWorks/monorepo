@@ -653,6 +653,14 @@ func (c *GRPCClient) ListTenantActivity(ctx context.Context, timeRange *TimeRang
 	})
 }
 
+// DiagnoseStreamRuntimeTotals returns one tenant's stream sessions with their
+// starts, ends, ledger runtime against wall-clock span, and the sessions
+// counted more than once. The server answers service calls and
+// platform-operator sessions only.
+func (c *GRPCClient) DiagnoseStreamRuntimeTotals(ctx context.Context, req *periscopepb.DiagnoseStreamRuntimeTotalsRequest) (*periscopepb.DiagnoseStreamRuntimeTotalsResponse, error) {
+	return c.platform.DiagnoseStreamRuntimeTotals(ctx, req)
+}
+
 // GetNetworkLiveStats returns platform-wide per-cluster live stats (no tenant filter).
 func (c *GRPCClient) GetNetworkLiveStats(ctx context.Context) (*periscopepb.GetNetworkLiveStatsResponse, error) {
 	return c.platform.GetNetworkLiveStats(withServiceAuth(ctx), &periscopepb.GetNetworkLiveStatsRequest{})

@@ -36,6 +36,13 @@ func TestDiagnosticAccessHistory(t *testing.T) {
 	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "playback", TargetId: "pbabc"}); err != nil {
 		t.Fatal(err)
 	}
+	m.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, actor, target, "diagnose.runtime-totals", `CLI diagnostic access requested; service="periscope"`).WillReturnResult(sqlmock.NewResult(0, 1))
+	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "runtime-totals", TargetId: target, Service: "periscope"}); err != nil {
+		t.Fatalf("runtime-totals read: %v", err)
+	}
+	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "runtime-totals", TargetId: "all"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("runtime-totals without a tenant UUID: %v", err)
+	}
 	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "media", TargetId: "rebuild"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unknown kind: %v", err)
 	}

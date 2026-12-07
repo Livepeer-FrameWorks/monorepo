@@ -694,6 +694,48 @@ message ListTenantActivityResponse {
   common.TimeRange time_range = 3;  // echoed range used for aggregation
 }
 
+// Per stream session of one tenant: its starts and ends, the runtime the
+// ledger holds against the session's wall-clock span, and whether it is
+// counted more than once (`frameworks cluster diagnose runtime-totals`).
+// Read-only; answers service calls and platform-operator sessions only.
+message DiagnoseStreamRuntimeTotalsRequest {
+  string tenant_id = 1;
+  google.protobuf.Timestamp since = 2;  // sessions with a final projected at or after this time
+  int32 limit = 3;                      // max sessions; 0 = server default (500), capped at 5000
+}
+
+message StreamRuntimeSessionTotals {
+  string node_id = 1;
+  string stream_id = 2;
+  string stream_name = 3;
+  string session_key = 4;        // source_event_id of stream_sessions_final and stream_runtime_5m
+  string ingest_session_id = 5;  // Foghorn ingest session the start resolved from; empty when none
+  string cluster_id = 6;         // cluster of the current final
+  string closed_reason = 7;
+  google.protobuf.Timestamp started_at = 8;
+  google.protobuf.Timestamp ended_at = 9;
+  int64 starts = 10;             // stream_start events of the stream on the node within the span
+  int64 ends = 11;               // end projections written for the session key
+  int64 span_seconds = 12;       // ended_at - started_at of the current final (what billing sums)
+  int64 runtime_seconds = 13;    // active seconds stream_runtime_5m holds for the session key
+  int64 runtime_windows = 14;    // 5-minute ledger windows holding runtime
+  // Why the session counts more than once: "runtime_exceeds_span",
+  // "overlaps_session" (another session of the stream on the same node
+  // overlaps its span), "shares_ingest_session" (another session key resolved
+  // to the same ingest session). Empty when it counts once.
+  repeated string counted_more_than_once = 15;
+}
+
+message DiagnoseStreamRuntimeTotalsResponse {
+  string tenant_id = 1;
+  google.protobuf.Timestamp since = 2;
+  repeated StreamRuntimeSessionTotals sessions = 3;  // newest final first
+  bool truncated = 4;                                // more sessions than limit
+  int64 sessions_counted_more_than_once = 5;
+  int64 span_seconds = 6;                            // sum over sessions
+  int64 runtime_seconds = 7;                         // sum over sessions
+}
+
 // ============================================================================
 // Clip Analytics
 // ============================================================================
@@ -1072,6 +1114,7 @@ service PlatformAnalyticsService {
   // Service-only. Distinct accounts live on the given clusters now, with no
   // tenant identity in the response.
   rpc GetPublicLiveBroadcasters(GetPublicLiveBroadcastersRequest) returns (GetPublicLiveBroadcastersResponse);
+  rpc DiagnoseStreamRuntimeTotals(DiagnoseStreamRuntimeTotalsRequest) returns (DiagnoseStreamRuntimeTotalsResponse);
 }
 
 service ClipAnalyticsService {

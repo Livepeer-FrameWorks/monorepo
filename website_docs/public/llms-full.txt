@@ -6430,6 +6430,7 @@ https://logbook.frameworks.network/builders/api-schema/billing-types
 - **available**: `Boolean!`
 - **unavailableReason**: `String!`
 - **consentVersion**: `String!`
+- **revision**: `String!` — Changes on every enable and disable; empty when no settings were saved. Send it back as expectedRevision.
 
 ## BalanceTransaction
 
@@ -7177,6 +7178,7 @@ Explicit automatic top-up consent. Monthly cash limits include tax and pending c
 - **monthlyGrossLimitMinor**: `Int!`
 - **currency**: `String!`
 - **consentVersion**: `String!`
+- **expectedRevision**: `String!` — The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies.
 
 ## StripeBillingPortalResult
 
@@ -32440,6 +32442,7 @@ another mutation:
 frameworks admin billing refund-invoice --tenant-id <tenant-uuid> --reference-id <stable-uuid> --inspect
 frameworks admin billing automatic-topup inspect --tenant-id <tenant-uuid>
 frameworks admin billing automatic-topup disable --tenant-id <tenant-uuid> --reason "Customer requested automatic funding stop"
+frameworks admin billing automatic-topup resolve --tenant-id <tenant-uuid> --reason "Checked the held automatic payment"
 ```
 
 Refund approval holds invoice collection while the provider returns the money.
@@ -32777,6 +32780,12 @@ frameworks cluster doctor [flags]
   index of each platform database, with distinct tablets and tablet peers. A database
   created before its colocated layout is reported as a warning; see
   [YugabyteDB Physical Layout](/operators/yugabyte-layout)
+- **Yugabyte settings:** Each tserver's `max_connections` and the isolation level a
+  new session runs at, read over SSH through the tserver's local YSQL as the
+  layout check does. Fails when read committed is off on a tserver or when the
+  database-backed services can open more connections (enabled processes times
+  their pool of 25) than the tservers accept together; warns when the tservers
+  left after one fails cannot hold them
 - **Edge config version:** Every registered edge whose provisioned files the CLI
   running doctor renders differently, or that has no provisioned-config marker
   yet, from the marker each node reports through Foghorn node health. The marker
@@ -33587,6 +33596,29 @@ failed waits six hours before it is retried, at most three times per version,
 and stays listed with its last error. Each use is recorded for the operator's
 account. Requires a platform-operator login.
 
+### frameworks cluster diagnose inventory
+
+Show the durable file-copy inventory of every node and the database pools of
+every Foghorn replica, per cell. For each node: how long ago its copies were
+last made present, the last inventory write with its kind (`full`, `diff`,
+`refresh`, `warm`) and result, failed writes counted by kind (`timeout`,
+`commit_restart`, `serialization`, `deadlock`, `connection`, `other`), writes
+replayed after YugabyteDB refused their COMMIT for a restart, and the copies
+held. For each replica and pool (`foreground`, `background`, `inventory`):
+connections in use against the pool size, open and idle connections, and how
+often and how long callers waited for a connection since the replica started.
+
+```bash
+frameworks cluster diagnose inventory
+frameworks cluster diagnose inventory --service foghorn-us --output json
+```
+
+The replica that answers reports itself as it is now and its peers from the
+report each replica publishes every 15 seconds; a peer's report age is shown.
+Counters reset when a replica restarts or a node reconnects to another replica.
+The command only reads and returns no tenant data. Requires a platform-operator
+login.
+
 ### frameworks cluster diagnose ownership
 
 Find unsafe cluster settings and nodes whose cluster needs review. The command
@@ -34221,6 +34253,7 @@ frameworks cluster diagnose webhooks --tenant-id <uuid>
 frameworks cluster diagnose stream <stream-or-playback-id>
 frameworks cluster diagnose node <node-id>
 frameworks cluster diagnose playback [--stream <stream-or-playback-id>] [--since 1h]
+frameworks cluster diagnose runtime-totals --tenant-id <uuid> [--since 24h] [--limit 500]
 ```
 
 Each supports `--output json`. Stream and node diagnosis select the manifest's
@@ -34268,6 +34301,40 @@ replicas of its cell over the HA relay and names any it could not read, which
 makes the command exit non-zero while still printing what it read. The read
 needs no metrics backend and accepts a platform-operator session or a service
 token only.
+
+Runtime-totals diagnosis asks Periscope Query for one tenant's stream sessions
+whose final fact was projected within `--since`, newest first, up to `--limit`
+(500 by default, at most 5,000; the output says when more exist). Per session
+(node, stream and session key) it shows the start and end of the current final,
+`starts` (the stream's `stream_start` events on that node within the session),
+`ends` (the end projections written for the session key; a repeated or
+corrected end adds one), `span` (end minus start, what billing sums) and
+`runtime` with its 5-minute `windows` (what `stream_runtime_5m` holds for the
+session key). A session is counted more than once when its runtime exceeds its
+span by more than a second per window (`runtime_exceeds_span`), when another
+session of the stream on the same node overlaps its span (`overlaps_session`),
+or when another session key resolved to the same ingest session
+(`shares_ingest_session`). The totals line sums span and runtime over the listed
+sessions. Earlier finals, ledger rows and start events are read from 25 hours
+before the earliest listed start; start events are kept 90 days. The command
+only reads and accepts a platform-operator session or a service token.
+
+### frameworks cluster diagnose cluster-pricing
+
+Show every cluster's pricing as Purser bills it: pricing model, currency, base
+price, and the currency each metered rate is rated in. For a saved Stripe monthly
+price ID, Purser reads that price from Stripe and reports `match` when it bills
+the base price in the cluster's currency every month, `mismatch` with the reason
+otherwise, or `lookup_failed`. `currency_changes` counts the currency changes in
+the pricing history; `kept_rates` counts those that kept the previous metered
+rates, so the same numbers are rated in the new currency. The command changes
+nothing in Stripe or in Purser. Requires a platform-operator login or the
+manifest service token.
+
+```bash
+frameworks cluster diagnose cluster-pricing
+frameworks cluster diagnose cluster-pricing --cluster-id <cluster-id> --output json
+```
 
 ### frameworks cluster diagnose network
 
@@ -35066,11 +35133,15 @@ Billing tier and subscription management.
 - `tiers` - List billing tiers (shows default prepaid/postpaid flags)
 - `init-postpaid` - Initialize postpaid billing for a tenant (resolves default postpaid tier, provisions cluster access)
 - `promote` - Promote tenant from prepaid to postpaid billing (re-evaluates cluster subscriptions)
-- `set-cluster-pricing` - Set or update pricing config for a cluster
+- `set-cluster-pricing` - Set or update pricing config for a cluster. Flags left out keep their stored
+  values. A new base price or currency clears the saved Stripe monthly price; the next checkout finds or
+  creates one for the new amount, and existing Stripe subscriptions keep their price. The edit is sent
+  once; when Purser does not answer, check with `cluster diagnose cluster-pricing` before running it again
 - `credit` - Add (or with `--debit`, remove) EUR prepaid balance for a tenant
 - `set-tier` - Preview and confirm a priced billing arrangement change
 - `refund-invoice` - Preview, confirm or inspect a full original-payment refund
-- `automatic-topup inspect` / `automatic-topup disable` - Inspect customer consent or stop future automatic attempts
+- `automatic-topup inspect` / `automatic-topup disable` / `automatic-topup resolve` - Inspect customer consent, stop
+  future automatic attempts, or settle an attempt held for review from Stripe's record
 - `grant set` / `grant show` / `grant revoke` / `grant list` - Operator billing arrangements: base fee, usage
   waiver, manual invoicing, expiry
 - `grant notice` - Requeue an abandoned grant ending or ended email
@@ -35303,13 +35374,15 @@ remains pending; a reconciliation hold must be resolved before another refund is
 
 ### frameworks admin billing automatic-topup
 
-Inspect or disable the tenant's explicitly consented saved-card automatic top-ups. Operators cannot
-enable them or supply customer consent. Monthly limits include tax and both reserved and settled
-cash payments in the selected currency's UTC calendar month.
+Inspect, disable or resolve the tenant's explicitly consented saved-card automatic top-ups.
+Operators cannot enable them or supply customer consent. Monthly limits include tax and both
+reserved and settled cash payments in the selected currency's UTC calendar month.
 
 #### frameworks admin billing automatic-topup inspect
 
-Read settings, current monthly reserved/spent cash and any pause or reconciliation reason.
+Read settings, current monthly reserved/spent cash and any pause or reconciliation reason. When
+automatic top-ups are unavailable to the tenant, the output names why, for example an account
+without a billing subscription.
 
 **Flags:**
 
@@ -35323,8 +35396,9 @@ frameworks admin billing automatic-topup inspect --tenant-id <UUID> --output jso
 #### frameworks admin billing automatic-topup disable
 
 Disable future automatic attempts with an audit reason. A reserved attempt is cancelled before
-dispatch; an already in-flight payment may still settle. Disabling does not erase the monthly
-spending record or a reconciliation hold.
+dispatch. A submitted attempt without a Stripe payment is held for review instead of being charged
+again; resolve it with `automatic-topup resolve`. A payment Stripe already holds may still settle.
+Disabling does not erase the monthly spending record or a reconciliation hold.
 
 **Flags:**
 
@@ -35334,6 +35408,24 @@ spending record or a reconciliation hold.
 
 ```bash
 frameworks admin billing automatic-topup disable --tenant-id <UUID> --reason "customer requested manual funding"
+```
+
+#### frameworks admin billing automatic-topup resolve
+
+Settle or release the tenant's automatic top-up held for review. Purser reads the attempt's Stripe
+payment without creating, charging or refunding anything. A capture Stripe reports is credited to
+the wallet (`settled`). A cancelled payment, or no payment an hour after the attempt started,
+releases the reservation without credit (`failed`). Anything else stays `held` with Stripe's
+status in the output. While an attempt is held, the customer cannot enable automatic top-ups again.
+
+**Flags:**
+
+- `--tenant-id` - Tenant UUID (this or `--email`)
+- `--email` - Email of a user in the tenant; requires a platform-operator session
+- `--reason` - Audit reason (required)
+
+```bash
+frameworks admin billing automatic-topup resolve --tenant-id <UUID> --reason "checked the held payment"
 ```
 
 ---
@@ -36169,9 +36261,13 @@ capacity-floor fields are rejected until disruptive drain rollouts need them.
 Compare every edge node's reported component versions with its cluster's edge
 release target and print one line per node: `converged`, `not converged` (with
 the components still behind), `failed` (with the phase and Foghorn's last
-error), `not connected to Foghorn` (enrolled in Quartermaster but absent from
-Foghorn), or `not updated automatically`. Defaults to every manifest cluster;
-`--cluster-id` narrows it to one.
+error), `not connected to Foghorn` (enrolled in Quartermaster but without a
+connection; with the phase and deadline of its saved update when it has one),
+or `not updated automatically`. A second line per node Foghorn reports shows its
+update attempt ID (and whether that attempt included Mist), its last saved
+update result with the outcome (`matched`, `unmatched` or `other_node`), and the
+last Mist package sent to it; a Foghorn before v0.3.18 shows `not reported`.
+Defaults to every manifest cluster; `--cluster-id` narrows it to one.
 
 ```bash
 frameworks cluster edges rollout status
@@ -36181,6 +36277,21 @@ frameworks cluster edges rollout status --cluster-id media-eu --wait 15m
 `--wait` polls (every `--interval`, default 15s) until every edge converges, a
 node fails, or the wait passes. The command exits non-zero only when a node's
 update failed; unconverged edges are a warning.
+
+### frameworks cluster edges rollout retry
+
+Return one edge's failed release update to idle, so the release reconciler starts
+it again on its next pass. The retry names the failed attempt ID and the version
+of the saved update that rollout status reads now, and saves `--note` with it.
+Foghorn refuses it when the update changed since, when it is not failed, and, for
+an attempt that may have included Mist, until 20 minutes after that attempt's
+result deadline, when Helmsman's own limit for it has passed. A Foghorn before
+v0.3.18, or a failed update without an attempt ID, cannot be retried this way;
+changing the cluster's release target starts a new update instead.
+
+```bash
+frameworks cluster edges rollout retry --cluster-id media-eu --node edge-1 --note "checked the edge"
+```
 
 ---
 
@@ -44497,8 +44608,9 @@ preserves an existing operator pause and creates a missing target unpaused. Edge
 unpaused clusters update automatically. A target following the channel is held on
 its old release before publication; the final save lifts that temporary hold.
 Use `releases target pause` and `releases target unpause` only for optional manual
-holds. A pause does not stop an update already sent, and unfinished work can wait
-until the target is unpaused. Check rollout progress with `cluster edges rollout status`.
+holds. A pause does not stop an update already sent: Foghorn still ends it on its result
+or at its deadline, also when its release is gone or its edge disconnected. Nothing new
+starts until the target is unpaused. Check rollout progress with `cluster edges rollout status`.
 The commands handle only manifest clusters; inspect customer clusters separately.
 
 While any edge is updating, do not run or rerun `release apply`, restart or upgrade Foghorn, or run
@@ -44513,7 +44625,9 @@ reason, and prints an `EDGES NOT CONVERGED` warning when edges are still behind.
 
 A failed MistServer warmup takes the node out of routing (maintenance mode), except on the
 cluster's last routable node, which stays in normal mode so the cluster keeps serving; the
-failure is recorded either way and the update is not retried automatically on that node.
+failure is recorded either way. A MistServer update that failed, or whose result never arrived,
+may still be running on the edge, so Foghorn never sends MistServer to that node again by itself
+for the same target, on any cluster size; a new target sends it again.
 
 Foghorn rejects a Helmsman whose control-protocol version is below its minimum at registration.
 Such an edge is absent from platform routing and cannot receive an update over the rejected

@@ -1684,6 +1684,7 @@ frameworks cluster diagnose webhooks --tenant-id <uuid>
 frameworks cluster diagnose stream <stream-or-playback-id>
 frameworks cluster diagnose node <node-id>
 frameworks cluster diagnose playback [--stream <stream-or-playback-id>] [--since 1h]
+frameworks cluster diagnose runtime-totals --tenant-id <uuid> [--since 24h] [--limit 500]
 ```
 
 Each supports `--output json`. Stream and node diagnosis select the manifest's
@@ -1731,6 +1732,23 @@ replicas of its cell over the HA relay and names any it could not read, which
 makes the command exit non-zero while still printing what it read. The read
 needs no metrics backend and accepts a platform-operator session or a service
 token only.
+
+Runtime-totals diagnosis asks Periscope Query for one tenant's stream sessions
+whose final fact was projected within `--since`, newest first, up to `--limit`
+(500 by default, at most 5,000; the output says when more exist). Per session
+(node, stream and session key) it shows the start and end of the current final,
+`starts` (the stream's `stream_start` events on that node within the session),
+`ends` (the end projections written for the session key; a repeated or
+corrected end adds one), `span` (end minus start, what billing sums) and
+`runtime` with its 5-minute `windows` (what `stream_runtime_5m` holds for the
+session key). A session is counted more than once when its runtime exceeds its
+span by more than a second per window (`runtime_exceeds_span`), when another
+session of the stream on the same node overlaps its span (`overlaps_session`),
+or when another session key resolved to the same ingest session
+(`shares_ingest_session`). The totals line sums span and runtime over the listed
+sessions. Earlier finals, ledger rows and start events are read from 25 hours
+before the earliest listed start; start events are kept 90 days. The command
+only reads and accepts a platform-operator session or a service token.
 
 ### frameworks cluster diagnose cluster-pricing
 

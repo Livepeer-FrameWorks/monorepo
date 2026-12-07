@@ -1238,12 +1238,13 @@ var FederationAnalyticsService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	PlatformAnalyticsService_GetSecurityActivity_FullMethodName       = "/periscope.PlatformAnalyticsService/GetSecurityActivity"
-	PlatformAnalyticsService_GetPlatformOverview_FullMethodName       = "/periscope.PlatformAnalyticsService/GetPlatformOverview"
-	PlatformAnalyticsService_ListTenantActivity_FullMethodName        = "/periscope.PlatformAnalyticsService/ListTenantActivity"
-	PlatformAnalyticsService_GetNetworkLiveStats_FullMethodName       = "/periscope.PlatformAnalyticsService/GetNetworkLiveStats"
-	PlatformAnalyticsService_GetPublicNetworkSummary_FullMethodName   = "/periscope.PlatformAnalyticsService/GetPublicNetworkSummary"
-	PlatformAnalyticsService_GetPublicLiveBroadcasters_FullMethodName = "/periscope.PlatformAnalyticsService/GetPublicLiveBroadcasters"
+	PlatformAnalyticsService_GetSecurityActivity_FullMethodName         = "/periscope.PlatformAnalyticsService/GetSecurityActivity"
+	PlatformAnalyticsService_GetPlatformOverview_FullMethodName         = "/periscope.PlatformAnalyticsService/GetPlatformOverview"
+	PlatformAnalyticsService_ListTenantActivity_FullMethodName          = "/periscope.PlatformAnalyticsService/ListTenantActivity"
+	PlatformAnalyticsService_GetNetworkLiveStats_FullMethodName         = "/periscope.PlatformAnalyticsService/GetNetworkLiveStats"
+	PlatformAnalyticsService_GetPublicNetworkSummary_FullMethodName     = "/periscope.PlatformAnalyticsService/GetPublicNetworkSummary"
+	PlatformAnalyticsService_GetPublicLiveBroadcasters_FullMethodName   = "/periscope.PlatformAnalyticsService/GetPublicLiveBroadcasters"
+	PlatformAnalyticsService_DiagnoseStreamRuntimeTotals_FullMethodName = "/periscope.PlatformAnalyticsService/DiagnoseStreamRuntimeTotals"
 )
 
 // PlatformAnalyticsServiceClient is the client API for PlatformAnalyticsService service.
@@ -1260,6 +1261,7 @@ type PlatformAnalyticsServiceClient interface {
 	// Service-only. Distinct accounts live on the given clusters now, with no
 	// tenant identity in the response.
 	GetPublicLiveBroadcasters(ctx context.Context, in *GetPublicLiveBroadcastersRequest, opts ...grpc.CallOption) (*GetPublicLiveBroadcastersResponse, error)
+	DiagnoseStreamRuntimeTotals(ctx context.Context, in *DiagnoseStreamRuntimeTotalsRequest, opts ...grpc.CallOption) (*DiagnoseStreamRuntimeTotalsResponse, error)
 }
 
 type platformAnalyticsServiceClient struct {
@@ -1330,6 +1332,16 @@ func (c *platformAnalyticsServiceClient) GetPublicLiveBroadcasters(ctx context.C
 	return out, nil
 }
 
+func (c *platformAnalyticsServiceClient) DiagnoseStreamRuntimeTotals(ctx context.Context, in *DiagnoseStreamRuntimeTotalsRequest, opts ...grpc.CallOption) (*DiagnoseStreamRuntimeTotalsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiagnoseStreamRuntimeTotalsResponse)
+	err := c.cc.Invoke(ctx, PlatformAnalyticsService_DiagnoseStreamRuntimeTotals_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PlatformAnalyticsServiceServer is the server API for PlatformAnalyticsService service.
 // All implementations must embed UnimplementedPlatformAnalyticsServiceServer
 // for forward compatibility.
@@ -1344,6 +1356,7 @@ type PlatformAnalyticsServiceServer interface {
 	// Service-only. Distinct accounts live on the given clusters now, with no
 	// tenant identity in the response.
 	GetPublicLiveBroadcasters(context.Context, *GetPublicLiveBroadcastersRequest) (*GetPublicLiveBroadcastersResponse, error)
+	DiagnoseStreamRuntimeTotals(context.Context, *DiagnoseStreamRuntimeTotalsRequest) (*DiagnoseStreamRuntimeTotalsResponse, error)
 	mustEmbedUnimplementedPlatformAnalyticsServiceServer()
 }
 
@@ -1371,6 +1384,9 @@ func (UnimplementedPlatformAnalyticsServiceServer) GetPublicNetworkSummary(conte
 }
 func (UnimplementedPlatformAnalyticsServiceServer) GetPublicLiveBroadcasters(context.Context, *GetPublicLiveBroadcastersRequest) (*GetPublicLiveBroadcastersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetPublicLiveBroadcasters not implemented")
+}
+func (UnimplementedPlatformAnalyticsServiceServer) DiagnoseStreamRuntimeTotals(context.Context, *DiagnoseStreamRuntimeTotalsRequest) (*DiagnoseStreamRuntimeTotalsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiagnoseStreamRuntimeTotals not implemented")
 }
 func (UnimplementedPlatformAnalyticsServiceServer) mustEmbedUnimplementedPlatformAnalyticsServiceServer() {
 }
@@ -1502,6 +1518,24 @@ func _PlatformAnalyticsService_GetPublicLiveBroadcasters_Handler(srv interface{}
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PlatformAnalyticsService_DiagnoseStreamRuntimeTotals_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiagnoseStreamRuntimeTotalsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlatformAnalyticsServiceServer).DiagnoseStreamRuntimeTotals(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlatformAnalyticsService_DiagnoseStreamRuntimeTotals_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlatformAnalyticsServiceServer).DiagnoseStreamRuntimeTotals(ctx, req.(*DiagnoseStreamRuntimeTotalsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PlatformAnalyticsService_ServiceDesc is the grpc.ServiceDesc for PlatformAnalyticsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1532,6 +1566,10 @@ var PlatformAnalyticsService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetPublicLiveBroadcasters",
 			Handler:    _PlatformAnalyticsService_GetPublicLiveBroadcasters_Handler,
+		},
+		{
+			MethodName: "DiagnoseStreamRuntimeTotals",
+			Handler:    _PlatformAnalyticsService_DiagnoseStreamRuntimeTotals_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
