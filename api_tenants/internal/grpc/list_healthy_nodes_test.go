@@ -25,15 +25,15 @@ var nodeSnapshotTestColumns = []string{
 	"snapshot_disk_used_bytes", "snapshot_disk_total_bytes", "snapshot_uptime_seconds", "snapshot_at",
 }
 
-// nodeColumns matches the SELECT column order in scanNode.
-var nodeColumns = append([]string{
+// nodeColumns matches the SELECT column order in the node list adapter.
+var nodeColumns = append(append([]string{
 	"id", "node_id", "cluster_id", "node_name", "node_type",
 	"internal_ip", "external_ip", "wireguard_ip", "wireguard_public_key", "wireguard_listen_port",
 	"region", "availability_zone", "latitude", "longitude",
 	"cpu_cores", "memory_gb", "disk_gb",
 	"last_heartbeat", "enrollment_origin", "applied_mesh_revision", "status", "created_at", "updated_at",
 	"owner_tenant_id",
-}, nodeSnapshotTestColumns...)
+}, nodeSnapshotTestColumns...), "egress_budget_bytes_per_sec", "ingress_budget_bytes_per_sec", "capacity_revision", "capacity_updated_by", "capacity_updated_at")
 
 // queryNodeColumns matches the SELECT column order in queryNode, which also
 // returns the node's stored WireGuard listen port.
@@ -76,6 +76,11 @@ func newNodeRow(id, nodeID, clusterID, nodeName, nodeType, externalIP string) []
 		nil,           // snapshot_disk_total_bytes
 		nil,           // snapshot_uptime_seconds
 		nil,           // snapshot_at
+		nil,           // egress_budget_bytes_per_sec
+		nil,           // ingress_budget_bytes_per_sec
+		nil,           // capacity_revision
+		nil,           // capacity_updated_by
+		nil,           // capacity_updated_at
 	}
 }
 
@@ -775,5 +780,5 @@ func TestListHealthyNodesForDNS_QueriesCastInetAddressesForAdvertiseHost(t *test
 }
 
 func newQueryNodeRow(id, nodeID, clusterID, nodeName, nodeType, externalIP string) []driver.Value {
-	return append(newNodeRow(id, nodeID, clusterID, nodeName, nodeType, externalIP), nil, nil, nil, nil, nil)
+	return newNodeRow(id, nodeID, clusterID, nodeName, nodeType, externalIP)
 }
