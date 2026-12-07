@@ -204,3 +204,57 @@
       ansible.builtin.assert:
         that: idem is not changed
         fail_msg: "edge role not idempotent"
+
+    # An update by an older Helmsman replaced the files and left its own
+    # marker beside the pinned one. The role must reinstall the pinned build
+    # and leave only its marker. The role without the rule keeps the files.
+    - name: Read the pinned Caddy binary
+      ansible.builtin.stat:
+        path: /opt/frameworks/caddy/caddy
+        checksum_algorithm: sha256
+      register: edge_caddy_binary_before
+
+    - name: Make the Caddy files another build's and leave that build's marker
+      ansible.builtin.shell: |
+        set -euo pipefail
+        printf 'another-build' >> /opt/frameworks/caddy/caddy
+        touch /opt/frameworks/caddy/.installed-0000000000000000000000000000000000000000
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Apply the role with two Caddy markers
+      ansible.builtin.include_role:
+        name: frameworks.infra.edge
+
+    - name: Find the Caddy markers after the run
+      ansible.builtin.find:
+        paths: /opt/frameworks/caddy
+        hidden: true
+        patterns: ".installed-*"
+      register: edge_caddy_markers_after
+
+    - name: Read the Caddy binary after the run
+      ansible.builtin.stat:
+        path: /opt/frameworks/caddy/caddy
+        checksum_algorithm: sha256
+      register: edge_caddy_binary_after
+
+    - name: Assert the role reinstalled Caddy and left only the pinned marker
+      ansible.builtin.assert:
+        that:
+          - edge_caddy_extract_result is changed
+          - edge_caddy_binary_after.stat.checksum == edge_caddy_binary_before.stat.checksum
+          - >-
+            edge_caddy_markers_after.files | map(attribute='path') | map('basename') | list
+            == ['.installed-' ~ (edge_caddy_artifact_checksum | hash('sha1'))]
+        fail_msg: "markers: {{ edge_caddy_markers_after.files | map(attribute='path') | list }}"
+
+    - name: Rerun role with only the pinned Caddy marker
+      ansible.builtin.include_role:
+        name: frameworks.infra.edge
+      register: edge_caddy_idem
+
+    - name: Assert the run with only the pinned marker reinstalled nothing
+      ansible.builtin.assert:
+        that: edge_caddy_extract_result is skipped

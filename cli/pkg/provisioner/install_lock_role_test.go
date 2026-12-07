@@ -67,6 +67,54 @@ func TestComponentInstallsHoldTheInstallLock(t *testing.T) {
 		}
 	}
 
+	assertSharedLockScript(t, roles)
+}
+
+// The edge role installs Caddy only when the pinned marker is the only one,
+// and removes every marker before the first file changes, the rule the
+// mistserver role uses. A marker that an older Helmsman left beside the pinned
+// one means the files can be another build's.
+func TestEdgeCaddyReinstallsUnlessOnlyThePinnedMarkerIsLeft(t *testing.T) {
+	const roles = "ansible/collections/ansible_collections/frameworks/infra/roles/"
+	for _, tc := range []struct{ file, suffix string }{
+		{roles + "edge/tasks/install-native-linux-caddy.yml", ""},
+		{roles + "edge/tasks/install-native-darwin-caddy.yml", " (darwin)"},
+	} {
+		decide, _ := moduleSpec(roleTaskByName(t, tc.file, "Determine whether Caddy reinstall is required"+tc.suffix), "set_fact")
+		rule := stringValue(decide["edge_caddy_reinstall_required"])
+		for _, want := range []string{"edge_caddy_binary_stat.stat.exists", "edge_caddy_sentinels.files", "!= [edge_caddy_install_sentinel | basename]"} {
+			if !strings.Contains(rule, want) {
+				t.Errorf("%s: the reinstall rule must use %q: %s", tc.file, want, rule)
+			}
+		}
+		var tasks []any
+		if err := yaml.Unmarshal([]byte(readRepoFile(t, tc.file)), &tasks); err != nil {
+			t.Fatalf("parse %s: %v", tc.file, err)
+		}
+		order := []string{}
+		walkRoleBlocks(tasks, nil, func(task map[string]any, enclosing []map[string]any) {
+			name := stringValue(task["name"])
+			if name != "Remove Caddy install sentinels before reinstall"+tc.suffix && name != "Extract Caddy"+tc.suffix {
+				return
+			}
+			gated := false
+			for _, block := range enclosing {
+				conds, _ := block["when"].([]any)
+				gated = gated || slices.Contains(conds, any("edge_caddy_reinstall_required | bool"))
+			}
+			if !gated {
+				t.Errorf("%s: %q must run only when a reinstall is required", tc.file, name)
+			}
+			order = append(order, name)
+		})
+		if !slices.Equal(order, []string{"Remove Caddy install sentinels before reinstall" + tc.suffix, "Extract Caddy" + tc.suffix}) {
+			t.Errorf("%s: every marker must be removed before the extract: %v", tc.file, order)
+		}
+	}
+}
+
+func assertSharedLockScript(t *testing.T, roles string) {
+	t.Helper()
 	defaults := readRepoFile(t, roles+"helmsman/defaults/main.yml")
 	if !strings.Contains(defaults, "/../mistserver/files/install-lock.py") {
 		t.Error("the helmsman role must run the mistserver role's lock script, so both take the lock the same way")
