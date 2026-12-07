@@ -105,6 +105,23 @@ expect "a lookup that errors fails" fails lookups "$work/lookup-error.json"
 expect "  ...naming the error" said 'chapter lookup failed'
 lookups "$work/lookup-other.json" "$(chapter a 1000 1120 FROZEN)" "$(chapter b 1000 1120 FROZEN)"
 expect "a lookup that returns another chapter fails" fails lookups "$work/lookup-other.json"
+# A missed lookup is listed again before it is reported: a chapter reclaimed or
+# expired between the list and the fetch is gone from the second list.
+relisted() { # relisted <file> <listed chapter json> <relisted chapter json | null>
+  jq -cn --argjson c "$2" --argjson r "$3" '{lookups:[{listed:$c, fetched:null, error:null, relisted:$r}]}' >"$1"
+}
+relisted "$work/lookup-gone.json" "$(chapter a 1000 1120 FROZEN)" null
+expect "a missed chapter no longer listed passes" passes lookups "$work/lookup-gone.json"
+relisted "$work/lookup-moved.json" "$(chapter a 1000 1120 FROZEN)" "$(chapter a 1000 1130 FROZEN)"
+expect "a missed chapter listed again with another range passes" passes lookups "$work/lookup-moved.json"
+relisted "$work/lookup-still.json" "$(chapter a 1000 1120 FROZEN)" "$(chapter a 1000 1120 FROZEN)"
+expect "a missed chapter still listed with the same range fails" fails lookups "$work/lookup-still.json"
+# A chapter listed with an empty range is a defect in the list itself, and
+# the fetch refusing it says nothing more.
+lookups "$work/lookup-empty.json" "$(chapter a 1120 1120 FROZEN)" null "invalid chapter range"
+expect "a chapter listed with an empty range fails" fails lookups "$work/lookup-empty.json"
+expect "  ...as its own finding" said 'listed with an empty range'
+expect "  ...not as a failed fetch" bash -c '! grep -q "cannot be fetched" "$1"' _ "$work/out"
 
 # ---- analytics completeness -------------------------------------------------
 cat >"$work/analytics-ok.json" <<'JSON'

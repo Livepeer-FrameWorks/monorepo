@@ -143,14 +143,31 @@ def chapter_violations(recording, chapters, end_slack_ms=60000, start_slack_ms=5
     return out
 
 
+def empty_listed_range(chapter):
+    """A chapter whose listed end is at or before its start: the fetch refuses
+    that range, so the list itself is wrong."""
+    start, end = chapter.get("startMs"), chapter.get("endMs")
+    return start is not None and end is not None and end <= start
+
+
 def chapter_lookup_violations(lookups):
     """A listed chapter is fetched with the range its list reports. lookups
     carry the listed chapter, the fetched one (None when the API had none)
-    and the API error, if any."""
+    and the API error, if any. A missed lookup may carry "relisted", the
+    chapter as a second list showed it (None when no longer listed); the miss
+    counts only while the chapter is still listed with the same range."""
     out = []
     for lookup in lookups:
         listed, fetched = lookup["listed"], lookup.get("fetched")
         where = f"chapter {str(listed.get('chapterId', '?'))[:12]} [{fmt_ms(listed.get('startMs'))}..{fmt_ms(listed.get('endMs'))})"
+        if empty_listed_range(listed):
+            out.append(f"{where} is listed with an empty range")
+            continue
+        missed = bool(lookup.get("error")) or not fetched
+        if missed and "relisted" in lookup:
+            again = lookup["relisted"]
+            if again is None or (again.get("startMs"), again.get("endMs")) != (listed.get("startMs"), listed.get("endMs")):
+                continue
         if lookup.get("error"):
             out.append(f"{where} cannot be fetched with its listed range: {lookup['error']}")
         elif not fetched:
@@ -914,12 +931,25 @@ def dvr_chapters(src, dvr_hash):
 
 
 def dvr_chapter_lookups(src, dvr_hash, chapters):
-    """Fetches every listed chapter with the range the list gave for it."""
-    lookups = []
+    """Fetches every listed chapter with the range the list gave for it. After
+    a miss the chapters are listed once more, so a chapter reclaimed or expired
+    between the list and its fetch is not reported."""
+    lookups, relist = [], None
     for c in chapters:
+        if empty_listed_range(c):
+            lookups.append({"listed": c, "fetched": None, "error": None})
+            continue
         r = src.gql("query($d:ID!,$s:Float!,$e:Float!){dvrChapter(dvrId:$d,startMs:$s,endMs:$e){chapterId state wallClockStartUnixMs wallClockEndUnixMs}}",
                     {"d": dvr_hash, "s": c.get("startMs"), "e": c.get("endMs")})
-        lookups.append({"listed": c, "fetched": (r.get("data") or {}).get("dvrChapter"), "error": gql_errors(r) or None})
+        lookup = {"listed": c, "fetched": (r.get("data") or {}).get("dvrChapter"), "error": gql_errors(r) or None}
+        if lookup["error"] or not lookup["fetched"]:
+            if relist is None:
+                again, _ = dvr_chapters(src, dvr_hash)
+                # A second list that fails leaves the miss as it was.
+                relist = {x.get("chapterId"): x for x in again} if again is not None else False
+            if relist is not False:
+                lookup["relisted"] = relist.get(c.get("chapterId"))
+        lookups.append(lookup)
     return lookups
 
 
