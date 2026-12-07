@@ -751,8 +751,8 @@ func (s *Store) FoghornDecided(name string) {
 		return
 	}
 	now := s.now()
+	var handedBack []string
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	streams := map[string]struct{}{name: {}}
 	if internal, ok := s.names[name]; ok {
 		streams[internal] = struct{}{}
@@ -763,6 +763,13 @@ func (s *Store) FoghornDecided(name string) {
 		}
 		sess.local = false
 		s.scheduleRecheckLocked(sess.sessionID, now)
+		handedBack = append(handedBack, sess.sessionID)
+	}
+	s.mu.Unlock()
+	if len(handedBack) > 0 && s.logger != nil {
+		slices.Sort(handedBack)
+		s.logger.WithFields(logging.Fields{"stream": name, "session_ids": handedBack}).
+			Info("Handing sessions admitted on the playback grant back to Foghorn")
 	}
 }
 

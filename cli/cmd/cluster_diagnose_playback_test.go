@@ -74,6 +74,19 @@ func TestPlaybackDiagnosisShowsRefusalsAndDenialsPerEdgeAndReason(t *testing.T) 
 	}
 }
 
+// A local-access context has no manifest: the context's own Foghorn endpoint
+// is asked, as for the other diagnose commands.
+func TestPlaybackDiagnosisWithoutManifestAsksTheContextFoghorn(t *testing.T) {
+	src := &fakePlaybackDiagnosis{down: "none"}
+	var out bytes.Buffer
+	if err := runPlaybackDiagnose(t.Context(), &out, src, "operator-jwt", "", time.Hour, "", false); err != nil {
+		t.Fatalf("local context: %v", err)
+	}
+	if _, asked := src.asked[""]; !asked || len(src.asked) != 1 {
+		t.Fatalf("asked %v, want the context's default Foghorn", src.asked)
+	}
+}
+
 func TestPlaybackDiagnosisKeepsOtherCellsWhenOneIsDown(t *testing.T) {
 	src := &fakePlaybackDiagnosis{manifest: perCellFoghornManifest(), down: "foghorn-us"}
 	var out bytes.Buffer

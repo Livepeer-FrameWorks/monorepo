@@ -117,6 +117,10 @@ func runPlaybackDiagnose(ctx context.Context, w io.Writer, src playbackDiagnosis
 		return err
 	}
 	entries := foghornEntries(manifest)
+	if manifest == nil && service == "" {
+		// A local-access context: its own Foghorn endpoint.
+		entries = []string{""}
+	}
 	if service != "" {
 		entry, entryErr := foghornEntryForDVR(manifest, "", service)
 		if entryErr != nil {
