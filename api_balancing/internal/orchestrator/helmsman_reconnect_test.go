@@ -10,7 +10,6 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
-	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 )
 
 // Production v0.3.11: Helmsman reported a successful self-update, the new
@@ -29,17 +28,15 @@ func TestReconcileTargetFailsHelmsmanSelfUpdateWithoutReconnect(t *testing.T) {
 	sm.MarkNodeDisconnected("edge-1")
 
 	expired := time.Now().Add(-time.Minute).UTC()
-	mock.ExpectQuery(`COALESCE\(target_release`).WithArgs("edge-1").
-		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("stable:v1.2.3", "warming", expired, time.Now().Add(-3*time.Minute), `{"helmsman":"v0.4.5"}`))
+	mock.ExpectQuery(`name: ListOpenNodeUpdates`).
+		WillReturnRows(sqlmock.NewRows(append([]string{"node_id"}, loadProgressColumns()...)).
+			AddRow("edge-1", "stable:v1.2.3", "warming", expired, time.Now().Add(-3*time.Minute), `{"helmsman":"v0.4.5"}`))
 	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
 		WithArgs("stable:v1.2.3", "failed", "helmsman did not reconnect after self-update", sqlmock.AnyArg(), nil,
 			"edge-1", "stable:v1.2.3", "warming", `{"helmsman":"v0.4.5"}`, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	if err := reconcileTarget(context.Background(), startQMFakeOrch(t, fenceRecoveryRelease(t)), &quartermasterpb.ClusterReleaseTarget{
-		ClusterId: "cluster-a", Channel: "stable", TargetVersion: "v1.2.3", RolloutPlanJson: `{"batch_size":1}`,
-	}); err != nil {
+	if err := followSentUpdates(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -60,13 +57,11 @@ func TestReconcileTargetWaitsForHelmsmanReconnectBeforeDeadline(t *testing.T) {
 	seedNativeNodeOrch(sm, "edge-1", "cluster-a")
 	sm.MarkNodeDisconnected("edge-1")
 
-	mock.ExpectQuery(`COALESCE\(target_release`).WithArgs("edge-1").
-		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
-			AddRow("stable:v1.2.3", "warming", time.Now().Add(time.Minute), time.Now(), `{"helmsman":"v0.4.5"}`))
+	mock.ExpectQuery(`name: ListOpenNodeUpdates`).
+		WillReturnRows(sqlmock.NewRows(append([]string{"node_id"}, loadProgressColumns()...)).
+			AddRow("edge-1", "stable:v1.2.3", "warming", time.Now().Add(time.Minute), time.Now(), `{"helmsman":"v0.4.5"}`))
 
-	if err := reconcileTarget(context.Background(), startQMFakeOrch(t, fenceRecoveryRelease(t)), &quartermasterpb.ClusterReleaseTarget{
-		ClusterId: "cluster-a", Channel: "stable", TargetVersion: "v1.2.3", RolloutPlanJson: `{"batch_size":1}`,
-	}); err != nil {
+	if err := followSentUpdates(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

@@ -230,21 +230,7 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 		}
 		return nil
 	case "warming", "warming_restore":
-		if progress.Deadline.IsZero() {
-			return save(progress, phase(progress.Phase, time.Now().Add(90*time.Second)))
-		}
-		expected := progress.ExpectedComponents
-		if len(expected) == 0 {
-			return save(progress, failed("warmup expected components missing", progress.Deadline))
-		}
-		ready, _, err := control.CompleteUpdateWarmupIfReady(ctx, req.NodeID, req.TargetRelease, expected, progress.UpdatedAt, nil)
-		if err != nil {
-			return failWarmup(ctx, req.NodeID, progress, failed(err.Error(), progress.Deadline), err)
-		}
-		if ready || !deadlineExpired(progress.Deadline) {
-			return nil
-		}
-		return failWarmup(ctx, req.NodeID, progress, failed("warmup deadline reached", progress.Deadline), nil)
+		return followWarmup(ctx, req.NodeID, req.TargetRelease, progress)
 	default:
 		return save(progress, failed(fmt.Sprintf("unknown update phase %q", progress.Phase), progress.Deadline))
 	}
@@ -410,7 +396,6 @@ func loadProgress(ctx context.Context, nodeID string) (updateProgress, error) {
 	if db == nil {
 		return updateProgress{}, nil
 	}
-	var progress updateProgress
 	row, err := foghorndb.New(db).GetNodeUpdateProgress(ctx, nodeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return updateProgress{}, nil
@@ -418,14 +403,16 @@ func loadProgress(ctx context.Context, nodeID string) (updateProgress, error) {
 	if err != nil {
 		return updateProgress{}, err
 	}
-	progress.TargetRelease = row.TargetRelease
-	progress.Phase = row.Phase
-	if row.Deadline.Valid {
-		progress.Deadline = row.Deadline.Time
+	return decodeProgress(nodeID, row.TargetRelease, row.Phase, row.Deadline, row.UpdatedAt, row.ExpectedComponents)
+}
+
+func decodeProgress(nodeID, targetRelease, phase string, deadline sql.NullTime, updatedAt time.Time, expected string) (updateProgress, error) {
+	progress := updateProgress{TargetRelease: targetRelease, Phase: phase, UpdatedAt: updatedAt}
+	if deadline.Valid {
+		progress.Deadline = deadline.Time
 	}
-	progress.UpdatedAt = row.UpdatedAt
-	if row.ExpectedComponents != "" {
-		if err := json.Unmarshal([]byte(row.ExpectedComponents), &progress.ExpectedComponents); err != nil {
+	if expected != "" {
+		if err := json.Unmarshal([]byte(expected), &progress.ExpectedComponents); err != nil {
 			return updateProgress{}, fmt.Errorf("parse expected components for %s: %w", nodeID, err)
 		}
 	}

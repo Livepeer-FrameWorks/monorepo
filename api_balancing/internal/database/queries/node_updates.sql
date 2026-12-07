@@ -81,6 +81,18 @@ VALUES (
 )
 ON CONFLICT (node_id) DO NOTHING;
 
+-- Every update that was sent and has not ended, whatever its node or target.
+-- name: ListOpenNodeUpdates :many
+SELECT node_id,
+       COALESCE(target_release, '')::text AS target_release,
+       phase,
+       deadline,
+       updated_at,
+       COALESCE(expected_components::text, '{}')::text AS expected_components
+FROM foghorn.node_update_state
+WHERE phase IN ('updating', 'updating_restore', 'warming', 'warming_restore')
+ORDER BY node_id;
+
 -- name: ListNodeUpdateStatuses :many
 SELECT node_id,
        COALESCE(target_release, '')::text AS target_release,

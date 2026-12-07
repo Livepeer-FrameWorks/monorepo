@@ -77,12 +77,18 @@ func StartReleaseReconciler(ctx context.Context, qmProvider func() *qmclient.GRP
 	}()
 }
 
+// ReconcileReleaseTargets runs in two steps. The first follows every update
+// that was sent to its end, from the saved rows, whatever the targets say.
+// The second starts what the unpaused targets still need.
 func ReconcileReleaseTargets(ctx context.Context, qm *qmclient.GRPCClient) error {
+	var errs []error
+	if err := followSentUpdates(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	targets, err := qm.ListClusterReleaseTargets(ctx, &quartermasterpb.ListClusterReleaseTargetsRequest{})
 	if err != nil {
-		return err
+		return errors.Join(append(errs, err)...)
 	}
-	var errs []error
 	for _, target := range targets.GetTargets() {
 		if target == nil || target.GetPaused() {
 			continue
@@ -114,9 +120,6 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 	targetRelease := fmt.Sprintf("%s:%s", release.GetChannel(), release.GetVersion())
 	_, snapshot := state.DefaultManager().GetClusterSnapshot()
 	clusterNodes := nodesInCluster(snapshot, target.GetClusterId())
-	if warmupErr := failDisconnectedWarmups(ctx, clusterNodes, targetRelease); warmupErr != nil {
-		return warmupErr
-	}
 	if rolloutFailed(ctx, target.GetClusterId(), targetRelease, plan) {
 		return nil
 	}
@@ -405,38 +408,6 @@ func desiredComponentsInclude(components []*ipcpb.DesiredComponent, name string)
 		}
 	}
 	return false
-}
-
-// failDisconnectedWarmups records a failure for each node of the cluster that
-// is disconnected past the deadline of its warmup on the target release. The
-// rollout only drives connected nodes, so without this a node whose new
-// Helmsman never reconnected would keep its warmup phase forever and the
-// rollout would stall with nothing recorded.
-func failDisconnectedWarmups(ctx context.Context, nodes []*state.NodeState, targetRelease string) error {
-	for _, node := range nodes {
-		if node == nil || (node.IsHealthy && !node.IsStale) {
-			continue
-		}
-		progress, err := loadProgress(ctx, node.NodeID)
-		if err != nil {
-			return err
-		}
-		if progress.TargetRelease != targetRelease || (progress.Phase != "warming" && progress.Phase != "warming_restore") || !deadlineExpired(progress.Deadline) {
-			continue
-		}
-		reason := "node did not reconnect before the update warmup deadline"
-		_, helmsman := progress.ExpectedComponents["helmsman"]
-		_, mist := progress.ExpectedComponents["mist"]
-		if helmsman && !mist {
-			reason = control.HelmsmanReconnectFailure
-		}
-		if _, _, err := savePhase(ctx, node.NodeID, progress, control.SavedNodeUpdate{
-			TargetRelease: targetRelease, Phase: "failed", LastError: reason, Deadline: progress.Deadline,
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func desiredComponentsRequireDrain(components []*ipcpb.DesiredComponent) bool {

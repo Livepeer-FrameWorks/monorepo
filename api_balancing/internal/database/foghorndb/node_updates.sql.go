@@ -236,6 +236,58 @@ func (q *Queries) ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) 
 	return items, nil
 }
 
+const listOpenNodeUpdates = `-- name: ListOpenNodeUpdates :many
+SELECT node_id,
+       COALESCE(target_release, '')::text AS target_release,
+       phase,
+       deadline,
+       updated_at,
+       COALESCE(expected_components::text, '{}')::text AS expected_components
+FROM foghorn.node_update_state
+WHERE phase IN ('updating', 'updating_restore', 'warming', 'warming_restore')
+ORDER BY node_id
+`
+
+type ListOpenNodeUpdatesRow struct {
+	NodeID             string       `db:"node_id" json:"node_id"`
+	TargetRelease      string       `db:"target_release" json:"target_release"`
+	Phase              string       `db:"phase" json:"phase"`
+	Deadline           sql.NullTime `db:"deadline" json:"deadline"`
+	UpdatedAt          time.Time    `db:"updated_at" json:"updated_at"`
+	ExpectedComponents string       `db:"expected_components" json:"expected_components"`
+}
+
+// Every update that was sent and has not ended, whatever its node or target.
+func (q *Queries) ListOpenNodeUpdates(ctx context.Context) ([]ListOpenNodeUpdatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenNodeUpdates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenNodeUpdatesRow{}
+	for rows.Next() {
+		var i ListOpenNodeUpdatesRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.TargetRelease,
+			&i.Phase,
+			&i.Deadline,
+			&i.UpdatedAt,
+			&i.ExpectedComponents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateNodeUpdateProgressIfUnchanged = `-- name: UpdateNodeUpdateProgressIfUnchanged :execrows
 UPDATE foghorn.node_update_state
 SET target_release = NULLIF($1::text, ''),

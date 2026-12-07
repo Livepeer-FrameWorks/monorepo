@@ -51,9 +51,12 @@ func TestDeadlineSaveDoesNotReplaceANewerStartOrch(t *testing.T) {
 		{"warm-up deadline", "orchestrator.ApplyMistUpdate", rolloutRowOrch{
 			target: releaseOrch, phase: "warming", expected: `{"mist":"v2"}`, deadline: time.Now().Add(-time.Second).Truncate(time.Microsecond),
 		}, false},
-		{"warm-up deadline of a disconnected node", "orchestrator.failDisconnectedWarmups", rolloutRowOrch{
+		{"warm-up deadline of a disconnected node", "orchestrator.followSentUpdates", rolloutRowOrch{
 			target: releaseOrch, phase: "warming", expected: `{"helmsman":"v2"}`, deadline: time.Now().Add(-time.Second).Truncate(time.Microsecond),
 		}, true},
+		{"warm-up deadline, followed from the saved rows", "orchestrator.followSentUpdates", rolloutRowOrch{
+			target: releaseOrch, phase: "warming", expected: `{"mist":"v2"}`, deadline: time.Now().Add(-time.Second).Truncate(time.Microsecond),
+		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1", "edge-2")
@@ -66,10 +69,16 @@ func TestDeadlineSaveDoesNotReplaceANewerStartOrch(t *testing.T) {
 			started := r.startNewerAfterRead(tc.frame, newer)
 			// A fence of edge-1 is pushed to an edge that this stand-in does
 			// not have, so its error only shows that the fence was tried.
-			if err := reconcileTarget(context.Background(), r.qm, &quartermasterpb.ClusterReleaseTarget{
-				ClusterId: "cluster-a", Channel: "stable", TargetVersion: "v1.2.3", RolloutPlanJson: `{"batch_size":1}`,
-			}); err != nil {
-				t.Logf("reconcileTarget: %v", err)
+			var err error
+			if tc.frame == "orchestrator.followSentUpdates" {
+				err = ReconcileReleaseTargets(context.Background(), r.qm)
+			} else {
+				err = reconcileTarget(context.Background(), r.qm, &quartermasterpb.ClusterReleaseTarget{
+					ClusterId: "cluster-a", Channel: "stable", TargetVersion: "v1.2.3", RolloutPlanJson: `{"batch_size":1}`,
+				})
+			}
+			if err != nil {
+				t.Logf("reconcile: %v", err)
 			}
 			if !*started {
 				t.Fatalf("precondition: no read of the update state in %s", tc.frame)

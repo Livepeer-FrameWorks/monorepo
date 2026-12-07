@@ -618,6 +618,8 @@ type Querier interface {
 	// Node-scoped: the node reports an abandoned execution before it can know the tenant. The trigger
 	// UUID identifies one Mist execution on that node, which minted at most one session per tenant.
 	ListOpenIngestSessionsByTrigger(ctx context.Context, arg ListOpenIngestSessionsByTriggerParams) ([]ListOpenIngestSessionsByTriggerRow, error)
+	// Every update that was sent and has not ended, whatever its node or target.
+	ListOpenNodeUpdates(ctx context.Context) ([]ListOpenNodeUpdatesRow, error)
 	ListOpenProjectedIngestSessions(ctx context.Context) ([]ListOpenProjectedIngestSessionsRow, error)
 	ListOriginNodes(ctx context.Context, artifactHash string) ([]string, error)
 	// Assets this cell stores whose index is older than the version the

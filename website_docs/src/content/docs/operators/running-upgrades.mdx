@@ -426,8 +426,9 @@ preserves an existing operator pause and creates a missing target unpaused. Edge
 unpaused clusters update automatically. A target following the channel is held on
 its old release before publication; the final save lifts that temporary hold.
 Use `releases target pause` and `releases target unpause` only for optional manual
-holds. A pause does not stop an update already sent, and unfinished work can wait
-until the target is unpaused. Check rollout progress with `cluster edges rollout status`.
+holds. A pause does not stop an update already sent: Foghorn still ends it on its result
+or at its deadline, also when its release is gone or its edge disconnected. Nothing new
+starts until the target is unpaused. Check rollout progress with `cluster edges rollout status`.
 The commands handle only manifest clusters; inspect customer clusters separately.
 
 While any edge is updating, do not run or rerun `release apply`, restart or upgrade Foghorn, or run

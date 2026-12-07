@@ -635,10 +635,41 @@ func (rolloutConnOrch) Begin() (driver.Tx, error)           { return nil, driver
 
 func (c rolloutConnOrch) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	rows, err := c.query(ctx, query, args)
-	if hook := c.db.afterProgressRead; hook != nil && strings.Contains(query, "name: GetNodeUpdateProgress ") {
+	if hook := c.db.afterProgressRead; hook != nil && (strings.Contains(query, "name: GetNodeUpdateProgress ") || strings.Contains(query, "name: ListOpenNodeUpdates ")) {
 		hook()
 	}
 	return rows, err
+}
+
+// openUpdates answers ListOpenNodeUpdates: every row of a sent update, in
+// node order. The caller holds the lock.
+func (d *rolloutDBOrch) openUpdates() driver.Rows {
+	rows := &rolloutRowsOrch{columns: append([]string{"node_id"}, loadProgressColumns()...)}
+	nodes := make([]string, 0, len(d.progress))
+	for nodeID := range d.progress {
+		nodes = append(nodes, nodeID)
+	}
+	sort.Strings(nodes)
+	for _, nodeID := range nodes {
+		row := d.progress[nodeID]
+		if !slices.Contains([]string{"updating", "updating_restore", "warming", "warming_restore"}, row.phase) {
+			continue
+		}
+		expected := row.expected
+		if expected == "" {
+			expected = "{}"
+		}
+		updated, saved := d.updated[nodeID]
+		if !saved {
+			updated = time.Now()
+			if d.updated == nil {
+				d.updated = map[string]time.Time{}
+			}
+			d.updated[nodeID] = updated
+		}
+		rows.values = append(rows.values, []driver.Value{nodeID, row.target, row.phase, row.deadline, updated, expected})
+	}
+	return rows
 }
 
 // saveRow stores row as a save by another replica does, with a new updated_at.
@@ -656,6 +687,9 @@ func (d *rolloutDBOrch) saveRow(nodeID string, row rolloutRowOrch) {
 func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	c.db.mu.Lock()
 	defer c.db.mu.Unlock()
+	if strings.Contains(query, "name: ListOpenNodeUpdates ") {
+		return c.db.openUpdates(), nil
+	}
 	nodeID, _ := args[0].Value.(string)
 	row, found := c.db.progress[nodeID]
 	switch {
@@ -773,6 +807,8 @@ type rolloutOrch struct {
 	sendErr  error
 	sent     []string // "node: component,component", one per delivered update
 	manifest string
+	// paused and noRelease shape the target that reconcileAll reads.
+	paused, noRelease bool
 }
 
 func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch {
@@ -810,13 +846,32 @@ func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch
 		seedNativeNodeOrch(r.sm, nodeID, "cluster-a")
 	}
 	r.qm = startQMFakeOrch(t, &clusterReleaseFakeOrch{
+		listTargets: func(context.Context, *quartermasterpb.ListClusterReleaseTargetsRequest) (*quartermasterpb.ListClusterReleaseTargetsResponse, error) {
+			return &quartermasterpb.ListClusterReleaseTargetsResponse{Targets: []*quartermasterpb.ClusterReleaseTarget{{
+				ClusterId: "cluster-a", Channel: "stable", TargetVersion: "v1.2.3", RolloutPlanJson: `{"batch_size":1}`, Paused: r.paused,
+			}}}, nil
+		},
 		listReleases: func(context.Context, *quartermasterpb.ListEdgeReleasesRequest) (*quartermasterpb.ListEdgeReleasesResponse, error) {
+			if r.noRelease {
+				return &quartermasterpb.ListEdgeReleasesResponse{}, nil
+			}
 			return &quartermasterpb.ListEdgeReleasesResponse{Releases: []*quartermasterpb.EdgeRelease{
 				{Channel: "stable", Version: "v1.2.3", ComponentsJson: r.manifest},
 			}}, nil
 		},
 	})
 	return r
+}
+
+// reconcileAll runs one whole reconciler pass over every target, as the
+// ticker does, and returns the updates it delivered.
+func (r *rolloutOrch) reconcileAll() []string {
+	r.t.Helper()
+	r.sent = nil
+	if err := ReconcileReleaseTargets(context.Background(), r.qm); err != nil {
+		r.t.Fatalf("ReconcileReleaseTargets: %v", err)
+	}
+	return r.sent
 }
 
 // pass runs one reconcile and returns the updates it delivered.
