@@ -425,7 +425,8 @@ SELECT node_id,
        deadline,
        updated_at,
        COALESCE(attempt_id, '')::text AS attempt_id,
-       attempt_includes_mist
+       attempt_includes_mist,
+       row_version
 FROM foghorn.node_update_state
 WHERE node_id = ANY($1::text[])
 `
@@ -439,6 +440,7 @@ type ListNodeUpdateStatusesRow struct {
 	UpdatedAt           time.Time    `db:"updated_at" json:"updated_at"`
 	AttemptID           string       `db:"attempt_id" json:"attempt_id"`
 	AttemptIncludesMist sql.NullBool `db:"attempt_includes_mist" json:"attempt_includes_mist"`
+	RowVersion          int64        `db:"row_version" json:"row_version"`
 }
 
 func (q *Queries) ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) ([]ListNodeUpdateStatusesRow, error) {
@@ -459,6 +461,7 @@ func (q *Queries) ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) 
 			&i.UpdatedAt,
 			&i.AttemptID,
 			&i.AttemptIncludesMist,
+			&i.RowVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -610,6 +613,43 @@ func (q *Queries) RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpda
 		arg.ReplicaID,
 	)
 	return err
+}
+
+const retryFailedNodeUpdate = `-- name: RetryFailedNodeUpdate :execrows
+UPDATE foghorn.node_update_state
+SET phase = 'idle',
+    target_release = NULL,
+    last_error = NULL,
+    operator_note = NULLIF($1::text, ''),
+    row_version = row_version + 1,
+    updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
+WHERE node_id = $2
+  AND phase = 'failed'
+  AND COALESCE(attempt_id, '') = $3::text
+  AND row_version = $4::bigint
+`
+
+type RetryFailedNodeUpdateParams struct {
+	OperatorNote string `db:"operator_note" json:"operator_note"`
+	NodeID       string `db:"node_id" json:"node_id"`
+	AttemptID    string `db:"attempt_id" json:"attempt_id"`
+	RowVersion   int64  `db:"row_version" json:"row_version"`
+}
+
+// Returns the named failed attempt to idle without a target, so the release
+// reconciler starts its update again, and saves the operator's note. Only that
+// attempt at that row version is changed.
+func (q *Queries) RetryFailedNodeUpdate(ctx context.Context, arg RetryFailedNodeUpdateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryFailedNodeUpdate,
+		arg.OperatorNote,
+		arg.NodeID,
+		arg.AttemptID,
+		arg.RowVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const startNodeUpdateAttemptIfUnchanged = `-- name: StartNodeUpdateAttemptIfUnchanged :execrows

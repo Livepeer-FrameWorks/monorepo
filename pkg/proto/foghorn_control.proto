@@ -214,6 +214,23 @@ message NodeUpdateAttemptStatus {
   string last_mist_package = 7;
   string last_mist_version = 8;
   string last_mist_sent_at = 9;  // ISO8601
+  // The saved update's row version, which a retry names.
+  int64 row_version = 10;
+}
+
+// RetryNodeUpdateRequest names the failed attempt to retry by its ID and the
+// row version it was read at, so a retry never reopens another update.
+message RetryNodeUpdateRequest {
+  string cluster_id = 1;
+  string node_id = 2;
+  string attempt_id = 3;
+  int64 row_version = 4;
+  // Saved with the retry as its operator note.
+  string note = 5;
+}
+
+message RetryNodeUpdateResponse {
+  int64 row_version = 1;
 }
 
 message InvalidateTenantCacheRequest {

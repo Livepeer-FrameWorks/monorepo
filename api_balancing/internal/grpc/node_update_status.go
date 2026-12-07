@@ -123,6 +123,7 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 	for _, row := range updateRows {
 		attempt := attemptOf(row.NodeID)
 		attempt.AttemptId = row.AttemptID
+		attempt.RowVersion = row.RowVersion
 		switch {
 		case !row.AttemptIncludesMist.Valid:
 			attempt.IncludesMist = "unknown"

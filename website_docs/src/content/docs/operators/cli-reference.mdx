@@ -3691,6 +3691,21 @@ frameworks cluster edges rollout status --cluster-id media-eu --wait 15m
 node fails, or the wait passes. The command exits non-zero only when a node's
 update failed; unconverged edges are a warning.
 
+### frameworks cluster edges rollout retry
+
+Return one edge's failed release update to idle, so the release reconciler starts
+it again on its next pass. The retry names the failed attempt ID and the version
+of the saved update that rollout status reads now, and saves `--note` with it.
+Foghorn refuses it when the update changed since, when it is not failed, and, for
+an attempt that may have included Mist, until 20 minutes after that attempt's
+result deadline, when Helmsman's own limit for it has passed. A Foghorn before
+v0.3.18, or a failed update without an attempt ID, cannot be retried this way;
+changing the cluster's release target starts a new update instead.
+
+```bash
+frameworks cluster edges rollout retry --cluster-id media-eu --node edge-1 --note "checked the edge"
+```
+
 ---
 
 ## Edge Commands

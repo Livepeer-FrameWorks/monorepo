@@ -988,6 +988,10 @@ type Querier interface {
 	RetirePullIngestSession(ctx context.Context, arg RetirePullIngestSessionParams) (RetirePullIngestSessionRow, error)
 	RetryConfigSeedApplyAck(ctx context.Context, arg RetryConfigSeedApplyAckParams) (int64, error)
 	RetryDVRChapterFinalize(ctx context.Context, arg RetryDVRChapterFinalizeParams) (int64, error)
+	// Returns the named failed attempt to idle without a target, so the release
+	// reconciler starts its update again, and saves the operator's note. Only that
+	// attempt at that row version is changed.
+	RetryFailedNodeUpdate(ctx context.Context, arg RetryFailedNodeUpdateParams) (int64, error)
 	RetryManagedStreamPlacement(ctx context.Context, arg RetryManagedStreamPlacementParams) (int64, error)
 	RetryPushTargetStatus(ctx context.Context, arg RetryPushTargetStatusParams) (int64, error)
 	RetrySigningKeyUse(ctx context.Context, arg RetrySigningKeyUseParams) (int64, error)

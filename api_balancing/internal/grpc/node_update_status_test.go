@@ -20,7 +20,7 @@ func TestListNodeUpdateStatusReportsPhaseErrorAndVersions(t *testing.T) {
 	deadline := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
 		WillReturnRows(sqlmock.NewRows(nodeUpdateStatusColumns).
-			AddRow("node-1", "stable:v0.3.11", "failed", "helmsman did not reconnect after self-update", deadline, deadline, "", nil))
+			AddRow("node-1", "stable:v0.3.11", "failed", "helmsman did not reconnect after self-update", deadline, deadline, "", nil, 0))
 	mock.ExpectQuery(`FROM foghorn\.node_components`).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "component", "current_version"}).
 			AddRow("node-1", "helmsman", "v0.3.10").AddRow("node-1", "mist", "v0.3.10"))
@@ -89,8 +89,8 @@ func TestListNodeUpdateStatusIncludesASavedUpdateOfANodeThatIsGone(t *testing.T)
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
 		WithArgs(sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(nodeUpdateStatusColumns).
-			AddRow("node-1", "stable:v2", "idle", "", nil, deadline, "", nil).
-			AddRow("node-gone", "stable:v2", "updating", "", deadline, deadline, "", nil))
+			AddRow("node-1", "stable:v2", "idle", "", nil, deadline, "", nil, 0).
+			AddRow("node-gone", "stable:v2", "updating", "", deadline, deadline, "", nil, 0))
 	mock.ExpectQuery(`FROM foghorn\.node_components`).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "component", "current_version"}).
 			AddRow("node-gone", "mist", "v1"))

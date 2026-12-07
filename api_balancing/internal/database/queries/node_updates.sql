@@ -115,6 +115,22 @@ VALUES (
 )
 ON CONFLICT (node_id) DO NOTHING;
 
+-- Returns the named failed attempt to idle without a target, so the release
+-- reconciler starts its update again, and saves the operator's note. Only that
+-- attempt at that row version is changed.
+-- name: RetryFailedNodeUpdate :execrows
+UPDATE foghorn.node_update_state
+SET phase = 'idle',
+    target_release = NULL,
+    last_error = NULL,
+    operator_note = NULLIF(sqlc.arg(operator_note)::text, ''),
+    row_version = row_version + 1,
+    updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
+WHERE node_id = sqlc.arg(node_id)
+  AND phase = 'failed'
+  AND COALESCE(attempt_id, '') = sqlc.arg(attempt_id)::text
+  AND row_version = sqlc.arg(row_version)::bigint;
+
 -- Records a Mist package sent to a node. It runs in the transaction that saves
 -- the start of the update, so a package is never sent without this row.
 -- name: RecordNodeMistSend :exec
@@ -190,7 +206,8 @@ SELECT node_id,
        deadline,
        updated_at,
        COALESCE(attempt_id, '')::text AS attempt_id,
-       attempt_includes_mist
+       attempt_includes_mist,
+       row_version
 FROM foghorn.node_update_state
 WHERE node_id = ANY(sqlc.arg(node_ids)::text[]);
 

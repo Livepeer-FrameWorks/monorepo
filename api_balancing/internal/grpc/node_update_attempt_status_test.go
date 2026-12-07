@@ -25,8 +25,8 @@ func TestListNodeUpdateStatusReportsTheAttemptItsLastResultAndTheLastMistPackage
 	at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
 		WillReturnRows(sqlmock.NewRows(nodeUpdateStatusColumns).
-			AddRow("node-1", "stable:v2", "warming", "", nil, at, "a1", true).
-			AddRow("node-2", "stable:v1", "idle", "", nil, at, "", nil))
+			AddRow("node-1", "stable:v2", "warming", "", nil, at, "a1", true, 7).
+			AddRow("node-2", "stable:v1", "idle", "", nil, at, "", nil, 0))
 	mock.ExpectQuery(`FROM foghorn\.node_components`).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "component", "current_version"}))
 	mock.ExpectQuery(`name: ListLatestNodeUpdateResults`).
@@ -43,7 +43,7 @@ func TestListNodeUpdateStatusReportsTheAttemptItsLastResultAndTheLastMistPackage
 	}
 	want := map[string]*foghorncontrolpb.NodeUpdateAttemptStatus{
 		"node-1": {
-			AttemptId: "a1", IncludesMist: "included",
+			AttemptId: "a1", IncludesMist: "included", RowVersion: 7,
 			LastResultAttemptId: "a1", LastResultOutcome: "matched", LastResultReceivedAt: "2026-12-07T12:00:00Z",
 			LastResultComponents: "mist v2 ok, caddy v3 failed",
 			LastMistPackage:      "sha256:abc", LastMistVersion: "v2", LastMistSentAt: "2026-12-07T11:59:00Z",
@@ -72,4 +72,4 @@ func expectNoAttemptHistory(mock sqlmock.Sqlmock) {
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "package", "mist_version", "last_sent_at"}))
 }
 
-var nodeUpdateStatusColumns = []string{"node_id", "target_release", "phase", "last_error", "deadline", "updated_at", "attempt_id", "attempt_includes_mist"}
+var nodeUpdateStatusColumns = []string{"node_id", "target_release", "phase", "last_error", "deadline", "updated_at", "attempt_id", "attempt_includes_mist", "row_version"}

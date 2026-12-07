@@ -499,6 +499,7 @@ func newClusterEdgesCmd() *cobra.Command {
 		Short: "Inspect edge release rollouts",
 	}
 	rollout.AddCommand(newClusterEdgesRolloutStatusCmd())
+	rollout.AddCommand(newClusterEdgesRolloutRetryCmd())
 	cmd.AddCommand(rollout)
 	return cmd
 }

@@ -1561,6 +1561,7 @@ const (
 	NodeControlService_SetNodeOperationalMode_FullMethodName = "/foghorn.NodeControlService/SetNodeOperationalMode"
 	NodeControlService_GetNodeHealth_FullMethodName          = "/foghorn.NodeControlService/GetNodeHealth"
 	NodeControlService_ListNodeUpdateStatus_FullMethodName   = "/foghorn.NodeControlService/ListNodeUpdateStatus"
+	NodeControlService_RetryNodeUpdate_FullMethodName        = "/foghorn.NodeControlService/RetryNodeUpdate"
 	NodeControlService_DiagnoseInventory_FullMethodName      = "/foghorn.NodeControlService/DiagnoseInventory"
 )
 
@@ -1583,6 +1584,11 @@ type NodeControlServiceClient interface {
 	// the node last reported. A service caller sees every node of the cluster;
 	// a tenant caller sees only the nodes it owns.
 	ListNodeUpdateStatus(ctx context.Context, in *foghorn_control.ListNodeUpdateStatusRequest, opts ...grpc.CallOption) (*foghorn_control.ListNodeUpdateStatusResponse, error)
+	// RetryNodeUpdate returns a node's failed edge update to idle, so the
+	// release reconciler starts it again. Only a service caller may retry, only
+	// the named failed attempt at the named row version, and an attempt that
+	// may have included Mist only once Helmsman's own limit for it has passed.
+	RetryNodeUpdate(ctx context.Context, in *foghorn_control.RetryNodeUpdateRequest, opts ...grpc.CallOption) (*foghorn_control.RetryNodeUpdateResponse, error)
 	// DiagnoseInventory is a read-only view of durable node inventory on this
 	// cell: per node the last presence refresh, the last inventory write and its
 	// result, write failures by kind and copies held; per Foghorn replica its
@@ -1640,6 +1646,16 @@ func (c *nodeControlServiceClient) ListNodeUpdateStatus(ctx context.Context, in 
 	return out, nil
 }
 
+func (c *nodeControlServiceClient) RetryNodeUpdate(ctx context.Context, in *foghorn_control.RetryNodeUpdateRequest, opts ...grpc.CallOption) (*foghorn_control.RetryNodeUpdateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(foghorn_control.RetryNodeUpdateResponse)
+	err := c.cc.Invoke(ctx, NodeControlService_RetryNodeUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *nodeControlServiceClient) DiagnoseInventory(ctx context.Context, in *DiagnoseInventoryRequest, opts ...grpc.CallOption) (*DiagnoseInventoryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DiagnoseInventoryResponse)
@@ -1669,6 +1685,11 @@ type NodeControlServiceServer interface {
 	// the node last reported. A service caller sees every node of the cluster;
 	// a tenant caller sees only the nodes it owns.
 	ListNodeUpdateStatus(context.Context, *foghorn_control.ListNodeUpdateStatusRequest) (*foghorn_control.ListNodeUpdateStatusResponse, error)
+	// RetryNodeUpdate returns a node's failed edge update to idle, so the
+	// release reconciler starts it again. Only a service caller may retry, only
+	// the named failed attempt at the named row version, and an attempt that
+	// may have included Mist only once Helmsman's own limit for it has passed.
+	RetryNodeUpdate(context.Context, *foghorn_control.RetryNodeUpdateRequest) (*foghorn_control.RetryNodeUpdateResponse, error)
 	// DiagnoseInventory is a read-only view of durable node inventory on this
 	// cell: per node the last presence refresh, the last inventory write and its
 	// result, write failures by kind and copies held; per Foghorn replica its
@@ -1697,6 +1718,9 @@ func (UnimplementedNodeControlServiceServer) GetNodeHealth(context.Context, *fog
 }
 func (UnimplementedNodeControlServiceServer) ListNodeUpdateStatus(context.Context, *foghorn_control.ListNodeUpdateStatusRequest) (*foghorn_control.ListNodeUpdateStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListNodeUpdateStatus not implemented")
+}
+func (UnimplementedNodeControlServiceServer) RetryNodeUpdate(context.Context, *foghorn_control.RetryNodeUpdateRequest) (*foghorn_control.RetryNodeUpdateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RetryNodeUpdate not implemented")
 }
 func (UnimplementedNodeControlServiceServer) DiagnoseInventory(context.Context, *DiagnoseInventoryRequest) (*DiagnoseInventoryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseInventory not implemented")
@@ -1794,6 +1818,24 @@ func _NodeControlService_ListNodeUpdateStatus_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeControlService_RetryNodeUpdate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(foghorn_control.RetryNodeUpdateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeControlServiceServer).RetryNodeUpdate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeControlService_RetryNodeUpdate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeControlServiceServer).RetryNodeUpdate(ctx, req.(*foghorn_control.RetryNodeUpdateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _NodeControlService_DiagnoseInventory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DiagnoseInventoryRequest)
 	if err := dec(in); err != nil {
@@ -1834,6 +1876,10 @@ var NodeControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListNodeUpdateStatus",
 			Handler:    _NodeControlService_ListNodeUpdateStatus_Handler,
+		},
+		{
+			MethodName: "RetryNodeUpdate",
+			Handler:    _NodeControlService_RetryNodeUpdate_Handler,
 		},
 		{
 			MethodName: "DiagnoseInventory",

@@ -718,6 +718,14 @@ func (c *GRPCClient) ListNodeUpdateStatus(ctx context.Context, clusterID string)
 	return c.nodeMgmt.ListNodeUpdateStatus(ctx, &foghorncontrolpb.ListNodeUpdateStatusRequest{ClusterId: clusterID})
 }
 
+// RetryNodeUpdate returns a node's named failed edge update to idle, so the
+// release reconciler starts it again.
+func (c *GRPCClient) RetryNodeUpdate(ctx context.Context, req *foghorncontrolpb.RetryNodeUpdateRequest) (*foghorncontrolpb.RetryNodeUpdateResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.nodeMgmt.RetryNodeUpdate(ctx, req)
+}
+
 // DiagnoseInventory returns the cell's durable node inventory state per node and per Foghorn replica.
 func (c *GRPCClient) DiagnoseInventory(ctx context.Context) (*foghornpb.DiagnoseInventoryResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)

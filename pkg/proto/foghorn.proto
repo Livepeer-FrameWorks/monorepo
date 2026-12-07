@@ -311,6 +311,11 @@ service NodeControlService {
   // the node last reported. A service caller sees every node of the cluster;
   // a tenant caller sees only the nodes it owns.
   rpc ListNodeUpdateStatus(foghorn_control.ListNodeUpdateStatusRequest) returns (foghorn_control.ListNodeUpdateStatusResponse);
+  // RetryNodeUpdate returns a node's failed edge update to idle, so the
+  // release reconciler starts it again. Only a service caller may retry, only
+  // the named failed attempt at the named row version, and an attempt that
+  // may have included Mist only once Helmsman's own limit for it has passed.
+  rpc RetryNodeUpdate(foghorn_control.RetryNodeUpdateRequest) returns (foghorn_control.RetryNodeUpdateResponse);
   // DiagnoseInventory is a read-only view of durable node inventory on this
   // cell: per node the last presence refresh, the last inventory write and its
   // result, write failures by kind and copies held; per Foghorn replica its
