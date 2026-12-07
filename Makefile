@@ -2623,7 +2623,10 @@ ifndef ROLE
 endif
 	@test -d "$(ANSIBLE_COLLECTION_ROOT)/roles/$(ROLE)/molecule/default" || \
 		(echo "No molecule/default scenario for ROLE=$(ROLE)" >&2; exit 1)
-	cd $(ANSIBLE_COLLECTION_ROOT)/roles/$(ROLE) && $(ANSIBLE_MOLECULE_ENV) molecule test -s default
+	@# The role's released artifact variables, as the CI molecule job exports them; one already set in the
+	@# environment is left out, so it wins. The values carry no spaces.
+	artifacts="$$(cd $(CURDIR)/cli && go run . molecule-artifacts $(ROLE))" || exit 1; \
+	cd $(ANSIBLE_COLLECTION_ROOT)/roles/$(ROLE) && env $$artifacts $(ANSIBLE_MOLECULE_ENV) molecule test -s default
 
 ansible-molecule-all: ansible-galaxy-install
 	@for role in $(ANSIBLE_MOLECULE_ROLES); do \

@@ -135,6 +135,23 @@ func TestCIMoleculeJobSetsEveryArtifactVariable(t *testing.T) {
 	if resolve < 0 || run < 0 || resolve > run {
 		t.Error("the molecule job must export the role's released artifacts to $GITHUB_ENV before it runs molecule test")
 	}
+
+	// make ansible-molecule-run (which ansible-molecule and
+	// ansible-molecule-all run) hands molecule the same variables.
+	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := regexp.MustCompile(`(?ms)^ansible-molecule-run:\n(.*?)\n\n`).FindSubmatch(makefile)
+	if target == nil {
+		t.Fatal("Makefile has no ansible-molecule-run target")
+	}
+	recipe := string(target[1])
+	resolve = strings.Index(recipe, "go run . molecule-artifacts $(ROLE)")
+	run = strings.Index(recipe, "env $$artifacts $(ANSIBLE_MOLECULE_ENV) molecule test -s default")
+	if resolve < 0 || run < 0 || resolve > run {
+		t.Errorf("make ansible-molecule-run must pass the role's released artifacts to molecule test:\n%s", recipe)
+	}
 }
 
 // The Molecule artifacts come from the newest published release whose
