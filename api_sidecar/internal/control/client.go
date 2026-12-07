@@ -2429,6 +2429,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				} else {
 					go handleDesiredStateUpdate(stream.Context(), logger, msg.GetRequestId(), x.DesiredStateUpdate, sendControlMessage)
 				}
+			case *ipcpb.ControlMessage_HelmsmanRestartRequest:
+				handleHelmsmanRestartRequest(logger, msg.GetRequestId(), x.HelmsmanRestartRequest)
 			case *ipcpb.ControlMessage_FreezePermissionResponse:
 				// Handle freeze permission response from Foghorn
 				go handleFreezePermissionResponse(x.FreezePermissionResponse)

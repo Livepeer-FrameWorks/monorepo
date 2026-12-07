@@ -446,7 +446,22 @@ message ControlMessage {
     // that it writes. Sent each time Mist asks for that source.
     DVRSourceRequest dvr_source_request = 181;
     DVRSourceResponse dvr_source_response = 182;
+    // Foghorn -> Helmsman: restart into the Helmsman this process installed.
+    // request_id is the attempt ID of the Helmsman update. A Helmsman that
+    // predates the message ignores it.
+    HelmsmanRestartRequest helmsman_restart_request = 190;
   }
+}
+
+// HelmsmanRestartRequest is sent while a Helmsman update waits for the new
+// Helmsman to connect and the node is still connected on a stream registered
+// before the update's result was saved, so the process that installed the
+// update still runs. Helmsman restarts only when this process installed a
+// Helmsman update that does not run yet and recorded it as helmsman_version;
+// otherwise it ignores the request.
+message HelmsmanRestartRequest {
+  string helmsman_version = 1;
+  string target_release = 2;
 }
 
 // ControlCapabilities lists the control-stream behaviours this Foghorn

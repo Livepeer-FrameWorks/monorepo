@@ -29,6 +29,7 @@ var (
 	sendDesiredStateUpdate = control.SendDesiredStateUpdate
 	pushOperationalMode    = control.PushOperationalMode
 	nodeConnectedHere      = control.NodeConnectedHere
+	requestHelmsmanRestart = control.RequestHelmsmanRestart
 )
 
 // newUpdateAttempt is the attempt a start saves and sends, with its own ID.

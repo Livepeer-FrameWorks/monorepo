@@ -41,6 +41,12 @@ var mistWaitsForHelmsman = Result{
 
 func helmsmanRestartPending() bool { return replacedHelmsmanVersion.Load() != nil }
 
+// HelmsmanRestartPendingFor reports whether this process installed a Helmsman
+// update that does not run yet and recorded it as version.
+func HelmsmanRestartPendingFor(version string) bool {
+	return helmsmanRestartPending() && version != "" && ReadComponentVersions()["HELMSMAN_VERSION"] == version
+}
+
 // SetHelmsmanExecutableForTest makes Helmsman updates replace path instead of
 // the running program. The returned function undoes it, and forgets the updates
 // that were installed.

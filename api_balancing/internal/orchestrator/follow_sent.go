@@ -93,7 +93,18 @@ func followWarmup(ctx context.Context, nodeID, targetRelease string, progress up
 	if err != nil {
 		return failWarmup(ctx, nodeID, progress, failed(err.Error()), err)
 	}
-	if ready || !deadlineExpired(progress.Deadline) {
+	if ready {
+		return nil
+	}
+	if !deadlineExpired(progress.Deadline) {
+		// A Helmsman update waits for the new Helmsman. The process that
+		// installed it may not have restarted, for example because its restart
+		// waited for a result it could not send; it is asked to.
+		if version, helmsman := expected["helmsman"]; helmsman {
+			if _, err := requestHelmsmanRestart(nodeID, progress.AttemptID, targetRelease, version, progress.UpdatedAt); err != nil {
+				control.LogNodeUpdateHold(nodeID, targetRelease, fmt.Errorf("ask Helmsman to restart into %s: %w", version, err))
+			}
+		}
 		return nil
 	}
 	return failWarmup(ctx, nodeID, progress, failed("warmup deadline reached"), nil)
