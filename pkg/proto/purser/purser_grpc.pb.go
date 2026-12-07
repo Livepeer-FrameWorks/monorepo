@@ -2316,6 +2316,7 @@ const (
 	PrepaidService_GetAutomaticTopup_FullMethodName              = "/purser.PrepaidService/GetAutomaticTopup"
 	PrepaidService_SetAutomaticTopup_FullMethodName              = "/purser.PrepaidService/SetAutomaticTopup"
 	PrepaidService_AdminDisableAutomaticTopup_FullMethodName     = "/purser.PrepaidService/AdminDisableAutomaticTopup"
+	PrepaidService_AdminResolveAutomaticTopup_FullMethodName     = "/purser.PrepaidService/AdminResolveAutomaticTopup"
 	PrepaidService_AdminGetInvoiceRefund_FullMethodName          = "/purser.PrepaidService/AdminGetInvoiceRefund"
 	PrepaidService_AdminRefundInvoice_FullMethodName             = "/purser.PrepaidService/AdminRefundInvoice"
 	PrepaidService_PreviewAdminAssignTier_FullMethodName         = "/purser.PrepaidService/PreviewAdminAssignTier"
@@ -2399,6 +2400,9 @@ type PrepaidServiceClient interface {
 	GetAutomaticTopup(ctx context.Context, in *GetAutomaticTopupRequest, opts ...grpc.CallOption) (*AutomaticTopupSettings, error)
 	SetAutomaticTopup(ctx context.Context, in *SetAutomaticTopupRequest, opts ...grpc.CallOption) (*AutomaticTopupSettings, error)
 	AdminDisableAutomaticTopup(ctx context.Context, in *AdminDisableAutomaticTopupRequest, opts ...grpc.CallOption) (*AutomaticTopupSettings, error)
+	// Resolves the tenant's automatic top-up attempt held for review from what Stripe holds for it, read without
+	// creating or changing anything at Stripe. Credits only a capture Stripe reports. Platform operators only.
+	AdminResolveAutomaticTopup(ctx context.Context, in *AdminResolveAutomaticTopupRequest, opts ...grpc.CallOption) (*AdminResolveAutomaticTopupResponse, error)
 	AdminGetInvoiceRefund(ctx context.Context, in *AdminGetInvoiceRefundRequest, opts ...grpc.CallOption) (*AdminRefundInvoiceResponse, error)
 	AdminRefundInvoice(ctx context.Context, in *AdminRefundInvoiceRequest, opts ...grpc.CallOption) (*AdminRefundInvoiceResponse, error)
 	PreviewAdminAssignTier(ctx context.Context, in *AdminAssignTierRequest, opts ...grpc.CallOption) (*AdminAssignmentQuote, error)
@@ -2680,6 +2684,16 @@ func (c *prepaidServiceClient) AdminDisableAutomaticTopup(ctx context.Context, i
 	return out, nil
 }
 
+func (c *prepaidServiceClient) AdminResolveAutomaticTopup(ctx context.Context, in *AdminResolveAutomaticTopupRequest, opts ...grpc.CallOption) (*AdminResolveAutomaticTopupResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminResolveAutomaticTopupResponse)
+	err := c.cc.Invoke(ctx, PrepaidService_AdminResolveAutomaticTopup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *prepaidServiceClient) AdminGetInvoiceRefund(ctx context.Context, in *AdminGetInvoiceRefundRequest, opts ...grpc.CallOption) (*AdminRefundInvoiceResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminRefundInvoiceResponse)
@@ -2923,6 +2937,9 @@ type PrepaidServiceServer interface {
 	GetAutomaticTopup(context.Context, *GetAutomaticTopupRequest) (*AutomaticTopupSettings, error)
 	SetAutomaticTopup(context.Context, *SetAutomaticTopupRequest) (*AutomaticTopupSettings, error)
 	AdminDisableAutomaticTopup(context.Context, *AdminDisableAutomaticTopupRequest) (*AutomaticTopupSettings, error)
+	// Resolves the tenant's automatic top-up attempt held for review from what Stripe holds for it, read without
+	// creating or changing anything at Stripe. Credits only a capture Stripe reports. Platform operators only.
+	AdminResolveAutomaticTopup(context.Context, *AdminResolveAutomaticTopupRequest) (*AdminResolveAutomaticTopupResponse, error)
 	AdminGetInvoiceRefund(context.Context, *AdminGetInvoiceRefundRequest) (*AdminRefundInvoiceResponse, error)
 	AdminRefundInvoice(context.Context, *AdminRefundInvoiceRequest) (*AdminRefundInvoiceResponse, error)
 	PreviewAdminAssignTier(context.Context, *AdminAssignTierRequest) (*AdminAssignmentQuote, error)
@@ -3042,6 +3059,9 @@ func (UnimplementedPrepaidServiceServer) SetAutomaticTopup(context.Context, *Set
 }
 func (UnimplementedPrepaidServiceServer) AdminDisableAutomaticTopup(context.Context, *AdminDisableAutomaticTopupRequest) (*AutomaticTopupSettings, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminDisableAutomaticTopup not implemented")
+}
+func (UnimplementedPrepaidServiceServer) AdminResolveAutomaticTopup(context.Context, *AdminResolveAutomaticTopupRequest) (*AdminResolveAutomaticTopupResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminResolveAutomaticTopup not implemented")
 }
 func (UnimplementedPrepaidServiceServer) AdminGetInvoiceRefund(context.Context, *AdminGetInvoiceRefundRequest) (*AdminRefundInvoiceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminGetInvoiceRefund not implemented")
@@ -3532,6 +3552,24 @@ func _PrepaidService_AdminDisableAutomaticTopup_Handler(srv interface{}, ctx con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PrepaidService_AdminResolveAutomaticTopup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminResolveAutomaticTopupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PrepaidServiceServer).AdminResolveAutomaticTopup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PrepaidService_AdminResolveAutomaticTopup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PrepaidServiceServer).AdminResolveAutomaticTopup(ctx, req.(*AdminResolveAutomaticTopupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _PrepaidService_AdminGetInvoiceRefund_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AdminGetInvoiceRefundRequest)
 	if err := dec(in); err != nil {
@@ -3954,6 +3992,10 @@ var PrepaidService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminDisableAutomaticTopup",
 			Handler:    _PrepaidService_AdminDisableAutomaticTopup_Handler,
+		},
+		{
+			MethodName: "AdminResolveAutomaticTopup",
+			Handler:    _PrepaidService_AdminResolveAutomaticTopup_Handler,
 		},
 		{
 			MethodName: "AdminGetInvoiceRefund",

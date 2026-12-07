@@ -69,3 +69,23 @@ func (s *PurserServer) AdminDisableAutomaticTopup(ctx context.Context, req *purs
 	}
 	return s.GetAutomaticTopup(ctx, &purserpb.GetAutomaticTopupRequest{TenantId: req.TenantId})
 }
+func (s *PurserServer) AdminResolveAutomaticTopup(ctx context.Context, req *purserpb.AdminResolveAutomaticTopupRequest) (*purserpb.AdminResolveAutomaticTopupResponse, error) {
+	if err := requireAssignmentOperator(ctx); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.GetReason()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "an audit reason is required")
+	}
+	if _, err := uuid.Parse(req.GetTenantId()); err != nil {
+		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
+	}
+	if s.billing == nil {
+		return nil, status.Error(codes.Unavailable, "billing service unavailable")
+	}
+	out, err := s.billing.ResolveHeldAutomaticTopup(ctx, req.TenantId, "operator:"+middleware.GetUserID(ctx)+": "+strings.TrimSpace(req.Reason))
+	if err != nil {
+		s.logger.WithError(err).WithField("tenant_id", req.TenantId).Error("Held automatic top-up not resolved")
+		return nil, status.Errorf(codes.FailedPrecondition, "held automatic top-up not resolved: %v", err)
+	}
+	return &purserpb.AdminResolveAutomaticTopupResponse{AttemptId: out.AttemptID, Outcome: out.Outcome, ProviderPaymentId: out.ProviderPaymentID, Detail: out.Detail}, nil
+}

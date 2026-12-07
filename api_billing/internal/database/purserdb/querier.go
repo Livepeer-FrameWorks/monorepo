@@ -384,6 +384,8 @@ type Querier interface {
 	GetFundedFreeCandidate(ctx context.Context, tenantID string) (string, error)
 	GetFundingLotRemaining(ctx context.Context, tenantID string) (int64, error)
 	GetHDWalletXpub(ctx context.Context) (string, error)
+	// idx_automatic_topup_inflight allows at most one held attempt per tenant.
+	GetHeldAutomaticTopupAttempt(ctx context.Context, tenantID string) (GetHeldAutomaticTopupAttemptRow, error)
 	// One first-payment window may fund one locally delivered native subscription.
 	// Native provider_open receipts alone are not evidence of delivery.
 	GetHistoricalMollieFundingActivation(ctx context.Context, arg GetHistoricalMollieFundingActivationParams) (GetHistoricalMollieFundingActivationRow, error)

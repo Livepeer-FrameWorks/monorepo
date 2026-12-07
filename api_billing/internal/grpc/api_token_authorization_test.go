@@ -93,6 +93,7 @@ func TestBillingMutationAuthorizationProtectsEveryPrivilegedRPC(t *testing.T) {
 		"/purser.PrepaidService/EnsureFreeAccount",
 		"/purser.StripeService/SyncSubscription",
 		"/purser.PrepaidService/AdminAssignTier",
+		"/purser.PrepaidService/AdminResolveAutomaticTopup",
 	}
 	for _, method := range methods {
 		t.Run(method, func(t *testing.T) {

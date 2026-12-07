@@ -435,6 +435,83 @@ func (s *Service) recordWithdrawnAutomaticTopup(ctx context.Context, row purserd
 	return s.settleAutomaticTopup(ctx, automaticTopupReceipt{TenantID: row.TenantID, TopupID: row.TopupID, PaymentID: found.PaymentIntentID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, AmountMinor: row.GrossAmountMinor, Currency: row.Currency})
 }
 
+// AutomaticTopupResolution reports what staff resolution did with a held attempt; Outcome is one of none, settled,
+// failed or held.
+type AutomaticTopupResolution struct {
+	AttemptID, Outcome, ProviderPaymentID, Detail string
+}
+
+// automaticTopupInFlightWindow is how long after an attempt's creation a charge request for it may still reach
+// Stripe. A charge runs under a 30-second deadline, so an hour leaves wide margin; until then, Stripe holding no
+// payment does not prove there will be none.
+const automaticTopupInFlightWindow = time.Hour
+
+// ResolveHeldAutomaticTopup settles, fails or keeps the tenant's held attempt from a read-only Stripe lookup. The
+// wallet is credited only for a capture Stripe reports; nothing is created or changed at Stripe.
+func (s *Service) ResolveHeldAutomaticTopup(ctx context.Context, tenant, actor string) (AutomaticTopupResolution, error) {
+	held, err := purserdb.New(s.db).GetHeldAutomaticTopupAttempt(ctx, tenant)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AutomaticTopupResolution{Outcome: "none", Detail: "No automatic top-up is held for review."}, nil
+	}
+	if err != nil {
+		return AutomaticTopupResolution{}, err
+	}
+	if s.stripeClient == nil {
+		return AutomaticTopupResolution{}, fmt.Errorf("stripe is not configured; the held attempt cannot be checked")
+	}
+	row := purserdb.GetAutomaticTopupAttemptRow(held)
+	out := AutomaticTopupResolution{AttemptID: row.ID, ProviderPaymentID: row.ProviderPaymentID}
+	found, err := s.stripeClient.FindAutomaticTopupPayment(ctx, billingstripe.AutomaticTopupCharge{TenantID: row.TenantID, TopupID: row.TopupID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, Currency: row.Currency, AmountMinor: row.GrossAmountMinor, CreatedAt: row.CreatedAt})
+	if err != nil {
+		return out, fmt.Errorf("stripe payment lookup: %w", err)
+	}
+	log := s.logger.WithField("tenant_id", tenant).WithField("attempt_id", row.ID).WithField("actor", actor)
+	switch {
+	case found == nil && time.Since(row.CreatedAt) < automaticTopupInFlightWindow:
+		out.Outcome = "held"
+		out.Detail = "Stripe holds no payment for this attempt yet and its charge request may still be in flight; resolve again after " + row.CreatedAt.Add(automaticTopupInFlightWindow).UTC().Format(time.RFC3339) + "."
+		return out, nil
+	case found == nil:
+		if err := s.releaseHeldAutomaticTopup(ctx, row, row.ProviderPaymentID); err != nil {
+			return out, err
+		}
+		out.Outcome, out.Detail = "failed", "Stripe holds no payment for this attempt; its reservation was released and nothing was credited."
+	case found.Status == "failed":
+		if err := s.releaseHeldAutomaticTopup(ctx, row, found.PaymentIntentID); err != nil {
+			return out, err
+		}
+		out.ProviderPaymentID = found.PaymentIntentID
+		out.Outcome, out.Detail = "failed", "Stripe cancelled this payment; its reservation was released and nothing was credited."
+	default:
+		out.ProviderPaymentID = found.PaymentIntentID
+		if err := purserdb.New(s.db).UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: row.ID, Status: "needs_review", ProviderPaymentID: found.PaymentIntentID}); err != nil {
+			return out, err
+		}
+		if found.Status != "succeeded" || found.AmountReceived != row.GrossAmountMinor {
+			out.Outcome = "held"
+			out.Detail = fmt.Sprintf("Stripe reports the payment as %s with %d of %d %s received; it stays held.", found.Status, found.AmountReceived, row.GrossAmountMinor, row.Currency)
+			return out, nil
+		}
+		if err := s.settleAutomaticTopup(ctx, automaticTopupReceipt{TenantID: tenant, TopupID: row.TopupID, PaymentID: found.PaymentIntentID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, AmountMinor: row.GrossAmountMinor, Currency: row.Currency}); err != nil {
+			return out, err
+		}
+		out.Outcome, out.Detail = "settled", "Stripe captured this payment; the wallet was credited."
+	}
+	log.WithField("outcome", out.Outcome).Info("Held automatic top-up resolved by staff")
+	return out, nil
+}
+
+// releaseHeldAutomaticTopup fails a held attempt that Stripe holds no capture for and releases its pending top-up.
+func (s *Service) releaseHeldAutomaticTopup(ctx context.Context, row purserdb.GetAutomaticTopupAttemptRow, payment string) error {
+	return database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		q := purserdb.New(tx)
+		if err := q.CancelAutomaticTopupPendingFunding(ctx, purserdb.CancelAutomaticTopupPendingFundingParams{TenantID: row.TenantID, TopupID: row.TopupID}); err != nil {
+			return err
+		}
+		return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: row.TenantID, AttemptID: row.ID, Status: "failed", ProviderPaymentID: payment})
+	})
+}
+
 func (s *Service) pauseAutomaticTopupAttempt(ctx context.Context, row purserdb.GetAutomaticTopupAttemptRow, state, reason, payment string) error {
 	return database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		q := purserdb.New(tx)

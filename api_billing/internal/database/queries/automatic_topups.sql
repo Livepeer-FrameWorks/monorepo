@@ -77,6 +77,11 @@ VALUES('automatic_topup',sqlc.arg(attempt_id)::text,jsonb_build_object('tenant_i
 SELECT id::text,tenant_id::text,settings_revision::text,topup_id::text,gross_amount_minor,currency::text,customer_id,payment_method_id,profile_snapshot,status,COALESCE(provider_payment_id,'')::text AS provider_payment_id,created_at
 FROM purser.automatic_topup_attempts WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND id=sqlc.arg(attempt_id)::text::uuid FOR UPDATE;
 
+-- name: GetHeldAutomaticTopupAttempt :one
+-- idx_automatic_topup_inflight allows at most one held attempt per tenant.
+SELECT id::text,tenant_id::text,settings_revision::text,topup_id::text,gross_amount_minor,currency::text,customer_id,payment_method_id,profile_snapshot,status,COALESCE(provider_payment_id,'')::text AS provider_payment_id,created_at
+FROM purser.automatic_topup_attempts WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND status='needs_review';
+
 -- name: UpdateAutomaticTopupAttempt :exec
 UPDATE purser.automatic_topup_attempts SET status=sqlc.arg(status),provider_payment_id=NULLIF(sqlc.arg(provider_payment_id),''),updated_at=NOW()
 WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND id=sqlc.arg(attempt_id)::text::uuid AND status NOT IN ('settled','failed','cancelled');

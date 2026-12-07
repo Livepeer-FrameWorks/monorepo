@@ -165,6 +165,7 @@ another mutation:
 frameworks admin billing refund-invoice --tenant-id <tenant-uuid> --reference-id <stable-uuid> --inspect
 frameworks admin billing automatic-topup inspect --tenant-id <tenant-uuid>
 frameworks admin billing automatic-topup disable --tenant-id <tenant-uuid> --reason "Customer requested automatic funding stop"
+frameworks admin billing automatic-topup resolve --tenant-id <tenant-uuid> --reason "Checked the held automatic payment"
 ```
 
 Refund approval holds invoice collection while the provider returns the money.

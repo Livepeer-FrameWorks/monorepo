@@ -2478,7 +2478,8 @@ Billing tier and subscription management.
 - `credit` - Add (or with `--debit`, remove) EUR prepaid balance for a tenant
 - `set-tier` - Preview and confirm a priced billing arrangement change
 - `refund-invoice` - Preview, confirm or inspect a full original-payment refund
-- `automatic-topup inspect` / `automatic-topup disable` - Inspect customer consent or stop future automatic attempts
+- `automatic-topup inspect` / `automatic-topup disable` / `automatic-topup resolve` - Inspect customer consent, stop
+  future automatic attempts, or settle an attempt held for review from Stripe's record
 - `grant set` / `grant show` / `grant revoke` / `grant list` - Operator billing arrangements: base fee, usage
   waiver, manual invoicing, expiry
 - `grant notice` - Requeue an abandoned grant ending or ended email
@@ -2711,13 +2712,15 @@ remains pending; a reconciliation hold must be resolved before another refund is
 
 ### frameworks admin billing automatic-topup
 
-Inspect or disable the tenant's explicitly consented saved-card automatic top-ups. Operators cannot
-enable them or supply customer consent. Monthly limits include tax and both reserved and settled
-cash payments in the selected currency's UTC calendar month.
+Inspect, disable or resolve the tenant's explicitly consented saved-card automatic top-ups.
+Operators cannot enable them or supply customer consent. Monthly limits include tax and both
+reserved and settled cash payments in the selected currency's UTC calendar month.
 
 #### frameworks admin billing automatic-topup inspect
 
-Read settings, current monthly reserved/spent cash and any pause or reconciliation reason.
+Read settings, current monthly reserved/spent cash and any pause or reconciliation reason. When
+automatic top-ups are unavailable to the tenant, the output names why, for example an account
+without a billing subscription.
 
 **Flags:**
 
@@ -2731,8 +2734,9 @@ frameworks admin billing automatic-topup inspect --tenant-id <UUID> --output jso
 #### frameworks admin billing automatic-topup disable
 
 Disable future automatic attempts with an audit reason. A reserved attempt is cancelled before
-dispatch; an already in-flight payment may still settle. Disabling does not erase the monthly
-spending record or a reconciliation hold.
+dispatch. A submitted attempt without a Stripe payment is held for review instead of being charged
+again; resolve it with `automatic-topup resolve`. A payment Stripe already holds may still settle.
+Disabling does not erase the monthly spending record or a reconciliation hold.
 
 **Flags:**
 
@@ -2742,6 +2746,24 @@ spending record or a reconciliation hold.
 
 ```bash
 frameworks admin billing automatic-topup disable --tenant-id <UUID> --reason "customer requested manual funding"
+```
+
+#### frameworks admin billing automatic-topup resolve
+
+Settle or release the tenant's automatic top-up held for review. Purser reads the attempt's Stripe
+payment without creating, charging or refunding anything. A capture Stripe reports is credited to
+the wallet (`settled`). A cancelled payment, or no payment an hour after the attempt started,
+releases the reservation without credit (`failed`). Anything else stays `held` with Stripe's
+status in the output. While an attempt is held, the customer cannot enable automatic top-ups again.
+
+**Flags:**
+
+- `--tenant-id` - Tenant UUID (this or `--email`)
+- `--email` - Email of a user in the tenant; requires a platform-operator session
+- `--reason` - Audit reason (required)
+
+```bash
+frameworks admin billing automatic-topup resolve --tenant-id <UUID> --reason "checked the held payment"
 ```
 
 ---

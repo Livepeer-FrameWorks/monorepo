@@ -90,6 +90,7 @@ var privilegedBillingMutationMethods = map[string]struct{}{
 	"/purser.PrepaidService/PreviewAdminAssignTier":                       {},
 	"/purser.PrepaidService/AdminAssignTierWithReview":                    {},
 	"/purser.PrepaidService/AdminDisableAutomaticTopup":                   {},
+	"/purser.PrepaidService/AdminResolveAutomaticTopup":                   {},
 	"/purser.PrepaidService/AdminGetInvoiceRefund":                        {},
 	"/purser.PrepaidService/AdminRefundInvoice":                           {},
 	"/purser.PrepaidService/AdminAssignTier":                              {},

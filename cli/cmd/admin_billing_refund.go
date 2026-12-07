@@ -93,7 +93,7 @@ func newAdminBillingRefundInvoiceCmd() *cobra.Command {
 	return cmd
 }
 func newAdminBillingAutomaticTopupCmd() *cobra.Command {
-	root := &cobra.Command{Use: "automatic-topup", Short: "Inspect or disable a tenant's explicitly consented automatic top-ups"}
+	root := &cobra.Command{Use: "automatic-topup", Short: "Inspect, disable or resolve a tenant's explicitly consented automatic top-ups"}
 	for _, disable := range []bool{false, true} {
 		var target billingTenantTarget
 		var reason string
@@ -122,7 +122,53 @@ func newAdminBillingAutomaticTopupCmd() *cobra.Command {
 		}
 		root.AddCommand(cmd)
 	}
+	var target billingTenantTarget
+	var reason string
+	resolve := &cobra.Command{
+		Use:   "resolve",
+		Short: "Settle or release the tenant's automatic top-up held for review from what Stripe holds for it",
+		Long: `Looks up, read-only, the Stripe payment of the tenant's automatic top-up held for review.
+A capture Stripe reports is credited to the wallet. A cancelled payment, or no payment an hour
+after the attempt started, releases the reservation without credit. Anything else stays held.
+Nothing is created, charged or refunded at Stripe.`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := target.validate(); err != nil {
+				return err
+			}
+			p, lookup, jwt, cleanup, err := billingTargetClients(cmd.Context(), target)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			return runAutomaticTopupResolve(cmd.Context(), cmd.OutOrStdout(), p, lookup, jwt, target, reason, output == "json")
+		},
+	}
+	resolve.Flags().StringVar(&target.TenantID, "tenant-id", "", "target tenant UUID")
+	resolve.Flags().StringVar(&target.Email, "email", "", "email of a user in the tenant")
+	resolve.Flags().StringVar(&reason, "reason", "", "audit reason")
+	root.AddCommand(resolve)
 	return root
+}
+
+func runAutomaticTopupResolve(ctx context.Context, w io.Writer, p adminBillingClient, lookup adminUserLookupClient, jwt string, target billingTenantTarget, reason string, outputJSON bool) error {
+	if strings.TrimSpace(reason) == "" {
+		return fmt.Errorf("--reason is required")
+	}
+	tenant, _, err := target.resolve(ctx, lookup, jwt)
+	if err != nil {
+		return err
+	}
+	rpcCtx, cancel := adminRPCContextTimeout(ctx, jwt, 60*time.Second)
+	defer cancel()
+	out, err := p.AdminResolveAutomaticTopup(rpcCtx, &purserpb.AdminResolveAutomaticTopupRequest{TenantId: tenant, Reason: reason})
+	if err != nil {
+		return err
+	}
+	if outputJSON {
+		return writeProtoJSON(w, out)
+	}
+	fmt.Fprintf(w, "Tenant: %s\nAttempt: %s\nOutcome: %s\nStripe payment: %s\n%s\n", tenant, out.GetAttemptId(), out.GetOutcome(), out.GetProviderPaymentId(), out.GetDetail())
+	return nil
 }
 
 func runAutomaticTopupCommand(ctx context.Context, w io.Writer, p adminBillingClient, lookup adminUserLookupClient, jwt string, target billingTenantTarget, disable bool, reason string, outputJSON bool) error {

@@ -275,6 +275,47 @@ func (q *Queries) GetAutomaticTopupSettings(ctx context.Context, tenantID string
 	return i, err
 }
 
+const getHeldAutomaticTopupAttempt = `-- name: GetHeldAutomaticTopupAttempt :one
+SELECT id::text,tenant_id::text,settings_revision::text,topup_id::text,gross_amount_minor,currency::text,customer_id,payment_method_id,profile_snapshot,status,COALESCE(provider_payment_id,'')::text AS provider_payment_id,created_at
+FROM purser.automatic_topup_attempts WHERE tenant_id=$1::text::uuid AND status='needs_review'
+`
+
+type GetHeldAutomaticTopupAttemptRow struct {
+	ID                string          `db:"id" json:"id"`
+	TenantID          string          `db:"tenant_id" json:"tenant_id"`
+	SettingsRevision  string          `db:"settings_revision" json:"settings_revision"`
+	TopupID           string          `db:"topup_id" json:"topup_id"`
+	GrossAmountMinor  int64           `db:"gross_amount_minor" json:"gross_amount_minor"`
+	Currency          string          `db:"currency" json:"currency"`
+	CustomerID        string          `db:"customer_id" json:"customer_id"`
+	PaymentMethodID   string          `db:"payment_method_id" json:"payment_method_id"`
+	ProfileSnapshot   json.RawMessage `db:"profile_snapshot" json:"profile_snapshot"`
+	Status            string          `db:"status" json:"status"`
+	ProviderPaymentID string          `db:"provider_payment_id" json:"provider_payment_id"`
+	CreatedAt         time.Time       `db:"created_at" json:"created_at"`
+}
+
+// idx_automatic_topup_inflight allows at most one held attempt per tenant.
+func (q *Queries) GetHeldAutomaticTopupAttempt(ctx context.Context, tenantID string) (GetHeldAutomaticTopupAttemptRow, error) {
+	row := q.db.QueryRowContext(ctx, getHeldAutomaticTopupAttempt, tenantID)
+	var i GetHeldAutomaticTopupAttemptRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.SettingsRevision,
+		&i.TopupID,
+		&i.GrossAmountMinor,
+		&i.Currency,
+		&i.CustomerID,
+		&i.PaymentMethodID,
+		&i.ProfileSnapshot,
+		&i.Status,
+		&i.ProviderPaymentID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const hasAutomaticTopupReconciliationHold = `-- name: HasAutomaticTopupReconciliationHold :one
 SELECT EXISTS(SELECT 1 FROM purser.automatic_topup_attempts WHERE tenant_id=$1::text::uuid AND status='needs_review')::boolean AS held
 `

@@ -246,6 +246,9 @@ func (f *fakeAdminBillingClient) GetAutomaticTopup(context.Context, *purserpb.Ge
 func (f *fakeAdminBillingClient) AdminDisableAutomaticTopup(context.Context, *purserpb.AdminDisableAutomaticTopupRequest) (*purserpb.AutomaticTopupSettings, error) {
 	return nil, fmt.Errorf("automatic top-up not configured")
 }
+func (f *fakeAdminBillingClient) AdminResolveAutomaticTopup(context.Context, *purserpb.AdminResolveAutomaticTopupRequest) (*purserpb.AdminResolveAutomaticTopupResponse, error) {
+	return nil, fmt.Errorf("automatic top-up not configured")
+}
 
 func (f *fakeAdminBillingClient) AdminGetInvoiceRefund(context.Context, *purserpb.AdminGetInvoiceRefundRequest) (*purserpb.AdminRefundInvoiceResponse, error) {
 	return nil, fmt.Errorf("refund receipt not configured")

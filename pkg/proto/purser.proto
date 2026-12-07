@@ -1311,6 +1311,9 @@ service PrepaidService {
   rpc GetAutomaticTopup(GetAutomaticTopupRequest) returns (AutomaticTopupSettings);
   rpc SetAutomaticTopup(SetAutomaticTopupRequest) returns (AutomaticTopupSettings);
   rpc AdminDisableAutomaticTopup(AdminDisableAutomaticTopupRequest) returns (AutomaticTopupSettings);
+  // Resolves the tenant's automatic top-up attempt held for review from what Stripe holds for it, read without
+  // creating or changing anything at Stripe. Credits only a capture Stripe reports. Platform operators only.
+  rpc AdminResolveAutomaticTopup(AdminResolveAutomaticTopupRequest) returns (AdminResolveAutomaticTopupResponse);
   rpc AdminGetInvoiceRefund(AdminGetInvoiceRefundRequest) returns (AdminRefundInvoiceResponse);
   rpc AdminRefundInvoice(AdminRefundInvoiceRequest) returns (AdminRefundInvoiceResponse);
   rpc PreviewAdminAssignTier(AdminAssignTierRequest) returns (AdminAssignmentQuote);
@@ -2571,6 +2574,15 @@ message SetAutomaticTopupRequest {
  string expected_revision=8;
 }
 message AdminDisableAutomaticTopupRequest {string tenant_id=1;string reason=2;}
+message AdminResolveAutomaticTopupRequest {string tenant_id=1;string reason=2;}
+message AdminResolveAutomaticTopupResponse {
+ string attempt_id=1;
+ // none: nothing is held; settled: Stripe captured it and the wallet was credited; failed: Stripe holds no payment
+ // or a cancelled one, so the reservation was released; held: Stripe's answer does not settle it yet.
+ string outcome=2;
+ string provider_payment_id=3;
+ string detail=4;
+}
 message AutomaticTopupSettings {
  bool enabled=1;int64 threshold_eur_cents=2;int64 net_amount_minor=3;
  int64 monthly_gross_limit_minor=4;string currency=5;string paused_reason=6;

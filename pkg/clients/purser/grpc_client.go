@@ -912,6 +912,10 @@ func (c *GRPCClient) AdminDisableAutomaticTopup(ctx context.Context, req *purser
 	return c.prepaid.AdminDisableAutomaticTopup(ctx, req)
 }
 
+func (c *GRPCClient) AdminResolveAutomaticTopup(ctx context.Context, req *purserpb.AdminResolveAutomaticTopupRequest) (*purserpb.AdminResolveAutomaticTopupResponse, error) {
+	return c.prepaid.AdminResolveAutomaticTopup(ctx, req)
+}
+
 func (c *GRPCClient) PreviewFreeCancellation(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.FreeCancellationQuote, error) {
 	return c.prepaid.PreviewFreeCancellation(ctx, req)
 }
