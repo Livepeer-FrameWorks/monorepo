@@ -308,6 +308,63 @@ service NodeControlService {
   // the node last reported. A service caller sees every node of the cluster;
   // a tenant caller sees only the nodes it owns.
   rpc ListNodeUpdateStatus(foghorn_control.ListNodeUpdateStatusRequest) returns (foghorn_control.ListNodeUpdateStatusResponse);
+  // DiagnoseInventory is a read-only view of durable node inventory on this
+  // cell: per node the last presence refresh, the last inventory write and its
+  // result, write failures by kind and copies held; per Foghorn replica its
+  // database pools. The answering replica reports itself live and its peers
+  // from their last published reports. Service and platform-operator callers
+  // only; tenant credentials are refused.
+  rpc DiagnoseInventory(DiagnoseInventoryRequest) returns (DiagnoseInventoryResponse);
+}
+
+message DiagnoseInventoryRequest {}
+
+message InventoryPoolStats {
+  string name = 1;  // foreground, background or inventory
+  int32 max_open = 2;
+  int32 open = 3;
+  int32 in_use = 4;
+  int32 idle = 5;
+  int64 wait_count = 6;
+  int64 wait_duration_ms = 7;
+  int64 max_idle_closed = 8;
+  int64 max_idle_time_closed = 9;
+  int64 max_lifetime_closed = 10;
+}
+
+message InventoryFailureCount {
+  string kind = 1;  // timeout, canceled, commit_restart, serialization, deadlock, connection or other
+  int64 count = 2;
+}
+
+message InventoryNodeDiagnosis {
+  string node_id = 1;
+  string replica_id = 2;                     // Replica that writes this node's inventory
+  int64 presence_refreshed_at_unix_ms = 3;   // 0 when the replica has not made the copies present yet
+  int64 presence_age_ms = 4;                 // -1 when never refreshed
+  int64 last_write_at_unix_ms = 5;
+  string last_write_kind = 6;                // full, diff, refresh or warm
+  string last_write_result = 7;              // ok, stale, failed or mismatch
+  string last_write_error = 8;
+  repeated InventoryFailureCount failures = 9;
+  int64 commit_restart_replays = 10;         // Writes replayed after a COMMIT refused for a restart
+  int32 copies_held = 11;
+}
+
+message InventoryReplicaDiagnosis {
+  string replica_id = 1;
+  int64 observed_at_unix_ms = 2;
+  int64 report_age_ms = 3;  // 0 for the answering replica, which reports live
+  bool answering = 4;
+  repeated InventoryPoolStats pools = 5;
+}
+
+message DiagnoseInventoryResponse {
+  string answering_replica_id = 1;
+  int64 observed_at_unix_ms = 2;
+  repeated InventoryReplicaDiagnosis replicas = 3;
+  repeated InventoryNodeDiagnosis nodes = 4;
+  string peers_error = 5;  // Set when peer reports could not be read
 }
 
 message PushNodeCapacityRequest {

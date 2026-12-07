@@ -158,7 +158,9 @@ type inventoryWriter struct {
 	warm       map[string]*inventoryWarm
 	// gen counts forget calls per node; a write or refresh stores its result only when the node's
 	// generation is unchanged since it started.
-	gen     map[string]uint64
+	gen map[string]uint64
+	// diag holds each node's last write outcome, failures by kind and commit replays for diagnostics.
+	diag    map[string]*nodeInventoryDiag
 	started bool
 	stopped bool
 	ctx     context.Context
@@ -178,6 +180,7 @@ func newInventoryWriter(repo func() ArtifactRepository, onDtsh func(context.Cont
 		memo:       make(map[string]*inventoryMemo),
 		warm:       make(map[string]*inventoryWarm),
 		gen:        make(map[string]uint64),
+		diag:       make(map[string]*nodeInventoryDiag),
 		ctx:        ctx,
 		cancel:     cancel,
 	}
@@ -254,6 +257,7 @@ func (w *inventoryWriter) forget(nodeID string) {
 	w.gen[nodeID]++
 	delete(w.memo, nodeID)
 	delete(w.warm, nodeID)
+	delete(w.diag, nodeID)
 	w.mu.Unlock()
 }
 
@@ -293,7 +297,7 @@ func (w *inventoryWriter) runWrites() {
 
 		next, keep := memo, memo != nil
 		if ok {
-			next, keep = w.write(nodeID, job, memo)
+			next, keep = w.write(nodeID, gen, job, memo)
 		}
 
 		w.mu.Lock()
@@ -329,7 +333,7 @@ func (w *inventoryWriter) runWrites() {
 // write persists the part of a snapshot the memo does not already reflect and returns the memo to
 // keep. A failed write keeps the previous memo, so the node's copies stay refreshed while the next
 // report retries the write; a superseded write keeps none.
-func (w *inventoryWriter) write(nodeID string, job inventoryJob, m *inventoryMemo) (*inventoryMemo, bool) {
+func (w *inventoryWriter) write(nodeID string, gen uint64, job inventoryJob, m *inventoryMemo) (*inventoryMemo, bool) {
 	repo := w.repo()
 	if repo == nil || len(job.records) == 0 {
 		return nil, false
@@ -369,6 +373,7 @@ func (w *inventoryWriter) write(nodeID string, job inventoryJob, m *inventoryMem
 	switch {
 	case err != nil:
 		observeInventoryWrite(kind, InventoryResultFailed, elapsed)
+		w.recordOutcome(nodeID, gen, kind, InventoryResultFailed, err)
 		logInventoryWriteFailure(nodeID, err)
 		if m == nil || m.fence != job.fence {
 			return nil, false
@@ -378,9 +383,11 @@ func (w *inventoryWriter) write(nodeID string, job inventoryJob, m *inventoryMem
 		return next, true
 	case result.Stale:
 		observeInventoryWrite(kind, InventoryResultStale, elapsed)
+		w.recordOutcome(nodeID, gen, kind, InventoryResultStale, nil)
 		return nil, false
 	}
 	observeInventoryWrite(kind, InventoryResultOK, elapsed)
+	w.recordOutcome(nodeID, gen, kind, InventoryResultOK, nil)
 
 	next := &inventoryMemo{fence: job.fence, prints: job.prints, latest: job, lastReportAt: job.receivedAt}
 	if m != nil && m.lastReportAt.After(next.lastReportAt) {
@@ -561,7 +568,9 @@ func (w *inventoryWriter) refresh(nodeID string) {
 			}
 		}
 		cancel()
-		observeInventoryWrite(InventoryWriteRefresh, refreshResult(err, result, len(placed)), w.now().Sub(now).Seconds())
+		outcome := refreshResult(err, result, len(placed))
+		observeInventoryWrite(InventoryWriteRefresh, outcome, w.now().Sub(now).Seconds())
+		w.recordOutcome(nodeID, gen, InventoryWriteRefresh, outcome, err)
 		if err == nil && !result.Stale && w.onDtsh != nil {
 			w.onDtsh(w.ctx, nodeID, latest.artifacts)
 		}
@@ -624,6 +633,7 @@ func (w *inventoryWriter) warmUp(nodeID string) {
 			logInventoryWriteFailure(nodeID, err)
 		}
 		observeInventoryWrite(InventoryWriteWarm, result, w.now().Sub(now).Seconds())
+		w.recordOutcome(nodeID, gen, InventoryWriteWarm, result, err)
 	}
 
 	w.mu.Lock()

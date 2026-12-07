@@ -34,3 +34,14 @@ func TestNodeControlAuthInterceptorAcceptsTenantJWT(t *testing.T) {
 		t.Fatal("handler was not called")
 	}
 }
+
+// The inventory diagnosis is called with an operator session by `frameworks cluster diagnose inventory`, so the
+// service-token interceptor must let a JWT through to the handler, which admits only operators and services.
+func TestInventoryDiagnosisAcceptsAJWT(t *testing.T) {
+	for _, method := range jwtCapableMethods() {
+		if method == foghornpb.NodeControlService_DiagnoseInventory_FullMethodName {
+			return
+		}
+	}
+	t.Fatalf("%s is service-token only; operator sessions cannot reach it", foghornpb.NodeControlService_DiagnoseInventory_FullMethodName)
+}

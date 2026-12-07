@@ -5048,6 +5048,7 @@ func jwtCapableMethods() []string {
 		foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName,
 		foghornpb.NodeControlService_GetNodeHealth_FullMethodName,
 		foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName,
+		foghornpb.NodeControlService_DiagnoseInventory_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseDVR_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnoseStream_FullMethodName,

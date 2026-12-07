@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"testing"
 
+	"frameworks/api_balancing/internal/state"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/yugabyte/pgx/v5/pgconn"
 )
@@ -25,8 +27,9 @@ func TestInventoryTxReplaysCommitThatRequiresRestart(t *testing.T) {
 	mock.ExpectExec("UPDATE inventory").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
+	replaysBefore := commitReplaysOf("node-replay")
 	attempts := 0
-	err = withInventoryTx(context.Background(), conn, func(tx *sql.Tx) error {
+	err = withInventoryTx(context.Background(), "node-replay", conn, func(tx *sql.Tx) error {
 		attempts++
 		_, execErr := tx.ExecContext(context.Background(), "UPDATE inventory SET x = 1")
 		return execErr
@@ -37,9 +40,21 @@ func TestInventoryTxReplaysCommitThatRequiresRestart(t *testing.T) {
 	if attempts != 2 {
 		t.Fatalf("attempts = %d, want 2", attempts)
 	}
+	if got := commitReplaysOf("node-replay") - replaysBefore; got != 1 {
+		t.Fatalf("inventory diagnostics counted %d commit replays for the node, want 1", got)
+	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func commitReplaysOf(nodeID string) int64 {
+	for _, d := range state.DefaultManager().InventoryDiagnostics() {
+		if d.NodeID == nodeID {
+			return d.CommitRestartReplays
+		}
+	}
+	return 0
 }
 
 func TestInventoryTxDoesNotReplayOtherInternalErrors(t *testing.T) {
@@ -68,7 +83,7 @@ func TestInventoryTxDoesNotReplayOtherInternalErrors(t *testing.T) {
 			}
 
 			attempts := 0
-			err = withInventoryTx(context.Background(), conn, func(tx *sql.Tx) error {
+			err = withInventoryTx(context.Background(), "node-1", conn, func(tx *sql.Tx) error {
 				attempts++
 				_, execErr := tx.ExecContext(context.Background(), "UPDATE inventory SET x = 1")
 				return execErr

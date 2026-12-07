@@ -28,6 +28,8 @@ type writerRepo struct {
 	maxActive  int
 	gate       chan struct{}
 	failWrites int
+	// writeErr is the error a failed write returns; nil returns a generic injected failure.
+	writeErr error
 	// missing marks hashes the database cannot place; refreshPresent overrides the refresh count.
 	missing        map[string]bool
 	refreshPresent func(records []ArtifactRecord) int
@@ -81,6 +83,9 @@ func (r *writerRepo) WriteNodeInventory(_ context.Context, nodeID string, record
 	defer r.mu.Unlock()
 	if r.failWrites > 0 {
 		r.failWrites--
+		if r.writeErr != nil {
+			return NodeInventoryWrite{}, r.writeErr
+		}
 		return NodeInventoryWrite{}, errors.New("injected write failure")
 	}
 	result := NodeInventoryWrite{}

@@ -1519,6 +1519,7 @@ const (
 	NodeControlService_SetNodeOperationalMode_FullMethodName = "/foghorn.NodeControlService/SetNodeOperationalMode"
 	NodeControlService_GetNodeHealth_FullMethodName          = "/foghorn.NodeControlService/GetNodeHealth"
 	NodeControlService_ListNodeUpdateStatus_FullMethodName   = "/foghorn.NodeControlService/ListNodeUpdateStatus"
+	NodeControlService_DiagnoseInventory_FullMethodName      = "/foghorn.NodeControlService/DiagnoseInventory"
 )
 
 // NodeControlServiceClient is the client API for NodeControlService service.
@@ -1540,6 +1541,13 @@ type NodeControlServiceClient interface {
 	// the node last reported. A service caller sees every node of the cluster;
 	// a tenant caller sees only the nodes it owns.
 	ListNodeUpdateStatus(ctx context.Context, in *foghorn_control.ListNodeUpdateStatusRequest, opts ...grpc.CallOption) (*foghorn_control.ListNodeUpdateStatusResponse, error)
+	// DiagnoseInventory is a read-only view of durable node inventory on this
+	// cell: per node the last presence refresh, the last inventory write and its
+	// result, write failures by kind and copies held; per Foghorn replica its
+	// database pools. The answering replica reports itself live and its peers
+	// from their last published reports. Service and platform-operator callers
+	// only; tenant credentials are refused.
+	DiagnoseInventory(ctx context.Context, in *DiagnoseInventoryRequest, opts ...grpc.CallOption) (*DiagnoseInventoryResponse, error)
 }
 
 type nodeControlServiceClient struct {
@@ -1590,6 +1598,16 @@ func (c *nodeControlServiceClient) ListNodeUpdateStatus(ctx context.Context, in 
 	return out, nil
 }
 
+func (c *nodeControlServiceClient) DiagnoseInventory(ctx context.Context, in *DiagnoseInventoryRequest, opts ...grpc.CallOption) (*DiagnoseInventoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiagnoseInventoryResponse)
+	err := c.cc.Invoke(ctx, NodeControlService_DiagnoseInventory_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeControlServiceServer is the server API for NodeControlService service.
 // All implementations must embed UnimplementedNodeControlServiceServer
 // for forward compatibility.
@@ -1609,6 +1627,13 @@ type NodeControlServiceServer interface {
 	// the node last reported. A service caller sees every node of the cluster;
 	// a tenant caller sees only the nodes it owns.
 	ListNodeUpdateStatus(context.Context, *foghorn_control.ListNodeUpdateStatusRequest) (*foghorn_control.ListNodeUpdateStatusResponse, error)
+	// DiagnoseInventory is a read-only view of durable node inventory on this
+	// cell: per node the last presence refresh, the last inventory write and its
+	// result, write failures by kind and copies held; per Foghorn replica its
+	// database pools. The answering replica reports itself live and its peers
+	// from their last published reports. Service and platform-operator callers
+	// only; tenant credentials are refused.
+	DiagnoseInventory(context.Context, *DiagnoseInventoryRequest) (*DiagnoseInventoryResponse, error)
 	mustEmbedUnimplementedNodeControlServiceServer()
 }
 
@@ -1630,6 +1655,9 @@ func (UnimplementedNodeControlServiceServer) GetNodeHealth(context.Context, *fog
 }
 func (UnimplementedNodeControlServiceServer) ListNodeUpdateStatus(context.Context, *foghorn_control.ListNodeUpdateStatusRequest) (*foghorn_control.ListNodeUpdateStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListNodeUpdateStatus not implemented")
+}
+func (UnimplementedNodeControlServiceServer) DiagnoseInventory(context.Context, *DiagnoseInventoryRequest) (*DiagnoseInventoryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiagnoseInventory not implemented")
 }
 func (UnimplementedNodeControlServiceServer) mustEmbedUnimplementedNodeControlServiceServer() {}
 func (UnimplementedNodeControlServiceServer) testEmbeddedByValue()                            {}
@@ -1724,6 +1752,24 @@ func _NodeControlService_ListNodeUpdateStatus_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeControlService_DiagnoseInventory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiagnoseInventoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeControlServiceServer).DiagnoseInventory(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeControlService_DiagnoseInventory_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeControlServiceServer).DiagnoseInventory(ctx, req.(*DiagnoseInventoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeControlService_ServiceDesc is the grpc.ServiceDesc for NodeControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1746,6 +1792,10 @@ var NodeControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListNodeUpdateStatus",
 			Handler:    _NodeControlService_ListNodeUpdateStatus_Handler,
+		},
+		{
+			MethodName: "DiagnoseInventory",
+			Handler:    _NodeControlService_DiagnoseInventory_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -718,6 +718,13 @@ func (c *GRPCClient) ListNodeUpdateStatus(ctx context.Context, clusterID string)
 	return c.nodeMgmt.ListNodeUpdateStatus(ctx, &foghorncontrolpb.ListNodeUpdateStatusRequest{ClusterId: clusterID})
 }
 
+// DiagnoseInventory returns the cell's durable node inventory state per node and per Foghorn replica.
+func (c *GRPCClient) DiagnoseInventory(ctx context.Context) (*foghornpb.DiagnoseInventoryResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.nodeMgmt.DiagnoseInventory(ctx, &foghornpb.DiagnoseInventoryRequest{})
+}
+
 func (c *GRPCClient) DiagnoseStream(ctx context.Context, req *foghornpb.DiagnoseStreamRequest) (*foghornpb.DiagnoseStreamResponse, error) {
 	return c.placement.DiagnoseStream(ctx, req)
 }

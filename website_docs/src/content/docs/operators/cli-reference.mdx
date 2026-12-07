@@ -1021,6 +1021,29 @@ failed waits six hours before it is retried, at most three times per version,
 and stays listed with its last error. Each use is recorded for the operator's
 account. Requires a platform-operator login.
 
+### frameworks cluster diagnose inventory
+
+Show the durable file-copy inventory of every node and the database pools of
+every Foghorn replica, per cell. For each node: how long ago its copies were
+last made present, the last inventory write with its kind (`full`, `diff`,
+`refresh`, `warm`) and result, failed writes counted by kind (`timeout`,
+`commit_restart`, `serialization`, `deadlock`, `connection`, `other`), writes
+replayed after YugabyteDB refused their COMMIT for a restart, and the copies
+held. For each replica and pool (`foreground`, `background`, `inventory`):
+connections in use against the pool size, open and idle connections, and how
+often and how long callers waited for a connection since the replica started.
+
+```bash
+frameworks cluster diagnose inventory
+frameworks cluster diagnose inventory --service foghorn-us --output json
+```
+
+The replica that answers reports itself as it is now and its peers from the
+report each replica publishes every 15 seconds; a peer's report age is shown.
+Counters reset when a replica restarts or a node reconnects to another replica.
+The command only reads and returns no tenant data. Requires a platform-operator
+login.
+
 ### frameworks cluster diagnose ownership
 
 Find unsafe cluster settings and nodes whose cluster needs review. The command

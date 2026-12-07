@@ -132,22 +132,26 @@ type FoghornGRPCServer struct {
 	foghornpb.UnimplementedNodeControlServiceServer
 	sharedpb.UnimplementedArtifactCreationStatusServiceServer
 
-	db                      *sql.DB
-	logger                  logging.Logger
-	lb                      *balancer.LoadBalancer
-	geoipReader             *geoip.Reader
-	geoipCache              *cache.Cache
-	decklogClient           *decklog.BatchedClient
-	s3Client                S3ClientInterface
-	cacheInvalidator        CacheInvalidator
-	purserClient            *purserclient.GRPCClient
-	remoteEdgeCache         *federation.RemoteEdgeCache
-	federationClient        federationRPC
-	peerManager             peerAddrResolver
-	storageResolver         storageResolverFactory
-	clusterID               string
-	instanceID              string
-	redisStore              *state.RedisStateStore
+	db               *sql.DB
+	logger           logging.Logger
+	lb               *balancer.LoadBalancer
+	geoipReader      *geoip.Reader
+	geoipCache       *cache.Cache
+	decklogClient    *decklog.BatchedClient
+	s3Client         S3ClientInterface
+	cacheInvalidator CacheInvalidator
+	purserClient     *purserclient.GRPCClient
+	remoteEdgeCache  *federation.RemoteEdgeCache
+	federationClient federationRPC
+	peerManager      peerAddrResolver
+	storageResolver  storageResolverFactory
+	clusterID        string
+	instanceID       string
+	redisStore       *state.RedisStateStore
+	// inventoryPools and inventoryNodes report this replica's database pools and node inventory state for
+	// DiagnoseInventory; a nil inventoryNodes reads the default state manager.
+	inventoryPools          func() []state.DatabasePoolStats
+	inventoryNodes          func() []state.NodeInventoryDiagnosis
 	artifactCleaner         *artifacts.Cleaner
 	recordThumbnailCleanup  func(context.Context, *sql.Tx, string, string) error
 	mediaAuthorityStore     *localauthority.Store
