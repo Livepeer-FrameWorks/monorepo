@@ -77,7 +77,7 @@ func sendMistUpdate(nodeID string, c *conn, msg *ipcpb.ControlMessage) error {
 	if hold := connMistUpdateHold(nodeID, c); hold != nil {
 		return hold
 	}
-	logNodeUpdateSend(nodeID, c, msg.GetDesiredStateUpdate())
+	logNodeUpdateSend(nodeID, c, msg)
 	return c.stream.Send(msg)
 }
 
@@ -85,7 +85,8 @@ const updateSendLogMessage = "Sending node update"
 
 // logNodeUpdateSend records what is about to be sent on connection c. It logs
 // a hash of each package URL, never the URL, which can carry a signed token.
-func logNodeUpdateSend(nodeID string, c *conn, update *ipcpb.DesiredStateUpdate) {
+func logNodeUpdateSend(nodeID string, c *conn, msg *ipcpb.ControlMessage) {
+	update := msg.GetDesiredStateUpdate()
 	if registry == nil || registry.log == nil || update == nil {
 		return
 	}
@@ -99,6 +100,7 @@ func logNodeUpdateSend(nodeID string, c *conn, update *ipcpb.DesiredStateUpdate)
 		"node_id":          nodeID,
 		"cluster_id":       update.GetClusterId(),
 		"target_release":   update.GetTargetRelease(),
+		"attempt_id":       msg.GetRequestId(),
 		"components":       components,
 		"connection_fence": c.fence,
 		"replica":          GetInstanceID(),

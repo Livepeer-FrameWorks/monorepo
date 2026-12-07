@@ -2706,7 +2706,9 @@ receiveLoop:
 			go processModeChangeRequest(x.ModeChangeRequest, connSession.NodeID(), stream, registry.log)
 		case *ipcpb.ControlMessage_UpdateApplyResult:
 			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
-				return ProcessUpdateApplyResult(x.UpdateApplyResult, connSession.NodeID(), registry.log)
+				return ProcessDeliveredUpdateApplyResult(x.UpdateApplyResult, UpdateResultDelivery{
+					AttemptID: msg.GetRequestId(), DeliveryID: msg.GetDurableDeliveryId(),
+				}, connSession.NodeID(), registry.log)
 			})
 		case *ipcpb.ControlMessage_ValidateEdgeTokenRequest:
 			go processValidateEdgeToken(msg.GetRequestId(), x.ValidateEdgeTokenRequest, connSession.NodeID(), stream, registry.log)
@@ -6954,11 +6956,14 @@ func SendConfigSeedWithFallback(nodeID string, seed *ipcpb.ConfigSeed, fallback 
 	}))
 }
 
-// SendDesiredStateUpdate relays via HA if needed, except for an update that
-// includes MistServer: only the replica that owns the connection may send it.
-func SendDesiredStateUpdate(nodeID string, update *ipcpb.DesiredStateUpdate) error {
-	err := SendLocalDesiredStateUpdate(nodeID, update)
-	if updateIncludesMist(update) || !shouldRelay(nodeID, err) {
+// SendDesiredStateUpdate sends an update with attemptID as the message's
+// request_id, which Helmsman echoes on its result. It relays via HA if needed,
+// except for an update that includes MistServer, which only the replica that
+// owns the connection may send, and one with an attempt ID, which the relay
+// would deliver without it.
+func SendDesiredStateUpdate(nodeID, attemptID string, update *ipcpb.DesiredStateUpdate) error {
+	err := SendLocalDesiredStateUpdate(nodeID, attemptID, update)
+	if attemptID != "" || updateIncludesMist(update) || !shouldRelay(nodeID, err) {
 		return err
 	}
 	if commandRelay == nil || update == nil {
@@ -6970,7 +6975,7 @@ func SendDesiredStateUpdate(nodeID string, update *ipcpb.DesiredStateUpdate) err
 	}))
 }
 
-func SendLocalDesiredStateUpdate(nodeID string, update *ipcpb.DesiredStateUpdate) error {
+func SendLocalDesiredStateUpdate(nodeID, attemptID string, update *ipcpb.DesiredStateUpdate) error {
 	if update == nil {
 		return fmt.Errorf("nil DesiredStateUpdate")
 	}
@@ -6978,8 +6983,9 @@ func SendLocalDesiredStateUpdate(nodeID string, update *ipcpb.DesiredStateUpdate
 	c := registry.conns[nodeID]
 	registry.mu.RUnlock()
 	msg := &ipcpb.ControlMessage{
-		Payload: &ipcpb.ControlMessage_DesiredStateUpdate{DesiredStateUpdate: update},
-		SentAt:  timestamppb.Now(),
+		RequestId: attemptID,
+		Payload:   &ipcpb.ControlMessage_DesiredStateUpdate{DesiredStateUpdate: update},
+		SentAt:    timestamppb.Now(),
 	}
 	if c == nil {
 		if updateIncludesMist(update) {
@@ -6990,8 +6996,19 @@ func SendLocalDesiredStateUpdate(nodeID string, update *ipcpb.DesiredStateUpdate
 	if updateIncludesMist(update) {
 		return sendMistUpdate(nodeID, c, msg)
 	}
-	logNodeUpdateSend(nodeID, c, update)
+	logNodeUpdateSend(nodeID, c, msg)
 	return c.stream.Send(msg)
+}
+
+// NodeConnectedHere reports whether this replica holds the node's control
+// connection, so an update it sends there carries its attempt ID.
+func NodeConnectedHere(nodeID string) bool {
+	if registry == nil {
+		return false
+	}
+	registry.mu.RLock()
+	defer registry.mu.RUnlock()
+	return registry.conns[nodeID] != nil
 }
 
 func SendLocalPushOperationalMode(nodeID string, mode ipcpb.NodeOperationalMode) error {
@@ -7061,9 +7078,25 @@ func processModeChangeRequest(req *ipcpb.ModeChangeRequest, nodeID string, _ ipc
 	}
 }
 
-// ProcessUpdateApplyResult records a node's component update outcome. persistErr is set when the update
-// state could not be read or written, so the result must be delivered again; a rejected result is final.
-func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID string, log logging.Logger) (persistErr error) {
+// UpdateResultDelivery is how an update result arrived. AttemptID is the
+// request_id the node echoed from its update, and DeliveryID names the node's
+// durable outbox row, the same on every resend. Either can be empty.
+type UpdateResultDelivery struct {
+	AttemptID, DeliveryID string
+}
+
+// ProcessUpdateApplyResult records the outcome of an update that was sent
+// without an attempt ID, delivered without a delivery ID.
+func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID string, log logging.Logger) error {
+	return ProcessDeliveredUpdateApplyResult(result, UpdateResultDelivery{}, fallbackNodeID, log)
+}
+
+// ProcessDeliveredUpdateApplyResult records a node's component update outcome.
+// Every result is saved in node_update_results first, also one that matches
+// no saved update. persistErr is set when the result or the update state could
+// not be read or written, so the result must be delivered again; a result that
+// matches nothing is final.
+func ProcessDeliveredUpdateApplyResult(result *ipcpb.UpdateApplyResult, delivery UpdateResultDelivery, fallbackNodeID string, log logging.Logger) (persistErr error) {
 	if result == nil {
 		return
 	}
@@ -7082,7 +7115,7 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 				"payload_node_id": payloadNodeID,
 			}).Warn("Rejected node update apply result for a different stream identity")
 		}
-		return
+		return recordUpdateResult(nodeID, delivery, result, "other_node")
 	}
 	failed := false
 	sawComponent := false
@@ -7126,9 +7159,14 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 				"current_target_release": updateState.TargetRelease,
 				"current_phase":          updateState.Phase,
 				"state_found":            foundUpdateState,
+				"result_attempt_id":      delivery.AttemptID,
+				"current_attempt_id":     updateState.AttemptID,
 			}).Warn("Rejected node update apply result without matching persisted update state")
 		}
-		return
+		return recordUpdateResult(nodeID, delivery, result, "unmatched")
+	}
+	if err := recordUpdateResult(nodeID, delivery, result, "matched"); err != nil {
+		return err
 	}
 	_, appliedMist := expectedVersions["mist"]
 	_, appliedHelmsman := expectedVersions["helmsman"]
@@ -7212,6 +7250,46 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 			"target_release": targetRelease,
 			"phase":          phase,
 		}).Info("Processed node update apply result")
+	}
+	return nil
+}
+
+// updateResultComponent is one component of a saved update result.
+type updateResultComponent struct {
+	Component string `json:"component"`
+	Version   string `json:"version"`
+	Success   bool   `json:"success"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// recordUpdateResult saves a delivered result with how it was handled. Its
+// error makes the node deliver the result again.
+func recordUpdateResult(nodeID string, delivery UpdateResultDelivery, result *ipcpb.UpdateApplyResult, outcome string) error {
+	if db == nil {
+		return nil
+	}
+	components := make([]updateResultComponent, 0, len(result.GetComponents()))
+	for _, component := range result.GetComponents() {
+		if component == nil {
+			continue
+		}
+		components = append(components, updateResultComponent{
+			Component: component.GetComponent(), Version: component.GetVersion(),
+			Success: component.GetSuccess(), Detail: component.GetDetail(),
+		})
+	}
+	encoded, err := json.Marshal(components)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := foghorndb.New(db).RecordNodeUpdateResult(ctx, foghorndb.RecordNodeUpdateResultParams{
+		NodeID: nodeID, DeliveryID: delivery.DeliveryID, AttemptID: delivery.AttemptID,
+		TargetRelease: strings.TrimSpace(result.GetTargetRelease()), Components: string(encoded),
+		Outcome: outcome, ReplicaID: GetInstanceID(),
+	}); err != nil {
+		return fmt.Errorf("save node update result: %w", err)
 	}
 	return nil
 }
@@ -7491,6 +7569,7 @@ func (p nodeUpdateProgress) saved() SavedNodeUpdate {
 	return SavedNodeUpdate{
 		TargetRelease: p.TargetRelease, Phase: p.Phase, Deadline: p.Deadline,
 		UpdatedAt: p.UpdatedAt, ExpectedComponents: p.ExpectedComponents,
+		RowVersion: sql.NullInt64{Int64: p.RowVersion, Valid: true},
 	}
 }
 
@@ -7562,20 +7641,42 @@ func LogNodeUpdatePhase(nodeID, targetRelease, phase, lastError string, deadline
 }
 
 type nodeUpdateProgress struct {
-	TargetRelease      string
-	Phase              string
-	Deadline           time.Time
-	UpdatedAt          time.Time
-	ExpectedComponents map[string]string
+	TargetRelease       string
+	Phase               string
+	Deadline            time.Time
+	UpdatedAt           time.Time
+	ExpectedComponents  map[string]string
+	AttemptID           string
+	AttemptIncludesMist sql.NullBool
+	ClusterID           string
+	RowVersion          int64
 }
 
 // SavedNodeUpdate is the saved state of a node's update. As the state to
-// replace, it leaves out a zero Deadline or UpdatedAt from the comparison. As
-// the new state, it keeps the saved deadline and components that it lacks.
+// replace, it leaves out a zero Deadline or UpdatedAt and an invalid
+// RowVersion from the comparison. As the new state, it keeps the saved
+// deadline and components that it lacks, and the saved attempt unless it has
+// one.
 type SavedNodeUpdate struct {
 	TargetRelease, Phase, LastError string
 	Deadline, UpdatedAt             time.Time
 	ExpectedComponents              map[string]string
+	RowVersion                      sql.NullInt64
+	// Attempt is what a start saves: the update it sends.
+	Attempt *UpdateAttempt
+}
+
+// UpdateAttempt is one update sent to a node. ID goes out as the update's
+// request_id and is empty for an update sent without one. IncludesMist is
+// invalid only to put back an attempt a replica below update feature level 1
+// saved. MistPackage, when set, is recorded with MistVersion in
+// node_mist_sends in the transaction that saves the start.
+type UpdateAttempt struct {
+	ID           string
+	IncludesMist sql.NullBool
+	ClusterID    string
+	MistPackage  string
+	MistVersion  string
 }
 
 // SaveNodeUpdateStateIfUnchanged replaces a node's update state, and returns
@@ -7596,18 +7697,56 @@ func SaveNodeUpdateStateIfUnchanged(ctx context.Context, nodeID string, prev, ne
 	if err != nil {
 		return false, err
 	}
+	attempt := UpdateAttempt{}
+	if next.Attempt != nil {
+		attempt = *next.Attempt
+	}
+	save := func(q *foghorndb.Queries) (int64, error) {
+		switch {
+		case prev.Phase == "":
+			return q.InsertNodeUpdateProgressIfMissing(ctx, foghorndb.InsertNodeUpdateProgressIfMissingParams{
+				NodeID: nodeID, TargetRelease: next.TargetRelease, Phase: next.Phase, LastError: next.LastError,
+				Deadline: nullTime(next.Deadline), ExpectedComponents: nextExpected,
+				AttemptID: attempt.ID, AttemptIncludesMist: attempt.IncludesMist, ClusterID: attempt.ClusterID,
+			})
+		case next.Attempt != nil:
+			return q.StartNodeUpdateAttemptIfUnchanged(ctx, foghorndb.StartNodeUpdateAttemptIfUnchangedParams{
+				NodeID: nodeID, TargetRelease: next.TargetRelease, Phase: next.Phase, LastError: next.LastError,
+				Deadline: nullTime(next.Deadline), ExpectedComponents: nextExpected,
+				AttemptID: attempt.ID, AttemptIncludesMist: attempt.IncludesMist, ClusterID: attempt.ClusterID,
+				PrevTargetRelease: prev.TargetRelease, PrevPhase: prev.Phase, PrevExpectedComponents: cmp.Or(prevExpected.String, "{}"),
+				PrevUpdatedAt: nullTime(prev.UpdatedAt), PrevDeadline: nullTime(prev.Deadline), PrevRowVersion: prev.RowVersion,
+			})
+		default:
+			return q.UpdateNodeUpdateProgressIfUnchanged(ctx, foghorndb.UpdateNodeUpdateProgressIfUnchangedParams{
+				NodeID: nodeID, TargetRelease: next.TargetRelease, Phase: next.Phase, LastError: next.LastError,
+				Deadline: nullTime(next.Deadline), ExpectedComponents: nextExpected,
+				PrevTargetRelease: prev.TargetRelease, PrevPhase: prev.Phase, PrevExpectedComponents: cmp.Or(prevExpected.String, "{}"),
+				PrevUpdatedAt: nullTime(prev.UpdatedAt), PrevDeadline: nullTime(prev.Deadline), PrevRowVersion: prev.RowVersion,
+			})
+		}
+	}
 	var rows int64
-	if prev.Phase == "" {
-		rows, err = foghorndb.New(db).InsertNodeUpdateProgressIfMissing(ctx, foghorndb.InsertNodeUpdateProgressIfMissingParams{
-			NodeID: nodeID, TargetRelease: next.TargetRelease, Phase: next.Phase, LastError: next.LastError,
-			Deadline: nullTime(next.Deadline), ExpectedComponents: nextExpected,
-		})
+	if attempt.MistPackage == "" {
+		rows, err = save(foghorndb.New(db))
 	} else {
-		rows, err = foghorndb.New(db).UpdateNodeUpdateProgressIfUnchanged(ctx, foghorndb.UpdateNodeUpdateProgressIfUnchangedParams{
-			NodeID: nodeID, TargetRelease: next.TargetRelease, Phase: next.Phase, LastError: next.LastError,
-			Deadline: nullTime(next.Deadline), ExpectedComponents: nextExpected,
-			PrevTargetRelease: prev.TargetRelease, PrevPhase: prev.Phase, PrevExpectedComponents: cmp.Or(prevExpected.String, "{}"),
-			PrevUpdatedAt: nullTime(prev.UpdatedAt), PrevDeadline: nullTime(prev.Deadline),
+		// The package is recorded only with a saved start, and never sent without
+		// its record.
+		err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+			q := foghorndb.New(tx)
+			saved, saveErr := save(q)
+			if saveErr != nil || saved == 0 {
+				rows = saved
+				return saveErr
+			}
+			if sendErr := q.RecordNodeMistSend(ctx, foghorndb.RecordNodeMistSendParams{
+				NodeID: nodeID, Package: attempt.MistPackage, MistVersion: attempt.MistVersion,
+				TargetRelease: next.TargetRelease, AttemptID: attempt.ID,
+			}); sendErr != nil {
+				return sendErr
+			}
+			rows = saved
+			return nil
 		})
 	}
 	if err != nil || rows == 0 {
@@ -7641,6 +7780,7 @@ func saveUpdateResult(nodeID string, prev nodeUpdateProgress, next SavedNodeUpda
 	next.Deadline = next.Deadline.Truncate(time.Microsecond)
 	saved, err := SaveNodeUpdateStateIfUnchanged(ctx, nodeID, SavedNodeUpdate{
 		TargetRelease: prev.TargetRelease, Phase: prev.Phase, UpdatedAt: prev.UpdatedAt, ExpectedComponents: prev.ExpectedComponents,
+		RowVersion: sql.NullInt64{Int64: prev.RowVersion, Valid: true},
 	}, next)
 	if saved {
 		return nil
@@ -7691,7 +7831,10 @@ func currentNodeUpdateState(nodeID string) (nodeUpdateProgress, bool, error) {
 	if err != nil {
 		return nodeUpdateProgress{}, false, err
 	}
-	progress := nodeUpdateProgress{TargetRelease: row.TargetRelease, Phase: row.Phase, UpdatedAt: row.UpdatedAt}
+	progress := nodeUpdateProgress{
+		TargetRelease: row.TargetRelease, Phase: row.Phase, UpdatedAt: row.UpdatedAt,
+		AttemptID: row.AttemptID, AttemptIncludesMist: row.AttemptIncludesMist, ClusterID: row.ClusterID, RowVersion: row.RowVersion,
+	}
 	if row.Deadline.Valid {
 		progress.Deadline = row.Deadline.Time
 	}

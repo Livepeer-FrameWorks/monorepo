@@ -46,7 +46,7 @@ func TestMistUpdateNeedsConnectionThatReportsRequestLogin(t *testing.T) {
 			stream := &fakeControlStream{}
 			installConn("node-1", &conn{stream: stream, release: make(chan struct{}), mistRequestLogin: tc.login})
 
-			err := SendLocalDesiredStateUpdate("node-1", tc.update)
+			err := SendLocalDesiredStateUpdate("node-1", "", tc.update)
 			if tc.wantErr == nil {
 				if err != nil || len(stream.sent) != 1 {
 					t.Fatalf("err=%v sent=%d, want one delivered update", err, len(stream.sent))
@@ -73,7 +73,7 @@ func TestMistUpdateRefusedAfterReconnectToOldHelmsman(t *testing.T) {
 
 	installConn("node-1", oldHelmsman)
 	retireConn(newHelmsman)
-	if err := SendDesiredStateUpdate("node-1", desiredUpdate("mist")); !errors.Is(err, ErrMistRequestLoginMissing) {
+	if err := SendDesiredStateUpdate("node-1", "", desiredUpdate("mist")); !errors.Is(err, ErrMistRequestLoginMissing) {
 		t.Errorf("send after the reconnect = %v, want ErrMistRequestLoginMissing", err)
 	}
 	if len(newStream.sent)+len(oldStream.sent) != 0 {
@@ -92,7 +92,7 @@ func TestMistUpdateRefusedWhenConnectionIsReplacedDuringSend(t *testing.T) {
 
 	newHelmsman.sendGate.Lock()
 	sent := make(chan error, 1)
-	go func() { sent <- SendDesiredStateUpdate("node-1", desiredUpdate("mist")) }()
+	go func() { sent <- SendDesiredStateUpdate("node-1", "", desiredUpdate("mist")) }()
 	time.Sleep(50 * time.Millisecond)
 	installConn("node-1", &conn{stream: oldStream, fence: 2, release: make(chan struct{})})
 	retireConn(newHelmsman)
@@ -135,7 +135,7 @@ func TestMistUpdateNeedsConfirmedConnectionOwnership(t *testing.T) {
 			stream := &fakeControlStream{}
 			installConn("node-1", &conn{stream: stream, fence: 1, release: make(chan struct{}), mistRequestLogin: true})
 
-			err := SendDesiredStateUpdate("node-1", desiredUpdate("mist"))
+			err := SendDesiredStateUpdate("node-1", "", desiredUpdate("mist"))
 			if relay.last != nil {
 				t.Error("the MistServer update was relayed")
 			}
@@ -163,11 +163,11 @@ func TestMistUpdateIsNeverRelayed(t *testing.T) {
 	relay := &fakeFoghornRelayClient{resp: &foghornrelaypb.ForwardCommandResponse{Delivered: true}}
 	setCommandRelay(t, buildRelay(t, store, "self", "10.0.0.1:9090", &mockRelayPool{client: &mockRelayClient{relay: relay}}))
 
-	if err := SendDesiredStateUpdate("node-1", desiredUpdate("helmsman")); err != nil || relay.last == nil {
+	if err := SendDesiredStateUpdate("node-1", "", desiredUpdate("helmsman")); err != nil || relay.last == nil {
 		t.Fatalf("helmsman update: err=%v relayed=%v, want it relayed", err, relay.last != nil)
 	}
 	relay.last = nil
-	err := SendDesiredStateUpdate("node-1", desiredUpdate("mist"))
+	err := SendDesiredStateUpdate("node-1", "", desiredUpdate("mist"))
 	if relay.last != nil {
 		t.Error("the MistServer update was relayed")
 	}

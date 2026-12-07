@@ -202,6 +202,10 @@ func TestHelmsmanSelfUpdateResultWaitsForReconnect(t *testing.T) {
 	mock, rec := installUpdateWarmupDoubles(t)
 
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "updating"))
+	// The result is saved before the state it changes.
+	mock.ExpectExec("RecordNodeUpdateResult").
+		WithArgs("edge-1", "", "", "rc:v2", sqlmock.AnyArg(), "matched", sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").
 		WithArgs("rc:v2", "warming", "", sqlmock.AnyArg(), `{"helmsman":"v2"}`, "edge-1", "rc:v2", "updating", sqlmock.AnyArg(), sqlmock.AnyArg(), nil, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))

@@ -14,10 +14,17 @@ import (
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
+// deliver delivers a result of the newest update sent to the node, with its
+// attempt ID as Helmsman echoes it.
 func (r *rolloutOrch) deliver(nodeID string, components ...*ipcpb.ComponentApplyResult) error {
-	return control.ProcessUpdateApplyResult(&ipcpb.UpdateApplyResult{
+	return r.deliverFor(nodeID, r.last[nodeID], components...)
+}
+
+// deliverFor delivers a result of the attempt with that ID.
+func (r *rolloutOrch) deliverFor(nodeID, attemptID string, components ...*ipcpb.ComponentApplyResult) error {
+	return control.ProcessDeliveredUpdateApplyResult(&ipcpb.UpdateApplyResult{
 		NodeId: nodeID, TargetRelease: "stable:v1.2.3", Components: components,
-	}, nodeID, nil)
+	}, control.UpdateResultDelivery{AttemptID: attemptID}, nodeID, nil)
 }
 
 // A result counts only for exactly the components that its update sent. Any
@@ -121,7 +128,7 @@ func TestHeldUpdateKeepsTheStartOfAnotherReplica(t *testing.T) {
 				t.Fatal(err)
 			}
 			if saved {
-				sendDesiredStateUpdate = func(string, *ipcpb.DesiredStateUpdate) error {
+				sendDesiredStateUpdate = func(string, string, *ipcpb.DesiredStateUpdate) error {
 					r.db.setRow("edge-1", newer)
 					return fmt.Errorf("%w: %w", control.ErrMistUpdateHeld, control.ErrMistRequestLoginMissing)
 				}
@@ -250,7 +257,7 @@ func TestSecondStartChangesNothing(t *testing.T) {
 						t.Fatal(err)
 					}
 					first = r.db.row("edge-1")
-					sendDesiredStateUpdate = func(string, *ipcpb.DesiredStateUpdate) error {
+					sendDesiredStateUpdate = func(string, string, *ipcpb.DesiredStateUpdate) error {
 						return fmt.Errorf("%w: %w", control.ErrMistUpdateHeld, control.ErrNotConnected)
 					}
 					return nil

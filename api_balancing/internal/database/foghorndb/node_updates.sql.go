@@ -537,7 +537,7 @@ type StartNodeUpdateAttemptIfUnchangedParams struct {
 	Deadline               sql.NullTime   `db:"deadline" json:"deadline"`
 	ExpectedComponents     sql.NullString `db:"expected_components" json:"expected_components"`
 	AttemptID              string         `db:"attempt_id" json:"attempt_id"`
-	AttemptIncludesMist    bool           `db:"attempt_includes_mist" json:"attempt_includes_mist"`
+	AttemptIncludesMist    sql.NullBool   `db:"attempt_includes_mist" json:"attempt_includes_mist"`
 	ClusterID              string         `db:"cluster_id" json:"cluster_id"`
 	NodeID                 string         `db:"node_id" json:"node_id"`
 	PrevTargetRelease      string         `db:"prev_target_release" json:"prev_target_release"`

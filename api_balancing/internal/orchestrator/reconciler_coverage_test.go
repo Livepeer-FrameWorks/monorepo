@@ -342,6 +342,9 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
 			AddRow("", "idle", nil, savedAt, "{}", "", nil, "", 0))
+	// No live replica is below the update feature level.
+	mock.ExpectQuery(`name: CountLiveReplicasBelowUpdateFeatureLevel`).
+		WillReturnRows(sqlmock.NewRows([]string{"below"}).AddRow(0))
 	// The start is saved only over that state, then its failure only over the
 	// start once the control push fails.
 	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
@@ -594,6 +597,17 @@ type rolloutDBOrch struct {
 	failSave   func(func()) error // replaces a conditional save, which it is given
 	// afterProgressRead runs after every read of an update state, outside the lock.
 	afterProgressRead func()
+	// mistSends is node_mist_sends: the attempt ID by "node package".
+	mistSends map[string]string
+	// results is node_update_results in save order; failRecord fails each save.
+	results    []savedResultOrch
+	failRecord error
+	// olderReplicas is how many live replicas are below the update feature level.
+	olderReplicas int64
+}
+
+type savedResultOrch struct {
+	nodeID, deliveryID, attemptID, outcome string
 }
 
 type rolloutRowOrch struct {
@@ -645,7 +659,15 @@ type rolloutConnOrch struct{ db *rolloutDBOrch }
 
 func (rolloutConnOrch) Prepare(string) (driver.Stmt, error) { return nil, driver.ErrSkip }
 func (rolloutConnOrch) Close() error                        { return nil }
-func (rolloutConnOrch) Begin() (driver.Tx, error)           { return nil, driver.ErrSkip }
+
+// Begin starts a transaction whose statements apply at once; nothing here
+// fails inside one, so there is nothing to roll back.
+func (rolloutConnOrch) Begin() (driver.Tx, error) { return rolloutTxOrch{}, nil }
+
+type rolloutTxOrch struct{}
+
+func (rolloutTxOrch) Commit() error   { return nil }
+func (rolloutTxOrch) Rollback() error { return nil }
 
 func (c rolloutConnOrch) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	rows, err := c.query(ctx, query, args)
@@ -700,6 +722,9 @@ func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.Na
 	if strings.Contains(query, "name: ListOpenNodeUpdates ") {
 		return c.db.openUpdates(), nil
 	}
+	if strings.Contains(query, "name: CountLiveReplicasBelowUpdateFeatureLevel ") {
+		return &rolloutRowsOrch{columns: []string{"below"}, values: [][]driver.Value{{c.db.olderReplicas}}}, nil
+	}
 	nodeID, _ := args[0].Value.(string)
 	row, found := c.db.progress[nodeID]
 	switch {
@@ -752,6 +777,36 @@ func (c rolloutConnOrch) ExecContext(_ context.Context, query string, args []dri
 	}
 	if strings.Contains(query, "name: StartNodeUpdateAttemptIfUnchanged ") {
 		return c.startIfUnchanged(args)
+	}
+	if strings.Contains(query, "name: RecordNodeMistSend ") {
+		c.db.mu.Lock()
+		defer c.db.mu.Unlock()
+		if c.db.mistSends == nil {
+			c.db.mistSends = map[string]string{}
+		}
+		nodeID, _ := args[0].Value.(string)
+		pkg, _ := args[1].Value.(string)
+		c.db.mistSends[nodeID+" "+pkg], _ = args[4].Value.(string)
+		return driver.RowsAffected(1), nil
+	}
+	if strings.Contains(query, "name: RecordNodeUpdateResult ") {
+		c.db.mu.Lock()
+		defer c.db.mu.Unlock()
+		if c.db.failRecord != nil {
+			return nil, c.db.failRecord
+		}
+		var saved savedResultOrch
+		saved.nodeID, _ = args[0].Value.(string)
+		saved.deliveryID, _ = args[1].Value.(string)
+		saved.attemptID, _ = args[2].Value.(string)
+		saved.outcome, _ = args[5].Value.(string)
+		for _, earlier := range c.db.results {
+			if saved.deliveryID != "" && earlier.nodeID == saved.nodeID && earlier.deliveryID == saved.deliveryID {
+				return driver.RowsAffected(0), nil
+			}
+		}
+		c.db.results = append(c.db.results, saved)
+		return driver.RowsAffected(1), nil
 	}
 	if strings.Contains(query, "name: InsertNodeUpdateProgressIfMissing ") {
 		return c.saveIfMissing(args)
@@ -808,13 +863,19 @@ const missingLoginReasonOrch = "did not report that it logs in with every MistSe
 
 // rolloutOrch runs reconcile passes for cluster-a against stable:v1.2.3.
 type rolloutOrch struct {
-	t        *testing.T
-	sm       *state.StreamStateManager
-	db       *rolloutDBOrch
-	qm       *qmcli.GRPCClient
-	hold     map[string]error // by node, what the capability check returns
-	sendErr  error
-	sent     []string // "node: component,component", one per delivered update
+	t       *testing.T
+	sm      *state.StreamStateManager
+	db      *rolloutDBOrch
+	qm      *qmcli.GRPCClient
+	hold    map[string]error // by node, what the capability check returns
+	sendErr error
+	sent    []string // "node: component,component", one per delivered update
+	// attempts are the attempt IDs of the delivered updates, as sent; last is
+	// the newest by node, which deliver echoes as Helmsman does.
+	attempts []string
+	last     map[string]string
+	// relayed names the nodes whose connection another replica holds.
+	relayed  map[string]bool
 	manifest string
 	// paused and noRelease shape the target that reconcileAll reads.
 	paused, noRelease bool
@@ -824,15 +885,17 @@ func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch
 	t.Helper()
 	r := &rolloutOrch{
 		t: t, manifest: manifest, hold: map[string]error{}, sm: state.ResetDefaultManagerForTests(),
-		db: &rolloutDBOrch{progress: map[string]rolloutRowOrch{}, components: map[string]map[string]string{}},
+		db:   &rolloutDBOrch{progress: map[string]rolloutRowOrch{}, components: map[string]map[string]string{}},
+		last: map[string]string{}, relayed: map[string]bool{},
 	}
 	control.Init(logging.NewLogger(), nil, nil)
 	db := sql.OpenDB(r.db)
-	prevDB, prevHold, prevSend, prevPush := control.GetDB(), mistUpdateHold, sendDesiredStateUpdate, pushOperationalMode
+	prevDB, prevHold, prevSend, prevPush, prevHere := control.GetDB(), mistUpdateHold, sendDesiredStateUpdate, pushOperationalMode, nodeConnectedHere
 	control.SetDB(db)
 	mistUpdateHold = func(nodeID string) error { return r.hold[nodeID] }
 	pushOperationalMode = func(string, ipcpb.NodeOperationalMode) error { return nil }
-	sendDesiredStateUpdate = func(nodeID string, update *ipcpb.DesiredStateUpdate) error {
+	nodeConnectedHere = func(nodeID string) bool { return !r.relayed[nodeID] }
+	sendDesiredStateUpdate = func(nodeID, attemptID string, update *ipcpb.DesiredStateUpdate) error {
 		if r.sendErr != nil {
 			return r.sendErr
 		}
@@ -842,10 +905,12 @@ func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch
 		}
 		sort.Strings(names)
 		r.sent = append(r.sent, nodeID+": "+strings.Join(names, ","))
+		r.attempts = append(r.attempts, attemptID)
+		r.last[nodeID] = attemptID
 		return nil
 	}
 	t.Cleanup(func() {
-		mistUpdateHold, sendDesiredStateUpdate, pushOperationalMode = prevHold, prevSend, prevPush
+		mistUpdateHold, sendDesiredStateUpdate, pushOperationalMode, nodeConnectedHere = prevHold, prevSend, prevPush, prevHere
 		control.SetDB(prevDB)
 		_ = db.Close()
 		state.ResetDefaultManagerForTests()

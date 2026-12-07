@@ -27,7 +27,7 @@ func followSentUpdates(ctx context.Context) error {
 	}
 	var errs []error
 	for _, row := range rows {
-		progress, err := decodeProgress(row.NodeID, row.TargetRelease, row.Phase, row.Deadline, row.UpdatedAt, row.ExpectedComponents)
+		progress, err := decodeProgress(row.NodeID, openProgressRow(row))
 		if err == nil {
 			err = followSentUpdate(ctx, row.NodeID, progress)
 		}

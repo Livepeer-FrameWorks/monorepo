@@ -82,4 +82,30 @@ func verifyControlReplicaCapabilityLedger(t *testing.T, db *sql.DB) {
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM foghorn.control_replicas").Scan(&remaining); err != nil || remaining != 1 {
 		t.Fatalf("prune removed live replica: %d %v", remaining, err)
 	}
+
+	// New edge updates wait while a live replica is below the update feature
+	// level; a replica on an older release never writes the column.
+	below := func() int64 {
+		t.Helper()
+		count, err := q.CountLiveReplicasBelowUpdateFeatureLevel(ctx, CountLiveReplicasBelowUpdateFeatureLevelParams{LivenessSeconds: 60, Level: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	if got := below(); got != 1 {
+		t.Fatalf("live replicas below update level 1 = %d, want the one that never reported it", got)
+	}
+	if err := q.UpsertControlReplicaHeartbeat(ctx, UpsertControlReplicaHeartbeatParams{ReplicaID: "replica-a", ReleaseVersion: "v0.3.18", PlacementSchemaVersion: 2, PlacementEnforced: true, AuthorityFeatureLevel: 2, UpdateFeatureLevel: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := below(); got != 0 {
+		t.Fatalf("live replicas below update level 1 = %d after the upgrade, want 0", got)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO foghorn.control_replicas (replica_id, placement_schema_version, last_seen_at) VALUES ('replica-gone', 2, NOW() - INTERVAL '2 hours')"); err != nil {
+		t.Fatal(err)
+	}
+	if got := below(); got != 0 {
+		t.Fatalf("live replicas below update level 1 = %d with a stale older replica, want 0", got)
+	}
 }

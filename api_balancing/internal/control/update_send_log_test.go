@@ -43,7 +43,7 @@ func TestUpdateSendIsLoggedBeforeTheSend(t *testing.T) {
 					Component: component, Version: "v2", Checksum: "sha256:abc", ArtifactUrl: packageURL,
 				}},
 			}
-			if err := SendLocalDesiredStateUpdate("node-1", update); err != nil {
+			if err := SendLocalDesiredStateUpdate("node-1", "", update); err != nil {
 				t.Fatal(err)
 			}
 			if len(stream.sent) != 1 || len(stream.logsAtSend) != 1 {

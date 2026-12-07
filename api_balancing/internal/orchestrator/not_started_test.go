@@ -153,12 +153,12 @@ func TestHeldNodesLetOtherNodesUpdateFirstOrch(t *testing.T) {
 	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1", "edge-2", "edge-3")
 	var tried []string
 	deliver := sendDesiredStateUpdate
-	sendDesiredStateUpdate = func(nodeID string, update *ipcpb.DesiredStateUpdate) error {
+	sendDesiredStateUpdate = func(nodeID, attemptID string, update *ipcpb.DesiredStateUpdate) error {
 		tried = append(tried, nodeID)
 		if nodeID != "edge-3" {
 			return fmt.Errorf("%w: %w", control.ErrMistUpdateHeld, control.ErrNotConnected)
 		}
-		return deliver(nodeID, update)
+		return deliver(nodeID, attemptID, update)
 	}
 	r.expectPass()
 	r.expectPass()

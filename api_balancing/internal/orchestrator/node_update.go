@@ -15,6 +15,7 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
+	"frameworks/api_balancing/internal/mediaauthority"
 	"frameworks/api_balancing/internal/state"
 
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -27,7 +28,65 @@ var (
 	mistUpdateHold         = control.MistUpdateHold
 	sendDesiredStateUpdate = control.SendDesiredStateUpdate
 	pushOperationalMode    = control.PushOperationalMode
+	nodeConnectedHere      = control.NodeConnectedHere
 )
+
+// newUpdateAttempt is the attempt a start saves and sends. An update gets an
+// ID only when this replica holds the node's connection: a relayed update
+// reaches Helmsman without its request_id, and Helmsman would echo none.
+func newUpdateAttempt(nodeID, clusterID, targetRelease string, components []*ipcpb.DesiredComponent) (control.UpdateAttempt, error) {
+	attempt := control.UpdateAttempt{ClusterID: clusterID}
+	for _, component := range components {
+		if component != nil && control.IsMistComponent(component.GetComponent()) {
+			attempt.IncludesMist = sql.NullBool{Bool: true, Valid: true}
+			attempt.MistPackage = mistPackageIdentity(component)
+			attempt.MistVersion = strings.TrimSpace(component.GetVersion())
+		}
+	}
+	attempt.IncludesMist.Valid = true
+	if !nodeConnectedHere(nodeID) {
+		return attempt, nil
+	}
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return control.UpdateAttempt{}, fmt.Errorf("new update attempt ID for %s at %s: %w", nodeID, targetRelease, err)
+	}
+	attempt.ID = hex.EncodeToString(b[:])
+	return attempt, nil
+}
+
+// mistPackageIdentity is what Helmsman installs a Mist package under: its
+// checksum, or its artifact URL when the release names no checksum.
+func mistPackageIdentity(component *ipcpb.DesiredComponent) string {
+	if checksum := strings.TrimSpace(component.GetChecksum()); checksum != "" {
+		return checksum
+	}
+	return strings.TrimSpace(component.GetArtifactUrl())
+}
+
+// startsWait reports whether new updates wait because a live replica is below
+// the update feature level. Such a replica saves updates without attempt IDs
+// and acknowledges results without saving them. Updates already sent still
+// end. A replica that cannot read the replica ledger starts nothing.
+func startsWait(ctx context.Context, nodeID, targetRelease string) (bool, error) {
+	db := control.GetDB()
+	if db == nil {
+		return false, nil
+	}
+	older, err := foghorndb.New(db).CountLiveReplicasBelowUpdateFeatureLevel(ctx, foghorndb.CountLiveReplicasBelowUpdateFeatureLevelParams{
+		LivenessSeconds: int32(mediaauthority.ReplicaLivenessWindow / time.Second),
+		Level:           mediaauthority.ReplicaUpdateFeatureLevel,
+	})
+	if err != nil {
+		return true, fmt.Errorf("read the update feature level of the live replicas: %w", err)
+	}
+	if older == 0 {
+		return false, nil
+	}
+	control.LogNodeUpdateHold(nodeID, targetRelease, fmt.Errorf("%d live Foghorn replica(s) below update feature level %d; new updates wait for them",
+		older, mediaauthority.ReplicaUpdateFeatureLevel))
+	return true, nil
+}
 
 type MistUpdateRequest struct {
 	NodeID        string
@@ -81,14 +140,24 @@ func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
 	if err != nil {
 		return err
 	}
+	if wait, waitErr := startsWait(ctx, req.NodeID, req.TargetRelease); wait || waitErr != nil {
+		return waitErr
+	}
+	attempt, err := newUpdateAttempt(req.NodeID, req.ClusterID, req.TargetRelease, req.Components)
+	if err != nil {
+		return err
+	}
 	deadline := time.Now().Add(desiredStateApplyTimeout).Truncate(time.Microsecond)
-	started := updateProgress{TargetRelease: req.TargetRelease, Phase: "updating", Deadline: deadline, ExpectedComponents: expected}
-	if saved, err := control.SaveNodeUpdateStateIfUnchanged(ctx, req.NodeID, progress.saved(), started.saved()); err != nil {
+	start := control.SavedNodeUpdate{
+		TargetRelease: req.TargetRelease, Phase: "updating", Deadline: deadline, ExpectedComponents: expected, Attempt: &attempt,
+	}
+	started := progress.after(start)
+	if saved, err := control.SaveNodeUpdateStateIfUnchanged(ctx, req.NodeID, progress.saved(), start); err != nil {
 		return errors.Join(err, undoUnconfirmedStart(ctx, req.NodeID, progress, started))
 	} else if !saved {
 		return nil
 	}
-	if err := sendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
+	if err := sendDesiredStateUpdate(req.NodeID, attempt.ID, &ipcpb.DesiredStateUpdate{
 		ClusterId:     req.ClusterID,
 		NodeId:        req.NodeID,
 		TargetRelease: req.TargetRelease,
@@ -201,14 +270,22 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 		if err != nil {
 			return err
 		}
+		if wait, waitErr := startsWait(ctx, req.NodeID, req.TargetRelease); wait || waitErr != nil {
+			return waitErr
+		}
+		attempt, err := newUpdateAttempt(req.NodeID, req.ClusterID, req.TargetRelease, req.Components)
+		if err != nil {
+			return err
+		}
 		applyDeadline := time.Now().Add(desiredStateApplyTimeout).Truncate(time.Microsecond)
 		sending := phase("updating_restore", applyDeadline)
 		sending.ExpectedComponents = expected
+		sending.Attempt = &attempt
 		started, saved, err := savePhase(ctx, req.NodeID, progress, sending)
 		if err != nil || !saved {
 			return err
 		}
-		if err := sendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
+		if err := sendDesiredStateUpdate(req.NodeID, attempt.ID, &ipcpb.DesiredStateUpdate{
 			ClusterId:            req.ClusterID,
 			NodeId:               req.NodeID,
 			TargetRelease:        req.TargetRelease,
@@ -332,6 +409,8 @@ func undoUnconfirmedStart(ctx context.Context, nodeID string, progress, started 
 		before.Phase = "idle"
 	}
 	before.LastError = started.TargetRelease + ": the start of the update could not be confirmed, and nothing was sent"
+	// The attempt of the earlier update decides what may follow it.
+	before.Attempt = &control.UpdateAttempt{ID: progress.AttemptID, IncludesMist: progress.AttemptIncludesMist, ClusterID: progress.ClusterID}
 	if _, err := control.SaveNodeUpdateStateIfUnchanged(undoCtx, nodeID, started.saved(), before); err != nil {
 		return fmt.Errorf("undo the unconfirmed start: %w", err)
 	}
@@ -377,18 +456,26 @@ type updateProgress struct {
 	Deadline           time.Time
 	UpdatedAt          time.Time
 	ExpectedComponents map[string]string
+	// The saved attempt. AttemptIncludesMist is invalid for an attempt a
+	// replica below update feature level 1 started.
+	AttemptID           string
+	AttemptIncludesMist sql.NullBool
+	ClusterID           string
+	// RowVersion is valid when it is known: read, or counted from a save.
+	RowVersion sql.NullInt64
 }
 
 func (p updateProgress) saved() control.SavedNodeUpdate {
 	return control.SavedNodeUpdate{
 		TargetRelease: p.TargetRelease, Phase: p.Phase, Deadline: p.Deadline,
-		UpdatedAt: p.UpdatedAt, ExpectedComponents: p.ExpectedComponents,
+		UpdatedAt: p.UpdatedAt, ExpectedComponents: p.ExpectedComponents, RowVersion: p.RowVersion,
 	}
 }
 
 func (p updateProgress) same(other updateProgress) bool {
 	return p.TargetRelease == other.TargetRelease && p.Phase == other.Phase && p.Deadline.Equal(other.Deadline) &&
-		p.UpdatedAt.Equal(other.UpdatedAt) && maps.Equal(p.ExpectedComponents, other.ExpectedComponents)
+		p.UpdatedAt.Equal(other.UpdatedAt) && maps.Equal(p.ExpectedComponents, other.ExpectedComponents) &&
+		p.AttemptID == other.AttemptID && p.RowVersion == other.RowVersion
 }
 
 func loadProgress(ctx context.Context, nodeID string) (updateProgress, error) {
@@ -403,16 +490,31 @@ func loadProgress(ctx context.Context, nodeID string) (updateProgress, error) {
 	if err != nil {
 		return updateProgress{}, err
 	}
-	return decodeProgress(nodeID, row.TargetRelease, row.Phase, row.Deadline, row.UpdatedAt, row.ExpectedComponents)
+	return decodeProgress(nodeID, savedProgressRow(row))
 }
 
-func decodeProgress(nodeID, targetRelease, phase string, deadline sql.NullTime, updatedAt time.Time, expected string) (updateProgress, error) {
-	progress := updateProgress{TargetRelease: targetRelease, Phase: phase, UpdatedAt: updatedAt}
-	if deadline.Valid {
-		progress.Deadline = deadline.Time
+// savedProgressRow is a saved update state as the queries return it.
+type savedProgressRow foghorndb.GetNodeUpdateProgressRow
+
+func openProgressRow(row foghorndb.ListOpenNodeUpdatesRow) savedProgressRow {
+	return savedProgressRow{
+		TargetRelease: row.TargetRelease, Phase: row.Phase, Deadline: row.Deadline, UpdatedAt: row.UpdatedAt,
+		ExpectedComponents: row.ExpectedComponents, AttemptID: row.AttemptID, AttemptIncludesMist: row.AttemptIncludesMist,
+		ClusterID: row.ClusterID, RowVersion: row.RowVersion,
 	}
-	if expected != "" {
-		if err := json.Unmarshal([]byte(expected), &progress.ExpectedComponents); err != nil {
+}
+
+func decodeProgress(nodeID string, row savedProgressRow) (updateProgress, error) {
+	progress := updateProgress{
+		TargetRelease: row.TargetRelease, Phase: row.Phase, UpdatedAt: row.UpdatedAt,
+		AttemptID: row.AttemptID, AttemptIncludesMist: row.AttemptIncludesMist, ClusterID: row.ClusterID,
+		RowVersion: sql.NullInt64{Int64: row.RowVersion, Valid: true},
+	}
+	if row.Deadline.Valid {
+		progress.Deadline = row.Deadline.Time
+	}
+	if row.ExpectedComponents != "" {
+		if err := json.Unmarshal([]byte(row.ExpectedComponents), &progress.ExpectedComponents); err != nil {
 			return updateProgress{}, fmt.Errorf("parse expected components for %s: %w", nodeID, err)
 		}
 	}
@@ -433,14 +535,27 @@ func savePhase(ctx context.Context, nodeID string, from updateProgress, next con
 }
 
 // after is the state that saving next over p leaves. A save keeps the deadline
-// and components that next lacks.
+// and components that next lacks, and the attempt unless next has one. Every
+// save of a state raises its row version; a new state starts at 0.
 func (p updateProgress) after(next control.SavedNodeUpdate) updateProgress {
-	out := updateProgress{TargetRelease: next.TargetRelease, Phase: next.Phase, Deadline: p.Deadline, ExpectedComponents: p.ExpectedComponents}
+	out := updateProgress{
+		TargetRelease: next.TargetRelease, Phase: next.Phase, Deadline: p.Deadline, ExpectedComponents: p.ExpectedComponents,
+		AttemptID: p.AttemptID, AttemptIncludesMist: p.AttemptIncludesMist, ClusterID: p.ClusterID,
+	}
 	if !next.Deadline.IsZero() {
 		out.Deadline = next.Deadline
 	}
 	if len(next.ExpectedComponents) > 0 {
 		out.ExpectedComponents = next.ExpectedComponents
+	}
+	if next.Attempt != nil {
+		out.AttemptID, out.AttemptIncludesMist, out.ClusterID = next.Attempt.ID, next.Attempt.IncludesMist, next.Attempt.ClusterID
+	}
+	switch {
+	case p.Phase == "":
+		out.RowVersion = sql.NullInt64{Valid: true}
+	case p.RowVersion.Valid:
+		out.RowVersion = sql.NullInt64{Int64: p.RowVersion.Int64 + 1, Valid: true}
 	}
 	return out
 }

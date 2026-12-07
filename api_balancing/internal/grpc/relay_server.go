@@ -88,7 +88,7 @@ func (s *RelayServer) ForwardCommand(ctx context.Context, req *foghornrelaypb.Fo
 	case *foghornrelaypb.ForwardCommandRequest_ProcessingMemoryReservation:
 		err = control.SendLocalProcessingMemoryReservation(req.TargetNodeId, cmd.ProcessingMemoryReservation)
 	case *foghornrelaypb.ForwardCommandRequest_DesiredStateUpdate:
-		err = control.SendLocalDesiredStateUpdate(req.TargetNodeId, cmd.DesiredStateUpdate)
+		err = control.SendLocalDesiredStateUpdate(req.TargetNodeId, "", cmd.DesiredStateUpdate)
 	case *foghornrelaypb.ForwardCommandRequest_ApplyManagedStream:
 		err = control.SendLocalApplyManagedStream(req.TargetNodeId, cmd.ApplyManagedStream)
 	case *foghornrelaypb.ForwardCommandRequest_RetractManagedStream:

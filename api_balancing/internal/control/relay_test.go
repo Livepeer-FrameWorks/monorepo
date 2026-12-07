@@ -811,7 +811,7 @@ func TestSendRelayCoverageMatchesForwardCommandOneof(t *testing.T) {
 		"processing_memory_reservation": func() error {
 			return SendProcessingMemoryReservation(context.Background(), "node-1", &ipcpb.ProcessingMemoryReservation{})
 		},
-		"desired_state_update":   func() error { return SendDesiredStateUpdate("node-1", &ipcpb.DesiredStateUpdate{}) },
+		"desired_state_update":   func() error { return SendDesiredStateUpdate("node-1", "", &ipcpb.DesiredStateUpdate{}) },
 		"apply_managed_stream":   func() error { return SendApplyManagedStream("node-1", &ipcpb.ApplyManagedStream{Name: "demo"}) },
 		"retract_managed_stream": func() error { return SendRetractManagedStream("node-1", &ipcpb.RetractManagedStream{Name: "demo"}) },
 		"drain_stream": func() error {

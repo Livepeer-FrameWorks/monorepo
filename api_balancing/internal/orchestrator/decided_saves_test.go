@@ -154,11 +154,11 @@ func TestDeadlineOfASentMistUpdateIsKeptOrch(t *testing.T) {
 	r := newRolloutOrch(t, manifestOrch("mist=v2", "caddy=v3"), "edge-1")
 	var mistDeadline any
 	send := sendDesiredStateUpdate
-	sendDesiredStateUpdate = func(nodeID string, update *ipcpb.DesiredStateUpdate) error {
+	sendDesiredStateUpdate = func(nodeID, attemptID string, update *ipcpb.DesiredStateUpdate) error {
 		if desiredComponentsInclude(update.GetComponents(), "mist") {
 			mistDeadline = r.db.row(nodeID).deadline
 		}
-		return send(nodeID, update)
+		return send(nodeID, attemptID, update)
 	}
 	var owner []string
 	r.db.afterProgressRead = func() {
