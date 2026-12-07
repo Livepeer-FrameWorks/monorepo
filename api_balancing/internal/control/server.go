@@ -6990,6 +6990,7 @@ func SendLocalDesiredStateUpdate(nodeID string, update *ipcpb.DesiredStateUpdate
 	if updateIncludesMist(update) {
 		return sendMistUpdate(nodeID, c, msg)
 	}
+	logNodeUpdateSend(nodeID, c, update)
 	return c.stream.Send(msg)
 }
 

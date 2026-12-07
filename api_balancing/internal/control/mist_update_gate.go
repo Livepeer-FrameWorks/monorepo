@@ -2,6 +2,8 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -75,7 +77,32 @@ func sendMistUpdate(nodeID string, c *conn, msg *ipcpb.ControlMessage) error {
 	if hold := connMistUpdateHold(nodeID, c); hold != nil {
 		return hold
 	}
+	logNodeUpdateSend(nodeID, c, msg.GetDesiredStateUpdate())
 	return c.stream.Send(msg)
+}
+
+const updateSendLogMessage = "Sending node update"
+
+// logNodeUpdateSend records what is about to be sent on connection c. It logs
+// a hash of each package URL, never the URL, which can carry a signed token.
+func logNodeUpdateSend(nodeID string, c *conn, update *ipcpb.DesiredStateUpdate) {
+	if registry == nil || registry.log == nil || update == nil {
+		return
+	}
+	components := make([]string, 0, len(update.GetComponents()))
+	for _, component := range update.GetComponents() {
+		urlHash := sha256.Sum256([]byte(component.GetArtifactUrl()))
+		components = append(components, fmt.Sprintf("%s %s %s url-sha256:%s",
+			component.GetComponent(), component.GetVersion(), component.GetChecksum(), hex.EncodeToString(urlHash[:8])))
+	}
+	registry.log.WithFields(logging.Fields{
+		"node_id":          nodeID,
+		"cluster_id":       update.GetClusterId(),
+		"target_release":   update.GetTargetRelease(),
+		"components":       components,
+		"connection_fence": c.fence,
+		"replica":          GetInstanceID(),
+	}).Info(updateSendLogMessage)
 }
 
 // LogNodeUpdateHold logs why an update was held. A replica without the node's
