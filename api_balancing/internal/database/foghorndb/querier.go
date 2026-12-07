@@ -599,6 +599,10 @@ type Querier interface {
 	ListHeldMediaAuthorityVersions(ctx context.Context, asOf time.Time) ([]ListHeldMediaAuthorityVersionsRow, error)
 	// Cell-scoped maintenance; each candidate carries the tenant used by the retirement transaction.
 	ListLapsedPullAdmissions(ctx context.Context) ([]ListLapsedPullAdmissionsRow, error)
+	// The newest Mist package sent to each node.
+	ListLatestNodeMistSends(ctx context.Context, nodeIds []string) ([]ListLatestNodeMistSendsRow, error)
+	// The newest saved update result of each node.
+	ListLatestNodeUpdateResults(ctx context.Context, nodeIds []string) ([]ListLatestNodeUpdateResultsRow, error)
 	ListLegacyAdmissionPushTargetsForEncryption(ctx context.Context, rowLimit int32) ([]ListLegacyAdmissionPushTargetsForEncryptionRow, error)
 	// A node execution's abandonment precedes tenant discovery. Every returned
 	// legacy owner is released with its own tenant, stream, cluster and claim.

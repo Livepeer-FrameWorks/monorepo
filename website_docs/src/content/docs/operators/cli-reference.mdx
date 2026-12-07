@@ -3676,8 +3676,11 @@ release target and print one line per node: `converged`, `not converged` (with
 the components still behind), `failed` (with the phase and Foghorn's last
 error), `not connected to Foghorn` (enrolled in Quartermaster but without a
 connection; with the phase and deadline of its saved update when it has one),
-or `not updated automatically`. Defaults to every manifest cluster;
-`--cluster-id` narrows it to one.
+or `not updated automatically`. A second line per node Foghorn reports shows its
+update attempt ID (and whether that attempt included Mist), its last saved
+update result with the outcome (`matched`, `unmatched` or `other_node`), and the
+last Mist package sent to it; a Foghorn before v0.3.18 shows `not reported`.
+Defaults to every manifest cluster; `--cluster-id` narrows it to one.
 
 ```bash
 frameworks cluster edges rollout status

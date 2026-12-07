@@ -254,3 +254,36 @@ func TestEdgeRolloutShowsTheSavedUpdateOfAnEdgeThatIsNotConnected(t *testing.T) 
 		t.Fatalf("missing %q:\n%s", want, out.String())
 	}
 }
+
+// Each edge shows its saved attempt, its last saved result with its outcome,
+// and the last Mist package sent to it. A Foghorn before v0.3.18 reports none
+// of these.
+func TestEdgeRolloutShowsTheAttemptItsLastResultAndTheLastMistPackage(t *testing.T) {
+	current := edgeStatus("edge-1", "warming", "", map[string]string{"helmsman": "v0.3.11", "mist": "v3.10.0"})
+	current.Attempt = &foghorncontrolpb.NodeUpdateAttemptStatus{
+		AttemptId: "a1b2", IncludesMist: "included",
+		LastResultAttemptId: "a1b2", LastResultOutcome: "matched", LastResultReceivedAt: "2026-12-07T12:00:00Z",
+		LastResultComponents: "mist v3.10.1 ok",
+		LastMistPackage:      "sha256:abc", LastMistVersion: "v3.10.1", LastMistSentAt: "2026-12-07T11:59:00Z",
+	}
+	fresh := edgeStatus("edge-2", "", "", map[string]string{"helmsman": "v0.3.11", "mist": "v3.10.0"})
+	fresh.Attempt = &foghorncontrolpb.NodeUpdateAttemptStatus{}
+	older := edgeStatus("edge-3", "updating", "", map[string]string{"helmsman": "v0.3.11", "mist": "v3.10.0"})
+	src := &fakeEdgeRolloutSource{
+		exp:      v0311Expectation(),
+		enrolled: []string{"edge-1", "edge-2", "edge-3"},
+		statuses: []*foghorncontrolpb.NodeUpdateStatus{current, fresh, older},
+	}
+	var out bytes.Buffer
+	outcome := waitEdgeRollout(context.Background(), &out, src, []string{"media-eu"}, 0, time.Millisecond)
+	_ = reportEdgeRollout(&out, outcome, 0)
+	for _, want := range []string{
+		"      edge-1 attempt=a1b2 (includes Mist) last_result=matched attempt=a1b2 at 2026-12-07T12:00:00Z [mist v3.10.1 ok] last_mist=sha256:abc v3.10.1 at 2026-12-07T11:59:00Z",
+		"      edge-2 attempt=none last_result=none last_mist=none",
+		"      edge-3 attempt: not reported (Foghorn before v0.3.18)",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q:\n%s", want, out.String())
+		}
+	}
+}

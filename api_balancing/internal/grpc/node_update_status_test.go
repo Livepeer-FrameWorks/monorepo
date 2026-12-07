@@ -19,11 +19,12 @@ func TestListNodeUpdateStatusReportsPhaseErrorAndVersions(t *testing.T) {
 
 	deadline := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
-		WillReturnRows(sqlmock.NewRows([]string{"node_id", "target_release", "phase", "last_error", "deadline", "updated_at"}).
-			AddRow("node-1", "stable:v0.3.11", "failed", "helmsman did not reconnect after self-update", deadline, deadline))
+		WillReturnRows(sqlmock.NewRows(nodeUpdateStatusColumns).
+			AddRow("node-1", "stable:v0.3.11", "failed", "helmsman did not reconnect after self-update", deadline, deadline, "", nil))
 	mock.ExpectQuery(`FROM foghorn\.node_components`).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "component", "current_version"}).
 			AddRow("node-1", "helmsman", "v0.3.10").AddRow("node-1", "mist", "v0.3.10"))
+	expectNoAttemptHistory(mock)
 
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
 	resp, err := srv.ListNodeUpdateStatus(ctx, &foghorncontrolpb.ListNodeUpdateStatusRequest{ClusterId: "cluster-1"})
@@ -87,12 +88,13 @@ func TestListNodeUpdateStatusIncludesASavedUpdateOfANodeThatIsGone(t *testing.T)
 	deadline := time.Date(2026, 12, 7, 12, 15, 0, 0, time.UTC)
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
 		WithArgs(sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"node_id", "target_release", "phase", "last_error", "deadline", "updated_at"}).
-			AddRow("node-1", "stable:v2", "idle", "", nil, deadline).
-			AddRow("node-gone", "stable:v2", "updating", "", deadline, deadline))
+		WillReturnRows(sqlmock.NewRows(nodeUpdateStatusColumns).
+			AddRow("node-1", "stable:v2", "idle", "", nil, deadline, "", nil).
+			AddRow("node-gone", "stable:v2", "updating", "", deadline, deadline, "", nil))
 	mock.ExpectQuery(`FROM foghorn\.node_components`).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "component", "current_version"}).
 			AddRow("node-gone", "mist", "v1"))
+	expectNoAttemptHistory(mock)
 
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
 	resp, err := srv.ListNodeUpdateStatus(ctx, &foghorncontrolpb.ListNodeUpdateStatusRequest{ClusterId: "cluster-1"})

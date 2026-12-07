@@ -175,6 +175,103 @@ func (q *Queries) ListComponentVersionsForNodes(ctx context.Context, nodeIds []s
 	return items, nil
 }
 
+const listLatestNodeMistSends = `-- name: ListLatestNodeMistSends :many
+SELECT DISTINCT ON (node_id)
+       node_id,
+       package,
+       mist_version,
+       last_sent_at
+FROM foghorn.node_mist_sends
+WHERE node_id = ANY($1::text[])
+ORDER BY node_id, last_sent_at DESC
+`
+
+type ListLatestNodeMistSendsRow struct {
+	NodeID      string    `db:"node_id" json:"node_id"`
+	Package     string    `db:"package" json:"package"`
+	MistVersion string    `db:"mist_version" json:"mist_version"`
+	LastSentAt  time.Time `db:"last_sent_at" json:"last_sent_at"`
+}
+
+// The newest Mist package sent to each node.
+func (q *Queries) ListLatestNodeMistSends(ctx context.Context, nodeIds []string) ([]ListLatestNodeMistSendsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLatestNodeMistSends, pq.Array(nodeIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestNodeMistSendsRow{}
+	for rows.Next() {
+		var i ListLatestNodeMistSendsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Package,
+			&i.MistVersion,
+			&i.LastSentAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestNodeUpdateResults = `-- name: ListLatestNodeUpdateResults :many
+SELECT DISTINCT ON (node_id)
+       node_id,
+       COALESCE(attempt_id, '')::text AS attempt_id,
+       outcome,
+       received_at,
+       components::text AS components
+FROM foghorn.node_update_results
+WHERE node_id = ANY($1::text[])
+ORDER BY node_id, received_at DESC, id DESC
+`
+
+type ListLatestNodeUpdateResultsRow struct {
+	NodeID     string    `db:"node_id" json:"node_id"`
+	AttemptID  string    `db:"attempt_id" json:"attempt_id"`
+	Outcome    string    `db:"outcome" json:"outcome"`
+	ReceivedAt time.Time `db:"received_at" json:"received_at"`
+	Components string    `db:"components" json:"components"`
+}
+
+// The newest saved update result of each node.
+func (q *Queries) ListLatestNodeUpdateResults(ctx context.Context, nodeIds []string) ([]ListLatestNodeUpdateResultsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLatestNodeUpdateResults, pq.Array(nodeIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestNodeUpdateResultsRow{}
+	for rows.Next() {
+		var i ListLatestNodeUpdateResultsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.AttemptID,
+			&i.Outcome,
+			&i.ReceivedAt,
+			&i.Components,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeComponents = `-- name: ListNodeComponents :many
 SELECT component, COALESCE(current_version, '')::text AS current_version
 FROM foghorn.node_components
@@ -326,18 +423,22 @@ SELECT node_id,
        phase,
        COALESCE(last_error, '')::text AS last_error,
        deadline,
-       updated_at
+       updated_at,
+       COALESCE(attempt_id, '')::text AS attempt_id,
+       attempt_includes_mist
 FROM foghorn.node_update_state
 WHERE node_id = ANY($1::text[])
 `
 
 type ListNodeUpdateStatusesRow struct {
-	NodeID        string       `db:"node_id" json:"node_id"`
-	TargetRelease string       `db:"target_release" json:"target_release"`
-	Phase         string       `db:"phase" json:"phase"`
-	LastError     string       `db:"last_error" json:"last_error"`
-	Deadline      sql.NullTime `db:"deadline" json:"deadline"`
-	UpdatedAt     time.Time    `db:"updated_at" json:"updated_at"`
+	NodeID              string       `db:"node_id" json:"node_id"`
+	TargetRelease       string       `db:"target_release" json:"target_release"`
+	Phase               string       `db:"phase" json:"phase"`
+	LastError           string       `db:"last_error" json:"last_error"`
+	Deadline            sql.NullTime `db:"deadline" json:"deadline"`
+	UpdatedAt           time.Time    `db:"updated_at" json:"updated_at"`
+	AttemptID           string       `db:"attempt_id" json:"attempt_id"`
+	AttemptIncludesMist sql.NullBool `db:"attempt_includes_mist" json:"attempt_includes_mist"`
 }
 
 func (q *Queries) ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) ([]ListNodeUpdateStatusesRow, error) {
@@ -356,6 +457,8 @@ func (q *Queries) ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) 
 			&i.LastError,
 			&i.Deadline,
 			&i.UpdatedAt,
+			&i.AttemptID,
+			&i.AttemptIncludesMist,
 		); err != nil {
 			return nil, err
 		}

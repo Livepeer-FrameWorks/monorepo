@@ -65,6 +65,45 @@ type edgeNodeRollout struct {
 	// Behind lists "component current->want" for each expected component the
 	// node does not report at the target version.
 	Behind []string
+	// Reported is false for a node Foghorn did not report at all; Attempt is
+	// nil when the Foghorn that reported it predates attempt reporting.
+	Reported bool
+	Attempt  *foghorncontrolpb.NodeUpdateAttemptStatus
+}
+
+// attemptLine is the second line of a reported node: its saved attempt, its
+// last saved result and the last Mist package sent to it.
+func (n edgeNodeRollout) attemptLine() string {
+	if n.Attempt == nil {
+		return "attempt: not reported (Foghorn before v0.3.18)"
+	}
+	a := n.Attempt
+	line := "attempt=" + noneIfEmpty(a.GetAttemptId())
+	switch a.GetIncludesMist() {
+	case "included":
+		line += " (includes Mist)"
+	case "unknown":
+		line += " (Mist unknown)"
+	}
+	if a.GetLastResultOutcome() == "" {
+		line += " last_result=none"
+	} else {
+		line += fmt.Sprintf(" last_result=%s attempt=%s at %s", a.GetLastResultOutcome(), noneIfEmpty(a.GetLastResultAttemptId()), a.GetLastResultReceivedAt())
+		if a.GetLastResultComponents() != "" {
+			line += " [" + a.GetLastResultComponents() + "]"
+		}
+	}
+	if a.GetLastMistPackage() == "" {
+		return line + " last_mist=none"
+	}
+	return line + fmt.Sprintf(" last_mist=%s %s at %s", a.GetLastMistPackage(), a.GetLastMistVersion(), a.GetLastMistSentAt())
+}
+
+func noneIfEmpty(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }
 
 // edgeClusterRollout is one cluster's evaluated rollout; Err is set when the
@@ -144,6 +183,8 @@ func evaluateEdgeNode(exp edgeRolloutExpectation, status *foghorncontrolpb.NodeU
 		Phase:     status.GetPhase(),
 		LastError: status.GetLastError(),
 		Deadline:  status.GetPhaseDeadline(),
+		Reported:  true,
+		Attempt:   status.GetAttempt(),
 	}
 	reported := map[string]string{}
 	for _, cv := range status.GetComponentVersions() {
@@ -280,6 +321,9 @@ func renderEdgeRollout(w io.Writer, outcome edgeRolloutOutcome) {
 				line += fmt.Sprintf(" last_error=%q", node.LastError)
 			}
 			_, _ = fmt.Fprintln(w, line)
+			if node.Reported {
+				_, _ = fmt.Fprintf(w, "      %s %s\n", node.NodeID, node.attemptLine())
+			}
 		}
 	}
 }

@@ -188,9 +188,34 @@ SELECT node_id,
        phase,
        COALESCE(last_error, '')::text AS last_error,
        deadline,
-       updated_at
+       updated_at,
+       COALESCE(attempt_id, '')::text AS attempt_id,
+       attempt_includes_mist
 FROM foghorn.node_update_state
 WHERE node_id = ANY(sqlc.arg(node_ids)::text[]);
+
+-- The newest saved update result of each node.
+-- name: ListLatestNodeUpdateResults :many
+SELECT DISTINCT ON (node_id)
+       node_id,
+       COALESCE(attempt_id, '')::text AS attempt_id,
+       outcome,
+       received_at,
+       components::text AS components
+FROM foghorn.node_update_results
+WHERE node_id = ANY(sqlc.arg(node_ids)::text[])
+ORDER BY node_id, received_at DESC, id DESC;
+
+-- The newest Mist package sent to each node.
+-- name: ListLatestNodeMistSends :many
+SELECT DISTINCT ON (node_id)
+       node_id,
+       package,
+       mist_version,
+       last_sent_at
+FROM foghorn.node_mist_sends
+WHERE node_id = ANY(sqlc.arg(node_ids)::text[])
+ORDER BY node_id, last_sent_at DESC;
 
 -- name: ListComponentVersionsForNodes :many
 SELECT node_id, component, COALESCE(current_version, '')::text AS current_version

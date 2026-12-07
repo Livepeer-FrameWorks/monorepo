@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -98,9 +99,51 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 		s.logger.WithError(err).WithField("cluster_id", clusterID).Warn("Failed to load node component versions")
 		return nil, status.Error(codes.Internal, "failed to load node component versions")
 	}
+	resultRows, err := q.ListLatestNodeUpdateResults(ctx, nodeIDs)
+	if err != nil {
+		s.logger.WithError(err).WithField("cluster_id", clusterID).Warn("Failed to load node update results")
+		return nil, status.Error(codes.Internal, "failed to load node update results")
+	}
+	mistRows, err := q.ListLatestNodeMistSends(ctx, nodeIDs)
+	if err != nil {
+		s.logger.WithError(err).WithField("cluster_id", clusterID).Warn("Failed to load node Mist sends")
+		return nil, status.Error(codes.Internal, "failed to load node Mist sends")
+	}
 	updates := make(map[string]foghorndb.ListNodeUpdateStatusesRow, len(updateRows))
 	for _, row := range updateRows {
 		updates[row.NodeID] = row
+	}
+	attempts := make(map[string]*foghorncontrolpb.NodeUpdateAttemptStatus, len(nodeIDs))
+	attemptOf := func(nodeID string) *foghorncontrolpb.NodeUpdateAttemptStatus {
+		if attempts[nodeID] == nil {
+			attempts[nodeID] = &foghorncontrolpb.NodeUpdateAttemptStatus{}
+		}
+		return attempts[nodeID]
+	}
+	for _, row := range updateRows {
+		attempt := attemptOf(row.NodeID)
+		attempt.AttemptId = row.AttemptID
+		switch {
+		case !row.AttemptIncludesMist.Valid:
+			attempt.IncludesMist = "unknown"
+		case row.AttemptIncludesMist.Bool:
+			attempt.IncludesMist = "included"
+		default:
+			attempt.IncludesMist = "not_included"
+		}
+	}
+	for _, row := range resultRows {
+		attempt := attemptOf(row.NodeID)
+		attempt.LastResultAttemptId = row.AttemptID
+		attempt.LastResultOutcome = row.Outcome
+		attempt.LastResultReceivedAt = row.ReceivedAt.UTC().Format(time.RFC3339)
+		attempt.LastResultComponents = savedResultComponents(row.Components)
+	}
+	for _, row := range mistRows {
+		attempt := attemptOf(row.NodeID)
+		attempt.LastMistPackage = row.Package
+		attempt.LastMistVersion = row.MistVersion
+		attempt.LastMistSentAt = row.LastSentAt.UTC().Format(time.RFC3339)
 	}
 	components := make(map[string][]*foghorncontrolpb.NodeComponentVersion, len(nodes))
 	for _, row := range componentRows {
@@ -122,6 +165,7 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 		if row, ok := updates[node.NodeID]; ok {
 			withSavedUpdate(entry, row)
 		}
+		entry.Attempt = attemptOf(node.NodeID)
 		resp.Nodes = append(resp.Nodes, entry)
 	}
 	for _, nodeID := range gone {
@@ -131,9 +175,32 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 		}
 		entry := &foghorncontrolpb.NodeUpdateStatus{NodeId: nodeID, ClusterId: clusterID, ComponentVersions: components[nodeID]}
 		withSavedUpdate(entry, row)
+		entry.Attempt = attemptOf(nodeID)
 		resp.Nodes = append(resp.Nodes, entry)
 	}
 	return resp, nil
+}
+
+// savedResultComponents renders a saved result's components as
+// "component version ok|failed", joined by ", ".
+func savedResultComponents(encoded string) string {
+	var components []struct {
+		Component string `json:"component"`
+		Version   string `json:"version"`
+		Success   bool   `json:"success"`
+	}
+	if json.Unmarshal([]byte(encoded), &components) != nil {
+		return ""
+	}
+	parts := make([]string, 0, len(components))
+	for _, component := range components {
+		outcome := "failed"
+		if component.Success {
+			outcome = "ok"
+		}
+		parts = append(parts, component.Component+" "+component.Version+" "+outcome)
+	}
+	return strings.Join(parts, ", ")
 }
 
 func withSavedUpdate(entry *foghorncontrolpb.NodeUpdateStatus, row foghorndb.ListNodeUpdateStatusesRow) {

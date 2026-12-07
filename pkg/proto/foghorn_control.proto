@@ -192,6 +192,28 @@ message NodeUpdateStatus {
   // Whether the release reconciler updates this node (native or
   // single-image container deploy with a known platform).
   bool automatic_updates = 11;
+  // The saved attempt, its last result and the last Mist package sent. A
+  // Foghorn before v0.3.18 does not set it.
+  NodeUpdateAttemptStatus attempt = 12;
+}
+
+message NodeUpdateAttemptStatus {
+  // Empty for an update sent without one: relayed, or started by an older
+  // Foghorn.
+  string attempt_id = 1;
+  // included, not_included or unknown.
+  string includes_mist = 2;
+  // The node's newest saved update result; empty outcome when none is saved.
+  string last_result_attempt_id = 3;
+  // matched, unmatched or other_node.
+  string last_result_outcome = 4;
+  string last_result_received_at = 5;  // ISO8601
+  // "component version ok|failed", one per component, joined by ", ".
+  string last_result_components = 6;
+  // The newest Mist package sent to the node; empty when none was recorded.
+  string last_mist_package = 7;
+  string last_mist_version = 8;
+  string last_mist_sent_at = 9;  // ISO8601
 }
 
 message InvalidateTenantCacheRequest {
