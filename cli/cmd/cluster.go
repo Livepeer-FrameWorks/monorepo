@@ -1172,6 +1172,13 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 					run: func(ctx context.Context) doctorOutcome {
 						return doctorInfraOutcome("Yugabyte layout", doctorYugabyteLayout(ctx, pool, manifest, pg))
 					},
+				},
+				doctorCheck{
+					name:     "Yugabyte settings",
+					progress: fmt.Sprintf("reading connection limits and isolation on %d tserver(s)", len(postgresCandidateHosts(manifest, pg))),
+					run: func(ctx context.Context) doctorOutcome {
+						return doctorInfraOutcome("Yugabyte settings", doctorYugabyteSettings(ctx, pool, manifest, pg))
+					},
 				})
 		} else {
 			// PostgreSQL listens on loopback and the WireGuard address only, so
@@ -2108,6 +2115,11 @@ func doctorServiceRemediation(serviceName string) ux.NextStep {
 		return ux.NextStep{
 			Cmd: "frameworks cluster yugabyte relayout plan --database <name>",
 			Why: "A database keeps its creation-time placement until it is relaid out; plan shows what a relayout would move.",
+		}
+	case n == "yugabyte settings":
+		return ux.NextStep{
+			Cmd: "frameworks cluster provision --only infrastructure",
+			Why: "The yugabyte role renders the tserver flags (read committed on); a connection shortfall needs more tservers or a higher ysql_max_connections.",
 		}
 	case strings.HasPrefix(n, "postgres"), strings.HasPrefix(n, "yugabyte"):
 		return ux.NextStep{

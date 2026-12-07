@@ -211,6 +211,12 @@ frameworks cluster doctor [flags]
   index of each platform database, with distinct tablets and tablet peers. A database
   created before its colocated layout is reported as a warning; see
   [YugabyteDB Physical Layout](/operators/yugabyte-layout)
+- **Yugabyte settings:** Each tserver's `max_connections` and the isolation level a
+  new session runs at, read over SSH through the tserver's local YSQL as the
+  layout check does. Fails when read committed is off on a tserver or when the
+  database-backed services can open more connections (enabled processes times
+  their pool of 25) than the tservers accept together; warns when the tservers
+  left after one fails cannot hold them
 - **Edge config version:** Every registered edge whose provisioned files the CLI
   running doctor renders differently, or that has no provisioned-config marker
   yet, from the marker each node reports through Foghorn node health. The marker
