@@ -172,17 +172,20 @@ func TestTwoWaitingResultsAskForOneRestart(t *testing.T) {
 		}
 	})
 
-	t.Run("the first is pushed out of memory, the second is stored", func(t *testing.T) {
+	t.Run("a full queue pushes neither out", func(t *testing.T) {
 		restarts := withoutDurableOutbox(t, time.Hour)
 		setRestartLimits(t, time.Hour, time.Second)
 		stored := recordStores(t, "")
 		waiting(t)
-		for range maxOutbox - 1 {
+		for range maxOutbox * 2 {
 			enqueueOutbox(&ipcpb.ControlMessage{})
 		}
-		once(t, restarts)
-		if got := stored(); !slices.Equal(got, []string{"second"}) {
-			t.Errorf("stored %v, want only the result that still waits", got)
+		time.Sleep(200 * time.Millisecond)
+		if got := restarts(); got != 0 {
+			t.Errorf("%d restarts, want the restart to wait for both results", got)
+		}
+		if got := stored(); len(got) != 0 {
+			t.Errorf("stored %v before the restart limit, want nothing", got)
 		}
 	})
 }

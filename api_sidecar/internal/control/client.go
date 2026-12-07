@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1273,16 +1275,44 @@ func enqueueOutbox(msg *ipcpb.ControlMessage) {
 	}
 }
 
-// appendOutbox returns the message that it dropped to make room, if any.
+// appendOutbox returns the message that it dropped to make room, if any. That
+// is the oldest message that is not an update result: an update result is the
+// only record of what an update did, so it waits here until it is stored or
+// sent, also beyond maxOutbox.
 func appendOutbox(msg *ipcpb.ControlMessage) (evicted *ipcpb.ControlMessage) {
 	outboxMu.Lock()
 	defer outboxMu.Unlock()
 	if len(outbox) >= maxOutbox {
-		evicted = outbox[0]
-		outbox = outbox[1:]
+		if i := slices.IndexFunc(outbox, func(queued *ipcpb.ControlMessage) bool { return queued.GetUpdateApplyResult() == nil }); i >= 0 {
+			evicted = outbox[i]
+			outbox = slices.Delete(outbox, i, i+1)
+		}
 	}
 	outbox = append(outbox, msg)
 	return evicted
+}
+
+// storeUpdateResultsFromMemory moves the update results that wait in memory
+// into the durable outbox, which delivers them with confirmation. One that
+// still cannot be stored stays in memory.
+func storeUpdateResultsFromMemory() {
+	outboxMu.Lock()
+	var results []*ipcpb.ControlMessage
+	for _, queued := range outbox {
+		if queued.GetUpdateApplyResult() != nil {
+			results = append(results, queued)
+		}
+	}
+	outboxMu.Unlock()
+	for _, result := range results {
+		if enqueueDurableOutbox(result) != nil {
+			continue
+		}
+		outboxMu.Lock()
+		outbox = slices.DeleteFunc(outbox, func(queued *ipcpb.ControlMessage) bool { return queued == result })
+		outboxMu.Unlock()
+		restartAfterResult(result)
+	}
 }
 
 // drainOutbox sends epoch-fenced durable terminal rows first, then the bounded
@@ -1292,6 +1322,7 @@ func drainOutbox(conn *streamConn) {
 	if conn == nil {
 		return
 	}
+	storeUpdateResultsFromMemory()
 	if err := drainDurableOutboxForConnection(conn); err != nil && pkgLogger != nil {
 		pkgLogger.WithError(err).Warn("Durable control outbox remains pending")
 	}
@@ -1395,6 +1426,12 @@ func durableOutboxMessageID(msg *ipcpb.ControlMessage) string {
 	if msg == nil {
 		return "message"
 	}
+	if result := msg.GetUpdateApplyResult(); result != nil {
+		if requestID := strings.TrimSpace(msg.GetRequestId()); requestID != "" {
+			return updateResultRowMarker + requestID
+		}
+		return updateResultRowMarker + result.GetNodeId() + "-" + result.GetTargetRelease()
+	}
 	if requestID := strings.TrimSpace(msg.GetRequestId()); requestID != "" {
 		return requestID
 	}
@@ -1418,9 +1455,6 @@ func durableOutboxMessageID(msg *ipcpb.ControlMessage) string {
 	}
 	if dropped := msg.GetDvrSegmentDropped(); dropped != nil {
 		return "dvr-segment-dropped-" + dropped.GetDvrHash() + "-" + dropped.GetSegmentName()
-	}
-	if result := msg.GetUpdateApplyResult(); result != nil {
-		return "update-apply-" + result.GetNodeId() + "-" + result.GetTargetRelease()
 	}
 	if result := msg.GetConfigSeedApplyResult(); result != nil {
 		return fmt.Sprintf("config-seed-apply-%s-%d", result.GetNodeId(), result.GetSeedVersion())
@@ -1596,7 +1630,16 @@ func prepareDurableOutboxForEpoch(currentEpoch string) error {
 		}
 		pendingPath := path[:sentAt+len(".pb")]
 		if _, statErr := os.Stat(pendingPath); statErr == nil {
-			return fmt.Errorf("durable control outbox pending collision: %s", pendingPath)
+			// Two copies with the same content are one message; the pending
+			// one stays. Different content cannot be decided here.
+			if same, sameErr := sameFileContent(path, pendingPath); sameErr != nil || !same {
+				return errors.Join(fmt.Errorf("durable control outbox pending collision: %s", pendingPath), sameErr)
+			}
+			if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				return removeErr
+			}
+			state.requeued(durableDeliveryIDForPath(pendingPath), now)
+			continue
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return statErr
 		}
@@ -1757,6 +1800,22 @@ func updateDurableOutboxMetricsLocked(dir string) {
 	ControlOutboxQuarantinedBytes.Set(float64(quarantinedBytes))
 }
 
+func sameFileContent(a, b string) (bool, error) {
+	left, err := os.ReadFile(a)
+	if err != nil {
+		return false, err
+	}
+	right, err := os.ReadFile(b)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(left, right), nil
+}
+
+// updateResultRowMarker is part of the name of every stored update result, so
+// a row that cannot be read any more is still known as one.
+const updateResultRowMarker = "update-apply-"
+
 func quarantineDurableOutboxFile(path string) error {
 	quarantinePath := path + ".dead"
 	if err := os.Rename(path, quarantinePath); err != nil {
@@ -1783,7 +1842,9 @@ func sweepDurableOutboxQuarantineLocked(dir string, now time.Time) error {
 	}
 	var sweepErrors []error
 	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".dead") {
+		// A quarantined update result is the only trace of what an update
+		// did, so it is never removed here.
+		if !strings.HasSuffix(entry.Name(), ".dead") || strings.Contains(entry.Name(), updateResultRowMarker) {
 			continue
 		}
 		info, infoErr := entry.Info()

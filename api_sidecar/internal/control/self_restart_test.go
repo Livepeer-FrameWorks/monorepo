@@ -119,14 +119,15 @@ func TestSelfRestartFollowsAnUpdateResultThatWasOnlyInMemory(t *testing.T) {
 			t.Fatalf("%d results and %d restarts, want 1 of each", stream.results.Load(), restarts())
 		}
 	})
-	t.Run("pushed out of memory", func(t *testing.T) {
+	t.Run("never pushed out of memory", func(t *testing.T) {
 		restarts := withoutDurableOutbox(t, time.Hour)
-		deliverDesiredStateResult(selfUpdateResult(), true, logging.NewLogger(), sendControlMessage)
+		result := selfUpdateResult()
+		deliverDesiredStateResult(result, true, logging.NewLogger(), sendControlMessage)
 		for range maxOutbox * 2 {
 			enqueueOutbox(&ipcpb.ControlMessage{})
 		}
-		if got := restarts(); got != 1 {
-			t.Fatalf("%d restarts after the result could no longer be delivered, want 1", got)
+		if got := restarts(); got != 0 || !restartWaitsFor(result) {
+			t.Fatalf("%d restarts, result still waits %t; want the result kept and the restart waiting for it", got, restartWaitsFor(result))
 		}
 	})
 	t.Run("without a new program", func(t *testing.T) {
