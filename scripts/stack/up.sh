@@ -33,7 +33,7 @@ psql_db() { stack_compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$1" -d "$
 # service added to docker-compose.yml never joins the stack unnoticed; add a
 # service here when a scenario starts depending on it. Left out on purpose:
 # webapps and docs (chartroom, foredeck, logbook, nginx), support and AI
-# (deckhand, steward, listmonk, chatwoot, ollama).
+# (deckhand, steward, chatwoot, ollama).
 STACK_SERVICES=(
   postgres kafka kafka-init clickhouse
   quartermaster quartermaster-2 commodore commodore-2 purser bridge bridge-2 decklog signalman bosun lookout chandler skipper
@@ -44,7 +44,7 @@ STACK_SERVICES=(
   livepeer-orch-a livepeer-gateway-a livepeer-proxy-a
   livepeer-orch-b livepeer-gateway-b livepeer-proxy-b
   livepeer-chain network-observer network-prober
-  webhook-receiver billing-provider mailpit stack-runner
+  webhook-receiver billing-provider mailpit stack-runner listmonk
 )
 
 # A slot's environment is generated once per slot state: fresh platform secrets
@@ -111,6 +111,15 @@ grep -v '^GO_LIVEPEER_IMAGE=' "$ENV_FILE" >"$ENV_FILE.tmp" || true
 printf 'GO_LIVEPEER_IMAGE="%s"\n' "$GO_LIVEPEER_IMAGE" >>"$ENV_FILE.tmp"
 mv "$ENV_FILE.tmp" "$ENV_FILE"
 log "go-livepeer image $GO_LIVEPEER_IMAGE"
+env_value() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" "$ENV_FILE" | tail -1; }
+set_env_value() {
+  grep -v "^$1=" "$ENV_FILE" >"$ENV_FILE.tmp" || true
+  printf '%s="%s"\n' "$1" "$2" >>"$ENV_FILE.tmp"
+  mv "$ENV_FILE.tmp" "$ENV_FILE"
+}
+# Listmonk creates its Super Admin from this on first start; the slot keeps it
+# so a rerun against the same Postgres volume can still sign in.
+[ -n "$(env_value LISTMONK_ADMIN_PASSWORD)" ] || set_env_value LISTMONK_ADMIN_PASSWORD "$(openssl rand -hex 16)"
 command -v openssl >/dev/null || fail "openssl is required for the gateway certificates"
 stack_ensure_gateway_certs
 stack_ensure_ca
@@ -192,6 +201,17 @@ stack_compose up -d --no-deps storage-init storage-init-b >/dev/null
 stack_compose build stack-runner >/dev/null
 stack_compose run --rm --no-deps -T --entrypoint python3 stack-runner /repo/scripts/stack/s3-init.py \
   fw-stack-central-primary fw-stack-us-primary || fail "could not create the per-cell S3 buckets ($STACK_S3)"
+# Commodore's newsletter opt-in calls Listmonk as an API user. The token goes
+# into the slot env before the full-stack start below, which recreates
+# Commodore with it.
+stack_compose up -d --no-deps listmonk >/dev/null
+listmonk_token="$(stack_compose run --rm --no-deps -T \
+  -e LISTMONK_ADMIN_USER="$(env_value LISTMONK_ADMIN_USER)" \
+  -e LISTMONK_ADMIN_PASSWORD="$(env_value LISTMONK_ADMIN_PASSWORD)" \
+  -e LISTMONK_API_USERNAME="$(env_value LISTMONK_API_USERNAME)" \
+  --entrypoint python3 stack-runner /repo/scripts/stack/listmonk-api-user.py http://listmonk:9000)" ||
+  fail "could not create the Listmonk API user"
+set_env_value LISTMONK_API_TOKEN "$listmonk_token"
 
 log "4/7 full stack"
 stack_compose up -d --build --remove-orphans "${STACK_SERVICES[@]}"
