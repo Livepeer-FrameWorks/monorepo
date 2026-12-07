@@ -2493,7 +2493,8 @@ Billing tier and subscription management.
 - `promote` - Promote tenant from prepaid to postpaid billing (re-evaluates cluster subscriptions)
 - `set-cluster-pricing` - Set or update pricing config for a cluster. Flags left out keep their stored
   values. A new base price or currency clears the saved Stripe monthly price; the next checkout finds or
-  creates one for the new amount, and existing Stripe subscriptions keep their price
+  creates one for the new amount, and existing Stripe subscriptions keep their price. The edit is sent
+  once; when Purser does not answer, check with `cluster diagnose cluster-pricing` before running it again
 - `credit` - Add (or with `--debit`, remove) EUR prepaid balance for a tenant
 - `set-tier` - Preview and confirm a priced billing arrangement change
 - `refund-invoice` - Preview, confirm or inspect a full original-payment refund

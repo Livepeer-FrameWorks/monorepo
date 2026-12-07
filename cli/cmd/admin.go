@@ -18,6 +18,7 @@ import (
 	fwcredentials "frameworks/cli/internal/credentials"
 	"frameworks/cli/internal/platformauth"
 	"frameworks/cli/internal/ux"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	commodore "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	foghornfed "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn/federation"
@@ -34,6 +35,8 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -2512,8 +2515,14 @@ func runBillingPromote(ctx context.Context, w io.Writer, p adminBillingClient, j
 func runBillingSetClusterPricing(ctx context.Context, w io.Writer, p adminBillingClient, jwt, clusterID string, req *purserpb.SetClusterPricingRequest, outputJSON bool) error {
 	cctx, cancel := adminRPCContext(ctx, jwt)
 	defer cancel()
-	resp, err := p.SetClusterPricing(cctx, req)
+	// One attempt: a re-sent edit whose first reply was lost could land after a
+	// newer edit and put the older pricing back.
+	resp, err := p.SetClusterPricing(clients.WithSingleAttempt(cctx), req)
 	if err != nil {
+		switch status.Code(err) {
+		case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled, codes.Unknown:
+			return fmt.Errorf("the pricing change for %s may have been saved, but Purser did not confirm it; run `frameworks cluster diagnose cluster-pricing` or read the pricing back before retrying: %w", clusterID, err)
+		}
 		return err
 	}
 	if outputJSON {
