@@ -2647,12 +2647,54 @@ func acceptConfigSeedApplyResult(logger logging.Logger, msg *ipcpb.ControlMessag
 	return nil
 }
 
+// foghornStartsNoUpdateWithoutResultQueue reads Foghorn's first message on
+// the stream, before the receive loop starts, settles the connection's
+// contracts from it, and reports whether it announced
+// starts_no_update_without_result_queue. A Foghorn that sends nothing within
+// firstMessageWait did not.
+func foghornStartsNoUpdateWithoutResultQueue(stream ipcpb.HelmsmanControl_ConnectClient, connection *streamConn) bool {
+	first := make(chan *ipcpb.ControlMessage, 1)
+	go func() {
+		msg, err := stream.Recv()
+		if err != nil {
+			msg = nil
+		}
+		first <- msg
+	}()
+	select {
+	case msg := <-first:
+		if msg == nil {
+			return false
+		}
+		connection.delivery.observe(msg)
+		connection.updates.observe(msg)
+		return msg.GetControlCapabilities().GetStartsNoUpdateWithoutResultQueue()
+	case <-time.After(firstMessageWait):
+		return false
+	}
+}
+
+// firstMessageWait bounds how long registration waits for Foghorn's first
+// message when it needs it: a Foghorn without ControlCapabilities sends
+// nothing before it reads Register.
+var firstMessageWait = 10 * time.Second
+
 func prepareAndRegisterControlConnection(stream ipcpb.HelmsmanControl_ConnectClient, nodeID string, reg *ipcpb.ControlMessage) (*streamConn, error) {
 	connection := newStreamConn(stream, nodeID)
 	// A row sent on the previous connection but not confirmed by a later
 	// successful exchange is uncertain; replay it idempotently on this one.
 	if err := prepareDurableOutboxForEpoch(connection.epoch); err != nil {
-		return nil, fmt.Errorf("prepare durable control outbox before registration: %w", err)
+		// Without the outbox an update result could not be kept across a
+		// restart. A Foghorn that starts no update on such a node still gets
+		// the registration, flagged, so it can reach the node for everything
+		// else; with any other Foghorn the connection fails.
+		if !foghornStartsNoUpdateWithoutResultQueue(stream, connection) {
+			return nil, fmt.Errorf("prepare durable control outbox before registration: %w", err)
+		}
+		reg.GetRegister().UpdateResultsUnusable = true
+		if pkgLogger != nil {
+			pkgLogger.WithError(err).Error("Durable control outbox unusable: registering so Foghorn starts no edge update on this node until it is fixed")
+		}
 	}
 	// Registration allocates upstream ownership and capability state. Do not
 	// create that state until the local durable queue is safe to replay.

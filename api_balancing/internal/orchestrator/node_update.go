@@ -25,12 +25,17 @@ import (
 const desiredStateApplyTimeout = 15 * time.Minute
 
 var (
-	mistUpdateHold         = control.MistUpdateHold
-	sendDesiredStateUpdate = control.SendDesiredStateUpdate
-	pushOperationalMode    = control.PushOperationalMode
-	nodeConnectedHere      = control.NodeConnectedHere
-	requestHelmsmanRestart = control.RequestHelmsmanRestart
+	mistUpdateHold            = control.MistUpdateHold
+	sendDesiredStateUpdate    = control.SendDesiredStateUpdate
+	pushOperationalMode       = control.PushOperationalMode
+	nodeConnectedHere         = control.NodeConnectedHere
+	requestHelmsmanRestart    = control.RequestHelmsmanRestart
+	nodeUpdateResultsUnusable = control.NodeUpdateResultsUnusable
 )
+
+// errNoResultQueue holds an update for a node whose Helmsman cannot keep its
+// result.
+var errNoResultQueue = errors.New("the node's Helmsman registered without a usable result queue and could lose the update's result; no update starts until it registers with one")
 
 // newUpdateAttempt is the attempt a start saves and sends, with its own ID.
 // Only the replica that holds the node's connection starts one.
@@ -142,6 +147,10 @@ func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
 	if !nodeConnectedHere(req.NodeID) {
 		return nil
 	}
+	if nodeUpdateResultsUnusable(req.NodeID) {
+		control.LogNodeUpdateHold(req.NodeID, req.TargetRelease, errNoResultQueue)
+		return nil
+	}
 	if wait, waitErr := startsWait(ctx, req.NodeID, req.TargetRelease); wait || waitErr != nil {
 		return waitErr
 	}
@@ -228,6 +237,11 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 	}
 	switch progress.Phase {
 	case "", "idle", "failed":
+		// A drain already under way goes on to its send.
+		if nodeUpdateResultsUnusable(req.NodeID) {
+			control.LogNodeUpdateHold(req.NodeID, req.TargetRelease, errNoResultQueue)
+			return nil
+		}
 		deadline := time.Now().Add(req.DrainDeadline)
 		cordoning, saved, err := savePhase(ctx, req.NodeID, progress, phase("cordoning", deadline))
 		if err != nil || !saved {

@@ -87,9 +87,25 @@ func TestEachStreamAnnouncesItsOwnConnectionID(t *testing.T) {
 		if len(announced.stream.sent) != 1 || !caps.GetDurableDeliveryAcks() || caps.GetUpdateConnectionId() == "" || caps.GetUpdateConnectionId() != announced.id {
 			t.Fatalf("stream %d announced %v, want acks and the returned ID %q", i, announced.stream.sent, announced.id)
 		}
+		if !caps.GetStartsNoUpdateWithoutResultQueue() {
+			t.Fatalf("stream %d did not announce that it starts no update without a result queue", i)
+		}
 	}
 	if firstID == secondID {
 		t.Fatalf("two streams announced the same ID %q", firstID)
+	}
+}
+
+// Only a connection that registered without a usable result queue counts.
+func TestNodeUpdateResultsUnusable(t *testing.T) {
+	ensureRegistry(t)
+	if NodeUpdateResultsUnusable("node-1") {
+		t.Fatal("a node without a connection here counts as without a result queue")
+	}
+	installConn("node-1", &conn{stream: &fakeControlStream{}, release: make(chan struct{})})
+	installConn("node-2", &conn{stream: &fakeControlStream{}, release: make(chan struct{}), updateResultsUnusable: true})
+	if NodeUpdateResultsUnusable("node-1") || !NodeUpdateResultsUnusable("node-2") {
+		t.Fatal("the connection's registration was not followed")
 	}
 }
 

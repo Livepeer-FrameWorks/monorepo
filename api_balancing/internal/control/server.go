@@ -208,6 +208,10 @@ type conn struct {
 	// ControlCapabilities.update_connection_id; every update sent on this
 	// connection carries it.
 	updateConnectionID string
+	// updateResultsUnusable is what this connection reported in
+	// Register.update_results_unusable: its Helmsman cannot keep an update
+	// result, so no update starts over it.
+	updateResultsUnusable bool
 	// release is closed once when this connection is retired, this instance shuts down, or the node's
 	// cluster control moves to another Foghorn cell; the Connect loop then ends the stream so
 	// Helmsman redials.
@@ -2143,6 +2147,7 @@ receiveLoop:
 			}
 			newConn.mistRequestLogin = x.Register.GetMistRequestLogin()
 			newConn.updateConnectionID = updateConnectionID
+			newConn.updateResultsUnusable = x.Register.GetUpdateResultsUnusable()
 
 			// Identity is now RESOLVED and authenticated. Acquire fenced Redis ownership of the CANONICAL id
 			// (fail CLOSED on err/superseded) — this is the FIRST ownership mutation, so a registration rejected
@@ -7008,6 +7013,18 @@ func NodeConnectedHere(nodeID string) bool {
 	registry.mu.RLock()
 	defer registry.mu.RUnlock()
 	return registry.conns[nodeID] != nil
+}
+
+// NodeUpdateResultsUnusable reports whether the node's connection this replica
+// holds registered without a usable update result queue.
+func NodeUpdateResultsUnusable(nodeID string) bool {
+	if registry == nil {
+		return false
+	}
+	registry.mu.RLock()
+	defer registry.mu.RUnlock()
+	c := registry.conns[nodeID]
+	return c != nil && c.updateResultsUnusable
 }
 
 func SendLocalPushOperationalMode(nodeID string, mode ipcpb.NodeOperationalMode) error {

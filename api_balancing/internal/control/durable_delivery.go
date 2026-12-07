@@ -76,7 +76,9 @@ func announceControlCapabilities(stream ipcpb.HelmsmanControl_ConnectServer) (st
 	}
 	connectionID := hex.EncodeToString(b[:])
 	return connectionID, stream.Send(&ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_ControlCapabilities{
-		ControlCapabilities: &ipcpb.ControlCapabilities{DurableDeliveryAcks: true, UpdateConnectionId: connectionID},
+		ControlCapabilities: &ipcpb.ControlCapabilities{
+			DurableDeliveryAcks: true, UpdateConnectionId: connectionID, StartsNoUpdateWithoutResultQueue: true,
+		},
 	}})
 }
 

@@ -4191,8 +4191,12 @@ type ControlCapabilities struct {
 	// lacks either or names another stream. Empty from an older Foghorn, which
 	// can relay updates without either; Helmsman then checks nothing.
 	UpdateConnectionId string `protobuf:"bytes,2,opt,name=update_connection_id,json=updateConnectionId,proto3" json:"update_connection_id,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// This Foghorn starts no edge update on a node whose Register set
+	// update_results_unusable. Helmsman registers with that flag only on a
+	// stream that announced this; with an older Foghorn it does not register.
+	StartsNoUpdateWithoutResultQueue bool `protobuf:"varint,3,opt,name=starts_no_update_without_result_queue,json=startsNoUpdateWithoutResultQueue,proto3" json:"starts_no_update_without_result_queue,omitempty"`
+	unknownFields                    protoimpl.UnknownFields
+	sizeCache                        protoimpl.SizeCache
 }
 
 func (x *ControlCapabilities) Reset() {
@@ -4237,6 +4241,13 @@ func (x *ControlCapabilities) GetUpdateConnectionId() string {
 		return x.UpdateConnectionId
 	}
 	return ""
+}
+
+func (x *ControlCapabilities) GetStartsNoUpdateWithoutResultQueue() bool {
+	if x != nil {
+		return x.StartsNoUpdateWithoutResultQueue
+	}
+	return false
 }
 
 // Possession binds unary admission to this authenticated control connection.
@@ -7210,8 +7221,13 @@ type Register struct {
 	// API request. Foghorn sends a MistServer update only over a connection that
 	// registered with this set, and reads an absent field as false.
 	MistRequestLogin bool `protobuf:"varint,31,opt,name=mist_request_login,json=mistRequestLogin,proto3" json:"mist_request_login,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// True when Helmsman could not prepare its durable control outbox, so it
+	// cannot keep an update result across a restart. Set only on a stream whose
+	// ControlCapabilities announced starts_no_update_without_result_queue;
+	// Foghorn then starts no edge update over this connection.
+	UpdateResultsUnusable bool `protobuf:"varint,32,opt,name=update_results_unusable,json=updateResultsUnusable,proto3" json:"update_results_unusable,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Register) Reset() {
@@ -7457,6 +7473,13 @@ func (x *Register) GetLiveSourceBuffersSampledUnixMillis() int64 {
 func (x *Register) GetMistRequestLogin() bool {
 	if x != nil {
 		return x.MistRequestLogin
+	}
+	return false
+}
+
+func (x *Register) GetUpdateResultsUnusable() bool {
+	if x != nil {
+		return x.UpdateResultsUnusable
 	}
 	return false
 }
@@ -24822,10 +24845,11 @@ const file_ipc_proto_rawDesc = "" +
 	"\apayloadJ\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b+\x10,J\x04\b,\x10-J\x04\b-\x10.J\x04\b.\x10/J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x06\b\xa4\x01\x10\xa5\x01J\x06\b\xa5\x01\x10\xa6\x01R\x11dvr_ready_requestR\x12dvr_ready_responseR\x0ffreeze_completeR\x0fdefrost_requestR\x10defrost_progressR\x10defrost_completeR\x11clip_pull_requestR\rclip_progressR\tclip_doneR\x19dvr_update_source_requestR\x1advr_update_source_response\"j\n" +
 	"\x16HelmsmanRestartRequest\x12)\n" +
 	"\x10helmsman_version\x18\x01 \x01(\tR\x0fhelmsmanVersion\x12%\n" +
-	"\x0etarget_release\x18\x02 \x01(\tR\rtargetRelease\"{\n" +
+	"\x0etarget_release\x18\x02 \x01(\tR\rtargetRelease\"\xcc\x01\n" +
 	"\x13ControlCapabilities\x122\n" +
 	"\x15durable_delivery_acks\x18\x01 \x01(\bR\x13durableDeliveryAcks\x120\n" +
-	"\x14update_connection_id\x18\x02 \x01(\tR\x12updateConnectionId\"J\n" +
+	"\x14update_connection_id\x18\x02 \x01(\tR\x12updateConnectionId\x12O\n" +
+	"%starts_no_update_without_result_queue\x18\x03 \x01(\bR startsNoUpdateWithoutResultQueue\"J\n" +
 	"\x19PublisherAdmissionSession\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\fR\x05token\"\x8d\x01\n" +
@@ -25088,7 +25112,7 @@ const file_ipc_proto_rawDesc = "" +
 	"size_bytes\x18\x05 \x01(\x04R\tsizeBytes\x12#\n" +
 	"\rartifact_hash\x18\x06 \x01(\tR\fartifactHash\x12#\n" +
 	"\rartifact_type\x18\a \x01(\tR\fartifactType\x12\"\n" +
-	"\rdeleted_at_ms\x18\b \x01(\x03R\vdeletedAtMsJ\x04\b\x01\x10\x02R\tclip_hash\"\xd5\r\n" +
+	"\rdeleted_at_ms\x18\b \x01(\x03R\vdeletedAtMsJ\x04\b\x01\x10\x02R\tclip_hash\"\x8d\x0e\n" +
 	"\bRegister\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\x12\x1d\n" +
@@ -25123,7 +25147,8 @@ const file_ipc_proto_rawDesc = "" +
 	"\x13live_source_buffers\x18\x1c \x03(\v2!.helmsmancontrol.LiveSourceBufferR\x11liveSourceBuffers\x12?\n" +
 	"\x1clive_source_buffers_reported\x18\x1d \x01(\bR\x19liveSourceBuffersReported\x12S\n" +
 	"'live_source_buffers_sampled_unix_millis\x18\x1e \x01(\x03R\"liveSourceBuffersSampledUnixMillis\x12,\n" +
-	"\x12mist_request_login\x18\x1f \x01(\bR\x10mistRequestLoginB\f\n" +
+	"\x12mist_request_login\x18\x1f \x01(\bR\x10mistRequestLogin\x126\n" +
+	"\x17update_results_unusable\x18  \x01(\bR\x15updateResultsUnusableB\f\n" +
 	"\n" +
 	"_cpu_coresB\f\n" +
 	"\n" +

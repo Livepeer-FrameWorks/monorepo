@@ -480,6 +480,10 @@ message ControlCapabilities {
   // lacks either or names another stream. Empty from an older Foghorn, which
   // can relay updates without either; Helmsman then checks nothing.
   string update_connection_id = 2;
+  // This Foghorn starts no edge update on a node whose Register set
+  // update_results_unusable. Helmsman registers with that flag only on a
+  // stream that announced this; with an older Foghorn it does not register.
+  bool starts_no_update_without_result_queue = 3;
 }
 
 // Possession binds unary admission to this authenticated control connection.
@@ -1017,6 +1021,11 @@ message Register {
   // API request. Foghorn sends a MistServer update only over a connection that
   // registered with this set, and reads an absent field as false.
   bool mist_request_login = 31;
+  // True when Helmsman could not prepare its durable control outbox, so it
+  // cannot keep an update result across a restart. Set only on a stream whose
+  // ControlCapabilities announced starts_no_update_without_result_queue;
+  // Foghorn then starts no edge update over this connection.
+  bool update_results_unusable = 32;
 }
 
 message LiveSourceBuffer {
