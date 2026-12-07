@@ -286,6 +286,11 @@ const (
 	MistTriggerAction_MIST_TRIGGER_ACTION_KEEP           MistTriggerAction = 3
 	MistTriggerAction_MIST_TRIGGER_ACTION_OFFLINE        MistTriggerAction = 4
 	MistTriggerAction_MIST_TRIGGER_ACTION_USE_CONFIGURED MistTriggerAction = 5
+	// Foghorn cannot decide this viewer request because of a fault of its own.
+	// Helmsman may admit on its saved playback grant; it is never sent to
+	// MistServer. Foghorn sends it with error_code INTERNAL, which a Helmsman
+	// that does not know this value answers as an unavailable handler.
+	MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT MistTriggerAction = 6
 )
 
 // Enum value maps for MistTriggerAction.
@@ -297,6 +302,7 @@ var (
 		3: "MIST_TRIGGER_ACTION_KEEP",
 		4: "MIST_TRIGGER_ACTION_OFFLINE",
 		5: "MIST_TRIGGER_ACTION_USE_CONFIGURED",
+		6: "MIST_TRIGGER_ACTION_USE_GRANT",
 	}
 	MistTriggerAction_value = map[string]int32{
 		"MIST_TRIGGER_ACTION_UNSPECIFIED":    0,
@@ -305,6 +311,7 @@ var (
 		"MIST_TRIGGER_ACTION_KEEP":           3,
 		"MIST_TRIGGER_ACTION_OFFLINE":        4,
 		"MIST_TRIGGER_ACTION_USE_CONFIGURED": 5,
+		"MIST_TRIGGER_ACTION_USE_GRANT":      6,
 	}
 )
 
@@ -27352,14 +27359,15 @@ const file_ipc_proto_rawDesc = "" +
 	"\x17RESTREAM_REASON_STOPPED\x10\b\x12*\n" +
 	"&RESTREAM_REASON_MEDIA_SELECTION_FAILED\x10\t\x12)\n" +
 	"%RESTREAM_REASON_EDGE_UPGRADE_REQUIRED\x10\n" +
-	"*\xdc\x01\n" +
+	"*\xff\x01\n" +
 	"\x11MistTriggerAction\x12#\n" +
 	"\x1fMIST_TRIGGER_ACTION_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19MIST_TRIGGER_ACTION_VALUE\x10\x01\x12\x1c\n" +
 	"\x18MIST_TRIGGER_ACTION_DENY\x10\x02\x12\x1c\n" +
 	"\x18MIST_TRIGGER_ACTION_KEEP\x10\x03\x12\x1f\n" +
 	"\x1bMIST_TRIGGER_ACTION_OFFLINE\x10\x04\x12&\n" +
-	"\"MIST_TRIGGER_ACTION_USE_CONFIGURED\x10\x05*\xae\x02\n" +
+	"\"MIST_TRIGGER_ACTION_USE_CONFIGURED\x10\x05\x12!\n" +
+	"\x1dMIST_TRIGGER_ACTION_USE_GRANT\x10\x06*\xae\x02\n" +
 	"\x13TriggerAckErrorCode\x12\x1a\n" +
 	"\x16TRIGGER_ACK_ERROR_NONE\x10\x00\x12\x1e\n" +
 	"\x1aTRIGGER_ACK_ERROR_INTERNAL\x10\x01\x12,\n" +

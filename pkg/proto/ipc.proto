@@ -1226,6 +1226,11 @@ enum MistTriggerAction {
   MIST_TRIGGER_ACTION_KEEP = 3;
   MIST_TRIGGER_ACTION_OFFLINE = 4;
   MIST_TRIGGER_ACTION_USE_CONFIGURED = 5;
+  // Foghorn cannot decide this viewer request because of a fault of its own.
+  // Helmsman may admit on its saved playback grant; it is never sent to
+  // MistServer. Foghorn sends it with error_code INTERNAL, which a Helmsman
+  // that does not know this value answers as an unavailable handler.
+  MIST_TRIGGER_ACTION_USE_GRANT = 6;
 }
 
 message MistTriggerResponse {

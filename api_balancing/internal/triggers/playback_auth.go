@@ -140,6 +140,11 @@ func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName stri
 	policyInternalName := control.DVRChapterPolicyInternalName(ctx, internalName)
 	policy, err := p.commodoreClient.ResolvePlaybackPolicyByInternalName(ctx, policyInternalName)
 	if err != nil {
+		// The policy the edge's grant carries decides a session whose policy
+		// Foghorn could not read.
+		if controlPlaneFault(err) {
+			return "", undecidedViewer("resolve playback policy", err)
+		}
 		reason := "policy-fetch-failed"
 		if !marker.RequiresAuthKnown {
 			reason = "policy-marker-unknown"

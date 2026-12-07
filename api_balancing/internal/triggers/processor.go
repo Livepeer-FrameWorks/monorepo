@@ -2888,10 +2888,15 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 		var abort bool
 		target, abort, err = p.resolveBarePlayRewriteTarget(requestCtx, playbackID)
 		if abort || err != nil {
-			return "", abort, err
+			return "", abort, undecidedViewer("resolve playback target", err)
 		}
 	}
 	if err != nil {
+		// A control plane that did not answer has not said the stream is
+		// missing; only an answer about the stream is an unresolved denial.
+		if controlPlaneFault(err) {
+			return "", false, undecidedViewer("resolve playback target", err)
+		}
 		p.logger.WithError(err).WithField("playback_id", playbackID).Warn("PLAY_REWRITE: resolver failed")
 		return "", false, nil //nolint:nilerr // resolver-rejection is not a Mist-level error; empty rewrite = not found
 	}
@@ -4787,7 +4792,10 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 		return "true", false, nil
 	}
 
-	info := p.applyStreamContextWithContext(requestCtx, trigger, userNew.GetStreamName())
+	info, contextErr := p.applyStreamContextWithContextError(requestCtx, trigger, userNew.GetStreamName())
+	if info.TenantID == "" && controlPlaneFault(contextErr) {
+		return "", true, undecidedViewer("resolve viewer stream context", contextErr)
+	}
 	if streamID := trigger.GetStreamId(); streamID != "" {
 		userNew.StreamId = &streamID
 	}
@@ -4834,6 +4842,9 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 
 	if !acceptedPull {
 		decision, err := p.enforcePlaybackPolicy(requestCtx, internalName, info, userNew)
+		if playbackUndecided(err) {
+			return "", true, err
+		}
 		if err != nil {
 			p.logger.WithError(err).WithField("internal_name", internalName).Error("playback policy enforcement errored; denying")
 			return "false", false, nil

@@ -5699,6 +5699,11 @@ func classifyTriggerError(err error) (ipcpb.TriggerAckErrorCode, bool) {
 	if err == nil {
 		return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_NONE, false
 	}
+	// A request Foghorn could not decide is never a final outcome, whatever
+	// caused it, so a redelivery runs the handler again.
+	if playbackUndecided(err) {
+		return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE, true
+	}
 	if ingestErr, ok := errors.AsType[*ingesterrors.IngestError](err); ok {
 		if retryable, explicit := ingestErr.RetryableOverride(); explicit {
 			// Disposition and diagnostic class are independent. A deterministic
@@ -5783,8 +5788,17 @@ func mistTriggerRefusal(err error) bool {
 // A viewer of a stream that is offline is denied with that reason: nothing is
 // unavailable, and a player retries an unavailable handler every second. A
 // stream that is still starting stays retryable.
+//
+// A viewer request Foghorn cannot decide keeps the internal code and adds the
+// use-grant action: Helmsman may admit on its saved grant, and a Helmsman
+// that does not know the action answers the internal code as unavailable.
 func blockingTriggerErrorResponse(requestID, triggerType string, err error) *ipcpb.MistTriggerResponse {
 	response := &ipcpb.MistTriggerResponse{RequestId: requestID, Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL}
+	if playbackUndecided(err) &&
+		(triggerType == string(mist.TriggerPlayRewrite) || triggerType == string(mist.TriggerUserNew)) {
+		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT
+		return response
+	}
 	if ingestErr, ok := errors.AsType[*ingesterrors.IngestError](err); ok {
 		response.ErrorCode = ingestErr.Code
 		return response
