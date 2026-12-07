@@ -361,6 +361,11 @@ func applyHelmsman(ctx context.Context, artifact string, component *ipcpb.Desire
 		return false, err
 	}
 	defer cleanup()
+	unlock, err := lockInstallDir(ctx, filepath.Dir(exe))
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
 	if err := checkUpdateActive(ctx); err != nil {
 		return false, err
 	}
@@ -434,6 +439,11 @@ func restoreInstallMarkers(dir string, names []string) error {
 
 func applyMistServer(ctx context.Context, artifact string, component *ipcpb.DesiredComponent) (string, error) {
 	root := mistInstallRoot()
+	unlock, err := lockInstallDir(ctx, root)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	staging, err := extractArtifactSibling(root, artifact)
 	if err != nil {
 		return "", err
@@ -735,6 +745,11 @@ func applyCaddy(ctx context.Context, artifact, root string, component *ipcpb.Des
 		return err
 	}
 	defer cleanup()
+	unlock, err := lockInstallDir(ctx, root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := checkUpdateActive(ctx); err != nil {
 		return err
 	}

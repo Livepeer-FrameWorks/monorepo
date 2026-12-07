@@ -6,6 +6,7 @@ package edgeseed
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"frameworks/api_sidecar/internal/updater"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/maintenance"
@@ -161,11 +163,28 @@ func componentsToInstall(missing func(component) bool, installed, seeded, baked 
 	return install, nil
 }
 
+// installLockWait bounds how long the seed waits for another installer of a
+// component directory before the container start fails.
+const installLockWait = 10 * time.Minute
+
 func installComponent(comp component, fw ids) error {
-	src := filepath.Join(distRoot, comp.distPath)
-	dst := filepath.Join(optRoot, comp.installDir)
+	ctx, cancel := context.WithTimeout(context.Background(), installLockWait)
+	defer cancel()
+	return installComponentAt(ctx, comp, distRoot, optRoot, fw)
+}
+
+// installComponentAt installs comp from dist into opt while it holds the
+// directory's install lock, which Helmsman and the Ansible roles take too.
+func installComponentAt(ctx context.Context, comp component, dist, opt string, fw ids) error {
+	src := filepath.Join(dist, comp.distPath)
+	dst := filepath.Join(opt, comp.installDir)
+	unlock, err := updater.LockInstallDir(ctx, dst)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if comp.tree {
-		if err := os.RemoveAll(dst); err != nil {
+		if err := removeAllBut(dst, updater.InstallLockFile); err != nil {
 			return err
 		}
 		if err := copyTree(src, dst); err != nil {
@@ -180,6 +199,23 @@ func installComponent(comp component, fw ids) error {
 		}
 	}
 	return chownTree(dst, fw.uid, fw.gid)
+}
+
+// removeAllBut empties dir except for the entry named keep.
+func removeAllBut(dir, keep string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() == keep {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func seedBootstrapConfig(fw, caddyIDs ids) error {
