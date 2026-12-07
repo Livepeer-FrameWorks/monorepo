@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_sidecar/internal/appconfig"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -23,7 +25,37 @@ var (
 	// A rebuild reads the whole media, which can take any time; it ends when it stops making progress.
 	// Mist reports progress in whole steps of 1/255 of the media, so a large asset moves slowly.
 	indexJobStallWindow = 15 * time.Minute
+	// indexStreamStatus is the status Mist's API lists for an active stream, or "" when it is not active.
+	indexStreamStatus = mistActiveStreamStatus
 )
+
+// mistStreamOnline is the active_streams status of a stream whose input is ready and serving.
+const mistStreamOnline = "Online"
+
+// mistActiveStreamStatus reads one stream's status from Mist's API, which does not keep the stream online.
+func mistActiveStreamStatus(ctx context.Context, stream string) (string, error) {
+	response, err := mist.NewClient(logger, appconfig.MistClient()).GetActiveStreamsFilteredContext(ctx, []string{stream})
+	if err != nil {
+		return "", err
+	}
+	raw, ok := response["active_streams"]
+	if !ok {
+		return "", errors.New("active_streams missing from Mist's answer")
+	}
+	// Mist answers null when the stream is not active.
+	streams, ok := raw.(map[string]any)
+	if !ok {
+		return "", nil
+	}
+	info, ok := streams[stream].(map[string]any)
+	if !ok {
+		return "", nil
+	}
+	if status, ok := info["status"].(string); ok {
+		return status, nil
+	}
+	return "", nil
+}
 
 // handleIndex makes this node's MistServer rebuild the index of a published clip or VOD, whose media may
 // only be in storage. Starting the asset's stream is enough: Mist rejects an outdated index, builds a new
@@ -134,9 +166,14 @@ func newestLocalIndex(storagePath, assetType, hash, format string) (mediaPath st
 
 // indexBootPercent starts the stream unless it runs, and returns how far its input has read the media.
 // booting is false when the input does not report progress: it is not starting, or is already serving.
+// A serving input keeps the index it loaded and writes none, and Mist keeps a ready stream online for
+// as long as its status is requested, so an online stream is left to close until nobody watches it.
 func (h *ProcessingJobHandler) indexBootPercent(ctx context.Context, stream string) (percent int64, booting bool) {
 	ctx, cancel := context.WithTimeout(ctx, processingBootRequestTimeout)
 	defer cancel()
+	if status, err := indexStreamStatus(ctx, stream); err != nil || status == mistStreamOnline {
+		return 0, false
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, mistJSONURL(h.mistServerURL, stream, ""), nil)
 	if err != nil {
 		return 0, false

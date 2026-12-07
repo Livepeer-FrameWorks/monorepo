@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -19,9 +20,19 @@ import (
 
 const indexTestHash = "0123456789abcdef0123"
 
-// runIndexJob runs an index job against a fake MistServer and returns its result and request paths.
+// runIndexJob runs an index job against a fake MistServer, whose API lists no active stream, and
+// returns its result and request paths.
 func runIndexJob(t *testing.T, storage, assetType string, required int, mistReply func(request int) string) (*ipcpb.ProcessingJobResult, []string) {
 	t.Helper()
+	return runIndexJobWithStatus(t, storage, assetType, required, func(context.Context, string) (string, error) { return "", nil }, mistReply)
+}
+
+// runIndexJobWithStatus is runIndexJob with the stream status Mist's API reports.
+func runIndexJobWithStatus(t *testing.T, storage, assetType string, required int, status func(context.Context, string) (string, error), mistReply func(request int) string) (*ipcpb.ProcessingJobResult, []string) {
+	t.Helper()
+	prevStatus := indexStreamStatus
+	indexStreamStatus = status
+	t.Cleanup(func() { indexStreamStatus = prevStatus })
 	useTestIndexRules(t, map[string]mist.IndexRule{"mkv": {Field: "version", Version: 9}})
 	poll, boot, stall := indexJobPollInterval, indexJobBootInterval, indexJobStallWindow
 	indexJobPollInterval, indexJobBootInterval, indexJobStallWindow = 5*time.Millisecond, 20*time.Millisecond, 300*time.Millisecond
@@ -131,6 +142,44 @@ func TestIndexJobFailsWhenRebuildStalls(t *testing.T) {
 				t.Fatalf("a stalled rebuild changed the local index: version %v", got)
 			}
 		})
+	}
+}
+
+// A viewer's playback left the asset's stream online with an index it loaded, which is no longer on
+// the node. Mist keeps a ready stream online while its status is requested, and writes an index only
+// when its input starts, so the job leaves the stream alone until it closes and then starts it again.
+func TestIndexJobLetsAnOnlineStreamCloseBeforeStartingIt(t *testing.T) {
+	storage := t.TempDir()
+	media := testIndexPath(t, storage, "vod", indexTestHash+".mkv")
+	const holdOpen = 60 * time.Millisecond
+	var mu sync.Mutex
+	online, lastRead := true, time.Now()
+	isOnline := func() bool {
+		if online && time.Since(lastRead) > holdOpen {
+			online = false
+		}
+		return online
+	}
+	status := func(_ context.Context, stream string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if stream != "vod+playbackname" || !isOnline() {
+			return "", nil
+		}
+		return mistStreamOnline, nil
+	}
+	result, _ := runIndexJobWithStatus(t, storage, "vod", 9, status, func(int) string {
+		mu.Lock()
+		defer mu.Unlock()
+		if isOnline() {
+			lastRead = time.Now()
+			return `{"meta":{}}`
+		}
+		writeTestIndex(t, media+".dtsh", `{"version":9}`)
+		return `{"error":"Stream is booting","perc":40}`
+	})
+	if result.GetStatus() != "completed" || result.GetOutputs()[mist.IndexJobPathResult] != media {
+		t.Fatalf("result = %v, want the index the restarted stream wrote", result)
 	}
 }
 
