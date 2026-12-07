@@ -235,13 +235,19 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 		_, _, err := savePhase(ctx, req.NodeID, from, next)
 		return err
 	}
-	switch progress.Phase {
-	case "", "idle", "failed":
-		// A drain already under way goes on to its send.
-		if nodeUpdateResultsUnusable(req.NodeID) {
+	// Without a result queue the update's result could be lost, and the
+	// attempt would end unknown and keep Mist from the node until an operator
+	// retry. Nothing starts, and a drain under way ends before its send: the
+	// node returns to service, idle with the reason.
+	if updatePhaseCanDrainOrSend(progress.Phase) && nodeUpdateResultsUnusable(req.NodeID) {
+		if progress.Phase == "" || progress.Phase == "idle" || progress.Phase == "failed" {
 			control.LogNodeUpdateHold(req.NodeID, req.TargetRelease, errNoResultQueue)
 			return nil
 		}
+		return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, progress, errNoResultQueue)
+	}
+	switch progress.Phase {
+	case "", "idle", "failed":
 		deadline := time.Now().Add(req.DrainDeadline)
 		cordoning, saved, err := savePhase(ctx, req.NodeID, progress, phase("cordoning", deadline))
 		if err != nil || !saved {
