@@ -165,6 +165,10 @@ func evaluateEdgeNode(exp edgeRolloutExpectation, status *foghorncontrolpb.NodeU
 		node.State = edgeNodeFailed
 	case len(node.Behind) == 0:
 		node.State = edgeNodeConverged
+	// Foghorn reports an edge it has no connection for with its saved
+	// update, so the phase and deadline show what is still open.
+	case !status.GetConnected():
+		node.State = edgeNodeMissing
 	case !status.GetAutomaticUpdates():
 		node.State = edgeNodeUnmanaged
 	case exp.Paused:
@@ -266,7 +270,7 @@ func renderEdgeRollout(w io.Writer, outcome edgeRolloutOutcome) {
 			if node.Phase != "" {
 				line += " phase=" + node.Phase
 			}
-			if node.Deadline != "" && node.State == edgeNodePending {
+			if node.Deadline != "" && (node.State == edgeNodePending || node.State == edgeNodeMissing) {
 				line += " deadline=" + node.Deadline
 			}
 			if len(node.Behind) > 0 {
@@ -464,7 +468,8 @@ func newClusterEdgesRolloutStatusCmd() *cobra.Command {
 		Short: "Show whether every edge runs its cluster's release target",
 		Long: `Compare each edge node's reported component versions with its cluster's
 edge release target and print one line per node: converged, not converged,
-failed (with the reconciler's last error), or absent from Foghorn.
+failed (with the reconciler's last error), or not connected to Foghorn (with
+the phase and deadline of a saved update).
 
 With --wait, poll until every edge converges, a node fails, or the wait
 passes. Exits non-zero only when a node's update failed.`,

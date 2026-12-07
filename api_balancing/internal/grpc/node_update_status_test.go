@@ -70,3 +70,52 @@ func TestListNodeUpdateStatusHidesOtherTenantsNodes(t *testing.T) {
 		t.Fatalf("missing cluster_id: %v", err)
 	}
 }
+
+// Foghorn forgets a node that stays disconnected. Its saved update is still
+// reported, with its phase and deadline, for every node Quartermaster lists in
+// the cluster; one without a saved update is left to the caller.
+func TestListNodeUpdateStatusIncludesASavedUpdateOfANodeThatIsGone(t *testing.T) {
+	srv, mock := newLifecycleServer(t)
+	sm := seedHealthyNode(t, "node-1", "tenant-owner", "cluster-1")
+	sm.SetNodeRuntimeInfo("node-1", "native", "linux", "amd64", "cpu")
+	previous := registeredEdgeNodes
+	registeredEdgeNodes = func(context.Context, string) ([]string, error) {
+		return []string{"node-1", "node-gone", "node-never-updated"}, nil
+	}
+	t.Cleanup(func() { registeredEdgeNodes = previous })
+
+	deadline := time.Date(2026, 12, 7, 12, 15, 0, 0, time.UTC)
+	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "target_release", "phase", "last_error", "deadline", "updated_at"}).
+			AddRow("node-1", "stable:v2", "idle", "", nil, deadline).
+			AddRow("node-gone", "stable:v2", "updating", "", deadline, deadline))
+	mock.ExpectQuery(`FROM foghorn\.node_components`).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "component", "current_version"}).
+			AddRow("node-gone", "mist", "v1"))
+
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
+	resp, err := srv.ListNodeUpdateStatus(ctx, &foghorncontrolpb.ListNodeUpdateStatusRequest{ClusterId: "cluster-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gone *foghorncontrolpb.NodeUpdateStatus
+	for _, node := range resp.GetNodes() {
+		switch node.GetNodeId() {
+		case "node-gone":
+			gone = node
+		case "node-never-updated":
+			t.Errorf("a gone node without a saved update was reported: %+v", node)
+		}
+	}
+	if gone == nil {
+		t.Fatalf("the gone node with a saved update is missing: %+v", resp.GetNodes())
+	}
+	if gone.GetConnected() || gone.GetPhase() != "updating" || gone.GetPhaseDeadline() != "2026-12-07T12:15:00Z" ||
+		gone.GetClusterId() != "cluster-1" || len(gone.GetComponentVersions()) != 1 {
+		t.Errorf("gone node = %+v, want not connected with its phase, deadline and versions", gone)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

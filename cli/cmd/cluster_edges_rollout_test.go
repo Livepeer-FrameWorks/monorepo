@@ -226,3 +226,31 @@ func TestEdgeRolloutClusterWithoutEdgesDoesNotBlockConvergence(t *testing.T) {
 		t.Fatalf("waited %s for a fleet that was converged on the first read", waited)
 	}
 }
+
+// An edge that Foghorn no longer has a connection for still has its saved
+// update: the line shows that it is not connected, with its phase and
+// deadline, and it never counts as converged.
+func TestEdgeRolloutShowsTheSavedUpdateOfAnEdgeThatIsNotConnected(t *testing.T) {
+	gone := edgeStatus("edge-2", "updating", "", map[string]string{"helmsman": "v0.3.11", "mist": "v3.10.0"})
+	gone.Connected, gone.AutomaticUpdates, gone.OperationalMode = false, false, ""
+	gone.PhaseDeadline = "2026-12-07T12:15:00Z"
+	src := &fakeEdgeRolloutSource{
+		exp:      v0311Expectation(),
+		enrolled: []string{"edge-1", "edge-2"},
+		statuses: []*foghorncontrolpb.NodeUpdateStatus{
+			edgeStatus("edge-1", "idle", "", map[string]string{"helmsman": "v0.3.11", "mist": "v3.10.1"}),
+			gone,
+		},
+	}
+	var out bytes.Buffer
+	outcome := waitEdgeRollout(context.Background(), &out, src, []string{"media-eu"}, 0, time.Millisecond)
+	if err := reportEdgeRollout(&out, outcome, 0); err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Converged() {
+		t.Fatal("an edge with an open update counted as converged")
+	}
+	if want := "edge-2  not connected to Foghorn phase=updating deadline=2026-12-07T12:15:00Z"; !strings.Contains(out.String(), want) {
+		t.Fatalf("missing %q:\n%s", want, out.String())
+	}
+}

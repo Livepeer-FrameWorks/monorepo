@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/orchestrator"
 	"frameworks/api_balancing/internal/state"
@@ -15,11 +16,16 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// registeredEdgeNodes lists the edges that Quartermaster has in a cluster,
+// also those this Foghorn has no connection for.
+var registeredEdgeNodes = control.RegisteredProcessingNodes
+
 // ListNodeUpdateStatus reports the release update flow's recorded phase and
 // the reported component versions of every node of one cluster this Foghorn
-// tracks. Membership comes from the live node state, so a node that has been
-// disconnected long enough to be evicted is absent; callers that know the
-// cluster's expected node set report such nodes themselves.
+// tracks, and, for a service caller, of every edge of the cluster that it no
+// longer tracks but has a saved update for. An edge that is gone and has no
+// saved update is absent; callers that know the cluster's expected node set
+// report such nodes themselves.
 func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *foghorncontrolpb.ListNodeUpdateStatusRequest) (*foghorncontrolpb.ListNodeUpdateStatusResponse, error) {
 	clusterID := strings.TrimSpace(req.GetClusterId())
 	if clusterID == "" {
@@ -46,17 +52,41 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 	}
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].NodeID < nodes[j].NodeID })
 
+	// A node this Foghorn no longer tracks keeps its saved update. Quartermaster
+	// names the cluster's edges; only a service caller sees them, because the
+	// owner of a node that is gone is not known here.
+	var gone []string
+	if callerTenant == "" {
+		registered, regErr := registeredEdgeNodes(ctx, clusterID)
+		if regErr != nil {
+			s.logger.WithError(regErr).WithField("cluster_id", clusterID).Warn("Could not list the cluster's edges; nodes this Foghorn does not track are left out")
+		}
+		tracked := make(map[string]bool, len(snapshot))
+		for _, node := range snapshot {
+			if node != nil {
+				tracked[node.NodeID] = true
+			}
+		}
+		for _, nodeID := range registered {
+			if !tracked[nodeID] {
+				gone = append(gone, nodeID)
+			}
+		}
+		sort.Strings(gone)
+	}
+
 	resp := &foghorncontrolpb.ListNodeUpdateStatusResponse{Nodes: make([]*foghorncontrolpb.NodeUpdateStatus, 0, len(nodes))}
-	if len(nodes) == 0 {
+	if len(nodes) == 0 && len(gone) == 0 {
 		return resp, nil
 	}
 	if s.db == nil {
 		return nil, status.Error(codes.Unavailable, "database not configured")
 	}
-	nodeIDs := make([]string, 0, len(nodes))
+	nodeIDs := make([]string, 0, len(nodes)+len(gone))
 	for _, node := range nodes {
 		nodeIDs = append(nodeIDs, node.NodeID)
 	}
+	nodeIDs = append(nodeIDs, gone...)
 	q := foghorndb.New(s.db)
 	updateRows, err := q.ListNodeUpdateStatuses(ctx, nodeIDs)
 	if err != nil {
@@ -90,17 +120,30 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 			entry.OperationalMode = string(state.NodeModeNormal)
 		}
 		if row, ok := updates[node.NodeID]; ok {
-			entry.TargetRelease = row.TargetRelease
-			entry.Phase = row.Phase
-			entry.LastError = row.LastError
-			if row.Deadline.Valid {
-				entry.PhaseDeadline = row.Deadline.Time.UTC().Format(time.RFC3339)
-			}
-			if !row.UpdatedAt.IsZero() {
-				entry.PhaseUpdatedAt = row.UpdatedAt.UTC().Format(time.RFC3339)
-			}
+			withSavedUpdate(entry, row)
 		}
 		resp.Nodes = append(resp.Nodes, entry)
 	}
+	for _, nodeID := range gone {
+		row, ok := updates[nodeID]
+		if !ok {
+			continue
+		}
+		entry := &foghorncontrolpb.NodeUpdateStatus{NodeId: nodeID, ClusterId: clusterID, ComponentVersions: components[nodeID]}
+		withSavedUpdate(entry, row)
+		resp.Nodes = append(resp.Nodes, entry)
+	}
 	return resp, nil
+}
+
+func withSavedUpdate(entry *foghorncontrolpb.NodeUpdateStatus, row foghorndb.ListNodeUpdateStatusesRow) {
+	entry.TargetRelease = row.TargetRelease
+	entry.Phase = row.Phase
+	entry.LastError = row.LastError
+	if row.Deadline.Valid {
+		entry.PhaseDeadline = row.Deadline.Time.UTC().Format(time.RFC3339)
+	}
+	if !row.UpdatedAt.IsZero() {
+		entry.PhaseUpdatedAt = row.UpdatedAt.UTC().Format(time.RFC3339)
+	}
 }
