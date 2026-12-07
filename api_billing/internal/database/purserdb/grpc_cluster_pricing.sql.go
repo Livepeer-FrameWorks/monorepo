@@ -225,6 +225,92 @@ func (q *Queries) ListClusterPricingConfigs(ctx context.Context, arg ListCluster
 	return items, nil
 }
 
+const listClusterPricingDiagnoses = `-- name: ListClusterPricingDiagnoses :many
+WITH versions AS (
+    SELECT h.cluster_id, h.currency, h.metered_rates,
+           LAG(h.currency) OVER w AS previous_currency,
+           LAG(h.metered_rates) OVER w AS previous_rates
+    FROM purser.cluster_pricing_history h
+    WHERE NOT $1::boolean OR h.cluster_id = $2::text
+    WINDOW w AS (PARTITION BY h.cluster_id ORDER BY h.effective_from, h.recorded_at, h.version_id)
+), changes AS (
+    SELECT cluster_id,
+           COUNT(*)::int AS currency_changes,
+           COUNT(*) FILTER (
+               WHERE previous_rates IS NOT NULL
+                 AND previous_rates <> '{}'::jsonb
+                 AND previous_rates = metered_rates
+           )::int AS currency_changes_keeping_rates
+    FROM versions
+    WHERE previous_currency IS NOT NULL AND previous_currency <> currency
+    GROUP BY cluster_id
+)
+SELECT cp.cluster_id, cp.pricing_model,
+       COALESCE(cp.base_price::text, '')::text AS base_price,
+       COALESCE(cp.currency, '')::text AS currency,
+       COALESCE(cp.metered_rates, '{}'::jsonb) AS metered_rates,
+       COALESCE(cp.stripe_price_id_monthly, '')::text AS stripe_price_id_monthly,
+       COALESCE(changes.currency_changes, 0)::int AS currency_changes,
+       COALESCE(changes.currency_changes_keeping_rates, 0)::int AS currency_changes_keeping_rates
+FROM purser.cluster_pricing cp
+LEFT JOIN changes ON changes.cluster_id = cp.cluster_id
+WHERE NOT $1::boolean OR cp.cluster_id = $2::text
+ORDER BY cp.cluster_id
+LIMIT $3
+`
+
+type ListClusterPricingDiagnosesParams struct {
+	FilterCluster bool   `db:"filter_cluster" json:"filter_cluster"`
+	ClusterID     string `db:"cluster_id" json:"cluster_id"`
+	ResultLimit   int32  `db:"result_limit" json:"result_limit"`
+}
+
+type ListClusterPricingDiagnosesRow struct {
+	ClusterID                   string          `db:"cluster_id" json:"cluster_id"`
+	PricingModel                string          `db:"pricing_model" json:"pricing_model"`
+	BasePrice                   string          `db:"base_price" json:"base_price"`
+	Currency                    string          `db:"currency" json:"currency"`
+	MeteredRates                json.RawMessage `db:"metered_rates" json:"metered_rates"`
+	StripePriceIDMonthly        string          `db:"stripe_price_id_monthly" json:"stripe_price_id_monthly"`
+	CurrencyChanges             int32           `db:"currency_changes" json:"currency_changes"`
+	CurrencyChangesKeepingRates int32           `db:"currency_changes_keeping_rates" json:"currency_changes_keeping_rates"`
+}
+
+// Operator report of every cluster's pricing with the currency changes its
+// history holds. A change that keeps the previous non-empty metered rates
+// rates the same numbers in the new currency.
+func (q *Queries) ListClusterPricingDiagnoses(ctx context.Context, arg ListClusterPricingDiagnosesParams) ([]ListClusterPricingDiagnosesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listClusterPricingDiagnoses, arg.FilterCluster, arg.ClusterID, arg.ResultLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClusterPricingDiagnosesRow{}
+	for rows.Next() {
+		var i ListClusterPricingDiagnosesRow
+		if err := rows.Scan(
+			&i.ClusterID,
+			&i.PricingModel,
+			&i.BasePrice,
+			&i.Currency,
+			&i.MeteredRates,
+			&i.StripePriceIDMonthly,
+			&i.CurrencyChanges,
+			&i.CurrencyChangesKeepingRates,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketplaceClusterPricingPage = `-- name: ListMarketplaceClusterPricingPage :many
 SELECT cluster_id, pricing_model, COALESCE(base_price::text, '')::text AS base_price, currency,
        required_tier_level, COALESCE(created_at, TIMESTAMP 'epoch') AS created_at

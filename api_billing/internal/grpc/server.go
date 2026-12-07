@@ -273,6 +273,7 @@ type stripeBillingClient interface {
 	GetSubscription(ctx context.Context, subscriptionID string) (*stripelib.Subscription, error)
 	CancelSubscription(ctx context.Context, subscriptionID string) (*stripelib.Subscription, error)
 	ExtractSubscriptionInfo(sub *stripelib.Subscription) stripe.SubscriptionInfo
+	GetPrice(ctx context.Context, priceID string) (*stripelib.Price, error)
 }
 
 type mollieBillingClient interface {

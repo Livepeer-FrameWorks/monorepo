@@ -1870,6 +1870,7 @@ const (
 	ClusterPricingService_CreateClusterSubscription_FullMethodName      = "/purser.ClusterPricingService/CreateClusterSubscription"
 	ClusterPricingService_CancelClusterSubscription_FullMethodName      = "/purser.ClusterPricingService/CancelClusterSubscription"
 	ClusterPricingService_ListMarketplaceClusterPricings_FullMethodName = "/purser.ClusterPricingService/ListMarketplaceClusterPricings"
+	ClusterPricingService_AdminDiagnoseClusterPricing_FullMethodName    = "/purser.ClusterPricingService/AdminDiagnoseClusterPricing"
 )
 
 // ClusterPricingServiceClient is the client API for ClusterPricingService service.
@@ -1898,6 +1899,11 @@ type ClusterPricingServiceClient interface {
 	// List marketplace cluster pricings with tier filtering and pagination
 	// Primary query for marketplace - Gateway enriches with Quartermaster metadata
 	ListMarketplaceClusterPricings(ctx context.Context, in *ListMarketplaceClusterPricingsRequest, opts ...grpc.CallOption) (*ListMarketplaceClusterPricingsResponse, error)
+	// Per cluster: pricing model, currency, base price, the currency of each
+	// metered rate, whether the saved Stripe monthly price matches the base
+	// price, and the currency changes in the pricing history. Reads Stripe
+	// without writing to it. Read only. Platform operators and services only.
+	AdminDiagnoseClusterPricing(ctx context.Context, in *AdminDiagnoseClusterPricingRequest, opts ...grpc.CallOption) (*AdminDiagnoseClusterPricingResponse, error)
 }
 
 type clusterPricingServiceClient struct {
@@ -1998,6 +2004,16 @@ func (c *clusterPricingServiceClient) ListMarketplaceClusterPricings(ctx context
 	return out, nil
 }
 
+func (c *clusterPricingServiceClient) AdminDiagnoseClusterPricing(ctx context.Context, in *AdminDiagnoseClusterPricingRequest, opts ...grpc.CallOption) (*AdminDiagnoseClusterPricingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminDiagnoseClusterPricingResponse)
+	err := c.cc.Invoke(ctx, ClusterPricingService_AdminDiagnoseClusterPricing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ClusterPricingServiceServer is the server API for ClusterPricingService service.
 // All implementations must embed UnimplementedClusterPricingServiceServer
 // for forward compatibility.
@@ -2024,6 +2040,11 @@ type ClusterPricingServiceServer interface {
 	// List marketplace cluster pricings with tier filtering and pagination
 	// Primary query for marketplace - Gateway enriches with Quartermaster metadata
 	ListMarketplaceClusterPricings(context.Context, *ListMarketplaceClusterPricingsRequest) (*ListMarketplaceClusterPricingsResponse, error)
+	// Per cluster: pricing model, currency, base price, the currency of each
+	// metered rate, whether the saved Stripe monthly price matches the base
+	// price, and the currency changes in the pricing history. Reads Stripe
+	// without writing to it. Read only. Platform operators and services only.
+	AdminDiagnoseClusterPricing(context.Context, *AdminDiagnoseClusterPricingRequest) (*AdminDiagnoseClusterPricingResponse, error)
 	mustEmbedUnimplementedClusterPricingServiceServer()
 }
 
@@ -2060,6 +2081,9 @@ func (UnimplementedClusterPricingServiceServer) CancelClusterSubscription(contex
 }
 func (UnimplementedClusterPricingServiceServer) ListMarketplaceClusterPricings(context.Context, *ListMarketplaceClusterPricingsRequest) (*ListMarketplaceClusterPricingsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListMarketplaceClusterPricings not implemented")
+}
+func (UnimplementedClusterPricingServiceServer) AdminDiagnoseClusterPricing(context.Context, *AdminDiagnoseClusterPricingRequest) (*AdminDiagnoseClusterPricingResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminDiagnoseClusterPricing not implemented")
 }
 func (UnimplementedClusterPricingServiceServer) mustEmbedUnimplementedClusterPricingServiceServer() {}
 func (UnimplementedClusterPricingServiceServer) testEmbeddedByValue()                               {}
@@ -2244,6 +2268,24 @@ func _ClusterPricingService_ListMarketplaceClusterPricings_Handler(srv interface
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClusterPricingService_AdminDiagnoseClusterPricing_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminDiagnoseClusterPricingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterPricingServiceServer).AdminDiagnoseClusterPricing(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterPricingService_AdminDiagnoseClusterPricing_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterPricingServiceServer).AdminDiagnoseClusterPricing(ctx, req.(*AdminDiagnoseClusterPricingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ClusterPricingService_ServiceDesc is the grpc.ServiceDesc for ClusterPricingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2286,6 +2328,10 @@ var ClusterPricingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListMarketplaceClusterPricings",
 			Handler:    _ClusterPricingService_ListMarketplaceClusterPricings_Handler,
+		},
+		{
+			MethodName: "AdminDiagnoseClusterPricing",
+			Handler:    _ClusterPricingService_AdminDiagnoseClusterPricing_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

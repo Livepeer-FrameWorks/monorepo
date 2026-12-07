@@ -677,6 +677,17 @@ func (c *Client) SyncTier(ctx context.Context, knownProductID, knownPriceID, tie
 	return prod.ID, p.ID, created, nil
 }
 
+// GetPrice reads one Stripe price. It changes nothing in Stripe.
+func (c *Client) GetPrice(ctx context.Context, priceID string) (*stripe.Price, error) {
+	params := &stripe.PriceParams{}
+	params.Context = ctx
+	p, err := stripeprice.Get(priceID, params)
+	if err != nil {
+		return nil, fmt.Errorf("retrieve Stripe price %s: %w", priceID, err)
+	}
+	return p, nil
+}
+
 // DeactivatePrice marks a Stripe price as inactive. Stripe prices are immutable,
 // so when a tier's base_price changes we create a new price and deactivate the
 // previous one. Existing subscriptions on the old price keep billing at the old

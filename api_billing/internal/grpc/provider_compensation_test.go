@@ -280,6 +280,10 @@ func (f *fakeStripeBillingClient) ExtractSubscriptionInfo(*stripelib.Subscriptio
 	panic("unexpected ExtractSubscriptionInfo call")
 }
 
+func (f *fakeStripeBillingClient) GetPrice(context.Context, string) (*stripelib.Price, error) {
+	panic("unexpected GetPrice call")
+}
+
 type fakeMollieBillingClient struct {
 	subscription           *mollielib.Subscription
 	cancelledSubscriptions []string

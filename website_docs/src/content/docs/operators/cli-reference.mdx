@@ -1677,6 +1677,23 @@ capabilities, session counts, components, and reported config digests; per-node
 authority versions are unavailable in the current node reports. Secrets, full
 edge configurations, raw fingerprints, and webhook payloads are omitted.
 
+### frameworks cluster diagnose cluster-pricing
+
+Show every cluster's pricing as Purser bills it: pricing model, currency, base
+price, and the currency each metered rate is rated in. For a saved Stripe monthly
+price ID, Purser reads that price from Stripe and reports `match` when it bills
+the base price in the cluster's currency every month, `mismatch` with the reason
+otherwise, or `lookup_failed`. `currency_changes` counts the currency changes in
+the pricing history; `kept_rates` counts those that kept the previous metered
+rates, so the same numbers are rated in the new currency. The command changes
+nothing in Stripe or in Purser. Requires a platform-operator login or the
+manifest service token.
+
+```bash
+frameworks cluster diagnose cluster-pricing
+frameworks cluster diagnose cluster-pricing --cluster-id <cluster-id> --output json
+```
+
 ### frameworks cluster diagnose network
 
 Test network connectivity between all hosts and edges.

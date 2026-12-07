@@ -108,6 +108,8 @@ var privilegedBillingMutationMethods = map[string]struct{}{
 	"/purser.PrepaidService/AdminRecordInvoicePayment":                    {},
 	// Read only, but it reads every tenant's invoices.
 	"/purser.PrepaidService/AdminListPrepaidDoubleCharges": {},
+	// Read only, but it reads every cluster's pricing and Stripe prices.
+	"/purser.ClusterPricingService/AdminDiagnoseClusterPricing": {},
 }
 
 var contextBoundBillingMutationMethods = map[string]struct{}{

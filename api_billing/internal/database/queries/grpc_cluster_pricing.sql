@@ -115,6 +115,42 @@ ON CONFLICT (cluster_id) DO UPDATE SET
     updated_at = NOW()
 RETURNING id::text AS id;
 
+-- Operator report of every cluster's pricing with the currency changes its
+-- history holds. A change that keeps the previous non-empty metered rates
+-- rates the same numbers in the new currency.
+-- name: ListClusterPricingDiagnoses :many
+WITH versions AS (
+    SELECT h.cluster_id, h.currency, h.metered_rates,
+           LAG(h.currency) OVER w AS previous_currency,
+           LAG(h.metered_rates) OVER w AS previous_rates
+    FROM purser.cluster_pricing_history h
+    WHERE NOT sqlc.arg(filter_cluster)::boolean OR h.cluster_id = sqlc.arg(cluster_id)::text
+    WINDOW w AS (PARTITION BY h.cluster_id ORDER BY h.effective_from, h.recorded_at, h.version_id)
+), changes AS (
+    SELECT cluster_id,
+           COUNT(*)::int AS currency_changes,
+           COUNT(*) FILTER (
+               WHERE previous_rates IS NOT NULL
+                 AND previous_rates <> '{}'::jsonb
+                 AND previous_rates = metered_rates
+           )::int AS currency_changes_keeping_rates
+    FROM versions
+    WHERE previous_currency IS NOT NULL AND previous_currency <> currency
+    GROUP BY cluster_id
+)
+SELECT cp.cluster_id, cp.pricing_model,
+       COALESCE(cp.base_price::text, '')::text AS base_price,
+       COALESCE(cp.currency, '')::text AS currency,
+       COALESCE(cp.metered_rates, '{}'::jsonb) AS metered_rates,
+       COALESCE(cp.stripe_price_id_monthly, '')::text AS stripe_price_id_monthly,
+       COALESCE(changes.currency_changes, 0)::int AS currency_changes,
+       COALESCE(changes.currency_changes_keeping_rates, 0)::int AS currency_changes_keeping_rates
+FROM purser.cluster_pricing cp
+LEFT JOIN changes ON changes.cluster_id = cp.cluster_id
+WHERE NOT sqlc.arg(filter_cluster)::boolean OR cp.cluster_id = sqlc.arg(cluster_id)::text
+ORDER BY cp.cluster_id
+LIMIT sqlc.arg(result_limit);
+
 -- name: CountMarketplaceClusterPricings :one
 SELECT COUNT(*)
 FROM purser.cluster_pricing

@@ -157,6 +157,12 @@ service ClusterPricingService {
   // List marketplace cluster pricings with tier filtering and pagination
   // Primary query for marketplace - Gateway enriches with Quartermaster metadata
   rpc ListMarketplaceClusterPricings(ListMarketplaceClusterPricingsRequest) returns (ListMarketplaceClusterPricingsResponse);
+
+  // Per cluster: pricing model, currency, base price, the currency of each
+  // metered rate, whether the saved Stripe monthly price matches the base
+  // price, and the currency changes in the pricing history. Reads Stripe
+  // without writing to it. Read only. Platform operators and services only.
+  rpc AdminDiagnoseClusterPricing(AdminDiagnoseClusterPricingRequest) returns (AdminDiagnoseClusterPricingResponse);
 }
 
 // ============================================================================
@@ -1226,6 +1232,50 @@ message MarketplaceClusterPricing {
   int32 required_tier_level = 5;        // 0=no subscription required, 1=free, 2=supporter, 3=developer, 4=production, 5=enterprise
   bool is_platform_official = 6;        // Platform-operated cluster
   google.protobuf.Timestamp created_at = 7;
+}
+
+message AdminDiagnoseClusterPricingRequest {
+  // Limits the report to one cluster when set.
+  string cluster_id = 1;
+  // At most this many clusters; 0 means 500.
+  int32 limit = 2;
+}
+
+// A metered rate is rated in the cluster's currency.
+message ClusterPricingRateDiagnosis {
+  string meter = 1;
+  string unit_price = 2;
+  string currency = 3;
+}
+
+message ClusterPricingDiagnosis {
+  string cluster_id = 1;
+  string pricing_model = 2;
+  // Empty when the row has no currency; rating then uses the subscriber's
+  // tier currency.
+  string currency = 3;
+  string base_price = 4;                // Decimal as string, "" when unset
+  repeated ClusterPricingRateDiagnosis rates = 5;
+  bool has_stripe_price_id = 6;
+  string stripe_price_id = 7;
+  // not_checked (no saved price or no Stripe client), match, mismatch, or
+  // lookup_failed.
+  string stripe_price_check = 8;
+  int64 stripe_unit_amount_cents = 9;
+  string stripe_currency = 10;
+  string stripe_check_detail = 11;
+  // Versions in the pricing history whose currency differs from the version
+  // before.
+  int32 currency_changes = 12;
+  // Of those, versions that kept the previous version's non-empty metered
+  // rates unchanged: the same numbers are now rated in another currency.
+  int32 currency_changes_keeping_rates = 13;
+}
+
+message AdminDiagnoseClusterPricingResponse {
+  repeated ClusterPricingDiagnosis clusters = 1;
+  // The report stopped at the limit; more clusters have pricing.
+  bool truncated = 2;
 }
 
 // ============================================================================

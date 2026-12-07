@@ -739,6 +739,10 @@ type Querier interface {
 	// Closure forbids new invoices, but issued debt still needs a collection attempt.
 	ListClosedTenantUncollectedInvoices(ctx context.Context, tenantID string) ([]ListClosedTenantUncollectedInvoicesRow, error)
 	ListClusterPricingConfigs(ctx context.Context, arg ListClusterPricingConfigsParams) ([]ListClusterPricingConfigsRow, error)
+	// Operator report of every cluster's pricing with the currency changes its
+	// history holds. A change that keeps the previous non-empty metered rates
+	// rates the same numbers in the new currency.
+	ListClusterPricingDiagnoses(ctx context.Context, arg ListClusterPricingDiagnosesParams) ([]ListClusterPricingDiagnosesRow, error)
 	ListCompletedCryptoTopupsMissingInvoice(ctx context.Context) ([]ListCompletedCryptoTopupsMissingInvoiceRow, error)
 	ListConfirmedCryptoDepositAllocations(ctx context.Context) ([]ListConfirmedCryptoDepositAllocationsRow, error)
 	ListConfirmedX402SettlementsForReconciliation(ctx context.Context) ([]ListConfirmedX402SettlementsForReconciliationRow, error)

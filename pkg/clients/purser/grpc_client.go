@@ -441,6 +441,12 @@ func (c *GRPCClient) SetClusterPricing(ctx context.Context, req *purserpb.SetClu
 	return c.clusterPricing.SetClusterPricing(ctx, req)
 }
 
+// AdminDiagnoseClusterPricing reports every cluster's pricing against its
+// saved Stripe price and its pricing history. Read only.
+func (c *GRPCClient) AdminDiagnoseClusterPricing(ctx context.Context, req *purserpb.AdminDiagnoseClusterPricingRequest) (*purserpb.AdminDiagnoseClusterPricingResponse, error) {
+	return c.clusterPricing.AdminDiagnoseClusterPricing(ctx, req)
+}
+
 // ListClusterPricings returns pricing configs for clusters owned by a tenant
 func (c *GRPCClient) ListClusterPricings(ctx context.Context, ownerTenantID string, pagination *commonpb.CursorPaginationRequest) (*purserpb.ListClusterPricingsResponse, error) {
 	return c.clusterPricing.ListClusterPricings(ctx, &purserpb.ListClusterPricingsRequest{
