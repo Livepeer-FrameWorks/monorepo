@@ -67,8 +67,11 @@ func (q *Queries) ListInfrastructureNodesPage(ctx context.Context, filter NodeLi
 		n.applied_mesh_revision, n.status, n.created_at, n.updated_at,
 		COALESCE((SELECT c.owner_tenant_id::text FROM quartermaster.infrastructure_clusters c WHERE c.cluster_id = n.cluster_id), '')::text,
 		n.snapshot_cpu_percent, n.snapshot_ram_used_bytes, n.snapshot_ram_total_bytes, n.snapshot_disk_used_bytes,
-		n.snapshot_disk_total_bytes, n.snapshot_uptime_seconds, n.snapshot_at
-		FROM quartermaster.infrastructure_nodes n %s ORDER BY n.created_at %s, n.id %s LIMIT $%d`, where, direction, direction, len(args)+1)
+		n.snapshot_disk_total_bytes, n.snapshot_uptime_seconds, n.snapshot_at,
+		b.egress_budget_bytes_per_sec, b.ingress_budget_bytes_per_sec,
+		b.revision, b.updated_by, b.updated_at
+		FROM quartermaster.infrastructure_nodes n
+		LEFT JOIN quartermaster.infrastructure_node_capacity b ON b.node_id = n.node_id %s ORDER BY n.created_at %s, n.id %s LIMIT $%d`, where, direction, direction, len(args)+1)
 	args = append(args, filter.Limit)
 	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -82,7 +85,8 @@ func (q *Queries) ListInfrastructureNodesPage(ctx context.Context, filter NodeLi
 			&row.InternalIp, &row.ExternalIp, &row.WireguardIp, &row.WireguardPublicKey, &row.WireguardListenPort, &row.Region, &row.AvailabilityZone,
 			&row.Latitude, &row.Longitude, &row.CpuCores, &row.MemoryGb, &row.DiskGb, &row.LastHeartbeat, &row.EnrollmentOrigin,
 			&row.AppliedMeshRevision, &row.Status, &row.CreatedAt, &row.UpdatedAt, &row.OwnerTenantID, &row.SnapshotCpuPercent,
-			&row.SnapshotRamUsedBytes, &row.SnapshotRamTotalBytes, &row.SnapshotDiskUsedBytes, &row.SnapshotDiskTotalBytes, &row.SnapshotUptimeSeconds, &row.SnapshotAt); err != nil {
+			&row.SnapshotRamUsedBytes, &row.SnapshotRamTotalBytes, &row.SnapshotDiskUsedBytes, &row.SnapshotDiskTotalBytes, &row.SnapshotUptimeSeconds, &row.SnapshotAt,
+			&row.EgressBudgetBytesPerSec, &row.IngressBudgetBytesPerSec, &row.CapacityRevision, &row.CapacityUpdatedBy, &row.CapacityUpdatedAt); err != nil {
 			return nil, 0, err
 		}
 		result = append(result, row)
@@ -152,11 +156,14 @@ func (q *Queries) ListHealthyServiceNodes(ctx context.Context, filter HealthyNod
 		n.cpu_cores, n.memory_gb, n.disk_gb, n.last_heartbeat, n.enrollment_origin, n.applied_mesh_revision, n.status, n.created_at, n.updated_at,
 		COALESCE(oc.owner_tenant_id::text, '')::text,
 		n.snapshot_cpu_percent, n.snapshot_ram_used_bytes, n.snapshot_ram_total_bytes, n.snapshot_disk_used_bytes,
-		n.snapshot_disk_total_bytes, n.snapshot_uptime_seconds, n.snapshot_at, cand.healthy
+		n.snapshot_disk_total_bytes, n.snapshot_uptime_seconds, n.snapshot_at,
+		b.egress_budget_bytes_per_sec, b.ingress_budget_bytes_per_sec,
+		b.revision, b.updated_by, b.updated_at, cand.healthy
 	FROM candidates cand JOIN quartermaster.infrastructure_nodes n ON n.id = cand.node_pk
 	-- A join, not a per-row subquery: on Yugabyte each correlated subquery
 	-- execution is its own storage read.
 	LEFT JOIN quartermaster.infrastructure_clusters oc ON oc.cluster_id = cand.cluster_key
+	LEFT JOIN quartermaster.infrastructure_node_capacity b ON b.node_id = n.node_id
 	ORDER BY n.node_id, cand.cluster_key`, candidateCluster, len(args), from, where)
 	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -172,7 +179,8 @@ func (q *Queries) ListHealthyServiceNodes(ctx context.Context, filter HealthyNod
 			&row.ExternalIp, &row.WireguardIp, &row.WireguardPublicKey, &row.WireguardListenPort, &row.Region, &row.AvailabilityZone, &row.Latitude,
 			&row.Longitude, &row.CpuCores, &row.MemoryGb, &row.DiskGb, &row.LastHeartbeat, &row.EnrollmentOrigin, &row.AppliedMeshRevision,
 			&row.Status, &row.CreatedAt, &row.UpdatedAt, &row.OwnerTenantID, &row.SnapshotCpuPercent, &row.SnapshotRamUsedBytes,
-			&row.SnapshotRamTotalBytes, &row.SnapshotDiskUsedBytes, &row.SnapshotDiskTotalBytes, &row.SnapshotUptimeSeconds, &row.SnapshotAt, &rowHealthy); err != nil {
+			&row.SnapshotRamTotalBytes, &row.SnapshotDiskUsedBytes, &row.SnapshotDiskTotalBytes, &row.SnapshotUptimeSeconds, &row.SnapshotAt,
+			&row.EgressBudgetBytesPerSec, &row.IngressBudgetBytesPerSec, &row.CapacityRevision, &row.CapacityUpdatedBy, &row.CapacityUpdatedAt, &rowHealthy); err != nil {
 			return nil, 0, 0, err
 		}
 		total++
