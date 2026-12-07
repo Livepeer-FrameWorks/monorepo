@@ -212,8 +212,12 @@ type fixedManagedSet struct {
 	set localauthority.ManagedStreamSet
 }
 
-func (r fixedManagedSet) ManagedStreams(context.Context, string) (localauthority.ManagedStreamSet, error) {
-	return r.set, nil
+func (r fixedManagedSet) ReadManagedStreams(context.Context) (localauthority.ManagedStreamRead, error) {
+	return localauthority.ManagedStreamRead{Marked: r.set.Marked}, nil
+}
+
+func (r fixedManagedSet) ManagedStreamsForCluster(localauthority.ManagedStreamRead, string) localauthority.ManagedStreamSet {
+	return r.set
 }
 
 // One spent tenant does not take a cell's offline reconciliation away from
@@ -234,14 +238,14 @@ func TestReconcileServedCluster_SpentTenantLeavesCellReconcilingOffline(t *testi
 	fixture.applyToMist("edge-a", holdStream, holdName, false)
 	StreamRegistryInstance.ManagedSetLastSent(holdCluster, "edge-a", removedStream, managedStreamSnapshot{sourceSpec: holdSource, ingestMode: "mist_native", internalName: removedName, tenantID: holdTenant})
 
-	reconcileServedCluster(t.Context(), logging.NewLogger(), holdCluster, fixedManagedSet{set: localauthority.ManagedStreamSet{
+	reconcileServedClusters(t.Context(), logging.NewLogger(), fixedManagedSet{set: localauthority.ManagedStreamSet{
 		Marked: true, Complete: true,
 		Rows: []*commodorepb.ManagedStreamRow{holdRow(healthyStream, healthyName)},
 		Held: map[string]*commodorepb.ManagedStreamRow{holdStream: holdRow(holdStream, holdName)},
 		Contexts: map[string]*commodorepb.ResolveStreamContextResponse{
 			healthyStream: {Admitted: true, StreamId: healthyStream, InternalName: healthyName, TenantId: "tenant-healthy", IngestMode: "mist_native"},
 		},
-	}})
+	}}, []string{holdCluster})
 
 	if got := fixture.applied(); !slices.Equal(got, []string{healthyName}) {
 		t.Fatalf("offline applies = %v, want the healthy tenant's stream only", got)

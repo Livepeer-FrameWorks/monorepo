@@ -56,6 +56,7 @@ type ApplyResult struct {
 
 type Store struct {
 	db                *sql.DB
+	backgroundDB      *sql.DB
 	cellID            string
 	trust             sharedauthority.TrustSet
 	now               func() time.Time

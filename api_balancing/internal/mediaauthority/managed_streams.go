@@ -31,6 +31,26 @@ type ManagedStreamSet struct {
 	Complete bool
 }
 
+// ManagedStreamRead is one read of every locally known managed stream, before
+// it is filtered for a cluster. Marked reports whether any row read so far
+// carries the source-readiness marker, also when the read failed part-way.
+type ManagedStreamRead struct {
+	Marked   bool
+	complete bool
+	entries  []managedStreamEntry
+}
+
+// managedStreamEntry is one row that passed every check that does not depend
+// on a cluster: decoded, source-ready, fresh, with an active owner whose
+// billing allows it, or held because the owner's prepaid balance is spent.
+type managedStreamEntry struct {
+	object    MediaObjectSnapshot
+	tenant    *mediaauthoritypb.TenantAuthority
+	spent     bool
+	secret    *mediaauthoritypb.LiveStreamSecret
+	secretErr error
+}
+
 // HoldsStream reports whether a stream name or playback ID belongs to a held row.
 func (s ManagedStreamSet) HoldsStream(streamName string) bool {
 	for _, row := range s.Held {
@@ -108,48 +128,76 @@ const (
 	ManagedStreamPromotionMismatch ManagedStreamPromotion = "mismatch"
 )
 
-// ManagedStreamSetOutcomes are the bounded outcomes counted for each desired-set read.
+// ManagedStreamSetOutcomes are the bounded outcomes counted for each cluster
+// set filtered from a desired-set read, and for each read that failed.
 var ManagedStreamSetOutcomes = []string{"complete", "incomplete", "unmarked", "error", "cancelled"}
 
-// SetManagedStreamSetMetric records one outcome for each desired-set read.
+// SetManagedStreamSetMetric installs the counter of ManagedStreamSetOutcomes.
 func (s *Store) SetManagedStreamSetMetric(metric *prometheus.CounterVec) {
 	if s != nil {
 		s.managedStreamSets = metric
 	}
 }
 
+// SetBackgroundDB installs the pool ReadManagedStreams reads from, so the
+// reconciler's periodic read never takes a request-path connection.
+func (s *Store) SetBackgroundDB(db *sql.DB) {
+	if s != nil {
+		s.backgroundDB = db
+	}
+}
+
 // ManagedStreams returns a complete desired-state view only when every
 // locally known mist_native object and its tenant projection carry the exact
 // source-readiness marker. A partial set is never used for retract decisions.
-func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result ManagedStreamSet, resultErr error) {
-	result = ManagedStreamSet{
-		Held:     make(map[string]*commodorepb.ManagedStreamRow),
-		Contexts: make(map[string]*commodorepb.ResolveStreamContextResponse),
+// It reads on the request-path pool; on an error only Marked is meaningful.
+func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (ManagedStreamSet, error) {
+	read, err := s.readManagedStreams(ctx, s.db)
+	if err != nil {
+		return ManagedStreamSet{
+			Held: map[string]*commodorepb.ManagedStreamRow{}, Contexts: map[string]*commodorepb.ResolveStreamContextResponse{}, Marked: read.Marked,
+		}, err
 	}
+	return s.ManagedStreamsForCluster(read, clusterID), nil
+}
+
+// ReadManagedStreams reads every locally known managed stream once, on the
+// background pool when one is installed. ManagedStreamsForCluster filters the
+// result per cluster without reading again.
+func (s *Store) ReadManagedStreams(ctx context.Context) (ManagedStreamRead, error) {
+	db := s.db
+	if s.backgroundDB != nil {
+		db = s.backgroundDB
+	}
+	return s.readManagedStreams(ctx, db)
+}
+
+func (s *Store) countManagedStreamSet(outcome string) {
+	if s.managedStreamSets != nil {
+		s.managedStreamSets.WithLabelValues(outcome).Inc()
+	}
+}
+
+// readManagedStreams does every database read, decode and secret opening of
+// the desired set; nothing in it depends on a cluster. A failed read is counted
+// as error or cancelled here; a successful one is counted per cluster by
+// ManagedStreamsForCluster.
+func (s *Store) readManagedStreams(ctx context.Context, db foghorndb.DBTX) (result ManagedStreamRead, resultErr error) {
 	defer func() {
-		if resultErr != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(resultErr, ctxErr) {
-				resultErr = errors.Join(resultErr, ctxErr)
-			}
-			result.Complete = false
-		}
-		if s.managedStreamSets == nil {
+		if resultErr == nil {
 			return
 		}
-		outcome := "complete"
-		switch {
-		case errors.Is(resultErr, context.Canceled), errors.Is(resultErr, context.DeadlineExceeded):
-			outcome = "cancelled"
-		case resultErr != nil:
-			outcome = "error"
-		case !result.Marked:
-			outcome = "unmarked"
-		case !result.Complete:
-			outcome = "incomplete"
+		if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(resultErr, ctxErr) {
+			resultErr = errors.Join(resultErr, ctxErr)
 		}
-		s.managedStreamSets.WithLabelValues(outcome).Inc()
+		result.complete = false
+		if errors.Is(resultErr, context.Canceled) || errors.Is(resultErr, context.DeadlineExceeded) {
+			s.countManagedStreamSet("cancelled")
+		} else {
+			s.countManagedStreamSet("error")
+		}
 	}()
-	rows, err := foghorndb.New(s.db).ListLocalManagedStreamAuthorities(ctx)
+	rows, err := foghorndb.New(db).ListLocalManagedStreamAuthorities(ctx)
 	if err != nil {
 		return result, fmt.Errorf("list local managed-stream authorities: %w", err)
 	}
@@ -157,15 +205,14 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 		s.unavailableRows.retain(nil)
 		return result, nil
 	}
-	result.Complete = true
+	result.complete = true
 	type tenantRead struct {
 		snapshot TenantSnapshot
 		err      error
 	}
 	tenants := make(map[string]tenantRead)
 	unavailable := make(map[string]struct{})
-	rowUnavailable := func(authorityID string, cause error) {
-		result.Complete = false
+	noteUnavailable := func(authorityID string, cause error) {
 		unavailable[authorityID] = struct{}{}
 		warn := s.unavailableRows.note(authorityID, s.now().UTC())
 		if s.logger != nil {
@@ -181,6 +228,10 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 				s.unavailableRows.refetched(authorityID)
 			}
 		})
+	}
+	rowUnavailable := func(authorityID string, cause error) {
+		result.complete = false
+		noteUnavailable(authorityID, cause)
 	}
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
@@ -201,7 +252,7 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 		object.SourceReady = row.LocalSourceReady
 		object.Freshness = s.fencedFreshness(object.Freshness, "media_object", row.AuthorityID, row.WithheldByTenantRevival)
 		if !object.SourceReady {
-			result.Complete = false
+			result.complete = false
 			continue
 		}
 		// One authority past its validity makes the set incomplete; it does not
@@ -209,7 +260,7 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 		// anything, and the caller asks the control plane while it is reachable.
 		// The authority is asked for again so the set completes by itself.
 		if object.Freshness == FreshnessHardExpired {
-			result.Complete = false
+			result.complete = false
 			s.refreshAsync(AuthorityLookup{AuthorityID: row.AuthorityID})
 			continue
 		}
@@ -223,18 +274,18 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 		tenantID := authority.GetTenantId()
 		read, seen := tenants[tenantID]
 		if !seen {
-			read.snapshot, read.err = s.TenantSource(ctx, tenantID)
+			read.snapshot, read.err = s.tenantSourceFrom(ctx, db, tenantID)
 			tenants[tenantID] = read
 		}
 		tenant, err := read.snapshot, read.err
 		if err == nil && tenant.Version != object.ParentVersion {
-			tenant, err = s.recheckObjectParent(ctx, object, tenant)
+			tenant, err = s.recheckObjectParentFrom(ctx, db, object, tenant)
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return result, ctxErr
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			result.Complete = false
+			result.complete = false
 			s.refreshAsync(AuthorityLookup{AuthorityID: row.AuthorityID})
 			continue
 		}
@@ -247,11 +298,11 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 			continue
 		}
 		if !tenant.SourceReady {
-			result.Complete = false
+			result.complete = false
 			continue
 		}
 		if tenant.Freshness == FreshnessHardExpired {
-			result.Complete = false
+			result.complete = false
 			s.refreshAsync(AuthorityLookup{AuthorityID: row.AuthorityID})
 			continue
 		}
@@ -266,13 +317,37 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 				tenant.Authority.GetBillingDecision() != mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_ALLOW {
 				continue
 			}
-			if !tenantAllowsCluster(tenant.Authority, clusterID) {
-				continue
-			}
 		}
-		secret, err := s.OpenLiveStreamSecret(object)
-		if err != nil {
-			rowUnavailable(row.AuthorityID, fmt.Errorf("open managed-stream authority %q: %w", row.AuthorityID, err))
+		entry := managedStreamEntry{object: object, tenant: tenant.Authority, spent: spent}
+		// A secret that cannot be opened makes the set incomplete only for the
+		// clusters the row could run in; ManagedStreamsForCluster decides that.
+		entry.secret, entry.secretErr = s.OpenLiveStreamSecret(object)
+		if entry.secretErr != nil {
+			noteUnavailable(row.AuthorityID, fmt.Errorf("open managed-stream authority %q: %w", row.AuthorityID, entry.secretErr))
+		}
+		result.entries = append(result.entries, entry)
+	}
+	s.unavailableRows.retain(unavailable)
+	return result, nil
+}
+
+// ManagedStreamsForCluster filters one read for a cluster. It reads nothing
+// from the database; each call counts one desired-set outcome.
+func (s *Store) ManagedStreamsForCluster(read ManagedStreamRead, clusterID string) ManagedStreamSet {
+	result := ManagedStreamSet{
+		Held:     make(map[string]*commodorepb.ManagedStreamRow),
+		Contexts: make(map[string]*commodorepb.ResolveStreamContextResponse),
+		Marked:   read.Marked,
+		Complete: read.complete,
+	}
+	for _, entry := range read.entries {
+		object, tenant, spent, secret := entry.object, entry.tenant, entry.spent, entry.secret
+		authority := object.Authority
+		if !spent && !tenantAllowsCluster(tenant, clusterID) {
+			continue
+		}
+		if entry.secretErr != nil {
+			result.Complete = false
 			continue
 		}
 		if strings.TrimSpace(secret.GetNativeSourceSpec()) == "" || !slices.Contains(secret.GetNativeAllowedClusterIds(), clusterID) {
@@ -297,19 +372,26 @@ func (s *Store) ManagedStreams(ctx context.Context, clusterID string) (result Ma
 			continue
 		}
 		result.Rows = append(result.Rows, managed)
-		origin, official := authority.GetOriginClusterId(), tenant.Authority.GetOfficialClusterId()
+		origin, official := authority.GetOriginClusterId(), tenant.GetOfficialClusterId()
 		result.Contexts[live.GetStreamId()] = &commodorepb.ResolveStreamContextResponse{
 			Admitted: true, StreamId: live.GetStreamId(), PlaybackId: authority.GetPlaybackId(), InternalName: authority.GetInternalName(),
 			IngestMode: live.GetIngestMode(), TenantId: authority.GetTenantId(), UserId: authority.GetUserId(),
 			IsRecordingEnabled: live.GetRecordingEnabled(), RequiresAuth: authority.GetPlaybackPolicy().GetKind() != mediaauthoritypb.PlaybackPolicyKind_PLAYBACK_POLICY_KIND_PUBLIC,
 			DvrChapterMode: live.GetDvrChapterMode(), DvrChapterIntervalSeconds: live.GetDvrChapterIntervalSeconds(),
-			BillingModel: localBillingModel(tenant.Authority.GetBillingModel()), OriginClusterId: &origin, OfficialClusterId: &official,
-			ClusterPeers: s.RoutingClusterPeers(tenant.Authority, clusterID), AuthorityClusterPeers: TenantClusterPeers(tenant.Authority), ProcessesJson: live.GetProcessesJson(), DvrProcessesJson: live.GetDvrProcessesJson(),
-			DvrPolicy: tenant.Authority.GetDvrPolicy(), Allowances: tenant.Authority.GetAllowances(), TenantResourceLimits: clusterResourceLimits(tenant.Authority, clusterID),
+			BillingModel: localBillingModel(tenant.GetBillingModel()), OriginClusterId: &origin, OfficialClusterId: &official,
+			ClusterPeers: s.RoutingClusterPeers(tenant, clusterID), AuthorityClusterPeers: TenantClusterPeers(tenant), ProcessesJson: live.GetProcessesJson(), DvrProcessesJson: live.GetDvrProcessesJson(),
+			DvrPolicy: tenant.GetDvrPolicy(), Allowances: tenant.GetAllowances(), TenantResourceLimits: clusterResourceLimits(tenant, clusterID),
 		}
 	}
-	s.unavailableRows.retain(unavailable)
-	return result, nil
+	switch {
+	case !result.Marked:
+		s.countManagedStreamSet("unmarked")
+	case !result.Complete:
+		s.countManagedStreamSet("incomplete")
+	default:
+		s.countManagedStreamSet("complete")
+	}
+	return result
 }
 
 func (s *Store) PromoteManagedStreamIfMatching(ctx context.Context, clusterID string, connected *commodorepb.ManagedStreamRow, streamCtx *commodorepb.ResolveStreamContextResponse) (ManagedStreamPromotion, error) {

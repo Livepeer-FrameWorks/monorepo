@@ -203,38 +203,76 @@ func StartManagedStreamReconciler(ctx context.Context, interval time.Duration, l
 	}
 }
 
-// managedStreamSetReader is the local desired-state source of one reconciler tick.
+// managedStreamSetReader is the local desired-state source of one reconciler
+// tick: one read, filtered per served cluster.
 type managedStreamSetReader interface {
-	ManagedStreams(ctx context.Context, clusterID string) (localauthority.ManagedStreamSet, error)
+	ReadManagedStreams(ctx context.Context) (localauthority.ManagedStreamRead, error)
+	ManagedStreamsForCluster(read localauthority.ManagedStreamRead, clusterID string) localauthority.ManagedStreamSet
 }
+
+// managedStreamReadBudget bounds the tick's one read of the local desired set.
+const managedStreamReadBudget = 10 * time.Second
 
 func runManagedStreamReconcileOnce(ctx context.Context, log logging.Logger) {
 	var local managedStreamSetReader
 	if store := LocalMediaAuthorityStore(); store != nil {
 		local = store
 	}
-	for _, clusterID := range ServedClustersSnapshot() {
-		reconcileServedCluster(ctx, log, clusterID, local)
+	reconcileServedClusters(ctx, log, local, ServedClustersSnapshot())
+}
+
+// reconcileServedClusters reads the local desired set once and reconciles
+// each served cluster from it. A cluster whose filtered set is marked and
+// complete is reconciled locally; otherwise Commodore is asked. When the read
+// failed, a set that was already marked preserves the applied state (an
+// unreadable marked set must not be replaced by Commodore's), and an unmarked
+// one asks Commodore.
+func reconcileServedClusters(ctx context.Context, log logging.Logger, reader managedStreamSetReader, clusters []string) {
+	if len(clusters) == 0 {
+		return
+	}
+	var read localauthority.ManagedStreamRead
+	var readErr error
+	if reader != nil {
+		readCtx, cancel := context.WithTimeout(ctx, managedStreamReadBudget)
+		read, readErr = reader.ReadManagedStreams(readCtx)
+		cancel()
+		if readErr != nil {
+			next := "asking Commodore"
+			if read.Marked {
+				next = "preserving applied state"
+			}
+			entry := log.WithError(readErr).WithFields(logging.Fields{"clusters": clusters, "next": next})
+			if errors.Is(readErr, context.DeadlineExceeded) {
+				entry.WithField("budget", managedStreamReadBudget.String()).Warn("Local managed-stream set was not read in time")
+			} else {
+				entry.Warn("Local managed-stream set could not be read")
+			}
+		}
+	}
+	for _, clusterID := range clusters {
+		if reader != nil {
+			if readErr != nil {
+				if read.Marked {
+					continue
+				}
+			} else {
+				local := reader.ManagedStreamsForCluster(read, clusterID)
+				if local.Marked && local.Complete {
+					reconcileClusterManagedStreamsWithContexts(ctx, log, clusterID, local.Rows, local.Contexts, local.Held)
+					continue
+				}
+				log.WithFields(logging.Fields{"cluster_id": clusterID, "marked": local.Marked, "complete": local.Complete}).
+					Debug("Local managed-stream set is not ready; asking Commodore")
+			}
+		}
+		reconcileClusterFromCommodore(ctx, log, clusterID)
 	}
 }
 
-// reconcileServedCluster prefers the local desired set and asks Commodore only
-// when that set is unmarked or incomplete.
-func reconcileServedCluster(ctx context.Context, log logging.Logger, clusterID string, reader managedStreamSetReader) {
-	if reader != nil {
-		localCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		local, localErr := reader.ManagedStreams(localCtx, clusterID)
-		cancel()
-		if localErr != nil {
-			log.WithError(localErr).WithField("cluster_id", clusterID).Warn("Local managed-stream authority is unusable; preserving applied state")
-			if local.Marked {
-				return
-			}
-		} else if local.Marked && local.Complete {
-			reconcileClusterManagedStreamsWithContexts(ctx, log, clusterID, local.Rows, local.Contexts, local.Held)
-			return
-		}
-	}
+// reconcileClusterFromCommodore reconciles a cluster from Commodore's
+// desired set.
+func reconcileClusterFromCommodore(ctx context.Context, log logging.Logger, clusterID string) {
 	if CommodoreClient == nil {
 		return
 	}

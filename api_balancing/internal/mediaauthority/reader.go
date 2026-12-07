@@ -151,7 +151,13 @@ func (s *Store) TenantSourceForObject(ctx context.Context, object MediaObjectSna
 func (s *Store) recheckObjectParent(
 	ctx context.Context, object MediaObjectSnapshot, tenant TenantSnapshot,
 ) (TenantSnapshot, error) {
-	current, err := s.MediaObjectByInternalName(ctx, object.Authority.GetInternalName())
+	return s.recheckObjectParentFrom(ctx, s.db, object, tenant)
+}
+
+func (s *Store) recheckObjectParentFrom(
+	ctx context.Context, db foghorndb.DBTX, object MediaObjectSnapshot, tenant TenantSnapshot,
+) (TenantSnapshot, error) {
+	current, err := s.mediaObjectByInternalNameFrom(ctx, db, object.Authority.GetInternalName())
 	if err != nil || current.AuthorityID != object.AuthorityID || current.Version != object.Version ||
 		current.ParentVersion != tenant.Version || current.Freshness == FreshnessHardExpired {
 		tenant.Freshness = FreshnessHardExpired
@@ -297,11 +303,15 @@ func (s *Store) MediaObjectByPlaybackID(ctx context.Context, playbackID string) 
 }
 
 func (s *Store) MediaObjectByInternalName(ctx context.Context, internalName string) (MediaObjectSnapshot, error) {
+	return s.mediaObjectByInternalNameFrom(ctx, s.db, internalName)
+}
+
+func (s *Store) mediaObjectByInternalNameFrom(ctx context.Context, db foghorndb.DBTX, internalName string) (MediaObjectSnapshot, error) {
 	internalName = stripRuntimePrefix(internalName)
 	if internalName == "" {
 		return MediaObjectSnapshot{}, errors.New("internal name is required")
 	}
-	row, err := foghorndb.New(s.db).GetLocalMediaObjectAuthorityByInternalName(ctx, internalName)
+	row, err := foghorndb.New(db).GetLocalMediaObjectAuthorityByInternalName(ctx, internalName)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return MediaObjectSnapshot{}, err
@@ -351,11 +361,15 @@ func IsStoreReadError(err error) bool {
 }
 
 func (s *Store) TenantSource(ctx context.Context, tenantID string) (TenantSnapshot, error) {
+	return s.tenantSourceFrom(ctx, s.db, tenantID)
+}
+
+func (s *Store) tenantSourceFrom(ctx context.Context, db foghorndb.DBTX, tenantID string) (TenantSnapshot, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	if tenantID == "" {
 		return TenantSnapshot{}, errors.New("tenant ID is required")
 	}
-	row, err := foghorndb.New(s.db).GetLocalTenantSourceAuthority(ctx, tenantID)
+	row, err := foghorndb.New(db).GetLocalTenantSourceAuthority(ctx, tenantID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return TenantSnapshot{}, err

@@ -1615,6 +1615,7 @@ func main() {
 		authorityStore.SetPlacementPairReadMetric(placementPairReads)
 		authorityStore.SetFetchOutcomeMetric(mediaAuthorityFetches)
 		authorityStore.SetManagedStreamSetMetric(mediaAuthorityManagedSets)
+		authorityStore.SetBackgroundDB(bgDB)
 		authorityStore.SetLogger(logger)
 		// Read the local restore marker before serving. Ordinary restart is
 		// independent of core availability; restored state requires confirmation.

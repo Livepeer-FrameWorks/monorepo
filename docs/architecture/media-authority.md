@@ -705,8 +705,17 @@ a row still unusable after the control plane answered logs at Warn with its
 local database cannot list the managed-stream authorities or read a parent, the
 whole read fails and nothing is desired or retracted from it. Caller cancellation
 ends the read immediately.
-`foghorn_media_authority_managed_stream_sets_total` counts one outcome per set,
-including incomplete, failed (`error`) and cancelled reads.
+The managed-stream reconciler reads the set once per tick, on the background
+database pool with a 10-second budget, and filters that one read for each served
+cluster; no cluster causes a second read. A cluster whose filtered set is marked
+and complete is reconciled from it; an unmarked or incomplete one asks Commodore
+(logged at Debug as "not ready"). A read that did not finish within the budget
+("not read in time") or failed ("could not be read") preserves the applied state
+when the rows read so far carried the readiness marker, and asks Commodore when
+they did not.
+`foghorn_media_authority_managed_stream_sets_total` counts one outcome per
+cluster set (`complete`, `incomplete`, `unmarked`) and one per failed (`error`)
+or cancelled read.
 
 Use wins every race with dormancy. Recording use and reviving the renewal commit
 together, and the renewal is revived even when the use was already recorded that
