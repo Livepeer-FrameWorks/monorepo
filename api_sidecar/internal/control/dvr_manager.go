@@ -108,7 +108,10 @@ type DVRJob struct {
 	// stayed 'pending' — never eviction-eligible, so the local file was pinned
 	// until the recording ended, which for a 24/7 stream is never.
 	UnmarkedSegments map[string]uint64
-	syncMutex        sync.Mutex // Protects SyncedSegments and UnmarkedSegments
+	// segmentSyncs holds, per segment not yet synced, the record or upload this process runs for it and, after a
+	// failed attempt, when the periodic pass may offer it again.
+	segmentSyncs map[string]*segmentSync
+	syncMutex    sync.Mutex // Protects SyncedSegments, UnmarkedSegments and segmentSyncs
 
 	// pushGeneration is bumped under DVRManager.mutex on every change to push
 	// identity (PushID / StreamName / TargetURI) or terminal status. A push
@@ -659,6 +662,7 @@ func (dm *DVRManager) EvictUploadedSegments(dvrHash string, candidates []string,
 			job.syncMutex.Lock()
 			delete(job.SyncedSegments, name)
 			delete(job.UnmarkedSegments, name)
+			forgetSegmentSyncLocked(job, name)
 			job.syncMutex.Unlock()
 		}
 		if idx != nil {
@@ -770,6 +774,7 @@ func (dm *DVRManager) DropUnsyncedSegment(dvrHash, segmentName, reason string) e
 	job.syncMutex.Lock()
 	delete(job.SyncedSegments, segmentName)
 	delete(job.UnmarkedSegments, segmentName)
+	forgetSegmentSyncLocked(job, segmentName)
 	job.syncMutex.Unlock()
 	return SendDVRSegmentDropped(dvrHash, segmentName, reason, segPath, 0, 0, 0, sizeBytes, false)
 }
@@ -840,27 +845,29 @@ func (dm *DVRManager) syncSpecificSegment(job *DVRJob, filePath string) {
 
 	segName := filepath.Base(filePath)
 
-	// Check if already synced
-	job.syncMutex.Lock()
-	if job.SyncedSegments[segName] {
-		job.syncMutex.Unlock()
+	// A synced segment, or one whose record or upload already runs, is not offered again.
+	if claimed, _ := dm.claimSegmentSync(job, segName, false); !claimed {
 		return
 	}
-	job.syncMutex.Unlock()
+	failed := true
+	defer func() { dm.finishSegmentSync(job, segName, failed) }()
 
 	manifest, manifestErr := os.ReadFile(job.ManifestPath)
 	if manifestErr != nil {
+		failed = false
 		return
 	}
 	mediaStartMs, mediaEndMs, durationMs, anchored := dvrSegmentWallClock(string(manifest), segName)
 	if !anchored {
 		// A trigger can race a playlist rewrite; the periodic pass retries it.
+		failed = false
 		return
 	}
 
 	// Get segment size
 	info, err := os.Stat(filePath)
 	if err != nil {
+		failed = false
 		job.Logger.WithError(err).WithField("segment", segName).Warn("Segment file not found for sync")
 		return
 	}
@@ -910,20 +917,23 @@ func (dm *DVRManager) syncSpecificSegment(job *DVRJob, filePath string) {
 		return
 	}
 	if resp.GetPresignedPutUrl() == "" {
+		failed = false
 		dm.markDVRSegmentSynced(job, segName, filePath, info.Size())
 		return
 	}
 
 	if err := dm.uploadSegmentToS3(ctx, filePath, resp.GetPresignedPutUrl()); err != nil {
 		if errors.Is(err, ErrSegmentUploadInFlight) {
+			failed = false
 			job.Logger.WithField("segment", segName).Debug("DVR segment upload already in flight")
 			return
 		}
 		job.Logger.WithError(err).WithField("segment", segName).Warn("Failed to upload segment to S3")
 		return
 	}
+	failed = false
 
-	markErr := SendMarkDVRSegmentUploaded(job.DVRHash, segName, uint64(info.Size()))
+	markErr := sendSegmentUploadedMark(job.DVRHash, segName, uint64(info.Size()))
 	if markErr != nil {
 		job.Logger.WithError(markErr).WithField("segment", segName).Warn("Failed to mark DVR segment uploaded with Foghorn")
 	}
@@ -2330,7 +2340,7 @@ func (dm *DVRManager) monitorJob(job *DVRJob) {
 			}
 
 			// Dual-storage: Sync new segments to S3
-			dm.syncNewSegments(job)
+			dm.syncNewSegmentsOnTick(job)
 
 		case <-startupTimer.C: // one-shot startup deadline
 			dm.mutex.RLock()
@@ -3044,7 +3054,115 @@ func (dm *DVRManager) GetActiveJobs() map[string]string {
 // duration. Without PDT the rolling playlist has no media-clock anchor for
 // segments before its first entry, so reconciliation must not fabricate
 // chapter placement.
+//
+// syncNewSegments runs before a recording reports its end: it waits for a
+// segment's running record or upload to finish and offers the segment again
+// only if that attempt did not settle it, ignoring retry delays, so the
+// writer's final segments are in the ledger before the report.
 func (dm *DVRManager) syncNewSegments(job *DVRJob) {
+	dm.syncPlaylistSegments(job, true)
+}
+
+// syncNewSegmentsOnTick is the periodic pass of a running recording. It skips
+// a segment whose record or upload is still running and a segment inside the
+// retry delay a failed attempt set.
+func (dm *DVRManager) syncNewSegmentsOnTick(job *DVRJob) {
+	dm.syncPlaylistSegments(job, false)
+}
+
+// Retry delays of the periodic pass after a failed record or upload, and how long a final pass waits for an attempt
+// still running. The wait covers the attempt's own 30 s deadline.
+const (
+	segmentSyncRetryBase = 20 * time.Second
+	segmentSyncRetryMax  = 5 * time.Minute
+	segmentSyncFinalWait = 35 * time.Second
+)
+
+// segmentSync is the ledger and upload state of one segment that is not yet synced.
+type segmentSync struct {
+	running  chan struct{} // closed when the running attempt ends; nil while none runs
+	failures int
+	retryAt  time.Time
+}
+
+// claimSegmentSync starts an attempt for segName. It returns false for a synced segment, and false with the
+// running attempt's done channel when an attempt already runs. With periodic set, a segment inside its retry delay
+// is not claimed either.
+func (dm *DVRManager) claimSegmentSync(job *DVRJob, segName string, periodic bool) (bool, <-chan struct{}) {
+	job.syncMutex.Lock()
+	defer job.syncMutex.Unlock()
+	if job.SyncedSegments[segName] {
+		return false, nil
+	}
+	if job.segmentSyncs == nil {
+		job.segmentSyncs = make(map[string]*segmentSync)
+	}
+	s := job.segmentSyncs[segName]
+	if s == nil {
+		s = &segmentSync{}
+		job.segmentSyncs[segName] = s
+	}
+	if s.running != nil {
+		return false, s.running
+	}
+	if periodic && dm.now().Before(s.retryAt) {
+		return false, nil
+	}
+	s.running = make(chan struct{})
+	return true, nil
+}
+
+// finishSegmentSync ends the attempt claimSegmentSync started. A failed attempt sets the periodic pass's retry
+// delay: segmentSyncRetryBase doubled per consecutive failure, capped at segmentSyncRetryMax.
+func (dm *DVRManager) finishSegmentSync(job *DVRJob, segName string, failed bool) {
+	job.syncMutex.Lock()
+	defer job.syncMutex.Unlock()
+	s := job.segmentSyncs[segName]
+	if s == nil || s.running == nil {
+		return
+	}
+	close(s.running)
+	s.running = nil
+	if !failed {
+		delete(job.segmentSyncs, segName)
+		return
+	}
+	s.failures++
+	delay := segmentSyncRetryMax
+	if s.failures <= 5 {
+		delay = min(segmentSyncRetryBase<<(s.failures-1), segmentSyncRetryMax)
+	}
+	s.retryAt = dm.now().Add(delay)
+}
+
+// forgetSegmentSyncLocked drops the retry state of a segment whose file is gone. A running attempt keeps its entry
+// so its end still releases the passes waiting for it. The caller holds job.syncMutex.
+func forgetSegmentSyncLocked(job *DVRJob, segName string) {
+	if s := job.segmentSyncs[segName]; s != nil && s.running == nil {
+		delete(job.segmentSyncs, segName)
+	}
+}
+
+// sendSegmentUploadedMark reports an uploaded segment to the ledger. A mark the durable outbox saved is delivered on
+// reconnect, so it counts as sent; queuing it for retry as well would send it twice.
+func sendSegmentUploadedMark(dvrHash, segName string, size uint64) error {
+	if err := SendMarkDVRSegmentUploaded(dvrHash, segName, size); err != nil && !durableControlWasPersisted(err) {
+		return err
+	}
+	return nil
+}
+
+type segmentSyncResult int
+
+const (
+	segmentSyncSkipped segmentSyncResult = iota
+	segmentSyncSettled
+	segmentSyncUploaded
+	segmentSyncNoClock
+	segmentSyncFailed
+)
+
+func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final bool) {
 	if !IsConnected() {
 		return
 	}
@@ -3063,87 +3181,27 @@ func (dm *DVRManager) syncNewSegments(job *DVRJob) {
 	var newCount int
 	var skippedNoClock int
 	for _, seg := range dvrPlaylistClocks(parsed) {
-		durationMs := seg.durationMs
-		mediaStartMs := seg.startMs
-
-		job.syncMutex.Lock()
-		alreadySynced := job.SyncedSegments[seg.name]
-		job.syncMutex.Unlock()
-		if alreadySynced {
+		claimed, running := dm.claimSegmentSync(job, seg.name, !final)
+		if !claimed && running != nil && final {
+			timer := time.NewTimer(segmentSyncFinalWait)
+			select {
+			case <-running:
+			case <-timer.C:
+			}
+			timer.Stop()
+			claimed, _ = dm.claimSegmentSync(job, seg.name, false)
+		}
+		if !claimed {
 			continue
 		}
-
-		segPath := filepath.Join(segmentsDir, seg.name)
-		info, err := os.Stat(segPath)
-		if err != nil {
-			// Segment file is gone (evicted) or not yet present. Don't
-			// fabricate a ledger row.
-			continue
-		}
-		if mediaStartMs <= 0 {
+		result := dm.reconcileSegment(job, seg, segmentsDir)
+		dm.finishSegmentSync(job, seg.name, result == segmentSyncFailed)
+		switch result {
+		case segmentSyncUploaded:
+			newCount++
+		case segmentSyncNoClock:
 			skippedNoClock++
-			continue
 		}
-		mediaEndMs := mediaStartMs + durationMs
-
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		resp, err := RecordDVRSegment(ctx, job.DVRHash, seg.name, segPath, mediaStartMs, mediaEndMs, durationMs)
-		if err != nil || resp == nil {
-			cancel()
-			if err != nil {
-				job.Logger.WithError(err).WithField("segment", seg.name).Warn("Reconciliation: RecordDVRSegment failed")
-			}
-			continue
-		}
-		if !resp.GetAccepted() {
-			cancel()
-			reason := resp.GetReason()
-			if reason == "dvr_terminal" {
-				if dropErr := SendDVRSegmentDropped(
-					job.DVRHash, seg.name, "artifact_terminal", segPath,
-					mediaStartMs, mediaEndMs, durationMs, uint64(info.Size()), false,
-				); dropErr != nil {
-					job.Logger.WithError(dropErr).WithField("segment", seg.name).Debug("Reconciliation: DVRSegmentDropped emit failed")
-				}
-			} else {
-				job.Logger.WithFields(logging.Fields{
-					"segment": seg.name,
-					"reason":  reason,
-				}).Warn("Reconciliation: RecordDVRSegment rejected; leaving segment retryable")
-			}
-			continue
-		}
-		if resp.GetPresignedPutUrl() == "" {
-			cancel()
-			dm.markDVRSegmentSynced(job, seg.name, segPath, info.Size())
-			continue
-		}
-		if upErr := dm.uploadSegmentToS3(ctx, segPath, resp.GetPresignedPutUrl()); upErr != nil {
-			cancel()
-			if errors.Is(upErr, ErrSegmentUploadInFlight) {
-				job.Logger.WithField("segment", seg.name).Debug("Reconciliation: upload already in flight")
-				continue
-			}
-			job.Logger.WithError(upErr).WithField("segment", seg.name).Warn("Reconciliation: upload failed")
-			continue
-		}
-		cancel()
-		markErr := SendMarkDVRSegmentUploaded(job.DVRHash, seg.name, uint64(info.Size()))
-		if markErr != nil {
-			job.Logger.WithError(markErr).WithField("segment", seg.name).Warn("Reconciliation: MarkDVRSegmentUploaded failed")
-		}
-		job.syncMutex.Lock()
-		job.SyncedSegments[seg.name] = true
-		if markErr != nil {
-			job.UnmarkedSegments[seg.name] = uint64(info.Size())
-		} else {
-			delete(job.UnmarkedSegments, seg.name)
-		}
-		job.syncMutex.Unlock()
-		if idx := localSegmentIndex; idx != nil {
-			idx.MarkUploaded(job.DVRHash, seg.name, segPath, info.Size())
-		}
-		newCount++
 	}
 
 	if newCount > 0 {
@@ -3158,6 +3216,79 @@ func (dm *DVRManager) syncNewSegments(job *DVRJob) {
 			"dvr_hash": job.DVRHash,
 		}).Warn("Skipped DVR reconciliation segments without program-date-time")
 	}
+}
+
+// reconcileSegment offers one playlist segment to the ledger and uploads it when Foghorn hands out a URL. The
+// caller holds the segment's claim.
+func (dm *DVRManager) reconcileSegment(job *DVRJob, seg dvrSegmentClock, segmentsDir string) segmentSyncResult {
+	durationMs := seg.durationMs
+	mediaStartMs := seg.startMs
+	segPath := filepath.Join(segmentsDir, seg.name)
+	info, err := os.Stat(segPath)
+	if err != nil {
+		// Segment file is gone (evicted) or not yet present. Don't
+		// fabricate a ledger row.
+		return segmentSyncSkipped
+	}
+	if mediaStartMs <= 0 {
+		return segmentSyncNoClock
+	}
+	mediaEndMs := mediaStartMs + durationMs
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	resp, err := RecordDVRSegment(ctx, job.DVRHash, seg.name, segPath, mediaStartMs, mediaEndMs, durationMs)
+	if err != nil || resp == nil {
+		if err != nil {
+			job.Logger.WithError(err).WithField("segment", seg.name).Warn("Reconciliation: RecordDVRSegment failed")
+		}
+		return segmentSyncFailed
+	}
+	if !resp.GetAccepted() {
+		reason := resp.GetReason()
+		if reason == "dvr_terminal" {
+			if dropErr := SendDVRSegmentDropped(
+				job.DVRHash, seg.name, "artifact_terminal", segPath,
+				mediaStartMs, mediaEndMs, durationMs, uint64(info.Size()), false,
+			); dropErr != nil {
+				job.Logger.WithError(dropErr).WithField("segment", seg.name).Debug("Reconciliation: DVRSegmentDropped emit failed")
+			}
+		} else {
+			job.Logger.WithFields(logging.Fields{
+				"segment": seg.name,
+				"reason":  reason,
+			}).Warn("Reconciliation: RecordDVRSegment rejected; leaving segment retryable")
+		}
+		return segmentSyncFailed
+	}
+	if resp.GetPresignedPutUrl() == "" {
+		dm.markDVRSegmentSynced(job, seg.name, segPath, info.Size())
+		return segmentSyncSettled
+	}
+	if upErr := dm.uploadSegmentToS3(ctx, segPath, resp.GetPresignedPutUrl()); upErr != nil {
+		if errors.Is(upErr, ErrSegmentUploadInFlight) {
+			job.Logger.WithField("segment", seg.name).Debug("Reconciliation: upload already in flight")
+			return segmentSyncSkipped
+		}
+		job.Logger.WithError(upErr).WithField("segment", seg.name).Warn("Reconciliation: upload failed")
+		return segmentSyncFailed
+	}
+	markErr := sendSegmentUploadedMark(job.DVRHash, seg.name, uint64(info.Size()))
+	if markErr != nil {
+		job.Logger.WithError(markErr).WithField("segment", seg.name).Warn("Reconciliation: MarkDVRSegmentUploaded failed")
+	}
+	job.syncMutex.Lock()
+	job.SyncedSegments[seg.name] = true
+	if markErr != nil {
+		job.UnmarkedSegments[seg.name] = uint64(info.Size())
+	} else {
+		delete(job.UnmarkedSegments, seg.name)
+	}
+	job.syncMutex.Unlock()
+	if idx := localSegmentIndex; idx != nil {
+		idx.MarkUploaded(job.DVRHash, seg.name, segPath, info.Size())
+	}
+	return segmentSyncUploaded
 }
 
 // markDVRSegmentSynced records a segment Foghorn accepted without an upload URL:
@@ -3325,7 +3456,7 @@ func (dm *DVRManager) retryUnmarkedSegments(job *DVRJob) {
 	}
 
 	for name, size := range pending {
-		if err := SendMarkDVRSegmentUploaded(job.DVRHash, name, size); err != nil {
+		if err := sendSegmentUploadedMark(job.DVRHash, name, size); err != nil {
 			job.Logger.WithError(err).WithField("segment", name).Debug("Retry: MarkDVRSegmentUploaded still failing")
 			continue
 		}

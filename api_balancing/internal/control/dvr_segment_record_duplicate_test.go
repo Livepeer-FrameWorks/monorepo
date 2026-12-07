@@ -1,0 +1,73 @@
+package control
+
+import (
+	"bytes"
+	"database/sql"
+	"strings"
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+)
+
+// A RecordDVRSegment that Helmsman sends again for a segment this replica already recorded refreshes nothing: the
+// first record refreshed the recording node's copy, and the ledger answers the repeat from the row it holds.
+func TestRecordDVRSegmentDuplicateSkipsNodeRefresh(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	var logs bytes.Buffer
+	logger := logging.NewLogger()
+	logger.SetOutput(&logs)
+
+	expectRecord := func(first bool) {
+		mock.ExpectQuery("SELECT tenant_id::text, stream_internal_name").
+			WithArgs("dvr-dup").
+			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).AddRow("tenant-1", "live+demo"))
+		mock.ExpectQuery(dvrNodeAuthSelectRe).
+			WithArgs("dvr-dup", "tenant-1").
+			WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
+		if first {
+			mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
+				WithArgs("dvr-dup", "node-9").
+				WillReturnResult(sqlmock.NewResult(0, 1))
+		}
+		mock.ExpectBegin()
+		mock.ExpectQuery("SELECT status FROM foghorn.artifacts").
+			WithArgs("dvr-dup", "tenant-1").
+			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
+		existing := mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
+			WithArgs("dvr-dup", "seg-7.ts")
+		if first {
+			existing.WillReturnError(sql.ErrNoRows)
+			mock.ExpectQuery("SELECT \\(COALESCE\\(MAX\\(sequence\\), -1\\) \\+ 1\\)::bigint").
+				WithArgs("dvr-dup").
+				WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(7))
+			mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
+				WithArgs("dvr-dup", "seg-7.ts", int64(7), int64(1000), int64(2000), int64(1000), "tenant-1/live+demo/dvr/dvr-dup/segments/seg-7.ts").
+				WillReturnResult(sqlmock.NewResult(0, 1))
+		} else {
+			existing.WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
+				AddRow(int64(7), "pending", int64(1000), int64(2000), int64(1000)))
+		}
+		mock.ExpectCommit()
+	}
+	expectRecord(true)
+	expectRecord(false)
+
+	for i, requestID := range []string{"r-first", "r-again"} {
+		cs := &captureStream{}
+		processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
+			RequestId: requestID, DvrHash: "dvr-dup", SegmentName: "seg-7.ts",
+			MediaStartMs: 1000, MediaEndMs: 2000, DurationMs: 1000,
+		}, "node-9", cs, logger)
+		if resp := extractRecordResp(t, cs); !resp.GetAccepted() || resp.GetSequence() != 7 {
+			t.Fatalf("record %d: accepted=%v sequence=%d reason=%q, want accepted with sequence 7", i+1, resp.GetAccepted(), resp.GetSequence(), resp.GetReason())
+		}
+	}
+	if strings.Contains(logs.String(), "refresh active DVR recording node") {
+		t.Fatalf("the repeated record refreshed the recording node again:\n%s", logs.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

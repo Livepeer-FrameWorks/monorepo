@@ -43,6 +43,51 @@ const recordDVRSegmentTimeout = 20 * time.Second
 // stalled refresh cannot spend the budget of the ledger insert that follows it.
 const dvrRecordingNodeTouchTimeout = 5 * time.Second
 
+// recordedDVRSegments holds the segments whose record refreshed their recording node's copy on this replica within
+// recordedDVRSegmentTTL. A repeated record of such a segment skips that refresh: the first one already made the copy
+// present, and the next new segment refreshes it again.
+var recordedDVRSegments = &recentDVRSegments{seen: make(map[string]time.Time)}
+
+const (
+	recordedDVRSegmentTTL = 10 * time.Minute
+	recordedDVRSegmentMax = 8192
+)
+
+type recentDVRSegments struct {
+	mu   sync.Mutex
+	seen map[string]time.Time
+}
+
+func (r *recentDVRSegments) contains(key string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at, ok := r.seen[key]
+	return ok && now.Sub(at) < recordedDVRSegmentTTL
+}
+
+// add records key. At the size bound it first drops expired keys, and drops every key when none expired.
+func (r *recentDVRSegments) add(key string, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.seen) >= recordedDVRSegmentMax {
+		for k, at := range r.seen {
+			if now.Sub(at) >= recordedDVRSegmentTTL {
+				delete(r.seen, k)
+			}
+		}
+		if len(r.seen) >= recordedDVRSegmentMax {
+			clear(r.seen)
+		}
+	}
+	r.seen[key] = now
+}
+
+func (r *recentDVRSegments) reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clear(r.seen)
+}
+
 // processRecordDVRSegment handles RecordDVRSegmentRequest from the sidecar.
 // Resolves the parent DVR's tenant + stream so the S3 prefix can be built,
 // inserts a 'pending' ledger row (Foghorn-assigned sequence), mints a
@@ -104,7 +149,8 @@ func processRecordDVRSegment(
 		return
 	}
 
-	if db != nil && nodeID != "" {
+	refreshKey := dvrHash + "\x00" + nodeID + "\x00" + segmentName
+	if db != nil && nodeID != "" && !recordedDVRSegments.contains(refreshKey, time.Now()) {
 		touchCtx, touchCancel := context.WithTimeout(ctx, dvrRecordingNodeTouchTimeout)
 		if err := foghorndb.New(db).TouchDVRRecordingNode(touchCtx, foghorndb.TouchDVRRecordingNodeParams{
 			ArtifactHash: dvrHash, NodeID: nodeID,
@@ -115,6 +161,8 @@ func processRecordDVRSegment(
 			}).Warn("Failed to refresh active DVR recording node from segment trigger")
 		} else if rerr := RefreshNodeCopy(touchCtx, dvrHash, nodeID); rerr != nil {
 			logger.WithError(rerr).WithField("dvr_hash", dvrHash).Warn("Failed to emit node-copy GAINED after DVR segment refresh")
+		} else {
+			recordedDVRSegments.add(refreshKey, time.Now())
 		}
 		touchCancel()
 	}
