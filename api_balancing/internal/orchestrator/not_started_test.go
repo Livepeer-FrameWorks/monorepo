@@ -29,13 +29,12 @@ func notStartedOrch(component string) *ipcpb.ComponentApplyResult {
 	return &ipcpb.ComponentApplyResult{Component: component, Version: "v2", Detail: notStartedReasonOrch, NotStarted: true}
 }
 
-// result handles the node's result for stable:v1.2.3.
+// result handles the node's result for stable:v1.2.3 of the newest update
+// sent to it.
 func (r *rolloutOrch) result(nodeID string, components ...*ipcpb.ComponentApplyResult) {
 	r.t.Helper()
-	if err := control.ProcessUpdateApplyResult(&ipcpb.UpdateApplyResult{
-		NodeId: nodeID, TargetRelease: "stable:v1.2.3", Components: components,
-	}, nodeID, nil); err != nil {
-		r.t.Fatalf("ProcessUpdateApplyResult: %v", err)
+	if err := r.deliver(nodeID, components...); err != nil {
+		r.t.Fatalf("ProcessDeliveredUpdateApplyResult: %v", err)
 	}
 }
 

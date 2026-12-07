@@ -7150,8 +7150,13 @@ func ProcessDeliveredUpdateApplyResult(result *ipcpb.UpdateApplyResult, delivery
 		}
 		return fmt.Errorf("load node update state: %w", updateStateErr)
 	}
+	// A result echoes the attempt ID of its update, so it ends only that
+	// attempt. A result without one is of an update sent without one, relayed
+	// or started by a replica below update feature level 1, and ends only an
+	// update saved without one; the release and components then decide.
 	if !foundUpdateState || updateState.TargetRelease == "" || targetRelease == "" || targetRelease != updateState.TargetRelease ||
-		!updatePhaseAcceptsApplyResult(updateState.Phase) || !resultIsForComponents(result, updateState.ExpectedComponents) {
+		!updatePhaseAcceptsApplyResult(updateState.Phase) || !resultIsForComponents(result, updateState.ExpectedComponents) ||
+		delivery.AttemptID != updateState.AttemptID {
 		if log != nil {
 			log.WithFields(logging.Fields{
 				"node_id":                nodeID,
