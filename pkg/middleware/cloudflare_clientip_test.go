@@ -11,6 +11,11 @@ import (
 )
 
 func TestCloudflareClientIdentity(t *testing.T) {
+	t.Cleanup(FreezeCloudflareRangesForTest())
+	cloudflareTrust.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("a frozen Cloudflare range set fetched the published list")
+		return nil, errors.New("unexpected fetch")
+	})
 	tp, _ := ParseTrustedProxies("127.0.0.1/32")
 	cases := []struct{ name, peer, xff, cf, want string }{
 		{"cloudflare ipv4", "127.0.0.1:5000", "198.51.100.9, 173.245.48.5", "198.51.100.9", "198.51.100.9"},

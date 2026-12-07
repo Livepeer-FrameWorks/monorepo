@@ -44,6 +44,19 @@ func newCloudflareTrust() *cloudflareRanges {
 	}
 }
 
+// FreezeCloudflareRangesForTest makes the client-IP parser use the embedded
+// Cloudflare ranges and never fetch the published list, and returns a function
+// that restores the process-wide ranges. Tests that send CF-Connecting-IP use it
+// so they stay off the network: the fetch would otherwise reach
+// api.cloudflare.com and its connection goroutines would outlive the test.
+func FreezeCloudflareRangesForTest() (restore func()) {
+	previous := cloudflareTrust
+	frozen := newCloudflareTrust()
+	frozen.next = time.Now().Add(100 * 365 * 24 * time.Hour)
+	cloudflareTrust = frozen
+	return func() { cloudflareTrust = previous }
+}
+
 func (c *cloudflareRanges) contains(ip string) bool {
 	c.maybeRefresh()
 	parsed := net.ParseIP(ip)

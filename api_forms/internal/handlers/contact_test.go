@@ -385,6 +385,7 @@ func TestContactHandlerTurnstileErrorMapsToBadGateway(t *testing.T) {
 }
 
 func TestGetRemoteIPCFHeader(t *testing.T) {
+	t.Cleanup(sharedmw.FreezeCloudflareRangesForTest())
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	c := gin.CreateTestContextOnly(w, gin.New())
@@ -515,6 +516,7 @@ func TestContactHandlerEmailErrorMapsToBadGateway(t *testing.T) {
 }
 
 func TestGetRemoteIPRejectsUntrustedCloudflareHeader(t *testing.T) {
+	t.Cleanup(sharedmw.FreezeCloudflareRangesForTest())
 	gin.SetMode(gin.TestMode)
 	c := gin.CreateTestContextOnly(httptest.NewRecorder(), gin.New())
 	c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
