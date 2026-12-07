@@ -174,7 +174,7 @@ func TestLivePreparationReservesTheViewerOnTheDestinationNode(t *testing.T) {
 	if node == nil || node.PendingRedirects != 1 || node.AddBandwidth == 0 {
 		t.Fatalf("prepared node carries no single pending viewer: %+v", node)
 	}
-	if _, started := sm.StartVirtualViewerByID(request.AttemptId, request.NodeId, request.Query.InternalName, ""); !started {
+	if _, started, _ := sm.StartVirtualViewerByID(request.AttemptId, request.NodeId, request.Query.InternalName, ""); !started {
 		t.Fatal("the viewer presenting the attempt ID did not activate the reservation")
 	}
 }

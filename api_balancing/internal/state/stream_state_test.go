@@ -590,7 +590,7 @@ func TestStartVirtualViewerByID_UsesCorrelationID(t *testing.T) {
 	viewerA := sm.CreateVirtualViewer(nodeID, streamName, clientIP)
 	viewerB := sm.CreateVirtualViewer(nodeID, streamName, clientIP)
 
-	startedID, started := sm.StartVirtualViewerByID(viewerB, nodeID, streamName, clientIP)
+	startedID, started, _ := sm.StartVirtualViewerByID(viewerB, nodeID, streamName, clientIP)
 	if !started {
 		t.Fatal("expected correlated playback intent to start viewerB")
 	}
@@ -598,7 +598,7 @@ func TestStartVirtualViewerByID_UsesCorrelationID(t *testing.T) {
 		t.Fatalf("expected viewerB to start, got %s", startedID)
 	}
 
-	_, duplicate := sm.StartVirtualViewerByID(viewerB, nodeID, streamName, clientIP)
+	_, duplicate, _ := sm.StartVirtualViewerByID(viewerB, nodeID, streamName, clientIP)
 	if duplicate {
 		t.Fatal("expected duplicate playback intent to be ignored")
 	}
@@ -630,13 +630,13 @@ func TestStartVirtualViewerByID_KeepsSessionsBehindOneAddressApart(t *testing.T)
 	var sessions []string
 	for range 5 {
 		sessionID := "0192f3a1-0000-7000-8000-00000000000" + string(rune('a'+len(sessions)))
-		viewerID, started := sm.StartVirtualViewerByID(sessionID, nodeID, streamName, household)
+		viewerID, started, _ := sm.StartVirtualViewerByID(sessionID, nodeID, streamName, household)
 		if !started || viewerID != sessionID {
 			t.Fatalf("session %s behind the shared address: id=%q started=%v", sessionID, viewerID, started)
 		}
 		sessions = append(sessions, sessionID)
 	}
-	if _, again := sm.StartVirtualViewerByID(sessions[0], nodeID, streamName, household); again {
+	if _, again, _ := sm.StartVirtualViewerByID(sessions[0], nodeID, streamName, household); again {
 		t.Fatal("a repeated request of a started session started it again")
 	}
 	sm.mu.RLock()
@@ -659,7 +659,7 @@ func TestStartVirtualViewerByID_DeduplicatesDirectPlaybackByIP(t *testing.T) {
 	streamName := "stream-direct-playback"
 	clientIP := "198.51.100.10"
 
-	viewerID, started := sm.StartVirtualViewerByID("", nodeID, streamName, clientIP)
+	viewerID, started, _ := sm.StartVirtualViewerByID("", nodeID, streamName, clientIP)
 	if !started {
 		t.Fatal("expected direct playback intent to start")
 	}
@@ -667,7 +667,7 @@ func TestStartVirtualViewerByID_DeduplicatesDirectPlaybackByIP(t *testing.T) {
 		t.Fatal("expected generated viewer ID")
 	}
 
-	againID, duplicate := sm.StartVirtualViewerByID("", nodeID, streamName, clientIP)
+	againID, duplicate, _ := sm.StartVirtualViewerByID("", nodeID, streamName, clientIP)
 	if duplicate {
 		t.Fatal("expected duplicate direct playback intent to be ignored")
 	}

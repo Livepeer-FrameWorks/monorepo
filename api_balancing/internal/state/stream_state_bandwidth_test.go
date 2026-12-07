@@ -65,7 +65,7 @@ func TestReservePendingViewerByAttemptID(t *testing.T) {
 		t.Fatalf("reservation not applied: pending=%d reserved=%d", pending, reserved)
 	}
 
-	viewerID, started := sm.StartVirtualViewerByID("attempt-1", nodeID, "stream", "203.0.113.10")
+	viewerID, started, _ := sm.StartVirtualViewerByID("attempt-1", nodeID, "stream", "203.0.113.10")
 	if viewerID != "attempt-1" || !started {
 		t.Fatalf("connection did not activate the reservation: id=%q started=%v", viewerID, started)
 	}

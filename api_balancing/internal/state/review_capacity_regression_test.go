@@ -23,14 +23,14 @@ func TestReviewFallbackViewerUsesSamePlaybackIDOnAnotherNode(t *testing.T) {
 			if active {
 				sm.StartVirtualViewerByID("playback", "primary", "stream", "203.0.113.1")
 			}
-			id, started := sm.StartVirtualViewerByID("playback", "fallback", "stream", "203.0.113.1")
+			id, started, _ := sm.StartVirtualViewerByID("playback", "fallback", "stream", "203.0.113.1")
 			if id != "playback" || !started {
 				t.Fatalf("fallback refused shared playback ID: id=%q started=%v", id, started)
 			}
 			if !sm.AttachVirtualViewerSession("playback", "fallback", "stream", "203.0.113.1", "mist-fallback") {
 				t.Fatal("fallback USER_NEW could not attach")
 			}
-			if id, created := sm.StartVirtualViewerByID("playback", "fallback", "stream", "203.0.113.1"); id != "playback" || created {
+			if id, created, _ := sm.StartVirtualViewerByID("playback", "fallback", "stream", "203.0.113.1"); id != "playback" || created {
 				t.Fatalf("fallback retry duplicated viewer: %q %v", id, created)
 			}
 			if sm.GetNodeState("fallback").AddBandwidth == 0 {
@@ -164,7 +164,7 @@ func TestReviewFallbackPlayersBehindSameAddressStayDistinct(t *testing.T) {
 		if ok, err := sm.PrepareViewerBandwidth(t.Context(), id, "a", "stream"); !ok || err != nil {
 			t.Fatal(ok, err)
 		}
-		if got, started := sm.StartVirtualViewerByID(id, "b", "stream", "203.0.113.1"); got != id || !started {
+		if got, started, _ := sm.StartVirtualViewerByID(id, "b", "stream", "203.0.113.1"); got != id || !started {
 			t.Fatalf("fallback merged player %q: %q %v", id, got, started)
 		}
 		if !sm.AttachVirtualViewerSession(id, "b", "stream", "203.0.113.1", "mist-"+id) {
@@ -193,13 +193,13 @@ func TestReviewRefusalPreservesAdmittedConnectionAndAllowsRetry(t *testing.T) {
 		t.Fatal("refusal abandoned an already admitted connection")
 	}
 	sm.DisconnectVirtualViewerBySessionID("existing", "node", "stream", "203.0.113.1")
-	if id, started := sm.StartVirtualViewerByID("playback", "node", "stream", "203.0.113.1"); id != "playback" || !started {
+	if id, started, _ := sm.StartVirtualViewerByID("playback", "node", "stream", "203.0.113.1"); id != "playback" || !started {
 		t.Fatalf("terminal viewer could not retry: %q %v", id, started)
 	}
 	if !sm.RejectUnconfirmedVirtualViewer("playback", "node", "stream") {
 		t.Fatal("new attempt inherited previous Mist session")
 	}
-	if id, started := sm.StartVirtualViewerByID("playback", "node", "stream", "203.0.113.1"); id != "playback" || !started {
+	if id, started, _ := sm.StartVirtualViewerByID("playback", "node", "stream", "203.0.113.1"); id != "playback" || !started {
 		t.Fatalf("refused viewer could not retry: %q %v", id, started)
 	}
 	if len(sm.GetVirtualViewersForNode("node")) != 1 {

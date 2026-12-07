@@ -2873,7 +2873,7 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 	}
 	if localErr != nil {
 		if IsLocalAuthorityDenied(localErr) {
-			return "", true, localErr
+			return "", true, localAuthorityDenialRefusal(localErr)
 		}
 		p.logger.WithError(localErr).WithField("playback_id", playbackID).Warn("Local playback projection unusable; using connected resolver")
 	}
@@ -2971,7 +2971,8 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 			TenantID: target.TenantID, InternalName: mist.ExtractInternalName(target.InternalName), ClusterID: viewerCluster, NodeID: trigger.GetNodeId(),
 			Connector: playRewrite.GetOutputType(), ClientAddress: playRewrite.GetViewerHost(), PreSource: true})
 		if placementErr != nil {
-			return "", false, fmt.Errorf("playback placement admission failed for connector %q: %w", playRewrite.GetOutputType(), placementErr)
+			placementErr = playbackPlacementError(playRewrite.GetOutputType(), placementErr)
+			return "", isPlaybackRefusal(placementErr), placementErr
 		}
 		placementValidUntil = placementDecision.ExpiresAt
 	}
@@ -3022,9 +3023,10 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 	isLivePlayback := target.ContentType == "live" || strings.HasPrefix(target.InternalName, "live+")
 	if !acceptedProcessingRead && mist.IsPlaybackViewerRequest(playRewrite.GetOutputType(), playRewrite.GetRequestUrl()) {
 		correlationID := mist.ViewerSessionID(playRewrite.GetRequestUrl())
-		viewerID, started := state.DefaultManager().StartVirtualViewerByID(correlationID, trigger.GetNodeId(), resolvedName, playRewrite.GetViewerHost())
-		if viewerID == "" {
-			return "", false, errors.New("node egress capacity exhausted")
+		viewerID, started, startErr := state.DefaultManager().StartVirtualViewerByID(correlationID, trigger.GetNodeId(), resolvedName, playRewrite.GetViewerHost())
+		if startErr != nil || viewerID == "" {
+			startErr = viewerStartError(startErr)
+			return "", isPlaybackRefusal(startErr), startErr
 		}
 		if started && isLivePlayback {
 			state.DefaultManager().EnsureViewerStreamIdentity(resolvedName, trigger.GetNodeId(), target.TenantID)
@@ -3094,7 +3096,7 @@ func (p *Processor) resolveBarePlayRewriteTarget(ctx context.Context, streamName
 		if streamCtx.GetAdmissionReason() == "stream not found" {
 			return nil, false, nil
 		}
-		return nil, true, fmt.Errorf("stream unavailable: %s", streamCtx.GetAdmissionReason())
+		return nil, true, &control.PlaybackRefusal{Reason: "stream_unavailable", Message: "stream unavailable: " + streamCtx.GetAdmissionReason()}
 	}
 
 	resolvedName := control.MistSourceNameForIngestMode(streamCtx.GetInternalName(), streamCtx.GetIngestMode())

@@ -24,11 +24,54 @@ var (
 	errLocalAuthorityDenied  = errors.New("local media authority denies access")
 )
 
+// localAuthorityDenial is errLocalAuthorityDenied with the cause a viewer is
+// told: stream_deleted, stream_unavailable, owner_suspended, payment_required
+// or owner_inactive.
+type localAuthorityDenial struct {
+	reason string
+	causes []error
+}
+
+func newLocalAuthorityDenial(reason string, causes ...error) error {
+	return &localAuthorityDenial{reason: reason, causes: append([]error{errLocalAuthorityDenied}, causes...)}
+}
+
+func (e *localAuthorityDenial) Error() string {
+	return errLocalAuthorityDenied.Error() + ": " + e.reason
+}
+
+func (e *localAuthorityDenial) Unwrap() []error { return e.causes }
+
 // IsLocalAuthorityDenied distinguishes an authoritative local policy denial
 // from an unavailable/corrupt local decision. Callers may still use the
 // accompanying resolution for identity and audit fields, but must not route it.
 func IsLocalAuthorityDenied(err error) bool {
 	return errors.Is(err, errLocalAuthorityDenied)
+}
+
+// localAuthorityDenialRefusal is the viewer refusal for a local denial. It
+// keeps the denial in its chain, so IsLocalAuthorityDenied still holds.
+func localAuthorityDenialRefusal(err error) error {
+	reason := "stream_unavailable"
+	if denial, ok := errors.AsType[*localAuthorityDenial](err); ok {
+		reason = denial.reason
+	}
+	return &control.PlaybackRefusal{Reason: reason, Message: "stream unavailable: " + reason, Cause: err}
+}
+
+// tenantDenialReason names why an active tenant authority refuses playback.
+func tenantDenialReason(tenant *mediaauthoritypb.TenantAuthority) string {
+	if tenant.GetLifecycle() != mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE {
+		return "owner_inactive"
+	}
+	switch tenant.GetBillingDecision() {
+	case mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_SUSPENDED:
+		return "owner_suspended"
+	case mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_PAYMENT_REQUIRED:
+		return "payment_required"
+	default:
+		return "owner_inactive"
+	}
 }
 
 // IsLocalAuthorityExpired identifies a projection that was once promoted but
@@ -214,7 +257,7 @@ func (p *Processor) readReadyLocalPlayback(ctx context.Context, input string, by
 	// into a question for the control plane.
 	if object.Authority.GetLifecycle() == mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_TOMBSTONE {
 		p.observeMediaAuthorityLocalRead(index, "denied")
-		return result, true, errors.Join(errLocalAuthorityDenied, errStreamIdentifierNotFound)
+		return result, true, newLocalAuthorityDenial("stream_deleted", errStreamIdentifierNotFound)
 	}
 	if !object.Ready {
 		p.observeMediaAuthorityLocalRead(index, "unready")
@@ -227,7 +270,7 @@ func (p *Processor) readReadyLocalPlayback(ctx context.Context, input string, by
 	payload := object.Authority
 	if payload == nil || payload.GetLifecycle() != mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE {
 		p.observeMediaAuthorityLocalRead(index, "denied")
-		return result, true, errLocalAuthorityDenied
+		return result, true, newLocalAuthorityDenial("stream_unavailable")
 	}
 	tenant, err := pair.Tenant, pair.TenantErr
 	if err != nil {
@@ -249,7 +292,7 @@ func (p *Processor) readReadyLocalPlayback(ctx context.Context, input string, by
 	if tenant.Authority.GetLifecycle() != mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE ||
 		tenant.Authority.GetBillingDecision() != mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_ALLOW {
 		p.observeMediaAuthorityLocalRead("tenant", "denied")
-		return result, true, errLocalAuthorityDenied
+		return result, true, newLocalAuthorityDenial(tenantDenialReason(tenant.Authority))
 	}
 	result.target = localStreamTarget(payload, tenant.Authority)
 	result.info = localStreamContext(payload, tenant.Authority)

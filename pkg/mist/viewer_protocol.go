@@ -6,6 +6,10 @@ import (
 	"unicode"
 )
 
+// ErrUnsupportedViewerProtocol marks a connector that is not a playback
+// protocol placement can evaluate.
+var ErrUnsupportedViewerProtocol = errors.New("unsupported viewer connector")
+
 // ViewerProtocol maps Mist output/statistics labels to a canonical playback
 // protocol. Transport/JSON companion labels cannot choose a protocol, automation
 // and metadata sessions cannot become viewers, and mixed media protocols fail.
@@ -44,7 +48,7 @@ func ViewerProtocol(connector string) (string, error) {
 		case "json/ws":
 			protocol = "json_ws"
 		default:
-			return "", errors.New("unsupported viewer connector")
+			return "", ErrUnsupportedViewerProtocol
 		}
 		if selected != "" && selected != protocol {
 			return "", errors.New("ambiguous viewer connector")

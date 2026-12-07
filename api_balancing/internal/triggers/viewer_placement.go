@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
 	"net/url"
 	"path"
@@ -12,6 +13,7 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/federation"
+	"frameworks/api_balancing/internal/state"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
@@ -92,6 +94,42 @@ type ViewerPlacementAdmission func(context.Context, ViewerPlacementConnection) (
 func (p *Processor) SetViewerPlacementAdmission(admission ViewerPlacementAdmission) {
 	p.viewerPlacementRequired = true
 	p.viewerPlacementAdmission = admission
+}
+
+// playbackPlacementError is the PLAY_REWRITE answer to a failed placement
+// admission. A policy denial and a connector placement cannot serve here are
+// refusals; authority that has not arrived, an unavailable dependency, a
+// timeout and every other failure stay retryable.
+func playbackPlacementError(connector string, err error) error {
+	wrapped := fmt.Errorf("playback placement admission failed for connector %q: %w", connector, err)
+	switch {
+	case errors.Is(err, mist.ErrUnsupportedViewerProtocol) || errors.Is(err, federation.ErrProtocolNotOffered):
+		return &control.PlaybackRefusal{Reason: "protocol_not_offered", Message: wrapped.Error(), Cause: wrapped}
+	case control.ClassifyViewerPlacementError(err) == control.ViewerPlacementDenied:
+		return &control.PlaybackRefusal{Reason: "placement_denied", Message: wrapped.Error(), Cause: wrapped}
+	}
+	return wrapped
+}
+
+func isPlaybackRefusal(err error) bool {
+	var refusal *control.PlaybackRefusal
+	return errors.As(err, &refusal)
+}
+
+// viewerStartError is the PLAY_REWRITE answer to a viewer that could not
+// start. A node out of egress capacity and a session ID already serving
+// another stream are refusals; a bandwidth store that did not answer stays
+// retryable.
+func viewerStartError(err error) error {
+	switch {
+	case errors.Is(err, state.ErrNodeEgressCapacityExhausted):
+		return &control.PlaybackRefusal{Reason: "capacity", Message: err.Error(), Cause: err}
+	case errors.Is(err, state.ErrViewerSessionOtherStream):
+		return &control.PlaybackRefusal{Reason: "session_in_use", Message: err.Error(), Cause: err}
+	case err == nil:
+		return errors.New("viewer could not be started")
+	}
+	return fmt.Errorf("start viewer: %w", err)
 }
 
 func (p *Processor) checkViewerPlacement(ctx context.Context, tenantID, internalName, clusterID, nodeID string, viewer *ipcpb.ViewerConnectTrigger) (*federation.PlacementAdmissionDecision, error) {

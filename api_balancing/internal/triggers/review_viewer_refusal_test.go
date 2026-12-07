@@ -20,7 +20,7 @@ func TestReviewBandwidthRefusedUserNewAbandonsUnconfirmedViewer(t *testing.T) {
 	if tokenErr != nil {
 		t.Fatal(tokenErr)
 	}
-	id, _ := sm.StartVirtualViewerByID(token, node, stream, "203.0.113.1")
+	id, _, _ := sm.StartVirtualViewerByID(token, node, stream, "203.0.113.1")
 	if id == "" {
 		t.Fatal("PLAY_REWRITE fixture did not start viewer")
 	}

@@ -303,7 +303,7 @@ func TestPendingReleaseOnAnotherReplicaKeepsActiveReservation(t *testing.T) {
 	if !a.ReservePendingViewer("attempt", "node", "stream") {
 		t.Fatal("reserve")
 	}
-	if id, started := b.StartVirtualViewerByID("attempt", "node", "stream", ""); id == "" || !started {
+	if id, started, _ := b.StartVirtualViewerByID("attempt", "node", "stream", ""); id == "" || !started {
 		t.Fatal("activate on replica B")
 	}
 	a.ReleasePendingViewer("attempt", "node", "stream")

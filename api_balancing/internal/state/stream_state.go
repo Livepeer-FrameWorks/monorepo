@@ -4734,22 +4734,24 @@ func (sm *StreamStateManager) createVirtualViewerWithIDLocked(viewerID, nodeID, 
 
 // StartVirtualViewerByID marks filtered playback intent as an active viewer.
 // If viewerID is present it correlates a prior gateway redirect; otherwise it
-// deduplicates direct edge playback by node, stream, and client IP.
-func (sm *StreamStateManager) StartVirtualViewerByID(viewerID, nodeID, streamName, clientIP string) (string, bool) {
+// deduplicates direct edge playback by node, stream, and client IP. A viewer
+// that cannot start returns ErrViewerSessionOtherStream,
+// ErrNodeEgressCapacityExhausted, or the bandwidth store's error.
+func (sm *StreamStateManager) StartVirtualViewerByID(viewerID, nodeID, streamName, clientIP string) (string, bool, error) {
 	sm.mu.RLock()
 	if viewerID != "" {
 		if v := sm.virtualViewers[viewerID]; v != nil && v.StreamName != streamName {
 			sm.mu.RUnlock()
-			return "", false
+			return "", false, ErrViewerSessionOtherStream
 		}
 		if v := sm.virtualViewerForNodeLocked(viewerID, nodeID); v != nil {
 			if v.StreamName != streamName {
 				sm.mu.RUnlock()
-				return "", false
+				return "", false, ErrViewerSessionOtherStream
 			}
 			if v.State == VirtualViewerActive {
 				sm.mu.RUnlock()
-				return v.ID, false
+				return v.ID, false, nil
 			}
 		}
 	} else {
@@ -4761,7 +4763,7 @@ func (sm *StreamStateManager) StartVirtualViewerByID(viewerID, nodeID, streamNam
 			}
 			if v.State == VirtualViewerActive {
 				sm.mu.RUnlock()
-				return v.ID, false
+				return v.ID, false, nil
 			}
 			if v.State == VirtualViewerPending && (pending == nil || v.RedirectTime.Before(pending.RedirectTime)) {
 				pending = v
@@ -4778,18 +4780,24 @@ func (sm *StreamStateManager) StartVirtualViewerByID(viewerID, nodeID, streamNam
 	defer cancel()
 	result, err := sm.bandwidthMutation(ctx, "activate", viewerID, nodeID, bandwidthReservation{Stream: streamName}, 0, time.Now())
 	if err != nil {
-		return "", false
+		return "", false, fmt.Errorf("activate viewer bandwidth: %w", err)
 	}
 	if !result.Allowed {
 		ok, reserveErr := sm.ReserveNodeBandwidth(ctx, viewerID, nodeID, streamName, BandwidthEgress, sm.EstimateStreamBandwidth(nodeID, streamName))
-		if reserveErr != nil || !ok {
-			return "", false
+		if reserveErr != nil {
+			return "", false, fmt.Errorf("reserve viewer bandwidth: %w", reserveErr)
 		}
-		if ok, err = sm.ActivateNodeBandwidth(ctx, viewerID, nodeID); err != nil || !ok {
-			return "", false
+		if !ok {
+			return "", false, ErrNodeEgressCapacityExhausted
+		}
+		if ok, err = sm.ActivateNodeBandwidth(ctx, viewerID, nodeID); err != nil {
+			return "", false, fmt.Errorf("activate viewer bandwidth: %w", err)
+		} else if !ok {
+			return "", false, ErrNodeEgressCapacityExhausted
 		}
 	}
-	return sm.startVirtualViewerByID(viewerID, nodeID, streamName, clientIP)
+	id, started := sm.startVirtualViewerByID(viewerID, nodeID, streamName, clientIP)
+	return id, started, nil
 }
 
 func (sm *StreamStateManager) startVirtualViewerByID(viewerID, nodeID, streamName, clientIP string) (string, bool) {
