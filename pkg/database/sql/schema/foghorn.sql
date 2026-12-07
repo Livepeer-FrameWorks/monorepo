@@ -615,6 +615,14 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_artifact_nodes_origin_complete
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifact_nodes_unemitted
     ON foghorn.artifact_nodes(artifact_hash, node_id)
     WHERE is_orphaned = false AND last_emitted_version = 0;
+-- Serves the per-node stale-copy sweep: it reads only the node's live copies past the threshold, not its whole inventory.
+CREATE INDEX IF NOT EXISTS idx_foghorn_artifact_nodes_node_live_seen
+    ON foghorn.artifact_nodes(node_id, last_seen_at ASC)
+    WHERE is_orphaned = false;
+-- Serves the global stale-copy sweep: it walks live copies oldest first without stepping over orphaned ones.
+CREATE INDEX IF NOT EXISTS idx_foghorn_artifact_nodes_live_seen
+    ON foghorn.artifact_nodes(last_seen_at ASC)
+    WHERE is_orphaned = false;
 
 -- ============================================================================
 -- DVR PER-SEGMENT LEDGER

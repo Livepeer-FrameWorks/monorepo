@@ -27,6 +27,9 @@ func executionFixtureFor(id string, now time.Time) executionFixture {
 	if f := purserFixtureFor(id, now); f != nil {
 		return f
 	}
+	if f := staleCopiesFixtureFor(id); f != nil {
+		return f
+	}
 	return nil
 }
 

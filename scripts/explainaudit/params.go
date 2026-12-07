@@ -193,6 +193,11 @@ func (b *binder) bind(text string, names []string, types []string) []paramBindin
 				continue
 			}
 		}
+		if fixture := staleCopiesFixtureFor(b.queryID); fixture != nil {
+			pb.Source, pb.Value = "stale copies fixture", fixture.parameter()
+			out[i] = pb
+			continue
+		}
 		if fixture := publisherFixtureFor(b.queryID, b.now); fixture != nil && n == 1 && typ == "jsonb" {
 			pb.Source, pb.Value = "publisher admission fixture", fixture.request()
 			out[i] = pb
