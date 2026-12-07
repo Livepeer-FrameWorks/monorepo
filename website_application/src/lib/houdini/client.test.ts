@@ -69,3 +69,26 @@ describe("graphQLFetch session handling", () => {
     expect(endSession).not.toHaveBeenCalled();
   });
 });
+
+describe("graphQLFetch rate limits", () => {
+  it("retries a 429 using the reset hint", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ reset_seconds: 1 }), {
+            status: 429,
+            headers: { "content-type": "application/json" },
+          })
+        )
+        .mockResolvedValueOnce(jsonResponse(200, { data: { ok: true } }));
+      const pending = request(fetch as unknown as typeof globalThis.fetch);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect((await pending).data.ok).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

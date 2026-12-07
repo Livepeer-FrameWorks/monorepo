@@ -32,7 +32,7 @@
       console.error("Unhandled error:", event.error);
       errorBoundary.setError(
         event.error,
-        "An unexpected error occurred",
+        event.error?.message || "An unexpected error occurred",
         event.error?.message || "Unknown error"
       );
       event.preventDefault();
@@ -47,11 +47,8 @@
       }
 
       console.error("Unhandled promise rejection:", event.reason);
-      errorBoundary.setError(
-        new Error(String(event.reason)),
-        "An unexpected error occurred",
-        typeof event.reason === "string" ? event.reason : "Promise rejection"
-      );
+      const message = event.reason instanceof Error ? event.reason.message : String(event.reason);
+      toast.error(message);
       event.preventDefault();
     };
 

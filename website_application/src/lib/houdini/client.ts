@@ -68,6 +68,22 @@ export async function graphQLFetch({ fetch, name, text, variables, session }: Re
     }
   }
 
+  for (let attempt = 0; response.status === 429 && attempt < 3; attempt++) {
+    const body = await response
+      .clone()
+      .json()
+      .catch(() => ({}));
+    const reset = Number(
+      body.reset_seconds ?? body.retry_after ?? response.headers.get("Retry-After")
+    );
+    const delaySeconds = Number.isFinite(reset) && reset > 0 ? Math.min(reset, 60) : attempt + 1;
+    await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
+    response = await postGraphQL(fetch, name, text, variables, headers);
+  }
+  if (response.status === 429) {
+    throw new Error("Rate limit reached. Please try again shortly.");
+  }
+
   const contentType = response.headers.get("content-type") ?? "";
   const isJSON =
     contentType.startsWith("application/json") ||
