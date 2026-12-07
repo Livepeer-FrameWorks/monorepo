@@ -157,6 +157,28 @@ func (q *Queries) GetClusterStripeSubscriptionID(ctx context.Context, arg GetClu
 	return stripe_subscription_id, err
 }
 
+const getLiveClusterSubscriptionStatus = `-- name: GetLiveClusterSubscriptionStatus :one
+SELECT status
+FROM purser.cluster_subscriptions
+WHERE tenant_id = $1::text::uuid
+  AND cluster_id = $2
+  AND status IN ('active', 'past_due', 'pending_cancellation')
+`
+
+type GetLiveClusterSubscriptionStatusParams struct {
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+	ClusterID string `db:"cluster_id" json:"cluster_id"`
+}
+
+// A subscription the tenant still holds for the cluster; a second checkout
+// would start a second Stripe subscription.
+func (q *Queries) GetLiveClusterSubscriptionStatus(ctx context.Context, arg GetLiveClusterSubscriptionStatusParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getLiveClusterSubscriptionStatus, arg.TenantID, arg.ClusterID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const getMarketplaceOwnerApproval = `-- name: GetMarketplaceOwnerApproval :one
 SELECT status, payout_eligible
 FROM purser.cluster_owners
@@ -463,6 +485,44 @@ func (q *Queries) ListMarketplaceClusterPricingPage(ctx context.Context, arg Lis
 	return items, nil
 }
 
+const recordClusterStripeMonthlyPrice = `-- name: RecordClusterStripeMonthlyPrice :execrows
+UPDATE purser.cluster_pricing
+SET stripe_product_id = $1,
+    stripe_price_id_monthly = $2,
+    updated_at = NOW()
+WHERE cluster_id = $3
+  AND COALESCE(base_price, 0) = $4::text::numeric
+  AND COALESCE(currency, 'EUR') = $5::text
+  AND stripe_price_id_monthly IS NOT DISTINCT FROM $6
+`
+
+type RecordClusterStripeMonthlyPriceParams struct {
+	ProductID   sql.NullString `db:"product_id" json:"product_id"`
+	PriceID     sql.NullString `db:"price_id" json:"price_id"`
+	ClusterID   string         `db:"cluster_id" json:"cluster_id"`
+	BasePrice   string         `db:"base_price" json:"base_price"`
+	Currency    string         `db:"currency" json:"currency"`
+	ReadPriceID sql.NullString `db:"read_price_id" json:"read_price_id"`
+}
+
+// Records the Stripe monthly price a checkout found or created, only while
+// the cluster still has the price, currency and saved price ID the checkout
+// read.
+func (q *Queries) RecordClusterStripeMonthlyPrice(ctx context.Context, arg RecordClusterStripeMonthlyPriceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordClusterStripeMonthlyPrice,
+		arg.ProductID,
+		arg.PriceID,
+		arg.ClusterID,
+		arg.BasePrice,
+		arg.Currency,
+		arg.ReadPriceID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateCancelledClusterSubscription = `-- name: UpdateCancelledClusterSubscription :exec
 UPDATE purser.cluster_subscriptions
 SET status = $1::varchar(50),
@@ -556,6 +616,7 @@ ON CONFLICT (tenant_id, cluster_id) DO UPDATE SET
     checkout_session_id = EXCLUDED.checkout_session_id,
     intent_id = EXCLUDED.intent_id,
     updated_at = NOW()
+WHERE purser.cluster_subscriptions.status NOT IN ('active', 'past_due', 'pending_cancellation')
 RETURNING id::text AS id
 `
 

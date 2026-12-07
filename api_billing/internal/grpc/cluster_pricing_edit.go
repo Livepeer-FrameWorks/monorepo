@@ -55,9 +55,10 @@ func newClusterPricingRow() clusterPricingRow {
 // SetClusterPricing edits a cluster's pricing. The stored row is read under
 // lock and only the fields present in the request change; a currency change
 // over stored metered rates is refused unless the request brings the rates in
-// the new currency. Only platform operators and services may set the Stripe
-// IDs. An edit that changes nothing writes nothing, so a replayed transaction
-// adds no pricing version.
+// the new currency. A new price or currency clears the saved Stripe monthly
+// price, which bills the old amount. Only platform operators and services may
+// set the Stripe IDs. An edit that changes nothing writes nothing, so a
+// replayed transaction adds no pricing version.
 func (s *PurserServer) SetClusterPricing(ctx context.Context, req *purserpb.SetClusterPricingRequest) (*purserpb.ClusterPricing, error) {
 	clusterID := req.GetClusterId()
 	if clusterID == "" {
@@ -198,8 +199,13 @@ func mergeClusterPricingEdit(current clusterPricingRow, exists bool, req *purser
 	if req.StripeProductId != nil {
 		merged.StripeProductID = sqlNullString(req.StripeProductId)
 	}
-	if req.StripePriceIdMonthly != nil {
+	switch {
+	case req.StripePriceIdMonthly != nil:
 		merged.StripePriceIDMonthly = sqlNullString(req.StripePriceIdMonthly)
+	case merged.BasePrice != current.BasePrice || merged.Currency != current.Currency:
+		// The saved Stripe price bills the old amount; checkout finds or
+		// creates one for the new price.
+		merged.StripePriceIDMonthly = sql.NullString{}
 	}
 	if req.StripeMeterEventName != nil {
 		merged.StripeMeterEventName = sqlNullString(req.StripeMeterEventName)

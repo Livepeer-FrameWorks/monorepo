@@ -420,6 +420,9 @@ type Querier interface {
 	// Every state counts: a queued refund can still return the money.
 	GetLatestOperatorInvoiceRefundID(ctx context.Context, tenantID string) (string, error)
 	GetLatestProviderPaymentAttempt(ctx context.Context, arg GetLatestProviderPaymentAttemptParams) (GetLatestProviderPaymentAttemptRow, error)
+	// A subscription the tenant still holds for the cluster; a second checkout
+	// would start a second Stripe subscription.
+	GetLiveClusterSubscriptionStatus(ctx context.Context, arg GetLiveClusterSubscriptionStatusParams) (string, error)
 	GetMarketplaceOwnerApproval(ctx context.Context, ownerID string) (GetMarketplaceOwnerApprovalRow, error)
 	GetMarketplacePlatformFeeBps(ctx context.Context, arg GetMarketplacePlatformFeeBpsParams) (int32, error)
 	GetMediaAuthorityRefreshOutboxStats(ctx context.Context) (GetMediaAuthorityRefreshOutboxStatsRow, error)
@@ -1006,6 +1009,10 @@ type Querier interface {
 	ReconcileConfirmedInvoiceIntents(ctx context.Context, tenantID string) (int64, error)
 	RecordBillingTaxReview(ctx context.Context, arg RecordBillingTaxReviewParams) error
 	RecordBillingTaxReviewAcknowledgement(ctx context.Context, arg RecordBillingTaxReviewAcknowledgementParams) error
+	// Records the Stripe monthly price a checkout found or created, only while
+	// the cluster still has the price, currency and saved price ID the checkout
+	// read.
+	RecordClusterStripeMonthlyPrice(ctx context.Context, arg RecordClusterStripeMonthlyPriceParams) (int64, error)
 	RecordCollectionWriteoffs(ctx context.Context, arg RecordCollectionWriteoffsParams) (int64, error)
 	RecordCryptoAccountingAnomaly(ctx context.Context, arg RecordCryptoAccountingAnomalyParams) error
 	// A cursor already past the finalized head is caught up: nothing finalized is

@@ -45,8 +45,10 @@ func TestSetClusterPricingPriceOnlyEditKeepsOmittedFieldsAndCurrency(t *testing.
 		WithArgs("cluster-a").
 		WillReturnRows(sqlmock.NewRows(lockedClusterPricingColumns).
 			AddRow("monthly", "20.00", "USD", []byte(`{}`), int32(3), true, quotas, "prod_1", "price_20", "meter_1"))
+	// The saved Stripe price billed 20.00; a new price clears it so checkout
+	// finds or creates one for 15.00.
 	mock.ExpectExec(`UPDATE purser\.cluster_pricing`).
-		WithArgs("monthly", "15.00", "USD", int64(3), true, []byte(`{}`), quotas, "prod_1", "price_20", "meter_1", "cluster-a").
+		WithArgs("monthly", "15.00", "USD", int64(3), true, []byte(`{}`), quotas, "prod_1", nil, "meter_1", "cluster-a").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	expectClusterPricingReread(mock, "cluster-a")
@@ -126,6 +128,44 @@ func TestSetClusterPricingAcceptsCurrencyChangeWithNewRates(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSetClusterPricingSavedStripePriceFollowsPriceAndCurrency(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		req       *purserpb.SetClusterPricingRequest
+		wantPrice any
+		wantBase  string
+		wantCurr  string
+		wantTier  int64
+	}{
+		{name: "currency change", req: &purserpb.SetClusterPricingRequest{ClusterId: "cluster-1", Currency: strPtr("USD")}, wantPrice: nil, wantBase: "20.00", wantCurr: "USD"},
+		{name: "operator sets the new price ID with the price", req: &purserpb.SetClusterPricingRequest{ClusterId: "cluster-1", BasePrice: strPtr("15"), StripePriceIdMonthly: strPtr("price_15")}, wantPrice: "price_15", wantBase: "15.00", wantCurr: "EUR"},
+		{name: "unrelated edit keeps the saved price", req: &purserpb.SetClusterPricingRequest{ClusterId: "cluster-1", RequiredTierLevel: int32Ptr(2)}, wantPrice: "price_20", wantBase: "20.00", wantCurr: "EUR", wantTier: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, mock := newReadServer(t, true)
+			mock.ExpectBegin()
+			mock.ExpectQuery(`FOR UPDATE`).
+				WithArgs("cluster-1").
+				WillReturnRows(sqlmock.NewRows(lockedClusterPricingColumns).
+					AddRow("monthly", "20.00", "EUR", []byte(`{}`), int32(0), false, []byte(`{}`), "prod_1", "price_20", nil))
+			mock.ExpectExec(`UPDATE purser\.cluster_pricing`).
+				WithArgs("monthly", tc.wantBase, tc.wantCurr, tc.wantTier, false, []byte(`{}`), []byte(`{}`), "prod_1", tc.wantPrice, nil, "cluster-1").
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+			expectClusterPricingReread(mock, "cluster-1")
+			if _, err := s.SetClusterPricing(serviceCallContext(), tc.req); err != nil {
+				t.Fatal(err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func strPtr(s string) *string { return &s }
+func int32Ptr(v int32) *int32 { return &v }
 
 func TestSetClusterPricingRepeatedEditWritesNothing(t *testing.T) {
 	s, mock := newReadServer(t, true)

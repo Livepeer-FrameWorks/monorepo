@@ -274,6 +274,8 @@ type stripeBillingClient interface {
 	CancelSubscription(ctx context.Context, subscriptionID string) (*stripelib.Subscription, error)
 	ExtractSubscriptionInfo(sub *stripelib.Subscription) stripe.SubscriptionInfo
 	GetPrice(ctx context.Context, priceID string) (*stripelib.Price, error)
+	FindOrCreateClusterProduct(ctx context.Context, knownProductID, clusterID string) (*stripelib.Product, error)
+	FindOrCreatePrice(ctx context.Context, productID, replacedPriceID string, amountCents int64, currency, interval string) (*stripelib.Price, bool, error)
 }
 
 type mollieBillingClient interface {
@@ -4164,20 +4166,19 @@ func (s *PurserServer) CreateClusterSubscription(ctx context.Context, req *purse
 			break
 		}
 
-		// Get Stripe price ID from cluster pricing
-		priceID := pricing.GetStripePriceIdMonthly()
-		if priceID == "" {
-			s.logger.Error("No Stripe price ID configured for monthly cluster", "cluster", clusterID)
-			return nil, status.Error(codes.FailedPrecondition, "cluster pricing not configured in Stripe")
+		// A tenant that still holds a subscription to the cluster would get
+		// a second Stripe subscription.
+		if err := s.refuseLiveClusterSubscription(ctx, tenantID, clusterID); err != nil {
+			return nil, err
+		}
+		clusterCurrency := strings.ToUpper(pricing.GetCurrency())
+		if clusterCurrency == "" {
+			clusterCurrency = billing.LedgerCurrency
 		}
 
 		// Durable intent before any Stripe side effect. Idempotency key is
 		// deterministic on (tenant, cluster); repeated calls for the same
 		// cluster collapse to one intent row.
-		clusterCurrency := strings.ToUpper(pricing.GetCurrency())
-		if clusterCurrency == "" {
-			clusterCurrency = billing.LedgerCurrency
-		}
 		intentKey := fmt.Sprintf("stripe-cluster-checkout:%s:%s", tenantID, clusterID)
 		var clusterIntentID string
 		intentErr := subscriptions.WithOpenAccount(ctx, s.db, tenantID, func(tx *sql.Tx) error {
@@ -4191,6 +4192,12 @@ func (s *PurserServer) CreateClusterSubscription(ctx context.Context, req *purse
 		if intentErr != nil {
 			s.logger.WithError(intentErr).Error("Failed to record Stripe cluster checkout intent")
 			return nil, status.Error(codes.Internal, "failed to record checkout intent")
+		}
+
+		priceID, err := s.clusterCheckoutStripePrice(ctx, pricing, clusterCurrency)
+		if err != nil {
+			s.markProviderIntentFailed(ctx, tenantID, clusterIntentID, "cluster_price_unavailable", err)
+			return nil, err
 		}
 
 		// Get/create Stripe customer for this tenant
@@ -4296,6 +4303,10 @@ func (s *PurserServer) CreateClusterSubscription(ctx context.Context, req *purse
 				s.logger.WithError(expireErr).WithField("session_id", sess.ID).Error("Failed to expire Stripe checkout session after local persist failure")
 			}
 			s.markProviderIntentFailed(ctx, tenantID, clusterIntentID, "cluster_subscription_persist_failed", err)
+			if errors.Is(err, sql.ErrNoRows) {
+				// The subscription became live while this checkout was prepared.
+				return nil, status.Error(codes.FailedPrecondition, "cluster subscription is already active")
+			}
 			return nil, status.Error(codes.Internal, "failed to record cluster subscription")
 		}
 

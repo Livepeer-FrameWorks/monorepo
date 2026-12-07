@@ -568,6 +568,49 @@ func (c *Client) FindOrCreateProduct(ctx context.Context, knownProductID, tierNa
 	return prod, nil
 }
 
+// FindOrCreateClusterProduct returns the Stripe product a marketplace
+// cluster's monthly prices belong to, creating it only when none is found.
+// knownProductID is the product the cluster's pricing records, or empty.
+func (c *Client) FindOrCreateClusterProduct(ctx context.Context, knownProductID, clusterID string) (*stripe.Product, error) {
+	if knownProductID != "" {
+		prod, err := stripeproduct.Get(knownProductID, nil)
+		var apiErr *stripe.Error
+		switch {
+		case err == nil:
+			if prod.Active {
+				return prod, nil
+			}
+		case errors.As(err, &apiErr) && apiErr.HTTPStatusCode == http.StatusNotFound:
+		default:
+			return nil, fmt.Errorf("retrieve recorded Stripe product %s: %w", knownProductID, err)
+		}
+	}
+	params := &stripe.ProductSearchParams{}
+	params.Query = fmt.Sprintf("metadata['cluster_id']:'%s'", strings.ReplaceAll(clusterID, "'", `\'`))
+	params.Context = ctx
+	iter := stripeproduct.Search(params)
+	for iter.Next() {
+		if prod := iter.Product(); prod.Active {
+			return prod, nil
+		}
+	}
+	if err := iter.Err(); err != nil {
+		return nil, fmt.Errorf("failed to search Stripe products: %w", err)
+	}
+	createParams := &stripe.ProductParams{
+		Name:     stripe.String("Cluster " + clusterID),
+		Metadata: map[string]string{"cluster_id": clusterID},
+	}
+	createParams.Context = ctx
+	createParams.SetIdempotencyKey(catalogCreateIdempotencyKey("cluster-product", knownProductID, clusterID))
+	prod, err := stripeproduct.New(createParams)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Stripe product: %w", err)
+	}
+	c.logger.WithFields(map[string]any{"product_id": prod.ID, "cluster_id": clusterID}).Info("Created Stripe product for cluster")
+	return prod, nil
+}
+
 // syncProductCopy updates an existing product's name and description to the
 // catalog's. Prices are immutable in Stripe and stay with FindOrCreatePrice.
 func (c *Client) syncProductCopy(ctx context.Context, prod *stripe.Product, displayName, description string) (*stripe.Product, error) {

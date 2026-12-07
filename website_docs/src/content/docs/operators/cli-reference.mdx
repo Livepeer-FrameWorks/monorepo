@@ -2491,7 +2491,9 @@ Billing tier and subscription management.
 - `tiers` - List billing tiers (shows default prepaid/postpaid flags)
 - `init-postpaid` - Initialize postpaid billing for a tenant (resolves default postpaid tier, provisions cluster access)
 - `promote` - Promote tenant from prepaid to postpaid billing (re-evaluates cluster subscriptions)
-- `set-cluster-pricing` - Set or update pricing config for a cluster
+- `set-cluster-pricing` - Set or update pricing config for a cluster. Flags left out keep their stored
+  values. A new base price or currency clears the saved Stripe monthly price; the next checkout finds or
+  creates one for the new amount, and existing Stripe subscriptions keep their price
 - `credit` - Add (or with `--debit`, remove) EUR prepaid balance for a tenant
 - `set-tier` - Preview and confirm a priced billing arrangement change
 - `refund-invoice` - Preview, confirm or inspect a full original-payment refund

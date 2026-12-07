@@ -60,7 +60,30 @@ ON CONFLICT (tenant_id, cluster_id) DO UPDATE SET
     checkout_session_id = EXCLUDED.checkout_session_id,
     intent_id = EXCLUDED.intent_id,
     updated_at = NOW()
+WHERE purser.cluster_subscriptions.status NOT IN ('active', 'past_due', 'pending_cancellation')
 RETURNING id::text AS id;
+
+-- A subscription the tenant still holds for the cluster; a second checkout
+-- would start a second Stripe subscription.
+-- name: GetLiveClusterSubscriptionStatus :one
+SELECT status
+FROM purser.cluster_subscriptions
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND cluster_id = sqlc.arg(cluster_id)
+  AND status IN ('active', 'past_due', 'pending_cancellation');
+
+-- Records the Stripe monthly price a checkout found or created, only while
+-- the cluster still has the price, currency and saved price ID the checkout
+-- read.
+-- name: RecordClusterStripeMonthlyPrice :execrows
+UPDATE purser.cluster_pricing
+SET stripe_product_id = sqlc.arg(product_id),
+    stripe_price_id_monthly = sqlc.arg(price_id),
+    updated_at = NOW()
+WHERE cluster_id = sqlc.arg(cluster_id)
+  AND COALESCE(base_price, 0) = sqlc.arg(base_price)::text::numeric
+  AND COALESCE(currency, 'EUR') = sqlc.arg(currency)::text
+  AND stripe_price_id_monthly IS NOT DISTINCT FROM sqlc.narg(read_price_id);
 
 -- name: GetClusterStripeSubscriptionID :one
 SELECT stripe_subscription_id

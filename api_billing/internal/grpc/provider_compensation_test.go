@@ -237,6 +237,9 @@ type fakeStripeBillingClient struct {
 	expiredSessions []string
 	checkoutKey     string
 	onPrepareTax    func()
+	// prices answers GetPrice for the Stripe prices a fixture's cluster
+	// pricing saves.
+	prices map[string]*stripelib.Price
 }
 
 func (f *fakeStripeBillingClient) PrepareCustomerTax(context.Context, string, string, billingstripe.TaxProfile) (string, error) {
@@ -280,8 +283,19 @@ func (f *fakeStripeBillingClient) ExtractSubscriptionInfo(*stripelib.Subscriptio
 	panic("unexpected ExtractSubscriptionInfo call")
 }
 
-func (f *fakeStripeBillingClient) GetPrice(context.Context, string) (*stripelib.Price, error) {
-	panic("unexpected GetPrice call")
+func (f *fakeStripeBillingClient) GetPrice(_ context.Context, priceID string) (*stripelib.Price, error) {
+	if p, ok := f.prices[priceID]; ok {
+		return p, nil
+	}
+	panic("unexpected GetPrice call for " + priceID)
+}
+
+func (f *fakeStripeBillingClient) FindOrCreateClusterProduct(context.Context, string, string) (*stripelib.Product, error) {
+	panic("unexpected FindOrCreateClusterProduct call")
+}
+
+func (f *fakeStripeBillingClient) FindOrCreatePrice(context.Context, string, string, int64, string, string) (*stripelib.Price, bool, error) {
+	panic("unexpected FindOrCreatePrice call")
 }
 
 type fakeMollieBillingClient struct {

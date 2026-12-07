@@ -99,7 +99,7 @@ func TestCheckoutWritesRetainIntendedTaxBeforeProviderIO_RealPG(t *testing.T) {
 			}
 			probe := &taxWriteExpectationProbe{db: db, tenant: tenant}
 			mollie := &taxExpectationMollieClient{probe: probe}
-			stripe := &taxExpectationStripeClient{probe: probe, fakeStripeBillingClient: fakeStripeBillingClient{customer: &stripeapi.Customer{ID: "customer"}}}
+			stripe := &taxExpectationStripeClient{probe: probe, fakeStripeBillingClient: fakeStripeBillingClient{customer: &stripeapi.Customer{ID: "customer"}, prices: map[string]*stripeapi.Price{"price_monthly": monthlyStripePrice("price_monthly", 2000, stripeapi.CurrencyEUR)}}}
 			server := &PurserServer{db: db, logger: logging.NewLogger(), stripeClient: stripe, mollieClient: mollie, commodoreClient: &fakeCommodorePrimaryUser{}}
 			switch path {
 			case "stripe customer tax":

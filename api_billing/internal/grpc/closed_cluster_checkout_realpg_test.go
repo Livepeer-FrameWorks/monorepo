@@ -55,7 +55,7 @@ func TestClosedAccountRefusesMonthlyClusterPurchase_RealPG(t *testing.T) {
 				t.Fatal(err)
 			}
 			qm := &commercialQuartermasterStub{cluster: &quartermasterpb.InfrastructureCluster{ClusterId: cluster, OwnerTenantId: &owner}}
-			provider := &closingClusterStripeClient{fakeStripeBillingClient: fakeStripeBillingClient{customer: &stripeapi.Customer{ID: "customer"}, session: &stripeapi.CheckoutSession{ID: "checkout", URL: "https://example.com/checkout"}}}
+			provider := &closingClusterStripeClient{fakeStripeBillingClient: fakeStripeBillingClient{customer: &stripeapi.Customer{ID: "customer"}, session: &stripeapi.CheckoutSession{ID: "checkout", URL: "https://example.com/checkout"}, prices: map[string]*stripeapi.Price{"price-monthly": monthlyStripePrice("price-monthly", 2000, stripeapi.CurrencyEUR)}}}
 			server := &PurserServer{db: db, logger: logging.NewLogger(), quartermasterClient: qm, stripeClient: provider}
 			successURL, cancelURL := "https://example.com/ok", "https://example.com/cancel"
 			req := &purserpb.CreateClusterSubscriptionRequest{TenantId: tenant, ClusterId: cluster, SuccessUrl: &successURL, CancelUrl: &cancelURL}
