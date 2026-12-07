@@ -116,12 +116,17 @@ SELECT version_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1;
 -- An attempt whose completion still holds its publish lease is in flight, not crashed.
 SELECT attempt_id, COALESCE(publish_lease_token, '') AS token FROM foghorn.thumbnail_task_assignment
 WHERE status = 'publishing' AND expiry>NOW() AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
+AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
 ORDER BY updated_at LIMIT $1;
 -- name: ListExpiredThumbnailAttemptIDs :many
-SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW() LIMIT $1;
+SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW()
+AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
+ORDER BY expiry LIMIT $1;
 -- name: ListSupersededThumbnailAttemptIDs :many
 SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key
-WHERE a.status = 'published' AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$1 ORDER BY a.superseded_at LIMIT $2;
+WHERE a.status = 'published' AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
+AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at<=NOW())
+ORDER BY a.superseded_at LIMIT $2;
 -- name: ListStuckIncompleteThumbnailAttemptIDs :many
 SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying') AND expiry>$1 AND updated_at<$2 LIMIT $3;
 -- name: FailExpiredThumbnailAttempt :execrows

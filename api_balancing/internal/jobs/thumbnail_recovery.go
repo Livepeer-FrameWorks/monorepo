@@ -186,38 +186,61 @@ func (j *ThumbnailRecoveryJob) reconcile() {
 
 	// DRAIN the guarded, self-clearing phases (re-drive 'publishing', fail+sweep expired, GC superseded). These
 	// transitions are idempotent under concurrency and terminalize/delete their rows, so they need no lease; the
-	// drain bounds a high-frequency-publication GC backlog. Each pass is oldest-first, so progress is fair.
+	// drain bounds a high-frequency-publication GC backlog. Each pass is oldest-first, so progress is fair. A row
+	// that fails is backed off by the pass and left out of the next one, so the drain goes on past it.
 	const maxDrainPasses = 20
-	var redriven, failed, gced int
+	var redriven, failed, gced, rowErrors int
 	for pass := 0; pass < maxDrainPasses; pass++ {
 		drainCtx, drainCancel := stoppable(j.stopCh, 30*time.Second)
 		r, f, g, err := control.RecoverStuckThumbnailAttempts(drainCtx, j.db, time.Now(), j.batch)
 		drainCancel()
-		if err != nil {
-			fields := logging.Fields{}
-			var phaseError *control.ThumbnailRecoveryError
-			if errors.As(err, &phaseError) {
-				fields["phase"] = phaseError.Phase
-				fields["operation"] = phaseError.Operation
-				fields["duration_ms"] = phaseError.Elapsed.Milliseconds()
-			}
-			j.logger.WithError(err).WithFields(fields).Warn("Thumbnail recovery pass failed")
-			break
-		}
 		redriven += r
 		failed += f
 		gced += g
+		rowErrors += j.logThumbnailRecoveryErrors(err)
+		stopped := false
+		select {
+		case <-j.stopCh:
+			stopped = true
+		default:
+		}
 		// Nothing left to re-drive/fail this tick and the GC batch was not full → the backlog is drained.
-		if r == 0 && f == 0 && g < j.batch {
+		if stopped || (r == 0 && f == 0 && g < j.batch) {
 			break
 		}
 	}
-	if completed > 0 || backedOff > 0 || redriven > 0 || failed > 0 || gced > 0 || backlog > 0 {
+	if completed > 0 || backedOff > 0 || redriven > 0 || failed > 0 || gced > 0 || backlog > 0 || rowErrors > 0 {
 		j.logger.WithFields(logging.Fields{
 			"completed": completed, "backed_off": backedOff, "redriven": redriven,
-			"failed": failed, "gced": gced, "backlog": backlog,
+			"failed": failed, "gced": gced, "backlog": backlog, "errors": rowErrors,
 		}).Info("Thumbnail recovery pass complete")
 	}
+}
+
+// logThumbnailRecoveryErrors logs each error of a recovery pass with its phase and attempt, and returns how many
+// there were.
+func (j *ThumbnailRecoveryJob) logThumbnailRecoveryErrors(err error) int {
+	if err == nil {
+		return 0
+	}
+	errs := []error{err}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs = joined.Unwrap()
+	}
+	for _, one := range errs {
+		fields := logging.Fields{}
+		var phaseError *control.ThumbnailRecoveryError
+		if errors.As(one, &phaseError) {
+			fields["phase"] = phaseError.Phase
+			fields["operation"] = phaseError.Operation
+			fields["duration_ms"] = phaseError.Elapsed.Milliseconds()
+			if phaseError.AttemptID != "" {
+				fields["attempt_id"] = phaseError.AttemptID
+			}
+		}
+		j.logger.WithError(one).WithFields(fields).Warn("Thumbnail recovery pass failed")
+	}
+	return len(errs)
 }
 
 // drainLeasedRecoveryPhase runs one leased recovery phase: it claims a due batch via `claim` (SKIP LOCKED + fencing

@@ -75,6 +75,15 @@ SET recovery_attempts = recovery_attempts + 1,
     recovery_last_error = sqlc.arg(error_message)::text
 WHERE attempt_id = sqlc.arg(attempt_id) AND recovery_lease_token = sqlc.arg(lease_token);
 
+-- name: BackoffUnleasedThumbnailRecovery :exec
+-- The guarded recovery phases take no lease; a row that failed there waits
+-- base * min(attempts, 30) before those phases select it again.
+UPDATE foghorn.thumbnail_task_assignment
+SET recovery_attempts = recovery_attempts + 1,
+    recovery_next_attempt_at = NOW() + (LEAST(recovery_attempts + 1, 30) * sqlc.arg(base_seconds)::bigint * INTERVAL '1 second'),
+    recovery_last_error = sqlc.arg(error_message)::text
+WHERE attempt_id = sqlc.arg(attempt_id);
+
 -- name: ThumbnailRecoveryBacklog :one
 SELECT COUNT(*)::integer FROM foghorn.thumbnail_task_assignment
 WHERE status IN ('assigned', 'uploading', 'verifying')

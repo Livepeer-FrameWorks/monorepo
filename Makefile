@@ -2825,6 +2825,8 @@ FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestDVRAndThumbn
 
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestRetainedOriginalIsBilledAndCountedOnceWhileStillActive_RealPG
 
+FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestThumbnailRecoveryContinuesPastAFailingAttempt_RealPG
+
 .PHONY: verify-freeze-retry-db
 verify-freeze-retry-db:
 	@$(CONTRACT_GO_TEST) api_balancing postgres/freeze-retry -tags schema_verify -run '^TestFreezeRetryAgesAttemptInsteadOfInventory_RealPG$$' -count=1 -timeout 180s ./internal/jobs/

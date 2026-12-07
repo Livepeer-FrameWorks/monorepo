@@ -66,6 +66,9 @@ type Querier interface {
 	BackfillTerminalSyncStatusBatch(ctx context.Context, batchSize int32) (BackfillTerminalSyncStatusBatchRow, error)
 	BackoffCatalogProjection(ctx context.Context, arg BackoffCatalogProjectionParams) error
 	BackoffThumbnailRecovery(ctx context.Context, arg BackoffThumbnailRecoveryParams) error
+	// The guarded recovery phases take no lease; a row that failed there waits
+	// base * min(attempts, 30) before those phases select it again.
+	BackoffUnleasedThumbnailRecovery(ctx context.Context, arg BackoffUnleasedThumbnailRecoveryParams) error
 	BeginMediaAuthorityConfirmation(ctx context.Context) (time.Time, error)
 	BindAdmissionPushTargetMistID(ctx context.Context, arg BindAdmissionPushTargetMistIDParams) (int64, error)
 	BindAdmissionPushTargetMistIDIfAbsent(ctx context.Context, arg BindAdmissionPushTargetMistIDIfAbsentParams) (int64, error)

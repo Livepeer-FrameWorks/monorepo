@@ -37,6 +37,27 @@ func (q *Queries) BackoffThumbnailRecovery(ctx context.Context, arg BackoffThumb
 	return err
 }
 
+const backoffUnleasedThumbnailRecovery = `-- name: BackoffUnleasedThumbnailRecovery :exec
+UPDATE foghorn.thumbnail_task_assignment
+SET recovery_attempts = recovery_attempts + 1,
+    recovery_next_attempt_at = NOW() + (LEAST(recovery_attempts + 1, 30) * $1::bigint * INTERVAL '1 second'),
+    recovery_last_error = $2::text
+WHERE attempt_id = $3
+`
+
+type BackoffUnleasedThumbnailRecoveryParams struct {
+	BaseSeconds  int64  `db:"base_seconds" json:"base_seconds"`
+	ErrorMessage string `db:"error_message" json:"error_message"`
+	AttemptID    string `db:"attempt_id" json:"attempt_id"`
+}
+
+// The guarded recovery phases take no lease; a row that failed there waits
+// base * min(attempts, 30) before those phases select it again.
+func (q *Queries) BackoffUnleasedThumbnailRecovery(ctx context.Context, arg BackoffUnleasedThumbnailRecoveryParams) error {
+	_, err := q.db.ExecContext(ctx, backoffUnleasedThumbnailRecovery, arg.BaseSeconds, arg.ErrorMessage, arg.AttemptID)
+	return err
+}
+
 const claimDueReassertThumbnailAttempts = `-- name: ClaimDueReassertThumbnailAttempts :many
 UPDATE foghorn.thumbnail_task_assignment q
 SET recovery_leased_until = NOW() + ($1::bigint * INTERVAL '1 second'),

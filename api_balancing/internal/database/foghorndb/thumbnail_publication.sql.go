@@ -338,7 +338,9 @@ func (q *Queries) ListAssetThumbnailObjectKeys(ctx context.Context, arg ListAsse
 }
 
 const listExpiredThumbnailAttemptIDs = `-- name: ListExpiredThumbnailAttemptIDs :many
-SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW() LIMIT $1
+SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW()
+AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
+ORDER BY expiry LIMIT $1
 `
 
 func (q *Queries) ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error) {
@@ -367,6 +369,7 @@ func (q *Queries) ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int3
 const listPublishingThumbnailAttempts = `-- name: ListPublishingThumbnailAttempts :many
 SELECT attempt_id, COALESCE(publish_lease_token, '') AS token FROM foghorn.thumbnail_task_assignment
 WHERE status = 'publishing' AND expiry>NOW() AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
+AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
 ORDER BY updated_at LIMIT $1
 `
 
@@ -434,7 +437,9 @@ func (q *Queries) ListStuckIncompleteThumbnailAttemptIDs(ctx context.Context, ar
 
 const listSupersededThumbnailAttemptIDs = `-- name: ListSupersededThumbnailAttemptIDs :many
 SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key
-WHERE a.status = 'published' AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$1 ORDER BY a.superseded_at LIMIT $2
+WHERE a.status = 'published' AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
+AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at<=NOW())
+ORDER BY a.superseded_at LIMIT $2
 `
 
 type ListSupersededThumbnailAttemptIDsParams struct {
