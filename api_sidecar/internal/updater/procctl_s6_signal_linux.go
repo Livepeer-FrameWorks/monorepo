@@ -24,8 +24,8 @@ func signalMistControllerProcesses() (bool, []error) {
 	var errs []error
 	signaled := false
 	for _, pid := range pids {
-		if killErr := unix.Kill(pid, unix.SIGUSR1); killErr != nil {
-			errs = append(errs, fmt.Errorf("kill -USR1 %d: %w", pid, killErr))
+		if signalErr := signalMistProcess(pid); signalErr != nil {
+			errs = append(errs, signalErr)
 			continue
 		}
 		signaled = true

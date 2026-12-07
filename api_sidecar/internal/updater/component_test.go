@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -294,18 +293,6 @@ func TestWriteComponentInstallSentinelFallsBackToArtifactURL(t *testing.T) {
 	}
 	if _, err := os.Stat(componentInstallSentinelPath(root, component.GetArtifactUrl())); err != nil {
 		t.Fatalf("expected URL-derived install sentinel: %v", err)
-	}
-}
-
-func TestLinuxMistControllerSignalTargetsMainProcess(t *testing.T) {
-	t.Parallel()
-
-	command, args := linuxMistControllerSignalCommand()
-	if command != "systemctl" {
-		t.Fatalf("command = %q, want systemctl", command)
-	}
-	if !slices.Contains(args, "--kill-whom=main") {
-		t.Fatalf("args = %#v, want --kill-whom=main", args)
 	}
 }
 

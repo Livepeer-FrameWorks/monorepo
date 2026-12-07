@@ -23,7 +23,7 @@ func signalMistProcess(pid int) error {
 	}
 	defer func() { _ = unix.Close(fd) }()
 	if !isMistController(pid) {
-		return fmt.Errorf("main process %d of frameworks-mistserver is not MistController", pid)
+		return fmt.Errorf("process %d is not MistController", pid)
 	}
 	if err := unix.PidfdSendSignal(fd, unix.SIGUSR1, nil, 0); err != nil {
 		return fmt.Errorf("send SIGUSR1 to process %d: %w", pid, err)

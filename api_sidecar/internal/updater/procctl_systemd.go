@@ -18,17 +18,13 @@ var mainProcessProcRoot = "/proc"
 
 type systemdController struct{}
 
+// SignalMistUSR1 signals only the unit's main process, through a process
+// handle. Anything that matches by name could reach another MistController of
+// the same user, so when this way fails, nothing is signaled and the error
+// says so. It needs Linux 5.3 or later.
 func (systemdController) SignalMistUSR1(ctx context.Context) error {
-	command, args := linuxMistControllerSignalCommand()
-	errMain := signalMistMainProcess(ctx)
-	if errMain == nil {
-		return nil
-	}
-	// pkill says whether it signaled a process. systemctl does not, so it is last.
-	err := signalMistWith(ctx, []string{"pkill", "-USR1", "-o", "-x", "MistController"},
-		append([]string{command}, args...))
-	if err != nil {
-		return errors.Join(errMain, err)
+	if err := signalMistMainProcess(ctx); err != nil {
+		return errors.Join(err, errMistNotSignaled)
 	}
 	return nil
 }
@@ -50,10 +46,6 @@ func signalMistMainProcess(ctx context.Context) error {
 		return fmt.Errorf("frameworks-mistserver has no main process: %q", strings.TrimSpace(string(out)))
 	}
 	return signalMistProcess(pid)
-}
-
-func linuxMistControllerSignalCommand() (string, []string) {
-	return "systemctl", []string{"kill", "--kill-whom=main", "-s", "USR1", "frameworks-mistserver"}
 }
 
 func (systemdController) RestartCaddy(ctx context.Context) error {

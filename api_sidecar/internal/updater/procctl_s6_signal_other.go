@@ -4,8 +4,7 @@ package updater
 
 import "context"
 
-// s6-overlay only exists in Linux containers; elsewhere the pkill fallback in
-// SignalMistUSR1 is the only direct-signal path.
+// s6-overlay only exists in Linux containers, so nothing is signaled here.
 func signalMistControllerProcesses() (bool, []error) {
 	return false, nil
 }

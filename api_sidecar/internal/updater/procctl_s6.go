@@ -25,16 +25,16 @@ var (
 	caddyReadyPollEvery = 500 * time.Millisecond
 )
 
-func (s6Controller) SignalMistUSR1(ctx context.Context) error {
+// SignalMistUSR1 signals each controller of this container through a process
+// handle. With none signaled, the error says that nothing was: matching by name
+// with pkill could reach a MistController that is not this container's.
+func (s6Controller) SignalMistUSR1(context.Context) error {
 	signaled, errs := signalMistControllerProcesses()
 	// With a failure for another process, it is unclear which of them reload.
 	if signaled {
 		return errors.Join(errs...)
 	}
-	if err := signalMistWith(ctx, []string{"pkill", "-USR1", "-o", "-x", "MistController"}); err != nil {
-		return errors.Join(append(errs, err)...)
-	}
-	return nil
+	return errors.Join(append(errs, errMistNotSignaled)...)
 }
 
 // RestartMist stops the MistController processes; s6-supervise starts a new one.

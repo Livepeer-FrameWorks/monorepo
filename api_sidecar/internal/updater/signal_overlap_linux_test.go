@@ -14,10 +14,11 @@ import (
 	"time"
 )
 
-// overlapController signals like systemd does, with the commands of the test,
-// and only records restarts and whether the leftover process still ran then.
+// overlapController signals with commands, as launchd does, with the commands
+// of the test, and only records restarts and whether the leftover process
+// still ran then.
 type overlapController struct {
-	systemdController
+	launchdController
 	childFile string
 	restarts  int
 	leftover  bool
@@ -51,7 +52,6 @@ func childRuns(file string) bool {
 // process behind. Every command here is a script of the test, and the leftover
 // processes only sleep.
 func TestFallbackRestartNeedsACertainSignal(t *testing.T) {
-	const show = `[ "$1" = show ] && `
 	// The child reports its own id, then stands for a command that can still
 	// signal. Its output is closed, so it does not keep the parent's open.
 	const child = ` /bin/sh -c 'echo $$ >"$CHILD_FILE"; exec /bin/sleep 20' </dev/null >/dev/null 2>&1 & while [ ! -s "$CHILD_FILE" ]; do /bin/sleep 0.05; done; `
@@ -61,13 +61,12 @@ func TestFallbackRestartNeedsACertainSignal(t *testing.T) {
 		wantRestarts int
 		wantChild    bool
 	}{
-		{name: "sent, and the command has ended", scripts: map[string]string{"systemctl": show + "echo 0", "pkill": "exit 0"}, wantRestarts: 1},
-		{name: "a command hangs", scripts: map[string]string{"systemctl": show + "echo 0", "pkill": hangs}},
-		{name: "a command hangs and its child is left", scripts: map[string]string{"systemctl": show + "echo 0", "pkill": child + hangs}, wantChild: true},
-		{name: "a command hangs and a child in its own session is left", scripts: map[string]string{"systemctl": show + "echo 0", "pkill": "/usr/bin/setsid" + child + hangs}, wantChild: true},
-		{name: "a command succeeds but leaves a child", scripts: map[string]string{"systemctl": show + "echo 0", "pkill": child + "exit 0"}, wantRestarts: 1, wantChild: true},
-		{name: "Mist may run: its main process cannot be read, pkill finds nothing and systemctl fails", scripts: map[string]string{"systemctl": "exit 1", "pkill": "exit 1"}},
-		{name: "Mist has no main process: pkill finds nothing and systemctl fails", scripts: map[string]string{"systemctl": show + "echo 0 && exit 0; exit 1", "pkill": "exit 1"}},
+		{name: "sent, and the command has ended", scripts: map[string]string{"pkill": "exit 0"}, wantRestarts: 1},
+		{name: "a command hangs", scripts: map[string]string{"pkill": hangs}},
+		{name: "a command hangs and its child is left", scripts: map[string]string{"pkill": child + hangs}, wantChild: true},
+		{name: "a command hangs and a child in its own session is left", scripts: map[string]string{"pkill": "/usr/bin/setsid" + child + hangs}, wantChild: true},
+		{name: "a command succeeds but leaves a child", scripts: map[string]string{"pkill": child + "exit 0"}, wantRestarts: 1, wantChild: true},
+		{name: "Mist may run: launchctl fails and pkill finds nothing", scripts: map[string]string{"launchctl": "exit 1", "pkill": "exit 1"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

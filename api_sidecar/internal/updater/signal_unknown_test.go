@@ -42,6 +42,8 @@ const hangs = "while :; do /bin/sleep 1; done"
 // noMainProcess is a systemctl that knows no main process, and succeeds.
 const noMainProcess = "echo 0"
 
+// Where Mist is signaled with commands (launchd), the error says whether Mist
+// can have the signal.
 func TestSignalMistSaysWhetherMistCanHaveTheSignal(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -51,13 +53,11 @@ func TestSignalMistSaysWhetherMistCanHaveTheSignal(t *testing.T) {
 		wantNotSent  bool
 		shortTimeout bool
 	}{
-		{name: "no main process, pkill sends it", scripts: map[string]string{"systemctl": noMainProcess, "pkill": "exit 0"}, wantRan: "systemctl pkill"},
-		{name: "main process cannot be read, pkill sends it", scripts: map[string]string{"systemctl": "exit 1", "pkill": "exit 0"}, wantRan: "systemctl pkill"},
-		{name: "main process is not Mist, pkill sends it", scripts: map[string]string{"systemctl": "echo " + strconv.Itoa(os.Getpid()), "pkill": "exit 0"}, wantRan: "systemctl pkill"},
-		{name: "main process has ended, pkill sends it", scripts: map[string]string{"systemctl": "echo 2147483646", "pkill": "exit 0"}, wantRan: "systemctl pkill"},
-		{name: "only systemctl kill sends it", scripts: map[string]string{"systemctl": noMainProcess, "pkill": "exit 1"}, wantRan: "systemctl pkill systemctl"},
-		{name: "systemctl kill fails", scripts: map[string]string{"systemctl": "[ \"$1\" = show ] && echo 0 && exit 0; exit 1", "pkill": "exit 1"}, wantRan: "systemctl pkill systemctl", wantErr: true},
-		{name: "pkill hangs", scripts: map[string]string{"systemctl": noMainProcess, "pkill": hangs}, wantRan: "systemctl pkill", wantErr: true, shortTimeout: true},
+		{name: "launchctl sends it", scripts: map[string]string{"launchctl": "exit 0", "pkill": "exit 0"}, wantRan: "launchctl"},
+		{name: "no launchctl, pkill sends it", scripts: map[string]string{"pkill": "exit 0"}, wantRan: "pkill"},
+		{name: "launchctl fails, pkill sends it", scripts: map[string]string{"launchctl": "exit 3", "pkill": "exit 0"}, wantRan: "launchctl launchctl pkill"},
+		{name: "launchctl fails, pkill finds nothing", scripts: map[string]string{"launchctl": "exit 3", "pkill": "exit 1"}, wantRan: "launchctl launchctl pkill", wantErr: true},
+		{name: "pkill hangs", scripts: map[string]string{"pkill": hangs}, wantRan: "pkill", wantErr: true, shortTimeout: true},
 		{name: "pkill fails otherwise", scripts: map[string]string{"pkill": "exit 3"}, wantRan: "pkill", wantErr: true},
 		{name: "only pkill, which finds nothing", scripts: map[string]string{"pkill": "exit 1"}, wantRan: "pkill", wantErr: true, wantNotSent: true},
 		{name: "no command exists", wantErr: true, wantNotSent: true},
@@ -72,7 +72,7 @@ func TestSignalMistSaysWhetherMistCanHaveTheSignal(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), limit)
 			defer cancel()
 			started := time.Now()
-			err := systemdController{}.SignalMistUSR1(ctx)
+			err := launchdController{}.SignalMistUSR1(ctx)
 			if (err != nil) != tc.wantErr || errors.Is(err, errMistNotSignaled) != tc.wantNotSent {
 				t.Errorf("err = %v, want error %v, not signaled %v", err, tc.wantErr, tc.wantNotSent)
 			}
@@ -95,7 +95,7 @@ func TestMistFilesStayWhenItIsUnknownWhetherMistWasSignaled(t *testing.T) {
 			t.Cleanup(func() { mistSignalTimeout = original })
 			mistSignalTimeout = time.Second
 			ran := putCommands(t, map[string]string{"pkill": script})
-			t.Cleanup(SetServiceControllerForTest(systemdController{}))
+			t.Cleanup(SetServiceControllerForTest(launchdController{}))
 			installed, err := installMistTree(t, context.Background())
 			if err != nil || installed != "new" || ran() != "pkill" {
 				t.Errorf("err %v with %q installed after %q; want the new files and one command", err, installed, ran())
@@ -106,7 +106,7 @@ func TestMistFilesStayWhenItIsUnknownWhetherMistWasSignaled(t *testing.T) {
 
 func TestMistFilesGoBackWhenMistWasNotSignaled(t *testing.T) {
 	putCommands(t, nil)
-	t.Cleanup(SetServiceControllerForTest(systemdController{}))
+	t.Cleanup(SetServiceControllerForTest(launchdController{}))
 	installed, err := installMistTree(t, context.Background())
 	if !errors.Is(err, errMistNotSignaled) || installed != "old" {
 		t.Errorf("err %v with %q installed; want the old files", err, installed)
