@@ -33,7 +33,12 @@ ps)
   ;;
 compose)
   case " $* " in
-  *" config --services "*) echo edge; exit 0 ;;
+  *" config --services "*)
+    # Like compose, a profiled service is listed only with its profile enabled.
+    echo edge
+    [ "${COMPOSE_PROFILES:-}" = '*' ] && echo listmonk
+    exit 0
+    ;;
   esac
   echo "$COMPOSE_PROJECT_NAME $PWD ${*:2}" >>"$FIXTURE_DIR/calls"
   exit 0
@@ -132,6 +137,14 @@ expect "teardown retains an edge image Docker refuses to remove" preserves_busy_
 : >"$work/containers"
 expect "B claims the slot A freed" claims "$b"
 expect "B's down.sh removes B's project" proceeds "$b" down
+
+# A slot starts some profiled services by name; they must not keep the fixed
+# container name and host port of the dev stack either.
+resets_profiled_services() {
+  bash -c '. "$1/scripts/stack/common.sh"' _ "$a" >/dev/null 2>&1 &&
+    grep -A2 '^  listmonk:$' "$a/.stack/slot-$slot/reset.yml" | grep -qF 'container_name: !reset null'
+}
+expect "the reset overlay covers services outside the slot's profiles" resets_profiled_services
 
 if [ "$failures" -gt 0 ]; then
   echo "slot ownership checks: $failures failed"
