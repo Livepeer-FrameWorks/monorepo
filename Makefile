@@ -2830,6 +2830,7 @@ FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestNodeUpdateSt
 FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestNodeUpdateStateChainedSaves_RealYugabyte
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestNodeUpdateAttemptStart_RealPG|TestUnmatchedResultIsSavedBeforeAck_RealPG
 FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestNodeUpdateAttemptStart_RealYugabyte|TestUnmatchedResultIsSavedBeforeAck_RealYugabyte
+FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestNodeUpdateResultRetentionKeepsTheNewestOfEachAttempt_RealPG
 
 .PHONY: verify-freeze-retry-db
 verify-freeze-retry-db:

@@ -77,6 +77,41 @@ func (q *Queries) PurgeEndedIngestSessions(ctx context.Context, arg PurgeEndedIn
 	return result.RowsAffected()
 }
 
+const purgeOldNodeUpdateResults = `-- name: PurgeOldNodeUpdateResults :execrows
+WITH old_results AS (
+    SELECT r.id
+    FROM foghorn.node_update_results r
+    WHERE r.received_at < NOW() - $1::bigint * INTERVAL '1 second'
+      AND EXISTS (
+          SELECT 1 FROM foghorn.node_update_results newer
+          WHERE newer.node_id = r.node_id
+            AND newer.attempt_id IS NOT DISTINCT FROM r.attempt_id
+            AND (newer.received_at > r.received_at OR (newer.received_at = r.received_at AND newer.id > r.id))
+      )
+    ORDER BY r.received_at
+    LIMIT $2
+    FOR UPDATE OF r SKIP LOCKED
+)
+DELETE FROM foghorn.node_update_results r
+USING old_results o
+WHERE r.id = o.id
+`
+
+type PurgeOldNodeUpdateResultsParams struct {
+	RetentionSeconds int64 `db:"retention_seconds" json:"retention_seconds"`
+	BatchLimit       int32 `db:"batch_limit" json:"batch_limit"`
+}
+
+// The newest result of each node's attempt stays however old it is: it is what rollout status shows
+// for that attempt. A NULL attempt is one attempt per node, the results of updates sent without an ID.
+func (q *Queries) PurgeOldNodeUpdateResults(ctx context.Context, arg PurgeOldNodeUpdateResultsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, purgeOldNodeUpdateResults, arg.RetentionSeconds, arg.BatchLimit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const purgeTerminalProcessingJobs = `-- name: PurgeTerminalProcessingJobs :execrows
 WITH old_terminal AS (
     SELECT j.job_id, j.tenant_id

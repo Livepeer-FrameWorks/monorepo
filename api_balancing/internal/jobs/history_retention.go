@@ -12,8 +12,9 @@ import (
 
 // Ended ingest generations and terminal processing jobs are history once nothing references them: an ended
 // generation is resolved by id only within seconds of its end, and a terminal job is read only while it is the
-// newest job of its artifact. Thirty days keeps them for incident inspection. Delivered artifact events are kept a
-// week, like the domain event outbox.
+// newest job of its artifact. Thirty days keeps them for incident inspection, and so it keeps saved edge update
+// results, except the newest of each attempt, which stays. Delivered artifact events are kept a week, like the
+// domain event outbox.
 const (
 	historyRetention         = 30 * 24 * time.Hour
 	deliveredEventRetention  = 7 * 24 * time.Hour
@@ -22,7 +23,7 @@ const (
 	historyPurgeMaxBatches   = 100
 )
 
-// HistoryRetentionJob deletes ended ingest sessions, terminal processing jobs and delivered artifact events past their
+// HistoryRetentionJob deletes ended ingest sessions, terminal processing jobs, edge update results and delivered artifact events past their
 // retention. Every replica runs it; each batch locks its rows with SKIP LOCKED, so concurrent replicas delete
 // disjoint rows.
 type HistoryRetentionJob struct {
@@ -82,12 +83,13 @@ func (j *HistoryRetentionJob) sweep() {
 			"pull_ingest_sessions": purged.pulls,
 			"processing_jobs":      purged.jobs,
 			"artifact_events":      purged.events,
+			"edge_update_results":  purged.updateResults,
 		}).Info("Deleted retained history past its horizon")
 	}
 }
 
 type retentionPurge struct {
-	sessions, pulls, jobs, events int64
+	sessions, pulls, jobs, events, updateResults int64
 }
 
 // purgeRetainedHistory runs one retention pass over every table, each capped at historyPurgeMaxBatches batches so a
@@ -121,6 +123,12 @@ func purgeRetainedHistory(ctx context.Context, q *foghorndb.Queries) (retentionP
 	purged.events, err = drainBatches(func() (int64, error) {
 		return q.PurgeCompletedArtifactEvents(ctx, foghorndb.PurgeCompletedArtifactEventsParams{
 			RetentionSeconds: int64(deliveredEventRetention.Seconds()), BatchLimit: historyPurgeBatch,
+		})
+	})
+	keep(err)
+	purged.updateResults, err = drainBatches(func() (int64, error) {
+		return q.PurgeOldNodeUpdateResults(ctx, foghorndb.PurgeOldNodeUpdateResultsParams{
+			RetentionSeconds: history, BatchLimit: historyPurgeBatch,
 		})
 	})
 	keep(err)

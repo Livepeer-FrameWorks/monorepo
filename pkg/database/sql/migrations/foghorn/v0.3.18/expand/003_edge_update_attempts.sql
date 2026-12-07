@@ -29,6 +29,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_foghorn_node_update_results_delivery
     ON foghorn.node_update_results(node_id, delivery_id);
 CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_node
     ON foghorn.node_update_results(node_id, received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_received_range
+    ON foghorn.node_update_results(received_at ASC);
 
 -- Every Mist package sent to a node, saved with the start of its update.
 CREATE TABLE IF NOT EXISTS foghorn.node_mist_sends (

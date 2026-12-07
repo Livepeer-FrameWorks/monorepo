@@ -859,6 +859,9 @@ type Querier interface {
 	PurgeEndedPullIngestSessions(ctx context.Context, arg PurgeEndedPullIngestSessionsParams) (int64, error)
 	PurgeExpiredCloseTombstones(ctx context.Context, olderThanSeconds float64) (int64, error)
 	PurgeExpiredIngestAdmissionAbandonments(ctx context.Context, olderThanSeconds float64) (int64, error)
+	// The newest result of each node's attempt stays however old it is: it is what rollout status shows
+	// for that attempt. A NULL attempt is one attempt per node, the results of updates sent without an ID.
+	PurgeOldNodeUpdateResults(ctx context.Context, arg PurgeOldNodeUpdateResultsParams) (int64, error)
 	PurgeStaleArtifactNodes(ctx context.Context) (int64, error)
 	PurgeTerminalAdmissionEffects(ctx context.Context, olderThanMs int64) (int64, error)
 	PurgeTerminalOfflineEffects(ctx context.Context, olderThanMs int64) (int64, error)
