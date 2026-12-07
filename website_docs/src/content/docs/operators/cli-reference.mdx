@@ -2360,7 +2360,7 @@ List and manage clusters.
 - `invites` - Manage invites (`frameworks admin clusters invites create`, `frameworks admin clusters invites list`, `frameworks admin clusters invites revoke`, `frameworks admin clusters invites list-mine`, `frameworks admin clusters invites accept`)
 - `subscriptions` - List cluster subscriptions (`frameworks admin clusters subscriptions list`)
 - `migrate-artifacts` - Migrate artifact metadata from a source cluster for one tenant
-- `reassign-control-cell` - Move a tenant-private cluster to another Foghorn control cell (`--to`, `--timeout`)
+- `reassign-control-cell` - Move a tenant-private cluster to another Foghorn control cell (`--to`, `--timeout`). It first holds the cluster's edge updates, so no Foghorn starts one, then asks the current cell's done proof; while an edge update is open it lifts the hold and refuses, naming the open updates. The move itself lifts the hold, and a hold left behind ends by itself after 10 minutes. Against a Foghorn or Quartermaster before v0.3.18 it warns and moves without that check or hold.
 - `control-cell` - Show a tenant-private cluster's control cell, reassignment state, and edges not yet moved
 - `retire` - Record a cell removed for good so session stops owed to it settle (`--reason`, `--yes`)
 - `unretire` - Remove a cell's retirement record so its session stops wait for it again (`--reason`)
@@ -2419,7 +2419,8 @@ frameworks admin clusters migrate-artifacts \
   --from-cluster <source-cluster-id>
 
 # Move a tenant-private cluster to another Foghorn control cell, then follow
-# its edges moving; reassigning back to the previous cell is the rollback
+# its edges moving; reassigning back to the previous cell is the rollback.
+# Refused while an edge update of the cluster is open.
 frameworks admin clusters reassign-control-cell <cluster-id> --to <control-cell-id> --timeout 30m
 frameworks admin clusters control-cell <cluster-id>
 
@@ -3699,6 +3700,13 @@ update attempt ID (and whether that attempt included Mist), its last saved
 update result with the outcome (`matched`, `unmatched` or `other_node`), and the
 last Mist package sent to it; a Foghorn before v0.3.18 shows `not reported`.
 Defaults to every manifest cluster; `--cluster-id` narrows it to one.
+
+A cluster counts as converged only when every edge reports the target versions
+and Foghorn's done proof agrees: read from its saved update rows, also for an
+edge it no longer has a connection for, no edge has an update open or failed at
+the target. An edge the proof does not count as done shows as `not converged`
+or `failed` with the proof's phase. Against a Foghorn before v0.3.18, which has
+no done proof, the reported versions decide.
 
 ```bash
 frameworks cluster edges rollout status
