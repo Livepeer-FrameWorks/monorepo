@@ -10,11 +10,11 @@ import (
 	"frameworks/cli/pkg/system"
 )
 
-// DiscoverStreams drives the runner and parses the MistServer active_streams
-// payload. These tests pin the failure surfaces (transport error, non-zero
-// exit, malformed JSON) and the happy path through the mock runner.
+// DiscoverStreams drives the runner and parses Helmsman's stream list. These
+// tests pin the failure surfaces (transport error, non-zero exit, malformed
+// JSON) and the happy path through the mock runner.
 func TestDiscoverStreamsSuccess(t *testing.T) {
-	runner := &mockRunner{stdout: `{"active_streams":{"live+abc":{"source":"push://"}}}`}
+	runner := &mockRunner{stdout: `{"streams":[{"name":"live+abc","source":"push://"}]}` + "\n200"}
 	streams, err := DiscoverStreams(context.Background(), runner, "native")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -43,7 +43,7 @@ func TestDiscoverStreamsNonZeroExit(t *testing.T) {
 }
 
 func TestDiscoverStreamsMalformedJSON(t *testing.T) {
-	runner := &mockRunner{stdout: "not json"}
+	runner := &mockRunner{stdout: "not json\n200"}
 	if _, err := DiscoverStreams(context.Background(), runner, "native"); err == nil {
 		t.Fatal("expected parse error on malformed JSON")
 	}
@@ -124,7 +124,7 @@ func (r *recordingRunner) Run(ctx context.Context, command string) (*fwssh.Comma
 // Container-mode docker exec must carry the sudo fallback: the provisioning
 // SSH user is usually outside the docker group.
 func TestContainerModeDockerExecFallsBackToSudo(t *testing.T) {
-	runner := &recordingRunner{mockRunner: mockRunner{stdout: `{"active_streams":[]}`}}
+	runner := &recordingRunner{mockRunner: mockRunner{stdout: `{"streams":[]}` + "\n200"}}
 	if _, err := DiscoverStreams(context.Background(), runner, "container"); err != nil {
 		t.Fatalf("DiscoverStreams: %v", err)
 	}

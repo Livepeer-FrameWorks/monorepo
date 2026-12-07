@@ -210,6 +210,8 @@ func main() {
 		// tick. See docs/architecture/trigger-durability.md.
 		managementRouter.GET("/triggers/wal", handlers.HandleTriggerWALStatus)
 		managementRouter.POST("/triggers/wal/replay", handlers.HandleTriggerWALReplay)
+
+		handlers.RegisterManagementMistRoutes(managementRouter)
 	}
 	managementRouter.GET("/node/mode", handlers.HandleGetNodeMode)
 	managementRouter.GET("/node/capacity", handlers.HandleGetNodeCapacity)

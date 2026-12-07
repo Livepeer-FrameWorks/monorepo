@@ -3,6 +3,7 @@ package mistdiag
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,7 +11,12 @@ import (
 	"frameworks/cli/pkg/system"
 )
 
-const mistAPIBase = "http://localhost:8080"
+// mistHTTPBase is Mist's HTTP output on the edge, which serves HLS.
+const mistHTTPBase = "http://localhost:8080"
+
+// helmsmanStreamsURL is Helmsman's loopback management route that lists the
+// edge's active streams. Mist's own API needs a login the CLI does not hold.
+const helmsmanStreamsURL = "http://localhost:18017/mist/streams"
 
 // ActiveStream represents a stream discovered on a MistServer instance.
 type ActiveStream struct {
@@ -19,12 +25,10 @@ type ActiveStream struct {
 	HLSURL string
 }
 
-// DiscoverStreams queries MistServer for active streams via the runner.
+// DiscoverStreams asks the edge's Helmsman for its active streams via the
+// runner. Any answer that is not a 200 with a stream list is an error.
 func DiscoverStreams(ctx context.Context, runner fwssh.Runner, mode string) ([]ActiveStream, error) {
-	apiCmd := fmt.Sprintf(
-		`curl -sf '%s/api2?command={"active_streams":true}'`,
-		mistAPIBase,
-	)
+	apiCmd := fmt.Sprintf(`curl -sS --max-time 10 -w '\n%%{http_code}' '%s'`, helmsmanStreamsURL)
 
 	if mode == "container" || mode == "docker" {
 		apiCmd = system.DockerCommand(fmt.Sprintf("exec frameworks-edge sh -c %s", fwssh.ShellQuote(apiCmd)))
@@ -32,60 +36,58 @@ func DiscoverStreams(ctx context.Context, runner fwssh.Runner, mode string) ([]A
 
 	result, err := runner.Run(ctx, apiCmd)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query MistServer active_streams: %w", err)
+		return nil, fmt.Errorf("failed to ask Helmsman for active streams: %w", err)
 	}
 	if result.ExitCode != 0 {
-		return nil, fmt.Errorf("MistServer API returned exit code %d: %s", result.ExitCode, result.Stderr)
+		return nil, fmt.Errorf("asking Helmsman for active streams exited %d: %s", result.ExitCode, strings.TrimSpace(result.Stderr))
 	}
+	body, status := splitHTTPStatus(result.Stdout)
+	switch status {
+	case "200":
+	case "404":
+		return nil, fmt.Errorf("the edge's Helmsman is too old to list streams (no %s); update the edge", helmsmanStreamsURL)
+	default:
+		return nil, fmt.Errorf("the edge's Helmsman answered HTTP %s listing streams: %s", status, strings.TrimSpace(body))
+	}
+	return parseActiveStreams(body)
+}
 
-	return parseActiveStreams(result.Stdout)
+// splitHTTPStatus separates the status code curl's -w appends on the last
+// line from the body before it.
+func splitHTTPStatus(out string) (body, status string) {
+	out = strings.TrimRight(out, "\r\n")
+	i := strings.LastIndex(out, "\n")
+	if i < 0 {
+		return "", strings.TrimSpace(out)
+	}
+	return out[:i], strings.TrimSpace(out[i+1:])
 }
 
 func parseActiveStreams(body string) ([]ActiveStream, error) {
-	var resp map[string]interface{}
+	var resp struct {
+		Streams *[]struct {
+			Name   string `json:"name"`
+			Source string `json:"source"`
+		} `json:"streams"`
+	}
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
-		return nil, fmt.Errorf("failed to parse API response: %w", err)
+		return nil, fmt.Errorf("failed to parse Helmsman's stream list: %w", err)
 	}
-
-	streamsRaw, ok := resp["active_streams"]
-	if !ok {
-		return nil, nil
+	if resp.Streams == nil {
+		return nil, errors.New("the edge's Helmsman answered without a stream list")
 	}
-
-	var streams []ActiveStream
-
-	switch v := streamsRaw.(type) {
-	case map[string]interface{}:
-		// longform: map of stream name → info
-		for name, info := range v {
-			s := ActiveStream{
-				Name:   name,
-				HLSURL: StreamHLSURL(name),
-			}
-			if infoMap, ok := info.(map[string]interface{}); ok {
-				if src, ok := infoMap["source"].(string); ok {
-					s.Source = src
-				}
-			}
-			streams = append(streams, s)
+	streams := make([]ActiveStream, 0, len(*resp.Streams))
+	for _, s := range *resp.Streams {
+		if s.Name == "" {
+			continue
 		}
-	case []interface{}:
-		// shortform: array of stream names
-		for _, item := range v {
-			if name, ok := item.(string); ok {
-				streams = append(streams, ActiveStream{
-					Name:   name,
-					HLSURL: StreamHLSURL(name),
-				})
-			}
-		}
+		streams = append(streams, ActiveStream{Name: s.Name, Source: s.Source, HLSURL: StreamHLSURL(s.Name)})
 	}
-
 	return streams, nil
 }
 
 // StreamHLSURL returns the local HLS manifest URL for a stream.
 func StreamHLSURL(streamName string) string {
 	safe := strings.ReplaceAll(streamName, "'", "")
-	return fmt.Sprintf("%s/hls/%s/index.m3u8", mistAPIBase, safe)
+	return fmt.Sprintf("%s/hls/%s/index.m3u8", mistHTTPBase, safe)
 }

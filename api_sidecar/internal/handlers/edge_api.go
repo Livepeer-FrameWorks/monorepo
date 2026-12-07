@@ -108,6 +108,9 @@ func HandleEdgeStreams(c *gin.Context) {
 		if v, ok := info["outputs"].(float64); ok {
 			entry["outputs"] = int(v)
 		}
+		if v, ok := info["source"].(string); ok && v != "" {
+			entry["source"] = v
+		}
 		streams = append(streams, entry)
 	}
 
@@ -116,6 +119,14 @@ func HandleEdgeStreams(c *gin.Context) {
 		"count":   len(streams),
 		"streams": streams,
 	})
+}
+
+// RegisterManagementMistRoutes adds the read-only Mist views to Helmsman's
+// loopback management listener. GET /mist/streams is what `frameworks edge
+// diagnose` and `edge doctor` list streams with, since Mist's own API needs a
+// login the CLI does not hold.
+func RegisterManagementMistRoutes(router gin.IRoutes) {
+	router.GET("/mist/streams", HandleEdgeStreams)
 }
 
 // HandleEdgeStreamDetail returns detailed info for a single stream.

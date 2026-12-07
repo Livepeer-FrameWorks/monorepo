@@ -4,8 +4,8 @@ import (
 	"testing"
 )
 
-func TestParseActiveStreams_Map(t *testing.T) {
-	body := `{"active_streams":{"live+abc":{"source":"push://"},"live+def":{"source":"push://"}}}`
+func TestParseActiveStreams_List(t *testing.T) {
+	body := `{"node_id":"edge-1","count":2,"streams":[{"name":"live+abc","source":"push://"},{"name":"live+def"}]}`
 
 	streams, err := parseActiveStreams(body)
 	if err != nil {
@@ -27,23 +27,13 @@ func TestParseActiveStreams_Map(t *testing.T) {
 	if !names["live+abc"] || !names["live+def"] {
 		t.Errorf("missing expected stream names, got %v", names)
 	}
-}
-
-func TestParseActiveStreams_Array(t *testing.T) {
-	body := `{"active_streams":["live+abc","live+def"]}`
-
-	streams, err := parseActiveStreams(body)
-	if err != nil {
-		t.Fatalf("parseActiveStreams() error = %v", err)
-	}
-
-	if len(streams) != 2 {
-		t.Fatalf("expected 2 streams, got %d", len(streams))
+	if streams[0].Source != "push://" {
+		t.Errorf("source = %q, want push://", streams[0].Source)
 	}
 }
 
 func TestParseActiveStreams_Empty(t *testing.T) {
-	body := `{"active_streams":{}}`
+	body := `{"count":0,"streams":[]}`
 
 	streams, err := parseActiveStreams(body)
 	if err != nil {
@@ -52,19 +42,6 @@ func TestParseActiveStreams_Empty(t *testing.T) {
 
 	if len(streams) != 0 {
 		t.Errorf("expected 0 streams, got %d", len(streams))
-	}
-}
-
-func TestParseActiveStreams_Missing(t *testing.T) {
-	body := `{"some_other_key":true}`
-
-	streams, err := parseActiveStreams(body)
-	if err != nil {
-		t.Fatalf("parseActiveStreams() error = %v", err)
-	}
-
-	if streams != nil {
-		t.Errorf("expected nil streams, got %v", streams)
 	}
 }
 
