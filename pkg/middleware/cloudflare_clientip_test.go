@@ -6,16 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestCloudflareClientIdentity(t *testing.T) {
-	t.Cleanup(FreezeCloudflareRangesForTest())
-	cloudflareTrust.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-		t.Error("a frozen Cloudflare range set fetched the published list")
-		return nil, errors.New("unexpected fetch")
-	})
 	tp, _ := ParseTrustedProxies("127.0.0.1/32")
 	cases := []struct{ name, peer, xff, cf, want string }{
 		{"cloudflare ipv4", "127.0.0.1:5000", "198.51.100.9, 173.245.48.5", "198.51.100.9", "198.51.100.9"},
@@ -42,6 +38,7 @@ func TestClientIPWithoutCloudflareHeaderLeavesRangesUnfetched(t *testing.T) {
 	saved := cloudflareTrust
 	t.Cleanup(func() { cloudflareTrust = saved })
 	fresh := newCloudflareTrust()
+	fresh.fetchInTests = true
 	fresh.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Error("fetched Cloudflare ranges for a request without CF-Connecting-IP")
 		return nil, errors.New("unexpected fetch")
@@ -64,6 +61,75 @@ func TestClientIPWithoutCloudflareHeaderLeavesRangesUnfetched(t *testing.T) {
 	fresh.mu.RUnlock()
 	if scheduled {
 		t.Fatal("a refresh of the Cloudflare ranges was scheduled")
+	}
+}
+
+// Unit tests in any package that send CF-Connecting-IP must not reach
+// api.cloudflare.com: the fetch's connection goroutines outlive the test and
+// trip goroutine-leak checks elsewhere in the same process.
+func TestCloudflareRangesStayEmbeddedInTestBinaries(t *testing.T) {
+	saved := cloudflareTrust
+	t.Cleanup(func() { cloudflareTrust = saved })
+	fresh := newCloudflareTrust()
+	var fetches atomic.Int32
+	fresh.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		fetches.Add(1)
+		return nil, errors.New("unexpected fetch")
+	})
+	cloudflareTrust = fresh
+
+	req := requestFrom(t, "173.245.48.5:5000", "")
+	req.Header.Set("CF-Connecting-IP", "198.51.100.9")
+	if got := ClientIPFromRequestWithTrust(req, nil); got != "198.51.100.9" {
+		t.Fatalf("embedded ranges did not recognise the Cloudflare hop: got %q", got)
+	}
+	fresh.mu.RLock()
+	scheduled := !fresh.next.IsZero() || fresh.fetching
+	fresh.mu.RUnlock()
+	if scheduled || fetches.Load() != 0 {
+		t.Fatal("a test binary scheduled a fetch of the published Cloudflare ranges")
+	}
+}
+
+// Outside test binaries the first Cloudflare-proxied request schedules the fetch;
+// fetchInTests runs that same path here.
+func TestCloudflareRequestSchedulesRefreshWhenFetchingIsEnabled(t *testing.T) {
+	saved := cloudflareTrust
+	t.Cleanup(func() { cloudflareTrust = saved })
+	fresh := newCloudflareTrust()
+	fresh.fetchInTests = true
+	fetched := make(chan struct{}, 1)
+	fresh.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://api.cloudflare.com/client/v4/ips" {
+			t.Errorf("fetched %s", r.URL)
+		}
+		fetched <- struct{}{}
+		return nil, errors.New("fake transport")
+	})
+	cloudflareTrust = fresh
+
+	req := requestFrom(t, "173.245.48.5:5000", "")
+	req.Header.Set("CF-Connecting-IP", "198.51.100.9")
+	if got := ClientIPFromRequestWithTrust(req, nil); got != "198.51.100.9" {
+		t.Fatalf("got %q", got)
+	}
+	select {
+	case <-fetched:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a Cloudflare-proxied request did not schedule the refresh")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		fresh.mu.RLock()
+		done := !fresh.fetching
+		fresh.mu.RUnlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("refresh did not finish")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

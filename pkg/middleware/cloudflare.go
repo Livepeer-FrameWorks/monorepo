@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -24,6 +25,10 @@ type cloudflareRanges struct {
 	fetching bool
 	url      string
 	client   *http.Client
+	// A test binary keeps the embedded ranges and never fetches, so unit tests
+	// in every package that send CF-Connecting-IP stay off api.cloudflare.com.
+	// Tests of the refresh itself set fetchInTests on their own instance.
+	fetchInTests bool
 }
 
 func newCloudflareTrust() *cloudflareRanges {
@@ -44,19 +49,6 @@ func newCloudflareTrust() *cloudflareRanges {
 	}
 }
 
-// FreezeCloudflareRangesForTest makes the client-IP parser use the embedded
-// Cloudflare ranges and never fetch the published list, and returns a function
-// that restores the process-wide ranges. Tests that send CF-Connecting-IP use it
-// so they stay off the network: the fetch would otherwise reach
-// api.cloudflare.com and its connection goroutines would outlive the test.
-func FreezeCloudflareRangesForTest() (restore func()) {
-	previous := cloudflareTrust
-	frozen := newCloudflareTrust()
-	frozen.next = time.Now().Add(100 * 365 * 24 * time.Hour)
-	cloudflareTrust = frozen
-	return func() { cloudflareTrust = previous }
-}
-
 func (c *cloudflareRanges) contains(ip string) bool {
 	c.maybeRefresh()
 	parsed := net.ParseIP(ip)
@@ -74,6 +66,9 @@ func (c *cloudflareRanges) contains(ip string) bool {
 }
 
 func (c *cloudflareRanges) maybeRefresh() {
+	if testing.Testing() && !c.fetchInTests {
+		return
+	}
 	c.mu.Lock()
 	if c.fetching || time.Now().Before(c.next) {
 		c.mu.Unlock()

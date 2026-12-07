@@ -5,8 +5,6 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
-
-	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 )
 
 func TestProberGeographyDoesNotTrustUnverifiedForwardedIPs(t *testing.T) {
@@ -25,7 +23,6 @@ func TestProberGeographyDoesNotTrustUnverifiedForwardedIPs(t *testing.T) {
 }
 
 func TestProberGeographyThroughCloudflare(t *testing.T) {
-	t.Cleanup(sharedmw.FreezeCloudflareRangesForTest())
 	api := API{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}}
 	request := httptest.NewRequestWithContext(context.Background(), "GET", "/v1/work", nil)
 	request.RemoteAddr = "10.0.0.1:443"
@@ -37,7 +34,6 @@ func TestProberGeographyThroughCloudflare(t *testing.T) {
 }
 
 func TestProberGeographyDirectCloudflare(t *testing.T) {
-	t.Cleanup(sharedmw.FreezeCloudflareRangesForTest())
 	api := API{}
 	request := httptest.NewRequestWithContext(context.Background(), "GET", "/v1/work", nil)
 	request.RemoteAddr = "173.245.48.5:443"

@@ -10,7 +10,6 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
-	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -108,7 +107,6 @@ func TestRoutingTelemetryUsesTrustedIdentity(t *testing.T) {
 		routingEventQueue, routingEventsDisabled, geoipReader = prevQueue, prevDisabled, prevReader
 	})
 	useTrustedProxyCIDRs(t, "")
-	t.Cleanup(sharedmw.FreezeCloudflareRangesForTest())
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequestWithContext(context.Background(), "GET", "/stream", nil)
 	c.Request.RemoteAddr = "192.0.2.5:7000"
