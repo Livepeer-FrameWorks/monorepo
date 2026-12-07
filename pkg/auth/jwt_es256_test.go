@@ -285,3 +285,42 @@ func TestGenerateES256Keypair_RoundTrip(t *testing.T) {
 		t.Errorf("round-trip verify failed: %v", err)
 	}
 }
+
+// A key the stream's policy does not allow and a key that is not active are
+// different operator problems; both still read as ErrUnknownKid for callers
+// that only need "the key is not usable".
+func TestVerifyViewerJWTSeparatesDisallowedKidFromInactiveKid(t *testing.T) {
+	priv, pub, kid := mustGenKey(t)
+	tok := mintES256(t, priv, kid, jwt.MapClaims{"exp": time.Now().Add(5 * time.Minute).Unix()})
+	_, disallowed := VerifyViewerJWT(tok, []SigningKey{{Kid: kid, PublicKeyPEM: pub}}, VerifyOptions{AllowedKids: []string{"other-kid"}})
+	_, inactive := VerifyViewerJWT(tok, []SigningKey{{Kid: "other-kid", PublicKeyPEM: pub}}, VerifyOptions{})
+	for name, err := range map[string]error{"disallowed": disallowed, "inactive": inactive} {
+		if !errors.Is(err, ErrUnknownKid) {
+			t.Fatalf("%s kid: %v does not wrap ErrUnknownKid", name, err)
+		}
+	}
+	if disallowed.Error() == inactive.Error() {
+		t.Fatalf("a disallowed kid and an inactive kid both read %q", disallowed)
+	}
+	if !errors.Is(disallowed, ErrKidNotAllowed) || errors.Is(disallowed, ErrKidNotActive) {
+		t.Fatalf("disallowed kid = %v, want ErrKidNotAllowed only", disallowed)
+	}
+	if !errors.Is(inactive, ErrKidNotActive) || errors.Is(inactive, ErrKidNotAllowed) {
+		t.Fatalf("inactive kid = %v, want ErrKidNotActive only", inactive)
+	}
+}
+
+// An expired token reports when it expired, so a denial can say how late it was.
+func TestVerifyViewerJWTExpiredReportsItsExpiry(t *testing.T) {
+	priv, pub, kid := mustGenKey(t)
+	exp := time.Now().Add(-90 * time.Second).Truncate(time.Second)
+	tok := mintES256(t, priv, kid, jwt.MapClaims{"exp": exp.Unix()})
+	_, err := VerifyViewerJWT(tok, []SigningKey{{Kid: kid, PublicKeyPEM: pub}}, VerifyOptions{})
+	var expired *TokenExpiredError
+	if !errors.Is(err, ErrTokenExpired) || !errors.As(err, &expired) {
+		t.Fatalf("expired token = %v, want a TokenExpiredError", err)
+	}
+	if !expired.ExpiredAt.Equal(exp) {
+		t.Fatalf("ExpiredAt = %v, want %v", expired.ExpiredAt, exp)
+	}
+}

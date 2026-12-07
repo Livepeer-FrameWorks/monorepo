@@ -2080,7 +2080,8 @@ func enforceHTTPResolvePlaybackPolicy(ctx context.Context, req *sharedpb.ViewerE
 		policyInternalName = internalName
 	}
 	viewer.StreamName = policyInternalName
-	decision := triggers.EvaluatePlaybackPolicyWithRecorder(ctx, logger, policyInternalName, viewer, policy, commodoreClient)
+	policyCtx := triggers.WithPlaybackPolicySource(ctx, triggers.PlaybackPolicySourceCommodore, 0)
+	decision := triggers.EvaluatePlaybackPolicyWithRecorder(policyCtx, logger, policyInternalName, viewer, policy, commodoreClient)
 	return decision == "true"
 }
 

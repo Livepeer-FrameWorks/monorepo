@@ -114,18 +114,22 @@ func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName stri
 	// the connected-mode marker cache: that cache may still describe a stream as
 	// public after a tombstone, tenant denial, policy replacement, or hard expiry.
 	if local, found, err := p.resolveReadyLocalPlayback(ctx, internalName, false); found {
+		localCtx := WithPlaybackPolicySource(ctx, PlaybackPolicySourceLocalAuthority, local.object.Version)
+		if local.object.Authority != nil {
+			localCtx = withPlaybackDenyScope(localCtx, func(s *playbackDenyScope) { s.tenantID = local.object.Authority.GetTenantId() })
+		}
 		if err != nil {
 			if IsLocalAuthorityDenied(err) || errors.Is(err, errLocalAuthorityExpired) {
-				p.logPlaybackDeny(internalName, userNew, "local-authority-denied", err.Error())
+				p.logPlaybackDeny(localCtx, internalName, userNew, "local-authority-denied", err.Error())
 				return "false", nil
 			}
 			p.logger.WithError(err).WithField("internal_name", internalName).Warn("Local playback authority unavailable; using connected evaluator")
 		}
 		if local.target != nil {
 			if policy, ok := p.localPlaybackPolicyForSnapshot(local.object); ok {
-				return p.evaluatePlaybackPolicyDetailed(ctx, internalName, userNew, policy, p.signingKeyUse).MistDecision(), nil
+				return p.evaluatePlaybackPolicyDetailed(localCtx, internalName, userNew, policy, p.signingKeyUse).MistDecision(), nil
 			}
-			p.logPlaybackDeny(internalName, userNew, "local-policy-secret-unavailable", "marked local authority is not locally evaluable")
+			p.logPlaybackDeny(localCtx, internalName, userNew, "local-policy-secret-unavailable", "marked local authority is not locally evaluable")
 			return "false", nil
 		}
 	}
@@ -133,10 +137,11 @@ func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName stri
 		return "true", nil
 	}
 	if p.commodoreClient == nil {
-		p.logPlaybackDeny(internalName, userNew, "policy-marker-unknown", "commodore client not configured")
+		p.logPlaybackDeny(ctx, internalName, userNew, "policy-marker-unknown", "commodore client not configured")
 		return "false", nil
 	}
 
+	ctx = WithPlaybackPolicySource(ctx, PlaybackPolicySourceCommodore, 0)
 	policyInternalName := control.DVRChapterPolicyInternalName(ctx, internalName)
 	policy, err := p.commodoreClient.ResolvePlaybackPolicyByInternalName(ctx, policyInternalName)
 	if err != nil {
@@ -149,7 +154,7 @@ func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName stri
 		if !marker.RequiresAuthKnown {
 			reason = "policy-marker-unknown"
 		}
-		p.logPlaybackDeny(internalName, userNew, reason, err.Error())
+		p.logPlaybackDeny(ctx, internalName, userNew, reason, err.Error())
 		return "false", nil
 	}
 
@@ -195,12 +200,17 @@ func EvaluatePlaybackPolicyDetailed(ctx context.Context, logger logging.Logger, 
 
 func (p *Processor) evaluatePlaybackPolicyDetailed(ctx context.Context, internalName string, userNew *ipcpb.ViewerConnectTrigger, policy *commodorepb.ResolvePlaybackPolicyResponse, recorder SigningKeyUseRecorder) *PlaybackDecision {
 	if policy == nil {
-		p.logPlaybackDeny(internalName, userNew, "policy-empty", "")
+		p.logPlaybackDeny(ctx, internalName, userNew, "policy-empty", "")
 		return denyDecision("", "policy-empty", "")
 	}
+	ctx = withPlaybackDenyScope(ctx, func(s *playbackDenyScope) {
+		if tenantID := policy.GetTenantId(); tenantID != "" {
+			s.tenantID = tenantID
+		}
+	})
 	policyType := strings.ToLower(policy.GetType())
 	if policyType != "public" {
-		if d := p.checkPlaybackOrigin(internalName, userNew, policyType, policy.GetAllowedOrigins()); d != nil {
+		if d := p.checkPlaybackOrigin(ctx, internalName, userNew, policyType, policy.GetAllowedOrigins()); d != nil {
 			return d
 		}
 	}
@@ -212,21 +222,21 @@ func (p *Processor) evaluatePlaybackPolicyDetailed(ctx context.Context, internal
 	case "webhook":
 		return p.enforceWebhookPolicy(ctx, internalName, userNew, policy.GetWebhookPolicy())
 	default:
-		p.logPlaybackDeny(internalName, userNew, "policy-unknown-type", policy.GetType())
+		p.logPlaybackDeny(ctx, internalName, userNew, "policy-unknown-type", policy.GetType())
 		return denyDecision(policy.GetType(), "policy-unknown-type", policy.GetType())
 	}
 }
 
 func (p *Processor) enforceJWTPolicy(ctx context.Context, internalName string, userNew *ipcpb.ViewerConnectTrigger, tenantID string, policy *commodorepb.PlaybackJwtPolicy, recorder SigningKeyUseRecorder) *PlaybackDecision {
 	if policy == nil {
-		p.logPlaybackDeny(internalName, userNew, "policy-jwt-empty", "")
+		p.logPlaybackDeny(ctx, internalName, userNew, "policy-jwt-empty", "")
 		return denyDecision("jwt", "policy-jwt-empty", "")
 	}
 	// The JWT travels as fwjwt on the session's first request URL, which USER_NEW reports;
 	// a direct request's own jwt is the token Mist reports.
 	token := mist.ViewerJWT(userNew.GetRequestUrl(), userNew.GetViewerToken())
 	if token == "" {
-		p.logPlaybackDeny(internalName, userNew, "missing-token", "")
+		p.logPlaybackDeny(ctx, internalName, userNew, "missing-token", "")
 		return denyDecision("jwt", "missing-token", "")
 	}
 
@@ -247,7 +257,7 @@ func (p *Processor) enforceJWTPolicy(ctx context.Context, internalName string, u
 		keys = append(keys, auth.SigningKey{Kid: k.GetKid(), PublicKeyPEM: k.GetPublicKeyPem()})
 	}
 	if len(keys) == 0 {
-		p.logPlaybackDeny(internalName, userNew, "no-active-keys", "")
+		p.logPlaybackDeny(ctx, internalName, userNew, "no-active-keys", "", playbackDenyFacts{kid: kid})
 		return &PlaybackDecision{PolicyType: "jwt", Reason: "no-active-keys", Kid: kid}
 	}
 
@@ -261,7 +271,7 @@ func (p *Processor) enforceJWTPolicy(ctx context.Context, internalName string, u
 	claims, err := auth.VerifyViewerJWT(token, keys, opts)
 	if err != nil {
 		reason := jwtDenyReason(err)
-		p.logPlaybackDeny(internalName, userNew, reason, err.Error())
+		p.logPlaybackDeny(ctx, internalName, userNew, reason, err.Error(), jwtDenyFacts(kid, err, time.Now()))
 		// VerifyViewerJWT returns nil claims on audience/required-claim
 		// mismatch (and on every other deny path). For operator diagnostics
 		// we fall back to an unverified parse so the test panel can show
@@ -363,7 +373,8 @@ func CheckPlaybackOrigin(logger logging.Logger, internalName string, userNew *ip
 		return nil
 	}
 	p := &Processor{logger: logger}
-	return p.checkPlaybackOrigin(internalName, userNew, policyType, policy.GetAllowedOrigins())
+	ctx := withPlaybackDenyScope(context.Background(), func(s *playbackDenyScope) { s.tenantID = policy.GetTenantId() })
+	return p.checkPlaybackOrigin(ctx, internalName, userNew, policyType, policy.GetAllowedOrigins())
 }
 
 // checkPlaybackOrigin fails closed when the policy restricts origins: a viewer
@@ -374,7 +385,7 @@ func CheckPlaybackOrigin(logger logging.Logger, internalName string, userNew *ip
 // without browser headers is a server-side call; it is not origin-checked,
 // because the media session it leads to carries the viewer's own headers and
 // is checked then.
-func (p *Processor) checkPlaybackOrigin(internalName string, userNew *ipcpb.ViewerConnectTrigger, policyType string, allowed []string) *PlaybackDecision {
+func (p *Processor) checkPlaybackOrigin(ctx context.Context, internalName string, userNew *ipcpb.ViewerConnectTrigger, policyType string, allowed []string) *PlaybackDecision {
 	if len(allowed) == 0 || slices.Contains(allowed, auth.AnyOrigin) {
 		return nil
 	}
@@ -382,16 +393,18 @@ func (p *Processor) checkPlaybackOrigin(internalName string, userNew *ipcpb.View
 		if isResolveConnector(userNew.GetConnector()) {
 			return nil
 		}
-		p.logPlaybackDeny(internalName, userNew, "origin-unobservable", "")
+		p.logPlaybackDeny(ctx, internalName, userNew, "origin-unobservable", "")
 		return denyDecision(policyType, "origin-unobservable", "")
 	}
 	origin := auth.RequestOrigin(userNew.GetOrigin(), userNew.GetReferer())
 	if origin == "" {
-		p.logPlaybackDeny(internalName, userNew, "origin-missing", "")
+		p.logPlaybackDeny(ctx, internalName, userNew, "origin-missing", "")
 		return denyDecision(policyType, "origin-missing", "")
 	}
 	if !auth.OriginAllowed(allowed, origin) {
-		p.logPlaybackDeny(internalName, userNew, "origin-not-allowed", origin)
+		// The log names only the origin's host; the decision keeps the full
+		// origin for the tenant's own access test.
+		p.logPlaybackDeny(ctx, internalName, userNew, "origin-not-allowed", "", playbackDenyFacts{originHost: originHost(origin)})
 		return denyDecision(policyType, "origin-not-allowed", origin)
 	}
 	return nil
@@ -423,7 +436,7 @@ func ResolveViewerHeaders(origin, referer string) (*string, *string) {
 // network error, blocked SSRF target) denies.
 func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName string, userNew *ipcpb.ViewerConnectTrigger, policy *commodorepb.PlaybackWebhookPolicy) *PlaybackDecision {
 	if policy == nil || policy.GetUrl() == "" {
-		p.logPlaybackDeny(internalName, userNew, "webhook-no-url", "")
+		p.logPlaybackDeny(ctx, internalName, userNew, "webhook-no-url", "")
 		return denyDecision("webhook", "webhook-no-url", "")
 	}
 	timeoutMs := int(policy.GetTimeoutMs())
@@ -456,7 +469,7 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		p.logPlaybackDeny(internalName, userNew, "webhook-encode-payload", err.Error())
+		p.logPlaybackDeny(ctx, internalName, userNew, "webhook-encode-payload", err.Error())
 		return denyDecision("webhook", "webhook-encode-payload", err.Error())
 	}
 
@@ -469,7 +482,7 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, http.MethodPost, policy.GetUrl(), bytes.NewReader(body))
 	if err != nil {
-		p.logPlaybackDeny(internalName, userNew, "webhook-build-request", err.Error())
+		p.logPlaybackDeny(ctx, internalName, userNew, "webhook-build-request", err.Error())
 		return denyDecision("webhook", "webhook-build-request", err.Error())
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -492,7 +505,7 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 				reason = "webhook-timeout"
 			}
 		}
-		p.logPlaybackDeny(internalName, userNew, reason, err.Error())
+		p.logPlaybackDeny(ctx, internalName, userNew, reason, err.Error())
 		return &PlaybackDecision{
 			PolicyType:       "webhook",
 			Reason:           reason,
@@ -519,19 +532,19 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 		d.Allowed = true
 		return d
 	case resp.StatusCode == http.StatusForbidden:
-		p.logPlaybackDeny(internalName, userNew, "webhook-deny-403", "")
+		p.logPlaybackDeny(ctx, internalName, userNew, "webhook-deny-403", "")
 		d.Reason = "webhook-deny-403"
 		return d
 	default:
 		reason := "webhook-error-status"
-		p.logPlaybackDeny(internalName, userNew, reason, fmt.Sprintf("%d", resp.StatusCode))
+		p.logPlaybackDeny(ctx, internalName, userNew, reason, fmt.Sprintf("%d", resp.StatusCode))
 		d.Reason = reason
 		d.Detail = fmt.Sprintf("%d", resp.StatusCode)
 		return d
 	}
 }
 
-func (p *Processor) logPlaybackDeny(internalName string, userNew *ipcpb.ViewerConnectTrigger, reason, detail string) {
+func (p *Processor) logPlaybackDeny(ctx context.Context, internalName string, userNew *ipcpb.ViewerConnectTrigger, reason, detail string, extra ...playbackDenyFacts) {
 	if p.metrics != nil {
 		if p.metrics.PlaybackDenyTotal != nil {
 			p.metrics.PlaybackDenyTotal.WithLabelValues(reason).Inc()
@@ -554,6 +567,33 @@ func (p *Processor) logPlaybackDeny(internalName string, userNew *ipcpb.ViewerCo
 	}
 	if detail != "" {
 		fields["detail"] = detail
+	}
+	scope := playbackDenyScopeFrom(ctx)
+	nodeID := scope.nodeID
+	if nodeID == "" {
+		nodeID = userNew.GetNodeId()
+	}
+	for key, value := range map[string]string{"node_id": nodeID, "tenant_id": scope.tenantID, "policy_source": scope.policySource} {
+		if value != "" {
+			fields[key] = value
+		}
+	}
+	if scope.policySource != "" {
+		fields["policy_version"] = scope.policyVersion
+	}
+	for _, facts := range extra {
+		if facts.kid != "" {
+			fields["kid"] = facts.kid
+		}
+		if facts.kidCause != "" {
+			fields["kid_cause"] = facts.kidCause
+		}
+		if facts.secondsPastExpiry != nil {
+			fields["seconds_past_expiry"] = *facts.secondsPastExpiry
+		}
+		if facts.originHost != "" {
+			fields["origin_host"] = facts.originHost
+		}
 	}
 	p.logger.WithFields(fields).Info("Playback access denied")
 }

@@ -156,6 +156,7 @@ func (p *Processor) EvaluateLocalPlaybackPolicy(ctx context.Context, contentID, 
 	if !ok {
 		return "false", true
 	}
+	ctx = WithPlaybackPolicySource(ctx, PlaybackPolicySourceLocalAuthority, local.object.Version)
 	return EvaluatePlaybackPolicyDetailed(ctx, p.logger, internalName, viewer, policy, p.signingKeyUse).MistDecision(), true
 }
 

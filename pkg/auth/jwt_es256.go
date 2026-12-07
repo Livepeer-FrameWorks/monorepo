@@ -32,7 +32,23 @@ var (
 	ErrAudienceMismatch  = errors.New("JWT audience claim does not satisfy required_audience")
 	ErrRequiredClaimMiss = errors.New("JWT required-claim missing or mismatched")
 	ErrInvalidPublicKey  = errors.New("invalid signing key (not a parseable ES256 PEM)")
+
+	// ErrKidNotAllowed and ErrKidNotActive tell the two unknown-kid causes
+	// apart; both wrap ErrUnknownKid.
+	ErrKidNotAllowed = fmt.Errorf("%w: kid is not in the policy's allowed keys", ErrUnknownKid)
+	ErrKidNotActive  = fmt.Errorf("%w: kid is not an active signing key", ErrUnknownKid)
 )
+
+// TokenExpiredError is the error for a token whose signature verified but
+// whose exp had passed (beyond the skew tolerance) at the verification time.
+// It wraps ErrTokenExpired.
+type TokenExpiredError struct {
+	ExpiredAt time.Time
+}
+
+func (e *TokenExpiredError) Error() string { return ErrTokenExpired.Error() }
+
+func (e *TokenExpiredError) Unwrap() error { return ErrTokenExpired }
 
 // SigningKey is one entry in the tenant's active keyset, as supplied to the
 // verifier. The verifier never reads from storage directly; the caller passes
@@ -109,8 +125,8 @@ func VerifyViewerJWT(tokenString string, keys []SigningKey, opts VerifyOptions) 
 			return nil, ErrMissingKid
 		}
 		if len(allowedKidSet) > 0 && !allowedKidSet[kid] {
-			resolveErr = ErrUnknownKid
-			return nil, ErrUnknownKid
+			resolveErr = ErrKidNotAllowed
+			return nil, ErrKidNotAllowed
 		}
 
 		var matched *SigningKey
@@ -121,8 +137,8 @@ func VerifyViewerJWT(tokenString string, keys []SigningKey, opts VerifyOptions) 
 			}
 		}
 		if matched == nil {
-			resolveErr = ErrUnknownKid
-			return nil, ErrUnknownKid
+			resolveErr = ErrKidNotActive
+			return nil, ErrKidNotActive
 		}
 
 		pub, perr := parseECDSAPublicKey(matched.PublicKeyPEM)
@@ -143,6 +159,11 @@ func VerifyViewerJWT(tokenString string, keys []SigningKey, opts VerifyOptions) 
 		case errors.Is(err, jwt.ErrTokenRequiredClaimMissing):
 			return nil, ErrMissingExpiration
 		case errors.Is(err, jwt.ErrTokenExpired):
+			if token != nil && token.Claims != nil {
+				if exp, expErr := token.Claims.GetExpirationTime(); expErr == nil && exp != nil {
+					return nil, &TokenExpiredError{ExpiredAt: exp.Time}
+				}
+			}
 			return nil, ErrTokenExpired
 		case errors.Is(err, jwt.ErrTokenNotValidYet):
 			return nil, ErrTokenNotYetValid

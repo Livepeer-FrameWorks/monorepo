@@ -21631,7 +21631,7 @@ Common deny reasons map 1:1 with what's logged on real denies:
 | `missing-token`          | Policy is JWT but no token was provided                                                                                              |
 | `jwt-not-a-jws`          | String isn't a valid JOSE compact serialization                                                                                      |
 | `jwt-missing-kid`        | Header has no `kid` claim                                                                                                            |
-| `jwt-unknown-kid`        | `kid` doesn't match any active signing key                                                                                           |
+| `jwt-unknown-kid`        | `kid` isn't in the policy's allowed keys, or isn't an active signing key; the detail says which                                      |
 | `jwt-wrong-alg`          | Algorithm header isn't ES256                                                                                                         |
 | `jwt-sig-fail`           | Signature didn't verify against the matching public key                                                                              |
 | `jwt-missing-exp`        | The token has no `exp` claim                                                                                                         |

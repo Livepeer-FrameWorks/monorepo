@@ -475,6 +475,23 @@ repair them. Alert on sustained pending age and on `enqueue_error`,
 `retry_error`, `settle_error`, `quarantine_error`, or `scan_error` increases;
 the quarantine gauge and `quarantined` outcome require inspection of retained rows.
 
+### Helmsman playback grant refusals
+
+| Metric                                   | Labels   | Meaning                                                             |
+| ---------------------------------------- | -------- | ------------------------------------------------------------------- |
+| `helmsman_playback_grant_refusals_total` | `reason` | Viewer requests and sessions the edge refused on its playback grant |
+
+`reason` is bounded and pre-initialised: `no-grant`, `grant-expired`,
+`new-sessions-blocked` (prepaid balance spent), `connected-policy` (webhook
+policy, decided only by Foghorn), `revoked` (a held session of a stream whose
+authority was revoked), `stopped` (a held session Foghorn stopped), the origin
+reasons `origin-unobservable`, `origin-missing`, `origin-not-allowed`, the token
+reasons Foghorn's evaluator uses (`missing-token`, `no-active-keys`, `jwt-*`),
+and `other`. A new session refused while Foghorn could not decide counts once;
+a held session refused on a newer grant counts once, and the `USER_NEW` Mist
+re-runs for it, answered from the stored refusal, does not count again. The
+matching log lines carry the token's key ID and never the token.
+
 ### Periscope Ingest write batching
 
 Periscope Ingest inserts each Kafka poll batch's rows with one ClickHouse INSERT per statement (see [analytics-pipeline.md](../architecture/analytics-pipeline.md), "Write batching").

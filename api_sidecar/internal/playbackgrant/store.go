@@ -135,7 +135,14 @@ type rebuiltSession struct {
 
 type refusal struct {
 	reason string
+	kid    string
 	until  time.Time
+}
+
+// Refusal is the stored refusal of a session this edge refused.
+type Refusal struct {
+	Reason string
+	Kid    string
 }
 
 type grant struct {
@@ -305,53 +312,74 @@ type Decision struct {
 // cannot be asked. The grant maps the name; the session's credential and
 // origin are checked by USER_NEW, which Mist runs for every new session.
 func (s *Store) DecideNewRequest(requested string) Decision {
+	d := s.decideNewRequest(requested)
+	if !d.Allow {
+		countRefusal(d.Reason)
+	}
+	return d
+}
+
+func (s *Store) decideNewRequest(requested string) Decision {
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	internal, ok := s.names[requested]
 	if !ok {
-		return Decision{Reason: "no playback grant for this stream"}
+		return Decision{Reason: noGrantReason}
 	}
 	g := s.grants[internal]
 	if g == nil || !now.Before(g.validUntil) {
-		return Decision{Reason: "playback grant expired"}
+		return Decision{Reason: grantExpiredReason}
 	}
 	if g.msg.GetNewSessionsBlocked() {
 		return Decision{Reason: newSessionsBlockedReason}
 	}
 	if g.msg.GetPolicy().GetKind() == ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_CONNECTED {
-		return Decision{Reason: "stream policy decides every new session in Foghorn"}
+		return Decision{Reason: connectedPolicyReason}
 	}
 	g.lastUsed = now
 	return Decision{Allow: true, Internal: g.internal}
 }
 
 // DecideNewSession is the USER_NEW verdict for a new session against the
-// stream's grant while Foghorn cannot be asked.
+// stream's grant while Foghorn cannot be asked. A refusal carries the
+// token's key ID whatever the reason.
 func (s *Store) DecideNewSession(vc *ipcpb.ViewerConnectTrigger) Decision {
+	token := mist.ViewerJWT(vc.GetRequestUrl(), vc.GetViewerToken())
+	d := s.decideNewSession(vc, token)
+	if !d.Allow {
+		if d.Kid == "" {
+			d.Kid = TokenKid(token)
+		}
+		countRefusal(d.Reason)
+	}
+	return d
+}
+
+func (s *Store) decideNewSession(vc *ipcpb.ViewerConnectTrigger, token string) Decision {
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g := s.grants[vc.GetStreamName()]
 	if g == nil {
-		return Decision{Reason: "no playback grant for this stream"}
+		return Decision{Reason: noGrantReason}
 	}
 	if !now.Before(g.validUntil) {
-		return Decision{Reason: "playback grant expired"}
+		return Decision{Reason: grantExpiredReason}
 	}
 	if g.msg.GetNewSessionsBlocked() {
 		return Decision{Reason: newSessionsBlockedReason}
 	}
 	if g.msg.GetPolicy().GetKind() == ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_CONNECTED {
-		return Decision{Reason: "stream policy decides every new session in Foghorn"}
+		return Decision{Reason: connectedPolicyReason}
 	}
-	facts := sessionFacts{token: mist.ViewerJWT(vc.GetRequestUrl(), vc.GetViewerToken()), observed: vc.Origin != nil || vc.Referer != nil, at: now}
+	facts := sessionFacts{token: token, observed: vc.Origin != nil || vc.Referer != nil, at: now}
 	if facts.observed {
 		facts.origin = auth.RequestOrigin(vc.GetOrigin(), vc.GetReferer())
 	}
 	kid, reason := g.admits(facts)
 	if reason != "" {
-		return Decision{Reason: reason}
+		return Decision{Reason: reason, Kid: kid}
 	}
 	g.lastUsed = now
 	return Decision{Allow: true, Internal: g.internal, Kid: kid}
@@ -359,17 +387,17 @@ func (s *Store) DecideNewSession(vc *ipcpb.ViewerConnectTrigger) Decision {
 
 // Refused reports a session this edge refused after re-checking it against a
 // newer grant; the USER_NEW Mist re-runs for it is answered with the refusal.
-func (s *Store) Refused(sessionID string) (string, bool) {
+func (s *Store) Refused(sessionID string) (Refusal, bool) {
 	if sessionID == "" {
-		return "", false
+		return Refusal{}, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.refused[sessionID]
 	if !ok || !s.now().Before(r.until) {
-		return "", false
+		return Refusal{}, false
 	}
-	return r.reason, true
+	return Refusal{Reason: r.reason, Kid: r.kid}, true
 }
 
 // AdmitRequest records Foghorn's PLAY_REWRITE admission. A request that
@@ -392,7 +420,7 @@ func (s *Store) AdmitRequest(requested, internal, host, connector, requestURL st
 		key := sessionKey{token: token, host: NormalizeHost(host), stream: internal, connector: connector}
 		if s.sessions[key] == nil {
 			credential := mist.ViewerJWT(requestURL, token)
-			s.sessions[key] = &session{key: key, admittedAt: now, lastUsed: now, credential: credential, kid: tokenKid(credential)}
+			s.sessions[key] = &session{key: key, admittedAt: now, lastUsed: now, credential: credential, kid: TokenKid(credential)}
 		} else {
 			s.sessions[key].lastUsed = now
 		}
@@ -420,7 +448,7 @@ func (s *Store) AdmitSession(vc *ipcpb.ViewerConnectTrigger, local bool) {
 	sess.sessionID = vc.GetSessionId()
 	if credential := mist.ViewerJWT(vc.GetRequestUrl(), token); credential != "" {
 		sess.credential = credential
-		sess.kid = tokenKid(credential)
+		sess.kid = TokenKid(credential)
 	}
 	sess.observed = vc.Origin != nil || vc.Referer != nil
 	if sess.observed {
@@ -508,7 +536,7 @@ func (s *Store) applyGrant(msg *ipcpb.PlaybackGrant, publishNames bool) {
 	old := s.grants[internal]
 	if msg.GetRevoked() {
 		s.dropGrantLocked(internal)
-		reason := "playback authority revoked: " + msg.GetRevokedReason()
+		reason := revokedReasonPrefix + msg.GetRevokedReason()
 		for key, sess := range s.sessions {
 			if key.stream != internal {
 				continue
@@ -516,8 +544,8 @@ func (s *Store) applyGrant(msg *ipcpb.PlaybackGrant, publishNames bool) {
 			delete(s.sessions, key)
 			if sess.sessionID != "" {
 				invalidate = append(invalidate, sess.sessionID)
-				s.refused[sess.sessionID] = refusal{reason: reason, until: now.Add(refusalHold)}
-				refusals = append(refusals, logRefusal{sessionID: sess.sessionID, reason: reason})
+				s.refused[sess.sessionID] = refusal{reason: reason, kid: sess.kid, until: now.Add(refusalHold)}
+				refusals = append(refusals, logRefusal{sessionID: sess.sessionID, kid: sess.kid, reason: reason})
 			}
 		}
 		for id, rb := range s.rebuilt {
@@ -566,7 +594,7 @@ func (s *Store) applyGrant(msg *ipcpb.PlaybackGrant, publishNames bool) {
 				delete(s.sessions, key)
 				if sess.sessionID != "" {
 					invalidate = append(invalidate, sess.sessionID)
-					s.refused[sess.sessionID] = refusal{reason: reason, until: now.Add(refusalHold)}
+					s.refused[sess.sessionID] = refusal{reason: reason, kid: sess.kid, until: now.Add(refusalHold)}
 				}
 				refusals = append(refusals, logRefusal{sessionID: sess.sessionID, kid: sess.kid, reason: reason})
 			}
@@ -613,7 +641,8 @@ func (s *Store) StopStreams(names []string, reason string) {
 				if key.stream == internal {
 					delete(s.sessions, key)
 					if sess.sessionID != "" {
-						s.refused[sess.sessionID] = refusal{reason: "sessions stopped by Foghorn: " + reason, until: now.Add(refusalHold)}
+						s.refused[sess.sessionID] = refusal{reason: stoppedReasonPrefix + reason, kid: sess.kid, until: now.Add(refusalHold)}
+						countRefusal(stoppedReasonPrefix)
 					}
 				}
 			}
@@ -977,7 +1006,7 @@ func (s *Store) bindRebuiltLocked(key sessionKey, g *grant, now time.Time) *sess
 			return nil
 		}
 	}
-	sess := &session{key: key, admittedAt: now, lastUsed: now, kid: tokenKid(key.token)}
+	sess := &session{key: key, admittedAt: now, lastUsed: now, kid: TokenKid(key.token)}
 	if len(matches) == 1 {
 		sess.sessionID = matches[0].sessionID
 		delete(s.rebuilt, matches[0].sessionID)
@@ -1052,6 +1081,9 @@ type logRefusal struct {
 }
 
 func (s *Store) logRefusals(internal string, refusals []logRefusal) {
+	for _, r := range refusals {
+		countRefusal(r.reason)
+	}
 	if s.logger == nil {
 		return
 	}
@@ -1115,7 +1147,7 @@ func (g *grant) admits(f sessionFacts) (string, string) {
 	case ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_JWT:
 		return g.verifyToken(f.token, f.at)
 	default:
-		return "", "stream policy decides every new session in Foghorn"
+		return "", connectedPolicyReason
 	}
 }
 
@@ -1127,7 +1159,7 @@ func (g *grant) verifyToken(token string, at time.Time) (string, string) {
 	if len(g.keys) == 0 {
 		return "", "no-active-keys"
 	}
-	kid := tokenKid(token)
+	kid := TokenKid(token)
 	_, err := auth.VerifyViewerJWT(token, g.keys, auth.VerifyOptions{
 		AllowedKids: policy.GetAllowedKids(), RequiredAudience: policy.GetRequiredAudiences(),
 		RequiredClaims: policy.GetRequiredClaimsJson(), SkewTolerance: viewerJWTSkewTolerance, At: at,
@@ -1136,14 +1168,6 @@ func (g *grant) verifyToken(token string, at time.Time) (string, string) {
 		return kid, jwtRefusalReason(err)
 	}
 	return kid, ""
-}
-
-func tokenKid(token string) string {
-	kid, err := auth.ViewerJWTKid(token)
-	if err != nil {
-		return ""
-	}
-	return kid
 }
 
 // jwtRefusalReason uses the reason names Foghorn's evaluator logs.

@@ -3048,7 +3048,8 @@ func (s *FoghornGRPCServer) enforceResolvePlaybackPolicy(ctx context.Context, re
 	if recorder == nil {
 		recorder = control.CommodoreClient
 	}
-	decision := triggers.EvaluatePlaybackPolicyWithRecorder(ctx, s.logger, policyInternalName, viewer, policy, recorder)
+	policyCtx := triggers.WithPlaybackPolicySource(ctx, triggers.PlaybackPolicySourceCommodore, 0)
+	decision := triggers.EvaluatePlaybackPolicyWithRecorder(policyCtx, s.logger, policyInternalName, viewer, policy, recorder)
 	if decision != "true" {
 		return status.Error(codes.PermissionDenied, "playback access denied")
 	}

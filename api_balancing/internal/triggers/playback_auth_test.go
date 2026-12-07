@@ -34,9 +34,9 @@ func TestLogPlaybackDenyEmitsCounters(t *testing.T) {
 	p := testPlaybackAuthProcessor()
 	p.metrics = &ProcessorMetrics{PlaybackDenyTotal: denyTotal, PlaybackWebhookErrors: webhookErr}
 
-	p.logPlaybackDeny("stream-a", &ipcpb.ViewerConnectTrigger{}, "jwt-expired", "")
-	p.logPlaybackDeny("stream-a", &ipcpb.ViewerConnectTrigger{}, "webhook-timeout", "")
-	p.logPlaybackDeny("stream-a", &ipcpb.ViewerConnectTrigger{}, "webhook-blocked-ssrf", "")
+	p.logPlaybackDeny(t.Context(), "stream-a", &ipcpb.ViewerConnectTrigger{}, "jwt-expired", "")
+	p.logPlaybackDeny(t.Context(), "stream-a", &ipcpb.ViewerConnectTrigger{}, "webhook-timeout", "")
+	p.logPlaybackDeny(t.Context(), "stream-a", &ipcpb.ViewerConnectTrigger{}, "webhook-blocked-ssrf", "")
 
 	if got := counterValue(t, denyTotal.WithLabelValues("jwt-expired")); got != 1 {
 		t.Fatalf("jwt-expired count = %v, want 1", got)

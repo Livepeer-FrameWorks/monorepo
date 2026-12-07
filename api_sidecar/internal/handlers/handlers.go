@@ -17,6 +17,7 @@ import (
 	"frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/leases"
+	"frameworks/api_sidecar/internal/playbackgrant"
 	"frameworks/api_sidecar/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -909,8 +910,10 @@ func HandlePlayRewrite(c *gin.Context) {
 			respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE, "", decision.Internal)
 			return
 		}
-		logger.WithFields(logging.Fields{"requested_stream": play.GetRequestedStream(), "reason": decision.Reason, "grant_basis": basis}).
-			Warn("PLAY_REWRITE refused: Foghorn did not decide and no playback grant admits a new session")
+		logger.WithFields(logging.Fields{
+			"requested_stream": play.GetRequestedStream(), "reason": decision.Reason, "grant_basis": basis,
+			"kid": playbackgrant.TokenKid(mist.ViewerJWT(play.GetRequestUrl(), "")),
+		}).Warn("PLAY_REWRITE refused: Foghorn did not decide and no playback grant admits a new session")
 	}
 	if err != nil {
 		incMistWebhook("PLAY_REWRITE", "forward_error")
@@ -1820,10 +1823,10 @@ func HandleUserNew(c *gin.Context) {
 		// A session this edge invalidated because it failed a newer grant:
 		// the grant is Foghorn's latest word on it, so the re-run is refused
 		// here.
-		if reason, refused := playbackGrants.Refused(viewer.GetSessionId()); refused {
+		if refusal, refused := playbackGrants.Refused(viewer.GetSessionId()); refused {
 			incMistWebhook("USER_NEW", "refused_on_grant")
 			logger.WithFields(logging.Fields{
-				"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": reason,
+				"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": refusal.Reason, "kid": refusal.Kid,
 			}).Info("USER_NEW refused: session failed its stream's updated playback grant")
 			respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY, "refused", "false")
 			return
@@ -1847,7 +1850,7 @@ func HandleUserNew(c *gin.Context) {
 			return
 		}
 		logger.WithFields(logging.Fields{
-			"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": decision.Reason, "grant_basis": basis,
+			"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": decision.Reason, "kid": decision.Kid, "grant_basis": basis,
 		}).Warn("USER_NEW refused: Foghorn did not decide and the playback grant does not admit the session")
 	}
 	if err != nil {

@@ -4841,7 +4841,7 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 	}
 
 	if !acceptedPull {
-		decision, err := p.enforcePlaybackPolicy(requestCtx, internalName, info, userNew)
+		decision, err := p.enforcePlaybackPolicy(WithPlaybackDenyNode(requestCtx, trigger.GetNodeId()), internalName, info, userNew)
 		if playbackUndecided(err) {
 			return "", true, err
 		}
