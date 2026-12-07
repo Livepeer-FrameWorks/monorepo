@@ -312,22 +312,20 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 
 	// Call order inside reconcileTarget for a single idle node under default
 	// (non-canary) plan: reconcileWarmups->loadProgress, rolloutBudget->
-	// activeUpdateCount(phase), budget-loop->loadProgress, currentNodeComponents,
+	// activeUpdateCount, budget-loop->loadProgress, currentNodeComponents,
 	// applyReleaseUpdate->ApplyDirectUpdate->loadProgress, then two writes.
-	// Distinct SQL regexes keep the phase (1-col) and loadProgress (5-col) rows
-	// from being mismatched by ordered sqlmock.
+	// Distinct SQL regexes keep the count and loadProgress rows from being
+	// mismatched by ordered sqlmock.
 	loadProgressQ := `COALESCE\(target_release`
-	phaseQ := `SELECT phase`
 
 	// reconcileWarmups loadProgress -> idle (not warming).
 	mock.ExpectQuery(loadProgressQ).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
 			AddRow("", "idle", nil, savedAt, "{}", "", nil, "", 0))
-	// rolloutBudget: activeUpdateCount queries node_update_state.phase -> idle.
-	mock.ExpectQuery(phaseQ).
-		WithArgs("edge-1").
-		WillReturnRows(sqlmock.NewRows([]string{"phase"}).AddRow("idle"))
+	// rolloutBudget: activeUpdateCount counts the cluster's open updates -> none.
+	mock.ExpectQuery(`name: CountOpenNodeUpdatesInCluster`).
+		WillReturnRows(sqlmock.NewRows([]string{"open_updates"}).AddRow(0))
 	// Budget loop: loadProgress -> idle (same node).
 	mock.ExpectQuery(loadProgressQ).
 		WithArgs("edge-1").
@@ -384,67 +382,35 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 // DB-backed decision helpers — exact tenant/phase predicate semantics
 // ===========================================================================
 
-// updatingNode returns true only for a non-terminal phase row, false for
-// idle/failed/empty, and false (no error) when the row is absent.
-func TestUpdatingNode_PhasePredicateOrch(t *testing.T) {
-	mock := installMockDBOrch(t)
-	q := `FROM foghorn\.node_update_state`
-
-	mock.ExpectQuery(q).WithArgs("n-updating").
-		WillReturnRows(sqlmock.NewRows([]string{"phase"}).AddRow("updating"))
-	mock.ExpectQuery(q).WithArgs("n-idle").
-		WillReturnRows(sqlmock.NewRows([]string{"phase"}).AddRow("idle"))
-	mock.ExpectQuery(q).WithArgs("n-failed").
-		WillReturnRows(sqlmock.NewRows([]string{"phase"}).AddRow("failed"))
-	mock.ExpectQuery(q).WithArgs("n-missing").
-		WillReturnError(sql.ErrNoRows)
-
-	if !updatingNode(context.Background(), "n-updating") {
-		t.Error("updatingNode(updating) = false, want true")
-	}
-	if updatingNode(context.Background(), "n-idle") {
-		t.Error("updatingNode(idle) = true, want false")
-	}
-	if updatingNode(context.Background(), "n-failed") {
-		t.Error("updatingNode(failed) = true, want false")
-	}
-	if updatingNode(context.Background(), "n-missing") {
-		t.Error("updatingNode(no-row) = true, want false")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-// updatingNode and activeUpdateCount both return their safe zero (false / 0)
-// when the DB is unavailable — the rollout must not crash without a DB.
+// activeUpdateCount returns its safe zero when the DB is unavailable — the
+// rollout must not crash without a DB.
 func TestActiveUpdateCount_NilDBIsZeroOrch(t *testing.T) {
 	prevDB := control.GetDB()
 	control.SetDB(nil)
 	t.Cleanup(func() { control.SetDB(prevDB) })
 
-	if updatingNode(context.Background(), "any") {
-		t.Error("updatingNode with nil DB = true, want false")
-	}
 	nodes := []*state.NodeState{{NodeID: "a"}, {NodeID: "b"}}
-	if got := activeUpdateCount(context.Background(), nodes); got != 0 {
+	if got := activeUpdateCount(context.Background(), "cluster-a", nodes); got != 0 {
 		t.Errorf("activeUpdateCount with nil DB = %d, want 0", got)
 	}
 }
 
-// activeUpdateCount counts only nodes whose phase is non-terminal. Two nodes,
-// one updating + one idle, must yield exactly 1.
+// activeUpdateCount asks for the cluster's open updates, also of the nodes in
+// memory, and a read that fails counts every node in memory, so no more
+// updates start.
 func TestActiveUpdateCount_CountsNonTerminalOrch(t *testing.T) {
 	mock := installMockDBOrch(t)
-	q := `FROM foghorn\.node_update_state`
-	mock.ExpectQuery(q).WithArgs("busy").
-		WillReturnRows(sqlmock.NewRows([]string{"phase"}).AddRow("draining"))
-	mock.ExpectQuery(q).WithArgs("free").
-		WillReturnRows(sqlmock.NewRows([]string{"phase"}).AddRow("idle"))
+	q := `name: CountOpenNodeUpdatesInCluster`
+	mock.ExpectQuery(q).WithArgs("cluster-a", sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"open_updates"}).AddRow(1))
+	mock.ExpectQuery(q).WillReturnError(sql.ErrConnDone)
 
 	nodes := []*state.NodeState{{NodeID: "busy"}, {NodeID: "free"}}
-	if got := activeUpdateCount(context.Background(), nodes); got != 1 {
+	if got := activeUpdateCount(context.Background(), "cluster-a", nodes); got != 1 {
 		t.Fatalf("activeUpdateCount = %d, want 1", got)
+	}
+	if got := activeUpdateCount(context.Background(), "cluster-a", nodes); got != 2 {
+		t.Fatalf("activeUpdateCount after a failed read = %d, want every node", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
@@ -724,6 +690,21 @@ func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.Na
 	}
 	if strings.Contains(query, "name: CountLiveReplicasBelowUpdateFeatureLevel ") {
 		return &rolloutRowsOrch{columns: []string{"below"}, values: [][]driver.Value{{c.db.olderReplicas}}}, nil
+	}
+	if strings.Contains(query, "name: CountOpenNodeUpdatesInCluster ") {
+		clusterID, _ := args[0].Value.(string)
+		// The node IDs arrive as a PostgreSQL array literal.
+		tracked, _ := args[1].Value.(string)
+		var open int64
+		for nodeID, row := range c.db.progress {
+			if row.phase == "" || row.phase == "idle" || row.phase == "failed" {
+				continue
+			}
+			if row.clusterID == clusterID || (row.clusterID == "" && strings.Contains(tracked, `"`+nodeID+`"`)) {
+				open++
+			}
+		}
+		return &rolloutRowsOrch{columns: []string{"open_updates"}, values: [][]driver.Value{{open}}}, nil
 	}
 	nodeID, _ := args[0].Value.(string)
 	row, found := c.db.progress[nodeID]
@@ -1013,7 +994,7 @@ func TestReconcileTarget_MistHeldWithoutHelmsmanInReleaseOrch(t *testing.T) {
 	if completedTargetCount(context.Background(), node, "stable:v1.2.3") != 0 {
 		t.Error("a held node counted as a completed canary")
 	}
-	if activeUpdateCount(context.Background(), node) != 0 {
+	if activeUpdateCount(context.Background(), "cluster-a", node) != 0 {
 		t.Error("a held node used rollout budget")
 	}
 }

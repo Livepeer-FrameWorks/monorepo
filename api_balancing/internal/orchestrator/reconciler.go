@@ -3,7 +3,6 @@ package orchestrator
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -137,7 +136,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 	if err := reconcileWarmups(ctx, target.GetClusterId(), targetRelease, nodes, plan); err != nil {
 		return err
 	}
-	budget := rolloutBudget(ctx, clusterNodes, targetRelease, plan)
+	budget := rolloutBudget(ctx, target.GetClusterId(), clusterNodes, targetRelease, plan)
 	// startUpdate sends what a node without an update in progress still needs,
 	// if the budget allows it.
 	startUpdate := func(node *state.NodeState, progress updateProgress) error {
@@ -818,12 +817,12 @@ func parseRolloutPlan(raw string) (rolloutPlan, error) {
 	return plan, nil
 }
 
-func rolloutBudget(ctx context.Context, nodes []*state.NodeState, targetRelease string, plan rolloutPlan) int {
+func rolloutBudget(ctx context.Context, clusterID string, nodes []*state.NodeState, targetRelease string, plan rolloutPlan) int {
 	limit := plan.BatchSize
 	if plan.Canary && completedTargetCount(ctx, nodes, targetRelease) == 0 && limit > plan.CanaryCount {
 		limit = plan.CanaryCount
 	}
-	active := activeUpdateCount(ctx, nodes)
+	active := activeUpdateCount(ctx, clusterID, nodes)
 	if active >= limit {
 		return 0
 	}
@@ -854,26 +853,27 @@ func currentNodeComponents(ctx context.Context, nodeID string) (map[string]strin
 	return out, nil
 }
 
-func updatingNode(ctx context.Context, nodeID string) bool {
+// activeUpdateCount counts the cluster's open updates from the saved rows, so
+// a node that left this Foghorn's memory during its update keeps its slot. An
+// update an older Foghorn saved has no cluster and counts for the cluster's
+// nodes in memory. A read that fails counts every node in memory, so the
+// rollout waits rather than starts more.
+func activeUpdateCount(ctx context.Context, clusterID string, nodes []*state.NodeState) int {
 	db := control.GetDB()
 	if db == nil {
-		return false
+		return 0
 	}
-	phase, err := foghorndb.New(db).GetNodeUpdatePhase(ctx, nodeID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false
-	}
-	return err == nil && phase != "" && phase != "idle" && phase != "failed"
-}
-
-func activeUpdateCount(ctx context.Context, nodes []*state.NodeState) int {
-	count := 0
+	nodeIDs := make([]string, 0, len(nodes))
 	for _, node := range nodes {
-		if updatingNode(ctx, node.NodeID) {
-			count++
-		}
+		nodeIDs = append(nodeIDs, node.NodeID)
 	}
-	return count
+	open, err := foghorndb.New(db).CountOpenNodeUpdatesInCluster(ctx, foghorndb.CountOpenNodeUpdatesInClusterParams{
+		ClusterID: clusterID, NodeIds: nodeIDs,
+	})
+	if err != nil {
+		return len(nodes)
+	}
+	return int(open)
 }
 
 func failedTargetCount(ctx context.Context, nodes []*state.NodeState, targetRelease string) int {

@@ -8,6 +8,16 @@ SELECT phase
 FROM foghorn.node_update_state
 WHERE node_id = $1;
 
+-- The updates of a cluster that are open and so take a rollout slot: those
+-- saved with the cluster, whatever node this Foghorn still tracks, and those an
+-- older Foghorn saved without a cluster for the cluster's tracked nodes.
+-- name: CountOpenNodeUpdatesInCluster :one
+SELECT COUNT(*)::bigint AS open_updates
+FROM foghorn.node_update_state
+WHERE phase NOT IN ('idle', 'failed')
+  AND (cluster_id = sqlc.arg(cluster_id)::text
+       OR (cluster_id IS NULL AND node_id = ANY(sqlc.arg(node_ids)::text[])));
+
 -- name: GetNodeUpdatePhaseForRelease :one
 SELECT phase
 FROM foghorn.node_update_state

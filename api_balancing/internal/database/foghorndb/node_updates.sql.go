@@ -13,6 +13,29 @@ import (
 	"github.com/lib/pq"
 )
 
+const countOpenNodeUpdatesInCluster = `-- name: CountOpenNodeUpdatesInCluster :one
+SELECT COUNT(*)::bigint AS open_updates
+FROM foghorn.node_update_state
+WHERE phase NOT IN ('idle', 'failed')
+  AND (cluster_id = $1::text
+       OR (cluster_id IS NULL AND node_id = ANY($2::text[])))
+`
+
+type CountOpenNodeUpdatesInClusterParams struct {
+	ClusterID string   `db:"cluster_id" json:"cluster_id"`
+	NodeIds   []string `db:"node_ids" json:"node_ids"`
+}
+
+// The updates of a cluster that are open and so take a rollout slot: those
+// saved with the cluster, whatever node this Foghorn still tracks, and those an
+// older Foghorn saved without a cluster for the cluster's tracked nodes.
+func (q *Queries) CountOpenNodeUpdatesInCluster(ctx context.Context, arg CountOpenNodeUpdatesInClusterParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOpenNodeUpdatesInCluster, arg.ClusterID, pq.Array(arg.NodeIds))
+	var open_updates int64
+	err := row.Scan(&open_updates)
+	return open_updates, err
+}
+
 const getNodeUpdatePhase = `-- name: GetNodeUpdatePhase :one
 SELECT phase
 FROM foghorn.node_update_state

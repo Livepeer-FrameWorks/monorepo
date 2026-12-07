@@ -171,6 +171,10 @@ type Querier interface {
 	// being rebuilt. The arrays are those of ListOutdatedMediaIndexes. The active
 	// index jobs are read as one set, not per asset.
 	CountMediaIndexes(ctx context.Context, arg CountMediaIndexesParams) ([]CountMediaIndexesRow, error)
+	// The updates of a cluster that are open and so take a rollout slot: those
+	// saved with the cluster, whatever node this Foghorn still tracks, and those an
+	// older Foghorn saved without a cluster for the cluster's tracked nodes.
+	CountOpenNodeUpdatesInCluster(ctx context.Context, arg CountOpenNodeUpdatesInClusterParams) (int64, error)
 	CountOtherCompleteArtifactCopies(ctx context.Context, arg CountOtherCompleteArtifactCopiesParams) (int64, error)
 	CountSavedDVRChapters(ctx context.Context, arg CountSavedDVRChaptersParams) (int32, error)
 	CountStaleUnconsumedCreationCommands(ctx context.Context, retentionSeconds int64) (int64, error)

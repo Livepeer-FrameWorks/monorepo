@@ -163,7 +163,7 @@ func TestRolloutBudget_BatchAndCanaryMath(t *testing.T) {
 		{"zero batch yields zero, never negative", rolloutPlan{BatchSize: 0}, 0},
 	}
 	for _, tc := range tests {
-		if got := rolloutBudget(ctx, noNodes, "rel-target", tc.plan); got != tc.want {
+		if got := rolloutBudget(ctx, "cluster-a", noNodes, "rel-target", tc.plan); got != tc.want {
 			t.Errorf("%s: rolloutBudget = %d, want %d", tc.name, got, tc.want)
 		}
 	}
