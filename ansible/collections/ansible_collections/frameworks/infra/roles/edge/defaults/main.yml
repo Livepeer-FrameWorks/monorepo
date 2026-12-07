@@ -157,6 +157,17 @@ edge_conf_dir: /etc/frameworks
 # helmsman; the updater owns this file at runtime. Path must match
 # componentVersionPath() in api_sidecar/internal/updater.
 edge_component_versions_file: /etc/frameworks/component-versions.env
+# Takes and releases the install lock of the Caddy directory, the flock that a
+# Helmsman update of Caddy holds while it replaces its files. The script is the
+# mistserver role's, so every role takes the lock the same way.
+edge_install_lock_argv:
+  - "{{ ansible_python_interpreter | default(ansible_facts.python.executable) }}"
+  - -I
+  - -c
+  - "{{ lookup('ansible.builtin.file', role_path ~ '/../mistserver/files/install-lock.py') }}"
+# Seconds the Caddy install waits for a Helmsman update that holds the lock
+# before the role fails without changing files.
+edge_install_lock_timeout: 900
 edge_ca_path: /etc/frameworks/pki/ca.crt
 edge_cert_dir: /etc/frameworks/certs
 edge_storage_local_path: /var/lib/frameworks/edge-storage

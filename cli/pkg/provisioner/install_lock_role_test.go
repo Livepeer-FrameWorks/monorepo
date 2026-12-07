@@ -19,6 +19,8 @@ func TestComponentInstallsHoldTheInstallLock(t *testing.T) {
 		{roles + "mistserver/tasks/install-darwin.yml", "mistserver", "install-darwin-files.yml"},
 		{roles + "helmsman/tasks/install-linux.yml", "helmsman", "install-linux-files.yml"},
 		{roles + "helmsman/tasks/install-darwin.yml", "helmsman", "install-darwin-files.yml"},
+		{roles + "edge/tasks/install-native-linux-caddy.yml", "edge", "install-native-linux-caddy-files.yml"},
+		{roles + "edge/tasks/install-native-darwin-caddy.yml", "edge", "install-native-darwin-caddy-files.yml"},
 	} {
 		var tasks []any
 		if err := yaml.Unmarshal([]byte(readRepoFile(t, tc.file)), &tasks); err != nil {
@@ -77,8 +79,8 @@ func TestComponentInstallsHoldTheInstallLock(t *testing.T) {
 func TestEdgeCaddyReinstallsUnlessOnlyThePinnedMarkerIsLeft(t *testing.T) {
 	const roles = "ansible/collections/ansible_collections/frameworks/infra/roles/"
 	for _, tc := range []struct{ file, suffix string }{
-		{roles + "edge/tasks/install-native-linux-caddy.yml", ""},
-		{roles + "edge/tasks/install-native-darwin-caddy.yml", " (darwin)"},
+		{roles + "edge/tasks/install-native-linux-caddy-files.yml", ""},
+		{roles + "edge/tasks/install-native-darwin-caddy-files.yml", " (darwin)"},
 	} {
 		decide, _ := moduleSpec(roleTaskByName(t, tc.file, "Determine whether Caddy reinstall is required"+tc.suffix), "set_fact")
 		rule := stringValue(decide["edge_caddy_reinstall_required"])
@@ -115,9 +117,11 @@ func TestEdgeCaddyReinstallsUnlessOnlyThePinnedMarkerIsLeft(t *testing.T) {
 
 func assertSharedLockScript(t *testing.T, roles string) {
 	t.Helper()
-	defaults := readRepoFile(t, roles+"helmsman/defaults/main.yml")
-	if !strings.Contains(defaults, "/../mistserver/files/install-lock.py") {
-		t.Error("the helmsman role must run the mistserver role's lock script, so both take the lock the same way")
+	for _, role := range []string{"helmsman", "edge"} {
+		defaults := readRepoFile(t, roles+role+"/defaults/main.yml")
+		if !strings.Contains(defaults, "/../mistserver/files/install-lock.py") {
+			t.Errorf("the %s role must run the mistserver role's lock script, so every role takes the lock the same way", role)
+		}
 	}
 	script := readRepoFile(t, roles+"mistserver/files/install-lock.py")
 	for _, want := range []string{`LOCK_FILE = ".install.lock"`, "fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)"} {

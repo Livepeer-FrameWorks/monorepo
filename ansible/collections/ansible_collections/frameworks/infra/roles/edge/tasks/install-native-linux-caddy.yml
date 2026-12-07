@@ -68,96 +68,27 @@
   ansible.builtin.set_fact:
     edge_caddy_install_sentinel: "/opt/frameworks/caddy/.installed-{{ edge_caddy_artifact_checksum | default('') | hash('sha1') }}"
 
-- name: Inspect Caddy binary
-  ansible.builtin.stat:
-    path: /opt/frameworks/caddy/caddy
-  register: edge_caddy_binary_stat
-
-- name: Find Caddy install sentinels
-  ansible.builtin.find:
-    paths: /opt/frameworks/caddy
-    file_type: file
-    hidden: true
-    patterns: ".installed-*"
-  register: edge_caddy_sentinels
-
-# The sentinel names the pinned artifact: the archive is fetched once per pin,
-# and check mode, which skips the install, still reports a new pin as the
-# restart it causes. Helmsman writes its own sentinel after an update; with
-# more than one, any of their artifacts can be the installed one.
-- name: Determine whether Caddy reinstall is required
-  ansible.builtin.set_fact:
-    edge_caddy_reinstall_required: >-
-      {{
-        not (edge_caddy_binary_stat.stat.exists | default(false))
-        or (edge_caddy_sentinels.files | map(attribute='path') | map('basename') | list
-            != [edge_caddy_install_sentinel | basename])
-      }}
-
-- name: Report Caddy artifact drift in check mode
-  ansible.builtin.debug:
-    msg: "Caddy would be installed from {{ edge_caddy_artifact_url }}"
-  changed_when: edge_caddy_reinstall_required | bool
-  notify: edge caddy restart
-  when: ansible_check_mode
-
-# The always section runs on every pass, so a tarball an earlier run left
-# behind is removed (and reported under --check) even when nothing installs.
-- name: Install Caddy tarball
-  block:
-    - name: Download and extract Caddy tarball
-      when:
-        - not ansible_check_mode
-        - edge_caddy_reinstall_required | bool
-      block:
-        - name: Download Caddy tarball
-          ansible.builtin.get_url:
-            url: "{{ edge_caddy_artifact_url }}"
-            dest: "/tmp/caddy.tar.gz"
-            checksum: "{{ edge_caddy_artifact_checksum }}"
-            mode: "0644"
-            timeout: 300
-
-        # The list above can be old after the download. Every sentinel goes
-        # before the files change, so a partial install has none.
-        - name: Find Caddy install sentinels before reinstall
-          ansible.builtin.find:
-            paths: /opt/frameworks/caddy
-            file_type: file
-            hidden: true
-            patterns: ".installed-*"
-          register: edge_caddy_old_sentinels
-
-        - name: Remove Caddy install sentinels before reinstall
-          ansible.builtin.file:
-            path: "{{ item.path }}"
-            state: absent
-          loop: "{{ edge_caddy_old_sentinels.files }}"
-          loop_control:
-            label: "{{ item.path }}"
-
-        - name: Extract Caddy
-          ansible.builtin.unarchive:
-            src: "/tmp/caddy.tar.gz"
-            dest: "/opt/frameworks/caddy"
-            remote_src: true
-            creates: "{{ edge_caddy_install_sentinel }}"
-          register: edge_caddy_extract_result
-          notify: edge caddy restart
-  always:
-    - name: Remove downloaded Caddy tarball
-      ansible.builtin.file:
-        path: /tmp/caddy.tar.gz
-        state: absent
-
-- name: Ensure Caddy binary is executable and mark install sentinel
-  ansible.builtin.shell: |
-    set -e
-    chmod 0755 /opt/frameworks/caddy/caddy
-    touch "{{ edge_caddy_install_sentinel }}"
-  args:
-    creates: "{{ edge_caddy_install_sentinel }}"
+# A Helmsman update of Caddy holds the same lock while it replaces these
+# files. Check mode changes nothing and takes no lock.
+- name: Take the Caddy install lock
+  ansible.builtin.command:
+    argv: >-
+      {{ edge_install_lock_argv
+         + ['take', '/opt/frameworks/caddy', edge_install_lock_timeout | string, '3600'] }}
+  register: edge_caddy_install_lock
+  changed_when: false
   when: not ansible_check_mode
+
+- name: Install Caddy files under the install lock
+  block:
+    - name: Install Caddy files
+      ansible.builtin.import_tasks: install-native-linux-caddy-files.yml
+  always:
+    - name: Release the Caddy install lock
+      ansible.builtin.command:
+        argv: "{{ edge_install_lock_argv + ['release', (edge_caddy_install_lock.stdout | from_json).handle] }}"
+      changed_when: false
+      when: not ansible_check_mode
 
 # The component updater (helmsman) owns this file at runtime. Stamp only
 # when this run actually installed the pinned artifact, or the key was never

@@ -258,3 +258,71 @@
     - name: Assert the run with only the pinned marker reinstalled nothing
       ansible.builtin.assert:
         that: edge_caddy_extract_result is skipped
+
+    # A Helmsman update of Caddy holds flock(2) on .install.lock while it
+    # replaces the files; flock(1) takes the same lock here. Without its marker
+    # the role reinstalls, and it must wait for the lock before it reads or
+    # changes a file. With --close only flock itself holds the lock.
+    - name: Remove the Caddy marker so the role reinstalls
+      ansible.builtin.file:
+        path: "/opt/frameworks/caddy/.installed-{{ edge_caddy_artifact_checksum | hash('sha1') }}"
+        state: absent
+
+    - name: Hold the Caddy install lock like a Helmsman update for 10 seconds
+      ansible.builtin.command:
+        argv:
+          - flock
+          - --exclusive
+          - --close
+          - /opt/frameworks/caddy/.install.lock
+          - /bin/sh
+          - -c
+          - touch /tmp/edge-caddy-lock-held && sleep 10 && date +%s > /tmp/edge-caddy-lock-released
+      async: 120
+      poll: 0
+      register: edge_caddy_lock_holder
+      changed_when: true
+
+    - name: Wait until the other installer holds the Caddy lock
+      ansible.builtin.wait_for:
+        path: /tmp/edge-caddy-lock-held
+        timeout: 15
+
+    - name: Reinstall Caddy while the lock is held
+      ansible.builtin.include_role:
+        name: frameworks.infra.edge
+
+    - name: Wait for the other installer to end
+      ansible.builtin.async_status:
+        jid: "{{ edge_caddy_lock_holder.ansible_job_id }}"
+      register: edge_caddy_lock_holder_result
+      until: edge_caddy_lock_holder_result.finished
+      retries: 30
+      delay: 1
+
+    - name: Read when the other installer released the Caddy lock
+      ansible.builtin.slurp:
+        src: /tmp/edge-caddy-lock-released
+      register: edge_caddy_lock_released
+
+    - name: Read the Caddy marker after the reinstall
+      ansible.builtin.stat:
+        path: "/opt/frameworks/caddy/.installed-{{ edge_caddy_artifact_checksum | hash('sha1') }}"
+      register: edge_caddy_lock_marker
+
+    - name: Assert the role wrote the Caddy marker only after the lock was released
+      ansible.builtin.assert:
+        that:
+          - edge_caddy_lock_marker.stat.exists
+          - edge_caddy_lock_marker.stat.mtime >= (edge_caddy_lock_released.content | b64decode | trim | int)
+
+    - name: Find the lock handles the role left
+      ansible.builtin.find:
+        paths: /tmp
+        file_type: directory
+        patterns: "frameworks-install-lock-*"
+      register: edge_caddy_lock_handles
+
+    - name: Assert the role released every install lock
+      ansible.builtin.assert:
+        that: edge_caddy_lock_handles.files | length == 0

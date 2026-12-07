@@ -68,7 +68,7 @@ func TestRoleInstallTemporaryFilesAreRemovedInAlways(t *testing.T) {
 		"yugabyte/install.yml: Download pinned YugabyteDB tarball",
 		"mistserver/install-linux-files.yml: Download MistServer tarball",
 		"helmsman/install-linux-files.yml: Download Helmsman asset",
-		"edge/install-native-linux-caddy.yml: Download Caddy tarball",
+		"edge/install-native-linux-caddy-files.yml: Download Caddy tarball",
 		"prometheus_stack/victoriametrics.yml: Extract VictoriaMetrics",
 	} {
 		if !checked[want] {
