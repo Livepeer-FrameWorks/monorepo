@@ -444,7 +444,7 @@ func (h *AnalyticsHandler) projectStreamSessionFinal(ctx context.Context, trigge
 	}
 	sourceStartedAtMS := sessionStart.startedAtMS
 	if sourceStartedAtMS <= 0 || sourceStartedAtMS >= sourceEndedAtMS {
-		if err := h.projectStreamSessionAnomalous(ctx, tenantID, nodeID, streamID, clusterID, streamName, sourceEndedAtMS, projectionVersionMS, "missing_start", "STREAM_END start could not be resolved"); err != nil {
+		if err = h.projectStreamSessionAnomalous(ctx, tenantID, nodeID, streamID, clusterID, streamName, sourceEndedAtMS, projectionVersionMS, "missing_start", "STREAM_END start could not be resolved"); err != nil {
 			return err
 		}
 		h.logger.WithFields(logging.Fields{

@@ -7535,7 +7535,7 @@ func CompleteUpdateWarmupIfReady(ctx context.Context, nodeID, targetRelease stri
 	if updatePhaseRestoresRouting(current.Phase) || NodeFencedByUpdateOrchestrator(nodeID) {
 		setCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if err := applyUpdateNodeMode(setCtx, nodeID, state.NodeModeNormal); err != nil {
+		if err = applyUpdateNodeMode(setCtx, nodeID, state.NodeModeNormal); err != nil {
 			return false, "", err
 		}
 	}
