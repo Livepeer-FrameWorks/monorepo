@@ -240,8 +240,8 @@ func TestEvaluateAccessPublicWithEmptyClientIP(t *testing.T) {
 	req := AccessRequest{
 		TenantID:          "",
 		ClientIP:          "",
-		Path:              "ingest://resolve",
-		OperationName:     "resolveIngestEndpoint",
+		Path:              "status://public",
+		OperationName:     "networkStatus",
 		PublicAllowlisted: true,
 	}
 	for i := 0; i < 2; i++ { // public bucket = 2 tokens
