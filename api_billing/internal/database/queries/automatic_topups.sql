@@ -30,6 +30,20 @@ ON CONFLICT(tenant_id) DO UPDATE SET enabled=true,threshold_eur_cents=EXCLUDED.t
 -- name: DisableAutomaticTopup :exec
 UPDATE purser.automatic_topup_settings SET enabled=false,revision=gen_random_uuid(),consent_actor=sqlc.arg(actor),updated_at=NOW() WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid;
 
+-- name: CloseUnsubmittedAutomaticTopups :many
+-- A reserved attempt never reached the provider and is cancelled. A submitted attempt without a provider payment may
+-- have reached it with the reply lost, so it is held for review and its pending top-up stays pending: a late capture
+-- still credits.
+UPDATE purser.automatic_topup_attempts
+SET status=CASE WHEN status='reserved' THEN 'cancelled' ELSE 'needs_review' END,updated_at=NOW()
+WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND (status='reserved' OR (status='submitted' AND provider_payment_id IS NULL))
+RETURNING id::text,topup_id::text,status;
+
+-- name: MarkAutomaticTopupWriter :exec
+-- The automatic top-up fence triggers refuse new attempts, reserved-to-submitted moves and enables in a transaction
+-- without this marker.
+SELECT set_config('purser.automatic_topup_writer','fenced',true);
+
 -- name: PauseAutomaticTopup :exec
 UPDATE purser.automatic_topup_settings SET paused_reason=sqlc.arg(reason)::text,last_attempt_at=NOW(),updated_at=NOW() WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND revision=sqlc.arg(revision)::text::uuid;
 

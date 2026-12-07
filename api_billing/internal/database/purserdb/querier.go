@@ -125,6 +125,10 @@ type Querier interface {
 	ClearStagedStripeClusterSubscription(ctx context.Context, arg ClearStagedStripeClusterSubscriptionParams) error
 	ClearSubscriptionFreeFallback(ctx context.Context, tenantID string) (int64, error)
 	ClearTenantStripeCheckoutPending(ctx context.Context, arg ClearTenantStripeCheckoutPendingParams) error
+	// A reserved attempt never reached the provider and is cancelled. A submitted attempt without a provider payment may
+	// have reached it with the reply lost, so it is held for review and its pending top-up stays pending: a late capture
+	// still credits.
+	CloseUnsubmittedAutomaticTopups(ctx context.Context, tenantID string) ([]CloseUnsubmittedAutomaticTopupsRow, error)
 	// CollectPhaseUsage per meter dimension.
 	CollectPhaseDimensionedUsage(ctx context.Context, arg CollectPhaseDimensionedUsageParams) ([]CollectPhaseDimensionedUsageRow, error)
 	// The usage the billing document of the phase [window_start, window_end)
@@ -891,6 +895,9 @@ type Querier interface {
 	LockX402SettlementRollup(ctx context.Context, nonceID string) (LockX402SettlementRollupRow, error)
 	MarkActiveX402SettlementFailed(ctx context.Context, arg MarkActiveX402SettlementFailedParams) error
 	MarkAllocatedDepositReorged(ctx context.Context, eventID string) (int64, error)
+	// The automatic top-up fence triggers refuse new attempts, reserved-to-submitted moves and enables in a transaction
+	// without this marker.
+	MarkAutomaticTopupWriter(ctx context.Context) error
 	// Records the unused-fee disposition and prevents double application.
 	// The ledger key covers both replacement-fee offsets and forfeited amounts.
 	MarkBaseFeeUnusedShareReturned(ctx context.Context, arg MarkBaseFeeUnusedShareReturnedParams) (int64, error)

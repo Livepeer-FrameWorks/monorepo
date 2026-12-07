@@ -90,8 +90,29 @@ func (s *Service) GetAutomaticTopup(ctx context.Context, tenant string) (Automat
 	out.MonthlySpentMinor = spent.AmountMinor
 	return out, nil
 }
+
+// DisableAutomaticTopup turns automatic top-ups off and, in the same transaction, closes every attempt that has not
+// reached a provider payment, so a queued retry finds nothing left to charge.
 func (s *Service) DisableAutomaticTopup(ctx context.Context, tenant, actor string) error {
-	return purserdb.New(s.db).DisableAutomaticTopup(ctx, purserdb.DisableAutomaticTopupParams{TenantID: tenant, Actor: actor})
+	return database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		q := purserdb.New(tx)
+		if err := q.DisableAutomaticTopup(ctx, purserdb.DisableAutomaticTopupParams{TenantID: tenant, Actor: actor}); err != nil {
+			return err
+		}
+		closed, err := q.CloseUnsubmittedAutomaticTopups(ctx, tenant)
+		if err != nil {
+			return err
+		}
+		for _, attempt := range closed {
+			if attempt.Status != "cancelled" {
+				continue
+			}
+			if err := q.CancelAutomaticTopupPendingFunding(ctx, purserdb.CancelAutomaticTopupPendingFundingParams{TenantID: tenant, TopupID: attempt.TopupID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 func (s *Service) SetAutomaticTopup(ctx context.Context, tenant string, policy AutomaticTopupPolicy) (AutomaticTopupState, error) {
 	if !policy.Enabled {
@@ -144,6 +165,9 @@ func (s *Service) SetAutomaticTopup(ctx context.Context, tenant string, policy A
 			return lockErr
 		}
 		q := purserdb.New(tx)
+		if markErr := q.MarkAutomaticTopupWriter(ctx); markErr != nil {
+			return markErr
+		}
 		current, readErr := readAutomaticTopupContext(ctx, q, tenant)
 		if readErr != nil {
 			return readErr
@@ -269,6 +293,9 @@ func (s *Service) reserveAutomaticTopup(ctx context.Context, tenant string) erro
 		if err != nil {
 			return err
 		}
+		if err = q.MarkAutomaticTopupWriter(ctx); err != nil {
+			return err
+		}
 		if err = q.InsertAutomaticTopupAttempt(ctx, purserdb.InsertAutomaticTopupAttemptParams{AttemptID: attempt, TenantID: tenant, Revision: current.Revision, TopupID: topup, GrossAmountMinor: cash.OriginalMinor, Currency: cash.OriginalCurrency, CustomerID: current.StripeCustomerID, PaymentMethodID: current.StripePaymentMethodID, Profile: current.ProfileSnapshot, Consent: consent}); err != nil {
 			return err
 		}
@@ -318,6 +345,9 @@ func (s *Service) processAutomaticTopup(ctx context.Context, tenant, attempt str
 					return err
 				}
 				return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: attempt, Status: "cancelled"})
+			}
+			if err := q.MarkAutomaticTopupWriter(ctx); err != nil {
+				return err
 			}
 			return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: attempt, Status: "submitted"})
 		}

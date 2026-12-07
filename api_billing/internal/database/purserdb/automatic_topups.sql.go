@@ -32,6 +32,45 @@ func (q *Queries) CancelAutomaticTopupPendingFunding(ctx context.Context, arg Ca
 	return err
 }
 
+const closeUnsubmittedAutomaticTopups = `-- name: CloseUnsubmittedAutomaticTopups :many
+UPDATE purser.automatic_topup_attempts
+SET status=CASE WHEN status='reserved' THEN 'cancelled' ELSE 'needs_review' END,updated_at=NOW()
+WHERE tenant_id=$1::text::uuid AND (status='reserved' OR (status='submitted' AND provider_payment_id IS NULL))
+RETURNING id::text,topup_id::text,status
+`
+
+type CloseUnsubmittedAutomaticTopupsRow struct {
+	ID      string `db:"id" json:"id"`
+	TopupID string `db:"topup_id" json:"topup_id"`
+	Status  string `db:"status" json:"status"`
+}
+
+// A reserved attempt never reached the provider and is cancelled. A submitted attempt without a provider payment may
+// have reached it with the reply lost, so it is held for review and its pending top-up stays pending: a late capture
+// still credits.
+func (q *Queries) CloseUnsubmittedAutomaticTopups(ctx context.Context, tenantID string) ([]CloseUnsubmittedAutomaticTopupsRow, error) {
+	rows, err := q.db.QueryContext(ctx, closeUnsubmittedAutomaticTopups, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CloseUnsubmittedAutomaticTopupsRow{}
+	for rows.Next() {
+		var i CloseUnsubmittedAutomaticTopupsRow
+		if err := rows.Scan(&i.ID, &i.TopupID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const disableAutomaticTopup = `-- name: DisableAutomaticTopup :exec
 UPDATE purser.automatic_topup_settings SET enabled=false,revision=gen_random_uuid(),consent_actor=$1,updated_at=NOW() WHERE tenant_id=$2::text::uuid
 `
@@ -356,6 +395,17 @@ func (q *Queries) LockAutomaticTopupSettings(ctx context.Context, tenantID strin
 		&i.PausedReason,
 	)
 	return i, err
+}
+
+const markAutomaticTopupWriter = `-- name: MarkAutomaticTopupWriter :exec
+SELECT set_config('purser.automatic_topup_writer','fenced',true)
+`
+
+// The automatic top-up fence triggers refuse new attempts, reserved-to-submitted moves and enables in a transaction
+// without this marker.
+func (q *Queries) MarkAutomaticTopupWriter(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, markAutomaticTopupWriter)
+	return err
 }
 
 const pauseAutomaticTopup = `-- name: PauseAutomaticTopup :exec
