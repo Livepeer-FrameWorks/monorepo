@@ -179,6 +179,16 @@ func TestHelmsmanUnitSandboxesHelmsman(t *testing.T) {
 	}
 }
 
+// MistServer writes thumbnails under /tmp/mist_thumbs and hands Helmsman their
+// paths to upload. With a private /tmp each, Helmsman finds none of them, so
+// the two units share one private /tmp that no other process sees.
+func TestHelmsmanSharesMistTmp(t *testing.T) {
+	directives := unitDirectives(readRepoFile(t, helmsmanRoleDir+"templates/helmsman.service.j2"))
+	if !slices.Contains(directives["JoinsNamespaceOf"], "frameworks-mistserver.service") {
+		t.Fatalf("helmsman.service.j2 must join MistServer's private /tmp; JoinsNamespaceOf=%q", directives["JoinsNamespaceOf"])
+	}
+}
+
 // The caddy group opens Caddy's admin socket and the TLS keys. The Helmsman
 // unit grants it to Helmsman alone; account membership would extend it to
 // MistServer, which runs under the same account.

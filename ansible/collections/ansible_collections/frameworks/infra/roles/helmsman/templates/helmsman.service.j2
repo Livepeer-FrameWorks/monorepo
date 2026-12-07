@@ -2,6 +2,9 @@
 Description=FrameWorks Helmsman (edge sidecar)
 After=network-online.target frameworks-mistserver.service
 Wants=network-online.target
+# MistServer writes thumbnails under /tmp/mist_thumbs and hands their paths to
+# Helmsman, so both units share one private /tmp (systemd joins it both ways).
+JoinsNamespaceOf=frameworks-mistserver.service
 
 [Service]
 User={{ helmsman_user }}

@@ -149,6 +149,10 @@
         echo "mist_admin=$(in_mist "$connect")"
         echo "mist_storage=$(in_mist 'touch /var/lib/frameworks/edge-storage/.sandbox-probe && rm /var/lib/frameworks/edge-storage/.sandbox-probe')"
         echo "mist_traverse=$(in_mist "$traverse")"
+        # Thumbnails pass from MistServer to Helmsman through /tmp/mist_thumbs.
+        in_mist 'echo probe > /tmp/.sandbox-shared-tmp' >/dev/null
+        echo "helmsman_reads_mist_tmp=$(ok nsenter --target "$helmsman" --mount setpriv $user --init-groups sh -c 'cat /tmp/.sandbox-shared-tmp')"
+        in_mist 'rm -f /tmp/.sandbox-shared-tmp' >/dev/null
         echo "account_environ=$(as_account "$environ")"
         echo "helmsman_proc_owner=$(stat -c %u /proc/$helmsman/environ)"
         for unit in mist helmsman; do
@@ -180,6 +184,7 @@
           - edge_sandbox.mist_admin == 'no'
           - edge_sandbox.mist_storage == 'yes'
           - edge_sandbox.mist_traverse == 'no'
+          - edge_sandbox.helmsman_reads_mist_tmp == 'yes'
           - edge_sandbox.account_environ == 'no'
           - edge_sandbox.helmsman_proc_owner == '0'
           - edge_sandbox.mist_no_new_privs == '1'
