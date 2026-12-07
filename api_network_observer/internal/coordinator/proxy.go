@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 )
 
 func (a *API) proberIP(r *http.Request) string {
@@ -16,30 +18,26 @@ func (a *API) proberIP(r *http.Request) string {
 	if err != nil {
 		return ""
 	}
-	trusted := func(ip netip.Addr) bool {
-		for _, prefix := range a.TrustedProxies {
-			if prefix.Contains(ip.Unmap()) {
-				return true
-			}
-		}
-		return false
+	prefixes := make([]string, 0, len(a.TrustedProxies))
+	for _, prefix := range a.TrustedProxies {
+		prefixes = append(prefixes, prefix.String())
 	}
-	if !trusted(peer) {
-		return peer.String()
+	trusted, _ := sharedmw.ParseTrustedProxies(strings.Join(prefixes, ","))
+	if trusted == nil || !trusted.IsTrusted(peer.String()) {
+		trusted = nil
 	}
-	hops := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+	hops := []string{}
+	if forwarded != "" {
+		hops = strings.Split(forwarded, ",")
+	}
 	if len(hops) > 32 {
 		return peer.String()
 	}
-	for i := len(hops) - 1; i >= 0; i-- {
-		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
-		if err != nil {
+	for _, raw := range hops {
+		if _, err := netip.ParseAddr(strings.TrimSpace(raw)); err != nil {
 			return peer.String()
 		}
-		peer = hop.Unmap()
-		if !trusted(peer) {
-			break
-		}
 	}
-	return peer.String()
+	return sharedmw.ClientIPFromRequestWithTrust(r, trusted)
 }

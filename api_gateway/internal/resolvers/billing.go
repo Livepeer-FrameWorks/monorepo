@@ -3,6 +3,7 @@ package resolvers
 import (
 	"context"
 	"fmt"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"math"
 	"math/big"
 	"sort"
@@ -1003,7 +1004,7 @@ func (r *Resolver) DoSubmitX402Payment(ctx context.Context, payment string, reso
 
 	clientIP := ""
 	if ginCtx, ok := ctx.Value(ctxkeys.KeyGinContext).(*gin.Context); ok && ginCtx != nil {
-		clientIP = ginCtx.ClientIP()
+		clientIP = sharedmw.AttributedClientIP(ginCtx)
 	}
 
 	settleResult, settleErr := x402.SettleX402Payment(ctx, x402.SettlementOptions{

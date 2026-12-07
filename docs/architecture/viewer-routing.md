@@ -51,6 +51,16 @@ use the shared proxy parser with `TRUSTED_PROXY_CIDRS` and retain that identity 
 request's geo lookup, payment settlement, and routing telemetry. IPv6 addresses are
 preserved. An absent identity means unknown geography, not an invented location.
 
+For Cloudflare traffic, the shared parser verifies the hop behind the locally trusted
+proxy against Cloudflare's published IPv4 and IPv6 ranges before using
+`CF-Connecting-IP`. A direct origin caller's forwarding headers remain untrusted.
+The parser starts with Cloudflare's published ranges embedded in the binary and
+refreshes both address families from Cloudflare's HTTPS IP API every 24 hours;
+failed refreshes retain the last known good ranges and retry after an hour.
+Caddy leaves incoming `X-Forwarded-For` untrusted, adds the direct peer, and passes
+`CF-Connecting-IP` through. This lets Bridge verify the Cloudflare hop even when
+Caddy is the immediate loopback peer.
+
 The shared [media placement path](media-placement-policy.md) resolves every live
 viewer and publisher request. Before listeners start, Foghorn installs the ingest
 and viewer placement preparers on both the HTTP and gRPC front doors and the

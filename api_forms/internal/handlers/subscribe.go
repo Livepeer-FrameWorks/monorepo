@@ -68,12 +68,12 @@ func (h *SubscribeHandler) Handle(c *gin.Context) {
 		h.logger.WithFields(logging.Fields{
 			"idempotency_key": c.Request.Header.Get("Idempotency-Key"),
 			"email":           emailpkg.RedactAddress(req.Email),
-			"ip":              c.ClientIP(),
+			"ip":              getRemoteIP(c),
 		}).Info("Subscribe request received with idempotency key")
 	}
 
 	// 1. Validate Bot
-	remoteIP := c.ClientIP()
+	remoteIP := getRemoteIP(c)
 	if h.turnstileEnabled {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 		defer cancel()

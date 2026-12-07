@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"net"
 	"net/http"
 	"strings"
 
@@ -44,26 +43,6 @@ func NetworkToChainType(network string) string {
 	default:
 		return "ethereum"
 	}
-}
-
-// ClientIPFromRequest extracts the best-effort client IP from headers.
-func ClientIPFromRequest(r *http.Request) string {
-	if r == nil {
-		return ""
-	}
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		parts := strings.Split(forwarded, ",")
-		if len(parts) > 0 {
-			return strings.TrimSpace(parts[0])
-		}
-	}
-	if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
-		return strings.TrimSpace(realIP)
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
-	}
-	return r.RemoteAddr
 }
 
 // Proxy-trust and client-IP attribution live in pkg/middleware so Gateway and

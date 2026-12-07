@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"net/http"
 	"strings"
 	"time"
@@ -95,7 +96,7 @@ func (h *PlaybackSessionHandler) Handle(c *gin.Context) {
 
 	// Generous per-IP backstop before we read a body — bounds a client flooding by
 	// rotating session ids, without starving a large NAT.
-	if h.intake.rateLimitedKey(c, "sessionqoe-ip:"+c.ClientIP(), beaconSessionIPLimit, beaconSessionIPBurst) {
+	if h.intake.rateLimitedKey(c, "sessionqoe-ip:"+sharedmw.AttributedClientIP(c), beaconSessionIPLimit, beaconSessionIPBurst) {
 		h.intake.observe("session", "rate_limited")
 		return
 	}
@@ -126,7 +127,7 @@ func (h *PlaybackSessionHandler) Handle(c *gin.Context) {
 
 	// Per-(IP, session) budget: each viewer session gets its own allowance so many
 	// viewers behind one NAT don't starve each other's heartbeats.
-	if h.intake.rateLimitedKey(c, "sessionqoe:"+c.ClientIP()+":"+sessionID, beaconSessionLimit, beaconSessionBurst) {
+	if h.intake.rateLimitedKey(c, "sessionqoe:"+sharedmw.AttributedClientIP(c)+":"+sessionID, beaconSessionLimit, beaconSessionBurst) {
 		h.intake.observe("session", "rate_limited")
 		return
 	}

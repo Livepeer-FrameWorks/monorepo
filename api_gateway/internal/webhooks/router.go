@@ -21,6 +21,7 @@ package webhooks
 
 import (
 	"context"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"io"
 	"net/http"
 	"slices"
@@ -90,7 +91,7 @@ func (r *Router) Handle(c *gin.Context) {
 	}
 
 	if r.limiter != nil {
-		if !r.limiter.Allow(c.ClientIP()) {
+		if !r.limiter.Allow(sharedmw.AttributedClientIP(c)) {
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": "rate limit exceeded"})
 			return
 		}
@@ -146,7 +147,7 @@ func (r *Router) Handle(c *gin.Context) {
 		Provider:   provider,
 		Body:       body,
 		Headers:    headers,
-		SourceIp:   c.ClientIP(),
+		SourceIp:   sharedmw.AttributedClientIP(c),
 		ReceivedAt: time.Now().Unix(),
 	}
 
@@ -155,7 +156,7 @@ func (r *Router) Handle(c *gin.Context) {
 		"service":   service,
 		"provider":  provider,
 		"body_size": len(body),
-		"source_ip": c.ClientIP(),
+		"source_ip": sharedmw.AttributedClientIP(c),
 	}).Debug("Routing webhook to service")
 
 	// Forward to service via gRPC

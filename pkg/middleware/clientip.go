@@ -141,10 +141,10 @@ func (tp *TrustedProxies) IsTrusted(ipStr string) bool {
 }
 
 // ClientIPFromRequestWithTrust extracts the client IP, honouring forwarding
-// headers only from an explicitly configured proxy.
+// headers only from a configured proxy or a verified Cloudflare address.
 //
-// This type never infers trust: it believes a peer only because configuration
-// named it. That matters because a private address is not by itself proof of a
+// This type never infers trust from address shape: it believes a peer only
+// because configuration named it or Cloudflare published its address. That matters because a private address is not by itself proof of a
 // reverse proxy — a VPN peer or a machine on the same LAN also holds one, and
 // could forge X-Forwarded-For to defeat per-IP limits and choose its own
 // geo-routing location.
@@ -158,7 +158,12 @@ func ClientIPFromRequestWithTrust(r *http.Request, tp *TrustedProxies) string {
 		return ""
 	}
 	directIP := RemoteAddrIP(r)
-	if !tp.IsTrusted(directIP) {
+	if cloudflareTrust.contains(directIP) {
+		if client := canonicalIP(r.Header.Get("CF-Connecting-IP")); client != "" {
+			return client
+		}
+	}
+	if !tp.IsTrusted(directIP) && !cloudflareTrust.contains(directIP) {
 		return directIP
 	}
 
@@ -168,6 +173,13 @@ func ClientIPFromRequestWithTrust(r *http.Request, tp *TrustedProxies) string {
 		for i := len(parts) - 1; i >= 0; i-- {
 			ip := canonicalIP(parts[i])
 			if ip == "" {
+				continue
+			}
+			if cloudflareTrust.contains(ip) {
+				// CF-Connecting-IP is usable only when the trusted chain reaches Cloudflare.
+				if client := canonicalIP(r.Header.Get("CF-Connecting-IP")); client != "" {
+					return client
+				}
 				continue
 			}
 			if !tp.IsTrusted(ip) {

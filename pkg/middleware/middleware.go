@@ -29,7 +29,7 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 			"method":     c.Request.Method,
 			"path":       redactSecretPathSegments(c.Request.URL.Path),
 			"latency":    time.Since(start),
-			"client_ip":  attributedClientIP(c),
+			"client_ip":  AttributedClientIP(c),
 			"user_agent": c.Request.UserAgent(),
 			"tenant_id":  c.GetString(string(ctxkeys.KeyTenantID)),
 			"user_id":    c.GetString(string(ctxkeys.KeyUserID)),
@@ -37,7 +37,7 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 	}
 }
 
-// attributedClientIP returns the address this request was resolved to, so logs
+// AttributedClientIP returns the address this request was resolved to, so logs
 // name the same caller that rate limiting and routing telemetry did.
 //
 // Gin's ClientIP believes X-Forwarded-For from any peer, because services here
@@ -45,7 +45,7 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 // a chosen address into the access and panic logs while the rest of the request
 // is attributed to their real one — the logs would then misattribute exactly
 // the traffic someone had a reason to disguise.
-func attributedClientIP(c *gin.Context) string {
+func AttributedClientIP(c *gin.Context) string {
 	if resolved, ok := c.Get(string(ctxkeys.KeyClientIP)); ok {
 		if ip, ok := resolved.(string); ok && ip != "" {
 			return ip
@@ -219,7 +219,7 @@ func RecoveryMiddleware(logger logging.Logger) gin.HandlerFunc {
 				logger.WithFields(logging.Fields{
 					"error":      err,
 					"stacktrace": string(debug.Stack()),
-					"client_ip":  attributedClientIP(c),
+					"client_ip":  AttributedClientIP(c),
 					"method":     c.Request.Method,
 					"path":       redactSecretPathSegments(c.Request.URL.Path),
 				}).Error("Request handler panic")

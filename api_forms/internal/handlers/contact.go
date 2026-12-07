@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
 
 	"github.com/gin-gonic/gin"
@@ -196,17 +198,10 @@ func (h *ContactHandler) Handle(c *gin.Context) {
 	})
 }
 
+var formTrustedProxies = sharedmw.TrustedProxiesFromEnv("TRUSTED_PROXY_CIDRS", os.Getenv, nil)
+
 func getRemoteIP(c *gin.Context) string {
-	if cfIP := c.GetHeader("CF-Connecting-IP"); cfIP != "" {
-		return cfIP
-	}
-
-	if forwarded := c.GetHeader("X-Forwarded-For"); forwarded != "" {
-		parts := strings.Split(forwarded, ",")
-		return strings.TrimSpace(parts[0])
-	}
-
-	return c.ClientIP()
+	return sharedmw.ClientIPFromRequestWithTrust(c.Request, formTrustedProxies)
 }
 
 func buildEmailHTML(name, email, company, message, ip string) string {

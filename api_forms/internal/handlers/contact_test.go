@@ -388,6 +388,9 @@ func TestGetRemoteIPCFHeader(t *testing.T) {
 	w := httptest.NewRecorder()
 	c := gin.CreateTestContextOnly(w, gin.New())
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	t.Setenv("TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+	c.Request.RemoteAddr = "127.0.0.1:1234"
+	c.Request.Header.Set("X-Forwarded-For", "1.2.3.4, 173.245.48.5")
 	c.Request.Header.Set("CF-Connecting-IP", "1.2.3.4")
 
 	got := getRemoteIP(c)
@@ -401,11 +404,13 @@ func TestGetRemoteIPXForwardedFor(t *testing.T) {
 	w := httptest.NewRecorder()
 	c := gin.CreateTestContextOnly(w, gin.New())
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	t.Setenv("TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+	c.Request.RemoteAddr = "127.0.0.1:1234"
 	c.Request.Header.Set("X-Forwarded-For", "5.6.7.8, 9.10.11.12")
 
 	got := getRemoteIP(c)
-	if got != "5.6.7.8" {
-		t.Fatalf("expected 5.6.7.8, got %s", got)
+	if got != "9.10.11.12" {
+		t.Fatalf("expected 9.10.11.12, got %s", got)
 	}
 }
 
@@ -416,7 +421,7 @@ func TestGetRemoteIPFallback(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
 
 	got := getRemoteIP(c)
-	expected := c.ClientIP()
+	expected := "192.0.2.1"
 	if got != expected {
 		t.Fatalf("expected %s, got %s", expected, got)
 	}
@@ -507,5 +512,16 @@ func TestContactHandlerEmailErrorMapsToBadGateway(t *testing.T) {
 	}
 	if got := testutil.ToFloat64(metrics.ContactRequests.WithLabelValues("email_error")); got != 1.0 {
 		t.Fatalf("expected email_error metric 1.0, got %f", got)
+	}
+}
+
+func TestGetRemoteIPRejectsUntrustedCloudflareHeader(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c := gin.CreateTestContextOnly(httptest.NewRecorder(), gin.New())
+	c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "203.0.113.7:1234"
+	c.Request.Header.Set("CF-Connecting-IP", "198.51.100.9")
+	if got := getRemoteIP(c); got != "203.0.113.7" {
+		t.Fatalf("spoofed client IP: %s", got)
 	}
 }
