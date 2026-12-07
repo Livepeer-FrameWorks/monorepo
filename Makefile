@@ -2921,3 +2921,6 @@ PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG
 verify-billing-operator-repair-db:
 	@$(CONTRACT_GO_TEST) api_billing postgres/billing-operator-reviews -tags schema_verify -run '^Test(PricedAssignmentReview|FreeCancellationReview|PostpaidToPrepaidSwitchInvoicesThePostpaidPhase)_RealPG$$' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_billing postgres/billing-refund-and-auto-funding -tags schema_verify -run '^Test(CompletedInvoiceCashRefund|OperatorRefundAfterMoveToPrepaid|AutomaticTopupQueueJobCompletes|AutomaticTopupConsentAndBudget|AutomaticTopupReplayDecidesAgain|BaseFeeReplayForgetsTheRolledBackInvoice)_RealPG$$' -count=1 -timeout 600s ./internal/handlers/
+
+# Money stream (v0.3.18) real-database test selections.
+PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestGetAutomaticTopupForTenantWithoutSubscriptionReportsUnavailableState_RealPG

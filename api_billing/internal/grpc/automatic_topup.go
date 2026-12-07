@@ -2,6 +2,8 @@ package grpc
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"frameworks/api_billing/internal/handlers"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
@@ -23,6 +25,10 @@ func (s *PurserServer) GetAutomaticTopup(ctx context.Context, req *purserpb.GetA
 	}
 	out, err := s.billing.GetAutomaticTopup(ctx, req.TenantId)
 	if err != nil {
+		s.logger.WithError(err).WithField("tenant_id", req.TenantId).Error("Automatic top-up settings read failed")
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, status.Error(codes.FailedPrecondition, "automatic top-up settings are incomplete for this account")
+		}
 		return nil, status.Error(codes.Unavailable, "automatic top-up settings unavailable")
 	}
 	return automaticTopupProto(out), nil

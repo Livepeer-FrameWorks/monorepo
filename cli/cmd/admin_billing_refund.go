@@ -113,29 +113,7 @@ func newAdminBillingAutomaticTopupCmd() *cobra.Command {
 				return err
 			}
 			defer cleanup()
-			tenant, _, err := target.resolve(cmd.Context(), lookup, jwt)
-			if err != nil {
-				return err
-			}
-			ctx, cancel := adminRPCContextTimeout(cmd.Context(), jwt, 30*time.Second)
-			defer cancel()
-			var out *purserpb.AutomaticTopupSettings
-			if disable {
-				out, err = p.AdminDisableAutomaticTopup(ctx, &purserpb.AdminDisableAutomaticTopupRequest{TenantId: tenant, Reason: reason})
-			} else {
-				out, err = p.GetAutomaticTopup(ctx, &purserpb.GetAutomaticTopupRequest{TenantId: tenant})
-			}
-			if err != nil {
-				return err
-			}
-			if output == "json" {
-				return writeProtoJSON(cmd.OutOrStdout(), out)
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Tenant: %s\nEnabled: %t\nMonthly reserved/spent: %d %s minor units\nMonthly cash limit: %d %s minor units\nPaused: %s\n", tenant, out.GetEnabled(), out.GetMonthlyReservedOrSpentMinor(), out.GetCurrency(), out.GetMonthlyGrossLimitMinor(), out.GetCurrency(), out.GetPausedReason())
-			if disable {
-				fmt.Fprintln(cmd.OutOrStdout(), "A payment already in progress may still settle.")
-			}
-			return nil
+			return runAutomaticTopupCommand(cmd.Context(), cmd.OutOrStdout(), p, lookup, jwt, target, disable, reason, output == "json")
 		}}
 		cmd.Flags().StringVar(&target.TenantID, "tenant-id", "", "target tenant UUID")
 		cmd.Flags().StringVar(&target.Email, "email", "", "email of a user in the tenant")
@@ -145,4 +123,33 @@ func newAdminBillingAutomaticTopupCmd() *cobra.Command {
 		root.AddCommand(cmd)
 	}
 	return root
+}
+
+func runAutomaticTopupCommand(ctx context.Context, w io.Writer, p adminBillingClient, lookup adminUserLookupClient, jwt string, target billingTenantTarget, disable bool, reason string, outputJSON bool) error {
+	tenant, _, err := target.resolve(ctx, lookup, jwt)
+	if err != nil {
+		return err
+	}
+	rpcCtx, cancel := adminRPCContextTimeout(ctx, jwt, 30*time.Second)
+	defer cancel()
+	var out *purserpb.AutomaticTopupSettings
+	if disable {
+		out, err = p.AdminDisableAutomaticTopup(rpcCtx, &purserpb.AdminDisableAutomaticTopupRequest{TenantId: tenant, Reason: reason})
+	} else {
+		out, err = p.GetAutomaticTopup(rpcCtx, &purserpb.GetAutomaticTopupRequest{TenantId: tenant})
+	}
+	if err != nil {
+		return err
+	}
+	if outputJSON {
+		return writeProtoJSON(w, out)
+	}
+	fmt.Fprintf(w, "Tenant: %s\nAvailable: %t\nEnabled: %t\nMonthly reserved/spent: %d %s minor units\nMonthly cash limit: %d %s minor units\nPaused: %s\n", tenant, out.GetAvailable(), out.GetEnabled(), out.GetMonthlyReservedOrSpentMinor(), out.GetCurrency(), out.GetMonthlyGrossLimitMinor(), out.GetCurrency(), out.GetPausedReason())
+	if !out.GetAvailable() && out.GetUnavailableReason() != "" {
+		fmt.Fprintf(w, "Unavailable because: %s\n", out.GetUnavailableReason())
+	}
+	if disable {
+		fmt.Fprintln(w, "A payment already in progress may still settle.")
+	}
+	return nil
 }

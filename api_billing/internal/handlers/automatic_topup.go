@@ -40,9 +40,18 @@ type automaticTopupContext struct {
 	BalanceCents int64           `json:"balance_cents"`
 }
 
+// ErrNoBillingSubscription reports a tenant without a tenant_subscriptions
+// row: a state of the account, not a read failure.
+var ErrNoBillingSubscription = errors.New("this account has no billing subscription")
+
+const automaticTopupRequirements = "Automatic top-ups require prepaid PAYG, settled Stripe funding, complete billing details and a saved Stripe card. Monthly plans and explicit Free choices are preserved."
+
 func readAutomaticTopupContext(ctx context.Context, q *purserdb.Queries, tenant string) (automaticTopupContext, error) {
 	var out automaticTopupContext
 	raw, err := q.GetAutomaticTopupContext(ctx, tenant)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, ErrNoBillingSubscription
+	}
 	if err != nil {
 		return out, err
 	}
@@ -53,13 +62,17 @@ func (s *Service) GetAutomaticTopup(ctx context.Context, tenant string) (Automat
 	var out AutomaticTopupState
 	q := purserdb.New(s.db)
 	source, err := readAutomaticTopupContext(ctx, q, tenant)
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrNoBillingSubscription):
+		out.UnavailableReason = "This account has no billing subscription. " + automaticTopupRequirements
+	case err != nil:
 		return out, err
-	}
-	out.Currency = source.Currency
-	out.Available = s.stripeClient != nil && source.Eligible && source.CustomerID != ""
-	if !out.Available {
-		out.UnavailableReason = "Automatic top-ups require prepaid PAYG, settled Stripe funding, complete billing details and a saved Stripe card. Monthly plans and explicit Free choices are preserved."
+	default:
+		out.Currency = source.Currency
+		out.Available = s.stripeClient != nil && source.Eligible && source.CustomerID != ""
+		if !out.Available {
+			out.UnavailableReason = automaticTopupRequirements
+		}
 	}
 	row, err := q.GetAutomaticTopupSettings(ctx, tenant)
 	if errors.Is(err, sql.ErrNoRows) {
