@@ -12,6 +12,8 @@ on:
       - "cli/pkg/provisioner/seed_helpers.go"
       - "cli/pkg/provisioner/migrate_helpers.go"
       - ".github/workflows/ansible.yml"
+      - ".github/molecule-release-artifacts.yaml"
+      - "scripts/molecule-release-artifacts.py"
   pull_request:
     paths:
       - "ansible/**"
@@ -22,6 +24,8 @@ on:
       - "cli/pkg/provisioner/seed_helpers.go"
       - "cli/pkg/provisioner/migrate_helpers.go"
       - ".github/workflows/ansible.yml"
+      - ".github/molecule-release-artifacts.yaml"
+      - "scripts/molecule-release-artifacts.py"
 
 permissions:
   contents: read
@@ -107,6 +111,15 @@ jobs:
           mkdir -p .cache/collections .cache/roles
           ansible-galaxy collection install -r requirements.yml -p .cache/collections
           ansible-galaxy role install -r requirements.yml --roles-path .cache/roles
+
+      # A scenario that reads its artifacts from the environment skips its
+      # artifact cases without them. The released ones come from the public
+      # release manifest that .github/molecule-release-artifacts.yaml pins;
+      # roles it does not list get nothing.
+      - name: Export the role's released artifacts
+        run: |
+          set -euo pipefail
+          python -I scripts/molecule-release-artifacts.py .github/molecule-release-artifacts.yaml "${{ matrix.role }}" >> "$GITHUB_ENV"
 
       - name: Run molecule default scenario
         working-directory: ansible/collections/ansible_collections/frameworks/infra/roles/${{ matrix.role }}
