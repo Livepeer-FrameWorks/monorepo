@@ -31,6 +31,9 @@ type Result struct {
 	Success     bool
 	Detail      string
 	RestartSelf bool
+	// Unchanged is set on a failure before any installed file changed or any
+	// process was signalled for this component.
+	Unchanged bool
 }
 
 var componentInstallMu sync.Mutex
@@ -38,19 +41,21 @@ var componentInstallMu sync.Mutex
 var artifactHTTPClient = &http.Client{Timeout: 30 * time.Minute}
 
 func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
+	// unchanged is the failure of a step before anything was changed.
+	unchanged := func(detail string) Result { return Result{Detail: detail, Unchanged: true} }
 	if component == nil {
-		return Result{Detail: "empty component"}
+		return unchanged("empty component")
 	}
 	name := strings.TrimSpace(component.GetComponent())
 	version := strings.TrimSpace(component.GetVersion())
 	if name == "" {
-		return Result{Detail: "component name required"}
+		return unchanged("component name required")
 	}
 	if name == "config_schema" {
 		componentInstallMu.Lock()
 		defer componentInstallMu.Unlock()
 		if err := checkUpdateActive(ctx); err != nil {
-			return Result{Detail: err.Error()}
+			return unchanged(err.Error())
 		}
 		if err := WriteComponentVersion(name, version); err != nil {
 			return Result{Detail: err.Error()}
@@ -63,13 +68,13 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	// with an actionable message; those nodes migrate by re-provisioning
 	// onto the single edge image.
 	if deployMode := strings.TrimSpace(appconfig.Runtime().DeployMode); deployMode != "" && deployMode != "native" && !s6SupervisionPresent() {
-		return Result{Detail: "containerized helmsman without s6 supervision (retired multi-container layout); re-provision with the single edge image to enable in-place updates"}
+		return unchanged("containerized helmsman without s6 supervision (retired multi-container layout); re-provision with the single edge image to enable in-place updates")
 	}
 	if strings.TrimSpace(component.GetArtifactUrl()) == "" {
-		return Result{Detail: "artifact_url required"}
+		return unchanged("artifact_url required")
 	}
 	if strings.TrimSpace(component.GetChecksum()) == "" {
-		return Result{Detail: "checksum required"}
+		return unchanged("checksum required")
 	}
 	// Both are checked before the download, which can be large.
 	if name == "mist" {
@@ -85,13 +90,13 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 		// Only Mist's own refusal stops the update. No answer says nothing about
 		// the login, and a Mist whose API is stuck can need the update.
 		if err := checkMistLogin(ctx); errors.Is(err, mist.ErrMistLogin) {
-			return Result{Detail: err.Error()}
+			return unchanged(err.Error())
 		}
 	}
 
 	artifact, cleanup, err := downloadArtifact(ctx, component)
 	if err != nil {
-		return Result{Detail: err.Error()}
+		return unchanged(err.Error())
 	}
 	defer cleanup()
 
@@ -100,7 +105,7 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 	// The update may have ended while it waited for another install. Each
 	// component checks again right before it changes its installed files.
 	if ended := checkUpdateActive(ctx); ended != nil {
-		return Result{Detail: fmt.Sprintf("%s %v", name, ended)}
+		return unchanged(fmt.Sprintf("%s %v", name, ended))
 	}
 	// A Helmsman update, or this Mist package, may have been installed since
 	// the checks above.

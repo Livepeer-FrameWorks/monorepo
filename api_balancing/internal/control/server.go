@@ -7172,6 +7172,9 @@ func ProcessDeliveredUpdateApplyResult(result *ipcpb.UpdateApplyResult, delivery
 	if err := recordUpdateResult(nodeID, delivery, result, "matched"); err != nil {
 		return err
 	}
+	if err := recordMistUnchanged(nodeID, delivery.AttemptID, result); err != nil {
+		return err
+	}
 	_, appliedMist := expectedVersions["mist"]
 	_, appliedHelmsman := expectedVersions["helmsman"]
 	if !sawComponent || failed {
@@ -7257,10 +7260,36 @@ func ProcessDeliveredUpdateApplyResult(result *ipcpb.UpdateApplyResult, delivery
 
 // updateResultComponent is one component of a saved update result.
 type updateResultComponent struct {
-	Component string `json:"component"`
-	Version   string `json:"version"`
-	Success   bool   `json:"success"`
-	Detail    string `json:"detail,omitempty"`
+	Component       string `json:"component"`
+	Version         string `json:"version"`
+	Success         bool   `json:"success"`
+	Detail          string `json:"detail,omitempty"`
+	ProvenUnchanged bool   `json:"proven_unchanged,omitempty"`
+}
+
+// recordMistUnchanged records, once per attempt, that the attempt's Mist
+// update failed and Helmsman proved it changed nothing on the node, which
+// lets the reconciler send Mist again by itself after a bounded wait. Its
+// error makes the node deliver the result again.
+func recordMistUnchanged(nodeID, attemptID string, result *ipcpb.UpdateApplyResult) error {
+	if db == nil || attemptID == "" {
+		return nil
+	}
+	proven := false
+	for _, component := range result.GetComponents() {
+		if IsMistComponent(component.GetComponent()) {
+			proven = !component.GetSuccess() && component.GetProvenUnchanged()
+		}
+	}
+	if !proven {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := foghorndb.New(db).RecordNodeMistUnchanged(ctx, foghorndb.RecordNodeMistUnchangedParams{NodeID: nodeID, AttemptID: attemptID}); err != nil {
+		return fmt.Errorf("save that the Mist update changed nothing: %w", err)
+	}
+	return nil
 }
 
 // recordUpdateResult saves a delivered result with how it was handled. Its
@@ -7276,7 +7305,7 @@ func recordUpdateResult(nodeID string, delivery UpdateResultDelivery, result *ip
 		}
 		components = append(components, updateResultComponent{
 			Component: component.GetComponent(), Version: component.GetVersion(),
-			Success: component.GetSuccess(), Detail: component.GetDetail(),
+			Success: component.GetSuccess(), Detail: component.GetDetail(), ProvenUnchanged: component.GetProvenUnchanged(),
 		})
 	}
 	encoded, err := json.Marshal(components)

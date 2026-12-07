@@ -1134,6 +1134,8 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 			Version:   component.GetVersion(),
 		}
 		if component.GetDrainRequired() {
+			// A refusal below installs nothing.
+			applyResult.ProvenUnchanged = true
 			switch {
 			case strings.TrimSpace(update.GetCordonToken()) == "":
 				applyResult.Detail = "drain-required update missing cordon token"
@@ -1154,6 +1156,7 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 		cancel()
 		applyResult.Success = outcome.Success
 		applyResult.Detail = outcome.Detail
+		applyResult.ProvenUnchanged = !outcome.Success && outcome.Unchanged
 		if outcome.RestartSelf {
 			restartSelf = true
 		}

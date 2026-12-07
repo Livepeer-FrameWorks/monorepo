@@ -5460,9 +5460,16 @@ type ComponentApplyResult struct {
 	// restart anything for a component without success. Newer versions do not
 	// send it. A newer Foghorn counts that component as failed, but an older
 	// Foghorn may send the same update again.
-	NotStarted    bool `protobuf:"varint,5,opt,name=not_started,json=notStarted,proto3" json:"not_started,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NotStarted bool `protobuf:"varint,5,opt,name=not_started,json=notStarted,proto3" json:"not_started,omitempty"`
+	// Set with success false when this component failed before Helmsman
+	// changed any installed file or signalled any process for it: a refused
+	// cordon token, a missing artifact field, a failed download or checksum,
+	// Mist refusing the login check, a Mist update waiting for a Helmsman
+	// restart, or the update ending before the install began. Foghorn retries
+	// such a Mist failure by itself a bounded number of times.
+	ProvenUnchanged bool `protobuf:"varint,6,opt,name=proven_unchanged,json=provenUnchanged,proto3" json:"proven_unchanged,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ComponentApplyResult) Reset() {
@@ -5526,6 +5533,13 @@ func (x *ComponentApplyResult) GetDetail() string {
 func (x *ComponentApplyResult) GetNotStarted() bool {
 	if x != nil {
 		return x.NotStarted
+	}
+	return false
+}
+
+func (x *ComponentApplyResult) GetProvenUnchanged() bool {
+	if x != nil {
+		return x.ProvenUnchanged
 	}
 	return false
 }
@@ -24913,14 +24927,15 @@ const file_ipc_proto_rawDesc = "" +
 	"components\x12!\n" +
 	"\fcordon_token\x18\x05 \x01(\tR\vcordonToken\x12Q\n" +
 	"\x17cordon_token_expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x14cordonTokenExpiresAt\x12#\n" +
-	"\rconnection_id\x18\a \x01(\tR\fconnectionId\"\xa1\x01\n" +
+	"\rconnection_id\x18\a \x01(\tR\fconnectionId\"\xcc\x01\n" +
 	"\x14ComponentApplyResult\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x18\n" +
 	"\asuccess\x18\x03 \x01(\bR\asuccess\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x1f\n" +
 	"\vnot_started\x18\x05 \x01(\bR\n" +
-	"notStarted\"\x9a\x01\n" +
+	"notStarted\x12)\n" +
+	"\x10proven_unchanged\x18\x06 \x01(\bR\x0fprovenUnchanged\"\x9a\x01\n" +
 	"\x11UpdateApplyResult\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12%\n" +
 	"\x0etarget_release\x18\x02 \x01(\tR\rtargetRelease\x12E\n" +

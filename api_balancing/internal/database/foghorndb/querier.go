@@ -843,6 +843,10 @@ type Querier interface {
 	// it, as in the holder passes above.
 	NodeHoldsArtifactOrigin(ctx context.Context, arg NodeHoldsArtifactOriginParams) (bool, error)
 	NodeHoldsLiveArtifactCopy(ctx context.Context, arg NodeHoldsLiveArtifactCopyParams) (bool, error)
+	// Whether Foghorn may send Mist to the node again by itself after the named
+	// failed attempt: it proved it changed nothing, it is one of the first four
+	// such failures at its target, and its retry time has come.
+	NodeMistRetryDue(ctx context.Context, arg NodeMistRetryDueParams) (bool, error)
 	// A cell-wide health reading, not tenant data. An artifact with an active object key already has a saved copy.
 	OldestUnsavedArtifactAgeSeconds(ctx context.Context) (float64, error)
 	OrphanGloballyStaleArtifactNodes(ctx context.Context) ([]OrphanGloballyStaleArtifactNodesRow, error)
@@ -918,8 +922,16 @@ type Querier interface {
 	RecordImportSourceStaged(ctx context.Context, arg RecordImportSourceStagedParams) (int64, error)
 	RecordIngestAdmissionAbandonment(ctx context.Context, arg RecordIngestAdmissionAbandonmentParams) error
 	// Records a Mist package sent to a node. It runs in the transaction that saves
-	// the start of the update, so a package is never sent without this row.
+	// the start of the update, so a package is never sent without this row. A new
+	// send has no proof yet that it changed nothing, so it has no retry time; the
+	// count of such proofs carries over within one target and starts again at a
+	// new one.
 	RecordNodeMistSend(ctx context.Context, arg RecordNodeMistSendParams) error
+	// Records that the named Mist attempt failed without changing anything on the
+	// node, once per attempt: the attempt's send gets a retry time 1, 2, 4 or 8
+	// minutes later for the first four such failures at its target, and none
+	// after the fifth.
+	RecordNodeMistUnchanged(ctx context.Context, arg RecordNodeMistUnchangedParams) (int64, error)
 	// Saves a delivered update result before it is acknowledged. A resend of the
 	// same outbox row keeps the first save, whose outcome was decided before the
 	// state it matched was changed.

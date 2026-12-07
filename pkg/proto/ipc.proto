@@ -669,6 +669,13 @@ message ComponentApplyResult {
   // send it. A newer Foghorn counts that component as failed, but an older
   // Foghorn may send the same update again.
   bool not_started = 5;
+  // Set with success false when this component failed before Helmsman
+  // changed any installed file or signalled any process for it: a refused
+  // cordon token, a missing artifact field, a failed download or checksum,
+  // Mist refusing the login check, a Mist update waiting for a Helmsman
+  // restart, or the update ending before the install began. Foghorn retries
+  // such a Mist failure by itself a bounded number of times.
+  bool proven_unchanged = 6;
 }
 
 message UpdateApplyResult {

@@ -570,11 +570,21 @@ type rolloutDBOrch struct {
 	afterProgressRead func()
 	// mistSends is node_mist_sends: the attempt ID by "node package".
 	mistSends map[string]string
+	// mistRetries are the retry columns of node_mist_sends by "node package".
+	mistRetries map[string]*mistRetryOrch
 	// results is node_update_results in save order; failRecord fails each save.
 	results    []savedResultOrch
 	failRecord error
 	// olderReplicas is how many live replicas are below the update feature level.
 	olderReplicas int64
+}
+
+// mistRetryOrch is what node_mist_sends keeps for a retry: the target of the
+// last send, the failures that changed nothing at it, and the retry time.
+type mistRetryOrch struct {
+	target, attemptID string
+	unchanged         int
+	next              *time.Time
 }
 
 type savedResultOrch struct {
@@ -696,6 +706,18 @@ func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.Na
 	if strings.Contains(query, "name: CountLiveReplicasBelowUpdateFeatureLevel ") {
 		return &rolloutRowsOrch{columns: []string{"below"}, values: [][]driver.Value{{c.db.olderReplicas}}}, nil
 	}
+	if strings.Contains(query, "name: NodeMistRetryDue ") {
+		nodeID, _ := args[0].Value.(string)
+		attemptID, _ := args[1].Value.(string)
+		due := false
+		for key, retry := range c.db.mistRetries {
+			if strings.HasPrefix(key, nodeID+" ") && retry.attemptID == attemptID && retry.unchanged >= 1 && retry.unchanged <= 4 &&
+				retry.next != nil && !retry.next.After(time.Now()) {
+				due = true
+			}
+		}
+		return &rolloutRowsOrch{columns: []string{"due"}, values: [][]driver.Value{{due}}}, nil
+	}
 	if strings.Contains(query, "name: CountOpenNodeUpdatesInCluster ") {
 		clusterID, _ := args[0].Value.(string)
 		// The node IDs arrive as a PostgreSQL array literal.
@@ -772,8 +794,38 @@ func (c rolloutConnOrch) ExecContext(_ context.Context, query string, args []dri
 		}
 		nodeID, _ := args[0].Value.(string)
 		pkg, _ := args[1].Value.(string)
-		c.db.mistSends[nodeID+" "+pkg], _ = args[4].Value.(string)
+		attemptID, _ := args[4].Value.(string)
+		target, _ := args[3].Value.(string)
+		c.db.mistSends[nodeID+" "+pkg] = attemptID
+		if c.db.mistRetries == nil {
+			c.db.mistRetries = map[string]*mistRetryOrch{}
+		}
+		retry := c.db.mistRetries[nodeID+" "+pkg]
+		if retry == nil || retry.target != target {
+			retry = &mistRetryOrch{target: target}
+			c.db.mistRetries[nodeID+" "+pkg] = retry
+		}
+		retry.attemptID, retry.next = attemptID, nil
 		return driver.RowsAffected(1), nil
+	}
+	if strings.Contains(query, "name: RecordNodeMistUnchanged ") {
+		c.db.mu.Lock()
+		defer c.db.mu.Unlock()
+		nodeID, _ := args[0].Value.(string)
+		attemptID, _ := args[1].Value.(string)
+		for key, retry := range c.db.mistRetries {
+			if strings.HasPrefix(key, nodeID+" ") && retry.attemptID == attemptID && retry.next == nil {
+				wait := time.Duration(0)
+				if retry.unchanged < 4 {
+					wait = time.Minute << retry.unchanged
+				}
+				retry.unchanged++
+				next := time.Now().Add(wait)
+				retry.next = &next
+				return driver.RowsAffected(1), nil
+			}
+		}
+		return driver.RowsAffected(0), nil
 	}
 	if strings.Contains(query, "name: RecordNodeUpdateResult ") {
 		c.db.mu.Lock()

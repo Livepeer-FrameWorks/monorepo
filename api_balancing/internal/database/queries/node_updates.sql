@@ -142,7 +142,10 @@ WHERE node_id = sqlc.arg(node_id)
   AND row_version = sqlc.arg(row_version)::bigint;
 
 -- Records a Mist package sent to a node. It runs in the transaction that saves
--- the start of the update, so a package is never sent without this row.
+-- the start of the update, so a package is never sent without this row. A new
+-- send has no proof yet that it changed nothing, so it has no retry time; the
+-- count of such proofs carries over within one target and starts again at a
+-- new one.
 -- name: RecordNodeMistSend :exec
 INSERT INTO foghorn.node_mist_sends (node_id, package, mist_version, target_release, attempt_id)
 VALUES (
@@ -153,7 +156,39 @@ ON CONFLICT (node_id, package) DO UPDATE SET
     mist_version = EXCLUDED.mist_version,
     target_release = EXCLUDED.target_release,
     attempt_id = EXCLUDED.attempt_id,
+    unchanged_count = CASE
+        WHEN foghorn.node_mist_sends.target_release = EXCLUDED.target_release THEN foghorn.node_mist_sends.unchanged_count
+        ELSE 0
+    END,
+    next_retry_at = NULL,
     last_sent_at = NOW();
+
+-- Records that the named Mist attempt failed without changing anything on the
+-- node, once per attempt: the attempt's send gets a retry time 1, 2, 4 or 8
+-- minutes later for the first four such failures at its target, and none
+-- after the fifth.
+-- name: RecordNodeMistUnchanged :execrows
+UPDATE foghorn.node_mist_sends
+SET unchanged_count = unchanged_count + 1,
+    next_retry_at = NOW() + make_interval(mins => CASE
+        WHEN unchanged_count >= 4 THEN 0
+        ELSE power(2, unchanged_count)::int
+    END)
+WHERE node_id = sqlc.arg(node_id)
+  AND attempt_id = sqlc.arg(attempt_id)::text
+  AND next_retry_at IS NULL;
+
+-- Whether Foghorn may send Mist to the node again by itself after the named
+-- failed attempt: it proved it changed nothing, it is one of the first four
+-- such failures at its target, and its retry time has come.
+-- name: NodeMistRetryDue :one
+SELECT EXISTS (
+    SELECT 1 FROM foghorn.node_mist_sends
+    WHERE node_id = sqlc.arg(node_id)
+      AND attempt_id = sqlc.arg(attempt_id)::text
+      AND unchanged_count BETWEEN 1 AND 4
+      AND next_retry_at <= NOW()
+)::boolean AS due;
 
 -- name: ListNodeMistSends :many
 SELECT package, mist_version, target_release, COALESCE(attempt_id, '')::text AS attempt_id,

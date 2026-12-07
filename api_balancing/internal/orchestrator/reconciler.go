@@ -156,15 +156,20 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		// An attempt at this target that included Mist and failed, or whose
 		// result never came, may still run on the node, so Mist is never sent
 		// there again by itself; only a target change or an operator retry
-		// starts it. An attempt that sent no Mist ran no Mist update, and one a
-		// replica below update feature level 1 started may have. Not every
-		// failure fences the node, so the fence below does not cover this. This
-		// looks at all that the node needs, before Mist can be held back: the
-		// success of the rest would clear the failure, and Mist would be sent
-		// again.
+		// starts it. The exception is an attempt whose result proved that its
+		// Mist update changed nothing: it is sent again after 1, 2, 4 and 8
+		// minutes, and not after the fifth such failure at the target. An
+		// attempt that sent no Mist ran no Mist update, and one a replica below
+		// update feature level 1 started may have. Not every failure fences the
+		// node, so the fence below does not cover this. This looks at all that
+		// the node needs, before Mist can be held back: the success of the rest
+		// would clear the failure, and Mist would be sent again.
 		if progress.Phase == "failed" && progress.TargetRelease == targetRelease && desiredComponentsInclude(direct, "mist") &&
 			(!progress.AttemptIncludesMist.Valid || progress.AttemptIncludesMist.Bool) {
-			return nil
+			due, dueErr := mistRetryDue(ctx, node.NodeID, progress.AttemptID)
+			if dueErr != nil || !due {
+				return dueErr
+			}
 		}
 		direct, hold := holdComponents(node.NodeID, components, current, direct)
 		if len(direct) == 0 {
@@ -347,6 +352,21 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		}
 	}
 	return nil
+}
+
+// mistRetryDue reports whether the failed attempt proved that its Mist update
+// changed nothing and its bounded retry wait has passed. An attempt without an
+// ID never is.
+func mistRetryDue(ctx context.Context, nodeID, attemptID string) (bool, error) {
+	db := control.GetDB()
+	if db == nil || attemptID == "" {
+		return false, nil
+	}
+	due, err := foghorndb.New(db).NodeMistRetryDue(ctx, foghorndb.NodeMistRetryDueParams{NodeID: nodeID, AttemptID: attemptID})
+	if err != nil {
+		return false, fmt.Errorf("read the Mist retry of %s: %w", nodeID, err)
+	}
+	return due, nil
 }
 
 // updateRetry is a node whose last attempt changed nothing.

@@ -40,7 +40,9 @@ const (
 	// version it read. Level 3: only the replica that holds a node's
 	// connection starts and sends its updates, never relays one, refuses one
 	// relayed to it, and stamps each with the connection's update connection
-	// ID. New edge updates start only while no live replica is below it.
+	// ID; it saves a Mist failure that Helmsman proved changed nothing and
+	// sends that Mist again by itself after a bounded wait. New edge updates
+	// start only while no live replica is below it.
 	ReplicaUpdateFeatureLevel = 3
 )
 
