@@ -217,6 +217,7 @@
         - restart-and-reload
         - other-install
         - stale-marker
+        - crash-after-file-sync
       loop_control:
         loop_var: standin_case
 

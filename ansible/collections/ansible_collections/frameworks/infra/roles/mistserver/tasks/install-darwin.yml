@@ -42,17 +42,23 @@
     path: "{{ mistserver_darwin_base_dir }}/mistserver/bin/MistController"
   register: mistserver_binary_stat
 
-- name: Inspect MistServer install sentinel
-  ansible.builtin.stat:
-    path: "{{ mistserver_install_sentinel }}"
-  register: mistserver_sentinel_stat
+- name: Find MistServer install sentinels
+  ansible.builtin.find:
+    paths: "{{ mistserver_darwin_base_dir }}/mistserver"
+    file_type: file
+    hidden: true
+    patterns: ".installed-*"
+  register: mistserver_sentinels
 
+# Helmsman writes its own sentinel after an update. With more than one, any of
+# their artifacts can be the installed one.
 - name: Determine whether MistServer reinstall is required
   ansible.builtin.set_fact:
     mistserver_reinstall_required: >-
       {{
         not (mistserver_binary_stat.stat.exists | default(false))
-        or not (mistserver_sentinel_stat.stat.exists | default(false))
+        or (mistserver_sentinels.files | map(attribute='path') | map('basename') | list
+            != [mistserver_install_sentinel | basename])
       }}
 
 - name: Report MistServer artifact drift in check mode
@@ -78,10 +84,23 @@
             mode: "0644"
             timeout: 300
 
-        - name: Remove stale MistServer install sentinel before reinstall
+        # The list above can be old after the download. Every sentinel goes
+        # before the files change, so a partial install has none.
+        - name: Find MistServer install sentinels before reinstall
+          ansible.builtin.find:
+            paths: "{{ mistserver_darwin_base_dir }}/mistserver"
+            file_type: file
+            hidden: true
+            patterns: ".installed-*"
+          register: mistserver_old_sentinels
+
+        - name: Remove MistServer install sentinels before reinstall
           ansible.builtin.file:
-            path: "{{ mistserver_install_sentinel }}"
+            path: "{{ item.path }}"
             state: absent
+          loop: "{{ mistserver_old_sentinels.files }}"
+          loop_control:
+            label: "{{ item.path }}"
 
         - name: Extract MistServer
           ansible.builtin.unarchive:

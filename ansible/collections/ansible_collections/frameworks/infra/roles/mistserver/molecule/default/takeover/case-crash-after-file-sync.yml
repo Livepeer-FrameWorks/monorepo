@@ -1,0 +1,46 @@
+---
+# Helmsman stopped after it replaced the files with build 2 and before it
+# wrote the marker of build 2. It removes every marker before the first file
+# changes, so none is left. A run pinned to build 1 then installs build 1
+# instead of keeping the files of build 2 under the version of build 1.
+- name: Install the pinned build over the files of an update that stopped
+  vars:
+    standin_build: "1"
+    standin_signals: "1"
+  block:
+    - name: Replace the files without a reload
+      ansible.builtin.include_tasks: stage-like-helmsman.yml
+
+    - name: Remove every marker, as Helmsman does before the first file changes
+      ansible.builtin.shell: |
+        set -euo pipefail
+        find {{ standin_install_dir | quote }} -maxdepth 1 -name '.installed-*' -delete
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Run the role
+      ansible.builtin.include_tasks: run-role.yml
+
+    - name: Check that the role extracted build 1 again
+      ansible.builtin.assert:
+        that: standin_run.stdout is search('TASK \[[^\n]*Extract MistServer\][^\n]*\nchanged:')
+
+    - name: Find the markers
+      ansible.builtin.find:
+        paths: "{{ standin_install_dir }}"
+        hidden: true
+        patterns: ".installed-*"
+      register: standin_markers
+
+    - name: Check that only the marker of build 1 is left
+      ansible.builtin.assert:
+        that: >-
+          standin_markers.files | map(attribute='path') | map('basename') | list
+          == ['.installed-' ~ (standin_checksums['1'] | hash('sha1'))]
+
+    - name: Check the reload
+      ansible.builtin.include_tasks: assert-complete.yml
+
+    - name: Check the second run
+      ansible.builtin.include_tasks: assert-second-run.yml
