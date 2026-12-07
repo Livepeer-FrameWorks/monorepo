@@ -123,27 +123,27 @@ UPDATE purser.cluster_pricing
 SET pricing_model = $1,
     base_price = COALESCE($2::numeric, base_price),
     currency = COALESCE($3::text, currency),
-    required_tier_level = $4,
-    allow_free_tier = $5,
+    required_tier_level = COALESCE($4::int, required_tier_level),
+    allow_free_tier = COALESCE($5::boolean, allow_free_tier),
     metered_rates = COALESCE($6::text::jsonb, metered_rates),
-    default_quotas = $7::jsonb,
+    default_quotas = COALESCE($7::text::jsonb, default_quotas),
     updated_at = NOW()
 WHERE cluster_id = $8
 `
 
 type UpdateBootstrapClusterPricingParams struct {
-	PricingModel      string          `db:"pricing_model" json:"pricing_model"`
-	BasePrice         sql.NullString  `db:"base_price" json:"base_price"`
-	Currency          sql.NullString  `db:"currency" json:"currency"`
-	RequiredTierLevel sql.NullInt32   `db:"required_tier_level" json:"required_tier_level"`
-	AllowFreeTier     sql.NullBool    `db:"allow_free_tier" json:"allow_free_tier"`
-	MeteredRates      sql.NullString  `db:"metered_rates" json:"metered_rates"`
-	DefaultQuotas     json.RawMessage `db:"default_quotas" json:"default_quotas"`
-	ClusterID         string          `db:"cluster_id" json:"cluster_id"`
+	PricingModel      string         `db:"pricing_model" json:"pricing_model"`
+	BasePrice         sql.NullString `db:"base_price" json:"base_price"`
+	Currency          sql.NullString `db:"currency" json:"currency"`
+	RequiredTierLevel sql.NullInt32  `db:"required_tier_level" json:"required_tier_level"`
+	AllowFreeTier     sql.NullBool   `db:"allow_free_tier" json:"allow_free_tier"`
+	MeteredRates      sql.NullString `db:"metered_rates" json:"metered_rates"`
+	DefaultQuotas     sql.NullString `db:"default_quotas" json:"default_quotas"`
+	ClusterID         string         `db:"cluster_id" json:"cluster_id"`
 }
 
-// Price, currency and rates the manifest leaves unset (NULL) keep their stored
-// values, which the cluster owner may have edited.
+// Fields the manifest leaves unset (NULL) keep their stored values, which the
+// cluster owner may have edited.
 func (q *Queries) UpdateBootstrapClusterPricing(ctx context.Context, arg UpdateBootstrapClusterPricingParams) error {
 	_, err := q.db.ExecContext(ctx, updateBootstrapClusterPricing,
 		arg.PricingModel,

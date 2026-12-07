@@ -1187,8 +1187,8 @@ type Querier interface {
 	// nothing and affects no row.
 	UpdateBillingTierStripeIDs(ctx context.Context, arg UpdateBillingTierStripeIDsParams) (int64, error)
 	UpdateBootstrapBillingTier(ctx context.Context, arg UpdateBootstrapBillingTierParams) (int64, error)
-	// Price, currency and rates the manifest leaves unset (NULL) keep their stored
-	// values, which the cluster owner may have edited.
+	// Fields the manifest leaves unset (NULL) keep their stored values, which the
+	// cluster owner may have edited.
 	UpdateBootstrapClusterPricing(ctx context.Context, arg UpdateBootstrapClusterPricingParams) error
 	UpdateBootstrapTenantSubscription(ctx context.Context, arg UpdateBootstrapTenantSubscriptionParams) (int64, error)
 	UpdateCancelledClusterSubscription(ctx context.Context, arg UpdateCancelledClusterSubscriptionParams) error

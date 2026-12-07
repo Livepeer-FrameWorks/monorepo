@@ -17,8 +17,10 @@ import (
 // ReconcileClusterPricing upserts every ClusterPricing row in desired into
 // purser.cluster_pricing. The Stripe columns (stripe_product_id,
 // stripe_price_id_monthly, stripe_meter_event_name) are never written here.
-// Base price, currency and metered rates are written only when the entry sets
-// them; an existing row keeps the values its owner set otherwise. A currency
+// On an existing row, base price, currency, metered rates, required tier
+// level, free-tier access and default quotas are written only when the entry
+// sets them, so values the owner set survive; a new row gets the defaults for
+// the ones it leaves out. A currency
 // change over stored rates the entry does not replace is refused, since rating
 // would read the same numbers in the new currency.
 //
@@ -115,7 +117,7 @@ func upsertClusterPricing(ctx context.Context, exec DBTX, cp ClusterPricing) (st
 		return "created", nil
 	}
 
-	// Unset price, currency and rates keep the stored values.
+	// Fields the entry does not set keep the stored values.
 	setPrice, setCurrency, setRates := cp.BasePrice != "", cp.Currency != "", cp.MeteredRates != nil
 	if !setRates {
 		var stored map[string]any
@@ -130,21 +132,26 @@ func upsertClusterPricing(ctx context.Context, exec DBTX, cp ClusterPricing) (st
 		}
 	}
 
+	setTier, setAllowFree, setQuotas := cp.RequiredTierLevel != nil, cp.AllowFreeTier != nil, cp.DefaultQuotas != nil
 	if current.PricingModel == cp.PricingModel &&
 		(!setPrice || moneyEq(current.BasePrice, basePrice)) &&
 		(!setCurrency || current.Currency == currency) &&
-		current.RequiredTierLevel == requiredTier &&
-		current.AllowFreeTier == allowFree &&
+		(!setTier || current.RequiredTierLevel == requiredTier) &&
+		(!setAllowFree || current.AllowFreeTier == allowFree) &&
 		(!setRates || jsonEq(string(current.MeteredRates), metered)) &&
-		jsonEq(string(current.DefaultQuotas), quotas) {
+		(!setQuotas || jsonEq(string(current.DefaultQuotas), quotas)) {
 		return "noop", nil
 	}
 
-	params := purserdb.UpdateBootstrapClusterPricingParams{
-		ClusterID: cp.ClusterID, PricingModel: cp.PricingModel,
-		RequiredTierLevel: sql.NullInt32{Int32: requiredTier, Valid: true},
-		AllowFreeTier:     sql.NullBool{Bool: allowFree, Valid: true},
-		DefaultQuotas:     json.RawMessage(quotas),
+	params := purserdb.UpdateBootstrapClusterPricingParams{ClusterID: cp.ClusterID, PricingModel: cp.PricingModel}
+	if setTier {
+		params.RequiredTierLevel = sql.NullInt32{Int32: requiredTier, Valid: true}
+	}
+	if setAllowFree {
+		params.AllowFreeTier = sql.NullBool{Bool: allowFree, Valid: true}
+	}
+	if setQuotas {
+		params.DefaultQuotas = sql.NullString{String: string(quotas), Valid: true}
 	}
 	if setPrice {
 		params.BasePrice = sql.NullString{String: moneyText(basePrice), Valid: true}

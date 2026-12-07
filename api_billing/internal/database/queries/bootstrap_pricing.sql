@@ -39,16 +39,16 @@ INSERT INTO purser.cluster_pricing (
     sqlc.arg(metered_rates)::jsonb, sqlc.arg(default_quotas)::jsonb, NOW()
 );
 
--- Price, currency and rates the manifest leaves unset (NULL) keep their stored
--- values, which the cluster owner may have edited.
+-- Fields the manifest leaves unset (NULL) keep their stored values, which the
+-- cluster owner may have edited.
 -- name: UpdateBootstrapClusterPricing :exec
 UPDATE purser.cluster_pricing
 SET pricing_model = sqlc.arg(pricing_model),
     base_price = COALESCE(sqlc.narg(base_price)::numeric, base_price),
     currency = COALESCE(sqlc.narg(currency)::text, currency),
-    required_tier_level = sqlc.arg(required_tier_level),
-    allow_free_tier = sqlc.arg(allow_free_tier),
+    required_tier_level = COALESCE(sqlc.narg(required_tier_level)::int, required_tier_level),
+    allow_free_tier = COALESCE(sqlc.narg(allow_free_tier)::boolean, allow_free_tier),
     metered_rates = COALESCE(sqlc.narg(metered_rates)::text::jsonb, metered_rates),
-    default_quotas = sqlc.arg(default_quotas)::jsonb,
+    default_quotas = COALESCE(sqlc.narg(default_quotas)::text::jsonb, default_quotas),
     updated_at = NOW()
 WHERE cluster_id = sqlc.arg(cluster_id);

@@ -357,12 +357,13 @@ cluster_pricing:
     default_quotas: { ... }
 ```
 
-Stable: `cluster_id`. All else update-on-drift, except `base_price`, `currency` and
-`metered_rates`: an existing row changes them only when the entry sets them, so a price the
-cluster owner set survives a release. A `currency` change over stored rates the entry does
-not replace is refused, because rating would read the same numbers in the new currency. A
-new row without a price or currency gets `0.00` and `EUR`. The Stripe columns are never
-written here.
+Stable: `cluster_id`. `pricing_model` is update-on-drift. Every other field changes on an
+existing row only when the entry sets it, so values the cluster owner set (price, currency,
+rates, required tier level, free-tier access, quotas) survive a release. A `currency` change
+over stored rates the entry does not replace is refused, because rating would read the same
+numbers in the new currency. A new row gets the defaults for fields the entry leaves out:
+`0.00`, `EUR`, no rates, tier level `0`, no free-tier access, no quotas. The Stripe columns
+are never written here.
 
 Source: derived from `cluster.yaml`'s `clusters[*].pricing` (existing
 `ClusterPricingConfig` at `cli/pkg/inventory/types.go:80`). Overlay can add or override.

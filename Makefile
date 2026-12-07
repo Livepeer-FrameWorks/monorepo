@@ -2938,3 +2938,4 @@ PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestClusterCheckoutUsesC
 PURSER_OPERATOR_GRANTS_REALYB_TESTS := $(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|TestClusterCheckoutUsesCurrentBasePrice_RealYugabyte|TestActiveClusterSubscriptionRefusesSecondCheckout_RealYugabyte
 # Runs in postgres/purser-tier-features, the bootstrap package's list-driven real-PostgreSQL run.
 PURSER_TIER_FEATURES_REALPG_TESTS := $(PURSER_TIER_FEATURES_REALPG_TESTS)|TestBootstrapKeepsOwnerEditedPrice_RealPG
+PURSER_TIER_FEATURES_REALPG_TESTS := $(PURSER_TIER_FEATURES_REALPG_TESTS)|TestBootstrapKeepsOwnerAccessAndQuotaFields_RealPG
