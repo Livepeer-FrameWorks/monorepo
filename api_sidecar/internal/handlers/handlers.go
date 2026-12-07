@@ -125,6 +125,16 @@ func grantBasis(result *control.MistTriggerResult, err error) string {
 	return ""
 }
 
+// foghornDecided reports an answer that is Foghorn's own decision on the
+// request: an admission or a refusal, not use-grant and not a retry.
+func foghornDecided(result *control.MistTriggerResult) bool {
+	if result == nil || result.Action == ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT {
+		return false
+	}
+	return !result.Abort || (result.ErrorCode != ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL &&
+		result.ErrorCode != ipcpb.IngestErrorCode_INGEST_ERROR_TIMEOUT)
+}
+
 func respondMistResult(c *gin.Context, result *control.MistTriggerResult, emptyAction ipcpb.MistTriggerAction) {
 	// Use-grant is an answer to Helmsman; a request the grant did not admit
 	// is unavailable to MistServer.
@@ -917,6 +927,10 @@ func HandlePlayRewrite(c *gin.Context) {
 		incMistWebhook("PLAY_REWRITE", "missing_result")
 		c.String(http.StatusServiceUnavailable, "trigger handler unavailable")
 		return
+	}
+	if playbackGrants != nil && foghornDecided(result) {
+		playbackGrants.FoghornDecided(play.GetRequestedStream())
+		playbackGrants.FoghornDecided(result.Response)
 	}
 
 	if result.Abort {
@@ -1856,6 +1870,9 @@ func HandleUserNew(c *gin.Context) {
 		}).Info("USER_NEW denied by Foghorn")
 		if viewer != nil && playbackGrants != nil {
 			playbackGrants.ForgetSession(viewer)
+			if foghornDecided(result) {
+				playbackGrants.FoghornDecided(viewer.GetStreamName())
+			}
 		}
 		respondMistResult(c, result, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY)
 		return
@@ -1865,6 +1882,11 @@ func HandleUserNew(c *gin.Context) {
 			playbackGrants.AdmitSession(viewer, false)
 		} else {
 			playbackGrants.ForgetSession(viewer)
+		}
+		// After this session's own answer is recorded, so its re-run is not
+		// handed back a second time.
+		if foghornDecided(result) {
+			playbackGrants.FoghornDecided(viewer.GetStreamName())
 		}
 	}
 

@@ -155,6 +155,30 @@ func TestReconnectSendsLocallyAdmittedSessionsToFoghorn(t *testing.T) {
 	}
 }
 
+// Foghorn's decision on a stream, named by a requested name or the Mist name,
+// sends back only that stream's sessions admitted on the grant.
+func TestFoghornDecisionHandsBackOnlyThatStreamsGrantSessions(t *testing.T) {
+	m := &recordingMist{}
+	store, clock := newTestStore(t, m, func(time.Duration) time.Duration { return 0 })
+	store.ApplyGrant(playbackgranttest.Grant("live+s", ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_PUBLIC, nil, "pb"))
+	store.ApplyGrant(playbackgranttest.Grant("live+t", ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_PUBLIC, nil, "pt"))
+	store.AdmitSession(viewer("live+s", "192.0.2.1", "tkn-f", "by-foghorn"), false)
+	store.AdmitSession(viewer("live+s", "192.0.2.2", "tkn-l", "on-grant"), true)
+	store.AdmitSession(viewer("live+t", "192.0.2.3", "tkn-o", "other-stream"), true)
+	store.FoghornDecided("pb")
+	clock.now = clock.now.Add(time.Second)
+	store.Tick()
+	if got := m.invalidated(); !slices.Equal(got, []string{"on-grant"}) {
+		t.Fatalf("handed back %v, want only live+s's session admitted on the grant", got)
+	}
+	store.FoghornDecided("live+s")
+	clock.now = clock.now.Add(time.Second)
+	store.Tick()
+	if got := m.invalidated(); len(got) != 1 {
+		t.Fatalf("a session already handed back was handed back again: %v", got)
+	}
+}
+
 // A live stream nobody watched for longer than the idle limit keeps its
 // grant, so its first viewers during a control outage are still admitted.
 // Only a stream Mist no longer runs, or a stale Mist list, lets it go idle.

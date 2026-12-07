@@ -8,9 +8,10 @@
 // viewer address, the Mist stream and the protocol, and its later requests are
 // answered from the grant without a Foghorn round trip. A grant alone never
 // admits anybody while Foghorn can be asked: new sessions still go to Foghorn,
-// which owns placement, capacity, billing and accounting. Only when Foghorn
-// cannot be reached is a new session checked against a held, unexpired grant
-// (public and JWT policies; webhook policies are refused).
+// which owns placement, capacity, billing and accounting. Only when the
+// trigger never reached Foghorn, or Foghorn answered use-grant, is a new
+// session checked against a held, unexpired grant (public and JWT policies;
+// webhook policies are refused).
 //
 // Everything here is re-derivable: grants from Foghorn, sessions from Mist's
 // own session list. A restart loses nothing that cannot be rebuilt with one
@@ -706,6 +707,33 @@ func (s *Store) ControlConnected(ctx context.Context) {
 	s.mu.Unlock()
 	for internal := range streams {
 		_ = s.fetchGrant(internal, true) //nolint:errcheck // a stream without a grant is decided by Foghorn, which fetchGrant logs
+	}
+}
+
+// FoghornDecided runs when Foghorn answered a trigger of the stream (its
+// requested or Mist name) with a decision of its own: an admission or a
+// refusal, not use-grant and not a retry. Sessions of that stream admitted on
+// the grant are sent back to Foghorn, spread over recheckWindow, as after a
+// reconnect. A session whose re-run is answered use-grant again is admitted
+// on the grant again and waits for Foghorn's next decision on the stream, so
+// a Foghorn that still cannot decide never sees the session's USER_NEW again.
+func (s *Store) FoghornDecided(name string) {
+	if name == "" {
+		return
+	}
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	streams := map[string]struct{}{name: {}}
+	if internal, ok := s.names[name]; ok {
+		streams[internal] = struct{}{}
+	}
+	for key, sess := range s.sessions {
+		if _, match := streams[key.stream]; !match || !sess.local || sess.sessionID == "" {
+			continue
+		}
+		sess.local = false
+		s.scheduleRecheckLocked(sess.sessionID, now)
 	}
 }
 

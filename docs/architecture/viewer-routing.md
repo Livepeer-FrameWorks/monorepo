@@ -196,11 +196,15 @@ accounting applies. `USER_NEW` rechecks admission without preparing media again.
   Mist. Foghorn sends use-grant with the internal error code, so a Helmsman that
   does not know the action answers 503 as before. Sessions admitted on the grant
   are sent back to Foghorn (Mist session invalidation, which re-runs
-  `USER_NEW`) after the next registration with Foghorn, spread over 30
-  seconds, so Foghorn accounts and re-decides them; a session admitted on a
-  use-grant answer while the control stream stayed up waits for that next
-  registration too, and meanwhile follows grant renewals and changes like any
-  other session.
+  `USER_NEW`), spread over 30 seconds, so Foghorn accounts and re-decides them:
+  after the next registration with Foghorn, and, while the control stream stays
+  up, as soon as Foghorn answers one of that stream's triggers with a decision
+  of its own (an admission or a refusal, not use-grant and not a retry). A
+  session whose re-run is answered use-grant again stays admitted on the grant
+  and waits for Foghorn's next decision on the stream, so a Foghorn that still
+  cannot decide never receives one `USER_NEW` per session every 30 seconds.
+  Meanwhile such sessions follow grant renewals and changes like any other
+  session.
 - **Changes without a herd.** A renewal is one grant per stream per edge and
   extends all its sessions. A policy change or key revocation is a new grant:
   Helmsman re-checks each held session against the facts it was admitted with

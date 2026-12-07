@@ -3,9 +3,12 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"frameworks/api_sidecar/internal/control"
+	"frameworks/api_sidecar/internal/playbackgrant"
 	"frameworks/api_sidecar/internal/playbackgrant/playbackgranttest"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
@@ -153,5 +156,59 @@ func TestOldHelmsmanReadsUseGrantAsUnavailable(t *testing.T) {
 	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) { return foghornSaysUseGrant() })
 	if code, _, _ := playRewrite(t, playRewriteBody("pbopen", "198.51.100.5", openRequest)); code != http.StatusServiceUnavailable {
 		t.Fatalf("use-grant without a grant store = %d, want 503", code)
+	}
+}
+
+// A session admitted on a use-grant answer while the control stream stays up
+// goes back to Foghorn once Foghorn decides that stream's triggers again,
+// and not before: while Foghorn keeps answering use-grant, no session start
+// is re-run for it.
+func TestUseGrantSessionIsHandedBackWhenFoghornDecidesTheStreamAgain(t *testing.T) {
+	setupTriggerTest(t, "tenant-grant")
+	sessions := &fakeMistSessions{}
+	store := playbackgrant.NewStore(playbackgrant.Options{
+		Logger: logger, Mist: sessions, Fetch: noGrantFetch(t), Async: func(f func()) { f() },
+		Jitter: func(time.Duration) time.Duration { return 0 },
+	})
+	installPlaybackGrants(store)
+	t.Cleanup(func() {
+		playbackGrants = nil
+		control.SetPlaybackGrantSessions(nil)
+	})
+	store.ApplyGrant(playbackgranttest.Grant("live+open", ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_PUBLIC, nil, "pbopen"))
+	answer := foghornSaysUseGrant
+	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) { return answer() })
+
+	if code, body, _ := userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open")); code != http.StatusOK || body != "true" {
+		t.Fatalf("use-grant USER_NEW = %d %q, want admitted", code, body)
+	}
+	// Foghorn still cannot decide: another viewer's request is answered
+	// use-grant too, and the held session stays where it is.
+	playRewrite(t, playRewriteBody("pbopen", "198.51.100.6", openRequest))
+	store.Tick()
+	if got := sessions.invalidatedIDs(); len(got) != 0 {
+		t.Fatalf("sessions %v were re-run while Foghorn still answers use-grant", got)
+	}
+
+	answer = func() (*control.MistTriggerResult, error) {
+		return &control.MistTriggerResult{Response: "live+open", Forwarded: true}, nil
+	}
+	if code, body, _ := playRewrite(t, playRewriteBody("pbopen", "198.51.100.7", openRequest)); code != http.StatusOK || body != "live+open" {
+		t.Fatalf("PLAY_REWRITE decided by Foghorn = %d %q", code, body)
+	}
+	store.Tick()
+	if got := sessions.invalidatedIDs(); !slices.Equal(got, []string{"sess-open"}) {
+		t.Fatalf("handed back %v once Foghorn decided the stream, want [sess-open]", got)
+	}
+
+	// The re-run USER_NEW meets use-grant again: the session stays admitted
+	// and is not re-run until Foghorn decides the stream once more.
+	answer = foghornSaysUseGrant
+	if code, _, _ := userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open")); code != http.StatusOK {
+		t.Fatalf("re-run USER_NEW on use-grant = %d, want admitted", code)
+	}
+	store.Tick()
+	if got := sessions.invalidatedIDs(); len(got) != 1 {
+		t.Fatalf("re-run again while Foghorn answers use-grant: %v", got)
 	}
 }
