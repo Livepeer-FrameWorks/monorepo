@@ -341,21 +341,30 @@ func ybDropDatabase(t *testing.T, name, databaseName string) {
 	ysql := func(sql string) (string, error) {
 		return docker(t, "", "exec", name, "ysqlsh", "-h", ybSQLHost(name), "-U", "yugabyte", "-d", "yugabyte", "-v", "ON_ERROR_STOP=1", "-tA", "-c", sql)
 	}
+	ybDropDatabaseWithQuery(t, databaseName, ysql)
+}
+
+func ybDropDatabaseWithQuery(t *testing.T, databaseName string, ysql func(string) (string, error)) {
+	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		out, err := ysql("DROP DATABASE " + databaseName)
 		if err == nil {
 			return
 		}
-		if !strings.Contains(err.Error()+out, "is being accessed by other users") || time.Now().After(deadline) {
+		detail := err.Error() + out
+		busy := strings.Contains(detail, "is being accessed by other users")
+		if (!busy && !isRelayoutTransient(errors.New(detail))) || time.Now().After(deadline) {
 			t.Errorf("drop Yugabyte database %s: %v\n%s", databaseName, err, out)
 			return
 		}
-		attached, _ := ysql(fmt.Sprintf(`SELECT pid, COALESCE(application_name, ''), COALESCE(backend_type, ''), COALESCE(state, ''), left(COALESCE(query, ''), 120)
+		if busy {
+			attached, _ := ysql(fmt.Sprintf(`SELECT pid, COALESCE(application_name, ''), COALESCE(backend_type, ''), COALESCE(state, ''), left(COALESCE(query, ''), 120)
 			FROM pg_stat_activity WHERE datname = '%s' AND pid <> pg_backend_pid()`, databaseName))
-		t.Logf("sessions attached to %s at drop: %s", databaseName, strings.TrimSpace(attached))
-		if _, termErr := ysql(fmt.Sprintf(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '%s' AND pid <> pg_backend_pid()`, databaseName)); termErr != nil {
-			t.Logf("terminate sessions attached to %s: %v", databaseName, termErr)
+			t.Logf("sessions attached to %s at drop: %s", databaseName, strings.TrimSpace(attached))
+			if _, termErr := ysql(fmt.Sprintf(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '%s' AND pid <> pg_backend_pid()`, databaseName)); termErr != nil {
+				t.Logf("terminate sessions attached to %s: %v", databaseName, termErr)
+			}
 		}
 		time.Sleep(time.Second)
 	}
