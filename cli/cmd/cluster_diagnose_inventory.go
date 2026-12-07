@@ -45,6 +45,13 @@ platform-operator login.`,
   frameworks cluster diagnose inventory --service foghorn-us --output json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			target := "all-cells"
+			if service != "" {
+				target = service
+			}
+			if err := recordDiagnosticRead(cmd.Context(), "inventory", target, service); err != nil {
+				return err
+			}
 			ctxCfg, err := activeContextWithAuth(cmd.Context())
 			if err != nil {
 				return err
