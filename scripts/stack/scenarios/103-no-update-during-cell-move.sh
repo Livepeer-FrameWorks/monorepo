@@ -8,8 +8,10 @@
 #      over three reconcile passes no update is sent; once the mark is gone,
 #      the update runs and ends idle.
 #   2. a Mist release whose artifact server never answers keeps an update
-#      open; `admin clusters reassign-control-cell` for the cluster is refused
-#      and names the open update, before Quartermaster is asked.
+#      open; `admin clusters reassign-control-cell` for the cluster holds its
+#      edge updates, is refused naming the open update, and lifts the hold
+#      again, so the cluster is neither moved nor held. The move applies only
+#      to a tenant-private cluster; for another one this step is BLOCKED.
 # Catches: a cell that starts an edge update while its cluster moves, which
 # the new cell would not know about and would start again; and a move that
 # leaves a running update behind.
@@ -78,9 +80,13 @@ eventually 300 'the Mist update is open' updating || finish
 move_out="$STACK_STATE_DIR/move-$(date +%s).txt"
 "$STACK_REPO/bin/cli" admin clusters reassign-control-cell "$RELEASE_CLUSTER" --to "${FOGHORN_B_CLUSTER:-other-cell}" >"$move_out" 2>&1
 sed 's/^/    /' "$move_out"
-if grep -q 'reach the cluster.s control cell\|list the cluster.s edges' "$move_out"; then
+if grep -q 'tenant-private cluster not found' "$move_out"; then
+  blocked "$RELEASE_CLUSTER is not a tenant-private cluster, so it cannot be moved"
+elif grep -q 'reach the cluster.s control cell\|list the cluster.s edges' "$move_out"; then
   blocked 'the stack CLI could not reach the cluster'"'"'s Foghorn'
 else
   check 'the move was refused and names the open update' grep -q "open edge updates ($RELEASE_NODE " "$move_out"
+  check 'the refused move lifted its hold and left the cluster where it was' test -z "$(pg quartermaster "SELECT 1 FROM quartermaster.infrastructure_clusters
+    WHERE cluster_id = '$RELEASE_CLUSTER' AND (edge_update_hold_until IS NOT NULL OR reassignment_state = 'switching')")"
 fi
 finish

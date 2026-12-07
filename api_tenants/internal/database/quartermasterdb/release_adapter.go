@@ -78,7 +78,8 @@ type ClusterReleaseTargetRow struct {
 	Paused                                             bool
 	UpdatedAt                                          time.Time
 	// ControlCellSwitching is set only by ListClusterReleaseTargets: the
-	// cluster's control is moving to another cell.
+	// cluster's control is moving to another cell, or a move holds its edge
+	// updates.
 	ControlCellSwitching bool
 }
 
@@ -91,7 +92,7 @@ func (q *Queries) ListClusterReleaseTargets(ctx context.Context, filter ClusterR
 	}
 	rows, err := q.db.QueryContext(ctx, fmt.Sprintf(`
 			SELECT t.cluster_id, t.channel, COALESCE(t.target_version, ''), t.rollout_plan::text, COALESCE(t.paused, false), t.updated_at,
-			       COALESCE(c.reassignment_state = 'switching', false)
+			       COALESCE(c.reassignment_state = 'switching' OR c.edge_update_hold_until > NOW(), false)
 		FROM quartermaster.cluster_release_targets t
 		LEFT JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = t.cluster_id
 		WHERE %s

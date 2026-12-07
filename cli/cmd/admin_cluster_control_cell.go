@@ -24,6 +24,7 @@ type openEdgeUpdatesFunc func(ctx context.Context, clusterID string) ([]string, 
 type adminControlCellClient interface {
 	ReassignClusterControlCell(ctx context.Context, req *quartermasterpb.ReassignClusterControlCellRequest) (*quartermasterpb.ClusterControlCellReassignment, error)
 	GetClusterControlCellReassignment(ctx context.Context, clusterID string) (*quartermasterpb.ClusterControlCellReassignment, error)
+	HoldClusterEdgeUpdates(ctx context.Context, req *quartermasterpb.HoldClusterEdgeUpdatesRequest) (*quartermasterpb.HoldClusterEdgeUpdatesResponse, error)
 }
 
 func newAdminClustersReassignControlCellCmd() *cobra.Command {
@@ -120,28 +121,48 @@ func runClusterReassignControlCell(ctx context.Context, w io.Writer, qm adminCon
 	if timeout < time.Minute {
 		return fmt.Errorf("--timeout must be at least 1m")
 	}
+	clusterID = strings.TrimSpace(clusterID)
 	// The new cell has none of the current cell's saved edge updates and
 	// would start its own beside one that still runs, so a cluster with an
-	// open update is not moved.
-	open, err := openUpdates(ctx, strings.TrimSpace(clusterID))
+	// open update is not moved. The cluster's edge updates are held first, so
+	// none starts between the check and the move; the move lifts the hold, and
+	// every other way out lifts it here. A hold that cannot be lifted ends by
+	// itself after 10 minutes.
+	cctx, cancel := adminRPCContext(ctx, jwt)
+	defer cancel()
+	held := true
+	if _, err := qm.HoldClusterEdgeUpdates(cctx, &quartermasterpb.HoldClusterEdgeUpdatesRequest{ClusterId: clusterID, Hold: true}); status.Code(err) == codes.Unimplemented {
+		held = false
+		ux.Warn(w, "Quartermaster runs a release before v0.3.18 and cannot hold the cluster's edge updates; an update can start between the check and the move")
+	} else if err != nil {
+		return fmt.Errorf("hold the cluster's edge updates before the move: %w", err)
+	}
+	refuse := func(cause error) error {
+		if !held {
+			return cause
+		}
+		if _, err := qm.HoldClusterEdgeUpdates(cctx, &quartermasterpb.HoldClusterEdgeUpdatesRequest{ClusterId: clusterID}); err != nil {
+			return fmt.Errorf("%w; lifting the hold on its edge updates failed too (%w), so it ends by itself within 10 minutes", cause, err)
+		}
+		return cause
+	}
+	open, err := openUpdates(ctx, clusterID)
 	switch {
 	case status.Code(err) == codes.Unimplemented:
 		ux.Warn(w, "The cluster's current control cell runs a Foghorn before v0.3.18 and cannot say whether an edge update is open; moving anyway")
 	case err != nil:
-		return fmt.Errorf("check the cluster's open edge updates before the move: %w", err)
+		return refuse(fmt.Errorf("check the cluster's open edge updates before the move: %w", err))
 	case len(open) > 0:
-		return fmt.Errorf("cluster %s has open edge updates (%s); move it once they end, see `%s`",
-			strings.TrimSpace(clusterID), strings.Join(open, ", "), edgeRolloutStatusCommand)
+		return refuse(fmt.Errorf("cluster %s has open edge updates (%s); move it once they end, see `%s`",
+			clusterID, strings.Join(open, ", "), edgeRolloutStatusCommand))
 	}
-	cctx, cancel := adminRPCContext(ctx, jwt)
-	defer cancel()
 	resp, err := qm.ReassignClusterControlCell(cctx, &quartermasterpb.ReassignClusterControlCellRequest{
-		ClusterId:           strings.TrimSpace(clusterID),
+		ClusterId:           clusterID,
 		TargetControlCellId: target,
 		TimeoutSeconds:      int64(timeout / time.Second),
 	})
 	if err != nil {
-		return err
+		return refuse(err)
 	}
 	if outputJSON {
 		return writeProtoJSON(w, resp)

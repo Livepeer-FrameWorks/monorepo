@@ -121,6 +121,33 @@ func (s *QuartermasterServer) ReassignClusterControlCell(ctx context.Context, re
 	return controlCellReassignmentProto(started, nil), nil
 }
 
+// HoldClusterEdgeUpdates sets or lifts the hold on a tenant-private
+// cluster's edge updates. While it holds, ListClusterReleaseTargets reports
+// the cluster as switching, so no Foghorn starts an edge update there. A
+// control-cell move holds before it checks the current cell for open updates;
+// the move's start lifts the hold, and the hold ends by itself otherwise.
+func (s *QuartermasterServer) HoldClusterEdgeUpdates(ctx context.Context, req *quartermasterpb.HoldClusterEdgeUpdatesRequest) (*quartermasterpb.HoldClusterEdgeUpdatesResponse, error) {
+	if err := requireServiceOrPlatformOperator(ctx, "HoldClusterEdgeUpdates"); err != nil {
+		return nil, err
+	}
+	clusterID := strings.TrimSpace(req.GetClusterId())
+	if clusterID == "" {
+		return nil, status.Error(codes.InvalidArgument, "cluster_id required")
+	}
+	until, err := quartermasterdb.New(s.db).HoldClusterEdgeUpdates(ctx, clusterID, req.GetHold())
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "active tenant-private cluster not found")
+	}
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "hold cluster edge updates: %v", err)
+	}
+	resp := &quartermasterpb.HoldClusterEdgeUpdatesResponse{}
+	if until.Valid {
+		resp.HoldUntil = timestamppb.New(until.Time)
+	}
+	return resp, nil
+}
+
 // GetClusterControlCellReassignment returns a cluster's control cell, its
 // open or failed reassignment, and the edges still observed by another cell.
 func (s *QuartermasterServer) GetClusterControlCellReassignment(ctx context.Context, req *quartermasterpb.GetClusterControlCellReassignmentRequest) (*quartermasterpb.ClusterControlCellReassignment, error) {

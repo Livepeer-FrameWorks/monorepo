@@ -264,6 +264,10 @@ CREATE TABLE IF NOT EXISTS quartermaster.infrastructure_clusters (
     reassignment_started_at TIMESTAMPTZ,
     reassignment_deadline_at TIMESTAMPTZ,
     reassignment_error TEXT,
+    -- While in the future, no Foghorn starts an edge update for the cluster.
+    -- Set by a control-cell move before it checks the current cell for open
+    -- updates; the move or its refusal clears it, and it ends by itself.
+    edge_update_hold_until TIMESTAMPTZ,
 
     -- ===== CONSTRAINTS =====
     CONSTRAINT chk_cluster_visibility CHECK (visibility IN ('public', 'unlisted', 'private')),

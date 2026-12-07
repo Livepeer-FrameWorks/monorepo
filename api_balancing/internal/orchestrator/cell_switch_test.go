@@ -29,3 +29,16 @@ func TestNoUpdateStartsWhileTheClusterControlMovesOrch(t *testing.T) {
 		t.Fatalf("delivered %q after the move, want one start", sent)
 	}
 }
+
+// A hold that commits after a pass read its targets still stops that pass's
+// starts: the target is read again right before each start is saved.
+func TestHoldDuringAPassStopsItsStartsOrch(t *testing.T) {
+	r := newRolloutOrch(t, manifestOrch("helmsman=v2"), "edge-1")
+	r.switchAfterReads = 1
+	if sent := r.reconcileAll(); len(sent) != 0 {
+		t.Fatalf("delivered %q after the hold committed", sent)
+	}
+	if row := r.db.row("edge-1"); row.phase != "" {
+		t.Fatalf("edge-1 = %+v, want nothing started", row)
+	}
+}

@@ -205,6 +205,12 @@ service ClusterService {
   // Reassigning back to the previous cell is the rollback.
   rpc ReassignClusterControlCell(ReassignClusterControlCellRequest) returns (ClusterControlCellReassignment);
   rpc GetClusterControlCellReassignment(GetClusterControlCellReassignmentRequest) returns (ClusterControlCellReassignment);
+  // HoldClusterEdgeUpdates keeps every Foghorn from starting an edge update
+  // for a tenant-private cluster for 10 minutes, or lifts that hold. A
+  // control-cell move holds before it checks the current cell for open
+  // updates; ReassignClusterControlCell lifts the hold when it starts the
+  // move. Service or platform-operator auth.
+  rpc HoldClusterEdgeUpdates(HoldClusterEdgeUpdatesRequest) returns (HoldClusterEdgeUpdatesResponse);
 
   // Invite management (cluster owner)
   rpc CreateClusterInvite(CreateClusterInviteRequest) returns (ClusterInvite);
@@ -1475,8 +1481,9 @@ message ClusterReleaseTarget {
   string rollout_plan_json = 5;
   google.protobuf.Timestamp updated_at = 6;
   bool paused = 7;
-  // True while the cluster's control moves to another cell. Foghorn starts
-  // no edge update for such a cluster; updates already sent still end. Only
+  // True while the cluster's control moves to another cell, or while a move
+  // holds its edge updates (HoldClusterEdgeUpdates). Foghorn starts no edge
+  // update for such a cluster; updates already sent still end. Only
   // ListClusterReleaseTargets sets it, and an older Quartermaster never does.
   bool control_cell_switching = 8;
 }
@@ -2186,6 +2193,17 @@ message ReassignClusterControlCellRequest {
   string target_control_cell_id = 2;
   // Zero selects the default of 30 minutes.
   int64 timeout_seconds = 3;
+}
+
+message HoldClusterEdgeUpdatesRequest {
+  string cluster_id = 1;
+  // True sets the hold for 10 minutes from now; false lifts it.
+  bool hold = 2;
+}
+
+message HoldClusterEdgeUpdatesResponse {
+  // When the hold ends; unset once lifted.
+  google.protobuf.Timestamp hold_until = 1;
 }
 
 message GetClusterControlCellReassignmentRequest {

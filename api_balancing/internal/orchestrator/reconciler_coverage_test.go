@@ -917,6 +917,9 @@ type rolloutOrch struct {
 	manifest string
 	// paused, noRelease and switching shape the target that reconcileAll reads.
 	paused, noRelease, switching bool
+	// switchAfterReads makes the target switching from that many target
+	// reads on, as a hold that commits during a pass does.
+	switchAfterReads, targetReads int
 }
 
 func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch {
@@ -959,9 +962,11 @@ func newRolloutOrch(t *testing.T, manifest string, nodes ...string) *rolloutOrch
 	}
 	r.qm = startQMFakeOrch(t, &clusterReleaseFakeOrch{
 		listTargets: func(context.Context, *quartermasterpb.ListClusterReleaseTargetsRequest) (*quartermasterpb.ListClusterReleaseTargetsResponse, error) {
+			r.targetReads++
+			switching := r.switching || (r.switchAfterReads > 0 && r.targetReads > r.switchAfterReads)
 			return &quartermasterpb.ListClusterReleaseTargetsResponse{Targets: []*quartermasterpb.ClusterReleaseTarget{{
 				ClusterId: "cluster-a", Channel: "stable", TargetVersion: "v1.2.3", RolloutPlanJson: `{"batch_size":1}`, Paused: r.paused,
-				ControlCellSwitching: r.switching,
+				ControlCellSwitching: switching,
 			}}}, nil
 		},
 		listReleases: func(context.Context, *quartermasterpb.ListEdgeReleasesRequest) (*quartermasterpb.ListEdgeReleasesResponse, error) {

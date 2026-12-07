@@ -201,6 +201,12 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		if budget <= 0 {
 			return nil
 		}
+		// A control-cell move holds the cluster's starts before it checks for
+		// open updates; the target is read again here, so a hold that
+		// committed after this pass read its targets still stops this start.
+		if held, heldErr := clusterStartsHeld(ctx, qm, target.GetClusterId()); heldErr != nil || held {
+			return heldErr
+		}
 		update := DirectUpdateRequest{
 			NodeID: node.NodeID, ClusterID: target.GetClusterId(), TargetRelease: targetRelease, Components: direct,
 		}
@@ -355,6 +361,21 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		}
 	}
 	return nil
+}
+
+// clusterStartsHeld reads the cluster's release target again and reports
+// whether its control is moving or a move holds its edge updates.
+func clusterStartsHeld(ctx context.Context, qm *qmclient.GRPCClient, clusterID string) (bool, error) {
+	targets, err := qm.ListClusterReleaseTargets(ctx, &quartermasterpb.ListClusterReleaseTargetsRequest{ClusterId: clusterID})
+	if err != nil {
+		return false, fmt.Errorf("read the release target of cluster %s again before a start: %w", clusterID, err)
+	}
+	for _, target := range targets.GetTargets() {
+		if target.GetClusterId() == clusterID && target.GetControlCellSwitching() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // mistRetryDue reports whether the failed attempt proved that its Mist update

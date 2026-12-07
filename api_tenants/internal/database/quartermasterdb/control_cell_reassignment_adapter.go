@@ -89,6 +89,7 @@ func (q *Queries) StartClusterControlCellReassignment(ctx context.Context, arg S
 		    reassignment_started_at = NOW(),
 		    reassignment_deadline_at = $3,
 		    reassignment_error = NULL,
+		    edge_update_hold_until = NULL,
 		    updated_at = NOW()
 		WHERE cluster_id = $1
 		  AND cluster_class = 'tenant_private'
@@ -98,6 +99,24 @@ func (q *Queries) StartClusterControlCellReassignment(ctx context.Context, arg S
 		  AND (reassignment_state IS NULL OR reassignment_state = 'failed')
 		RETURNING `+clusterControlCellReassignmentColumns,
 		arg.ClusterID, arg.TargetCellID, arg.DeadlineAt))
+}
+
+// EdgeUpdateHoldDuration is how long a hold on a cluster's edge updates lasts
+// unless it is lifted first.
+const EdgeUpdateHoldDuration = 10 * time.Minute
+
+// HoldClusterEdgeUpdates sets or lifts the hold on an active tenant-private
+// cluster's edge updates and returns when it ends. It returns sql.ErrNoRows
+// for any other cluster.
+func (q *Queries) HoldClusterEdgeUpdates(ctx context.Context, clusterID string, hold bool) (sql.NullTime, error) {
+	var until sql.NullTime
+	err := q.db.QueryRowContext(ctx, `
+		UPDATE quartermaster.infrastructure_clusters
+		SET edge_update_hold_until = CASE WHEN $2 THEN NOW() + make_interval(secs => $3) ELSE NULL END
+		WHERE cluster_id = $1 AND cluster_class = 'tenant_private' AND is_active = true
+		RETURNING edge_update_hold_until
+	`, clusterID, hold, EdgeUpdateHoldDuration.Seconds()).Scan(&until)
+	return until, err
 }
 
 // ListSwitchingClusterControlCellReassignments returns every tenant-private

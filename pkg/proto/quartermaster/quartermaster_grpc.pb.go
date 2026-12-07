@@ -916,6 +916,7 @@ const (
 	ClusterService_CreatePrivateCluster_FullMethodName              = "/quartermaster.ClusterService/CreatePrivateCluster"
 	ClusterService_ReassignClusterControlCell_FullMethodName        = "/quartermaster.ClusterService/ReassignClusterControlCell"
 	ClusterService_GetClusterControlCellReassignment_FullMethodName = "/quartermaster.ClusterService/GetClusterControlCellReassignment"
+	ClusterService_HoldClusterEdgeUpdates_FullMethodName            = "/quartermaster.ClusterService/HoldClusterEdgeUpdates"
 	ClusterService_CreateClusterInvite_FullMethodName               = "/quartermaster.ClusterService/CreateClusterInvite"
 	ClusterService_RevokeClusterInvite_FullMethodName               = "/quartermaster.ClusterService/RevokeClusterInvite"
 	ClusterService_ListClusterInvites_FullMethodName                = "/quartermaster.ClusterService/ListClusterInvites"
@@ -1024,6 +1025,12 @@ type ClusterServiceClient interface {
 	// Reassigning back to the previous cell is the rollback.
 	ReassignClusterControlCell(ctx context.Context, in *ReassignClusterControlCellRequest, opts ...grpc.CallOption) (*ClusterControlCellReassignment, error)
 	GetClusterControlCellReassignment(ctx context.Context, in *GetClusterControlCellReassignmentRequest, opts ...grpc.CallOption) (*ClusterControlCellReassignment, error)
+	// HoldClusterEdgeUpdates keeps every Foghorn from starting an edge update
+	// for a tenant-private cluster for 10 minutes, or lifts that hold. A
+	// control-cell move holds before it checks the current cell for open
+	// updates; ReassignClusterControlCell lifts the hold when it starts the
+	// move. Service or platform-operator auth.
+	HoldClusterEdgeUpdates(ctx context.Context, in *HoldClusterEdgeUpdatesRequest, opts ...grpc.CallOption) (*HoldClusterEdgeUpdatesResponse, error)
 	// Invite management (cluster owner)
 	CreateClusterInvite(ctx context.Context, in *CreateClusterInviteRequest, opts ...grpc.CallOption) (*ClusterInvite, error)
 	RevokeClusterInvite(ctx context.Context, in *RevokeClusterInviteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
@@ -1383,6 +1390,16 @@ func (c *clusterServiceClient) GetClusterControlCellReassignment(ctx context.Con
 	return out, nil
 }
 
+func (c *clusterServiceClient) HoldClusterEdgeUpdates(ctx context.Context, in *HoldClusterEdgeUpdatesRequest, opts ...grpc.CallOption) (*HoldClusterEdgeUpdatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HoldClusterEdgeUpdatesResponse)
+	err := c.cc.Invoke(ctx, ClusterService_HoldClusterEdgeUpdates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *clusterServiceClient) CreateClusterInvite(ctx context.Context, in *CreateClusterInviteRequest, opts ...grpc.CallOption) (*ClusterInvite, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ClusterInvite)
@@ -1687,6 +1704,12 @@ type ClusterServiceServer interface {
 	// Reassigning back to the previous cell is the rollback.
 	ReassignClusterControlCell(context.Context, *ReassignClusterControlCellRequest) (*ClusterControlCellReassignment, error)
 	GetClusterControlCellReassignment(context.Context, *GetClusterControlCellReassignmentRequest) (*ClusterControlCellReassignment, error)
+	// HoldClusterEdgeUpdates keeps every Foghorn from starting an edge update
+	// for a tenant-private cluster for 10 minutes, or lifts that hold. A
+	// control-cell move holds before it checks the current cell for open
+	// updates; ReassignClusterControlCell lifts the hold when it starts the
+	// move. Service or platform-operator auth.
+	HoldClusterEdgeUpdates(context.Context, *HoldClusterEdgeUpdatesRequest) (*HoldClusterEdgeUpdatesResponse, error)
 	// Invite management (cluster owner)
 	CreateClusterInvite(context.Context, *CreateClusterInviteRequest) (*ClusterInvite, error)
 	RevokeClusterInvite(context.Context, *RevokeClusterInviteRequest) (*emptypb.Empty, error)
@@ -1826,6 +1849,9 @@ func (UnimplementedClusterServiceServer) ReassignClusterControlCell(context.Cont
 }
 func (UnimplementedClusterServiceServer) GetClusterControlCellReassignment(context.Context, *GetClusterControlCellReassignmentRequest) (*ClusterControlCellReassignment, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetClusterControlCellReassignment not implemented")
+}
+func (UnimplementedClusterServiceServer) HoldClusterEdgeUpdates(context.Context, *HoldClusterEdgeUpdatesRequest) (*HoldClusterEdgeUpdatesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method HoldClusterEdgeUpdates not implemented")
 }
 func (UnimplementedClusterServiceServer) CreateClusterInvite(context.Context, *CreateClusterInviteRequest) (*ClusterInvite, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateClusterInvite not implemented")
@@ -2444,6 +2470,24 @@ func _ClusterService_GetClusterControlCellReassignment_Handler(srv interface{}, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClusterService_HoldClusterEdgeUpdates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(HoldClusterEdgeUpdatesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).HoldClusterEdgeUpdates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_HoldClusterEdgeUpdates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).HoldClusterEdgeUpdates(ctx, req.(*HoldClusterEdgeUpdatesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ClusterService_CreateClusterInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CreateClusterInviteRequest)
 	if err := dec(in); err != nil {
@@ -2937,6 +2981,10 @@ var ClusterService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetClusterControlCellReassignment",
 			Handler:    _ClusterService_GetClusterControlCellReassignment_Handler,
+		},
+		{
+			MethodName: "HoldClusterEdgeUpdates",
+			Handler:    _ClusterService_HoldClusterEdgeUpdates_Handler,
 		},
 		{
 			MethodName: "CreateClusterInvite",

@@ -1028,6 +1028,11 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if _, err := queries.ControlCellHasRunningFoghorn(ctx, "demo-media"); err != nil {
 		t.Fatalf("control cell has running foghorn: %v", err)
 	}
+	for _, hold := range []bool{true, false} {
+		if _, err := queries.HoldClusterEdgeUpdates(ctx, privateClusterID, hold); err != nil {
+			t.Fatalf("hold cluster edge updates (%t): %v", hold, err)
+		}
+	}
 	if err := queries.RecordNodeControlCellObservations(ctx, "central-primary", []string{"central-node-1"}, []time.Time{now}, 60); err != nil {
 		t.Fatalf("record node control cell observations: %v", err)
 	}

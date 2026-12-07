@@ -920,6 +920,12 @@ func (c *GRPCClient) ReassignClusterControlCell(ctx context.Context, req *quarte
 	return c.cluster.ReassignClusterControlCell(ctx, req)
 }
 
+// HoldClusterEdgeUpdates keeps every Foghorn from starting an edge update for
+// a tenant-private cluster for 10 minutes, or lifts that hold.
+func (c *GRPCClient) HoldClusterEdgeUpdates(ctx context.Context, req *quartermasterpb.HoldClusterEdgeUpdatesRequest) (*quartermasterpb.HoldClusterEdgeUpdatesResponse, error) {
+	return c.cluster.HoldClusterEdgeUpdates(ctx, req)
+}
+
 // GetClusterControlCellReassignment returns a cluster's control cell and its
 // open or failed reassignment.
 func (c *GRPCClient) GetClusterControlCellReassignment(ctx context.Context, clusterID string) (*quartermasterpb.ClusterControlCellReassignment, error) {
