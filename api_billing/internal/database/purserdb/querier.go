@@ -350,6 +350,8 @@ type Querier interface {
 	GetCanonicalSubscriptionTier(ctx context.Context, tenantID string) (GetCanonicalSubscriptionTierRow, error)
 	GetClusterOwnerLedgerState(ctx context.Context, ownerID string) (GetClusterOwnerLedgerStateRow, error)
 	GetClusterPricingConfig(ctx context.Context, clusterID string) (GetClusterPricingConfigRow, error)
+	// The whole row, locked, so an edit merges its fields into what is stored.
+	GetClusterPricingForUpdate(ctx context.Context, clusterID string) (GetClusterPricingForUpdateRow, error)
 	GetClusterStripeSubscriptionID(ctx context.Context, arg GetClusterStripeSubscriptionIDParams) (sql.NullString, error)
 	GetClusterSubscriptionByStripeID(ctx context.Context, stripeSubscriptionID sql.NullString) (GetClusterSubscriptionByStripeIDRow, error)
 	GetClusterSubscriptionStatus(ctx context.Context, arg GetClusterSubscriptionStatusParams) (string, error)
@@ -372,7 +374,6 @@ type Querier interface {
 	// Grace ends at its deadline or exposure ceiling. Closing the paid phase
 	// preserves debt; physical media limits are enforced per operation on Free.
 	GetExhaustedPrepaidCandidate(ctx context.Context, tenantID string) (string, error)
-	GetExistingClusterPricing(ctx context.Context, clusterID string) (GetExistingClusterPricingRow, error)
 	GetExistingCryptoTaxDocumentNumber(ctx context.Context, arg GetExistingCryptoTaxDocumentNumberParams) (string, error)
 	GetFXRateOnOrBefore(ctx context.Context, arg GetFXRateOnOrBeforeParams) (GetFXRateOnOrBeforeRow, error)
 	GetFallbackTierForOperatorGrant(ctx context.Context, tierName string) (GetFallbackTierForOperatorGrantRow, error)
@@ -638,6 +639,9 @@ type Querier interface {
 	InsertBootstrapEntitlementOverride(ctx context.Context, arg InsertBootstrapEntitlementOverrideParams) error
 	InsertBootstrapTenantSubscription(ctx context.Context, arg InsertBootstrapTenantSubscriptionParams) error
 	InsertCheckoutRecoveryAudit(ctx context.Context, arg InsertCheckoutRecoveryAuditParams) (string, error)
+	// Adds a cluster's first pricing row. A row another edit added first is left
+	// alone and affects no row; the caller then locks and merges into it.
+	InsertClusterPricingConfig(ctx context.Context, arg InsertClusterPricingConfigParams) (int64, error)
 	// Postpaid charges left below the collection minimum when a switch to
 	// prepaid closed the postpaid phase, charged to the prepaid balance; the
 	// closing invoice is the reference, so the charge is written once.
@@ -1179,6 +1183,8 @@ type Querier interface {
 	UpdateBootstrapClusterPricing(ctx context.Context, arg UpdateBootstrapClusterPricingParams) error
 	UpdateBootstrapTenantSubscription(ctx context.Context, arg UpdateBootstrapTenantSubscriptionParams) (int64, error)
 	UpdateCancelledClusterSubscription(ctx context.Context, arg UpdateCancelledClusterSubscriptionParams) error
+	// Writes the merged row the caller read under lock.
+	UpdateClusterPricingConfig(ctx context.Context, arg UpdateClusterPricingConfigParams) error
 	UpdateClusterStripeSubscriptionStatus(ctx context.Context, arg UpdateClusterStripeSubscriptionStatusParams) (int64, error)
 	UpdateDraftInvoice(ctx context.Context, arg UpdateDraftInvoiceParams) (string, error)
 	UpdateMollieNextPaymentDate(ctx context.Context, arg UpdateMollieNextPaymentDateParams) error
@@ -1200,7 +1206,6 @@ type Querier interface {
 	// a record written after a switch is never dated before it, whenever its
 	// transaction began.
 	UpsertCanonicalUsageRecord(ctx context.Context, arg UpsertCanonicalUsageRecordParams) error
-	UpsertClusterPricingConfig(ctx context.Context, arg UpsertClusterPricingConfigParams) (string, error)
 	UpsertCompletedMeteringWindow(ctx context.Context, arg UpsertCompletedMeteringWindowParams) error
 	UpsertFXRate(ctx context.Context, arg UpsertFXRateParams) error
 	UpsertHDWalletState(ctx context.Context, arg UpsertHDWalletStateParams) error

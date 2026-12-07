@@ -93,6 +93,51 @@ func (q *Queries) GetClusterPricingConfig(ctx context.Context, clusterID string)
 	return i, err
 }
 
+const getClusterPricingForUpdate = `-- name: GetClusterPricingForUpdate :one
+SELECT pricing_model,
+       COALESCE(base_price::text, '')::text AS base_price,
+       currency,
+       COALESCE(metered_rates, '{}'::jsonb) AS metered_rates,
+       required_tier_level, allow_free_tier,
+       COALESCE(default_quotas, '{}'::jsonb) AS default_quotas,
+       stripe_product_id, stripe_price_id_monthly, stripe_meter_event_name
+FROM purser.cluster_pricing
+WHERE cluster_id = $1
+FOR UPDATE
+`
+
+type GetClusterPricingForUpdateRow struct {
+	PricingModel         string          `db:"pricing_model" json:"pricing_model"`
+	BasePrice            string          `db:"base_price" json:"base_price"`
+	Currency             sql.NullString  `db:"currency" json:"currency"`
+	MeteredRates         json.RawMessage `db:"metered_rates" json:"metered_rates"`
+	RequiredTierLevel    sql.NullInt32   `db:"required_tier_level" json:"required_tier_level"`
+	AllowFreeTier        sql.NullBool    `db:"allow_free_tier" json:"allow_free_tier"`
+	DefaultQuotas        json.RawMessage `db:"default_quotas" json:"default_quotas"`
+	StripeProductID      sql.NullString  `db:"stripe_product_id" json:"stripe_product_id"`
+	StripePriceIDMonthly sql.NullString  `db:"stripe_price_id_monthly" json:"stripe_price_id_monthly"`
+	StripeMeterEventName sql.NullString  `db:"stripe_meter_event_name" json:"stripe_meter_event_name"`
+}
+
+// The whole row, locked, so an edit merges its fields into what is stored.
+func (q *Queries) GetClusterPricingForUpdate(ctx context.Context, clusterID string) (GetClusterPricingForUpdateRow, error) {
+	row := q.db.QueryRowContext(ctx, getClusterPricingForUpdate, clusterID)
+	var i GetClusterPricingForUpdateRow
+	err := row.Scan(
+		&i.PricingModel,
+		&i.BasePrice,
+		&i.Currency,
+		&i.MeteredRates,
+		&i.RequiredTierLevel,
+		&i.AllowFreeTier,
+		&i.DefaultQuotas,
+		&i.StripeProductID,
+		&i.StripePriceIDMonthly,
+		&i.StripeMeterEventName,
+	)
+	return i, err
+}
+
 const getClusterStripeSubscriptionID = `-- name: GetClusterStripeSubscriptionID :one
 SELECT stripe_subscription_id
 FROM purser.cluster_subscriptions
@@ -112,24 +157,6 @@ func (q *Queries) GetClusterStripeSubscriptionID(ctx context.Context, arg GetClu
 	return stripe_subscription_id, err
 }
 
-const getExistingClusterPricing = `-- name: GetExistingClusterPricing :one
-SELECT pricing_model, metered_rates::text AS metered_rates
-FROM purser.cluster_pricing
-WHERE cluster_id = $1
-`
-
-type GetExistingClusterPricingRow struct {
-	PricingModel string `db:"pricing_model" json:"pricing_model"`
-	MeteredRates string `db:"metered_rates" json:"metered_rates"`
-}
-
-func (q *Queries) GetExistingClusterPricing(ctx context.Context, clusterID string) (GetExistingClusterPricingRow, error) {
-	row := q.db.QueryRowContext(ctx, getExistingClusterPricing, clusterID)
-	var i GetExistingClusterPricingRow
-	err := row.Scan(&i.PricingModel, &i.MeteredRates)
-	return i, err
-}
-
 const getMarketplaceOwnerApproval = `-- name: GetMarketplaceOwnerApproval :one
 SELECT status, payout_eligible
 FROM purser.cluster_owners
@@ -146,6 +173,58 @@ func (q *Queries) GetMarketplaceOwnerApproval(ctx context.Context, ownerID strin
 	var i GetMarketplaceOwnerApprovalRow
 	err := row.Scan(&i.Status, &i.PayoutEligible)
 	return i, err
+}
+
+const insertClusterPricingConfig = `-- name: InsertClusterPricingConfig :execrows
+INSERT INTO purser.cluster_pricing (
+    cluster_id, pricing_model, base_price, currency,
+    required_tier_level, allow_free_tier, metered_rates, default_quotas,
+    stripe_product_id, stripe_price_id_monthly, stripe_meter_event_name,
+    updated_at
+) VALUES (
+    $1, $2, $3::text::numeric,
+    $4, $5, $6,
+    $7, $8,
+    $9, $10,
+    $11, NOW()
+)
+ON CONFLICT (cluster_id) DO NOTHING
+`
+
+type InsertClusterPricingConfigParams struct {
+	ClusterID            string          `db:"cluster_id" json:"cluster_id"`
+	PricingModel         string          `db:"pricing_model" json:"pricing_model"`
+	BasePrice            sql.NullString  `db:"base_price" json:"base_price"`
+	Currency             sql.NullString  `db:"currency" json:"currency"`
+	RequiredTierLevel    sql.NullInt32   `db:"required_tier_level" json:"required_tier_level"`
+	AllowFreeTier        sql.NullBool    `db:"allow_free_tier" json:"allow_free_tier"`
+	MeteredRates         json.RawMessage `db:"metered_rates" json:"metered_rates"`
+	DefaultQuotas        json.RawMessage `db:"default_quotas" json:"default_quotas"`
+	StripeProductID      sql.NullString  `db:"stripe_product_id" json:"stripe_product_id"`
+	StripePriceIDMonthly sql.NullString  `db:"stripe_price_id_monthly" json:"stripe_price_id_monthly"`
+	StripeMeterEventName sql.NullString  `db:"stripe_meter_event_name" json:"stripe_meter_event_name"`
+}
+
+// Adds a cluster's first pricing row. A row another edit added first is left
+// alone and affects no row; the caller then locks and merges into it.
+func (q *Queries) InsertClusterPricingConfig(ctx context.Context, arg InsertClusterPricingConfigParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertClusterPricingConfig,
+		arg.ClusterID,
+		arg.PricingModel,
+		arg.BasePrice,
+		arg.Currency,
+		arg.RequiredTierLevel,
+		arg.AllowFreeTier,
+		arg.MeteredRates,
+		arg.DefaultQuotas,
+		arg.StripeProductID,
+		arg.StripePriceIDMonthly,
+		arg.StripeMeterEventName,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const listClusterPricingConfigs = `-- name: ListClusterPricingConfigs :many
@@ -414,36 +493,23 @@ func (q *Queries) UpdateCancelledClusterSubscription(ctx context.Context, arg Up
 	return err
 }
 
-const upsertClusterPricingConfig = `-- name: UpsertClusterPricingConfig :one
-INSERT INTO purser.cluster_pricing (
-    cluster_id, pricing_model, base_price, currency,
-    required_tier_level, allow_free_tier, metered_rates, default_quotas,
-    stripe_product_id, stripe_price_id_monthly, stripe_meter_event_name,
-    updated_at
-) VALUES (
-    $1, $2, $3::text::numeric,
-    $4, $5, $6,
-    $7, $8,
-    $9, $10,
-    $11, NOW()
-)
-ON CONFLICT (cluster_id) DO UPDATE SET
-    pricing_model = EXCLUDED.pricing_model,
-    base_price = EXCLUDED.base_price,
-    currency = EXCLUDED.currency,
-    required_tier_level = EXCLUDED.required_tier_level,
-    allow_free_tier = EXCLUDED.allow_free_tier,
-    metered_rates = EXCLUDED.metered_rates,
-    default_quotas = EXCLUDED.default_quotas,
-    stripe_product_id = COALESCE(EXCLUDED.stripe_product_id, purser.cluster_pricing.stripe_product_id),
-    stripe_price_id_monthly = COALESCE(EXCLUDED.stripe_price_id_monthly, purser.cluster_pricing.stripe_price_id_monthly),
-    stripe_meter_event_name = COALESCE(EXCLUDED.stripe_meter_event_name, purser.cluster_pricing.stripe_meter_event_name),
+const updateClusterPricingConfig = `-- name: UpdateClusterPricingConfig :exec
+UPDATE purser.cluster_pricing
+SET pricing_model = $1,
+    base_price = $2::text::numeric,
+    currency = $3,
+    required_tier_level = $4,
+    allow_free_tier = $5,
+    metered_rates = $6,
+    default_quotas = $7,
+    stripe_product_id = $8,
+    stripe_price_id_monthly = $9,
+    stripe_meter_event_name = $10,
     updated_at = NOW()
-RETURNING id::text AS id
+WHERE cluster_id = $11
 `
 
-type UpsertClusterPricingConfigParams struct {
-	ClusterID            string          `db:"cluster_id" json:"cluster_id"`
+type UpdateClusterPricingConfigParams struct {
 	PricingModel         string          `db:"pricing_model" json:"pricing_model"`
 	BasePrice            sql.NullString  `db:"base_price" json:"base_price"`
 	Currency             sql.NullString  `db:"currency" json:"currency"`
@@ -454,11 +520,12 @@ type UpsertClusterPricingConfigParams struct {
 	StripeProductID      sql.NullString  `db:"stripe_product_id" json:"stripe_product_id"`
 	StripePriceIDMonthly sql.NullString  `db:"stripe_price_id_monthly" json:"stripe_price_id_monthly"`
 	StripeMeterEventName sql.NullString  `db:"stripe_meter_event_name" json:"stripe_meter_event_name"`
+	ClusterID            string          `db:"cluster_id" json:"cluster_id"`
 }
 
-func (q *Queries) UpsertClusterPricingConfig(ctx context.Context, arg UpsertClusterPricingConfigParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, upsertClusterPricingConfig,
-		arg.ClusterID,
+// Writes the merged row the caller read under lock.
+func (q *Queries) UpdateClusterPricingConfig(ctx context.Context, arg UpdateClusterPricingConfigParams) error {
+	_, err := q.db.ExecContext(ctx, updateClusterPricingConfig,
 		arg.PricingModel,
 		arg.BasePrice,
 		arg.Currency,
@@ -469,10 +536,9 @@ func (q *Queries) UpsertClusterPricingConfig(ctx context.Context, arg UpsertClus
 		arg.StripeProductID,
 		arg.StripePriceIDMonthly,
 		arg.StripeMeterEventName,
+		arg.ClusterID,
 	)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	return err
 }
 
 const upsertPendingClusterCheckoutSubscription = `-- name: UpsertPendingClusterCheckoutSubscription :one

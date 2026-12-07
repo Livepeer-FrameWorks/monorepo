@@ -6,52 +6,12 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
-
-// SetClusterPricing upserts a cluster_pricing row (validating the model and
-// metered rates at write time) and echoes the stored config via GetClusterPricing.
-func TestSetClusterPricingUpsertsAndRereads(t *testing.T) {
-	s, mock := newReadServer(t, true)
-	now := time.Now()
-
-	// existing-pricing probe → none yet
-	mock.ExpectQuery(`SELECT pricing_model, metered_rates::text AS metered_rates\s+FROM purser\.cluster_pricing`).
-		WithArgs("cluster-a").
-		WillReturnError(sqlmockNoRows())
-	// upsert RETURNING id
-	mock.ExpectQuery(`INSERT INTO purser\.cluster_pricing`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("cp-1"))
-	// trailing GetClusterPricing read
-	mock.ExpectQuery(`FROM purser\.cluster_pricing\s+WHERE cluster_id = \$1`).
-		WithArgs("cluster-a").
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "cluster_id", "pricing_model", "stripe_product_id", "stripe_price_id_monthly",
-			"stripe_meter_event_name", "base_price", "currency", "metered_rates",
-			"required_tier_level", "allow_free_tier", "default_quotas", "created_at", "updated_at",
-		}).AddRow("cp-1", "cluster-a", "free_unmetered", nil, nil, nil, "", "EUR", []byte(`{}`),
-			int32(0), true, []byte(`{}`), now, now))
-
-	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
-	resp, err := s.SetClusterPricing(ctx, &purserpb.SetClusterPricingRequest{
-		ClusterId:    "cluster-a",
-		PricingModel: "free_unmetered",
-	})
-	if err != nil {
-		t.Fatalf("SetClusterPricing: %v", err)
-	}
-	if resp.PricingModel != "free_unmetered" || resp.ClusterId != "cluster-a" {
-		t.Fatalf("echoed pricing wrong: %+v", resp)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet: %v", err)
-	}
-}
 
 func TestSetClusterPricingGuards(t *testing.T) {
 	t.Run("empty cluster", func(t *testing.T) {

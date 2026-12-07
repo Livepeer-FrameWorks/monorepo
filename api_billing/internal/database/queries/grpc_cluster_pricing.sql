@@ -83,12 +83,22 @@ SELECT status, payout_eligible
 FROM purser.cluster_owners
 WHERE tenant_id = sqlc.arg(owner_id)::text::uuid;
 
--- name: GetExistingClusterPricing :one
-SELECT pricing_model, metered_rates::text AS metered_rates
+-- The whole row, locked, so an edit merges its fields into what is stored.
+-- name: GetClusterPricingForUpdate :one
+SELECT pricing_model,
+       COALESCE(base_price::text, '')::text AS base_price,
+       currency,
+       COALESCE(metered_rates, '{}'::jsonb) AS metered_rates,
+       required_tier_level, allow_free_tier,
+       COALESCE(default_quotas, '{}'::jsonb) AS default_quotas,
+       stripe_product_id, stripe_price_id_monthly, stripe_meter_event_name
 FROM purser.cluster_pricing
-WHERE cluster_id = sqlc.arg(cluster_id);
+WHERE cluster_id = sqlc.arg(cluster_id)
+FOR UPDATE;
 
--- name: UpsertClusterPricingConfig :one
+-- Adds a cluster's first pricing row. A row another edit added first is left
+-- alone and affects no row; the caller then locks and merges into it.
+-- name: InsertClusterPricingConfig :execrows
 INSERT INTO purser.cluster_pricing (
     cluster_id, pricing_model, base_price, currency,
     required_tier_level, allow_free_tier, metered_rates, default_quotas,
@@ -96,24 +106,28 @@ INSERT INTO purser.cluster_pricing (
     updated_at
 ) VALUES (
     sqlc.arg(cluster_id), sqlc.arg(pricing_model), sqlc.narg(base_price)::text::numeric,
-    sqlc.arg(currency), sqlc.arg(required_tier_level), sqlc.arg(allow_free_tier),
+    sqlc.narg(currency), sqlc.narg(required_tier_level), sqlc.narg(allow_free_tier),
     sqlc.arg(metered_rates), sqlc.arg(default_quotas),
     sqlc.narg(stripe_product_id), sqlc.narg(stripe_price_id_monthly),
     sqlc.narg(stripe_meter_event_name), NOW()
 )
-ON CONFLICT (cluster_id) DO UPDATE SET
-    pricing_model = EXCLUDED.pricing_model,
-    base_price = EXCLUDED.base_price,
-    currency = EXCLUDED.currency,
-    required_tier_level = EXCLUDED.required_tier_level,
-    allow_free_tier = EXCLUDED.allow_free_tier,
-    metered_rates = EXCLUDED.metered_rates,
-    default_quotas = EXCLUDED.default_quotas,
-    stripe_product_id = COALESCE(EXCLUDED.stripe_product_id, purser.cluster_pricing.stripe_product_id),
-    stripe_price_id_monthly = COALESCE(EXCLUDED.stripe_price_id_monthly, purser.cluster_pricing.stripe_price_id_monthly),
-    stripe_meter_event_name = COALESCE(EXCLUDED.stripe_meter_event_name, purser.cluster_pricing.stripe_meter_event_name),
+ON CONFLICT (cluster_id) DO NOTHING;
+
+-- Writes the merged row the caller read under lock.
+-- name: UpdateClusterPricingConfig :exec
+UPDATE purser.cluster_pricing
+SET pricing_model = sqlc.arg(pricing_model),
+    base_price = sqlc.narg(base_price)::text::numeric,
+    currency = sqlc.narg(currency),
+    required_tier_level = sqlc.narg(required_tier_level),
+    allow_free_tier = sqlc.narg(allow_free_tier),
+    metered_rates = sqlc.arg(metered_rates),
+    default_quotas = sqlc.arg(default_quotas),
+    stripe_product_id = sqlc.narg(stripe_product_id),
+    stripe_price_id_monthly = sqlc.narg(stripe_price_id_monthly),
+    stripe_meter_event_name = sqlc.narg(stripe_meter_event_name),
     updated_at = NOW()
-RETURNING id::text AS id;
+WHERE cluster_id = sqlc.arg(cluster_id);
 
 -- Operator report of every cluster's pricing with the currency changes its
 -- history holds. A change that keeps the previous non-empty metered rates
