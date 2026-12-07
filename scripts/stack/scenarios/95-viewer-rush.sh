@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
+# tenant: qa
 # staging: safe
 # Many anonymous viewers can start one stream through the same ingress peer.
 . "$(dirname "$0")/../lib.sh"
