@@ -463,7 +463,6 @@ func setupArtifactTestDeps(t *testing.T) (sqlmock.Sqlmock, *mockS3Client, *mockA
 	db = mockDB
 	s3Client = s3Mock
 	artifactRepo = repoMock
-	recordedDVRSegments.reset()
 
 	// The completion path resolves the owner tenant via the identity facade before its tenant-scoped reads;
 	// stub it to attribute every hash to tenant-1 (the tenant the completion tests use).

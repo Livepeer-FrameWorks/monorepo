@@ -87,9 +87,11 @@ var dvrSegmentRecoveryInsertStatuses = map[string]struct{}{
 }
 
 // InsertDVRSegment inserts a new segment row in 'pending' status and assigns
-// a monotonic sequence per artifact. Returns the assigned sequence, and
+// a monotonic sequence per artifact. Returns the assigned sequence,
 // uploaded=true when the row already exists settled in S3 (uploaded or
-// deleted_local): the segment needs no upload.
+// deleted_local): the segment needs no upload, and repeat=true when the row
+// already existed and the call changed nothing (every existing status except a
+// healed lost_local row).
 //
 // Refuses inserts when the parent artifact is in a terminal state — that
 // path returns ErrDVRSegmentTerminal so the caller can emit
@@ -106,12 +108,12 @@ func InsertDVRSegment(
 	artifactHash, segmentName, s3Key string,
 	mediaStartMs, mediaEndMs, durationMs int64,
 	allowRecoveryInsert bool,
-) (seq int64, uploaded bool, err error) {
+) (seq int64, uploaded, repeat bool, err error) {
 	if db == nil {
-		return 0, false, sql.ErrConnDone
+		return 0, false, false, sql.ErrConnDone
 	}
 	err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
-		seq, uploaded = 0, false
+		seq, uploaded, repeat = 0, false, false
 		// Lock the tenant-owned parent under (hash, tenant_id): confirming and holding the tenant-owned
 		// artifact row scopes every segment read/write in this transaction to that tenant. A hash not owned
 		// by tenantID resolves to no row and is rejected as not-found.
@@ -177,6 +179,7 @@ func InsertDVRSegment(
 				}
 				uploaded = true
 			}
+			repeat = existing.Status != "lost_local"
 			seq = existing.Sequence
 			return nil
 		} else if !errors.Is(lookupErr, sql.ErrNoRows) {
@@ -217,9 +220,9 @@ func InsertDVRSegment(
 		return nil
 	})
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
-	return seq, uploaded, nil
+	return seq, uploaded, repeat, nil
 }
 
 // unixEpochMsFloor separates wall-clock segment times (Unix ms) from

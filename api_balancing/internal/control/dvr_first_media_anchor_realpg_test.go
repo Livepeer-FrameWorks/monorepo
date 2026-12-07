@@ -26,15 +26,15 @@ func TestDVRChapterGridAnchorsAtFirstMedia_RealPG(t *testing.T) {
 	recorderStart := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
 	firstMediaMs := recorderStart.UnixMilli() + 2847
 
-	if _, _, err := InsertDVRSegment(t.Context(), "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", hash, "foreign.ts", "k/foreign.ts",
+	if _, _, _, err := InsertDVRSegment(t.Context(), "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", hash, "foreign.ts", "k/foreign.ts",
 		firstMediaMs-10_000, firstMediaMs-4_000, 6_000, false); err == nil {
 		t.Fatal("segment for a foreign tenant was accepted")
 	}
-	if _, _, err := InsertDVRSegment(t.Context(), tenant, hash, "seg-0.ts", "k/seg-0.ts",
+	if _, _, _, err := InsertDVRSegment(t.Context(), tenant, hash, "seg-0.ts", "k/seg-0.ts",
 		firstMediaMs, firstMediaMs+6_000, 6_000, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := InsertDVRSegment(t.Context(), tenant, hash, "seg-1.ts", "k/seg-1.ts",
+	if _, _, _, err := InsertDVRSegment(t.Context(), tenant, hash, "seg-1.ts", "k/seg-1.ts",
 		firstMediaMs+6_000, firstMediaMs+12_000, 6_000, false); err != nil {
 		t.Fatal(err)
 	}

@@ -194,8 +194,8 @@ func TestProcessRecordDVRSegment_DVRNotFound(t *testing.T) {
 	}
 }
 
-// Invariant: the happy path resolves tenant/stream, refreshes the recording
-// node, inserts a 'pending' ledger row with a Foghorn-assigned sequence, mints
+// Invariant: the happy path resolves tenant/stream, inserts a 'pending' ledger
+// row with a Foghorn-assigned sequence, refreshes the recording node, mints
 // a presigned PUT for the derived <prefix>/segments/<name> key, and replies
 // accepted=true with that sequence + s3_key + URL.
 func TestProcessRecordDVRSegment_HappyPathInsertsAndReplies(t *testing.T) {
@@ -211,10 +211,6 @@ func TestProcessRecordDVRSegment_HappyPathInsertsAndReplies(t *testing.T) {
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-hot", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
-	// artifact_nodes refresh (node_id non-empty)
-	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
-		WithArgs("dvr-hot", "node-9").
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	// InsertDVRSegment tx (parent lock is tenant-scoped)
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT status FROM foghorn.artifacts").
@@ -230,6 +226,10 @@ func TestProcessRecordDVRSegment_HappyPathInsertsAndReplies(t *testing.T) {
 		WithArgs("dvr-hot", "seg-3.ts", int64(3), int64(1000), int64(2000), int64(1000), "tenant-1/live+demo/dvr/dvr-hot/segments/seg-3.ts").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+	// artifact_nodes refresh for the new row (node_id non-empty)
+	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
+		WithArgs("dvr-hot", "node-9").
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
 		RequestId:    "r3",
@@ -262,8 +262,8 @@ func TestProcessRecordDVRSegment_HappyPathInsertsAndReplies(t *testing.T) {
 	}
 }
 
-// Invariant: a database write stall that spans the artifact_nodes refresh and the
-// ledger transaction (staging eu-3: WAL fsyncs of 4-6 s on every Yugabyte replica at
+// Invariant: a database write stall that spans the ledger transaction and the
+// artifact_nodes refresh (staging eu-3: WAL fsyncs of 4-6 s on every Yugabyte replica at
 // once) delays the ledger row but does not fail it; the sidecar waits 30 s for the reply.
 func TestProcessRecordDVRSegment_RidesOutMultiSecondWriteStall(t *testing.T) {
 	if testing.Short() {
@@ -279,10 +279,6 @@ func TestProcessRecordDVRSegment_RidesOutMultiSecondWriteStall(t *testing.T) {
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-stall", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
-	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
-		WithArgs("dvr-stall", "node-9").
-		WillDelayFor(4 * time.Second).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT status FROM foghorn.artifacts").
 		WithArgs("dvr-stall", "tenant-1").
@@ -298,6 +294,10 @@ func TestProcessRecordDVRSegment_RidesOutMultiSecondWriteStall(t *testing.T) {
 		WithArgs("dvr-stall", "51_67.ts", int64(67), int64(1000), int64(2000), int64(1000), "tenant-1/live+demo/dvr/dvr-stall/segments/51_67.ts").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
+		WithArgs("dvr-stall", "node-9").
+		WillDelayFor(4 * time.Second).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
 		RequestId:    "r-stall",
@@ -320,8 +320,8 @@ func TestProcessRecordDVRSegment_RidesOutMultiSecondWriteStall(t *testing.T) {
 	}
 }
 
-// Invariant: a stalled best-effort artifact_nodes refresh is cut off at its own
-// bound and the ledger insert still runs.
+// Invariant: a stalled best-effort artifact_nodes refresh after the ledger insert is
+// cut off at its own bound and the record is still answered.
 func TestProcessRecordDVRSegment_StalledNodeRefreshDoesNotStarveLedgerInsert(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits out the artifact_nodes refresh bound")
@@ -336,10 +336,6 @@ func TestProcessRecordDVRSegment_StalledNodeRefreshDoesNotStarveLedgerInsert(t *
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-touch", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
-	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
-		WithArgs("dvr-touch", "node-9").
-		WillDelayFor(dvrRecordingNodeTouchTimeout + 2*time.Second).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT status FROM foghorn.artifacts").
 		WithArgs("dvr-touch", "tenant-1").
@@ -354,6 +350,10 @@ func TestProcessRecordDVRSegment_StalledNodeRefreshDoesNotStarveLedgerInsert(t *
 		WithArgs("dvr-touch", "seg-1.ts", int64(1), int64(1000), int64(2000), int64(1000), "tenant-1/live+demo/dvr/dvr-touch/segments/seg-1.ts").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
+		WithArgs("dvr-touch", "node-9").
+		WillDelayFor(dvrRecordingNodeTouchTimeout + 2*time.Second).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	start := time.Now()
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
@@ -387,9 +387,6 @@ func TestProcessRecordDVRSegment_TerminalInsertRejected(t *testing.T) {
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-done", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
-	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
-		WithArgs("dvr-done", "node-9").
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	// InsertDVRSegment tx: artifact is terminal ('completed'), no existing row,
 	// recovery insert not allowed → ErrDVRSegmentTerminal.
 	mock.ExpectBegin()
@@ -437,9 +434,6 @@ func TestProcessRecordDVRSegment_UploadedSegmentGetsNoUploadURL(t *testing.T) {
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-stopping", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("stopping", "node-9"))
-	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
-		WithArgs("dvr-stopping", "node-9").
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT status FROM foghorn.artifacts").
 		WithArgs("dvr-stopping", "tenant-1").
@@ -485,13 +479,10 @@ func TestProcessRecordDVRSegment_NoS3Client(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
 			AddRow("tenant-1", "live+demo"))
 	// dvrReportNodeAuthorized (tenant-scoped, strict): node-9 owns this active recording, so the record
-	// passes the owner gate and refreshes artifact_nodes before hitting the missing S3 client.
+	// passes the owner gate and stops at the missing S3 client before any ledger row or node refresh.
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-s3", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
-	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
-		WithArgs("dvr-s3", "node-9").
-		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
 		RequestId:   "r5",

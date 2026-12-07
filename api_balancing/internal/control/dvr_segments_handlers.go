@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
@@ -39,54 +38,10 @@ const presignTTL = 15 * time.Minute
 // tablet leader move) and still answer before the sidecar gives up.
 const recordDVRSegmentTimeout = 20 * time.Second
 
-// dvrRecordingNodeTouchTimeout bounds the best-effort artifact_nodes refresh so a
-// stalled refresh cannot spend the budget of the ledger insert that follows it.
+// dvrRecordingNodeTouchTimeout bounds the best-effort artifact_nodes refresh that
+// follows a new ledger row, so a stalled refresh cannot hold the reply the
+// sidecar is waiting for.
 const dvrRecordingNodeTouchTimeout = 5 * time.Second
-
-// recordedDVRSegments holds the segments whose record refreshed their recording node's copy on this replica within
-// recordedDVRSegmentTTL. A repeated record of such a segment skips that refresh: the first one already made the copy
-// present, and the next new segment refreshes it again.
-var recordedDVRSegments = &recentDVRSegments{seen: make(map[string]time.Time)}
-
-const (
-	recordedDVRSegmentTTL = 10 * time.Minute
-	recordedDVRSegmentMax = 8192
-)
-
-type recentDVRSegments struct {
-	mu   sync.Mutex
-	seen map[string]time.Time
-}
-
-func (r *recentDVRSegments) contains(key string, now time.Time) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	at, ok := r.seen[key]
-	return ok && now.Sub(at) < recordedDVRSegmentTTL
-}
-
-// add records key. At the size bound it first drops expired keys, and drops every key when none expired.
-func (r *recentDVRSegments) add(key string, now time.Time) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if len(r.seen) >= recordedDVRSegmentMax {
-		for k, at := range r.seen {
-			if now.Sub(at) >= recordedDVRSegmentTTL {
-				delete(r.seen, k)
-			}
-		}
-		if len(r.seen) >= recordedDVRSegmentMax {
-			clear(r.seen)
-		}
-	}
-	r.seen[key] = now
-}
-
-func (r *recentDVRSegments) reset() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	clear(r.seen)
-}
 
 // processRecordDVRSegment handles RecordDVRSegmentRequest from the sidecar.
 // Resolves the parent DVR's tenant + stream so the S3 prefix can be built,
@@ -149,24 +104,6 @@ func processRecordDVRSegment(
 		return
 	}
 
-	refreshKey := dvrHash + "\x00" + nodeID + "\x00" + segmentName
-	if db != nil && nodeID != "" && !recordedDVRSegments.contains(refreshKey, time.Now()) {
-		touchCtx, touchCancel := context.WithTimeout(ctx, dvrRecordingNodeTouchTimeout)
-		if err := foghorndb.New(db).TouchDVRRecordingNode(touchCtx, foghorndb.TouchDVRRecordingNodeParams{
-			ArtifactHash: dvrHash, NodeID: nodeID,
-		}); err != nil {
-			logger.WithError(err).WithFields(logging.Fields{
-				"dvr_hash": dvrHash,
-				"node_id":  nodeID,
-			}).Warn("Failed to refresh active DVR recording node from segment trigger")
-		} else if rerr := RefreshNodeCopy(touchCtx, dvrHash, nodeID); rerr != nil {
-			logger.WithError(rerr).WithField("dvr_hash", dvrHash).Warn("Failed to emit node-copy GAINED after DVR segment refresh")
-		} else {
-			recordedDVRSegments.add(refreshKey, time.Now())
-		}
-		touchCancel()
-	}
-
 	if s3Client == nil {
 		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
 			RequestId:   requestID,
@@ -184,7 +121,7 @@ func processRecordDVRSegment(
 	// even if the upload itself stalls or fails. Live trigger writes reject
 	// terminal DVRs; startup reconciliation can opt in only after recovering
 	// timing from a local DVR manifest.
-	sequence, uploaded, err := InsertDVRSegment(
+	sequence, uploaded, repeat, err := InsertDVRSegment(
 		ctx,
 		tenantID,
 		dvrHash, segmentName, s3Key,
@@ -224,6 +161,24 @@ func processRecordDVRSegment(
 			Reason:      reason,
 		}, logger)
 		return
+	}
+
+	// A new or healed row means the recording node holds a segment the ledger did not count as present, so
+	// its copy is refreshed. A repeated record of a segment the ledger already held refreshes nothing: the
+	// record that created the row refreshed the copy, on whichever replica answered it.
+	if !repeat && db != nil && nodeID != "" {
+		touchCtx, touchCancel := context.WithTimeout(ctx, dvrRecordingNodeTouchTimeout)
+		if touchErr := foghorndb.New(db).TouchDVRRecordingNode(touchCtx, foghorndb.TouchDVRRecordingNodeParams{
+			ArtifactHash: dvrHash, NodeID: nodeID,
+		}); touchErr != nil {
+			logger.WithError(touchErr).WithFields(logging.Fields{
+				"dvr_hash": dvrHash,
+				"node_id":  nodeID,
+			}).Warn("Failed to refresh active DVR recording node from segment trigger")
+		} else if rerr := RefreshNodeCopy(touchCtx, dvrHash, nodeID); rerr != nil {
+			logger.WithError(rerr).WithField("dvr_hash", dvrHash).Warn("Failed to emit node-copy GAINED after DVR segment refresh")
+		}
+		touchCancel()
 	}
 	publishDVRSegmentProgress(ctx, dvrHash, "recording", sequence+1, 0, nodeID, logger)
 
