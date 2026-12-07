@@ -1706,6 +1706,18 @@ capabilities, session counts, components, and reported config digests; per-node
 authority versions are unavailable in the current node reports. Secrets, full
 edge configurations, raw fingerprints, and webhook payloads are omitted.
 
+Node diagnosis also prints the host facts the node's Helmsman reports, read
+again every five minutes: kernel version, Landlock ABI (0 without Landlock),
+whether MPTCP is on, the `/dev/shm` size, whether the MistServer controller runs
+with no-new-privileges, `MIST_ALLOWED_COMMANDS` and every `MIST_CONFIGURED_*`
+variable the controller runs with, the ffmpeg on the controller's `PATH`,
+whether the controller runs the installed `MistController` file, and whether the
+applied config names an edge domain. A Helmsman that predates these facts shows
+"not reported". `cluster doctor` warns, per edge, on no Landlock, a controller
+without no-new-privileges (service sandbox inactive), no edge domain (peer relay
+reads fall back to plain HTTP), a controller that does not run the installed
+package, and on edges that report no host facts.
+
 ### frameworks cluster diagnose cluster-pricing
 
 Show every cluster's pricing as Purser bills it: pricing model, currency, base

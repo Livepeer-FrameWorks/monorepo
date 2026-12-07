@@ -426,6 +426,9 @@ type NodeState struct {
 	ProvisionedConfigCLIVersion   string `json:"provisioned_config_cli_version,omitempty"`
 	ProvisionedConfigDigest       string `json:"provisioned_config_digest,omitempty"`
 	ProvisionedConfigRenderDigest string `json:"provisioned_config_render_digest,omitempty"`
+	// HostFacts are the host facts the node last reported; replaced whole,
+	// never mutated.
+	HostFacts *ipcpb.EdgeHostFacts `json:"host_facts,omitempty"`
 	// MediaIndexRules is the index version the node's MistServer writes, by media format.
 	MediaIndexRules             map[string]int64             `json:"media_index_rules,omitempty"`
 	Latitude                    *float64                     `json:"latitude,omitempty"`
@@ -4141,6 +4144,7 @@ func (sm *StreamStateManager) ApplyNodeLifecycle(ctx context.Context, update *ip
 	sm.SetNodeInfo(update.GetNodeId(), update.GetBaseUrl(), healthy, latPtr, lonPtr, update.GetLocation(), update.GetOutputsJson(), nil)
 	sm.SetNodeRuntimeInfo(update.GetNodeId(), update.GetDeployMode(), update.GetOs(), update.GetArch(), update.GetOnnxProfile())
 	sm.SetNodeProvisionedConfig(update.GetNodeId(), update.GetProvisionedConfig())
+	sm.SetNodeHostFacts(update.GetNodeId(), update.GetHostFacts())
 	sm.SetNodeMediaIndexRules(update.GetNodeId(), update.GetMediaIndexRules())
 	sm.setNodeDiskUsageForLifecycle(update.GetNodeId(), update.GetDiskTotalBytes(), update.GetDiskUsedBytes())
 	budget, up, down := sm.nodeCapacityObservation(update)
@@ -4240,6 +4244,24 @@ func (sm *StreamStateManager) SetNodeProvisionedConfig(nodeID string, cfg *ipcpb
 	n.ProvisionedConfigCLIVersion = strings.TrimSpace(cfg.GetCliVersion())
 	n.ProvisionedConfigDigest = strings.TrimSpace(cfg.GetDigest())
 	n.ProvisionedConfigRenderDigest = strings.TrimSpace(cfg.GetRenderDigest())
+}
+
+// SetNodeHostFacts records the host facts a node reported. A report without
+// them (the restart announcement, or an older sidecar) keeps the recorded
+// facts.
+func (sm *StreamStateManager) SetNodeHostFacts(nodeID string, facts *ipcpb.EdgeHostFacts) {
+	if strings.TrimSpace(nodeID) == "" || facts == nil {
+		return
+	}
+	copied := proto.CloneOf(facts)
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	n := sm.nodes[nodeID]
+	if n == nil {
+		n = newNodeState(nodeID)
+		sm.nodes[nodeID] = n
+	}
+	n.HostFacts = copied
 }
 
 func (sm *StreamStateManager) queueNodeLifecycleWrite(update *ipcpb.NodeLifecycleUpdate) {

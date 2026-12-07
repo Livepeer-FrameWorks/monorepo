@@ -137,6 +137,24 @@ message GetNodeHealthResponse {
   double egress_usable_mbps = 28;
   double egress_reserved_mbps = 29;
   helmsmancontrol.ObservedSource observed_source = 30;
+  // Host facts the node's Helmsman last reported; unset when it reports none.
+  NodeHostFacts host_facts = 31;
+}
+
+// NodeHostFacts mirrors helmsmancontrol.EdgeHostFacts as Foghorn holds it.
+message NodeHostFacts {
+  string kernel_version = 1;
+  int32 landlock_abi = 2;
+  optional bool mptcp_enabled = 3;
+  uint64 shm_size_bytes = 4;
+  optional bool mist_no_new_privileges = 5;
+  map<string, string> mist_sandbox_env = 6;
+  bool mist_environment_read = 7;
+  string ffmpeg_path = 8;
+  string mist_installed_controller_sha256 = 9;
+  string mist_running_controller_sha256 = 10;
+  optional bool has_edge_domain = 11;
+  int64 collected_at_unix = 12;
 }
 
 message NodeComponentVersion {

@@ -1365,6 +1365,14 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 		}
 		return outcome
 	}}}})
+	sections = append(sections, doctorSection{checks: []doctorCheck{{name: "Edge host facts", progress: "reading each edge's reported kernel and Mist sandbox facts", run: func(ctx context.Context) doctorOutcome {
+		result := doctorEdgeHostFacts(ctx, rc)
+		outcome := doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
+		if !result.OK {
+			outcome.steps = []ux.NextStep{{Cmd: "frameworks cluster diagnose node <node-id>", Why: "Show the node's kernel, Landlock, Mist sandbox, controller package and edge-domain facts behind the warning."}}
+		}
+		return outcome
+	}}}})
 
 	return sections
 }

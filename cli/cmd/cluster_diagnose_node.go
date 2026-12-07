@@ -145,6 +145,7 @@ func runNodeDiagnose(ctx context.Context, w io.Writer, qm nodeDiagnosisInventory
 			for _, c := range h.GetComponentVersions() {
 				fmt.Fprintf(w, "  component=%s version=%s\n", c.GetComponent(), c.GetVersion())
 			}
+			printHostFacts(w, h.GetHostFacts())
 		}
 		if failure != "" {
 			fmt.Fprintf(w, "  runtime unavailable: %s\n", failure)

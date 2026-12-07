@@ -2769,6 +2769,45 @@ message NodeLifecycleUpdate {
   // The index version this node's MistServer requires per media format, as
   // its inputs advertise it. Empty when Mist advertises none.
   repeated MediaIndexRule media_index_rules = 65;
+  // Host facts Helmsman read on this node. Unset from sidecars that do not
+  // collect them.
+  EdgeHostFacts host_facts = 66;
+}
+
+// EdgeHostFacts are facts about the host and the running MistServer
+// controller that operators otherwise check over SSH. Helmsman reads them
+// from the kernel and /proc; none of them is a secret.
+message EdgeHostFacts {
+  string kernel_version = 1;
+  // Landlock ABI version from landlock_create_ruleset's version query; 0
+  // when the kernel has no Landlock or it is disabled.
+  int32 landlock_abi = 2;
+  // /proc/sys/net/mptcp/enabled; unset when the kernel has no MPTCP.
+  optional bool mptcp_enabled = 3;
+  // Size of /dev/shm; 0 when it could not be read.
+  uint64 shm_size_bytes = 4;
+  // NoNewPrivs of the MistServer controller (/proc/<pid>/status); unset
+  // when no controller was found or its status could not be read.
+  optional bool mist_no_new_privileges = 5;
+  // MIST_ALLOWED_COMMANDS and every MIST_CONFIGURED_* variable in the
+  // controller's environment, names and values.
+  map<string, string> mist_sandbox_env = 6;
+  // True when the controller's environment was read; false means
+  // mist_sandbox_env proves nothing.
+  bool mist_environment_read = 7;
+  // ffmpeg found on the controller's PATH (Helmsman's PATH when the
+  // controller's environment could not be read); empty when none.
+  string ffmpeg_path = 8;
+  // SHA-256 of the MistController file at the path the controller was
+  // started from, and of the executable the controller runs. They differ
+  // when the installed package was replaced without the controller running
+  // it. Empty when not readable.
+  string mist_installed_controller_sha256 = 9;
+  string mist_running_controller_sha256 = 10;
+  // Whether the applied config seed names an edge domain; unset before a
+  // seed was applied.
+  optional bool has_edge_domain = 11;
+  int64 collected_at_unix = 12;
 }
 
 // MediaIndexRule is the index (.dtsh) version one node's MistServer writes for

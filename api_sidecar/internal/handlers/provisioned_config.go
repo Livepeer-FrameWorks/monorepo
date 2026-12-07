@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"frameworks/api_sidecar/internal/appconfig"
+	"frameworks/api_sidecar/internal/config"
+	"frameworks/api_sidecar/internal/hostfacts"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
@@ -49,4 +52,15 @@ func readProvisionedConfig(stateDir string) *ipcpb.EdgeProvisionedConfig {
 
 func currentProvisionedConfig() *ipcpb.EdgeProvisionedConfig {
 	return readProvisionedConfig(appconfig.StateDir())
+}
+
+// hostFactsInterval is how long reported host facts are reused before they
+// are read again.
+const hostFactsInterval = 5 * time.Minute
+
+var hostFacts = hostfacts.NewCollector(hostfacts.Defaults(config.CurrentEdgeDomain), hostFactsInterval)
+
+// currentHostFacts are the host facts each node report carries.
+func currentHostFacts() *ipcpb.EdgeHostFacts {
+	return hostFacts.Facts()
 }

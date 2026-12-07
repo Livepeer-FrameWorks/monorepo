@@ -331,6 +331,20 @@ func CurrentSeedVersion() uint64 {
 	return manager.lastSeed.GetSeedVersion()
 }
 
+// CurrentEdgeDomain returns the edge domain of the last applied ConfigSeed,
+// and whether a seed was applied at all.
+func CurrentEdgeDomain() (string, bool) {
+	if manager == nil {
+		return "", false
+	}
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	if manager.lastSeed == nil {
+		return "", false
+	}
+	return strings.TrimSpace(manager.lastSeed.GetSite().GetEdgeDomain()), true
+}
+
 // GetTenantID returns the tenant_id from the last applied ConfigSeed
 func GetTenantID() string {
 	if manager == nil {

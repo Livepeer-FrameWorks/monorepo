@@ -3300,6 +3300,7 @@ func (pm *PrometheusMonitor) convertNodeAPIToMistTrigger(nodeID string, jsonData
 		Arch:              runtime.GOARCH,
 		OnnxProfile:       appconfig.Runtime().MistONNXProfile,
 		ProvisionedConfig: currentProvisionedConfig(),
+		HostFacts:         currentHostFacts(),
 		MediaIndexRules:   reportedMediaIndexRules(),
 		// artifacts_report_revision is assigned atomically WITH the artifact snapshot in
 		// enrichNodeLifecycleTrigger (captureArtifactSnapshot), not here — pairing them here would
