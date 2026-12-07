@@ -151,13 +151,14 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		if err != nil {
 			return err
 		}
-		// A failed update on the cluster's last routable node is not fenced
-		// (that would take the cluster offline), so the fence below does not
-		// stop retries. Retrying a Mist swap there would interrupt every
-		// stream of the cluster each pass. This looks at all that the node
-		// needs, before Mist can be held back: the success of the rest would
-		// clear the failure, and Mist would be sent again.
-		if progress.Phase == "failed" && progress.TargetRelease == targetRelease && desiredComponentsInclude(direct, "mist") && control.NodeIsClusterLastRoutable(node.NodeID) {
+		// An attempt at this target that failed, or whose result never came,
+		// may still run on the node, so Mist is never sent there again by
+		// itself; only a target change or an operator retry starts it. Not every
+		// failure fences the node, so the fence below does not cover this. This
+		// looks at all that the node needs, before Mist can be held back: the
+		// success of the rest would clear the failure, and Mist would be sent
+		// again.
+		if progress.Phase == "failed" && progress.TargetRelease == targetRelease && desiredComponentsInclude(direct, "mist") {
 			return nil
 		}
 		direct, hold := holdComponents(node.NodeID, components, current, direct)

@@ -902,7 +902,8 @@ func TestReconcileTarget_HeldNodeDoesNotBlockOtherNodesOrch(t *testing.T) {
 func TestReconcileTarget_RetryAfterFailureStaysHeldOrch(t *testing.T) {
 	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1", "edge-2")
 	r.db.report("edge-2", "mist", "v2")
-	failed := rolloutRowOrch{target: "stable:v1.2.3", phase: "failed", lastError: "apply failed"}
+	// A failure at an earlier target: one at this target is never sent again.
+	failed := rolloutRowOrch{target: "stable:v1.2.2", phase: "failed", lastError: "apply failed"}
 	r.db.setRow("edge-1", failed)
 	r.hold["edge-1"] = errHoldMissingOrch
 

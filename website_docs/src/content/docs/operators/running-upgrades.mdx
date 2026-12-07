@@ -442,7 +442,9 @@ reason, and prints an `EDGES NOT CONVERGED` warning when edges are still behind.
 
 A failed MistServer warmup takes the node out of routing (maintenance mode), except on the
 cluster's last routable node, which stays in normal mode so the cluster keeps serving; the
-failure is recorded either way and the update is not retried automatically on that node.
+failure is recorded either way. A MistServer update that failed, or whose result never arrived,
+may still be running on the edge, so Foghorn never sends MistServer to that node again by itself
+for the same target, on any cluster size; a new target sends it again.
 
 Foghorn rejects a Helmsman whose control-protocol version is below its minimum at registration.
 Such an edge is absent from platform routing and cannot receive an update over the rejected
