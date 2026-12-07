@@ -8,16 +8,19 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"frameworks/api_billing/internal/database/purserdb"
 	"frameworks/api_billing/internal/pricing"
 )
 
 // ReconcileClusterPricing upserts every ClusterPricing row in desired into
-// purser.cluster_pricing. The Stripe-owned columns (stripe_product_id,
-// stripe_price_id_monthly, stripe_meter_event_name) are owned by Purser's
-// startup Stripe sync and are NEVER touched here — the upsert uses COALESCE
-// so existing values survive.
+// purser.cluster_pricing. The Stripe columns (stripe_product_id,
+// stripe_price_id_monthly, stripe_meter_event_name) are never written here.
+// Base price, currency and metered rates are written only when the entry sets
+// them; an existing row keeps the values its owner set otherwise. A currency
+// change over stored rates the entry does not replace is refused, since rating
+// would read the same numbers in the new currency.
 //
 // Stable key: cluster_id. Result reports created/updated/noop per row so callers
 // can assert the idempotency contract on a re-run.
@@ -34,8 +37,10 @@ func ReconcileClusterPricing(ctx context.Context, exec DBTX, desired []ClusterPr
 		if !validPricingModel(cp.PricingModel) {
 			return Result{}, fmt.Errorf("ReconcileClusterPricing: cluster %q: invalid pricing_model %q", cp.ClusterID, cp.PricingModel)
 		}
-		if err := pricing.ValidateMeteredRates(cp.MeteredRates, pricing.Model(cp.PricingModel)); err != nil {
-			return Result{}, fmt.Errorf("ReconcileClusterPricing: cluster %q: %w", cp.ClusterID, err)
+		if cp.MeteredRates != nil {
+			if err := pricing.ValidateMeteredRates(cp.MeteredRates, pricing.Model(cp.PricingModel)); err != nil {
+				return Result{}, fmt.Errorf("ReconcileClusterPricing: cluster %q: %w", cp.ClusterID, err)
+			}
 		}
 		action, err := upsertClusterPricing(ctx, exec, cp)
 		if err != nil {
@@ -68,7 +73,7 @@ func upsertClusterPricing(ctx context.Context, exec DBTX, cp ClusterPricing) (st
 	if err != nil {
 		return "", fmt.Errorf("base_price: %w", err)
 	}
-	currency := cp.Currency
+	currency := strings.ToUpper(cp.Currency)
 	if currency == "" {
 		currency = "EUR"
 	}
@@ -93,6 +98,11 @@ func upsertClusterPricing(ctx context.Context, exec DBTX, cp ClusterPricing) (st
 	}
 
 	if !exists {
+		if cp.MeteredRates == nil {
+			if err := pricing.ValidateMeteredRates(nil, pricing.Model(cp.PricingModel)); err != nil {
+				return "", err
+			}
+		}
 		if err := queries.InsertBootstrapClusterPricing(ctx, purserdb.InsertBootstrapClusterPricingParams{
 			ClusterID: cp.ClusterID, PricingModel: cp.PricingModel, BasePrice: moneyText(basePrice),
 			Currency:          sql.NullString{String: currency, Valid: true},
@@ -105,23 +115,47 @@ func upsertClusterPricing(ctx context.Context, exec DBTX, cp ClusterPricing) (st
 		return "created", nil
 	}
 
+	// Unset price, currency and rates keep the stored values.
+	setPrice, setCurrency, setRates := cp.BasePrice != "", cp.Currency != "", cp.MeteredRates != nil
+	if !setRates {
+		var stored map[string]any
+		if err := json.Unmarshal(current.MeteredRates, &stored); err != nil {
+			return "", fmt.Errorf("stored metered_rates: %w", err)
+		}
+		if err := pricing.ValidateMeteredRates(stored, pricing.Model(cp.PricingModel)); err != nil {
+			return "", fmt.Errorf("stored metered_rates: %w", err)
+		}
+		if setCurrency && currency != current.Currency && len(stored) > 0 {
+			return "", fmt.Errorf("currency %s over stored metered rates in %s: set metered_rates in %s as well", currency, current.Currency, currency)
+		}
+	}
+
 	if current.PricingModel == cp.PricingModel &&
-		moneyEq(current.BasePrice, basePrice) &&
-		current.Currency == currency &&
+		(!setPrice || moneyEq(current.BasePrice, basePrice)) &&
+		(!setCurrency || current.Currency == currency) &&
 		current.RequiredTierLevel == requiredTier &&
 		current.AllowFreeTier == allowFree &&
-		jsonEq(string(current.MeteredRates), metered) &&
+		(!setRates || jsonEq(string(current.MeteredRates), metered)) &&
 		jsonEq(string(current.DefaultQuotas), quotas) {
 		return "noop", nil
 	}
 
-	if err := queries.UpdateBootstrapClusterPricing(ctx, purserdb.UpdateBootstrapClusterPricingParams{
-		ClusterID: cp.ClusterID, PricingModel: cp.PricingModel, BasePrice: moneyText(basePrice),
-		Currency:          sql.NullString{String: currency, Valid: true},
+	params := purserdb.UpdateBootstrapClusterPricingParams{
+		ClusterID: cp.ClusterID, PricingModel: cp.PricingModel,
 		RequiredTierLevel: sql.NullInt32{Int32: requiredTier, Valid: true},
 		AllowFreeTier:     sql.NullBool{Bool: allowFree, Valid: true},
-		MeteredRates:      json.RawMessage(metered), DefaultQuotas: json.RawMessage(quotas),
-	}); err != nil {
+		DefaultQuotas:     json.RawMessage(quotas),
+	}
+	if setPrice {
+		params.BasePrice = sql.NullString{String: moneyText(basePrice), Valid: true}
+	}
+	if setCurrency {
+		params.Currency = sql.NullString{String: currency, Valid: true}
+	}
+	if setRates {
+		params.MeteredRates = sql.NullString{String: string(metered), Valid: true}
+	}
+	if err := queries.UpdateBootstrapClusterPricing(ctx, params); err != nil {
 		return "", err
 	}
 	return "updated", nil

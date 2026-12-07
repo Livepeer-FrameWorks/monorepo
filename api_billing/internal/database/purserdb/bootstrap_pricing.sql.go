@@ -121,11 +121,11 @@ func (q *Queries) InsertDefaultMarketplaceFeePolicy(ctx context.Context, feeBasi
 const updateBootstrapClusterPricing = `-- name: UpdateBootstrapClusterPricing :exec
 UPDATE purser.cluster_pricing
 SET pricing_model = $1,
-    base_price = $2::numeric,
-    currency = $3,
+    base_price = COALESCE($2::numeric, base_price),
+    currency = COALESCE($3::text, currency),
     required_tier_level = $4,
     allow_free_tier = $5,
-    metered_rates = $6::jsonb,
+    metered_rates = COALESCE($6::text::jsonb, metered_rates),
     default_quotas = $7::jsonb,
     updated_at = NOW()
 WHERE cluster_id = $8
@@ -133,15 +133,17 @@ WHERE cluster_id = $8
 
 type UpdateBootstrapClusterPricingParams struct {
 	PricingModel      string          `db:"pricing_model" json:"pricing_model"`
-	BasePrice         string          `db:"base_price" json:"base_price"`
+	BasePrice         sql.NullString  `db:"base_price" json:"base_price"`
 	Currency          sql.NullString  `db:"currency" json:"currency"`
 	RequiredTierLevel sql.NullInt32   `db:"required_tier_level" json:"required_tier_level"`
 	AllowFreeTier     sql.NullBool    `db:"allow_free_tier" json:"allow_free_tier"`
-	MeteredRates      json.RawMessage `db:"metered_rates" json:"metered_rates"`
+	MeteredRates      sql.NullString  `db:"metered_rates" json:"metered_rates"`
 	DefaultQuotas     json.RawMessage `db:"default_quotas" json:"default_quotas"`
 	ClusterID         string          `db:"cluster_id" json:"cluster_id"`
 }
 
+// Price, currency and rates the manifest leaves unset (NULL) keep their stored
+// values, which the cluster owner may have edited.
 func (q *Queries) UpdateBootstrapClusterPricing(ctx context.Context, arg UpdateBootstrapClusterPricingParams) error {
 	_, err := q.db.ExecContext(ctx, updateBootstrapClusterPricing,
 		arg.PricingModel,
