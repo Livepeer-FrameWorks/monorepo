@@ -7,6 +7,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/listmonk"
 	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
 	"net"
 	"net/http"
@@ -34,6 +35,9 @@ type SubscribeHandler struct {
 	logger             logging.Logger
 	metrics            *FormMetrics
 	activityEmitter    ActivityEmitter
+	// TrustedProxies names the reverse proxies whose forwarding headers identify
+	// the submitter; nil trusts none of them.
+	TrustedProxies *sharedmw.TrustedProxies
 }
 
 func NewSubscribeHandler(
@@ -68,12 +72,12 @@ func (h *SubscribeHandler) Handle(c *gin.Context) {
 		h.logger.WithFields(logging.Fields{
 			"idempotency_key": c.Request.Header.Get("Idempotency-Key"),
 			"email":           emailpkg.RedactAddress(req.Email),
-			"ip":              getRemoteIP(c),
+			"ip":              getRemoteIP(c, h.TrustedProxies),
 		}).Info("Subscribe request received with idempotency key")
 	}
 
 	// 1. Validate Bot
-	remoteIP := getRemoteIP(c)
+	remoteIP := getRemoteIP(c, h.TrustedProxies)
 	if h.turnstileEnabled {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 		defer cancel()

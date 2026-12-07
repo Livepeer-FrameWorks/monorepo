@@ -7135,6 +7135,12 @@
           "description": "Support mailbox shown in the footer of outgoing emails and set as Reply-To on the emails that carry one. Empty uses support@frameworks.network."
         },
         {
+          "key": "TRUSTED_PROXY_CIDRS",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "Comma-separated CIDRs or IPs of reverse proxies whose forwarding headers identify the form submitter for Turnstile and logs. Re-read after an env-file reload."
+        },
+        {
           "key": "TURNSTILE_FORMS_SECRET_KEY",
           "type": "string",
           "secret": true,

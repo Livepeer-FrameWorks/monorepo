@@ -13,6 +13,7 @@ import (
 
 	"frameworks/api_forms/internal/validation"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/turnstile"
 
@@ -388,12 +389,11 @@ func TestGetRemoteIPCFHeader(t *testing.T) {
 	w := httptest.NewRecorder()
 	c := gin.CreateTestContextOnly(w, gin.New())
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-	t.Setenv("TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
 	c.Request.RemoteAddr = "127.0.0.1:1234"
 	c.Request.Header.Set("X-Forwarded-For", "1.2.3.4, 173.245.48.5")
 	c.Request.Header.Set("CF-Connecting-IP", "1.2.3.4")
 
-	got := getRemoteIP(c)
+	got := getRemoteIP(c, loopbackProxy(t))
 	if got != "1.2.3.4" {
 		t.Fatalf("expected 1.2.3.4, got %s", got)
 	}
@@ -404,11 +404,10 @@ func TestGetRemoteIPXForwardedFor(t *testing.T) {
 	w := httptest.NewRecorder()
 	c := gin.CreateTestContextOnly(w, gin.New())
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-	t.Setenv("TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
 	c.Request.RemoteAddr = "127.0.0.1:1234"
 	c.Request.Header.Set("X-Forwarded-For", "5.6.7.8, 9.10.11.12")
 
-	got := getRemoteIP(c)
+	got := getRemoteIP(c, loopbackProxy(t))
 	if got != "9.10.11.12" {
 		t.Fatalf("expected 9.10.11.12, got %s", got)
 	}
@@ -420,7 +419,7 @@ func TestGetRemoteIPFallback(t *testing.T) {
 	c := gin.CreateTestContextOnly(w, gin.New())
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
 
-	got := getRemoteIP(c)
+	got := getRemoteIP(c, nil)
 	expected := "192.0.2.1"
 	if got != expected {
 		t.Fatalf("expected %s, got %s", expected, got)
@@ -521,7 +520,16 @@ func TestGetRemoteIPRejectsUntrustedCloudflareHeader(t *testing.T) {
 	c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 	c.Request.RemoteAddr = "203.0.113.7:1234"
 	c.Request.Header.Set("CF-Connecting-IP", "198.51.100.9")
-	if got := getRemoteIP(c); got != "203.0.113.7" {
+	if got := getRemoteIP(c, nil); got != "203.0.113.7" {
 		t.Fatalf("spoofed client IP: %s", got)
 	}
+}
+
+func loopbackProxy(t *testing.T) *sharedmw.TrustedProxies {
+	t.Helper()
+	tp, invalid := sharedmw.ParseTrustedProxies("127.0.0.1/32")
+	if tp == nil || len(invalid) != 0 {
+		t.Fatalf("parse trusted proxies: %v", invalid)
+	}
+	return tp
 }

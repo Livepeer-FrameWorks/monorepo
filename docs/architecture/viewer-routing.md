@@ -57,6 +57,8 @@ proxy against Cloudflare's published IPv4 and IPv6 ranges before using
 The parser starts with Cloudflare's published ranges embedded in the binary and
 refreshes both address families from Cloudflare's HTTPS IP API every 24 hours;
 failed refreshes retain the last known good ranges and retry after an hour.
+Cloudflare sets `CF-Connecting-IP` on every request it proxies, so the ranges are
+consulted, and fetched, only for requests that carry it.
 Caddy leaves incoming `X-Forwarded-For` untrusted, adds the direct peer, and passes
 `CF-Connecting-IP` through. This lets Bridge verify the Cloudflare hop even when
 Caddy is the immediate loopback peer.

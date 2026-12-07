@@ -20,6 +20,7 @@ type Steward struct {
 	config.Logging
 	config.GRPCClientTLS
 	config.EmailBranding
+	ClientAddress
 
 	TurnstileFormsSecretKey string `env:"TURNSTILE_FORMS_SECRET_KEY" secret:"true" desc:"Cloudflare Turnstile secret key for contact and subscribe forms. Empty disables Turnstile verification." introduced:"v0.3.0"`
 
@@ -50,6 +51,11 @@ type Steward struct {
 
 // ContactRecipient returns TO_EMAIL, or DefaultContactRecipient when it is
 // empty.
+// ClientAddress decides which peers' forwarding headers name a form submitter.
+type ClientAddress struct {
+	TrustedProxyCIDRs string `env:"TRUSTED_PROXY_CIDRS" desc:"Comma-separated CIDRs or IPs of reverse proxies whose forwarding headers identify the form submitter for Turnstile and logs. Re-read after an env-file reload." introduced:"v0.3.18"`
+}
+
 func (c *Steward) ContactRecipient() string {
 	if c.ToEmail != "" {
 		return c.ToEmail

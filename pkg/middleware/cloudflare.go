@@ -22,12 +22,26 @@ type cloudflareRanges struct {
 	cidrs    []*net.IPNet
 	next     time.Time
 	fetching bool
+	url      string
 	client   *http.Client
 }
 
 func newCloudflareTrust() *cloudflareRanges {
 	parsed, _ := ParseTrustedProxies(cloudflareBootstrap)
-	return &cloudflareRanges{cidrs: parsed.cidrs, client: &http.Client{Timeout: 5 * time.Second}}
+	// The list is fetched at most once a day, so the connection is closed after
+	// each fetch instead of idling in the pool with its read loop running.
+	transport := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ForceAttemptHTTP2:   true,
+		TLSHandshakeTimeout: 5 * time.Second,
+		DisableKeepAlives:   true,
+	}
+	return &cloudflareRanges{
+		cidrs:  parsed.cidrs,
+		url:    "https://api.cloudflare.com/client/v4/ips",
+		client: &http.Client{Timeout: 5 * time.Second, Transport: transport},
+	}
 }
 
 func (c *cloudflareRanges) contains(ip string) bool {
@@ -60,7 +74,7 @@ func (c *cloudflareRanges) maybeRefresh() {
 
 func (c *cloudflareRanges) refresh() {
 	defer func() { c.mu.Lock(); c.fetching = false; c.mu.Unlock() }()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://api.cloudflare.com/client/v4/ips", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, c.url, nil)
 	if err != nil {
 		return
 	}

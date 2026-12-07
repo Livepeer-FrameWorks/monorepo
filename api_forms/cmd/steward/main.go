@@ -10,10 +10,12 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/turnstile"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
+	"strings"
 	"time"
 )
 
@@ -32,6 +34,15 @@ func main() {
 	}
 	cfg.ApplyLogLevel(logger)
 	liveBranding := config.NewLive(&cfg.EmailBranding, configOptions)
+	liveClientAddress := config.NewLive(&cfg.ClientAddress, configOptions)
+	trustedProxies := sharedmw.TrustedProxiesFromEnv(
+		"TRUSTED_PROXY_CIDRS",
+		func(string) string { return liveClientAddress.Get().TrustedProxyCIDRs },
+		func(invalid []string) {
+			logger.WithField("invalid_entries", strings.Join(invalid, ", ")).
+				Warn("Ignoring invalid trusted proxy entries")
+		},
+	)
 
 	emailConfig := email.Config{
 		Host:          cfg.SMTPHost,
@@ -115,6 +126,7 @@ func main() {
 	)
 
 	contactHandler.BrandingSource = func() config.EmailBranding { return *liveBranding.Get() }
+	contactHandler.TrustedProxies = trustedProxies
 	app.POST("/api/contact", contactHandler.Handle)
 
 	// Listmonk Integration (optional)
@@ -124,6 +136,7 @@ func main() {
 		} else {
 			lmClient := listmonk.NewClient(cfg.ListmonkURL, cfg.ListmonkAPIUsername, cfg.ListmonkAPIToken)
 			subHandler := handlers.NewSubscribeHandler(lmClient, turnstileValidator, cfg.DefaultMailingListID, turnstileEnabled, logger, formMetrics, activityEmitter)
+			subHandler.TrustedProxies = trustedProxies
 			app.POST("/api/subscribe", subHandler.Handle)
 		}
 	} else {
@@ -137,7 +150,7 @@ func main() {
 		Ready:     readiness,
 		BindAddrs: cfg.BindAddrs,
 		HTTP:      []server.HTTPListener{{Name: "http", Port: cfg.Port, Handler: app}},
-		OnReload:  []server.ReloadCallback{liveBranding.Reload},
+		OnReload:  []server.ReloadCallback{liveBranding.Reload, liveClientAddress.Reload},
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
 	}

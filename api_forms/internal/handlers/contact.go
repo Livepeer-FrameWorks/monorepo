@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -33,6 +32,9 @@ type ContactHandler struct {
 	logger             logging.Logger
 	metrics            *FormMetrics
 	activityEmitter    ActivityEmitter
+	// TrustedProxies names the reverse proxies whose forwarding headers identify
+	// the submitter; nil trusts none of them.
+	TrustedProxies *sharedmw.TrustedProxies
 }
 
 func NewContactHandler(
@@ -81,7 +83,7 @@ func (h *ContactHandler) Handle(c *gin.Context) {
 		return
 	}
 
-	remoteIP := getRemoteIP(c)
+	remoteIP := getRemoteIP(c, h.TrustedProxies)
 
 	if h.turnstileEnabled {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
@@ -198,10 +200,8 @@ func (h *ContactHandler) Handle(c *gin.Context) {
 	})
 }
 
-var formTrustedProxies = sharedmw.TrustedProxiesFromEnv("TRUSTED_PROXY_CIDRS", os.Getenv, nil)
-
-func getRemoteIP(c *gin.Context) string {
-	return sharedmw.ClientIPFromRequestWithTrust(c.Request, formTrustedProxies)
+func getRemoteIP(c *gin.Context, trusted *sharedmw.TrustedProxies) string {
+	return sharedmw.ClientIPFromRequestWithTrust(c.Request, trusted)
 }
 
 func buildEmailHTML(name, email, company, message, ip string) string {

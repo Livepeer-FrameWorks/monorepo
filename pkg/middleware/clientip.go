@@ -158,12 +158,14 @@ func ClientIPFromRequestWithTrust(r *http.Request, tp *TrustedProxies) string {
 		return ""
 	}
 	directIP := RemoteAddrIP(r)
-	if cloudflareTrust.contains(directIP) {
-		if client := canonicalIP(r.Header.Get("CF-Connecting-IP")); client != "" {
-			return client
-		}
+	// Cloudflare sets CF-Connecting-IP on every request it proxies, so a request
+	// without it did not come through Cloudflare and its ranges are not consulted.
+	cfClient := canonicalIP(r.Header.Get("CF-Connecting-IP"))
+	viaCloudflare := func(ip string) bool { return cfClient != "" && cloudflareTrust.contains(ip) }
+	if viaCloudflare(directIP) {
+		return cfClient
 	}
-	if !tp.IsTrusted(directIP) && !cloudflareTrust.contains(directIP) {
+	if !tp.IsTrusted(directIP) {
 		return directIP
 	}
 
@@ -175,12 +177,9 @@ func ClientIPFromRequestWithTrust(r *http.Request, tp *TrustedProxies) string {
 			if ip == "" {
 				continue
 			}
-			if cloudflareTrust.contains(ip) {
+			if viaCloudflare(ip) {
 				// CF-Connecting-IP is usable only when the trusted chain reaches Cloudflare.
-				if client := canonicalIP(r.Header.Get("CF-Connecting-IP")); client != "" {
-					return client
-				}
-				continue
+				return cfClient
 			}
 			if !tp.IsTrusted(ip) {
 				return ip
