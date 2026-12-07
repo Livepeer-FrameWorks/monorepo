@@ -473,7 +473,7 @@ func (r *artifactRepositoryDB) RefreshNodeArtifactPresence(ctx context.Context, 
 	head := records[0]
 
 	var result state.NodeInventoryWrite
-	err := database.WithRetryablePostgresTx(ctx, inventoryDB(), nil, func(tx *sql.Tx) error {
+	err := withInventoryTx(ctx, inventoryDB(), func(tx *sql.Tx) error {
 		result = state.NodeInventoryWrite{}
 		if stale, gerr := applyRefreshRevisionGuard(ctx, tx, nodeID, head.ReportConnectionFence, head.ReportSeq); gerr != nil {
 			return gerr
@@ -667,7 +667,7 @@ func AllocateNodeControlFence(ctx context.Context, nodeID string) (int64, error)
 
 func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
 	var result state.NodeInventoryWrite
-	err := database.WithRetryablePostgresTx(ctx, inventoryDB(), nil, func(tx *sql.Tx) error {
+	err := withInventoryTx(ctx, inventoryDB(), func(tx *sql.Tx) error {
 		result = state.NodeInventoryWrite{}
 		qtx := foghorndb.New(tx)
 

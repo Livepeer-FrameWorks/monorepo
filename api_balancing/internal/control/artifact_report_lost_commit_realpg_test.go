@@ -25,9 +25,11 @@ import (
 // the same to Foghorn. A third case keeps the connection open and refuses the COMMIT with the error YugabyteDB gives a
 // transaction that must restart. A proxy injects that error and rolls the transaction back, so the case tests how
 // inventory recovers from it and not why YugabyteDB raises it. The database is checked before the next report, so each
-// case is known to have done what it says. The write fails once and is not replayed; the node's next report, with a newer sequence, must leave every copy
-// right and every transition recorded exactly once, for a first full write that restores and orphans copies and for a
-// later write of one new copy.
+// case is known to have done what it says. A lost COMMIT fails the write once without a replay, because Foghorn cannot
+// tell whether it landed; the node's next report, with a newer sequence, must repair it. A refused COMMIT did not land,
+// so Foghorn replays the write at once and no write fails. Either way every copy must end right and every transition
+// be recorded exactly once, for a first full write that restores and orphans copies and for a later write of one new
+// copy.
 func TestInventoryWriteSurvivesALostCommit_RealYugabyte(t *testing.T) {
 	for _, lost := range []struct {
 		name      string
@@ -204,23 +206,31 @@ FROM generate_series(0, $4::int - 1) i`, []any{tag, nodeID, restored, restored +
 		paired: restored + stale, versions: restored + stale, seq: 1}
 	proxy.loseCommit.Store(mode)
 	report(reported)
-	waitFor("full/failed", 1)
-	if proxy.loseCommit.Load() != 0 {
-		t.Fatal("the write failed before its COMMIT")
-	}
-	time.Sleep(time.Second) // long enough for a replay, which must not happen
-	if committed {
-		require("after the first write's COMMIT reply was lost", after)
+	if mode == refuseCommit {
+		waitFor("full/ok", 1)
+		if proxy.loseCommit.Load() != 0 {
+			t.Fatal("the write succeeded without its COMMIT being refused")
+		}
+		require("after the first write's refused COMMIT was replayed", after)
 	} else {
-		require("after the first write's COMMIT failed", before)
+		waitFor("full/failed", 1)
+		if proxy.loseCommit.Load() != 0 {
+			t.Fatal("the write failed before its COMMIT")
+		}
+		time.Sleep(time.Second) // long enough for a replay, which must not happen
+		if committed {
+			require("after the first write's COMMIT reply was lost", after)
+		} else {
+			require("after the first write's COMMIT failed", before)
+		}
+		if n := count("full/ok") + count("diff/ok"); n != 0 {
+			t.Fatalf("%d writes succeeded before the next report: the write was replayed", n)
+		}
+		report(reported)
+		waitFor("full/ok", 1)
+		after.seq = 2
+		require("after the report that followed the first write", after)
 	}
-	if n := count("full/ok") + count("diff/ok"); n != 0 {
-		t.Fatalf("%d writes succeeded before the next report: the write was replayed", n)
-	}
-	report(reported)
-	waitFor("full/ok", 1)
-	after.seq = 2
-	require("after the report that followed the first write", after)
 
 	// One new copy, with the writer's memory of the node intact.
 	reported = append(reported, restored+stale)
@@ -230,23 +240,31 @@ FROM generate_series(0, $4::int - 1) i`, []any{tag, nodeID, restored, restored +
 	withNew.legacy++
 	withNew.paired++
 	withNew.versions++
-	withNew.seq = 3
+	withNew.seq = after.seq + 1
 	proxy.loseCommit.Store(mode)
 	report(reported)
-	waitFor("diff/failed", 1)
-	time.Sleep(time.Second)
-	if committed {
-		require("after the new copy's COMMIT reply was lost", withNew)
+	if mode == refuseCommit {
+		waitFor("diff/ok", 1)
+		if proxy.loseCommit.Load() != 0 {
+			t.Fatal("the new copy's write succeeded without its COMMIT being refused")
+		}
+		require("after the new copy's refused COMMIT was replayed", withNew)
 	} else {
-		require("after the new copy's COMMIT failed", after)
+		waitFor("diff/failed", 1)
+		time.Sleep(time.Second)
+		if committed {
+			require("after the new copy's COMMIT reply was lost", withNew)
+		} else {
+			require("after the new copy's COMMIT failed", after)
+		}
+		if n := count("diff/ok") + count("full/ok"); n != 1 {
+			t.Fatalf("%d writes succeeded before the report after the new copy, want 1: the write was replayed", n)
+		}
+		report(reported)
+		waitFor("diff/ok", 1)
+		withNew.seq++
+		require("after the report that followed the new copy", withNew)
 	}
-	if n := count("diff/ok") + count("full/ok"); n != 1 {
-		t.Fatalf("%d writes succeeded before the report after the new copy, want 1: the write was replayed", n)
-	}
-	report(reported)
-	waitFor("diff/ok", 1)
-	withNew.seq = 4
-	require("after the report that followed the new copy", withNew)
 
 	var origins, matching int
 	if err = admin.QueryRowContext(ctx, `SELECT
@@ -263,9 +281,6 @@ WHERE an.node_id = $1`, nodeID).Scan(&origins, &matching); err != nil {
 	shutdown()
 	mu.Lock()
 	defer mu.Unlock()
-	if results["full/failed"] != 1 || results["diff/failed"] != 1 {
-		t.Errorf("results = %v, want exactly one failed full and one failed diff write", results)
-	}
 	failures := make([]string, 0, 2)
 	for line := range strings.Lines(logs.String()) {
 		if strings.Contains(line, "Failed to persist node artifact inventory") {
@@ -273,15 +288,14 @@ WHERE an.node_id = $1`, nodeID).Scan(&origins, &matching); err != nil {
 		}
 	}
 	if mode == refuseCommit {
-		refusals := 0
-		for _, line := range failures {
-			if strings.Contains(line, refusedCommitMessage+" (SQLSTATE XX000)") {
-				refusals++
-			}
+		if results["full/failed"] != 0 || results["diff/failed"] != 0 || len(failures) != 0 {
+			t.Errorf("results = %v with %d logged failures, want none: a refused COMMIT is replayed", results, len(failures))
 		}
-		if reused := proxy.reusedAfterRefusal.Load(); refusals != 2 || len(failures) != 2 || reused != 2 {
-			t.Errorf("%d of %d errors are the injected one and %d refused connections were used again, want 2 of 2 and 2", refusals, len(failures), reused)
+		if reused := proxy.reusedAfterRefusal.Load(); reused == 0 {
+			t.Error("no refused connection was used again, want the pool to keep it")
 		}
+	} else if results["full/failed"] != 1 || results["diff/failed"] != 1 {
+		t.Errorf("results = %v, want exactly one failed full and one failed diff write", results)
 	}
 	t.Logf("results %v; the writer's errors:\n%s", results, strings.Join(failures, "\n"))
 }

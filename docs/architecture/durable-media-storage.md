@@ -174,7 +174,10 @@ The control plane enforces a single minimum control-protocol version; there is n
     same way. A write's round trips therefore do not grow with the number of copies, so a node returning with its
     whole inventory orphaned, or many copies going stale at once, fits the write and refresh deadlines when the
     database is in another region. The report watermark, copies, sweep and events commit together; after a failure
-    nothing is kept and the same report can be applied again.
+    nothing is kept and the same report can be applied again. A write or refresh whose COMMIT YugabyteDB refuses with
+    `XX000` "Commit of transaction that requires restart is not allowed" did not commit, so Foghorn replays it up to
+    three times (`control/inventory_tx.go`); a COMMIT whose reply is lost is not replayed, and the node's next report
+    repairs it.
   - The refresh lane (one worker) refreshes `last_seen_at` and the capture time of a still-reporting node's placed
     copies in one short transaction every 24–30 s, together with the node's stale-copy sweep, and never waits behind
     other nodes' writes. While the one worker can refresh every node within an interval, a node's copies age at most
