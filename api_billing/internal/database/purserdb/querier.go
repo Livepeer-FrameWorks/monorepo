@@ -772,6 +772,9 @@ type Querier interface {
 	ListInvoiceLineKeys(ctx context.Context, arg ListInvoiceLineKeysParams) ([]string, error)
 	ListInvoicePaymentsForTenant(ctx context.Context, arg ListInvoicePaymentsForTenantParams) ([]ListInvoicePaymentsForTenantRow, error)
 	ListInvoiceTaxLines(ctx context.Context, arg ListInvoiceTaxLinesParams) ([]ListInvoiceTaxLinesRow, error)
+	// Platform sweep across tenants: marked invoices whose requested charge never created a payment. The cutoff leaves
+	// the charge started after the commit time to create its payment first.
+	ListInvoicesAwaitingCollection(ctx context.Context, requestedBefore time.Time) ([]ListInvoicesAwaitingCollectionRow, error)
 	// Prepaid statements are billing documents, not invoices.
 	ListInvoicesForTenant(ctx context.Context, arg ListInvoicesForTenantParams) ([]ListInvoicesForTenantRow, error)
 	ListKnownCryptoDepositAddresses(ctx context.Context, network string) ([]string, error)
@@ -920,6 +923,7 @@ type Querier interface {
 	// original amounts of confirmed payments in that currency, net of reversals.
 	MarkFullySettledBillingInvoicePaid(ctx context.Context, arg MarkFullySettledBillingInvoicePaidParams) (int64, error)
 	MarkHistoricalMollieDeliveryAmbiguous(ctx context.Context, arg MarkHistoricalMollieDeliveryAmbiguousParams) error
+	MarkInvoiceCollectionRequested(ctx context.Context, arg MarkInvoiceCollectionRequestedParams) error
 	MarkMollieFirstPaymentActivated(ctx context.Context, arg MarkMollieFirstPaymentActivatedParams) error
 	MarkOperatorAccrualClawedBack(ctx context.Context, accrualLedgerID string) error
 	MarkPaymentReversalForReview(ctx context.Context, reversalID string) error
@@ -1029,6 +1033,10 @@ type Querier interface {
 	ReduceUnpaidBaseFeeInvoice(ctx context.Context, arg ReduceUnpaidBaseFeeInvoiceParams) (int64, error)
 	RegisterDirectDepositCustodyAddress(ctx context.Context, arg RegisterDirectDepositCustodyAddressParams) error
 	ReleaseCryptoSweepSources(ctx context.Context, arg ReleaseCryptoSweepSourcesParams) (int64, error)
+	// Platform sweep across tenants. An attempt still pending long after its provider call must have ended lost its
+	// outcome (a crash during the call). It is handed to the retry job as an unknown outcome, which repeats the call
+	// with the same idempotency key. Only invoices marked for collection are swept.
+	ReleaseStuckProviderPaymentAttempts(ctx context.Context, stuckBefore time.Time) (int64, error)
 	ReleaseSupersededMediaAuthorityRefresh(ctx context.Context, arg ReleaseSupersededMediaAuthorityRefreshParams) (int64, error)
 	// Coverage is measured in the currency the invoice was presented in: the
 	// original amounts of confirmed payments in that currency, net of reversals.

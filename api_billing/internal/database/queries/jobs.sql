@@ -695,6 +695,46 @@ WHERE attempt.status = 'provider_call_failed'
 ORDER BY attempt.next_retry_at ASC
 LIMIT 50;
 
+-- name: MarkInvoiceCollectionRequested :exec
+UPDATE purser.billing_invoices
+SET collection_requested_at = NOW(), collection_provider = sqlc.arg(provider)::text, updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND id = sqlc.arg(invoice_id)::text::uuid;
+
+-- name: ListInvoicesAwaitingCollection :many
+-- Platform sweep across tenants: marked invoices whose requested charge never created a payment. The cutoff leaves
+-- the charge started after the commit time to create its payment first.
+SELECT invoice.id::text AS invoice_id,
+       invoice.tenant_id::text AS tenant_id,
+       invoice.collection_provider::text AS provider,
+       invoice.presentment_amount_cents::bigint AS amount_minor,
+       invoice.presentment_currency::text AS currency
+FROM purser.billing_invoices invoice
+WHERE invoice.collection_requested_at IS NOT NULL
+  AND invoice.status IN ('pending', 'overdue')
+  AND invoice.collection_requested_at < sqlc.arg(requested_before)::timestamptz
+  AND invoice.reopened_at IS NULL
+  AND invoice.presentment_amount_cents > 0
+  AND NOT EXISTS (SELECT 1 FROM purser.billing_payments payment WHERE payment.invoice_id = invoice.id)
+ORDER BY invoice.collection_requested_at ASC
+LIMIT 50;
+
+-- name: ReleaseStuckProviderPaymentAttempts :execrows
+-- Platform sweep across tenants. An attempt still pending long after its provider call must have ended lost its
+-- outcome (a crash during the call). It is handed to the retry job as an unknown outcome, which repeats the call
+-- with the same idempotency key. Only invoices marked for collection are swept.
+UPDATE purser.billing_payment_attempts attempt
+SET status = 'provider_call_failed', next_retry_at = NOW(), updated_at = NOW()
+FROM purser.billing_payments payment, purser.billing_invoices invoice
+WHERE payment.id = attempt.payment_id
+  AND invoice.id = payment.invoice_id
+  AND attempt.status = 'pending'
+  AND attempt.updated_at < sqlc.arg(stuck_before)::timestamptz
+  AND payment.status = 'pending'
+  AND invoice.collection_requested_at IS NOT NULL
+  AND invoice.status IN ('pending', 'overdue')
+  AND invoice.reopened_at IS NULL;
+
 -- name: MarkPendingInvoicesOverdue :exec
 UPDATE purser.billing_invoices
 SET status = 'overdue', updated_at = NOW()

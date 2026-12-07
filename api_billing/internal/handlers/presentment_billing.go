@@ -204,6 +204,19 @@ func (jm *JobManager) chargeInvoice(ctx context.Context, provider, tenantID, inv
 	}
 }
 
+// markInvoiceCollectionRequestedTx records, in the transaction that saves the invoice, that Purser will charge it
+// through provider, under the same conditions chargeInvoice charges at all. The payment retry job charges a marked
+// invoice whose charge never created a payment.
+func markInvoiceCollectionRequestedTx(ctx context.Context, q *purserdb.Queries, tenantID, invoiceID, provider, status string, amountMinor int64) error {
+	if status != "pending" || amountMinor <= 0 || (provider != "stripe" && provider != "mollie") {
+		return nil
+	}
+	if err := q.MarkInvoiceCollectionRequested(ctx, purserdb.MarkInvoiceCollectionRequestedParams{TenantID: tenantID, InvoiceID: invoiceID, Provider: provider}); err != nil {
+		return fmt.Errorf("mark invoice %s for collection: %w", invoiceID, err)
+	}
+	return nil
+}
+
 // chargeDueAdvanceBaseFees charges the base fee of every tenant whose current
 // period has no base-fee invoice yet. It backs up the charge made at period
 // rollover and at activation, so a failed charge or rate lookup is retried on
@@ -371,6 +384,9 @@ func (jm *JobManager) chargeAdvanceBaseFee(ctx context.Context, tenantID string,
 			return fmt.Errorf("insert base-fee invoice: %w", insertErr)
 		}
 		invoiceID = id
+		if markErr := markInvoiceCollectionRequestedTx(ctx, txQueries, tenantID, invoiceID, provider, status, record.OriginalMinor); markErr != nil {
+			return markErr
+		}
 		lines := &clusterRatingResult{
 			BaseLine: pricedLine{
 				LineItem: rating.LineItem{

@@ -4783,3 +4783,11 @@ BEGIN
 END;
 $$;
 CREATE OR REPLACE TRIGGER automatic_topup_settings_writer_fence BEFORE INSERT OR UPDATE ON purser.automatic_topup_settings FOR EACH ROW EXECUTE FUNCTION purser.fence_automatic_topup_settings_writes();
+
+-- An invoice Purser collects off session records, in the transaction that saves it, that its charge was requested
+-- and through which provider. The payment retry job charges a marked invoice that still has no payment, so a charge
+-- that never started after the commit is not lost. Invoices saved before this column existed stay unmarked.
+ALTER TABLE purser.billing_invoices
+    ADD COLUMN IF NOT EXISTS collection_requested_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS collection_provider VARCHAR(20);
+CREATE INDEX IF NOT EXISTS idx_billing_invoices_collection_sweep ON purser.billing_invoices(collection_requested_at) WHERE collection_requested_at IS NOT NULL AND status IN ('pending','overdue');

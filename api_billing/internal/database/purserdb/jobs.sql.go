@@ -955,6 +955,62 @@ func (q *Queries) ListDuePendingDowngradeTenantIDs(ctx context.Context, now sql.
 	return items, nil
 }
 
+const listInvoicesAwaitingCollection = `-- name: ListInvoicesAwaitingCollection :many
+SELECT invoice.id::text AS invoice_id,
+       invoice.tenant_id::text AS tenant_id,
+       invoice.collection_provider::text AS provider,
+       invoice.presentment_amount_cents::bigint AS amount_minor,
+       invoice.presentment_currency::text AS currency
+FROM purser.billing_invoices invoice
+WHERE invoice.collection_requested_at IS NOT NULL
+  AND invoice.status IN ('pending', 'overdue')
+  AND invoice.collection_requested_at < $1::timestamptz
+  AND invoice.reopened_at IS NULL
+  AND invoice.presentment_amount_cents > 0
+  AND NOT EXISTS (SELECT 1 FROM purser.billing_payments payment WHERE payment.invoice_id = invoice.id)
+ORDER BY invoice.collection_requested_at ASC
+LIMIT 50
+`
+
+type ListInvoicesAwaitingCollectionRow struct {
+	InvoiceID   string `db:"invoice_id" json:"invoice_id"`
+	TenantID    string `db:"tenant_id" json:"tenant_id"`
+	Provider    string `db:"provider" json:"provider"`
+	AmountMinor int64  `db:"amount_minor" json:"amount_minor"`
+	Currency    string `db:"currency" json:"currency"`
+}
+
+// Platform sweep across tenants: marked invoices whose requested charge never created a payment. The cutoff leaves
+// the charge started after the commit time to create its payment first.
+func (q *Queries) ListInvoicesAwaitingCollection(ctx context.Context, requestedBefore time.Time) ([]ListInvoicesAwaitingCollectionRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInvoicesAwaitingCollection, requestedBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInvoicesAwaitingCollectionRow{}
+	for rows.Next() {
+		var i ListInvoicesAwaitingCollectionRow
+		if err := rows.Scan(
+			&i.InvoiceID,
+			&i.TenantID,
+			&i.Provider,
+			&i.AmountMinor,
+			&i.Currency,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMollieObservationDrainInvoiceIDs = `-- name: ListMollieObservationDrainInvoiceIDs :many
 SELECT invoice.id::text AS invoice_id
 FROM purser.mollie_payment_observations observation
@@ -1296,6 +1352,24 @@ func (q *Queries) LockSubscriptionForUsage(ctx context.Context, tenantID string)
 	return i, err
 }
 
+const markInvoiceCollectionRequested = `-- name: MarkInvoiceCollectionRequested :exec
+UPDATE purser.billing_invoices
+SET collection_requested_at = NOW(), collection_provider = $1::text, updated_at = NOW()
+WHERE tenant_id = $2::text::uuid
+  AND id = $3::text::uuid
+`
+
+type MarkInvoiceCollectionRequestedParams struct {
+	Provider  string `db:"provider" json:"provider"`
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+	InvoiceID string `db:"invoice_id" json:"invoice_id"`
+}
+
+func (q *Queries) MarkInvoiceCollectionRequested(ctx context.Context, arg MarkInvoiceCollectionRequestedParams) error {
+	_, err := q.db.ExecContext(ctx, markInvoiceCollectionRequested, arg.Provider, arg.TenantID, arg.InvoiceID)
+	return err
+}
+
 const markPendingBillingPaymentFailed = `-- name: MarkPendingBillingPaymentFailed :exec
 UPDATE purser.billing_payments
 SET status = 'failed', updated_at = NOW()
@@ -1387,6 +1461,31 @@ type PrepareProviderBillingPaymentAttemptRetryParams struct {
 func (q *Queries) PrepareProviderBillingPaymentAttemptRetry(ctx context.Context, arg PrepareProviderBillingPaymentAttemptRetryParams) error {
 	_, err := q.db.ExecContext(ctx, prepareProviderBillingPaymentAttemptRetry, arg.PaymentID, arg.AttemptNumber)
 	return err
+}
+
+const releaseStuckProviderPaymentAttempts = `-- name: ReleaseStuckProviderPaymentAttempts :execrows
+UPDATE purser.billing_payment_attempts attempt
+SET status = 'provider_call_failed', next_retry_at = NOW(), updated_at = NOW()
+FROM purser.billing_payments payment, purser.billing_invoices invoice
+WHERE payment.id = attempt.payment_id
+  AND invoice.id = payment.invoice_id
+  AND attempt.status = 'pending'
+  AND attempt.updated_at < $1::timestamptz
+  AND payment.status = 'pending'
+  AND invoice.collection_requested_at IS NOT NULL
+  AND invoice.status IN ('pending', 'overdue')
+  AND invoice.reopened_at IS NULL
+`
+
+// Platform sweep across tenants. An attempt still pending long after its provider call must have ended lost its
+// outcome (a crash during the call). It is handed to the retry job as an unknown outcome, which repeats the call
+// with the same idempotency key. Only invoices marked for collection are swept.
+func (q *Queries) ReleaseStuckProviderPaymentAttempts(ctx context.Context, stuckBefore time.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, releaseStuckProviderPaymentAttempts, stuckBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const revokeValidMollieMandates = `-- name: RevokeValidMollieMandates :exec

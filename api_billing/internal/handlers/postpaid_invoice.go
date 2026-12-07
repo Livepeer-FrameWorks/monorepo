@@ -371,6 +371,9 @@ func writePostpaidInvoiceTx(ctx context.Context, tx *sql.Tx, run *postpaidInvoic
 		result.total.Round(2).Shift(2).IntPart(), run.periodStart, run.periodEnd, dueDate); err != nil {
 		return result, fmt.Errorf("enqueue invoice_created: %w", err)
 	}
+	if err = markInvoiceCollectionRequestedTx(ctx, queries, tenantID, result.invoiceID, run.collectionProvider, result.status, result.presentment.OriginalMinor); err != nil {
+		return result, err
+	}
 	return result, nil
 }
 

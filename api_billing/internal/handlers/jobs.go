@@ -2842,7 +2842,22 @@ func (jm *JobManager) runPaymentRetry(ctx context.Context) {
 	}
 }
 
+// stuckProviderPaymentAttemptAge is how long a pending attempt may wait before its outcome is treated as unknown.
+// A provider call ends within seconds, so an attempt still pending after an hour lost its result.
+const stuckProviderPaymentAttemptAge = time.Hour
+
+// invoiceCollectionStartGrace is how long after an invoice's commit its in-process charge has to create a payment
+// before the sweep starts the charge itself.
+const invoiceCollectionStartGrace = 15 * time.Minute
+
 func (jm *JobManager) retryProviderPaymentAttempts(ctx context.Context) {
+	now := time.Now()
+	if released, err := purserdb.New(jm.db).ReleaseStuckProviderPaymentAttempts(ctx, now.Add(-stuckProviderPaymentAttemptAge)); err != nil {
+		jm.logger.WithError(err).Error("Failed to release stuck provider payment attempts")
+	} else if released > 0 {
+		jm.logger.WithField("attempts", released).Warn("Released provider payment attempts whose outcome was lost; retrying them with their idempotency keys")
+	}
+	defer jm.chargeInvoicesAwaitingCollection(ctx, now.Add(-invoiceCollectionStartGrace))
 	attempts, err := purserdb.New(jm.db).ListProviderPaymentAttemptsForRetry(ctx, maxProviderPaymentAttempts)
 	if err != nil {
 		jm.logger.WithError(err).Error("Failed to fetch provider payment attempts for retry")
@@ -2870,6 +2885,25 @@ func (jm *JobManager) retryProviderPaymentAttempts(ctx context.Context) {
 				"tenant_id":  attempt.TenantID,
 				"invoice_id": attempt.InvoiceID,
 			}).Warn("Provider payment attempt retry failed")
+		}
+	}
+}
+
+// chargeInvoicesAwaitingCollection starts the charge of every invoice marked for collection before requestedBefore
+// that still has no payment, as its own transaction would have after the commit.
+func (jm *JobManager) chargeInvoicesAwaitingCollection(ctx context.Context, requestedBefore time.Time) {
+	invoices, err := purserdb.New(jm.db).ListInvoicesAwaitingCollection(ctx, requestedBefore)
+	if err != nil {
+		jm.logger.WithError(err).Error("Failed to list invoices awaiting collection")
+		return
+	}
+	for _, invoice := range invoices {
+		if chargeErr := jm.chargeInvoice(ctx, invoice.Provider, invoice.TenantID, invoice.InvoiceID, invoice.AmountMinor, invoice.Currency); chargeErr != nil {
+			jm.logger.WithError(chargeErr).WithFields(logging.Fields{
+				"provider":   invoice.Provider,
+				"tenant_id":  invoice.TenantID,
+				"invoice_id": invoice.InvoiceID,
+			}).Warn("Charge of an invoice awaiting collection failed; retrying next run")
 		}
 	}
 }
