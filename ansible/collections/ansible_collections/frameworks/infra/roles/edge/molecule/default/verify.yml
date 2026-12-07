@@ -100,6 +100,19 @@
       register: edge_caddy_metrics
       failed_when: "'caddy_' not in edge_caddy_metrics.content and 'process_' not in edge_caddy_metrics.content"
 
+    - name: List the listeners on port 2019
+      ansible.builtin.command:
+        argv: [ss, -Hltn, "sport = :2019"]
+      register: edge_caddy_metrics_listeners
+      changed_when: false
+
+    - name: Assert port 2019 listens on loopback alone
+      ansible.builtin.assert:
+        that:
+          - edge_caddy_metrics_listeners.stdout_lines | length > 0
+          - edge_caddy_metrics_listeners.stdout_lines | reject('search', ' 127\.0\.0\.1:2019 ') | list | length == 0
+        fail_msg: "port 2019 must listen on 127.0.0.1 only: {{ edge_caddy_metrics_listeners.stdout_lines }}"
+
     - name: Read the Caddy config through the admin socket
       ansible.builtin.uri:
         url: http://caddy/config/

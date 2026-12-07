@@ -668,7 +668,7 @@ func TestCaddyfileForSeed_SocketAdminServesOnlyMetricsOnLoopback(t *testing.T) {
 		}
 		return out
 	}
-	const metricsSite = "http://127.0.0.1:2019 {\n\thandle /metrics {\n\t\tmetrics\n\t}\n\trespond 404\n}\n"
+	const metricsSite = "http://127.0.0.1:2019 {\n\tbind 127.0.0.1\n\thandle /metrics {\n\t\tmetrics\n\t}\n\trespond 404\n}\n"
 
 	t.Run("native", func(t *testing.T) {
 		appconfigtest.Setenv(t, "DEPLOY_MODE", "native")

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"path"
 	"strings"
 	"text/template"
@@ -255,8 +256,11 @@ https:// {
 }
 {{end}}
 {{- with .MetricsListen}}
-# Caddy's metrics for the local scraper; the admin API is not on TCP.
+# Caddy's metrics for the local scraper; the admin API is not on TCP. The
+# site address only names the host it answers, so bind keeps the listener on
+# loopback.
 http://{{.}} {
+	bind {{$.MetricsBindHost}}
 	handle /metrics {
 		metrics
 	}
@@ -277,6 +281,9 @@ type caddyfileTemplateData struct {
 	// CredentialURILogField is the log filter that redacts publishing
 	// credentials from logged request URIs.
 	CredentialURILogField string
+	// MetricsBindHost is the host of MetricsListen, the only interface the
+	// metrics site listens on.
+	MetricsBindHost string
 }
 
 // RenderCaddyfile renders a production Caddyfile from the given parameters.
@@ -296,6 +303,13 @@ func RenderCaddyfile(params CaddyfileParams) (string, error) {
 		}
 	}
 	data := caddyfileTemplateData{CaddyfileParams: params, CredentialURILogField: ingress.CaddyCredentialURILogField()}
+	if params.MetricsListen != "" {
+		host, _, err := net.SplitHostPort(params.MetricsListen)
+		if err != nil || host == "" {
+			return "", fmt.Errorf("metrics listen %q must be a host:port", params.MetricsListen)
+		}
+		data.MetricsBindHost = host
+	}
 	if bundle, address, ok := bundleServingHost(params.Bundles, params.EdgeDomain); ok {
 		if bundle.TLSCertPath != "" && bundle.TLSKeyPath != "" {
 			data.LoadedNoSNIBundle = &bundle

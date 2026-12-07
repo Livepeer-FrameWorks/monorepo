@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -583,6 +584,59 @@ func h2Do(t *testing.T, client *http.Client, method, path string, body io.Reader
 	}
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, strings.TrimSpace(string(raw))
+}
+
+// A site address names the host a site answers, not the interface Caddy
+// listens on: the metrics site of an edge whose admin API is on a socket must
+// listen on loopback alone, or every interface serves its metrics.
+func TestEdgeCaddyfile_MetricsSiteListensOnLoopbackOnly_RealCaddy(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker not available")
+	}
+	image := pinnedCaddyImage(t)
+	dir := t.TempDir()
+	params := realCaddyParams("127.0.0.1:9", []CaddyfileBundle{{SiteAddress: realCaddyEdgeDomain}})
+	params.CaddyAdminAddr = "unix//run/caddy/admin.sock|0660"
+	params.MetricsListen = "127.0.0.1:2019"
+	rendered, err := RenderCaddyfile(params)
+	if err != nil {
+		t.Fatalf("RenderCaddyfile: %v", err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "Caddyfile"), []byte(rendered), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := dockerpg.Run("run", "--rm", "-v", dir+":/fw:ro", image,
+		"caddy", "adapt", "--config", "/fw/Caddyfile", "--adapter", "caddyfile")
+	if err != nil {
+		t.Fatalf("caddy adapt: %v\n%s\nrendered Caddyfile:\n%s", err, out, rendered)
+	}
+	var adapted struct {
+		Apps struct {
+			HTTP struct {
+				Servers map[string]struct {
+					Listen []string `json:"listen"`
+				} `json:"servers"`
+			} `json:"http"`
+		} `json:"apps"`
+	}
+	if err = json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &adapted); err != nil {
+		t.Fatalf("caddy adapt output: %v\n%s", err, out)
+	}
+	found := false
+	for name, server := range adapted.Apps.HTTP.Servers {
+		for _, listen := range server.Listen {
+			if !strings.HasSuffix(listen, ":2019") {
+				continue
+			}
+			found = true
+			if listen != "127.0.0.1:2019" {
+				t.Errorf("server %s listens on %q, want 127.0.0.1:2019 only", name, listen)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no server listens on port 2019:\n%s", out)
+	}
 }
 
 // streamedBody returns a body of size bytes with no known length, so it

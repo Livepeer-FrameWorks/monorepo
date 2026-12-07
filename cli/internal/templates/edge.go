@@ -226,11 +226,13 @@ func caddyAdminEnvBlock(v EdgeVars) string {
 
 // caddyMetricsSite serves a native edge Caddy's metrics on the loopback port
 // the edge vmagent scrapes, which its admin API serves when that is on TCP.
+// The site address only names the host it answers; bind keeps the listener
+// on loopback.
 func caddyMetricsSite(v EdgeVars) string {
 	if v.Mode != "native" || !strings.HasPrefix(v.CaddyAdminAddr, "unix/") {
 		return ""
 	}
-	return "\n\nhttp://127.0.0.1:2019 {\n  handle /metrics {\n    metrics\n  }\n  respond 404\n}"
+	return "\n\nhttp://127.0.0.1:2019 {\n  bind 127.0.0.1\n  handle /metrics {\n    metrics\n  }\n  respond 404\n}"
 }
 
 // storageCapacityBlock renders the optional hot-storage logical cap. On

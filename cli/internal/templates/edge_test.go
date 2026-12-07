@@ -177,6 +177,32 @@ func TestRenderEdgeTemplatesMistControllerMetrics(t *testing.T) {
 	}
 }
 
+func TestRenderEdgeTemplates_nativeCaddyMetricsSiteBindsLoopback(t *testing.T) {
+	t.Parallel()
+	vars := fixedEdgeVars()
+	vars.Mode = "native"
+	vars.CaddyAdminAddr = "unix//run/caddy/admin.sock|0660"
+
+	files, err := RenderEdgeTemplates(vars)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	for _, f := range files {
+		content := string(f.Content)
+		_, site, ok := strings.Cut(content, "http://127.0.0.1:2019 {\n")
+		if !ok {
+			continue
+		}
+		// A site address only names the host Caddy answers; without bind the
+		// metrics listener takes every interface.
+		if !strings.HasPrefix(site, "  bind 127.0.0.1\n") {
+			t.Fatalf("%s: metrics site must bind 127.0.0.1:\n%s", f.Path, content)
+		}
+		return
+	}
+	t.Fatal("native edge with an admin socket rendered no metrics site")
+}
+
 func TestRenderEdgeTemplates_nativeSkipsCompose(t *testing.T) {
 	t.Parallel()
 	vars := fixedEdgeVars()
