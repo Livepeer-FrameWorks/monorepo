@@ -401,17 +401,22 @@ growing or write-hot table must not stay colocated. Without this layout every ta
 index gets its own replicated tablet group, which multiplies tablet peers on a small
 cluster for tables that hold a few hundred rows.
 
-| Database      | Layout      | Colocated tables | Distributed tables |
-| ------------- | ----------- | ---------------- | ------------------ |
-| quartermaster | colocated   | 24               | 7                  |
-| navigator     | colocated   | 11               | 2                  |
-| periscope     | colocated   | 5                | 1                  |
-| commodore     | colocated   | 19               | 34                 |
-| foghorn       | colocated   | 17               | 32, plus 1 retired |
-| purser        | colocated   | 27               | 53                 |
-| skipper       | distributed | 0                | 10                 |
-| lookout       | distributed | 0                | 7                  |
-| bosun         | distributed | 0                | 9                  |
+| Database         | Layout      | Colocated tables   | Distributed tables |
+| ---------------- | ----------- | ------------------ | ------------------ |
+| quartermaster    | colocated   | 24                 | 7                  |
+| navigator        | colocated   | 11                 | 2                  |
+| periscope        | colocated   | 5                  | 1                  |
+| commodore        | colocated   | 19, plus 1 retired | 38                 |
+| foghorn          | colocated   | 21                 | 37, plus 1 retired |
+| purser           | colocated   | 30                 | 64                 |
+| skipper          | distributed | 0                  | 10                 |
+| lookout          | distributed | 0                  | 7                  |
+| bosun            | distributed | 0                  | 9                  |
+| network_observer | distributed | 0                  | 10                 |
+
+The counts come from each layout file, with its schema-tracking table, and for a
+distributed database from the tables its baseline creates;
+`TestDatabaseHADocTableCountsMatchTheLayouts` keeps them current.
 
 ### Classification criteria
 
