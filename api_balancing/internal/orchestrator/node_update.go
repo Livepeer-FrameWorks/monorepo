@@ -36,6 +36,10 @@ type MistUpdateRequest struct {
 	Components    []*ipcpb.DesiredComponent
 	DrainDeadline time.Duration
 	Force         bool
+
+	// Decided is the saved state that led to this request. Nothing is done
+	// once it has changed. Without it, ApplyMistUpdate reads the state.
+	Decided *updateProgress
 }
 
 type DirectUpdateRequest struct {
@@ -60,17 +64,11 @@ func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
 	if err != nil {
 		return err
 	}
-	if progress.TargetRelease == req.TargetRelease && (progress.Phase == "updating" || progress.Phase == "warming") {
-		if progress.Deadline.IsZero() {
-			return persistPhase(ctx, req.NodeID, req.TargetRelease, progress.Phase, "", time.Now().Add(desiredStateApplyTimeout))
-		}
-		if deadlineExpired(progress.Deadline) {
-			return persistPhase(ctx, req.NodeID, req.TargetRelease, "failed", "update apply result deadline reached", progress.Deadline)
-		}
-		return nil
-	}
 	if req.Decided != nil && !progress.same(*req.Decided) {
 		return nil
+	}
+	if progress.TargetRelease == req.TargetRelease && (progress.Phase == "updating" || progress.Phase == "warming") {
+		return expireSentUpdate(ctx, req.NodeID, progress)
 	}
 	if _, hold := withoutHeldMist(req.NodeID, req.Components); hold != nil {
 		return recordHold(ctx, req.NodeID, req.TargetRelease, progress, hold)
@@ -98,9 +96,25 @@ func ApplyDirectUpdate(ctx context.Context, req DirectUpdateRequest) error {
 	}); errors.Is(err, control.ErrMistUpdateHeld) {
 		return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, started, err)
 	} else if err != nil {
-		return persistFailure(ctx, req.NodeID, req.TargetRelease, err, deadline)
+		return persistFailure(ctx, req.NodeID, req.TargetRelease, started, err, deadline)
 	}
 	return nil
+}
+
+// expireSentUpdate gives a sent update without a deadline its deadline, and
+// fails one whose deadline passed. Both save only over progress.
+func expireSentUpdate(ctx context.Context, nodeID string, progress updateProgress) error {
+	next := control.SavedNodeUpdate{TargetRelease: progress.TargetRelease, Phase: progress.Phase}
+	switch {
+	case progress.Deadline.IsZero():
+		next.Deadline = time.Now().Add(desiredStateApplyTimeout)
+	case deadlineExpired(progress.Deadline):
+		next.Phase, next.LastError = "failed", "update apply result deadline reached"
+	default:
+		return nil
+	}
+	_, _, err := savePhase(ctx, nodeID, progress, next)
+	return err
 }
 
 func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
@@ -117,6 +131,9 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 	if err != nil {
 		return err
 	}
+	if req.Decided != nil && !progress.same(*req.Decided) {
+		return nil
+	}
 	if progress.TargetRelease != "" && progress.TargetRelease != req.TargetRelease && progress.Phase != "idle" && progress.Phase != "failed" {
 		return nil
 	}
@@ -126,25 +143,38 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 		}
 	}
 
+	// Every phase below is saved only over the state it was decided on, and
+	// each save of a step is decided on the one before it.
+	phase := func(name string, deadline time.Time) control.SavedNodeUpdate {
+		return control.SavedNodeUpdate{TargetRelease: req.TargetRelease, Phase: name, Deadline: deadline}
+	}
+	failed := func(reason string, deadline time.Time) control.SavedNodeUpdate {
+		return control.SavedNodeUpdate{TargetRelease: req.TargetRelease, Phase: "failed", LastError: reason, Deadline: deadline}
+	}
+	save := func(from updateProgress, next control.SavedNodeUpdate) error {
+		_, _, err := savePhase(ctx, req.NodeID, from, next)
+		return err
+	}
 	switch progress.Phase {
 	case "", "idle", "failed":
 		deadline := time.Now().Add(req.DrainDeadline)
-		if err := persistPhase(ctx, req.NodeID, req.TargetRelease, "cordoning", "", deadline); err != nil {
+		cordoning, saved, err := savePhase(ctx, req.NodeID, progress, phase("cordoning", deadline))
+		if err != nil || !saved {
 			return err
 		}
 		if err := cordonNodeForUpdate(ctx, req.NodeID); err != nil {
-			return persistFailure(ctx, req.NodeID, req.TargetRelease, err, time.Time{})
+			return persistFailure(ctx, req.NodeID, req.TargetRelease, cordoning, err, time.Time{})
 		}
-		return persistPhase(ctx, req.NodeID, req.TargetRelease, "draining", "", deadline)
+		return save(cordoning, phase("draining", deadline))
 	case "cordoning":
 		deadline := progress.Deadline
 		if deadline.IsZero() {
 			deadline = time.Now().Add(req.DrainDeadline)
 		}
 		if err := cordonNodeForUpdate(ctx, req.NodeID); err != nil {
-			return persistFailure(ctx, req.NodeID, req.TargetRelease, err, deadline)
+			return persistFailure(ctx, req.NodeID, req.TargetRelease, progress, err, deadline)
 		}
-		return persistPhase(ctx, req.NodeID, req.TargetRelease, "draining", "", deadline)
+		return save(progress, phase("draining", deadline))
 	case "draining":
 		deadline := progress.Deadline
 		if deadline.IsZero() {
@@ -154,11 +184,13 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 			return nil
 		}
 		if state.DefaultManager().GetNodeActiveStreams(req.NodeID) > 0 && !req.Force {
-			return persistPhase(ctx, req.NodeID, req.TargetRelease, "failed", "drain deadline reached", deadline)
+			return save(progress, failed("drain deadline reached", deadline))
 		}
-		if err := persistPhase(ctx, req.NodeID, req.TargetRelease, "drained", "", deadline); err != nil {
+		drained, saved, err := savePhase(ctx, req.NodeID, progress, phase("drained", deadline))
+		if err != nil || !saved {
 			return err
 		}
+		progress = drained
 		fallthrough
 	case "drained":
 		token, err := newCordonToken()
@@ -170,7 +202,10 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 			return err
 		}
 		applyDeadline := time.Now().Add(desiredStateApplyTimeout).Truncate(time.Microsecond)
-		if err := persistPhaseWithExpected(ctx, req.NodeID, req.TargetRelease, "updating_restore", "", applyDeadline, expected); err != nil {
+		sending := phase("updating_restore", applyDeadline)
+		sending.ExpectedComponents = expected
+		started, saved, err := savePhase(ctx, req.NodeID, progress, sending)
+		if err != nil || !saved {
 			return err
 		}
 		if err := sendDesiredStateUpdate(req.NodeID, &ipcpb.DesiredStateUpdate{
@@ -181,48 +216,54 @@ func ApplyMistUpdate(ctx context.Context, req MistUpdateRequest) error {
 			CordonToken:          token,
 			CordonTokenExpiresAt: timestamppb.New(applyDeadline),
 		}); errors.Is(err, control.ErrMistUpdateHeld) {
-			started := updateProgress{TargetRelease: req.TargetRelease, Phase: "updating_restore", Deadline: applyDeadline, ExpectedComponents: expected}
 			return returnHeldNodeToIdle(ctx, req.NodeID, req.TargetRelease, progress, started, err)
 		} else if err != nil {
-			return persistFailure(ctx, req.NodeID, req.TargetRelease, err, applyDeadline)
+			return persistFailure(ctx, req.NodeID, req.TargetRelease, started, err, applyDeadline)
 		}
 		return nil
 	case "updating", "updating_restore":
 		if progress.Deadline.IsZero() {
-			return persistPhase(ctx, req.NodeID, req.TargetRelease, progress.Phase, "", time.Now().Add(desiredStateApplyTimeout))
+			return save(progress, phase(progress.Phase, time.Now().Add(desiredStateApplyTimeout)))
 		}
 		if deadlineExpired(progress.Deadline) {
-			return persistPhase(ctx, req.NodeID, req.TargetRelease, "failed", "update apply result deadline reached", progress.Deadline)
+			return save(progress, failed("update apply result deadline reached", progress.Deadline))
 		}
 		return nil
 	case "warming", "warming_restore":
 		if progress.Deadline.IsZero() {
-			return persistPhase(ctx, req.NodeID, req.TargetRelease, progress.Phase, "", time.Now().Add(90*time.Second))
+			return save(progress, phase(progress.Phase, time.Now().Add(90*time.Second)))
 		}
 		expected := progress.ExpectedComponents
 		if len(expected) == 0 {
-			return persistPhase(ctx, req.NodeID, req.TargetRelease, "failed", "warmup expected components missing", progress.Deadline)
+			return save(progress, failed("warmup expected components missing", progress.Deadline))
 		}
 		ready, _, err := control.CompleteUpdateWarmupIfReady(ctx, req.NodeID, req.TargetRelease, expected, progress.UpdatedAt, nil)
 		if err != nil {
-			if fenceErr := fenceNodeAfterUpdateFailure(ctx, req.NodeID); fenceErr != nil {
-				err = errors.Join(err, fmt.Errorf("post-warmup fence: %w", fenceErr))
-			}
-			return persistFailure(ctx, req.NodeID, req.TargetRelease, err, progress.Deadline)
+			return failWarmup(ctx, req.NodeID, progress, failed(err.Error(), progress.Deadline), err)
 		}
-		if ready {
+		if ready || !deadlineExpired(progress.Deadline) {
 			return nil
 		}
-		if deadlineExpired(progress.Deadline) {
-			if err := fenceNodeAfterUpdateFailure(ctx, req.NodeID); err != nil {
-				return persistFailure(ctx, req.NodeID, req.TargetRelease, err, progress.Deadline)
-			}
-			return persistPhase(ctx, req.NodeID, req.TargetRelease, "failed", "warmup deadline reached", progress.Deadline)
-		}
-		return nil
+		return failWarmup(ctx, req.NodeID, progress, failed("warmup deadline reached", progress.Deadline), nil)
 	default:
-		return persistPhase(ctx, req.NodeID, req.TargetRelease, "failed", fmt.Sprintf("unknown update phase %q", progress.Phase), progress.Deadline)
+		return save(progress, failed(fmt.Sprintf("unknown update phase %q", progress.Phase), progress.Deadline))
 	}
+}
+
+// failWarmup saves the failure of the warm-up in progress and then fences the
+// node. A warm-up that another save replaced is left alone, and so is the mode.
+// cause, when given, is returned after the failure is handled.
+func failWarmup(ctx context.Context, nodeID string, progress updateProgress, failure control.SavedNodeUpdate, cause error) error {
+	_, saved, err := savePhase(ctx, nodeID, progress, failure)
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("save warm-up failure: %w", err))
+	}
+	if saved {
+		if fenceErr := fenceNodeAfterUpdateFailure(ctx, nodeID); fenceErr != nil {
+			return errors.Join(cause, fmt.Errorf("post-warmup fence: %w", fenceErr))
+		}
+	}
+	return cause
 }
 
 func updatePhaseCanDrainOrSend(phase string) bool {
@@ -329,8 +370,12 @@ func restoreNodeRouting(ctx context.Context, nodeID string) error {
 	return pushOperationalMode(nodeID, ipcpb.NodeOperationalMode_NODE_OPERATIONAL_MODE_NORMAL)
 }
 
-func persistFailure(ctx context.Context, nodeID, targetRelease string, cause error, deadline time.Time) error {
-	if err := persistPhase(ctx, nodeID, targetRelease, "failed", cause.Error(), deadline); err != nil {
+// persistFailure saves cause as the failure of the update saved as from, and
+// returns cause.
+func persistFailure(ctx context.Context, nodeID, targetRelease string, from updateProgress, cause error, deadline time.Time) error {
+	if _, _, err := savePhase(ctx, nodeID, from, control.SavedNodeUpdate{
+		TargetRelease: targetRelease, Phase: "failed", LastError: cause.Error(), Deadline: deadline,
+	}); err != nil {
 		return fmt.Errorf("%w; failed to persist update failure: %w", cause, err)
 	}
 	return cause
@@ -387,35 +432,30 @@ func loadProgress(ctx context.Context, nodeID string) (updateProgress, error) {
 	return progress, nil
 }
 
-func persistPhase(ctx context.Context, nodeID, targetRelease, phase, lastError string, deadline time.Time) error {
-	return persistPhaseWithExpected(ctx, nodeID, targetRelease, phase, lastError, deadline, nil)
+// savePhase saves next only over from, the state it was decided on, and
+// returns the state saved then. It saves nothing and returns false once
+// another replica or a result has changed that state. The returned state has
+// no update time, so a next save over it compares the rest.
+func savePhase(ctx context.Context, nodeID string, from updateProgress, next control.SavedNodeUpdate) (updateProgress, bool, error) {
+	next.Deadline = next.Deadline.Truncate(time.Microsecond)
+	saved, err := control.SaveNodeUpdateStateIfUnchanged(ctx, nodeID, from.saved(), next)
+	if err != nil || !saved {
+		return from, false, err
+	}
+	return from.after(next), true, nil
 }
 
-func persistPhaseWithExpected(ctx context.Context, nodeID, targetRelease, phase, lastError string, deadline time.Time, expected map[string]string) error {
-	db := control.GetDB()
-	if db == nil {
-		return nil
+// after is the state that saving next over p leaves. A save keeps the deadline
+// and components that next lacks.
+func (p updateProgress) after(next control.SavedNodeUpdate) updateProgress {
+	out := updateProgress{TargetRelease: next.TargetRelease, Phase: next.Phase, Deadline: p.Deadline, ExpectedComponents: p.ExpectedComponents}
+	if !next.Deadline.IsZero() {
+		out.Deadline = next.Deadline
 	}
-	deadlineArg := sql.NullTime{}
-	if !deadline.IsZero() {
-		deadlineArg = sql.NullTime{Time: deadline, Valid: true}
+	if len(next.ExpectedComponents) > 0 {
+		out.ExpectedComponents = next.ExpectedComponents
 	}
-	var expectedArg sql.NullString
-	if len(expected) > 0 {
-		encoded, err := json.Marshal(expected)
-		if err != nil {
-			return err
-		}
-		expectedArg = sql.NullString{String: string(encoded), Valid: true}
-	}
-	if err := foghorndb.New(db).UpsertNodeUpdateProgress(ctx, foghorndb.UpsertNodeUpdateProgressParams{
-		NodeID: nodeID, TargetRelease: targetRelease, Phase: phase,
-		Deadline: deadlineArg, ExpectedComponents: expectedArg, LastError: lastError,
-	}); err != nil {
-		return err
-	}
-	control.LogNodeUpdatePhase(nodeID, targetRelease, phase, lastError, deadline)
-	return nil
+	return out
 }
 
 func newCordonToken() (string, error) {

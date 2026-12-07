@@ -12,9 +12,75 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/database/foghorndb"
+
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
 )
+
+func TestNodeUpdateStateChainedSaves_RealPG(t *testing.T) {
+	testNodeUpdateStateChainedSaves(t, startRealPG(t))
+}
+
+func TestNodeUpdateStateChainedSaves_RealYugabyte(t *testing.T) {
+	conn, _, ok := dockerpg.OpenSharedYugabyteBaselineWithDSN(t, "node_update_state", "foghorn")
+	if !ok {
+		t.Fatal("requires shared Yugabyte fixture")
+	}
+	testNodeUpdateStateChainedSaves(t, conn)
+}
+
+// A step that saves several phases in a row gives each saved state back as the
+// condition of the next save, without its update time. The database keeps a
+// deadline to the microsecond, and a deadline given with nanoseconds still
+// matches the state it saved.
+func testNodeUpdateStateChainedSaves(t *testing.T, conn *sql.DB) {
+	previous := db
+	SetDB(conn)
+	t.Cleanup(func() { SetDB(previous) })
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	save := func(t *testing.T, node string, prev, next SavedNodeUpdate, want bool) {
+		t.Helper()
+		if saved, err := SaveNodeUpdateStateIfUnchanged(ctx, node, prev, next); err != nil || saved != want {
+			t.Fatalf("saved = %t, %v, want %t; previous %+v", saved, err, want, prev)
+		}
+	}
+	deadline := time.Now().Add(4 * time.Hour).Truncate(time.Microsecond).Add(789 * time.Nanosecond)
+
+	t.Run("each phase over the one saved before", func(t *testing.T) {
+		const node = "chained"
+		cordoning := SavedNodeUpdate{TargetRelease: "stable:v2", Phase: "cordoning", Deadline: deadline}
+		save(t, node, SavedNodeUpdate{}, cordoning, true)
+		draining := SavedNodeUpdate{TargetRelease: "stable:v2", Phase: "draining", Deadline: deadline}
+		save(t, node, cordoning, draining, true)
+		sent := SavedNodeUpdate{
+			TargetRelease: "stable:v2", Phase: "updating_restore", ExpectedComponents: map[string]string{"mist": "v2"},
+			Deadline: time.Now().Add(15 * time.Minute).Add(321 * time.Nanosecond),
+		}
+		save(t, node, draining, sent, true)
+		save(t, node, sent, SavedNodeUpdate{TargetRelease: "stable:v2", Phase: "failed", LastError: "send failed"}, true)
+	})
+
+	t.Run("a warm-up failure over a newer start is refused", func(t *testing.T) {
+		const node = "warmup-then-start"
+		warmup := SavedNodeUpdate{
+			TargetRelease: "stable:v2", Phase: "warming", ExpectedComponents: map[string]string{"mist": "v2"},
+			Deadline: time.Now().Add(90 * time.Second).Add(123 * time.Nanosecond),
+		}
+		save(t, node, SavedNodeUpdate{}, warmup, true)
+		newer := SavedNodeUpdate{
+			TargetRelease: "stable:v2", Phase: "updating", ExpectedComponents: map[string]string{"mist": "v2"},
+			Deadline: deadline,
+		}
+		save(t, node, warmup, newer, true)
+		save(t, node, warmup, SavedNodeUpdate{TargetRelease: "stable:v2", Phase: "failed", LastError: "warmup probe timed out"}, false)
+		current, found, err := currentNodeUpdateState(node)
+		if err != nil || !found || current.Phase != "updating" || !current.Deadline.Equal(deadline.Truncate(time.Microsecond)) {
+			t.Fatalf("state = %+v (found %t, %v), want the newer start", current, found, err)
+		}
+	})
+}
 
 func TestNodeUpdateStateConditionalSaves_RealPG(t *testing.T) {
 	testNodeUpdateStateConditionalSaves(t, startRealPG(t))
@@ -64,9 +130,7 @@ func testNodeUpdateStateConditionalSaves(t *testing.T, conn *sql.DB) {
 			node := "start-" + state
 			var prev SavedNodeUpdate
 			if state != "none" {
-				if err := persistNodeUpdateState(node, "stable:v1", state, ""); err != nil {
-					t.Fatal(err)
-				}
+				save(t, node, SavedNodeUpdate{}, SavedNodeUpdate{TargetRelease: "stable:v1", Phase: state}, true)
 				prev = read(t, node)
 			}
 			var (
@@ -111,9 +175,7 @@ func testNodeUpdateStateConditionalSaves(t *testing.T, conn *sql.DB) {
 			node := "undo-" + state
 			var prev SavedNodeUpdate
 			if state != "none" {
-				if err := persistNodeUpdateState(node, "stable:v1", state, ""); err != nil {
-					t.Fatal(err)
-				}
+				save(t, node, SavedNodeUpdate{}, SavedNodeUpdate{TargetRelease: "stable:v1", Phase: state}, true)
 				prev = read(t, node)
 			}
 			started := start(0)
@@ -198,7 +260,10 @@ func testNodeUpdateStateConditionalSaves(t *testing.T, conn *sql.DB) {
 		const node = "older-foghorn"
 		save(t, node, SavedNodeUpdate{}, start(0), true)
 		prev := read(t, node)
-		if err := persistNodeUpdateState(node, prev.TargetRelease, prev.Phase, ""); err != nil {
+		// The save of a Foghorn from before conditional saves.
+		if err := foghorndb.New(db).UpsertNodeUpdateProgress(ctx, foghorndb.UpsertNodeUpdateProgressParams{
+			NodeID: node, TargetRelease: prev.TargetRelease, Phase: prev.Phase,
+		}); err != nil {
 			t.Fatal(err)
 		}
 		save(t, node, prev, SavedNodeUpdate{Phase: "idle"}, false)

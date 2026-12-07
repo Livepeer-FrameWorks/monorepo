@@ -55,6 +55,11 @@ func updateProgressRow(target, phase string) *sqlmock.Rows {
 		AddRow(target, phase, nil, time.Now(), "{}")
 }
 
+// mistWarmup is the warm-up a Mist result saves.
+func mistWarmup(phase string) SavedNodeUpdate {
+	return SavedNodeUpdate{TargetRelease: "rc:v2", Phase: phase, Deadline: time.Now(), ExpectedComponents: map[string]string{"mist": "v2"}}
+}
+
 // Staging received two apply results for one update. The watcher started by
 // the first result timed out and fenced the node while the second result's
 // watcher completed, leaving the node in maintenance forever. Only the newest
@@ -73,7 +78,7 @@ func TestUpdateWarmupSupersededAttemptNeverFences(t *testing.T) {
 	first := updateWarmups.begin("edge-1")
 	second := updateWarmups.begin("edge-1")
 
-	completeUpdateWarmup("edge-1", "rc:v2", map[string]string{"mist": "v2"}, time.Now(), first, nil)
+	completeUpdateWarmup("edge-1", mistWarmup("warming"), time.Now(), first, nil)
 	if got := rec.all(); len(got) != 0 {
 		t.Fatalf("superseded watcher changed the node mode: %v", got)
 	}
@@ -83,8 +88,8 @@ func TestUpdateWarmupSupersededAttemptNeverFences(t *testing.T) {
 
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "warming"))
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "warming"))
-	mock.ExpectExec("UpsertNodeUpdateProgress").WillReturnResult(sqlmock.NewResult(0, 1))
-	completeUpdateWarmup("edge-1", "rc:v2", map[string]string{"mist": "v2"}, time.Now(), second, nil)
+	mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").WillReturnResult(sqlmock.NewResult(0, 1))
+	completeUpdateWarmup("edge-1", mistWarmup("warming"), time.Now(), second, nil)
 	if got := rec.all(); len(got) != 1 || got[0] != state.NodeModeMaintenance {
 		t.Fatalf("current watcher timing out must fence the node, modes=%v", got)
 	}
@@ -123,7 +128,9 @@ func TestCompleteUpdateWarmupLiftsOnlyOrchestratorFence(t *testing.T) {
 
 			mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "failed"))
 			mock.ExpectQuery("GetNodeComponentVersion").WillReturnRows(sqlmock.NewRows([]string{"current_version"}).AddRow("v2"))
-			mock.ExpectExec("UpsertNodeUpdateProgress").WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").
+				WithArgs("rc:v2", "idle", "", nil, nil, "edge-1", "rc:v2", "failed", "{}", sqlmock.AnyArg(), nil).
+				WillReturnResult(sqlmock.NewResult(0, 1))
 
 			ready, reason, err := CompleteUpdateWarmupIfReady(context.Background(), "edge-1", "rc:v2", map[string]string{"mist": "v2"}, notBefore, nil)
 			if err != nil || !ready {
@@ -160,10 +167,10 @@ func TestUpdateWarmupFailureKeepsClusterLastRoutableNodeNormal(t *testing.T) {
 	attempt := updateWarmups.begin("edge-1")
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "warming_restore"))
 	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(updateProgressRow("rc:v2", "warming_restore"))
-	mock.ExpectExec("UpsertNodeUpdateProgress").
-		WithArgs("edge-1", "rc:v2", "failed", "warmup probe timed out", sqlmock.AnyArg(), nil).
+	mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").
+		WithArgs("rc:v2", "failed", "warmup probe timed out", nil, nil, "edge-1", "rc:v2", "warming_restore", `{"mist":"v2"}`, nil, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	completeUpdateWarmup("edge-1", "rc:v2", map[string]string{"mist": "v2"}, time.Now(), attempt, nil)
+	completeUpdateWarmup("edge-1", mistWarmup("warming_restore"), time.Now(), attempt, nil)
 
 	got := rec.all()
 	for _, mode := range got {
@@ -204,5 +211,32 @@ func TestHelmsmanSelfUpdateResultWaitsForReconnect(t *testing.T) {
 	}
 	if got := rec.all(); len(got) != 0 {
 		t.Fatalf("helmsman self-update result changed the node mode: %v", got)
+	}
+}
+
+// A warm-up watcher acts only on the warm-up it was started for. Another
+// attempt saved since then is neither failed nor fenced by it.
+func TestUpdateWarmupWatcherLeavesANewerAttemptAlone(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	t.Cleanup(sm.Shutdown)
+	mock, rec := installUpdateWarmupDoubles(t)
+	updateWarmupTimeout, updateWarmupTick = 0, time.Millisecond
+
+	sm.SetNodeInfo("edge-1", "https://edge.example", true, nil, nil, "", "", nil)
+	sm.TouchNode("edge-1", false)
+	sm.TouchNode("edge-2", true)
+
+	attempt := updateWarmups.begin("edge-1")
+	newer := sqlmock.NewRows([]string{"target_release", "phase", "deadline", "updated_at", "expected_components"}).
+		AddRow("rc:v2", "updating", time.Now().Add(time.Hour), time.Now(), `{"mist":"v2"}`)
+	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(newer)
+	completeUpdateWarmup("edge-1", mistWarmup("warming"), time.Now(), attempt, nil)
+
+	if got := rec.all(); len(got) != 0 {
+		t.Errorf("the watcher of an earlier warm-up changed the node mode: %v", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Error(err)
 	}
 }

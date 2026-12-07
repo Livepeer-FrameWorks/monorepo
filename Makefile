@@ -2826,6 +2826,8 @@ FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestDVRAndThumbn
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestRetainedOriginalIsBilledAndCountedOnceWhileStillActive_RealPG
 
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestThumbnailRecoveryContinuesPastAFailingAttempt_RealPG
+FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestNodeUpdateStateChainedSaves_RealPG
+FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestNodeUpdateStateChainedSaves_RealYugabyte
 
 .PHONY: verify-freeze-retry-db
 verify-freeze-retry-db:

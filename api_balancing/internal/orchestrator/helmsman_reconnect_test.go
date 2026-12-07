@@ -32,8 +32,9 @@ func TestReconcileTargetFailsHelmsmanSelfUpdateWithoutReconnect(t *testing.T) {
 	mock.ExpectQuery(`COALESCE\(target_release`).WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
 			AddRow("stable:v1.2.3", "warming", expired, time.Now().Add(-3*time.Minute), `{"helmsman":"v0.4.5"}`))
-	mock.ExpectExec(`INSERT INTO foghorn\.node_update_state`).
-		WithArgs("edge-1", "stable:v1.2.3", "failed", "helmsman did not reconnect after self-update", sqlmock.AnyArg(), nil).
+	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
+		WithArgs("stable:v1.2.3", "failed", "helmsman did not reconnect after self-update", sqlmock.AnyArg(), nil,
+			"edge-1", "stable:v1.2.3", "warming", `{"helmsman":"v0.4.5"}`, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	if err := reconcileTarget(context.Background(), startQMFakeOrch(t, fenceRecoveryRelease(t)), &quartermasterpb.ClusterReleaseTarget{

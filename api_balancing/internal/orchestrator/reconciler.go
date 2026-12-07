@@ -147,7 +147,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 		if err != nil {
 			return err
 		}
-		direct, _, err := buildComponentsForNode(ctx, components, current, node, targetRelease)
+		direct, _, err := buildComponentsForNode(ctx, components, current, node, targetRelease, progress)
 		if err != nil {
 			return err
 		}
@@ -222,7 +222,10 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 			// alone and let the original target's helpers carry it.
 			if progress.TargetRelease != targetRelease {
 				if deadlineExpired(progress.Deadline) {
-					if err = persistPhase(ctx, node.NodeID, progress.TargetRelease, "failed", "abandoned: cluster target changed before previous update completed", progress.Deadline); err != nil {
+					if _, _, err = savePhase(ctx, node.NodeID, progress, control.SavedNodeUpdate{
+						TargetRelease: progress.TargetRelease, Phase: "failed", Deadline: progress.Deadline,
+						LastError: "abandoned: cluster target changed before previous update completed",
+					}); err != nil {
 						return err
 					}
 				}
@@ -235,7 +238,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 				direct        []*ipcpb.DesiredComponent
 				hasComponents bool
 			)
-			direct, hasComponents, err = buildComponentsForNode(ctx, components, nil, node, targetRelease)
+			direct, hasComponents, err = buildComponentsForNode(ctx, components, nil, node, targetRelease, progress)
 			if err != nil {
 				return err
 			}
@@ -257,7 +260,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 				if currentErr != nil {
 					return currentErr
 				}
-				pending, _, pendingErr := buildComponentsForNode(ctx, components, current, node, targetRelease)
+				pending, _, pendingErr := buildComponentsForNode(ctx, components, current, node, targetRelease, progress)
 				if pendingErr != nil {
 					return pendingErr
 				}
@@ -276,7 +279,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 					return err
 				}
 				if len(pending) == 0 {
-					if err = persistPhase(ctx, node.NodeID, targetRelease, "idle", "", time.Time{}); err != nil {
+					if _, _, err = savePhase(ctx, node.NodeID, progress, control.SavedNodeUpdate{TargetRelease: targetRelease, Phase: "idle"}); err != nil {
 						return err
 					}
 					continue
@@ -286,6 +289,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 					ClusterID:     target.GetClusterId(),
 					TargetRelease: targetRelease,
 					Components:    pending,
+					Decided:       &progress,
 				}); err != nil {
 					return err
 				}
@@ -298,6 +302,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 					ClusterID:     target.GetClusterId(),
 					TargetRelease: targetRelease,
 					Components:    direct,
+					Decided:       &progress,
 				}); err != nil {
 					return err
 				}
@@ -309,6 +314,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 					Components:    direct,
 					DrainDeadline: rolloutDrainDeadlineFromPlan(plan),
 					Force:         plan.Force,
+					Decided:       &progress,
 				}); err != nil {
 					return err
 				}
@@ -360,7 +366,15 @@ func releaseArtifactMissing(components map[string]releaseComponent, current map[
 
 func applyDecidedUpdate(ctx context.Context, update DirectUpdateRequest, plan rolloutPlan) error {
 	if desiredComponentsRequireDrain(update.Components) {
-		return applyReleaseUpdate(ctx, update.NodeID, update.ClusterID, update.TargetRelease, update.Components, plan)
+		return ApplyMistUpdate(ctx, MistUpdateRequest{
+			NodeID:        update.NodeID,
+			ClusterID:     update.ClusterID,
+			TargetRelease: update.TargetRelease,
+			Components:    update.Components,
+			DrainDeadline: rolloutDrainDeadlineFromPlan(plan),
+			Force:         plan.Force,
+			Decided:       update.Decided,
+		})
 	}
 	return ApplyDirectUpdate(ctx, update)
 }
@@ -416,7 +430,9 @@ func failDisconnectedWarmups(ctx context.Context, nodes []*state.NodeState, targ
 		if helmsman && !mist {
 			reason = control.HelmsmanReconnectFailure
 		}
-		if err := persistPhase(ctx, node.NodeID, targetRelease, "failed", reason, progress.Deadline); err != nil {
+		if _, _, err := savePhase(ctx, node.NodeID, progress, control.SavedNodeUpdate{
+			TargetRelease: targetRelease, Phase: "failed", LastError: reason, Deadline: progress.Deadline,
+		}); err != nil {
 			return err
 		}
 	}
@@ -447,8 +463,9 @@ func drainCanReturnToRollingApply(phase string, components []*ipcpb.DesiredCompo
 // Pass `current=nil` for re-drives, where the goal is to provide a valid payload
 // for the in-flight rollout, not decide what to update. When platform artifact
 // resolution fails for a component, the node is persisted as `failed` and that
-// component is skipped, mirroring the prior fresh-path behavior.
-func buildComponentsForNode(ctx context.Context, components map[string]releaseComponent, current map[string]string, node *state.NodeState, targetRelease string) ([]*ipcpb.DesiredComponent, bool, error) {
+// component is skipped, mirroring the prior fresh-path behavior. That failure
+// is saved only over progress, the state the caller decided on.
+func buildComponentsForNode(ctx context.Context, components map[string]releaseComponent, current map[string]string, node *state.NodeState, targetRelease string, progress updateProgress) ([]*ipcpb.DesiredComponent, bool, error) {
 	var direct []*ipcpb.DesiredComponent
 	for component, desired := range components {
 		if component == "config_schema" {
@@ -462,9 +479,14 @@ func buildComponentsForNode(ctx context.Context, components map[string]releaseCo
 		}
 		selected, ok := releaseComponentForNode(component, desired, node)
 		if !ok {
-			if err := persistPhase(ctx, node.NodeID, targetRelease, "failed", fmt.Sprintf("release artifact for %s is not available for %s", component, nodePlatformKey(node)), time.Now()); err != nil {
+			saved, _, err := savePhase(ctx, node.NodeID, progress, control.SavedNodeUpdate{
+				TargetRelease: targetRelease, Phase: "failed", Deadline: time.Now(),
+				LastError: fmt.Sprintf("release artifact for %s is not available for %s", component, nodePlatformKey(node)),
+			})
+			if err != nil {
 				return nil, false, err
 			}
+			progress = saved
 			continue
 		}
 		msg := desiredComponentMessage(component, selected)
@@ -580,7 +602,10 @@ func reconcileWarmups(ctx context.Context, clusterID, targetRelease string, node
 		}
 		warmupComponents := desiredComponentsFromExpected(progress.ExpectedComponents)
 		if len(warmupComponents) == 0 {
-			return persistPhase(ctx, node.NodeID, targetRelease, "failed", "warmup expected components missing", progress.Deadline)
+			_, _, err := savePhase(ctx, node.NodeID, progress, control.SavedNodeUpdate{
+				TargetRelease: targetRelease, Phase: "failed", LastError: "warmup expected components missing", Deadline: progress.Deadline,
+			})
+			return err
 		}
 		if err := ApplyMistUpdate(ctx, MistUpdateRequest{
 			NodeID:        node.NodeID,
@@ -589,6 +614,7 @@ func reconcileWarmups(ctx context.Context, clusterID, targetRelease string, node
 			Components:    warmupComponents,
 			DrainDeadline: rolloutDrainDeadlineFromPlan(plan),
 			Force:         plan.Force,
+			Decided:       &progress,
 		}); err != nil {
 			return err
 		}

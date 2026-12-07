@@ -187,8 +187,9 @@ func TestApplyMistUpdateExpiresUpdatingRestoreOnDeadline(t *testing.T) {
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
 			AddRow("stable:v1.2.3", "updating_restore", expired, time.Now(), "{}"))
-	mock.ExpectExec(`INSERT INTO foghorn\.node_update_state`).
-		WithArgs("node-1", "stable:v1.2.3", "failed", "update apply result deadline reached", expired, nil).
+	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
+		WithArgs("stable:v1.2.3", "failed", "update apply result deadline reached", sqlmock.AnyArg(), nil,
+			"node-1", "stable:v1.2.3", "updating_restore", "{}", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	err := ApplyMistUpdate(context.Background(), MistUpdateRequest{
@@ -251,7 +252,7 @@ func TestBuildComponentsForNodeRedriveIncludesAllArtifacts(t *testing.T) {
 	}
 	node := &state.NodeState{NodeID: "node-1", OS: "linux", Arch: "amd64"}
 
-	got, ok, err := buildComponentsForNode(context.Background(), components, nil, node, "stable:v1.2.3")
+	got, ok, err := buildComponentsForNode(context.Background(), components, nil, node, "stable:v1.2.3", updateProgress{})
 	if err != nil {
 		t.Fatalf("buildComponentsForNode: %v", err)
 	}
@@ -287,7 +288,7 @@ func TestBuildComponentsForNodeFreshPathSkipsCurrent(t *testing.T) {
 	node := &state.NodeState{NodeID: "node-1", OS: "linux", Arch: "amd64"}
 	current := map[string]string{"mist": "v1.2.3"}
 
-	got, ok, err := buildComponentsForNode(context.Background(), components, current, node, "stable:v1.2.3")
+	got, ok, err := buildComponentsForNode(context.Background(), components, current, node, "stable:v1.2.3", updateProgress{})
 	if err != nil {
 		t.Fatalf("buildComponentsForNode: %v", err)
 	}
@@ -317,7 +318,7 @@ func TestBuildComponentsForNodeUpdatesHelmsmanBeforeMist(t *testing.T) {
 	node := &state.NodeState{NodeID: "node-1", OS: "linux", Arch: "amd64"}
 
 	// Re-drive (no reported versions passed in): reads them itself.
-	got, ok, err := buildComponentsForNode(context.Background(), components, nil, node, "stable:v1.2.3")
+	got, ok, err := buildComponentsForNode(context.Background(), components, nil, node, "stable:v1.2.3", updateProgress{})
 	if err != nil || !ok {
 		t.Fatalf("buildComponentsForNode: ok=%v err=%v", ok, err)
 	}
@@ -327,14 +328,14 @@ func TestBuildComponentsForNodeUpdatesHelmsmanBeforeMist(t *testing.T) {
 
 	// Fresh pass with the reported versions: same rule.
 	current := map[string]string{"helmsman": "v0.4.4", "mist": "v1.2.2"}
-	got, _, err = buildComponentsForNode(context.Background(), components, current, node, "stable:v1.2.3")
+	got, _, err = buildComponentsForNode(context.Background(), components, current, node, "stable:v1.2.3", updateProgress{})
 	if err != nil || len(got) != 1 || got[0].GetComponent() != "helmsman" {
 		t.Fatalf("fresh components = %v (%v), want only helmsman", got, err)
 	}
 
 	// Once the node reports the target Helmsman, Mist follows.
 	current["helmsman"] = "v0.4.5"
-	got, _, err = buildComponentsForNode(context.Background(), components, current, node, "stable:v1.2.3")
+	got, _, err = buildComponentsForNode(context.Background(), components, current, node, "stable:v1.2.3", updateProgress{})
 	if err != nil || len(got) != 1 || got[0].GetComponent() != "mist" {
 		t.Fatalf("after helmsman components = %v (%v), want mist", got, err)
 	}

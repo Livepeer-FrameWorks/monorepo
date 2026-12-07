@@ -7143,17 +7143,18 @@ func ProcessUpdateApplyResult(result *ipcpb.UpdateApplyResult, fallbackNodeID st
 		if updatePhaseRestoresRouting(updateState.Phase) {
 			phase = "warming_restore"
 		}
-		if err := saveUpdateResult(nodeID, updateState, SavedNodeUpdate{
+		warmup := SavedNodeUpdate{
 			TargetRelease: targetRelease, Phase: phase, LastError: lastError,
-			Deadline: time.Now().Add(updateWarmupTimeout), ExpectedComponents: expectedVersions,
-		}); err != nil {
+			Deadline: time.Now().Add(updateWarmupTimeout).Truncate(time.Microsecond), ExpectedComponents: expectedVersions,
+		}
+		if err := saveUpdateResult(nodeID, updateState, warmup); err != nil {
 			if log != nil {
 				log.WithError(err).WithField("node_id", nodeID).Warn("Failed to persist node update warmup phase")
 			}
 			return fmt.Errorf("persist node update warmup phase: %w", err)
 		}
 		attempt := updateWarmups.begin(nodeID)
-		go completeUpdateWarmup(nodeID, targetRelease, expectedVersions, time.Now(), attempt, log)
+		go completeUpdateWarmup(nodeID, warmup, time.Now(), attempt, log)
 		if log != nil {
 			log.WithFields(logging.Fields{
 				"node_id":        nodeID,
@@ -7286,10 +7287,25 @@ func NodeFencedByUpdateOrchestrator(nodeID string) bool {
 	return node != nil && node.OperationalMode == state.NodeModeMaintenance && node.OperationalModeSetBy == UpdateOrchestratorModeSetter
 }
 
-func completeUpdateWarmup(nodeID, targetRelease string, expectedVersions map[string]string, notBefore time.Time, attempt uint64, log logging.Logger) {
+// completeUpdateWarmup follows the warm-up that was saved as warmup. It ends or
+// fails only that warm-up: every save is conditional on it, and the node is
+// fenced only after its failure was saved.
+func completeUpdateWarmup(nodeID string, warmup SavedNodeUpdate, notBefore time.Time, attempt uint64, log logging.Logger) {
+	targetRelease, expectedVersions := warmup.TargetRelease, warmup.ExpectedComponents
 	deadline := time.Now().Add(updateWarmupTimeout)
 	ticker := time.NewTicker(updateWarmupTick)
 	defer ticker.Stop()
+	fail := func(reason, message string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		saved, err := SaveNodeUpdateStateIfUnchanged(ctx, nodeID, warmup, SavedNodeUpdate{TargetRelease: targetRelease, Phase: "failed", LastError: reason})
+		if err != nil && log != nil {
+			log.WithError(err).WithField("node_id", nodeID).Warn(message)
+		}
+		if saved {
+			fenceNodeAfterUpdateWarmupFailure(nodeID, log)
+		}
+	}
 
 	for {
 		if !updateWarmups.isCurrent(nodeID, attempt) {
@@ -7303,7 +7319,7 @@ func completeUpdateWarmup(nodeID, targetRelease string, expectedVersions map[str
 		}
 		current, found, err := currentNodeUpdateState(nodeID)
 		if err != nil {
-			persistNodeUpdateStateWithLog(nodeID, targetRelease, "failed", err.Error(), log, "Failed to persist node update warmup state lookup failure")
+			fail(err.Error(), "Failed to persist node update warmup state lookup failure")
 			if log != nil {
 				log.WithError(err).WithField("node_id", nodeID).Warn("Failed to load node update warmup state")
 			}
@@ -7325,9 +7341,18 @@ func completeUpdateWarmup(nodeID, targetRelease string, expectedVersions map[str
 			}
 			return
 		}
+		if !warmupCanComplete(current, expectedVersions) {
+			if log != nil {
+				log.WithFields(logging.Fields{
+					"node_id":        nodeID,
+					"target_release": targetRelease,
+					"current_phase":  current.Phase,
+				}).Info("Stopped node update warmup after another update state was saved")
+			}
+			return
+		}
 		if ok, reason, err := CompleteUpdateWarmupIfReady(context.Background(), nodeID, targetRelease, expectedVersions, notBefore, log); err != nil {
-			fenceNodeAfterUpdateWarmupFailure(nodeID, log)
-			persistNodeUpdateStateWithLog(nodeID, targetRelease, "failed", err.Error(), log, "Failed to persist node update warmup failure")
+			fail(err.Error(), "Failed to persist node update warmup failure")
 			if log != nil {
 				log.WithError(err).WithField("node_id", nodeID).Warn("Failed to complete node update warmup")
 			}
@@ -7344,8 +7369,7 @@ func completeUpdateWarmup(nodeID, targetRelease string, expectedVersions map[str
 			if !updateWarmups.isCurrent(nodeID, attempt) {
 				continue
 			}
-			fenceNodeAfterUpdateWarmupFailure(nodeID, log)
-			persistNodeUpdateStateWithLog(nodeID, targetRelease, "failed", "warmup probe timed out", log, "Failed to persist node update warmup timeout")
+			fail("warmup probe timed out", "Failed to persist node update warmup timeout")
 			if log != nil {
 				log.WithField("node_id", nodeID).Warn("Node update warmup probe timed out")
 			}
@@ -7417,6 +7441,9 @@ func CompleteUpdateWarmupIfReady(ctx context.Context, nodeID, targetRelease stri
 	if current.TargetRelease != "" && targetRelease != "" && current.TargetRelease != targetRelease {
 		return false, "target release changed", nil
 	}
+	if !warmupCanComplete(current, expectedVersions) {
+		return false, "update state changed", nil
+	}
 	if ok, reason := nodeWarmupReady(nodeID, expectedVersions, notBefore); !ok {
 		return false, reason, nil
 	}
@@ -7429,8 +7456,14 @@ func CompleteUpdateWarmupIfReady(ctx context.Context, nodeID, targetRelease stri
 			return false, "", err
 		}
 	}
-	if err := persistNodeUpdateState(nodeID, targetRelease, "idle", ""); err != nil {
+	saveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	saved, err := SaveNodeUpdateStateIfUnchanged(saveCtx, nodeID, current.saved(), SavedNodeUpdate{TargetRelease: targetRelease, Phase: "idle"})
+	if err != nil {
 		return false, "", err
+	}
+	if !saved {
+		return false, "update state changed", nil
 	}
 	if log != nil {
 		log.WithFields(logging.Fields{
@@ -7439,6 +7472,26 @@ func CompleteUpdateWarmupIfReady(ctx context.Context, nodeID, targetRelease stri
 		}).Info("Completed node update warmup")
 	}
 	return true, "", nil
+}
+
+// warmupCanComplete reports whether current is still the warm-up of an update
+// that applied expected, or the failure that ended it. A warm-up saves the
+// components of its result, so another set means another update. A state
+// without components was saved by an older Foghorn.
+func warmupCanComplete(current nodeUpdateProgress, expected map[string]string) bool {
+	switch current.Phase {
+	case "warming", "warming_restore", "failed":
+	default:
+		return false
+	}
+	return len(current.ExpectedComponents) == 0 || maps.Equal(current.ExpectedComponents, expected)
+}
+
+func (p nodeUpdateProgress) saved() SavedNodeUpdate {
+	return SavedNodeUpdate{
+		TargetRelease: p.TargetRelease, Phase: p.Phase, Deadline: p.Deadline,
+		UpdatedAt: p.UpdatedAt, ExpectedComponents: p.ExpectedComponents,
+	}
 }
 
 func nodeWarmupReady(nodeID string, expectedVersions map[string]string, notBefore time.Time) (bool, string) {
@@ -7488,45 +7541,6 @@ func expectedComponentVersionsReported(nodeID string, expected map[string]string
 	return true, ""
 }
 
-func persistNodeUpdateStateWithLog(nodeID, targetRelease, phase, lastError string, log logging.Logger, message string) {
-	if err := persistNodeUpdateState(nodeID, targetRelease, phase, lastError); err != nil && log != nil {
-		log.WithError(err).WithField("node_id", nodeID).Warn(message)
-	}
-}
-
-func persistNodeUpdateState(nodeID, targetRelease, phase, lastError string) error {
-	return persistNodeUpdateStateWithDeadline(nodeID, targetRelease, phase, lastError, time.Time{})
-}
-
-func persistNodeUpdateStateWithDeadline(nodeID, targetRelease, phase, lastError string, deadline time.Time) error {
-	return persistNodeUpdateStateWithDeadlineAndExpected(nodeID, targetRelease, phase, lastError, deadline, nil)
-}
-
-func persistNodeUpdateStateWithDeadlineAndExpected(nodeID, targetRelease, phase, lastError string, deadline time.Time, expected map[string]string) error {
-	if db == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	deadlineArg := sql.NullTime{Time: deadline, Valid: !deadline.IsZero()}
-	expectedArg := sql.NullString{}
-	if len(expected) > 0 {
-		encoded, err := json.Marshal(expected)
-		if err != nil {
-			return err
-		}
-		expectedArg = sql.NullString{String: string(encoded), Valid: true}
-	}
-	if err := foghorndb.New(db).UpsertNodeUpdateProgress(ctx, foghorndb.UpsertNodeUpdateProgressParams{
-		NodeID: nodeID, TargetRelease: targetRelease, Phase: phase, LastError: lastError,
-		Deadline: deadlineArg, ExpectedComponents: expectedArg,
-	}); err != nil {
-		return err
-	}
-	LogNodeUpdatePhase(nodeID, targetRelease, phase, lastError, deadline)
-	return nil
-}
-
 // LogNodeUpdatePhase records a persisted update phase in the Foghorn log, so a
 // rollout's progress and failures are visible without reading the database.
 func LogNodeUpdatePhase(nodeID, targetRelease, phase, lastError string, deadline time.Time) {
@@ -7566,11 +7580,14 @@ type SavedNodeUpdate struct {
 
 // SaveNodeUpdateStateIfUnchanged replaces a node's update state, and returns
 // false if it is not the given one any more. A node without a state has no
-// phase. After an error, the save can still have happened.
+// phase. After an error, the save can still have happened. Deadlines are kept
+// to the microsecond, as the database keeps them, so a state this saved can be
+// given back as prev.
 func SaveNodeUpdateStateIfUnchanged(ctx context.Context, nodeID string, prev, next SavedNodeUpdate) (bool, error) {
 	if db == nil {
 		return true, nil
 	}
+	prev.Deadline, next.Deadline = prev.Deadline.Truncate(time.Microsecond), next.Deadline.Truncate(time.Microsecond)
 	nextExpected, err := encodeExpectedComponents(next.ExpectedComponents)
 	if err != nil {
 		return false, err

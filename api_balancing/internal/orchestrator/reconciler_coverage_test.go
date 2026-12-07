@@ -342,11 +342,13 @@ func TestReconcileTarget_FreshNodeDrivesDirectUpdateOrch(t *testing.T) {
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(loadProgressColumns()).
 			AddRow("", "idle", nil, savedAt, "{}"))
-	// The start is saved only over that state, then persistFailure("failed",
-	// ...) once the control push fails.
+	// The start is saved only over that state, then its failure only over the
+	// start once the control push fails.
 	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`INSERT INTO foghorn\.node_update_state`).
+	mock.ExpectExec(`UPDATE foghorn\.node_update_state`).
+		WithArgs("stable:v1.2.3", "failed", sqlmock.AnyArg(), sqlmock.AnyArg(), nil,
+			"edge-1", "stable:v1.2.3", "updating", `{"helmsman":"v0.4.5"}`, nil, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	qm := startQMFakeOrch(t, &clusterReleaseFakeOrch{
@@ -590,6 +592,8 @@ type rolloutDBOrch struct {
 	saves      int
 	beforeSave func()             // runs once, before the next conditional save
 	failSave   func(func()) error // replaces a conditional save, which it is given
+	// afterProgressRead runs after every read of an update state, outside the lock.
+	afterProgressRead func()
 }
 
 type rolloutRowOrch struct {
@@ -629,7 +633,27 @@ func (rolloutConnOrch) Prepare(string) (driver.Stmt, error) { return nil, driver
 func (rolloutConnOrch) Close() error                        { return nil }
 func (rolloutConnOrch) Begin() (driver.Tx, error)           { return nil, driver.ErrSkip }
 
-func (c rolloutConnOrch) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+func (c rolloutConnOrch) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	rows, err := c.query(ctx, query, args)
+	if hook := c.db.afterProgressRead; hook != nil && strings.Contains(query, "name: GetNodeUpdateProgress ") {
+		hook()
+	}
+	return rows, err
+}
+
+// saveRow stores row as a save by another replica does, with a new updated_at.
+func (d *rolloutDBOrch) saveRow(nodeID string, row rolloutRowOrch) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.progress[nodeID] = row
+	if d.updated == nil {
+		d.updated = map[string]time.Time{}
+	}
+	d.saves++
+	d.updated[nodeID] = time.Unix(int64(d.saves), 0)
+}
+
+func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	c.db.mu.Lock()
 	defer c.db.mu.Unlock()
 	nodeID, _ := args[0].Value.(string)
