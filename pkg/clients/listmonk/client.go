@@ -105,7 +105,7 @@ type SubscriberRequest struct {
 	Status     string                 `json:"status"`
 	Lists      []int                  `json:"lists"`
 	Attribs    map[string]interface{} `json:"attribs"`
-	Preconfirm bool                   `json:"preconfirm"` // false = trigger double opt-in
+	Preconfirm bool                   `json:"preconfirm_subscriptions"` // false = trigger double opt-in
 }
 
 // Subscribe adds a subscriber. If preconfirm is false, it triggers double opt-in (if enabled in Listmonk).
@@ -141,10 +141,54 @@ func (c *Client) Subscribe(ctx context.Context, email, name string, listID int, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode == http.StatusConflict {
+		info, exists, lookupErr := c.GetSubscriber(ctx, email)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if !exists {
+			return &APIError{StatusCode: resp.StatusCode}
+		}
+		if info.IsSubscribedToList(listID) {
+			return nil
+		}
+		return c.AddSubscriberToList(ctx, info.ID, listID, preconfirm)
+	}
 	if resp.StatusCode >= 400 {
 		return &APIError{StatusCode: resp.StatusCode}
 	}
 
+	return nil
+}
+
+// AddSubscriberToList adds a list membership to an existing subscriber.
+func (c *Client) AddSubscriberToList(ctx context.Context, subscriberID, listID int, confirmed bool) error {
+	status := "unconfirmed"
+	if confirmed {
+		status = "confirmed"
+	}
+	body, err := json.Marshal(map[string]interface{}{
+		"ids": []int{subscriberID}, "action": "add", "target_list_ids": []int{listID}, "status": status,
+	})
+	if err != nil {
+		return err
+	}
+	resp, err := c.doRequest(ctx, func(ctx context.Context) (*http.Request, error) {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPut, c.baseURL+"/api/subscribers/lists", bytes.NewReader(body))
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		req.SetBasicAuth(c.username, c.password)
+		req.Header.Set("Content-Type", "application/json")
+		return req, nil
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 400 {
+		return &APIError{StatusCode: resp.StatusCode}
+	}
 	return nil
 }
 

@@ -46,6 +46,14 @@ else
   fail "login set no access_token cookie"
 fi
 
+log "newsletter preference survives login and repeat opt-in"
+NEWS=$(curl -s -m 20 -b "$COOKIES" -w '\n%{http_code}' -H 'Content-Type: application/json' --data '{"subscribed":true}' "$BRIDGE_URL/auth/me/newsletter")
+check "newsletter opt-in accepted" [ "${NEWS##*$'\n'}" = 200 ]
+STATUS=$(curl -s -m 20 -b "$COOKIES" "$BRIDGE_URL/auth/me/newsletter")
+check "newsletter opt-in reads back" json_has "$STATUS" '.subscribed == true'
+NEWS=$(curl -s -m 20 -b "$COOKIES" -w '\n%{http_code}' -H 'Content-Type: application/json' --data '{"subscribed":true}' "$BRIDGE_URL/auth/me/newsletter")
+check "newsletter repeat opt-in accepted" [ "${NEWS##*$'\n'}" = 200 ]
+
 log "outbox: first SMTP attempt fails, a retry delivers"
 if [ "${STACK_TARGET:-stack}" = staging ] && declare -F mail_fault_start >/dev/null; then
   EMAIL2=$(test_email "retry-$(date +%s)-$RANDOM")

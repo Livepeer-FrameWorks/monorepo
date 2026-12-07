@@ -633,3 +633,44 @@ func TestUnsubscribeStatus400IsError(t *testing.T) {
 		t.Fatal("status 400 should be an error")
 	}
 }
+
+func TestSubscribeUsesConfirmedListmonkField(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["preconfirm_subscriptions"] != true {
+			t.Errorf("preconfirm_subscriptions = %v, want true", body["preconfirm_subscriptions"])
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	if err := newTestClient(srv.URL).Subscribe(context.Background(), "subscriber@invalid.test", "Subscriber", 1, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSubscribeExistingSubscriberAddsList(t *testing.T) {
+	added := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/subscribers":
+			w.WriteHeader(http.StatusConflict)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/subscribers":
+			_, _ = io.WriteString(w, `{"data":{"results":[{"id":7,"status":"enabled","lists":[]}]}}`)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/subscribers/lists":
+			added = true
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	if err := newTestClient(srv.URL).Subscribe(context.Background(), "subscriber@invalid.test", "Subscriber", 1, true); err != nil {
+		t.Fatal(err)
+	}
+	if !added {
+		t.Fatal("existing subscriber was not added to list")
+	}
+}
