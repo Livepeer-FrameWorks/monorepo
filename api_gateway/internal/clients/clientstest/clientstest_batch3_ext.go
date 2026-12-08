@@ -63,6 +63,14 @@ func (f *FakeCommodore) ListStorageArtifacts(ctx context.Context, req *commodore
 	return f.ListStorageArtifactsFn(ctx, req)
 }
 
+func (f *FakeCommodore) GetPublicArtifactTotals(ctx context.Context, clusterIDs []string) (*commodorepb.GetPublicArtifactTotalsResponse, error) {
+	f.incCalls()
+	if f.GetPublicArtifactTotalsFn == nil {
+		panic("FakeCommodore.GetPublicArtifactTotals not stubbed")
+	}
+	return f.GetPublicArtifactTotalsFn(ctx, clusterIDs)
+}
+
 func (f *FakeCommodore) Login(ctx context.Context, req *commodorepb.LoginRequest) (*commodorepb.AuthResponse, error) {
 	f.Calls++
 	if f.LoginFn == nil {

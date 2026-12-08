@@ -266,6 +266,16 @@ type Querier interface {
 	GetNewsletterUser(ctx context.Context, arg GetNewsletterUserParams) (GetNewsletterUserRow, error)
 	GetOwnedPullSourceState(ctx context.Context, arg GetOwnedPullSourceStateParams) (GetOwnedPullSourceStateRow, error)
 	GetPlacementPreviewStream(ctx context.Context, arg GetPlacementPreviewStreamParams) (GetPlacementPreviewStreamRow, error)
+	// Platform-wide artifact totals per holding cluster for the public network
+	// summary. Only callers authenticated as a platform service reach this, and
+	// only with public-topology cluster ids; it returns counts and bytes, never a
+	// tenant or artifact. An artifact counts once, in the cluster that holds its
+	// bytes, while it is playable, unexpired and not lost. DVR chapters are files
+	// cut from a DVR recording, not library VODs, so they are not counted.
+	// It reads each artifact table once in full (one read request per table):
+	// public clusters hold nearly every artifact, so an index on the holding
+	// cluster would not shrink the scan. Bridge caches the answer for 60 seconds.
+	GetPublicArtifactTotals(ctx context.Context, clusterIds []string) ([]GetPublicArtifactTotalsRow, error)
 	GetPublisherLease(ctx context.Context, arg GetPublisherLeaseParams) (GetPublisherLeaseRow, error)
 	GetPullMediaAuthoritySecret(ctx context.Context, streamID string) (GetPullMediaAuthoritySecretRow, error)
 	GetPushTargetStreamOwner(ctx context.Context, arg GetPushTargetStreamOwnerParams) (string, error)

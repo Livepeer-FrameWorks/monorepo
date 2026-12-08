@@ -154,12 +154,16 @@ func (tenantBillingLookupStub) GetTenantPrimaryUser(context.Context, *commodorep
 	return &commodorepb.GetTenantPrimaryUserResponse{}, nil
 }
 
+func (tenantBillingLookupStub) GetPublicArtifactTotals(context.Context, *commodorepb.GetPublicArtifactTotalsRequest) (*commodorepb.GetPublicArtifactTotalsResponse, error) {
+	return &commodorepb.GetPublicArtifactTotalsResponse{}, nil
+}
+
 func TestTenantBillingLookupsUseServiceCredentialOverWire(t *testing.T) {
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	captured := make(chan metadata.MD, 2)
+	captured := make(chan metadata.MD, 3)
 	server := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
 		md, _ := metadata.FromIncomingContext(ctx)
 		captured <- md.Copy()
@@ -189,7 +193,10 @@ func TestTenantBillingLookupsUseServiceCredentialOverWire(t *testing.T) {
 	if _, err := client.GetTenantPrimaryUser(ctx, "tenant-1"); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
+	if _, err := client.GetPublicArtifactTotals(ctx, []string{"pub-a"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
 		md := <-captured
 		if got := md.Get("authorization"); len(got) != 1 || got[0] != "Bearer service-token" {
 			t.Fatalf("authorization = %v", got)

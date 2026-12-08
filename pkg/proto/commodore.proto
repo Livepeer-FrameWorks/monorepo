@@ -263,6 +263,10 @@ service InternalService {
   // storageArtifactsConnection resolver. This is not a public HTTP surface.
   rpc ListStorageArtifacts(ListStorageArtifactsRequest) returns (ListStorageArtifactsResponse);
 
+  // Platform-wide VOD, clip and DVR counts and bytes per cluster, for Bridge's
+  // public network summary. Service callers only; aggregates, never tenants.
+  rpc GetPublicArtifactTotals(GetPublicArtifactTotalsRequest) returns (GetPublicArtifactTotalsResponse);
+
   // ============================================================================
   // WALLET IDENTITY (x402 / Agent Access)
   // Service-to-service call for x402 middleware to lookup/create wallet tenant
@@ -1508,6 +1512,28 @@ message ListStorageArtifactsResponse {
   // kind filter), so the UI's per-kind tabs/tiles show true account totals, not page-local
   // counts. Keys: "vod" | "dvr" | "chapter" | "clip".
   map<string, int32> kind_counts = 4;
+}
+
+message GetPublicArtifactTotalsRequest {
+  // Clusters to total; at most 200.
+  repeated string cluster_ids = 1;
+}
+
+message PublicArtifactTotals {
+  uint64 count = 1;
+  uint64 bytes = 2;
+}
+
+message PublicClusterArtifactTotals {
+  string cluster_id = 1;
+  PublicArtifactTotals vod = 2;
+  PublicArtifactTotals clip = 3;
+  PublicArtifactTotals dvr = 4;
+}
+
+message GetPublicArtifactTotalsResponse {
+  // One entry per requested cluster that holds at least one artifact.
+  repeated PublicClusterArtifactTotals clusters = 1;
 }
 
 // Resolve artifact playback ID to artifact identity

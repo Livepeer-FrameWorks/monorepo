@@ -170,6 +170,7 @@ type FakeCommodore struct {
 	ListStreamArtifactsFn               func(context.Context, *commodorepb.ListStreamArtifactsRequest) (*commodorepb.ListStreamArtifactsResponse, error)
 	GetDVRRecordingFn                   func(context.Context, string) (*sharedpb.DVRInfo, error)
 	ListStorageArtifactsFn              func(ctx context.Context, req *commodorepb.ListStorageArtifactsRequest) (*commodorepb.ListStorageArtifactsResponse, error)
+	GetPublicArtifactTotalsFn           func(ctx context.Context, clusterIDs []string) (*commodorepb.GetPublicArtifactTotalsResponse, error)
 	GetTenantUserCountFn                func(ctx context.Context, tenantID string) (*commodorepb.GetTenantUserCountResponse, error)
 	LoginFn                             func(ctx context.Context, req *commodorepb.LoginRequest) (*commodorepb.AuthResponse, error)
 	RefreshTokenFn                      func(ctx context.Context, refreshToken string) (*commodorepb.AuthResponse, error)

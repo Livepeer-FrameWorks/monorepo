@@ -1390,6 +1390,13 @@ func (c *GRPCClient) ListStorageArtifacts(ctx context.Context, req *commodorepb.
 	return c.internal.ListStorageArtifacts(ctx, req)
 }
 
+// GetPublicArtifactTotals returns platform-wide artifact counts and bytes per
+// cluster. Commodore answers it only for service callers, so it always sends
+// the service token, even when ctx carries a visitor's identity.
+func (c *GRPCClient) GetPublicArtifactTotals(ctx context.Context, clusterIDs []string) (*commodorepb.GetPublicArtifactTotalsResponse, error) {
+	return c.internal.GetPublicArtifactTotals(withServiceAuth(ctx), &commodorepb.GetPublicArtifactTotalsRequest{ClusterIds: clusterIDs})
+}
+
 // ============================================================================
 // VIEWER OPERATIONS (Gateway/Player → Commodore → Foghorn proxy)
 // ============================================================================

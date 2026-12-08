@@ -65,6 +65,7 @@ const (
 	InternalService_ResolveChapterPlaybackID_FullMethodName           = "/commodore.InternalService/ResolveChapterPlaybackID"
 	InternalService_GetTenantProcessesJSON_FullMethodName             = "/commodore.InternalService/GetTenantProcessesJSON"
 	InternalService_ListStorageArtifacts_FullMethodName               = "/commodore.InternalService/ListStorageArtifacts"
+	InternalService_GetPublicArtifactTotals_FullMethodName            = "/commodore.InternalService/GetPublicArtifactTotals"
 	InternalService_GetOrCreateWalletUser_FullMethodName              = "/commodore.InternalService/GetOrCreateWalletUser"
 	InternalService_TerminateTenantStreams_FullMethodName             = "/commodore.InternalService/TerminateTenantStreams"
 	InternalService_InvalidateTenantCache_FullMethodName              = "/commodore.InternalService/InvalidateTenantCache"
@@ -283,6 +284,9 @@ type InternalServiceClient interface {
 	// Internal registry projection used by Bridge's GraphQL
 	// storageArtifactsConnection resolver. This is not a public HTTP surface.
 	ListStorageArtifacts(ctx context.Context, in *ListStorageArtifactsRequest, opts ...grpc.CallOption) (*ListStorageArtifactsResponse, error)
+	// Platform-wide VOD, clip and DVR counts and bytes per cluster, for Bridge's
+	// public network summary. Service callers only; aggregates, never tenants.
+	GetPublicArtifactTotals(ctx context.Context, in *GetPublicArtifactTotalsRequest, opts ...grpc.CallOption) (*GetPublicArtifactTotalsResponse, error)
 	// Lookup or create a tenant/user for a verified wallet address.
 	// Called by x402 middleware after verifying ERC-3009 payment signature.
 	// If wallet is unknown, creates: tenant (prepaid) + user (email=NULL) + wallet_identity
@@ -789,6 +793,16 @@ func (c *internalServiceClient) ListStorageArtifacts(ctx context.Context, in *Li
 	return out, nil
 }
 
+func (c *internalServiceClient) GetPublicArtifactTotals(ctx context.Context, in *GetPublicArtifactTotalsRequest, opts ...grpc.CallOption) (*GetPublicArtifactTotalsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetPublicArtifactTotalsResponse)
+	err := c.cc.Invoke(ctx, InternalService_GetPublicArtifactTotals_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *internalServiceClient) GetOrCreateWalletUser(ctx context.Context, in *GetOrCreateWalletUserRequest, opts ...grpc.CallOption) (*GetOrCreateWalletUserResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetOrCreateWalletUserResponse)
@@ -1266,6 +1280,9 @@ type InternalServiceServer interface {
 	// Internal registry projection used by Bridge's GraphQL
 	// storageArtifactsConnection resolver. This is not a public HTTP surface.
 	ListStorageArtifacts(context.Context, *ListStorageArtifactsRequest) (*ListStorageArtifactsResponse, error)
+	// Platform-wide VOD, clip and DVR counts and bytes per cluster, for Bridge's
+	// public network summary. Service callers only; aggregates, never tenants.
+	GetPublicArtifactTotals(context.Context, *GetPublicArtifactTotalsRequest) (*GetPublicArtifactTotalsResponse, error)
 	// Lookup or create a tenant/user for a verified wallet address.
 	// Called by x402 middleware after verifying ERC-3009 payment signature.
 	// If wallet is unknown, creates: tenant (prepaid) + user (email=NULL) + wallet_identity
@@ -1484,6 +1501,9 @@ func (UnimplementedInternalServiceServer) GetTenantProcessesJSON(context.Context
 }
 func (UnimplementedInternalServiceServer) ListStorageArtifacts(context.Context, *ListStorageArtifactsRequest) (*ListStorageArtifactsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListStorageArtifacts not implemented")
+}
+func (UnimplementedInternalServiceServer) GetPublicArtifactTotals(context.Context, *GetPublicArtifactTotalsRequest) (*GetPublicArtifactTotalsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPublicArtifactTotals not implemented")
 }
 func (UnimplementedInternalServiceServer) GetOrCreateWalletUser(context.Context, *GetOrCreateWalletUserRequest) (*GetOrCreateWalletUserResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetOrCreateWalletUser not implemented")
@@ -2331,6 +2351,24 @@ func _InternalService_ListStorageArtifacts_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalService_GetPublicArtifactTotals_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPublicArtifactTotalsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).GetPublicArtifactTotals(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_GetPublicArtifactTotals_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).GetPublicArtifactTotals(ctx, req.(*GetPublicArtifactTotalsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _InternalService_GetOrCreateWalletUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetOrCreateWalletUserRequest)
 	if err := dec(in); err != nil {
@@ -3023,6 +3061,10 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListStorageArtifacts",
 			Handler:    _InternalService_ListStorageArtifacts_Handler,
+		},
+		{
+			MethodName: "GetPublicArtifactTotals",
+			Handler:    _InternalService_GetPublicArtifactTotals_Handler,
 		},
 		{
 			MethodName: "GetOrCreateWalletUser",

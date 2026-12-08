@@ -271,6 +271,16 @@
     "read_requests": 5,
     "rows_scanned": 10
   },
+  "commodore:GetPublicArtifactTotals@declared": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 3,
+    "rows_scanned": 2400
+  },
+  "commodore:GetPublicArtifactTotals@distributed": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 3,
+    "rows_scanned": 2400
+  },
   "commodore:GetVerificationResendUser@declared": {
     "flags": [],
     "read_requests": 5,
