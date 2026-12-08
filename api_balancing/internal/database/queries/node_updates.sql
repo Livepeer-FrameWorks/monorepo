@@ -199,20 +199,31 @@ ORDER BY last_sent_at DESC;
 
 -- Saves a delivered update result before it is acknowledged. A resend of the
 -- same outbox row keeps the first save, whose outcome was decided before the
--- state it matched was changed.
+-- state it matched was changed. A saved result marks the older results of the
+-- node's attempt superseded; a NULL attempt is one attempt per node.
 -- name: RecordNodeUpdateResult :exec
-INSERT INTO foghorn.node_update_results
-    (node_id, delivery_id, attempt_id, target_release, components, outcome, replica_id)
-VALUES (
-    sqlc.arg(node_id),
-    NULLIF(sqlc.arg(delivery_id)::text, ''),
-    NULLIF(sqlc.arg(attempt_id)::text, ''),
-    sqlc.arg(target_release),
-    sqlc.arg(components)::text::jsonb,
-    sqlc.arg(outcome),
-    sqlc.arg(replica_id)
+WITH saved AS (
+    INSERT INTO foghorn.node_update_results
+        (node_id, delivery_id, attempt_id, target_release, components, outcome, replica_id)
+    VALUES (
+        sqlc.arg(node_id),
+        NULLIF(sqlc.arg(delivery_id)::text, ''),
+        NULLIF(sqlc.arg(attempt_id)::text, ''),
+        sqlc.arg(target_release),
+        sqlc.arg(components)::text::jsonb,
+        sqlc.arg(outcome),
+        sqlc.arg(replica_id)
+    )
+    ON CONFLICT (node_id, delivery_id) DO NOTHING
+    RETURNING id, node_id, attempt_id, received_at
 )
-ON CONFLICT (node_id, delivery_id) DO NOTHING;
+UPDATE foghorn.node_update_results older
+SET superseded = true
+FROM saved
+WHERE older.node_id = saved.node_id
+  AND older.attempt_id IS NOT DISTINCT FROM saved.attempt_id
+  AND NOT older.superseded
+  AND (older.received_at < saved.received_at OR (older.received_at = saved.received_at AND older.id < saved.id));
 
 -- name: ListNodeUpdateResults :many
 SELECT COALESCE(delivery_id, '')::text AS delivery_id,

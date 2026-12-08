@@ -875,7 +875,7 @@ type Querier interface {
 	PurgeExpiredCloseTombstones(ctx context.Context, olderThanSeconds float64) (int64, error)
 	PurgeExpiredIngestAdmissionAbandonments(ctx context.Context, olderThanSeconds float64) (int64, error)
 	// The newest result of each node's attempt stays however old it is: it is what rollout status shows
-	// for that attempt. A NULL attempt is one attempt per node, the results of updates sent without an ID.
+	// for that attempt. Only results a newer one of their attempt superseded are deleted.
 	PurgeOldNodeUpdateResults(ctx context.Context, arg PurgeOldNodeUpdateResultsParams) (int64, error)
 	PurgeStaleArtifactNodes(ctx context.Context) (int64, error)
 	PurgeTerminalAdmissionEffects(ctx context.Context, olderThanMs int64) (int64, error)
@@ -935,7 +935,8 @@ type Querier interface {
 	RecordNodeMistUnchanged(ctx context.Context, arg RecordNodeMistUnchangedParams) (int64, error)
 	// Saves a delivered update result before it is acknowledged. A resend of the
 	// same outbox row keeps the first save, whose outcome was decided before the
-	// state it matched was changed.
+	// state it matched was changed. A saved result marks the older results of the
+	// node's attempt superseded; a NULL attempt is one attempt per node.
 	RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpdateResultParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it

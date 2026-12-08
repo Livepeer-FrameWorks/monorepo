@@ -1425,6 +1425,8 @@ CREATE TABLE IF NOT EXISTS foghorn.node_update_results (
     outcome VARCHAR(16) NOT NULL,
     replica_id VARCHAR(255) NOT NULL DEFAULT '',
     received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- A newer result of the same node's attempt was saved after this one.
+    superseded BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT chk_foghorn_node_update_results_outcome CHECK (outcome IN ('matched', 'unmatched', 'other_node')),
     CONSTRAINT chk_foghorn_node_update_results_components_array CHECK (jsonb_typeof(components) = 'array')
 );
@@ -1433,9 +1435,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_foghorn_node_update_results_delivery
     ON foghorn.node_update_results(node_id, delivery_id);
 CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_node
     ON foghorn.node_update_results(node_id, received_at DESC);
--- The history retention sweep reads the oldest results first.
-CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_received_range
-    ON foghorn.node_update_results(received_at ASC);
+-- The history retention sweep reads the oldest superseded results first, never the kept newest of each attempt.
+CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_superseded_range
+    ON foghorn.node_update_results(received_at ASC)
+    WHERE superseded;
 
 -- Every Mist package sent to a node, saved in the transaction that saves the
 -- start of its update, so a package is never sent without this row.

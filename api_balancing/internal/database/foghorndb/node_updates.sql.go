@@ -660,18 +660,28 @@ func (q *Queries) RecordNodeMistUnchanged(ctx context.Context, arg RecordNodeMis
 }
 
 const recordNodeUpdateResult = `-- name: RecordNodeUpdateResult :exec
-INSERT INTO foghorn.node_update_results
-    (node_id, delivery_id, attempt_id, target_release, components, outcome, replica_id)
-VALUES (
-    $1,
-    NULLIF($2::text, ''),
-    NULLIF($3::text, ''),
-    $4,
-    $5::text::jsonb,
-    $6,
-    $7
+WITH saved AS (
+    INSERT INTO foghorn.node_update_results
+        (node_id, delivery_id, attempt_id, target_release, components, outcome, replica_id)
+    VALUES (
+        $1,
+        NULLIF($2::text, ''),
+        NULLIF($3::text, ''),
+        $4,
+        $5::text::jsonb,
+        $6,
+        $7
+    )
+    ON CONFLICT (node_id, delivery_id) DO NOTHING
+    RETURNING id, node_id, attempt_id, received_at
 )
-ON CONFLICT (node_id, delivery_id) DO NOTHING
+UPDATE foghorn.node_update_results older
+SET superseded = true
+FROM saved
+WHERE older.node_id = saved.node_id
+  AND older.attempt_id IS NOT DISTINCT FROM saved.attempt_id
+  AND NOT older.superseded
+  AND (older.received_at < saved.received_at OR (older.received_at = saved.received_at AND older.id < saved.id))
 `
 
 type RecordNodeUpdateResultParams struct {
@@ -686,7 +696,8 @@ type RecordNodeUpdateResultParams struct {
 
 // Saves a delivered update result before it is acknowledged. A resend of the
 // same outbox row keeps the first save, whose outcome was decided before the
-// state it matched was changed.
+// state it matched was changed. A saved result marks the older results of the
+// node's attempt superseded; a NULL attempt is one attempt per node.
 func (q *Queries) RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpdateResultParams) error {
 	_, err := q.db.ExecContext(ctx, recordNodeUpdateResult,
 		arg.NodeID,

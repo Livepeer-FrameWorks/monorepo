@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS foghorn.node_update_results (
     outcome VARCHAR(16) NOT NULL,
     replica_id VARCHAR(255) NOT NULL DEFAULT '',
     received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    superseded BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT chk_foghorn_node_update_results_outcome CHECK (outcome IN ('matched', 'unmatched', 'other_node')),
     CONSTRAINT chk_foghorn_node_update_results_components_array CHECK (jsonb_typeof(components) = 'array')
 );
@@ -29,8 +30,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_foghorn_node_update_results_delivery
     ON foghorn.node_update_results(node_id, delivery_id);
 CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_node
     ON foghorn.node_update_results(node_id, received_at DESC);
-CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_received_range
-    ON foghorn.node_update_results(received_at ASC);
+CREATE INDEX IF NOT EXISTS idx_foghorn_node_update_results_superseded_range
+    ON foghorn.node_update_results(received_at ASC)
+    WHERE superseded;
 
 -- Every Mist package sent to a node, saved with the start of its update.
 CREATE TABLE IF NOT EXISTS foghorn.node_mist_sends (

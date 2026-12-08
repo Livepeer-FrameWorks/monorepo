@@ -17,7 +17,8 @@ func TestRecordedIngestCapacityPlansAvoidPerRowAndWholeCensusWork(t *testing.T) 
 		"ListColdStorageUsage":              {"SEQ_SCAN_LARGE", "SORT_LARGE"},
 		"ListOpenProjectedIngestSessions":   {"SORT_LARGE"},
 		"PurgeEndedPullIngestSessions":      {"MANY_READ_RPCS"},
-		"PurgeOldNodeUpdateResults":         {"SEQ_SCAN_LARGE", "SORT_LARGE"},
+		"PurgeOldNodeUpdateResults":         {"SEQ_SCAN_LARGE", "SORT_LARGE", "READ_AMPLIFICATION"},
+		"ListExpiredThumbnailAttemptIDs":    {"SEQ_SCAN_LARGE", "SORT_LARGE", "READ_AMPLIFICATION"},
 	}
 	for _, layout := range []string{"declared", "distributed"} {
 		for name, forbidden := range checks {
