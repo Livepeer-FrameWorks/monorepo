@@ -2257,6 +2257,10 @@ CREATE INDEX IF NOT EXISTS idx_billing_payment_attempts_next_retry_range
 CREATE INDEX IF NOT EXISTS idx_billing_payment_attempts_provider_id
     ON purser.billing_payment_attempts(provider, provider_payment_id)
     WHERE provider_payment_id IS NOT NULL;
+-- Serves the stuck provider call sweep: it reads only attempts still pending past the cutoff, not every attempt.
+CREATE INDEX IF NOT EXISTS idx_billing_payment_attempts_pending_range
+    ON purser.billing_payment_attempts(updated_at ASC)
+    WHERE status = 'pending';
 
 CREATE TABLE IF NOT EXISTS purser.payment_reversals (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -4790,4 +4794,4 @@ CREATE OR REPLACE TRIGGER automatic_topup_settings_writer_fence BEFORE INSERT OR
 ALTER TABLE purser.billing_invoices
     ADD COLUMN IF NOT EXISTS collection_requested_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS collection_provider VARCHAR(20);
-CREATE INDEX IF NOT EXISTS idx_billing_invoices_collection_sweep ON purser.billing_invoices(collection_requested_at ASC) WHERE collection_requested_at IS NOT NULL AND status IN ('pending','overdue');
+CREATE INDEX IF NOT EXISTS idx_billing_invoices_collection_sweep ON purser.billing_invoices(collection_requested_at ASC) WHERE collection_requested_at IS NOT NULL AND status IN ('pending','overdue') AND reopened_at IS NULL AND presentment_amount_cents > 0;

@@ -1,1 +1,1 @@
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_billing_invoices_collection_sweep ON purser.billing_invoices(collection_requested_at ASC) WHERE collection_requested_at IS NOT NULL AND status IN ('pending','overdue');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_billing_invoices_collection_sweep ON purser.billing_invoices(collection_requested_at ASC) WHERE collection_requested_at IS NOT NULL AND status IN ('pending','overdue') AND reopened_at IS NULL AND presentment_amount_cents > 0;
