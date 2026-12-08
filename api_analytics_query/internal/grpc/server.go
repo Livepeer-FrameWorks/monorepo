@@ -3288,16 +3288,18 @@ func (s *PeriscopeServer) GetNetworkLiveStats(ctx context.Context, _ *periscopep
 		return nil, status.Errorf(codes.Unavailable, "failed to read node stats: %v", rowsErr)
 	}
 
+	// A stream counts in the serving cluster its own row carries from the
+	// authenticated Mist envelope. Node names are tenant-qualified, so joining
+	// the stream to node_state_current by node name can match nodes of other
+	// clusters.
 	streamQuery := `
 		SELECT
-			n.cluster_id,
-			toInt32(count(*))
-		FROM periscope.stream_state_current AS s FINAL
-		INNER JOIN periscope.node_state_current AS n FINAL ON s.node_id = n.node_id
-		WHERE s.status = 'live' AND n.is_healthy = 1 AND n.operational_mode = 'normal'
-			AND n.updated_at >= now() - INTERVAL 60 SECOND
- AND s.updated_at >= now() - INTERVAL 60 SECOND
-		GROUP BY n.cluster_id
+			cluster_id,
+			toInt32(count())
+		FROM periscope.stream_state_current FINAL
+		WHERE status = 'live' AND cluster_id != ''
+			AND updated_at >= now() - INTERVAL 60 SECOND
+		GROUP BY cluster_id
 	`
 	sRows, err := periscopequerydb.Query(ctx, s.clickhouse, streamQuery)
 	if err != nil {
@@ -3310,9 +3312,12 @@ func (s *PeriscopeServer) GetNetworkLiveStats(ctx context.Context, _ *periscopep
 		if scanErr := sRows.Scan(&id, &streams); scanErr != nil {
 			return nil, status.Errorf(codes.Unavailable, "failed to scan stream stats: %v", scanErr)
 		}
-		if cs, ok := statsMap[id]; ok {
-			cs.activeStreams = streams
+		cs, ok := statsMap[id]
+		if !ok {
+			cs = &clusterStats{}
+			statsMap[id] = cs
 		}
+		cs.activeStreams = streams
 	}
 	if rowsErr := sRows.Err(); rowsErr != nil {
 		return nil, status.Errorf(codes.Unavailable, "failed to read stream stats: %v", rowsErr)
