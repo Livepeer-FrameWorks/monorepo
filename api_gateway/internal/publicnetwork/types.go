@@ -54,10 +54,19 @@ type Totals struct {
 	PeakViewers             *uint64          `json:"peak_viewers,omitempty"`
 	TranscodeSeconds        TranscodeSeconds `json:"transcode_seconds"`
 	TranscodeSecondsByCodec CodecSeconds     `json:"transcode_seconds_by_codec"`
-	// StorageBytes and Artifacts are resident bytes at generated_at across
-	// node and object-storage tiers; absent without a fresh snapshot.
-	StorageBytes *uint64    `json:"storage_bytes,omitempty"`
-	Artifacts    *Artifacts `json:"artifacts,omitempty"`
+	// Storage is resident bytes at generated_at per tier; absent when no
+	// tier has a fresh snapshot.
+	Storage *Storage `json:"storage,omitempty"`
+	// Artifacts is absent when the artifact catalog is unavailable.
+	Artifacts *Artifacts `json:"artifacts,omitempty"`
+}
+
+// Storage is resident bytes on node disks (hot) and in object storage
+// (cold). A synced artifact is in both, so the tiers are never summed. A
+// tier without a snapshot from the last two hours is absent.
+type Storage struct {
+	HotBytes  *uint64 `json:"hot_bytes,omitempty"`
+	ColdBytes *uint64 `json:"cold_bytes,omitempty"`
 }
 
 type TranscodeSeconds struct {
@@ -74,9 +83,9 @@ type CodecSeconds struct {
 	VP9  float64 `json:"vp9"`
 }
 
-// Artifacts carries resident bytes per artifact kind. Artifact counts are not
-// reported: artifact state carries no cluster, so it cannot be limited to
-// public clusters.
+// Artifacts is the current catalog of playable, unexpired artifacts held on
+// public clusters, each counted once in the cluster that holds its bytes.
+// DVR chapters are part of their recording and not counted as VODs.
 type Artifacts struct {
 	VOD  ArtifactTotals `json:"vod"`
 	Clip ArtifactTotals `json:"clip"`
@@ -84,6 +93,7 @@ type Artifacts struct {
 }
 
 type ArtifactTotals struct {
+	Count uint64 `json:"count"`
 	Bytes uint64 `json:"bytes"`
 }
 
@@ -127,8 +137,9 @@ type SeriesPoint struct {
 	StreamHours              float64 `json:"stream_hours"`
 	TranscodeSecondsLivepeer float64 `json:"transcode_seconds_livepeer"`
 	TranscodeSecondsLocal    float64 `json:"transcode_seconds_local"`
-	// StorageBytes is the average resident bytes over the bucket.
-	StorageBytes uint64 `json:"storage_bytes"`
+	// Average resident bytes over the bucket per tier, never summed.
+	StorageHotBytes  uint64 `json:"storage_hot_bytes"`
+	StorageColdBytes uint64 `json:"storage_cold_bytes"`
 }
 
 // Country is playback by viewer country; "ZZ" sums the countries outside the

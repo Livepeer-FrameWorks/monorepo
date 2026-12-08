@@ -917,9 +917,11 @@ message PublicNetworkSeriesPoint {
   double stream_hours = 5;
   double transcode_seconds_livepeer = 6;
   double transcode_seconds_local = 7;
-  // storage_bytes is the average resident bytes over the bucket's elapsed
-  // time, summed across hot (node) and cold (object storage) tiers.
-  uint64 storage_bytes = 8;
+  // Average resident bytes over the bucket's elapsed time on node disks
+  // (hot) and in object storage (cold). A synced artifact is in both; the
+  // tiers are never summed.
+  uint64 storage_hot_bytes = 8;
+  uint64 storage_cold_bytes = 9;
 }
 
 // PublicNetworkCountry is playback activity by viewer country.
@@ -934,12 +936,11 @@ message PublicNetworkCountry {
 
 // PublicNetworkStorage is resident storage at generated_at, from the latest
 // snapshot of each node and tier no older than two hours. A synced artifact
-// counts once per tier that holds it.
+// is in both tiers, so the tiers are reported apart and never summed. A tier
+// with no fresh snapshot is absent.
 message PublicNetworkStorage {
-  uint64 total_bytes = 1;
-  uint64 vod_bytes = 2;
-  uint64 clip_bytes = 3;
-  uint64 dvr_bytes = 4;
+  optional uint64 hot_bytes = 1;
+  optional uint64 cold_bytes = 2;
 }
 
 message GetPublicNetworkSummaryResponse {

@@ -7408,11 +7408,13 @@ type PublicNetworkSeriesPoint struct {
 	StreamHours              float64 `protobuf:"fixed64,5,opt,name=stream_hours,json=streamHours,proto3" json:"stream_hours,omitempty"`
 	TranscodeSecondsLivepeer float64 `protobuf:"fixed64,6,opt,name=transcode_seconds_livepeer,json=transcodeSecondsLivepeer,proto3" json:"transcode_seconds_livepeer,omitempty"`
 	TranscodeSecondsLocal    float64 `protobuf:"fixed64,7,opt,name=transcode_seconds_local,json=transcodeSecondsLocal,proto3" json:"transcode_seconds_local,omitempty"`
-	// storage_bytes is the average resident bytes over the bucket's elapsed
-	// time, summed across hot (node) and cold (object storage) tiers.
-	StorageBytes  uint64 `protobuf:"varint,8,opt,name=storage_bytes,json=storageBytes,proto3" json:"storage_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Average resident bytes over the bucket's elapsed time on node disks
+	// (hot) and in object storage (cold). A synced artifact is in both; the
+	// tiers are never summed.
+	StorageHotBytes  uint64 `protobuf:"varint,8,opt,name=storage_hot_bytes,json=storageHotBytes,proto3" json:"storage_hot_bytes,omitempty"`
+	StorageColdBytes uint64 `protobuf:"varint,9,opt,name=storage_cold_bytes,json=storageColdBytes,proto3" json:"storage_cold_bytes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PublicNetworkSeriesPoint) Reset() {
@@ -7494,9 +7496,16 @@ func (x *PublicNetworkSeriesPoint) GetTranscodeSecondsLocal() float64 {
 	return 0
 }
 
-func (x *PublicNetworkSeriesPoint) GetStorageBytes() uint64 {
+func (x *PublicNetworkSeriesPoint) GetStorageHotBytes() uint64 {
 	if x != nil {
-		return x.StorageBytes
+		return x.StorageHotBytes
+	}
+	return 0
+}
+
+func (x *PublicNetworkSeriesPoint) GetStorageColdBytes() uint64 {
+	if x != nil {
+		return x.StorageColdBytes
 	}
 	return 0
 }
@@ -7567,13 +7576,12 @@ func (x *PublicNetworkCountry) GetEgressBytes() uint64 {
 
 // PublicNetworkStorage is resident storage at generated_at, from the latest
 // snapshot of each node and tier no older than two hours. A synced artifact
-// counts once per tier that holds it.
+// is in both tiers, so the tiers are reported apart and never summed. A tier
+// with no fresh snapshot is absent.
 type PublicNetworkStorage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	TotalBytes    uint64                 `protobuf:"varint,1,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
-	VodBytes      uint64                 `protobuf:"varint,2,opt,name=vod_bytes,json=vodBytes,proto3" json:"vod_bytes,omitempty"`
-	ClipBytes     uint64                 `protobuf:"varint,3,opt,name=clip_bytes,json=clipBytes,proto3" json:"clip_bytes,omitempty"`
-	DvrBytes      uint64                 `protobuf:"varint,4,opt,name=dvr_bytes,json=dvrBytes,proto3" json:"dvr_bytes,omitempty"`
+	HotBytes      *uint64                `protobuf:"varint,1,opt,name=hot_bytes,json=hotBytes,proto3,oneof" json:"hot_bytes,omitempty"`
+	ColdBytes     *uint64                `protobuf:"varint,2,opt,name=cold_bytes,json=coldBytes,proto3,oneof" json:"cold_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7608,30 +7616,16 @@ func (*PublicNetworkStorage) Descriptor() ([]byte, []int) {
 	return file_periscope_proto_rawDescGZIP(), []int{83}
 }
 
-func (x *PublicNetworkStorage) GetTotalBytes() uint64 {
-	if x != nil {
-		return x.TotalBytes
+func (x *PublicNetworkStorage) GetHotBytes() uint64 {
+	if x != nil && x.HotBytes != nil {
+		return *x.HotBytes
 	}
 	return 0
 }
 
-func (x *PublicNetworkStorage) GetVodBytes() uint64 {
-	if x != nil {
-		return x.VodBytes
-	}
-	return 0
-}
-
-func (x *PublicNetworkStorage) GetClipBytes() uint64 {
-	if x != nil {
-		return x.ClipBytes
-	}
-	return 0
-}
-
-func (x *PublicNetworkStorage) GetDvrBytes() uint64 {
-	if x != nil {
-		return x.DvrBytes
+func (x *PublicNetworkStorage) GetColdBytes() uint64 {
+	if x != nil && x.ColdBytes != nil {
+		return *x.ColdBytes
 	}
 	return 0
 }
@@ -20441,7 +20435,7 @@ const file_periscope_proto_rawDesc = "" +
 	"\fegress_bytes\x18\x03 \x01(\x04R\vegressBytes\x12!\n" +
 	"\fstream_hours\x18\x04 \x01(\x01R\vstreamHours\x12<\n" +
 	"\x1atranscode_seconds_livepeer\x18\x05 \x01(\x01R\x18transcodeSecondsLivepeer\x126\n" +
-	"\x17transcode_seconds_local\x18\x06 \x01(\x01R\x15transcodeSecondsLocal\"\x83\x03\n" +
+	"\x17transcode_seconds_local\x18\x06 \x01(\x01R\x15transcodeSecondsLocal\"\xb8\x03\n" +
 	"\x18PublicNetworkSeriesPoint\x12*\n" +
 	"\x02ts\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02ts\x12!\n" +
 	"\fviewer_hours\x18\x02 \x01(\x01R\vviewerHours\x12&\n" +
@@ -20449,20 +20443,21 @@ const file_periscope_proto_rawDesc = "" +
 	"\fegress_bytes\x18\x04 \x01(\x04R\vegressBytes\x12!\n" +
 	"\fstream_hours\x18\x05 \x01(\x01R\vstreamHours\x12<\n" +
 	"\x1atranscode_seconds_livepeer\x18\x06 \x01(\x01R\x18transcodeSecondsLivepeer\x126\n" +
-	"\x17transcode_seconds_local\x18\a \x01(\x01R\x15transcodeSecondsLocal\x12#\n" +
-	"\rstorage_bytes\x18\b \x01(\x04R\fstorageBytesB\x0f\n" +
+	"\x17transcode_seconds_local\x18\a \x01(\x01R\x15transcodeSecondsLocal\x12*\n" +
+	"\x11storage_hot_bytes\x18\b \x01(\x04R\x0fstorageHotBytes\x12,\n" +
+	"\x12storage_cold_bytes\x18\t \x01(\x04R\x10storageColdBytesB\x0f\n" +
 	"\r_peak_viewers\"\x7f\n" +
 	"\x14PublicNetworkCountry\x12!\n" +
 	"\fcountry_code\x18\x01 \x01(\tR\vcountryCode\x12!\n" +
 	"\fviewer_hours\x18\x02 \x01(\x01R\vviewerHours\x12!\n" +
-	"\fegress_bytes\x18\x03 \x01(\x04R\vegressBytes\"\x90\x01\n" +
-	"\x14PublicNetworkStorage\x12\x1f\n" +
-	"\vtotal_bytes\x18\x01 \x01(\x04R\n" +
-	"totalBytes\x12\x1b\n" +
-	"\tvod_bytes\x18\x02 \x01(\x04R\bvodBytes\x12\x1d\n" +
+	"\fegress_bytes\x18\x03 \x01(\x04R\vegressBytes\"y\n" +
+	"\x14PublicNetworkStorage\x12 \n" +
+	"\thot_bytes\x18\x01 \x01(\x04H\x00R\bhotBytes\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"clip_bytes\x18\x03 \x01(\x04R\tclipBytes\x12\x1b\n" +
-	"\tdvr_bytes\x18\x04 \x01(\x04R\bdvrBytes\"\xb3\x06\n" +
+	"cold_bytes\x18\x02 \x01(\x04H\x01R\tcoldBytes\x88\x01\x01B\f\n" +
+	"\n" +
+	"_hot_bytesB\r\n" +
+	"\v_cold_bytes\"\xb3\x06\n" +
 	"\x1fGetPublicNetworkSummaryResponse\x12\x16\n" +
 	"\x06window\x18\x01 \x01(\tR\x06window\x120\n" +
 	"\x05start\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05start\x12,\n" +
@@ -22662,6 +22657,7 @@ func file_periscope_proto_init() {
 	file_periscope_proto_msgTypes[67].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[73].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[81].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[83].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[84].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[89].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[91].OneofWrappers = []any{}

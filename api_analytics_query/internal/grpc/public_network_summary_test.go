@@ -52,12 +52,17 @@ func TestPublicNetworkSeriesAveragesStorageOverElapsedTime(t *testing.T) {
 	current := now.Truncate(time.Hour)
 	full := current.Add(-time.Hour)
 	buckets := map[time.Time]*publicNetworkBucket{
-		full:    {storageGiBSeconds: 3600},
-		current: {storageGiBSeconds: 900},
+		full:    {hotGiBSeconds: 3600, coldGiBSeconds: 7200},
+		current: {hotGiBSeconds: 900, coldGiBSeconds: 1800},
 	}
 	series := publicNetworkSeries(w, buckets)
-	if len(series) != 2 || series[0].GetStorageBytes() != 1<<30 || series[1].GetStorageBytes() != 1<<30 {
-		t.Fatalf("series = %v, want 1 GiB in both the full and the 15-minute current bucket", series)
+	for _, p := range series {
+		if p.GetStorageHotBytes() != 1<<30 || p.GetStorageColdBytes() != 2*(1<<30) {
+			t.Fatalf("series = %v, want 1 GiB hot and 2 GiB cold in both the full and the 15-minute current bucket", series)
+		}
+	}
+	if len(series) != 2 {
+		t.Fatalf("series = %v, want two buckets", series)
 	}
 	if series[0].PeakViewers != nil {
 		t.Fatal("peak reported for a bucket without five-minute coverage")

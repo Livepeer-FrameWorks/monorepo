@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -49,7 +50,7 @@ func (f *fakePeriscope) GetPublicNetworkSummary(_ context.Context, clusterIDs []
 	if f.historyErr != nil {
 		return nil, f.historyErr
 	}
-	peak := uint64(7)
+	peak, hot, cold := uint64(7), uint64(900), uint64(600)
 	start := time.Date(2026, 12, 7, 13, 0, 0, 0, time.UTC)
 	return &periscopepb.GetPublicNetworkSummaryResponse{
 		Window: window, Interval: "1h", Start: timestamppb.New(start), End: timestamppb.New(start.Add(23 * time.Hour)), GeneratedAt: timestamppb.New(start.Add(23 * time.Hour)),
@@ -58,10 +59,31 @@ func (f *fakePeriscope) GetPublicNetworkSummary(_ context.Context, clusterIDs []
 			{ClusterId: "media-us-1", ViewerHours: 1.5, EgressBytes: 200, StreamHours: 0.5, TranscodeSecondsLocal: 10},
 		},
 		UniqueViewers: 12, PeakViewers: &peak, TranscodeSecondsH264: 40,
-		Storage:   &periscopepb.PublicNetworkStorage{TotalBytes: 900, VodBytes: 500, ClipBytes: 300, DvrBytes: 100},
-		Series:    []*periscopepb.PublicNetworkSeriesPoint{{Ts: timestamppb.New(start), ViewerHours: 11.5, PeakViewers: &peak, EgressBytes: 1200, StorageBytes: 900}},
+		Storage:   &periscopepb.PublicNetworkStorage{HotBytes: &hot, ColdBytes: &cold},
+		Series:    []*periscopepb.PublicNetworkSeriesPoint{{Ts: timestamppb.New(start), ViewerHours: 11.5, PeakViewers: &peak, EgressBytes: 1200, StorageHotBytes: 900, StorageColdBytes: 600}},
 		Countries: []*periscopepb.PublicNetworkCountry{{CountryCode: "NL", ViewerHours: 11.5, EgressBytes: 1200}},
 	}, nil
+}
+
+type fakeArtifacts struct {
+	mu         sync.Mutex
+	reads      int
+	clusterIDs []string
+	err        error
+}
+
+func (f *fakeArtifacts) GetPublicArtifactTotals(_ context.Context, clusterIDs []string) (*commodorepb.GetPublicArtifactTotalsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reads++
+	f.clusterIDs = append([]string(nil), clusterIDs...)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &commodorepb.GetPublicArtifactTotalsResponse{Clusters: []*commodorepb.PublicClusterArtifactTotals{
+		{ClusterId: "media-eu-1", Vod: &commodorepb.PublicArtifactTotals{Count: 3, Bytes: 500}, Clip: &commodorepb.PublicArtifactTotals{Count: 2, Bytes: 40}},
+		{ClusterId: "media-us-1", Vod: &commodorepb.PublicArtifactTotals{Count: 1, Bytes: 100}, Dvr: &commodorepb.PublicArtifactTotals{Count: 4, Bytes: 300}},
+	}}, nil
 }
 
 type fakeTopology struct {
@@ -103,9 +125,14 @@ func (f *fakeTopology) ListNodes(_ context.Context, clusterID, _, _ string, _ *c
 }
 
 func newTestService(periscope *fakePeriscope, orchestrators OrchestratorCounter) (*Service, *fakeTopology) {
+	svc, topology, _ := newTestServiceWithArtifacts(periscope, &fakeArtifacts{}, orchestrators)
+	return svc, topology
+}
+
+func newTestServiceWithArtifacts(periscope *fakePeriscope, artifacts *fakeArtifacts, orchestrators OrchestratorCounter) (*Service, *fakeTopology, *fakeArtifacts) {
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	topology := &fakeTopology{now: now}
-	return New(Config{Periscope: periscope, Topology: topology, Orchestrators: orchestrators, Now: func() time.Time { return now }}), topology
+	return New(Config{Periscope: periscope, Topology: topology, Artifacts: artifacts, Orchestrators: orchestrators, Now: func() time.Time { return now }}), topology, artifacts
 }
 
 func TestSummaryAggregatesPublicClustersOnly(t *testing.T) {
@@ -130,8 +157,11 @@ func TestSummaryAggregatesPublicClustersOnly(t *testing.T) {
 	if got.Totals.ViewerHours != 11.5 || got.Totals.EgressBytes != 1200 || got.Totals.StreamHours != 2.5 || got.Totals.TranscodeSeconds.Livepeer != 30 || got.Totals.TranscodeSeconds.Local != 15 {
 		t.Fatalf("totals = %+v", got.Totals)
 	}
-	if got.Totals.StorageBytes == nil || *got.Totals.StorageBytes != 900 || got.Totals.Artifacts == nil || got.Totals.Artifacts.VOD.Bytes != 500 {
-		t.Fatalf("storage = %v artifacts = %+v", got.Totals.StorageBytes, got.Totals.Artifacts)
+	if got.Totals.Storage == nil || *got.Totals.Storage.HotBytes != 900 || *got.Totals.Storage.ColdBytes != 600 {
+		t.Fatalf("storage = %+v, want hot and cold apart", got.Totals.Storage)
+	}
+	if a := got.Totals.Artifacts; a == nil || a.VOD != (ArtifactTotals{Count: 4, Bytes: 600}) || a.Clip != (ArtifactTotals{Count: 2, Bytes: 40}) || a.DVR != (ArtifactTotals{Count: 4, Bytes: 300}) {
+		t.Fatalf("artifacts = %+v, want Commodore's totals summed over public clusters", got.Totals.Artifacts)
 	}
 	if len(got.Regions) != 2 || got.Regions[0].Region != "eu" || got.Regions[1].Region != "us" ||
 		strings.Join(got.Regions[0].ClusterIDs, ",") != "media-eu-1" || got.Regions[0].Live.Viewers != 40 || got.Regions[1].Totals.TranscodeSeconds != 10 {
@@ -147,7 +177,7 @@ func TestSummaryAggregatesPublicClustersOnly(t *testing.T) {
 	if strings.Contains(string(body), "private-tenant-cluster") || strings.Contains(string(body), "retired") {
 		t.Fatalf("summary leaks a non-public cluster: %s", body)
 	}
-	for _, key := range []string{`"generated_at"`, `"window":{"name":"24h"`, `"interval":"1h"`, `"livepeer_orchestrators_active":17`, `"unique_viewers":12`, `"peak_viewers":7`, `"transcode_seconds_by_codec":{"h264":40,"hevc":0,"av1":0,"vp9":0}`, `"artifacts":{"vod":{"bytes":500}`, `"country_code":"NL"`} {
+	for _, key := range []string{`"generated_at"`, `"window":{"name":"24h"`, `"interval":"1h"`, `"livepeer_orchestrators_active":17`, `"unique_viewers":12`, `"peak_viewers":7`, `"transcode_seconds_by_codec":{"h264":40,"hevc":0,"av1":0,"vp9":0}`, `"storage":{"hot_bytes":900,"cold_bytes":600}`, `"artifacts":{"vod":{"count":4,"bytes":600},"clip":{"count":2,"bytes":40},"dvr":{"count":4,"bytes":300}}`, `"storage_hot_bytes":900,"storage_cold_bytes":600`, `"country_code":"NL"`} {
 		if !strings.Contains(string(body), key) {
 			t.Fatalf("summary JSON lacks %s: %s", key, body)
 		}
@@ -156,7 +186,7 @@ func TestSummaryAggregatesPublicClustersOnly(t *testing.T) {
 
 func TestSummaryCachesEachPartAcrossVisitors(t *testing.T) {
 	periscope := &fakePeriscope{}
-	svc, topology := newTestService(periscope, nil)
+	svc, topology, artifacts := newTestServiceWithArtifacts(periscope, &fakeArtifacts{}, nil)
 	for i := 0; i < 5; i++ {
 		if _, err := svc.Summary(context.Background(), "24h"); err != nil {
 			t.Fatal(err)
@@ -168,8 +198,8 @@ func TestSummaryCachesEachPartAcrossVisitors(t *testing.T) {
 	if _, err := svc.LiveStats(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if periscope.liveReads != 1 || topology.listReads != 1 || periscope.historyReads["24h"] != 1 || periscope.historyReads["7d"] != 1 {
-		t.Fatalf("live=%d topology=%d history=%v, want one load per part and window", periscope.liveReads, topology.listReads, periscope.historyReads)
+	if periscope.liveReads != 1 || topology.listReads != 1 || periscope.historyReads["24h"] != 1 || periscope.historyReads["7d"] != 1 || artifacts.reads != 1 {
+		t.Fatalf("live=%d topology=%d history=%v artifacts=%d, want one load per part and window, artifacts shared by every window", periscope.liveReads, topology.listReads, periscope.historyReads, artifacts.reads)
 	}
 }
 
@@ -193,5 +223,27 @@ func TestSummaryOmitsUnavailableOrchestratorsAndFailsOnMissingHistory(t *testing
 	}
 	if _, err := failing.Summary(context.Background(), "1y"); !errors.Is(err, ErrUnknownWindow) {
 		t.Fatalf("err = %v, want ErrUnknownWindow", err)
+	}
+}
+
+func TestSummaryOmitsUnavailableArtifactsAndStorageTiers(t *testing.T) {
+	svc, _, _ := newTestServiceWithArtifacts(&fakePeriscope{}, &fakeArtifacts{err: errors.New("commodore down")}, nil)
+	got, err := svc.Summary(context.Background(), "24h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Totals.Artifacts != nil {
+		t.Fatalf("artifacts = %+v while Commodore is unavailable", got.Totals.Artifacts)
+	}
+
+	cold := buildSummary(nil, &periscopepb.GetNetworkLiveStatsResponse{}, &periscopepb.GetPublicNetworkSummaryResponse{Storage: &periscopepb.PublicNetworkStorage{}}, nil)
+	if cold.Totals.Storage != nil {
+		t.Fatalf("storage = %+v without any fresh tier", cold.Totals.Storage)
+	}
+	hot := uint64(5)
+	onlyHot := buildSummary(nil, &periscopepb.GetNetworkLiveStatsResponse{}, &periscopepb.GetPublicNetworkSummaryResponse{Storage: &periscopepb.PublicNetworkStorage{HotBytes: &hot}}, nil)
+	body, _ := json.Marshal(onlyHot.Totals)
+	if !strings.Contains(string(body), `"storage":{"hot_bytes":5}`) {
+		t.Fatalf("totals = %s, want only the hot tier", body)
 	}
 }

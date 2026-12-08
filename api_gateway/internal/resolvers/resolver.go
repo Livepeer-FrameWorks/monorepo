@@ -176,6 +176,7 @@ func NewResolver(serviceClients *clients.ServiceClients, logger logging.Logger, 
 		PublicNetwork: publicnetwork.New(publicnetwork.Config{
 			Periscope:     serviceClients.Periscope,
 			Topology:      serviceClients.Quartermaster,
+			Artifacts:     serviceClients.Commodore,
 			Orchestrators: cfg.LivepeerOrchestrators,
 			Logger:        logger,
 		}),

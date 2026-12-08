@@ -5298,7 +5298,8 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 			StreamHours:              math.Round(streamHours*100) / 100,
 			TranscodeSecondsLivepeer: math.Round(livepeer),
 			TranscodeSecondsLocal:    math.Round(local),
-			StorageBytes:             uint64(1.8e12 + float64(i)*2e9),
+			StorageHotBytes:          uint64(1.8e12 + float64(i)*2e9),
+			StorageColdBytes:         uint64(1.2e12 + float64(i)*1.5e9),
 		}
 		if interval == time.Hour {
 			bucketPeak := uint64(viewers * 1.2)
@@ -5359,7 +5360,8 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 	orchestrators := 42
 	summary.Live.LivepeerOrchestratorsActive = &orchestrators
 
-	storage := summary.Series[len(summary.Series)-1].StorageBytes
+	last := summary.Series[len(summary.Series)-1]
+	hot, cold := last.StorageHotBytes, last.StorageColdBytes
 	summary.Totals = publicnetwork.Totals{
 		ViewerHours:   math.Round(totalViewerHours*100) / 100,
 		UniqueViewers: uint64(totalViewerHours * 0.8),
@@ -5375,11 +5377,11 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 			AV1:  math.Round((livepeerSeconds + localSeconds) * 0.1),
 			VP9:  math.Round((livepeerSeconds + localSeconds) * 0.05),
 		},
-		StorageBytes: &storage,
+		Storage: &publicnetwork.Storage{HotBytes: &hot, ColdBytes: &cold},
 		Artifacts: &publicnetwork.Artifacts{
-			VOD:  publicnetwork.ArtifactTotals{Bytes: storage / 2},
-			Clip: publicnetwork.ArtifactTotals{Bytes: storage / 5},
-			DVR:  publicnetwork.ArtifactTotals{Bytes: storage - storage/2 - storage/5},
+			VOD:  publicnetwork.ArtifactTotals{Count: 1840, Bytes: hot / 2},
+			Clip: publicnetwork.ArtifactTotals{Count: 6120, Bytes: hot / 5},
+			DVR:  publicnetwork.ArtifactTotals{Count: 410, Bytes: hot - hot/2 - hot/5},
 		},
 	}
 	if interval == time.Hour {

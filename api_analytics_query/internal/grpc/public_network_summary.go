@@ -92,7 +92,8 @@ type publicNetworkBucket struct {
 	runtimeSeconds     float64
 	livepeerSeconds    float64
 	localSeconds       float64
-	storageGiBSeconds  float64
+	hotGiBSeconds      float64
+	coldGiBSeconds     float64
 	peakViewers        uint64
 	peakViewersPresent bool
 }
@@ -361,10 +362,11 @@ func (s *PeriscopeServer) GetPublicNetworkSummary(ctx context.Context, req *peri
 	}
 
 	// Storage is attributed to the cluster that holds the bytes: the provider
-	// cluster when stamped, else the reporting cluster.
+	// cluster when stamped, else the reporting cluster. A synced artifact sits
+	// in both tiers, so hot and cold stay separate sums.
 	table, ts, where = window.rollup("storage_usage")
 	storageSeriesQuery := fmt.Sprintf(`
-		SELECT %s AS ts, sum(gb_seconds)
+		SELECT %s AS ts, sumIf(gb_seconds, storage_scope = 'hot'), sumIf(gb_seconds, storage_scope = 'cold')
 		FROM %s
 		WHERE %s AND coalesce(nullIf(storage_provider_cluster_id, ''), cluster_id) IN (%s)
 		GROUP BY ts`, ts, table, where, placeholders)
@@ -374,12 +376,14 @@ func (s *PeriscopeServer) GetPublicNetworkSummary(ctx context.Context, req *peri
 	}
 	for rows.Next() {
 		var at time.Time
-		var gibSeconds float64
-		if err = rows.Scan(&at, &gibSeconds); err != nil {
+		var hotGiBSeconds, coldGiBSeconds float64
+		if err = rows.Scan(&at, &hotGiBSeconds, &coldGiBSeconds); err != nil {
 			_ = rows.Close()
 			return nil, queryFailed(err, "storage series")
 		}
-		bucketAt(at).storageGiBSeconds += gibSeconds
+		bucket := bucketAt(at)
+		bucket.hotGiBSeconds += hotGiBSeconds
+		bucket.coldGiBSeconds += coldGiBSeconds
 	}
 	if err = closeRows(rows); err != nil {
 		return nil, queryFailed(err, "storage series")
@@ -390,27 +394,29 @@ func (s *PeriscopeServer) GetPublicNetworkSummary(ctx context.Context, req *peri
 		storageArgs = append(storageArgs, id)
 	}
 	storageCurrentQuery := fmt.Sprintf(`
-		SELECT toUInt64(count()), toUInt64(sum(total_bytes)), toUInt64(sum(vod_bytes)),
-		       toUInt64(sum(clip_bytes)), toUInt64(sum(dvr_bytes))
+		SELECT toUInt64(countIf(storage_scope = 'hot')), toUInt64(sumIf(total_bytes, storage_scope = 'hot')),
+		       toUInt64(countIf(storage_scope = 'cold')), toUInt64(sumIf(total_bytes, storage_scope = 'cold'))
 		FROM (
 			SELECT coalesce(nullIf(storage_provider_cluster_id, ''), cluster_id) AS holder_cluster_id,
 			       node_id, tenant_id, storage_scope,
-			       argMax(total_bytes, (timestamp, ingested_at_ms)) AS total_bytes,
-			       argMax(vod_bytes, (timestamp, ingested_at_ms)) AS vod_bytes,
-			       argMax(clip_bytes, (timestamp, ingested_at_ms)) AS clip_bytes,
-			       argMax(dvr_bytes, (timestamp, ingested_at_ms)) AS dvr_bytes
+			       argMax(total_bytes, (timestamp, ingested_at_ms)) AS total_bytes
 			FROM periscope.storage_snapshots
 			WHERE timestamp >= now() - INTERVAL 2 HOUR
 			  AND coalesce(nullIf(storage_provider_cluster_id, ''), cluster_id) IN (%s)
 			GROUP BY holder_cluster_id, node_id, tenant_id, storage_scope
 		)`, placeholders)
-	var snapshots uint64
-	storage := &periscopepb.PublicNetworkStorage{}
-	if err = periscopequerydb.QueryRow(ctx, s.clickhouse, storageCurrentQuery, storageArgs...).Scan(&snapshots, &storage.TotalBytes, &storage.VodBytes, &storage.ClipBytes, &storage.DvrBytes); err != nil {
+	var hotSnapshots, hotBytes, coldSnapshots, coldBytes uint64
+	if err = periscopequerydb.QueryRow(ctx, s.clickhouse, storageCurrentQuery, storageArgs...).Scan(&hotSnapshots, &hotBytes, &coldSnapshots, &coldBytes); err != nil {
 		return nil, queryFailed(err, "current storage")
 	}
-	if snapshots > 0 {
-		resp.Storage = storage
+	if hotSnapshots > 0 || coldSnapshots > 0 {
+		resp.Storage = &periscopepb.PublicNetworkStorage{}
+		if hotSnapshots > 0 {
+			resp.Storage.HotBytes = &hotBytes
+		}
+		if coldSnapshots > 0 {
+			resp.Storage.ColdBytes = &coldBytes
+		}
 	}
 
 	for _, id := range clusterIDs {
@@ -457,7 +463,8 @@ func publicNetworkSeries(window publicNetworkWindow, buckets map[time.Time]*publ
 			TranscodeSecondsLocal:    sanitizeFloat64(b.localSeconds),
 		}
 		if elapsed > 0 {
-			point.StorageBytes = uint64(sanitizeFloat64(b.storageGiBSeconds / elapsed.Seconds() * bytesPerGiB))
+			point.StorageHotBytes = uint64(sanitizeFloat64(b.hotGiBSeconds / elapsed.Seconds() * bytesPerGiB))
+			point.StorageColdBytes = uint64(sanitizeFloat64(b.coldGiBSeconds / elapsed.Seconds() * bytesPerGiB))
 		}
 		if b.peakViewersPresent {
 			peak := b.peakViewers

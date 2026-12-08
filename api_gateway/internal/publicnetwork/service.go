@@ -16,6 +16,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/networkobserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -52,12 +53,20 @@ type Topology interface {
 	ListNodes(ctx context.Context, clusterID, nodeType, region string, pagination *commonpb.CursorPaginationRequest) (*quartermasterpb.ListNodesResponse, error)
 }
 
+// ArtifactCatalog is the Commodore surface for VOD, clip and DVR totals.
+type ArtifactCatalog interface {
+	GetPublicArtifactTotals(ctx context.Context, clusterIDs []string) (*commodorepb.GetPublicArtifactTotalsResponse, error)
+}
+
 // OrchestratorCounter returns the number of active Livepeer orchestrators.
 type OrchestratorCounter func(ctx context.Context) (int, error)
 
 type Config struct {
 	Periscope Periscope
 	Topology  Topology
+	// Artifacts is nil when Commodore is not configured; the summary then
+	// omits the artifact totals.
+	Artifacts ArtifactCatalog
 	// Orchestrators is nil when network observations are not configured; the
 	// summary then omits the orchestrator counter.
 	Orchestrators OrchestratorCounter
@@ -71,6 +80,7 @@ type Config struct {
 type Service struct {
 	periscope     Periscope
 	topology      Topology
+	artifacts     ArtifactCatalog
 	orchestrators OrchestratorCounter
 	logger        logging.Logger
 	now           func() time.Time
@@ -86,6 +96,7 @@ func New(cfg Config) *Service {
 	return &Service{
 		periscope:     cfg.Periscope,
 		topology:      cfg.Topology,
+		artifacts:     cfg.Artifacts,
 		orchestrators: cfg.Orchestrators,
 		logger:        cfg.Logger,
 		now:           now,
@@ -206,6 +217,39 @@ func (s *Service) windowHistory(ctx context.Context, window string, clusterIDs [
 	})
 }
 
+// artifactTotals sums Commodore's current VOD, clip and DVR totals over the
+// public clusters. They are current state, the same for every window, and
+// share the history cache. Nil when Commodore is not configured or fails.
+func (s *Service) artifactTotals(ctx context.Context, clusterIDs []string) *Artifacts {
+	if s.artifacts == nil {
+		return nil
+	}
+	key := "artifacts|" + strings.Join(clusterIDs, ",")
+	resp, err := cached(ctx, s.history, key, func(loadCtx context.Context) (*commodorepb.GetPublicArtifactTotalsResponse, error) {
+		if len(clusterIDs) == 0 {
+			return &commodorepb.GetPublicArtifactTotalsResponse{}, nil
+		}
+		return s.artifacts.GetPublicArtifactTotals(loadCtx, clusterIDs)
+	})
+	if err != nil {
+		if s.logger != nil {
+			s.logger.WithError(err).Warn("Public network summary: artifact totals unavailable; omitted")
+		}
+		return nil
+	}
+	out := &Artifacts{}
+	add := func(dst *ArtifactTotals, src *commodorepb.PublicArtifactTotals) {
+		dst.Count += src.GetCount()
+		dst.Bytes += src.GetBytes()
+	}
+	for _, c := range resp.GetClusters() {
+		add(&out.VOD, c.GetVod())
+		add(&out.Clip, c.GetClip())
+		add(&out.DVR, c.GetDvr())
+	}
+	return out
+}
+
 // ValidWindow reports whether window is one of Windows.
 func ValidWindow(window string) bool {
 	for _, w := range Windows {
@@ -239,7 +283,9 @@ func (s *Service) Summary(ctx context.Context, window string) (*Summary, error) 
 	if err != nil {
 		return nil, fmt.Errorf("history: %w", err)
 	}
-	return buildSummary(topology, live, history, s.activeOrchestrators(ctx)), nil
+	out := buildSummary(topology, live, history, s.activeOrchestrators(ctx))
+	out.Totals.Artifacts = s.artifactTotals(ctx, clusterIDs)
+	return out, nil
 }
 
 func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveStatsResponse, history *periscopepb.GetPublicNetworkSummaryResponse, orchestrators *int) *Summary {
@@ -348,14 +394,8 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 		AV1:  round(history.GetTranscodeSecondsAv1(), 3),
 		VP9:  round(history.GetTranscodeSecondsVp9(), 3),
 	}
-	if storage := history.GetStorage(); storage != nil {
-		total := storage.GetTotalBytes()
-		out.Totals.StorageBytes = &total
-		out.Totals.Artifacts = &Artifacts{
-			VOD:  ArtifactTotals{Bytes: storage.GetVodBytes()},
-			Clip: ArtifactTotals{Bytes: storage.GetClipBytes()},
-			DVR:  ArtifactTotals{Bytes: storage.GetDvrBytes()},
-		}
+	if storage := history.GetStorage(); storage != nil && (storage.HotBytes != nil || storage.ColdBytes != nil) {
+		out.Totals.Storage = &Storage{HotBytes: storage.HotBytes, ColdBytes: storage.ColdBytes}
 	}
 	for _, p := range history.GetSeries() {
 		out.Series = append(out.Series, SeriesPoint{
@@ -366,7 +406,8 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 			StreamHours:              round(p.GetStreamHours(), 4),
 			TranscodeSecondsLivepeer: round(p.GetTranscodeSecondsLivepeer(), 3),
 			TranscodeSecondsLocal:    round(p.GetTranscodeSecondsLocal(), 3),
-			StorageBytes:             p.GetStorageBytes(),
+			StorageHotBytes:          p.GetStorageHotBytes(),
+			StorageColdBytes:         p.GetStorageColdBytes(),
 		})
 	}
 	for _, c := range history.GetCountries() {

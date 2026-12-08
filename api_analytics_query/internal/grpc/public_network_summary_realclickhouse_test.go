@@ -170,7 +170,7 @@ func TestPublicNetworkSummaryAggregatesPublicClustersAcrossTenants_RealClickHous
 		t.Fatalf("codec seconds h264=%v hevc=%v av1=%v", resp.GetTranscodeSecondsH264(), resp.GetTranscodeSecondsHevc(), resp.GetTranscodeSecondsAv1())
 	}
 	storage := resp.GetStorage()
-	if storage == nil || storage.GetTotalBytes() != 150 || storage.GetVodBytes() != 110 || storage.GetClipBytes() != 30 || storage.GetDvrBytes() != 10 {
+	if storage == nil || storage.HotBytes == nil || storage.GetHotBytes() != 100 || storage.ColdBytes == nil || storage.GetColdBytes() != 50 {
 		t.Fatalf("storage = %+v, want latest fresh snapshots of public holders only", storage)
 	}
 	countries := map[string]*periscopepb.PublicNetworkCountry{}
@@ -193,7 +193,7 @@ func TestPublicNetworkSummaryAggregatesPublicClustersAcrossTenants_RealClickHous
 			point = p
 		}
 	}
-	if point == nil || point.GetEgressBytes() != 4000 || !near(point.GetViewerHours(), 3.5) || point.GetPeakViewers() != 3 || point.GetStorageBytes() != 3*(1<<30) || !near(point.GetTranscodeSecondsLocal(), 50) {
+	if point == nil || point.GetEgressBytes() != 4000 || !near(point.GetViewerHours(), 3.5) || point.GetPeakViewers() != 3 || point.GetStorageHotBytes() != 1<<30 || point.GetStorageColdBytes() != 2*(1<<30) || !near(point.GetTranscodeSecondsLocal(), 50) {
 		t.Fatalf("series point at %v = %+v", hour, point)
 	}
 
@@ -249,7 +249,7 @@ func TestPublicNetworkSummaryDailyWindowUsesDailyRollups_RealClickHouse(t *testi
 	}
 	for _, p := range resp.GetSeries() {
 		if p.GetTs().AsTime().Equal(day) {
-			if p.GetStorageBytes() != 1<<30 || p.GetPeakViewers() != 0 || p.PeakViewers != nil {
+			if p.GetStorageHotBytes() != 1<<30 || p.GetStorageColdBytes() != 0 || p.GetPeakViewers() != 0 || p.PeakViewers != nil {
 				t.Fatalf("day point = %+v, want 1 GiB average and no peak", p)
 			}
 			return
@@ -355,4 +355,53 @@ func pnsLoggedReads(t *testing.T, db *sql.DB, started, finished time.Time) []pns
 		t.Fatal(err)
 	}
 	return reads
+}
+
+// One 100-byte VOD held on an edge disk and synced to object storage must
+// never surface as 200 bytes of anything.
+func TestPublicNetworkSummaryCountsASyncedArtifactOncePerTier_RealClickHouse(t *testing.T) {
+	db := startQueryPackClickHouse(t)
+	server := NewPeriscopeServer(db, logging.NewLoggerWithService("public-network-summary-tiers-real-ch"))
+	hour := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour)
+	now := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
+	pnsExec(t, db, `INSERT INTO periscope.storage_snapshots
+		(timestamp, tenant_id, node_id, cluster_id, storage_scope, storage_provider_cluster_id, total_bytes, file_count, dvr_bytes, clip_bytes, vod_bytes, ingested_at_ms)
+		VALUES (?, ?, 'pns-edge-1', ?, 'hot', '', 100, 1, 0, 0, 100, ?), (?, ?, 's3', '', 'cold', ?, 100, 1, 0, 0, 100, ?)`,
+		now, pnsTenantA, pnsPublicEU, now.UnixMilli(), now, pnsTenantA, pnsPublicEU, now.UnixMilli())
+	pnsExec(t, db, `INSERT INTO periscope.storage_usage_hourly_store
+		(hour, tenant_id, cluster_id, storage_scope, storage_provider_tenant_id, storage_provider_cluster_id, storage_backend, gb_seconds, gb_hours, avg_gb, refresh_version_ms)
+		VALUES (?, ?, ?, 'hot', '', '', 'edge_disk', 3600, 1, 1, now64(3)), (?, ?, '', 'cold', '', ?, 's3', 3600, 1, 1, now64(3))`,
+		hour, pnsTenantA, pnsPublicEU, hour, pnsTenantA, pnsPublicEU)
+
+	resp := publicSummary(t, serviceTestContext(), server, "24h")
+	if s := resp.GetStorage(); s.GetHotBytes() != 100 || s.GetColdBytes() != 100 {
+		t.Fatalf("storage = %+v, want the 100-byte VOD once in each tier", s)
+	}
+	for _, p := range resp.GetSeries() {
+		if p.GetTs().AsTime().Equal(hour) && (p.GetStorageHotBytes() != 1<<30 || p.GetStorageColdBytes() != 1<<30) {
+			t.Fatalf("series point = %+v, want 1 GiB in each tier, never their sum", p)
+		}
+	}
+	encoded, err := protojson.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), `"200"`) || strings.Contains(string(encoded), `"2147483648"`) {
+		t.Fatalf("summary reports the two tiers' sum somewhere: %s", encoded)
+	}
+}
+
+// A public cluster whose object storage has not reported leaves the cold tier
+// out instead of reporting zero bytes.
+func TestPublicNetworkSummaryOmitsATierWithoutAFreshSnapshot_RealClickHouse(t *testing.T) {
+	db := startQueryPackClickHouse(t)
+	server := NewPeriscopeServer(db, logging.NewLoggerWithService("public-network-summary-tier-omit-real-ch"))
+	now := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
+	pnsExec(t, db, `INSERT INTO periscope.storage_snapshots
+		(timestamp, tenant_id, node_id, cluster_id, storage_scope, storage_provider_cluster_id, total_bytes, file_count, dvr_bytes, clip_bytes, vod_bytes, ingested_at_ms)
+		VALUES (?, ?, 'pns-edge-1', ?, 'hot', '', 100, 1, 0, 0, 100, ?)`, now, pnsTenantA, pnsPublicEU, now.UnixMilli())
+	s := publicSummary(t, serviceTestContext(), server, "24h").GetStorage()
+	if s == nil || s.HotBytes == nil || s.GetHotBytes() != 100 || s.ColdBytes != nil {
+		t.Fatalf("storage = %+v, want hot 100 and no cold tier", s)
+	}
 }
