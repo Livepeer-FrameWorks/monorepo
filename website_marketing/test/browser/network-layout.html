@@ -53,8 +53,11 @@
         if (query.get("view") === "network") {
           const viewport = rect(".map-viewport"),
             rail = rect(".map-rail");
-          // The leaderboard renders once observations arrive; checking before then would pass the table rule vacuously.
+          // The leaderboard and the counters render once observations and the summary arrive; checking before then
+          // would pass the table rule vacuously. A page that never gets its data times out, which fails the run.
+          const viewers = doc.querySelector('[data-counter="viewers"] dd')?.textContent;
           if (!viewport || !rail || !doc.querySelector(".network-leaderboard table")) return;
+          if (!viewers || viewers === "Unavailable") return;
           check(
             "Map remains visible",
             viewport.height >= 260,

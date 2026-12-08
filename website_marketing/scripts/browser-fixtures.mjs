@@ -11,13 +11,13 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { runBrowserFixture } from "./browser-fixture.mjs";
+import { startNetworkFixtureAPI } from "../test/browser/network-fixture-api.mjs";
 
 const siteDir = join(import.meta.dirname, "..");
 const fixtureDir = join(siteDir, "test", "browser");
 
-// Fixture runs that need no running backend. The Livepeer explorer view
-// (network-layout.html?view=network) waits for observation data, so it stays a
-// manual check against a stack.
+// Fixture runs that need no running backend. The dev server proxies the API to
+// the synthetic network fixture API, so the explorer views render with data.
 const cases = [
   ["header-and-headlines.html", "width=390"],
   ["header-and-headlines.html", "width=1280"],
@@ -25,6 +25,9 @@ const cases = [
   ["network-layout.html", "width=390"],
   ["network-layout.html", "width=768"],
   ["network-layout.html", "width=1280"],
+  ["network-layout.html", "view=network&width=390"],
+  ["network-layout.html", "view=network&width=768"],
+  ["network-layout.html", "view=network&width=1280"],
   ["skipper-height.html", "width=390"],
   ["skipper-height.html", "width=1280"],
   ["stream-test-lifecycle.html", ""],
@@ -57,6 +60,7 @@ async function waitForServer(url, child, timeoutMs) {
   throw new Error(`dev server did not answer ${url} within ${timeoutMs / 1000}s`);
 }
 
+const fixtureAPI = await startNetworkFixtureAPI();
 const port = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const devServer = spawn("pnpm", ["exec", "react-router", "dev"], {
@@ -65,8 +69,8 @@ const devServer = spawn("pnpm", ["exec", "react-router", "dev"], {
     ...process.env,
     HOST: "127.0.0.1",
     PORT: String(port),
-    // Nothing listens here: the fixtures check layout, and API calls fail fast.
-    DEV_PROXY_GATEWAY_URL: "http://127.0.0.1:9",
+    // Network routes get synthetic fixture data; every other API route answers 404 at once.
+    DEV_PROXY_GATEWAY_URL: fixtureAPI.origin,
     VITE_GRAPHQL_HTTP_URL: "/graphql",
     VITE_MCP_URL: "/mcp",
   },
@@ -122,6 +126,7 @@ try {
   console.error(serverLog.slice(-4000));
 } finally {
   stopServer();
+  await fixtureAPI.close();
 }
 
 if (failed > 0) {
