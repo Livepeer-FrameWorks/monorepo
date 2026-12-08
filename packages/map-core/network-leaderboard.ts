@@ -56,7 +56,10 @@ export type LeaderboardOptions = {
   onQueryChange?: (query: URLSearchParams) => void;
 };
 export type LeaderboardHandle = {
+  // Replaces the data and profile; keeps the selection unless `selected` is given.
   update(state: LeaderboardState): void;
+  // Highlights the identity open in the host's inspector; undefined clears it.
+  select(resourceId?: string): void;
   destroy(): void;
 };
 
@@ -405,6 +408,30 @@ export function formatETH(amount?: Amount) {
   return `${micro / 1000000n}${fraction ? `.${fraction}` : ""} ETH`;
 }
 
+// orchestratorChainFacts lists an identity's contract facts for an inspector;
+// values never read from the contracts render as Unknown.
+export function orchestratorChainFacts(
+  data: Response,
+  resourceId: string
+): Array<[string, string]> {
+  const row = leaderboardRows(data).find((r) => r.id === resourceId.toLowerCase());
+  const e = row?.economics;
+  return [
+    ["Active set", row?.active === undefined ? "Unknown" : row.active ? "Yes" : "No"],
+    ["Total stake", formatStake(e?.total_stake)],
+    ["Reward cut", formatPPM(e?.reward_cut_ppm)],
+    ["Fee share", formatPPM(e?.fee_share_ppm)],
+    [
+      "Last reward round",
+      !e
+        ? "Unknown"
+        : e.last_reward_round >= e.current_round
+          ? `Round ${e.last_reward_round} (current round)`
+          : `Round ${e.last_reward_round} (${e.current_round - e.last_reward_round} rounds ago)`,
+    ],
+  ];
+}
+
 function readSort(query: URLSearchParams) {
   const column = query.get(LEADERBOARD_SORT_PARAM) as LeaderboardColumn | null;
   const definition = COLUMNS.find((c) => c.key === column);
@@ -647,8 +674,18 @@ export function mountLivepeerLeaderboard(
   render();
   return {
     update(next) {
-      state = next;
+      state = "selected" in next ? next : { ...next, selected: state.selected };
       render();
+    },
+    select(resourceId) {
+      state = { ...state, selected: resourceId };
+      const wanted = resourceId?.toLowerCase();
+      for (const row of scroll.querySelectorAll<HTMLElement>("tbody tr")) {
+        const current = !!wanted && row.dataset.orchestrator === wanted;
+        row.classList.toggle("is-selected", current);
+        if (current) row.setAttribute("aria-current", "true");
+        else row.removeAttribute("aria-current");
+      }
     },
     destroy() {
       container.replaceChildren();

@@ -19,7 +19,7 @@ import {
   roleImage,
 } from "./network-map-model";
 import { sumWork, workMinutes, workAmount, isPartialWork, type WorkSummary } from "./network-work";
-import { mountLivepeerLeaderboard } from "./network-leaderboard";
+import { mountLivepeerLeaderboard, orchestratorChainFacts } from "./network-leaderboard";
 import type {
   Map as MapLibreMap,
   GeoJSONSource,
@@ -331,7 +331,13 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     const value = initial.get(key);
     if (value && Array.from(input.options).some((o) => o.value === value)) input.value = value;
   }
+  function inspectedOrchestrator() {
+    return explorerSelection?.kind === "orchestrator"
+      ? explorerSelection.id
+      : data?.inventory.endpoints.find((p) => p.id === selected)?.resource.id;
+  }
   function persist() {
+    leaderboard.select(inspectedOrchestrator());
     const query = new URLSearchParams(window.location.search);
     query.set("view", "livepeer");
     query.set("lp_mode", "map");
@@ -1266,6 +1272,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     } else {
       content.append(
         node("code", identity!.id),
+        facts(orchestratorChainFacts(data, identity!.id)),
         node(
           "p",
           "One orchestrator can run several workers. Worker addresses don’t tell us how many GPUs it has.",
@@ -1315,7 +1322,11 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
         ? "History unavailable · inventory visible"
         : `Updated ${time(data.inventory.generated_at)}`;
     message.classList.toggle("is-warning", data.history_status === "unavailable");
-    leaderboard.update({ data, profile: profileChoice.input.value });
+    leaderboard.update({
+      data,
+      profile: profileChoice.input.value,
+      selected: inspectedOrchestrator(),
+    });
     updateMap();
   }
   function showTooltip(event: MapLayerMouseEvent, title: string, lines: string[]) {

@@ -6,6 +6,7 @@ import {
   formatStake,
   leaderboardRows,
   mountLivepeerLeaderboard,
+  orchestratorChainFacts,
   sortLeaderboard,
 } from "../../packages/map-core/network-leaderboard";
 import { mountNetworkDashboard } from "../../packages/map-core/network-dashboard";
@@ -349,5 +350,112 @@ describe("Livepeer orchestrator leaderboard", () => {
     const query = new URLSearchParams(window.location.search);
     expect(query.get("lp_focus")).toBe("orchestrator");
     expect(query.get("lp_focus_id")).toBe("0xaaa");
+  });
+  it("highlights a selected identity and keeps it across data refreshes", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const board = mountLivepeerLeaderboard(container, { onSelect: vi.fn() });
+    board.update({ data: fixture() });
+    board.select("0xBBB");
+    const current = () =>
+      Array.from(container.querySelectorAll('tbody tr[aria-current="true"]')).map(
+        (row) => (row as HTMLElement).dataset.orchestrator
+      );
+    expect(current()).toEqual(["0xbbb"]);
+    board.update({ data: fixture() });
+    expect(current()).toEqual(["0xbbb"]);
+    board.select(undefined);
+    expect(current()).toEqual([]);
+    expect(container.querySelector("tbody tr.is-selected")).toBeNull();
+    board.destroy();
+  });
+  it("describes an identity's chain economics, unknown when unread", () => {
+    expect(Object.fromEntries(orchestratorChainFacts(fixture(), "0xaaa"))).toEqual({
+      "Active set": "Yes",
+      "Total stake": "4,619,623 LPT",
+      "Reward cut": "4%",
+      "Fee share": "51%",
+      "Last reward round": "Round 4432 (current round)",
+    });
+    expect(
+      Object.fromEntries(orchestratorChainFacts(fixture(), "0xccc"))["Last reward round"]
+    ).toBe("Round 4400 (32 rounds ago)");
+    expect(Object.fromEntries(orchestratorChainFacts(fixture(), "0xbbb"))).toEqual({
+      "Active set": "No",
+      "Total stake": "Unknown",
+      "Reward cut": "Unknown",
+      "Fee share": "Unknown",
+      "Last reward round": "Unknown",
+    });
+    expect(Object.fromEntries(orchestratorChainFacts(fixture(), "0xmissing"))["Active set"]).toBe(
+      "Unknown"
+    );
+  });
+  it("syncs the inspected orchestrator with the leaderboard and shows its economics", async () => {
+    const data = fixture();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation(() =>
+          Promise.resolve({ ok: true, json: async () => structuredClone(data) })
+        )
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    stop = mountNetworkDashboard(container, { apiURL: "https://api.example/v1/network/livepeer" });
+    await vi.waitFor(() =>
+      expect(container.querySelector(".network-leaderboard tbody tr")).not.toBeNull()
+    );
+    const highlighted = () =>
+      Array.from(container.querySelectorAll('.network-leaderboard tr[aria-current="true"]')).map(
+        (row) => (row as HTMLElement).dataset.orchestrator
+      );
+    expect(highlighted()).toEqual([]);
+    (container.querySelector('tr[data-orchestrator="0xaaa"]') as HTMLElement).click();
+    expect(highlighted()).toEqual(["0xaaa"]);
+    const detail = container.querySelector(".worker-inspector") as HTMLElement;
+    const fact = (name: string) =>
+      Array.from(detail.querySelectorAll("dl > div"))
+        .find((row) => row.querySelector("dt")?.textContent === name)
+        ?.querySelector("dd")?.textContent;
+    expect(fact("Total stake")).toBe("4,619,623 LPT");
+    expect(fact("Reward cut")).toBe("4%");
+    expect(fact("Fee share")).toBe("51%");
+    expect(fact("Active set")).toBe("Yes");
+    expect(fact("Last reward round")).toBe("Round 4432 (current round)");
+    (container.querySelector('tr[data-orchestrator="0xbbb"]') as HTMLElement).click();
+    expect(highlighted()).toEqual(["0xbbb"]);
+    expect(fact("Total stake")).toBe("Unknown");
+    expect(fact("Active set")).toBe("No");
+    (detail.querySelector('[aria-label="Close exploration details"]') as HTMLButtonElement).click();
+    expect(highlighted()).toEqual([]);
+  });
+  it("highlights the orchestrator a deep link opens", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/network?view=livepeer&lp_focus=orchestrator&lp_focus_id=0xaaa"
+    );
+    const data = fixture();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation(() =>
+          Promise.resolve({ ok: true, json: async () => structuredClone(data) })
+        )
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    stop = mountNetworkDashboard(container, { apiURL: "https://api.example/v1/network/livepeer" });
+    await vi.waitFor(() =>
+      expect(container.querySelector(".network-leaderboard tbody tr")).not.toBeNull()
+    );
+    expect(
+      container
+        .querySelector('.network-leaderboard tr[aria-current="true"]')
+        ?.getAttribute("data-orchestrator")
+    ).toBe("0xaaa");
   });
 });
