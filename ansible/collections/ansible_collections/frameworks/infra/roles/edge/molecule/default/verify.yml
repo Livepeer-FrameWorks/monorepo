@@ -217,7 +217,10 @@
     - name: Make the Caddy files another build's and leave that build's marker
       ansible.builtin.shell: |
         set -euo pipefail
-        printf 'another-build' >> /opt/frameworks/caddy/caddy
+        # Caddy runs from this file, so another build replaces it instead of writing into it.
+        cp /opt/frameworks/caddy/caddy /opt/frameworks/caddy/caddy.another-build
+        printf 'another-build' >> /opt/frameworks/caddy/caddy.another-build
+        mv -f /opt/frameworks/caddy/caddy.another-build /opt/frameworks/caddy/caddy
         touch /opt/frameworks/caddy/.installed-0000000000000000000000000000000000000000
       args:
         executable: /bin/bash
