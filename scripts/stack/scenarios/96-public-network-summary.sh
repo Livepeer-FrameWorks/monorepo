@@ -3,9 +3,12 @@
 # staging: unsafe, asserts exact platform-wide live totals that other traffic changes
 # The anonymous networkSummary GraphQL query reports the real platform: one
 # published stream with one HLS viewer moves its live streams and viewers by
-# exactly one, its clusters and nodes equal Quartermaster's active public
-# topology with the heartbeat freshness Bridge applies, no tenant id or stream
-# identity appears in any window's result, and an unknown window is refused.
+# exactly one and its broadcasting accounts by exactly one (the QA customer
+# counts; only reserved identities and NETWORK_PUBLIC_TENANT_IDS, the demo
+# tenant on this stack, are left out), its clusters and nodes equal
+# Quartermaster's active public topology with the heartbeat freshness Bridge
+# applies, no tenant id or stream identity appears in any window's result, and
+# an unknown window is refused.
 # tenant: qa
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 psql || finish
@@ -45,7 +48,18 @@ live() {
 BASE=$(live) || { fail 'read the summary before publishing'; finish; }
 BASE_STREAMS=$(jq -r '.streams' <<<"$BASE")
 BASE_VIEWERS=$(jq -r '.viewers' <<<"$BASE")
-[[ "$BASE_STREAMS" =~ ^[0-9]+$ && "$BASE_VIEWERS" =~ ^[0-9]+$ ]] || { fail "baseline live figures are not counts: $BASE"; finish; }
+BASE_BROADCASTERS=$(jq -r '.activeBroadcasters' <<<"$BASE")
+[[ "$BASE_STREAMS" =~ ^[0-9]+$ && "$BASE_VIEWERS" =~ ^[0-9]+$ && "$BASE_BROADCASTERS" =~ ^[0-9]+$ ]] || { fail "baseline live figures are not counts: $BASE"; finish; }
+# The scenario runs as the stack-qa customer (scripts/stack/bootstrap.yaml).
+# docker-compose.stack.yml sets Bridge's NETWORK_PUBLIC_TENANT_IDS to the demo
+# tenant, and Bridge always leaves out the reserved system, anonymous and
+# service identities, so this tenant is counted and its stream adds one.
+case "$STACK_TENANT_ID" in
+  "${DEMO_TENANT_ID:-5eed517e-ba5e-da7a-517e-ba5eda7a0001}" | 00000000-0000-0000-0000-00000000000[012])
+    fail "scenario tenant $STACK_TENANT_ID is one the summary leaves out; it must run as the QA customer"
+    finish
+    ;;
+esac
 
 S=$(create_stream "stack-public-summary-$(date +%s)" false OFF)
 SID=$(jq -r '.id // empty' <<<"$S")
@@ -67,12 +81,13 @@ eventually 30 'the viewer receives TS segments' viewer_healthy || finish
 live_moved() {
   local now
   now=$(live) || return 1
-  if ! jq -e --argjson s "$((BASE_STREAMS + 1))" --argjson v "$((BASE_VIEWERS + 1))" '.streams==$s and .viewers==$v' <<<"$now" >/dev/null; then
-    echo "    live $now, want streams $((BASE_STREAMS + 1)) viewers $((BASE_VIEWERS + 1))"
+  if ! jq -e --argjson s "$((BASE_STREAMS + 1))" --argjson v "$((BASE_VIEWERS + 1))" --argjson b "$((BASE_BROADCASTERS + 1))" \
+    '.streams==$s and .viewers==$v and .activeBroadcasters==$b' <<<"$now" >/dev/null; then
+    echo "    live $now, want streams $((BASE_STREAMS + 1)) viewers $((BASE_VIEWERS + 1)) activeBroadcasters $((BASE_BROADCASTERS + 1))"
     return 1
   fi
 }
-eventually 120 'live streams and viewers count the published stream and its viewer once' live_moved || finish
+eventually 120 'live streams, viewers and broadcasting accounts count the published stream, its viewer and its account once' live_moved || finish
 
 # Bridge lists the active public-topology clusters and every node in them; a
 # node is healthy while its last heartbeat is at most five minutes old.
