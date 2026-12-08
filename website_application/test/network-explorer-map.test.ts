@@ -101,7 +101,8 @@ function summaryFixture(): NetworkSummary {
       peak_viewers: 20,
       transcode_seconds: { livepeer: 3600, local: 7200 },
       transcode_seconds_by_codec: { h264: 10800 },
-      artifacts: { vod: { count: 1, bytes: 10 } },
+      storage: { hot_bytes: 4e10, cold_bytes: 9e10 },
+      artifacts: { vod: { count: 12, bytes: 4e10 }, clip: { count: 30, bytes: 2e9 } },
     },
     regions: [
       {
@@ -129,6 +130,8 @@ function summaryFixture(): NetworkSummary {
         stream_hours: 2,
         transcode_seconds_livepeer: 3600,
         transcode_seconds_local: 7200,
+        storage_hot_bytes: 4e10,
+        storage_cold_bytes: 9e10,
       },
     ],
     countries: [
@@ -372,14 +375,27 @@ describe("network explorer", () => {
 
   it("renders counters from the summary and labels omitted fields unavailable, not zero", async () => {
     const summary = summaryFixture();
-    delete summary.totals!.storage_bytes;
+    delete summary.totals!.storage!.cold_bytes;
     delete summary.live!.ingress_mbps;
+    delete summary.live!.livepeer_orchestrators_active;
     const { container } = mount({}, { summary });
     await vi.waitFor(() => expect(counter(container, "viewers")).toBe("12"));
     expect(counter(container, "streams")).toBe("0");
     expect(counter(container, "ingress")).toBe("Unavailable");
-    expect(counter(container, "storage")).toBe("Unavailable");
+    // The tiers are never summed: a missing cold tier stays unavailable next to the known hot tier.
+    expect(counter(container, "storage")).toBe("Hot 40 GB");
+    const storage = container.querySelector('[data-counter="storage"]')!;
+    expect(storage.querySelector(".counter-note")?.textContent).toBe("Cold Unavailable");
+    const orchestrators = container.querySelector('[data-counter="orchestrators"]')!;
+    expect(orchestrators.querySelector("dd")?.textContent).toBe("Unavailable");
+    expect(orchestrators.querySelector(".counter-note")).toBeNull();
     expect(counter(container, "nodes")).toBe("3 / 4");
+    expect(container.querySelector('[data-counter="nodes"]')?.getAttribute("title")).toContain(
+      "heartbeat in the last five minutes"
+    );
+    expect(container.querySelector('[data-counter="egress_bytes"]')?.getAttribute("title")).toBe(
+      "Playback and restream delivery"
+    );
     expect(counter(container, "transcode")).toBe("3 h");
     expect(counter(container, "unique_viewers")).toBe("≈ 40");
   });
@@ -417,8 +433,36 @@ describe("network explorer", () => {
     const stored = Array.from(container.querySelectorAll(".series-figure")).find(
       (f) => f.querySelector(".series-title")?.textContent === "Stored media"
     )!;
-    expect(stored.textContent).toContain("No data for this period.");
+    // Hot and cold are two lines with their own legend entries, not one summed series.
+    expect(stored.querySelector(".chart-key")?.textContent).toBe("HotCold");
+    expect(stored.querySelectorAll(".chart-point")).toHaveLength(2);
+    expect(stored.querySelector(".chart-readout span")?.textContent).toBe("Hot: 40 · Cold: 90");
+    const kinds = stored.closest(".insight-cell")!.querySelector(".artifact-facts")!;
+    expect(kinds.textContent).toContain("Uploads12 · 40 GB");
+    expect(kinds.textContent).toContain("RecordingsUnavailable");
     expect(container.querySelector(".country-bars")?.textContent).toContain("Other countries");
+    expect(container.querySelector(".country-bars li")?.getAttribute("title")).toBe(
+      "1 GB delivered for playback"
+    );
+  });
+
+  it("says the 90-day period has no peak instead of showing zero", async () => {
+    window.history.replaceState({}, "", "/network?window=90d");
+    const summary = summaryFixture();
+    summary.window = { ...summary.window, name: "90d", interval: "1d" };
+    delete summary.totals!.peak_viewers;
+    for (const point of summary.series!) delete point.peak_viewers;
+    const { container } = mount({}, { summary });
+    await vi.waitFor(() => expect(counter(container, "viewers")).toBe("12"));
+    expect(counter(container, "peak_viewers")).toBe("Unavailable");
+    expect(
+      container.querySelector('[data-counter="peak_viewers"] .counter-note')?.textContent
+    ).toBe("kept for 30 days");
+    const peak = Array.from(container.querySelectorAll(".series-figure")).find(
+      (f) => f.querySelector(".series-title")?.textContent === "Peak viewers"
+    )!;
+    expect(peak.querySelector("svg")).toBeNull();
+    expect(peak.textContent).toContain("Five-minute data is kept for 30 days");
   });
 
   it("asks for the summary period that covers the map's period and says when they differ", async () => {

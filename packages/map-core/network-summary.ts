@@ -9,21 +9,28 @@ export type SummaryLive = {
   ingress_mbps?: number;
   egress_mbps?: number;
   egress_capacity_mbps?: number;
+  // Nodes with a heartbeat in the last five minutes.
   nodes_healthy?: number;
   nodes_total?: number;
   clusters?: number;
   livepeer_orchestrators_active?: number;
 };
+export type ArtifactKind = "vod" | "clip" | "dvr";
 export type SummaryTotals = {
   viewer_hours?: number;
+  // Approximate distinct viewers.
   unique_viewers?: number;
+  // Playback and restream delivery.
   egress_bytes?: number;
   stream_hours?: number;
+  // Most distinct playback sessions in any five-minute window; absent for 90d, whose five-minute data is not kept.
   peak_viewers?: number;
   transcode_seconds?: { livepeer?: number; local?: number };
   transcode_seconds_by_codec?: Record<string, number | undefined>;
-  storage_bytes?: number;
-  artifacts?: Partial<Record<"vod" | "clip" | "dvr", { count?: number; bytes?: number }>>;
+  // Resident bytes per storage tier; the tiers are separate media and are never added together.
+  storage?: { hot_bytes?: number; cold_bytes?: number };
+  // Each artifact counted once.
+  artifacts?: Partial<Record<ArtifactKind, { count?: number; bytes?: number }>>;
 };
 export type SummaryAreaLive = {
   streams?: number;
@@ -57,7 +64,8 @@ export type SummaryPoint = {
   stream_hours?: number;
   transcode_seconds_livepeer?: number;
   transcode_seconds_local?: number;
-  storage_bytes?: number;
+  storage_hot_bytes?: number;
+  storage_cold_bytes?: number;
 };
 export type NetworkSummary = {
   generated_at: string;
@@ -67,6 +75,7 @@ export type NetworkSummary = {
   regions?: SummaryRegion[];
   clusters?: SummaryCluster[];
   series?: SummaryPoint[];
+  // Playback by viewer country; country egress covers playback only. "ZZ" collects the rest.
   countries?: Array<{ country_code: string; viewer_hours?: number; egress_bytes?: number }>;
 };
 
@@ -176,7 +185,8 @@ export function ratio(left: unknown, right: unknown, format = formatNumber): str
   return b === undefined ? format(a) : `${format(a)} / ${format(b)}`;
 }
 
-export type Counter = { id: string; label: string; value: string; note?: string };
+// title explains what the figure counts and is shown as the counter's tooltip.
+export type Counter = { id: string; label: string; value: string; note?: string; title?: string };
 
 // summaryCounters is the counter strip: the live state of the public clusters, then the totals of the period.
 export function summaryCounters(summary: NetworkSummary | undefined): {
@@ -206,13 +216,14 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
         id: "nodes",
         label: "Healthy nodes",
         value: ratio(live.nodes_healthy, live.nodes_total),
+        title: "Nodes with a heartbeat in the last five minutes, of all public nodes",
       },
       { id: "clusters", label: "Clusters", value: formatNumber(live.clusters) },
       {
         id: "orchestrators",
         label: "Livepeer orchestrators",
         value: formatNumber(live.livepeer_orchestrators_active),
-        note: "active",
+        note: value(live.livepeer_orchestrators_active) === undefined ? undefined : "active",
       },
     ],
     totals: [
@@ -225,9 +236,24 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
             ? UNAVAILABLE
             : `≈ ${formatNumber(totals.unique_viewers)}`,
         note: value(totals.unique_viewers) === undefined ? undefined : "approximate",
+        title: "Approximate number of distinct viewers in the period",
       },
-      { id: "peak_viewers", label: "Peak viewers", value: formatNumber(totals.peak_viewers) },
-      { id: "egress_bytes", label: "Delivered", value: formatBytes(totals.egress_bytes) },
+      {
+        id: "peak_viewers",
+        label: "Peak viewers",
+        value: formatNumber(totals.peak_viewers),
+        note:
+          value(totals.peak_viewers) === undefined && summary?.window.name === "90d"
+            ? "kept for 30 days"
+            : undefined,
+        title: "Most distinct playback sessions in any five-minute window",
+      },
+      {
+        id: "egress_bytes",
+        label: "Delivered",
+        value: formatBytes(totals.egress_bytes),
+        title: "Playback and restream delivery",
+      },
       { id: "stream_hours", label: "Stream hours", value: formatHours(totals.stream_hours) },
       {
         id: "transcode",
@@ -242,7 +268,22 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
             ? undefined
             : `Livepeer ${formatHours(livepeerHours)} · local ${formatHours(localHours)}`,
       },
-      { id: "storage", label: "Stored media", value: formatBytes(totals.storage_bytes) },
+      {
+        id: "storage",
+        label: "Stored media",
+        // Hot and cold storage are different media, so each tier is shown on its own and never summed.
+        value:
+          value(totals.storage?.hot_bytes) === undefined &&
+          value(totals.storage?.cold_bytes) === undefined
+            ? UNAVAILABLE
+            : `Hot ${formatBytes(totals.storage?.hot_bytes)}`,
+        note:
+          value(totals.storage?.hot_bytes) === undefined &&
+          value(totals.storage?.cold_bytes) === undefined
+            ? undefined
+            : `Cold ${formatBytes(totals.storage?.cold_bytes)}`,
+        title: "Resident bytes in the hot and the cold storage tier, shown separately",
+      },
     ],
   };
 }

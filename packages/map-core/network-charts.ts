@@ -354,6 +354,10 @@ export type SeriesChartOptions = {
   range: Range;
   kind: "bar" | "line";
   series: SeriesChartSeries[];
+  // note says what the measure counts, under the title.
+  note?: string;
+  // empty replaces "No data for this period." when the summary explains why a series is absent.
+  empty?: string;
 };
 
 // renderSeriesChart draws one measure over time on a zero-based axis. Bars of several series stack at a timestamp;
@@ -375,8 +379,9 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
     .sort((a, b) => a - b);
   const figure = element("figure", "series-figure");
   figure.append(element("figcaption", "series-title", options.title));
+  if (options.note) figure.append(element("p", "evidence-note series-note", options.note));
   if (!stamps.length || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-    figure.append(element("p", "evidence-note", "No data for this period."));
+    figure.append(element("p", "evidence-note", options.empty ?? "No data for this period."));
     target.append(figure);
     return;
   }

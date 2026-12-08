@@ -40,7 +40,9 @@ import {
   summaryCounters,
   summaryWindow,
   summaryWindowLabel,
+  UNAVAILABLE,
   value,
+  type ArtifactKind,
   type Counter,
   type NetworkSummary,
 } from "./network-summary";
@@ -1041,6 +1043,7 @@ export function mountNetworkExplorer(
       for (const item of items) {
         const row = node("div", undefined, "counter");
         row.dataset.counter = item.id;
+        if (item.title) row.title = item.title;
         const dd = node("dd", item.value);
         if (item.value === "Unavailable") dd.classList.add("is-unavailable");
         row.append(node("dt", item.label), dd);
@@ -1114,6 +1117,11 @@ export function mountNetworkExplorer(
         range,
         kind: "line",
         series: [{ label: "Peak viewers", color: "#6b93ec", values: pick("peak_viewers") }],
+        note: "Most distinct playback sessions in any five-minute window.",
+        empty:
+          summary.window.name === "90d"
+            ? "Five-minute data is kept for 30 days, so the 90-day period has no peak."
+            : undefined,
       },
       {
         title: "Delivered",
@@ -1122,6 +1130,7 @@ export function mountNetworkExplorer(
         range,
         kind: "bar",
         series: [{ label: "Delivered", color: "#6b93ec", values: pick("egress_bytes", 1e9) }],
+        note: "Playback and restream.",
       },
       {
         title: "Transcoding",
@@ -1148,12 +1157,17 @@ export function mountNetworkExplorer(
         format: (v) => formatNumber(v, 1),
         range,
         kind: "line",
-        series: [{ label: "Stored media", color: "#6b93ec", values: pick("storage_bytes", 1e9) }],
+        // Two lines, never stacked: the tiers are separate media.
+        series: [
+          { label: "Hot", color: "#6b93ec", values: pick("storage_hot_bytes", 1e9) },
+          { label: "Cold", color: "#c08f3a", values: pick("storage_cold_bytes", 1e9) },
+        ],
       },
     ];
     for (const chart of charts) {
       const cell = node("div", undefined, "insight-cell");
       renderSeriesChart(cell, chart);
+      if (chart.title === "Stored media") cell.append(artifactFacts());
       grid.append(cell);
     }
     const countries = node("div", undefined, "insight-cell");
@@ -1169,6 +1183,8 @@ export function mountNetworkExplorer(
         row.country_code === "ZZ"
           ? "Other countries"
           : (countryPlaces?.get(row.country_code.toUpperCase())?.name ?? row.country_code);
+      if (value(row.egress_bytes) !== undefined)
+        item.title = `${formatBytes(row.egress_bytes)} delivered for playback`;
       const bar = node("span", undefined, "country-bar");
       bar.style.setProperty("--share", String(top > 0 ? row.viewer_hours! / top : 0));
       item.append(
@@ -1183,6 +1199,28 @@ export function mountNetworkExplorer(
     grid.append(countries);
     insights.append(grid);
     if (!countryPlaces && rows.length) void ensureCountries();
+  }
+
+  // artifactFacts lists the stored media by kind, each artifact counted once.
+  function artifactFacts() {
+    const artifacts = summary?.totals?.artifacts ?? {};
+    const kinds: Array<[ArtifactKind, string]> = [
+      ["vod", "Uploads"],
+      ["clip", "Clips"],
+      ["dvr", "Recordings"],
+    ];
+    return facts(
+      kinds.map(([kind, label]) => {
+        const entry = artifacts[kind];
+        return [
+          label,
+          value(entry?.count) === undefined && value(entry?.bytes) === undefined
+            ? UNAVAILABLE
+            : `${formatNumber(entry?.count)} · ${formatBytes(entry?.bytes)}`,
+        ];
+      }),
+      "map-facts artifact-facts"
+    );
   }
 
   async function ensureCountries() {
