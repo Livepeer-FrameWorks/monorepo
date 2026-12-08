@@ -16,7 +16,7 @@ var (
 	// mistReloadControllerPIDs lists the controllers the reload must observe;
 	// tests narrow it to their own helper because the host /proc also shows
 	// unrelated MistControllers running under the same uid.
-	mistReloadControllerPIDs = func() ([]int, error) { return mistControllerParentPIDs("/proc") }
+	mistReloadControllerPIDs = func() ([]int, error) { return mistControllerParentPIDs(mistProcRoot) }
 )
 
 // mistReloadShowsProgram says whether waitMistControllerReload sees that the

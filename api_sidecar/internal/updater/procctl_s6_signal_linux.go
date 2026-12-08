@@ -17,7 +17,7 @@ import (
 )
 
 func signalMistControllerProcesses() (bool, []error) {
-	pids, err := mistControllerParentPIDs("/proc")
+	pids, err := mistControllerParentPIDs(mistProcRoot)
 	if err != nil {
 		return false, []error{err}
 	}
@@ -104,7 +104,7 @@ var mistStopGrace = 10 * time.Second
 // A controller wedged in shutdown ignores SIGTERM in practice, so every
 // MistController still alive after the grace period is killed.
 func restartMistControllerProcesses(ctx context.Context) error {
-	parents, err := mistControllerParentPIDs("/proc")
+	parents, err := mistControllerParentPIDs(mistProcRoot)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func restartMistControllerProcesses(ctx context.Context) error {
 		return fmt.Errorf("no MistController process found")
 	}
 	return stopMistControllers(ctx, parents, func() ([]int, error) {
-		controllers, scanErr := mistControllerProcesses("/proc")
+		controllers, scanErr := mistControllerProcesses(mistProcRoot)
 		if scanErr != nil {
 			return nil, scanErr
 		}

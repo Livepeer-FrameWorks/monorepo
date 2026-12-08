@@ -50,7 +50,7 @@ func load(from map[string]string) (*config.Live[appconfig.Helmsman], error) {
 // Main installs a configuration with only the required keys set, runs the
 // package's tests, and exits with their status. A package whose code reads
 // the Helmsman configuration calls it from TestMain.
-func Main(m *testing.M) {
+func Main(m *testing.M, cleanups ...func()) {
 	stateDir, err := os.MkdirTemp("", "helmsman-test-state-")
 	if err != nil {
 		panic("appconfigtest: " + err.Error())
@@ -65,6 +65,9 @@ func Main(m *testing.M) {
 	appconfig.Install(live)
 	code := m.Run()
 	_ = os.RemoveAll(stateDir)
+	for _, cleanup := range cleanups {
+		cleanup()
+	}
 	os.Exit(code)
 }
 
