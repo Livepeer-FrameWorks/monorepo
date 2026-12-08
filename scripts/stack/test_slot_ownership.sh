@@ -21,7 +21,7 @@ cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 # Stub. `ps` lists the working_dir label of each container of the test slot's
 # project from $FIXTURE_DIR/containers; every other compose call is recorded in
-# $FIXTURE_DIR/calls as "<project> <cwd> <args>".
+# $FIXTURE_DIR/calls as "<project> <cwd> <args> [profiles=<COMPOSE_PROFILES>]".
 case "$1" in
 version) echo amd64; exit 0 ;;
 info) echo "$FIXTURE_ENGINE"; exit 0 ;;
@@ -40,7 +40,7 @@ compose)
     exit 0
     ;;
   esac
-  echo "$COMPOSE_PROJECT_NAME $PWD ${*:2}" >>"$FIXTURE_DIR/calls"
+  echo "$COMPOSE_PROJECT_NAME $PWD ${*:2} [profiles=${COMPOSE_PROFILES:-}]" >>"$FIXTURE_DIR/calls"
   exit 0
   ;;
 image)
@@ -132,6 +132,11 @@ preserves_busy_image() {
 }
 expect "owned teardown removes local service images and its edge tag without force" removes_slot_images
 expect "teardown retains an edge image Docker refuses to remove" preserves_busy_image
+# Profiled services a slot starts by name (listmonk) are part of its project too.
+removes_profiled_services() {
+  run "$a" down && grep -qF 'down -v --remove-orphans --rmi local [profiles=*]' "$work/calls"
+}
+expect "teardown also removes services outside the slot's profiles" removes_profiled_services
 
 # A's stack is gone and its claim's process exited: the slot is free.
 : >"$work/containers"
@@ -142,7 +147,7 @@ expect "B's down.sh removes B's project" proceeds "$b" down
 # container name and host port of the dev stack either.
 resets_profiled_services() {
   bash -c '. "$1/scripts/stack/common.sh"' _ "$a" >/dev/null 2>&1 &&
-    grep -A2 '^  listmonk:$' "$a/.stack/slot-$slot/reset.yml" | grep -qF 'container_name: !reset null'
+    grep -qF 'container_name: !reset null' <<<"$(grep -A2 '^  listmonk:$' "$a/.stack/slot-$slot/reset.yml")"
 }
 expect "the reset overlay covers services outside the slot's profiles" resets_profiled_services
 

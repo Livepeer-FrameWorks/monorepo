@@ -9,7 +9,9 @@ set -euo pipefail
 cd "$stack_repo_root"
 stack_require_slot || exit 1
 
-stack_compose down -v --remove-orphans --rmi local
+# Every profile is listed: services the slot started by name (listmonk) are
+# outside its COMPOSE_PROFILES and would otherwise outlive the teardown.
+COMPOSE_PROFILES='*' stack_compose down -v --remove-orphans --rmi local
 # Compose excludes the explicitly tagged edge bundle from its local images.
 # Let Docker preserve the image if a remaining container still references it.
 if docker image inspect "$STACK_EDGE_IMAGE" >/dev/null 2>&1; then
