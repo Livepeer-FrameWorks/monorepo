@@ -17,14 +17,20 @@ type Engine struct {
 
 func (e Engine) Catalog(s *store.State, resources []obs.Resource, now time.Time) {
 	active := map[string]bool{}
+	economics := map[string]*obs.Economics{}
 	for _, r := range resources {
 		active[r.ID] = r.Active
+		economics[r.ID] = r.Economics
 	}
+	// An identity outside this refresh was not read at its block, so its
+	// economics become unknown rather than keeping an older pool's values.
 	for key, r := range s.Resources {
 		if r.CatalogSource == "advertised" {
 			r.Active = active[r.ID]
+			r.Economics = economics[r.ID]
 		} else {
 			r.Active = false
+			r.Economics = nil
 		}
 		s.Resources[key] = r
 	}

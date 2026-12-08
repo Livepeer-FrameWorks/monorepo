@@ -307,6 +307,19 @@ check "$IP_A is up with its quote; checks and assignments are withheld" json_has
   "any(.inventory.endpoints[]; .ip == \"$IP_A\" and .status == \"up\" and .price.numerator == \"1200\" and .checks == null and .assigned_observers == null)"
 inventory_private() { ! grep -qE "$PROBER|$REAL_PROBER" "$work_dir/inventory.json"; }
 check "the public inventory names no raw observer" inventory_private
+# Chain economics come from BondingManager/RoundsManager at the catalog block,
+# on the resource and on every endpoint of that identity.
+chain_economics() {
+  echo "$CHAIN" | jq -e --slurpfile inv "$work_dir/inventory.json" --arg ip "$IP_A" '
+    (.block) as $block | (.current_round) as $round | (.orchestrators[0].total_stake) as $stake
+    | all(.orchestrators[]; . as $o | ($o.address | ascii_downcase) as $id
+        | any($inv[0].inventory.resources[]; .id == $id and .catalog_source == "contract"
+            and .economics.total_stake == $o.total_stake and .economics.reward_cut_ppm == $o.reward_cut
+            and .economics.fee_share_ppm == $o.fee_share and .economics.last_reward_round == $o.last_reward_round
+            and .economics.current_round == $round and .economics.block == $block))
+    and any($inv[0].inventory.endpoints[]; .ip == $ip and .resource.economics.total_stake == $stake)' >/dev/null
+}
+check "the public inventory carries each orchestrator's stake, reward cut, fee share and reward round" chain_economics
 
 log "a live transcode through cell A's gateway"
 # A 854x480@15 source keeps the work cheap: the 360p rung is transcoded and the

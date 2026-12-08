@@ -4,8 +4,9 @@ catalog discovery makes (api_network_observer/internal/providers/livepeer),
 answered from a fixed orchestrator pool.
 
 POST /                 JSON-RPC: eth_chainId, eth_blockNumber, and eth_call on
-                       Controller.getContract, BondingManager's transcoder pool
-                       and ServiceRegistry.getServiceURI.
+                       Controller.getContract, BondingManager's transcoder pool,
+                       getTranscoder and transcoderTotalStake,
+                       RoundsManager.currentRound and ServiceRegistry.getServiceURI.
 GET  /orchestrators    the pool as JSON, for scenario assertions.
 
 The first two service URIs carry documentation-range addresses that scenario
@@ -29,18 +30,25 @@ def address(suffix):
 CONTROLLER = address("c0de")
 BONDING_MANAGER = address("b0")
 SERVICE_REGISTRY = address("5e")
+ROUNDS_MANAGER = address("40")
+CURRENT_ROUND = 4432
 # keccak256 of the contract names Controller.getContract is asked for.
 CONTRACT_IDS = {
     "2517d59a36a86548e38734e8ab416f42afff4bca78706a66ad65750dae7f9e37": BONDING_MANAGER,
     "79c5d2a4a07754f4bacb0ffba18ac516030ee589ebc89db8627680c4d4cdb230": SERVICE_REGISTRY,
+    "e8438ea868df48e3fc21f2f087b993c9b1837dc0f6135064161ce7d7a1701fe8": ROUNDS_MANAGER,
 }
 # The first entry has an IP-literal URI, so the coordinator creates its
 # endpoint from the catalog; the others need a prober's DNS answer, which the
-# real prober can give only for the third.
+# real prober can give only for the third. Stake is in LPT base units (18
+# decimals); reward_cut and fee_share are parts per million.
 ORCHESTRATORS = [
-    {"address": address("a1"), "uri": "https://203.0.113.10:8935", "active": True, "ip": "203.0.113.10"},
-    {"address": address("b2"), "uri": "https://orch-b.stack.invalid:8935", "active": True, "ip": "198.51.100.20"},
-    {"address": address("c3"), "uri": "https://livepeer-orch-b:8935", "active": True, "ip": ""},
+    {"address": address("a1"), "uri": "https://203.0.113.10:8935", "active": True, "ip": "203.0.113.10",
+     "total_stake": "4619623433555153133562170", "reward_cut": 40000, "fee_share": 510000, "last_reward_round": 4432},
+    {"address": address("b2"), "uri": "https://orch-b.stack.invalid:8935", "active": True, "ip": "198.51.100.20",
+     "total_stake": "1000000000000000000000", "reward_cut": 1000000, "fee_share": 0, "last_reward_round": 4400},
+    {"address": address("c3"), "uri": "https://livepeer-orch-b:8935", "active": True, "ip": "",
+     "total_stake": "250000000000000000000000", "reward_cut": 100000, "fee_share": 900000, "last_reward_round": 4431},
 ]
 
 GET_CONTRACT = "e16c7d98"
@@ -48,6 +56,9 @@ FIRST_IN_POOL = "88a6c749"
 NEXT_IN_POOL = "235c9603"
 IS_ACTIVE = "08802374"
 SERVICE_URI = "214c2a4b"
+GET_TRANSCODER = "5dce9948"
+TOTAL_STAKE = "9ef9df94"
+CURRENT_ROUND_CALL = "8a19c8bc"
 
 
 def word(value):
@@ -87,6 +98,14 @@ def call(to, data):
             return encode_address(following)
         if orch is not None and selector == IS_ACTIVE:
             return word(1 if orch["active"] else 0)
+        if orch is not None and selector == TOTAL_STAKE:
+            return word(int(orch["total_stake"]))
+        if orch is not None and selector == GET_TRANSCODER:
+            # lastRewardRound, rewardCut, feeShare, then seven fields the
+            # catalog does not read.
+            return word(orch["last_reward_round"]) + word(orch["reward_cut"]) + word(orch["fee_share"]) + word(0) * 7
+    if to == int(ROUNDS_MANAGER, 16) and selector == CURRENT_ROUND_CALL:
+        return word(CURRENT_ROUND)
     if to == int(SERVICE_REGISTRY, 16) and selector == SERVICE_URI:
         _, orch = orchestrator(arg)
         if orch is not None:
@@ -122,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/orchestrators":
-            self._send(200, {"controller": CONTROLLER, "chain_id": CHAIN_ID, "orchestrators": ORCHESTRATORS})
+            self._send(200, {"controller": CONTROLLER, "chain_id": CHAIN_ID, "block": BLOCK, "current_round": CURRENT_ROUND, "orchestrators": ORCHESTRATORS})
         else:
             self._send(404, {"error": "not found"})
 

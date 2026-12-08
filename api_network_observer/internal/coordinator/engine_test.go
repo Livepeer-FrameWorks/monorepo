@@ -110,3 +110,31 @@ func TestAbandonedCatalogRecordExpiresWithEndpoint(t *testing.T) {
 		t.Fatal("abandoned catalog metadata must not be retained indefinitely")
 	}
 }
+
+func TestCatalogEconomicsFollowTheIdentityAndClearWhenItLeavesThePool(t *testing.T) {
+	s, e, now, p := fixture()
+	advertised := p.Resource
+	advertised.URI = "https://worker-2.orch.example:8935"
+	advertised.CatalogSource = "advertised"
+	s.Resources[advertised.Key()] = advertised
+	contract := p.Resource
+	contract.Economics = &obs.Economics{TotalStake: "4619623433555153133562170", RewardCutPPM: 40000, FeeSharePPM: 510000, LastRewardRound: 4432, CurrentRound: 4432, Block: 531447552}
+	e.Catalog(s, []obs.Resource{contract}, now)
+	for key, r := range s.Resources {
+		if r.Economics == nil || r.Economics.TotalStake != contract.Economics.TotalStake || r.Economics.RewardCutPPM != 40000 {
+			t.Fatalf("resource %s (%s) lost the identity's economics: %+v", key, r.CatalogSource, r.Economics)
+		}
+	}
+	if got := s.Endpoints[p.ID].Resource.Economics; got == nil || got.FeeSharePPM != 510000 {
+		t.Fatalf("endpoint resource does not carry economics: %+v", got)
+	}
+	e.Catalog(s, []obs.Resource{}, now.Add(time.Minute))
+	for key, r := range s.Resources {
+		if r.Economics != nil || r.Active {
+			t.Fatalf("resource %s kept economics after leaving the pool: %+v", key, r)
+		}
+	}
+	if s.Endpoints[p.ID].Resource.Economics != nil {
+		t.Fatal("endpoint kept economics of an identity outside the pool")
+	}
+}

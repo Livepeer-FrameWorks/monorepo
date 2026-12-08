@@ -72,6 +72,23 @@ type Resource struct {
 	URI           string    `json:"uri"`
 	Active        bool      `json:"active"`
 	CatalogSeen   time.Time `json:"catalog_seen"`
+	// Economics is absent when the identity was not read from the current
+	// contract pool; absence means unknown, never zero stake or zero cuts.
+	Economics *Economics `json:"economics,omitempty"`
+}
+
+// Economics are an orchestrator's BondingManager and RoundsManager facts,
+// all read at Block. Percentages are parts per million (Livepeer's
+// PERC_DIVISOR): RewardCutPPM is the share of inflationary rewards the
+// orchestrator keeps, FeeSharePPM the share of fees passed to delegators.
+type Economics struct {
+	// TotalStake is transcoderTotalStake in LPT base units (18 decimals), as a decimal string.
+	TotalStake      string `json:"total_stake"`
+	RewardCutPPM    uint32 `json:"reward_cut_ppm"`
+	FeeSharePPM     uint32 `json:"fee_share_ppm"`
+	LastRewardRound uint64 `json:"last_reward_round"`
+	CurrentRound    uint64 `json:"current_round"`
+	Block           uint64 `json:"block"`
 }
 
 func (r Resource) Key() string { return Key(r.Provider, r.Network, r.Environment, r.ID, r.URI) }
