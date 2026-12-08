@@ -30,6 +30,9 @@ func executionFixtureFor(id string, now time.Time) executionFixture {
 	if f := staleCopiesFixtureFor(id); f != nil {
 		return f
 	}
+	if f := automaticTopupWriterFixtureFor(id); f != nil {
+		return f
+	}
 	return nil
 }
 
