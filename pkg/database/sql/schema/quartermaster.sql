@@ -1139,18 +1139,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quartermaster_media_authority_refresh_coal
     ON quartermaster.media_authority_refresh_outbox(coalesce_key)
     WHERE status <> 'completed';
 
-CREATE OR REPLACE FUNCTION quartermaster.enqueue_media_authority_refresh(
-    p_tenant_id UUID,
+-- Refreshes a set of tenants in one statement, so a change that affects many tenants costs one outbox write, not
+-- one round trip per tenant.
+CREATE OR REPLACE FUNCTION quartermaster.enqueue_media_authority_refreshes(
+    p_tenant_ids UUID[],
     p_reason TEXT
 ) RETURNS VOID
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    IF p_tenant_id IS NULL THEN
-        RETURN;
-    END IF;
     INSERT INTO quartermaster.media_authority_refresh_outbox(source_event_id, tenant_id, reason, coalesce_key)
-    VALUES (p_reason || ':' || gen_random_uuid()::text, p_tenant_id, p_reason, p_tenant_id::text || ':' || p_reason)
+    SELECT p_reason || ':' || gen_random_uuid()::text, tenant.id, p_reason, tenant.id::text || ':' || p_reason
+    FROM (SELECT DISTINCT id FROM unnest(p_tenant_ids) AS id WHERE id IS NOT NULL) AS tenant
     ON CONFLICT (coalesce_key) WHERE status <> 'completed'
     DO UPDATE SET
         revision = quartermaster.media_authority_refresh_outbox.revision + 1,
@@ -1173,6 +1173,17 @@ BEGIN
             ELSE NULL
         END,
         updated_at = NOW();
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION quartermaster.enqueue_media_authority_refresh(
+    p_tenant_id UUID,
+    p_reason TEXT
+) RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM quartermaster.enqueue_media_authority_refreshes(ARRAY[p_tenant_id], p_reason);
 END;
 $$;
 
@@ -1225,7 +1236,6 @@ AS $$
 DECLARE
     old_cluster TEXT;
     new_cluster TEXT;
-    affected RECORD;
 BEGIN
     -- An UPDATE that rewrites a row with its own values changes no authority.
     IF TG_OP = 'UPDATE' AND to_jsonb(OLD) - 'updated_at' = to_jsonb(NEW) - 'updated_at' THEN
@@ -1233,13 +1243,14 @@ BEGIN
     END IF;
     old_cluster := CASE WHEN TG_OP IN ('UPDATE', 'DELETE') THEN OLD.cluster_id ELSE NULL END;
     new_cluster := CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN NEW.cluster_id ELSE NULL END;
-    FOR affected IN
-        SELECT DISTINCT access.tenant_id
-        FROM quartermaster.tenant_cluster_access AS access
-        WHERE access.cluster_id IN (old_cluster, new_cluster)
-    LOOP
-        PERFORM quartermaster.enqueue_media_authority_refresh(affected.tenant_id, 'cluster_authority_changed');
-    END LOOP;
+    PERFORM quartermaster.enqueue_media_authority_refreshes(
+        ARRAY(
+            SELECT access.tenant_id
+            FROM quartermaster.tenant_cluster_access AS access
+            WHERE access.cluster_id IN (old_cluster, new_cluster)
+        ),
+        'cluster_authority_changed'
+    );
     RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 END;
 $$;

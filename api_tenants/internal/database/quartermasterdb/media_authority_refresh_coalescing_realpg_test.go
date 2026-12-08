@@ -5,6 +5,8 @@ package quartermasterdb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -90,5 +92,60 @@ func testMediaAuthorityRefreshCoalescing(t *testing.T, db *sql.DB) {
 	exec(`UPDATE quartermaster.tenants SET is_active = FALSE WHERE id = $1::uuid`, tenantID)
 	if rows, revision, _ := outbox("tenant_authority_changed"); rows != 1 || revision != 1 {
 		t.Fatalf("change after completion: rows=%d revision=%d, want a fresh obligation", rows, revision)
+	}
+
+	testClusterAuthorityRefreshFansOutInOneWrite(t, ctx, db, exec)
+}
+
+// A cluster change refreshes every tenant with access to it once, folding into an unfinished refresh, and on
+// Yugabyte its storage reads do not grow with the number of those tenants.
+func testClusterAuthorityRefreshFansOutInOneWrite(t *testing.T, ctx context.Context, db *sql.DB, exec func(string, ...any)) {
+	t.Helper()
+	const tenants = 40
+	exec(`INSERT INTO quartermaster.infrastructure_clusters (cluster_id, cluster_name, cluster_type, base_url)
+		VALUES ('fanout-cluster', 'Fan-out', 'edge', 'https://fanout.example.test')`)
+	exec(`INSERT INTO quartermaster.tenants (id, name)
+		SELECT ('74000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'Fan-out tenant ' || g FROM generate_series(1, $1::int) g`, tenants)
+	exec(`INSERT INTO quartermaster.tenant_cluster_access (tenant_id, cluster_id, access_source)
+		SELECT ('74000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'fanout-cluster', 'operator_override' FROM generate_series(1, $1::int) g`, tenants)
+	exec(`UPDATE quartermaster.infrastructure_clusters SET is_active = FALSE WHERE cluster_id = 'fanout-cluster'`)
+	exec(`UPDATE quartermaster.infrastructure_clusters SET is_active = TRUE WHERE cluster_id = 'fanout-cluster'`)
+	var rows, refolded int
+	if err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COUNT(*) FILTER (WHERE revision = 2)
+		FROM quartermaster.media_authority_refresh_outbox
+		WHERE reason = 'cluster_authority_changed' AND status = 'pending'
+		  AND tenant_id::text LIKE '74000000-%'`).Scan(&rows, &refolded); err != nil {
+		t.Fatal(err)
+	}
+	if rows != tenants || refolded != tenants {
+		t.Fatalf("two cluster changes left %d pending refreshes, %d at revision 2; want one per tenant (%d) folded twice", rows, refolded, tenants)
+	}
+
+	var version string
+	if err := db.QueryRowContext(ctx, `SELECT version()`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(version, "-YB-") {
+		return
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var plan string
+	if err := tx.QueryRowContext(ctx, `EXPLAIN (ANALYZE, DIST, FORMAT JSON)
+		UPDATE quartermaster.infrastructure_clusters SET is_active = FALSE WHERE cluster_id = 'fanout-cluster'`).Scan(&plan); err != nil {
+		t.Fatal(err)
+	}
+	var roots []struct {
+		ReadRequests float64 `json:"Storage Read Requests"`
+	}
+	if err := json.Unmarshal([]byte(plan), &roots); err != nil || len(roots) != 1 {
+		t.Fatalf("unparseable plan %q: %v", plan, err)
+	}
+	if roots[0].ReadRequests >= tenants/2 {
+		t.Fatalf("a cluster change with %d tenants took %.0f storage read requests; the refresh must not read once per tenant", tenants, roots[0].ReadRequests)
 	}
 }
