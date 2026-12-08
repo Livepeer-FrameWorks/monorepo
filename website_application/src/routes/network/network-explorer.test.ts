@@ -1,35 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   livepeerOrchestratorURL,
-  networkAPIURL,
   networkExplorerActions,
   observationsFailure,
 } from "../../../../packages/map-core/network-explorer";
 import { devProxy } from "../../../vite.config.js";
-
-describe("network explorer API URL", () => {
-  it("resolves a relative GraphQL URL against the page origin", () => {
-    expect(networkAPIURL("/v1/network/livepeer", "/graphql", "http://localhost:5182")).toBe(
-      "http://localhost:5182/v1/network/livepeer"
-    );
-  });
-
-  it("uses the gateway origin of an absolute GraphQL URL", () => {
-    expect(
-      networkAPIURL(
-        "/v1/network/livepeer/diagnostics",
-        "https://bridge.frameworks.network/graphql",
-        "https://chartroom.frameworks.network"
-      )
-    ).toBe("https://bridge.frameworks.network/v1/network/livepeer/diagnostics");
-  });
-
-  it("falls back to the page origin when no GraphQL URL is configured", () => {
-    expect(networkAPIURL("/v1/network/livepeer", "", "http://localhost:3000")).toBe(
-      "http://localhost:3000/v1/network/livepeer"
-    );
-  });
-});
 
 describe("dashboard dev proxy", () => {
   it("forwards Bridge REST routes next to GraphQL", () => {
@@ -41,42 +16,32 @@ describe("dashboard dev proxy", () => {
 
 describe("observations failure", () => {
   it("reports a deployment without a network observer as not configured", () => {
-    for (const error of [
-      "network observations are not configured",
-      "network scope is not configured",
-    ]) {
-      expect(
-        observationsFailure(503, { error, code: "NETWORK_OBSERVATIONS_NOT_CONFIGURED" })
-      ).toEqual({
-        message: "Network observations are not set up on this deployment.",
-        notConfigured: true,
-      });
-    }
+    expect(
+      observationsFailure(
+        "NETWORK_OBSERVATIONS_NOT_CONFIGURED",
+        "network observations are not configured"
+      )
+    ).toEqual({
+      message: "Network observations are not set up on this deployment.",
+      notConfigured: true,
+    });
   });
 
   it("decides on the code, not the error text", () => {
-    expect(
-      observationsFailure(503, {
-        error: "observer missing",
-        code: "NETWORK_OBSERVATIONS_NOT_CONFIGURED",
-      }).notConfigured
-    ).toBe(true);
-    expect(observationsFailure(503, { error: "something is not configured" }).notConfigured).toBe(
-      false
-    );
+    expect(observationsFailure("", "network scope is not configured").notConfigured).toBe(false);
   });
 
   it("keeps a temporary outage retryable", () => {
     expect(
-      observationsFailure(503, {
-        error: "network inventory temporarily unavailable",
-        code: "NETWORK_OBSERVATIONS_UNAVAILABLE",
-      })
+      observationsFailure(
+        "NETWORK_OBSERVATIONS_UNAVAILABLE",
+        "network inventory temporarily unavailable"
+      )
     ).toEqual({
       message: "Network observations are temporarily unavailable. Try again shortly.",
       notConfigured: false,
     });
-    expect(observationsFailure(502, null)).toEqual({
+    expect(observationsFailure("", "HTTP 502")).toEqual({
       message: "Observations unavailable (HTTP 502)",
       notConfigured: false,
     });

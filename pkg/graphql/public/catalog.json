@@ -3056,6 +3056,87 @@
       }
     },
     {
+      "name": "GetLivepeerNetwork",
+      "kind": "query",
+      "target": "query.livepeerNetwork",
+      "since": "v0.3.18",
+      "hash": "sha256:fbe0e1f2d9a31b19f3a0de4b2cfe2d90e4097d34eb6baa7cf2f12847ecfa2347",
+      "identity": "sha256:6c3fa042bc6471414f261ab9ff50223f4758b92a742ea92140513db84c7e0e56",
+      "document": "query GetLivepeerNetwork ($region: String, $start: Time, $end: Time, $includeInactive: Boolean = false, $interval: LivepeerNetworkInterval = FIVE_MINUTES, $resource: String, $ip: String) {\n  livepeerNetwork(region: $region, start: $start, end: $end, includeInactive: $includeInactive, interval: $interval, resource: $resource, ip: $ip) {\n    ... LivepeerNetworkDefaultFields\n  }\n}\nfragment LivepeerNetworkDefaultFields on LivepeerNetwork {\n  inventory {\n    generatedAt\n    provider\n    network\n    environment\n    resources {\n      id\n      uri\n      active\n      catalogSource\n      catalogSeen\n    }\n    endpoints {\n      id\n      ip\n      authority\n      firstSeen\n      dnsSeen\n      lastCheck\n      lastSuccess\n      nextCheck\n      failureStreak\n      cadenceSeconds\n      status\n      referenced\n      capabilities\n      hardware\n    }\n    observers {\n      id\n      kind\n      region\n      lastSeen\n      collectionStatus\n      locationUpdatedAt\n    }\n  }\n  history {\n    generatedAt\n    start\n    end\n    intervalSeconds\n    rolledUp\n    truncated\n    cohorts {\n      bucket\n      kind\n      resourceId\n      ip\n      region\n      workload\n      profileKey\n      samples\n      successes\n      failures\n      qualifiedSamples\n      p50Ms\n      p95Ms\n      p99Ms\n      durationSamples\n      p95DurationRatio\n      retries\n      fallbacks\n      deadlineMisses\n      allProfiles\n    }\n    summaries {\n      bucket\n      kind\n      resourceId\n      ip\n      region\n      workload\n      profileKey\n      samples\n      successes\n      failures\n      qualifiedSamples\n      p50Ms\n      p95Ms\n      p99Ms\n      durationSamples\n      p95DurationRatio\n      retries\n      fallbacks\n      deadlineMisses\n      allProfiles\n    }\n    resourceSummaries {\n      bucket\n      kind\n      resourceId\n      ip\n      region\n      workload\n      profileKey\n      samples\n      successes\n      failures\n      qualifiedSamples\n      p50Ms\n      p95Ms\n      p99Ms\n      durationSamples\n      p95DurationRatio\n      retries\n      fallbacks\n      deadlineMisses\n      allProfiles\n    }\n    observations {\n      eventId\n      timestamp\n      region\n      producerKind\n      kind\n      resourceId\n      uri\n      ip\n      workload\n      profileKey\n      success\n      qualifying\n      failureKind\n      disposition\n      latencyMs\n      sourceDurationMs\n      responseHeadersMs\n      responseBodyMs\n      attempts\n      fallbackCount\n      deadlineExceeded\n      cadenceSeconds\n    }\n    work {\n      scope\n      start\n      end\n      intervalSeconds\n      truncated\n      ticketCreditTruncated\n    }\n  }\n  historyStatus\n}\n",
+      "variables": [
+        {
+          "name": "region",
+          "type": {
+            "name": "String"
+          },
+          "typeString": "String",
+          "required": false,
+          "hasDefault": false
+        },
+        {
+          "name": "start",
+          "type": {
+            "name": "Time"
+          },
+          "typeString": "Time",
+          "required": false,
+          "hasDefault": false
+        },
+        {
+          "name": "end",
+          "type": {
+            "name": "Time"
+          },
+          "typeString": "Time",
+          "required": false,
+          "hasDefault": false
+        },
+        {
+          "name": "includeInactive",
+          "type": {
+            "name": "Boolean"
+          },
+          "typeString": "Boolean",
+          "required": false,
+          "hasDefault": true,
+          "defaultValue": false
+        },
+        {
+          "name": "interval",
+          "type": {
+            "name": "LivepeerNetworkInterval"
+          },
+          "typeString": "LivepeerNetworkInterval",
+          "required": false,
+          "hasDefault": true,
+          "defaultValue": "FIVE_MINUTES"
+        },
+        {
+          "name": "resource",
+          "type": {
+            "name": "String"
+          },
+          "typeString": "String",
+          "required": false,
+          "hasDefault": false
+        },
+        {
+          "name": "ip",
+          "type": {
+            "name": "String"
+          },
+          "typeString": "String",
+          "required": false,
+          "hasDefault": false
+        }
+      ],
+      "result": {
+        "field": "livepeerNetwork",
+        "responseKey": "livepeerNetwork",
+        "type": "LivepeerNetwork!"
+      }
+    },
+    {
       "name": "GetMarketplaceCluster",
       "kind": "query",
       "target": "query.marketplaceCluster",
@@ -3362,6 +3443,32 @@
         "field": "networkStatus",
         "responseKey": "networkStatus",
         "type": "NetworkStatus"
+      }
+    },
+    {
+      "name": "GetNetworkSummary",
+      "kind": "query",
+      "target": "query.networkSummary",
+      "since": "v0.3.18",
+      "hash": "sha256:df17481dc3033a552550227e22d82c7d3cbb2c765e58ef9ed5587258e197a4d9",
+      "identity": "sha256:658b010c629e92f30448409bbad42a1dd498a9829b263370dceb31f4503c1c50",
+      "document": "query GetNetworkSummary ($window: NetworkSummaryWindow = LAST_24H) {\n  networkSummary(window: $window) {\n    ... PublicNetworkSummaryDefaultFields\n  }\n}\nfragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {\n  generatedAt\n  window {\n    name\n    start\n    end\n    interval\n  }\n  live {\n    streams\n    viewers\n    ingressMbps\n    egressMbps\n    egressCapacityMbps\n    nodesHealthy\n    nodesTotal\n    clusters\n    livepeerOrchestratorsActive\n  }\n  totals {\n    viewerHours\n    uniqueViewers\n    egressBytes\n    streamHours\n    peakViewers\n    transcodeSeconds {\n      livepeer\n      local\n    }\n    transcodeSecondsByCodec {\n      h264\n      hevc\n      av1\n      vp9\n    }\n    storage {\n      hotBytes\n      coldBytes\n    }\n  }\n  regions {\n    region\n    clusterIds\n    live {\n      streams\n      viewers\n      ingressMbps\n      egressMbps\n    }\n    totals {\n      viewerHours\n      egressBytes\n      streamHours\n      transcodeSeconds\n    }\n  }\n  clusters {\n    clusterId\n    region\n    live {\n      streams\n      viewers\n      ingressMbps\n      egressMbps\n    }\n    totals {\n      viewerHours\n      egressBytes\n      streamHours\n      transcodeSeconds\n    }\n  }\n  series {\n    ts\n    viewerHours\n    peakViewers\n    egressBytes\n    streamHours\n    transcodeSecondsLivepeer\n    transcodeSecondsLocal\n    storageHotBytes\n    storageColdBytes\n  }\n  countries {\n    countryCode\n    viewerHours\n    egressBytes\n  }\n}\n",
+      "variables": [
+        {
+          "name": "window",
+          "type": {
+            "name": "NetworkSummaryWindow"
+          },
+          "typeString": "NetworkSummaryWindow",
+          "required": false,
+          "hasDefault": true,
+          "defaultValue": "LAST_24H"
+        }
+      ],
+      "result": {
+        "field": "networkSummary",
+        "responseKey": "networkSummary",
+        "type": "PublicNetworkSummary!"
       }
     },
     {

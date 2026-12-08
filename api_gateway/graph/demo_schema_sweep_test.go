@@ -49,6 +49,7 @@ var mustSucceedQueries = []string{
 	"storageArtifactsConnection",
 	"mediaRetentionPolicy",
 	"networkStatus",
+	"networkSummary",
 	"mollieMandates",
 	"serviceInstancesHealth",
 	"serverInfo",

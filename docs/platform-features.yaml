@@ -1223,7 +1223,7 @@ features:
   - slug: public-network-explorer
     name: Public network explorer
     area: infrastructure
-    description: A public, map-first view of the network on the website and in the dashboard. One map carries FrameWorks infrastructure, Livepeer orchestrators, gateways, probers and viewer countries as layers, with live counters and charts for streams, viewers, delivered bandwidth, transcoding, stored media and VOD, clip and DVR totals across the official clusters, per cluster and per region. A Livepeer view compares orchestrators by price, measured transcoding performance and chain economics. Both data sets are public REST endpoints, GET /v1/network/summary and GET /v1/network/livepeer.
+    description: A public, map-first view of the network on the website and in the dashboard. One map carries FrameWorks infrastructure, Livepeer orchestrators, gateways, probers and viewer countries as layers, with live counters and charts for streams, viewers, delivered bandwidth, transcoding, stored media and VOD, clip and DVR totals across the official clusters, per cluster and per region. A Livepeer view compares orchestrators by price, measured transcoding performance and chain economics. Both data sets are public GraphQL queries, networkSummary and livepeerNetwork, that need no account.
     status: shipped
     related: [viewer-routing, federation-network, gateway-backed-transcoding]
     showcase:
@@ -1241,13 +1241,13 @@ features:
       mcp:
         {
           required: false,
-          reason: "Public read-only page; the same data is the public REST endpoints GET /v1/network/summary and GET /v1/network/livepeer.",
+          reason: "Public read-only page; the same data is the anonymous GraphQL queries networkSummary and livepeerNetwork.",
         }
       webapp: { required: true }
       docs: { required: true }
     surfaces:
       graphql:
-        queries: [networkStatus, orchestratorsConnection]
+        queries: [networkStatus, networkSummary, livepeerNetwork, orchestratorsConnection]
       webapp:
         routes: ["/network"]
       docs:

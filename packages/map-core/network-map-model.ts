@@ -26,7 +26,7 @@ export function observingRegions(data: Response): RegionGroup[] {
     const region = get(row.region);
     if (!observed.has(row.region)) observed.set(row.region, new Set());
     const ids = observed.get(row.region)!;
-    for (const endpoint of endpoints.get(key(row.resource_id, row.ip)) ?? []) {
+    for (const endpoint of endpoints.get(key(row.resourceId, row.ip)) ?? []) {
       if (!ids.has(endpoint.id)) region.endpoints.push(endpoint);
       ids.add(endpoint.id);
     }
@@ -75,11 +75,11 @@ export function regionalEvidence(
   return data.history.summaries.filter(
     (row) =>
       row.region === region &&
-      row.resource_id.toLowerCase() === endpoint.resource.id.toLowerCase() &&
+      row.resourceId.toLowerCase() === endpoint.resource.id.toLowerCase() &&
       row.ip === endpoint.ip &&
       (!profile ||
         ["discovery", "state", "coverage"].includes(row.kind) ||
-        row.profile_key === profile)
+        row.profileKey === profile)
   );
 }
 export function associationPath(from: [number, number], to: [number, number]): number[][] {

@@ -701,6 +701,22 @@ query GetInvoicesConnection(
   }
 }
 
+query GetLivepeerNetwork(
+  $region: String
+  $start: Time
+  $end: Time
+  # @genqlient(omitempty: true)
+  $includeInactive: Boolean = false
+  # @genqlient(omitempty: true)
+  $interval: LivepeerNetworkInterval = FIVE_MINUTES
+  $resource: String
+  $ip: String
+) {
+  livepeerNetwork(region: $region, start: $start, end: $end, includeInactive: $includeInactive, interval: $interval, resource: $resource, ip: $ip) {
+    ...LivepeerNetworkDefaultFields
+  }
+}
+
 query GetMarketplaceCluster(
   $clusterId: String!
 ) {
@@ -838,6 +854,15 @@ query GetMySubscriptionsConnection(
 query GetNetworkStatus {
   networkStatus {
     ...NetworkStatusDefaultFields
+  }
+}
+
+query GetNetworkSummary(
+  # @genqlient(omitempty: true)
+  $window: NetworkSummaryWindow = LAST_24H
+) {
+  networkSummary(window: $window) {
+    ...PublicNetworkSummaryDefaultFields
   }
 }
 

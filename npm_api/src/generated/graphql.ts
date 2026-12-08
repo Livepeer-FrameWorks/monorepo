@@ -607,6 +607,22 @@ export type LinkEmailInput = {
   password: string;
 };
 
+/**
+ * Whether the history part of a Livepeer network response could be read. The
+ * inventory stays visible when it could not.
+ */
+export type LivepeerHistoryStatus =
+  | 'AVAILABLE'
+  | 'UNAVAILABLE'
+  | '%future added value';
+
+/** Width of Livepeer network history cohorts. */
+export type LivepeerNetworkInterval =
+  | 'FIVE_MINUTES'
+  | 'ONE_HOUR'
+  | 'ONE_MINUTE'
+  | '%future added value';
+
 export type MediaIngestProtocol =
   | 'MKV'
   | 'RTMP'
@@ -813,6 +829,17 @@ export type MonitoringToggle =
   | 'OFF'
   /** Monitor this stream regardless of billing tier. */
   | 'ON'
+  | '%future added value';
+
+/**
+ * Period of a public network summary. LAST_24H, LAST_7D and LAST_30D have
+ * hourly series buckets; LAST_90D has daily buckets.
+ */
+export type NetworkSummaryWindow =
+  | 'LAST_7D'
+  | 'LAST_24H'
+  | 'LAST_30D'
+  | 'LAST_90D'
   | '%future added value';
 
 /**
@@ -2795,6 +2822,15 @@ success: boolean, /** Human-readable status message. */
 message: string, /** Whether a verification email was sent. */
 verificationSent: boolean };
 
+/** Public Livepeer network observations. */
+export type LivepeerNetworkDefaultFieldsFragment = { historyStatus: LivepeerHistoryStatus, inventory: { generatedAt: string, provider: string, network: string, environment: string, resources: Array<{ id: string, uri: string, active: boolean, catalogSource: string | null, catalogSeen: string }>, endpoints: Array<{ id: string, ip: string | null, authority: string, firstSeen: string, dnsSeen: string, lastCheck: string, lastSuccess: string, nextCheck: string, failureStreak: number, cadenceSeconds: number, status: string, referenced: boolean, capabilities: Array<string>, hardware: string | null }>, /** Observation sites: FrameWorks gateways and probers, by stable anonymous id. */
+observers: Array<{ id: string, kind: string | null, region: string, lastSeen: string, collectionStatus: string | null, locationUpdatedAt: string | null }> }, history: { generatedAt: string, start: string, end: string, intervalSeconds: number, /** True when the window was read from hourly rollups. */
+rolledUp: boolean, /** True when the window held more rows than one response carries. */
+truncated: boolean, cohorts: Array<{ bucket: string, kind: string, resourceId: string, ip: string, region: string, workload: string, profileKey: string, samples: number, successes: number, failures: number, qualifiedSamples: number, p50Ms: number, p95Ms: number, p99Ms: number, durationSamples: number, p95DurationRatio: number, retries: number, fallbacks: number, deadlineMisses: number, allProfiles: boolean }>, /** Whole-window totals per endpoint. */
+summaries: Array<{ bucket: string, kind: string, resourceId: string, ip: string, region: string, workload: string, profileKey: string, samples: number, successes: number, failures: number, qualifiedSamples: number, p50Ms: number, p95Ms: number, p99Ms: number, durationSamples: number, p95DurationRatio: number, retries: number, fallbacks: number, deadlineMisses: number, allProfiles: boolean }>, /** Whole-window totals per kind and orchestrator, merged across IPs and regions, once per profile and once across all profiles. */
+resourceSummaries: Array<{ bucket: string, kind: string, resourceId: string, ip: string, region: string, workload: string, profileKey: string, samples: number, successes: number, failures: number, qualifiedSamples: number, p50Ms: number, p95Ms: number, p99Ms: number, durationSamples: number, p95DurationRatio: number, retries: number, fallbacks: number, deadlineMisses: number, allProfiles: boolean }>, observations: Array<{ eventId: string, timestamp: string, region: string, producerKind: string, kind: string, resourceId: string, uri: string, ip: string, workload: string, profileKey: string, success: boolean, qualifying: boolean, failureKind: string | null, disposition: string | null, latencyMs: number, sourceDurationMs: number, responseHeadersMs: number, responseBodyMs: number, attempts: number, fallbackCount: number, deadlineExceeded: boolean, cadenceSeconds: number }>, /** Transcoding work FrameWorks gateways sent; null when not recorded. */
+work: { scope: string, start: string, end: string, intervalSeconds: number, truncated: boolean, ticketCreditTruncated: boolean } | null } };
+
 export type MarketplaceClusterDefaultFieldsFragment = { clusterId: string, clusterName: string, shortDescription: string | null, visibility: ClusterVisibility, pricingModel: ClusterPricingModel, monthlyPriceCents: number | null, requiresApproval: boolean, ownerName: string | null, maxConcurrentStreams: number, maxConcurrentViewers: number, currentUtilization: number | null, isSubscribed: boolean, subscriptionStatus: ClusterSubscriptionStatus | null, /** Whether the tenant can subscribe based on billing tier. */
 isEligible: boolean, /** Generic reason if the tenant is not eligible. */
 denialReason: string | null };
@@ -3070,6 +3106,21 @@ message: string, /** The new billing model (postpaid). */
 newBillingModel: string, /** Prepaid balance carried forward as credit (in cents). */
 creditBalanceCents: number, /** The new subscription ID. */
 subscriptionId: string };
+
+/** Public platform summary of the public-topology clusters. Only those clusters contribute and no account appears. A value the platform cannot source truthfully is null, never zero. */
+export type PublicNetworkSummaryDefaultFieldsFragment = { generatedAt: string, window: { name: NetworkSummaryWindow, start: string, end: string, /** Width of each series bucket: `1h` or `1d`. */
+interval: string }, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number, egressCapacityMbps: number, /** Nodes with a heartbeat in the last five minutes. */
+nodesHealthy: number, nodesTotal: number, clusters: number, /** Distinct active Livepeer orchestrators. Null when network observations are not configured or the observer is unavailable. */
+livepeerOrchestratorsActive: number | null }, totals: { /** Playback session time, in hours. */
+viewerHours: number, /** Distinct viewers, approximate (merged HyperLogLog states). */
+uniqueViewers: number, /** Bytes delivered to viewers and restream targets. */
+egressBytes: number, /** Live stream runtime, in hours. */
+streamHours: number, /** Most concurrent playback sessions in any five-minute window. Null for LAST_90D: five-minute data is kept for 30 days. */
+peakViewers: number | null, transcodeSeconds: { livepeer: number, local: number }, transcodeSecondsByCodec: { h264: number, hevc: number, av1: number, vp9: number }, /** Resident bytes at `generatedAt`. Null when no tier has a snapshot from the last two hours. */
+storage: { hotBytes: number | null, coldBytes: number | null } | null }, /** Clusters grouped by the region most of their nodes report. A cluster whose nodes report no region is listed only in `clusters`. */
+regions: Array<{ region: string, clusterIds: Array<string>, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number }, totals: { viewerHours: number, egressBytes: number, streamHours: number, transcodeSeconds: number } }>, clusters: Array<{ clusterId: string, region: string, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number }, totals: { viewerHours: number, egressBytes: number, streamHours: number, transcodeSeconds: number } }>, /** One point per bucket of the window, oldest first. */
+series: Array<{ ts: string, viewerHours: number, peakViewers: number | null, egressBytes: number, streamHours: number, transcodeSecondsLivepeer: number, transcodeSecondsLocal: number, storageHotBytes: number | null, storageColdBytes: number | null }>, /** Playback by viewer country: the top 30 by viewer hours, the rest summed into `ZZ` together with sessions without a resolved country. */
+countries: Array<{ countryCode: string, viewerHours: number, egressBytes: number }> };
 
 /** A single pull-source resolution outcome from Foghorn's STREAM_SOURCE handler. Append-only; written every time a pull+ stream's source is re-evaluated (typically on each Mist input start). */
 export type PullSourceEventDefaultFieldsFragment = { id: string, internalName: string, /** 'resolved' | 'not_found' | 'disabled' | 'blocked_uri' | 'cluster_not_allowed_delegate' | 'commodore_error' | 'foghorn_base_unresolved' */
@@ -6895,6 +6946,27 @@ export type GetInvoicesConnectionQueryVariables = Exact<{
 export type GetInvoicesConnectionQuery = { /** List invoices for the current tenant. */
 invoicesConnection: { totalCount: number, edges: Array<{ cursor: string, node: { id: string, amount: string, baseAmount: string, meteredAmount: string, grossMeteredAmount: string, prepaidCreditApplied: string, currency: string, presentmentAmountCents: number | null, presentmentCurrency: string | null, presentmentUnitsPerEur: string | null, presentmentReferenceDate: string | null, finalizedAt: string | null, status: InvoiceStatus, dueDate: string, paidAt: string | null, createdAt: string, updatedAt: string, periodStart: string | null, periodEnd: string | null, usageDetails: unknown, lineItems: Array<{ lineKey: string, meter: string, description: string, quantity: string, includedQuantity: string, billableQuantity: string, unitPrice: string, total: string, currency: string, clusterId: string | null, clusterName: string | null, clusterKind: string | null, pricingSource: string, pricingLabel: string, unit: string, dimensions: unknown }> } }>, pageInfo: { startCursor: string | null, endCursor: string | null, hasNextPage: boolean, hasPreviousPage: boolean } } };
 
+export type GetLivepeerNetworkQueryVariables = Exact<{
+  region?: string | null | undefined;
+  start?: string | null | undefined;
+  end?: string | null | undefined;
+  includeInactive?: boolean | null | undefined;
+  interval?: LivepeerNetworkInterval | null | undefined;
+  resource?: string | null | undefined;
+  ip?: string | null | undefined;
+}>;
+
+
+/** Public Livepeer network observations: the orchestrator inventory with chain economics and its measured discovery, transcoding and work history across every published FrameWorks gateway and prober. Part of public allowlist. Prober identities, check details and correlation records are never part of it; `livepeerNetworkDiagnostics` carries them for platform operators. Responses are cached for 15 seconds and at most eight uncached loads run at once. */
+export type GetLivepeerNetworkQuery = { /** Public Livepeer network observations: the orchestrator inventory with chain economics and its measured discovery, transcoding and work history across every published FrameWorks gateway and prober. Part of public allowlist. Prober identities, check details and correlation records are never part of it; `livepeerNetworkDiagnostics` carries them for platform operators. Responses are cached for 15 seconds and at most eight uncached loads run at once. */
+livepeerNetwork: { historyStatus: LivepeerHistoryStatus, inventory: { generatedAt: string, provider: string, network: string, environment: string, resources: Array<{ id: string, uri: string, active: boolean, catalogSource: string | null, catalogSeen: string }>, endpoints: Array<{ id: string, ip: string | null, authority: string, firstSeen: string, dnsSeen: string, lastCheck: string, lastSuccess: string, nextCheck: string, failureStreak: number, cadenceSeconds: number, status: string, referenced: boolean, capabilities: Array<string>, hardware: string | null }>, /** Observation sites: FrameWorks gateways and probers, by stable anonymous id. */
+observers: Array<{ id: string, kind: string | null, region: string, lastSeen: string, collectionStatus: string | null, locationUpdatedAt: string | null }> }, history: { generatedAt: string, start: string, end: string, intervalSeconds: number, /** True when the window was read from hourly rollups. */
+rolledUp: boolean, /** True when the window held more rows than one response carries. */
+truncated: boolean, cohorts: Array<{ bucket: string, kind: string, resourceId: string, ip: string, region: string, workload: string, profileKey: string, samples: number, successes: number, failures: number, qualifiedSamples: number, p50Ms: number, p95Ms: number, p99Ms: number, durationSamples: number, p95DurationRatio: number, retries: number, fallbacks: number, deadlineMisses: number, allProfiles: boolean }>, /** Whole-window totals per endpoint. */
+summaries: Array<{ bucket: string, kind: string, resourceId: string, ip: string, region: string, workload: string, profileKey: string, samples: number, successes: number, failures: number, qualifiedSamples: number, p50Ms: number, p95Ms: number, p99Ms: number, durationSamples: number, p95DurationRatio: number, retries: number, fallbacks: number, deadlineMisses: number, allProfiles: boolean }>, /** Whole-window totals per kind and orchestrator, merged across IPs and regions, once per profile and once across all profiles. */
+resourceSummaries: Array<{ bucket: string, kind: string, resourceId: string, ip: string, region: string, workload: string, profileKey: string, samples: number, successes: number, failures: number, qualifiedSamples: number, p50Ms: number, p95Ms: number, p99Ms: number, durationSamples: number, p95DurationRatio: number, retries: number, fallbacks: number, deadlineMisses: number, allProfiles: boolean }>, observations: Array<{ eventId: string, timestamp: string, region: string, producerKind: string, kind: string, resourceId: string, uri: string, ip: string, workload: string, profileKey: string, success: boolean, qualifying: boolean, failureKind: string | null, disposition: string | null, latencyMs: number, sourceDurationMs: number, responseHeadersMs: number, responseBodyMs: number, attempts: number, fallbackCount: number, deadlineExceeded: boolean, cadenceSeconds: number }>, /** Transcoding work FrameWorks gateways sent; null when not recorded. */
+work: { scope: string, start: string, end: string, intervalSeconds: number, truncated: boolean, ticketCreditTruncated: boolean } | null } } };
+
 export type GetMarketplaceClusterQueryVariables = Exact<{
   clusterId: string;
 }>;
@@ -7018,6 +7090,27 @@ export type GetNetworkStatusQueryVariables = Exact<{ [key: string]: never; }>;
 /** Public network status: cluster topology, node counts, peer connections. No tenant data exposed. Part of public allowlist. */
 export type GetNetworkStatusQuery = { /** Public network status: cluster topology, node counts, peer connections. No tenant data exposed. Part of public allowlist. */
 networkStatus: { totalNodes: number, healthyNodes: number, updatedAt: string, clusters: Array<{ clusterId: string, name: string, region: string, latitude: number, longitude: number, nodeCount: number, healthyNodeCount: number, peerCount: number, status: string, clusterType: string, shortDescription: string | null, currentStreams: number, currentViewers: number, egressMbps: number, egressCapacityMbps: number, egressUsableMbps: number, defaultBudgetNodes: number, ingressMbps: number, services: Array<string> }>, peerConnections: Array<{ sourceCluster: string, targetCluster: string, connected: boolean, connectionType: string }>, nodes: Array<{ nodeId: string, name: string, nodeType: string, latitude: number, longitude: number, status: string, clusterId: string }>, serviceInstances: Array<{ instanceId: string, serviceId: string, clusterId: string, nodeId: string | null, status: string, healthStatus: string }> } | null };
+
+export type GetNetworkSummaryQueryVariables = Exact<{
+  window?: NetworkSummaryWindow | null | undefined;
+}>;
+
+
+/** Public platform summary: live load, activity totals, a time series and viewer countries of the platform's public-topology clusters, aggregated across every account and never naming one. Part of public allowlist. Bridge caches the live part for 15 seconds and each window's history for 60 seconds, so values move at most that often. */
+export type GetNetworkSummaryQuery = { /** Public platform summary: live load, activity totals, a time series and viewer countries of the platform's public-topology clusters, aggregated across every account and never naming one. Part of public allowlist. Bridge caches the live part for 15 seconds and each window's history for 60 seconds, so values move at most that often. */
+networkSummary: { generatedAt: string, window: { name: NetworkSummaryWindow, start: string, end: string, /** Width of each series bucket: `1h` or `1d`. */
+interval: string }, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number, egressCapacityMbps: number, /** Nodes with a heartbeat in the last five minutes. */
+nodesHealthy: number, nodesTotal: number, clusters: number, /** Distinct active Livepeer orchestrators. Null when network observations are not configured or the observer is unavailable. */
+livepeerOrchestratorsActive: number | null }, totals: { /** Playback session time, in hours. */
+viewerHours: number, /** Distinct viewers, approximate (merged HyperLogLog states). */
+uniqueViewers: number, /** Bytes delivered to viewers and restream targets. */
+egressBytes: number, /** Live stream runtime, in hours. */
+streamHours: number, /** Most concurrent playback sessions in any five-minute window. Null for LAST_90D: five-minute data is kept for 30 days. */
+peakViewers: number | null, transcodeSeconds: { livepeer: number, local: number }, transcodeSecondsByCodec: { h264: number, hevc: number, av1: number, vp9: number }, /** Resident bytes at `generatedAt`. Null when no tier has a snapshot from the last two hours. */
+storage: { hotBytes: number | null, coldBytes: number | null } | null }, /** Clusters grouped by the region most of their nodes report. A cluster whose nodes report no region is listed only in `clusters`. */
+regions: Array<{ region: string, clusterIds: Array<string>, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number }, totals: { viewerHours: number, egressBytes: number, streamHours: number, transcodeSeconds: number } }>, clusters: Array<{ clusterId: string, region: string, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number }, totals: { viewerHours: number, egressBytes: number, streamHours: number, transcodeSeconds: number } }>, /** One point per bucket of the window, oldest first. */
+series: Array<{ ts: string, viewerHours: number, peakViewers: number | null, egressBytes: number, streamHours: number, transcodeSecondsLivepeer: number, transcodeSecondsLocal: number, storageHotBytes: number | null, storageColdBytes: number | null }>, /** Playback by viewer country: the top 30 by viewer hours, the rest summed into `ZZ` together with sessions without a resolved country. */
+countries: Array<{ countryCode: string, viewerHours: number, egressBytes: number }> } };
 
 export type GetNodeQueryVariables = Exact<{
   id: string;
@@ -13250,6 +13343,155 @@ export const LinkEmailPayloadDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedD
   verificationSent
 }
     `, {"fragmentName":"LinkEmailPayloadDefaultFields"}) as unknown as TypedDocumentString<LinkEmailPayloadDefaultFieldsFragment, unknown>;
+/** Public Livepeer network observations. */
+export const LivepeerNetworkDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
+    fragment LivepeerNetworkDefaultFields on LivepeerNetwork {
+  inventory {
+    generatedAt
+    provider
+    network
+    environment
+    resources {
+      id
+      uri
+      active
+      catalogSource
+      catalogSeen
+    }
+    endpoints {
+      id
+      ip
+      authority
+      firstSeen
+      dnsSeen
+      lastCheck
+      lastSuccess
+      nextCheck
+      failureStreak
+      cadenceSeconds
+      status
+      referenced
+      capabilities
+      hardware
+    }
+    observers {
+      id
+      kind
+      region
+      lastSeen
+      collectionStatus
+      locationUpdatedAt
+    }
+  }
+  history {
+    generatedAt
+    start
+    end
+    intervalSeconds
+    rolledUp
+    truncated
+    cohorts {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    summaries {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    resourceSummaries {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    observations {
+      eventId
+      timestamp
+      region
+      producerKind
+      kind
+      resourceId
+      uri
+      ip
+      workload
+      profileKey
+      success
+      qualifying
+      failureKind
+      disposition
+      latencyMs
+      sourceDurationMs
+      responseHeadersMs
+      responseBodyMs
+      attempts
+      fallbackCount
+      deadlineExceeded
+      cadenceSeconds
+    }
+    work {
+      scope
+      start
+      end
+      intervalSeconds
+      truncated
+      ticketCreditTruncated
+    }
+  }
+  historyStatus
+}
+    `, {"fragmentName":"LivepeerNetworkDefaultFields"}) as unknown as TypedDocumentString<LivepeerNetworkDefaultFieldsFragment, unknown>;
 export const MarketplaceClusterDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
     fragment MarketplaceClusterDefaultFields on MarketplaceCluster {
   clusterId
@@ -14331,6 +14573,98 @@ export const PromoteToPaidPayloadDefaultFieldsFragmentDoc = /*#__PURE__*/ new Ty
   subscriptionId
 }
     `, {"fragmentName":"PromoteToPaidPayloadDefaultFields"}) as unknown as TypedDocumentString<PromoteToPaidPayloadDefaultFieldsFragment, unknown>;
+/** Public platform summary of the public-topology clusters. Only those clusters contribute and no account appears. A value the platform cannot source truthfully is null, never zero. */
+export const PublicNetworkSummaryDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
+    fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
+  generatedAt
+  window {
+    name
+    start
+    end
+    interval
+  }
+  live {
+    streams
+    viewers
+    ingressMbps
+    egressMbps
+    egressCapacityMbps
+    nodesHealthy
+    nodesTotal
+    clusters
+    livepeerOrchestratorsActive
+  }
+  totals {
+    viewerHours
+    uniqueViewers
+    egressBytes
+    streamHours
+    peakViewers
+    transcodeSeconds {
+      livepeer
+      local
+    }
+    transcodeSecondsByCodec {
+      h264
+      hevc
+      av1
+      vp9
+    }
+    storage {
+      hotBytes
+      coldBytes
+    }
+  }
+  regions {
+    region
+    clusterIds
+    live {
+      streams
+      viewers
+      ingressMbps
+      egressMbps
+    }
+    totals {
+      viewerHours
+      egressBytes
+      streamHours
+      transcodeSeconds
+    }
+  }
+  clusters {
+    clusterId
+    region
+    live {
+      streams
+      viewers
+      ingressMbps
+      egressMbps
+    }
+    totals {
+      viewerHours
+      egressBytes
+      streamHours
+      transcodeSeconds
+    }
+  }
+  series {
+    ts
+    viewerHours
+    peakViewers
+    egressBytes
+    streamHours
+    transcodeSecondsLivepeer
+    transcodeSecondsLocal
+    storageHotBytes
+    storageColdBytes
+  }
+  countries {
+    countryCode
+    viewerHours
+    egressBytes
+  }
+}
+    `, {"fragmentName":"PublicNetworkSummaryDefaultFields"}) as unknown as TypedDocumentString<PublicNetworkSummaryDefaultFieldsFragment, unknown>;
 /** A single pull-source resolution outcome from Foghorn's STREAM_SOURCE handler. Append-only; written every time a pull+ stream's source is re-evaluated (typically on each Mist input start). */
 export const PullSourceEventDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
     fragment PullSourceEventDefaultFields on PullSourceEvent {
@@ -23057,6 +23391,167 @@ fragment PageInfoDefaultFields on PageInfo {
   hasNextPage
   hasPreviousPage
 }`) as unknown as TypedDocumentString<GetInvoicesConnectionQuery, GetInvoicesConnectionQueryVariables>;
+/** Public Livepeer network observations: the orchestrator inventory with chain economics and its measured discovery, transcoding and work history across every published FrameWorks gateway and prober. Part of public allowlist. Prober identities, check details and correlation records are never part of it; `livepeerNetworkDiagnostics` carries them for platform operators. Responses are cached for 15 seconds and at most eight uncached loads run at once. */
+export const GetLivepeerNetworkDocument = /*#__PURE__*/ new TypedDocumentString(`
+    query GetLivepeerNetwork($region: String, $start: Time, $end: Time, $includeInactive: Boolean = false, $interval: LivepeerNetworkInterval = FIVE_MINUTES, $resource: String, $ip: String) {
+  livepeerNetwork(
+    region: $region
+    start: $start
+    end: $end
+    includeInactive: $includeInactive
+    interval: $interval
+    resource: $resource
+    ip: $ip
+  ) {
+    ...LivepeerNetworkDefaultFields
+  }
+}
+    fragment LivepeerNetworkDefaultFields on LivepeerNetwork {
+  inventory {
+    generatedAt
+    provider
+    network
+    environment
+    resources {
+      id
+      uri
+      active
+      catalogSource
+      catalogSeen
+    }
+    endpoints {
+      id
+      ip
+      authority
+      firstSeen
+      dnsSeen
+      lastCheck
+      lastSuccess
+      nextCheck
+      failureStreak
+      cadenceSeconds
+      status
+      referenced
+      capabilities
+      hardware
+    }
+    observers {
+      id
+      kind
+      region
+      lastSeen
+      collectionStatus
+      locationUpdatedAt
+    }
+  }
+  history {
+    generatedAt
+    start
+    end
+    intervalSeconds
+    rolledUp
+    truncated
+    cohorts {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    summaries {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    resourceSummaries {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    observations {
+      eventId
+      timestamp
+      region
+      producerKind
+      kind
+      resourceId
+      uri
+      ip
+      workload
+      profileKey
+      success
+      qualifying
+      failureKind
+      disposition
+      latencyMs
+      sourceDurationMs
+      responseHeadersMs
+      responseBodyMs
+      attempts
+      fallbackCount
+      deadlineExceeded
+      cadenceSeconds
+    }
+    work {
+      scope
+      start
+      end
+      intervalSeconds
+      truncated
+      ticketCreditTruncated
+    }
+  }
+  historyStatus
+}`) as unknown as TypedDocumentString<GetLivepeerNetworkQuery, GetLivepeerNetworkQueryVariables>;
 /** Get details for a specific marketplace cluster. */
 export const GetMarketplaceClusterDocument = /*#__PURE__*/ new TypedDocumentString(`
     query GetMarketplaceCluster($clusterId: String!) {
@@ -23530,6 +24025,102 @@ export const GetNetworkStatusDocument = /*#__PURE__*/ new TypedDocumentString(`
   healthyNodes
   updatedAt
 }`) as unknown as TypedDocumentString<GetNetworkStatusQuery, GetNetworkStatusQueryVariables>;
+/** Public platform summary: live load, activity totals, a time series and viewer countries of the platform's public-topology clusters, aggregated across every account and never naming one. Part of public allowlist. Bridge caches the live part for 15 seconds and each window's history for 60 seconds, so values move at most that often. */
+export const GetNetworkSummaryDocument = /*#__PURE__*/ new TypedDocumentString(`
+    query GetNetworkSummary($window: NetworkSummaryWindow = LAST_24H) {
+  networkSummary(window: $window) {
+    ...PublicNetworkSummaryDefaultFields
+  }
+}
+    fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
+  generatedAt
+  window {
+    name
+    start
+    end
+    interval
+  }
+  live {
+    streams
+    viewers
+    ingressMbps
+    egressMbps
+    egressCapacityMbps
+    nodesHealthy
+    nodesTotal
+    clusters
+    livepeerOrchestratorsActive
+  }
+  totals {
+    viewerHours
+    uniqueViewers
+    egressBytes
+    streamHours
+    peakViewers
+    transcodeSeconds {
+      livepeer
+      local
+    }
+    transcodeSecondsByCodec {
+      h264
+      hevc
+      av1
+      vp9
+    }
+    storage {
+      hotBytes
+      coldBytes
+    }
+  }
+  regions {
+    region
+    clusterIds
+    live {
+      streams
+      viewers
+      ingressMbps
+      egressMbps
+    }
+    totals {
+      viewerHours
+      egressBytes
+      streamHours
+      transcodeSeconds
+    }
+  }
+  clusters {
+    clusterId
+    region
+    live {
+      streams
+      viewers
+      ingressMbps
+      egressMbps
+    }
+    totals {
+      viewerHours
+      egressBytes
+      streamHours
+      transcodeSeconds
+    }
+  }
+  series {
+    ts
+    viewerHours
+    peakViewers
+    egressBytes
+    streamHours
+    transcodeSecondsLivepeer
+    transcodeSecondsLocal
+    storageHotBytes
+    storageColdBytes
+  }
+  countries {
+    countryCode
+    viewerHours
+    egressBytes
+  }
+}`) as unknown as TypedDocumentString<GetNetworkSummaryQuery, GetNetworkSummaryQueryVariables>;
 /** Fetch a single node by its global ID. */
 export const GetNodeDocument = /*#__PURE__*/ new TypedDocumentString(`
     query GetNode($id: ID!) {

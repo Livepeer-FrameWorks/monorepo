@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { summaryFixture } from "./fixtures/network-summary";
 
-// The Go handler test TestNetworkSummaryShapeMatchesExplorerCopy writes this file from the real
-// /v1/network/summary response type; these fixtures must keep the same field paths and JSON types.
+// The Go test TestNetworkSummaryShapeMatchesExplorerCopy writes this file from the GetNetworkSummary result the
+// gateway returns; these fixtures must keep the same field paths and JSON types under data.
 const contract: Array<[string, string]> = JSON.parse(
   readFileSync(
     new URL("../../packages/map-core/testdata/network-summary-shape.json", import.meta.url),
@@ -20,9 +20,11 @@ function shape(value: unknown, path = "", out = new Map<string, string>()) {
   return [...out].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-describe("network summary fixtures follow the Go response shape", () => {
+describe("network summary fixtures follow the GraphQL result shape", () => {
   it("the explorer test fixture", () => {
-    expect(shape(JSON.parse(JSON.stringify(summaryFixture())))).toEqual(contract);
+    expect(shape({ networkSummary: JSON.parse(JSON.stringify(summaryFixture())) })).toEqual(
+      contract
+    );
   });
   it("the browser fixture API", async () => {
     // Loaded by URL so the type checker leaves the plain JavaScript fixture alone.
@@ -33,8 +35,18 @@ describe("network summary fixtures follow the Go response shape", () => {
     const { startNetworkFixtureAPI } = await import(/* @vite-ignore */ fixtureModule);
     const api = await startNetworkFixtureAPI();
     try {
-      const body = await (await fetch(`${api.origin}/v1/network/summary?window=24h`)).json();
-      expect(shape(body)).toEqual(contract);
+      const body = await (
+        await fetch(`${api.origin}/graphql`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            operationName: "GetNetworkSummary",
+            query: "query GetNetworkSummary { networkSummary { generatedAt } }",
+            variables: { window: "LAST_24H" },
+          }),
+        })
+      ).json();
+      expect(shape(body.data)).toEqual(contract);
     } finally {
       await api.close();
     }

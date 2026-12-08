@@ -1,0 +1,22 @@
+fragment LivepeerCohortFields on LivepeerCohort {
+  bucket
+  kind
+  resourceId
+  ip
+  region
+  workload
+  profileKey
+  samples
+  successes
+  failures
+  qualifiedSamples
+  p50Ms
+  p95Ms
+  p99Ms
+  durationSamples
+  p95DurationRatio
+  retries
+  fallbacks
+  deadlineMisses
+  allProfiles
+}

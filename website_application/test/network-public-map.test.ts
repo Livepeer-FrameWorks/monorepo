@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mountLivepeerExplorer } from "./fixtures/network-explorer";
+import { livepeerReply, mountLivepeerExplorer } from "./fixtures/network-explorer";
 import type { Response } from "../../packages/map-core/network-data";
 
 const harness = vi.hoisted(() => ({
@@ -79,9 +79,9 @@ afterEach(() => {
 function mount(workerCount = 1, observers: NonNullable<Response["inventory"]["observers"]> = []) {
   const now = new Date().toISOString();
   const data = {
-    history_status: "available",
+    historyStatus: "AVAILABLE",
     inventory: {
-      generated_at: now,
+      generatedAt: now,
       resources: [{ id: "0xabc", uri: "https://orch.example", active: true }],
       observers,
       endpoints: [
@@ -91,17 +91,17 @@ function mount(workerCount = 1, observers: NonNullable<Response["inventory"]["ob
           ip: "192.0.2.1",
           status: "up",
           location: { known: true, latitude: 52, longitude: 5, country: "NL" },
-          last_check: now,
-          last_success: now,
-          cadence_seconds: 60,
+          lastCheck: now,
+          lastSuccess: now,
+          cadenceSeconds: 60,
         },
       ],
     },
     history: {
       start: new Date(Date.now() - 86400000).toISOString(),
       end: now,
-      generated_at: now,
-      interval_seconds: 300,
+      generatedAt: now,
+      intervalSeconds: 300,
       cohorts: [],
       summaries: [],
       observations: [
@@ -109,15 +109,15 @@ function mount(workerCount = 1, observers: NonNullable<Response["inventory"]["ob
           timestamp: now,
           kind: "discovery",
           region: "eu-west",
-          resource_id: "0xabc",
+          resourceId: "0xabc",
           ip: "192.0.2.1",
-          failure_kind: "timeout",
+          failureKind: "timeout",
           success: false,
           qualifying: true,
         },
       ],
       truncated: false,
-      rolled_up: false,
+      rolledUp: false,
     },
   };
   if (workerCount > 1)
@@ -128,11 +128,11 @@ function mount(workerCount = 1, observers: NonNullable<Response["inventory"]["ob
     });
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({ ok: true, json: async () => structuredClone(data) }))
+    vi.fn(async () => ({ ok: true, json: async () => livepeerReply(data) }))
   );
   const container = document.createElement("div");
   document.body.append(container);
-  stop = mountLivepeerExplorer(container, { apiURL: "https://api.example/v1/network/livepeer" });
+  stop = mountLivepeerExplorer(container, {});
   return container;
 }
 describe("public network map", () => {
@@ -142,7 +142,7 @@ describe("public network map", () => {
         id: "site",
         kind: "gateway",
         region: "eu-west",
-        last_seen: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
         location: { known: true, latitude: 40, longitude: -74, source: "lookup" },
       },
     ]);
@@ -215,7 +215,7 @@ describe("public network map", () => {
         id: "site",
         kind: "gateway",
         region: "eu-west",
-        last_seen: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
         location: { known: true, latitude: 52, longitude: 5, source: "node" },
       },
     ]);
@@ -235,7 +235,7 @@ describe("public network map", () => {
         id: "site",
         kind: "gateway",
         region: "eu-west",
-        last_seen: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
         location: { known: true, latitude: 52, longitude: 5, source: "node" },
       },
     ]);
@@ -260,7 +260,7 @@ describe("public network map", () => {
     await vi.waitFor(() => expect(harness.events.has("click:livepeer-endpoints")).toBe(true));
     const firstResponse = await vi.mocked(fetch).mock.results[0].value;
     const payload = await firstResponse.json();
-    payload.history.observations[0].failure_kind = "retry_exhausted";
+    payload.data.livepeerNetwork.history.observations[0].failureKind = "retry_exhausted";
     let finish!: (value: globalThis.Response) => void;
     vi.mocked(fetch).mockImplementationOnce(
       () =>
@@ -286,7 +286,7 @@ describe("public network map", () => {
         id: "gateway-a",
         kind: "gateway",
         region: "eu",
-        last_seen: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
         location: { known: true, latitude: 52, longitude: 5, source: "node" },
       },
     ]);

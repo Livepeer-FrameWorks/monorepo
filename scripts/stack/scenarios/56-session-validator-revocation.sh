@@ -135,11 +135,22 @@ mcp_code() {
     --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"stack-revocation","version":"1"}}}' \
     http://skipper:18018/mcp/notify
 }
+# diagnostics <jwt file>: the HTTP status of livepeerNetworkDiagnostics for the
+# session, the platform-operator GraphQL field; "-error" is appended when a 200
+# carries GraphQL errors.
+diagnostics() {
+  local code
+  code=$(curl -s -m 15 -o "$WORK/diagnostics.json" -w '%{http_code}' -H "Authorization: Bearer $(cat "$1")" \
+    -H 'Content-Type: application/json' --data '{"query":"{ livepeerNetworkDiagnostics { observations { observerId } } }"}' \
+    "$BRIDGE_URL/graphql")
+  [ "$code" != 200 ] || jq -e '.errors == null' "$WORK/diagnostics.json" >/dev/null 2>&1 || code="$code-error"
+  echo "$code"
+}
 for url in $FOGHORN_A_INTERNAL_URLS $FOGHORN_B_INTERNAL_URLS; do
   check "named operator session reaches $url" [ "$(http_code "$WORK/revoked.jwt" "$url/nodes/overview")" = 200 ] || finish
 done
 check 'named session opens Skipper MCP' [ "$(mcp_code "$WORK/revoked.jwt")" = 200 ] || finish
-check 'named operator session reaches network diagnostics' [ "$(http_code "$WORK/revoked.jwt" "$BRIDGE_URL/v1/network/livepeer/diagnostics")" = 200 ] || finish
+check 'named operator session reaches network diagnostics' [ "$(diagnostics "$WORK/revoked.jwt")" = 200 ] || finish
 
 # Keep Commodore's loopback API and event relay available while every peer's
 # validation/backfill RPC is refused. Data requests must use local authority.
@@ -218,7 +229,7 @@ skipper_refuses_revoked() { [ "$(mcp_code "$WORK/revoked.jwt")" = 401 ]; }
 eventually 5 'revoked session refused by Skipper MCP' skipper_refuses_revoked
 check 'other device still reaches Skipper MCP' [ "$(mcp_code "$WORK/other.jwt")" = 200 ]
 
-diagnostics_revoked() { [ "$(http_code "$WORK/revoked.jwt" "$BRIDGE_URL/v1/network/livepeer/diagnostics")" = 401 ]; }
+diagnostics_revoked() { [ "$(diagnostics "$WORK/revoked.jwt")" = 401 ]; }
 eventually 2 'named revocation event refuses network diagnostics on Bridge' diagnostics_revoked
 # Internal authorization propagation must not depend on the realtime hub.
 stack_ctl stop signalman || { fail 'stop realtime hub for backend isolation'; finish; }
@@ -262,7 +273,7 @@ FAULTS=()
 # A fresh replica must also recover the named revocation from durable state.
 stack_ctl restart bridge bridge-2 || { fail 'restart Bridge replicas'; finish; }
 eventually 45 'Bridge backfill refuses revoked network diagnostics session' diagnostics_revoked
-check 'other device still reaches network diagnostics' [ "$(http_code "$WORK/other.jwt" "$BRIDGE_URL/v1/network/livepeer/diagnostics")" = 200 ]
+check 'other device still reaches network diagnostics' [ "$(diagnostics "$WORK/other.jwt")" = 200 ]
 cleanup
 trap - EXIT
 finish

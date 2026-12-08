@@ -2141,6 +2141,153 @@ fragment LinkEmailPayloadDefaultFields on LinkEmailPayload {
   verificationSent
 }
 
+fragment LivepeerNetworkDefaultFields on LivepeerNetwork {
+  inventory {
+    generatedAt
+    provider
+    network
+    environment
+    resources {
+      id
+      uri
+      active
+      catalogSource
+      catalogSeen
+    }
+    endpoints {
+      id
+      ip
+      authority
+      firstSeen
+      dnsSeen
+      lastCheck
+      lastSuccess
+      nextCheck
+      failureStreak
+      cadenceSeconds
+      status
+      referenced
+      capabilities
+      hardware
+    }
+    observers {
+      id
+      kind
+      region
+      lastSeen
+      collectionStatus
+      locationUpdatedAt
+    }
+  }
+  history {
+    generatedAt
+    start
+    end
+    intervalSeconds
+    rolledUp
+    truncated
+    cohorts {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    summaries {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    resourceSummaries {
+      bucket
+      kind
+      resourceId
+      ip
+      region
+      workload
+      profileKey
+      samples
+      successes
+      failures
+      qualifiedSamples
+      p50Ms
+      p95Ms
+      p99Ms
+      durationSamples
+      p95DurationRatio
+      retries
+      fallbacks
+      deadlineMisses
+      allProfiles
+    }
+    observations {
+      eventId
+      timestamp
+      region
+      producerKind
+      kind
+      resourceId
+      uri
+      ip
+      workload
+      profileKey
+      success
+      qualifying
+      failureKind
+      disposition
+      latencyMs
+      sourceDurationMs
+      responseHeadersMs
+      responseBodyMs
+      attempts
+      fallbackCount
+      deadlineExceeded
+      cadenceSeconds
+    }
+    work {
+      scope
+      start
+      end
+      intervalSeconds
+      truncated
+      ticketCreditTruncated
+    }
+  }
+  historyStatus
+}
+
 fragment MarketplaceClusterDefaultFields on MarketplaceCluster {
   clusterId
   clusterName
@@ -3165,6 +3312,96 @@ fragment PromoteToPaidPayloadDefaultFields on PromoteToPaidPayload {
   newBillingModel
   creditBalanceCents
   subscriptionId
+}
+
+fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
+  generatedAt
+  window {
+    name
+    start
+    end
+    interval
+  }
+  live {
+    streams
+    viewers
+    ingressMbps
+    egressMbps
+    egressCapacityMbps
+    nodesHealthy
+    nodesTotal
+    clusters
+    livepeerOrchestratorsActive
+  }
+  totals {
+    viewerHours
+    uniqueViewers
+    egressBytes
+    streamHours
+    peakViewers
+    transcodeSeconds {
+      livepeer
+      local
+    }
+    transcodeSecondsByCodec {
+      h264
+      hevc
+      av1
+      vp9
+    }
+    storage {
+      hotBytes
+      coldBytes
+    }
+  }
+  regions {
+    region
+    clusterIds
+    live {
+      streams
+      viewers
+      ingressMbps
+      egressMbps
+    }
+    totals {
+      viewerHours
+      egressBytes
+      streamHours
+      transcodeSeconds
+    }
+  }
+  clusters {
+    clusterId
+    region
+    live {
+      streams
+      viewers
+      ingressMbps
+      egressMbps
+    }
+    totals {
+      viewerHours
+      egressBytes
+      streamHours
+      transcodeSeconds
+    }
+  }
+  series {
+    ts
+    viewerHours
+    peakViewers
+    egressBytes
+    streamHours
+    transcodeSecondsLivepeer
+    transcodeSecondsLocal
+    storageHotBytes
+    storageColdBytes
+  }
+  countries {
+    countryCode
+    viewerHours
+    egressBytes
+  }
 }
 
 fragment PullSourceEventDefaultFields on PullSourceEvent {

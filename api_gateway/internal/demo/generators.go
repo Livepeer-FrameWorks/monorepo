@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"frameworks/api_gateway/graph/model"
-	"frameworks/api_gateway/internal/publicnetwork"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	infra "github.com/Livepeer-FrameWorks/monorepo/pkg/models"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
@@ -5236,21 +5235,21 @@ func GenerateDVRChapterConnection() *model.DVRChapterConnection {
 	return &model.DVRChapterConnection{Nodes: []*model.DVRChapterRef{node}, Edges: []*model.DVRChapterEdge{{Cursor: cursor, Node: node}}, PageInfo: &model.PageInfo{StartCursor: &cursor, EndCursor: &cursor}, TotalCount: 1}
 }
 
-// GeneratePublicNetworkSummary returns a /v1/network/summary body for the
-// demo clusters of GenerateNetworkStatus. Values follow a fixed daily curve,
-// so repeated calls differ only by the clock.
-func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
+// GeneratePublicNetworkSummary returns a networkSummary result for the demo
+// clusters of GenerateNetworkStatus. Values follow a fixed daily curve, so
+// repeated calls differ only by the clock.
+func GeneratePublicNetworkSummary(window model.NetworkSummaryWindow) *model.PublicNetworkSummary {
 	now := time.Now().UTC()
 	interval, intervalName, buckets := time.Hour, "1h", 24
 	switch window {
-	case "7d":
+	case model.NetworkSummaryWindowLast7d:
 		buckets = 7 * 24
-	case "30d":
+	case model.NetworkSummaryWindowLast30d:
 		buckets = 30 * 24
-	case "90d":
+	case model.NetworkSummaryWindowLast90d:
 		interval, intervalName, buckets = 24*time.Hour, "1d", 90
 	default:
-		window = "24h"
+		window = model.NetworkSummaryWindowLast24h
 	}
 	first := now.Truncate(time.Hour).Add(-time.Duration(buckets-1) * time.Hour)
 	if interval == 24*time.Hour {
@@ -5261,7 +5260,7 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 	// networkStatus, so the explorer's map and counters agree in demo mode.
 	type demoCluster struct {
 		id, region                     string
-		streams, viewers               int64
+		streams, viewers               int
 		ingressMbps, egressMbps, share float64
 		nodes, healthy                 int
 	}
@@ -5273,24 +5272,24 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 		liveViewers += float64(c.CurrentViewers)
 		clusters = append(clusters, demoCluster{
 			id: c.ClusterID, region: c.Region,
-			streams: int64(c.CurrentStreams), viewers: int64(c.CurrentViewers),
+			streams: c.CurrentStreams, viewers: c.CurrentViewers,
 			ingressMbps: float64(c.IngressMbps), egressMbps: float64(c.EgressMbps),
 			share: shares[c.ClusterID], nodes: c.NodeCount, healthy: c.HealthyNodeCount,
 		})
 		capacity += float64(c.EgressCapacityMbps)
 	}
 
-	summary := &publicnetwork.Summary{
+	summary := &model.PublicNetworkSummary{
 		GeneratedAt: now,
-		Window:      publicnetwork.Window{Name: window, Start: first, End: now, Interval: intervalName},
-		Regions:     []publicnetwork.Region{},
-		Clusters:    []publicnetwork.Cluster{},
-		Series:      []publicnetwork.SeriesPoint{},
-		Countries:   []publicnetwork.Country{},
+		Window:      &model.PublicNetworkSummaryPeriod{Name: window, Start: first, End: now, Interval: intervalName},
+		Live:        &model.PublicNetworkLive{},
+		Regions:     []*model.PublicNetworkRegion{},
+		Clusters:    []*model.PublicNetworkCluster{},
+		Series:      []*model.PublicNetworkPoint{},
+		Countries:   []*model.PublicNetworkViewerCountry{},
 	}
-	var totalViewerHours, totalStreamHours, livepeerSeconds, localSeconds float64
-	var totalEgress uint64
-	var peak uint64
+	var totalViewerHours, totalStreamHours, livepeerSeconds, localSeconds, totalEgress float64
+	var peak int
 	for i := 0; i < buckets; i++ {
 		ts := first.Add(time.Duration(i) * interval)
 		hours := interval.Hours()
@@ -5298,21 +5297,22 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 		viewers := liveViewers * curve
 		viewerHours := viewers * hours
 		streamHours := 20 * curve * hours
-		egress := uint64(viewerHours * 1.35e9)
+		egress := math.Round(viewerHours * 1.35e9)
 		livepeer := streamHours * 3600 * 2
 		local := streamHours * 3600 * 0.5
-		point := publicnetwork.SeriesPoint{
-			TS:                       ts,
+		hot, cold := math.Round(1.8e12+float64(i)*2e9), math.Round(1.2e12+float64(i)*1.5e9)
+		point := &model.PublicNetworkPoint{
+			Ts:                       ts,
 			ViewerHours:              math.Round(viewerHours*100) / 100,
 			EgressBytes:              egress,
 			StreamHours:              math.Round(streamHours*100) / 100,
 			TranscodeSecondsLivepeer: math.Round(livepeer),
 			TranscodeSecondsLocal:    math.Round(local),
+			StorageHotBytes:          &hot,
+			StorageColdBytes:         &cold,
 		}
-		hot, cold := uint64(1.8e12+float64(i)*2e9), uint64(1.2e12+float64(i)*1.5e9)
-		point.StorageHotBytes, point.StorageColdBytes = &hot, &cold
 		if interval == time.Hour {
-			bucketPeak := uint64(viewers * 1.2)
+			bucketPeak := int(viewers * 1.2)
 			point.PeakViewers = &bucketPeak
 			peak = max(peak, bucketPeak)
 		}
@@ -5324,16 +5324,16 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 		localSeconds += point.TranscodeSecondsLocal
 	}
 
-	regions := map[string]*publicnetwork.Region{}
+	regions := map[string]*model.PublicNetworkRegion{}
 	var regionOrder []string
 	for _, c := range clusters {
-		cluster := publicnetwork.Cluster{
+		cluster := &model.PublicNetworkCluster{
 			ClusterID: c.id,
 			Region:    c.region,
-			Live:      publicnetwork.AreaLive{Streams: c.streams, Viewers: c.viewers, IngressMbps: c.ingressMbps, EgressMbps: c.egressMbps},
-			Totals: publicnetwork.AreaTotals{
+			Live:      &model.PublicNetworkAreaLive{Streams: c.streams, Viewers: c.viewers, IngressMbps: c.ingressMbps, EgressMbps: c.egressMbps},
+			Totals: &model.PublicNetworkAreaTotals{
 				ViewerHours:      math.Round(totalViewerHours*c.share*100) / 100,
-				EgressBytes:      uint64(float64(totalEgress) * c.share),
+				EgressBytes:      math.Round(totalEgress * c.share),
 				StreamHours:      math.Round(totalStreamHours*c.share*100) / 100,
 				TranscodeSeconds: math.Round((livepeerSeconds + localSeconds) * c.share),
 			},
@@ -5347,11 +5347,11 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 		summary.Live.NodesHealthy += c.healthy
 		r, ok := regions[c.region]
 		if !ok {
-			r = &publicnetwork.Region{Region: c.region, ClusterIDs: []string{}}
+			r = &model.PublicNetworkRegion{Region: c.region, ClusterIds: []string{}, Live: &model.PublicNetworkAreaLive{}, Totals: &model.PublicNetworkAreaTotals{}}
 			regions[c.region] = r
 			regionOrder = append(regionOrder, c.region)
 		}
-		r.ClusterIDs = append(r.ClusterIDs, c.id)
+		r.ClusterIds = append(r.ClusterIds, c.id)
 		r.Live.Streams += cluster.Live.Streams
 		r.Live.Viewers += cluster.Live.Viewers
 		r.Live.IngressMbps += cluster.Live.IngressMbps
@@ -5363,7 +5363,7 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 	}
 	sort.Strings(regionOrder)
 	for _, name := range regionOrder {
-		summary.Regions = append(summary.Regions, *regions[name])
+		summary.Regions = append(summary.Regions, regions[name])
 	}
 	summary.Live.EgressCapacityMbps = capacity
 	summary.Live.Clusters = len(clusters)
@@ -5372,26 +5372,26 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 
 	last := summary.Series[len(summary.Series)-1]
 	hot, cold := *last.StorageHotBytes, *last.StorageColdBytes
-	summary.Totals = publicnetwork.Totals{
+	summary.Totals = &model.PublicNetworkTotals{
 		ViewerHours:   math.Round(totalViewerHours*100) / 100,
-		UniqueViewers: uint64(totalViewerHours * 0.8),
+		UniqueViewers: int(totalViewerHours * 0.8),
 		EgressBytes:   totalEgress,
 		StreamHours:   math.Round(totalStreamHours*100) / 100,
-		TranscodeSeconds: publicnetwork.TranscodeSeconds{
+		TranscodeSeconds: &model.PublicNetworkTranscodeSeconds{
 			Livepeer: livepeerSeconds,
 			Local:    localSeconds,
 		},
-		TranscodeSecondsByCodec: publicnetwork.CodecSeconds{
+		TranscodeSecondsByCodec: &model.PublicNetworkCodecSeconds{
 			H264: math.Round((livepeerSeconds + localSeconds) * 0.7),
-			HEVC: math.Round((livepeerSeconds + localSeconds) * 0.15),
-			AV1:  math.Round((livepeerSeconds + localSeconds) * 0.1),
-			VP9:  math.Round((livepeerSeconds + localSeconds) * 0.05),
+			Hevc: math.Round((livepeerSeconds + localSeconds) * 0.15),
+			Av1:  math.Round((livepeerSeconds + localSeconds) * 0.1),
+			Vp9:  math.Round((livepeerSeconds + localSeconds) * 0.05),
 		},
-		Storage: &publicnetwork.Storage{HotBytes: &hot, ColdBytes: &cold},
-		Artifacts: &publicnetwork.Artifacts{
-			VOD:  publicnetwork.ArtifactTotals{Count: 1840, Bytes: hot / 2},
-			Clip: publicnetwork.ArtifactTotals{Count: 6120, Bytes: hot / 5},
-			DVR:  publicnetwork.ArtifactTotals{Count: 410, Bytes: hot - hot/2 - hot/5},
+		Storage: &model.PublicNetworkStoredBytes{HotBytes: &hot, ColdBytes: &cold},
+		Artifacts: &model.PublicNetworkArtifacts{
+			Vod:  &model.PublicNetworkArtifactTotals{Count: 1840, Bytes: math.Round(hot / 2)},
+			Clip: &model.PublicNetworkArtifactTotals{Count: 6120, Bytes: math.Round(hot / 5)},
+			Dvr:  &model.PublicNetworkArtifactTotals{Count: 410, Bytes: hot - math.Round(hot/2) - math.Round(hot/5)},
 		},
 	}
 	if interval == time.Hour {
@@ -5401,10 +5401,10 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 		code  string
 		share float64
 	}{{"US", 0.38}, {"NL", 0.17}, {"DE", 0.12}, {"JP", 0.1}, {"GB", 0.08}, {"BR", 0.05}, {"ZZ", 0.1}} {
-		summary.Countries = append(summary.Countries, publicnetwork.Country{
+		summary.Countries = append(summary.Countries, &model.PublicNetworkViewerCountry{
 			CountryCode: c.code,
 			ViewerHours: math.Round(totalViewerHours*c.share*100) / 100,
-			EgressBytes: uint64(float64(totalEgress) * c.share),
+			EgressBytes: math.Round(totalEgress * c.share),
 		})
 	}
 	return summary

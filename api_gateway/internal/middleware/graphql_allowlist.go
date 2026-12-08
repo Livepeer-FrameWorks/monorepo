@@ -12,6 +12,11 @@ var allowlistedOperations = []string{
 	"resolveviewerendpoint",
 	"resolveingestendpoint",
 	"networkstatus",
+	// networkSummary and livepeerNetwork aggregate public clusters and the
+	// published Livepeer inventory without naming any account; their
+	// diagnostics counterpart is not listed.
+	"networksummary",
+	"livepeernetwork",
 	"orchestrator",
 	"orchestratorinstances",
 	"orchestratorperformanceseries",

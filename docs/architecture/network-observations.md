@@ -4,7 +4,7 @@ FrameWorks publishes public Livepeer inventory, discovery, quotes and real trans
 performance through the Livepeer tab at `/network?view=livepeer` on the marketing site
 and web application. The default FrameWorks tab keeps infrastructure topology visible.
 Bridge exposes the
-same projection at `GET /v1/network/livepeer`. The source is FrameWorks gateways and
+same projection as the anonymous GraphQL query `livepeerNetwork`. The source is FrameWorks gateways and
 trusted external probers. This does not use Livepeer Studio's performance API.
 
 These platform changes target `v0.3.13` and require CLI `v0.3.13` or later.
@@ -410,13 +410,13 @@ excluded. The region-keyed observation snapshots mix gateways and probers, so th
 loop also writes gateway-keyed snapshots (`network_gateway_rollups`) of each gateway's
 discovery and attempts, with the same retention as the observation snapshots. The series
 reads raw rows for the last 29 days and those snapshots, whole buckets from the window
-start, for older buckets, as the public route's long windows do. Legacy outcome rows are
+start, for older buckets, as `livepeerNetwork`'s long windows do. Legacy outcome rows are
 scoped by their gateway cluster owner, not by the stream tenant they also carry.
 
 ## Publication boundary
 
 Bridge selects platform tenant scopes from `NETWORK_PUBLIC_TENANT_IDS`; a caller cannot
-supply a tenant or request private data on the public route. Provisioning sets it to the
+supply a tenant or request private data through `livepeerNetwork`. Provisioning sets it to the
 coordinator's tenant (the system tenant). Gateway observations carry their cluster owner
 tenant, so that scope covers the coordinator's own inventory and prober results and the
 platform clusters' gateways, never a tenant-owned cluster's. Public history includes
@@ -430,16 +430,25 @@ stable opaque IDs so viewers can understand the provenance and coverage of measu
 The GraphQL orchestrator inventory (`orchestratorsConnection`, `orchestratorInstances` and
 the identity and instances of `orchestrator`) always includes the orchestrators the
 `NETWORK_PUBLIC_TENANT_IDS` tenants' gateways discovered, for any caller, because it is
-the same data this route publishes; it does not depend on the caller's access to private
+the same data `livepeerNetwork` publishes; it does not depend on the caller's access to private
 clusters. Rows that name a gateway (`orchestratorVantages`, `orchestratorPerformanceSeries`
 and the vantages of `orchestrator`) stay limited to gateway clusters in the public
 topology or ones the caller owns or subscribes to.
 
-`GET /v1/network/livepeer/diagnostics` requires an interactive platform-operator JWT,
-audits access and uses `Cache-Control: no-store`. A tenant administrator role alone is
-insufficient. Periscope accepts the projection RPC only as an internal service call with
-explicit validated publication scopes. When historical analytics is unavailable, Bridge
-can still return live inventory with `history_status=unavailable`.
+`livepeerNetwork` is on the anonymous GraphQL allowlist and shares the per-IP rate limit
+of anonymous GraphQL. Bridge caches each result for 15 seconds per window and filter set,
+with singleflight, and runs at most eight uncached loads at once; a ninth answers
+`RATE_LIMITED`. A window without an explicit end ends on a 15-second boundary so those
+callers share cache entries; the explorer sends its own windows aligned the same way.
+`livepeerNetworkDiagnostics` adds endpoint checks and assigned probers, observer delivery
+health, and each observation's observer ID and correlation record. It is not on the
+allowlist, requires an interactive platform-operator JWT, is audited and is never cached.
+A tenant administrator role alone is insufficient. Periscope accepts the projection RPC
+only as an internal service call with explicit validated publication scopes. When
+historical analytics is unavailable, Bridge still returns live inventory with
+`historyStatus: UNAVAILABLE`. Missing configuration and an unreachable or mismatched
+inventory are GraphQL errors with `extensions.code` `NETWORK_OBSERVATIONS_NOT_CONFIGURED`
+and `NETWORK_OBSERVATIONS_UNAVAILABLE`.
 
 ## Candidate hints and rollout
 

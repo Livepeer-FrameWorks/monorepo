@@ -38,11 +38,12 @@
 #     lands as a coverage row;
 #   - the rollup loop's 5-minute and hourly snapshots and the work snapshots
 #     equal the deduplicated raw rows;
-#   - Bridge's public GET /v1/network/livepeer returns the chain orchestrators
+#   - Bridge's anonymous livepeerNetwork query returns the chain orchestrators
 #     from the inventory, both probers' results, and the gateway's discovery,
 #     segments and accepted work, for the raw window and for a window old
 #     enough to be served from the snapshots, without raw observer identities
-#     or the stream's name; diagnostics refuse an anonymous caller;
+#     or the stream's name; livepeerNetworkDiagnostics refuses an anonymous
+#     caller;
 #   - the public GraphQL orchestrator fields answer with the gateway's vantage
 #     and instance, and its performance series counts the gateway's discovery
 #     and attempts exactly as the raw rows and the public route do.
@@ -53,7 +54,7 @@
 # Priced work (its own section below): the offchain stack orchestrators quote
 # -pricePerUnit=1500 -pixelsPerUnit=1000 without tickets, so every attempt that
 # returned pixels carries a service charge of returned pixels x 3/2 wei and a
-# known zero ticket credit; the rollups, the public REST work summaries (raw
+# known zero ticket credit; the rollups, the public work summaries (raw
 # and from snapshots) and the public GraphQL instance price carry the same.
 # Cell A's orchestrator keeps the zero address an offchain orchestrator reports
 # without -ethOrchAddr.
@@ -108,6 +109,30 @@ observer() {
   curl "${args[@]}" "$NETWORK_OBSERVER_URL$2"
 }
 body() { cat "$work_dir/body"; }
+# livepeer_public <out file> [variables json]: sends GetLivepeerNetwork with its
+# fragments, as the network explorer does, without credentials; writes the
+# livepeerNetwork result to <out file> and prints the HTTP status, with
+# "-error" appended when the result carries GraphQL errors.
+OPERATIONS="$STACK_LIB_DIR/../../pkg/graphql/operations"
+LIVEPEER_QUERY=$(cat "$OPERATIONS/queries/GetLivepeerNetwork.gql" "$OPERATIONS"/fragments/Livepeer*Fields.gql)
+livepeer_public() {
+  local code
+  code=$(curl -s -m 30 -o "$work_dir/livepeer.response" -w '%{http_code}' "$BRIDGE_URL/graphql" -H 'Content-Type: application/json' \
+    --data "$(jq -cn --arg q "$LIVEPEER_QUERY" --argjson v "${2:-{\}}" '{query:$q, operationName:"GetLivepeerNetwork", variables:$v}')")
+  if jq -e '.errors == null and .data.livepeerNetwork != null' "$work_dir/livepeer.response" >/dev/null 2>&1; then
+    jq -c '.data.livepeerNetwork' "$work_dir/livepeer.response" >"$1"
+    echo "$code"
+  else
+    echo "$code-error"
+  fi
+}
+# livepeer_window <start epoch> <end epoch> [resource ip region]: the
+# livepeerNetwork variables of a window and optional filters.
+livepeer_window() {
+  jq -cn --arg s "$(date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ)" --arg e "$(date -u -d "@$2" +%Y-%m-%dT%H:%M:%SZ)" \
+    --arg o "${3:-}" --arg ip "${4:-}" --arg r "${5:-}" \
+    '{start:$s, end:$e} + (if $o != "" then {resource:$o} else {} end) + (if $ip != "" then {ip:$ip} else {} end) + (if $r != "" then {region:$r} else {} end)'
+}
 
 CHAIN=$(curl -s -m 10 "$LIVEPEER_CHAIN_URL/orchestrators")
 ORCH_A=$(echo "$CHAIN" | jq -r '.orchestrators[0].address | ascii_downcase')
@@ -131,8 +156,12 @@ check "ingest with a wrong secret is refused" [ "$(observer POST /v1/observation
 check "inventory with a wrong secret is refused" [ "$(observer GET /v1/inventory wrong-secret)" = 401 ]
 check "the refused batch left no ingest receipt" \
   [ "$(pg network_observer "SELECT count(*) FROM network_observer.ingest_receipts WHERE tenant_id='$TENANT' AND id='$BAD_ID'")" = 0 ]
-diag=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$BRIDGE_URL/v1/network/livepeer/diagnostics")
-check "Bridge diagnostics refuse an anonymous caller (HTTP $diag)" [ "$diag" = 401 ]
+# A query outside the anonymous allowlist without credentials is answered with
+# the x402 payment challenge, never with data.
+diag=$(curl -s -m 20 -o "$work_dir/diagnostics.json" -w '%{http_code}' "$BRIDGE_URL/graphql" -H 'Content-Type: application/json' \
+  --data '{"query":"{ livepeerNetworkDiagnostics { observations { observerId } } }"}')
+diagnostics_refused() { [ "$diag" = 402 ] && ! jq -e '.data' "$work_dir/diagnostics.json" >/dev/null 2>&1; }
+check "livepeerNetworkDiagnostics refuses an anonymous caller (HTTP $diag)" diagnostics_refused
 
 log "catalog"
 catalog_read() {
@@ -186,23 +215,22 @@ real_reports() {
 eventually 120 "its heartbeat and DNS cycle (the unresolvable $URI_B counted failed) are coverage rows" real_reports
 real_public() {
   local raw qualifying_successes qualifying_failures
-  code=$(curl -s -m 30 -o "$work_dir/real.json" -w '%{http_code}' "$BRIDGE_URL/v1/network/livepeer")
-  [ "$code" = 200 ] || return 1
+  [ "$(livepeer_public "$work_dir/real.json")" = 200 ] || return 1
   raw=$(ch "SELECT count() FROM periscope.network_observations FINAL WHERE $NS AND kind='discovery' AND resource_id='$ORCH_C'
     AND resolved_ip='$IP_C' AND gateway_region='$REAL_REGION' AND timestamp >= now() - INTERVAL 1 DAY")
   read -r qualifying_successes qualifying_failures <<<"$(ch "SELECT countIf(success=1 AND qualifying=1), countIf(success=0 AND qualifying=1) FROM periscope.network_observations FINAL WHERE $NS AND kind='discovery'
     AND resource_id='$ORCH_C' AND resolved_ip='$IP_C' AND gateway_region='$REAL_REGION' AND timestamp >= now() - INTERVAL 1 DAY FORMAT TSV")"
   jq -e --arg c "$ORCH_C" --arg ip "$IP_C" --arg r "$REAL_REGION" --argjson n "${raw:-0}" --argjson s "${qualifying_successes:-0}" --argjson f "${qualifying_failures:-0}" '
     $n >= 1 and $s >= 1
-    and ([.history.summaries[] | select(.kind == "discovery" and .resource_id == $c and .ip == $ip and .region == $r)]
+    and ([.history.summaries[] | select(.kind == "discovery" and .resourceId == $c and .ip == $ip and .region == $r)]
       | (map(.samples) | add) == $n and (map(.failures) | add) == $f and (map(.successes) | add) == $s)
     and any(.inventory.resources[]; .id == $c)
     and any(.inventory.endpoints[]; .resource.id == $c and .ip == $ip and .status == "up" and .checks == null)
     and any(.inventory.observers[]; .kind == "prober" and .region == $r)' "$work_dir/real.json" >/dev/null
 }
-eventually 90 "Bridge's public route carries its $REAL_REGION cohort for $IP_C (the raw counts), the endpoint and its measurement site" real_public
+eventually 90 "Bridge's public livepeerNetwork carries its $REAL_REGION cohort for $IP_C (the raw counts), the endpoint and its measurement site" real_public
 real_private() { ! grep -qE "$PROBER|$REAL_PROBER" "$work_dir/real.json"; }
-check "the public route names neither prober" real_private
+check "the public result names neither prober" real_private
 
 log "scripted prober: credentials, replay and a quoted success"
 check "the scripted prober registers by polling for work" [ "$(observer GET "/v1/work?observer_id=$PROBER&region=$REGION" "$SECRET")" = 200 ]
@@ -291,20 +319,20 @@ eventually 60 "the inventory shows $IP_A up with its quote" endpoint_state
 outbox_drained() { [ "$(pg network_observer "SELECT count(*) FROM network_observer.telemetry_outbox WHERE tenant_id='$TENANT'")" = 0 ]; }
 eventually 60 "the coordinator's telemetry outbox drains to Decklog" outbox_drained
 
-log "Bridge public REST inventory"
+log "Bridge public inventory"
 # The inventory comes from the coordinator, not from analytics. Availability
 # counts only checks from observers seen in the last two minutes, so the
 # prober polls once more, as it does every five seconds.
 check "the prober keeps polling for work" [ "$(observer GET "/v1/work?observer_id=$PROBER&region=$REGION" "$SECRET")" = 200 ]
-code=$(curl -s -m 30 -o "$work_dir/inventory.json" -w '%{http_code}' "$BRIDGE_URL/v1/network/livepeer")
-check "GET /v1/network/livepeer answers (HTTP $code)" [ "$code" = 200 ]
+code=$(livepeer_public "$work_dir/inventory.json")
+check "anonymous livepeerNetwork answers (HTTP $code)" [ "$code" = 200 ]
 I=$(cat "$work_dir/inventory.json")
 check "the projection is the stack namespace" json_has "$I" \
   ".inventory.network == \"$NET\" and .inventory.environment == \"$ENVN\""
 check "the inventory lists the chain orchestrators" json_has "$I" \
   "any(.inventory.resources[]; .id == \"$ORCH_A\") and any(.inventory.resources[]; .id == \"$ORCH_B\") and any(.inventory.resources[]; .id == \"$ORCH_C\")"
 check "$IP_A is up with its quote; checks and assignments are withheld" json_has "$I" \
-  "any(.inventory.endpoints[]; .ip == \"$IP_A\" and .status == \"up\" and .price.numerator == \"1200\" and .checks == null and .assigned_observers == null)"
+  "any(.inventory.endpoints[]; .ip == \"$IP_A\" and .status == \"up\" and .price.numerator == \"1200\" and .checks == null and .assignedObservers == null)"
 inventory_private() { ! grep -qE "$PROBER|$REAL_PROBER" "$work_dir/inventory.json"; }
 check "the public inventory names no raw observer" inventory_private
 # Chain economics come from BondingManager/RoundsManager at the catalog block,
@@ -313,11 +341,11 @@ chain_economics() {
   echo "$CHAIN" | jq -e --slurpfile inv "$work_dir/inventory.json" --arg ip "$IP_A" '
     (.block) as $block | (.current_round) as $round | (.orchestrators[0].total_stake) as $stake
     | all(.orchestrators[]; . as $o | ($o.address | ascii_downcase) as $id
-        | any($inv[0].inventory.resources[]; .id == $id and .catalog_source == "contract"
-            and .economics.total_stake == $o.total_stake and .economics.reward_cut_ppm == $o.reward_cut
-            and .economics.fee_share_ppm == $o.fee_share and .economics.last_reward_round == $o.last_reward_round
-            and .economics.current_round == $round and .economics.block == $block))
-    and any($inv[0].inventory.endpoints[]; .ip == $ip and .resource.economics.total_stake == $stake)' >/dev/null
+        | any($inv[0].inventory.resources[]; .id == $id and .catalogSource == "contract"
+            and .economics.totalStake == $o.total_stake and .economics.rewardCutPpm == $o.reward_cut
+            and .economics.feeSharePpm == $o.fee_share and .economics.lastRewardRound == $o.last_reward_round
+            and .economics.currentRound == $round and .economics.block == $block))
+    and any($inv[0].inventory.endpoints[]; .ip == $ip and .resource.economics.totalStake == $stake)' >/dev/null
 }
 check "the public inventory carries each orchestrator's stake, reward cut, fee share and reward round" chain_economics
 
@@ -423,37 +451,37 @@ gateway_heartbeat() {
 eventually 120 "the gateway's heartbeat is a coverage row" gateway_heartbeat
 GW_LATENCY=$(ch "SELECT argMax(latency_ms, timestamp) FROM periscope.network_observations FINAL WHERE $GW_NS AND kind='discovery' AND resolved_ip='$ORCH_IP'")
 
-log "Bridge public REST history"
+log "Bridge public history"
 # A public cohort is keyed by resource, IP and region; earlier scenarios leave
 # rows for the same IP under other resources (a never-identified orchestrator's
 # URL key), so the raw count names the cohort's resource too.
 raw_count() { # raw_count <kind> <resource> <ip> <region> <since epoch>
   ch "SELECT count() FROM periscope.network_observations FINAL WHERE $NS AND kind = '$1' AND resource_id = '$2' AND resolved_ip = '$3' AND gateway_region = '$4' AND timestamp >= toDateTime($5)"
 }
-code=$(curl -s -m 30 -o "$work_dir/public.json" -w '%{http_code}' "$BRIDGE_URL/v1/network/livepeer")
-check "GET /v1/network/livepeer answers (HTTP $code)" [ "$code" = 200 ]
+code=$(livepeer_public "$work_dir/public.json")
+check "anonymous livepeerNetwork answers (HTTP $code)" [ "$code" = 200 ]
 P=$(cat "$work_dir/public.json")
-check "the history is available" json_has "$P" '.history_status == "available"'
+check "the history is available" json_has "$P" '.historyStatus == "AVAILABLE"'
 day_ago=$(($(date -u +%s) - 86400))
 samples_a=$(raw_count discovery "$ORCH_A" "$IP_A" "$REGION" "$day_ago")
 check "summary for $IP_A from $REGION: $samples_a sample(s), all successes, p50 42 ms (the raw count, so the replay counted once)" json_has "$P" \
-  "any(.history.summaries[]; .kind == \"discovery\" and .resource_id == \"$ORCH_A\" and .ip == \"$IP_A\" and .region == \"$REGION\" and .samples == $samples_a and .successes == $samples_a and .failures == 0 and .p50_ms == 42)"
+  "any(.history.summaries[]; .kind == \"discovery\" and .resourceId == \"$ORCH_A\" and .ip == \"$IP_A\" and .region == \"$REGION\" and .samples == $samples_a and .successes == $samples_a and .failures == 0 and .p50Ms == 42)"
 check "raw samples include the 42 ms check without its observer ID" json_has "$P" \
-  "any(.history.observations[]; .event_id == \"$RESULT_A\" and .latency_ms == 42 and .observer_id == null)"
+  "any(.history.observations[]; .eventId == \"$RESULT_A\" and .latencyMs == 42 and .observerId == null)"
 gw_discovery=$(raw_count discovery "$GW_ORCH" "$ORCH_IP" "$GATEWAY_REGION" "$day_ago")
 check "the gateway's discovery of $ORCH_IP is a $GATEWAY_REGION cohort of $gw_discovery sample(s)" json_has "$P" \
-  "[.history.summaries[] | select(.kind == \"discovery\" and .resource_id == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\") | .samples] | add == $gw_discovery"
+  "[.history.summaries[] | select(.kind == \"discovery\" and .resourceId == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\") | .samples] | add == $gw_discovery"
 gw_segments=$(raw_count segment "$GW_ORCH" "$ORCH_IP" "$GATEWAY_REGION" "$day_ago")
 check "the gateway's segment cohorts for $ORCH_IP hold $gw_segments sample(s)" json_has "$P" \
-  "[.history.summaries[] | select(.kind == \"segment\" and .resource_id == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\") | .samples] | add == $gw_segments"
+  "[.history.summaries[] | select(.kind == \"segment\" and .resourceId == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\") | .samples] | add == $gw_segments"
 read -r accepted_gw pixels_gw <<<"$(ch "SELECT count(), sum(accepted_pixels) FROM periscope.network_observations FINAL WHERE $NS AND kind='segment'
   AND resource_id='$GW_ORCH' AND resolved_ip='$ORCH_IP' AND gateway_region='$GATEWAY_REGION' AND success=1 AND accounting_version=1 AND timestamp >= toDateTime($day_ago) FORMAT TSV")"
 check "work for $ORCH_IP: $accepted_gw accepted segment(s) and $pixels_gw accepted pixels, all dispatched" json_has "$P" \
-  "[.history.work.summaries[] | select(.resource_id == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\")]
-    | (map(.accepted_segments) | add) == $accepted_gw and (map(.accepted_pixels | tonumber) | add) == $pixels_gw
-      and (map(.dispatched_attempts) | add) >= $accepted_gw"
+  "[.history.work.summaries[] | select(.resourceId == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\")]
+    | (map(.acceptedSegments) | add) == $accepted_gw and (map(.acceptedPixels | tonumber) | add) == $pixels_gw
+      and (map(.dispatchedAttempts) | add) >= $accepted_gw"
 no_identities() { ! grep -qF -e "$PROBER" -e "$REAL_PROBER" -e "$GATEWAY" -e "$INTERNAL" "$work_dir/public.json"; }
-check "no raw observer or gateway identity and no stream name reaches the public route" no_identities
+check "no raw observer or gateway identity and no stream name reaches the public result" no_identities
 
 log "GraphQL"
 public_gql() {
@@ -474,8 +502,8 @@ check "GraphQL vantages carry gateway observations only, never the prober" json_
   "all(.data.proberVantages[]; .gatewayId != \"$PROBER\")"
 
 # The gateway's discovery and dispatched attempts of $ORCH_IP, per kind as
-# "kind samples successes failures", from the raw rows, Bridge's public route
-# and the GraphQL performance series over one window. The window ends a
+# "kind samples successes failures", from the raw rows, Bridge's public
+# livepeerNetwork and the GraphQL performance series over one window. The window ends a
 # minute back so a row still in flight cannot land in one count only; the
 # series' inclusive end is the last millisecond before it.
 SERIES_END=0
@@ -486,11 +514,11 @@ raw_history() {
     AND timestamp >= toDateTime($day_ago) AND timestamp < toDateTime($SERIES_END)
     GROUP BY kind ORDER BY kind FORMAT TSV" | tr '\t' ' '
 }
-rest_history() {
-  curl -s -m 30 "$BRIDGE_URL/v1/network/livepeer?start=$(date -u -d "@$day_ago" +%Y-%m-%dT%H:%M:%SZ)&end=$(date -u -d "@$SERIES_END" +%Y-%m-%dT%H:%M:%SZ)&resource=$GW_ORCH&ip=$ORCH_IP&region=$GATEWAY_REGION" |
-    jq -r --arg o "$GW_ORCH" --arg ip "$ORCH_IP" --arg r "$GATEWAY_REGION" '
-      [.history.summaries[] | select((.kind == "attempt" or .kind == "discovery") and .resource_id == $o and .ip == $ip and .region == $r)]
-      | group_by(.kind)[] | "\(.[0].kind) \(map(.samples) | add) \(map(.successes) | add) \(map(.failures) | add)"'
+public_history() {
+  [ "$(livepeer_public "$work_dir/parity.json" "$(livepeer_window "$day_ago" "$SERIES_END" "$GW_ORCH" "$ORCH_IP" "$GATEWAY_REGION")")" = 200 ] || return 0
+  jq -r --arg o "$GW_ORCH" --arg ip "$ORCH_IP" --arg r "$GATEWAY_REGION" '
+      [.history.summaries[] | select((.kind == "attempt" or .kind == "discovery") and .resourceId == $o and .ip == $ip and .region == $r)]
+      | group_by(.kind)[] | "\(.[0].kind) \(map(.samples) | add) \(map(.successes) | add) \(map(.failures) | add)"' "$work_dir/parity.json"
 }
 series_history() {
   SERIES=$(public_gql 'query($o:String!, $s:Time!, $e:Time!){orchestratorPerformanceSeries(orchAddr:$o, timeRange:{start:$s, end:$e}, interval:"5m"){timestamp gatewayId gatewayRegion resolvedIp attempts successes failures transcodeAttempts transcodeSuccesses transcodeFailures}}' \
@@ -502,13 +530,13 @@ series_history() {
 }
 history_parity() {
   SERIES_END=$(($(date -u +%s) - 60))
-  RAW_HISTORY=$(raw_history) REST_HISTORY=$(rest_history) SERIES_HISTORY=$(series_history)
+  RAW_HISTORY=$(raw_history) PUBLIC_HISTORY=$(public_history) SERIES_HISTORY=$(series_history)
   [ -n "$RAW_HISTORY" ] && [ "$(echo "$RAW_HISTORY" | wc -l)" = 2 ] &&
-    [ "$RAW_HISTORY" = "$REST_HISTORY" ] && [ "$RAW_HISTORY" = "$SERIES_HISTORY" ]
+    [ "$RAW_HISTORY" = "$PUBLIC_HISTORY" ] && [ "$RAW_HISTORY" = "$SERIES_HISTORY" ]
 }
-if ! eventually 90 "GraphQL orchestratorPerformanceSeries counts the gateway's $GATEWAY_REGION discovery and attempts of $ORCH_IP as the raw rows and the public route do" history_parity; then
+if ! eventually 90 "GraphQL orchestratorPerformanceSeries counts the gateway's $GATEWAY_REGION discovery and attempts of $ORCH_IP as the raw rows and livepeerNetwork do" history_parity; then
   echo "    raw:     $(echo "$RAW_HISTORY" | paste -sd';')"
-  echo "    public:  $(echo "$REST_HISTORY" | paste -sd';')"
+  echo "    public:  $(echo "$PUBLIC_HISTORY" | paste -sd';')"
   echo "    graphql: $(echo "$SERIES_HISTORY" | paste -sd';') $(echo "$SERIES" | jq -c '.errors // empty')"
 fi
 
@@ -594,21 +622,19 @@ snapshot_has_segment() {
 check "the 5-minute snapshot has the success of $IP_A" snapshot_has_success
 check "the work snapshot has the accepted segments of $ORCH_IP" snapshot_has_segment
 
-log "Bridge public REST from snapshots"
+log "Bridge public history from snapshots"
 # A window reaching past raw retention is served from the hourly snapshots.
-start=$(date -u -d '31 days ago' +%Y-%m-%dT%H:%M:%SZ)
-end=$(date -u -d '2 hours' +%Y-%m-%dT%H:%M:%SZ)
-code=$(curl -s -m 30 -o "$work_dir/rolled.json" -w '%{http_code}' "$BRIDGE_URL/v1/network/livepeer?start=$start&end=$end")
+code=$(livepeer_public "$work_dir/rolled.json" "$(livepeer_window "$(date -u -d '31 days ago' +%s)" "$(date -u -d '2 hours' +%s)")")
 check "the 31-day window answers (HTTP $code)" [ "$code" = 200 ]
 R=$(cat "$work_dir/rolled.json")
 all_a=$(raw_count discovery "$ORCH_A" "$IP_A" "$REGION" 0)
 check "the 31-day window is served from snapshots with $all_a sample(s) for $IP_A" json_has "$R" \
-  ".history.rolled_up == true and any(.history.summaries[]; .kind == \"discovery\" and .ip == \"$IP_A\" and .region == \"$REGION\" and .samples == $all_a and .p50_ms == 42)"
+  ".history.rolledUp == true and any(.history.summaries[]; .kind == \"discovery\" and .ip == \"$IP_A\" and .region == \"$REGION\" and .samples == $all_a and .p50Ms == 42)"
 all_segments=$(ch "SELECT count() FROM periscope.network_observations FINAL WHERE $NS AND kind='segment' AND resolved_ip='$ORCH_IP'
   AND gateway_region='$GATEWAY_REGION' AND success=1 AND accounting_version=1")
 check "the 31-day window's work for $ORCH_IP comes from the work snapshots ($all_segments accepted segment(s))" json_has "$R" \
-  ".history.work.interval_seconds == 3600
-    and ([.history.work.summaries[] | select(.ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\") | .accepted_segments] | add) == $all_segments"
+  ".history.work.intervalSeconds == 3600
+    and ([.history.work.summaries[] | select(.ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\") | .acceptedSegments] | add) == $all_segments"
 
 # --- Priced work -------------------------------------------------------------
 # docker-compose.stack.yml starts both orchestrators offchain with
@@ -691,47 +717,44 @@ cohort_totals() {
 }
 # public_cohort <json>: the same four from the public work summaries.
 public_cohort() {
-  local cohort=".history.work.summaries[] | select(.resource_id == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\")"
+  local cohort=".history.work.summaries[] | select(.resourceId == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\")"
   printf '%s %s %s %s\n' \
-    "$(printf '%s' "$1" | jq "[$cohort | .service_charge_samples] | add // 0")" \
-    "$(amount_sum "$1" "$cohort | .service_charge // empty")" \
-    "$(printf '%s' "$1" | jq "[$cohort | .ticket_credit_samples] | add // 0")" \
-    "$(printf '%s' "$1" | jq "[$cohort | .tickets_sent | tonumber] | add // 0")"
+    "$(printf '%s' "$1" | jq "[$cohort | .serviceChargeSamples] | add // 0")" \
+    "$(amount_sum "$1" "$cohort | .serviceCharge // empty")" \
+    "$(printf '%s' "$1" | jq "[$cohort | .ticketCreditSamples] | add // 0")" \
+    "$(printf '%s' "$1" | jq "[$cohort | .ticketsSent | tonumber] | add // 0")"
 }
 public_credit_zero() { # every public cohort summary with ticket credit reports exactly zero
   printf '%s' "$1" | jq -e --arg o "$GW_ORCH" --arg ip "$ORCH_IP" --arg r "$GATEWAY_REGION" '
-    [.history.work.summaries[] | select(.resource_id == $o and .ip == $ip and .region == $r and .ticket_credit_samples > 0)]
-    | length > 0 and all(.ticket_credit_sent.numerator == "0" and (.ticket_credit_incomplete // false) == false)' >/dev/null
+    [.history.work.summaries[] | select(.resourceId == $o and .ip == $ip and .region == $r and .ticketCreditSamples > 0)]
+    | length > 0 and all(.ticketCreditSent.numerator == "0" and (.ticketCreditIncomplete // false) == false)' >/dev/null
 }
 
 window_start=$(($(date -u +%s) - 3600))
 window_end=$(($(date -u +%s) + 60))
-code=$(curl -s -m 30 -o "$work_dir/priced-public.json" -w '%{http_code}' \
-  "$BRIDGE_URL/v1/network/livepeer?start=$(date -u -d "@$window_start" +%Y-%m-%dT%H:%M:%SZ)&end=$(date -u -d "@$window_end" +%Y-%m-%dT%H:%M:%SZ)")
-check "GET /v1/network/livepeer for the last hour answers (HTTP $code)" [ "$code" = 200 ]
+code=$(livepeer_public "$work_dir/priced-public.json" "$(livepeer_window "$window_start" "$window_end")")
+check "livepeerNetwork for the last hour answers (HTTP $code)" [ "$code" = 200 ]
 PRICED=$(cat "$work_dir/priced-public.json")
 read -r raw_samples raw_charge raw_credit raw_tickets <<<"$(cohort_totals "$window_start")"
 read -r pub_samples pub_charge pub_credit pub_tickets <<<"$(public_cohort "$PRICED")"
 raw_cohort_charged() { [ "${raw_samples:-0}" -ge "${charged:-1}" ] && [ "${raw_charge%%/*}" != 0 ] && [ "$raw_tickets" = 0 ]; }
 check "the raw cohort is charged: $raw_samples charge(s) totalling $raw_charge wei, $raw_tickets ticket(s)" raw_cohort_charged
-check "public REST work for $ORCH_IP: $pub_samples charge(s) totalling $pub_charge wei equal the raw rows" \
+check "public work for $ORCH_IP: $pub_samples charge(s) totalling $pub_charge wei equal the raw rows" \
   [ "$pub_samples $pub_charge $pub_credit $pub_tickets" = "$raw_samples $raw_charge $raw_credit $raw_tickets" ]
-check "public REST reports the cohort's ticket credit as a known zero" public_credit_zero "$PRICED"
+check "the public work reports the cohort's ticket credit as a known zero" public_credit_zero "$PRICED"
 
 # A 31-day window is served from the hourly work snapshots; whole hours only.
 rolled_start_epoch=$((($(date -u +%s) - 31 * 86400 + 3599) / 3600 * 3600))
 ROLLED='{}'
 rolled_matches() {
   local code
-  code=$(curl -s -m 30 -o "$work_dir/priced-rolled.json" -w '%{http_code}' \
-    "$BRIDGE_URL/v1/network/livepeer?start=$(date -u -d "@$rolled_start_epoch" +%Y-%m-%dT%H:%M:%SZ)&end=$(date -u -d '2 hours' +%Y-%m-%dT%H:%M:%SZ)")
-  [ "$code" = 200 ] || return 1
+  [ "$(livepeer_public "$work_dir/priced-rolled.json" "$(livepeer_window "$rolled_start_epoch" "$(date -u -d '2 hours' +%s)")")" = 200 ] || return 1
   ROLLED=$(cat "$work_dir/priced-rolled.json")
-  json_has "$ROLLED" '.history.rolled_up == true and .history.work.interval_seconds == 3600' || return 1
+  json_has "$ROLLED" '.history.rolledUp == true and .history.work.intervalSeconds == 3600' || return 1
   ROLLED_TOTALS=$(public_cohort "$ROLLED")
   [ "$ROLLED_TOTALS" = "$(cohort_totals "$rolled_start_epoch")" ]
 }
-if ! eventually 120 "the 31-day public REST window's charges for $ORCH_IP come from the snapshots and equal the raw rows" rolled_matches; then
+if ! eventually 120 "the 31-day public window's charges for $ORCH_IP come from the snapshots and equal the raw rows" rolled_matches; then
   echo "    public: ${ROLLED_TOTALS:-}"
   echo "    raw:    $(cohort_totals "$rolled_start_epoch")"
 fi

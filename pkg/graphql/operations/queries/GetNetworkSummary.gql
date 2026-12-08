@@ -1,0 +1,108 @@
+# Public platform summary for the network explorer's counters and charts:
+# live load, window totals, series and viewer countries of the public-topology
+# clusters, aggregated across every account.
+query GetNetworkSummary($window: NetworkSummaryWindow) {
+  networkSummary(window: $window) {
+    generatedAt
+    window {
+      name
+      start
+      end
+      interval
+    }
+    live {
+      streams
+      viewers
+      ingressMbps
+      egressMbps
+      egressCapacityMbps
+      nodesHealthy
+      nodesTotal
+      clusters
+      livepeerOrchestratorsActive
+    }
+    totals {
+      viewerHours
+      uniqueViewers
+      egressBytes
+      streamHours
+      peakViewers
+      transcodeSeconds {
+        livepeer
+        local
+      }
+      transcodeSecondsByCodec {
+        h264
+        hevc
+        av1
+        vp9
+      }
+      storage {
+        hotBytes
+        coldBytes
+      }
+      artifacts {
+        vod {
+          count
+          bytes
+        }
+        clip {
+          count
+          bytes
+        }
+        dvr {
+          count
+          bytes
+        }
+      }
+    }
+    regions {
+      region
+      clusterIds
+      live {
+        streams
+        viewers
+        ingressMbps
+        egressMbps
+      }
+      totals {
+        viewerHours
+        egressBytes
+        streamHours
+        transcodeSeconds
+      }
+    }
+    clusters {
+      clusterId
+      region
+      live {
+        streams
+        viewers
+        ingressMbps
+        egressMbps
+      }
+      totals {
+        viewerHours
+        egressBytes
+        streamHours
+        transcodeSeconds
+      }
+    }
+    series {
+      ts
+      viewerHours
+      peakViewers
+      egressBytes
+      streamHours
+      transcodeSecondsLivepeer
+      transcodeSecondsLocal
+      storageHotBytes
+      storageColdBytes
+    }
+    countries {
+      countryCode
+      viewerHours
+      egressBytes
+    }
+  }
+}

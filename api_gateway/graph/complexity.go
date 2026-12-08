@@ -159,6 +159,18 @@ func SetupComplexity(c *generated.ComplexityRoot) {
 		return HeavyFieldCost + childComplexity
 	}
 
+	// Public network roots aggregate across every public cluster or the whole
+	// Livepeer inventory; their caches absorb repeats, not the first load.
+	c.Query.NetworkSummary = func(childComplexity int, _ *model.NetworkSummaryWindow) int {
+		return HeavyFieldCost + childComplexity
+	}
+	c.Query.LivepeerNetwork = func(childComplexity int, _ *string, _ *time.Time, _ *time.Time, _ *bool, _ *model.LivepeerNetworkInterval, _ *string, _ *string) int {
+		return HeavyFieldCost + childComplexity
+	}
+	c.Query.LivepeerNetworkDiagnostics = func(childComplexity int, _ *string, _ *time.Time, _ *time.Time, _ *bool, _ *model.LivepeerNetworkInterval, _ *string, _ *string) int {
+		return HeavyFieldCost + childComplexity
+	}
+
 	// Analytics root costs
 	c.Query.Analytics = func(childComplexity int) int {
 		return HeavyFieldCost + childComplexity

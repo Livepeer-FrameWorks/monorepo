@@ -1,4 +1,4 @@
-package handlers
+package graph
 
 import (
 	"encoding/json"
@@ -10,9 +10,10 @@ import (
 	"testing"
 )
 
-// summaryShapePath is the explorer's copy of the /v1/network/summary JSON shape. The explorer's typed fixtures are
-// checked against it, so a change to the response type has to be carried to the explorer in the same change.
-var summaryShapePath = filepath.Join("..", "..", "..", "packages", "map-core", "testdata", "network-summary-shape.json")
+// summaryShapePath is the explorer's copy of the networkSummary response shape. The explorer's typed fixtures are
+// checked against it, so a change to the type or to the explorer's operation has to be carried to the explorer in the
+// same change.
+var summaryShapePath = filepath.Join("..", "..", "packages", "map-core", "testdata", "network-summary-shape.json")
 
 // jsonShape lists every field path of a decoded JSON value with its JSON type; array elements share the path
 // suffix "[]".
@@ -42,13 +43,18 @@ func jsonShape(value any, path string, out map[string]string) {
 }
 
 func TestNetworkSummaryShapeMatchesExplorerCopy(t *testing.T) {
-	// The 24h demo response carries every optional field, so its shape is the full contract.
-	rec := serveNetworkSummary(t, nil, "/v1/network/summary?window=24h", http.Header{"X-Demo-Mode": {"true"}})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d", rec.Code)
+	// The explorer sends GetNetworkSummary; the 24h demo result carries every nullable field, so its shape is the
+	// full contract.
+	document, err := os.ReadFile(filepath.Join(findRepoRoot(t), "pkg", "graphql", "operations", "queries", "GetNetworkSummary.gql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, code, result := tryExecuteGraphQL(newPlaygroundTestServer(), string(document), map[string]any{"window": "LAST_24H"})
+	if code != http.StatusOK || len(resp.Errors) > 0 {
+		t.Fatalf("GetNetworkSummary = %d %s", code, result)
 	}
 	var body any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+	if err = json.Unmarshal(resp.Data, &body); err != nil {
 		t.Fatal(err)
 	}
 	shape := map[string]string{}
@@ -83,6 +89,6 @@ func TestNetworkSummaryShapeMatchesExplorerCopy(t *testing.T) {
 		t.Fatalf("parse %s: %v", summaryShapePath, err)
 	}
 	if !reflect.DeepEqual(ordered, want) {
-		t.Fatalf("summary JSON shape differs from %s; carry the change to packages/map-core/network-summary.ts and the explorer fixtures, then run with UPDATE_SUMMARY_SHAPE=1\ngot:\n%s", summaryShapePath, got)
+		t.Fatalf("networkSummary shape differs from %s; carry the change to packages/map-core/network-summary.ts and the explorer fixtures, then run with UPDATE_SUMMARY_SHAPE=1\ngot:\n%s", summaryShapePath, got)
 	}
 }

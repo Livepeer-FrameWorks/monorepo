@@ -2535,6 +2535,272 @@ export interface LiveUsageSummary {
 }
 
 
+/** An exact rational amount. */
+export interface LivepeerAmount {
+    numerator: Scalars['String']
+    denominator: Scalars['String']
+    currency: Scalars['String']
+    unit: Scalars['String']
+    __typename: 'LivepeerAmount'
+}
+
+export interface LivepeerCohort {
+    bucket: Scalars['Time']
+    kind: Scalars['String']
+    resourceId: Scalars['String']
+    ip: Scalars['String']
+    region: Scalars['String']
+    workload: Scalars['String']
+    profileKey: Scalars['String']
+    samples: Scalars['Float']
+    successes: Scalars['Float']
+    failures: Scalars['Float']
+    qualifiedSamples: Scalars['Float']
+    p50Ms: Scalars['Float']
+    p95Ms: Scalars['Float']
+    p99Ms: Scalars['Float']
+    durationSamples: Scalars['Float']
+    p95DurationRatio: Scalars['Float']
+    retries: Scalars['Float']
+    fallbacks: Scalars['Float']
+    deadlineMisses: Scalars['Float']
+    /** True for a resource summary merged across every profile. */
+    allProfiles: Scalars['Boolean']
+    __typename: 'LivepeerCohort'
+}
+
+
+/** BondingManager and RoundsManager facts read at `block`. */
+export interface LivepeerEconomics {
+    /** Total bonded stake, in LPT base units (decimal string). */
+    totalStake: Scalars['String']
+    /** Reward cut, parts per million. */
+    rewardCutPpm: Scalars['Int']
+    /** Fee share, parts per million. */
+    feeSharePpm: Scalars['Int']
+    lastRewardRound: Scalars['Float']
+    currentRound: Scalars['Float']
+    block: Scalars['Float']
+    __typename: 'LivepeerEconomics'
+}
+
+
+/** One resolved address of an orchestrator. */
+export interface LivepeerEndpoint {
+    id: Scalars['String']
+    resource: LivepeerResource
+    ip: (Scalars['String'] | null)
+    authority: Scalars['String']
+    location: LivepeerLocation
+    firstSeen: Scalars['Time']
+    dnsSeen: Scalars['Time']
+    lastCheck: Scalars['Time']
+    lastSuccess: Scalars['Time']
+    nextCheck: Scalars['Time']
+    failureStreak: Scalars['Int']
+    cadenceSeconds: Scalars['Int']
+    status: Scalars['String']
+    referenced: Scalars['Boolean']
+    price: (LivepeerPriceQuote | null)
+    capabilities: Scalars['String'][]
+    hardware: (Scalars['String'] | null)
+    __typename: 'LivepeerEndpoint'
+}
+
+
+/**
+ * Whether the history part of a Livepeer network response could be read. The
+ * inventory stays visible when it could not.
+ */
+export type LivepeerHistoryStatus = 'AVAILABLE' | 'UNAVAILABLE'
+
+export interface LivepeerLocation {
+    latitude: Scalars['Float']
+    longitude: Scalars['Float']
+    known: Scalars['Boolean']
+    source: Scalars['String']
+    country: (Scalars['String'] | null)
+    city: (Scalars['String'] | null)
+    __typename: 'LivepeerLocation'
+}
+
+
+/** Public Livepeer network observations. */
+export interface LivepeerNetwork {
+    inventory: LivepeerNetworkInventory
+    history: LivepeerNetworkHistory
+    historyStatus: LivepeerHistoryStatus
+    __typename: 'LivepeerNetwork'
+}
+
+export interface LivepeerNetworkHistory {
+    generatedAt: Scalars['Time']
+    start: Scalars['Time']
+    end: Scalars['Time']
+    intervalSeconds: Scalars['Int']
+    /** True when the window was read from hourly rollups. */
+    rolledUp: Scalars['Boolean']
+    /** True when the window held more rows than one response carries. */
+    truncated: Scalars['Boolean']
+    cohorts: LivepeerCohort[]
+    /** Whole-window totals per endpoint. */
+    summaries: LivepeerCohort[]
+    /**
+     * Whole-window totals per kind and orchestrator, merged across IPs and
+     * regions, once per profile and once across all profiles.
+     */
+    resourceSummaries: LivepeerCohort[]
+    observations: LivepeerObservation[]
+    /** Transcoding work FrameWorks gateways sent; null when not recorded. */
+    work: (LivepeerWorkHistory | null)
+    __typename: 'LivepeerNetworkHistory'
+}
+
+
+/** Width of Livepeer network history cohorts. */
+export type LivepeerNetworkInterval = 'ONE_MINUTE' | 'FIVE_MINUTES' | 'ONE_HOUR'
+
+export interface LivepeerNetworkInventory {
+    generatedAt: Scalars['Time']
+    provider: Scalars['String']
+    network: Scalars['String']
+    environment: Scalars['String']
+    resources: LivepeerResource[]
+    endpoints: LivepeerEndpoint[]
+    /** Observation sites: FrameWorks gateways and probers, by stable anonymous id. */
+    observers: LivepeerObserver[]
+    __typename: 'LivepeerNetworkInventory'
+}
+
+export interface LivepeerObservation {
+    eventId: Scalars['String']
+    timestamp: Scalars['Time']
+    region: Scalars['String']
+    producerKind: Scalars['String']
+    kind: Scalars['String']
+    resourceId: Scalars['String']
+    uri: Scalars['String']
+    ip: Scalars['String']
+    workload: Scalars['String']
+    profileKey: Scalars['String']
+    success: Scalars['Boolean']
+    qualifying: Scalars['Boolean']
+    failureKind: (Scalars['String'] | null)
+    disposition: (Scalars['String'] | null)
+    latencyMs: Scalars['Int']
+    sourceDurationMs: Scalars['Int']
+    responseHeadersMs: Scalars['Int']
+    responseBodyMs: Scalars['Int']
+    attempts: Scalars['Int']
+    fallbackCount: Scalars['Int']
+    deadlineExceeded: Scalars['Boolean']
+    cadenceSeconds: Scalars['Int']
+    price: (LivepeerPriceQuote | null)
+    /** Work accounting of a gateway transcode attempt; null for other kinds. */
+    work: (LivepeerWorkFact | null)
+    __typename: 'LivepeerObservation'
+}
+
+export interface LivepeerObserver {
+    id: Scalars['String']
+    kind: (Scalars['String'] | null)
+    region: Scalars['String']
+    location: LivepeerLocation
+    lastSeen: Scalars['Time']
+    /** `reporting`, `offline`, `unverified`, `delayed` or `idle`. */
+    collectionStatus: (Scalars['String'] | null)
+    locationUpdatedAt: (Scalars['Time'] | null)
+    __typename: 'LivepeerObserver'
+}
+
+
+/** A price as a rational amount per unit. */
+export interface LivepeerPriceQuote {
+    numerator: Scalars['String']
+    denominator: Scalars['String']
+    currency: Scalars['String']
+    unit: Scalars['String']
+    capability: (Scalars['String'] | null)
+    observedAt: Scalars['Time']
+    __typename: 'LivepeerPriceQuote'
+}
+
+
+/** An orchestrator identity from the chain catalog. */
+export interface LivepeerResource {
+    /** Orchestrator eth address. */
+    id: Scalars['String']
+    uri: Scalars['String']
+    active: Scalars['Boolean']
+    catalogSource: (Scalars['String'] | null)
+    catalogSeen: Scalars['Time']
+    /** Chain economics; null when unknown. */
+    economics: (LivepeerEconomics | null)
+    __typename: 'LivepeerResource'
+}
+
+
+/**
+ * Work accounting of one gateway transcode attempt. Pixel totals are decimal
+ * strings: they exceed 2^53.
+ */
+export interface LivepeerWorkFact {
+    version: Scalars['Int']
+    requestDispatched: Scalars['Boolean']
+    returnedPixelsKnown: Scalars['Boolean']
+    returnedPixels: Scalars['String']
+    acceptedPixels: Scalars['String']
+    acceptedRenditions: Scalars['Int']
+    serviceCharge: (LivepeerAmount | null)
+    ticketCreditSent: (LivepeerAmount | null)
+    ticketsSent: Scalars['String']
+    __typename: 'LivepeerWorkFact'
+}
+
+export interface LivepeerWorkHistory {
+    scope: Scalars['String']
+    start: Scalars['Time']
+    end: Scalars['Time']
+    intervalSeconds: Scalars['Int']
+    summaries: LivepeerWorkSummary[]
+    truncated: Scalars['Boolean']
+    ticketCreditTruncated: Scalars['Boolean']
+    __typename: 'LivepeerWorkHistory'
+}
+
+
+/**
+ * Work FrameWorks gateways sent one endpoint over the window. Pixel and
+ * millisecond totals are decimal strings: they exceed 2^53.
+ */
+export interface LivepeerWorkSummary {
+    resourceId: Scalars['String']
+    ip: Scalars['String']
+    region: Scalars['String']
+    profileKey: Scalars['String']
+    accountedAttempts: Scalars['Float']
+    unaccountedSamples: Scalars['Float']
+    dispatchedAttempts: Scalars['Float']
+    dispatchedSourceMs: Scalars['String']
+    returnedAttempts: Scalars['Float']
+    returnedPixels: Scalars['String']
+    acceptedSegments: Scalars['Float']
+    acceptedSourceMs: Scalars['String']
+    acceptedPixels: Scalars['String']
+    acceptedRenditionMs: Scalars['String']
+    serviceChargeSamples: Scalars['Float']
+    serviceCharge: (LivepeerAmount | null)
+    ticketCreditSamples: Scalars['Float']
+    ticketCreditSent: (LivepeerAmount | null)
+    ticketCreditIncomplete: Scalars['Boolean']
+    ticketsSent: Scalars['String']
+    dispatchedDurationSamples: Scalars['Float']
+    acceptedDurationSamples: Scalars['Float']
+    acceptedOutputSamples: Scalars['Float']
+    __typename: 'LivepeerWorkSummary'
+}
+
+
 /**
  * Safe summary of an operator-managed source. Literal paths, commands, and
  * credentials are intentionally not exposed through the tenant API.
@@ -3569,6 +3835,13 @@ export interface NetworkStatus {
 
 
 /**
+ * Period of a public network summary. LAST_24H, LAST_7D and LAST_30D have
+ * hourly series buckets; LAST_90D has daily buckets.
+ */
+export type NetworkSummaryWindow = 'LAST_24H' | 'LAST_7D' | 'LAST_30D' | 'LAST_90D'
+
+
+/**
  * Relay-style global node interface.
  * All fetchable objects implement this interface and can be retrieved by their global ID.
  */
@@ -4351,6 +4624,207 @@ export interface PublicEvent {
  */
 export type PublicEventData = (AccountSuspended | ApiTokenCreated | ApiTokenRevoked | BillingDetailsUpdated | InvoiceCreated | InvoicePaid | PaymentFailed | TopupCredited | ClipFailed | ClipReady | ClipRequested | CustomDomainFailed | CustomDomainVerified | MultistreamStatusChanged | RecordingChapterFailed | RecordingChapterReady | RecordingFailed | RecordingReady | RecordingStarted | RecordingStopped | StreamConnected | StreamCreated | StreamDeleted | StreamEnded | StreamIdle | StreamIngestDisconnected | StreamKeyRotated | StreamLive | StreamUpdated | UploadAborted | UploadCompleted | UploadCreated | UploadFailed | UploadReady) & { __isUnion?: true }
 
+export interface PublicNetworkAreaLive {
+    streams: Scalars['Int']
+    viewers: Scalars['Int']
+    ingressMbps: Scalars['Float']
+    egressMbps: Scalars['Float']
+    __typename: 'PublicNetworkAreaLive'
+}
+
+export interface PublicNetworkAreaTotals {
+    viewerHours: Scalars['Float']
+    egressBytes: Scalars['Float']
+    streamHours: Scalars['Float']
+    /** Livepeer and local transcoding together, in media seconds. */
+    transcodeSeconds: Scalars['Float']
+    __typename: 'PublicNetworkAreaTotals'
+}
+
+export interface PublicNetworkArtifactTotals {
+    count: Scalars['Int']
+    bytes: Scalars['Float']
+    __typename: 'PublicNetworkArtifactTotals'
+}
+
+
+/**
+ * Playable, unexpired artifacts held on public clusters, each counted once in
+ * the cluster that holds its bytes. DVR chapters are part of their recording.
+ */
+export interface PublicNetworkArtifacts {
+    vod: PublicNetworkArtifactTotals
+    clip: PublicNetworkArtifactTotals
+    dvr: PublicNetworkArtifactTotals
+    __typename: 'PublicNetworkArtifacts'
+}
+
+export interface PublicNetworkCluster {
+    clusterId: Scalars['String']
+    region: Scalars['String']
+    live: PublicNetworkAreaLive
+    totals: PublicNetworkAreaTotals
+    __typename: 'PublicNetworkCluster'
+}
+
+
+/** Media seconds transcoded per output video codec, Livepeer and local together. */
+export interface PublicNetworkCodecSeconds {
+    h264: Scalars['Float']
+    hevc: Scalars['Float']
+    av1: Scalars['Float']
+    vp9: Scalars['Float']
+    __typename: 'PublicNetworkCodecSeconds'
+}
+
+
+/**
+ * Current state: the freshest node and stream reports (at most 60 seconds old)
+ * and node heartbeats.
+ */
+export interface PublicNetworkLive {
+    streams: Scalars['Int']
+    viewers: Scalars['Int']
+    ingressMbps: Scalars['Float']
+    egressMbps: Scalars['Float']
+    egressCapacityMbps: Scalars['Float']
+    /** Nodes with a heartbeat in the last five minutes. */
+    nodesHealthy: Scalars['Int']
+    nodesTotal: Scalars['Int']
+    clusters: Scalars['Int']
+    /**
+     * Distinct active Livepeer orchestrators. Null when network observations are
+     * not configured or the observer is unavailable.
+     */
+    livepeerOrchestratorsActive: (Scalars['Int'] | null)
+    __typename: 'PublicNetworkLive'
+}
+
+export interface PublicNetworkPoint {
+    /** Bucket start. */
+    ts: Scalars['Time']
+    viewerHours: Scalars['Float']
+    /** Null for LAST_90D. */
+    peakViewers: (Scalars['Int'] | null)
+    egressBytes: Scalars['Float']
+    streamHours: Scalars['Float']
+    transcodeSecondsLivepeer: Scalars['Float']
+    transcodeSecondsLocal: Scalars['Float']
+    /**
+     * Average resident bytes over the bucket's elapsed time on node disks. Null
+     * when the bucket has no storage usage for the tier.
+     */
+    storageHotBytes: (Scalars['Float'] | null)
+    /**
+     * Average resident bytes over the bucket's elapsed time in object storage.
+     * Null when the bucket has no storage usage for the tier.
+     */
+    storageColdBytes: (Scalars['Float'] | null)
+    __typename: 'PublicNetworkPoint'
+}
+
+export interface PublicNetworkRegion {
+    region: Scalars['String']
+    clusterIds: Scalars['String'][]
+    live: PublicNetworkAreaLive
+    totals: PublicNetworkAreaTotals
+    __typename: 'PublicNetworkRegion'
+}
+
+
+/**
+ * Resident bytes on node disks (hot) and in object storage (cold). A synced
+ * artifact is in both, so the tiers are never summed. A tier without a recent
+ * snapshot is null.
+ */
+export interface PublicNetworkStoredBytes {
+    hotBytes: (Scalars['Float'] | null)
+    coldBytes: (Scalars['Float'] | null)
+    __typename: 'PublicNetworkStoredBytes'
+}
+
+
+/**
+ * Public platform summary of the public-topology clusters. Only those clusters
+ * contribute and no account appears. A value the platform cannot source
+ * truthfully is null, never zero.
+ */
+export interface PublicNetworkSummary {
+    generatedAt: Scalars['Time']
+    window: PublicNetworkSummaryPeriod
+    live: PublicNetworkLive
+    totals: PublicNetworkTotals
+    /**
+     * Clusters grouped by the region most of their nodes report. A cluster whose
+     * nodes report no region is listed only in `clusters`.
+     */
+    regions: PublicNetworkRegion[]
+    clusters: PublicNetworkCluster[]
+    /** One point per bucket of the window, oldest first. */
+    series: PublicNetworkPoint[]
+    /**
+     * Playback by viewer country: the top 30 by viewer hours, the rest summed
+     * into `ZZ` together with sessions without a resolved country.
+     */
+    countries: PublicNetworkViewerCountry[]
+    __typename: 'PublicNetworkSummary'
+}
+
+export interface PublicNetworkSummaryPeriod {
+    name: NetworkSummaryWindow
+    start: Scalars['Time']
+    end: Scalars['Time']
+    /** Width of each series bucket: `1h` or `1d`. */
+    interval: Scalars['String']
+    __typename: 'PublicNetworkSummaryPeriod'
+}
+
+export interface PublicNetworkTotals {
+    /** Playback session time, in hours. */
+    viewerHours: Scalars['Float']
+    /** Distinct viewers, approximate (merged HyperLogLog states). */
+    uniqueViewers: Scalars['Int']
+    /** Bytes delivered to viewers and restream targets. */
+    egressBytes: Scalars['Float']
+    /** Live stream runtime, in hours. */
+    streamHours: Scalars['Float']
+    /**
+     * Most concurrent playback sessions in any five-minute window. Null for
+     * LAST_90D: five-minute data is kept for 30 days.
+     */
+    peakViewers: (Scalars['Int'] | null)
+    transcodeSeconds: PublicNetworkTranscodeSeconds
+    transcodeSecondsByCodec: PublicNetworkCodecSeconds
+    /**
+     * Resident bytes at `generatedAt`. Null when no tier has a snapshot from the
+     * last two hours.
+     */
+    storage: (PublicNetworkStoredBytes | null)
+    /**
+     * Current VOD, clip and DVR catalog. Null when the artifact catalog is
+     * unavailable.
+     */
+    artifacts: (PublicNetworkArtifacts | null)
+    __typename: 'PublicNetworkTotals'
+}
+
+
+/** Media seconds transcoded, all tracks. */
+export interface PublicNetworkTranscodeSeconds {
+    livepeer: Scalars['Float']
+    local: Scalars['Float']
+    __typename: 'PublicNetworkTranscodeSeconds'
+}
+
+export interface PublicNetworkViewerCountry {
+    /** ISO 3166-1 alpha-2 code; `ZZ` for the remainder. */
+    countryCode: Scalars['String']
+    viewerHours: Scalars['Float']
+    /** Playback bytes only. */
+    egressBytes: Scalars['Float']
+    __typename: 'PublicNetworkViewerCountry'
+}
+
 
 /**
  * A single pull-source resolution outcome from Foghorn's STREAM_SOURCE
@@ -4628,6 +5102,24 @@ export interface Query {
      * No tenant data exposed. Part of public allowlist.
      */
     networkStatus: (NetworkStatus | null)
+    /**
+     * Public platform summary: live load, activity totals, a time series and
+     * viewer countries of the platform's public-topology clusters, aggregated
+     * across every account and never naming one. Part of public allowlist.
+     * Bridge caches the live part for 15 seconds and each window's history for
+     * 60 seconds, so values move at most that often.
+     */
+    networkSummary: PublicNetworkSummary
+    /**
+     * Public Livepeer network observations: the orchestrator inventory with
+     * chain economics and its measured discovery, transcoding and work history
+     * across every published FrameWorks gateway and prober. Part of public
+     * allowlist. Prober identities, check details and correlation records are
+     * never part of it; `livepeerNetworkDiagnostics` carries them for platform
+     * operators. Responses are cached for 15 seconds and at most eight
+     * uncached loads run at once.
+     */
+    livepeerNetwork: LivepeerNetwork
     /**
      * Cluster-aware streaming configuration for the authenticated tenant.
      * Returns preferred and official cluster domains for building protocol-specific URLs.
@@ -10356,6 +10848,276 @@ export interface LiveUsageSummaryGenqlSelection{
 }
 
 
+/** An exact rational amount. */
+export interface LivepeerAmountGenqlSelection{
+    numerator?: boolean | number
+    denominator?: boolean | number
+    currency?: boolean | number
+    unit?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface LivepeerCohortGenqlSelection{
+    bucket?: boolean | number
+    kind?: boolean | number
+    resourceId?: boolean | number
+    ip?: boolean | number
+    region?: boolean | number
+    workload?: boolean | number
+    profileKey?: boolean | number
+    samples?: boolean | number
+    successes?: boolean | number
+    failures?: boolean | number
+    qualifiedSamples?: boolean | number
+    p50Ms?: boolean | number
+    p95Ms?: boolean | number
+    p99Ms?: boolean | number
+    durationSamples?: boolean | number
+    p95DurationRatio?: boolean | number
+    retries?: boolean | number
+    fallbacks?: boolean | number
+    deadlineMisses?: boolean | number
+    /** True for a resource summary merged across every profile. */
+    allProfiles?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** BondingManager and RoundsManager facts read at `block`. */
+export interface LivepeerEconomicsGenqlSelection{
+    /** Total bonded stake, in LPT base units (decimal string). */
+    totalStake?: boolean | number
+    /** Reward cut, parts per million. */
+    rewardCutPpm?: boolean | number
+    /** Fee share, parts per million. */
+    feeSharePpm?: boolean | number
+    lastRewardRound?: boolean | number
+    currentRound?: boolean | number
+    block?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** One resolved address of an orchestrator. */
+export interface LivepeerEndpointGenqlSelection{
+    id?: boolean | number
+    resource?: LivepeerResourceGenqlSelection
+    ip?: boolean | number
+    authority?: boolean | number
+    location?: LivepeerLocationGenqlSelection
+    firstSeen?: boolean | number
+    dnsSeen?: boolean | number
+    lastCheck?: boolean | number
+    lastSuccess?: boolean | number
+    nextCheck?: boolean | number
+    failureStreak?: boolean | number
+    cadenceSeconds?: boolean | number
+    status?: boolean | number
+    referenced?: boolean | number
+    price?: LivepeerPriceQuoteGenqlSelection
+    capabilities?: boolean | number
+    hardware?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface LivepeerLocationGenqlSelection{
+    latitude?: boolean | number
+    longitude?: boolean | number
+    known?: boolean | number
+    source?: boolean | number
+    country?: boolean | number
+    city?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** Public Livepeer network observations. */
+export interface LivepeerNetworkGenqlSelection{
+    inventory?: LivepeerNetworkInventoryGenqlSelection
+    history?: LivepeerNetworkHistoryGenqlSelection
+    historyStatus?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface LivepeerNetworkHistoryGenqlSelection{
+    generatedAt?: boolean | number
+    start?: boolean | number
+    end?: boolean | number
+    intervalSeconds?: boolean | number
+    /** True when the window was read from hourly rollups. */
+    rolledUp?: boolean | number
+    /** True when the window held more rows than one response carries. */
+    truncated?: boolean | number
+    cohorts?: LivepeerCohortGenqlSelection
+    /** Whole-window totals per endpoint. */
+    summaries?: LivepeerCohortGenqlSelection
+    /**
+     * Whole-window totals per kind and orchestrator, merged across IPs and
+     * regions, once per profile and once across all profiles.
+     */
+    resourceSummaries?: LivepeerCohortGenqlSelection
+    observations?: LivepeerObservationGenqlSelection
+    /** Transcoding work FrameWorks gateways sent; null when not recorded. */
+    work?: LivepeerWorkHistoryGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface LivepeerNetworkInventoryGenqlSelection{
+    generatedAt?: boolean | number
+    provider?: boolean | number
+    network?: boolean | number
+    environment?: boolean | number
+    resources?: LivepeerResourceGenqlSelection
+    endpoints?: LivepeerEndpointGenqlSelection
+    /** Observation sites: FrameWorks gateways and probers, by stable anonymous id. */
+    observers?: LivepeerObserverGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface LivepeerObservationGenqlSelection{
+    eventId?: boolean | number
+    timestamp?: boolean | number
+    region?: boolean | number
+    producerKind?: boolean | number
+    kind?: boolean | number
+    resourceId?: boolean | number
+    uri?: boolean | number
+    ip?: boolean | number
+    workload?: boolean | number
+    profileKey?: boolean | number
+    success?: boolean | number
+    qualifying?: boolean | number
+    failureKind?: boolean | number
+    disposition?: boolean | number
+    latencyMs?: boolean | number
+    sourceDurationMs?: boolean | number
+    responseHeadersMs?: boolean | number
+    responseBodyMs?: boolean | number
+    attempts?: boolean | number
+    fallbackCount?: boolean | number
+    deadlineExceeded?: boolean | number
+    cadenceSeconds?: boolean | number
+    price?: LivepeerPriceQuoteGenqlSelection
+    /** Work accounting of a gateway transcode attempt; null for other kinds. */
+    work?: LivepeerWorkFactGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface LivepeerObserverGenqlSelection{
+    id?: boolean | number
+    kind?: boolean | number
+    region?: boolean | number
+    location?: LivepeerLocationGenqlSelection
+    lastSeen?: boolean | number
+    /** `reporting`, `offline`, `unverified`, `delayed` or `idle`. */
+    collectionStatus?: boolean | number
+    locationUpdatedAt?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** A price as a rational amount per unit. */
+export interface LivepeerPriceQuoteGenqlSelection{
+    numerator?: boolean | number
+    denominator?: boolean | number
+    currency?: boolean | number
+    unit?: boolean | number
+    capability?: boolean | number
+    observedAt?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** An orchestrator identity from the chain catalog. */
+export interface LivepeerResourceGenqlSelection{
+    /** Orchestrator eth address. */
+    id?: boolean | number
+    uri?: boolean | number
+    active?: boolean | number
+    catalogSource?: boolean | number
+    catalogSeen?: boolean | number
+    /** Chain economics; null when unknown. */
+    economics?: LivepeerEconomicsGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/**
+ * Work accounting of one gateway transcode attempt. Pixel totals are decimal
+ * strings: they exceed 2^53.
+ */
+export interface LivepeerWorkFactGenqlSelection{
+    version?: boolean | number
+    requestDispatched?: boolean | number
+    returnedPixelsKnown?: boolean | number
+    returnedPixels?: boolean | number
+    acceptedPixels?: boolean | number
+    acceptedRenditions?: boolean | number
+    serviceCharge?: LivepeerAmountGenqlSelection
+    ticketCreditSent?: LivepeerAmountGenqlSelection
+    ticketsSent?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface LivepeerWorkHistoryGenqlSelection{
+    scope?: boolean | number
+    start?: boolean | number
+    end?: boolean | number
+    intervalSeconds?: boolean | number
+    summaries?: LivepeerWorkSummaryGenqlSelection
+    truncated?: boolean | number
+    ticketCreditTruncated?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/**
+ * Work FrameWorks gateways sent one endpoint over the window. Pixel and
+ * millisecond totals are decimal strings: they exceed 2^53.
+ */
+export interface LivepeerWorkSummaryGenqlSelection{
+    resourceId?: boolean | number
+    ip?: boolean | number
+    region?: boolean | number
+    profileKey?: boolean | number
+    accountedAttempts?: boolean | number
+    unaccountedSamples?: boolean | number
+    dispatchedAttempts?: boolean | number
+    dispatchedSourceMs?: boolean | number
+    returnedAttempts?: boolean | number
+    returnedPixels?: boolean | number
+    acceptedSegments?: boolean | number
+    acceptedSourceMs?: boolean | number
+    acceptedPixels?: boolean | number
+    acceptedRenditionMs?: boolean | number
+    serviceChargeSamples?: boolean | number
+    serviceCharge?: LivepeerAmountGenqlSelection
+    ticketCreditSamples?: boolean | number
+    ticketCreditSent?: LivepeerAmountGenqlSelection
+    ticketCreditIncomplete?: boolean | number
+    ticketsSent?: boolean | number
+    dispatchedDurationSamples?: boolean | number
+    acceptedDurationSamples?: boolean | number
+    acceptedOutputSamples?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
 /**
  * Safe summary of an operator-managed source. Literal paths, commands, and
  * credentials are intentionally not exposed through the tenant API.
@@ -12583,6 +13345,222 @@ export interface PublicEventDataGenqlSelection{
     __typename?: boolean | number
 }
 
+export interface PublicNetworkAreaLiveGenqlSelection{
+    streams?: boolean | number
+    viewers?: boolean | number
+    ingressMbps?: boolean | number
+    egressMbps?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface PublicNetworkAreaTotalsGenqlSelection{
+    viewerHours?: boolean | number
+    egressBytes?: boolean | number
+    streamHours?: boolean | number
+    /** Livepeer and local transcoding together, in media seconds. */
+    transcodeSeconds?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface PublicNetworkArtifactTotalsGenqlSelection{
+    count?: boolean | number
+    bytes?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/**
+ * Playable, unexpired artifacts held on public clusters, each counted once in
+ * the cluster that holds its bytes. DVR chapters are part of their recording.
+ */
+export interface PublicNetworkArtifactsGenqlSelection{
+    vod?: PublicNetworkArtifactTotalsGenqlSelection
+    clip?: PublicNetworkArtifactTotalsGenqlSelection
+    dvr?: PublicNetworkArtifactTotalsGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface PublicNetworkClusterGenqlSelection{
+    clusterId?: boolean | number
+    region?: boolean | number
+    live?: PublicNetworkAreaLiveGenqlSelection
+    totals?: PublicNetworkAreaTotalsGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** Media seconds transcoded per output video codec, Livepeer and local together. */
+export interface PublicNetworkCodecSecondsGenqlSelection{
+    h264?: boolean | number
+    hevc?: boolean | number
+    av1?: boolean | number
+    vp9?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/**
+ * Current state: the freshest node and stream reports (at most 60 seconds old)
+ * and node heartbeats.
+ */
+export interface PublicNetworkLiveGenqlSelection{
+    streams?: boolean | number
+    viewers?: boolean | number
+    ingressMbps?: boolean | number
+    egressMbps?: boolean | number
+    egressCapacityMbps?: boolean | number
+    /** Nodes with a heartbeat in the last five minutes. */
+    nodesHealthy?: boolean | number
+    nodesTotal?: boolean | number
+    clusters?: boolean | number
+    /**
+     * Distinct active Livepeer orchestrators. Null when network observations are
+     * not configured or the observer is unavailable.
+     */
+    livepeerOrchestratorsActive?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface PublicNetworkPointGenqlSelection{
+    /** Bucket start. */
+    ts?: boolean | number
+    viewerHours?: boolean | number
+    /** Null for LAST_90D. */
+    peakViewers?: boolean | number
+    egressBytes?: boolean | number
+    streamHours?: boolean | number
+    transcodeSecondsLivepeer?: boolean | number
+    transcodeSecondsLocal?: boolean | number
+    /**
+     * Average resident bytes over the bucket's elapsed time on node disks. Null
+     * when the bucket has no storage usage for the tier.
+     */
+    storageHotBytes?: boolean | number
+    /**
+     * Average resident bytes over the bucket's elapsed time in object storage.
+     * Null when the bucket has no storage usage for the tier.
+     */
+    storageColdBytes?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface PublicNetworkRegionGenqlSelection{
+    region?: boolean | number
+    clusterIds?: boolean | number
+    live?: PublicNetworkAreaLiveGenqlSelection
+    totals?: PublicNetworkAreaTotalsGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/**
+ * Resident bytes on node disks (hot) and in object storage (cold). A synced
+ * artifact is in both, so the tiers are never summed. A tier without a recent
+ * snapshot is null.
+ */
+export interface PublicNetworkStoredBytesGenqlSelection{
+    hotBytes?: boolean | number
+    coldBytes?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/**
+ * Public platform summary of the public-topology clusters. Only those clusters
+ * contribute and no account appears. A value the platform cannot source
+ * truthfully is null, never zero.
+ */
+export interface PublicNetworkSummaryGenqlSelection{
+    generatedAt?: boolean | number
+    window?: PublicNetworkSummaryPeriodGenqlSelection
+    live?: PublicNetworkLiveGenqlSelection
+    totals?: PublicNetworkTotalsGenqlSelection
+    /**
+     * Clusters grouped by the region most of their nodes report. A cluster whose
+     * nodes report no region is listed only in `clusters`.
+     */
+    regions?: PublicNetworkRegionGenqlSelection
+    clusters?: PublicNetworkClusterGenqlSelection
+    /** One point per bucket of the window, oldest first. */
+    series?: PublicNetworkPointGenqlSelection
+    /**
+     * Playback by viewer country: the top 30 by viewer hours, the rest summed
+     * into `ZZ` together with sessions without a resolved country.
+     */
+    countries?: PublicNetworkViewerCountryGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface PublicNetworkSummaryPeriodGenqlSelection{
+    name?: boolean | number
+    start?: boolean | number
+    end?: boolean | number
+    /** Width of each series bucket: `1h` or `1d`. */
+    interval?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface PublicNetworkTotalsGenqlSelection{
+    /** Playback session time, in hours. */
+    viewerHours?: boolean | number
+    /** Distinct viewers, approximate (merged HyperLogLog states). */
+    uniqueViewers?: boolean | number
+    /** Bytes delivered to viewers and restream targets. */
+    egressBytes?: boolean | number
+    /** Live stream runtime, in hours. */
+    streamHours?: boolean | number
+    /**
+     * Most concurrent playback sessions in any five-minute window. Null for
+     * LAST_90D: five-minute data is kept for 30 days.
+     */
+    peakViewers?: boolean | number
+    transcodeSeconds?: PublicNetworkTranscodeSecondsGenqlSelection
+    transcodeSecondsByCodec?: PublicNetworkCodecSecondsGenqlSelection
+    /**
+     * Resident bytes at `generatedAt`. Null when no tier has a snapshot from the
+     * last two hours.
+     */
+    storage?: PublicNetworkStoredBytesGenqlSelection
+    /**
+     * Current VOD, clip and DVR catalog. Null when the artifact catalog is
+     * unavailable.
+     */
+    artifacts?: PublicNetworkArtifactsGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** Media seconds transcoded, all tracks. */
+export interface PublicNetworkTranscodeSecondsGenqlSelection{
+    livepeer?: boolean | number
+    local?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+export interface PublicNetworkViewerCountryGenqlSelection{
+    /** ISO 3166-1 alpha-2 code; `ZZ` for the remainder. */
+    countryCode?: boolean | number
+    viewerHours?: boolean | number
+    /** Playback bytes only. */
+    egressBytes?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
 
 /**
  * A single pull-source resolution outcome from Foghorn's STREAM_SOURCE
@@ -12948,6 +13926,44 @@ export interface QueryGenqlSelection{
      * No tenant data exposed. Part of public allowlist.
      */
     networkStatus?: NetworkStatusGenqlSelection
+    /**
+     * Public platform summary: live load, activity totals, a time series and
+     * viewer countries of the platform's public-topology clusters, aggregated
+     * across every account and never naming one. Part of public allowlist.
+     * Bridge caches the live part for 15 seconds and each window's history for
+     * 60 seconds, so values move at most that often.
+     */
+    networkSummary?: (PublicNetworkSummaryGenqlSelection & { __args?: {
+    /** The period the totals, series and countries cover. */
+    window?: (NetworkSummaryWindow | null)} })
+    /**
+     * Public Livepeer network observations: the orchestrator inventory with
+     * chain economics and its measured discovery, transcoding and work history
+     * across every published FrameWorks gateway and prober. Part of public
+     * allowlist. Prober identities, check details and correlation records are
+     * never part of it; `livepeerNetworkDiagnostics` carries them for platform
+     * operators. Responses are cached for 15 seconds and at most eight
+     * uncached loads run at once.
+     */
+    livepeerNetwork?: (LivepeerNetworkGenqlSelection & { __args?: {
+    /** Only history observed from this gateway or prober region. */
+    region?: (Scalars['String'] | null),
+    /** Start of the history window. Defaults to 24 hours before `end`. */
+    start?: (Scalars['Time'] | null),
+    /**
+     * End of the history window. Defaults to now, rounded down to 15 seconds so
+     * callers without an end share cached results. The window may span at most
+     * 730 days.
+     */
+    end?: (Scalars['Time'] | null),
+    /** Include endpoints the catalog no longer lists as active. */
+    includeInactive?: (Scalars['Boolean'] | null),
+    /** Width of the history cohorts. */
+    interval?: (LivepeerNetworkInterval | null),
+    /** Only history of this orchestrator (eth address, case-insensitive). */
+    resource?: (Scalars['String'] | null),
+    /** Only history of this resolved orchestrator IP. */
+    ip?: (Scalars['String'] | null)} })
     /**
      * Cluster-aware streaming configuration for the authenticated tenant.
      * Returns preferred and official cluster domains for building protocol-specific URLs.
@@ -17782,6 +18798,126 @@ export interface X402PaymentResultGenqlSelection{
 
 
 
+    const LivepeerAmount_possibleTypes: string[] = ['LivepeerAmount']
+    export const isLivepeerAmount = (obj?: { __typename?: any } | null): obj is LivepeerAmount => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerAmount"')
+      return LivepeerAmount_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerCohort_possibleTypes: string[] = ['LivepeerCohort']
+    export const isLivepeerCohort = (obj?: { __typename?: any } | null): obj is LivepeerCohort => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerCohort"')
+      return LivepeerCohort_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerEconomics_possibleTypes: string[] = ['LivepeerEconomics']
+    export const isLivepeerEconomics = (obj?: { __typename?: any } | null): obj is LivepeerEconomics => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerEconomics"')
+      return LivepeerEconomics_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerEndpoint_possibleTypes: string[] = ['LivepeerEndpoint']
+    export const isLivepeerEndpoint = (obj?: { __typename?: any } | null): obj is LivepeerEndpoint => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerEndpoint"')
+      return LivepeerEndpoint_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerLocation_possibleTypes: string[] = ['LivepeerLocation']
+    export const isLivepeerLocation = (obj?: { __typename?: any } | null): obj is LivepeerLocation => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerLocation"')
+      return LivepeerLocation_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerNetwork_possibleTypes: string[] = ['LivepeerNetwork']
+    export const isLivepeerNetwork = (obj?: { __typename?: any } | null): obj is LivepeerNetwork => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerNetwork"')
+      return LivepeerNetwork_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerNetworkHistory_possibleTypes: string[] = ['LivepeerNetworkHistory']
+    export const isLivepeerNetworkHistory = (obj?: { __typename?: any } | null): obj is LivepeerNetworkHistory => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerNetworkHistory"')
+      return LivepeerNetworkHistory_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerNetworkInventory_possibleTypes: string[] = ['LivepeerNetworkInventory']
+    export const isLivepeerNetworkInventory = (obj?: { __typename?: any } | null): obj is LivepeerNetworkInventory => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerNetworkInventory"')
+      return LivepeerNetworkInventory_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerObservation_possibleTypes: string[] = ['LivepeerObservation']
+    export const isLivepeerObservation = (obj?: { __typename?: any } | null): obj is LivepeerObservation => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerObservation"')
+      return LivepeerObservation_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerObserver_possibleTypes: string[] = ['LivepeerObserver']
+    export const isLivepeerObserver = (obj?: { __typename?: any } | null): obj is LivepeerObserver => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerObserver"')
+      return LivepeerObserver_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerPriceQuote_possibleTypes: string[] = ['LivepeerPriceQuote']
+    export const isLivepeerPriceQuote = (obj?: { __typename?: any } | null): obj is LivepeerPriceQuote => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerPriceQuote"')
+      return LivepeerPriceQuote_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerResource_possibleTypes: string[] = ['LivepeerResource']
+    export const isLivepeerResource = (obj?: { __typename?: any } | null): obj is LivepeerResource => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerResource"')
+      return LivepeerResource_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerWorkFact_possibleTypes: string[] = ['LivepeerWorkFact']
+    export const isLivepeerWorkFact = (obj?: { __typename?: any } | null): obj is LivepeerWorkFact => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerWorkFact"')
+      return LivepeerWorkFact_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerWorkHistory_possibleTypes: string[] = ['LivepeerWorkHistory']
+    export const isLivepeerWorkHistory = (obj?: { __typename?: any } | null): obj is LivepeerWorkHistory => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerWorkHistory"')
+      return LivepeerWorkHistory_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const LivepeerWorkSummary_possibleTypes: string[] = ['LivepeerWorkSummary']
+    export const isLivepeerWorkSummary = (obj?: { __typename?: any } | null): obj is LivepeerWorkSummary => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isLivepeerWorkSummary"')
+      return LivepeerWorkSummary_possibleTypes.includes(obj.__typename)
+    }
+
+
+
     const ManagedSourceView_possibleTypes: string[] = ['ManagedSourceView']
     export const isManagedSourceView = (obj?: { __typename?: any } | null): obj is ManagedSourceView => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isManagedSourceView"')
@@ -18650,6 +19786,126 @@ export interface X402PaymentResultGenqlSelection{
     export const isPublicEventData = (obj?: { __typename?: any } | null): obj is PublicEventData => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isPublicEventData"')
       return PublicEventData_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkAreaLive_possibleTypes: string[] = ['PublicNetworkAreaLive']
+    export const isPublicNetworkAreaLive = (obj?: { __typename?: any } | null): obj is PublicNetworkAreaLive => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkAreaLive"')
+      return PublicNetworkAreaLive_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkAreaTotals_possibleTypes: string[] = ['PublicNetworkAreaTotals']
+    export const isPublicNetworkAreaTotals = (obj?: { __typename?: any } | null): obj is PublicNetworkAreaTotals => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkAreaTotals"')
+      return PublicNetworkAreaTotals_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkArtifactTotals_possibleTypes: string[] = ['PublicNetworkArtifactTotals']
+    export const isPublicNetworkArtifactTotals = (obj?: { __typename?: any } | null): obj is PublicNetworkArtifactTotals => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkArtifactTotals"')
+      return PublicNetworkArtifactTotals_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkArtifacts_possibleTypes: string[] = ['PublicNetworkArtifacts']
+    export const isPublicNetworkArtifacts = (obj?: { __typename?: any } | null): obj is PublicNetworkArtifacts => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkArtifacts"')
+      return PublicNetworkArtifacts_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkCluster_possibleTypes: string[] = ['PublicNetworkCluster']
+    export const isPublicNetworkCluster = (obj?: { __typename?: any } | null): obj is PublicNetworkCluster => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkCluster"')
+      return PublicNetworkCluster_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkCodecSeconds_possibleTypes: string[] = ['PublicNetworkCodecSeconds']
+    export const isPublicNetworkCodecSeconds = (obj?: { __typename?: any } | null): obj is PublicNetworkCodecSeconds => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkCodecSeconds"')
+      return PublicNetworkCodecSeconds_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkLive_possibleTypes: string[] = ['PublicNetworkLive']
+    export const isPublicNetworkLive = (obj?: { __typename?: any } | null): obj is PublicNetworkLive => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkLive"')
+      return PublicNetworkLive_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkPoint_possibleTypes: string[] = ['PublicNetworkPoint']
+    export const isPublicNetworkPoint = (obj?: { __typename?: any } | null): obj is PublicNetworkPoint => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkPoint"')
+      return PublicNetworkPoint_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkRegion_possibleTypes: string[] = ['PublicNetworkRegion']
+    export const isPublicNetworkRegion = (obj?: { __typename?: any } | null): obj is PublicNetworkRegion => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkRegion"')
+      return PublicNetworkRegion_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkStoredBytes_possibleTypes: string[] = ['PublicNetworkStoredBytes']
+    export const isPublicNetworkStoredBytes = (obj?: { __typename?: any } | null): obj is PublicNetworkStoredBytes => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkStoredBytes"')
+      return PublicNetworkStoredBytes_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkSummary_possibleTypes: string[] = ['PublicNetworkSummary']
+    export const isPublicNetworkSummary = (obj?: { __typename?: any } | null): obj is PublicNetworkSummary => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkSummary"')
+      return PublicNetworkSummary_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkSummaryPeriod_possibleTypes: string[] = ['PublicNetworkSummaryPeriod']
+    export const isPublicNetworkSummaryPeriod = (obj?: { __typename?: any } | null): obj is PublicNetworkSummaryPeriod => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkSummaryPeriod"')
+      return PublicNetworkSummaryPeriod_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkTotals_possibleTypes: string[] = ['PublicNetworkTotals']
+    export const isPublicNetworkTotals = (obj?: { __typename?: any } | null): obj is PublicNetworkTotals => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkTotals"')
+      return PublicNetworkTotals_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkTranscodeSeconds_possibleTypes: string[] = ['PublicNetworkTranscodeSeconds']
+    export const isPublicNetworkTranscodeSeconds = (obj?: { __typename?: any } | null): obj is PublicNetworkTranscodeSeconds => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkTranscodeSeconds"')
+      return PublicNetworkTranscodeSeconds_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const PublicNetworkViewerCountry_possibleTypes: string[] = ['PublicNetworkViewerCountry']
+    export const isPublicNetworkViewerCountry = (obj?: { __typename?: any } | null): obj is PublicNetworkViewerCountry => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isPublicNetworkViewerCountry"')
+      return PublicNetworkViewerCountry_possibleTypes.includes(obj.__typename)
     }
 
 
@@ -20674,6 +21930,17 @@ export const enumInvoiceStatus = {
    CANCELLED: 'CANCELLED' as const
 }
 
+export const enumLivepeerHistoryStatus = {
+   AVAILABLE: 'AVAILABLE' as const,
+   UNAVAILABLE: 'UNAVAILABLE' as const
+}
+
+export const enumLivepeerNetworkInterval = {
+   ONE_MINUTE: 'ONE_MINUTE' as const,
+   FIVE_MINUTES: 'FIVE_MINUTES' as const,
+   ONE_HOUR: 'ONE_HOUR' as const
+}
+
 export const enumMediaIngestProtocol = {
    WHIP: 'WHIP' as const,
    RTMP: 'RTMP' as const,
@@ -20794,6 +22061,13 @@ export const enumMonitoringToggle = {
    INHERIT: 'INHERIT' as const,
    ON: 'ON' as const,
    OFF: 'OFF' as const
+}
+
+export const enumNetworkSummaryWindow = {
+   LAST_24H: 'LAST_24H' as const,
+   LAST_7D: 'LAST_7D' as const,
+   LAST_30D: 'LAST_30D' as const,
+   LAST_90D: 'LAST_90D' as const
 }
 
 export const enumNodeOperationalMode = {

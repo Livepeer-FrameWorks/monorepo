@@ -44473,6 +44473,96 @@ func (v *GetInvoicesConnectionResponse) GetInvoicesConnection() GetInvoicesConne
 	return v.InvoicesConnection
 }
 
+// GetLivepeerNetworkLivepeerNetwork includes the requested fields of the GraphQL type LivepeerNetwork.
+// The GraphQL type's documentation follows.
+//
+// Public Livepeer network observations.
+type GetLivepeerNetworkLivepeerNetwork struct {
+	LivepeerNetworkDefaultFields `json:"-"`
+}
+
+// GetInventory returns GetLivepeerNetworkLivepeerNetwork.Inventory, and is useful for accessing the field via an interface.
+func (v *GetLivepeerNetworkLivepeerNetwork) GetInventory() LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory {
+	return v.LivepeerNetworkDefaultFields.Inventory
+}
+
+// GetHistory returns GetLivepeerNetworkLivepeerNetwork.History, and is useful for accessing the field via an interface.
+func (v *GetLivepeerNetworkLivepeerNetwork) GetHistory() LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory {
+	return v.LivepeerNetworkDefaultFields.History
+}
+
+// GetHistoryStatus returns GetLivepeerNetworkLivepeerNetwork.HistoryStatus, and is useful for accessing the field via an interface.
+func (v *GetLivepeerNetworkLivepeerNetwork) GetHistoryStatus() LivepeerHistoryStatus {
+	return v.LivepeerNetworkDefaultFields.HistoryStatus
+}
+
+func (v *GetLivepeerNetworkLivepeerNetwork) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*GetLivepeerNetworkLivepeerNetwork
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.GetLivepeerNetworkLivepeerNetwork = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.LivepeerNetworkDefaultFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalGetLivepeerNetworkLivepeerNetwork struct {
+	Inventory LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory `json:"inventory"`
+
+	History LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory `json:"history"`
+
+	HistoryStatus LivepeerHistoryStatus `json:"historyStatus"`
+}
+
+func (v *GetLivepeerNetworkLivepeerNetwork) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *GetLivepeerNetworkLivepeerNetwork) __premarshalJSON() (*__premarshalGetLivepeerNetworkLivepeerNetwork, error) {
+	var retval __premarshalGetLivepeerNetworkLivepeerNetwork
+
+	retval.Inventory = v.LivepeerNetworkDefaultFields.Inventory
+	retval.History = v.LivepeerNetworkDefaultFields.History
+	retval.HistoryStatus = v.LivepeerNetworkDefaultFields.HistoryStatus
+	return &retval, nil
+}
+
+// GetLivepeerNetworkResponse is returned by GetLivepeerNetwork on success.
+type GetLivepeerNetworkResponse struct {
+	// Public Livepeer network observations: the orchestrator inventory with
+	// chain economics and its measured discovery, transcoding and work history
+	// across every published FrameWorks gateway and prober. Part of public
+	// allowlist. Prober identities, check details and correlation records are
+	// never part of it; `livepeerNetworkDiagnostics` carries them for platform
+	// operators. Responses are cached for 15 seconds and at most eight
+	// uncached loads run at once.
+	LivepeerNetwork GetLivepeerNetworkLivepeerNetwork `json:"livepeerNetwork"`
+}
+
+// GetLivepeerNetwork returns GetLivepeerNetworkResponse.LivepeerNetwork, and is useful for accessing the field via an interface.
+func (v *GetLivepeerNetworkResponse) GetLivepeerNetwork() GetLivepeerNetworkLivepeerNetwork {
+	return v.LivepeerNetwork
+}
+
 // GetMarketplaceClusterMarketplaceCluster includes the requested fields of the GraphQL type MarketplaceCluster.
 type GetMarketplaceClusterMarketplaceCluster struct {
 	MarketplaceClusterDefaultFields `json:"-"`
@@ -47869,6 +47959,136 @@ type GetNetworkStatusResponse struct {
 // GetNetworkStatus returns GetNetworkStatusResponse.NetworkStatus, and is useful for accessing the field via an interface.
 func (v *GetNetworkStatusResponse) GetNetworkStatus() *GetNetworkStatusNetworkStatus {
 	return v.NetworkStatus
+}
+
+// GetNetworkSummaryNetworkSummaryPublicNetworkSummary includes the requested fields of the GraphQL type PublicNetworkSummary.
+// The GraphQL type's documentation follows.
+//
+// Public platform summary of the public-topology clusters. Only those clusters
+// contribute and no account appears. A value the platform cannot source
+// truthfully is null, never zero.
+type GetNetworkSummaryNetworkSummaryPublicNetworkSummary struct {
+	PublicNetworkSummaryDefaultFields `json:"-"`
+}
+
+// GetGeneratedAt returns GetNetworkSummaryNetworkSummaryPublicNetworkSummary.GeneratedAt, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) GetGeneratedAt() time.Time {
+	return v.PublicNetworkSummaryDefaultFields.GeneratedAt
+}
+
+// GetWindow returns GetNetworkSummaryNetworkSummaryPublicNetworkSummary.Window, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) GetWindow() PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod {
+	return v.PublicNetworkSummaryDefaultFields.Window
+}
+
+// GetLive returns GetNetworkSummaryNetworkSummaryPublicNetworkSummary.Live, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) GetLive() PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive {
+	return v.PublicNetworkSummaryDefaultFields.Live
+}
+
+// GetTotals returns GetNetworkSummaryNetworkSummaryPublicNetworkSummary.Totals, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) GetTotals() PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals {
+	return v.PublicNetworkSummaryDefaultFields.Totals
+}
+
+// GetRegions returns GetNetworkSummaryNetworkSummaryPublicNetworkSummary.Regions, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) GetRegions() []PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion {
+	return v.PublicNetworkSummaryDefaultFields.Regions
+}
+
+// GetClusters returns GetNetworkSummaryNetworkSummaryPublicNetworkSummary.Clusters, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) GetClusters() []PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster {
+	return v.PublicNetworkSummaryDefaultFields.Clusters
+}
+
+// GetSeries returns GetNetworkSummaryNetworkSummaryPublicNetworkSummary.Series, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) GetSeries() []PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint {
+	return v.PublicNetworkSummaryDefaultFields.Series
+}
+
+// GetCountries returns GetNetworkSummaryNetworkSummaryPublicNetworkSummary.Countries, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) GetCountries() []PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry {
+	return v.PublicNetworkSummaryDefaultFields.Countries
+}
+
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*GetNetworkSummaryNetworkSummaryPublicNetworkSummary
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.GetNetworkSummaryNetworkSummaryPublicNetworkSummary = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.PublicNetworkSummaryDefaultFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalGetNetworkSummaryNetworkSummaryPublicNetworkSummary struct {
+	GeneratedAt time.Time `json:"generatedAt"`
+
+	Window PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod `json:"window"`
+
+	Live PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive `json:"live"`
+
+	Totals PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals `json:"totals"`
+
+	Regions []PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion `json:"regions"`
+
+	Clusters []PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster `json:"clusters"`
+
+	Series []PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint `json:"series"`
+
+	Countries []PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry `json:"countries"`
+}
+
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *GetNetworkSummaryNetworkSummaryPublicNetworkSummary) __premarshalJSON() (*__premarshalGetNetworkSummaryNetworkSummaryPublicNetworkSummary, error) {
+	var retval __premarshalGetNetworkSummaryNetworkSummaryPublicNetworkSummary
+
+	retval.GeneratedAt = v.PublicNetworkSummaryDefaultFields.GeneratedAt
+	retval.Window = v.PublicNetworkSummaryDefaultFields.Window
+	retval.Live = v.PublicNetworkSummaryDefaultFields.Live
+	retval.Totals = v.PublicNetworkSummaryDefaultFields.Totals
+	retval.Regions = v.PublicNetworkSummaryDefaultFields.Regions
+	retval.Clusters = v.PublicNetworkSummaryDefaultFields.Clusters
+	retval.Series = v.PublicNetworkSummaryDefaultFields.Series
+	retval.Countries = v.PublicNetworkSummaryDefaultFields.Countries
+	return &retval, nil
+}
+
+// GetNetworkSummaryResponse is returned by GetNetworkSummary on success.
+type GetNetworkSummaryResponse struct {
+	// Public platform summary: live load, activity totals, a time series and
+	// viewer countries of the platform's public-topology clusters, aggregated
+	// across every account and never naming one. Part of public allowlist.
+	// Bridge caches the live part for 15 seconds and each window's history for
+	// 60 seconds, so values move at most that often.
+	NetworkSummary GetNetworkSummaryNetworkSummaryPublicNetworkSummary `json:"networkSummary"`
+}
+
+// GetNetworkSummary returns GetNetworkSummaryResponse.NetworkSummary, and is useful for accessing the field via an interface.
+func (v *GetNetworkSummaryResponse) GetNetworkSummary() GetNetworkSummaryNetworkSummaryPublicNetworkSummary {
+	return v.NetworkSummary
 }
 
 // GetNodeMetrics1hConnectionAnalytics includes the requested fields of the GraphQL type Analytics.
@@ -80412,6 +80632,902 @@ func (v *LiveViewerMetricsResponse) GetLiveViewerMetrics() LiveViewerMetricsLive
 	return v.LiveViewerMetrics
 }
 
+// Whether the history part of a Livepeer network response could be read. The
+// inventory stays visible when it could not.
+type LivepeerHistoryStatus string
+
+const (
+	LivepeerHistoryStatusAvailable   LivepeerHistoryStatus = "AVAILABLE"
+	LivepeerHistoryStatusUnavailable LivepeerHistoryStatus = "UNAVAILABLE"
+)
+
+var AllLivepeerHistoryStatus = []LivepeerHistoryStatus{
+	LivepeerHistoryStatusAvailable,
+	LivepeerHistoryStatusUnavailable,
+}
+
+// LivepeerNetworkDefaultFields includes the GraphQL fields of LivepeerNetwork requested by the fragment LivepeerNetworkDefaultFields.
+// The GraphQL type's documentation follows.
+//
+// Public Livepeer network observations.
+type LivepeerNetworkDefaultFields struct {
+	Inventory     LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory `json:"inventory"`
+	History       LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory     `json:"history"`
+	HistoryStatus LivepeerHistoryStatus                                         `json:"historyStatus"`
+}
+
+// GetInventory returns LivepeerNetworkDefaultFields.Inventory, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFields) GetInventory() LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory {
+	return v.Inventory
+}
+
+// GetHistory returns LivepeerNetworkDefaultFields.History, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFields) GetHistory() LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory {
+	return v.History
+}
+
+// GetHistoryStatus returns LivepeerNetworkDefaultFields.HistoryStatus, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFields) GetHistoryStatus() LivepeerHistoryStatus {
+	return v.HistoryStatus
+}
+
+// LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory includes the requested fields of the GraphQL type LivepeerNetworkHistory.
+type LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory struct {
+	GeneratedAt     time.Time `json:"generatedAt"`
+	Start           time.Time `json:"start"`
+	End             time.Time `json:"end"`
+	IntervalSeconds int       `json:"intervalSeconds"`
+	// True when the window was read from hourly rollups.
+	RolledUp bool `json:"rolledUp"`
+	// True when the window held more rows than one response carries.
+	Truncated bool                                                                             `json:"truncated"`
+	Cohorts   []LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort `json:"cohorts"`
+	// Whole-window totals per endpoint.
+	Summaries []LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort `json:"summaries"`
+	// Whole-window totals per kind and orchestrator, merged across IPs and
+	// regions, once per profile and once across all profiles.
+	ResourceSummaries []LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort `json:"resourceSummaries"`
+	Observations      []LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation `json:"observations"`
+	// Transcoding work FrameWorks gateways sent; null when not recorded.
+	Work *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory `json:"work"`
+}
+
+// GetGeneratedAt returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.GeneratedAt, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetGeneratedAt() time.Time {
+	return v.GeneratedAt
+}
+
+// GetStart returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.Start, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetStart() time.Time {
+	return v.Start
+}
+
+// GetEnd returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.End, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetEnd() time.Time { return v.End }
+
+// GetIntervalSeconds returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.IntervalSeconds, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetIntervalSeconds() int {
+	return v.IntervalSeconds
+}
+
+// GetRolledUp returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.RolledUp, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetRolledUp() bool {
+	return v.RolledUp
+}
+
+// GetTruncated returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.Truncated, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetTruncated() bool {
+	return v.Truncated
+}
+
+// GetCohorts returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.Cohorts, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetCohorts() []LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort {
+	return v.Cohorts
+}
+
+// GetSummaries returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.Summaries, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetSummaries() []LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort {
+	return v.Summaries
+}
+
+// GetResourceSummaries returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.ResourceSummaries, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetResourceSummaries() []LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort {
+	return v.ResourceSummaries
+}
+
+// GetObservations returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.Observations, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetObservations() []LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation {
+	return v.Observations
+}
+
+// GetWork returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory.Work, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistory) GetWork() *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory {
+	return v.Work
+}
+
+// LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort includes the requested fields of the GraphQL type LivepeerCohort.
+type LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort struct {
+	Bucket           time.Time `json:"bucket"`
+	Kind             string    `json:"kind"`
+	ResourceId       string    `json:"resourceId"`
+	Ip               string    `json:"ip"`
+	Region           string    `json:"region"`
+	Workload         string    `json:"workload"`
+	ProfileKey       string    `json:"profileKey"`
+	Samples          float64   `json:"samples"`
+	Successes        float64   `json:"successes"`
+	Failures         float64   `json:"failures"`
+	QualifiedSamples float64   `json:"qualifiedSamples"`
+	P50Ms            float64   `json:"p50Ms"`
+	P95Ms            float64   `json:"p95Ms"`
+	P99Ms            float64   `json:"p99Ms"`
+	DurationSamples  float64   `json:"durationSamples"`
+	P95DurationRatio float64   `json:"p95DurationRatio"`
+	Retries          float64   `json:"retries"`
+	Fallbacks        float64   `json:"fallbacks"`
+	DeadlineMisses   float64   `json:"deadlineMisses"`
+	// True for a resource summary merged across every profile.
+	AllProfiles bool `json:"allProfiles"`
+}
+
+// GetBucket returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Bucket, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetBucket() time.Time {
+	return v.Bucket
+}
+
+// GetKind returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Kind, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetKind() string {
+	return v.Kind
+}
+
+// GetResourceId returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.ResourceId, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetResourceId() string {
+	return v.ResourceId
+}
+
+// GetIp returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Ip, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetIp() string {
+	return v.Ip
+}
+
+// GetRegion returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Region, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetRegion() string {
+	return v.Region
+}
+
+// GetWorkload returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Workload, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetWorkload() string {
+	return v.Workload
+}
+
+// GetProfileKey returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.ProfileKey, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetProfileKey() string {
+	return v.ProfileKey
+}
+
+// GetSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Samples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetSamples() float64 {
+	return v.Samples
+}
+
+// GetSuccesses returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Successes, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetSuccesses() float64 {
+	return v.Successes
+}
+
+// GetFailures returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Failures, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetFailures() float64 {
+	return v.Failures
+}
+
+// GetQualifiedSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.QualifiedSamples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetQualifiedSamples() float64 {
+	return v.QualifiedSamples
+}
+
+// GetP50Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.P50Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetP50Ms() float64 {
+	return v.P50Ms
+}
+
+// GetP95Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.P95Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetP95Ms() float64 {
+	return v.P95Ms
+}
+
+// GetP99Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.P99Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetP99Ms() float64 {
+	return v.P99Ms
+}
+
+// GetDurationSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.DurationSamples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetDurationSamples() float64 {
+	return v.DurationSamples
+}
+
+// GetP95DurationRatio returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.P95DurationRatio, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetP95DurationRatio() float64 {
+	return v.P95DurationRatio
+}
+
+// GetRetries returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Retries, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetRetries() float64 {
+	return v.Retries
+}
+
+// GetFallbacks returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.Fallbacks, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetFallbacks() float64 {
+	return v.Fallbacks
+}
+
+// GetDeadlineMisses returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.DeadlineMisses, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetDeadlineMisses() float64 {
+	return v.DeadlineMisses
+}
+
+// GetAllProfiles returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort.AllProfiles, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryCohortsLivepeerCohort) GetAllProfiles() bool {
+	return v.AllProfiles
+}
+
+// LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation includes the requested fields of the GraphQL type LivepeerObservation.
+type LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation struct {
+	EventId           string    `json:"eventId"`
+	Timestamp         time.Time `json:"timestamp"`
+	Region            string    `json:"region"`
+	ProducerKind      string    `json:"producerKind"`
+	Kind              string    `json:"kind"`
+	ResourceId        string    `json:"resourceId"`
+	Uri               string    `json:"uri"`
+	Ip                string    `json:"ip"`
+	Workload          string    `json:"workload"`
+	ProfileKey        string    `json:"profileKey"`
+	Success           bool      `json:"success"`
+	Qualifying        bool      `json:"qualifying"`
+	FailureKind       *string   `json:"failureKind"`
+	Disposition       *string   `json:"disposition"`
+	LatencyMs         int       `json:"latencyMs"`
+	SourceDurationMs  int       `json:"sourceDurationMs"`
+	ResponseHeadersMs int       `json:"responseHeadersMs"`
+	ResponseBodyMs    int       `json:"responseBodyMs"`
+	Attempts          int       `json:"attempts"`
+	FallbackCount     int       `json:"fallbackCount"`
+	DeadlineExceeded  bool      `json:"deadlineExceeded"`
+	CadenceSeconds    int       `json:"cadenceSeconds"`
+}
+
+// GetEventId returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.EventId, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetEventId() string {
+	return v.EventId
+}
+
+// GetTimestamp returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Timestamp, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetTimestamp() time.Time {
+	return v.Timestamp
+}
+
+// GetRegion returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Region, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetRegion() string {
+	return v.Region
+}
+
+// GetProducerKind returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.ProducerKind, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetProducerKind() string {
+	return v.ProducerKind
+}
+
+// GetKind returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Kind, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetKind() string {
+	return v.Kind
+}
+
+// GetResourceId returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.ResourceId, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetResourceId() string {
+	return v.ResourceId
+}
+
+// GetUri returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Uri, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetUri() string {
+	return v.Uri
+}
+
+// GetIp returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Ip, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetIp() string {
+	return v.Ip
+}
+
+// GetWorkload returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Workload, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetWorkload() string {
+	return v.Workload
+}
+
+// GetProfileKey returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.ProfileKey, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetProfileKey() string {
+	return v.ProfileKey
+}
+
+// GetSuccess returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Success, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetSuccess() bool {
+	return v.Success
+}
+
+// GetQualifying returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Qualifying, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetQualifying() bool {
+	return v.Qualifying
+}
+
+// GetFailureKind returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.FailureKind, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetFailureKind() *string {
+	return v.FailureKind
+}
+
+// GetDisposition returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Disposition, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetDisposition() *string {
+	return v.Disposition
+}
+
+// GetLatencyMs returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.LatencyMs, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetLatencyMs() int {
+	return v.LatencyMs
+}
+
+// GetSourceDurationMs returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.SourceDurationMs, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetSourceDurationMs() int {
+	return v.SourceDurationMs
+}
+
+// GetResponseHeadersMs returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.ResponseHeadersMs, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetResponseHeadersMs() int {
+	return v.ResponseHeadersMs
+}
+
+// GetResponseBodyMs returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.ResponseBodyMs, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetResponseBodyMs() int {
+	return v.ResponseBodyMs
+}
+
+// GetAttempts returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.Attempts, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetAttempts() int {
+	return v.Attempts
+}
+
+// GetFallbackCount returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.FallbackCount, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetFallbackCount() int {
+	return v.FallbackCount
+}
+
+// GetDeadlineExceeded returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.DeadlineExceeded, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetDeadlineExceeded() bool {
+	return v.DeadlineExceeded
+}
+
+// GetCadenceSeconds returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation.CadenceSeconds, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryObservationsLivepeerObservation) GetCadenceSeconds() int {
+	return v.CadenceSeconds
+}
+
+// LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort includes the requested fields of the GraphQL type LivepeerCohort.
+type LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort struct {
+	Bucket           time.Time `json:"bucket"`
+	Kind             string    `json:"kind"`
+	ResourceId       string    `json:"resourceId"`
+	Ip               string    `json:"ip"`
+	Region           string    `json:"region"`
+	Workload         string    `json:"workload"`
+	ProfileKey       string    `json:"profileKey"`
+	Samples          float64   `json:"samples"`
+	Successes        float64   `json:"successes"`
+	Failures         float64   `json:"failures"`
+	QualifiedSamples float64   `json:"qualifiedSamples"`
+	P50Ms            float64   `json:"p50Ms"`
+	P95Ms            float64   `json:"p95Ms"`
+	P99Ms            float64   `json:"p99Ms"`
+	DurationSamples  float64   `json:"durationSamples"`
+	P95DurationRatio float64   `json:"p95DurationRatio"`
+	Retries          float64   `json:"retries"`
+	Fallbacks        float64   `json:"fallbacks"`
+	DeadlineMisses   float64   `json:"deadlineMisses"`
+	// True for a resource summary merged across every profile.
+	AllProfiles bool `json:"allProfiles"`
+}
+
+// GetBucket returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Bucket, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetBucket() time.Time {
+	return v.Bucket
+}
+
+// GetKind returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Kind, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetKind() string {
+	return v.Kind
+}
+
+// GetResourceId returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.ResourceId, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetResourceId() string {
+	return v.ResourceId
+}
+
+// GetIp returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Ip, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetIp() string {
+	return v.Ip
+}
+
+// GetRegion returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Region, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetRegion() string {
+	return v.Region
+}
+
+// GetWorkload returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Workload, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetWorkload() string {
+	return v.Workload
+}
+
+// GetProfileKey returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.ProfileKey, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetProfileKey() string {
+	return v.ProfileKey
+}
+
+// GetSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Samples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetSamples() float64 {
+	return v.Samples
+}
+
+// GetSuccesses returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Successes, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetSuccesses() float64 {
+	return v.Successes
+}
+
+// GetFailures returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Failures, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetFailures() float64 {
+	return v.Failures
+}
+
+// GetQualifiedSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.QualifiedSamples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetQualifiedSamples() float64 {
+	return v.QualifiedSamples
+}
+
+// GetP50Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.P50Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetP50Ms() float64 {
+	return v.P50Ms
+}
+
+// GetP95Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.P95Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetP95Ms() float64 {
+	return v.P95Ms
+}
+
+// GetP99Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.P99Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetP99Ms() float64 {
+	return v.P99Ms
+}
+
+// GetDurationSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.DurationSamples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetDurationSamples() float64 {
+	return v.DurationSamples
+}
+
+// GetP95DurationRatio returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.P95DurationRatio, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetP95DurationRatio() float64 {
+	return v.P95DurationRatio
+}
+
+// GetRetries returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Retries, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetRetries() float64 {
+	return v.Retries
+}
+
+// GetFallbacks returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.Fallbacks, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetFallbacks() float64 {
+	return v.Fallbacks
+}
+
+// GetDeadlineMisses returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.DeadlineMisses, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetDeadlineMisses() float64 {
+	return v.DeadlineMisses
+}
+
+// GetAllProfiles returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort.AllProfiles, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryResourceSummariesLivepeerCohort) GetAllProfiles() bool {
+	return v.AllProfiles
+}
+
+// LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort includes the requested fields of the GraphQL type LivepeerCohort.
+type LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort struct {
+	Bucket           time.Time `json:"bucket"`
+	Kind             string    `json:"kind"`
+	ResourceId       string    `json:"resourceId"`
+	Ip               string    `json:"ip"`
+	Region           string    `json:"region"`
+	Workload         string    `json:"workload"`
+	ProfileKey       string    `json:"profileKey"`
+	Samples          float64   `json:"samples"`
+	Successes        float64   `json:"successes"`
+	Failures         float64   `json:"failures"`
+	QualifiedSamples float64   `json:"qualifiedSamples"`
+	P50Ms            float64   `json:"p50Ms"`
+	P95Ms            float64   `json:"p95Ms"`
+	P99Ms            float64   `json:"p99Ms"`
+	DurationSamples  float64   `json:"durationSamples"`
+	P95DurationRatio float64   `json:"p95DurationRatio"`
+	Retries          float64   `json:"retries"`
+	Fallbacks        float64   `json:"fallbacks"`
+	DeadlineMisses   float64   `json:"deadlineMisses"`
+	// True for a resource summary merged across every profile.
+	AllProfiles bool `json:"allProfiles"`
+}
+
+// GetBucket returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Bucket, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetBucket() time.Time {
+	return v.Bucket
+}
+
+// GetKind returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Kind, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetKind() string {
+	return v.Kind
+}
+
+// GetResourceId returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.ResourceId, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetResourceId() string {
+	return v.ResourceId
+}
+
+// GetIp returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Ip, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetIp() string {
+	return v.Ip
+}
+
+// GetRegion returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Region, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetRegion() string {
+	return v.Region
+}
+
+// GetWorkload returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Workload, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetWorkload() string {
+	return v.Workload
+}
+
+// GetProfileKey returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.ProfileKey, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetProfileKey() string {
+	return v.ProfileKey
+}
+
+// GetSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Samples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetSamples() float64 {
+	return v.Samples
+}
+
+// GetSuccesses returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Successes, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetSuccesses() float64 {
+	return v.Successes
+}
+
+// GetFailures returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Failures, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetFailures() float64 {
+	return v.Failures
+}
+
+// GetQualifiedSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.QualifiedSamples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetQualifiedSamples() float64 {
+	return v.QualifiedSamples
+}
+
+// GetP50Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.P50Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetP50Ms() float64 {
+	return v.P50Ms
+}
+
+// GetP95Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.P95Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetP95Ms() float64 {
+	return v.P95Ms
+}
+
+// GetP99Ms returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.P99Ms, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetP99Ms() float64 {
+	return v.P99Ms
+}
+
+// GetDurationSamples returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.DurationSamples, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetDurationSamples() float64 {
+	return v.DurationSamples
+}
+
+// GetP95DurationRatio returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.P95DurationRatio, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetP95DurationRatio() float64 {
+	return v.P95DurationRatio
+}
+
+// GetRetries returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Retries, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetRetries() float64 {
+	return v.Retries
+}
+
+// GetFallbacks returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.Fallbacks, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetFallbacks() float64 {
+	return v.Fallbacks
+}
+
+// GetDeadlineMisses returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.DeadlineMisses, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetDeadlineMisses() float64 {
+	return v.DeadlineMisses
+}
+
+// GetAllProfiles returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort.AllProfiles, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistorySummariesLivepeerCohort) GetAllProfiles() bool {
+	return v.AllProfiles
+}
+
+// LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory includes the requested fields of the GraphQL type LivepeerWorkHistory.
+type LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory struct {
+	Scope                 string    `json:"scope"`
+	Start                 time.Time `json:"start"`
+	End                   time.Time `json:"end"`
+	IntervalSeconds       int       `json:"intervalSeconds"`
+	Truncated             bool      `json:"truncated"`
+	TicketCreditTruncated bool      `json:"ticketCreditTruncated"`
+}
+
+// GetScope returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory.Scope, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory) GetScope() string {
+	return v.Scope
+}
+
+// GetStart returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory.Start, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory) GetStart() time.Time {
+	return v.Start
+}
+
+// GetEnd returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory.End, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory) GetEnd() time.Time {
+	return v.End
+}
+
+// GetIntervalSeconds returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory.IntervalSeconds, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory) GetIntervalSeconds() int {
+	return v.IntervalSeconds
+}
+
+// GetTruncated returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory.Truncated, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory) GetTruncated() bool {
+	return v.Truncated
+}
+
+// GetTicketCreditTruncated returns LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory.TicketCreditTruncated, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsHistoryLivepeerNetworkHistoryWorkLivepeerWorkHistory) GetTicketCreditTruncated() bool {
+	return v.TicketCreditTruncated
+}
+
+// LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory includes the requested fields of the GraphQL type LivepeerNetworkInventory.
+type LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory struct {
+	GeneratedAt time.Time                                                                                `json:"generatedAt"`
+	Provider    string                                                                                   `json:"provider"`
+	Network     string                                                                                   `json:"network"`
+	Environment string                                                                                   `json:"environment"`
+	Resources   []LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource `json:"resources"`
+	Endpoints   []LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint `json:"endpoints"`
+	// Observation sites: FrameWorks gateways and probers, by stable anonymous id.
+	Observers []LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver `json:"observers"`
+}
+
+// GetGeneratedAt returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory.GeneratedAt, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory) GetGeneratedAt() time.Time {
+	return v.GeneratedAt
+}
+
+// GetProvider returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory.Provider, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory) GetProvider() string {
+	return v.Provider
+}
+
+// GetNetwork returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory.Network, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory) GetNetwork() string {
+	return v.Network
+}
+
+// GetEnvironment returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory.Environment, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory) GetEnvironment() string {
+	return v.Environment
+}
+
+// GetResources returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory.Resources, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory) GetResources() []LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource {
+	return v.Resources
+}
+
+// GetEndpoints returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory.Endpoints, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory) GetEndpoints() []LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint {
+	return v.Endpoints
+}
+
+// GetObservers returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory.Observers, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory) GetObservers() []LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver {
+	return v.Observers
+}
+
+// LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint includes the requested fields of the GraphQL type LivepeerEndpoint.
+// The GraphQL type's documentation follows.
+//
+// One resolved address of an orchestrator.
+type LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint struct {
+	Id             string    `json:"id"`
+	Ip             *string   `json:"ip"`
+	Authority      string    `json:"authority"`
+	FirstSeen      time.Time `json:"firstSeen"`
+	DnsSeen        time.Time `json:"dnsSeen"`
+	LastCheck      time.Time `json:"lastCheck"`
+	LastSuccess    time.Time `json:"lastSuccess"`
+	NextCheck      time.Time `json:"nextCheck"`
+	FailureStreak  int       `json:"failureStreak"`
+	CadenceSeconds int       `json:"cadenceSeconds"`
+	Status         string    `json:"status"`
+	Referenced     bool      `json:"referenced"`
+	Capabilities   []string  `json:"capabilities"`
+	Hardware       *string   `json:"hardware"`
+}
+
+// GetId returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.Id, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetId() string {
+	return v.Id
+}
+
+// GetIp returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.Ip, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetIp() *string {
+	return v.Ip
+}
+
+// GetAuthority returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.Authority, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetAuthority() string {
+	return v.Authority
+}
+
+// GetFirstSeen returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.FirstSeen, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetFirstSeen() time.Time {
+	return v.FirstSeen
+}
+
+// GetDnsSeen returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.DnsSeen, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetDnsSeen() time.Time {
+	return v.DnsSeen
+}
+
+// GetLastCheck returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.LastCheck, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetLastCheck() time.Time {
+	return v.LastCheck
+}
+
+// GetLastSuccess returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.LastSuccess, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetLastSuccess() time.Time {
+	return v.LastSuccess
+}
+
+// GetNextCheck returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.NextCheck, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetNextCheck() time.Time {
+	return v.NextCheck
+}
+
+// GetFailureStreak returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.FailureStreak, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetFailureStreak() int {
+	return v.FailureStreak
+}
+
+// GetCadenceSeconds returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.CadenceSeconds, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetCadenceSeconds() int {
+	return v.CadenceSeconds
+}
+
+// GetStatus returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.Status, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetStatus() string {
+	return v.Status
+}
+
+// GetReferenced returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.Referenced, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetReferenced() bool {
+	return v.Referenced
+}
+
+// GetCapabilities returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.Capabilities, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetCapabilities() []string {
+	return v.Capabilities
+}
+
+// GetHardware returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.Hardware, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetHardware() *string {
+	return v.Hardware
+}
+
+// LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver includes the requested fields of the GraphQL type LivepeerObserver.
+type LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver struct {
+	Id       string    `json:"id"`
+	Kind     *string   `json:"kind"`
+	Region   string    `json:"region"`
+	LastSeen time.Time `json:"lastSeen"`
+	// `reporting`, `offline`, `unverified`, `delayed` or `idle`.
+	CollectionStatus  *string    `json:"collectionStatus"`
+	LocationUpdatedAt *time.Time `json:"locationUpdatedAt"`
+}
+
+// GetId returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver.Id, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver) GetId() string {
+	return v.Id
+}
+
+// GetKind returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver.Kind, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver) GetKind() *string {
+	return v.Kind
+}
+
+// GetRegion returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver.Region, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver) GetRegion() string {
+	return v.Region
+}
+
+// GetLastSeen returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver.LastSeen, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver) GetLastSeen() time.Time {
+	return v.LastSeen
+}
+
+// GetCollectionStatus returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver.CollectionStatus, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver) GetCollectionStatus() *string {
+	return v.CollectionStatus
+}
+
+// GetLocationUpdatedAt returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver.LocationUpdatedAt, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver) GetLocationUpdatedAt() *time.Time {
+	return v.LocationUpdatedAt
+}
+
+// LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource includes the requested fields of the GraphQL type LivepeerResource.
+// The GraphQL type's documentation follows.
+//
+// An orchestrator identity from the chain catalog.
+type LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource struct {
+	// Orchestrator eth address.
+	Id            string    `json:"id"`
+	Uri           string    `json:"uri"`
+	Active        bool      `json:"active"`
+	CatalogSource *string   `json:"catalogSource"`
+	CatalogSeen   time.Time `json:"catalogSeen"`
+}
+
+// GetId returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource.Id, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource) GetId() string {
+	return v.Id
+}
+
+// GetUri returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource.Uri, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource) GetUri() string {
+	return v.Uri
+}
+
+// GetActive returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource.Active, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource) GetActive() bool {
+	return v.Active
+}
+
+// GetCatalogSource returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource.CatalogSource, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource) GetCatalogSource() *string {
+	return v.CatalogSource
+}
+
+// GetCatalogSeen returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource.CatalogSeen, and is useful for accessing the field via an interface.
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryResourcesLivepeerResource) GetCatalogSeen() time.Time {
+	return v.CatalogSeen
+}
+
+// Width of Livepeer network history cohorts.
+type LivepeerNetworkInterval string
+
+const (
+	LivepeerNetworkIntervalOneMinute   LivepeerNetworkInterval = "ONE_MINUTE"
+	LivepeerNetworkIntervalFiveMinutes LivepeerNetworkInterval = "FIVE_MINUTES"
+	LivepeerNetworkIntervalOneHour     LivepeerNetworkInterval = "ONE_HOUR"
+)
+
+var AllLivepeerNetworkInterval = []LivepeerNetworkInterval{
+	LivepeerNetworkIntervalOneMinute,
+	LivepeerNetworkIntervalFiveMinutes,
+	LivepeerNetworkIntervalOneHour,
+}
+
 // MarkSkipperReportsReadResponse is returned by MarkSkipperReportsRead on success.
 type MarkSkipperReportsReadResponse struct {
 	// Mark Skipper investigation reports as read.
@@ -83000,6 +84116,24 @@ func (v *NetworkStatusDefaultFieldsServiceInstancesNetworkServiceInstance) GetSt
 // GetHealthStatus returns NetworkStatusDefaultFieldsServiceInstancesNetworkServiceInstance.HealthStatus, and is useful for accessing the field via an interface.
 func (v *NetworkStatusDefaultFieldsServiceInstancesNetworkServiceInstance) GetHealthStatus() string {
 	return v.HealthStatus
+}
+
+// Period of a public network summary. LAST_24H, LAST_7D and LAST_30D have
+// hourly series buckets; LAST_90D has daily buckets.
+type NetworkSummaryWindow string
+
+const (
+	NetworkSummaryWindowLast24h NetworkSummaryWindow = "LAST_24H"
+	NetworkSummaryWindowLast7d  NetworkSummaryWindow = "LAST_7D"
+	NetworkSummaryWindowLast30d NetworkSummaryWindow = "LAST_30D"
+	NetworkSummaryWindowLast90d NetworkSummaryWindow = "LAST_90D"
+)
+
+var AllNetworkSummaryWindow = []NetworkSummaryWindow{
+	NetworkSummaryWindowLast24h,
+	NetworkSummaryWindowLast7d,
+	NetworkSummaryWindowLast30d,
+	NetworkSummaryWindowLast90d,
 }
 
 // NodeMetricDefaultFields includes the GraphQL fields of NodeMetric requested by the fragment NodeMetricDefaultFields.
@@ -87533,6 +88667,541 @@ func (v *PromoteToPaidResponse) __premarshalJSON() (*__premarshalPromoteToPaidRe
 		}
 	}
 	return &retval, nil
+}
+
+// PublicNetworkSummaryDefaultFields includes the GraphQL fields of PublicNetworkSummary requested by the fragment PublicNetworkSummaryDefaultFields.
+// The GraphQL type's documentation follows.
+//
+// Public platform summary of the public-topology clusters. Only those clusters
+// contribute and no account appears. A value the platform cannot source
+// truthfully is null, never zero.
+type PublicNetworkSummaryDefaultFields struct {
+	GeneratedAt time.Time                                                         `json:"generatedAt"`
+	Window      PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod `json:"window"`
+	Live        PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive            `json:"live"`
+	Totals      PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals        `json:"totals"`
+	// Clusters grouped by the region most of their nodes report. A cluster whose
+	// nodes report no region is listed only in `clusters`.
+	Regions  []PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion   `json:"regions"`
+	Clusters []PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster `json:"clusters"`
+	// One point per bucket of the window, oldest first.
+	Series []PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint `json:"series"`
+	// Playback by viewer country: the top 30 by viewer hours, the rest summed
+	// into `ZZ` together with sessions without a resolved country.
+	Countries []PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry `json:"countries"`
+}
+
+// GetGeneratedAt returns PublicNetworkSummaryDefaultFields.GeneratedAt, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFields) GetGeneratedAt() time.Time { return v.GeneratedAt }
+
+// GetWindow returns PublicNetworkSummaryDefaultFields.Window, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFields) GetWindow() PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod {
+	return v.Window
+}
+
+// GetLive returns PublicNetworkSummaryDefaultFields.Live, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFields) GetLive() PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive {
+	return v.Live
+}
+
+// GetTotals returns PublicNetworkSummaryDefaultFields.Totals, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFields) GetTotals() PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals {
+	return v.Totals
+}
+
+// GetRegions returns PublicNetworkSummaryDefaultFields.Regions, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFields) GetRegions() []PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion {
+	return v.Regions
+}
+
+// GetClusters returns PublicNetworkSummaryDefaultFields.Clusters, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFields) GetClusters() []PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster {
+	return v.Clusters
+}
+
+// GetSeries returns PublicNetworkSummaryDefaultFields.Series, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFields) GetSeries() []PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint {
+	return v.Series
+}
+
+// GetCountries returns PublicNetworkSummaryDefaultFields.Countries, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFields) GetCountries() []PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry {
+	return v.Countries
+}
+
+// PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster includes the requested fields of the GraphQL type PublicNetworkCluster.
+type PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster struct {
+	ClusterId string                                                                                     `json:"clusterId"`
+	Region    string                                                                                     `json:"region"`
+	Live      PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive     `json:"live"`
+	Totals    PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals `json:"totals"`
+}
+
+// GetClusterId returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster.ClusterId, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster) GetClusterId() string {
+	return v.ClusterId
+}
+
+// GetRegion returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster.Region, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster) GetRegion() string {
+	return v.Region
+}
+
+// GetLive returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster.Live, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster) GetLive() PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive {
+	return v.Live
+}
+
+// GetTotals returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster.Totals, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkCluster) GetTotals() PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals {
+	return v.Totals
+}
+
+// PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive includes the requested fields of the GraphQL type PublicNetworkAreaLive.
+type PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive struct {
+	Streams     int     `json:"streams"`
+	Viewers     int     `json:"viewers"`
+	IngressMbps float64 `json:"ingressMbps"`
+	EgressMbps  float64 `json:"egressMbps"`
+}
+
+// GetStreams returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive.Streams, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive) GetStreams() int {
+	return v.Streams
+}
+
+// GetViewers returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive.Viewers, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive) GetViewers() int {
+	return v.Viewers
+}
+
+// GetIngressMbps returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive.IngressMbps, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive) GetIngressMbps() float64 {
+	return v.IngressMbps
+}
+
+// GetEgressMbps returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive.EgressMbps, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterLivePublicNetworkAreaLive) GetEgressMbps() float64 {
+	return v.EgressMbps
+}
+
+// PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals includes the requested fields of the GraphQL type PublicNetworkAreaTotals.
+type PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals struct {
+	ViewerHours float64 `json:"viewerHours"`
+	EgressBytes float64 `json:"egressBytes"`
+	StreamHours float64 `json:"streamHours"`
+	// Livepeer and local transcoding together, in media seconds.
+	TranscodeSeconds float64 `json:"transcodeSeconds"`
+}
+
+// GetViewerHours returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals.ViewerHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals) GetViewerHours() float64 {
+	return v.ViewerHours
+}
+
+// GetEgressBytes returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals.EgressBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals) GetEgressBytes() float64 {
+	return v.EgressBytes
+}
+
+// GetStreamHours returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals.StreamHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals) GetStreamHours() float64 {
+	return v.StreamHours
+}
+
+// GetTranscodeSeconds returns PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals.TranscodeSeconds, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsClustersPublicNetworkClusterTotalsPublicNetworkAreaTotals) GetTranscodeSeconds() float64 {
+	return v.TranscodeSeconds
+}
+
+// PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry includes the requested fields of the GraphQL type PublicNetworkViewerCountry.
+type PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry struct {
+	// ISO 3166-1 alpha-2 code; `ZZ` for the remainder.
+	CountryCode string  `json:"countryCode"`
+	ViewerHours float64 `json:"viewerHours"`
+	// Playback bytes only.
+	EgressBytes float64 `json:"egressBytes"`
+}
+
+// GetCountryCode returns PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry.CountryCode, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry) GetCountryCode() string {
+	return v.CountryCode
+}
+
+// GetViewerHours returns PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry.ViewerHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry) GetViewerHours() float64 {
+	return v.ViewerHours
+}
+
+// GetEgressBytes returns PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry.EgressBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsCountriesPublicNetworkViewerCountry) GetEgressBytes() float64 {
+	return v.EgressBytes
+}
+
+// PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive includes the requested fields of the GraphQL type PublicNetworkLive.
+// The GraphQL type's documentation follows.
+//
+// Current state: the freshest node and stream reports (at most 60 seconds old)
+// and node heartbeats.
+type PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive struct {
+	Streams            int     `json:"streams"`
+	Viewers            int     `json:"viewers"`
+	IngressMbps        float64 `json:"ingressMbps"`
+	EgressMbps         float64 `json:"egressMbps"`
+	EgressCapacityMbps float64 `json:"egressCapacityMbps"`
+	// Nodes with a heartbeat in the last five minutes.
+	NodesHealthy int `json:"nodesHealthy"`
+	NodesTotal   int `json:"nodesTotal"`
+	Clusters     int `json:"clusters"`
+	// Distinct active Livepeer orchestrators. Null when network observations are
+	// not configured or the observer is unavailable.
+	LivepeerOrchestratorsActive *int `json:"livepeerOrchestratorsActive"`
+}
+
+// GetStreams returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.Streams, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetStreams() int { return v.Streams }
+
+// GetViewers returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.Viewers, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetViewers() int { return v.Viewers }
+
+// GetIngressMbps returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.IngressMbps, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetIngressMbps() float64 {
+	return v.IngressMbps
+}
+
+// GetEgressMbps returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.EgressMbps, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetEgressMbps() float64 {
+	return v.EgressMbps
+}
+
+// GetEgressCapacityMbps returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.EgressCapacityMbps, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetEgressCapacityMbps() float64 {
+	return v.EgressCapacityMbps
+}
+
+// GetNodesHealthy returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.NodesHealthy, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetNodesHealthy() int {
+	return v.NodesHealthy
+}
+
+// GetNodesTotal returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.NodesTotal, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetNodesTotal() int {
+	return v.NodesTotal
+}
+
+// GetClusters returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.Clusters, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetClusters() int { return v.Clusters }
+
+// GetLivepeerOrchestratorsActive returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.LivepeerOrchestratorsActive, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetLivepeerOrchestratorsActive() *int {
+	return v.LivepeerOrchestratorsActive
+}
+
+// PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion includes the requested fields of the GraphQL type PublicNetworkRegion.
+type PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion struct {
+	Region     string                                                                                   `json:"region"`
+	ClusterIds []string                                                                                 `json:"clusterIds"`
+	Live       PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive     `json:"live"`
+	Totals     PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals `json:"totals"`
+}
+
+// GetRegion returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion.Region, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion) GetRegion() string {
+	return v.Region
+}
+
+// GetClusterIds returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion.ClusterIds, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion) GetClusterIds() []string {
+	return v.ClusterIds
+}
+
+// GetLive returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion.Live, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion) GetLive() PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive {
+	return v.Live
+}
+
+// GetTotals returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion.Totals, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion) GetTotals() PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals {
+	return v.Totals
+}
+
+// PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive includes the requested fields of the GraphQL type PublicNetworkAreaLive.
+type PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive struct {
+	Streams     int     `json:"streams"`
+	Viewers     int     `json:"viewers"`
+	IngressMbps float64 `json:"ingressMbps"`
+	EgressMbps  float64 `json:"egressMbps"`
+}
+
+// GetStreams returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive.Streams, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive) GetStreams() int {
+	return v.Streams
+}
+
+// GetViewers returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive.Viewers, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive) GetViewers() int {
+	return v.Viewers
+}
+
+// GetIngressMbps returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive.IngressMbps, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive) GetIngressMbps() float64 {
+	return v.IngressMbps
+}
+
+// GetEgressMbps returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive.EgressMbps, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionLivePublicNetworkAreaLive) GetEgressMbps() float64 {
+	return v.EgressMbps
+}
+
+// PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals includes the requested fields of the GraphQL type PublicNetworkAreaTotals.
+type PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals struct {
+	ViewerHours float64 `json:"viewerHours"`
+	EgressBytes float64 `json:"egressBytes"`
+	StreamHours float64 `json:"streamHours"`
+	// Livepeer and local transcoding together, in media seconds.
+	TranscodeSeconds float64 `json:"transcodeSeconds"`
+}
+
+// GetViewerHours returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals.ViewerHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals) GetViewerHours() float64 {
+	return v.ViewerHours
+}
+
+// GetEgressBytes returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals.EgressBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals) GetEgressBytes() float64 {
+	return v.EgressBytes
+}
+
+// GetStreamHours returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals.StreamHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals) GetStreamHours() float64 {
+	return v.StreamHours
+}
+
+// GetTranscodeSeconds returns PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals.TranscodeSeconds, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegionTotalsPublicNetworkAreaTotals) GetTranscodeSeconds() float64 {
+	return v.TranscodeSeconds
+}
+
+// PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint includes the requested fields of the GraphQL type PublicNetworkPoint.
+type PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint struct {
+	// Bucket start.
+	Ts          time.Time `json:"ts"`
+	ViewerHours float64   `json:"viewerHours"`
+	// Null for LAST_90D.
+	PeakViewers              *int    `json:"peakViewers"`
+	EgressBytes              float64 `json:"egressBytes"`
+	StreamHours              float64 `json:"streamHours"`
+	TranscodeSecondsLivepeer float64 `json:"transcodeSecondsLivepeer"`
+	TranscodeSecondsLocal    float64 `json:"transcodeSecondsLocal"`
+	// Average resident bytes over the bucket's elapsed time on node disks. Null
+	// when the bucket has no storage usage for the tier.
+	StorageHotBytes *float64 `json:"storageHotBytes"`
+	// Average resident bytes over the bucket's elapsed time in object storage.
+	// Null when the bucket has no storage usage for the tier.
+	StorageColdBytes *float64 `json:"storageColdBytes"`
+}
+
+// GetTs returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.Ts, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetTs() time.Time { return v.Ts }
+
+// GetViewerHours returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.ViewerHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetViewerHours() float64 {
+	return v.ViewerHours
+}
+
+// GetPeakViewers returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.PeakViewers, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetPeakViewers() *int {
+	return v.PeakViewers
+}
+
+// GetEgressBytes returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.EgressBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetEgressBytes() float64 {
+	return v.EgressBytes
+}
+
+// GetStreamHours returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.StreamHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetStreamHours() float64 {
+	return v.StreamHours
+}
+
+// GetTranscodeSecondsLivepeer returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.TranscodeSecondsLivepeer, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetTranscodeSecondsLivepeer() float64 {
+	return v.TranscodeSecondsLivepeer
+}
+
+// GetTranscodeSecondsLocal returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.TranscodeSecondsLocal, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetTranscodeSecondsLocal() float64 {
+	return v.TranscodeSecondsLocal
+}
+
+// GetStorageHotBytes returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.StorageHotBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetStorageHotBytes() *float64 {
+	return v.StorageHotBytes
+}
+
+// GetStorageColdBytes returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.StorageColdBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetStorageColdBytes() *float64 {
+	return v.StorageColdBytes
+}
+
+// PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals includes the requested fields of the GraphQL type PublicNetworkTotals.
+type PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals struct {
+	// Playback session time, in hours.
+	ViewerHours float64 `json:"viewerHours"`
+	// Distinct viewers, approximate (merged HyperLogLog states).
+	UniqueViewers int `json:"uniqueViewers"`
+	// Bytes delivered to viewers and restream targets.
+	EgressBytes float64 `json:"egressBytes"`
+	// Live stream runtime, in hours.
+	StreamHours float64 `json:"streamHours"`
+	// Most concurrent playback sessions in any five-minute window. Null for
+	// LAST_90D: five-minute data is kept for 30 days.
+	PeakViewers             *int                                                                                                       `json:"peakViewers"`
+	TranscodeSeconds        PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsPublicNetworkTranscodeSeconds    `json:"transcodeSeconds"`
+	TranscodeSecondsByCodec PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds `json:"transcodeSecondsByCodec"`
+	// Resident bytes at `generatedAt`. Null when no tier has a snapshot from the
+	// last two hours.
+	Storage *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsStoragePublicNetworkStoredBytes `json:"storage"`
+}
+
+// GetViewerHours returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.ViewerHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetViewerHours() float64 {
+	return v.ViewerHours
+}
+
+// GetUniqueViewers returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.UniqueViewers, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetUniqueViewers() int {
+	return v.UniqueViewers
+}
+
+// GetEgressBytes returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.EgressBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetEgressBytes() float64 {
+	return v.EgressBytes
+}
+
+// GetStreamHours returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.StreamHours, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetStreamHours() float64 {
+	return v.StreamHours
+}
+
+// GetPeakViewers returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.PeakViewers, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetPeakViewers() *int {
+	return v.PeakViewers
+}
+
+// GetTranscodeSeconds returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.TranscodeSeconds, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetTranscodeSeconds() PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsPublicNetworkTranscodeSeconds {
+	return v.TranscodeSeconds
+}
+
+// GetTranscodeSecondsByCodec returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.TranscodeSecondsByCodec, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetTranscodeSecondsByCodec() PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds {
+	return v.TranscodeSecondsByCodec
+}
+
+// GetStorage returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.Storage, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetStorage() *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsStoragePublicNetworkStoredBytes {
+	return v.Storage
+}
+
+// PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsStoragePublicNetworkStoredBytes includes the requested fields of the GraphQL type PublicNetworkStoredBytes.
+// The GraphQL type's documentation follows.
+//
+// Resident bytes on node disks (hot) and in object storage (cold). A synced
+// artifact is in both, so the tiers are never summed. A tier without a recent
+// snapshot is null.
+type PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsStoragePublicNetworkStoredBytes struct {
+	HotBytes  *float64 `json:"hotBytes"`
+	ColdBytes *float64 `json:"coldBytes"`
+}
+
+// GetHotBytes returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsStoragePublicNetworkStoredBytes.HotBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsStoragePublicNetworkStoredBytes) GetHotBytes() *float64 {
+	return v.HotBytes
+}
+
+// GetColdBytes returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsStoragePublicNetworkStoredBytes.ColdBytes, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsStoragePublicNetworkStoredBytes) GetColdBytes() *float64 {
+	return v.ColdBytes
+}
+
+// PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds includes the requested fields of the GraphQL type PublicNetworkCodecSeconds.
+// The GraphQL type's documentation follows.
+//
+// Media seconds transcoded per output video codec, Livepeer and local together.
+type PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds struct {
+	H264 float64 `json:"h264"`
+	Hevc float64 `json:"hevc"`
+	Av1  float64 `json:"av1"`
+	Vp9  float64 `json:"vp9"`
+}
+
+// GetH264 returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds.H264, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds) GetH264() float64 {
+	return v.H264
+}
+
+// GetHevc returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds.Hevc, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds) GetHevc() float64 {
+	return v.Hevc
+}
+
+// GetAv1 returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds.Av1, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds) GetAv1() float64 {
+	return v.Av1
+}
+
+// GetVp9 returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds.Vp9, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsByCodecPublicNetworkCodecSeconds) GetVp9() float64 {
+	return v.Vp9
+}
+
+// PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsPublicNetworkTranscodeSeconds includes the requested fields of the GraphQL type PublicNetworkTranscodeSeconds.
+// The GraphQL type's documentation follows.
+//
+// Media seconds transcoded, all tracks.
+type PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsPublicNetworkTranscodeSeconds struct {
+	Livepeer float64 `json:"livepeer"`
+	Local    float64 `json:"local"`
+}
+
+// GetLivepeer returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsPublicNetworkTranscodeSeconds.Livepeer, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsPublicNetworkTranscodeSeconds) GetLivepeer() float64 {
+	return v.Livepeer
+}
+
+// GetLocal returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsPublicNetworkTranscodeSeconds.Local, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotalsTranscodeSecondsPublicNetworkTranscodeSeconds) GetLocal() float64 {
+	return v.Local
+}
+
+// PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod includes the requested fields of the GraphQL type PublicNetworkSummaryPeriod.
+type PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod struct {
+	Name  NetworkSummaryWindow `json:"name"`
+	Start time.Time            `json:"start"`
+	End   time.Time            `json:"end"`
+	// Width of each series bucket: `1h` or `1d`.
+	Interval string `json:"interval"`
+}
+
+// GetName returns PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod.Name, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod) GetName() NetworkSummaryWindow {
+	return v.Name
+}
+
+// GetStart returns PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod.Start, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod) GetStart() time.Time {
+	return v.Start
+}
+
+// GetEnd returns PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod.End, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod) GetEnd() time.Time {
+	return v.End
+}
+
+// GetInterval returns PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod.Interval, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsWindowPublicNetworkSummaryPeriod) GetInterval() string {
+	return v.Interval
 }
 
 // PullSourceEventDefaultFields includes the GraphQL fields of PullSourceEvent requested by the fragment PullSourceEventDefaultFields.
@@ -134347,6 +136016,38 @@ type __GetInvoicesConnectionInput struct {
 // GetPage returns __GetInvoicesConnectionInput.Page, and is useful for accessing the field via an interface.
 func (v *__GetInvoicesConnectionInput) GetPage() *ConnectionInput { return v.Page }
 
+// __GetLivepeerNetworkInput is used internally by genqlient
+type __GetLivepeerNetworkInput struct {
+	Region          *string                  `json:"region"`
+	Start           *time.Time               `json:"start"`
+	End             *time.Time               `json:"end"`
+	IncludeInactive *bool                    `json:"includeInactive,omitempty"`
+	Interval        *LivepeerNetworkInterval `json:"interval,omitempty"`
+	Resource        *string                  `json:"resource"`
+	Ip              *string                  `json:"ip"`
+}
+
+// GetRegion returns __GetLivepeerNetworkInput.Region, and is useful for accessing the field via an interface.
+func (v *__GetLivepeerNetworkInput) GetRegion() *string { return v.Region }
+
+// GetStart returns __GetLivepeerNetworkInput.Start, and is useful for accessing the field via an interface.
+func (v *__GetLivepeerNetworkInput) GetStart() *time.Time { return v.Start }
+
+// GetEnd returns __GetLivepeerNetworkInput.End, and is useful for accessing the field via an interface.
+func (v *__GetLivepeerNetworkInput) GetEnd() *time.Time { return v.End }
+
+// GetIncludeInactive returns __GetLivepeerNetworkInput.IncludeInactive, and is useful for accessing the field via an interface.
+func (v *__GetLivepeerNetworkInput) GetIncludeInactive() *bool { return v.IncludeInactive }
+
+// GetInterval returns __GetLivepeerNetworkInput.Interval, and is useful for accessing the field via an interface.
+func (v *__GetLivepeerNetworkInput) GetInterval() *LivepeerNetworkInterval { return v.Interval }
+
+// GetResource returns __GetLivepeerNetworkInput.Resource, and is useful for accessing the field via an interface.
+func (v *__GetLivepeerNetworkInput) GetResource() *string { return v.Resource }
+
+// GetIp returns __GetLivepeerNetworkInput.Ip, and is useful for accessing the field via an interface.
+func (v *__GetLivepeerNetworkInput) GetIp() *string { return v.Ip }
+
 // __GetMarketplaceClusterInput is used internally by genqlient
 type __GetMarketplaceClusterInput struct {
 	ClusterId string `json:"clusterId"`
@@ -134430,6 +136131,14 @@ type __GetMySubscriptionsConnectionInput struct {
 
 // GetPage returns __GetMySubscriptionsConnectionInput.Page, and is useful for accessing the field via an interface.
 func (v *__GetMySubscriptionsConnectionInput) GetPage() *ConnectionInput { return v.Page }
+
+// __GetNetworkSummaryInput is used internally by genqlient
+type __GetNetworkSummaryInput struct {
+	Window *NetworkSummaryWindow `json:"window,omitempty"`
+}
+
+// GetWindow returns __GetNetworkSummaryInput.Window, and is useful for accessing the field via an interface.
+func (v *__GetNetworkSummaryInput) GetWindow() *NetworkSummaryWindow { return v.Window }
 
 // __GetNodeInput is used internally by genqlient
 type __GetNodeInput struct {
@@ -143229,6 +144938,207 @@ func GetInvoicesConnection(
 	return data_, err_
 }
 
+// The query executed by GetLivepeerNetwork.
+const GetLivepeerNetwork_Operation = `
+query GetLivepeerNetwork ($region: String, $start: Time, $end: Time, $includeInactive: Boolean = false, $interval: LivepeerNetworkInterval = FIVE_MINUTES, $resource: String, $ip: String) {
+	livepeerNetwork(region: $region, start: $start, end: $end, includeInactive: $includeInactive, interval: $interval, resource: $resource, ip: $ip) {
+		... LivepeerNetworkDefaultFields
+	}
+}
+fragment LivepeerNetworkDefaultFields on LivepeerNetwork {
+	inventory {
+		generatedAt
+		provider
+		network
+		environment
+		resources {
+			id
+			uri
+			active
+			catalogSource
+			catalogSeen
+		}
+		endpoints {
+			id
+			ip
+			authority
+			firstSeen
+			dnsSeen
+			lastCheck
+			lastSuccess
+			nextCheck
+			failureStreak
+			cadenceSeconds
+			status
+			referenced
+			capabilities
+			hardware
+		}
+		observers {
+			id
+			kind
+			region
+			lastSeen
+			collectionStatus
+			locationUpdatedAt
+		}
+	}
+	history {
+		generatedAt
+		start
+		end
+		intervalSeconds
+		rolledUp
+		truncated
+		cohorts {
+			bucket
+			kind
+			resourceId
+			ip
+			region
+			workload
+			profileKey
+			samples
+			successes
+			failures
+			qualifiedSamples
+			p50Ms
+			p95Ms
+			p99Ms
+			durationSamples
+			p95DurationRatio
+			retries
+			fallbacks
+			deadlineMisses
+			allProfiles
+		}
+		summaries {
+			bucket
+			kind
+			resourceId
+			ip
+			region
+			workload
+			profileKey
+			samples
+			successes
+			failures
+			qualifiedSamples
+			p50Ms
+			p95Ms
+			p99Ms
+			durationSamples
+			p95DurationRatio
+			retries
+			fallbacks
+			deadlineMisses
+			allProfiles
+		}
+		resourceSummaries {
+			bucket
+			kind
+			resourceId
+			ip
+			region
+			workload
+			profileKey
+			samples
+			successes
+			failures
+			qualifiedSamples
+			p50Ms
+			p95Ms
+			p99Ms
+			durationSamples
+			p95DurationRatio
+			retries
+			fallbacks
+			deadlineMisses
+			allProfiles
+		}
+		observations {
+			eventId
+			timestamp
+			region
+			producerKind
+			kind
+			resourceId
+			uri
+			ip
+			workload
+			profileKey
+			success
+			qualifying
+			failureKind
+			disposition
+			latencyMs
+			sourceDurationMs
+			responseHeadersMs
+			responseBodyMs
+			attempts
+			fallbackCount
+			deadlineExceeded
+			cadenceSeconds
+		}
+		work {
+			scope
+			start
+			end
+			intervalSeconds
+			truncated
+			ticketCreditTruncated
+		}
+	}
+	historyStatus
+}
+`
+
+// GetLivepeerNetwork executes the corresponding GraphQL operation.
+//
+// Public Livepeer network observations: the orchestrator inventory with
+// chain economics and its measured discovery, transcoding and work history
+// across every published FrameWorks gateway and prober. Part of public
+// allowlist. Prober identities, check details and correlation records are
+// never part of it; `livepeerNetworkDiagnostics` carries them for platform
+// operators. Responses are cached for 15 seconds and at most eight
+// uncached loads run at once.
+func GetLivepeerNetwork(
+	ctx_ context.Context,
+	client_ graphql.Client,
+	region *string,
+	start *time.Time,
+	end *time.Time,
+	includeInactive *bool,
+	interval *LivepeerNetworkInterval,
+	resource *string,
+	ip *string,
+) (data_ *GetLivepeerNetworkResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "GetLivepeerNetwork",
+		Query:  GetLivepeerNetwork_Operation,
+		Variables: &__GetLivepeerNetworkInput{
+			Region:          region,
+			Start:           start,
+			End:             end,
+			IncludeInactive: includeInactive,
+			Interval:        interval,
+			Resource:        resource,
+			Ip:              ip,
+		},
+	}
+
+	data_ = &GetLivepeerNetworkResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
 // The query executed by GetMarketplaceCluster.
 const GetMarketplaceCluster_Operation = `
 query GetMarketplaceCluster ($clusterId: String!) {
@@ -144015,6 +145925,136 @@ func GetNetworkStatus(
 	}
 
 	data_ = &GetNetworkStatusResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
+// The query executed by GetNetworkSummary.
+const GetNetworkSummary_Operation = `
+query GetNetworkSummary ($window: NetworkSummaryWindow = LAST_24H) {
+	networkSummary(window: $window) {
+		... PublicNetworkSummaryDefaultFields
+	}
+}
+fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
+	generatedAt
+	window {
+		name
+		start
+		end
+		interval
+	}
+	live {
+		streams
+		viewers
+		ingressMbps
+		egressMbps
+		egressCapacityMbps
+		nodesHealthy
+		nodesTotal
+		clusters
+		livepeerOrchestratorsActive
+	}
+	totals {
+		viewerHours
+		uniqueViewers
+		egressBytes
+		streamHours
+		peakViewers
+		transcodeSeconds {
+			livepeer
+			local
+		}
+		transcodeSecondsByCodec {
+			h264
+			hevc
+			av1
+			vp9
+		}
+		storage {
+			hotBytes
+			coldBytes
+		}
+	}
+	regions {
+		region
+		clusterIds
+		live {
+			streams
+			viewers
+			ingressMbps
+			egressMbps
+		}
+		totals {
+			viewerHours
+			egressBytes
+			streamHours
+			transcodeSeconds
+		}
+	}
+	clusters {
+		clusterId
+		region
+		live {
+			streams
+			viewers
+			ingressMbps
+			egressMbps
+		}
+		totals {
+			viewerHours
+			egressBytes
+			streamHours
+			transcodeSeconds
+		}
+	}
+	series {
+		ts
+		viewerHours
+		peakViewers
+		egressBytes
+		streamHours
+		transcodeSecondsLivepeer
+		transcodeSecondsLocal
+		storageHotBytes
+		storageColdBytes
+	}
+	countries {
+		countryCode
+		viewerHours
+		egressBytes
+	}
+}
+`
+
+// GetNetworkSummary executes the corresponding GraphQL operation.
+//
+// Public platform summary: live load, activity totals, a time series and
+// viewer countries of the platform's public-topology clusters, aggregated
+// across every account and never naming one. Part of public allowlist.
+// Bridge caches the live part for 15 seconds and each window's history for
+// 60 seconds, so values move at most that often.
+func GetNetworkSummary(
+	ctx_ context.Context,
+	client_ graphql.Client,
+	window *NetworkSummaryWindow,
+) (data_ *GetNetworkSummaryResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "GetNetworkSummary",
+		Query:  GetNetworkSummary_Operation,
+		Variables: &__GetNetworkSummaryInput{
+			Window: window,
+		},
+	}
+
+	data_ = &GetNetworkSummaryResponse{}
 	resp_ := &graphql.Response{Data: data_}
 
 	err_ = client_.MakeRequest(

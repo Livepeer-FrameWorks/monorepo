@@ -4,25 +4,25 @@ import { renderLatencyChart, renderCheckTimeline } from "../../packages/map-core
 import type { Cohort } from "../../packages/map-core/network-data";
 const start = "2026-10-26T08:00:00Z";
 const end = "2026-10-26T12:00:00Z";
-const sample = (bucket: string, p95_ms: number): Cohort => ({
+const sample = (bucket: string, p95Ms: number): Cohort => ({
   bucket,
-  p95_ms,
-  p50_ms: 50,
-  p99_ms: 200,
+  p95Ms,
+  p50Ms: 50,
+  p99Ms: 200,
   kind: "attempt",
-  resource_id: "one",
+  resourceId: "one",
   ip: "192.0.2.1",
   region: "eu-west",
-  profile_key: "720p",
+  profileKey: "720p",
   samples: 20,
-  qualified_samples: 20,
+  qualifiedSamples: 20,
   successes: 18,
   failures: 2,
-  duration_samples: 20,
-  p95_duration_ratio: 0.1,
+  durationSamples: 20,
+  p95DurationRatio: 0.1,
   retries: 1,
   fallbacks: 0,
-  deadline_misses: 1,
+  deadlineMisses: 1,
 });
 describe("public network charts", () => {
   it("labels both axes, uses a zero baseline and shows the selected sample", () => {
@@ -30,7 +30,7 @@ describe("public network charts", () => {
     renderLatencyChart(
       host,
       [sample("2026-10-26T09:00:00Z", 150), sample("2026-10-26T10:00:00Z", 240)],
-      { start, end, interval_seconds: 3600 }
+      { start, end, intervalSeconds: 3600 }
     );
     expect(host.querySelector('[aria-label="Response time (ms)"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="Time (local)"]')).not.toBeNull();
@@ -48,7 +48,7 @@ describe("public network charts", () => {
     renderLatencyChart(host, [sample("2026-10-26T09:00:00Z", 620)], {
       start,
       end,
-      interval_seconds: 300,
+      intervalSeconds: 300,
     });
     const ticks = [...host.querySelectorAll(".chart-y-tick")];
     const ceiling = Number(ticks.at(-1)!.textContent!.replaceAll(",", ""));
@@ -60,7 +60,7 @@ describe("public network charts", () => {
     renderLatencyChart(host, [{ ...sample("2026-10-26T09:00:00Z", 150), samples: 1 }], {
       start,
       end,
-      interval_seconds: 300,
+      intervalSeconds: 300,
     });
     expect(host.querySelector(".chart-readout")?.textContent).toContain("1 sample ·");
     expect(host.querySelector(".chart-readout")?.textContent).not.toContain("1 samples");
@@ -70,7 +70,7 @@ describe("public network charts", () => {
     renderLatencyChart(host, [sample(start, 0), sample(end, 200), sample(end, NaN)], {
       start,
       end,
-      interval_seconds: 300,
+      intervalSeconds: 300,
     });
     expect(host.querySelectorAll(".chart-series-line")).toHaveLength(0);
     expect(host.querySelectorAll(".chart-point")).toHaveLength(2);

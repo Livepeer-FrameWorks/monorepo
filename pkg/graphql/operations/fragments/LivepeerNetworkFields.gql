@@ -1,0 +1,144 @@
+fragment LivepeerNetworkFields on LivepeerNetwork {
+  historyStatus
+  inventory {
+    generatedAt
+    provider
+    network
+    environment
+    resources {
+      ...LivepeerResourceFields
+    }
+    endpoints {
+      id
+      resource {
+        ...LivepeerResourceFields
+      }
+      ip
+      authority
+      location {
+        ...LivepeerLocationFields
+      }
+      firstSeen
+      dnsSeen
+      lastCheck
+      lastSuccess
+      nextCheck
+      failureStreak
+      cadenceSeconds
+      status
+      referenced
+      price {
+        ...LivepeerPriceQuoteFields
+      }
+      capabilities
+      hardware
+    }
+    observers {
+      id
+      kind
+      region
+      location {
+        ...LivepeerLocationFields
+      }
+      lastSeen
+      collectionStatus
+      locationUpdatedAt
+    }
+  }
+  history {
+    generatedAt
+    start
+    end
+    intervalSeconds
+    rolledUp
+    truncated
+    cohorts {
+      ...LivepeerCohortFields
+    }
+    summaries {
+      ...LivepeerCohortFields
+    }
+    resourceSummaries {
+      ...LivepeerCohortFields
+    }
+    observations {
+      eventId
+      timestamp
+      region
+      producerKind
+      kind
+      resourceId
+      uri
+      ip
+      workload
+      profileKey
+      success
+      qualifying
+      failureKind
+      disposition
+      latencyMs
+      sourceDurationMs
+      responseHeadersMs
+      responseBodyMs
+      attempts
+      fallbackCount
+      deadlineExceeded
+      cadenceSeconds
+      price {
+        ...LivepeerPriceQuoteFields
+      }
+      work {
+        version
+        requestDispatched
+        returnedPixelsKnown
+        returnedPixels
+        acceptedPixels
+        acceptedRenditions
+        serviceCharge {
+          ...LivepeerAmountFields
+        }
+        ticketCreditSent {
+          ...LivepeerAmountFields
+        }
+        ticketsSent
+      }
+    }
+    work {
+      scope
+      start
+      end
+      intervalSeconds
+      truncated
+      ticketCreditTruncated
+      summaries {
+        resourceId
+        ip
+        region
+        profileKey
+        accountedAttempts
+        unaccountedSamples
+        dispatchedAttempts
+        dispatchedSourceMs
+        returnedAttempts
+        returnedPixels
+        acceptedSegments
+        acceptedSourceMs
+        acceptedPixels
+        acceptedRenditionMs
+        serviceChargeSamples
+        serviceCharge {
+          ...LivepeerAmountFields
+        }
+        ticketCreditSamples
+        ticketCreditSent {
+          ...LivepeerAmountFields
+        }
+        ticketCreditIncomplete
+        ticketsSent
+        dispatchedDurationSamples
+        acceptedDurationSamples
+        acceptedOutputSamples
+      }
+    }
+  }
+}

@@ -8,7 +8,6 @@
   import { getDocsSiteUrl, getGraphqlHttpUrl, getMarketingSiteUrl } from "$lib/config";
   import "maplibre-gl/dist/maplibre-gl.css";
   import {
-    networkAPIURL,
     networkExplorerActions,
     type ExplorerViewport,
   } from "../../../../packages/map-core/network-explorer";
@@ -30,7 +29,7 @@
   };
 
   // The dashboard mounts the public explorer with the caller's token, so owned clusters, their service instances
-  // and the operator links join the public layers; the diagnostics switch remounts it on the diagnostics route.
+  // and the operator links join the public layers; the diagnostics switch remounts it on livepeerNetworkDiagnostics.
   function mount(withDiagnostics: boolean, operator: boolean) {
     let disposed = false;
     let stop: undefined | (() => void);
@@ -43,14 +42,9 @@
       if (disposed) return;
       stop = mountNetworkExplorer(container, {
         graphqlURL: new URL(graphqlURL || "/graphql", origin).toString(),
-        summaryURL: networkAPIURL("/v1/network/summary", graphqlURL, origin),
         headers: bearer,
         livepeer: {
-          apiURL: networkAPIURL(
-            withDiagnostics ? "/v1/network/livepeer/diagnostics" : "/v1/network/livepeer",
-            graphqlURL,
-            origin
-          ),
+          diagnostics: withDiagnostics,
           headers: withDiagnostics ? bearer : undefined,
           livepeerExplorerURL: LIVEPEER_EXPLORER_URL,
           modules: [livepeerLeaderboardModule],

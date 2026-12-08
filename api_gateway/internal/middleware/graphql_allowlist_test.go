@@ -27,6 +27,18 @@ func TestIsAllowlistedOperation(t *testing.T) {
 			rationale: "clients feature-detect before authenticating",
 		},
 		{
+			name:      "public network data passes without a token",
+			query:     `query { networkSummary(window: LAST_7D) { live { streams } } livepeerNetwork { historyStatus } }`,
+			want:      true,
+			rationale: "the summary and the Livepeer observations are public by design",
+		},
+		{
+			name:      "Livepeer diagnostics require a token",
+			query:     `query { livepeerNetwork { historyStatus } livepeerNetworkDiagnostics { observations { observerId } } }`,
+			want:      false,
+			rationale: "diagnostics carry prober identities and correlation records for platform operators",
+		},
+		{
 			name:      "capabilities requires a token",
 			query:     `query { serverInfo { version } capabilities { observedAt } }`,
 			want:      false,

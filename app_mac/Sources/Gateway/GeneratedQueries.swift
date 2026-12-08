@@ -305,6 +305,227 @@ enum GQL {
   }
   """
 
+  static let LivepeerAmountFields = """
+  fragment LivepeerAmountFields on LivepeerAmount {
+    numerator
+    denominator
+    currency
+    unit
+  }
+  """
+
+  static let LivepeerCohortFields = """
+  fragment LivepeerCohortFields on LivepeerCohort {
+    bucket
+    kind
+    resourceId
+    ip
+    region
+    workload
+    profileKey
+    samples
+    successes
+    failures
+    qualifiedSamples
+    p50Ms
+    p95Ms
+    p99Ms
+    durationSamples
+    p95DurationRatio
+    retries
+    fallbacks
+    deadlineMisses
+    allProfiles
+  }
+  """
+
+  static let LivepeerLocationFields = """
+  fragment LivepeerLocationFields on LivepeerLocation {
+    latitude
+    longitude
+    known
+    source
+    country
+    city
+  }
+  """
+
+  static let LivepeerNetworkFields = """
+  fragment LivepeerNetworkFields on LivepeerNetwork {
+    historyStatus
+    inventory {
+      generatedAt
+      provider
+      network
+      environment
+      resources {
+        ...LivepeerResourceFields
+      }
+      endpoints {
+        id
+        resource {
+          ...LivepeerResourceFields
+        }
+        ip
+        authority
+        location {
+          ...LivepeerLocationFields
+        }
+        firstSeen
+        dnsSeen
+        lastCheck
+        lastSuccess
+        nextCheck
+        failureStreak
+        cadenceSeconds
+        status
+        referenced
+        price {
+          ...LivepeerPriceQuoteFields
+        }
+        capabilities
+        hardware
+      }
+      observers {
+        id
+        kind
+        region
+        location {
+          ...LivepeerLocationFields
+        }
+        lastSeen
+        collectionStatus
+        locationUpdatedAt
+      }
+    }
+    history {
+      generatedAt
+      start
+      end
+      intervalSeconds
+      rolledUp
+      truncated
+      cohorts {
+        ...LivepeerCohortFields
+      }
+      summaries {
+        ...LivepeerCohortFields
+      }
+      resourceSummaries {
+        ...LivepeerCohortFields
+      }
+      observations {
+        eventId
+        timestamp
+        region
+        producerKind
+        kind
+        resourceId
+        uri
+        ip
+        workload
+        profileKey
+        success
+        qualifying
+        failureKind
+        disposition
+        latencyMs
+        sourceDurationMs
+        responseHeadersMs
+        responseBodyMs
+        attempts
+        fallbackCount
+        deadlineExceeded
+        cadenceSeconds
+        price {
+          ...LivepeerPriceQuoteFields
+        }
+        work {
+          version
+          requestDispatched
+          returnedPixelsKnown
+          returnedPixels
+          acceptedPixels
+          acceptedRenditions
+          serviceCharge {
+            ...LivepeerAmountFields
+          }
+          ticketCreditSent {
+            ...LivepeerAmountFields
+          }
+          ticketsSent
+        }
+      }
+      work {
+        scope
+        start
+        end
+        intervalSeconds
+        truncated
+        ticketCreditTruncated
+        summaries {
+          resourceId
+          ip
+          region
+          profileKey
+          accountedAttempts
+          unaccountedSamples
+          dispatchedAttempts
+          dispatchedSourceMs
+          returnedAttempts
+          returnedPixels
+          acceptedSegments
+          acceptedSourceMs
+          acceptedPixels
+          acceptedRenditionMs
+          serviceChargeSamples
+          serviceCharge {
+            ...LivepeerAmountFields
+          }
+          ticketCreditSamples
+          ticketCreditSent {
+            ...LivepeerAmountFields
+          }
+          ticketCreditIncomplete
+          ticketsSent
+          dispatchedDurationSamples
+          acceptedDurationSamples
+          acceptedOutputSamples
+        }
+      }
+    }
+  }
+  """
+
+  static let LivepeerPriceQuoteFields = """
+  fragment LivepeerPriceQuoteFields on LivepeerPriceQuote {
+    numerator
+    denominator
+    currency
+    unit
+    capability
+    observedAt
+  }
+  """
+
+  static let LivepeerResourceFields = """
+  fragment LivepeerResourceFields on LivepeerResource {
+    id
+    uri
+    active
+    catalogSource
+    catalogSeen
+    economics {
+      totalStake
+      rewardCutPpm
+      feeSharePpm
+      lastRewardRound
+      currentRound
+      block
+    }
+  }
+  """
+
   static let MediaCapacityConsentChangeFields = """
   fragment MediaCapacityConsentChangeFields on MediaCapacityConsentChange {
     clusterId
@@ -2120,6 +2341,64 @@ enum GQL {
   }
   """
 
+  static let GetLivepeerNetwork = """
+  # Public Livepeer network observations for the network explorer's Livepeer
+  # view: orchestrator inventory with chain economics and measured history.
+  query GetLivepeerNetwork(
+    $region: String
+    $start: Time
+    $end: Time
+    $includeInactive: Boolean
+    $interval: LivepeerNetworkInterval
+    $resource: String
+    $ip: String
+  ) {
+    livepeerNetwork(
+      region: $region
+      start: $start
+      end: $end
+      includeInactive: $includeInactive
+      interval: $interval
+      resource: $resource
+      ip: $ip
+    ) {
+      ...LivepeerNetworkFields
+    }
+  }
+  """
+
+  static let GetLivepeerNetworkDiagnostics = """
+  # Platform-operator view of the Livepeer network: the public projection plus
+  # each observation's observer and correlation record.
+  query GetLivepeerNetworkDiagnostics(
+    $region: String
+    $start: Time
+    $end: Time
+    $includeInactive: Boolean
+    $interval: LivepeerNetworkInterval
+    $resource: String
+    $ip: String
+  ) {
+    livepeerNetworkDiagnostics(
+      region: $region
+      start: $start
+      end: $end
+      includeInactive: $includeInactive
+      interval: $interval
+      resource: $resource
+      ip: $ip
+    ) {
+      network {
+        ...LivepeerNetworkFields
+      }
+      observations {
+        observerId
+        details
+      }
+    }
+  }
+  """
+
   static let GetMarketplaceClusters = """
   # Fetch available marketplace clusters with pricing, eligibility, and subscription status
   # Returns publicly available clusters users can browse and subscribe to
@@ -2481,6 +2760,117 @@ enum GQL {
       totalNodes
       healthyNodes
       updatedAt
+    }
+  }
+  """
+
+  static let GetNetworkSummary = """
+  # Public platform summary for the network explorer's counters and charts:
+  # live load, window totals, series and viewer countries of the public-topology
+  # clusters, aggregated across every account.
+  query GetNetworkSummary($window: NetworkSummaryWindow) {
+    networkSummary(window: $window) {
+      generatedAt
+      window {
+        name
+        start
+        end
+        interval
+      }
+      live {
+        streams
+        viewers
+        ingressMbps
+        egressMbps
+        egressCapacityMbps
+        nodesHealthy
+        nodesTotal
+        clusters
+        livepeerOrchestratorsActive
+      }
+      totals {
+        viewerHours
+        uniqueViewers
+        egressBytes
+        streamHours
+        peakViewers
+        transcodeSeconds {
+          livepeer
+          local
+        }
+        transcodeSecondsByCodec {
+          h264
+          hevc
+          av1
+          vp9
+        }
+        storage {
+          hotBytes
+          coldBytes
+        }
+        artifacts {
+          vod {
+            count
+            bytes
+          }
+          clip {
+            count
+            bytes
+          }
+          dvr {
+            count
+            bytes
+          }
+        }
+      }
+      regions {
+        region
+        clusterIds
+        live {
+          streams
+          viewers
+          ingressMbps
+          egressMbps
+        }
+        totals {
+          viewerHours
+          egressBytes
+          streamHours
+          transcodeSeconds
+        }
+      }
+      clusters {
+        clusterId
+        region
+        live {
+          streams
+          viewers
+          ingressMbps
+          egressMbps
+        }
+        totals {
+          viewerHours
+          egressBytes
+          streamHours
+          transcodeSeconds
+        }
+      }
+      series {
+        ts
+        viewerHours
+        peakViewers
+        egressBytes
+        streamHours
+        transcodeSecondsLivepeer
+        transcodeSecondsLocal
+        storageHotBytes
+        storageColdBytes
+      }
+      countries {
+        countryCode
+        viewerHours
+        egressBytes
+      }
     }
   }
   """

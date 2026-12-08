@@ -708,7 +708,7 @@ func privateOnlyQM() *clientstest.FakeQuartermaster {
 }
 
 // The orchestrators the publication tenants' gateways discovered are what
-// /v1/network/livepeer publishes, so the GraphQL inventory lists them for every
+// livepeerNetwork publishes, so the GraphQL inventory lists them for every
 // caller, including one that may not see the platform's private gateway
 // clusters. Rows naming a gateway stay limited to clusters the caller may see.
 func TestOrchestratorInventoryIncludesPublicationTenantsWithoutClusterAccess(t *testing.T) {

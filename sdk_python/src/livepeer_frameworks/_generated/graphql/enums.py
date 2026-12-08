@@ -232,6 +232,17 @@ class InvoiceStatus(OpenEnum):
     CANCELLED = "CANCELLED"
 
 
+class LivepeerHistoryStatus(OpenEnum):
+    AVAILABLE = "AVAILABLE"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+class LivepeerNetworkInterval(OpenEnum):
+    ONE_MINUTE = "ONE_MINUTE"
+    FIVE_MINUTES = "FIVE_MINUTES"
+    ONE_HOUR = "ONE_HOUR"
+
+
 class MediaIngestProtocol(OpenEnum):
     WHIP = "WHIP"
     RTMP = "RTMP"
@@ -352,6 +363,13 @@ class MonitoringToggle(OpenEnum):
     INHERIT = "INHERIT"
     ON = "ON"
     OFF = "OFF"
+
+
+class NetworkSummaryWindow(OpenEnum):
+    LAST_24H = "LAST_24H"
+    LAST_7D = "LAST_7D"
+    LAST_30D = "LAST_30D"
+    LAST_90D = "LAST_90D"
 
 
 class NodeOperationalMode(OpenEnum):

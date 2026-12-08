@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_gateway/graph/model"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/networkobserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -35,11 +37,33 @@ const (
 	nodePageSize    = 2000
 )
 
-// Windows lists the accepted summary windows; the first is the default.
-var Windows = []string{"24h", "7d", "30d", "90d"}
+// periscopeWindows maps each GraphQL window to the window name Periscope
+// resolves.
+var periscopeWindows = map[model.NetworkSummaryWindow]string{
+	model.NetworkSummaryWindowLast24h: "24h",
+	model.NetworkSummaryWindowLast7d:  "7d",
+	model.NetworkSummaryWindowLast30d: "30d",
+	model.NetworkSummaryWindowLast90d: "90d",
+}
 
-// ErrUnknownWindow rejects a window outside Windows.
+// ErrUnknownWindow rejects a window outside NetworkSummaryWindow.
 var ErrUnknownWindow = errors.New("unknown window")
+
+// PeriscopeWindow is the Periscope name of window.
+func PeriscopeWindow(window model.NetworkSummaryWindow) (string, bool) {
+	name, ok := periscopeWindows[window]
+	return name, ok
+}
+
+// WindowNamed is the GraphQL window of a Periscope window name.
+func WindowNamed(name string) model.NetworkSummaryWindow {
+	for window, periscopeName := range periscopeWindows {
+		if periscopeName == name {
+			return window
+		}
+	}
+	return model.NetworkSummaryWindowLast24h
+}
 
 // Periscope is the analytics surface the summary reads.
 type Periscope interface {
@@ -220,7 +244,7 @@ func (s *Service) windowHistory(ctx context.Context, window string, clusterIDs [
 // artifactTotals sums Commodore's current VOD, clip and DVR totals over the
 // public clusters. They are current state, the same for every window, and
 // share the history cache. Nil when Commodore is not configured or fails.
-func (s *Service) artifactTotals(ctx context.Context, clusterIDs []string) *Artifacts {
+func (s *Service) artifactTotals(ctx context.Context, clusterIDs []string) *model.PublicNetworkArtifacts {
 	if s.artifacts == nil {
 		return nil
 	}
@@ -237,34 +261,26 @@ func (s *Service) artifactTotals(ctx context.Context, clusterIDs []string) *Arti
 		}
 		return nil
 	}
-	out := &Artifacts{}
-	add := func(dst *ArtifactTotals, src *commodorepb.PublicArtifactTotals) {
-		dst.Count += src.GetCount()
-		dst.Bytes += src.GetBytes()
+	out := &model.PublicNetworkArtifacts{Vod: &model.PublicNetworkArtifactTotals{}, Clip: &model.PublicNetworkArtifactTotals{}, Dvr: &model.PublicNetworkArtifactTotals{}}
+	add := func(dst *model.PublicNetworkArtifactTotals, src *commodorepb.PublicArtifactTotals) {
+		dst.Count += int(src.GetCount())
+		dst.Bytes += float64(src.GetBytes())
 	}
 	for _, c := range resp.GetClusters() {
-		add(&out.VOD, c.GetVod())
-		add(&out.Clip, c.GetClip())
-		add(&out.DVR, c.GetDvr())
+		add(out.Vod, c.GetVod())
+		add(out.Clip, c.GetClip())
+		add(out.Dvr, c.GetDvr())
 	}
 	return out
 }
 
-// ValidWindow reports whether window is one of Windows.
-func ValidWindow(window string) bool {
-	for _, w := range Windows {
-		if w == window {
-			return true
-		}
-	}
-	return false
-}
-
 // Summary assembles the public summary for window. Topology, live counters
-// and history must all be available; only the orchestrator counter degrades
-// to absent.
-func (s *Service) Summary(ctx context.Context, window string) (*Summary, error) {
-	if !ValidWindow(window) {
+// and history must all be available; only the orchestrator counter, storage
+// and artifact totals degrade to null. The result is shared through the
+// caches and must not be modified.
+func (s *Service) Summary(ctx context.Context, requested model.NetworkSummaryWindow) (*model.PublicNetworkSummary, error) {
+	window, ok := PeriscopeWindow(requested)
+	if !ok {
 		return nil, ErrUnknownWindow
 	}
 	topology, err := s.publicTopology(ctx)
@@ -288,7 +304,7 @@ func (s *Service) Summary(ctx context.Context, window string) (*Summary, error) 
 	return out, nil
 }
 
-func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveStatsResponse, history *periscopepb.GetPublicNetworkSummaryResponse, orchestrators *int) *Summary {
+func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveStatsResponse, history *periscopepb.GetPublicNetworkSummaryResponse, orchestrators *int) *model.PublicNetworkSummary {
 	liveByCluster := map[string]*periscopepb.NetworkClusterLiveStats{}
 	for _, c := range live.GetClusters() {
 		liveByCluster[c.GetClusterId()] = c
@@ -298,31 +314,34 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 		totalsByCluster[c.GetClusterId()] = c
 	}
 
-	out := &Summary{
+	out := &model.PublicNetworkSummary{
 		GeneratedAt: history.GetGeneratedAt().AsTime(),
-		Window: Window{
-			Name:     history.GetWindow(),
+		Window: &model.PublicNetworkSummaryPeriod{
+			Name:     WindowNamed(history.GetWindow()),
 			Start:    history.GetStart().AsTime(),
 			End:      history.GetEnd().AsTime(),
 			Interval: history.GetInterval(),
 		},
-		Regions:   []Region{},
-		Clusters:  []Cluster{},
-		Series:    []SeriesPoint{},
-		Countries: []Country{},
+		Live: &model.PublicNetworkLive{Clusters: len(topology), LivepeerOrchestratorsActive: orchestrators},
+		Totals: &model.PublicNetworkTotals{
+			TranscodeSeconds:        &model.PublicNetworkTranscodeSeconds{},
+			TranscodeSecondsByCodec: &model.PublicNetworkCodecSeconds{},
+		},
+		Regions:   []*model.PublicNetworkRegion{},
+		Clusters:  []*model.PublicNetworkCluster{},
+		Series:    []*model.PublicNetworkPoint{},
+		Countries: []*model.PublicNetworkViewerCountry{},
 	}
-	out.Live.Clusters = len(topology)
-	out.Live.LivepeerOrchestratorsActive = orchestrators
 
 	var ingressBPS, egressBPS, capacityBPS uint64
-	regions := map[string]*Region{}
+	regions := map[string]*model.PublicNetworkRegion{}
 	var regionOrder []string
 	for _, topo := range topology {
-		cluster := Cluster{ClusterID: topo.id, Region: topo.region}
+		cluster := &model.PublicNetworkCluster{ClusterID: topo.id, Region: topo.region, Live: &model.PublicNetworkAreaLive{}, Totals: &model.PublicNetworkAreaTotals{}}
 		if ls := liveByCluster[topo.id]; ls != nil {
-			cluster.Live = AreaLive{
-				Streams:     int64(ls.GetActiveStreams()),
-				Viewers:     int64(ls.GetCurrentViewers()),
+			cluster.Live = &model.PublicNetworkAreaLive{
+				Streams:     int(ls.GetActiveStreams()),
+				Viewers:     int(ls.GetCurrentViewers()),
 				IngressMbps: mbps(ls.GetDownloadBytesPerSec()),
 				EgressMbps:  mbps(ls.GetUploadBytesPerSec()),
 			}
@@ -331,15 +350,15 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 			capacityBPS += ls.GetEgressBudgetBytesPerSec()
 		}
 		if t := totalsByCluster[topo.id]; t != nil {
-			cluster.Totals = AreaTotals{
+			cluster.Totals = &model.PublicNetworkAreaTotals{
 				ViewerHours:      round(t.GetViewerHours(), 4),
-				EgressBytes:      t.GetEgressBytes(),
+				EgressBytes:      float64(t.GetEgressBytes()),
 				StreamHours:      round(t.GetStreamHours(), 4),
 				TranscodeSeconds: round(t.GetTranscodeSecondsLivepeer()+t.GetTranscodeSecondsLocal(), 3),
 			}
 			out.Totals.ViewerHours += t.GetViewerHours()
 			out.Totals.StreamHours += t.GetStreamHours()
-			out.Totals.EgressBytes += t.GetEgressBytes()
+			out.Totals.EgressBytes += float64(t.GetEgressBytes())
 			out.Totals.TranscodeSeconds.Livepeer += t.GetTranscodeSecondsLivepeer()
 			out.Totals.TranscodeSeconds.Local += t.GetTranscodeSecondsLocal()
 		}
@@ -354,11 +373,11 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 		}
 		region, ok := regions[topo.region]
 		if !ok {
-			region = &Region{Region: topo.region, ClusterIDs: []string{}}
+			region = &model.PublicNetworkRegion{Region: topo.region, ClusterIds: []string{}, Live: &model.PublicNetworkAreaLive{}, Totals: &model.PublicNetworkAreaTotals{}}
 			regions[topo.region] = region
 			regionOrder = append(regionOrder, topo.region)
 		}
-		region.ClusterIDs = append(region.ClusterIDs, topo.id)
+		region.ClusterIds = append(region.ClusterIds, topo.id)
 		region.Live.Streams += cluster.Live.Streams
 		region.Live.Viewers += cluster.Live.Viewers
 		region.Live.IngressMbps += cluster.Live.IngressMbps
@@ -379,41 +398,57 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 		r.Totals.ViewerHours = round(r.Totals.ViewerHours, 4)
 		r.Totals.StreamHours = round(r.Totals.StreamHours, 4)
 		r.Totals.TranscodeSeconds = round(r.Totals.TranscodeSeconds, 3)
-		out.Regions = append(out.Regions, *r)
+		out.Regions = append(out.Regions, r)
 	}
 
 	out.Totals.ViewerHours = round(out.Totals.ViewerHours, 4)
 	out.Totals.StreamHours = round(out.Totals.StreamHours, 4)
 	out.Totals.TranscodeSeconds.Livepeer = round(out.Totals.TranscodeSeconds.Livepeer, 3)
 	out.Totals.TranscodeSeconds.Local = round(out.Totals.TranscodeSeconds.Local, 3)
-	out.Totals.UniqueViewers = history.GetUniqueViewers()
-	out.Totals.PeakViewers = history.PeakViewers
-	out.Totals.TranscodeSecondsByCodec = CodecSeconds{
+	out.Totals.UniqueViewers = int(history.GetUniqueViewers())
+	out.Totals.PeakViewers = intPtr(history.PeakViewers)
+	out.Totals.TranscodeSecondsByCodec = &model.PublicNetworkCodecSeconds{
 		H264: round(history.GetTranscodeSecondsH264(), 3),
-		HEVC: round(history.GetTranscodeSecondsHevc(), 3),
-		AV1:  round(history.GetTranscodeSecondsAv1(), 3),
-		VP9:  round(history.GetTranscodeSecondsVp9(), 3),
+		Hevc: round(history.GetTranscodeSecondsHevc(), 3),
+		Av1:  round(history.GetTranscodeSecondsAv1(), 3),
+		Vp9:  round(history.GetTranscodeSecondsVp9(), 3),
 	}
 	if storage := history.GetStorage(); storage != nil && (storage.HotBytes != nil || storage.ColdBytes != nil) {
-		out.Totals.Storage = &Storage{HotBytes: storage.HotBytes, ColdBytes: storage.ColdBytes}
+		out.Totals.Storage = &model.PublicNetworkStoredBytes{HotBytes: floatPtr(storage.HotBytes), ColdBytes: floatPtr(storage.ColdBytes)}
 	}
 	for _, p := range history.GetSeries() {
-		out.Series = append(out.Series, SeriesPoint{
-			TS:                       p.GetTs().AsTime(),
+		out.Series = append(out.Series, &model.PublicNetworkPoint{
+			Ts:                       p.GetTs().AsTime(),
 			ViewerHours:              round(p.GetViewerHours(), 4),
-			PeakViewers:              p.PeakViewers,
-			EgressBytes:              p.GetEgressBytes(),
+			PeakViewers:              intPtr(p.PeakViewers),
+			EgressBytes:              float64(p.GetEgressBytes()),
 			StreamHours:              round(p.GetStreamHours(), 4),
 			TranscodeSecondsLivepeer: round(p.GetTranscodeSecondsLivepeer(), 3),
 			TranscodeSecondsLocal:    round(p.GetTranscodeSecondsLocal(), 3),
-			StorageHotBytes:          p.StorageHotBytes,
-			StorageColdBytes:         p.StorageColdBytes,
+			StorageHotBytes:          floatPtr(p.StorageHotBytes),
+			StorageColdBytes:         floatPtr(p.StorageColdBytes),
 		})
 	}
 	for _, c := range history.GetCountries() {
-		out.Countries = append(out.Countries, Country{CountryCode: c.GetCountryCode(), ViewerHours: round(c.GetViewerHours(), 4), EgressBytes: c.GetEgressBytes()})
+		out.Countries = append(out.Countries, &model.PublicNetworkViewerCountry{CountryCode: c.GetCountryCode(), ViewerHours: round(c.GetViewerHours(), 4), EgressBytes: float64(c.GetEgressBytes())})
 	}
 	return out
+}
+
+func intPtr(v *uint64) *int {
+	if v == nil {
+		return nil
+	}
+	n := int(*v)
+	return &n
+}
+
+func floatPtr(v *uint64) *float64 {
+	if v == nil {
+		return nil
+	}
+	f := float64(*v)
+	return &f
 }
 
 func mbps(bytesPerSecond uint64) float64 {

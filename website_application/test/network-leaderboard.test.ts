@@ -10,7 +10,7 @@ import {
   livepeerLeaderboardModule,
   sortLeaderboard,
 } from "../../packages/map-core/network-leaderboard";
-import { mountLivepeerExplorer } from "./fixtures/network-explorer";
+import { livepeerReply, mountLivepeerExplorer } from "./fixtures/network-explorer";
 import type { Cohort, Response } from "../../packages/map-core/network-data";
 import { workFixture } from "./fixtures/network-work";
 
@@ -33,34 +33,34 @@ afterEach(() => {
 
 const now = new Date().toISOString();
 const economics = (stake: string, cut: number, share: number, round = 4432) => ({
-  total_stake: stake,
-  reward_cut_ppm: cut,
-  fee_share_ppm: share,
-  last_reward_round: round,
-  current_round: 4432,
+  totalStake: stake,
+  rewardCutPpm: cut,
+  feeSharePpm: share,
+  lastRewardRound: round,
+  currentRound: 4432,
   block: 531447552,
 });
 function summary(overrides: Partial<Cohort>): Cohort {
   return {
     bucket: "0001-01-01T00:00:00Z",
     kind: "attempt",
-    resource_id: "0xaaa",
+    resourceId: "0xaaa",
     ip: "",
     region: "",
-    profile_key: "",
+    profileKey: "",
     samples: 10,
-    qualified_samples: 10,
+    qualifiedSamples: 10,
     successes: 9,
     failures: 1,
-    p50_ms: 100,
-    p95_ms: 400,
-    p99_ms: 500,
-    duration_samples: 0,
-    p95_duration_ratio: 0,
+    p50Ms: 100,
+    p95Ms: 400,
+    p99Ms: 500,
+    durationSamples: 0,
+    p95DurationRatio: 0,
     retries: 0,
     fallbacks: 0,
-    deadline_misses: 0,
-    all_profiles: true,
+    deadlineMisses: 0,
+    allProfiles: true,
     ...overrides,
   };
 }
@@ -76,9 +76,9 @@ function endpoint(
     ip,
     status: "up",
     location: { known: false, latitude: 0, longitude: 0, source: "unknown" },
-    cadence_seconds: 60,
-    last_check: now,
-    last_success: now,
+    cadenceSeconds: 60,
+    lastCheck: now,
+    lastSuccess: now,
     ...(price
       ? {
           price: {
@@ -86,7 +86,7 @@ function endpoint(
             denominator: "1",
             currency: "WEI",
             unit: "pixel",
-            observed_at: now,
+            observedAt: now,
           },
         }
       : {}),
@@ -100,26 +100,26 @@ function fixture(): Response {
     id: "0xAAA",
     uri: "https://a.example:8935",
     active: true,
-    catalog_source: "contract",
+    catalogSource: "contract",
     economics: economics("4619623433555153133562170", 40000, 510000),
   };
   const b = {
     id: "0xbbb",
     uri: "https://b.example:8935",
     active: false,
-    catalog_source: "contract",
+    catalogSource: "contract",
   };
   const c = {
     id: "0xccc",
     uri: "https://c.example:8935",
     active: true,
-    catalog_source: "contract",
+    catalogSource: "contract",
     economics: economics("9000000000000000000000000", 100000, 900000, 4400),
   };
   return {
-    history_status: "available",
+    historyStatus: "AVAILABLE",
     inventory: {
-      generated_at: now,
+      generatedAt: now,
       resources: [a, b, c],
       endpoints: [
         endpoint("a-1", a, "192.0.2.1", "1500"),
@@ -128,63 +128,63 @@ function fixture(): Response {
       ],
     },
     history: {
-      generated_at: now,
+      generatedAt: now,
       start: new Date(Date.now() - 86400000).toISOString(),
       end: now,
-      interval_seconds: 300,
+      intervalSeconds: 300,
       cohorts: [],
       summaries: [],
       observations: [],
       truncated: false,
-      rolled_up: false,
-      resource_summaries: [
-        summary({ resource_id: "0xaaa", successes: 9, qualified_samples: 10, p95_ms: 400 }),
+      rolledUp: false,
+      resourceSummaries: [
+        summary({ resourceId: "0xaaa", successes: 9, qualifiedSamples: 10, p95Ms: 400 }),
         summary({
-          resource_id: "0xaaa",
-          all_profiles: false,
-          profile_key: "720p",
+          resourceId: "0xaaa",
+          allProfiles: false,
+          profileKey: "720p",
           successes: 5,
-          qualified_samples: 5,
+          qualifiedSamples: 5,
           samples: 5,
-          p95_ms: 250,
+          p95Ms: 250,
         }),
         summary({
-          resource_id: "0xbbb",
+          resourceId: "0xbbb",
           kind: "segment",
           successes: 4,
-          qualified_samples: 4,
+          qualifiedSamples: 4,
           samples: 4,
-          p95_ms: 900,
+          p95Ms: 900,
         }),
         summary({
-          resource_id: "0xbbb",
+          resourceId: "0xbbb",
           kind: "discovery",
           successes: 0,
-          qualified_samples: 50,
-          p95_ms: 20,
+          qualifiedSamples: 50,
+          p95Ms: 20,
         }),
       ],
       work: {
         scope: "frameworks-gateways",
         start: new Date(Date.now() - 86400000).toISOString(),
         end: now,
-        interval_seconds: 0,
+        intervalSeconds: 0,
         truncated: false,
         summaries: [
-          workFixture({ resource_id: "0xaaa", ip: "192.0.2.1", accepted_source_ms: "120000" }),
+          workFixture({ resourceId: "0xaaa", ip: "192.0.2.1", acceptedSourceMs: "120000" }),
           workFixture({
-            resource_id: "0xaaa",
+            resourceId: "0xaaa",
             ip: "192.0.2.2",
-            profile_key: "1080p",
-            accepted_source_ms: "60000",
-            service_charge: {
+            profileKey: "1080p",
+            acceptedSourceMs: "60000",
+            serviceCharge: {
               numerator: "2000000000000000",
               denominator: "1",
               currency: "ETH",
               unit: "wei",
             },
           }),
-          workFixture({ resource_id: "0xbbb", ip: "192.0.2.3", accepted_source_ms: "30000" }),
+          workFixture({ resourceId: "0xbbb", ip: "192.0.2.3", acceptedSourceMs: "30000" }),
         ],
       },
     },
@@ -211,8 +211,8 @@ describe("Livepeer orchestrator leaderboard", () => {
     expect(a.endpoints).toEqual(["a-1", "a-2"]);
     expect(a.work?.acceptedSourceMS).toBe(180000n);
     expect(a.quote?.numerator).toBe(1200n);
-    expect(a.performance?.p95_ms).toBe(400);
-    expect(a.economics?.reward_cut_ppm).toBe(40000);
+    expect(a.performance?.p95Ms).toBe(400);
+    expect(a.economics?.rewardCutPpm).toBe(40000);
     const b = rows.find((r) => r.id === "0xbbb")!;
     expect(b.economics).toBeUndefined();
     // Discovery checks never stand in for transcoding performance.
@@ -225,7 +225,7 @@ describe("Livepeer orchestrator leaderboard", () => {
   it("applies the output profile to work and to the identity's latency distribution", () => {
     const a = leaderboardRows(fixture(), "720p").find((r) => r.id === "0xaaa")!;
     expect(a.work?.acceptedSourceMS).toBe(120000n);
-    expect(a.performance?.p95_ms).toBe(250);
+    expect(a.performance?.p95Ms).toBe(250);
   });
   it("keeps identities with unknown values last in both sort directions", () => {
     const rows = leaderboardRows(fixture());
@@ -331,13 +331,12 @@ describe("Livepeer orchestrator leaderboard", () => {
       vi
         .fn()
         .mockImplementation(() =>
-          Promise.resolve({ ok: true, json: async () => structuredClone(data) })
+          Promise.resolve({ ok: true, json: async () => livepeerReply(data) })
         )
     );
     const container = document.createElement("div");
     document.body.append(container);
     stop = mountLivepeerExplorer(container, {
-      apiURL: "https://api.example/v1/network/livepeer",
       modules: [livepeerLeaderboardModule],
     });
     await vi.waitFor(() =>
@@ -408,13 +407,12 @@ describe("Livepeer orchestrator leaderboard", () => {
       vi
         .fn()
         .mockImplementation(() =>
-          Promise.resolve({ ok: true, json: async () => structuredClone(data) })
+          Promise.resolve({ ok: true, json: async () => livepeerReply(data) })
         )
     );
     const container = document.createElement("div");
     document.body.append(container);
     stop = mountLivepeerExplorer(container, {
-      apiURL: "https://api.example/v1/network/livepeer",
       modules: [livepeerLeaderboardModule],
     });
     await vi.waitFor(() =>
@@ -456,13 +454,12 @@ describe("Livepeer orchestrator leaderboard", () => {
       vi
         .fn()
         .mockImplementation(() =>
-          Promise.resolve({ ok: true, json: async () => structuredClone(data) })
+          Promise.resolve({ ok: true, json: async () => livepeerReply(data) })
         )
     );
     const container = document.createElement("div");
     document.body.append(container);
     stop = mountLivepeerExplorer(container, {
-      apiURL: "https://api.example/v1/network/livepeer",
       modules: [livepeerLeaderboardModule],
     });
     await vi.waitFor(() =>

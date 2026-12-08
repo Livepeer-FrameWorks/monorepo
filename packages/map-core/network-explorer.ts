@@ -5,12 +5,6 @@ export type ExplorerViewport = {
   camera?: { center: [number, number]; zoom: number; bearing: number; pitch: number };
 };
 
-// networkAPIURL resolves a Bridge REST path against the configured GraphQL endpoint. That endpoint is relative
-// ("/graphql") when the page and Bridge share an origin through a proxy, so it resolves against the page origin first.
-export function networkAPIURL(path: string, graphqlURL: string, origin: string): string {
-  return new URL(path, new URL(graphqlURL || "/", origin)).toString();
-}
-
 // livepeerOrchestratorURL is the Livepeer Explorer page of an orchestrator's onchain address, or undefined when the
 // identity is not an Ethereum address.
 export function livepeerOrchestratorURL(explorerURL: string, address: string): string | undefined {
@@ -52,7 +46,7 @@ export function networkExplorerActions(links: {
 // or network scope, which a retry cannot fix.
 export type ObservationsFailure = { message: string; notConfigured: boolean };
 
-// Codes of Bridge's network observation 503 bodies (api_gateway/internal/handlers/network.go).
+// extensions.code values of livepeerNetwork errors (api_gateway/internal/livepeernetwork).
 export const OBSERVATIONS_NOT_CONFIGURED = "NETWORK_OBSERVATIONS_NOT_CONFIGURED";
 export const OBSERVATIONS_UNAVAILABLE = "NETWORK_OBSERVATIONS_UNAVAILABLE";
 
@@ -61,13 +55,9 @@ export const OBSERVATIONS_UNAVAILABLE = "NETWORK_OBSERVATIONS_UNAVAILABLE";
 export const OBSERVATIONS_NOT_CONFIGURED_NOTE =
   "This deployment does not publish Livepeer network observations, so there are no worker observations to show.";
 
-export function observationsFailure(status: number, body: unknown): ObservationsFailure {
-  const code =
-    typeof body === "object" &&
-    body !== null &&
-    typeof (body as { code?: unknown }).code === "string"
-      ? (body as { code: string }).code
-      : "";
+// observationsFailure turns a failed livepeerNetwork request, by its error code and message, into the explorer's
+// status line.
+export function observationsFailure(code: string, message: string): ObservationsFailure {
   if (code === OBSERVATIONS_NOT_CONFIGURED)
     return {
       message: "Network observations are not set up on this deployment.",
@@ -78,7 +68,7 @@ export function observationsFailure(status: number, body: unknown): Observations
       message: "Network observations are temporarily unavailable. Try again shortly.",
       notConfigured: false,
     };
-  return { message: `Observations unavailable (HTTP ${status})`, notConfigured: false };
+  return { message: `Observations unavailable (${message})`, notConfigured: false };
 }
 
 export function networkView(search: URLSearchParams): NetworkView {

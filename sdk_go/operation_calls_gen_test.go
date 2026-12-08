@@ -281,6 +281,9 @@ var operationCalls = map[string]operationCall{
 	"GetInvoicesConnection": {GetInvoicesConnection_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return GetInvoicesConnection(ctx, c, arg[*ConnectionInput](v, "page"))
 	}},
+	"GetLivepeerNetwork": {GetLivepeerNetwork_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
+		return GetLivepeerNetwork(ctx, c, arg[*string](v, "region"), arg[*time.Time](v, "start"), arg[*time.Time](v, "end"), arg[*bool](v, "includeInactive"), arg[*LivepeerNetworkInterval](v, "interval"), arg[*string](v, "resource"), arg[*string](v, "ip"))
+	}},
 	"GetMarketplaceCluster": {GetMarketplaceCluster_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return GetMarketplaceCluster(ctx, c, arg[string](v, "clusterId"))
 	}},
@@ -313,6 +316,9 @@ var operationCalls = map[string]operationCall{
 	}},
 	"GetNetworkStatus": {GetNetworkStatus_Operation, func(ctx context.Context, c *Client, _ vars) (any, error) {
 		return GetNetworkStatus(ctx, c)
+	}},
+	"GetNetworkSummary": {GetNetworkSummary_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
+		return GetNetworkSummary(ctx, c, arg[*NetworkSummaryWindow](v, "window"))
 	}},
 	"GetNode": {GetNode_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return GetNode(ctx, c, arg[string](v, "id"))

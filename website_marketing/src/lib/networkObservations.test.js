@@ -11,16 +11,15 @@ const dashboardSource = readFileSync(
   "utf8"
 );
 
-// Bridge answers NETWORK_OBSERVATIONS_NOT_CONFIGURED both without an observer and
-// without a valid network scope (api_gateway/internal/handlers/network.go).
+// livepeerNetwork answers NETWORK_OBSERVATIONS_NOT_CONFIGURED both without an observer and
+// without a valid network scope (api_gateway/internal/livepeernetwork).
 test("the network page note fits every not-configured cause", () => {
   for (const error of [
     "network observations are not configured",
     "network scope is not configured",
   ]) {
     assert.equal(
-      observationsFailure(503, { error, code: "NETWORK_OBSERVATIONS_NOT_CONFIGURED" })
-        .notConfigured,
+      observationsFailure("NETWORK_OBSERVATIONS_NOT_CONFIGURED", error).notConfigured,
       true
     );
   }

@@ -1,0 +1,15 @@
+fragment LivepeerResourceFields on LivepeerResource {
+  id
+  uri
+  active
+  catalogSource
+  catalogSeen
+  economics {
+    totalStake
+    rewardCutPpm
+    feeSharePpm
+    lastRewardRound
+    currentRound
+    block
+  }
+}

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, asserts exact platform-wide live totals that other traffic changes
-# The unauthenticated /v1/network/summary reports the real platform: one
+# The anonymous networkSummary GraphQL query reports the real platform: one
 # published stream with one HLS viewer moves its live streams and viewers by
 # exactly one, its clusters and nodes equal Quartermaster's active public
 # topology with the heartbeat freshness Bridge applies, no tenant id or stream
-# identity appears in any window's body, successful bodies are publicly
-# cacheable, and an unknown window is refused.
+# identity appears in any window's result, and an unknown window is refused.
 # tenant: qa
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 psql || finish
@@ -21,14 +20,25 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# summary <window> writes the body to $WORK/<window>.json and the response
-# headers to $WORK/<window>.headers, and prints the HTTP status.
+# The query selects every field that can carry an identifier, so the privacy
+# check below reads all of them.
+SUMMARY_QUERY='query($window: NetworkSummaryWindow) { networkSummary(window: $window) {
+  window { name } live { streams viewers nodesHealthy nodesTotal clusters }
+  regions { region clusterIds } clusters { clusterId region live { streams viewers } }
+  countries { countryCode viewerHours } } }'
+# summary <window> sends networkSummary without credentials, writes the body
+# to $WORK/<window>.json and the result to $WORK/<window>.result.json, and
+# prints the HTTP status. The result file is empty when the query failed.
 summary() {
-  curl -s -m 30 -o "$WORK/$1.json" -D "$WORK/$1.headers" -w '%{http_code}' "$BRIDGE_URL/v1/network/summary?window=$1"
+  local code
+  code=$(curl -s -m 30 -o "$WORK/$1.json" -w '%{http_code}' "$BRIDGE_URL/graphql" -H 'Content-Type: application/json' \
+    --data "$(jq -cn --arg q "$SUMMARY_QUERY" --arg w "$1" '{query:$q, variables:{window:$w}}')")
+  jq -c 'select(.errors == null) | .data.networkSummary // empty' "$WORK/$1.json" >"$WORK/$1.result.json" 2>/dev/null
+  echo "$code"
 }
 live() {
-  [ "$(summary 24h)" = 200 ] || return 1
-  jq -c '.live' "$WORK/24h.json"
+  [ "$(summary LAST_24H)" = 200 ] && [ -s "$WORK/LAST_24H.result.json" ] || return 1
+  jq -c '.live' "$WORK/LAST_24H.result.json"
 }
 
 BASE=$(live) || { fail 'read the summary before publishing'; finish; }
@@ -72,8 +82,8 @@ topology_matches() {
       'nodes', (SELECT count(*) FROM quartermaster.infrastructure_nodes n JOIN quartermaster.infrastructure_clusters c USING (cluster_id) WHERE c.public_topology AND c.is_active),
       'healthy', (SELECT count(*) FROM quartermaster.infrastructure_nodes n JOIN quartermaster.infrastructure_clusters c USING (cluster_id)
         WHERE c.public_topology AND c.is_active AND n.last_heartbeat >= (now() AT TIME ZONE 'UTC') - interval '5 minutes'))") || return 1
-  [ "$(summary 24h)" = 200 ] || return 1
-  got=$(jq -c '{clusters: ([.clusters[].cluster_id] | sort), nodes: .live.nodes_total, healthy: .live.nodes_healthy, count: .live.clusters}' "$WORK/24h.json") || return 1
+  [ "$(summary LAST_24H)" = 200 ] && [ -s "$WORK/LAST_24H.result.json" ] || return 1
+  got=$(jq -c '{clusters: ([.clusters[].clusterId] | sort), nodes: .live.nodesTotal, healthy: .live.nodesHealthy, count: .live.clusters}' "$WORK/LAST_24H.result.json") || return 1
   if ! jq -e --argjson w "$want" '.clusters==$w.clusters and .count==($w.clusters|length) and .nodes==$w.nodes and .healthy==$w.healthy and ($w.clusters|length)>0' <<<"$got" >/dev/null; then
     echo "    summary $got, Quartermaster $want"
     return 1
@@ -83,19 +93,21 @@ eventually 60 'clusters and nodes equal the active public topology' topology_mat
 
 TENANTS=$(pg quartermaster "SELECT id::text FROM quartermaster.tenants") || { fail 'list tenant ids'; finish; }
 [ -n "$TENANTS" ] || { fail 'Quartermaster lists no tenants'; finish; }
-for window in 24h 7d 30d 90d; do
+for window in LAST_24H LAST_7D LAST_30D LAST_90D; do
   public_body() {
     local id
-    [ "$(summary "$window")" = 200 ] || { echo "    $window: HTTP $(cat "$WORK/$window.json")"; return 1; }
-    grep -qi '^cache-control: public' "$WORK/$window.headers" || { echo "    $window: $(grep -i '^cache-control' "$WORK/$window.headers")"; return 1; }
+    [ "$(summary "$window")" = 200 ] && [ -s "$WORK/$window.result.json" ] || { echo "    $window: $(cat "$WORK/$window.json")"; return 1; }
     while IFS= read -r id; do
       [ -z "$id" ] || ! grep -qiF "$id" "$WORK/$window.json" || { echo "    $window body carries tenant $id"; return 1; }
     done <<<"$TENANTS"
     ! grep -qF -e "$UUID" -e "$IN" -e "$SID" "$WORK/$window.json" || { echo "    $window body carries the stream identity"; return 1; }
   }
-  check "$window summary is 200, publicly cacheable and free of tenant and stream ids" public_body
+  check "$window summary answers without credentials and is free of tenant and stream ids" public_body
 done
 
-bogus_refused() { [ "$(summary bogus)" = 400 ]; }
-check 'an unknown window is refused with 400' bogus_refused
+bogus_refused() {
+  summary bogus >/dev/null
+  jq -e '.data.networkSummary == null and (.errors | length) > 0' "$WORK/bogus.json" >/dev/null
+}
+check 'an unknown window is refused with a GraphQL error' bogus_refused
 finish

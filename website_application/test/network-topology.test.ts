@@ -132,9 +132,9 @@ describe("topology features", () => {
     const features = clusterFeatures(
       status,
       {
-        generated_at: "",
-        window: { name: "24h", start: "", end: "", interval: "1h" },
-        clusters: [{ cluster_id: "a", live: { viewers: 5 } }],
+        generatedAt: "",
+        window: { name: "LAST_24H", start: "", end: "", interval: "1h" },
+        clusters: [{ clusterId: "a", live: { viewers: 5 } }],
       },
       "load"
     );
@@ -146,12 +146,12 @@ describe("topology features", () => {
     ]);
     const features = countryFeatures(
       {
-        generated_at: "",
-        window: { name: "24h", start: "", end: "", interval: "1h" },
+        generatedAt: "",
+        window: { name: "LAST_24H", start: "", end: "", interval: "1h" },
         countries: [
-          { country_code: "nl", viewer_hours: 4 },
-          { country_code: "ZZ", viewer_hours: 9 },
-          { country_code: "DE" },
+          { countryCode: "nl", viewerHours: 4 },
+          { countryCode: "ZZ", viewerHours: 9 },
+          { countryCode: "DE" },
         ],
       },
       places
@@ -171,7 +171,7 @@ describe("platform summary", () => {
     ).toBeUndefined();
     const summary = parseSummary({
       window: {
-        name: "7d",
+        name: "LAST_7D",
         start: "2026-12-01T00:00:00Z",
         end: "2026-12-08T00:00:00Z",
         interval: "1h",
@@ -180,12 +180,27 @@ describe("platform summary", () => {
     expect(summary?.series).toEqual([]);
     expect(summary?.countries).toEqual([]);
   });
+  it("reads a null GraphQL value as unavailable, never as zero", () => {
+    const summary = parseSummary({
+      generatedAt: "2026-12-08T00:00:00Z",
+      window: {
+        name: "LAST_90D",
+        start: "2026-09-09T00:00:00Z",
+        end: "2026-12-08T00:00:00Z",
+        interval: "1d",
+      },
+      totals: { viewerHours: 3, peakViewers: null, storage: { hotBytes: null, coldBytes: 9 } },
+    });
+    expect(summary?.totals).toEqual({ viewerHours: 3, storage: { coldBytes: 9 } });
+    const peak = summaryCounters(summary).totals.find((c) => c.id === "peakViewers")!;
+    expect(peak.value).toBe("Unavailable");
+  });
   it("chooses the covering summary period", () => {
-    expect(summaryWindow(0.25)).toBe("24h");
-    expect(summaryWindow(24)).toBe("24h");
-    expect(summaryWindow(100)).toBe("7d");
-    expect(summaryWindow(2160)).toBe("90d");
-    expect(summaryWindow(17520)).toBe("90d");
+    expect(summaryWindow(0.25)).toBe("LAST_24H");
+    expect(summaryWindow(24)).toBe("LAST_24H");
+    expect(summaryWindow(100)).toBe("LAST_7D");
+    expect(summaryWindow(2160)).toBe("LAST_90D");
+    expect(summaryWindow(17520)).toBe("LAST_90D");
   });
   it("formats known values and says unavailable for missing ones", () => {
     expect(formatBytes(1.5e9)).toBe("1.5 GB");
@@ -197,9 +212,9 @@ describe("platform summary", () => {
   });
   it("never sums a missing transcoding part as zero", () => {
     const counters = summaryCounters({
-      generated_at: "",
-      window: { name: "24h", start: "", end: "", interval: "1h" },
-      totals: { transcode_seconds: { livepeer: 7200 } },
+      generatedAt: "",
+      window: { name: "LAST_24H", start: "", end: "", interval: "1h" },
+      totals: { transcodeSeconds: { livepeer: 7200 } },
     });
     const transcode = counters.totals.find((c) => c.id === "transcode")!;
     expect(transcode.note).toBe("Livepeer 2 h · local Unavailable");

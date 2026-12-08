@@ -5,38 +5,38 @@ export type Amount = {
   unit: string;
 };
 export type WorkSummary = {
-  resource_id: string;
+  resourceId: string;
   ip: string;
   region: string;
-  profile_key: string;
-  accounted_attempts: number;
-  unaccounted_samples: number;
-  dispatched_attempts: number;
-  dispatched_source_ms: string;
-  returned_attempts: number;
-  returned_pixels: string;
-  accepted_segments: number;
-  accepted_source_ms: string;
-  accepted_pixels: string;
-  accepted_rendition_ms: string;
-  service_charge_samples: number;
-  service_charge?: Amount;
-  ticket_credit_samples: number;
-  ticket_credit_sent?: Amount;
-  ticket_credit_incomplete?: boolean;
-  tickets_sent: string;
-  dispatched_duration_samples: number;
-  accepted_duration_samples: number;
-  accepted_output_samples: number;
+  profileKey: string;
+  accountedAttempts: number;
+  unaccountedSamples: number;
+  dispatchedAttempts: number;
+  dispatchedSourceMs: string;
+  returnedAttempts: number;
+  returnedPixels: string;
+  acceptedSegments: number;
+  acceptedSourceMs: string;
+  acceptedPixels: string;
+  acceptedRenditionMs: string;
+  serviceChargeSamples: number;
+  serviceCharge?: Amount;
+  ticketCreditSamples: number;
+  ticketCreditSent?: Amount;
+  ticketCreditIncomplete?: boolean;
+  ticketsSent: string;
+  dispatchedDurationSamples: number;
+  acceptedDurationSamples: number;
+  acceptedOutputSamples: number;
 };
 export type WorkHistory = {
   scope: string;
   start: string;
   end: string;
-  interval_seconds: number;
+  intervalSeconds: number;
   summaries: WorkSummary[];
   truncated: boolean;
-  ticket_credit_truncated?: boolean;
+  ticketCreditTruncated?: boolean;
 };
 
 function gcd(a: bigint, b: bigint): bigint {
@@ -61,55 +61,55 @@ export function addAmounts(left?: Amount, right?: Amount): Amount | undefined {
 export function sumWork(values: WorkSummary[]): WorkSummary | undefined {
   if (!values.length) return;
   const total: WorkSummary = {
-    resource_id: values[0].resource_id,
+    resourceId: values[0].resourceId,
     ip: "",
     region: "",
-    profile_key: "",
-    accounted_attempts: 0,
-    unaccounted_samples: 0,
-    dispatched_attempts: 0,
-    dispatched_source_ms: "0",
-    returned_attempts: 0,
-    returned_pixels: "0",
-    accepted_segments: 0,
-    accepted_source_ms: "0",
-    accepted_pixels: "0",
-    accepted_rendition_ms: "0",
-    service_charge_samples: 0,
-    ticket_credit_samples: 0,
-    tickets_sent: "0",
-    dispatched_duration_samples: 0,
-    accepted_duration_samples: 0,
-    accepted_output_samples: 0,
+    profileKey: "",
+    accountedAttempts: 0,
+    unaccountedSamples: 0,
+    dispatchedAttempts: 0,
+    dispatchedSourceMs: "0",
+    returnedAttempts: 0,
+    returnedPixels: "0",
+    acceptedSegments: 0,
+    acceptedSourceMs: "0",
+    acceptedPixels: "0",
+    acceptedRenditionMs: "0",
+    serviceChargeSamples: 0,
+    ticketCreditSamples: 0,
+    ticketsSent: "0",
+    dispatchedDurationSamples: 0,
+    acceptedDurationSamples: 0,
+    acceptedOutputSamples: 0,
   };
   for (const value of values) {
     for (const field of [
-      "accounted_attempts",
-      "unaccounted_samples",
-      "dispatched_attempts",
-      "returned_attempts",
-      "accepted_segments",
-      "service_charge_samples",
-      "ticket_credit_samples",
-      "dispatched_duration_samples",
-      "accepted_duration_samples",
-      "accepted_output_samples",
+      "accountedAttempts",
+      "unaccountedSamples",
+      "dispatchedAttempts",
+      "returnedAttempts",
+      "acceptedSegments",
+      "serviceChargeSamples",
+      "ticketCreditSamples",
+      "dispatchedDurationSamples",
+      "acceptedDurationSamples",
+      "acceptedOutputSamples",
     ] as const)
       total[field] += value[field];
     for (const field of [
-      "dispatched_source_ms",
-      "returned_pixels",
-      "accepted_source_ms",
-      "accepted_pixels",
-      "accepted_rendition_ms",
-      "tickets_sent",
+      "dispatchedSourceMs",
+      "returnedPixels",
+      "acceptedSourceMs",
+      "acceptedPixels",
+      "acceptedRenditionMs",
+      "ticketsSent",
     ] as const)
       total[field] = String(BigInt(total[field]) + BigInt(value[field]));
-    total.service_charge = addAmounts(total.service_charge, value.service_charge);
-    total.ticket_credit_sent = addAmounts(total.ticket_credit_sent, value.ticket_credit_sent);
-    total.ticket_credit_incomplete ||= value.ticket_credit_incomplete;
+    total.serviceCharge = addAmounts(total.serviceCharge, value.serviceCharge);
+    total.ticketCreditSent = addAmounts(total.ticketCreditSent, value.ticketCreditSent);
+    total.ticketCreditIncomplete ||= value.ticketCreditIncomplete;
   }
-  if (total.ticket_credit_incomplete) total.ticket_credit_sent = undefined;
+  if (total.ticketCreditIncomplete) total.ticketCreditSent = undefined;
   return total;
 }
 
@@ -120,12 +120,12 @@ export function workMinutes(milliseconds: string): string {
 
 export function isPartialWork(total: WorkSummary): boolean {
   return (
-    !!total.ticket_credit_incomplete ||
-    total.unaccounted_samples > 0 ||
-    total.service_charge_samples < total.dispatched_attempts ||
-    total.dispatched_duration_samples < total.dispatched_attempts ||
-    total.accepted_duration_samples < total.accepted_segments ||
-    total.accepted_output_samples < total.accepted_segments
+    !!total.ticketCreditIncomplete ||
+    total.unaccountedSamples > 0 ||
+    total.serviceChargeSamples < total.dispatchedAttempts ||
+    total.dispatchedDurationSamples < total.dispatchedAttempts ||
+    total.acceptedDurationSamples < total.acceptedSegments ||
+    total.acceptedOutputSamples < total.acceptedSegments
   );
 }
 

@@ -5,7 +5,7 @@ import { renderSeriesChart, type SeriesChartOptions } from "../../packages/map-c
 const range = {
   start: "2026-12-08T08:00:00Z",
   end: "2026-12-08T12:00:00Z",
-  interval_seconds: 3600,
+  intervalSeconds: 3600,
 };
 const hour = (h: number) => `2026-12-08T${String(h).padStart(2, "0")}:00:00Z`;
 
@@ -134,7 +134,7 @@ describe("series chart", () => {
     }));
     const target = render({
       kind: "line",
-      range: { start: values[0].ts, end: values[719].ts, interval_seconds: 3600 },
+      range: { start: values[0].ts, end: values[719].ts, intervalSeconds: 3600 },
       series: [{ label: "Peak viewers", color: "#6b93ec", values }],
     });
     expect(target.querySelectorAll(".chart-series-line").length).toBeGreaterThan(700);

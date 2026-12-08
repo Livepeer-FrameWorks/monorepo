@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mountLivepeerExplorer } from "./fixtures/network-explorer";
+import {
+  livepeerReply,
+  livepeerRequests,
+  mountLivepeerExplorer,
+} from "./fixtures/network-explorer";
 import { workFixture } from "./fixtures/network-work";
 
 const mapHarness = vi.hoisted(() => ({ module: undefined as object | undefined }));
@@ -27,27 +31,27 @@ function fixture() {
   const cohort = {
     bucket: now,
     kind: "segment",
-    resource_id: "0xabc",
+    resourceId: "0xabc",
     ip: "192.0.2.1",
     region: "eu",
-    profile_key: "720p",
+    profileKey: "720p",
     samples: 1,
-    qualified_samples: 1,
+    qualifiedSamples: 1,
     successes: 1,
     failures: 0,
-    p50_ms: 100,
-    p95_ms: 150,
-    p99_ms: 180,
-    duration_samples: 1,
-    p95_duration_ratio: 0.05,
+    p50Ms: 100,
+    p95Ms: 150,
+    p99Ms: 180,
+    durationSamples: 1,
+    p95DurationRatio: 0.05,
     retries: 0,
     fallbacks: 0,
-    deadline_misses: 0,
+    deadlineMisses: 0,
   };
   return {
-    history_status: "available",
+    historyStatus: "AVAILABLE",
     inventory: {
-      generated_at: now,
+      generatedAt: now,
       resources: [{ id: "0xabc", uri: "https://orch.example", active: true }],
       endpoints: [
         {
@@ -56,35 +60,33 @@ function fixture() {
           ip: "192.0.2.1",
           status: "up",
           location: { known: false },
-          cadence_seconds: 60,
-          last_check: now,
-          last_success: now,
+          cadenceSeconds: 60,
+          lastCheck: now,
+          lastSuccess: now,
         },
       ],
     },
     history: {
-      generated_at: now,
+      generatedAt: now,
       start: new Date(Date.now() - 86400000).toISOString(),
       end: now,
-      interval_seconds: 300,
+      intervalSeconds: 300,
       cohorts: [cohort],
-      summaries: [{ ...cohort, samples: 10, qualified_samples: 10 }],
+      summaries: [{ ...cohort, samples: 10, qualifiedSamples: 10 }],
       observations: [],
       truncated: true,
-      rolled_up: false,
+      rolledUp: false,
     },
   };
 }
 function mount(data: ReturnType<typeof fixture>) {
   const fetch = vi
     .fn()
-    .mockImplementation(() =>
-      Promise.resolve({ ok: true, json: async () => structuredClone(data) })
-    );
+    .mockImplementation(() => Promise.resolve({ ok: true, json: async () => livepeerReply(data) }));
   vi.stubGlobal("fetch", fetch);
   const container = document.createElement("div");
   document.body.append(container);
-  stop = mountLivepeerExplorer(container, { apiURL: "https://api.example/v1/network/livepeer" });
+  stop = mountLivepeerExplorer(container, {});
   return { container, fetch };
 }
 async function openWorker(container: HTMLElement, id = "endpoint") {
@@ -110,17 +112,13 @@ function withWork(summaries = [workFixture()], extra = {}) {
         scope: "frameworks-gateways",
         start: base.history.start,
         end: base.history.end,
-        interval_seconds: 0,
+        intervalSeconds: 0,
         truncated: false,
         summaries,
         ...extra,
       },
     },
   };
-}
-// livepeerCalls are the requests to the observations API; the explorer also loads topology and the platform summary.
-function livepeerCalls(fetch: { mock: { calls: unknown[][] } }) {
-  return fetch.mock.calls.filter(([url]) => String(url).includes("/v1/network/livepeer"));
 }
 function fact(container: Element, name: string) {
   return Array.from(container.querySelectorAll("dl > div"))
@@ -130,8 +128,8 @@ function fact(container: Element, name: string) {
 describe("shared public network evidence", () => {
   it("keeps work totals visible when ticket credit exceeds its independent query bound", async () => {
     const { container } = mount(
-      withWork([workFixture({ ticket_credit_sent: undefined, ticket_credit_incomplete: true })], {
-        ticket_credit_truncated: true,
+      withWork([workFixture({ ticketCreditSent: undefined, ticketCreditIncomplete: true })], {
+        ticketCreditTruncated: true,
       })
     );
     const inspector = await openWorker(container);
@@ -144,10 +142,10 @@ describe("shared public network evidence", () => {
     const { container } = mount(
       withWork([
         workFixture({
-          accepted_source_ms: "0",
-          dispatched_source_ms: "0",
-          accepted_duration_samples: 0,
-          dispatched_duration_samples: 0,
+          acceptedSourceMs: "0",
+          dispatchedSourceMs: "0",
+          acceptedDurationSamples: 0,
+          dispatchedDurationSamples: 0,
         }),
       ])
     );
@@ -163,14 +161,14 @@ describe("shared public network evidence", () => {
     const region = container.querySelector('[aria-label="History region"]') as HTMLSelectElement;
     region.value = "eu";
     region.dispatchEvent(new Event("change"));
-    await vi.waitFor(() => expect(livepeerCalls(fetch)).toHaveLength(2));
-    expect((livepeerCalls(fetch)[1][0] as URL).searchParams.get("region")).toBe("eu");
+    await vi.waitFor(() => expect(livepeerRequests(fetch)).toHaveLength(2));
+    expect(livepeerRequests(fetch)[1].variables.region).toBe("eu");
   });
   it("aggregates orchestrator work across siblings independently of truncated charts", async () => {
     const { container } = mount(
       withWork([
         workFixture(),
-        workFixture({ ip: "192.0.2.2", accepted_source_ms: "120000", unaccounted_samples: 3 }),
+        workFixture({ ip: "192.0.2.2", acceptedSourceMs: "120000", unaccountedSamples: 3 }),
       ])
     );
     const inspector = await openWorker(container);
@@ -188,7 +186,7 @@ describe("shared public network evidence", () => {
     data.history.summaries[0] = {
       ...data.history.summaries[0],
       samples: 100,
-      qualified_samples: 10,
+      qualifiedSamples: 10,
       failures: 5,
     };
     const { container } = mount(data);
@@ -209,7 +207,7 @@ describe("shared public network evidence", () => {
               denominator: "3",
               currency: "WEI",
               unit: "pixel",
-              observed_at: new Date(Date.now() - 86400000).toISOString(),
+              observedAt: new Date(Date.now() - 86400000).toISOString(),
             },
           },
         ],
@@ -233,7 +231,7 @@ describe("shared public network evidence", () => {
               denominator: "1000000",
               currency: "wei",
               unit: "pixel",
-              observed_at: new Date().toISOString(),
+              observedAt: new Date().toISOString(),
             },
           },
         ],
@@ -289,7 +287,7 @@ describe("shared public network evidence", () => {
             id: "site-a",
             kind: "prober",
             region: "eu",
-            last_seen: new Date().toISOString(),
+            lastSeen: new Date().toISOString(),
             location: { known: true, latitude: 52, longitude: 5, source: "mmdb" },
           },
           { id: "site-b", kind: "prober", region: "us", location: { known: false } },
@@ -298,11 +296,11 @@ describe("shared public network evidence", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockImplementation((url) =>
+      vi.fn().mockImplementation((_url, init) =>
         Promise.resolve({
           ok: true,
           json: async () =>
-            typeof url === "string"
+            String(init?.body).includes("networkStatus")
               ? {
                   data: {
                     networkStatus: {
@@ -320,14 +318,13 @@ describe("shared public network evidence", () => {
                     },
                   },
                 }
-              : structuredClone(data),
+              : livepeerReply(data),
         })
       )
     );
     const container = document.createElement("div");
     document.body.append(container);
     stop = mountLivepeerExplorer(container, {
-      apiURL: "https://api.example/v1/network/livepeer",
       graphqlURL: "https://api.example/graphql",
     });
     await vi.waitFor(() => expect(sources.get("gateway-clusters")?.data.features).toHaveLength(1));
@@ -350,19 +347,19 @@ describe("shared public network evidence", () => {
     data.history.summaries.push({ ...data.history.summaries[0], region: "us" });
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => structuredClone(data) })
+      .mockResolvedValueOnce({ ok: true, json: async () => livepeerReply(data) })
       .mockImplementation(() => new Promise(() => {}));
     vi.stubGlobal("fetch", fetch);
     const container = document.createElement("div");
     document.body.append(container);
-    stop = mountLivepeerExplorer(container, { apiURL: "https://api.example/v1/network/livepeer" });
+    stop = mountLivepeerExplorer(container, {});
     await openWorker(container);
-    expect(livepeerCalls(fetch)).toHaveLength(2);
+    expect(livepeerRequests(fetch)).toHaveLength(2);
     const region = container.querySelector('[aria-label="History region"]') as HTMLSelectElement;
     region.value = "us";
     region.dispatchEvent(new Event("change"));
-    expect(livepeerCalls(fetch)).toHaveLength(3);
-    expect((livepeerCalls(fetch)[2][0] as URL).searchParams.get("region")).toBe("us");
+    expect(livepeerRequests(fetch)).toHaveLength(3);
+    expect(livepeerRequests(fetch)[2].variables.region).toBe("us");
   });
   it("restores a shared worker and changes map emphasis without refetching", async () => {
     window.history.replaceState(
@@ -374,19 +371,19 @@ describe("shared public network evidence", () => {
     await vi.waitFor(() =>
       expect(container.querySelector(".worker-inspector")?.textContent).toContain("192.0.2.1")
     );
-    await vi.waitFor(() => expect(livepeerCalls(fetch)).toHaveLength(2));
+    await vi.waitFor(() => expect(livepeerRequests(fetch)).toHaveLength(2));
     const metric = container.querySelector('[aria-label="Colour by"]') as HTMLSelectElement;
     metric.value = "errors";
     metric.dispatchEvent(new Event("change"));
-    expect(livepeerCalls(fetch)).toHaveLength(2);
+    expect(livepeerRequests(fetch)).toHaveLength(2);
     expect(window.location.search).toContain("color=errors");
     expect(container.querySelector(".worker-inspector")?.textContent).toContain("192.0.2.1");
   });
   it("shows worker performance immediately with local profile and region controls", async () => {
     const data = fixture();
     data.history.truncated = false;
-    data.history.cohorts.push({ ...data.history.cohorts[0], region: "us", p95_ms: 450 });
-    data.history.summaries.push({ ...data.history.summaries[0], region: "us", p95_ms: 450 });
+    data.history.cohorts.push({ ...data.history.cohorts[0], region: "us", p95Ms: 450 });
+    data.history.summaries.push({ ...data.history.summaries[0], region: "us", p95Ms: 450 });
     const { container } = mount(data);
     const inspector = await openWorker(container);
     expect(inspector.textContent).toContain("Transcoding performance");
@@ -412,8 +409,8 @@ describe("shared public network evidence", () => {
   });
   it("keeps response timing visible when source duration was not reported", async () => {
     const data = fixture();
-    data.history.cohorts[0].duration_samples = 0;
-    data.history.summaries[0].duration_samples = 0;
+    data.history.cohorts[0].durationSamples = 0;
+    data.history.summaries[0].durationSamples = 0;
     const { container } = mount(data);
     const inspector = await openWorker(container);
     expect(fact(inspector, "p95 response time")).toBe("150 ms");
@@ -422,11 +419,11 @@ describe("shared public network evidence", () => {
   });
   it("separates output profiles in the worker's own performance controls", async () => {
     const data = fixture();
-    data.history.cohorts.push({ ...data.history.cohorts[0], profile_key: "1080p", p95_ms: 900 });
+    data.history.cohorts.push({ ...data.history.cohorts[0], profileKey: "1080p", p95Ms: 900 });
     data.history.summaries.push({
       ...data.history.summaries[0],
-      profile_key: "1080p",
-      p95_ms: 900,
+      profileKey: "1080p",
+      p95Ms: 900,
     });
     const { container } = mount(data);
     const inspector = await openWorker(container);
@@ -448,16 +445,83 @@ describe("shared public network evidence", () => {
     const inspector = await openWorker(container);
     expect(fact(inspector, "Observed segments")).toBe("10");
     expect(inspector.textContent).toContain("Location unknown");
-    await vi.waitFor(() => expect(livepeerCalls(fetch)).toHaveLength(2));
-    const url = livepeerCalls(fetch)[1][0] as URL;
-    expect(url.searchParams.get("resource")).toBe("0xabc");
-    expect(url.searchParams.get("ip")).toBe("192.0.2.1");
+    await vi.waitFor(() => expect(livepeerRequests(fetch)).toHaveLength(2));
+    const { variables } = livepeerRequests(fetch)[1];
+    expect(variables.resource).toBe("0xabc");
+    expect(variables.ip).toBe("192.0.2.1");
     tab(inspector, "Observations");
     expect(inspector.textContent).toContain("Some history was left out");
   });
+  it("reads the operator view with the caller's token and shows each observation's correlation record", async () => {
+    const data = fixture();
+    const observation = {
+      timestamp: new Date().toISOString(),
+      kind: "segment",
+      region: "eu",
+      resourceId: "0xabc",
+      ip: "192.0.2.1",
+      success: true,
+      qualifying: true,
+      cadenceSeconds: 60,
+      failureKind: null,
+    };
+    data.history.observations = [observation] as never;
+    const fetch = vi.fn().mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        json: async () => ({
+          data: {
+            livepeerNetworkDiagnostics: {
+              network: structuredClone(data),
+              observations: [{ observerId: "gateway-1", details: { session_id: "s-1" } }],
+            },
+          },
+        }),
+      })
+    );
+    vi.stubGlobal("fetch", fetch);
+    const container = document.createElement("div");
+    document.body.append(container);
+    stop = mountLivepeerExplorer(container, {
+      diagnostics: true,
+      headers: () => ({ Authorization: "Bearer operator" }),
+    });
+    const inspector = await openWorker(container);
+    const request = fetch.mock.calls
+      .map(([, init]) => init as RequestInit)
+      .find((init) => String(init.body).includes("GetLivepeerNetworkDiagnostics"))!;
+    expect(request.headers).toMatchObject({ Authorization: "Bearer operator" });
+    tab(inspector, "Observations");
+    const record = inspector.querySelector(".inspector-disclosure pre")?.textContent ?? "";
+    expect(record).toContain('"session_id": "s-1"');
+    expect(record).not.toContain("failureKind");
+  });
+  it("names a deployment without network observations instead of retrying", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          data: null,
+          errors: [
+            {
+              message: "network observations are not configured",
+              extensions: { code: "NETWORK_OBSERVATIONS_NOT_CONFIGURED" },
+            },
+          ],
+        }),
+      })
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    stop = mountLivepeerExplorer(container, {});
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("does not publish Livepeer network observations")
+    );
+  });
   it("keeps inventory browsable when history is unavailable", async () => {
     const data = fixture();
-    data.history_status = "unavailable";
+    data.historyStatus = "UNAVAILABLE";
     data.history.cohorts = [];
     data.history.summaries = [];
     const { container } = mount(data);
@@ -480,13 +544,13 @@ describe("shared public network evidence", () => {
       ...data.history.cohorts[0],
       bucket: new Date(Date.now() - 3600000).toISOString(),
       kind: "discovery",
-      profile_key: "",
+      profileKey: "",
       samples: 10,
-      qualified_samples: 10,
+      qualifiedSamples: 10,
       successes: 9,
       failures: 1,
     };
-    data.history.rolled_up = true;
+    data.history.rolledUp = true;
     data.history.cohorts.push(discovery);
     data.history.summaries.push(discovery);
     const { container } = mount(data);

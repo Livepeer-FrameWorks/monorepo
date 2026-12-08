@@ -218,7 +218,7 @@ export function summaryCluster(
   summary: NetworkSummary | undefined,
   clusterId: string
 ): SummaryCluster | undefined {
-  return summary?.clusters?.find((cluster) => cluster.cluster_id === clusterId);
+  return summary?.clusters?.find((cluster) => cluster.clusterId === clusterId);
 }
 
 // clusterMetric is the live value a cluster is coloured by: viewers for load, egress for egress. It comes only from
@@ -230,7 +230,7 @@ export function clusterMetric(
 ): number | undefined {
   const live = summaryCluster(summary, clusterId)?.live;
   if (colorBy === "load") return value(live?.viewers);
-  if (colorBy === "egress") return value(live?.egress_mbps);
+  if (colorBy === "egress") return value(live?.egressMbps);
   return undefined;
 }
 
@@ -350,18 +350,18 @@ export function countryFeatures(
   places: Map<string, CountryPlace> | undefined
 ): Point[] {
   if (!places) return [];
-  const rows = (summary?.countries ?? []).filter((row) => value(row.viewer_hours) !== undefined);
-  const max = Math.max(0, ...rows.map((row) => row.viewer_hours!));
+  const rows = (summary?.countries ?? []).filter((row) => value(row.viewerHours) !== undefined);
+  const max = Math.max(0, ...rows.map((row) => row.viewerHours!));
   return rows.flatMap((row) => {
-    const place = places.get(row.country_code.toUpperCase());
+    const place = places.get(row.countryCode.toUpperCase());
     if (!place) return [];
     return [
       point(place.at, {
         id: place.code,
         name: place.name,
-        viewer_hours: row.viewer_hours,
+        viewerHours: row.viewerHours,
         // Area, not radius, tracks the value.
-        radius: max > 0 ? 4 + 18 * Math.sqrt(row.viewer_hours! / max) : 4,
+        radius: max > 0 ? 4 + 18 * Math.sqrt(row.viewerHours! / max) : 4,
       }),
     ];
   });

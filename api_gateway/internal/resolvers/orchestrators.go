@@ -168,7 +168,7 @@ func networkOrchestratorReadContext(ctx context.Context) context.Context {
 // identity and instance reads: the gateway-cluster owners the caller may see,
 // then the publication tenants (NETWORK_PUBLIC_TENANT_IDS). Orchestrator
 // addresses, URLs, prices and capabilities discovered by the publication
-// tenants' gateways are what /v1/network/livepeer publishes to anyone, so they
+// tenants' gateways are what livepeerNetwork publishes to anyone, so they
 // never depend on the caller's private-cluster access. Rows that name a
 // gateway (vantages, per-gateway performance) stay limited to visible, the
 // owners whose gateway clusters the caller may see.

@@ -52,8 +52,10 @@ from .enable_webhook_endpoint import EnableWebhookEndpoint
 from .enums import (
     DVRChapterMode,
     InstanceStatus,
+    LivepeerNetworkInterval,
     MediaIngestProtocol,
     MediaViewerProtocol,
+    NetworkSummaryWindow,
     NodeStatus,
     SortOrder,
     StreamSummarySortField,
@@ -110,6 +112,7 @@ from .get_infrastructure_node_metrics_connection import (
 )
 from .get_invoice import GetInvoice
 from .get_invoices_connection import GetInvoicesConnection
+from .get_livepeer_network import GetLivepeerNetwork
 from .get_marketplace_cluster import GetMarketplaceCluster
 from .get_marketplace_clusters_connection import GetMarketplaceClustersConnection
 from .get_media_placement_change import GetMediaPlacementChange
@@ -121,6 +124,7 @@ from .get_mollie_mandates import GetMollieMandates
 from .get_my_cluster_invites_connection import GetMyClusterInvitesConnection
 from .get_my_subscriptions_connection import GetMySubscriptionsConnection
 from .get_network_status import GetNetworkStatus
+from .get_network_summary import GetNetworkSummary
 from .get_node import GetNode
 from .get_node_metrics_1_h_connection import GetNodeMetrics1hConnection
 from .get_node_metrics_aggregated import GetNodeMetricsAggregated
@@ -7290,6 +7294,204 @@ class AsyncGraphQLClient(AsyncBaseClient):
         data = self.get_data(response)
         return GetInvoicesConnection.model_validate(data)
 
+    async def get_livepeer_network(
+        self,
+        region: Union[Optional[str], UnsetType] = UNSET,
+        start: Union[Optional[datetime], UnsetType] = UNSET,
+        end: Union[Optional[datetime], UnsetType] = UNSET,
+        include_inactive: Union[Optional[bool], UnsetType] = UNSET,
+        interval: Union[Optional[LivepeerNetworkInterval], UnsetType] = UNSET,
+        resource: Union[Optional[str], UnsetType] = UNSET,
+        ip: Union[Optional[str], UnsetType] = UNSET,
+        **kwargs: Any,
+    ) -> GetLivepeerNetwork:
+        """Public Livepeer network observations: the orchestrator inventory with
+        chain economics and its measured discovery, transcoding and work history
+        across every published FrameWorks gateway and prober. Part of public
+        allowlist. Prober identities, check details and correlation records are
+        never part of it; `livepeerNetworkDiagnostics` carries them for platform
+        operators. Responses are cached for 15 seconds and at most eight
+        uncached loads run at once."""
+        query = gql("""
+            query GetLivepeerNetwork($region: String, $start: Time, $end: Time, $includeInactive: Boolean = false, $interval: LivepeerNetworkInterval = FIVE_MINUTES, $resource: String, $ip: String) {
+              livepeerNetwork(
+                region: $region
+                start: $start
+                end: $end
+                includeInactive: $includeInactive
+                interval: $interval
+                resource: $resource
+                ip: $ip
+              ) {
+                ...LivepeerNetworkDefaultFields
+              }
+            }
+
+            fragment LivepeerNetworkDefaultFields on LivepeerNetwork {
+              inventory {
+                generatedAt
+                provider
+                network
+                environment
+                resources {
+                  id
+                  uri
+                  active
+                  catalogSource
+                  catalogSeen
+                }
+                endpoints {
+                  id
+                  ip
+                  authority
+                  firstSeen
+                  dnsSeen
+                  lastCheck
+                  lastSuccess
+                  nextCheck
+                  failureStreak
+                  cadenceSeconds
+                  status
+                  referenced
+                  capabilities
+                  hardware
+                }
+                observers {
+                  id
+                  kind
+                  region
+                  lastSeen
+                  collectionStatus
+                  locationUpdatedAt
+                }
+              }
+              history {
+                generatedAt
+                start
+                end
+                intervalSeconds
+                rolledUp
+                truncated
+                cohorts {
+                  bucket
+                  kind
+                  resourceId
+                  ip
+                  region
+                  workload
+                  profileKey
+                  samples
+                  successes
+                  failures
+                  qualifiedSamples
+                  p50Ms
+                  p95Ms
+                  p99Ms
+                  durationSamples
+                  p95DurationRatio
+                  retries
+                  fallbacks
+                  deadlineMisses
+                  allProfiles
+                }
+                summaries {
+                  bucket
+                  kind
+                  resourceId
+                  ip
+                  region
+                  workload
+                  profileKey
+                  samples
+                  successes
+                  failures
+                  qualifiedSamples
+                  p50Ms
+                  p95Ms
+                  p99Ms
+                  durationSamples
+                  p95DurationRatio
+                  retries
+                  fallbacks
+                  deadlineMisses
+                  allProfiles
+                }
+                resourceSummaries {
+                  bucket
+                  kind
+                  resourceId
+                  ip
+                  region
+                  workload
+                  profileKey
+                  samples
+                  successes
+                  failures
+                  qualifiedSamples
+                  p50Ms
+                  p95Ms
+                  p99Ms
+                  durationSamples
+                  p95DurationRatio
+                  retries
+                  fallbacks
+                  deadlineMisses
+                  allProfiles
+                }
+                observations {
+                  eventId
+                  timestamp
+                  region
+                  producerKind
+                  kind
+                  resourceId
+                  uri
+                  ip
+                  workload
+                  profileKey
+                  success
+                  qualifying
+                  failureKind
+                  disposition
+                  latencyMs
+                  sourceDurationMs
+                  responseHeadersMs
+                  responseBodyMs
+                  attempts
+                  fallbackCount
+                  deadlineExceeded
+                  cadenceSeconds
+                }
+                work {
+                  scope
+                  start
+                  end
+                  intervalSeconds
+                  truncated
+                  ticketCreditTruncated
+                }
+              }
+              historyStatus
+            }
+            """)
+        variables: dict[str, object] = {
+            "region": region,
+            "start": start,
+            "end": end,
+            "includeInactive": include_inactive,
+            "interval": interval,
+            "resource": resource,
+            "ip": ip,
+        }
+        response = await self.execute(
+            query=query,
+            operation_name="GetLivepeerNetwork",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return GetLivepeerNetwork.model_validate(data)
+
     async def get_marketplace_cluster(
         self, cluster_id: str, **kwargs: Any
     ) -> GetMarketplaceCluster:
@@ -7957,6 +8159,123 @@ class AsyncGraphQLClient(AsyncBaseClient):
         )
         data = self.get_data(response)
         return GetNetworkStatus.model_validate(data)
+
+    async def get_network_summary(
+        self,
+        window: Union[Optional[NetworkSummaryWindow], UnsetType] = UNSET,
+        **kwargs: Any,
+    ) -> GetNetworkSummary:
+        """Public platform summary: live load, activity totals, a time series and
+        viewer countries of the platform's public-topology clusters, aggregated
+        across every account and never naming one. Part of public allowlist.
+        Bridge caches the live part for 15 seconds and each window's history for
+        60 seconds, so values move at most that often."""
+        query = gql("""
+            query GetNetworkSummary($window: NetworkSummaryWindow = LAST_24H) {
+              networkSummary(window: $window) {
+                ...PublicNetworkSummaryDefaultFields
+              }
+            }
+
+            fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
+              generatedAt
+              window {
+                name
+                start
+                end
+                interval
+              }
+              live {
+                streams
+                viewers
+                ingressMbps
+                egressMbps
+                egressCapacityMbps
+                nodesHealthy
+                nodesTotal
+                clusters
+                livepeerOrchestratorsActive
+              }
+              totals {
+                viewerHours
+                uniqueViewers
+                egressBytes
+                streamHours
+                peakViewers
+                transcodeSeconds {
+                  livepeer
+                  local
+                }
+                transcodeSecondsByCodec {
+                  h264
+                  hevc
+                  av1
+                  vp9
+                }
+                storage {
+                  hotBytes
+                  coldBytes
+                }
+              }
+              regions {
+                region
+                clusterIds
+                live {
+                  streams
+                  viewers
+                  ingressMbps
+                  egressMbps
+                }
+                totals {
+                  viewerHours
+                  egressBytes
+                  streamHours
+                  transcodeSeconds
+                }
+              }
+              clusters {
+                clusterId
+                region
+                live {
+                  streams
+                  viewers
+                  ingressMbps
+                  egressMbps
+                }
+                totals {
+                  viewerHours
+                  egressBytes
+                  streamHours
+                  transcodeSeconds
+                }
+              }
+              series {
+                ts
+                viewerHours
+                peakViewers
+                egressBytes
+                streamHours
+                transcodeSecondsLivepeer
+                transcodeSecondsLocal
+                storageHotBytes
+                storageColdBytes
+              }
+              countries {
+                countryCode
+                viewerHours
+                egressBytes
+              }
+            }
+            """)
+        variables: dict[str, object] = {"window": window}
+        response = await self.execute(
+            query=query,
+            operation_name="GetNetworkSummary",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return GetNetworkSummary.model_validate(data)
 
     async def get_node(self, id: str, **kwargs: Any) -> GetNode:
         """Fetch a single node by its global ID."""

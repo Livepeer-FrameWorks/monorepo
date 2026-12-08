@@ -224,148 +224,155 @@ query NetworkStatus {
 
 ## Public network summary
 
-Platform v0.3.18 adds `GET /v1/network/summary` on the Bridge API origin. It returns
-platform-wide counters for the clusters FrameWorks publishes on its public network map,
-summed across every customer: no tenant, stream, session, node or URL appears in the
-response. It needs no account, API key or browser credentials, and browser clients can
-fetch it from any origin without cookies.
+The `networkSummary` query returns platform-wide counters for the clusters FrameWorks
+publishes on its public network map, summed across every customer: no tenant, stream,
+session, node or URL appears in the result. It is on the anonymous allowlist, so it needs
+no account, API key or browser credentials, and browser clients can send it to
+`/graphql` from any origin without cookies.
 
 ```bash
-curl --fail --get "https://bridge.frameworks.network/v1/network/summary" \
-  --data-urlencode "window=7d"
+curl --fail "https://bridge.frameworks.network/graphql" \
+  -H "Content-Type: application/json" \
+  --data '{"query":"{ networkSummary(window: LAST_7D) { window { name start end interval } live { streams viewers } totals { viewerHours egressBytes streamHours } } }"}'
 ```
 
-`window` accepts `24h` (default), `7d`, `30d` or `90d`. Series buckets are hourly for
-the first three and daily (UTC) for `90d`. Responses carry
-`Cache-Control: public, max-age=30, stale-while-revalidate=30`; live counters refresh
-every 15 seconds and window history every 60 seconds.
+`window` accepts `LAST_24H` (default), `LAST_7D`, `LAST_30D` or `LAST_90D`. Series buckets
+are hourly for the first three and daily (UTC) for `LAST_90D`. Bridge refreshes live
+counters every 15 seconds and window history every 60 seconds, and every caller reads
+the same cached result. The full selection the explorer sends is the `GetNetworkSummary`
+operation in the [GraphQL reference](/builders/api-schema/platform/).
 
-| Response field                       | Meaning                                                                                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `generated_at`, `window`             | Answer time, window name, start, end and series `interval` (`1h` or `1d`)                                                                  |
-| `live`                               | Live streams, viewers, ingress/egress and egress capacity in Mbit/s, nodes with a heartbeat in the last 5 minutes, node and cluster counts |
-| `live.livepeer_orchestrators_active` | Active Livepeer orchestrators in the observed catalog; absent when network observations are unavailable                                    |
-| `totals.viewer_hours`                | Playback session hours in the window                                                                                                       |
-| `totals.unique_viewers`              | Approximate distinct viewers in the window                                                                                                 |
-| `totals.egress_bytes`                | Bytes delivered to viewers and restream targets                                                                                            |
-| `totals.stream_hours`                | Live stream runtime hours                                                                                                                  |
-| `totals.peak_viewers`                | Most distinct playback sessions in any five-minute window; absent for `90d`                                                                |
-| `totals.transcode_seconds`           | Media seconds transcoded by Livepeer and locally; `transcode_seconds_by_codec` splits output video by codec                                |
-| `totals.storage`                     | Bytes stored now on node disks (`hot_bytes`) and in object storage (`cold_bytes`); a tier without a recent report is absent                |
-| `totals.artifacts`                   | `count` and `bytes` of playable VODs, clips and DVR recordings held on public clusters; each recording is counted once                     |
-| `regions`, `clusters`                | Live counters and window totals per region and per public cluster                                                                          |
-| `series`                             | Per-bucket viewer hours, peak viewers, egress bytes, stream hours, transcode seconds, and average stored bytes per tier                    |
-| `countries`                          | Viewer hours and playback bytes for the top 30 viewer countries; `ZZ` sums the rest and sessions without a resolved country                |
+| Field                              | Meaning                                                                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `generatedAt`, `window`            | Answer time, window name, start, end and series `interval` (`1h` or `1d`)                                                                  |
+| `live`                             | Live streams, viewers, ingress/egress and egress capacity in Mbit/s, nodes with a heartbeat in the last 5 minutes, node and cluster counts |
+| `live.livepeerOrchestratorsActive` | Active Livepeer orchestrators in the observed catalog; null when network observations are unavailable                                      |
+| `totals.viewerHours`               | Playback session hours in the window                                                                                                       |
+| `totals.uniqueViewers`             | Approximate distinct viewers in the window                                                                                                 |
+| `totals.egressBytes`               | Bytes delivered to viewers and restream targets                                                                                            |
+| `totals.streamHours`               | Live stream runtime hours                                                                                                                  |
+| `totals.peakViewers`               | Most distinct playback sessions in any five-minute window; null for `LAST_90D`                                                             |
+| `totals.transcodeSeconds`          | Media seconds transcoded by Livepeer and locally; `transcodeSecondsByCodec` splits output video by codec                                   |
+| `totals.storage`                   | Bytes stored now on node disks (`hotBytes`) and in object storage (`coldBytes`); a tier without a recent report is null                    |
+| `totals.artifacts`                 | `count` and `bytes` of playable VODs, clips and DVR recordings held on public clusters; each recording is counted once                     |
+| `regions`, `clusters`              | Live counters and window totals per region and per public cluster                                                                          |
+| `series`                           | Per-bucket viewer hours, peak viewers, egress bytes, stream hours, transcode seconds, and average stored bytes per tier                    |
+| `countries`                        | Viewer hours and playback bytes for the top 30 viewer countries; `ZZ` sums the rest and sessions without a resolved country                |
 
-A recording copied to object storage is in both tiers, so `hot_bytes` and `cold_bytes`
-are never added together; `artifacts` counts it once. A field the platform cannot
-measure is left out rather than reported as zero. Send `X-Demo-Mode: true` or
-`?demo=true` for generated sample data.
+A recording copied to object storage is in both tiers, so `hotBytes` and `coldBytes`
+are never added together; `artifacts` counts it once. A value the platform cannot
+measure is null rather than zero. Send `X-Demo-Mode: true` for generated sample data.
 
 ## Public Livepeer observations
 
-Platform v0.3.13 adds `GET /v1/network/livepeer` on the Bridge API origin when network
-observations are enabled. This REST endpoint powers the Livepeer tab at
-`/network?view=livepeer` and is available to external explorers and import jobs without
-an account, wallet signature or API key. Browser clients can fetch the public route
-from any origin without cookies or other browser credentials.
+The `livepeerNetwork` query returns the Livepeer network observations behind the Livepeer
+tab at `/network?view=livepeer` when network observations are enabled. It is on the
+anonymous allowlist, so external explorers and import jobs need no account, wallet
+signature or API key, and browser clients can send it from any origin without cookies or
+other browser credentials. The `GetLivepeerNetwork` operation in the
+[GraphQL reference](/builders/api-schema/platform/) selects every field.
 
 ```bash
-curl --fail --get "https://bridge.frameworks.network/v1/network/livepeer" \
-  --data-urlencode "resource=0xYOUR_ORCHESTRATOR_ADDRESS" \
-  --data-urlencode "region=eu-west" \
-  --data-urlencode "interval=5m"
+curl --fail "https://bridge.frameworks.network/graphql" \
+  -H "Content-Type: application/json" \
+  --data '{"query":"query($r: String) { livepeerNetwork(resource: $r, region: \"eu-west\", interval: FIVE_MINUTES) { historyStatus inventory { resources { id uri active economics { totalStake rewardCutPpm feeSharePpm } } } history { summaries { kind resourceId ip region samples successes failures p95Ms } } } }","variables":{"r":"0xYOUR_ORCHESTRATOR_ADDRESS"}}'
 ```
 
-| Response field               | Meaning                                                                                       |
-| ---------------------------- | --------------------------------------------------------------------------------------------- |
-| `inventory.resources`        | Contract catalog identities, advertised service URIs, active-set status and chain `economics` |
-| `inventory.endpoints`        | Observed endpoints, IPs, availability, geography, latest quote and check times                |
-| `inventory.observers`        | Measurement roles, regions, known locations and last-seen times with opaque IDs               |
-| `history.summaries`          | Whole-window comparisons by identity, IP, region, workload, profile and event kind            |
-| `history.resource_summaries` | Whole-window totals per identity and event kind, merged across IPs and regions                |
-| `history.work`               | Full-window observed work, execution-time service charges and separate expected ticket credit |
-| `history.cohorts`            | Time buckets for charts, with sample counts and latency distributions                         |
-| `history.observations`       | Bounded discovery, state, price, error and decision observations                              |
-| `history_status`             | Whether historical analytics was available for this response                                  |
+| Field                       | Meaning                                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------- |
+| `inventory.resources`       | Contract catalog identities, advertised service URIs, active-set status and chain `economics` |
+| `inventory.endpoints`       | Observed endpoints, IPs, availability, geography, latest quote and check times                |
+| `inventory.observers`       | Measurement roles, regions, known locations and last-seen times with opaque IDs               |
+| `history.summaries`         | Whole-window comparisons by identity, IP, region, workload, profile and event kind            |
+| `history.resourceSummaries` | Whole-window totals per identity and event kind, merged across IPs and regions                |
+| `history.work`              | Full-window observed work, execution-time service charges and separate expected ticket credit |
+| `history.cohorts`           | Time buckets for charts, with sample counts and latency distributions                         |
+| `history.observations`      | Bounded discovery, state, price, error and decision observations                              |
+| `historyStatus`             | Whether historical analytics was available for this result                                    |
 
 `economics` on a resource (and on each endpoint's `resource`) is read from the Livepeer
-contracts at the catalog's `block`: `total_stake` (LPT base units as a decimal string),
-`reward_cut_ppm` (share of rewards the orchestrator keeps) and `fee_share_ppm` (share of
-fees passed to delegators) in parts per million, `last_reward_round` and `current_round`.
-The field is absent when the identity is not in the current contract pool; absence means
-unknown, not zero. `history.resource_summaries` has one row per identity and event kind
-with `all_profiles: true`, plus one row per profile. Its latency quantiles come from the
+contracts at the catalog's `block`: `totalStake` (LPT base units as a decimal string),
+`rewardCutPpm` (share of rewards the orchestrator keeps) and `feeSharePpm` (share of
+fees passed to delegators) in parts per million, `lastRewardRound` and `currentRound`.
+The field is null when the identity is not in the current contract pool; null means
+unknown, not zero. `history.resourceSummaries` has one row per identity and event kind
+with `allProfiles: true`, plus one row per profile. Its latency quantiles come from the
 merged distribution, so use them rather than combining per-endpoint quantiles.
 
-`start` and `end` accept RFC3339 timestamps; the default window is 24 hours and the
-maximum is 730 days. `resource`, `ip` and `region` filter history. Inventory remains
-the network inventory; filter its resource/endpoint arrays when importing one
-orchestrator. `interval` accepts `1m`, `5m` or `1h`. `include_inactive=true` includes
-endpoints hidden by the default inactivity window. Tenant scopes and publication
-permissions are server-owned and cannot be changed through query parameters.
+`start` and `end` take RFC3339 timestamps; the default window is the 24 hours before
+`end`, and the maximum is 730 days. Without `end` the window ends now, rounded down to
+15 seconds. `resource`, `ip` and `region` filter history. Inventory remains the network
+inventory; filter its resource/endpoint arrays when importing one orchestrator.
+`interval` accepts `ONE_MINUTE`, `FIVE_MINUTES` (default) or `ONE_HOUR`.
+`includeInactive: true` includes endpoints hidden by the default inactivity window.
+Tenant scopes and publication permissions are server-owned and cannot be changed through
+arguments.
 
 Discovery comes from external probers and real gateways; workload performance comes
 from FrameWorks production transcodes. An endpoint IP is not proof of a physical
 worker. Preserve region, profile, workload, event kind, sample counts and price units
-when comparing results. `failures / qualified_samples` describes qualifying outcomes;
+when comparing results. `failures / qualifiedSamples` describes qualifying outcomes;
 unrelated recorded events must not dilute the denominator. Prices are exact rational
 numerator/denominator strings and reflect the observing broadcaster's offered price.
 An observer's successful RPC checks do not establish continuous uptime or a benchmark
 score comparable to another testing system.
 
-Use `inventory.generated_at`, endpoint check/quote timestamps, observer `last_seen`
+Use `inventory.generatedAt`, endpoint check/quote timestamps, observer `lastSeen`
 and the history window to determine freshness. Polling every few minutes is sufficient
-for typical importers; responses have a short public cache lifetime. On HTTP 429, back
-off; on an outage, retain your last successful import with its original timestamps.
-An HTTP 503 body carries `error` and a `code`:
+for typical importers; Bridge caches each result for 15 seconds and runs at most eight
+uncached loads at once. A `RATE_LIMITED` error means back off; on an outage, retain your
+last successful import with its original timestamps. A failed query returns `data: null`
+and an error whose `extensions.code` is one of:
 
-| `code`                                | Meaning                                                                                      |
+| `extensions.code`                     | Meaning                                                                                      |
 | ------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `NETWORK_OBSERVATIONS_NOT_CONFIGURED` | This deployment does not publish network observations. Retrying does not help.               |
 | `NETWORK_OBSERVATIONS_UNAVAILABLE`    | Bridge cannot reach or verify the inventory coordinator right now. Retry later with backoff. |
+| `RATE_LIMITED`                        | Too many requests from this address, or the uncached load limit is reached. Retry later.     |
+| `VALIDATION_ERROR`                    | The window does not end after it starts or spans more than 730 days.                         |
 
-`history_status=unavailable` can accompany HTTP 200 with valid inventory and empty
-history: that means historical data is unavailable, not zero traffic or zero failures.
-Inspect `history.truncated` and `history.rolled_up` before treating returned chart or
-observation arrays as complete. Raw checks and quotes expire after 30 days; older
-windows use retained hourly aggregates.
+`historyStatus: UNAVAILABLE` can accompany valid inventory and empty history: that means
+historical data is unavailable, not zero traffic or zero failures. Inspect
+`history.truncated` and `history.rolledUp` before treating returned chart or observation
+arrays as complete. Raw checks and quotes expire after 30 days; older windows use
+retained hourly aggregates.
 
 `history.work.scope` is `frameworks-gateways`: these are FrameWorks-observed work
 totals, not an orchestrator's total Livepeer activity or earnings. Its summaries retain
-`resource_id`, `ip`, `region` and `profile_key`; sum sibling endpoints when comparing
-onchain identities. `dispatched_source_ms` includes retried and hedged submissions;
-`accepted_source_ms` counts final gateway-accepted segments once. Divide milliseconds
-by 60,000 for source minutes. `accepted_rendition_ms` derives from source duration times
+`resourceId`, `ip`, `region` and `profileKey`; sum sibling endpoints when comparing
+onchain identities. `dispatchedSourceMs` includes retried and hedged submissions;
+`acceptedSourceMs` counts final gateway-accepted segments once. Divide milliseconds
+by 60,000 for source minutes. `acceptedRenditionMs` derives from source duration times
 accepted rendition count. Duration and accepted-output sample counters distinguish
 missing measurements from known zero; compare them with the dispatched/accepted counts
-before treating totals as complete. `returned_pixels` includes returned work that was discarded;
-`accepted_pixels` covers final accepted output. Pixel totals, duration totals and ticket
-counts are decimal strings to preserve integer precision in JavaScript.
+before treating totals as complete. `returnedPixels` includes returned work that was
+discarded; `acceptedPixels` covers final accepted output. Pixel totals, duration totals
+and ticket counts are decimal strings to preserve integer precision in JavaScript.
 
-`service_charge` uses execution-time session prices and includes priced returned work
-even when it was not finally accepted. `ticket_credit_sent` is separate expected payment
+`serviceCharge` uses execution-time session prices and includes priced returned work
+even when it was not finally accepted. `ticketCreditSent` is separate expected payment
 credit. Amounts have exact `numerator`, `denominator`, `currency="ETH"` and `unit="wei"`;
 use rational arithmetic before converting wei to ETH. Neither amount is redeemed
-earnings or a historical dollar valuation. A missing amount is unknown; a zero
-numerator is a known zero. Sample counters and `unaccounted_samples` expose partial
+earnings or a historical dollar valuation. A null amount is unknown; a zero
+numerator is a known zero. Sample counters and `unaccountedSamples` expose partial
 accounting; older events are not repriced from their latest quote.
 
 Work totals are independent of the chart/sample limit. Inspect `history.work.truncated`
 separately: when its work cohort/service-rate bound is exceeded, no partial work totals
-are returned. Ticket-credit values have their own bound: `ticket_credit_truncated=true`
+are returned. Ticket-credit values have their own bound: `ticketCreditTruncated: true`
 preserves work and service-charge totals, omits credit amounts and sets
-`ticket_credit_incomplete=true` on summaries with payment observations. Never treat
-those missing amounts as zero. Narrow `start`/`end`, `resource` or `region`. Retained long-range work uses
-whole hours inside the requested window; use its own `start`, `end` and
-`interval_seconds` when presenting totals. Hourly workload and cost snapshots expire
-after two years, and update every five minutes. The endpoint is an observation API,
-not a settlement ledger.
+`ticketCreditIncomplete: true` on summaries with payment observations. Never treat
+those missing amounts as zero. Narrow `start`/`end`, `resource` or `region`. Retained
+long-range work uses whole hours inside the requested window; use its own `start`, `end`
+and `intervalSeconds` when presenting totals. Hourly workload and cost snapshots expire
+after two years, and update every five minutes. The query is an observation API, not a
+settlement ledger.
 
-The live endpoint depends on Bridge and the inventory coordinator; it currently has
-no independently hosted snapshot fallback. The authenticated
-`/v1/network/livepeer/diagnostics` route is private and must not be used by public
-importers. See [operator setup and retention](/operators/network-observations).
+The live query depends on Bridge and the inventory coordinator; it currently has no
+independently hosted snapshot fallback. `livepeerNetworkDiagnostics` adds prober
+identities, check details and correlation records for platform operators; it requires
+an interactive platform-operator session and is not for public importers. See
+[operator setup and retention](/operators/network-observations).
 
 ## Live event firehose
 

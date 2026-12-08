@@ -174,9 +174,9 @@ const vantages = {
   },
 };
 const observations = {
-  history_status: "available",
+  historyStatus: "AVAILABLE",
   inventory: {
-    generated_at: iso(0),
+    generatedAt: iso(0),
     resources: [{ id: "0xabc", uri: "https://orch.example", active: true }],
     endpoints: [
       {
@@ -185,40 +185,50 @@ const observations = {
         ip: "192.0.2.1",
         status: "up",
         location: { known: true, latitude: 52, longitude: 5, country: "NL", source: "geo" },
-        last_check: iso(0),
-        last_success: iso(0),
-        cadence_seconds: 60,
+        lastCheck: iso(0),
+        lastSuccess: iso(0),
+        cadenceSeconds: 60,
       },
     ],
   },
   history: {
     start: iso(24),
     end: iso(0),
-    generated_at: iso(0),
-    interval_seconds: 300,
+    generatedAt: iso(0),
+    intervalSeconds: 300,
     cohorts: [],
     summaries: [],
     observations: [],
     truncated: false,
-    rolled_up: false,
+    rolledUp: false,
   },
 };
 
 type Routes = { summary?: unknown; livepeer?: unknown; summaryStatus?: number };
 function stubFetch(routes: Routes = {}) {
-  const fetch = vi.fn(async (input: unknown, init?: RequestInit) => {
-    const url = String(input);
+  const fetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
     const body = typeof init?.body === "string" ? init.body : "";
     let status = 200;
     let json: unknown = {};
     if (body.includes("orchestratorVantages")) json = vantages;
     else if (body.includes("networkStatus")) json = topology;
-    else if (url.includes("/v1/network/summary")) {
-      status = routes.summaryStatus ?? (routes.summary ? 200 : 404);
-      json = routes.summary ?? { error: "not found" };
-    } else if (url.includes("/v1/network/livepeer")) {
-      status = routes.livepeer ? 200 : 503;
-      json = routes.livepeer ?? { code: "NETWORK_OBSERVATIONS_NOT_CONFIGURED" };
+    else if (body.includes("networkSummary")) {
+      status = routes.summaryStatus ?? 200;
+      json = routes.summary
+        ? { data: { networkSummary: routes.summary } }
+        : { data: null, errors: [{ message: "network summary temporarily unavailable" }] };
+    } else if (body.includes("livepeerNetwork")) {
+      json = routes.livepeer
+        ? { data: { livepeerNetwork: routes.livepeer } }
+        : {
+            data: null,
+            errors: [
+              {
+                message: "network observations are not configured",
+                extensions: { code: "NETWORK_OBSERVATIONS_NOT_CONFIGURED" },
+              },
+            ],
+          };
     }
     return new Response(JSON.stringify(json), {
       status,
@@ -250,8 +260,7 @@ function mount(
   document.body.append(container);
   stop = mountNetworkExplorer(container, {
     graphqlURL: "https://api.example/graphql",
-    summaryURL: "https://api.example/v1/network/summary",
-    livepeer: { apiURL: "https://api.example/v1/network/livepeer" },
+    livepeer: {},
     ...options,
   });
   return { container, fetch };
@@ -312,9 +321,9 @@ describe("network explorer", () => {
 
   it("renders counters from the summary and labels omitted fields unavailable, not zero", async () => {
     const summary = summaryFixture();
-    delete summary.totals!.storage!.cold_bytes;
-    delete summary.live!.ingress_mbps;
-    delete summary.live!.livepeer_orchestrators_active;
+    delete summary.totals!.storage!.coldBytes;
+    delete summary.live!.ingressMbps;
+    delete summary.live!.livepeerOrchestratorsActive;
     const { container } = mount({}, { summary });
     await vi.waitFor(() => expect(counter(container, "viewers")).toBe("12"));
     expect(counter(container, "streams")).toBe("0");
@@ -330,11 +339,11 @@ describe("network explorer", () => {
     expect(container.querySelector('[data-counter="nodes"]')?.getAttribute("title")).toContain(
       "heartbeat in the last five minutes"
     );
-    expect(container.querySelector('[data-counter="egress_bytes"]')?.getAttribute("title")).toBe(
+    expect(container.querySelector('[data-counter="egressBytes"]')?.getAttribute("title")).toBe(
       "Playback and restream delivery"
     );
     expect(counter(container, "transcode")).toBe("3 h");
-    expect(counter(container, "unique_viewers")).toBe("≈ 40");
+    expect(counter(container, "uniqueViewers")).toBe("≈ 40");
   });
 
   it("states healthy nodes once, by the summary's heartbeat rule, in the rail and the counters", async () => {
@@ -352,7 +361,7 @@ describe("network explorer", () => {
     await vi.waitFor(() =>
       expect(container.querySelector(".counter-notice")?.textContent).toContain("unavailable")
     );
-    for (const id of ["streams", "viewers", "viewer_hours", "egress_bytes"])
+    for (const id of ["streams", "viewers", "viewerHours", "egressBytes"])
       expect(counter(container, id)).toBe("Unavailable");
   });
 
@@ -398,15 +407,15 @@ describe("network explorer", () => {
   it("says the 90-day period has no peak instead of showing zero", async () => {
     window.history.replaceState({}, "", "/network?window=90d");
     const summary = summaryFixture();
-    summary.window = { ...summary.window, name: "90d", interval: "1d" };
-    delete summary.totals!.peak_viewers;
-    for (const point of summary.series!) delete point.peak_viewers;
+    summary.window = { ...summary.window, name: "LAST_90D", interval: "1d" };
+    delete summary.totals!.peakViewers;
+    for (const point of summary.series!) delete point.peakViewers;
     const { container } = mount({}, { summary });
     await vi.waitFor(() => expect(counter(container, "viewers")).toBe("12"));
-    expect(counter(container, "peak_viewers")).toBe("Unavailable");
-    expect(
-      container.querySelector('[data-counter="peak_viewers"] .counter-note')?.textContent
-    ).toBe("kept for 30 days");
+    expect(counter(container, "peakViewers")).toBe("Unavailable");
+    expect(container.querySelector('[data-counter="peakViewers"] .counter-note')?.textContent).toBe(
+      "kept for 30 days"
+    );
     const peak = Array.from(container.querySelectorAll(".series-figure")).find(
       (f) => f.querySelector(".series-title")?.textContent === "Peak viewers"
     )!;
@@ -422,18 +431,16 @@ describe("network explorer", () => {
         "closest to the map's period"
       )
     );
-    const summaryCall = fetch.mock.calls.find(([url]) =>
-      String(url).includes("/v1/network/summary")
-    )!;
-    expect(new URL(String(summaryCall[0])).searchParams.get("window")).toBe("24h");
+    const summaryWindows = () =>
+      fetch.mock.calls
+        .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
+        .filter((request) => request.operationName === "GetNetworkSummary")
+        .map((request) => request.variables.window);
+    expect(summaryWindows()[0]).toBe("LAST_24H");
     const period = container.querySelector('[aria-label="Period"]') as HTMLSelectElement;
     period.value = "30d";
     period.dispatchEvent(new Event("change"));
-    await vi.waitFor(() =>
-      expect(fetch.mock.calls.some(([url]) => String(url).includes("summary?window=30d"))).toBe(
-        true
-      )
-    );
+    await vi.waitFor(() => expect(summaryWindows()).toContain("LAST_30D"));
     expect(window.location.search).toContain("window=30d");
   });
 
@@ -539,10 +546,7 @@ describe("network explorer", () => {
     };
     const { container } = mount(
       {
-        livepeer: {
-          apiURL: "https://api.example/v1/network/livepeer",
-          modules: [leaderboard, capture],
-        },
+        livepeer: { modules: [leaderboard, capture] },
       },
       { summary: summaryFixture(), livepeer: observations }
     );

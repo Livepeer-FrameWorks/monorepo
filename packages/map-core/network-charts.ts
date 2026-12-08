@@ -1,6 +1,6 @@
 import type { Cohort } from "./network-data";
 
-type Range = { start: string; end: string; interval_seconds: number };
+type Range = { start: string; end: string; intervalSeconds: number };
 export type CheckBucket = {
   start: string;
   end: string;
@@ -47,11 +47,11 @@ export function renderLatencyChart(target: HTMLElement, cohorts: Cohort[], range
     end = Date.parse(range.end);
   const points = cohorts.filter(
     (c) =>
-      Number.isFinite(c.p95_ms) &&
-      c.p95_ms >= 0 &&
+      Number.isFinite(c.p95Ms) &&
+      c.p95Ms >= 0 &&
       Date.parse(c.bucket) >= start &&
       Date.parse(c.bucket) <= end &&
-      c.qualified_samples > 0
+      c.qualifiedSamples > 0
   );
   if (!points.length || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     target.append(element("p", "evidence-note", "No response-time data for this selection."));
@@ -77,9 +77,9 @@ export function renderLatencyChart(target: HTMLElement, cohorts: Cohort[], range
     right = 322,
     top = 28,
     bottom = 154;
-  const { limit, steps } = niceScale(Math.max(1, ...points.map((c) => c.p95_ms)));
+  const { limit, steps } = niceScale(Math.max(1, ...points.map((c) => c.p95Ms)));
   const x = (c: Cohort) => left + ((right - left) * (Date.parse(c.bucket) - start)) / (end - start);
-  const y = (c: Cohort) => bottom - ((bottom - top) * c.p95_ms) / limit;
+  const y = (c: Cohort) => bottom - ((bottom - top) * c.p95Ms) / limit;
   const yAxis = vector("g", { "aria-label": "Response time (ms)" });
   yAxis.append(
     vector("text", { x: left, y: 15, class: "chart-axis-title" }, "Response time · p95 (ms)")
@@ -137,7 +137,7 @@ export function renderLatencyChart(target: HTMLElement, cohorts: Cohort[], range
   svg.append(yAxis, xAxis);
   const groups = new Map<string, Cohort[]>();
   for (const point of points) {
-    const key = `${point.region || "Unknown region"} · ${point.kind === "discovery" ? "Discovery" : point.profile_key || "Unspecified profile"}`;
+    const key = `${point.region || "Unknown region"} · ${point.kind === "discovery" ? "Discovery" : point.profileKey || "Unspecified profile"}`;
     groups.set(key, [...(groups.get(key) ?? []), point]);
   }
   const colors = [
@@ -177,7 +177,7 @@ export function renderLatencyChart(target: HTMLElement, cohorts: Cohort[], range
       element(
         "strong",
         "",
-        `${Math.round(point.p95_ms).toLocaleString()} ms · ${stamp(Date.parse(point.bucket))}`
+        `${Math.round(point.p95Ms).toLocaleString()} ms · ${stamp(Date.parse(point.bucket))}`
       ),
       element(
         "span",
@@ -193,7 +193,7 @@ export function renderLatencyChart(target: HTMLElement, cohorts: Cohort[], range
     for (const point of values.sort((a, b) => Date.parse(a.bucket) - Date.parse(b.bucket))) {
       if (
         previous &&
-        Date.parse(point.bucket) - Date.parse(previous.bucket) <= range.interval_seconds * 1500
+        Date.parse(point.bucket) - Date.parse(previous.bucket) <= range.intervalSeconds * 1500
       )
         svg.append(
           vector("line", {
@@ -216,7 +216,7 @@ export function renderLatencyChart(target: HTMLElement, cohorts: Cohort[], range
         vector(
           "title",
           {},
-          `${label}: ${Math.round(point.p95_ms)} ms · ${count(point.samples, "sample")} · ${stamp(Date.parse(point.bucket))}`
+          `${label}: ${Math.round(point.p95Ms)} ms · ${count(point.samples, "sample")} · ${stamp(Date.parse(point.bucket))}`
         )
       );
       const index = selections.length;
@@ -417,7 +417,7 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
     bottom = 154;
   const { limit, steps } = niceScale(peak);
   const span = end - start;
-  const slot = Math.max(1, ((right - left) * options.range.interval_seconds * 1000) / span);
+  const slot = Math.max(1, ((right - left) * options.range.intervalSeconds * 1000) / span);
   const x = (t: number) => left + ((right - left) * (t - start)) / span;
   const y = (v: number) => bottom - ((bottom - top) * v) / limit;
   const yAxis = vector("g", { "aria-label": options.axis });
@@ -438,7 +438,7 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
   xAxis.append(
     vector("path", { d: `M${left} ${top}V${bottom}H${right}`, class: "chart-axis-line" })
   );
-  const daily = options.range.interval_seconds >= 86400;
+  const daily = options.range.intervalSeconds >= 86400;
   for (let i = 0; i <= 2; i++) {
     const tick = start + (span * i) / 2,
       position = left + ((right - left) * i) / 2;
@@ -515,7 +515,7 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
         if (
           previous !== undefined &&
           pv !== undefined &&
-          t - previous <= options.range.interval_seconds * 1500
+          t - previous <= options.range.intervalSeconds * 1500
         ) {
           marks.append(
             vector("line", {

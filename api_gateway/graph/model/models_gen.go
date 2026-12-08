@@ -1640,6 +1640,287 @@ type LinkEmailPayload struct {
 
 func (LinkEmailPayload) IsLinkEmailResult() {}
 
+// An exact rational amount.
+type LivepeerAmount struct {
+	Numerator   string `json:"numerator"`
+	Denominator string `json:"denominator"`
+	Currency    string `json:"currency"`
+	Unit        string `json:"unit"`
+}
+
+type LivepeerCheck struct {
+	ObserverID  string    `json:"observerId"`
+	ObservedAt  time.Time `json:"observedAt"`
+	Success     bool      `json:"success"`
+	Qualifying  bool      `json:"qualifying"`
+	ActualIP    *string   `json:"actualIp,omitempty"`
+	LatencyMs   int       `json:"latencyMs"`
+	FailureKind *string   `json:"failureKind,omitempty"`
+}
+
+type LivepeerCohort struct {
+	Bucket           time.Time `json:"bucket"`
+	Kind             string    `json:"kind"`
+	ResourceID       string    `json:"resourceId"`
+	IP               string    `json:"ip"`
+	Region           string    `json:"region"`
+	Workload         string    `json:"workload"`
+	ProfileKey       string    `json:"profileKey"`
+	Samples          float64   `json:"samples"`
+	Successes        float64   `json:"successes"`
+	Failures         float64   `json:"failures"`
+	QualifiedSamples float64   `json:"qualifiedSamples"`
+	P50Ms            float64   `json:"p50Ms"`
+	P95Ms            float64   `json:"p95Ms"`
+	P99Ms            float64   `json:"p99Ms"`
+	DurationSamples  float64   `json:"durationSamples"`
+	P95DurationRatio float64   `json:"p95DurationRatio"`
+	Retries          float64   `json:"retries"`
+	Fallbacks        float64   `json:"fallbacks"`
+	DeadlineMisses   float64   `json:"deadlineMisses"`
+	// True for a resource summary merged across every profile.
+	AllProfiles bool `json:"allProfiles"`
+}
+
+// BondingManager and RoundsManager facts read at `block`.
+type LivepeerEconomics struct {
+	// Total bonded stake, in LPT base units (decimal string).
+	TotalStake string `json:"totalStake"`
+	// Reward cut, parts per million.
+	RewardCutPpm int `json:"rewardCutPpm"`
+	// Fee share, parts per million.
+	FeeSharePpm     int     `json:"feeSharePpm"`
+	LastRewardRound float64 `json:"lastRewardRound"`
+	CurrentRound    float64 `json:"currentRound"`
+	Block           float64 `json:"block"`
+}
+
+// One resolved address of an orchestrator.
+type LivepeerEndpoint struct {
+	ID             string              `json:"id"`
+	Resource       *LivepeerResource   `json:"resource"`
+	IP             *string             `json:"ip,omitempty"`
+	Authority      string              `json:"authority"`
+	Location       *LivepeerLocation   `json:"location"`
+	FirstSeen      time.Time           `json:"firstSeen"`
+	DNSSeen        time.Time           `json:"dnsSeen"`
+	LastCheck      time.Time           `json:"lastCheck"`
+	LastSuccess    time.Time           `json:"lastSuccess"`
+	NextCheck      time.Time           `json:"nextCheck"`
+	FailureStreak  int                 `json:"failureStreak"`
+	CadenceSeconds int                 `json:"cadenceSeconds"`
+	Status         string              `json:"status"`
+	Referenced     bool                `json:"referenced"`
+	Price          *LivepeerPriceQuote `json:"price,omitempty"`
+	Capabilities   []string            `json:"capabilities"`
+	Hardware       *string             `json:"hardware,omitempty"`
+}
+
+type LivepeerEndpointDiagnostics struct {
+	ID                string           `json:"id"`
+	AssignedObservers []string         `json:"assignedObservers"`
+	Checks            []*LivepeerCheck `json:"checks"`
+}
+
+type LivepeerLocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+	Known     bool    `json:"known"`
+	Source    string  `json:"source"`
+	Country   *string `json:"country,omitempty"`
+	City      *string `json:"city,omitempty"`
+}
+
+// Public Livepeer network observations.
+type LivepeerNetwork struct {
+	Inventory     *LivepeerNetworkInventory `json:"inventory"`
+	History       *LivepeerNetworkHistory   `json:"history"`
+	HistoryStatus LivepeerHistoryStatus     `json:"historyStatus"`
+}
+
+// Operator view of the Livepeer network: the public projection plus the
+// fields it leaves out.
+type LivepeerNetworkDiagnostics struct {
+	Network *LivepeerNetwork `json:"network"`
+	// Per-endpoint checks and the probers assigned to it, in `network.inventory.endpoints` order.
+	Endpoints []*LivepeerEndpointDiagnostics `json:"endpoints"`
+	// Observer identities and delivery health, in `network.inventory.observers` order.
+	Observers []*LivepeerObserverDiagnostics `json:"observers"`
+	// Observer and correlation record per observation, in
+	// `network.history.observations` order.
+	Observations []*LivepeerObservationDiagnostics `json:"observations"`
+}
+
+type LivepeerNetworkHistory struct {
+	GeneratedAt     time.Time `json:"generatedAt"`
+	Start           time.Time `json:"start"`
+	End             time.Time `json:"end"`
+	IntervalSeconds int       `json:"intervalSeconds"`
+	// True when the window was read from hourly rollups.
+	RolledUp bool `json:"rolledUp"`
+	// True when the window held more rows than one response carries.
+	Truncated bool              `json:"truncated"`
+	Cohorts   []*LivepeerCohort `json:"cohorts"`
+	// Whole-window totals per endpoint.
+	Summaries []*LivepeerCohort `json:"summaries"`
+	// Whole-window totals per kind and orchestrator, merged across IPs and
+	// regions, once per profile and once across all profiles.
+	ResourceSummaries []*LivepeerCohort      `json:"resourceSummaries"`
+	Observations      []*LivepeerObservation `json:"observations"`
+	// Transcoding work FrameWorks gateways sent; null when not recorded.
+	Work *LivepeerWorkHistory `json:"work,omitempty"`
+}
+
+type LivepeerNetworkInventory struct {
+	GeneratedAt time.Time           `json:"generatedAt"`
+	Provider    string              `json:"provider"`
+	Network     string              `json:"network"`
+	Environment string              `json:"environment"`
+	Resources   []*LivepeerResource `json:"resources"`
+	Endpoints   []*LivepeerEndpoint `json:"endpoints"`
+	// Observation sites: FrameWorks gateways and probers, by stable anonymous id.
+	Observers []*LivepeerObserver `json:"observers"`
+}
+
+type LivepeerObservation struct {
+	EventID           string              `json:"eventId"`
+	Timestamp         time.Time           `json:"timestamp"`
+	Region            string              `json:"region"`
+	ProducerKind      string              `json:"producerKind"`
+	Kind              string              `json:"kind"`
+	ResourceID        string              `json:"resourceId"`
+	URI               string              `json:"uri"`
+	IP                string              `json:"ip"`
+	Workload          string              `json:"workload"`
+	ProfileKey        string              `json:"profileKey"`
+	Success           bool                `json:"success"`
+	Qualifying        bool                `json:"qualifying"`
+	FailureKind       *string             `json:"failureKind,omitempty"`
+	Disposition       *string             `json:"disposition,omitempty"`
+	LatencyMs         int                 `json:"latencyMs"`
+	SourceDurationMs  int                 `json:"sourceDurationMs"`
+	ResponseHeadersMs int                 `json:"responseHeadersMs"`
+	ResponseBodyMs    int                 `json:"responseBodyMs"`
+	Attempts          int                 `json:"attempts"`
+	FallbackCount     int                 `json:"fallbackCount"`
+	DeadlineExceeded  bool                `json:"deadlineExceeded"`
+	CadenceSeconds    int                 `json:"cadenceSeconds"`
+	Price             *LivepeerPriceQuote `json:"price,omitempty"`
+	// Work accounting of a gateway transcode attempt; null for other kinds.
+	Work *LivepeerWorkFact `json:"work,omitempty"`
+}
+
+type LivepeerObservationDiagnostics struct {
+	ObserverID string `json:"observerId"`
+	// Free-form correlation record of the observation (gateway session,
+	// dispatch and accounting identities); null when none.
+	Details any `json:"details,omitempty"`
+}
+
+type LivepeerObserver struct {
+	ID       string            `json:"id"`
+	Kind     *string           `json:"kind,omitempty"`
+	Region   string            `json:"region"`
+	Location *LivepeerLocation `json:"location"`
+	LastSeen time.Time         `json:"lastSeen"`
+	// `reporting`, `offline`, `unverified`, `delayed` or `idle`.
+	CollectionStatus  *string    `json:"collectionStatus,omitempty"`
+	LocationUpdatedAt *time.Time `json:"locationUpdatedAt,omitempty"`
+}
+
+type LivepeerObserverDelivery struct {
+	QuarantinedRecords float64   `json:"quarantinedRecords"`
+	CapacityAvailable  bool      `json:"capacityAvailable"`
+	Sequence           float64   `json:"sequence"`
+	LastUpload         time.Time `json:"lastUpload"`
+	OldestPending      time.Time `json:"oldestPending"`
+	PendingRecords     int       `json:"pendingRecords"`
+	DroppedRecords     float64   `json:"droppedRecords"`
+	Assigned           float64   `json:"assigned"`
+	Completed          float64   `json:"completed"`
+	ClockSkewSeconds   float64   `json:"clockSkewSeconds"`
+}
+
+type LivepeerObserverDiagnostics struct {
+	// The anonymous id `livepeerNetwork` shows.
+	ID       string                    `json:"id"`
+	Delivery *LivepeerObserverDelivery `json:"delivery,omitempty"`
+}
+
+// A price as a rational amount per unit.
+type LivepeerPriceQuote struct {
+	Numerator   string    `json:"numerator"`
+	Denominator string    `json:"denominator"`
+	Currency    string    `json:"currency"`
+	Unit        string    `json:"unit"`
+	Capability  *string   `json:"capability,omitempty"`
+	ObservedAt  time.Time `json:"observedAt"`
+}
+
+// An orchestrator identity from the chain catalog.
+type LivepeerResource struct {
+	// Orchestrator eth address.
+	ID            string    `json:"id"`
+	URI           string    `json:"uri"`
+	Active        bool      `json:"active"`
+	CatalogSource *string   `json:"catalogSource,omitempty"`
+	CatalogSeen   time.Time `json:"catalogSeen"`
+	// Chain economics; null when unknown.
+	Economics *LivepeerEconomics `json:"economics,omitempty"`
+}
+
+// Work accounting of one gateway transcode attempt. Pixel totals are decimal
+// strings: they exceed 2^53.
+type LivepeerWorkFact struct {
+	Version             int             `json:"version"`
+	RequestDispatched   bool            `json:"requestDispatched"`
+	ReturnedPixelsKnown bool            `json:"returnedPixelsKnown"`
+	ReturnedPixels      string          `json:"returnedPixels"`
+	AcceptedPixels      string          `json:"acceptedPixels"`
+	AcceptedRenditions  int             `json:"acceptedRenditions"`
+	ServiceCharge       *LivepeerAmount `json:"serviceCharge,omitempty"`
+	TicketCreditSent    *LivepeerAmount `json:"ticketCreditSent,omitempty"`
+	TicketsSent         string          `json:"ticketsSent"`
+}
+
+type LivepeerWorkHistory struct {
+	Scope                 string                 `json:"scope"`
+	Start                 time.Time              `json:"start"`
+	End                   time.Time              `json:"end"`
+	IntervalSeconds       int                    `json:"intervalSeconds"`
+	Summaries             []*LivepeerWorkSummary `json:"summaries"`
+	Truncated             bool                   `json:"truncated"`
+	TicketCreditTruncated bool                   `json:"ticketCreditTruncated"`
+}
+
+// Work FrameWorks gateways sent one endpoint over the window. Pixel and
+// millisecond totals are decimal strings: they exceed 2^53.
+type LivepeerWorkSummary struct {
+	ResourceID                string          `json:"resourceId"`
+	IP                        string          `json:"ip"`
+	Region                    string          `json:"region"`
+	ProfileKey                string          `json:"profileKey"`
+	AccountedAttempts         float64         `json:"accountedAttempts"`
+	UnaccountedSamples        float64         `json:"unaccountedSamples"`
+	DispatchedAttempts        float64         `json:"dispatchedAttempts"`
+	DispatchedSourceMs        string          `json:"dispatchedSourceMs"`
+	ReturnedAttempts          float64         `json:"returnedAttempts"`
+	ReturnedPixels            string          `json:"returnedPixels"`
+	AcceptedSegments          float64         `json:"acceptedSegments"`
+	AcceptedSourceMs          string          `json:"acceptedSourceMs"`
+	AcceptedPixels            string          `json:"acceptedPixels"`
+	AcceptedRenditionMs       string          `json:"acceptedRenditionMs"`
+	ServiceChargeSamples      float64         `json:"serviceChargeSamples"`
+	ServiceCharge             *LivepeerAmount `json:"serviceCharge,omitempty"`
+	TicketCreditSamples       float64         `json:"ticketCreditSamples"`
+	TicketCreditSent          *LivepeerAmount `json:"ticketCreditSent,omitempty"`
+	TicketCreditIncomplete    bool            `json:"ticketCreditIncomplete"`
+	TicketsSent               string          `json:"ticketsSent"`
+	DispatchedDurationSamples float64         `json:"dispatchedDurationSamples"`
+	AcceptedDurationSamples   float64         `json:"acceptedDurationSamples"`
+	AcceptedOutputSamples     float64         `json:"acceptedOutputSamples"`
+}
+
 type MarketplaceClusterConnection struct {
 	Edges      []*MarketplaceClusterEdge                  `json:"edges"`
 	Nodes      []*quartermasterpb.MarketplaceClusterEntry `json:"nodes"`
@@ -2592,6 +2873,162 @@ type PromoteToPaidPayload struct {
 }
 
 func (PromoteToPaidPayload) IsPromoteToPaidResult() {}
+
+type PublicNetworkAreaLive struct {
+	Streams     int     `json:"streams"`
+	Viewers     int     `json:"viewers"`
+	IngressMbps float64 `json:"ingressMbps"`
+	EgressMbps  float64 `json:"egressMbps"`
+}
+
+type PublicNetworkAreaTotals struct {
+	ViewerHours float64 `json:"viewerHours"`
+	EgressBytes float64 `json:"egressBytes"`
+	StreamHours float64 `json:"streamHours"`
+	// Livepeer and local transcoding together, in media seconds.
+	TranscodeSeconds float64 `json:"transcodeSeconds"`
+}
+
+type PublicNetworkArtifactTotals struct {
+	Count int     `json:"count"`
+	Bytes float64 `json:"bytes"`
+}
+
+// Playable, unexpired artifacts held on public clusters, each counted once in
+// the cluster that holds its bytes. DVR chapters are part of their recording.
+type PublicNetworkArtifacts struct {
+	Vod  *PublicNetworkArtifactTotals `json:"vod"`
+	Clip *PublicNetworkArtifactTotals `json:"clip"`
+	Dvr  *PublicNetworkArtifactTotals `json:"dvr"`
+}
+
+type PublicNetworkCluster struct {
+	ClusterID string                   `json:"clusterId"`
+	Region    string                   `json:"region"`
+	Live      *PublicNetworkAreaLive   `json:"live"`
+	Totals    *PublicNetworkAreaTotals `json:"totals"`
+}
+
+// Media seconds transcoded per output video codec, Livepeer and local together.
+type PublicNetworkCodecSeconds struct {
+	H264 float64 `json:"h264"`
+	Hevc float64 `json:"hevc"`
+	Av1  float64 `json:"av1"`
+	Vp9  float64 `json:"vp9"`
+}
+
+// Current state: the freshest node and stream reports (at most 60 seconds old)
+// and node heartbeats.
+type PublicNetworkLive struct {
+	Streams            int     `json:"streams"`
+	Viewers            int     `json:"viewers"`
+	IngressMbps        float64 `json:"ingressMbps"`
+	EgressMbps         float64 `json:"egressMbps"`
+	EgressCapacityMbps float64 `json:"egressCapacityMbps"`
+	// Nodes with a heartbeat in the last five minutes.
+	NodesHealthy int `json:"nodesHealthy"`
+	NodesTotal   int `json:"nodesTotal"`
+	Clusters     int `json:"clusters"`
+	// Distinct active Livepeer orchestrators. Null when network observations are
+	// not configured or the observer is unavailable.
+	LivepeerOrchestratorsActive *int `json:"livepeerOrchestratorsActive,omitempty"`
+}
+
+type PublicNetworkPoint struct {
+	// Bucket start.
+	Ts          time.Time `json:"ts"`
+	ViewerHours float64   `json:"viewerHours"`
+	// Null for LAST_90D.
+	PeakViewers              *int    `json:"peakViewers,omitempty"`
+	EgressBytes              float64 `json:"egressBytes"`
+	StreamHours              float64 `json:"streamHours"`
+	TranscodeSecondsLivepeer float64 `json:"transcodeSecondsLivepeer"`
+	TranscodeSecondsLocal    float64 `json:"transcodeSecondsLocal"`
+	// Average resident bytes over the bucket's elapsed time on node disks. Null
+	// when the bucket has no storage usage for the tier.
+	StorageHotBytes *float64 `json:"storageHotBytes,omitempty"`
+	// Average resident bytes over the bucket's elapsed time in object storage.
+	// Null when the bucket has no storage usage for the tier.
+	StorageColdBytes *float64 `json:"storageColdBytes,omitempty"`
+}
+
+type PublicNetworkRegion struct {
+	Region     string                   `json:"region"`
+	ClusterIds []string                 `json:"clusterIds"`
+	Live       *PublicNetworkAreaLive   `json:"live"`
+	Totals     *PublicNetworkAreaTotals `json:"totals"`
+}
+
+// Resident bytes on node disks (hot) and in object storage (cold). A synced
+// artifact is in both, so the tiers are never summed. A tier without a recent
+// snapshot is null.
+type PublicNetworkStoredBytes struct {
+	HotBytes  *float64 `json:"hotBytes,omitempty"`
+	ColdBytes *float64 `json:"coldBytes,omitempty"`
+}
+
+// Public platform summary of the public-topology clusters. Only those clusters
+// contribute and no account appears. A value the platform cannot source
+// truthfully is null, never zero.
+type PublicNetworkSummary struct {
+	GeneratedAt time.Time                   `json:"generatedAt"`
+	Window      *PublicNetworkSummaryPeriod `json:"window"`
+	Live        *PublicNetworkLive          `json:"live"`
+	Totals      *PublicNetworkTotals        `json:"totals"`
+	// Clusters grouped by the region most of their nodes report. A cluster whose
+	// nodes report no region is listed only in `clusters`.
+	Regions  []*PublicNetworkRegion  `json:"regions"`
+	Clusters []*PublicNetworkCluster `json:"clusters"`
+	// One point per bucket of the window, oldest first.
+	Series []*PublicNetworkPoint `json:"series"`
+	// Playback by viewer country: the top 30 by viewer hours, the rest summed
+	// into `ZZ` together with sessions without a resolved country.
+	Countries []*PublicNetworkViewerCountry `json:"countries"`
+}
+
+type PublicNetworkSummaryPeriod struct {
+	Name  NetworkSummaryWindow `json:"name"`
+	Start time.Time            `json:"start"`
+	End   time.Time            `json:"end"`
+	// Width of each series bucket: `1h` or `1d`.
+	Interval string `json:"interval"`
+}
+
+type PublicNetworkTotals struct {
+	// Playback session time, in hours.
+	ViewerHours float64 `json:"viewerHours"`
+	// Distinct viewers, approximate (merged HyperLogLog states).
+	UniqueViewers int `json:"uniqueViewers"`
+	// Bytes delivered to viewers and restream targets.
+	EgressBytes float64 `json:"egressBytes"`
+	// Live stream runtime, in hours.
+	StreamHours float64 `json:"streamHours"`
+	// Most concurrent playback sessions in any five-minute window. Null for
+	// LAST_90D: five-minute data is kept for 30 days.
+	PeakViewers             *int                           `json:"peakViewers,omitempty"`
+	TranscodeSeconds        *PublicNetworkTranscodeSeconds `json:"transcodeSeconds"`
+	TranscodeSecondsByCodec *PublicNetworkCodecSeconds     `json:"transcodeSecondsByCodec"`
+	// Resident bytes at `generatedAt`. Null when no tier has a snapshot from the
+	// last two hours.
+	Storage *PublicNetworkStoredBytes `json:"storage,omitempty"`
+	// Current VOD, clip and DVR catalog. Null when the artifact catalog is
+	// unavailable.
+	Artifacts *PublicNetworkArtifacts `json:"artifacts,omitempty"`
+}
+
+// Media seconds transcoded, all tracks.
+type PublicNetworkTranscodeSeconds struct {
+	Livepeer float64 `json:"livepeer"`
+	Local    float64 `json:"local"`
+}
+
+type PublicNetworkViewerCountry struct {
+	// ISO 3166-1 alpha-2 code; `ZZ` for the remainder.
+	CountryCode string  `json:"countryCode"`
+	ViewerHours float64 `json:"viewerHours"`
+	// Playback bytes only.
+	EgressBytes float64 `json:"egressBytes"`
+}
 
 type QualityTierDailyConnection struct {
 	Edges      []*QualityTierDailyEdge         `json:"edges"`
@@ -5097,6 +5534,121 @@ func (e InvoiceStatus) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Whether the history part of a Livepeer network response could be read. The
+// inventory stays visible when it could not.
+type LivepeerHistoryStatus string
+
+const (
+	LivepeerHistoryStatusAvailable   LivepeerHistoryStatus = "AVAILABLE"
+	LivepeerHistoryStatusUnavailable LivepeerHistoryStatus = "UNAVAILABLE"
+)
+
+var AllLivepeerHistoryStatus = []LivepeerHistoryStatus{
+	LivepeerHistoryStatusAvailable,
+	LivepeerHistoryStatusUnavailable,
+}
+
+func (e LivepeerHistoryStatus) IsValid() bool {
+	switch e {
+	case LivepeerHistoryStatusAvailable, LivepeerHistoryStatusUnavailable:
+		return true
+	}
+	return false
+}
+
+func (e LivepeerHistoryStatus) String() string {
+	return string(e)
+}
+
+func (e *LivepeerHistoryStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = LivepeerHistoryStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid LivepeerHistoryStatus", str)
+	}
+	return nil
+}
+
+func (e LivepeerHistoryStatus) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *LivepeerHistoryStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e LivepeerHistoryStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Width of Livepeer network history cohorts.
+type LivepeerNetworkInterval string
+
+const (
+	LivepeerNetworkIntervalOneMinute   LivepeerNetworkInterval = "ONE_MINUTE"
+	LivepeerNetworkIntervalFiveMinutes LivepeerNetworkInterval = "FIVE_MINUTES"
+	LivepeerNetworkIntervalOneHour     LivepeerNetworkInterval = "ONE_HOUR"
+)
+
+var AllLivepeerNetworkInterval = []LivepeerNetworkInterval{
+	LivepeerNetworkIntervalOneMinute,
+	LivepeerNetworkIntervalFiveMinutes,
+	LivepeerNetworkIntervalOneHour,
+}
+
+func (e LivepeerNetworkInterval) IsValid() bool {
+	switch e {
+	case LivepeerNetworkIntervalOneMinute, LivepeerNetworkIntervalFiveMinutes, LivepeerNetworkIntervalOneHour:
+		return true
+	}
+	return false
+}
+
+func (e LivepeerNetworkInterval) String() string {
+	return string(e)
+}
+
+func (e *LivepeerNetworkInterval) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = LivepeerNetworkInterval(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid LivepeerNetworkInterval", str)
+	}
+	return nil
+}
+
+func (e LivepeerNetworkInterval) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *LivepeerNetworkInterval) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e LivepeerNetworkInterval) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
 type MediaIngestProtocol string
 
 const (
@@ -5887,6 +6439,67 @@ func (e *MediaViewerProtocol) UnmarshalJSON(b []byte) error {
 }
 
 func (e MediaViewerProtocol) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Period of a public network summary. LAST_24H, LAST_7D and LAST_30D have
+// hourly series buckets; LAST_90D has daily buckets.
+type NetworkSummaryWindow string
+
+const (
+	NetworkSummaryWindowLast24h NetworkSummaryWindow = "LAST_24H"
+	NetworkSummaryWindowLast7d  NetworkSummaryWindow = "LAST_7D"
+	NetworkSummaryWindowLast30d NetworkSummaryWindow = "LAST_30D"
+	NetworkSummaryWindowLast90d NetworkSummaryWindow = "LAST_90D"
+)
+
+var AllNetworkSummaryWindow = []NetworkSummaryWindow{
+	NetworkSummaryWindowLast24h,
+	NetworkSummaryWindowLast7d,
+	NetworkSummaryWindowLast30d,
+	NetworkSummaryWindowLast90d,
+}
+
+func (e NetworkSummaryWindow) IsValid() bool {
+	switch e {
+	case NetworkSummaryWindowLast24h, NetworkSummaryWindowLast7d, NetworkSummaryWindowLast30d, NetworkSummaryWindowLast90d:
+		return true
+	}
+	return false
+}
+
+func (e NetworkSummaryWindow) String() string {
+	return string(e)
+}
+
+func (e *NetworkSummaryWindow) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = NetworkSummaryWindow(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid NetworkSummaryWindow", str)
+	}
+	return nil
+}
+
+func (e NetworkSummaryWindow) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *NetworkSummaryWindow) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e NetworkSummaryWindow) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

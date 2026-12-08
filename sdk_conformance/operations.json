@@ -4234,6 +4234,179 @@
       }
     },
     {
+      "name": "GetLivepeerNetwork",
+      "document": "query GetLivepeerNetwork ($region: String, $start: Time, $end: Time, $includeInactive: Boolean = false, $interval: LivepeerNetworkInterval = FIVE_MINUTES, $resource: String, $ip: String) {\n  livepeerNetwork(region: $region, start: $start, end: $end, includeInactive: $includeInactive, interval: $interval, resource: $resource, ip: $ip) {\n    ... LivepeerNetworkDefaultFields\n  }\n}\nfragment LivepeerNetworkDefaultFields on LivepeerNetwork {\n  inventory {\n    generatedAt\n    provider\n    network\n    environment\n    resources {\n      id\n      uri\n      active\n      catalogSource\n      catalogSeen\n    }\n    endpoints {\n      id\n      ip\n      authority\n      firstSeen\n      dnsSeen\n      lastCheck\n      lastSuccess\n      nextCheck\n      failureStreak\n      cadenceSeconds\n      status\n      referenced\n      capabilities\n      hardware\n    }\n    observers {\n      id\n      kind\n      region\n      lastSeen\n      collectionStatus\n      locationUpdatedAt\n    }\n  }\n  history {\n    generatedAt\n    start\n    end\n    intervalSeconds\n    rolledUp\n    truncated\n    cohorts {\n      bucket\n      kind\n      resourceId\n      ip\n      region\n      workload\n      profileKey\n      samples\n      successes\n      failures\n      qualifiedSamples\n      p50Ms\n      p95Ms\n      p99Ms\n      durationSamples\n      p95DurationRatio\n      retries\n      fallbacks\n      deadlineMisses\n      allProfiles\n    }\n    summaries {\n      bucket\n      kind\n      resourceId\n      ip\n      region\n      workload\n      profileKey\n      samples\n      successes\n      failures\n      qualifiedSamples\n      p50Ms\n      p95Ms\n      p99Ms\n      durationSamples\n      p95DurationRatio\n      retries\n      fallbacks\n      deadlineMisses\n      allProfiles\n    }\n    resourceSummaries {\n      bucket\n      kind\n      resourceId\n      ip\n      region\n      workload\n      profileKey\n      samples\n      successes\n      failures\n      qualifiedSamples\n      p50Ms\n      p95Ms\n      p99Ms\n      durationSamples\n      p95DurationRatio\n      retries\n      fallbacks\n      deadlineMisses\n      allProfiles\n    }\n    observations {\n      eventId\n      timestamp\n      region\n      producerKind\n      kind\n      resourceId\n      uri\n      ip\n      workload\n      profileKey\n      success\n      qualifying\n      failureKind\n      disposition\n      latencyMs\n      sourceDurationMs\n      responseHeadersMs\n      responseBodyMs\n      attempts\n      fallbackCount\n      deadlineExceeded\n      cadenceSeconds\n    }\n    work {\n      scope\n      start\n      end\n      intervalSeconds\n      truncated\n      ticketCreditTruncated\n    }\n  }\n  historyStatus\n}\n",
+      "identity": "sha256:6c3fa042bc6471414f261ab9ff50223f4758b92a742ea92140513db84c7e0e56",
+      "kind": "query",
+      "variables": {},
+      "response": {
+        "data": {
+          "livepeerNetwork": {
+            "history": {
+              "cohorts": [
+                {
+                  "allProfiles": true,
+                  "bucket": "2026-09-19T14:03:27Z",
+                  "deadlineMisses": 1.5,
+                  "durationSamples": 1.5,
+                  "failures": 1.5,
+                  "fallbacks": 1.5,
+                  "ip": "text",
+                  "kind": "text",
+                  "p50Ms": 1.5,
+                  "p95DurationRatio": 1.5,
+                  "p95Ms": 1.5,
+                  "p99Ms": 1.5,
+                  "profileKey": "text",
+                  "qualifiedSamples": 1.5,
+                  "region": "text",
+                  "resourceId": "text",
+                  "retries": 1.5,
+                  "samples": 1.5,
+                  "successes": 1.5,
+                  "workload": "text"
+                }
+              ],
+              "end": "2026-09-19T14:03:27Z",
+              "generatedAt": "2026-09-19T14:03:27Z",
+              "intervalSeconds": 1,
+              "observations": [
+                {
+                  "attempts": 1,
+                  "cadenceSeconds": 1,
+                  "deadlineExceeded": true,
+                  "disposition": "text",
+                  "eventId": "text",
+                  "failureKind": "text",
+                  "fallbackCount": 1,
+                  "ip": "text",
+                  "kind": "text",
+                  "latencyMs": 1,
+                  "producerKind": "text",
+                  "profileKey": "text",
+                  "qualifying": true,
+                  "region": "text",
+                  "resourceId": "text",
+                  "responseBodyMs": 1,
+                  "responseHeadersMs": 1,
+                  "sourceDurationMs": 1,
+                  "success": true,
+                  "timestamp": "2026-09-19T14:03:27Z",
+                  "uri": "text",
+                  "workload": "text"
+                }
+              ],
+              "resourceSummaries": [
+                {
+                  "allProfiles": true,
+                  "bucket": "2026-09-19T14:03:27Z",
+                  "deadlineMisses": 1.5,
+                  "durationSamples": 1.5,
+                  "failures": 1.5,
+                  "fallbacks": 1.5,
+                  "ip": "text",
+                  "kind": "text",
+                  "p50Ms": 1.5,
+                  "p95DurationRatio": 1.5,
+                  "p95Ms": 1.5,
+                  "p99Ms": 1.5,
+                  "profileKey": "text",
+                  "qualifiedSamples": 1.5,
+                  "region": "text",
+                  "resourceId": "text",
+                  "retries": 1.5,
+                  "samples": 1.5,
+                  "successes": 1.5,
+                  "workload": "text"
+                }
+              ],
+              "rolledUp": true,
+              "start": "2026-09-19T14:03:27Z",
+              "summaries": [
+                {
+                  "allProfiles": true,
+                  "bucket": "2026-09-19T14:03:27Z",
+                  "deadlineMisses": 1.5,
+                  "durationSamples": 1.5,
+                  "failures": 1.5,
+                  "fallbacks": 1.5,
+                  "ip": "text",
+                  "kind": "text",
+                  "p50Ms": 1.5,
+                  "p95DurationRatio": 1.5,
+                  "p95Ms": 1.5,
+                  "p99Ms": 1.5,
+                  "profileKey": "text",
+                  "qualifiedSamples": 1.5,
+                  "region": "text",
+                  "resourceId": "text",
+                  "retries": 1.5,
+                  "samples": 1.5,
+                  "successes": 1.5,
+                  "workload": "text"
+                }
+              ],
+              "truncated": true,
+              "work": {
+                "end": "2026-09-19T14:03:27Z",
+                "intervalSeconds": 1,
+                "scope": "text",
+                "start": "2026-09-19T14:03:27Z",
+                "ticketCreditTruncated": true,
+                "truncated": true
+              }
+            },
+            "historyStatus": "AVAILABLE",
+            "inventory": {
+              "endpoints": [
+                {
+                  "authority": "text",
+                  "cadenceSeconds": 1,
+                  "capabilities": [
+                    "text"
+                  ],
+                  "dnsSeen": "2026-09-19T14:03:27Z",
+                  "failureStreak": 1,
+                  "firstSeen": "2026-09-19T14:03:27Z",
+                  "hardware": "text",
+                  "id": "text",
+                  "ip": "text",
+                  "lastCheck": "2026-09-19T14:03:27Z",
+                  "lastSuccess": "2026-09-19T14:03:27Z",
+                  "nextCheck": "2026-09-19T14:03:27Z",
+                  "referenced": true,
+                  "status": "text"
+                }
+              ],
+              "environment": "text",
+              "generatedAt": "2026-09-19T14:03:27Z",
+              "network": "text",
+              "observers": [
+                {
+                  "collectionStatus": "text",
+                  "id": "text",
+                  "kind": "text",
+                  "lastSeen": "2026-09-19T14:03:27Z",
+                  "locationUpdatedAt": "2026-09-19T14:03:27Z",
+                  "region": "text"
+                }
+              ],
+              "provider": "text",
+              "resources": [
+                {
+                  "active": true,
+                  "catalogSeen": "2026-09-19T14:03:27Z",
+                  "catalogSource": "text",
+                  "id": "text",
+                  "uri": "text"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "GetMarketplaceCluster",
       "document": "query GetMarketplaceCluster ($clusterId: String!) {\n  marketplaceCluster(clusterId: $clusterId) {\n    ... MarketplaceClusterDefaultFields\n  }\n}\nfragment MarketplaceClusterDefaultFields on MarketplaceCluster {\n  clusterId\n  clusterName\n  shortDescription\n  visibility\n  pricingModel\n  monthlyPriceCents\n  requiresApproval\n  ownerName\n  maxConcurrentStreams\n  maxConcurrentViewers\n  currentUtilization\n  isSubscribed\n  subscriptionStatus\n  isEligible\n  denialReason\n}\n",
       "identity": "sha256:1c509e13d92ea8297802e4362cf906ebbfa761d3fd1b95a18c71250661d39340",
@@ -4709,6 +4882,116 @@
             ],
             "totalNodes": 1,
             "updatedAt": "2026-09-19T14:03:27Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "GetNetworkSummary",
+      "document": "query GetNetworkSummary ($window: NetworkSummaryWindow = LAST_24H) {\n  networkSummary(window: $window) {\n    ... PublicNetworkSummaryDefaultFields\n  }\n}\nfragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {\n  generatedAt\n  window {\n    name\n    start\n    end\n    interval\n  }\n  live {\n    streams\n    viewers\n    ingressMbps\n    egressMbps\n    egressCapacityMbps\n    nodesHealthy\n    nodesTotal\n    clusters\n    livepeerOrchestratorsActive\n  }\n  totals {\n    viewerHours\n    uniqueViewers\n    egressBytes\n    streamHours\n    peakViewers\n    transcodeSeconds {\n      livepeer\n      local\n    }\n    transcodeSecondsByCodec {\n      h264\n      hevc\n      av1\n      vp9\n    }\n    storage {\n      hotBytes\n      coldBytes\n    }\n  }\n  regions {\n    region\n    clusterIds\n    live {\n      streams\n      viewers\n      ingressMbps\n      egressMbps\n    }\n    totals {\n      viewerHours\n      egressBytes\n      streamHours\n      transcodeSeconds\n    }\n  }\n  clusters {\n    clusterId\n    region\n    live {\n      streams\n      viewers\n      ingressMbps\n      egressMbps\n    }\n    totals {\n      viewerHours\n      egressBytes\n      streamHours\n      transcodeSeconds\n    }\n  }\n  series {\n    ts\n    viewerHours\n    peakViewers\n    egressBytes\n    streamHours\n    transcodeSecondsLivepeer\n    transcodeSecondsLocal\n    storageHotBytes\n    storageColdBytes\n  }\n  countries {\n    countryCode\n    viewerHours\n    egressBytes\n  }\n}\n",
+      "identity": "sha256:658b010c629e92f30448409bbad42a1dd498a9829b263370dceb31f4503c1c50",
+      "kind": "query",
+      "variables": {},
+      "response": {
+        "data": {
+          "networkSummary": {
+            "clusters": [
+              {
+                "clusterId": "text",
+                "live": {
+                  "egressMbps": 1.5,
+                  "ingressMbps": 1.5,
+                  "streams": 1,
+                  "viewers": 1
+                },
+                "region": "text",
+                "totals": {
+                  "egressBytes": 1.5,
+                  "streamHours": 1.5,
+                  "transcodeSeconds": 1.5,
+                  "viewerHours": 1.5
+                }
+              }
+            ],
+            "countries": [
+              {
+                "countryCode": "text",
+                "egressBytes": 1.5,
+                "viewerHours": 1.5
+              }
+            ],
+            "generatedAt": "2026-09-19T14:03:27Z",
+            "live": {
+              "clusters": 1,
+              "egressCapacityMbps": 1.5,
+              "egressMbps": 1.5,
+              "ingressMbps": 1.5,
+              "livepeerOrchestratorsActive": 1,
+              "nodesHealthy": 1,
+              "nodesTotal": 1,
+              "streams": 1,
+              "viewers": 1
+            },
+            "regions": [
+              {
+                "clusterIds": [
+                  "text"
+                ],
+                "live": {
+                  "egressMbps": 1.5,
+                  "ingressMbps": 1.5,
+                  "streams": 1,
+                  "viewers": 1
+                },
+                "region": "text",
+                "totals": {
+                  "egressBytes": 1.5,
+                  "streamHours": 1.5,
+                  "transcodeSeconds": 1.5,
+                  "viewerHours": 1.5
+                }
+              }
+            ],
+            "series": [
+              {
+                "egressBytes": 1.5,
+                "peakViewers": 1,
+                "storageColdBytes": 1.5,
+                "storageHotBytes": 1.5,
+                "streamHours": 1.5,
+                "transcodeSecondsLivepeer": 1.5,
+                "transcodeSecondsLocal": 1.5,
+                "ts": "2026-09-19T14:03:27Z",
+                "viewerHours": 1.5
+              }
+            ],
+            "totals": {
+              "egressBytes": 1.5,
+              "peakViewers": 1,
+              "storage": {
+                "coldBytes": 1.5,
+                "hotBytes": 1.5
+              },
+              "streamHours": 1.5,
+              "transcodeSeconds": {
+                "livepeer": 1.5,
+                "local": 1.5
+              },
+              "transcodeSecondsByCodec": {
+                "av1": 1.5,
+                "h264": 1.5,
+                "hevc": 1.5,
+                "vp9": 1.5
+              },
+              "uniqueViewers": 1,
+              "viewerHours": 1.5
+            },
+            "window": {
+              "end": "2026-09-19T14:03:27Z",
+              "interval": "text",
+              "name": "LAST_24H",
+              "start": "2026-09-19T14:03:27Z"
+            }
           }
         }
       }

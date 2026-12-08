@@ -1,0 +1,8 @@
+fragment LivepeerLocationFields on LivepeerLocation {
+  latitude
+  longitude
+  known
+  source
+  country
+  city
+}

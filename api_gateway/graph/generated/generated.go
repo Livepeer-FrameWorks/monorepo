@@ -1668,6 +1668,253 @@ type ComplexityRoot struct {
 		VodDeleted            func(childComplexity int) int
 	}
 
+	LivepeerAmount struct {
+		Currency    func(childComplexity int) int
+		Denominator func(childComplexity int) int
+		Numerator   func(childComplexity int) int
+		Unit        func(childComplexity int) int
+	}
+
+	LivepeerCheck struct {
+		ActualIP    func(childComplexity int) int
+		FailureKind func(childComplexity int) int
+		LatencyMs   func(childComplexity int) int
+		ObservedAt  func(childComplexity int) int
+		ObserverID  func(childComplexity int) int
+		Qualifying  func(childComplexity int) int
+		Success     func(childComplexity int) int
+	}
+
+	LivepeerCohort struct {
+		AllProfiles      func(childComplexity int) int
+		Bucket           func(childComplexity int) int
+		DeadlineMisses   func(childComplexity int) int
+		DurationSamples  func(childComplexity int) int
+		Failures         func(childComplexity int) int
+		Fallbacks        func(childComplexity int) int
+		IP               func(childComplexity int) int
+		Kind             func(childComplexity int) int
+		P50Ms            func(childComplexity int) int
+		P95DurationRatio func(childComplexity int) int
+		P95Ms            func(childComplexity int) int
+		P99Ms            func(childComplexity int) int
+		ProfileKey       func(childComplexity int) int
+		QualifiedSamples func(childComplexity int) int
+		Region           func(childComplexity int) int
+		ResourceID       func(childComplexity int) int
+		Retries          func(childComplexity int) int
+		Samples          func(childComplexity int) int
+		Successes        func(childComplexity int) int
+		Workload         func(childComplexity int) int
+	}
+
+	LivepeerEconomics struct {
+		Block           func(childComplexity int) int
+		CurrentRound    func(childComplexity int) int
+		FeeSharePpm     func(childComplexity int) int
+		LastRewardRound func(childComplexity int) int
+		RewardCutPpm    func(childComplexity int) int
+		TotalStake      func(childComplexity int) int
+	}
+
+	LivepeerEndpoint struct {
+		Authority      func(childComplexity int) int
+		CadenceSeconds func(childComplexity int) int
+		Capabilities   func(childComplexity int) int
+		DNSSeen        func(childComplexity int) int
+		FailureStreak  func(childComplexity int) int
+		FirstSeen      func(childComplexity int) int
+		Hardware       func(childComplexity int) int
+		ID             func(childComplexity int) int
+		IP             func(childComplexity int) int
+		LastCheck      func(childComplexity int) int
+		LastSuccess    func(childComplexity int) int
+		Location       func(childComplexity int) int
+		NextCheck      func(childComplexity int) int
+		Price          func(childComplexity int) int
+		Referenced     func(childComplexity int) int
+		Resource       func(childComplexity int) int
+		Status         func(childComplexity int) int
+	}
+
+	LivepeerEndpointDiagnostics struct {
+		AssignedObservers func(childComplexity int) int
+		Checks            func(childComplexity int) int
+		ID                func(childComplexity int) int
+	}
+
+	LivepeerLocation struct {
+		City      func(childComplexity int) int
+		Country   func(childComplexity int) int
+		Known     func(childComplexity int) int
+		Latitude  func(childComplexity int) int
+		Longitude func(childComplexity int) int
+		Source    func(childComplexity int) int
+	}
+
+	LivepeerNetwork struct {
+		History       func(childComplexity int) int
+		HistoryStatus func(childComplexity int) int
+		Inventory     func(childComplexity int) int
+	}
+
+	LivepeerNetworkDiagnostics struct {
+		Endpoints    func(childComplexity int) int
+		Network      func(childComplexity int) int
+		Observations func(childComplexity int) int
+		Observers    func(childComplexity int) int
+	}
+
+	LivepeerNetworkHistory struct {
+		Cohorts           func(childComplexity int) int
+		End               func(childComplexity int) int
+		GeneratedAt       func(childComplexity int) int
+		IntervalSeconds   func(childComplexity int) int
+		Observations      func(childComplexity int) int
+		ResourceSummaries func(childComplexity int) int
+		RolledUp          func(childComplexity int) int
+		Start             func(childComplexity int) int
+		Summaries         func(childComplexity int) int
+		Truncated         func(childComplexity int) int
+		Work              func(childComplexity int) int
+	}
+
+	LivepeerNetworkInventory struct {
+		Endpoints   func(childComplexity int) int
+		Environment func(childComplexity int) int
+		GeneratedAt func(childComplexity int) int
+		Network     func(childComplexity int) int
+		Observers   func(childComplexity int) int
+		Provider    func(childComplexity int) int
+		Resources   func(childComplexity int) int
+	}
+
+	LivepeerObservation struct {
+		Attempts          func(childComplexity int) int
+		CadenceSeconds    func(childComplexity int) int
+		DeadlineExceeded  func(childComplexity int) int
+		Disposition       func(childComplexity int) int
+		EventID           func(childComplexity int) int
+		FailureKind       func(childComplexity int) int
+		FallbackCount     func(childComplexity int) int
+		IP                func(childComplexity int) int
+		Kind              func(childComplexity int) int
+		LatencyMs         func(childComplexity int) int
+		Price             func(childComplexity int) int
+		ProducerKind      func(childComplexity int) int
+		ProfileKey        func(childComplexity int) int
+		Qualifying        func(childComplexity int) int
+		Region            func(childComplexity int) int
+		ResourceID        func(childComplexity int) int
+		ResponseBodyMs    func(childComplexity int) int
+		ResponseHeadersMs func(childComplexity int) int
+		SourceDurationMs  func(childComplexity int) int
+		Success           func(childComplexity int) int
+		Timestamp         func(childComplexity int) int
+		URI               func(childComplexity int) int
+		Work              func(childComplexity int) int
+		Workload          func(childComplexity int) int
+	}
+
+	LivepeerObservationDiagnostics struct {
+		Details    func(childComplexity int) int
+		ObserverID func(childComplexity int) int
+	}
+
+	LivepeerObserver struct {
+		CollectionStatus  func(childComplexity int) int
+		ID                func(childComplexity int) int
+		Kind              func(childComplexity int) int
+		LastSeen          func(childComplexity int) int
+		Location          func(childComplexity int) int
+		LocationUpdatedAt func(childComplexity int) int
+		Region            func(childComplexity int) int
+	}
+
+	LivepeerObserverDelivery struct {
+		Assigned           func(childComplexity int) int
+		CapacityAvailable  func(childComplexity int) int
+		ClockSkewSeconds   func(childComplexity int) int
+		Completed          func(childComplexity int) int
+		DroppedRecords     func(childComplexity int) int
+		LastUpload         func(childComplexity int) int
+		OldestPending      func(childComplexity int) int
+		PendingRecords     func(childComplexity int) int
+		QuarantinedRecords func(childComplexity int) int
+		Sequence           func(childComplexity int) int
+	}
+
+	LivepeerObserverDiagnostics struct {
+		Delivery func(childComplexity int) int
+		ID       func(childComplexity int) int
+	}
+
+	LivepeerPriceQuote struct {
+		Capability  func(childComplexity int) int
+		Currency    func(childComplexity int) int
+		Denominator func(childComplexity int) int
+		Numerator   func(childComplexity int) int
+		ObservedAt  func(childComplexity int) int
+		Unit        func(childComplexity int) int
+	}
+
+	LivepeerResource struct {
+		Active        func(childComplexity int) int
+		CatalogSeen   func(childComplexity int) int
+		CatalogSource func(childComplexity int) int
+		Economics     func(childComplexity int) int
+		ID            func(childComplexity int) int
+		URI           func(childComplexity int) int
+	}
+
+	LivepeerWorkFact struct {
+		AcceptedPixels      func(childComplexity int) int
+		AcceptedRenditions  func(childComplexity int) int
+		RequestDispatched   func(childComplexity int) int
+		ReturnedPixels      func(childComplexity int) int
+		ReturnedPixelsKnown func(childComplexity int) int
+		ServiceCharge       func(childComplexity int) int
+		TicketCreditSent    func(childComplexity int) int
+		TicketsSent         func(childComplexity int) int
+		Version             func(childComplexity int) int
+	}
+
+	LivepeerWorkHistory struct {
+		End                   func(childComplexity int) int
+		IntervalSeconds       func(childComplexity int) int
+		Scope                 func(childComplexity int) int
+		Start                 func(childComplexity int) int
+		Summaries             func(childComplexity int) int
+		TicketCreditTruncated func(childComplexity int) int
+		Truncated             func(childComplexity int) int
+	}
+
+	LivepeerWorkSummary struct {
+		AcceptedDurationSamples   func(childComplexity int) int
+		AcceptedOutputSamples     func(childComplexity int) int
+		AcceptedPixels            func(childComplexity int) int
+		AcceptedRenditionMs       func(childComplexity int) int
+		AcceptedSegments          func(childComplexity int) int
+		AcceptedSourceMs          func(childComplexity int) int
+		AccountedAttempts         func(childComplexity int) int
+		DispatchedAttempts        func(childComplexity int) int
+		DispatchedDurationSamples func(childComplexity int) int
+		DispatchedSourceMs        func(childComplexity int) int
+		IP                        func(childComplexity int) int
+		ProfileKey                func(childComplexity int) int
+		Region                    func(childComplexity int) int
+		ResourceID                func(childComplexity int) int
+		ReturnedAttempts          func(childComplexity int) int
+		ReturnedPixels            func(childComplexity int) int
+		ServiceCharge             func(childComplexity int) int
+		ServiceChargeSamples      func(childComplexity int) int
+		TicketCreditIncomplete    func(childComplexity int) int
+		TicketCreditSamples       func(childComplexity int) int
+		TicketCreditSent          func(childComplexity int) int
+		TicketsSent               func(childComplexity int) int
+		UnaccountedSamples        func(childComplexity int) int
+	}
+
 	ManagedSourceView struct {
 		AlwaysOn       func(childComplexity int) int
 		PlacementCount func(childComplexity int) int
@@ -2762,6 +3009,122 @@ type ComplexityRoot struct {
 		Type    func(childComplexity int) int
 	}
 
+	PublicNetworkAreaLive struct {
+		EgressMbps  func(childComplexity int) int
+		IngressMbps func(childComplexity int) int
+		Streams     func(childComplexity int) int
+		Viewers     func(childComplexity int) int
+	}
+
+	PublicNetworkAreaTotals struct {
+		EgressBytes      func(childComplexity int) int
+		StreamHours      func(childComplexity int) int
+		TranscodeSeconds func(childComplexity int) int
+		ViewerHours      func(childComplexity int) int
+	}
+
+	PublicNetworkArtifactTotals struct {
+		Bytes func(childComplexity int) int
+		Count func(childComplexity int) int
+	}
+
+	PublicNetworkArtifacts struct {
+		Clip func(childComplexity int) int
+		Dvr  func(childComplexity int) int
+		Vod  func(childComplexity int) int
+	}
+
+	PublicNetworkCluster struct {
+		ClusterID func(childComplexity int) int
+		Live      func(childComplexity int) int
+		Region    func(childComplexity int) int
+		Totals    func(childComplexity int) int
+	}
+
+	PublicNetworkCodecSeconds struct {
+		Av1  func(childComplexity int) int
+		H264 func(childComplexity int) int
+		Hevc func(childComplexity int) int
+		Vp9  func(childComplexity int) int
+	}
+
+	PublicNetworkLive struct {
+		Clusters                    func(childComplexity int) int
+		EgressCapacityMbps          func(childComplexity int) int
+		EgressMbps                  func(childComplexity int) int
+		IngressMbps                 func(childComplexity int) int
+		LivepeerOrchestratorsActive func(childComplexity int) int
+		NodesHealthy                func(childComplexity int) int
+		NodesTotal                  func(childComplexity int) int
+		Streams                     func(childComplexity int) int
+		Viewers                     func(childComplexity int) int
+	}
+
+	PublicNetworkPoint struct {
+		EgressBytes              func(childComplexity int) int
+		PeakViewers              func(childComplexity int) int
+		StorageColdBytes         func(childComplexity int) int
+		StorageHotBytes          func(childComplexity int) int
+		StreamHours              func(childComplexity int) int
+		TranscodeSecondsLivepeer func(childComplexity int) int
+		TranscodeSecondsLocal    func(childComplexity int) int
+		Ts                       func(childComplexity int) int
+		ViewerHours              func(childComplexity int) int
+	}
+
+	PublicNetworkRegion struct {
+		ClusterIds func(childComplexity int) int
+		Live       func(childComplexity int) int
+		Region     func(childComplexity int) int
+		Totals     func(childComplexity int) int
+	}
+
+	PublicNetworkStoredBytes struct {
+		ColdBytes func(childComplexity int) int
+		HotBytes  func(childComplexity int) int
+	}
+
+	PublicNetworkSummary struct {
+		Clusters    func(childComplexity int) int
+		Countries   func(childComplexity int) int
+		GeneratedAt func(childComplexity int) int
+		Live        func(childComplexity int) int
+		Regions     func(childComplexity int) int
+		Series      func(childComplexity int) int
+		Totals      func(childComplexity int) int
+		Window      func(childComplexity int) int
+	}
+
+	PublicNetworkSummaryPeriod struct {
+		End      func(childComplexity int) int
+		Interval func(childComplexity int) int
+		Name     func(childComplexity int) int
+		Start    func(childComplexity int) int
+	}
+
+	PublicNetworkTotals struct {
+		Artifacts               func(childComplexity int) int
+		EgressBytes             func(childComplexity int) int
+		PeakViewers             func(childComplexity int) int
+		Storage                 func(childComplexity int) int
+		StreamHours             func(childComplexity int) int
+		TranscodeSeconds        func(childComplexity int) int
+		TranscodeSecondsByCodec func(childComplexity int) int
+		UniqueViewers           func(childComplexity int) int
+		ViewerHours             func(childComplexity int) int
+	}
+
+	PublicNetworkTranscodeSeconds struct {
+		Livepeer func(childComplexity int) int
+		Local    func(childComplexity int) int
+	}
+
+	PublicNetworkViewerCountry struct {
+		CountryCode func(childComplexity int) int
+		EgressBytes func(childComplexity int) int
+		ViewerHours func(childComplexity int) int
+	}
+
 	PullSourceEvent struct {
 		CreatedAt    func(childComplexity int) int
 		Detail       func(childComplexity int) int
@@ -2869,6 +3232,8 @@ type ComplexityRoot struct {
 		IncidentsConnection             func(childComplexity int, page *model.ConnectionInput, filter *model.IncidentFilterInput) int
 		Invoice                         func(childComplexity int, id string) int
 		InvoicesConnection              func(childComplexity int, page *model.ConnectionInput) int
+		LivepeerNetwork                 func(childComplexity int, region *string, start *time.Time, end *time.Time, includeInactive *bool, interval *model.LivepeerNetworkInterval, resource *string, ip *string) int
+		LivepeerNetworkDiagnostics      func(childComplexity int, region *string, start *time.Time, end *time.Time, includeInactive *bool, interval *model.LivepeerNetworkInterval, resource *string, ip *string) int
 		MarketplaceCluster              func(childComplexity int, clusterID string) int
 		MarketplaceClusters             func(childComplexity int, first *int, after *string) int
 		MarketplaceClustersConnection   func(childComplexity int, page *model.ConnectionInput) int
@@ -2883,6 +3248,7 @@ type ComplexityRoot struct {
 		MySubscriptions                 func(childComplexity int, first *int, after *string) int
 		MySubscriptionsConnection       func(childComplexity int, page *model.ConnectionInput) int
 		NetworkStatus                   func(childComplexity int) int
+		NetworkSummary                  func(childComplexity int, window *model.NetworkSummaryWindow) int
 		Node                            func(childComplexity int, id string) int
 		NodesConnection                 func(childComplexity int, page *model.ConnectionInput, clusterID *string, status *model.NodeStatus, typeArg *string) int
 		Orchestrator                    func(childComplexity int, orchAddr string) int
@@ -5437,6 +5803,9 @@ type QueryResolver interface {
 	MySubscriptionsConnection(ctx context.Context, page *model.ConnectionInput) (*model.MySubscriptionsConnection, error)
 	ServiceInstancesHealth(ctx context.Context, serviceID *string) ([]*quartermasterpb.ServiceInstanceHealth, error)
 	NetworkStatus(ctx context.Context) (*model.NetworkStatus, error)
+	NetworkSummary(ctx context.Context, window *model.NetworkSummaryWindow) (*model.PublicNetworkSummary, error)
+	LivepeerNetwork(ctx context.Context, region *string, start *time.Time, end *time.Time, includeInactive *bool, interval *model.LivepeerNetworkInterval, resource *string, ip *string) (*model.LivepeerNetwork, error)
+	LivepeerNetworkDiagnostics(ctx context.Context, region *string, start *time.Time, end *time.Time, includeInactive *bool, interval *model.LivepeerNetworkInterval, resource *string, ip *string) (*model.LivepeerNetworkDiagnostics, error)
 	StreamingConfig(ctx context.Context) (*model.StreamingConfig, error)
 	MarketplaceClusters(ctx context.Context, first *int, after *string) ([]*quartermasterpb.MarketplaceClusterEntry, error)
 	MarketplaceClustersConnection(ctx context.Context, page *model.ConnectionInput) (*model.MarketplaceClusterConnection, error)
@@ -12540,6 +12909,1131 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LiveUsageSummary.VodDeleted(childComplexity), true
 
+	case "LivepeerAmount.currency":
+		if e.ComplexityRoot.LivepeerAmount.Currency == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerAmount.Currency(childComplexity), true
+	case "LivepeerAmount.denominator":
+		if e.ComplexityRoot.LivepeerAmount.Denominator == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerAmount.Denominator(childComplexity), true
+	case "LivepeerAmount.numerator":
+		if e.ComplexityRoot.LivepeerAmount.Numerator == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerAmount.Numerator(childComplexity), true
+	case "LivepeerAmount.unit":
+		if e.ComplexityRoot.LivepeerAmount.Unit == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerAmount.Unit(childComplexity), true
+
+	case "LivepeerCheck.actualIp":
+		if e.ComplexityRoot.LivepeerCheck.ActualIP == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCheck.ActualIP(childComplexity), true
+	case "LivepeerCheck.failureKind":
+		if e.ComplexityRoot.LivepeerCheck.FailureKind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCheck.FailureKind(childComplexity), true
+	case "LivepeerCheck.latencyMs":
+		if e.ComplexityRoot.LivepeerCheck.LatencyMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCheck.LatencyMs(childComplexity), true
+	case "LivepeerCheck.observedAt":
+		if e.ComplexityRoot.LivepeerCheck.ObservedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCheck.ObservedAt(childComplexity), true
+	case "LivepeerCheck.observerId":
+		if e.ComplexityRoot.LivepeerCheck.ObserverID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCheck.ObserverID(childComplexity), true
+	case "LivepeerCheck.qualifying":
+		if e.ComplexityRoot.LivepeerCheck.Qualifying == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCheck.Qualifying(childComplexity), true
+	case "LivepeerCheck.success":
+		if e.ComplexityRoot.LivepeerCheck.Success == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCheck.Success(childComplexity), true
+
+	case "LivepeerCohort.allProfiles":
+		if e.ComplexityRoot.LivepeerCohort.AllProfiles == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.AllProfiles(childComplexity), true
+	case "LivepeerCohort.bucket":
+		if e.ComplexityRoot.LivepeerCohort.Bucket == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Bucket(childComplexity), true
+	case "LivepeerCohort.deadlineMisses":
+		if e.ComplexityRoot.LivepeerCohort.DeadlineMisses == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.DeadlineMisses(childComplexity), true
+	case "LivepeerCohort.durationSamples":
+		if e.ComplexityRoot.LivepeerCohort.DurationSamples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.DurationSamples(childComplexity), true
+	case "LivepeerCohort.failures":
+		if e.ComplexityRoot.LivepeerCohort.Failures == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Failures(childComplexity), true
+	case "LivepeerCohort.fallbacks":
+		if e.ComplexityRoot.LivepeerCohort.Fallbacks == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Fallbacks(childComplexity), true
+	case "LivepeerCohort.ip":
+		if e.ComplexityRoot.LivepeerCohort.IP == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.IP(childComplexity), true
+	case "LivepeerCohort.kind":
+		if e.ComplexityRoot.LivepeerCohort.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Kind(childComplexity), true
+	case "LivepeerCohort.p50Ms":
+		if e.ComplexityRoot.LivepeerCohort.P50Ms == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.P50Ms(childComplexity), true
+	case "LivepeerCohort.p95DurationRatio":
+		if e.ComplexityRoot.LivepeerCohort.P95DurationRatio == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.P95DurationRatio(childComplexity), true
+	case "LivepeerCohort.p95Ms":
+		if e.ComplexityRoot.LivepeerCohort.P95Ms == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.P95Ms(childComplexity), true
+	case "LivepeerCohort.p99Ms":
+		if e.ComplexityRoot.LivepeerCohort.P99Ms == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.P99Ms(childComplexity), true
+	case "LivepeerCohort.profileKey":
+		if e.ComplexityRoot.LivepeerCohort.ProfileKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.ProfileKey(childComplexity), true
+	case "LivepeerCohort.qualifiedSamples":
+		if e.ComplexityRoot.LivepeerCohort.QualifiedSamples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.QualifiedSamples(childComplexity), true
+	case "LivepeerCohort.region":
+		if e.ComplexityRoot.LivepeerCohort.Region == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Region(childComplexity), true
+	case "LivepeerCohort.resourceId":
+		if e.ComplexityRoot.LivepeerCohort.ResourceID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.ResourceID(childComplexity), true
+	case "LivepeerCohort.retries":
+		if e.ComplexityRoot.LivepeerCohort.Retries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Retries(childComplexity), true
+	case "LivepeerCohort.samples":
+		if e.ComplexityRoot.LivepeerCohort.Samples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Samples(childComplexity), true
+	case "LivepeerCohort.successes":
+		if e.ComplexityRoot.LivepeerCohort.Successes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Successes(childComplexity), true
+	case "LivepeerCohort.workload":
+		if e.ComplexityRoot.LivepeerCohort.Workload == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerCohort.Workload(childComplexity), true
+
+	case "LivepeerEconomics.block":
+		if e.ComplexityRoot.LivepeerEconomics.Block == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEconomics.Block(childComplexity), true
+	case "LivepeerEconomics.currentRound":
+		if e.ComplexityRoot.LivepeerEconomics.CurrentRound == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEconomics.CurrentRound(childComplexity), true
+	case "LivepeerEconomics.feeSharePpm":
+		if e.ComplexityRoot.LivepeerEconomics.FeeSharePpm == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEconomics.FeeSharePpm(childComplexity), true
+	case "LivepeerEconomics.lastRewardRound":
+		if e.ComplexityRoot.LivepeerEconomics.LastRewardRound == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEconomics.LastRewardRound(childComplexity), true
+	case "LivepeerEconomics.rewardCutPpm":
+		if e.ComplexityRoot.LivepeerEconomics.RewardCutPpm == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEconomics.RewardCutPpm(childComplexity), true
+	case "LivepeerEconomics.totalStake":
+		if e.ComplexityRoot.LivepeerEconomics.TotalStake == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEconomics.TotalStake(childComplexity), true
+
+	case "LivepeerEndpoint.authority":
+		if e.ComplexityRoot.LivepeerEndpoint.Authority == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.Authority(childComplexity), true
+	case "LivepeerEndpoint.cadenceSeconds":
+		if e.ComplexityRoot.LivepeerEndpoint.CadenceSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.CadenceSeconds(childComplexity), true
+	case "LivepeerEndpoint.capabilities":
+		if e.ComplexityRoot.LivepeerEndpoint.Capabilities == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.Capabilities(childComplexity), true
+	case "LivepeerEndpoint.dnsSeen":
+		if e.ComplexityRoot.LivepeerEndpoint.DNSSeen == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.DNSSeen(childComplexity), true
+	case "LivepeerEndpoint.failureStreak":
+		if e.ComplexityRoot.LivepeerEndpoint.FailureStreak == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.FailureStreak(childComplexity), true
+	case "LivepeerEndpoint.firstSeen":
+		if e.ComplexityRoot.LivepeerEndpoint.FirstSeen == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.FirstSeen(childComplexity), true
+	case "LivepeerEndpoint.hardware":
+		if e.ComplexityRoot.LivepeerEndpoint.Hardware == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.Hardware(childComplexity), true
+	case "LivepeerEndpoint.id":
+		if e.ComplexityRoot.LivepeerEndpoint.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.ID(childComplexity), true
+	case "LivepeerEndpoint.ip":
+		if e.ComplexityRoot.LivepeerEndpoint.IP == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.IP(childComplexity), true
+	case "LivepeerEndpoint.lastCheck":
+		if e.ComplexityRoot.LivepeerEndpoint.LastCheck == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.LastCheck(childComplexity), true
+	case "LivepeerEndpoint.lastSuccess":
+		if e.ComplexityRoot.LivepeerEndpoint.LastSuccess == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.LastSuccess(childComplexity), true
+	case "LivepeerEndpoint.location":
+		if e.ComplexityRoot.LivepeerEndpoint.Location == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.Location(childComplexity), true
+	case "LivepeerEndpoint.nextCheck":
+		if e.ComplexityRoot.LivepeerEndpoint.NextCheck == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.NextCheck(childComplexity), true
+	case "LivepeerEndpoint.price":
+		if e.ComplexityRoot.LivepeerEndpoint.Price == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.Price(childComplexity), true
+	case "LivepeerEndpoint.referenced":
+		if e.ComplexityRoot.LivepeerEndpoint.Referenced == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.Referenced(childComplexity), true
+	case "LivepeerEndpoint.resource":
+		if e.ComplexityRoot.LivepeerEndpoint.Resource == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.Resource(childComplexity), true
+	case "LivepeerEndpoint.status":
+		if e.ComplexityRoot.LivepeerEndpoint.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpoint.Status(childComplexity), true
+
+	case "LivepeerEndpointDiagnostics.assignedObservers":
+		if e.ComplexityRoot.LivepeerEndpointDiagnostics.AssignedObservers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpointDiagnostics.AssignedObservers(childComplexity), true
+	case "LivepeerEndpointDiagnostics.checks":
+		if e.ComplexityRoot.LivepeerEndpointDiagnostics.Checks == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpointDiagnostics.Checks(childComplexity), true
+	case "LivepeerEndpointDiagnostics.id":
+		if e.ComplexityRoot.LivepeerEndpointDiagnostics.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerEndpointDiagnostics.ID(childComplexity), true
+
+	case "LivepeerLocation.city":
+		if e.ComplexityRoot.LivepeerLocation.City == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerLocation.City(childComplexity), true
+	case "LivepeerLocation.country":
+		if e.ComplexityRoot.LivepeerLocation.Country == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerLocation.Country(childComplexity), true
+	case "LivepeerLocation.known":
+		if e.ComplexityRoot.LivepeerLocation.Known == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerLocation.Known(childComplexity), true
+	case "LivepeerLocation.latitude":
+		if e.ComplexityRoot.LivepeerLocation.Latitude == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerLocation.Latitude(childComplexity), true
+	case "LivepeerLocation.longitude":
+		if e.ComplexityRoot.LivepeerLocation.Longitude == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerLocation.Longitude(childComplexity), true
+	case "LivepeerLocation.source":
+		if e.ComplexityRoot.LivepeerLocation.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerLocation.Source(childComplexity), true
+
+	case "LivepeerNetwork.history":
+		if e.ComplexityRoot.LivepeerNetwork.History == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetwork.History(childComplexity), true
+	case "LivepeerNetwork.historyStatus":
+		if e.ComplexityRoot.LivepeerNetwork.HistoryStatus == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetwork.HistoryStatus(childComplexity), true
+	case "LivepeerNetwork.inventory":
+		if e.ComplexityRoot.LivepeerNetwork.Inventory == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetwork.Inventory(childComplexity), true
+
+	case "LivepeerNetworkDiagnostics.endpoints":
+		if e.ComplexityRoot.LivepeerNetworkDiagnostics.Endpoints == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkDiagnostics.Endpoints(childComplexity), true
+	case "LivepeerNetworkDiagnostics.network":
+		if e.ComplexityRoot.LivepeerNetworkDiagnostics.Network == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkDiagnostics.Network(childComplexity), true
+	case "LivepeerNetworkDiagnostics.observations":
+		if e.ComplexityRoot.LivepeerNetworkDiagnostics.Observations == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkDiagnostics.Observations(childComplexity), true
+	case "LivepeerNetworkDiagnostics.observers":
+		if e.ComplexityRoot.LivepeerNetworkDiagnostics.Observers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkDiagnostics.Observers(childComplexity), true
+
+	case "LivepeerNetworkHistory.cohorts":
+		if e.ComplexityRoot.LivepeerNetworkHistory.Cohorts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.Cohorts(childComplexity), true
+	case "LivepeerNetworkHistory.end":
+		if e.ComplexityRoot.LivepeerNetworkHistory.End == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.End(childComplexity), true
+	case "LivepeerNetworkHistory.generatedAt":
+		if e.ComplexityRoot.LivepeerNetworkHistory.GeneratedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.GeneratedAt(childComplexity), true
+	case "LivepeerNetworkHistory.intervalSeconds":
+		if e.ComplexityRoot.LivepeerNetworkHistory.IntervalSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.IntervalSeconds(childComplexity), true
+	case "LivepeerNetworkHistory.observations":
+		if e.ComplexityRoot.LivepeerNetworkHistory.Observations == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.Observations(childComplexity), true
+	case "LivepeerNetworkHistory.resourceSummaries":
+		if e.ComplexityRoot.LivepeerNetworkHistory.ResourceSummaries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.ResourceSummaries(childComplexity), true
+	case "LivepeerNetworkHistory.rolledUp":
+		if e.ComplexityRoot.LivepeerNetworkHistory.RolledUp == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.RolledUp(childComplexity), true
+	case "LivepeerNetworkHistory.start":
+		if e.ComplexityRoot.LivepeerNetworkHistory.Start == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.Start(childComplexity), true
+	case "LivepeerNetworkHistory.summaries":
+		if e.ComplexityRoot.LivepeerNetworkHistory.Summaries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.Summaries(childComplexity), true
+	case "LivepeerNetworkHistory.truncated":
+		if e.ComplexityRoot.LivepeerNetworkHistory.Truncated == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.Truncated(childComplexity), true
+	case "LivepeerNetworkHistory.work":
+		if e.ComplexityRoot.LivepeerNetworkHistory.Work == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkHistory.Work(childComplexity), true
+
+	case "LivepeerNetworkInventory.endpoints":
+		if e.ComplexityRoot.LivepeerNetworkInventory.Endpoints == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkInventory.Endpoints(childComplexity), true
+	case "LivepeerNetworkInventory.environment":
+		if e.ComplexityRoot.LivepeerNetworkInventory.Environment == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkInventory.Environment(childComplexity), true
+	case "LivepeerNetworkInventory.generatedAt":
+		if e.ComplexityRoot.LivepeerNetworkInventory.GeneratedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkInventory.GeneratedAt(childComplexity), true
+	case "LivepeerNetworkInventory.network":
+		if e.ComplexityRoot.LivepeerNetworkInventory.Network == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkInventory.Network(childComplexity), true
+	case "LivepeerNetworkInventory.observers":
+		if e.ComplexityRoot.LivepeerNetworkInventory.Observers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkInventory.Observers(childComplexity), true
+	case "LivepeerNetworkInventory.provider":
+		if e.ComplexityRoot.LivepeerNetworkInventory.Provider == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkInventory.Provider(childComplexity), true
+	case "LivepeerNetworkInventory.resources":
+		if e.ComplexityRoot.LivepeerNetworkInventory.Resources == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerNetworkInventory.Resources(childComplexity), true
+
+	case "LivepeerObservation.attempts":
+		if e.ComplexityRoot.LivepeerObservation.Attempts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Attempts(childComplexity), true
+	case "LivepeerObservation.cadenceSeconds":
+		if e.ComplexityRoot.LivepeerObservation.CadenceSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.CadenceSeconds(childComplexity), true
+	case "LivepeerObservation.deadlineExceeded":
+		if e.ComplexityRoot.LivepeerObservation.DeadlineExceeded == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.DeadlineExceeded(childComplexity), true
+	case "LivepeerObservation.disposition":
+		if e.ComplexityRoot.LivepeerObservation.Disposition == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Disposition(childComplexity), true
+	case "LivepeerObservation.eventId":
+		if e.ComplexityRoot.LivepeerObservation.EventID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.EventID(childComplexity), true
+	case "LivepeerObservation.failureKind":
+		if e.ComplexityRoot.LivepeerObservation.FailureKind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.FailureKind(childComplexity), true
+	case "LivepeerObservation.fallbackCount":
+		if e.ComplexityRoot.LivepeerObservation.FallbackCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.FallbackCount(childComplexity), true
+	case "LivepeerObservation.ip":
+		if e.ComplexityRoot.LivepeerObservation.IP == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.IP(childComplexity), true
+	case "LivepeerObservation.kind":
+		if e.ComplexityRoot.LivepeerObservation.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Kind(childComplexity), true
+	case "LivepeerObservation.latencyMs":
+		if e.ComplexityRoot.LivepeerObservation.LatencyMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.LatencyMs(childComplexity), true
+	case "LivepeerObservation.price":
+		if e.ComplexityRoot.LivepeerObservation.Price == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Price(childComplexity), true
+	case "LivepeerObservation.producerKind":
+		if e.ComplexityRoot.LivepeerObservation.ProducerKind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.ProducerKind(childComplexity), true
+	case "LivepeerObservation.profileKey":
+		if e.ComplexityRoot.LivepeerObservation.ProfileKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.ProfileKey(childComplexity), true
+	case "LivepeerObservation.qualifying":
+		if e.ComplexityRoot.LivepeerObservation.Qualifying == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Qualifying(childComplexity), true
+	case "LivepeerObservation.region":
+		if e.ComplexityRoot.LivepeerObservation.Region == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Region(childComplexity), true
+	case "LivepeerObservation.resourceId":
+		if e.ComplexityRoot.LivepeerObservation.ResourceID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.ResourceID(childComplexity), true
+	case "LivepeerObservation.responseBodyMs":
+		if e.ComplexityRoot.LivepeerObservation.ResponseBodyMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.ResponseBodyMs(childComplexity), true
+	case "LivepeerObservation.responseHeadersMs":
+		if e.ComplexityRoot.LivepeerObservation.ResponseHeadersMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.ResponseHeadersMs(childComplexity), true
+	case "LivepeerObservation.sourceDurationMs":
+		if e.ComplexityRoot.LivepeerObservation.SourceDurationMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.SourceDurationMs(childComplexity), true
+	case "LivepeerObservation.success":
+		if e.ComplexityRoot.LivepeerObservation.Success == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Success(childComplexity), true
+	case "LivepeerObservation.timestamp":
+		if e.ComplexityRoot.LivepeerObservation.Timestamp == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Timestamp(childComplexity), true
+	case "LivepeerObservation.uri":
+		if e.ComplexityRoot.LivepeerObservation.URI == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.URI(childComplexity), true
+	case "LivepeerObservation.work":
+		if e.ComplexityRoot.LivepeerObservation.Work == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Work(childComplexity), true
+	case "LivepeerObservation.workload":
+		if e.ComplexityRoot.LivepeerObservation.Workload == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservation.Workload(childComplexity), true
+
+	case "LivepeerObservationDiagnostics.details":
+		if e.ComplexityRoot.LivepeerObservationDiagnostics.Details == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservationDiagnostics.Details(childComplexity), true
+	case "LivepeerObservationDiagnostics.observerId":
+		if e.ComplexityRoot.LivepeerObservationDiagnostics.ObserverID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObservationDiagnostics.ObserverID(childComplexity), true
+
+	case "LivepeerObserver.collectionStatus":
+		if e.ComplexityRoot.LivepeerObserver.CollectionStatus == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserver.CollectionStatus(childComplexity), true
+	case "LivepeerObserver.id":
+		if e.ComplexityRoot.LivepeerObserver.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserver.ID(childComplexity), true
+	case "LivepeerObserver.kind":
+		if e.ComplexityRoot.LivepeerObserver.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserver.Kind(childComplexity), true
+	case "LivepeerObserver.lastSeen":
+		if e.ComplexityRoot.LivepeerObserver.LastSeen == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserver.LastSeen(childComplexity), true
+	case "LivepeerObserver.location":
+		if e.ComplexityRoot.LivepeerObserver.Location == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserver.Location(childComplexity), true
+	case "LivepeerObserver.locationUpdatedAt":
+		if e.ComplexityRoot.LivepeerObserver.LocationUpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserver.LocationUpdatedAt(childComplexity), true
+	case "LivepeerObserver.region":
+		if e.ComplexityRoot.LivepeerObserver.Region == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserver.Region(childComplexity), true
+
+	case "LivepeerObserverDelivery.assigned":
+		if e.ComplexityRoot.LivepeerObserverDelivery.Assigned == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.Assigned(childComplexity), true
+	case "LivepeerObserverDelivery.capacityAvailable":
+		if e.ComplexityRoot.LivepeerObserverDelivery.CapacityAvailable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.CapacityAvailable(childComplexity), true
+	case "LivepeerObserverDelivery.clockSkewSeconds":
+		if e.ComplexityRoot.LivepeerObserverDelivery.ClockSkewSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.ClockSkewSeconds(childComplexity), true
+	case "LivepeerObserverDelivery.completed":
+		if e.ComplexityRoot.LivepeerObserverDelivery.Completed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.Completed(childComplexity), true
+	case "LivepeerObserverDelivery.droppedRecords":
+		if e.ComplexityRoot.LivepeerObserverDelivery.DroppedRecords == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.DroppedRecords(childComplexity), true
+	case "LivepeerObserverDelivery.lastUpload":
+		if e.ComplexityRoot.LivepeerObserverDelivery.LastUpload == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.LastUpload(childComplexity), true
+	case "LivepeerObserverDelivery.oldestPending":
+		if e.ComplexityRoot.LivepeerObserverDelivery.OldestPending == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.OldestPending(childComplexity), true
+	case "LivepeerObserverDelivery.pendingRecords":
+		if e.ComplexityRoot.LivepeerObserverDelivery.PendingRecords == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.PendingRecords(childComplexity), true
+	case "LivepeerObserverDelivery.quarantinedRecords":
+		if e.ComplexityRoot.LivepeerObserverDelivery.QuarantinedRecords == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.QuarantinedRecords(childComplexity), true
+	case "LivepeerObserverDelivery.sequence":
+		if e.ComplexityRoot.LivepeerObserverDelivery.Sequence == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDelivery.Sequence(childComplexity), true
+
+	case "LivepeerObserverDiagnostics.delivery":
+		if e.ComplexityRoot.LivepeerObserverDiagnostics.Delivery == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDiagnostics.Delivery(childComplexity), true
+	case "LivepeerObserverDiagnostics.id":
+		if e.ComplexityRoot.LivepeerObserverDiagnostics.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerObserverDiagnostics.ID(childComplexity), true
+
+	case "LivepeerPriceQuote.capability":
+		if e.ComplexityRoot.LivepeerPriceQuote.Capability == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerPriceQuote.Capability(childComplexity), true
+	case "LivepeerPriceQuote.currency":
+		if e.ComplexityRoot.LivepeerPriceQuote.Currency == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerPriceQuote.Currency(childComplexity), true
+	case "LivepeerPriceQuote.denominator":
+		if e.ComplexityRoot.LivepeerPriceQuote.Denominator == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerPriceQuote.Denominator(childComplexity), true
+	case "LivepeerPriceQuote.numerator":
+		if e.ComplexityRoot.LivepeerPriceQuote.Numerator == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerPriceQuote.Numerator(childComplexity), true
+	case "LivepeerPriceQuote.observedAt":
+		if e.ComplexityRoot.LivepeerPriceQuote.ObservedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerPriceQuote.ObservedAt(childComplexity), true
+	case "LivepeerPriceQuote.unit":
+		if e.ComplexityRoot.LivepeerPriceQuote.Unit == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerPriceQuote.Unit(childComplexity), true
+
+	case "LivepeerResource.active":
+		if e.ComplexityRoot.LivepeerResource.Active == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerResource.Active(childComplexity), true
+	case "LivepeerResource.catalogSeen":
+		if e.ComplexityRoot.LivepeerResource.CatalogSeen == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerResource.CatalogSeen(childComplexity), true
+	case "LivepeerResource.catalogSource":
+		if e.ComplexityRoot.LivepeerResource.CatalogSource == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerResource.CatalogSource(childComplexity), true
+	case "LivepeerResource.economics":
+		if e.ComplexityRoot.LivepeerResource.Economics == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerResource.Economics(childComplexity), true
+	case "LivepeerResource.id":
+		if e.ComplexityRoot.LivepeerResource.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerResource.ID(childComplexity), true
+	case "LivepeerResource.uri":
+		if e.ComplexityRoot.LivepeerResource.URI == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerResource.URI(childComplexity), true
+
+	case "LivepeerWorkFact.acceptedPixels":
+		if e.ComplexityRoot.LivepeerWorkFact.AcceptedPixels == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.AcceptedPixels(childComplexity), true
+	case "LivepeerWorkFact.acceptedRenditions":
+		if e.ComplexityRoot.LivepeerWorkFact.AcceptedRenditions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.AcceptedRenditions(childComplexity), true
+	case "LivepeerWorkFact.requestDispatched":
+		if e.ComplexityRoot.LivepeerWorkFact.RequestDispatched == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.RequestDispatched(childComplexity), true
+	case "LivepeerWorkFact.returnedPixels":
+		if e.ComplexityRoot.LivepeerWorkFact.ReturnedPixels == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.ReturnedPixels(childComplexity), true
+	case "LivepeerWorkFact.returnedPixelsKnown":
+		if e.ComplexityRoot.LivepeerWorkFact.ReturnedPixelsKnown == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.ReturnedPixelsKnown(childComplexity), true
+	case "LivepeerWorkFact.serviceCharge":
+		if e.ComplexityRoot.LivepeerWorkFact.ServiceCharge == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.ServiceCharge(childComplexity), true
+	case "LivepeerWorkFact.ticketCreditSent":
+		if e.ComplexityRoot.LivepeerWorkFact.TicketCreditSent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.TicketCreditSent(childComplexity), true
+	case "LivepeerWorkFact.ticketsSent":
+		if e.ComplexityRoot.LivepeerWorkFact.TicketsSent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.TicketsSent(childComplexity), true
+	case "LivepeerWorkFact.version":
+		if e.ComplexityRoot.LivepeerWorkFact.Version == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkFact.Version(childComplexity), true
+
+	case "LivepeerWorkHistory.end":
+		if e.ComplexityRoot.LivepeerWorkHistory.End == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkHistory.End(childComplexity), true
+	case "LivepeerWorkHistory.intervalSeconds":
+		if e.ComplexityRoot.LivepeerWorkHistory.IntervalSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkHistory.IntervalSeconds(childComplexity), true
+	case "LivepeerWorkHistory.scope":
+		if e.ComplexityRoot.LivepeerWorkHistory.Scope == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkHistory.Scope(childComplexity), true
+	case "LivepeerWorkHistory.start":
+		if e.ComplexityRoot.LivepeerWorkHistory.Start == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkHistory.Start(childComplexity), true
+	case "LivepeerWorkHistory.summaries":
+		if e.ComplexityRoot.LivepeerWorkHistory.Summaries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkHistory.Summaries(childComplexity), true
+	case "LivepeerWorkHistory.ticketCreditTruncated":
+		if e.ComplexityRoot.LivepeerWorkHistory.TicketCreditTruncated == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkHistory.TicketCreditTruncated(childComplexity), true
+	case "LivepeerWorkHistory.truncated":
+		if e.ComplexityRoot.LivepeerWorkHistory.Truncated == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkHistory.Truncated(childComplexity), true
+
+	case "LivepeerWorkSummary.acceptedDurationSamples":
+		if e.ComplexityRoot.LivepeerWorkSummary.AcceptedDurationSamples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.AcceptedDurationSamples(childComplexity), true
+	case "LivepeerWorkSummary.acceptedOutputSamples":
+		if e.ComplexityRoot.LivepeerWorkSummary.AcceptedOutputSamples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.AcceptedOutputSamples(childComplexity), true
+	case "LivepeerWorkSummary.acceptedPixels":
+		if e.ComplexityRoot.LivepeerWorkSummary.AcceptedPixels == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.AcceptedPixels(childComplexity), true
+	case "LivepeerWorkSummary.acceptedRenditionMs":
+		if e.ComplexityRoot.LivepeerWorkSummary.AcceptedRenditionMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.AcceptedRenditionMs(childComplexity), true
+	case "LivepeerWorkSummary.acceptedSegments":
+		if e.ComplexityRoot.LivepeerWorkSummary.AcceptedSegments == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.AcceptedSegments(childComplexity), true
+	case "LivepeerWorkSummary.acceptedSourceMs":
+		if e.ComplexityRoot.LivepeerWorkSummary.AcceptedSourceMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.AcceptedSourceMs(childComplexity), true
+	case "LivepeerWorkSummary.accountedAttempts":
+		if e.ComplexityRoot.LivepeerWorkSummary.AccountedAttempts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.AccountedAttempts(childComplexity), true
+	case "LivepeerWorkSummary.dispatchedAttempts":
+		if e.ComplexityRoot.LivepeerWorkSummary.DispatchedAttempts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.DispatchedAttempts(childComplexity), true
+	case "LivepeerWorkSummary.dispatchedDurationSamples":
+		if e.ComplexityRoot.LivepeerWorkSummary.DispatchedDurationSamples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.DispatchedDurationSamples(childComplexity), true
+	case "LivepeerWorkSummary.dispatchedSourceMs":
+		if e.ComplexityRoot.LivepeerWorkSummary.DispatchedSourceMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.DispatchedSourceMs(childComplexity), true
+	case "LivepeerWorkSummary.ip":
+		if e.ComplexityRoot.LivepeerWorkSummary.IP == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.IP(childComplexity), true
+	case "LivepeerWorkSummary.profileKey":
+		if e.ComplexityRoot.LivepeerWorkSummary.ProfileKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.ProfileKey(childComplexity), true
+	case "LivepeerWorkSummary.region":
+		if e.ComplexityRoot.LivepeerWorkSummary.Region == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.Region(childComplexity), true
+	case "LivepeerWorkSummary.resourceId":
+		if e.ComplexityRoot.LivepeerWorkSummary.ResourceID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.ResourceID(childComplexity), true
+	case "LivepeerWorkSummary.returnedAttempts":
+		if e.ComplexityRoot.LivepeerWorkSummary.ReturnedAttempts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.ReturnedAttempts(childComplexity), true
+	case "LivepeerWorkSummary.returnedPixels":
+		if e.ComplexityRoot.LivepeerWorkSummary.ReturnedPixels == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.ReturnedPixels(childComplexity), true
+	case "LivepeerWorkSummary.serviceCharge":
+		if e.ComplexityRoot.LivepeerWorkSummary.ServiceCharge == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.ServiceCharge(childComplexity), true
+	case "LivepeerWorkSummary.serviceChargeSamples":
+		if e.ComplexityRoot.LivepeerWorkSummary.ServiceChargeSamples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.ServiceChargeSamples(childComplexity), true
+	case "LivepeerWorkSummary.ticketCreditIncomplete":
+		if e.ComplexityRoot.LivepeerWorkSummary.TicketCreditIncomplete == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.TicketCreditIncomplete(childComplexity), true
+	case "LivepeerWorkSummary.ticketCreditSamples":
+		if e.ComplexityRoot.LivepeerWorkSummary.TicketCreditSamples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.TicketCreditSamples(childComplexity), true
+	case "LivepeerWorkSummary.ticketCreditSent":
+		if e.ComplexityRoot.LivepeerWorkSummary.TicketCreditSent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.TicketCreditSent(childComplexity), true
+	case "LivepeerWorkSummary.ticketsSent":
+		if e.ComplexityRoot.LivepeerWorkSummary.TicketsSent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.TicketsSent(childComplexity), true
+	case "LivepeerWorkSummary.unaccountedSamples":
+		if e.ComplexityRoot.LivepeerWorkSummary.UnaccountedSamples == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LivepeerWorkSummary.UnaccountedSamples(childComplexity), true
+
 	case "ManagedSourceView.alwaysOn":
 		if e.ComplexityRoot.ManagedSourceView.AlwaysOn == nil {
 			break
@@ -17893,6 +19387,447 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PublicEvent.Type(childComplexity), true
 
+	case "PublicNetworkAreaLive.egressMbps":
+		if e.ComplexityRoot.PublicNetworkAreaLive.EgressMbps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkAreaLive.EgressMbps(childComplexity), true
+	case "PublicNetworkAreaLive.ingressMbps":
+		if e.ComplexityRoot.PublicNetworkAreaLive.IngressMbps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkAreaLive.IngressMbps(childComplexity), true
+	case "PublicNetworkAreaLive.streams":
+		if e.ComplexityRoot.PublicNetworkAreaLive.Streams == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkAreaLive.Streams(childComplexity), true
+	case "PublicNetworkAreaLive.viewers":
+		if e.ComplexityRoot.PublicNetworkAreaLive.Viewers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkAreaLive.Viewers(childComplexity), true
+
+	case "PublicNetworkAreaTotals.egressBytes":
+		if e.ComplexityRoot.PublicNetworkAreaTotals.EgressBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkAreaTotals.EgressBytes(childComplexity), true
+	case "PublicNetworkAreaTotals.streamHours":
+		if e.ComplexityRoot.PublicNetworkAreaTotals.StreamHours == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkAreaTotals.StreamHours(childComplexity), true
+	case "PublicNetworkAreaTotals.transcodeSeconds":
+		if e.ComplexityRoot.PublicNetworkAreaTotals.TranscodeSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkAreaTotals.TranscodeSeconds(childComplexity), true
+	case "PublicNetworkAreaTotals.viewerHours":
+		if e.ComplexityRoot.PublicNetworkAreaTotals.ViewerHours == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkAreaTotals.ViewerHours(childComplexity), true
+
+	case "PublicNetworkArtifactTotals.bytes":
+		if e.ComplexityRoot.PublicNetworkArtifactTotals.Bytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkArtifactTotals.Bytes(childComplexity), true
+	case "PublicNetworkArtifactTotals.count":
+		if e.ComplexityRoot.PublicNetworkArtifactTotals.Count == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkArtifactTotals.Count(childComplexity), true
+
+	case "PublicNetworkArtifacts.clip":
+		if e.ComplexityRoot.PublicNetworkArtifacts.Clip == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkArtifacts.Clip(childComplexity), true
+	case "PublicNetworkArtifacts.dvr":
+		if e.ComplexityRoot.PublicNetworkArtifacts.Dvr == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkArtifacts.Dvr(childComplexity), true
+	case "PublicNetworkArtifacts.vod":
+		if e.ComplexityRoot.PublicNetworkArtifacts.Vod == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkArtifacts.Vod(childComplexity), true
+
+	case "PublicNetworkCluster.clusterId":
+		if e.ComplexityRoot.PublicNetworkCluster.ClusterID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkCluster.ClusterID(childComplexity), true
+	case "PublicNetworkCluster.live":
+		if e.ComplexityRoot.PublicNetworkCluster.Live == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkCluster.Live(childComplexity), true
+	case "PublicNetworkCluster.region":
+		if e.ComplexityRoot.PublicNetworkCluster.Region == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkCluster.Region(childComplexity), true
+	case "PublicNetworkCluster.totals":
+		if e.ComplexityRoot.PublicNetworkCluster.Totals == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkCluster.Totals(childComplexity), true
+
+	case "PublicNetworkCodecSeconds.av1":
+		if e.ComplexityRoot.PublicNetworkCodecSeconds.Av1 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkCodecSeconds.Av1(childComplexity), true
+	case "PublicNetworkCodecSeconds.h264":
+		if e.ComplexityRoot.PublicNetworkCodecSeconds.H264 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkCodecSeconds.H264(childComplexity), true
+	case "PublicNetworkCodecSeconds.hevc":
+		if e.ComplexityRoot.PublicNetworkCodecSeconds.Hevc == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkCodecSeconds.Hevc(childComplexity), true
+	case "PublicNetworkCodecSeconds.vp9":
+		if e.ComplexityRoot.PublicNetworkCodecSeconds.Vp9 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkCodecSeconds.Vp9(childComplexity), true
+
+	case "PublicNetworkLive.clusters":
+		if e.ComplexityRoot.PublicNetworkLive.Clusters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.Clusters(childComplexity), true
+	case "PublicNetworkLive.egressCapacityMbps":
+		if e.ComplexityRoot.PublicNetworkLive.EgressCapacityMbps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.EgressCapacityMbps(childComplexity), true
+	case "PublicNetworkLive.egressMbps":
+		if e.ComplexityRoot.PublicNetworkLive.EgressMbps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.EgressMbps(childComplexity), true
+	case "PublicNetworkLive.ingressMbps":
+		if e.ComplexityRoot.PublicNetworkLive.IngressMbps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.IngressMbps(childComplexity), true
+	case "PublicNetworkLive.livepeerOrchestratorsActive":
+		if e.ComplexityRoot.PublicNetworkLive.LivepeerOrchestratorsActive == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.LivepeerOrchestratorsActive(childComplexity), true
+	case "PublicNetworkLive.nodesHealthy":
+		if e.ComplexityRoot.PublicNetworkLive.NodesHealthy == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.NodesHealthy(childComplexity), true
+	case "PublicNetworkLive.nodesTotal":
+		if e.ComplexityRoot.PublicNetworkLive.NodesTotal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.NodesTotal(childComplexity), true
+	case "PublicNetworkLive.streams":
+		if e.ComplexityRoot.PublicNetworkLive.Streams == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.Streams(childComplexity), true
+	case "PublicNetworkLive.viewers":
+		if e.ComplexityRoot.PublicNetworkLive.Viewers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.Viewers(childComplexity), true
+
+	case "PublicNetworkPoint.egressBytes":
+		if e.ComplexityRoot.PublicNetworkPoint.EgressBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.EgressBytes(childComplexity), true
+	case "PublicNetworkPoint.peakViewers":
+		if e.ComplexityRoot.PublicNetworkPoint.PeakViewers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.PeakViewers(childComplexity), true
+	case "PublicNetworkPoint.storageColdBytes":
+		if e.ComplexityRoot.PublicNetworkPoint.StorageColdBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.StorageColdBytes(childComplexity), true
+	case "PublicNetworkPoint.storageHotBytes":
+		if e.ComplexityRoot.PublicNetworkPoint.StorageHotBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.StorageHotBytes(childComplexity), true
+	case "PublicNetworkPoint.streamHours":
+		if e.ComplexityRoot.PublicNetworkPoint.StreamHours == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.StreamHours(childComplexity), true
+	case "PublicNetworkPoint.transcodeSecondsLivepeer":
+		if e.ComplexityRoot.PublicNetworkPoint.TranscodeSecondsLivepeer == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.TranscodeSecondsLivepeer(childComplexity), true
+	case "PublicNetworkPoint.transcodeSecondsLocal":
+		if e.ComplexityRoot.PublicNetworkPoint.TranscodeSecondsLocal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.TranscodeSecondsLocal(childComplexity), true
+	case "PublicNetworkPoint.ts":
+		if e.ComplexityRoot.PublicNetworkPoint.Ts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.Ts(childComplexity), true
+	case "PublicNetworkPoint.viewerHours":
+		if e.ComplexityRoot.PublicNetworkPoint.ViewerHours == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.ViewerHours(childComplexity), true
+
+	case "PublicNetworkRegion.clusterIds":
+		if e.ComplexityRoot.PublicNetworkRegion.ClusterIds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkRegion.ClusterIds(childComplexity), true
+	case "PublicNetworkRegion.live":
+		if e.ComplexityRoot.PublicNetworkRegion.Live == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkRegion.Live(childComplexity), true
+	case "PublicNetworkRegion.region":
+		if e.ComplexityRoot.PublicNetworkRegion.Region == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkRegion.Region(childComplexity), true
+	case "PublicNetworkRegion.totals":
+		if e.ComplexityRoot.PublicNetworkRegion.Totals == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkRegion.Totals(childComplexity), true
+
+	case "PublicNetworkStoredBytes.coldBytes":
+		if e.ComplexityRoot.PublicNetworkStoredBytes.ColdBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkStoredBytes.ColdBytes(childComplexity), true
+	case "PublicNetworkStoredBytes.hotBytes":
+		if e.ComplexityRoot.PublicNetworkStoredBytes.HotBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkStoredBytes.HotBytes(childComplexity), true
+
+	case "PublicNetworkSummary.clusters":
+		if e.ComplexityRoot.PublicNetworkSummary.Clusters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummary.Clusters(childComplexity), true
+	case "PublicNetworkSummary.countries":
+		if e.ComplexityRoot.PublicNetworkSummary.Countries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummary.Countries(childComplexity), true
+	case "PublicNetworkSummary.generatedAt":
+		if e.ComplexityRoot.PublicNetworkSummary.GeneratedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummary.GeneratedAt(childComplexity), true
+	case "PublicNetworkSummary.live":
+		if e.ComplexityRoot.PublicNetworkSummary.Live == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummary.Live(childComplexity), true
+	case "PublicNetworkSummary.regions":
+		if e.ComplexityRoot.PublicNetworkSummary.Regions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummary.Regions(childComplexity), true
+	case "PublicNetworkSummary.series":
+		if e.ComplexityRoot.PublicNetworkSummary.Series == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummary.Series(childComplexity), true
+	case "PublicNetworkSummary.totals":
+		if e.ComplexityRoot.PublicNetworkSummary.Totals == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummary.Totals(childComplexity), true
+	case "PublicNetworkSummary.window":
+		if e.ComplexityRoot.PublicNetworkSummary.Window == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummary.Window(childComplexity), true
+
+	case "PublicNetworkSummaryPeriod.end":
+		if e.ComplexityRoot.PublicNetworkSummaryPeriod.End == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummaryPeriod.End(childComplexity), true
+	case "PublicNetworkSummaryPeriod.interval":
+		if e.ComplexityRoot.PublicNetworkSummaryPeriod.Interval == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummaryPeriod.Interval(childComplexity), true
+	case "PublicNetworkSummaryPeriod.name":
+		if e.ComplexityRoot.PublicNetworkSummaryPeriod.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummaryPeriod.Name(childComplexity), true
+	case "PublicNetworkSummaryPeriod.start":
+		if e.ComplexityRoot.PublicNetworkSummaryPeriod.Start == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkSummaryPeriod.Start(childComplexity), true
+
+	case "PublicNetworkTotals.artifacts":
+		if e.ComplexityRoot.PublicNetworkTotals.Artifacts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.Artifacts(childComplexity), true
+	case "PublicNetworkTotals.egressBytes":
+		if e.ComplexityRoot.PublicNetworkTotals.EgressBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.EgressBytes(childComplexity), true
+	case "PublicNetworkTotals.peakViewers":
+		if e.ComplexityRoot.PublicNetworkTotals.PeakViewers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.PeakViewers(childComplexity), true
+	case "PublicNetworkTotals.storage":
+		if e.ComplexityRoot.PublicNetworkTotals.Storage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.Storage(childComplexity), true
+	case "PublicNetworkTotals.streamHours":
+		if e.ComplexityRoot.PublicNetworkTotals.StreamHours == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.StreamHours(childComplexity), true
+	case "PublicNetworkTotals.transcodeSeconds":
+		if e.ComplexityRoot.PublicNetworkTotals.TranscodeSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.TranscodeSeconds(childComplexity), true
+	case "PublicNetworkTotals.transcodeSecondsByCodec":
+		if e.ComplexityRoot.PublicNetworkTotals.TranscodeSecondsByCodec == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.TranscodeSecondsByCodec(childComplexity), true
+	case "PublicNetworkTotals.uniqueViewers":
+		if e.ComplexityRoot.PublicNetworkTotals.UniqueViewers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.UniqueViewers(childComplexity), true
+	case "PublicNetworkTotals.viewerHours":
+		if e.ComplexityRoot.PublicNetworkTotals.ViewerHours == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.ViewerHours(childComplexity), true
+
+	case "PublicNetworkTranscodeSeconds.livepeer":
+		if e.ComplexityRoot.PublicNetworkTranscodeSeconds.Livepeer == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTranscodeSeconds.Livepeer(childComplexity), true
+	case "PublicNetworkTranscodeSeconds.local":
+		if e.ComplexityRoot.PublicNetworkTranscodeSeconds.Local == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTranscodeSeconds.Local(childComplexity), true
+
+	case "PublicNetworkViewerCountry.countryCode":
+		if e.ComplexityRoot.PublicNetworkViewerCountry.CountryCode == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkViewerCountry.CountryCode(childComplexity), true
+	case "PublicNetworkViewerCountry.egressBytes":
+		if e.ComplexityRoot.PublicNetworkViewerCountry.EgressBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkViewerCountry.EgressBytes(childComplexity), true
+	case "PublicNetworkViewerCountry.viewerHours":
+		if e.ComplexityRoot.PublicNetworkViewerCountry.ViewerHours == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkViewerCountry.ViewerHours(childComplexity), true
+
 	case "PullSourceEvent.createdAt":
 		if e.ComplexityRoot.PullSourceEvent.CreatedAt == nil {
 			break
@@ -18536,6 +20471,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.InvoicesConnection(childComplexity, args["page"].(*model.ConnectionInput)), true
+	case "Query.livepeerNetwork":
+		if e.ComplexityRoot.Query.LivepeerNetwork == nil {
+			break
+		}
+
+		args, err := ec.field_Query_livepeerNetwork_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.LivepeerNetwork(childComplexity, args["region"].(*string), args["start"].(*time.Time), args["end"].(*time.Time), args["includeInactive"].(*bool), args["interval"].(*model.LivepeerNetworkInterval), args["resource"].(*string), args["ip"].(*string)), true
+	case "Query.livepeerNetworkDiagnostics":
+		if e.ComplexityRoot.Query.LivepeerNetworkDiagnostics == nil {
+			break
+		}
+
+		args, err := ec.field_Query_livepeerNetworkDiagnostics_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.LivepeerNetworkDiagnostics(childComplexity, args["region"].(*string), args["start"].(*time.Time), args["end"].(*time.Time), args["includeInactive"].(*bool), args["interval"].(*model.LivepeerNetworkInterval), args["resource"].(*string), args["ip"].(*string)), true
 	case "Query.marketplaceCluster":
 		if e.ComplexityRoot.Query.MarketplaceCluster == nil {
 			break
@@ -18670,6 +20627,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.NetworkStatus(childComplexity), true
+	case "Query.networkSummary":
+		if e.ComplexityRoot.Query.NetworkSummary == nil {
+			break
+		}
+
+		args, err := ec.field_Query_networkSummary_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.NetworkSummary(childComplexity, args["window"].(*model.NetworkSummaryWindow)), true
 	case "Query.node":
 		if e.ComplexityRoot.Query.Node == nil {
 			break
@@ -26562,7 +28530,7 @@ and real-time subscriptions.
 ## Authentication
 Most queries require a valid JWT or API token in the Authorization header.
 The dashboard may also authenticate via httpOnly cookies.
-Public allowlist (no auth required): ` + "`" + `resolveViewerEndpoint` + "`" + `, ` + "`" + `resolveIngestEndpoint` + "`" + `, ` + "`" + `networkStatus` + "`" + `, ` + "`" + `serverInfo` + "`" + `, and public orchestrator topology fields.
+Public allowlist (no auth required): ` + "`" + `resolveViewerEndpoint` + "`" + `, ` + "`" + `resolveIngestEndpoint` + "`" + `, ` + "`" + `networkStatus` + "`" + `, ` + "`" + `networkSummary` + "`" + `, ` + "`" + `livepeerNetwork` + "`" + `, ` + "`" + `serverInfo` + "`" + `, and public orchestrator topology fields.
 ` + "`" + `bootstrapEdge` + "`" + ` and ` + "`" + `walletLogin` + "`" + ` authenticate with a per-call credential in their input.
 Tenant isolation is enforced - you can only access your own data.
 """
@@ -27089,6 +29057,98 @@ type Query {
   No tenant data exposed. Part of public allowlist.
   """
   networkStatus: NetworkStatus
+
+  """
+  Public platform summary: live load, activity totals, a time series and
+  viewer countries of the platform's public-topology clusters, aggregated
+  across every account and never naming one. Part of public allowlist.
+  Bridge caches the live part for 15 seconds and each window's history for
+  60 seconds, so values move at most that often.
+  """
+  networkSummary(
+    """
+    The period the totals, series and countries cover.
+    """
+    window: NetworkSummaryWindow = LAST_24H
+  ): PublicNetworkSummary!
+
+  """
+  Public Livepeer network observations: the orchestrator inventory with
+  chain economics and its measured discovery, transcoding and work history
+  across every published FrameWorks gateway and prober. Part of public
+  allowlist. Prober identities, check details and correlation records are
+  never part of it; ` + "`" + `livepeerNetworkDiagnostics` + "`" + ` carries them for platform
+  operators. Responses are cached for 15 seconds and at most eight
+  uncached loads run at once.
+  """
+  livepeerNetwork(
+    """
+    Only history observed from this gateway or prober region.
+    """
+    region: String
+    """
+    Start of the history window. Defaults to 24 hours before ` + "`" + `end` + "`" + `.
+    """
+    start: Time
+    """
+    End of the history window. Defaults to now, rounded down to 15 seconds so
+    callers without an end share cached results. The window may span at most
+    730 days.
+    """
+    end: Time
+    """
+    Include endpoints the catalog no longer lists as active.
+    """
+    includeInactive: Boolean = false
+    """
+    Width of the history cohorts.
+    """
+    interval: LivepeerNetworkInterval = FIVE_MINUTES
+    """
+    Only history of this orchestrator (eth address, case-insensitive).
+    """
+    resource: String
+    """
+    Only history of this resolved orchestrator IP.
+    """
+    ip: String
+  ): LivepeerNetwork!
+
+  """
+  The ` + "`" + `livepeerNetwork` + "`" + ` projection plus prober identities, per-check details,
+  delivery health and correlation records. Requires the platform_operator
+  grant and is audit-logged.
+  """
+  livepeerNetworkDiagnostics(
+    """
+    Only history observed from this gateway or prober region.
+    """
+    region: String
+    """
+    Start of the history window. Defaults to 24 hours before ` + "`" + `end` + "`" + `.
+    """
+    start: Time
+    """
+    End of the history window. Defaults to now.
+    """
+    end: Time
+    """
+    Include endpoints the catalog no longer lists as active.
+    """
+    includeInactive: Boolean = false
+    """
+    Width of the history cohorts.
+    """
+    interval: LivepeerNetworkInterval = FIVE_MINUTES
+    """
+    Only history of this orchestrator (eth address, case-insensitive).
+    """
+    resource: String
+    """
+    Only history of this resolved orchestrator IP.
+    """
+    ip: String
+  ): LivepeerNetworkDiagnostics! @internal(reason: "Requires the platform_operator grant.")
 
   """
   Cluster-aware streaming configuration for the authenticated tenant.
@@ -33806,6 +35866,580 @@ type NetworkStatus {
   updatedAt: Time!
 }
 
+"""
+Period of a public network summary. LAST_24H, LAST_7D and LAST_30D have
+hourly series buckets; LAST_90D has daily buckets.
+"""
+enum NetworkSummaryWindow {
+  LAST_24H
+  LAST_7D
+  LAST_30D
+  LAST_90D
+}
+
+"""
+Public platform summary of the public-topology clusters. Only those clusters
+contribute and no account appears. A value the platform cannot source
+truthfully is null, never zero.
+"""
+type PublicNetworkSummary {
+  generatedAt: Time!
+  window: PublicNetworkSummaryPeriod!
+  live: PublicNetworkLive!
+  totals: PublicNetworkTotals!
+  """
+  Clusters grouped by the region most of their nodes report. A cluster whose
+  nodes report no region is listed only in ` + "`" + `clusters` + "`" + `.
+  """
+  regions: [PublicNetworkRegion!]!
+  clusters: [PublicNetworkCluster!]!
+  """
+  One point per bucket of the window, oldest first.
+  """
+  series: [PublicNetworkPoint!]!
+  """
+  Playback by viewer country: the top 30 by viewer hours, the rest summed
+  into ` + "`" + `ZZ` + "`" + ` together with sessions without a resolved country.
+  """
+  countries: [PublicNetworkViewerCountry!]!
+}
+
+type PublicNetworkSummaryPeriod {
+  name: NetworkSummaryWindow!
+  start: Time!
+  end: Time!
+  """
+  Width of each series bucket: ` + "`" + `1h` + "`" + ` or ` + "`" + `1d` + "`" + `.
+  """
+  interval: String!
+}
+
+"""
+Current state: the freshest node and stream reports (at most 60 seconds old)
+and node heartbeats.
+"""
+type PublicNetworkLive {
+  streams: Int!
+  viewers: Int!
+  ingressMbps: Float!
+  egressMbps: Float!
+  egressCapacityMbps: Float!
+  """
+  Nodes with a heartbeat in the last five minutes.
+  """
+  nodesHealthy: Int!
+  nodesTotal: Int!
+  clusters: Int!
+  """
+  Distinct active Livepeer orchestrators. Null when network observations are
+  not configured or the observer is unavailable.
+  """
+  livepeerOrchestratorsActive: Int
+}
+
+type PublicNetworkTotals {
+  """
+  Playback session time, in hours.
+  """
+  viewerHours: Float!
+  """
+  Distinct viewers, approximate (merged HyperLogLog states).
+  """
+  uniqueViewers: Int!
+  """
+  Bytes delivered to viewers and restream targets.
+  """
+  egressBytes: Float!
+  """
+  Live stream runtime, in hours.
+  """
+  streamHours: Float!
+  """
+  Most concurrent playback sessions in any five-minute window. Null for
+  LAST_90D: five-minute data is kept for 30 days.
+  """
+  peakViewers: Int
+  transcodeSeconds: PublicNetworkTranscodeSeconds!
+  transcodeSecondsByCodec: PublicNetworkCodecSeconds!
+  """
+  Resident bytes at ` + "`" + `generatedAt` + "`" + `. Null when no tier has a snapshot from the
+  last two hours.
+  """
+  storage: PublicNetworkStoredBytes
+  """
+  Current VOD, clip and DVR catalog. Null when the artifact catalog is
+  unavailable.
+  """
+  artifacts: PublicNetworkArtifacts
+}
+
+"""
+Media seconds transcoded, all tracks.
+"""
+type PublicNetworkTranscodeSeconds {
+  livepeer: Float!
+  local: Float!
+}
+
+"""
+Media seconds transcoded per output video codec, Livepeer and local together.
+"""
+type PublicNetworkCodecSeconds {
+  h264: Float!
+  hevc: Float!
+  av1: Float!
+  vp9: Float!
+}
+
+"""
+Resident bytes on node disks (hot) and in object storage (cold). A synced
+artifact is in both, so the tiers are never summed. A tier without a recent
+snapshot is null.
+"""
+type PublicNetworkStoredBytes {
+  hotBytes: Float
+  coldBytes: Float
+}
+
+"""
+Playable, unexpired artifacts held on public clusters, each counted once in
+the cluster that holds its bytes. DVR chapters are part of their recording.
+"""
+type PublicNetworkArtifacts {
+  vod: PublicNetworkArtifactTotals!
+  clip: PublicNetworkArtifactTotals!
+  dvr: PublicNetworkArtifactTotals!
+}
+
+type PublicNetworkArtifactTotals {
+  count: Int!
+  bytes: Float!
+}
+
+type PublicNetworkAreaLive {
+  streams: Int!
+  viewers: Int!
+  ingressMbps: Float!
+  egressMbps: Float!
+}
+
+type PublicNetworkAreaTotals {
+  viewerHours: Float!
+  egressBytes: Float!
+  streamHours: Float!
+  """
+  Livepeer and local transcoding together, in media seconds.
+  """
+  transcodeSeconds: Float!
+}
+
+type PublicNetworkRegion {
+  region: String!
+  clusterIds: [String!]!
+  live: PublicNetworkAreaLive!
+  totals: PublicNetworkAreaTotals!
+}
+
+type PublicNetworkCluster {
+  clusterId: String!
+  region: String!
+  live: PublicNetworkAreaLive!
+  totals: PublicNetworkAreaTotals!
+}
+
+type PublicNetworkPoint {
+  """
+  Bucket start.
+  """
+  ts: Time!
+  viewerHours: Float!
+  """
+  Null for LAST_90D.
+  """
+  peakViewers: Int
+  egressBytes: Float!
+  streamHours: Float!
+  transcodeSecondsLivepeer: Float!
+  transcodeSecondsLocal: Float!
+  """
+  Average resident bytes over the bucket's elapsed time on node disks. Null
+  when the bucket has no storage usage for the tier.
+  """
+  storageHotBytes: Float
+  """
+  Average resident bytes over the bucket's elapsed time in object storage.
+  Null when the bucket has no storage usage for the tier.
+  """
+  storageColdBytes: Float
+}
+
+type PublicNetworkViewerCountry {
+  """
+  ISO 3166-1 alpha-2 code; ` + "`" + `ZZ` + "`" + ` for the remainder.
+  """
+  countryCode: String!
+  viewerHours: Float!
+  """
+  Playback bytes only.
+  """
+  egressBytes: Float!
+}
+
+"""
+Width of Livepeer network history cohorts.
+"""
+enum LivepeerNetworkInterval {
+  ONE_MINUTE
+  FIVE_MINUTES
+  ONE_HOUR
+}
+
+"""
+Whether the history part of a Livepeer network response could be read. The
+inventory stays visible when it could not.
+"""
+enum LivepeerHistoryStatus {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+"""
+Public Livepeer network observations.
+"""
+type LivepeerNetwork {
+  inventory: LivepeerNetworkInventory!
+  history: LivepeerNetworkHistory!
+  historyStatus: LivepeerHistoryStatus!
+}
+
+type LivepeerNetworkInventory {
+  generatedAt: Time!
+  provider: String!
+  network: String!
+  environment: String!
+  resources: [LivepeerResource!]!
+  endpoints: [LivepeerEndpoint!]!
+  """
+  Observation sites: FrameWorks gateways and probers, by stable anonymous id.
+  """
+  observers: [LivepeerObserver!]!
+}
+
+"""
+An orchestrator identity from the chain catalog.
+"""
+type LivepeerResource {
+  """
+  Orchestrator eth address.
+  """
+  id: String!
+  uri: String!
+  active: Boolean!
+  catalogSource: String
+  catalogSeen: Time!
+  """
+  Chain economics; null when unknown.
+  """
+  economics: LivepeerEconomics
+}
+
+"""
+BondingManager and RoundsManager facts read at ` + "`" + `block` + "`" + `.
+"""
+type LivepeerEconomics {
+  """
+  Total bonded stake, in LPT base units (decimal string).
+  """
+  totalStake: String!
+  """
+  Reward cut, parts per million.
+  """
+  rewardCutPpm: Int!
+  """
+  Fee share, parts per million.
+  """
+  feeSharePpm: Int!
+  lastRewardRound: Float!
+  currentRound: Float!
+  block: Float!
+}
+
+"""
+One resolved address of an orchestrator.
+"""
+type LivepeerEndpoint {
+  id: String!
+  resource: LivepeerResource!
+  ip: String
+  authority: String!
+  location: LivepeerLocation!
+  firstSeen: Time!
+  dnsSeen: Time!
+  lastCheck: Time!
+  lastSuccess: Time!
+  nextCheck: Time!
+  failureStreak: Int!
+  cadenceSeconds: Int!
+  status: String!
+  referenced: Boolean!
+  price: LivepeerPriceQuote
+  capabilities: [String!]!
+  hardware: String
+}
+
+type LivepeerLocation {
+  latitude: Float!
+  longitude: Float!
+  known: Boolean!
+  source: String!
+  country: String
+  city: String
+}
+
+"""
+A price as a rational amount per unit.
+"""
+type LivepeerPriceQuote {
+  numerator: String!
+  denominator: String!
+  currency: String!
+  unit: String!
+  capability: String
+  observedAt: Time!
+}
+
+type LivepeerObserver {
+  id: String!
+  kind: String
+  region: String!
+  location: LivepeerLocation!
+  lastSeen: Time!
+  """
+  ` + "`" + `reporting` + "`" + `, ` + "`" + `offline` + "`" + `, ` + "`" + `unverified` + "`" + `, ` + "`" + `delayed` + "`" + ` or ` + "`" + `idle` + "`" + `.
+  """
+  collectionStatus: String
+  locationUpdatedAt: Time
+}
+
+type LivepeerNetworkHistory {
+  generatedAt: Time!
+  start: Time!
+  end: Time!
+  intervalSeconds: Int!
+  """
+  True when the window was read from hourly rollups.
+  """
+  rolledUp: Boolean!
+  """
+  True when the window held more rows than one response carries.
+  """
+  truncated: Boolean!
+  cohorts: [LivepeerCohort!]!
+  """
+  Whole-window totals per endpoint.
+  """
+  summaries: [LivepeerCohort!]!
+  """
+  Whole-window totals per kind and orchestrator, merged across IPs and
+  regions, once per profile and once across all profiles.
+  """
+  resourceSummaries: [LivepeerCohort!]!
+  observations: [LivepeerObservation!]!
+  """
+  Transcoding work FrameWorks gateways sent; null when not recorded.
+  """
+  work: LivepeerWorkHistory
+}
+
+type LivepeerCohort {
+  bucket: Time!
+  kind: String!
+  resourceId: String!
+  ip: String!
+  region: String!
+  workload: String!
+  profileKey: String!
+  samples: Float!
+  successes: Float!
+  failures: Float!
+  qualifiedSamples: Float!
+  p50Ms: Float!
+  p95Ms: Float!
+  p99Ms: Float!
+  durationSamples: Float!
+  p95DurationRatio: Float!
+  retries: Float!
+  fallbacks: Float!
+  deadlineMisses: Float!
+  """
+  True for a resource summary merged across every profile.
+  """
+  allProfiles: Boolean!
+}
+
+type LivepeerObservation {
+  eventId: String!
+  timestamp: Time!
+  region: String!
+  producerKind: String!
+  kind: String!
+  resourceId: String!
+  uri: String!
+  ip: String!
+  workload: String!
+  profileKey: String!
+  success: Boolean!
+  qualifying: Boolean!
+  failureKind: String
+  disposition: String
+  latencyMs: Int!
+  sourceDurationMs: Int!
+  responseHeadersMs: Int!
+  responseBodyMs: Int!
+  attempts: Int!
+  fallbackCount: Int!
+  deadlineExceeded: Boolean!
+  cadenceSeconds: Int!
+  price: LivepeerPriceQuote
+  """
+  Work accounting of a gateway transcode attempt; null for other kinds.
+  """
+  work: LivepeerWorkFact
+}
+
+"""
+Work accounting of one gateway transcode attempt. Pixel totals are decimal
+strings: they exceed 2^53.
+"""
+type LivepeerWorkFact {
+  version: Int!
+  requestDispatched: Boolean!
+  returnedPixelsKnown: Boolean!
+  returnedPixels: String!
+  acceptedPixels: String!
+  acceptedRenditions: Int!
+  serviceCharge: LivepeerAmount
+  ticketCreditSent: LivepeerAmount
+  ticketsSent: String!
+}
+
+type LivepeerWorkHistory {
+  scope: String!
+  start: Time!
+  end: Time!
+  intervalSeconds: Int!
+  summaries: [LivepeerWorkSummary!]!
+  truncated: Boolean!
+  ticketCreditTruncated: Boolean!
+}
+
+"""
+Work FrameWorks gateways sent one endpoint over the window. Pixel and
+millisecond totals are decimal strings: they exceed 2^53.
+"""
+type LivepeerWorkSummary {
+  resourceId: String!
+  ip: String!
+  region: String!
+  profileKey: String!
+  accountedAttempts: Float!
+  unaccountedSamples: Float!
+  dispatchedAttempts: Float!
+  dispatchedSourceMs: String!
+  returnedAttempts: Float!
+  returnedPixels: String!
+  acceptedSegments: Float!
+  acceptedSourceMs: String!
+  acceptedPixels: String!
+  acceptedRenditionMs: String!
+  serviceChargeSamples: Float!
+  serviceCharge: LivepeerAmount
+  ticketCreditSamples: Float!
+  ticketCreditSent: LivepeerAmount
+  ticketCreditIncomplete: Boolean!
+  ticketsSent: String!
+  dispatchedDurationSamples: Float!
+  acceptedDurationSamples: Float!
+  acceptedOutputSamples: Float!
+}
+
+"""
+An exact rational amount.
+"""
+type LivepeerAmount {
+  numerator: String!
+  denominator: String!
+  currency: String!
+  unit: String!
+}
+
+"""
+Operator view of the Livepeer network: the public projection plus the
+fields it leaves out.
+"""
+type LivepeerNetworkDiagnostics {
+  network: LivepeerNetwork!
+  """
+  Per-endpoint checks and the probers assigned to it, in ` + "`" + `network.inventory.endpoints` + "`" + ` order.
+  """
+  endpoints: [LivepeerEndpointDiagnostics!]!
+  """
+  Observer identities and delivery health, in ` + "`" + `network.inventory.observers` + "`" + ` order.
+  """
+  observers: [LivepeerObserverDiagnostics!]!
+  """
+  Observer and correlation record per observation, in
+  ` + "`" + `network.history.observations` + "`" + ` order.
+  """
+  observations: [LivepeerObservationDiagnostics!]!
+}
+
+type LivepeerEndpointDiagnostics {
+  id: String!
+  assignedObservers: [String!]!
+  checks: [LivepeerCheck!]!
+}
+
+type LivepeerCheck {
+  observerId: String!
+  observedAt: Time!
+  success: Boolean!
+  qualifying: Boolean!
+  actualIp: String
+  latencyMs: Int!
+  failureKind: String
+}
+
+type LivepeerObserverDiagnostics {
+  """
+  The anonymous id ` + "`" + `livepeerNetwork` + "`" + ` shows.
+  """
+  id: String!
+  delivery: LivepeerObserverDelivery
+}
+
+type LivepeerObserverDelivery {
+  quarantinedRecords: Float!
+  capacityAvailable: Boolean!
+  sequence: Float!
+  lastUpload: Time!
+  oldestPending: Time!
+  pendingRecords: Int!
+  droppedRecords: Float!
+  assigned: Float!
+  completed: Float!
+  clockSkewSeconds: Float!
+}
+
+type LivepeerObservationDiagnostics {
+  observerId: String!
+  """
+  Free-form correlation record of the observation (gateway session,
+  dispatch and accounting identities); null when none.
+  """
+  details: JSON
+}
+
 # Cluster-aware streaming domains for building protocol-specific URLs.
 # Preferred = tenant's assigned cluster; Official = billing-tier cluster (GeoDNS coverage).
 type StreamingConfig {
@@ -39749,6 +42383,88 @@ func (ec *executionContext) field_Query_invoicesConnection_args(ctx context.Cont
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_livepeerNetworkDiagnostics_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "region", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["region"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "start", ec.unmarshalOTime2ᚖtimeᚐTime)
+	if err != nil {
+		return nil, err
+	}
+	args["start"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "end", ec.unmarshalOTime2ᚖtimeᚐTime)
+	if err != nil {
+		return nil, err
+	}
+	args["end"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "includeInactive", ec.unmarshalOBoolean2ᚖbool)
+	if err != nil {
+		return nil, err
+	}
+	args["includeInactive"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "interval", ec.unmarshalOLivepeerNetworkInterval2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkInterval)
+	if err != nil {
+		return nil, err
+	}
+	args["interval"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "resource", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["resource"] = arg5
+	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "ip", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["ip"] = arg6
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_livepeerNetwork_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "region", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["region"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "start", ec.unmarshalOTime2ᚖtimeᚐTime)
+	if err != nil {
+		return nil, err
+	}
+	args["start"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "end", ec.unmarshalOTime2ᚖtimeᚐTime)
+	if err != nil {
+		return nil, err
+	}
+	args["end"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "includeInactive", ec.unmarshalOBoolean2ᚖbool)
+	if err != nil {
+		return nil, err
+	}
+	args["includeInactive"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "interval", ec.unmarshalOLivepeerNetworkInterval2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkInterval)
+	if err != nil {
+		return nil, err
+	}
+	args["interval"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "resource", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["resource"] = arg5
+	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "ip", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["ip"] = arg6
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_marketplaceCluster_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -39891,6 +42607,17 @@ func (ec *executionContext) field_Query_mySubscriptions_args(ctx context.Context
 		return nil, err
 	}
 	args["after"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_networkSummary_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "window", ec.unmarshalONetworkSummaryWindow2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐNetworkSummaryWindow)
+	if err != nil {
+		return nil, err
+	}
+	args["window"] = arg0
 	return args, nil
 }
 
@@ -75672,6 +78399,5898 @@ func (ec *executionContext) fieldContext_LiveUsageSummary_syncedArtifactBytes(_ 
 	return fc, nil
 }
 
+func (ec *executionContext) _LivepeerAmount_numerator(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerAmount) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerAmount_numerator,
+		func(ctx context.Context) (any, error) {
+			return obj.Numerator, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerAmount_numerator(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerAmount",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerAmount_denominator(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerAmount) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerAmount_denominator,
+		func(ctx context.Context) (any, error) {
+			return obj.Denominator, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerAmount_denominator(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerAmount",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerAmount_currency(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerAmount) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerAmount_currency,
+		func(ctx context.Context) (any, error) {
+			return obj.Currency, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerAmount_currency(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerAmount",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerAmount_unit(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerAmount) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerAmount_unit,
+		func(ctx context.Context) (any, error) {
+			return obj.Unit, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerAmount_unit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerAmount",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCheck_observerId(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCheck) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCheck_observerId,
+		func(ctx context.Context) (any, error) {
+			return obj.ObserverID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCheck_observerId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCheck",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCheck_observedAt(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCheck) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCheck_observedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.ObservedAt, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCheck_observedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCheck",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCheck_success(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCheck) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCheck_success,
+		func(ctx context.Context) (any, error) {
+			return obj.Success, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCheck_success(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCheck",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCheck_qualifying(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCheck) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCheck_qualifying,
+		func(ctx context.Context) (any, error) {
+			return obj.Qualifying, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCheck_qualifying(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCheck",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCheck_actualIp(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCheck) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCheck_actualIp,
+		func(ctx context.Context) (any, error) {
+			return obj.ActualIP, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCheck_actualIp(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCheck",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCheck_latencyMs(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCheck) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCheck_latencyMs,
+		func(ctx context.Context) (any, error) {
+			return obj.LatencyMs, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCheck_latencyMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCheck",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCheck_failureKind(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCheck) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCheck_failureKind,
+		func(ctx context.Context) (any, error) {
+			return obj.FailureKind, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCheck_failureKind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCheck",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_bucket(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_bucket,
+		func(ctx context.Context) (any, error) {
+			return obj.Bucket, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_bucket(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_kind(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_kind,
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_resourceId(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_resourceId,
+		func(ctx context.Context) (any, error) {
+			return obj.ResourceID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_resourceId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_ip(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_ip,
+		func(ctx context.Context) (any, error) {
+			return obj.IP, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_ip(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_region(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_region,
+		func(ctx context.Context) (any, error) {
+			return obj.Region, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_region(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_workload(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_workload,
+		func(ctx context.Context) (any, error) {
+			return obj.Workload, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_workload(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_profileKey(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_profileKey,
+		func(ctx context.Context) (any, error) {
+			return obj.ProfileKey, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_profileKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_samples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_samples,
+		func(ctx context.Context) (any, error) {
+			return obj.Samples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_samples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_successes(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_successes,
+		func(ctx context.Context) (any, error) {
+			return obj.Successes, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_successes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_failures(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_failures,
+		func(ctx context.Context) (any, error) {
+			return obj.Failures, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_failures(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_qualifiedSamples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_qualifiedSamples,
+		func(ctx context.Context) (any, error) {
+			return obj.QualifiedSamples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_qualifiedSamples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_p50Ms(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_p50Ms,
+		func(ctx context.Context) (any, error) {
+			return obj.P50Ms, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_p50Ms(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_p95Ms(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_p95Ms,
+		func(ctx context.Context) (any, error) {
+			return obj.P95Ms, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_p95Ms(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_p99Ms(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_p99Ms,
+		func(ctx context.Context) (any, error) {
+			return obj.P99Ms, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_p99Ms(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_durationSamples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_durationSamples,
+		func(ctx context.Context) (any, error) {
+			return obj.DurationSamples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_durationSamples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_p95DurationRatio(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_p95DurationRatio,
+		func(ctx context.Context) (any, error) {
+			return obj.P95DurationRatio, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_p95DurationRatio(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_retries(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_retries,
+		func(ctx context.Context) (any, error) {
+			return obj.Retries, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_retries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_fallbacks(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_fallbacks,
+		func(ctx context.Context) (any, error) {
+			return obj.Fallbacks, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_fallbacks(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_deadlineMisses(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_deadlineMisses,
+		func(ctx context.Context) (any, error) {
+			return obj.DeadlineMisses, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_deadlineMisses(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerCohort_allProfiles(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerCohort) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerCohort_allProfiles,
+		func(ctx context.Context) (any, error) {
+			return obj.AllProfiles, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerCohort_allProfiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerCohort",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEconomics_totalStake(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEconomics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEconomics_totalStake,
+		func(ctx context.Context) (any, error) {
+			return obj.TotalStake, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEconomics_totalStake(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEconomics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEconomics_rewardCutPpm(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEconomics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEconomics_rewardCutPpm,
+		func(ctx context.Context) (any, error) {
+			return obj.RewardCutPpm, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEconomics_rewardCutPpm(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEconomics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEconomics_feeSharePpm(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEconomics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEconomics_feeSharePpm,
+		func(ctx context.Context) (any, error) {
+			return obj.FeeSharePpm, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEconomics_feeSharePpm(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEconomics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEconomics_lastRewardRound(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEconomics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEconomics_lastRewardRound,
+		func(ctx context.Context) (any, error) {
+			return obj.LastRewardRound, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEconomics_lastRewardRound(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEconomics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEconomics_currentRound(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEconomics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEconomics_currentRound,
+		func(ctx context.Context) (any, error) {
+			return obj.CurrentRound, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEconomics_currentRound(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEconomics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEconomics_block(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEconomics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEconomics_block,
+		func(ctx context.Context) (any, error) {
+			return obj.Block, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEconomics_block(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEconomics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_id(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_resource(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_resource,
+		func(ctx context.Context) (any, error) {
+			return obj.Resource, nil
+		},
+		nil,
+		ec.marshalNLivepeerResource2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerResource,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_resource(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_LivepeerResource_id(ctx, field)
+			case "uri":
+				return ec.fieldContext_LivepeerResource_uri(ctx, field)
+			case "active":
+				return ec.fieldContext_LivepeerResource_active(ctx, field)
+			case "catalogSource":
+				return ec.fieldContext_LivepeerResource_catalogSource(ctx, field)
+			case "catalogSeen":
+				return ec.fieldContext_LivepeerResource_catalogSeen(ctx, field)
+			case "economics":
+				return ec.fieldContext_LivepeerResource_economics(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerResource", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_ip(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_ip,
+		func(ctx context.Context) (any, error) {
+			return obj.IP, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_ip(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_authority(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_authority,
+		func(ctx context.Context) (any, error) {
+			return obj.Authority, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_authority(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_location(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_location,
+		func(ctx context.Context) (any, error) {
+			return obj.Location, nil
+		},
+		nil,
+		ec.marshalNLivepeerLocation2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerLocation,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_location(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "latitude":
+				return ec.fieldContext_LivepeerLocation_latitude(ctx, field)
+			case "longitude":
+				return ec.fieldContext_LivepeerLocation_longitude(ctx, field)
+			case "known":
+				return ec.fieldContext_LivepeerLocation_known(ctx, field)
+			case "source":
+				return ec.fieldContext_LivepeerLocation_source(ctx, field)
+			case "country":
+				return ec.fieldContext_LivepeerLocation_country(ctx, field)
+			case "city":
+				return ec.fieldContext_LivepeerLocation_city(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerLocation", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_firstSeen(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_firstSeen,
+		func(ctx context.Context) (any, error) {
+			return obj.FirstSeen, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_firstSeen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_dnsSeen(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_dnsSeen,
+		func(ctx context.Context) (any, error) {
+			return obj.DNSSeen, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_dnsSeen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_lastCheck(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_lastCheck,
+		func(ctx context.Context) (any, error) {
+			return obj.LastCheck, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_lastCheck(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_lastSuccess(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_lastSuccess,
+		func(ctx context.Context) (any, error) {
+			return obj.LastSuccess, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_lastSuccess(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_nextCheck(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_nextCheck,
+		func(ctx context.Context) (any, error) {
+			return obj.NextCheck, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_nextCheck(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_failureStreak(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_failureStreak,
+		func(ctx context.Context) (any, error) {
+			return obj.FailureStreak, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_failureStreak(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_cadenceSeconds(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_cadenceSeconds,
+		func(ctx context.Context) (any, error) {
+			return obj.CadenceSeconds, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_cadenceSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_status(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_status,
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_referenced(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_referenced,
+		func(ctx context.Context) (any, error) {
+			return obj.Referenced, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_referenced(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_price(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_price,
+		func(ctx context.Context) (any, error) {
+			return obj.Price, nil
+		},
+		nil,
+		ec.marshalOLivepeerPriceQuote2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerPriceQuote,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_price(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "numerator":
+				return ec.fieldContext_LivepeerPriceQuote_numerator(ctx, field)
+			case "denominator":
+				return ec.fieldContext_LivepeerPriceQuote_denominator(ctx, field)
+			case "currency":
+				return ec.fieldContext_LivepeerPriceQuote_currency(ctx, field)
+			case "unit":
+				return ec.fieldContext_LivepeerPriceQuote_unit(ctx, field)
+			case "capability":
+				return ec.fieldContext_LivepeerPriceQuote_capability(ctx, field)
+			case "observedAt":
+				return ec.fieldContext_LivepeerPriceQuote_observedAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerPriceQuote", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_capabilities(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_capabilities,
+		func(ctx context.Context) (any, error) {
+			return obj.Capabilities, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_capabilities(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpoint_hardware(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpoint_hardware,
+		func(ctx context.Context) (any, error) {
+			return obj.Hardware, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpoint_hardware(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpointDiagnostics_id(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpointDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpointDiagnostics_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpointDiagnostics_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpointDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpointDiagnostics_assignedObservers(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpointDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpointDiagnostics_assignedObservers,
+		func(ctx context.Context) (any, error) {
+			return obj.AssignedObservers, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpointDiagnostics_assignedObservers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpointDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerEndpointDiagnostics_checks(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerEndpointDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerEndpointDiagnostics_checks,
+		func(ctx context.Context) (any, error) {
+			return obj.Checks, nil
+		},
+		nil,
+		ec.marshalNLivepeerCheck2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCheckᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerEndpointDiagnostics_checks(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerEndpointDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "observerId":
+				return ec.fieldContext_LivepeerCheck_observerId(ctx, field)
+			case "observedAt":
+				return ec.fieldContext_LivepeerCheck_observedAt(ctx, field)
+			case "success":
+				return ec.fieldContext_LivepeerCheck_success(ctx, field)
+			case "qualifying":
+				return ec.fieldContext_LivepeerCheck_qualifying(ctx, field)
+			case "actualIp":
+				return ec.fieldContext_LivepeerCheck_actualIp(ctx, field)
+			case "latencyMs":
+				return ec.fieldContext_LivepeerCheck_latencyMs(ctx, field)
+			case "failureKind":
+				return ec.fieldContext_LivepeerCheck_failureKind(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerCheck", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerLocation_latitude(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerLocation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerLocation_latitude,
+		func(ctx context.Context) (any, error) {
+			return obj.Latitude, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerLocation_latitude(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerLocation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerLocation_longitude(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerLocation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerLocation_longitude,
+		func(ctx context.Context) (any, error) {
+			return obj.Longitude, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerLocation_longitude(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerLocation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerLocation_known(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerLocation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerLocation_known,
+		func(ctx context.Context) (any, error) {
+			return obj.Known, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerLocation_known(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerLocation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerLocation_source(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerLocation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerLocation_source,
+		func(ctx context.Context) (any, error) {
+			return obj.Source, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerLocation_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerLocation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerLocation_country(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerLocation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerLocation_country,
+		func(ctx context.Context) (any, error) {
+			return obj.Country, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerLocation_country(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerLocation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerLocation_city(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerLocation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerLocation_city,
+		func(ctx context.Context) (any, error) {
+			return obj.City, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerLocation_city(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerLocation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetwork_inventory(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetwork) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetwork_inventory,
+		func(ctx context.Context) (any, error) {
+			return obj.Inventory, nil
+		},
+		nil,
+		ec.marshalNLivepeerNetworkInventory2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkInventory,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetwork_inventory(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetwork",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "generatedAt":
+				return ec.fieldContext_LivepeerNetworkInventory_generatedAt(ctx, field)
+			case "provider":
+				return ec.fieldContext_LivepeerNetworkInventory_provider(ctx, field)
+			case "network":
+				return ec.fieldContext_LivepeerNetworkInventory_network(ctx, field)
+			case "environment":
+				return ec.fieldContext_LivepeerNetworkInventory_environment(ctx, field)
+			case "resources":
+				return ec.fieldContext_LivepeerNetworkInventory_resources(ctx, field)
+			case "endpoints":
+				return ec.fieldContext_LivepeerNetworkInventory_endpoints(ctx, field)
+			case "observers":
+				return ec.fieldContext_LivepeerNetworkInventory_observers(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerNetworkInventory", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetwork_history(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetwork) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetwork_history,
+		func(ctx context.Context) (any, error) {
+			return obj.History, nil
+		},
+		nil,
+		ec.marshalNLivepeerNetworkHistory2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkHistory,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetwork_history(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetwork",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "generatedAt":
+				return ec.fieldContext_LivepeerNetworkHistory_generatedAt(ctx, field)
+			case "start":
+				return ec.fieldContext_LivepeerNetworkHistory_start(ctx, field)
+			case "end":
+				return ec.fieldContext_LivepeerNetworkHistory_end(ctx, field)
+			case "intervalSeconds":
+				return ec.fieldContext_LivepeerNetworkHistory_intervalSeconds(ctx, field)
+			case "rolledUp":
+				return ec.fieldContext_LivepeerNetworkHistory_rolledUp(ctx, field)
+			case "truncated":
+				return ec.fieldContext_LivepeerNetworkHistory_truncated(ctx, field)
+			case "cohorts":
+				return ec.fieldContext_LivepeerNetworkHistory_cohorts(ctx, field)
+			case "summaries":
+				return ec.fieldContext_LivepeerNetworkHistory_summaries(ctx, field)
+			case "resourceSummaries":
+				return ec.fieldContext_LivepeerNetworkHistory_resourceSummaries(ctx, field)
+			case "observations":
+				return ec.fieldContext_LivepeerNetworkHistory_observations(ctx, field)
+			case "work":
+				return ec.fieldContext_LivepeerNetworkHistory_work(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerNetworkHistory", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetwork_historyStatus(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetwork) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetwork_historyStatus,
+		func(ctx context.Context) (any, error) {
+			return obj.HistoryStatus, nil
+		},
+		nil,
+		ec.marshalNLivepeerHistoryStatus2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerHistoryStatus,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetwork_historyStatus(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetwork",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type LivepeerHistoryStatus does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkDiagnostics_network(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkDiagnostics_network,
+		func(ctx context.Context) (any, error) {
+			return obj.Network, nil
+		},
+		nil,
+		ec.marshalNLivepeerNetwork2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetwork,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkDiagnostics_network(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "inventory":
+				return ec.fieldContext_LivepeerNetwork_inventory(ctx, field)
+			case "history":
+				return ec.fieldContext_LivepeerNetwork_history(ctx, field)
+			case "historyStatus":
+				return ec.fieldContext_LivepeerNetwork_historyStatus(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerNetwork", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkDiagnostics_endpoints(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkDiagnostics_endpoints,
+		func(ctx context.Context) (any, error) {
+			return obj.Endpoints, nil
+		},
+		nil,
+		ec.marshalNLivepeerEndpointDiagnostics2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEndpointDiagnosticsᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkDiagnostics_endpoints(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_LivepeerEndpointDiagnostics_id(ctx, field)
+			case "assignedObservers":
+				return ec.fieldContext_LivepeerEndpointDiagnostics_assignedObservers(ctx, field)
+			case "checks":
+				return ec.fieldContext_LivepeerEndpointDiagnostics_checks(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerEndpointDiagnostics", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkDiagnostics_observers(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkDiagnostics_observers,
+		func(ctx context.Context) (any, error) {
+			return obj.Observers, nil
+		},
+		nil,
+		ec.marshalNLivepeerObserverDiagnostics2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserverDiagnosticsᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkDiagnostics_observers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_LivepeerObserverDiagnostics_id(ctx, field)
+			case "delivery":
+				return ec.fieldContext_LivepeerObserverDiagnostics_delivery(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerObserverDiagnostics", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkDiagnostics_observations(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkDiagnostics_observations,
+		func(ctx context.Context) (any, error) {
+			return obj.Observations, nil
+		},
+		nil,
+		ec.marshalNLivepeerObservationDiagnostics2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObservationDiagnosticsᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkDiagnostics_observations(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "observerId":
+				return ec.fieldContext_LivepeerObservationDiagnostics_observerId(ctx, field)
+			case "details":
+				return ec.fieldContext_LivepeerObservationDiagnostics_details(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerObservationDiagnostics", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_generatedAt(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_generatedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.GeneratedAt, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_generatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_start(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_start,
+		func(ctx context.Context) (any, error) {
+			return obj.Start, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_start(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_end(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_end,
+		func(ctx context.Context) (any, error) {
+			return obj.End, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_end(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_intervalSeconds(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_intervalSeconds,
+		func(ctx context.Context) (any, error) {
+			return obj.IntervalSeconds, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_intervalSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_rolledUp(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_rolledUp,
+		func(ctx context.Context) (any, error) {
+			return obj.RolledUp, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_rolledUp(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_truncated(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_truncated,
+		func(ctx context.Context) (any, error) {
+			return obj.Truncated, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_truncated(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_cohorts(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_cohorts,
+		func(ctx context.Context) (any, error) {
+			return obj.Cohorts, nil
+		},
+		nil,
+		ec.marshalNLivepeerCohort2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCohortᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_cohorts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "bucket":
+				return ec.fieldContext_LivepeerCohort_bucket(ctx, field)
+			case "kind":
+				return ec.fieldContext_LivepeerCohort_kind(ctx, field)
+			case "resourceId":
+				return ec.fieldContext_LivepeerCohort_resourceId(ctx, field)
+			case "ip":
+				return ec.fieldContext_LivepeerCohort_ip(ctx, field)
+			case "region":
+				return ec.fieldContext_LivepeerCohort_region(ctx, field)
+			case "workload":
+				return ec.fieldContext_LivepeerCohort_workload(ctx, field)
+			case "profileKey":
+				return ec.fieldContext_LivepeerCohort_profileKey(ctx, field)
+			case "samples":
+				return ec.fieldContext_LivepeerCohort_samples(ctx, field)
+			case "successes":
+				return ec.fieldContext_LivepeerCohort_successes(ctx, field)
+			case "failures":
+				return ec.fieldContext_LivepeerCohort_failures(ctx, field)
+			case "qualifiedSamples":
+				return ec.fieldContext_LivepeerCohort_qualifiedSamples(ctx, field)
+			case "p50Ms":
+				return ec.fieldContext_LivepeerCohort_p50Ms(ctx, field)
+			case "p95Ms":
+				return ec.fieldContext_LivepeerCohort_p95Ms(ctx, field)
+			case "p99Ms":
+				return ec.fieldContext_LivepeerCohort_p99Ms(ctx, field)
+			case "durationSamples":
+				return ec.fieldContext_LivepeerCohort_durationSamples(ctx, field)
+			case "p95DurationRatio":
+				return ec.fieldContext_LivepeerCohort_p95DurationRatio(ctx, field)
+			case "retries":
+				return ec.fieldContext_LivepeerCohort_retries(ctx, field)
+			case "fallbacks":
+				return ec.fieldContext_LivepeerCohort_fallbacks(ctx, field)
+			case "deadlineMisses":
+				return ec.fieldContext_LivepeerCohort_deadlineMisses(ctx, field)
+			case "allProfiles":
+				return ec.fieldContext_LivepeerCohort_allProfiles(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerCohort", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_summaries(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_summaries,
+		func(ctx context.Context) (any, error) {
+			return obj.Summaries, nil
+		},
+		nil,
+		ec.marshalNLivepeerCohort2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCohortᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_summaries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "bucket":
+				return ec.fieldContext_LivepeerCohort_bucket(ctx, field)
+			case "kind":
+				return ec.fieldContext_LivepeerCohort_kind(ctx, field)
+			case "resourceId":
+				return ec.fieldContext_LivepeerCohort_resourceId(ctx, field)
+			case "ip":
+				return ec.fieldContext_LivepeerCohort_ip(ctx, field)
+			case "region":
+				return ec.fieldContext_LivepeerCohort_region(ctx, field)
+			case "workload":
+				return ec.fieldContext_LivepeerCohort_workload(ctx, field)
+			case "profileKey":
+				return ec.fieldContext_LivepeerCohort_profileKey(ctx, field)
+			case "samples":
+				return ec.fieldContext_LivepeerCohort_samples(ctx, field)
+			case "successes":
+				return ec.fieldContext_LivepeerCohort_successes(ctx, field)
+			case "failures":
+				return ec.fieldContext_LivepeerCohort_failures(ctx, field)
+			case "qualifiedSamples":
+				return ec.fieldContext_LivepeerCohort_qualifiedSamples(ctx, field)
+			case "p50Ms":
+				return ec.fieldContext_LivepeerCohort_p50Ms(ctx, field)
+			case "p95Ms":
+				return ec.fieldContext_LivepeerCohort_p95Ms(ctx, field)
+			case "p99Ms":
+				return ec.fieldContext_LivepeerCohort_p99Ms(ctx, field)
+			case "durationSamples":
+				return ec.fieldContext_LivepeerCohort_durationSamples(ctx, field)
+			case "p95DurationRatio":
+				return ec.fieldContext_LivepeerCohort_p95DurationRatio(ctx, field)
+			case "retries":
+				return ec.fieldContext_LivepeerCohort_retries(ctx, field)
+			case "fallbacks":
+				return ec.fieldContext_LivepeerCohort_fallbacks(ctx, field)
+			case "deadlineMisses":
+				return ec.fieldContext_LivepeerCohort_deadlineMisses(ctx, field)
+			case "allProfiles":
+				return ec.fieldContext_LivepeerCohort_allProfiles(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerCohort", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_resourceSummaries(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_resourceSummaries,
+		func(ctx context.Context) (any, error) {
+			return obj.ResourceSummaries, nil
+		},
+		nil,
+		ec.marshalNLivepeerCohort2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCohortᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_resourceSummaries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "bucket":
+				return ec.fieldContext_LivepeerCohort_bucket(ctx, field)
+			case "kind":
+				return ec.fieldContext_LivepeerCohort_kind(ctx, field)
+			case "resourceId":
+				return ec.fieldContext_LivepeerCohort_resourceId(ctx, field)
+			case "ip":
+				return ec.fieldContext_LivepeerCohort_ip(ctx, field)
+			case "region":
+				return ec.fieldContext_LivepeerCohort_region(ctx, field)
+			case "workload":
+				return ec.fieldContext_LivepeerCohort_workload(ctx, field)
+			case "profileKey":
+				return ec.fieldContext_LivepeerCohort_profileKey(ctx, field)
+			case "samples":
+				return ec.fieldContext_LivepeerCohort_samples(ctx, field)
+			case "successes":
+				return ec.fieldContext_LivepeerCohort_successes(ctx, field)
+			case "failures":
+				return ec.fieldContext_LivepeerCohort_failures(ctx, field)
+			case "qualifiedSamples":
+				return ec.fieldContext_LivepeerCohort_qualifiedSamples(ctx, field)
+			case "p50Ms":
+				return ec.fieldContext_LivepeerCohort_p50Ms(ctx, field)
+			case "p95Ms":
+				return ec.fieldContext_LivepeerCohort_p95Ms(ctx, field)
+			case "p99Ms":
+				return ec.fieldContext_LivepeerCohort_p99Ms(ctx, field)
+			case "durationSamples":
+				return ec.fieldContext_LivepeerCohort_durationSamples(ctx, field)
+			case "p95DurationRatio":
+				return ec.fieldContext_LivepeerCohort_p95DurationRatio(ctx, field)
+			case "retries":
+				return ec.fieldContext_LivepeerCohort_retries(ctx, field)
+			case "fallbacks":
+				return ec.fieldContext_LivepeerCohort_fallbacks(ctx, field)
+			case "deadlineMisses":
+				return ec.fieldContext_LivepeerCohort_deadlineMisses(ctx, field)
+			case "allProfiles":
+				return ec.fieldContext_LivepeerCohort_allProfiles(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerCohort", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_observations(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_observations,
+		func(ctx context.Context) (any, error) {
+			return obj.Observations, nil
+		},
+		nil,
+		ec.marshalNLivepeerObservation2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObservationᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_observations(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "eventId":
+				return ec.fieldContext_LivepeerObservation_eventId(ctx, field)
+			case "timestamp":
+				return ec.fieldContext_LivepeerObservation_timestamp(ctx, field)
+			case "region":
+				return ec.fieldContext_LivepeerObservation_region(ctx, field)
+			case "producerKind":
+				return ec.fieldContext_LivepeerObservation_producerKind(ctx, field)
+			case "kind":
+				return ec.fieldContext_LivepeerObservation_kind(ctx, field)
+			case "resourceId":
+				return ec.fieldContext_LivepeerObservation_resourceId(ctx, field)
+			case "uri":
+				return ec.fieldContext_LivepeerObservation_uri(ctx, field)
+			case "ip":
+				return ec.fieldContext_LivepeerObservation_ip(ctx, field)
+			case "workload":
+				return ec.fieldContext_LivepeerObservation_workload(ctx, field)
+			case "profileKey":
+				return ec.fieldContext_LivepeerObservation_profileKey(ctx, field)
+			case "success":
+				return ec.fieldContext_LivepeerObservation_success(ctx, field)
+			case "qualifying":
+				return ec.fieldContext_LivepeerObservation_qualifying(ctx, field)
+			case "failureKind":
+				return ec.fieldContext_LivepeerObservation_failureKind(ctx, field)
+			case "disposition":
+				return ec.fieldContext_LivepeerObservation_disposition(ctx, field)
+			case "latencyMs":
+				return ec.fieldContext_LivepeerObservation_latencyMs(ctx, field)
+			case "sourceDurationMs":
+				return ec.fieldContext_LivepeerObservation_sourceDurationMs(ctx, field)
+			case "responseHeadersMs":
+				return ec.fieldContext_LivepeerObservation_responseHeadersMs(ctx, field)
+			case "responseBodyMs":
+				return ec.fieldContext_LivepeerObservation_responseBodyMs(ctx, field)
+			case "attempts":
+				return ec.fieldContext_LivepeerObservation_attempts(ctx, field)
+			case "fallbackCount":
+				return ec.fieldContext_LivepeerObservation_fallbackCount(ctx, field)
+			case "deadlineExceeded":
+				return ec.fieldContext_LivepeerObservation_deadlineExceeded(ctx, field)
+			case "cadenceSeconds":
+				return ec.fieldContext_LivepeerObservation_cadenceSeconds(ctx, field)
+			case "price":
+				return ec.fieldContext_LivepeerObservation_price(ctx, field)
+			case "work":
+				return ec.fieldContext_LivepeerObservation_work(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerObservation", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkHistory_work(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkHistory_work,
+		func(ctx context.Context) (any, error) {
+			return obj.Work, nil
+		},
+		nil,
+		ec.marshalOLivepeerWorkHistory2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerWorkHistory,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkHistory_work(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "scope":
+				return ec.fieldContext_LivepeerWorkHistory_scope(ctx, field)
+			case "start":
+				return ec.fieldContext_LivepeerWorkHistory_start(ctx, field)
+			case "end":
+				return ec.fieldContext_LivepeerWorkHistory_end(ctx, field)
+			case "intervalSeconds":
+				return ec.fieldContext_LivepeerWorkHistory_intervalSeconds(ctx, field)
+			case "summaries":
+				return ec.fieldContext_LivepeerWorkHistory_summaries(ctx, field)
+			case "truncated":
+				return ec.fieldContext_LivepeerWorkHistory_truncated(ctx, field)
+			case "ticketCreditTruncated":
+				return ec.fieldContext_LivepeerWorkHistory_ticketCreditTruncated(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerWorkHistory", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkInventory_generatedAt(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkInventory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkInventory_generatedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.GeneratedAt, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkInventory_generatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkInventory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkInventory_provider(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkInventory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkInventory_provider,
+		func(ctx context.Context) (any, error) {
+			return obj.Provider, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkInventory_provider(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkInventory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkInventory_network(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkInventory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkInventory_network,
+		func(ctx context.Context) (any, error) {
+			return obj.Network, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkInventory_network(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkInventory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkInventory_environment(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkInventory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkInventory_environment,
+		func(ctx context.Context) (any, error) {
+			return obj.Environment, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkInventory_environment(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkInventory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkInventory_resources(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkInventory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkInventory_resources,
+		func(ctx context.Context) (any, error) {
+			return obj.Resources, nil
+		},
+		nil,
+		ec.marshalNLivepeerResource2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerResourceᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkInventory_resources(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkInventory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_LivepeerResource_id(ctx, field)
+			case "uri":
+				return ec.fieldContext_LivepeerResource_uri(ctx, field)
+			case "active":
+				return ec.fieldContext_LivepeerResource_active(ctx, field)
+			case "catalogSource":
+				return ec.fieldContext_LivepeerResource_catalogSource(ctx, field)
+			case "catalogSeen":
+				return ec.fieldContext_LivepeerResource_catalogSeen(ctx, field)
+			case "economics":
+				return ec.fieldContext_LivepeerResource_economics(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerResource", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkInventory_endpoints(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkInventory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkInventory_endpoints,
+		func(ctx context.Context) (any, error) {
+			return obj.Endpoints, nil
+		},
+		nil,
+		ec.marshalNLivepeerEndpoint2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEndpointᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkInventory_endpoints(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkInventory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_LivepeerEndpoint_id(ctx, field)
+			case "resource":
+				return ec.fieldContext_LivepeerEndpoint_resource(ctx, field)
+			case "ip":
+				return ec.fieldContext_LivepeerEndpoint_ip(ctx, field)
+			case "authority":
+				return ec.fieldContext_LivepeerEndpoint_authority(ctx, field)
+			case "location":
+				return ec.fieldContext_LivepeerEndpoint_location(ctx, field)
+			case "firstSeen":
+				return ec.fieldContext_LivepeerEndpoint_firstSeen(ctx, field)
+			case "dnsSeen":
+				return ec.fieldContext_LivepeerEndpoint_dnsSeen(ctx, field)
+			case "lastCheck":
+				return ec.fieldContext_LivepeerEndpoint_lastCheck(ctx, field)
+			case "lastSuccess":
+				return ec.fieldContext_LivepeerEndpoint_lastSuccess(ctx, field)
+			case "nextCheck":
+				return ec.fieldContext_LivepeerEndpoint_nextCheck(ctx, field)
+			case "failureStreak":
+				return ec.fieldContext_LivepeerEndpoint_failureStreak(ctx, field)
+			case "cadenceSeconds":
+				return ec.fieldContext_LivepeerEndpoint_cadenceSeconds(ctx, field)
+			case "status":
+				return ec.fieldContext_LivepeerEndpoint_status(ctx, field)
+			case "referenced":
+				return ec.fieldContext_LivepeerEndpoint_referenced(ctx, field)
+			case "price":
+				return ec.fieldContext_LivepeerEndpoint_price(ctx, field)
+			case "capabilities":
+				return ec.fieldContext_LivepeerEndpoint_capabilities(ctx, field)
+			case "hardware":
+				return ec.fieldContext_LivepeerEndpoint_hardware(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerEndpoint", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerNetworkInventory_observers(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerNetworkInventory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerNetworkInventory_observers,
+		func(ctx context.Context) (any, error) {
+			return obj.Observers, nil
+		},
+		nil,
+		ec.marshalNLivepeerObserver2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserverᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerNetworkInventory_observers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerNetworkInventory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_LivepeerObserver_id(ctx, field)
+			case "kind":
+				return ec.fieldContext_LivepeerObserver_kind(ctx, field)
+			case "region":
+				return ec.fieldContext_LivepeerObserver_region(ctx, field)
+			case "location":
+				return ec.fieldContext_LivepeerObserver_location(ctx, field)
+			case "lastSeen":
+				return ec.fieldContext_LivepeerObserver_lastSeen(ctx, field)
+			case "collectionStatus":
+				return ec.fieldContext_LivepeerObserver_collectionStatus(ctx, field)
+			case "locationUpdatedAt":
+				return ec.fieldContext_LivepeerObserver_locationUpdatedAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerObserver", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_eventId(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_eventId,
+		func(ctx context.Context) (any, error) {
+			return obj.EventID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_eventId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_timestamp(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_timestamp,
+		func(ctx context.Context) (any, error) {
+			return obj.Timestamp, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_timestamp(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_region(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_region,
+		func(ctx context.Context) (any, error) {
+			return obj.Region, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_region(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_producerKind(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_producerKind,
+		func(ctx context.Context) (any, error) {
+			return obj.ProducerKind, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_producerKind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_kind(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_kind,
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_resourceId(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_resourceId,
+		func(ctx context.Context) (any, error) {
+			return obj.ResourceID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_resourceId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_uri(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_uri,
+		func(ctx context.Context) (any, error) {
+			return obj.URI, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_uri(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_ip(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_ip,
+		func(ctx context.Context) (any, error) {
+			return obj.IP, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_ip(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_workload(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_workload,
+		func(ctx context.Context) (any, error) {
+			return obj.Workload, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_workload(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_profileKey(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_profileKey,
+		func(ctx context.Context) (any, error) {
+			return obj.ProfileKey, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_profileKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_success(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_success,
+		func(ctx context.Context) (any, error) {
+			return obj.Success, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_success(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_qualifying(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_qualifying,
+		func(ctx context.Context) (any, error) {
+			return obj.Qualifying, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_qualifying(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_failureKind(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_failureKind,
+		func(ctx context.Context) (any, error) {
+			return obj.FailureKind, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_failureKind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_disposition(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_disposition,
+		func(ctx context.Context) (any, error) {
+			return obj.Disposition, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_disposition(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_latencyMs(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_latencyMs,
+		func(ctx context.Context) (any, error) {
+			return obj.LatencyMs, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_latencyMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_sourceDurationMs(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_sourceDurationMs,
+		func(ctx context.Context) (any, error) {
+			return obj.SourceDurationMs, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_sourceDurationMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_responseHeadersMs(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_responseHeadersMs,
+		func(ctx context.Context) (any, error) {
+			return obj.ResponseHeadersMs, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_responseHeadersMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_responseBodyMs(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_responseBodyMs,
+		func(ctx context.Context) (any, error) {
+			return obj.ResponseBodyMs, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_responseBodyMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_attempts(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_attempts,
+		func(ctx context.Context) (any, error) {
+			return obj.Attempts, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_attempts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_fallbackCount(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_fallbackCount,
+		func(ctx context.Context) (any, error) {
+			return obj.FallbackCount, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_fallbackCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_deadlineExceeded(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_deadlineExceeded,
+		func(ctx context.Context) (any, error) {
+			return obj.DeadlineExceeded, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_deadlineExceeded(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_cadenceSeconds(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_cadenceSeconds,
+		func(ctx context.Context) (any, error) {
+			return obj.CadenceSeconds, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_cadenceSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_price(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_price,
+		func(ctx context.Context) (any, error) {
+			return obj.Price, nil
+		},
+		nil,
+		ec.marshalOLivepeerPriceQuote2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerPriceQuote,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_price(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "numerator":
+				return ec.fieldContext_LivepeerPriceQuote_numerator(ctx, field)
+			case "denominator":
+				return ec.fieldContext_LivepeerPriceQuote_denominator(ctx, field)
+			case "currency":
+				return ec.fieldContext_LivepeerPriceQuote_currency(ctx, field)
+			case "unit":
+				return ec.fieldContext_LivepeerPriceQuote_unit(ctx, field)
+			case "capability":
+				return ec.fieldContext_LivepeerPriceQuote_capability(ctx, field)
+			case "observedAt":
+				return ec.fieldContext_LivepeerPriceQuote_observedAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerPriceQuote", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservation_work(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservation_work,
+		func(ctx context.Context) (any, error) {
+			return obj.Work, nil
+		},
+		nil,
+		ec.marshalOLivepeerWorkFact2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerWorkFact,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservation_work(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "version":
+				return ec.fieldContext_LivepeerWorkFact_version(ctx, field)
+			case "requestDispatched":
+				return ec.fieldContext_LivepeerWorkFact_requestDispatched(ctx, field)
+			case "returnedPixelsKnown":
+				return ec.fieldContext_LivepeerWorkFact_returnedPixelsKnown(ctx, field)
+			case "returnedPixels":
+				return ec.fieldContext_LivepeerWorkFact_returnedPixels(ctx, field)
+			case "acceptedPixels":
+				return ec.fieldContext_LivepeerWorkFact_acceptedPixels(ctx, field)
+			case "acceptedRenditions":
+				return ec.fieldContext_LivepeerWorkFact_acceptedRenditions(ctx, field)
+			case "serviceCharge":
+				return ec.fieldContext_LivepeerWorkFact_serviceCharge(ctx, field)
+			case "ticketCreditSent":
+				return ec.fieldContext_LivepeerWorkFact_ticketCreditSent(ctx, field)
+			case "ticketsSent":
+				return ec.fieldContext_LivepeerWorkFact_ticketsSent(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerWorkFact", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservationDiagnostics_observerId(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservationDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservationDiagnostics_observerId,
+		func(ctx context.Context) (any, error) {
+			return obj.ObserverID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservationDiagnostics_observerId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservationDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObservationDiagnostics_details(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObservationDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObservationDiagnostics_details,
+		func(ctx context.Context) (any, error) {
+			return obj.Details, nil
+		},
+		nil,
+		ec.marshalOJSON2interface,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObservationDiagnostics_details(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObservationDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type JSON does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserver_id(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserver) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserver_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserver_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserver",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserver_kind(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserver) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserver_kind,
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserver_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserver",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserver_region(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserver) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserver_region,
+		func(ctx context.Context) (any, error) {
+			return obj.Region, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserver_region(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserver",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserver_location(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserver) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserver_location,
+		func(ctx context.Context) (any, error) {
+			return obj.Location, nil
+		},
+		nil,
+		ec.marshalNLivepeerLocation2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerLocation,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserver_location(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserver",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "latitude":
+				return ec.fieldContext_LivepeerLocation_latitude(ctx, field)
+			case "longitude":
+				return ec.fieldContext_LivepeerLocation_longitude(ctx, field)
+			case "known":
+				return ec.fieldContext_LivepeerLocation_known(ctx, field)
+			case "source":
+				return ec.fieldContext_LivepeerLocation_source(ctx, field)
+			case "country":
+				return ec.fieldContext_LivepeerLocation_country(ctx, field)
+			case "city":
+				return ec.fieldContext_LivepeerLocation_city(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerLocation", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserver_lastSeen(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserver) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserver_lastSeen,
+		func(ctx context.Context) (any, error) {
+			return obj.LastSeen, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserver_lastSeen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserver",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserver_collectionStatus(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserver) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserver_collectionStatus,
+		func(ctx context.Context) (any, error) {
+			return obj.CollectionStatus, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserver_collectionStatus(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserver",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserver_locationUpdatedAt(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserver) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserver_locationUpdatedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.LocationUpdatedAt, nil
+		},
+		nil,
+		ec.marshalOTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserver_locationUpdatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserver",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_quarantinedRecords(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_quarantinedRecords,
+		func(ctx context.Context) (any, error) {
+			return obj.QuarantinedRecords, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_quarantinedRecords(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_capacityAvailable(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_capacityAvailable,
+		func(ctx context.Context) (any, error) {
+			return obj.CapacityAvailable, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_capacityAvailable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_sequence(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_sequence,
+		func(ctx context.Context) (any, error) {
+			return obj.Sequence, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_sequence(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_lastUpload(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_lastUpload,
+		func(ctx context.Context) (any, error) {
+			return obj.LastUpload, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_lastUpload(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_oldestPending(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_oldestPending,
+		func(ctx context.Context) (any, error) {
+			return obj.OldestPending, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_oldestPending(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_pendingRecords(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_pendingRecords,
+		func(ctx context.Context) (any, error) {
+			return obj.PendingRecords, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_pendingRecords(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_droppedRecords(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_droppedRecords,
+		func(ctx context.Context) (any, error) {
+			return obj.DroppedRecords, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_droppedRecords(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_assigned(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_assigned,
+		func(ctx context.Context) (any, error) {
+			return obj.Assigned, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_assigned(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_completed(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_completed,
+		func(ctx context.Context) (any, error) {
+			return obj.Completed, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_completed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDelivery_clockSkewSeconds(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDelivery) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDelivery_clockSkewSeconds,
+		func(ctx context.Context) (any, error) {
+			return obj.ClockSkewSeconds, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDelivery_clockSkewSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDelivery",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDiagnostics_id(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDiagnostics_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDiagnostics_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerObserverDiagnostics_delivery(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerObserverDiagnostics) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerObserverDiagnostics_delivery,
+		func(ctx context.Context) (any, error) {
+			return obj.Delivery, nil
+		},
+		nil,
+		ec.marshalOLivepeerObserverDelivery2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserverDelivery,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerObserverDiagnostics_delivery(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerObserverDiagnostics",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "quarantinedRecords":
+				return ec.fieldContext_LivepeerObserverDelivery_quarantinedRecords(ctx, field)
+			case "capacityAvailable":
+				return ec.fieldContext_LivepeerObserverDelivery_capacityAvailable(ctx, field)
+			case "sequence":
+				return ec.fieldContext_LivepeerObserverDelivery_sequence(ctx, field)
+			case "lastUpload":
+				return ec.fieldContext_LivepeerObserverDelivery_lastUpload(ctx, field)
+			case "oldestPending":
+				return ec.fieldContext_LivepeerObserverDelivery_oldestPending(ctx, field)
+			case "pendingRecords":
+				return ec.fieldContext_LivepeerObserverDelivery_pendingRecords(ctx, field)
+			case "droppedRecords":
+				return ec.fieldContext_LivepeerObserverDelivery_droppedRecords(ctx, field)
+			case "assigned":
+				return ec.fieldContext_LivepeerObserverDelivery_assigned(ctx, field)
+			case "completed":
+				return ec.fieldContext_LivepeerObserverDelivery_completed(ctx, field)
+			case "clockSkewSeconds":
+				return ec.fieldContext_LivepeerObserverDelivery_clockSkewSeconds(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerObserverDelivery", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerPriceQuote_numerator(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerPriceQuote) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerPriceQuote_numerator,
+		func(ctx context.Context) (any, error) {
+			return obj.Numerator, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerPriceQuote_numerator(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerPriceQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerPriceQuote_denominator(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerPriceQuote) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerPriceQuote_denominator,
+		func(ctx context.Context) (any, error) {
+			return obj.Denominator, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerPriceQuote_denominator(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerPriceQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerPriceQuote_currency(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerPriceQuote) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerPriceQuote_currency,
+		func(ctx context.Context) (any, error) {
+			return obj.Currency, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerPriceQuote_currency(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerPriceQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerPriceQuote_unit(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerPriceQuote) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerPriceQuote_unit,
+		func(ctx context.Context) (any, error) {
+			return obj.Unit, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerPriceQuote_unit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerPriceQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerPriceQuote_capability(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerPriceQuote) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerPriceQuote_capability,
+		func(ctx context.Context) (any, error) {
+			return obj.Capability, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerPriceQuote_capability(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerPriceQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerPriceQuote_observedAt(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerPriceQuote) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerPriceQuote_observedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.ObservedAt, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerPriceQuote_observedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerPriceQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerResource_id(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerResource_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerResource_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerResource_uri(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerResource_uri,
+		func(ctx context.Context) (any, error) {
+			return obj.URI, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerResource_uri(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerResource_active(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerResource_active,
+		func(ctx context.Context) (any, error) {
+			return obj.Active, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerResource_active(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerResource_catalogSource(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerResource_catalogSource,
+		func(ctx context.Context) (any, error) {
+			return obj.CatalogSource, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerResource_catalogSource(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerResource_catalogSeen(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerResource_catalogSeen,
+		func(ctx context.Context) (any, error) {
+			return obj.CatalogSeen, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerResource_catalogSeen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerResource_economics(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerResource_economics,
+		func(ctx context.Context) (any, error) {
+			return obj.Economics, nil
+		},
+		nil,
+		ec.marshalOLivepeerEconomics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEconomics,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerResource_economics(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "totalStake":
+				return ec.fieldContext_LivepeerEconomics_totalStake(ctx, field)
+			case "rewardCutPpm":
+				return ec.fieldContext_LivepeerEconomics_rewardCutPpm(ctx, field)
+			case "feeSharePpm":
+				return ec.fieldContext_LivepeerEconomics_feeSharePpm(ctx, field)
+			case "lastRewardRound":
+				return ec.fieldContext_LivepeerEconomics_lastRewardRound(ctx, field)
+			case "currentRound":
+				return ec.fieldContext_LivepeerEconomics_currentRound(ctx, field)
+			case "block":
+				return ec.fieldContext_LivepeerEconomics_block(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerEconomics", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_version(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_version,
+		func(ctx context.Context) (any, error) {
+			return obj.Version, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_requestDispatched(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_requestDispatched,
+		func(ctx context.Context) (any, error) {
+			return obj.RequestDispatched, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_requestDispatched(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_returnedPixelsKnown(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_returnedPixelsKnown,
+		func(ctx context.Context) (any, error) {
+			return obj.ReturnedPixelsKnown, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_returnedPixelsKnown(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_returnedPixels(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_returnedPixels,
+		func(ctx context.Context) (any, error) {
+			return obj.ReturnedPixels, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_returnedPixels(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_acceptedPixels(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_acceptedPixels,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedPixels, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_acceptedPixels(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_acceptedRenditions(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_acceptedRenditions,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedRenditions, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_acceptedRenditions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_serviceCharge(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_serviceCharge,
+		func(ctx context.Context) (any, error) {
+			return obj.ServiceCharge, nil
+		},
+		nil,
+		ec.marshalOLivepeerAmount2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerAmount,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_serviceCharge(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "numerator":
+				return ec.fieldContext_LivepeerAmount_numerator(ctx, field)
+			case "denominator":
+				return ec.fieldContext_LivepeerAmount_denominator(ctx, field)
+			case "currency":
+				return ec.fieldContext_LivepeerAmount_currency(ctx, field)
+			case "unit":
+				return ec.fieldContext_LivepeerAmount_unit(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerAmount", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_ticketCreditSent(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_ticketCreditSent,
+		func(ctx context.Context) (any, error) {
+			return obj.TicketCreditSent, nil
+		},
+		nil,
+		ec.marshalOLivepeerAmount2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerAmount,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_ticketCreditSent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "numerator":
+				return ec.fieldContext_LivepeerAmount_numerator(ctx, field)
+			case "denominator":
+				return ec.fieldContext_LivepeerAmount_denominator(ctx, field)
+			case "currency":
+				return ec.fieldContext_LivepeerAmount_currency(ctx, field)
+			case "unit":
+				return ec.fieldContext_LivepeerAmount_unit(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerAmount", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkFact_ticketsSent(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkFact_ticketsSent,
+		func(ctx context.Context) (any, error) {
+			return obj.TicketsSent, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkFact_ticketsSent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkHistory_scope(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkHistory_scope,
+		func(ctx context.Context) (any, error) {
+			return obj.Scope, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkHistory_scope(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkHistory_start(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkHistory_start,
+		func(ctx context.Context) (any, error) {
+			return obj.Start, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkHistory_start(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkHistory_end(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkHistory_end,
+		func(ctx context.Context) (any, error) {
+			return obj.End, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkHistory_end(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkHistory_intervalSeconds(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkHistory_intervalSeconds,
+		func(ctx context.Context) (any, error) {
+			return obj.IntervalSeconds, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkHistory_intervalSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkHistory_summaries(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkHistory_summaries,
+		func(ctx context.Context) (any, error) {
+			return obj.Summaries, nil
+		},
+		nil,
+		ec.marshalNLivepeerWorkSummary2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerWorkSummaryᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkHistory_summaries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "resourceId":
+				return ec.fieldContext_LivepeerWorkSummary_resourceId(ctx, field)
+			case "ip":
+				return ec.fieldContext_LivepeerWorkSummary_ip(ctx, field)
+			case "region":
+				return ec.fieldContext_LivepeerWorkSummary_region(ctx, field)
+			case "profileKey":
+				return ec.fieldContext_LivepeerWorkSummary_profileKey(ctx, field)
+			case "accountedAttempts":
+				return ec.fieldContext_LivepeerWorkSummary_accountedAttempts(ctx, field)
+			case "unaccountedSamples":
+				return ec.fieldContext_LivepeerWorkSummary_unaccountedSamples(ctx, field)
+			case "dispatchedAttempts":
+				return ec.fieldContext_LivepeerWorkSummary_dispatchedAttempts(ctx, field)
+			case "dispatchedSourceMs":
+				return ec.fieldContext_LivepeerWorkSummary_dispatchedSourceMs(ctx, field)
+			case "returnedAttempts":
+				return ec.fieldContext_LivepeerWorkSummary_returnedAttempts(ctx, field)
+			case "returnedPixels":
+				return ec.fieldContext_LivepeerWorkSummary_returnedPixels(ctx, field)
+			case "acceptedSegments":
+				return ec.fieldContext_LivepeerWorkSummary_acceptedSegments(ctx, field)
+			case "acceptedSourceMs":
+				return ec.fieldContext_LivepeerWorkSummary_acceptedSourceMs(ctx, field)
+			case "acceptedPixels":
+				return ec.fieldContext_LivepeerWorkSummary_acceptedPixels(ctx, field)
+			case "acceptedRenditionMs":
+				return ec.fieldContext_LivepeerWorkSummary_acceptedRenditionMs(ctx, field)
+			case "serviceChargeSamples":
+				return ec.fieldContext_LivepeerWorkSummary_serviceChargeSamples(ctx, field)
+			case "serviceCharge":
+				return ec.fieldContext_LivepeerWorkSummary_serviceCharge(ctx, field)
+			case "ticketCreditSamples":
+				return ec.fieldContext_LivepeerWorkSummary_ticketCreditSamples(ctx, field)
+			case "ticketCreditSent":
+				return ec.fieldContext_LivepeerWorkSummary_ticketCreditSent(ctx, field)
+			case "ticketCreditIncomplete":
+				return ec.fieldContext_LivepeerWorkSummary_ticketCreditIncomplete(ctx, field)
+			case "ticketsSent":
+				return ec.fieldContext_LivepeerWorkSummary_ticketsSent(ctx, field)
+			case "dispatchedDurationSamples":
+				return ec.fieldContext_LivepeerWorkSummary_dispatchedDurationSamples(ctx, field)
+			case "acceptedDurationSamples":
+				return ec.fieldContext_LivepeerWorkSummary_acceptedDurationSamples(ctx, field)
+			case "acceptedOutputSamples":
+				return ec.fieldContext_LivepeerWorkSummary_acceptedOutputSamples(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerWorkSummary", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkHistory_truncated(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkHistory_truncated,
+		func(ctx context.Context) (any, error) {
+			return obj.Truncated, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkHistory_truncated(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkHistory_ticketCreditTruncated(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkHistory_ticketCreditTruncated,
+		func(ctx context.Context) (any, error) {
+			return obj.TicketCreditTruncated, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkHistory_ticketCreditTruncated(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_resourceId(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_resourceId,
+		func(ctx context.Context) (any, error) {
+			return obj.ResourceID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_resourceId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_ip(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_ip,
+		func(ctx context.Context) (any, error) {
+			return obj.IP, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_ip(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_region(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_region,
+		func(ctx context.Context) (any, error) {
+			return obj.Region, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_region(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_profileKey(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_profileKey,
+		func(ctx context.Context) (any, error) {
+			return obj.ProfileKey, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_profileKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_accountedAttempts(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_accountedAttempts,
+		func(ctx context.Context) (any, error) {
+			return obj.AccountedAttempts, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_accountedAttempts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_unaccountedSamples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_unaccountedSamples,
+		func(ctx context.Context) (any, error) {
+			return obj.UnaccountedSamples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_unaccountedSamples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_dispatchedAttempts(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_dispatchedAttempts,
+		func(ctx context.Context) (any, error) {
+			return obj.DispatchedAttempts, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_dispatchedAttempts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_dispatchedSourceMs(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_dispatchedSourceMs,
+		func(ctx context.Context) (any, error) {
+			return obj.DispatchedSourceMs, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_dispatchedSourceMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_returnedAttempts(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_returnedAttempts,
+		func(ctx context.Context) (any, error) {
+			return obj.ReturnedAttempts, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_returnedAttempts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_returnedPixels(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_returnedPixels,
+		func(ctx context.Context) (any, error) {
+			return obj.ReturnedPixels, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_returnedPixels(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_acceptedSegments(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_acceptedSegments,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedSegments, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_acceptedSegments(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_acceptedSourceMs(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_acceptedSourceMs,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedSourceMs, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_acceptedSourceMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_acceptedPixels(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_acceptedPixels,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedPixels, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_acceptedPixels(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_acceptedRenditionMs(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_acceptedRenditionMs,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedRenditionMs, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_acceptedRenditionMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_serviceChargeSamples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_serviceChargeSamples,
+		func(ctx context.Context) (any, error) {
+			return obj.ServiceChargeSamples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_serviceChargeSamples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_serviceCharge(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_serviceCharge,
+		func(ctx context.Context) (any, error) {
+			return obj.ServiceCharge, nil
+		},
+		nil,
+		ec.marshalOLivepeerAmount2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerAmount,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_serviceCharge(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "numerator":
+				return ec.fieldContext_LivepeerAmount_numerator(ctx, field)
+			case "denominator":
+				return ec.fieldContext_LivepeerAmount_denominator(ctx, field)
+			case "currency":
+				return ec.fieldContext_LivepeerAmount_currency(ctx, field)
+			case "unit":
+				return ec.fieldContext_LivepeerAmount_unit(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerAmount", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_ticketCreditSamples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_ticketCreditSamples,
+		func(ctx context.Context) (any, error) {
+			return obj.TicketCreditSamples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_ticketCreditSamples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_ticketCreditSent(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_ticketCreditSent,
+		func(ctx context.Context) (any, error) {
+			return obj.TicketCreditSent, nil
+		},
+		nil,
+		ec.marshalOLivepeerAmount2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerAmount,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_ticketCreditSent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "numerator":
+				return ec.fieldContext_LivepeerAmount_numerator(ctx, field)
+			case "denominator":
+				return ec.fieldContext_LivepeerAmount_denominator(ctx, field)
+			case "currency":
+				return ec.fieldContext_LivepeerAmount_currency(ctx, field)
+			case "unit":
+				return ec.fieldContext_LivepeerAmount_unit(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerAmount", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_ticketCreditIncomplete(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_ticketCreditIncomplete,
+		func(ctx context.Context) (any, error) {
+			return obj.TicketCreditIncomplete, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_ticketCreditIncomplete(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_ticketsSent(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_ticketsSent,
+		func(ctx context.Context) (any, error) {
+			return obj.TicketsSent, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_ticketsSent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_dispatchedDurationSamples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_dispatchedDurationSamples,
+		func(ctx context.Context) (any, error) {
+			return obj.DispatchedDurationSamples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_dispatchedDurationSamples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_acceptedDurationSamples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_acceptedDurationSamples,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedDurationSamples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_acceptedDurationSamples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LivepeerWorkSummary_acceptedOutputSamples(ctx context.Context, field graphql.CollectedField, obj *model.LivepeerWorkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LivepeerWorkSummary_acceptedOutputSamples,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedOutputSamples, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LivepeerWorkSummary_acceptedOutputSamples(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LivepeerWorkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _ManagedSourceView_sourceKind(ctx context.Context, field graphql.CollectedField, obj *commodorepb.ManagedSourceView) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -101841,6 +110460,2251 @@ func (ec *executionContext) fieldContext_PublicEvent_data(_ context.Context, fie
 	return fc, nil
 }
 
+func (ec *executionContext) _PublicNetworkAreaLive_streams(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkAreaLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkAreaLive_streams,
+		func(ctx context.Context) (any, error) {
+			return obj.Streams, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkAreaLive_streams(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkAreaLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkAreaLive_viewers(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkAreaLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkAreaLive_viewers,
+		func(ctx context.Context) (any, error) {
+			return obj.Viewers, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkAreaLive_viewers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkAreaLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkAreaLive_ingressMbps(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkAreaLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkAreaLive_ingressMbps,
+		func(ctx context.Context) (any, error) {
+			return obj.IngressMbps, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkAreaLive_ingressMbps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkAreaLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkAreaLive_egressMbps(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkAreaLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkAreaLive_egressMbps,
+		func(ctx context.Context) (any, error) {
+			return obj.EgressMbps, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkAreaLive_egressMbps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkAreaLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkAreaTotals_viewerHours(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkAreaTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkAreaTotals_viewerHours,
+		func(ctx context.Context) (any, error) {
+			return obj.ViewerHours, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkAreaTotals_viewerHours(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkAreaTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkAreaTotals_egressBytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkAreaTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkAreaTotals_egressBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.EgressBytes, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkAreaTotals_egressBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkAreaTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkAreaTotals_streamHours(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkAreaTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkAreaTotals_streamHours,
+		func(ctx context.Context) (any, error) {
+			return obj.StreamHours, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkAreaTotals_streamHours(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkAreaTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkAreaTotals_transcodeSeconds(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkAreaTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkAreaTotals_transcodeSeconds,
+		func(ctx context.Context) (any, error) {
+			return obj.TranscodeSeconds, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkAreaTotals_transcodeSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkAreaTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkArtifactTotals_count(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkArtifactTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkArtifactTotals_count,
+		func(ctx context.Context) (any, error) {
+			return obj.Count, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkArtifactTotals_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkArtifactTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkArtifactTotals_bytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkArtifactTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkArtifactTotals_bytes,
+		func(ctx context.Context) (any, error) {
+			return obj.Bytes, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkArtifactTotals_bytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkArtifactTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkArtifacts_vod(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkArtifacts) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkArtifacts_vod,
+		func(ctx context.Context) (any, error) {
+			return obj.Vod, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkArtifactTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkArtifactTotals,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkArtifacts_vod(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkArtifacts",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "count":
+				return ec.fieldContext_PublicNetworkArtifactTotals_count(ctx, field)
+			case "bytes":
+				return ec.fieldContext_PublicNetworkArtifactTotals_bytes(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkArtifactTotals", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkArtifacts_clip(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkArtifacts) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkArtifacts_clip,
+		func(ctx context.Context) (any, error) {
+			return obj.Clip, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkArtifactTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkArtifactTotals,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkArtifacts_clip(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkArtifacts",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "count":
+				return ec.fieldContext_PublicNetworkArtifactTotals_count(ctx, field)
+			case "bytes":
+				return ec.fieldContext_PublicNetworkArtifactTotals_bytes(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkArtifactTotals", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkArtifacts_dvr(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkArtifacts) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkArtifacts_dvr,
+		func(ctx context.Context) (any, error) {
+			return obj.Dvr, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkArtifactTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkArtifactTotals,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkArtifacts_dvr(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkArtifacts",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "count":
+				return ec.fieldContext_PublicNetworkArtifactTotals_count(ctx, field)
+			case "bytes":
+				return ec.fieldContext_PublicNetworkArtifactTotals_bytes(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkArtifactTotals", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkCluster_clusterId(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkCluster) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkCluster_clusterId,
+		func(ctx context.Context) (any, error) {
+			return obj.ClusterID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkCluster_clusterId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkCluster",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkCluster_region(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkCluster) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkCluster_region,
+		func(ctx context.Context) (any, error) {
+			return obj.Region, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkCluster_region(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkCluster",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkCluster_live(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkCluster) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkCluster_live,
+		func(ctx context.Context) (any, error) {
+			return obj.Live, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkAreaLive2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkAreaLive,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkCluster_live(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkCluster",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "streams":
+				return ec.fieldContext_PublicNetworkAreaLive_streams(ctx, field)
+			case "viewers":
+				return ec.fieldContext_PublicNetworkAreaLive_viewers(ctx, field)
+			case "ingressMbps":
+				return ec.fieldContext_PublicNetworkAreaLive_ingressMbps(ctx, field)
+			case "egressMbps":
+				return ec.fieldContext_PublicNetworkAreaLive_egressMbps(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkAreaLive", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkCluster_totals(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkCluster) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkCluster_totals,
+		func(ctx context.Context) (any, error) {
+			return obj.Totals, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkAreaTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkAreaTotals,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkCluster_totals(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkCluster",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "viewerHours":
+				return ec.fieldContext_PublicNetworkAreaTotals_viewerHours(ctx, field)
+			case "egressBytes":
+				return ec.fieldContext_PublicNetworkAreaTotals_egressBytes(ctx, field)
+			case "streamHours":
+				return ec.fieldContext_PublicNetworkAreaTotals_streamHours(ctx, field)
+			case "transcodeSeconds":
+				return ec.fieldContext_PublicNetworkAreaTotals_transcodeSeconds(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkAreaTotals", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkCodecSeconds_h264(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkCodecSeconds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkCodecSeconds_h264,
+		func(ctx context.Context) (any, error) {
+			return obj.H264, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkCodecSeconds_h264(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkCodecSeconds",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkCodecSeconds_hevc(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkCodecSeconds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkCodecSeconds_hevc,
+		func(ctx context.Context) (any, error) {
+			return obj.Hevc, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkCodecSeconds_hevc(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkCodecSeconds",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkCodecSeconds_av1(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkCodecSeconds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkCodecSeconds_av1,
+		func(ctx context.Context) (any, error) {
+			return obj.Av1, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkCodecSeconds_av1(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkCodecSeconds",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkCodecSeconds_vp9(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkCodecSeconds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkCodecSeconds_vp9,
+		func(ctx context.Context) (any, error) {
+			return obj.Vp9, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkCodecSeconds_vp9(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkCodecSeconds",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_streams(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_streams,
+		func(ctx context.Context) (any, error) {
+			return obj.Streams, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_streams(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_viewers(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_viewers,
+		func(ctx context.Context) (any, error) {
+			return obj.Viewers, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_viewers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_ingressMbps(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_ingressMbps,
+		func(ctx context.Context) (any, error) {
+			return obj.IngressMbps, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_ingressMbps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_egressMbps(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_egressMbps,
+		func(ctx context.Context) (any, error) {
+			return obj.EgressMbps, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_egressMbps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_egressCapacityMbps(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_egressCapacityMbps,
+		func(ctx context.Context) (any, error) {
+			return obj.EgressCapacityMbps, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_egressCapacityMbps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_nodesHealthy(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_nodesHealthy,
+		func(ctx context.Context) (any, error) {
+			return obj.NodesHealthy, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_nodesHealthy(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_nodesTotal(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_nodesTotal,
+		func(ctx context.Context) (any, error) {
+			return obj.NodesTotal, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_nodesTotal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_clusters(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_clusters,
+		func(ctx context.Context) (any, error) {
+			return obj.Clusters, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_clusters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkLive_livepeerOrchestratorsActive(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_livepeerOrchestratorsActive,
+		func(ctx context.Context) (any, error) {
+			return obj.LivepeerOrchestratorsActive, nil
+		},
+		nil,
+		ec.marshalOInt2ᚖint,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_livepeerOrchestratorsActive(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_ts(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_ts,
+		func(ctx context.Context) (any, error) {
+			return obj.Ts, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_ts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_viewerHours(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_viewerHours,
+		func(ctx context.Context) (any, error) {
+			return obj.ViewerHours, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_viewerHours(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_peakViewers(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_peakViewers,
+		func(ctx context.Context) (any, error) {
+			return obj.PeakViewers, nil
+		},
+		nil,
+		ec.marshalOInt2ᚖint,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_peakViewers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_egressBytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_egressBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.EgressBytes, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_egressBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_streamHours(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_streamHours,
+		func(ctx context.Context) (any, error) {
+			return obj.StreamHours, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_streamHours(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_transcodeSecondsLivepeer(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_transcodeSecondsLivepeer,
+		func(ctx context.Context) (any, error) {
+			return obj.TranscodeSecondsLivepeer, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_transcodeSecondsLivepeer(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_transcodeSecondsLocal(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_transcodeSecondsLocal,
+		func(ctx context.Context) (any, error) {
+			return obj.TranscodeSecondsLocal, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_transcodeSecondsLocal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_storageHotBytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_storageHotBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.StorageHotBytes, nil
+		},
+		nil,
+		ec.marshalOFloat2ᚖfloat64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_storageHotBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_storageColdBytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_storageColdBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.StorageColdBytes, nil
+		},
+		nil,
+		ec.marshalOFloat2ᚖfloat64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_storageColdBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkRegion_region(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkRegion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkRegion_region,
+		func(ctx context.Context) (any, error) {
+			return obj.Region, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkRegion_region(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkRegion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkRegion_clusterIds(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkRegion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkRegion_clusterIds,
+		func(ctx context.Context) (any, error) {
+			return obj.ClusterIds, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkRegion_clusterIds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkRegion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkRegion_live(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkRegion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkRegion_live,
+		func(ctx context.Context) (any, error) {
+			return obj.Live, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkAreaLive2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkAreaLive,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkRegion_live(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkRegion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "streams":
+				return ec.fieldContext_PublicNetworkAreaLive_streams(ctx, field)
+			case "viewers":
+				return ec.fieldContext_PublicNetworkAreaLive_viewers(ctx, field)
+			case "ingressMbps":
+				return ec.fieldContext_PublicNetworkAreaLive_ingressMbps(ctx, field)
+			case "egressMbps":
+				return ec.fieldContext_PublicNetworkAreaLive_egressMbps(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkAreaLive", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkRegion_totals(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkRegion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkRegion_totals,
+		func(ctx context.Context) (any, error) {
+			return obj.Totals, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkAreaTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkAreaTotals,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkRegion_totals(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkRegion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "viewerHours":
+				return ec.fieldContext_PublicNetworkAreaTotals_viewerHours(ctx, field)
+			case "egressBytes":
+				return ec.fieldContext_PublicNetworkAreaTotals_egressBytes(ctx, field)
+			case "streamHours":
+				return ec.fieldContext_PublicNetworkAreaTotals_streamHours(ctx, field)
+			case "transcodeSeconds":
+				return ec.fieldContext_PublicNetworkAreaTotals_transcodeSeconds(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkAreaTotals", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkStoredBytes_hotBytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkStoredBytes) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkStoredBytes_hotBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.HotBytes, nil
+		},
+		nil,
+		ec.marshalOFloat2ᚖfloat64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkStoredBytes_hotBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkStoredBytes",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkStoredBytes_coldBytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkStoredBytes) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkStoredBytes_coldBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.ColdBytes, nil
+		},
+		nil,
+		ec.marshalOFloat2ᚖfloat64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkStoredBytes_coldBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkStoredBytes",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummary_generatedAt(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummary_generatedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.GeneratedAt, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummary_generatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummary_window(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummary_window,
+		func(ctx context.Context) (any, error) {
+			return obj.Window, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkSummaryPeriod2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkSummaryPeriod,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummary_window(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "name":
+				return ec.fieldContext_PublicNetworkSummaryPeriod_name(ctx, field)
+			case "start":
+				return ec.fieldContext_PublicNetworkSummaryPeriod_start(ctx, field)
+			case "end":
+				return ec.fieldContext_PublicNetworkSummaryPeriod_end(ctx, field)
+			case "interval":
+				return ec.fieldContext_PublicNetworkSummaryPeriod_interval(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkSummaryPeriod", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummary_live(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummary_live,
+		func(ctx context.Context) (any, error) {
+			return obj.Live, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkLive2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkLive,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummary_live(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "streams":
+				return ec.fieldContext_PublicNetworkLive_streams(ctx, field)
+			case "viewers":
+				return ec.fieldContext_PublicNetworkLive_viewers(ctx, field)
+			case "ingressMbps":
+				return ec.fieldContext_PublicNetworkLive_ingressMbps(ctx, field)
+			case "egressMbps":
+				return ec.fieldContext_PublicNetworkLive_egressMbps(ctx, field)
+			case "egressCapacityMbps":
+				return ec.fieldContext_PublicNetworkLive_egressCapacityMbps(ctx, field)
+			case "nodesHealthy":
+				return ec.fieldContext_PublicNetworkLive_nodesHealthy(ctx, field)
+			case "nodesTotal":
+				return ec.fieldContext_PublicNetworkLive_nodesTotal(ctx, field)
+			case "clusters":
+				return ec.fieldContext_PublicNetworkLive_clusters(ctx, field)
+			case "livepeerOrchestratorsActive":
+				return ec.fieldContext_PublicNetworkLive_livepeerOrchestratorsActive(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkLive", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummary_totals(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummary_totals,
+		func(ctx context.Context) (any, error) {
+			return obj.Totals, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkTotals,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummary_totals(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "viewerHours":
+				return ec.fieldContext_PublicNetworkTotals_viewerHours(ctx, field)
+			case "uniqueViewers":
+				return ec.fieldContext_PublicNetworkTotals_uniqueViewers(ctx, field)
+			case "egressBytes":
+				return ec.fieldContext_PublicNetworkTotals_egressBytes(ctx, field)
+			case "streamHours":
+				return ec.fieldContext_PublicNetworkTotals_streamHours(ctx, field)
+			case "peakViewers":
+				return ec.fieldContext_PublicNetworkTotals_peakViewers(ctx, field)
+			case "transcodeSeconds":
+				return ec.fieldContext_PublicNetworkTotals_transcodeSeconds(ctx, field)
+			case "transcodeSecondsByCodec":
+				return ec.fieldContext_PublicNetworkTotals_transcodeSecondsByCodec(ctx, field)
+			case "storage":
+				return ec.fieldContext_PublicNetworkTotals_storage(ctx, field)
+			case "artifacts":
+				return ec.fieldContext_PublicNetworkTotals_artifacts(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkTotals", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummary_regions(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummary_regions,
+		func(ctx context.Context) (any, error) {
+			return obj.Regions, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkRegion2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkRegionᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummary_regions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "region":
+				return ec.fieldContext_PublicNetworkRegion_region(ctx, field)
+			case "clusterIds":
+				return ec.fieldContext_PublicNetworkRegion_clusterIds(ctx, field)
+			case "live":
+				return ec.fieldContext_PublicNetworkRegion_live(ctx, field)
+			case "totals":
+				return ec.fieldContext_PublicNetworkRegion_totals(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkRegion", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummary_clusters(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummary_clusters,
+		func(ctx context.Context) (any, error) {
+			return obj.Clusters, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkCluster2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkClusterᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummary_clusters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "clusterId":
+				return ec.fieldContext_PublicNetworkCluster_clusterId(ctx, field)
+			case "region":
+				return ec.fieldContext_PublicNetworkCluster_region(ctx, field)
+			case "live":
+				return ec.fieldContext_PublicNetworkCluster_live(ctx, field)
+			case "totals":
+				return ec.fieldContext_PublicNetworkCluster_totals(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkCluster", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummary_series(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummary_series,
+		func(ctx context.Context) (any, error) {
+			return obj.Series, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkPoint2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkPointᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummary_series(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "ts":
+				return ec.fieldContext_PublicNetworkPoint_ts(ctx, field)
+			case "viewerHours":
+				return ec.fieldContext_PublicNetworkPoint_viewerHours(ctx, field)
+			case "peakViewers":
+				return ec.fieldContext_PublicNetworkPoint_peakViewers(ctx, field)
+			case "egressBytes":
+				return ec.fieldContext_PublicNetworkPoint_egressBytes(ctx, field)
+			case "streamHours":
+				return ec.fieldContext_PublicNetworkPoint_streamHours(ctx, field)
+			case "transcodeSecondsLivepeer":
+				return ec.fieldContext_PublicNetworkPoint_transcodeSecondsLivepeer(ctx, field)
+			case "transcodeSecondsLocal":
+				return ec.fieldContext_PublicNetworkPoint_transcodeSecondsLocal(ctx, field)
+			case "storageHotBytes":
+				return ec.fieldContext_PublicNetworkPoint_storageHotBytes(ctx, field)
+			case "storageColdBytes":
+				return ec.fieldContext_PublicNetworkPoint_storageColdBytes(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkPoint", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummary_countries(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummary_countries,
+		func(ctx context.Context) (any, error) {
+			return obj.Countries, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkViewerCountry2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkViewerCountryᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummary_countries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "countryCode":
+				return ec.fieldContext_PublicNetworkViewerCountry_countryCode(ctx, field)
+			case "viewerHours":
+				return ec.fieldContext_PublicNetworkViewerCountry_viewerHours(ctx, field)
+			case "egressBytes":
+				return ec.fieldContext_PublicNetworkViewerCountry_egressBytes(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkViewerCountry", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummaryPeriod_name(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummaryPeriod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummaryPeriod_name,
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		ec.marshalNNetworkSummaryWindow2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐNetworkSummaryWindow,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummaryPeriod_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummaryPeriod",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type NetworkSummaryWindow does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummaryPeriod_start(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummaryPeriod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummaryPeriod_start,
+		func(ctx context.Context) (any, error) {
+			return obj.Start, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummaryPeriod_start(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummaryPeriod",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummaryPeriod_end(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummaryPeriod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummaryPeriod_end,
+		func(ctx context.Context) (any, error) {
+			return obj.End, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummaryPeriod_end(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummaryPeriod",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkSummaryPeriod_interval(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkSummaryPeriod) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkSummaryPeriod_interval,
+		func(ctx context.Context) (any, error) {
+			return obj.Interval, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkSummaryPeriod_interval(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkSummaryPeriod",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_viewerHours(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_viewerHours,
+		func(ctx context.Context) (any, error) {
+			return obj.ViewerHours, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_viewerHours(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_uniqueViewers(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_uniqueViewers,
+		func(ctx context.Context) (any, error) {
+			return obj.UniqueViewers, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_uniqueViewers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_egressBytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_egressBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.EgressBytes, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_egressBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_streamHours(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_streamHours,
+		func(ctx context.Context) (any, error) {
+			return obj.StreamHours, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_streamHours(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_peakViewers(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_peakViewers,
+		func(ctx context.Context) (any, error) {
+			return obj.PeakViewers, nil
+		},
+		nil,
+		ec.marshalOInt2ᚖint,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_peakViewers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_transcodeSeconds(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_transcodeSeconds,
+		func(ctx context.Context) (any, error) {
+			return obj.TranscodeSeconds, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkTranscodeSeconds2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkTranscodeSeconds,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_transcodeSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "livepeer":
+				return ec.fieldContext_PublicNetworkTranscodeSeconds_livepeer(ctx, field)
+			case "local":
+				return ec.fieldContext_PublicNetworkTranscodeSeconds_local(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkTranscodeSeconds", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_transcodeSecondsByCodec(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_transcodeSecondsByCodec,
+		func(ctx context.Context) (any, error) {
+			return obj.TranscodeSecondsByCodec, nil
+		},
+		nil,
+		ec.marshalNPublicNetworkCodecSeconds2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkCodecSeconds,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_transcodeSecondsByCodec(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "h264":
+				return ec.fieldContext_PublicNetworkCodecSeconds_h264(ctx, field)
+			case "hevc":
+				return ec.fieldContext_PublicNetworkCodecSeconds_hevc(ctx, field)
+			case "av1":
+				return ec.fieldContext_PublicNetworkCodecSeconds_av1(ctx, field)
+			case "vp9":
+				return ec.fieldContext_PublicNetworkCodecSeconds_vp9(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkCodecSeconds", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_storage(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_storage,
+		func(ctx context.Context) (any, error) {
+			return obj.Storage, nil
+		},
+		nil,
+		ec.marshalOPublicNetworkStoredBytes2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkStoredBytes,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_storage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "hotBytes":
+				return ec.fieldContext_PublicNetworkStoredBytes_hotBytes(ctx, field)
+			case "coldBytes":
+				return ec.fieldContext_PublicNetworkStoredBytes_coldBytes(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkStoredBytes", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_artifacts(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_artifacts,
+		func(ctx context.Context) (any, error) {
+			return obj.Artifacts, nil
+		},
+		nil,
+		ec.marshalOPublicNetworkArtifacts2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkArtifacts,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_artifacts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "vod":
+				return ec.fieldContext_PublicNetworkArtifacts_vod(ctx, field)
+			case "clip":
+				return ec.fieldContext_PublicNetworkArtifacts_clip(ctx, field)
+			case "dvr":
+				return ec.fieldContext_PublicNetworkArtifacts_dvr(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkArtifacts", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTranscodeSeconds_livepeer(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTranscodeSeconds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTranscodeSeconds_livepeer,
+		func(ctx context.Context) (any, error) {
+			return obj.Livepeer, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTranscodeSeconds_livepeer(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTranscodeSeconds",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTranscodeSeconds_local(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTranscodeSeconds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTranscodeSeconds_local,
+		func(ctx context.Context) (any, error) {
+			return obj.Local, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTranscodeSeconds_local(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTranscodeSeconds",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkViewerCountry_countryCode(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkViewerCountry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkViewerCountry_countryCode,
+		func(ctx context.Context) (any, error) {
+			return obj.CountryCode, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkViewerCountry_countryCode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkViewerCountry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkViewerCountry_viewerHours(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkViewerCountry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkViewerCountry_viewerHours,
+		func(ctx context.Context) (any, error) {
+			return obj.ViewerHours, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkViewerCountry_viewerHours(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkViewerCountry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkViewerCountry_egressBytes(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkViewerCountry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkViewerCountry_egressBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.EgressBytes, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkViewerCountry_egressBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkViewerCountry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _PullSourceEvent_id(ctx context.Context, field graphql.CollectedField, obj *commodorepb.PullSourceEvent) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -106250,6 +117114,165 @@ func (ec *executionContext) fieldContext_Query_networkStatus(_ context.Context, 
 			}
 			return nil, fmt.Errorf("no field named %q was found under type NetworkStatus", field.Name)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_networkSummary(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_networkSummary,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().NetworkSummary(ctx, fc.Args["window"].(*model.NetworkSummaryWindow))
+		},
+		nil,
+		ec.marshalNPublicNetworkSummary2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkSummary,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_networkSummary(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "generatedAt":
+				return ec.fieldContext_PublicNetworkSummary_generatedAt(ctx, field)
+			case "window":
+				return ec.fieldContext_PublicNetworkSummary_window(ctx, field)
+			case "live":
+				return ec.fieldContext_PublicNetworkSummary_live(ctx, field)
+			case "totals":
+				return ec.fieldContext_PublicNetworkSummary_totals(ctx, field)
+			case "regions":
+				return ec.fieldContext_PublicNetworkSummary_regions(ctx, field)
+			case "clusters":
+				return ec.fieldContext_PublicNetworkSummary_clusters(ctx, field)
+			case "series":
+				return ec.fieldContext_PublicNetworkSummary_series(ctx, field)
+			case "countries":
+				return ec.fieldContext_PublicNetworkSummary_countries(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkSummary", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_networkSummary_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_livepeerNetwork(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_livepeerNetwork,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().LivepeerNetwork(ctx, fc.Args["region"].(*string), fc.Args["start"].(*time.Time), fc.Args["end"].(*time.Time), fc.Args["includeInactive"].(*bool), fc.Args["interval"].(*model.LivepeerNetworkInterval), fc.Args["resource"].(*string), fc.Args["ip"].(*string))
+		},
+		nil,
+		ec.marshalNLivepeerNetwork2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetwork,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_livepeerNetwork(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "inventory":
+				return ec.fieldContext_LivepeerNetwork_inventory(ctx, field)
+			case "history":
+				return ec.fieldContext_LivepeerNetwork_history(ctx, field)
+			case "historyStatus":
+				return ec.fieldContext_LivepeerNetwork_historyStatus(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerNetwork", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_livepeerNetwork_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_livepeerNetworkDiagnostics(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_livepeerNetworkDiagnostics,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().LivepeerNetworkDiagnostics(ctx, fc.Args["region"].(*string), fc.Args["start"].(*time.Time), fc.Args["end"].(*time.Time), fc.Args["includeInactive"].(*bool), fc.Args["interval"].(*model.LivepeerNetworkInterval), fc.Args["resource"].(*string), fc.Args["ip"].(*string))
+		},
+		nil,
+		ec.marshalNLivepeerNetworkDiagnostics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkDiagnostics,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_livepeerNetworkDiagnostics(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "network":
+				return ec.fieldContext_LivepeerNetworkDiagnostics_network(ctx, field)
+			case "endpoints":
+				return ec.fieldContext_LivepeerNetworkDiagnostics_endpoints(ctx, field)
+			case "observers":
+				return ec.fieldContext_LivepeerNetworkDiagnostics_observers(ctx, field)
+			case "observations":
+				return ec.fieldContext_LivepeerNetworkDiagnostics_observations(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LivepeerNetworkDiagnostics", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_livepeerNetworkDiagnostics_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -174512,6 +185535,1568 @@ func (ec *executionContext) _LiveUsageSummary(ctx context.Context, sel ast.Selec
 	return out
 }
 
+var livepeerAmountImplementors = []string{"LivepeerAmount"}
+
+func (ec *executionContext) _LivepeerAmount(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerAmount) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerAmountImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerAmount")
+		case "numerator":
+			out.Values[i] = ec._LivepeerAmount_numerator(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "denominator":
+			out.Values[i] = ec._LivepeerAmount_denominator(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "currency":
+			out.Values[i] = ec._LivepeerAmount_currency(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "unit":
+			out.Values[i] = ec._LivepeerAmount_unit(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerCheckImplementors = []string{"LivepeerCheck"}
+
+func (ec *executionContext) _LivepeerCheck(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerCheck) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerCheckImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerCheck")
+		case "observerId":
+			out.Values[i] = ec._LivepeerCheck_observerId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "observedAt":
+			out.Values[i] = ec._LivepeerCheck_observedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "success":
+			out.Values[i] = ec._LivepeerCheck_success(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "qualifying":
+			out.Values[i] = ec._LivepeerCheck_qualifying(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "actualIp":
+			out.Values[i] = ec._LivepeerCheck_actualIp(ctx, field, obj)
+		case "latencyMs":
+			out.Values[i] = ec._LivepeerCheck_latencyMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failureKind":
+			out.Values[i] = ec._LivepeerCheck_failureKind(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerCohortImplementors = []string{"LivepeerCohort"}
+
+func (ec *executionContext) _LivepeerCohort(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerCohort) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerCohortImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerCohort")
+		case "bucket":
+			out.Values[i] = ec._LivepeerCohort_bucket(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "kind":
+			out.Values[i] = ec._LivepeerCohort_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "resourceId":
+			out.Values[i] = ec._LivepeerCohort_resourceId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ip":
+			out.Values[i] = ec._LivepeerCohort_ip(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "region":
+			out.Values[i] = ec._LivepeerCohort_region(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "workload":
+			out.Values[i] = ec._LivepeerCohort_workload(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "profileKey":
+			out.Values[i] = ec._LivepeerCohort_profileKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "samples":
+			out.Values[i] = ec._LivepeerCohort_samples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "successes":
+			out.Values[i] = ec._LivepeerCohort_successes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failures":
+			out.Values[i] = ec._LivepeerCohort_failures(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "qualifiedSamples":
+			out.Values[i] = ec._LivepeerCohort_qualifiedSamples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "p50Ms":
+			out.Values[i] = ec._LivepeerCohort_p50Ms(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "p95Ms":
+			out.Values[i] = ec._LivepeerCohort_p95Ms(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "p99Ms":
+			out.Values[i] = ec._LivepeerCohort_p99Ms(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "durationSamples":
+			out.Values[i] = ec._LivepeerCohort_durationSamples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "p95DurationRatio":
+			out.Values[i] = ec._LivepeerCohort_p95DurationRatio(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "retries":
+			out.Values[i] = ec._LivepeerCohort_retries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fallbacks":
+			out.Values[i] = ec._LivepeerCohort_fallbacks(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deadlineMisses":
+			out.Values[i] = ec._LivepeerCohort_deadlineMisses(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "allProfiles":
+			out.Values[i] = ec._LivepeerCohort_allProfiles(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerEconomicsImplementors = []string{"LivepeerEconomics"}
+
+func (ec *executionContext) _LivepeerEconomics(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerEconomics) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerEconomicsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerEconomics")
+		case "totalStake":
+			out.Values[i] = ec._LivepeerEconomics_totalStake(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "rewardCutPpm":
+			out.Values[i] = ec._LivepeerEconomics_rewardCutPpm(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "feeSharePpm":
+			out.Values[i] = ec._LivepeerEconomics_feeSharePpm(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastRewardRound":
+			out.Values[i] = ec._LivepeerEconomics_lastRewardRound(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "currentRound":
+			out.Values[i] = ec._LivepeerEconomics_currentRound(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "block":
+			out.Values[i] = ec._LivepeerEconomics_block(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerEndpointImplementors = []string{"LivepeerEndpoint"}
+
+func (ec *executionContext) _LivepeerEndpoint(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerEndpoint) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerEndpointImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerEndpoint")
+		case "id":
+			out.Values[i] = ec._LivepeerEndpoint_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "resource":
+			out.Values[i] = ec._LivepeerEndpoint_resource(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ip":
+			out.Values[i] = ec._LivepeerEndpoint_ip(ctx, field, obj)
+		case "authority":
+			out.Values[i] = ec._LivepeerEndpoint_authority(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "location":
+			out.Values[i] = ec._LivepeerEndpoint_location(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "firstSeen":
+			out.Values[i] = ec._LivepeerEndpoint_firstSeen(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dnsSeen":
+			out.Values[i] = ec._LivepeerEndpoint_dnsSeen(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastCheck":
+			out.Values[i] = ec._LivepeerEndpoint_lastCheck(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastSuccess":
+			out.Values[i] = ec._LivepeerEndpoint_lastSuccess(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "nextCheck":
+			out.Values[i] = ec._LivepeerEndpoint_nextCheck(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failureStreak":
+			out.Values[i] = ec._LivepeerEndpoint_failureStreak(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cadenceSeconds":
+			out.Values[i] = ec._LivepeerEndpoint_cadenceSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._LivepeerEndpoint_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "referenced":
+			out.Values[i] = ec._LivepeerEndpoint_referenced(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "price":
+			out.Values[i] = ec._LivepeerEndpoint_price(ctx, field, obj)
+		case "capabilities":
+			out.Values[i] = ec._LivepeerEndpoint_capabilities(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "hardware":
+			out.Values[i] = ec._LivepeerEndpoint_hardware(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerEndpointDiagnosticsImplementors = []string{"LivepeerEndpointDiagnostics"}
+
+func (ec *executionContext) _LivepeerEndpointDiagnostics(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerEndpointDiagnostics) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerEndpointDiagnosticsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerEndpointDiagnostics")
+		case "id":
+			out.Values[i] = ec._LivepeerEndpointDiagnostics_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "assignedObservers":
+			out.Values[i] = ec._LivepeerEndpointDiagnostics_assignedObservers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "checks":
+			out.Values[i] = ec._LivepeerEndpointDiagnostics_checks(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerLocationImplementors = []string{"LivepeerLocation"}
+
+func (ec *executionContext) _LivepeerLocation(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerLocation) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerLocationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerLocation")
+		case "latitude":
+			out.Values[i] = ec._LivepeerLocation_latitude(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "longitude":
+			out.Values[i] = ec._LivepeerLocation_longitude(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "known":
+			out.Values[i] = ec._LivepeerLocation_known(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "source":
+			out.Values[i] = ec._LivepeerLocation_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "country":
+			out.Values[i] = ec._LivepeerLocation_country(ctx, field, obj)
+		case "city":
+			out.Values[i] = ec._LivepeerLocation_city(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerNetworkImplementors = []string{"LivepeerNetwork"}
+
+func (ec *executionContext) _LivepeerNetwork(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerNetwork) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerNetworkImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerNetwork")
+		case "inventory":
+			out.Values[i] = ec._LivepeerNetwork_inventory(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "history":
+			out.Values[i] = ec._LivepeerNetwork_history(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "historyStatus":
+			out.Values[i] = ec._LivepeerNetwork_historyStatus(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerNetworkDiagnosticsImplementors = []string{"LivepeerNetworkDiagnostics"}
+
+func (ec *executionContext) _LivepeerNetworkDiagnostics(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerNetworkDiagnostics) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerNetworkDiagnosticsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerNetworkDiagnostics")
+		case "network":
+			out.Values[i] = ec._LivepeerNetworkDiagnostics_network(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endpoints":
+			out.Values[i] = ec._LivepeerNetworkDiagnostics_endpoints(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "observers":
+			out.Values[i] = ec._LivepeerNetworkDiagnostics_observers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "observations":
+			out.Values[i] = ec._LivepeerNetworkDiagnostics_observations(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerNetworkHistoryImplementors = []string{"LivepeerNetworkHistory"}
+
+func (ec *executionContext) _LivepeerNetworkHistory(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerNetworkHistory) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerNetworkHistoryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerNetworkHistory")
+		case "generatedAt":
+			out.Values[i] = ec._LivepeerNetworkHistory_generatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "start":
+			out.Values[i] = ec._LivepeerNetworkHistory_start(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "end":
+			out.Values[i] = ec._LivepeerNetworkHistory_end(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "intervalSeconds":
+			out.Values[i] = ec._LivepeerNetworkHistory_intervalSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "rolledUp":
+			out.Values[i] = ec._LivepeerNetworkHistory_rolledUp(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "truncated":
+			out.Values[i] = ec._LivepeerNetworkHistory_truncated(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cohorts":
+			out.Values[i] = ec._LivepeerNetworkHistory_cohorts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "summaries":
+			out.Values[i] = ec._LivepeerNetworkHistory_summaries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "resourceSummaries":
+			out.Values[i] = ec._LivepeerNetworkHistory_resourceSummaries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "observations":
+			out.Values[i] = ec._LivepeerNetworkHistory_observations(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "work":
+			out.Values[i] = ec._LivepeerNetworkHistory_work(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerNetworkInventoryImplementors = []string{"LivepeerNetworkInventory"}
+
+func (ec *executionContext) _LivepeerNetworkInventory(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerNetworkInventory) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerNetworkInventoryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerNetworkInventory")
+		case "generatedAt":
+			out.Values[i] = ec._LivepeerNetworkInventory_generatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "provider":
+			out.Values[i] = ec._LivepeerNetworkInventory_provider(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "network":
+			out.Values[i] = ec._LivepeerNetworkInventory_network(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "environment":
+			out.Values[i] = ec._LivepeerNetworkInventory_environment(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "resources":
+			out.Values[i] = ec._LivepeerNetworkInventory_resources(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endpoints":
+			out.Values[i] = ec._LivepeerNetworkInventory_endpoints(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "observers":
+			out.Values[i] = ec._LivepeerNetworkInventory_observers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerObservationImplementors = []string{"LivepeerObservation"}
+
+func (ec *executionContext) _LivepeerObservation(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerObservation) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerObservationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerObservation")
+		case "eventId":
+			out.Values[i] = ec._LivepeerObservation_eventId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "timestamp":
+			out.Values[i] = ec._LivepeerObservation_timestamp(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "region":
+			out.Values[i] = ec._LivepeerObservation_region(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "producerKind":
+			out.Values[i] = ec._LivepeerObservation_producerKind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "kind":
+			out.Values[i] = ec._LivepeerObservation_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "resourceId":
+			out.Values[i] = ec._LivepeerObservation_resourceId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "uri":
+			out.Values[i] = ec._LivepeerObservation_uri(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ip":
+			out.Values[i] = ec._LivepeerObservation_ip(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "workload":
+			out.Values[i] = ec._LivepeerObservation_workload(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "profileKey":
+			out.Values[i] = ec._LivepeerObservation_profileKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "success":
+			out.Values[i] = ec._LivepeerObservation_success(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "qualifying":
+			out.Values[i] = ec._LivepeerObservation_qualifying(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failureKind":
+			out.Values[i] = ec._LivepeerObservation_failureKind(ctx, field, obj)
+		case "disposition":
+			out.Values[i] = ec._LivepeerObservation_disposition(ctx, field, obj)
+		case "latencyMs":
+			out.Values[i] = ec._LivepeerObservation_latencyMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sourceDurationMs":
+			out.Values[i] = ec._LivepeerObservation_sourceDurationMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "responseHeadersMs":
+			out.Values[i] = ec._LivepeerObservation_responseHeadersMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "responseBodyMs":
+			out.Values[i] = ec._LivepeerObservation_responseBodyMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "attempts":
+			out.Values[i] = ec._LivepeerObservation_attempts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fallbackCount":
+			out.Values[i] = ec._LivepeerObservation_fallbackCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deadlineExceeded":
+			out.Values[i] = ec._LivepeerObservation_deadlineExceeded(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cadenceSeconds":
+			out.Values[i] = ec._LivepeerObservation_cadenceSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "price":
+			out.Values[i] = ec._LivepeerObservation_price(ctx, field, obj)
+		case "work":
+			out.Values[i] = ec._LivepeerObservation_work(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerObservationDiagnosticsImplementors = []string{"LivepeerObservationDiagnostics"}
+
+func (ec *executionContext) _LivepeerObservationDiagnostics(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerObservationDiagnostics) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerObservationDiagnosticsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerObservationDiagnostics")
+		case "observerId":
+			out.Values[i] = ec._LivepeerObservationDiagnostics_observerId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "details":
+			out.Values[i] = ec._LivepeerObservationDiagnostics_details(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerObserverImplementors = []string{"LivepeerObserver"}
+
+func (ec *executionContext) _LivepeerObserver(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerObserver) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerObserverImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerObserver")
+		case "id":
+			out.Values[i] = ec._LivepeerObserver_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "kind":
+			out.Values[i] = ec._LivepeerObserver_kind(ctx, field, obj)
+		case "region":
+			out.Values[i] = ec._LivepeerObserver_region(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "location":
+			out.Values[i] = ec._LivepeerObserver_location(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastSeen":
+			out.Values[i] = ec._LivepeerObserver_lastSeen(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "collectionStatus":
+			out.Values[i] = ec._LivepeerObserver_collectionStatus(ctx, field, obj)
+		case "locationUpdatedAt":
+			out.Values[i] = ec._LivepeerObserver_locationUpdatedAt(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerObserverDeliveryImplementors = []string{"LivepeerObserverDelivery"}
+
+func (ec *executionContext) _LivepeerObserverDelivery(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerObserverDelivery) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerObserverDeliveryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerObserverDelivery")
+		case "quarantinedRecords":
+			out.Values[i] = ec._LivepeerObserverDelivery_quarantinedRecords(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "capacityAvailable":
+			out.Values[i] = ec._LivepeerObserverDelivery_capacityAvailable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sequence":
+			out.Values[i] = ec._LivepeerObserverDelivery_sequence(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastUpload":
+			out.Values[i] = ec._LivepeerObserverDelivery_lastUpload(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "oldestPending":
+			out.Values[i] = ec._LivepeerObserverDelivery_oldestPending(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pendingRecords":
+			out.Values[i] = ec._LivepeerObserverDelivery_pendingRecords(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "droppedRecords":
+			out.Values[i] = ec._LivepeerObserverDelivery_droppedRecords(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "assigned":
+			out.Values[i] = ec._LivepeerObserverDelivery_assigned(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "completed":
+			out.Values[i] = ec._LivepeerObserverDelivery_completed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "clockSkewSeconds":
+			out.Values[i] = ec._LivepeerObserverDelivery_clockSkewSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerObserverDiagnosticsImplementors = []string{"LivepeerObserverDiagnostics"}
+
+func (ec *executionContext) _LivepeerObserverDiagnostics(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerObserverDiagnostics) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerObserverDiagnosticsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerObserverDiagnostics")
+		case "id":
+			out.Values[i] = ec._LivepeerObserverDiagnostics_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "delivery":
+			out.Values[i] = ec._LivepeerObserverDiagnostics_delivery(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerPriceQuoteImplementors = []string{"LivepeerPriceQuote"}
+
+func (ec *executionContext) _LivepeerPriceQuote(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerPriceQuote) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerPriceQuoteImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerPriceQuote")
+		case "numerator":
+			out.Values[i] = ec._LivepeerPriceQuote_numerator(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "denominator":
+			out.Values[i] = ec._LivepeerPriceQuote_denominator(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "currency":
+			out.Values[i] = ec._LivepeerPriceQuote_currency(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "unit":
+			out.Values[i] = ec._LivepeerPriceQuote_unit(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "capability":
+			out.Values[i] = ec._LivepeerPriceQuote_capability(ctx, field, obj)
+		case "observedAt":
+			out.Values[i] = ec._LivepeerPriceQuote_observedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerResourceImplementors = []string{"LivepeerResource"}
+
+func (ec *executionContext) _LivepeerResource(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerResource) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerResourceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerResource")
+		case "id":
+			out.Values[i] = ec._LivepeerResource_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "uri":
+			out.Values[i] = ec._LivepeerResource_uri(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "active":
+			out.Values[i] = ec._LivepeerResource_active(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "catalogSource":
+			out.Values[i] = ec._LivepeerResource_catalogSource(ctx, field, obj)
+		case "catalogSeen":
+			out.Values[i] = ec._LivepeerResource_catalogSeen(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "economics":
+			out.Values[i] = ec._LivepeerResource_economics(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerWorkFactImplementors = []string{"LivepeerWorkFact"}
+
+func (ec *executionContext) _LivepeerWorkFact(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerWorkFact) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerWorkFactImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerWorkFact")
+		case "version":
+			out.Values[i] = ec._LivepeerWorkFact_version(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "requestDispatched":
+			out.Values[i] = ec._LivepeerWorkFact_requestDispatched(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "returnedPixelsKnown":
+			out.Values[i] = ec._LivepeerWorkFact_returnedPixelsKnown(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "returnedPixels":
+			out.Values[i] = ec._LivepeerWorkFact_returnedPixels(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acceptedPixels":
+			out.Values[i] = ec._LivepeerWorkFact_acceptedPixels(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acceptedRenditions":
+			out.Values[i] = ec._LivepeerWorkFact_acceptedRenditions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "serviceCharge":
+			out.Values[i] = ec._LivepeerWorkFact_serviceCharge(ctx, field, obj)
+		case "ticketCreditSent":
+			out.Values[i] = ec._LivepeerWorkFact_ticketCreditSent(ctx, field, obj)
+		case "ticketsSent":
+			out.Values[i] = ec._LivepeerWorkFact_ticketsSent(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerWorkHistoryImplementors = []string{"LivepeerWorkHistory"}
+
+func (ec *executionContext) _LivepeerWorkHistory(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerWorkHistory) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerWorkHistoryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerWorkHistory")
+		case "scope":
+			out.Values[i] = ec._LivepeerWorkHistory_scope(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "start":
+			out.Values[i] = ec._LivepeerWorkHistory_start(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "end":
+			out.Values[i] = ec._LivepeerWorkHistory_end(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "intervalSeconds":
+			out.Values[i] = ec._LivepeerWorkHistory_intervalSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "summaries":
+			out.Values[i] = ec._LivepeerWorkHistory_summaries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "truncated":
+			out.Values[i] = ec._LivepeerWorkHistory_truncated(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ticketCreditTruncated":
+			out.Values[i] = ec._LivepeerWorkHistory_ticketCreditTruncated(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var livepeerWorkSummaryImplementors = []string{"LivepeerWorkSummary"}
+
+func (ec *executionContext) _LivepeerWorkSummary(ctx context.Context, sel ast.SelectionSet, obj *model.LivepeerWorkSummary) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, livepeerWorkSummaryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LivepeerWorkSummary")
+		case "resourceId":
+			out.Values[i] = ec._LivepeerWorkSummary_resourceId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ip":
+			out.Values[i] = ec._LivepeerWorkSummary_ip(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "region":
+			out.Values[i] = ec._LivepeerWorkSummary_region(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "profileKey":
+			out.Values[i] = ec._LivepeerWorkSummary_profileKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "accountedAttempts":
+			out.Values[i] = ec._LivepeerWorkSummary_accountedAttempts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "unaccountedSamples":
+			out.Values[i] = ec._LivepeerWorkSummary_unaccountedSamples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dispatchedAttempts":
+			out.Values[i] = ec._LivepeerWorkSummary_dispatchedAttempts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dispatchedSourceMs":
+			out.Values[i] = ec._LivepeerWorkSummary_dispatchedSourceMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "returnedAttempts":
+			out.Values[i] = ec._LivepeerWorkSummary_returnedAttempts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "returnedPixels":
+			out.Values[i] = ec._LivepeerWorkSummary_returnedPixels(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acceptedSegments":
+			out.Values[i] = ec._LivepeerWorkSummary_acceptedSegments(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acceptedSourceMs":
+			out.Values[i] = ec._LivepeerWorkSummary_acceptedSourceMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acceptedPixels":
+			out.Values[i] = ec._LivepeerWorkSummary_acceptedPixels(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acceptedRenditionMs":
+			out.Values[i] = ec._LivepeerWorkSummary_acceptedRenditionMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "serviceChargeSamples":
+			out.Values[i] = ec._LivepeerWorkSummary_serviceChargeSamples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "serviceCharge":
+			out.Values[i] = ec._LivepeerWorkSummary_serviceCharge(ctx, field, obj)
+		case "ticketCreditSamples":
+			out.Values[i] = ec._LivepeerWorkSummary_ticketCreditSamples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ticketCreditSent":
+			out.Values[i] = ec._LivepeerWorkSummary_ticketCreditSent(ctx, field, obj)
+		case "ticketCreditIncomplete":
+			out.Values[i] = ec._LivepeerWorkSummary_ticketCreditIncomplete(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ticketsSent":
+			out.Values[i] = ec._LivepeerWorkSummary_ticketsSent(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dispatchedDurationSamples":
+			out.Values[i] = ec._LivepeerWorkSummary_dispatchedDurationSamples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acceptedDurationSamples":
+			out.Values[i] = ec._LivepeerWorkSummary_acceptedDurationSamples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acceptedOutputSamples":
+			out.Values[i] = ec._LivepeerWorkSummary_acceptedOutputSamples(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var managedSourceViewImplementors = []string{"ManagedSourceView"}
 
 func (ec *executionContext) _ManagedSourceView(ctx context.Context, sel ast.SelectionSet, obj *commodorepb.ManagedSourceView) graphql.Marshaler {
@@ -185196,6 +197781,844 @@ func (ec *executionContext) _PublicEvent(ctx context.Context, sel ast.SelectionS
 	return out
 }
 
+var publicNetworkAreaLiveImplementors = []string{"PublicNetworkAreaLive"}
+
+func (ec *executionContext) _PublicNetworkAreaLive(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkAreaLive) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkAreaLiveImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkAreaLive")
+		case "streams":
+			out.Values[i] = ec._PublicNetworkAreaLive_streams(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "viewers":
+			out.Values[i] = ec._PublicNetworkAreaLive_viewers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ingressMbps":
+			out.Values[i] = ec._PublicNetworkAreaLive_ingressMbps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "egressMbps":
+			out.Values[i] = ec._PublicNetworkAreaLive_egressMbps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkAreaTotalsImplementors = []string{"PublicNetworkAreaTotals"}
+
+func (ec *executionContext) _PublicNetworkAreaTotals(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkAreaTotals) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkAreaTotalsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkAreaTotals")
+		case "viewerHours":
+			out.Values[i] = ec._PublicNetworkAreaTotals_viewerHours(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "egressBytes":
+			out.Values[i] = ec._PublicNetworkAreaTotals_egressBytes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "streamHours":
+			out.Values[i] = ec._PublicNetworkAreaTotals_streamHours(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "transcodeSeconds":
+			out.Values[i] = ec._PublicNetworkAreaTotals_transcodeSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkArtifactTotalsImplementors = []string{"PublicNetworkArtifactTotals"}
+
+func (ec *executionContext) _PublicNetworkArtifactTotals(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkArtifactTotals) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkArtifactTotalsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkArtifactTotals")
+		case "count":
+			out.Values[i] = ec._PublicNetworkArtifactTotals_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "bytes":
+			out.Values[i] = ec._PublicNetworkArtifactTotals_bytes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkArtifactsImplementors = []string{"PublicNetworkArtifacts"}
+
+func (ec *executionContext) _PublicNetworkArtifacts(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkArtifacts) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkArtifactsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkArtifacts")
+		case "vod":
+			out.Values[i] = ec._PublicNetworkArtifacts_vod(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "clip":
+			out.Values[i] = ec._PublicNetworkArtifacts_clip(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dvr":
+			out.Values[i] = ec._PublicNetworkArtifacts_dvr(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkClusterImplementors = []string{"PublicNetworkCluster"}
+
+func (ec *executionContext) _PublicNetworkCluster(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkCluster) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkClusterImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkCluster")
+		case "clusterId":
+			out.Values[i] = ec._PublicNetworkCluster_clusterId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "region":
+			out.Values[i] = ec._PublicNetworkCluster_region(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "live":
+			out.Values[i] = ec._PublicNetworkCluster_live(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totals":
+			out.Values[i] = ec._PublicNetworkCluster_totals(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkCodecSecondsImplementors = []string{"PublicNetworkCodecSeconds"}
+
+func (ec *executionContext) _PublicNetworkCodecSeconds(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkCodecSeconds) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkCodecSecondsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkCodecSeconds")
+		case "h264":
+			out.Values[i] = ec._PublicNetworkCodecSeconds_h264(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "hevc":
+			out.Values[i] = ec._PublicNetworkCodecSeconds_hevc(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "av1":
+			out.Values[i] = ec._PublicNetworkCodecSeconds_av1(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "vp9":
+			out.Values[i] = ec._PublicNetworkCodecSeconds_vp9(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkLiveImplementors = []string{"PublicNetworkLive"}
+
+func (ec *executionContext) _PublicNetworkLive(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkLive) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkLiveImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkLive")
+		case "streams":
+			out.Values[i] = ec._PublicNetworkLive_streams(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "viewers":
+			out.Values[i] = ec._PublicNetworkLive_viewers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ingressMbps":
+			out.Values[i] = ec._PublicNetworkLive_ingressMbps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "egressMbps":
+			out.Values[i] = ec._PublicNetworkLive_egressMbps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "egressCapacityMbps":
+			out.Values[i] = ec._PublicNetworkLive_egressCapacityMbps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "nodesHealthy":
+			out.Values[i] = ec._PublicNetworkLive_nodesHealthy(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "nodesTotal":
+			out.Values[i] = ec._PublicNetworkLive_nodesTotal(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "clusters":
+			out.Values[i] = ec._PublicNetworkLive_clusters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "livepeerOrchestratorsActive":
+			out.Values[i] = ec._PublicNetworkLive_livepeerOrchestratorsActive(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkPointImplementors = []string{"PublicNetworkPoint"}
+
+func (ec *executionContext) _PublicNetworkPoint(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkPoint) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkPointImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkPoint")
+		case "ts":
+			out.Values[i] = ec._PublicNetworkPoint_ts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "viewerHours":
+			out.Values[i] = ec._PublicNetworkPoint_viewerHours(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "peakViewers":
+			out.Values[i] = ec._PublicNetworkPoint_peakViewers(ctx, field, obj)
+		case "egressBytes":
+			out.Values[i] = ec._PublicNetworkPoint_egressBytes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "streamHours":
+			out.Values[i] = ec._PublicNetworkPoint_streamHours(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "transcodeSecondsLivepeer":
+			out.Values[i] = ec._PublicNetworkPoint_transcodeSecondsLivepeer(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "transcodeSecondsLocal":
+			out.Values[i] = ec._PublicNetworkPoint_transcodeSecondsLocal(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "storageHotBytes":
+			out.Values[i] = ec._PublicNetworkPoint_storageHotBytes(ctx, field, obj)
+		case "storageColdBytes":
+			out.Values[i] = ec._PublicNetworkPoint_storageColdBytes(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkRegionImplementors = []string{"PublicNetworkRegion"}
+
+func (ec *executionContext) _PublicNetworkRegion(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkRegion) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkRegionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkRegion")
+		case "region":
+			out.Values[i] = ec._PublicNetworkRegion_region(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "clusterIds":
+			out.Values[i] = ec._PublicNetworkRegion_clusterIds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "live":
+			out.Values[i] = ec._PublicNetworkRegion_live(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totals":
+			out.Values[i] = ec._PublicNetworkRegion_totals(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkStoredBytesImplementors = []string{"PublicNetworkStoredBytes"}
+
+func (ec *executionContext) _PublicNetworkStoredBytes(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkStoredBytes) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkStoredBytesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkStoredBytes")
+		case "hotBytes":
+			out.Values[i] = ec._PublicNetworkStoredBytes_hotBytes(ctx, field, obj)
+		case "coldBytes":
+			out.Values[i] = ec._PublicNetworkStoredBytes_coldBytes(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkSummaryImplementors = []string{"PublicNetworkSummary"}
+
+func (ec *executionContext) _PublicNetworkSummary(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkSummary) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkSummaryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkSummary")
+		case "generatedAt":
+			out.Values[i] = ec._PublicNetworkSummary_generatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "window":
+			out.Values[i] = ec._PublicNetworkSummary_window(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "live":
+			out.Values[i] = ec._PublicNetworkSummary_live(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totals":
+			out.Values[i] = ec._PublicNetworkSummary_totals(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "regions":
+			out.Values[i] = ec._PublicNetworkSummary_regions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "clusters":
+			out.Values[i] = ec._PublicNetworkSummary_clusters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "series":
+			out.Values[i] = ec._PublicNetworkSummary_series(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "countries":
+			out.Values[i] = ec._PublicNetworkSummary_countries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkSummaryPeriodImplementors = []string{"PublicNetworkSummaryPeriod"}
+
+func (ec *executionContext) _PublicNetworkSummaryPeriod(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkSummaryPeriod) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkSummaryPeriodImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkSummaryPeriod")
+		case "name":
+			out.Values[i] = ec._PublicNetworkSummaryPeriod_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "start":
+			out.Values[i] = ec._PublicNetworkSummaryPeriod_start(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "end":
+			out.Values[i] = ec._PublicNetworkSummaryPeriod_end(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "interval":
+			out.Values[i] = ec._PublicNetworkSummaryPeriod_interval(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkTotalsImplementors = []string{"PublicNetworkTotals"}
+
+func (ec *executionContext) _PublicNetworkTotals(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkTotals) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkTotalsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkTotals")
+		case "viewerHours":
+			out.Values[i] = ec._PublicNetworkTotals_viewerHours(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "uniqueViewers":
+			out.Values[i] = ec._PublicNetworkTotals_uniqueViewers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "egressBytes":
+			out.Values[i] = ec._PublicNetworkTotals_egressBytes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "streamHours":
+			out.Values[i] = ec._PublicNetworkTotals_streamHours(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "peakViewers":
+			out.Values[i] = ec._PublicNetworkTotals_peakViewers(ctx, field, obj)
+		case "transcodeSeconds":
+			out.Values[i] = ec._PublicNetworkTotals_transcodeSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "transcodeSecondsByCodec":
+			out.Values[i] = ec._PublicNetworkTotals_transcodeSecondsByCodec(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "storage":
+			out.Values[i] = ec._PublicNetworkTotals_storage(ctx, field, obj)
+		case "artifacts":
+			out.Values[i] = ec._PublicNetworkTotals_artifacts(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkTranscodeSecondsImplementors = []string{"PublicNetworkTranscodeSeconds"}
+
+func (ec *executionContext) _PublicNetworkTranscodeSeconds(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkTranscodeSeconds) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkTranscodeSecondsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkTranscodeSeconds")
+		case "livepeer":
+			out.Values[i] = ec._PublicNetworkTranscodeSeconds_livepeer(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "local":
+			out.Values[i] = ec._PublicNetworkTranscodeSeconds_local(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicNetworkViewerCountryImplementors = []string{"PublicNetworkViewerCountry"}
+
+func (ec *executionContext) _PublicNetworkViewerCountry(ctx context.Context, sel ast.SelectionSet, obj *model.PublicNetworkViewerCountry) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicNetworkViewerCountryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicNetworkViewerCountry")
+		case "countryCode":
+			out.Values[i] = ec._PublicNetworkViewerCountry_countryCode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "viewerHours":
+			out.Values[i] = ec._PublicNetworkViewerCountry_viewerHours(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "egressBytes":
+			out.Values[i] = ec._PublicNetworkViewerCountry_egressBytes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var pullSourceEventImplementors = []string{"PullSourceEvent"}
 
 func (ec *executionContext) _PullSourceEvent(ctx context.Context, sel ast.SelectionSet, obj *commodorepb.PullSourceEvent) graphql.Marshaler {
@@ -187648,6 +201071,72 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_networkStatus(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "networkSummary":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_networkSummary(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "livepeerNetwork":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_livepeerNetwork(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "livepeerNetworkDiagnostics":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_livepeerNetworkDiagnostics(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
 				return res
 			}
 
@@ -211160,6 +224649,334 @@ func (ec *executionContext) marshalNLiveUsageSummary2ᚖgithubᚗcomᚋLivepeer�
 	return ec._LiveUsageSummary(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNLivepeerCheck2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCheckᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerCheck) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerCheck2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCheck(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerCheck2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCheck(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerCheck) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerCheck(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerCohort2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCohortᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerCohort) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerCohort2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCohort(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerCohort2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerCohort(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerCohort) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerCohort(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerEndpoint2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEndpointᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerEndpoint) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerEndpoint2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEndpoint(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerEndpoint2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEndpoint(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerEndpoint) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerEndpoint(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerEndpointDiagnostics2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEndpointDiagnosticsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerEndpointDiagnostics) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerEndpointDiagnostics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEndpointDiagnostics(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerEndpointDiagnostics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEndpointDiagnostics(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerEndpointDiagnostics) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerEndpointDiagnostics(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNLivepeerHistoryStatus2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerHistoryStatus(ctx context.Context, v any) (model.LivepeerHistoryStatus, error) {
+	var res model.LivepeerHistoryStatus
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNLivepeerHistoryStatus2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerHistoryStatus(ctx context.Context, sel ast.SelectionSet, v model.LivepeerHistoryStatus) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNLivepeerLocation2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerLocation(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerLocation) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerLocation(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerNetwork2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetwork(ctx context.Context, sel ast.SelectionSet, v model.LivepeerNetwork) graphql.Marshaler {
+	return ec._LivepeerNetwork(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNLivepeerNetwork2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetwork(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerNetwork) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerNetwork(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerNetworkDiagnostics2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkDiagnostics(ctx context.Context, sel ast.SelectionSet, v model.LivepeerNetworkDiagnostics) graphql.Marshaler {
+	return ec._LivepeerNetworkDiagnostics(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNLivepeerNetworkDiagnostics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkDiagnostics(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerNetworkDiagnostics) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerNetworkDiagnostics(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerNetworkHistory2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkHistory(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerNetworkHistory) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerNetworkHistory(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerNetworkInventory2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkInventory(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerNetworkInventory) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerNetworkInventory(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerObservation2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObservationᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerObservation) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerObservation2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObservation(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerObservation2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObservation(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerObservation) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerObservation(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerObservationDiagnostics2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObservationDiagnosticsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerObservationDiagnostics) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerObservationDiagnostics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObservationDiagnostics(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerObservationDiagnostics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObservationDiagnostics(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerObservationDiagnostics) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerObservationDiagnostics(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerObserver2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserverᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerObserver) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerObserver2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserver(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerObserver2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserver(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerObserver) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerObserver(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerObserverDiagnostics2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserverDiagnosticsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerObserverDiagnostics) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerObserverDiagnostics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserverDiagnostics(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerObserverDiagnostics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserverDiagnostics(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerObserverDiagnostics) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerObserverDiagnostics(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerResource2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerResourceᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerResource) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerResource2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerResource(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerResource2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerResource(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerResource) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerResource(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLivepeerWorkSummary2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerWorkSummaryᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LivepeerWorkSummary) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLivepeerWorkSummary2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerWorkSummary(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLivepeerWorkSummary2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerWorkSummary(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerWorkSummary) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LivepeerWorkSummary(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNMarketplaceCluster2ᚕᚖgithubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋquartermasterᚐMarketplaceClusterEntryᚄ(ctx context.Context, sel ast.SelectionSet, v []*quartermasterpb.MarketplaceClusterEntry) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -212203,6 +226020,16 @@ func (ec *executionContext) marshalNNetworkServiceInstance2ᚖframeworksᚋapi_g
 	return ec._NetworkServiceInstance(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNNetworkSummaryWindow2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐNetworkSummaryWindow(ctx context.Context, v any) (model.NetworkSummaryWindow, error) {
+	var res model.NetworkSummaryWindow
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNNetworkSummaryWindow2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐNetworkSummaryWindow(ctx context.Context, sel ast.SelectionSet, v model.NetworkSummaryWindow) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) marshalNNodeEdge2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐNodeEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.NodeEdge) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -213101,6 +226928,204 @@ func (ec *executionContext) marshalNPublicEventData2googleᚗgolangᚗorgᚋprot
 		return graphql.Null
 	}
 	return ec._PublicEventData(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkAreaLive2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkAreaLive(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkAreaLive) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkAreaLive(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkAreaTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkAreaTotals(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkAreaTotals) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkAreaTotals(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkArtifactTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkArtifactTotals(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkArtifactTotals) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkArtifactTotals(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkCluster2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkClusterᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.PublicNetworkCluster) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNPublicNetworkCluster2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkCluster(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPublicNetworkCluster2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkCluster(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkCluster) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkCluster(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkCodecSeconds2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkCodecSeconds(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkCodecSeconds) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkCodecSeconds(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkLive2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkLive(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkLive) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkLive(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkPoint2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkPointᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.PublicNetworkPoint) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNPublicNetworkPoint2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkPoint(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPublicNetworkPoint2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkPoint(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkPoint) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkPoint(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkRegion2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkRegionᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.PublicNetworkRegion) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNPublicNetworkRegion2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkRegion(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPublicNetworkRegion2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkRegion(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkRegion) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkRegion(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkSummary2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkSummary(ctx context.Context, sel ast.SelectionSet, v model.PublicNetworkSummary) graphql.Marshaler {
+	return ec._PublicNetworkSummary(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkSummary2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkSummary(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkSummary) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkSummary(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkSummaryPeriod2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkSummaryPeriod(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkSummaryPeriod) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkSummaryPeriod(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkTotals2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkTotals(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkTotals) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkTotals(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkTranscodeSeconds2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkTranscodeSeconds(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkTranscodeSeconds) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkTranscodeSeconds(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicNetworkViewerCountry2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkViewerCountryᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.PublicNetworkViewerCountry) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNPublicNetworkViewerCountry2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkViewerCountry(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPublicNetworkViewerCountry2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkViewerCountry(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkViewerCountry) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicNetworkViewerCountry(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNPullSourceEvent2ᚖgithubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋcommodoreᚐPullSourceEvent(ctx context.Context, sel ast.SelectionSet, v *commodorepb.PullSourceEvent) graphql.Marshaler {
@@ -217579,6 +231604,64 @@ func (ec *executionContext) marshalOLiveNode2ᚖgithubᚗcomᚋLivepeerᚑFrameW
 	return ec._LiveNode(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalOLivepeerAmount2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerAmount(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerAmount) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LivepeerAmount(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOLivepeerEconomics2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerEconomics(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerEconomics) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LivepeerEconomics(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOLivepeerNetworkInterval2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkInterval(ctx context.Context, v any) (*model.LivepeerNetworkInterval, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.LivepeerNetworkInterval)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOLivepeerNetworkInterval2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerNetworkInterval(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerNetworkInterval) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) marshalOLivepeerObserverDelivery2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerObserverDelivery(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerObserverDelivery) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LivepeerObserverDelivery(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOLivepeerPriceQuote2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerPriceQuote(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerPriceQuote) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LivepeerPriceQuote(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOLivepeerWorkFact2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerWorkFact(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerWorkFact) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LivepeerWorkFact(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOLivepeerWorkHistory2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐLivepeerWorkHistory(ctx context.Context, sel ast.SelectionSet, v *model.LivepeerWorkHistory) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LivepeerWorkHistory(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalOManagedSourceView2ᚖgithubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋcommodoreᚐManagedSourceView(ctx context.Context, sel ast.SelectionSet, v *commodorepb.ManagedSourceView) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -217844,6 +231927,22 @@ func (ec *executionContext) marshalONetworkStatus2ᚖframeworksᚋapi_gatewayᚋ
 	return ec._NetworkStatus(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalONetworkSummaryWindow2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐNetworkSummaryWindow(ctx context.Context, v any) (*model.NetworkSummaryWindow, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.NetworkSummaryWindow)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalONetworkSummaryWindow2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐNetworkSummaryWindow(ctx context.Context, sel ast.SelectionSet, v *model.NetworkSummaryWindow) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
 func (ec *executionContext) marshalONode2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐNode(ctx context.Context, sel ast.SelectionSet, v model.Node) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -218072,6 +232171,20 @@ func (ec *executionContext) marshalOProcessingUsageRecord2ᚖgithubᚗcomᚋLive
 		return graphql.Null
 	}
 	return ec._ProcessingUsageRecord(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOPublicNetworkArtifacts2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkArtifacts(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkArtifacts) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._PublicNetworkArtifacts(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOPublicNetworkStoredBytes2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐPublicNetworkStoredBytes(ctx context.Context, sel ast.SelectionSet, v *model.PublicNetworkStoredBytes) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._PublicNetworkStoredBytes(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOPullSourceEvent2ᚕᚖgithubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋcommodoreᚐPullSourceEventᚄ(ctx context.Context, sel ast.SelectionSet, v []*commodorepb.PullSourceEvent) graphql.Marshaler {

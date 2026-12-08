@@ -1531,6 +1531,185 @@ export const scalarFields = {
         "syncedArtifactBytes",
         "__typename"
     ],
+    "LivepeerAmount": [
+        "numerator",
+        "denominator",
+        "currency",
+        "unit",
+        "__typename"
+    ],
+    "LivepeerCohort": [
+        "bucket",
+        "kind",
+        "resourceId",
+        "ip",
+        "region",
+        "workload",
+        "profileKey",
+        "samples",
+        "successes",
+        "failures",
+        "qualifiedSamples",
+        "p50Ms",
+        "p95Ms",
+        "p99Ms",
+        "durationSamples",
+        "p95DurationRatio",
+        "retries",
+        "fallbacks",
+        "deadlineMisses",
+        "allProfiles",
+        "__typename"
+    ],
+    "LivepeerEconomics": [
+        "totalStake",
+        "rewardCutPpm",
+        "feeSharePpm",
+        "lastRewardRound",
+        "currentRound",
+        "block",
+        "__typename"
+    ],
+    "LivepeerEndpoint": [
+        "id",
+        "ip",
+        "authority",
+        "firstSeen",
+        "dnsSeen",
+        "lastCheck",
+        "lastSuccess",
+        "nextCheck",
+        "failureStreak",
+        "cadenceSeconds",
+        "status",
+        "referenced",
+        "capabilities",
+        "hardware",
+        "__typename"
+    ],
+    "LivepeerLocation": [
+        "latitude",
+        "longitude",
+        "known",
+        "source",
+        "country",
+        "city",
+        "__typename"
+    ],
+    "LivepeerNetwork": [
+        "historyStatus",
+        "__typename"
+    ],
+    "LivepeerNetworkHistory": [
+        "generatedAt",
+        "start",
+        "end",
+        "intervalSeconds",
+        "rolledUp",
+        "truncated",
+        "__typename"
+    ],
+    "LivepeerNetworkInventory": [
+        "generatedAt",
+        "provider",
+        "network",
+        "environment",
+        "__typename"
+    ],
+    "LivepeerObservation": [
+        "eventId",
+        "timestamp",
+        "region",
+        "producerKind",
+        "kind",
+        "resourceId",
+        "uri",
+        "ip",
+        "workload",
+        "profileKey",
+        "success",
+        "qualifying",
+        "failureKind",
+        "disposition",
+        "latencyMs",
+        "sourceDurationMs",
+        "responseHeadersMs",
+        "responseBodyMs",
+        "attempts",
+        "fallbackCount",
+        "deadlineExceeded",
+        "cadenceSeconds",
+        "__typename"
+    ],
+    "LivepeerObserver": [
+        "id",
+        "kind",
+        "region",
+        "lastSeen",
+        "collectionStatus",
+        "locationUpdatedAt",
+        "__typename"
+    ],
+    "LivepeerPriceQuote": [
+        "numerator",
+        "denominator",
+        "currency",
+        "unit",
+        "capability",
+        "observedAt",
+        "__typename"
+    ],
+    "LivepeerResource": [
+        "id",
+        "uri",
+        "active",
+        "catalogSource",
+        "catalogSeen",
+        "__typename"
+    ],
+    "LivepeerWorkFact": [
+        "version",
+        "requestDispatched",
+        "returnedPixelsKnown",
+        "returnedPixels",
+        "acceptedPixels",
+        "acceptedRenditions",
+        "ticketsSent",
+        "__typename"
+    ],
+    "LivepeerWorkHistory": [
+        "scope",
+        "start",
+        "end",
+        "intervalSeconds",
+        "truncated",
+        "ticketCreditTruncated",
+        "__typename"
+    ],
+    "LivepeerWorkSummary": [
+        "resourceId",
+        "ip",
+        "region",
+        "profileKey",
+        "accountedAttempts",
+        "unaccountedSamples",
+        "dispatchedAttempts",
+        "dispatchedSourceMs",
+        "returnedAttempts",
+        "returnedPixels",
+        "acceptedSegments",
+        "acceptedSourceMs",
+        "acceptedPixels",
+        "acceptedRenditionMs",
+        "serviceChargeSamples",
+        "ticketCreditSamples",
+        "ticketCreditIncomplete",
+        "ticketsSent",
+        "dispatchedDurationSamples",
+        "acceptedDurationSamples",
+        "acceptedOutputSamples",
+        "__typename"
+    ],
     "ManagedSourceView": [
         "sourceKind",
         "alwaysOn",
@@ -2503,6 +2682,104 @@ export const scalarFields = {
         "__typename"
     ],
     "PublicEventData": [
+        "__typename"
+    ],
+    "PublicNetworkAreaLive": [
+        "streams",
+        "viewers",
+        "ingressMbps",
+        "egressMbps",
+        "__typename"
+    ],
+    "PublicNetworkAreaTotals": [
+        "viewerHours",
+        "egressBytes",
+        "streamHours",
+        "transcodeSeconds",
+        "__typename"
+    ],
+    "PublicNetworkArtifactTotals": [
+        "count",
+        "bytes",
+        "__typename"
+    ],
+    "PublicNetworkArtifacts": [
+        "__typename"
+    ],
+    "PublicNetworkCluster": [
+        "clusterId",
+        "region",
+        "__typename"
+    ],
+    "PublicNetworkCodecSeconds": [
+        "h264",
+        "hevc",
+        "av1",
+        "vp9",
+        "__typename"
+    ],
+    "PublicNetworkLive": [
+        "streams",
+        "viewers",
+        "ingressMbps",
+        "egressMbps",
+        "egressCapacityMbps",
+        "nodesHealthy",
+        "nodesTotal",
+        "clusters",
+        "livepeerOrchestratorsActive",
+        "__typename"
+    ],
+    "PublicNetworkPoint": [
+        "ts",
+        "viewerHours",
+        "peakViewers",
+        "egressBytes",
+        "streamHours",
+        "transcodeSecondsLivepeer",
+        "transcodeSecondsLocal",
+        "storageHotBytes",
+        "storageColdBytes",
+        "__typename"
+    ],
+    "PublicNetworkRegion": [
+        "region",
+        "clusterIds",
+        "__typename"
+    ],
+    "PublicNetworkStoredBytes": [
+        "hotBytes",
+        "coldBytes",
+        "__typename"
+    ],
+    "PublicNetworkSummary": [
+        "generatedAt",
+        "__typename"
+    ],
+    "PublicNetworkSummaryPeriod": [
+        "name",
+        "start",
+        "end",
+        "interval",
+        "__typename"
+    ],
+    "PublicNetworkTotals": [
+        "viewerHours",
+        "uniqueViewers",
+        "egressBytes",
+        "streamHours",
+        "peakViewers",
+        "__typename"
+    ],
+    "PublicNetworkTranscodeSeconds": [
+        "livepeer",
+        "local",
+        "__typename"
+    ],
+    "PublicNetworkViewerCountry": [
+        "countryCode",
+        "viewerHours",
+        "egressBytes",
         "__typename"
     ],
     "PullSourceEvent": [

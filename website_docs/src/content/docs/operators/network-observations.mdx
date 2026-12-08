@@ -3,10 +3,10 @@ title: Livepeer network observations
 description: Publish network inventory and real gateway performance with external discovery probers.
 ---
 
-The public Livepeer tab at `/network?view=livepeer` and `GET /v1/network/livepeer` API combine Livepeer discovery
-with real gateway transcoding observations. Unknown coverage remains unknown; regional
+The public Livepeer tab at `/network?view=livepeer` and the public `livepeerNetwork` GraphQL query combine Livepeer
+discovery with real gateway transcoding observations. Unknown coverage remains unknown; regional
 performance is shown separately. The platform-operator webapp can enable private
-correlation through the authenticated diagnostics route.
+correlation through the operator-only `livepeerNetworkDiagnostics` query.
 The default FrameWorks tab shows infrastructure topology. The Livepeer tab opens on a
 map: the toolbar sets the time window, history region and what the map shows
 (availability, observed errors or transcoding activity), and "Layers & filters" toggles
@@ -167,15 +167,15 @@ Activate in this order:
    applies the ClickHouse expand migrations, converges the Privateer mesh seeds that
    resolve the observer for Bridge hosts, deploys the observer, Bridge and the analytics
    services, and rolls the gateways to the release's go-livepeer pin.
-4. Verify with `frameworks cluster status`, then `GET /v1/network/livepeer` on Bridge:
+4. Verify with `frameworks cluster status`, then query `livepeerNetwork` on Bridge's
+   `/graphql` without credentials, selecting `inventory { network environment resources { id } }`:
    `inventory.network` is `42161`, `inventory.environment` is the manifest profile, and
-   the inventory lists catalog resources. A 503 with code
+   the inventory lists catalog resources. An error with `extensions.code`
    `NETWORK_OBSERVATIONS_UNAVAILABLE` (`network inventory temporarily unavailable` or
    `network inventory namespace mismatch`) means Bridge cannot reach or verify the observer.
-   A 503 with code `NETWORK_OBSERVATIONS_NOT_CONFIGURED` means Bridge has no observer
-   client, no analytics reader, or no valid `NETWORK_PUBLIC_TENANT_IDS`; check its
-   environment. The external prober relay answers the same code when Bridge has no observer
-   client.
+   `NETWORK_OBSERVATIONS_NOT_CONFIGURED` means Bridge has no observer client, no analytics
+   reader, or no valid `NETWORK_PUBLIC_TENANT_IDS`; check its environment. The external
+   prober relay answers HTTP 503 with the same code when Bridge has no observer client.
 5. Install the external probers with `NETWORK_OBSERVER_URL=<public Bridge URL>/network-observer`
    and the same secret.
    The observer is ready once its database answers, the contract catalog has refreshed

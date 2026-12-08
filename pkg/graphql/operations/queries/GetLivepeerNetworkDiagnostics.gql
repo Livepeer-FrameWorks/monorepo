@@ -1,0 +1,29 @@
+# Platform-operator view of the Livepeer network: the public projection plus
+# each observation's observer and correlation record.
+query GetLivepeerNetworkDiagnostics(
+  $region: String
+  $start: Time
+  $end: Time
+  $includeInactive: Boolean
+  $interval: LivepeerNetworkInterval
+  $resource: String
+  $ip: String
+) {
+  livepeerNetworkDiagnostics(
+    region: $region
+    start: $start
+    end: $end
+    includeInactive: $includeInactive
+    interval: $interval
+    resource: $resource
+    ip: $ip
+  ) {
+    network {
+      ...LivepeerNetworkFields
+    }
+    observations {
+      observerId
+      details
+    }
+  }
+}

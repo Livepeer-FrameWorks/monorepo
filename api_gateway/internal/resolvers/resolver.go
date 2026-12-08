@@ -11,6 +11,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/datafetcher"
 	"frameworks/api_gateway/internal/demo"
+	"frameworks/api_gateway/internal/livepeernetwork"
 	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/publicnetwork"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
@@ -61,16 +62,19 @@ type Resolver struct {
 	Streaming func() StreamingSettings
 	// NetworkPublicTenantIDs are the platform tenants whose gateway-discovered
 	// orchestrator inventory is public (NETWORK_PUBLIC_TENANT_IDS), the same
-	// scope the public /v1/network/livepeer route publishes.
+	// scope the public livepeerNetwork field publishes.
 	NetworkPublicTenantIDs []string
 	// WebsocketSessions closes this replica's GraphQL WebSocket connections
 	// of an API token revoked here; nil closes none.
 	WebsocketSessions APITokenSockets
 	// PublicNetwork caches the public network counters shared by
-	// networkStatus and GET /v1/network/summary. A Resolver built without one
-	// creates it from Clients on first use.
+	// networkStatus and networkSummary. A Resolver built without one creates
+	// it from Clients on first use.
 	PublicNetwork     *publicnetwork.Service
 	publicNetworkOnce sync.Once
+	// LivepeerNetwork serves livepeerNetwork and livepeerNetworkDiagnostics;
+	// nil answers that network observations are not configured.
+	LivepeerNetwork *livepeernetwork.Service
 	// capabilityCache holds the capabilities query's per-tenant sections. It
 	// describes enforcement to clients; no enforcement path reads it.
 	capabilityCache capabilitySections

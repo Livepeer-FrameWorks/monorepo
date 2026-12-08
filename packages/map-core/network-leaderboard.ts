@@ -195,11 +195,11 @@ function quoteOf(endpoint: Endpoint): Quote | undefined {
     BigInt(q.denominator) === 0n
   )
     return undefined;
-  const age = Date.now() - Date.parse(q.observed_at);
+  const age = Date.now() - Date.parse(q.observedAt);
   const fresh =
     Number.isFinite(age) &&
     age >= -60000 &&
-    age <= Math.max(180, 2 * endpoint.cadence_seconds) * 1000;
+    age <= Math.max(180, 2 * endpoint.cadenceSeconds) * 1000;
   return { numerator: BigInt(q.numerator), denominator: BigInt(q.denominator), stale: !fresh };
 }
 function compareQuotes(a: Quote, b: Quote) {
@@ -210,9 +210,9 @@ function compareQuotes(a: Quote, b: Quote) {
 function acceptedSourceMS(total?: WorkSummary): bigint | undefined {
   // No work rows in a complete work history means FrameWorks accepted nothing.
   if (!total) return 0n;
-  const known = total.accounted_attempts > 0 || total.accepted_segments > 0;
-  const acceptedKnown = total.accepted_segments ? total.accepted_duration_samples > 0 : known;
-  return acceptedKnown ? BigInt(total.accepted_source_ms) : undefined;
+  const known = total.accountedAttempts > 0 || total.acceptedSegments > 0;
+  const acceptedKnown = total.acceptedSegments ? total.acceptedDurationSamples > 0 : known;
+  return acceptedKnown ? BigInt(total.acceptedSourceMs) : undefined;
 }
 
 // leaderboardRows aggregates the public projection per onchain identity:
@@ -232,8 +232,8 @@ export function leaderboardRows(data: Response, profile = ""): LeaderboardRow[] 
   };
   for (const resource of data.inventory.resources) {
     const entry = row(resource.id, resource.uri);
-    if (resource.catalog_source !== "advertised" || !entry.uri) entry.uri = resource.uri;
-    if (resource.catalog_source !== "advertised" || entry.active === undefined)
+    if (resource.catalogSource !== "advertised" || !entry.uri) entry.uri = resource.uri;
+    if (resource.catalogSource !== "advertised" || entry.active === undefined)
       entry.active = resource.active;
     entry.economics ??= resource.economics;
   }
@@ -249,8 +249,8 @@ export function leaderboardRows(data: Response, profile = ""): LeaderboardRow[] 
   if (work && !work.truncated) {
     const byResource = new Map<string, WorkSummary[]>();
     for (const summary of work.summaries) {
-      if (profile && summary.profile_key !== profile) continue;
-      const key = summary.resource_id.toLowerCase();
+      if (profile && summary.profileKey !== profile) continue;
+      const key = summary.resourceId.toLowerCase();
       if (!byResource.has(key)) byResource.set(key, []);
       byResource.get(key)!.push(summary);
     }
@@ -260,18 +260,18 @@ export function leaderboardRows(data: Response, profile = ""): LeaderboardRow[] 
       entry.work = {
         total,
         acceptedSourceMS: acceptedSourceMS(total),
-        creditIncomplete: !!work.ticket_credit_truncated || !!total?.ticket_credit_incomplete,
+        creditIncomplete: !!work.ticketCreditTruncated || !!total?.ticketCreditIncomplete,
       };
     }
   }
-  const summaries = (data.history.resource_summaries ?? []).filter(
+  const summaries = (data.history.resourceSummaries ?? []).filter(
     (c) =>
       (c.kind === "attempt" || c.kind === "segment") &&
       c.samples > 0 &&
-      (profile ? !c.all_profiles && c.profile_key === profile : !!c.all_profiles)
+      (profile ? !c.allProfiles && c.profileKey === profile : !!c.allProfiles)
   );
   for (const entry of rows.values()) {
-    const own = summaries.filter((c) => c.resource_id.toLowerCase() === entry.id);
+    const own = summaries.filter((c) => c.resourceId.toLowerCase() === entry.id);
     // Dispatched attempts measure the orchestrator directly; final segment
     // outcomes stand in only where no attempt was recorded.
     entry.performance =
@@ -282,18 +282,18 @@ export function leaderboardRows(data: Response, profile = ""): LeaderboardRow[] 
 
 function successRate(row: LeaderboardRow) {
   const p = row.performance;
-  return p && p.qualified_samples > 0 ? p.successes / p.qualified_samples : undefined;
+  return p && p.qualifiedSamples > 0 ? p.successes / p.qualifiedSamples : undefined;
 }
 function latency(row: LeaderboardRow) {
   const p = row.performance;
-  return p && p.qualified_samples > 0 ? p.p95_ms : undefined;
+  return p && p.qualifiedSamples > 0 ? p.p95Ms : undefined;
 }
 function stake(row: LeaderboardRow) {
-  const value = row.economics?.total_stake;
+  const value = row.economics?.totalStake;
   return value && /^\d+$/.test(value) ? BigInt(value) : undefined;
 }
 function credit(row: LeaderboardRow): Amount | undefined {
-  return row.work?.creditIncomplete ? undefined : row.work?.total?.ticket_credit_sent;
+  return row.work?.creditIncomplete ? undefined : row.work?.total?.ticketCreditSent;
 }
 function compareNumbers(a: number | bigint, b: number | bigint) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -325,7 +325,7 @@ function compareKnown(column: LeaderboardColumn, a: LeaderboardRow, b: Leaderboa
       return values && compareQuotes(...values);
     }
     case "charge": {
-      const values = pair((r) => r.work?.total?.service_charge);
+      const values = pair((r) => r.work?.total?.serviceCharge);
       // compareWorkAmounts orders larger amounts first.
       return values && -compareWorkAmounts(...values);
     }
@@ -338,15 +338,15 @@ function compareKnown(column: LeaderboardColumn, a: LeaderboardRow, b: Leaderboa
       return values && compareNumbers(...values);
     }
     case "reward_cut": {
-      const values = pair((r) => r.economics?.reward_cut_ppm);
+      const values = pair((r) => r.economics?.rewardCutPpm);
       return values && compareNumbers(...values);
     }
     case "fee_share": {
-      const values = pair((r) => r.economics?.fee_share_ppm);
+      const values = pair((r) => r.economics?.feeSharePpm);
       return values && compareNumbers(...values);
     }
     case "reward_round": {
-      const values = pair((r) => r.economics?.last_reward_round);
+      const values = pair((r) => r.economics?.lastRewardRound);
       return values && compareNumbers(...values);
     }
   }
@@ -419,16 +419,16 @@ export function orchestratorChainFacts(
   const e = row?.economics;
   return [
     ["Active set", row?.active === undefined ? "Unknown" : row.active ? "Yes" : "No"],
-    ["Total stake", formatStake(e?.total_stake)],
-    ["Reward cut", formatPPM(e?.reward_cut_ppm)],
-    ["Fee share", formatPPM(e?.fee_share_ppm)],
+    ["Total stake", formatStake(e?.totalStake)],
+    ["Reward cut", formatPPM(e?.rewardCutPpm)],
+    ["Fee share", formatPPM(e?.feeSharePpm)],
     [
       "Last reward round",
       !e
         ? "Unknown"
-        : e.last_reward_round >= e.current_round
-          ? `Round ${e.last_reward_round} (current round)`
-          : `Round ${e.last_reward_round} (${e.current_round - e.last_reward_round} rounds ago)`,
+        : e.lastRewardRound >= e.currentRound
+          ? `Round ${e.lastRewardRound} (current round)`
+          : `Round ${e.lastRewardRound} (${e.currentRound - e.lastRewardRound} rounds ago)`,
     ],
   ];
 }
@@ -583,7 +583,7 @@ export function mountLivepeerLeaderboard(
       const rate = successRate(row);
       const p95 = latency(row);
       const total = row.work?.total;
-      const charge = total?.service_charge;
+      const charge = total?.serviceCharge;
       const creditValue = credit(row);
       const e = row.economics;
       tr.append(
@@ -602,12 +602,12 @@ export function mountLivepeerLeaderboard(
         ),
         cell(
           rate === undefined ? "—" : `${(rate * 100).toFixed(1)}%`,
-          p ? `${p.successes} of ${p.qualified_samples} qualifying ${p.kind}s` : undefined,
+          p ? `${p.successes} of ${p.qualifiedSamples} qualifying ${p.kind}s` : undefined,
           "is-numeric"
         ),
         cell(
           p95 === undefined ? "—" : `${Math.round(p95)} ms`,
-          p ? `${p.qualified_samples} timed ${p.kind}s` : undefined,
+          p ? `${p.qualifiedSamples} timed ${p.kind}s` : undefined,
           "is-numeric"
         ),
         cell(
@@ -629,15 +629,15 @@ export function mountLivepeerLeaderboard(
           creditValue ? workAmount(creditValue) : undefined,
           "is-numeric"
         ),
-        cell(formatStake(e?.total_stake), e ? `Read at block ${e.block}` : undefined, "is-numeric"),
-        cell(formatPPM(e?.reward_cut_ppm), undefined, "is-numeric"),
-        cell(formatPPM(e?.fee_share_ppm), undefined, "is-numeric"),
+        cell(formatStake(e?.totalStake), e ? `Read at block ${e.block}` : undefined, "is-numeric"),
+        cell(formatPPM(e?.rewardCutPpm), undefined, "is-numeric"),
+        cell(formatPPM(e?.feeSharePpm), undefined, "is-numeric"),
         cell(
-          e ? `Round ${e.last_reward_round}` : "Unknown",
+          e ? `Round ${e.lastRewardRound}` : "Unknown",
           e
-            ? e.last_reward_round >= e.current_round
+            ? e.lastRewardRound >= e.currentRound
               ? "Reward called in the current round"
-              : `${e.current_round - e.last_reward_round} rounds before the current round ${e.current_round}`
+              : `${e.currentRound - e.lastRewardRound} rounds before the current round ${e.currentRound}`
             : undefined,
           "is-numeric"
         )
@@ -656,7 +656,7 @@ export function mountLivepeerLeaderboard(
           "evidence-note"
         )
       );
-    else if (work.ticket_credit_truncated)
+    else if (work.ticketCreditTruncated)
       notes.append(
         node(
           "p",

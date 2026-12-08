@@ -1,0 +1,23 @@
+# Public Livepeer network observations for the network explorer's Livepeer
+# view: orchestrator inventory with chain economics and measured history.
+query GetLivepeerNetwork(
+  $region: String
+  $start: Time
+  $end: Time
+  $includeInactive: Boolean
+  $interval: LivepeerNetworkInterval
+  $resource: String
+  $ip: String
+) {
+  livepeerNetwork(
+    region: $region
+    start: $start
+    end: $end
+    includeInactive: $includeInactive
+    interval: $interval
+    resource: $resource
+    ip: $ip
+  ) {
+    ...LivepeerNetworkFields
+  }
+}

@@ -1,75 +1,77 @@
-// Public platform summary served by Bridge at GET /v1/network/summary. Only public-topology clusters contribute and
-// no tenant appears. A numeric field the backend cannot source truthfully is omitted, so every reader treats a
-// missing or non-numeric value as unavailable, never as zero.
+import { withoutNulls } from "./network-graphql";
 
-export type SummaryWindow = "24h" | "7d" | "30d" | "90d";
+// Public platform summary served by Bridge's networkSummary query. Only public-topology clusters contribute and no
+// tenant appears. A numeric field the backend cannot source truthfully is null; parseSummary drops nulls, so every
+// reader treats a missing or non-numeric value as unavailable, never as zero.
+
+export type SummaryWindow = "LAST_24H" | "LAST_7D" | "LAST_30D" | "LAST_90D";
 export type SummaryLive = {
   streams?: number;
   viewers?: number;
-  ingress_mbps?: number;
-  egress_mbps?: number;
-  egress_capacity_mbps?: number;
+  ingressMbps?: number;
+  egressMbps?: number;
+  egressCapacityMbps?: number;
   // Nodes with a heartbeat in the last five minutes.
-  nodes_healthy?: number;
-  nodes_total?: number;
+  nodesHealthy?: number;
+  nodesTotal?: number;
   clusters?: number;
-  livepeer_orchestrators_active?: number;
+  livepeerOrchestratorsActive?: number;
 };
 export type ArtifactKind = "vod" | "clip" | "dvr";
 export type SummaryTotals = {
-  viewer_hours?: number;
+  viewerHours?: number;
   // Approximate distinct viewers.
-  unique_viewers?: number;
+  uniqueViewers?: number;
   // Playback and restream delivery.
-  egress_bytes?: number;
-  stream_hours?: number;
+  egressBytes?: number;
+  streamHours?: number;
   // Most distinct playback sessions in any five-minute window; absent for 90d, whose five-minute data is not kept.
-  peak_viewers?: number;
-  transcode_seconds?: { livepeer?: number; local?: number };
-  transcode_seconds_by_codec?: Record<string, number | undefined>;
+  peakViewers?: number;
+  transcodeSeconds?: { livepeer?: number; local?: number };
+  transcodeSecondsByCodec?: Record<string, number | undefined>;
   // Resident bytes on node disks (hot) and in object storage (cold). A synced artifact is in both, so the tiers
   // are never added together.
-  storage?: { hot_bytes?: number; cold_bytes?: number };
+  storage?: { hotBytes?: number; coldBytes?: number };
   // Each artifact counted once.
   artifacts?: Partial<Record<ArtifactKind, { count?: number; bytes?: number }>>;
 };
 export type SummaryAreaLive = {
   streams?: number;
   viewers?: number;
-  ingress_mbps?: number;
-  egress_mbps?: number;
+  ingressMbps?: number;
+  egressMbps?: number;
 };
 export type SummaryAreaTotals = {
-  viewer_hours?: number;
-  egress_bytes?: number;
-  stream_hours?: number;
-  transcode_seconds?: number;
+  viewerHours?: number;
+  egressBytes?: number;
+  streamHours?: number;
+  transcodeSeconds?: number;
 };
 export type SummaryRegion = {
   region: string;
-  cluster_ids?: string[];
+  clusterIds?: string[];
   live?: SummaryAreaLive;
   totals?: SummaryAreaTotals;
 };
 export type SummaryCluster = {
-  cluster_id: string;
+  clusterId: string;
   region?: string;
   live?: SummaryAreaLive;
   totals?: SummaryAreaTotals;
 };
 export type SummaryPoint = {
   ts: string;
-  viewer_hours?: number;
-  peak_viewers?: number;
-  egress_bytes?: number;
-  stream_hours?: number;
-  transcode_seconds_livepeer?: number;
-  transcode_seconds_local?: number;
-  storage_hot_bytes?: number;
-  storage_cold_bytes?: number;
+  viewerHours?: number;
+  peakViewers?: number;
+  egressBytes?: number;
+  streamHours?: number;
+  transcodeSecondsLivepeer?: number;
+  transcodeSecondsLocal?: number;
+  storageHotBytes?: number;
+  storageColdBytes?: number;
 };
 export type NetworkSummary = {
-  generated_at: string;
+  generatedAt: string;
   window: { name: SummaryWindow; start: string; end: string; interval: string };
   live?: SummaryLive;
   totals?: SummaryTotals;
@@ -77,14 +79,14 @@ export type NetworkSummary = {
   clusters?: SummaryCluster[];
   series?: SummaryPoint[];
   // Playback by viewer country; country egress covers playback only. "ZZ" collects the rest.
-  countries?: Array<{ country_code: string; viewer_hours?: number; egress_bytes?: number }>;
+  countries?: Array<{ countryCode: string; viewerHours?: number; egressBytes?: number }>;
 };
 
 export const SUMMARY_WINDOWS: ReadonlyArray<{ name: SummaryWindow; hours: number }> = [
-  { name: "24h", hours: 24 },
-  { name: "7d", hours: 168 },
-  { name: "30d", hours: 720 },
-  { name: "90d", hours: 2160 },
+  { name: "LAST_24H", hours: 24 },
+  { name: "LAST_7D", hours: 168 },
+  { name: "LAST_30D", hours: 720 },
+  { name: "LAST_90D", hours: 2160 },
 ];
 
 // summaryWindow picks the summary period for the explorer's shared period. The summary only knows four periods, so
@@ -98,7 +100,9 @@ export function summaryWindow(hours: number): SummaryWindow {
 }
 
 export function summaryWindowLabel(name: SummaryWindow): string {
-  return { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "90d": "90 days" }[name];
+  return { LAST_24H: "24 hours", LAST_7D: "7 days", LAST_30D: "30 days", LAST_90D: "90 days" }[
+    name
+  ];
 }
 
 export function value(input: unknown): number | undefined {
@@ -108,7 +112,7 @@ export function value(input: unknown): number | undefined {
 // parseSummary accepts a response only when it carries the window it describes; everything else in it is optional.
 export function parseSummary(input: unknown): NetworkSummary | undefined {
   if (typeof input !== "object" || input === null) return undefined;
-  const summary = input as NetworkSummary;
+  const summary = withoutNulls(input) as NetworkSummary;
   const window = summary.window;
   if (
     !window ||
@@ -196,66 +200,66 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
 } {
   const live = summary?.live ?? {};
   const totals = summary?.totals ?? {};
-  const transcode = totals.transcode_seconds ?? {};
+  const transcode = totals.transcodeSeconds ?? {};
   const livepeerHours = secondsToHours(transcode.livepeer);
   const localHours = secondsToHours(transcode.local);
   return {
     live: [
       { id: "streams", label: "Live streams", value: formatNumber(live.streams) },
       { id: "viewers", label: "Viewers", value: formatNumber(live.viewers) },
-      { id: "ingress", label: "Ingress", value: formatMbps(live.ingress_mbps) },
+      { id: "ingress", label: "Ingress", value: formatMbps(live.ingressMbps) },
       {
         id: "egress",
         label: "Egress",
-        value: formatMbps(live.egress_mbps),
+        value: formatMbps(live.egressMbps),
         note:
-          value(live.egress_capacity_mbps) !== undefined
-            ? `of ${formatMbps(live.egress_capacity_mbps)} capacity`
+          value(live.egressCapacityMbps) !== undefined
+            ? `of ${formatMbps(live.egressCapacityMbps)} capacity`
             : undefined,
       },
       {
         id: "nodes",
         label: "Healthy nodes",
-        value: ratio(live.nodes_healthy, live.nodes_total),
+        value: ratio(live.nodesHealthy, live.nodesTotal),
         title: "Nodes with a heartbeat in the last five minutes, of all public nodes",
       },
       { id: "clusters", label: "Clusters", value: formatNumber(live.clusters) },
       {
         id: "orchestrators",
         label: "Livepeer orchestrators",
-        value: formatNumber(live.livepeer_orchestrators_active),
-        note: value(live.livepeer_orchestrators_active) === undefined ? undefined : "active",
+        value: formatNumber(live.livepeerOrchestratorsActive),
+        note: value(live.livepeerOrchestratorsActive) === undefined ? undefined : "active",
       },
     ],
     totals: [
-      { id: "viewer_hours", label: "Viewer hours", value: formatHours(totals.viewer_hours) },
+      { id: "viewerHours", label: "Viewer hours", value: formatHours(totals.viewerHours) },
       {
-        id: "unique_viewers",
+        id: "uniqueViewers",
         label: "Unique viewers",
         value:
-          value(totals.unique_viewers) === undefined
+          value(totals.uniqueViewers) === undefined
             ? UNAVAILABLE
-            : `≈ ${formatNumber(totals.unique_viewers)}`,
-        note: value(totals.unique_viewers) === undefined ? undefined : "approximate",
+            : `≈ ${formatNumber(totals.uniqueViewers)}`,
+        note: value(totals.uniqueViewers) === undefined ? undefined : "approximate",
         title: "Approximate number of distinct viewers in the period",
       },
       {
-        id: "peak_viewers",
+        id: "peakViewers",
         label: "Peak viewers",
-        value: formatNumber(totals.peak_viewers),
+        value: formatNumber(totals.peakViewers),
         note:
-          value(totals.peak_viewers) === undefined && summary?.window.name === "90d"
+          value(totals.peakViewers) === undefined && summary?.window.name === "LAST_90D"
             ? "kept for 30 days"
             : undefined,
         title: "Most distinct playback sessions in any five-minute window",
       },
       {
-        id: "egress_bytes",
+        id: "egressBytes",
         label: "Delivered",
-        value: formatBytes(totals.egress_bytes),
+        value: formatBytes(totals.egressBytes),
         title: "Playback and restream delivery",
       },
-      { id: "stream_hours", label: "Stream hours", value: formatHours(totals.stream_hours) },
+      { id: "streamHours", label: "Stream hours", value: formatHours(totals.streamHours) },
       {
         id: "transcode",
         label: "Transcoding",
@@ -274,15 +278,15 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
         label: "Stored media",
         // Hot and cold storage are different media, so each tier is shown on its own and never summed.
         value:
-          value(totals.storage?.hot_bytes) === undefined &&
-          value(totals.storage?.cold_bytes) === undefined
+          value(totals.storage?.hotBytes) === undefined &&
+          value(totals.storage?.coldBytes) === undefined
             ? UNAVAILABLE
-            : `Hot ${formatBytes(totals.storage?.hot_bytes)}`,
+            : `Hot ${formatBytes(totals.storage?.hotBytes)}`,
         note:
-          value(totals.storage?.hot_bytes) === undefined &&
-          value(totals.storage?.cold_bytes) === undefined
+          value(totals.storage?.hotBytes) === undefined &&
+          value(totals.storage?.coldBytes) === undefined
             ? undefined
-            : `Cold ${formatBytes(totals.storage?.cold_bytes)}`,
+            : `Cold ${formatBytes(totals.storage?.coldBytes)}`,
         title:
           "Resident bytes on node disks (hot) and in object storage (cold); a synced item is in both",
       },

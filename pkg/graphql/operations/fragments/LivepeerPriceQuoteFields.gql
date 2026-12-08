@@ -1,0 +1,8 @@
+fragment LivepeerPriceQuoteFields on LivepeerPriceQuote {
+  numerator
+  denominator
+  currency
+  unit
+  capability
+  observedAt
+}

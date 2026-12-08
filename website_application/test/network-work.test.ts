@@ -7,32 +7,32 @@ describe("network work accounting", () => {
   it("discards a partial sibling credit sum without dropping work or service charges", () => {
     const total = sumWork([
       workFixture(),
-      workFixture({ ticket_credit_sent: undefined, ticket_credit_incomplete: true }),
+      workFixture({ ticketCreditSent: undefined, ticketCreditIncomplete: true }),
     ])!;
-    expect(total.ticket_credit_incomplete).toBe(true);
-    expect(total.ticket_credit_sent).toBeUndefined();
-    expect(total.accepted_source_ms).toBe("120000");
-    expect(total.service_charge?.numerator).toBe("2");
+    expect(total.ticketCreditIncomplete).toBe(true);
+    expect(total.ticketCreditSent).toBeUndefined();
+    expect(total.acceptedSourceMs).toBe("120000");
+    expect(total.serviceCharge?.numerator).toBe("2");
   });
   it("keeps pixels above JavaScript precision and combines exact fractional charges", () => {
     const total = sumWork([
       workFixture(),
       workFixture({
         ip: "192.0.2.2",
-        accepted_source_ms: "0",
-        accepted_segments: 0,
-        service_charge: { numerator: "2", denominator: "3", currency: "ETH", unit: "wei" },
+        acceptedSourceMs: "0",
+        acceptedSegments: 0,
+        serviceCharge: { numerator: "2", denominator: "3", currency: "ETH", unit: "wei" },
       }),
     ])!;
-    expect(total.returned_pixels).toBe("18014398509481986");
-    expect(total.accepted_source_ms).toBe("60000");
-    expect(total.service_charge).toEqual({
+    expect(total.returnedPixels).toBe("18014398509481986");
+    expect(total.acceptedSourceMs).toBe("60000");
+    expect(total.serviceCharge).toEqual({
       numerator: "1",
       denominator: "1",
       currency: "ETH",
       unit: "wei",
     });
-    expect(total.ticket_credit_sent).toEqual({
+    expect(total.ticketCreditSent).toEqual({
       numerator: "7",
       denominator: "1",
       currency: "ETH",

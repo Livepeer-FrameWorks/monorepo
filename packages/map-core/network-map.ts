@@ -21,6 +21,7 @@ import {
   type LivepeerPanelOptions,
 } from "./network-dashboard";
 import type { GatewayCluster } from "./network-data";
+import { graphqlField, graphqlRequest, NETWORK_SUMMARY_QUERY } from "./network-graphql";
 import { button, disclosure, facts, iconButton, node, select } from "./network-dom";
 import {
   bindExplorerViewport,
@@ -80,11 +81,10 @@ export type ExplorerLayer =
   | LivepeerLayer;
 
 export type NetworkExplorerOptions = {
-  // graphqlURL is Bridge's GraphQL endpoint; summaryURL its /v1/network/summary route.
+  // graphqlURL is Bridge's GraphQL endpoint, which serves the topology, the summary and the Livepeer observations.
   graphqlURL: string;
-  summaryURL: string;
   // livepeer mounts the Livepeer observations panel; the teaser leaves it out.
-  livepeer?: LivepeerPanelOptions;
+  livepeer?: Omit<LivepeerPanelOptions, "graphqlURL">;
   // headers authenticate the topology query, so a signed-in operator also sees owned clusters.
   headers?: () => Record<string, string>;
   // operator adds the dashboard's operator layers: service instances on owned nodes, links into infrastructure
@@ -612,22 +612,22 @@ export function mountNetworkExplorer(
       facts([
         ["Streams", formatNumber(live?.live?.streams)],
         ["Viewers", formatNumber(live?.live?.viewers)],
-        ["Ingress", formatMbps(live?.live?.ingress_mbps)],
+        ["Ingress", formatMbps(live?.live?.ingressMbps)],
         [
           "Egress",
           value(cluster.egressCapacityMbps)
-            ? `${formatMbps(live?.live?.egress_mbps)} of ${formatMbps(cluster.egressCapacityMbps)}`
-            : formatMbps(live?.live?.egress_mbps),
+            ? `${formatMbps(live?.live?.egressMbps)} of ${formatMbps(cluster.egressCapacityMbps)}`
+            : formatMbps(live?.live?.egressMbps),
         ],
       ])
     );
     content.append(node("h4", `Last ${summaryWindowLabel(summaryWindow(hours))}`));
     content.append(
       facts([
-        ["Viewer hours", formatHours(live?.totals?.viewer_hours)],
-        ["Delivered", formatBytes(live?.totals?.egress_bytes)],
-        ["Stream hours", formatHours(live?.totals?.stream_hours)],
-        ["Transcoding", formatHours(secondsToHours(live?.totals?.transcode_seconds))],
+        ["Viewer hours", formatHours(live?.totals?.viewerHours)],
+        ["Delivered", formatBytes(live?.totals?.egressBytes)],
+        ["Stream hours", formatHours(live?.totals?.streamHours)],
+        ["Transcoding", formatHours(secondsToHours(live?.totals?.transcodeSeconds))],
       ])
     );
     if (cluster.services?.length) {
@@ -690,9 +690,9 @@ export function mountNetworkExplorer(
           // so the page never shows two different healthy-node counts, and falls back to the topology without it.
           [
             "Healthy nodes",
-            value(summary?.live?.nodes_healthy) !== undefined &&
-            value(summary?.live?.nodes_total) !== undefined
-              ? ratio(summary!.live!.nodes_healthy, summary!.live!.nodes_total)
+            value(summary?.live?.nodesHealthy) !== undefined &&
+            value(summary?.live?.nodesTotal) !== undefined
+              ? ratio(summary!.live!.nodesHealthy, summary!.live!.nodesTotal)
               : `${topology.healthyNodes} / ${topology.totalNodes}`,
           ],
           ["Connected links", String(topology.peerConnections.filter((p) => p.connected).length)],
@@ -710,7 +710,7 @@ export function mountNetworkExplorer(
           facts([
             [
               region.region || "Region unknown",
-              `${formatNumber(region.live?.viewers)} viewers · ${formatMbps(region.live?.egress_mbps)}`,
+              `${formatNumber(region.live?.viewers)} viewers · ${formatMbps(region.live?.egressMbps)}`,
             ],
           ])
         );
@@ -843,7 +843,7 @@ export function mountNetworkExplorer(
           (p) => [
             String(p.name),
             [
-              `${formatHours(p.viewer_hours)} watched in the last ${summaryWindowLabel(summaryWindow(hours))}`,
+              `${formatHours(p.viewerHours)} watched in the last ${summaryWindowLabel(summaryWindow(hours))}`,
             ],
           ],
           () => {}
@@ -925,7 +925,7 @@ export function mountNetworkExplorer(
               [
                 `${cluster.region || "Region unknown"} · ${cluster.status}`,
                 `${cluster.healthyNodeCount}/${cluster.nodeCount} nodes healthy`,
-                `${formatNumber(live?.viewers)} viewers · ${formatMbps(live?.egress_mbps)} egress`,
+                `${formatNumber(live?.viewers)} viewers · ${formatMbps(live?.egressMbps)} egress`,
               ],
             ];
           },
@@ -1101,7 +1101,7 @@ export function mountNetworkExplorer(
     const range = {
       start: summary.window.start,
       end: summary.window.end,
-      interval_seconds: intervalSeconds(summary.window.interval),
+      intervalSeconds: intervalSeconds(summary.window.interval),
     };
     const series = summary.series ?? [];
     const pick = (key: keyof (typeof series)[number], scale = 1) =>
@@ -1117,7 +1117,7 @@ export function mountNetworkExplorer(
         format: (v) => formatNumber(v, 1),
         range,
         kind: "bar",
-        series: [{ label: "Viewer hours", color: "#6b93ec", values: pick("viewer_hours") }],
+        series: [{ label: "Viewer hours", color: "#6b93ec", values: pick("viewerHours") }],
       },
       {
         title: "Peak viewers",
@@ -1125,10 +1125,10 @@ export function mountNetworkExplorer(
         format: (v) => formatNumber(v),
         range,
         kind: "line",
-        series: [{ label: "Peak viewers", color: "#6b93ec", values: pick("peak_viewers") }],
+        series: [{ label: "Peak viewers", color: "#6b93ec", values: pick("peakViewers") }],
         note: "Most distinct playback sessions in any five-minute window.",
         empty:
-          summary.window.name === "90d"
+          summary.window.name === "LAST_90D"
             ? "Five-minute data is kept for 30 days, so the 90-day period has no peak."
             : undefined,
       },
@@ -1138,7 +1138,7 @@ export function mountNetworkExplorer(
         format: (v) => formatNumber(v, 1),
         range,
         kind: "bar",
-        series: [{ label: "Delivered", color: "#6b93ec", values: pick("egress_bytes", 1e9) }],
+        series: [{ label: "Delivered", color: "#6b93ec", values: pick("egressBytes", 1e9) }],
         note: "Playback and restream.",
       },
       {
@@ -1148,8 +1148,8 @@ export function mountNetworkExplorer(
         range,
         kind: "bar",
         series: [
-          { label: "Local", color: "#6b93ec", values: pick("transcode_seconds_local", 3600) },
-          { label: "Livepeer", color: "#c08f3a", values: pick("transcode_seconds_livepeer", 3600) },
+          { label: "Local", color: "#6b93ec", values: pick("transcodeSecondsLocal", 3600) },
+          { label: "Livepeer", color: "#c08f3a", values: pick("transcodeSecondsLivepeer", 3600) },
         ],
       },
       {
@@ -1158,7 +1158,7 @@ export function mountNetworkExplorer(
         format: (v) => formatNumber(v, 1),
         range,
         kind: "bar",
-        series: [{ label: "Stream hours", color: "#6b93ec", values: pick("stream_hours") }],
+        series: [{ label: "Stream hours", color: "#6b93ec", values: pick("streamHours") }],
       },
       {
         title: "Stored media",
@@ -1168,8 +1168,8 @@ export function mountNetworkExplorer(
         kind: "line",
         // Two lines, never stacked: the tiers are separate media.
         series: [
-          { label: "Hot", color: "#6b93ec", values: pick("storage_hot_bytes", 1e9) },
-          { label: "Cold", color: "#c08f3a", values: pick("storage_cold_bytes", 1e9) },
+          { label: "Hot", color: "#6b93ec", values: pick("storageHotBytes", 1e9) },
+          { label: "Cold", color: "#c08f3a", values: pick("storageColdBytes", 1e9) },
         ],
       },
     ];
@@ -1182,24 +1182,24 @@ export function mountNetworkExplorer(
     const countries = node("div", undefined, "insight-cell");
     const figure = node("figure", undefined, "series-figure");
     figure.append(node("figcaption", "Top viewer countries", "series-title"));
-    const rows = (summary.countries ?? []).filter((c) => value(c.viewer_hours) !== undefined);
-    const top = Math.max(0, ...rows.map((c) => c.viewer_hours!));
+    const rows = (summary.countries ?? []).filter((c) => value(c.viewerHours) !== undefined);
+    const top = Math.max(0, ...rows.map((c) => c.viewerHours!));
     if (!rows.length) figure.append(node("p", "No data for this period.", "evidence-note"));
     const listing = node("ol", undefined, "country-bars");
     for (const row of rows.slice(0, 10)) {
       const item = node("li");
       const name =
-        row.country_code === "ZZ"
+        row.countryCode === "ZZ"
           ? "Other countries"
-          : (countryPlaces?.get(row.country_code.toUpperCase())?.name ?? row.country_code);
-      if (value(row.egress_bytes) !== undefined)
-        item.title = `${formatBytes(row.egress_bytes)} delivered for playback`;
+          : (countryPlaces?.get(row.countryCode.toUpperCase())?.name ?? row.countryCode);
+      if (value(row.egressBytes) !== undefined)
+        item.title = `${formatBytes(row.egressBytes)} delivered for playback`;
       const bar = node("span", undefined, "country-bar");
-      bar.style.setProperty("--share", String(top > 0 ? row.viewer_hours! / top : 0));
+      bar.style.setProperty("--share", String(top > 0 ? row.viewerHours! / top : 0));
       item.append(
         node("span", name, "country-name"),
         bar,
-        node("span", formatHours(row.viewer_hours), "country-value")
+        node("span", formatHours(row.viewerHours), "country-value")
       );
       listing.append(item);
     }
@@ -1290,12 +1290,17 @@ export function mountNetworkExplorer(
     summaryController?.abort();
     const controller = new AbortController();
     summaryController = controller;
-    const url = new URL(options.summaryURL, window.location.origin);
-    url.searchParams.set("window", summaryWindow(hours));
     try {
-      const response = await fetch(url, { signal: controller.signal });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const next = parseSummary(await response.json());
+      const result = await graphqlRequest(
+        options.graphqlURL,
+        {
+          query: NETWORK_SUMMARY_QUERY,
+          operationName: "GetNetworkSummary",
+          variables: { window: summaryWindow(hours) },
+        },
+        { signal: controller.signal }
+      );
+      const next = parseSummary(graphqlField(result, "networkSummary"));
       if (!next) throw new Error("Invalid summary");
       if (disposed || controller.signal.aborted) return;
       summary = next;
@@ -1338,7 +1343,8 @@ export function mountNetworkExplorer(
       if (countriesInput.checked) void ensureCountries();
     });
 
-  if (options.livepeer && !teaser) panel = mountLivepeerPanel(host, options.livepeer);
+  if (options.livepeer && !teaser)
+    panel = mountLivepeerPanel(host, { ...options.livepeer, graphqlURL: options.graphqlURL });
   setView(view);
   renderFrameworksRail();
   renderCounters();

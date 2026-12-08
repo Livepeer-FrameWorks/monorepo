@@ -1,4 +1,3 @@
-import type { ExplorerViewport } from "./network-explorer";
 import type { WorkHistory } from "./network-work";
 
 export type Location = {
@@ -12,18 +11,18 @@ export type Location = {
 // Economics are BondingManager/RoundsManager facts read at `block`; absent
 // means unknown. Percentages are parts per million; stake is LPT base units.
 export type Economics = {
-  total_stake: string;
-  reward_cut_ppm: number;
-  fee_share_ppm: number;
-  last_reward_round: number;
-  current_round: number;
+  totalStake: string;
+  rewardCutPpm: number;
+  feeSharePpm: number;
+  lastRewardRound: number;
+  currentRound: number;
   block: number;
 };
 export type Resource = {
   id: string;
   uri: string;
   active: boolean;
-  catalog_source?: string;
+  catalogSource?: string;
   economics?: Economics;
 };
 export type Endpoint = {
@@ -33,9 +32,9 @@ export type Endpoint = {
   authority?: string;
   status: string;
   location: Location;
-  last_success: string;
-  last_check: string;
-  cadence_seconds: number;
+  lastSuccess: string;
+  lastCheck: string;
+  cadenceSeconds: number;
   capabilities?: string[];
   hardware?: string;
   price?: {
@@ -43,49 +42,51 @@ export type Endpoint = {
     denominator: string;
     currency: string;
     unit: string;
-    observed_at: string;
+    observedAt: string;
   };
 };
 export type Cohort = {
   bucket: string;
   kind: string;
-  resource_id: string;
+  resourceId: string;
   ip: string;
   region: string;
-  profile_key: string;
+  profileKey: string;
   samples: number;
-  qualified_samples: number;
+  qualifiedSamples: number;
   successes: number;
   failures: number;
-  p50_ms: number;
-  p95_ms: number;
-  p99_ms: number;
-  duration_samples: number;
-  p95_duration_ratio: number;
+  p50Ms: number;
+  p95Ms: number;
+  p99Ms: number;
+  durationSamples: number;
+  p95DurationRatio: number;
   retries: number;
   fallbacks: number;
-  deadline_misses: number;
-  all_profiles?: boolean;
+  deadlineMisses: number;
+  allProfiles?: boolean;
 };
 export type Observation = {
-  profile_key?: string;
+  profileKey?: string;
   timestamp: string;
   kind: string;
   region: string;
-  resource_id: string;
+  resourceId: string;
   uri?: string;
   ip: string;
-  failure_kind?: string;
+  failureKind?: string;
   disposition?: string;
   success: boolean;
   qualifying: boolean;
-  cadence_seconds: number;
+  cadenceSeconds: number;
   price?: Endpoint["price"];
 };
+// Response is the livepeerNetwork result with null members dropped; details are the diagnostics correlation records
+// in observation order.
 export type Response = {
-  history_status?: string;
+  historyStatus?: "AVAILABLE" | "UNAVAILABLE";
   inventory: {
-    generated_at: string;
+    generatedAt: string;
     endpoints: Endpoint[];
     resources: Resource[];
     observers?: Array<{
@@ -93,36 +94,34 @@ export type Response = {
       kind: string;
       region: string;
       location: Location;
-      last_seen: string;
-      collection_status?: "reporting" | "offline" | "unverified" | "delayed" | "idle";
+      lastSeen: string;
+      collectionStatus?: "reporting" | "offline" | "unverified" | "delayed" | "idle";
     }>;
   };
   history: {
     work?: WorkHistory;
-    generated_at: string;
+    generatedAt: string;
     start: string;
     end: string;
-    interval_seconds: number;
+    intervalSeconds: number;
     cohorts: Cohort[];
     summaries: Cohort[];
-    resource_summaries?: Cohort[];
+    resourceSummaries?: Cohort[];
     truncated: boolean;
-    rolled_up: boolean;
+    rolledUp: boolean;
     details?: Array<Record<string, unknown>>;
     observations: Observation[];
   };
 };
 export type Options = {
-  apiURL: string;
-  infrastructureURL?: string;
-  graphqlURL?: string;
+  // graphqlURL is Bridge's GraphQL endpoint, which serves livepeerNetwork.
+  graphqlURL: string;
   headers?: () => Record<string, string>;
-  viewport?: ExplorerViewport;
-  onQueryChange?: (query: URLSearchParams) => void;
+  // diagnostics reads livepeerNetworkDiagnostics, the platform operator's view with each observation's
+  // correlation record, instead of the public livepeerNetwork.
+  diagnostics?: boolean;
   // livepeerExplorerURL links each orchestrator to its Livepeer Explorer page.
   livepeerExplorerURL?: string;
-  // operatorDiagnostics renders the platform operator's diagnostics switch in the dashboard header.
-  operatorDiagnostics?: { enabled: boolean; onToggle: (enabled: boolean) => void };
 };
 export type InfrastructureNode = {
   nodeId: string;

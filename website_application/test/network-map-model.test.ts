@@ -14,26 +14,26 @@ function fixture(): Response {
     ip: "192.0.2.1",
     status: "up",
     location: { known: false, latitude: 0, longitude: 0, source: "unknown" },
-    last_check: now,
-    last_success: now,
-    cadence_seconds: 60,
+    lastCheck: now,
+    lastSuccess: now,
+    cadenceSeconds: 60,
   };
   return {
     inventory: {
-      generated_at: now,
+      generatedAt: now,
       resources: [endpoint.resource],
       endpoints: [endpoint],
       observers: [],
     },
     history: {
-      generated_at: now,
+      generatedAt: now,
       start: now,
       end: now,
-      interval_seconds: 300,
+      intervalSeconds: 300,
       cohorts: [],
       summaries: [],
       observations: [],
-      rolled_up: false,
+      rolledUp: false,
       truncated: false,
     },
   };
@@ -45,7 +45,7 @@ describe("network exploration model", () => {
       id: "site",
       kind: "prober",
       region: "",
-      last_seen: data.inventory.generated_at,
+      lastSeen: data.inventory.generatedAt,
       location: { known: false, latitude: 0, longitude: 0, source: "unknown" },
     });
     const groups = observingRegions(data);
@@ -57,14 +57,14 @@ describe("network exploration model", () => {
     const data = fixture();
     data.inventory.endpoints.push({ ...data.inventory.endpoints[0], id: "two", ip: "192.0.2.2" });
     const sample = {
-      timestamp: data.inventory.generated_at,
+      timestamp: data.inventory.generatedAt,
       kind: "discovery",
       region: "eu",
-      resource_id: "0xabc",
+      resourceId: "0xabc",
       ip: "192.0.2.1",
       success: true,
       qualifying: true,
-      cadence_seconds: 60,
+      cadenceSeconds: 60,
     };
     data.history.observations.push(sample, sample);
     expect(observingRegions(data)[0].endpoints.map((e) => e.id)).toEqual(["one"]);
@@ -86,7 +86,7 @@ describe("network exploration model", () => {
       id: String(i),
       kind: "gateway",
       region: "pacific",
-      last_seen: data.inventory.generated_at,
+      lastSeen: data.inventory.generatedAt,
       location: { known: true, latitude: 20, longitude, source: "geo" },
     }));
     expect(Math.abs(observingRegions(data)[0].anchor![0])).toBeCloseTo(180);

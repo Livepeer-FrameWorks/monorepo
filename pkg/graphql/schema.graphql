@@ -14,7 +14,7 @@ and real-time subscriptions.
 ## Authentication
 Most queries require a valid JWT or API token in the Authorization header.
 The dashboard may also authenticate via httpOnly cookies.
-Public allowlist (no auth required): `resolveViewerEndpoint`, `resolveIngestEndpoint`, `networkStatus`, `serverInfo`, and public orchestrator topology fields.
+Public allowlist (no auth required): `resolveViewerEndpoint`, `resolveIngestEndpoint`, `networkStatus`, `networkSummary`, `livepeerNetwork`, `serverInfo`, and public orchestrator topology fields.
 `bootstrapEdge` and `walletLogin` authenticate with a per-call credential in their input.
 Tenant isolation is enforced - you can only access your own data.
 """
@@ -541,6 +541,98 @@ type Query {
   No tenant data exposed. Part of public allowlist.
   """
   networkStatus: NetworkStatus
+
+  """
+  Public platform summary: live load, activity totals, a time series and
+  viewer countries of the platform's public-topology clusters, aggregated
+  across every account and never naming one. Part of public allowlist.
+  Bridge caches the live part for 15 seconds and each window's history for
+  60 seconds, so values move at most that often.
+  """
+  networkSummary(
+    """
+    The period the totals, series and countries cover.
+    """
+    window: NetworkSummaryWindow = LAST_24H
+  ): PublicNetworkSummary!
+
+  """
+  Public Livepeer network observations: the orchestrator inventory with
+  chain economics and its measured discovery, transcoding and work history
+  across every published FrameWorks gateway and prober. Part of public
+  allowlist. Prober identities, check details and correlation records are
+  never part of it; `livepeerNetworkDiagnostics` carries them for platform
+  operators. Responses are cached for 15 seconds and at most eight
+  uncached loads run at once.
+  """
+  livepeerNetwork(
+    """
+    Only history observed from this gateway or prober region.
+    """
+    region: String
+    """
+    Start of the history window. Defaults to 24 hours before `end`.
+    """
+    start: Time
+    """
+    End of the history window. Defaults to now, rounded down to 15 seconds so
+    callers without an end share cached results. The window may span at most
+    730 days.
+    """
+    end: Time
+    """
+    Include endpoints the catalog no longer lists as active.
+    """
+    includeInactive: Boolean = false
+    """
+    Width of the history cohorts.
+    """
+    interval: LivepeerNetworkInterval = FIVE_MINUTES
+    """
+    Only history of this orchestrator (eth address, case-insensitive).
+    """
+    resource: String
+    """
+    Only history of this resolved orchestrator IP.
+    """
+    ip: String
+  ): LivepeerNetwork!
+
+  """
+  The `livepeerNetwork` projection plus prober identities, per-check details,
+  delivery health and correlation records. Requires the platform_operator
+  grant and is audit-logged.
+  """
+  livepeerNetworkDiagnostics(
+    """
+    Only history observed from this gateway or prober region.
+    """
+    region: String
+    """
+    Start of the history window. Defaults to 24 hours before `end`.
+    """
+    start: Time
+    """
+    End of the history window. Defaults to now.
+    """
+    end: Time
+    """
+    Include endpoints the catalog no longer lists as active.
+    """
+    includeInactive: Boolean = false
+    """
+    Width of the history cohorts.
+    """
+    interval: LivepeerNetworkInterval = FIVE_MINUTES
+    """
+    Only history of this orchestrator (eth address, case-insensitive).
+    """
+    resource: String
+    """
+    Only history of this resolved orchestrator IP.
+    """
+    ip: String
+  ): LivepeerNetworkDiagnostics! @internal(reason: "Requires the platform_operator grant.")
 
   """
   Cluster-aware streaming configuration for the authenticated tenant.
@@ -7256,6 +7348,580 @@ type NetworkStatus {
   totalNodes: Int!
   healthyNodes: Int!
   updatedAt: Time!
+}
+
+"""
+Period of a public network summary. LAST_24H, LAST_7D and LAST_30D have
+hourly series buckets; LAST_90D has daily buckets.
+"""
+enum NetworkSummaryWindow {
+  LAST_24H
+  LAST_7D
+  LAST_30D
+  LAST_90D
+}
+
+"""
+Public platform summary of the public-topology clusters. Only those clusters
+contribute and no account appears. A value the platform cannot source
+truthfully is null, never zero.
+"""
+type PublicNetworkSummary {
+  generatedAt: Time!
+  window: PublicNetworkSummaryPeriod!
+  live: PublicNetworkLive!
+  totals: PublicNetworkTotals!
+  """
+  Clusters grouped by the region most of their nodes report. A cluster whose
+  nodes report no region is listed only in `clusters`.
+  """
+  regions: [PublicNetworkRegion!]!
+  clusters: [PublicNetworkCluster!]!
+  """
+  One point per bucket of the window, oldest first.
+  """
+  series: [PublicNetworkPoint!]!
+  """
+  Playback by viewer country: the top 30 by viewer hours, the rest summed
+  into `ZZ` together with sessions without a resolved country.
+  """
+  countries: [PublicNetworkViewerCountry!]!
+}
+
+type PublicNetworkSummaryPeriod {
+  name: NetworkSummaryWindow!
+  start: Time!
+  end: Time!
+  """
+  Width of each series bucket: `1h` or `1d`.
+  """
+  interval: String!
+}
+
+"""
+Current state: the freshest node and stream reports (at most 60 seconds old)
+and node heartbeats.
+"""
+type PublicNetworkLive {
+  streams: Int!
+  viewers: Int!
+  ingressMbps: Float!
+  egressMbps: Float!
+  egressCapacityMbps: Float!
+  """
+  Nodes with a heartbeat in the last five minutes.
+  """
+  nodesHealthy: Int!
+  nodesTotal: Int!
+  clusters: Int!
+  """
+  Distinct active Livepeer orchestrators. Null when network observations are
+  not configured or the observer is unavailable.
+  """
+  livepeerOrchestratorsActive: Int
+}
+
+type PublicNetworkTotals {
+  """
+  Playback session time, in hours.
+  """
+  viewerHours: Float!
+  """
+  Distinct viewers, approximate (merged HyperLogLog states).
+  """
+  uniqueViewers: Int!
+  """
+  Bytes delivered to viewers and restream targets.
+  """
+  egressBytes: Float!
+  """
+  Live stream runtime, in hours.
+  """
+  streamHours: Float!
+  """
+  Most concurrent playback sessions in any five-minute window. Null for
+  LAST_90D: five-minute data is kept for 30 days.
+  """
+  peakViewers: Int
+  transcodeSeconds: PublicNetworkTranscodeSeconds!
+  transcodeSecondsByCodec: PublicNetworkCodecSeconds!
+  """
+  Resident bytes at `generatedAt`. Null when no tier has a snapshot from the
+  last two hours.
+  """
+  storage: PublicNetworkStoredBytes
+  """
+  Current VOD, clip and DVR catalog. Null when the artifact catalog is
+  unavailable.
+  """
+  artifacts: PublicNetworkArtifacts
+}
+
+"""
+Media seconds transcoded, all tracks.
+"""
+type PublicNetworkTranscodeSeconds {
+  livepeer: Float!
+  local: Float!
+}
+
+"""
+Media seconds transcoded per output video codec, Livepeer and local together.
+"""
+type PublicNetworkCodecSeconds {
+  h264: Float!
+  hevc: Float!
+  av1: Float!
+  vp9: Float!
+}
+
+"""
+Resident bytes on node disks (hot) and in object storage (cold). A synced
+artifact is in both, so the tiers are never summed. A tier without a recent
+snapshot is null.
+"""
+type PublicNetworkStoredBytes {
+  hotBytes: Float
+  coldBytes: Float
+}
+
+"""
+Playable, unexpired artifacts held on public clusters, each counted once in
+the cluster that holds its bytes. DVR chapters are part of their recording.
+"""
+type PublicNetworkArtifacts {
+  vod: PublicNetworkArtifactTotals!
+  clip: PublicNetworkArtifactTotals!
+  dvr: PublicNetworkArtifactTotals!
+}
+
+type PublicNetworkArtifactTotals {
+  count: Int!
+  bytes: Float!
+}
+
+type PublicNetworkAreaLive {
+  streams: Int!
+  viewers: Int!
+  ingressMbps: Float!
+  egressMbps: Float!
+}
+
+type PublicNetworkAreaTotals {
+  viewerHours: Float!
+  egressBytes: Float!
+  streamHours: Float!
+  """
+  Livepeer and local transcoding together, in media seconds.
+  """
+  transcodeSeconds: Float!
+}
+
+type PublicNetworkRegion {
+  region: String!
+  clusterIds: [String!]!
+  live: PublicNetworkAreaLive!
+  totals: PublicNetworkAreaTotals!
+}
+
+type PublicNetworkCluster {
+  clusterId: String!
+  region: String!
+  live: PublicNetworkAreaLive!
+  totals: PublicNetworkAreaTotals!
+}
+
+type PublicNetworkPoint {
+  """
+  Bucket start.
+  """
+  ts: Time!
+  viewerHours: Float!
+  """
+  Null for LAST_90D.
+  """
+  peakViewers: Int
+  egressBytes: Float!
+  streamHours: Float!
+  transcodeSecondsLivepeer: Float!
+  transcodeSecondsLocal: Float!
+  """
+  Average resident bytes over the bucket's elapsed time on node disks. Null
+  when the bucket has no storage usage for the tier.
+  """
+  storageHotBytes: Float
+  """
+  Average resident bytes over the bucket's elapsed time in object storage.
+  Null when the bucket has no storage usage for the tier.
+  """
+  storageColdBytes: Float
+}
+
+type PublicNetworkViewerCountry {
+  """
+  ISO 3166-1 alpha-2 code; `ZZ` for the remainder.
+  """
+  countryCode: String!
+  viewerHours: Float!
+  """
+  Playback bytes only.
+  """
+  egressBytes: Float!
+}
+
+"""
+Width of Livepeer network history cohorts.
+"""
+enum LivepeerNetworkInterval {
+  ONE_MINUTE
+  FIVE_MINUTES
+  ONE_HOUR
+}
+
+"""
+Whether the history part of a Livepeer network response could be read. The
+inventory stays visible when it could not.
+"""
+enum LivepeerHistoryStatus {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+"""
+Public Livepeer network observations.
+"""
+type LivepeerNetwork {
+  inventory: LivepeerNetworkInventory!
+  history: LivepeerNetworkHistory!
+  historyStatus: LivepeerHistoryStatus!
+}
+
+type LivepeerNetworkInventory {
+  generatedAt: Time!
+  provider: String!
+  network: String!
+  environment: String!
+  resources: [LivepeerResource!]!
+  endpoints: [LivepeerEndpoint!]!
+  """
+  Observation sites: FrameWorks gateways and probers, by stable anonymous id.
+  """
+  observers: [LivepeerObserver!]!
+}
+
+"""
+An orchestrator identity from the chain catalog.
+"""
+type LivepeerResource {
+  """
+  Orchestrator eth address.
+  """
+  id: String!
+  uri: String!
+  active: Boolean!
+  catalogSource: String
+  catalogSeen: Time!
+  """
+  Chain economics; null when unknown.
+  """
+  economics: LivepeerEconomics
+}
+
+"""
+BondingManager and RoundsManager facts read at `block`.
+"""
+type LivepeerEconomics {
+  """
+  Total bonded stake, in LPT base units (decimal string).
+  """
+  totalStake: String!
+  """
+  Reward cut, parts per million.
+  """
+  rewardCutPpm: Int!
+  """
+  Fee share, parts per million.
+  """
+  feeSharePpm: Int!
+  lastRewardRound: Float!
+  currentRound: Float!
+  block: Float!
+}
+
+"""
+One resolved address of an orchestrator.
+"""
+type LivepeerEndpoint {
+  id: String!
+  resource: LivepeerResource!
+  ip: String
+  authority: String!
+  location: LivepeerLocation!
+  firstSeen: Time!
+  dnsSeen: Time!
+  lastCheck: Time!
+  lastSuccess: Time!
+  nextCheck: Time!
+  failureStreak: Int!
+  cadenceSeconds: Int!
+  status: String!
+  referenced: Boolean!
+  price: LivepeerPriceQuote
+  capabilities: [String!]!
+  hardware: String
+}
+
+type LivepeerLocation {
+  latitude: Float!
+  longitude: Float!
+  known: Boolean!
+  source: String!
+  country: String
+  city: String
+}
+
+"""
+A price as a rational amount per unit.
+"""
+type LivepeerPriceQuote {
+  numerator: String!
+  denominator: String!
+  currency: String!
+  unit: String!
+  capability: String
+  observedAt: Time!
+}
+
+type LivepeerObserver {
+  id: String!
+  kind: String
+  region: String!
+  location: LivepeerLocation!
+  lastSeen: Time!
+  """
+  `reporting`, `offline`, `unverified`, `delayed` or `idle`.
+  """
+  collectionStatus: String
+  locationUpdatedAt: Time
+}
+
+type LivepeerNetworkHistory {
+  generatedAt: Time!
+  start: Time!
+  end: Time!
+  intervalSeconds: Int!
+  """
+  True when the window was read from hourly rollups.
+  """
+  rolledUp: Boolean!
+  """
+  True when the window held more rows than one response carries.
+  """
+  truncated: Boolean!
+  cohorts: [LivepeerCohort!]!
+  """
+  Whole-window totals per endpoint.
+  """
+  summaries: [LivepeerCohort!]!
+  """
+  Whole-window totals per kind and orchestrator, merged across IPs and
+  regions, once per profile and once across all profiles.
+  """
+  resourceSummaries: [LivepeerCohort!]!
+  observations: [LivepeerObservation!]!
+  """
+  Transcoding work FrameWorks gateways sent; null when not recorded.
+  """
+  work: LivepeerWorkHistory
+}
+
+type LivepeerCohort {
+  bucket: Time!
+  kind: String!
+  resourceId: String!
+  ip: String!
+  region: String!
+  workload: String!
+  profileKey: String!
+  samples: Float!
+  successes: Float!
+  failures: Float!
+  qualifiedSamples: Float!
+  p50Ms: Float!
+  p95Ms: Float!
+  p99Ms: Float!
+  durationSamples: Float!
+  p95DurationRatio: Float!
+  retries: Float!
+  fallbacks: Float!
+  deadlineMisses: Float!
+  """
+  True for a resource summary merged across every profile.
+  """
+  allProfiles: Boolean!
+}
+
+type LivepeerObservation {
+  eventId: String!
+  timestamp: Time!
+  region: String!
+  producerKind: String!
+  kind: String!
+  resourceId: String!
+  uri: String!
+  ip: String!
+  workload: String!
+  profileKey: String!
+  success: Boolean!
+  qualifying: Boolean!
+  failureKind: String
+  disposition: String
+  latencyMs: Int!
+  sourceDurationMs: Int!
+  responseHeadersMs: Int!
+  responseBodyMs: Int!
+  attempts: Int!
+  fallbackCount: Int!
+  deadlineExceeded: Boolean!
+  cadenceSeconds: Int!
+  price: LivepeerPriceQuote
+  """
+  Work accounting of a gateway transcode attempt; null for other kinds.
+  """
+  work: LivepeerWorkFact
+}
+
+"""
+Work accounting of one gateway transcode attempt. Pixel totals are decimal
+strings: they exceed 2^53.
+"""
+type LivepeerWorkFact {
+  version: Int!
+  requestDispatched: Boolean!
+  returnedPixelsKnown: Boolean!
+  returnedPixels: String!
+  acceptedPixels: String!
+  acceptedRenditions: Int!
+  serviceCharge: LivepeerAmount
+  ticketCreditSent: LivepeerAmount
+  ticketsSent: String!
+}
+
+type LivepeerWorkHistory {
+  scope: String!
+  start: Time!
+  end: Time!
+  intervalSeconds: Int!
+  summaries: [LivepeerWorkSummary!]!
+  truncated: Boolean!
+  ticketCreditTruncated: Boolean!
+}
+
+"""
+Work FrameWorks gateways sent one endpoint over the window. Pixel and
+millisecond totals are decimal strings: they exceed 2^53.
+"""
+type LivepeerWorkSummary {
+  resourceId: String!
+  ip: String!
+  region: String!
+  profileKey: String!
+  accountedAttempts: Float!
+  unaccountedSamples: Float!
+  dispatchedAttempts: Float!
+  dispatchedSourceMs: String!
+  returnedAttempts: Float!
+  returnedPixels: String!
+  acceptedSegments: Float!
+  acceptedSourceMs: String!
+  acceptedPixels: String!
+  acceptedRenditionMs: String!
+  serviceChargeSamples: Float!
+  serviceCharge: LivepeerAmount
+  ticketCreditSamples: Float!
+  ticketCreditSent: LivepeerAmount
+  ticketCreditIncomplete: Boolean!
+  ticketsSent: String!
+  dispatchedDurationSamples: Float!
+  acceptedDurationSamples: Float!
+  acceptedOutputSamples: Float!
+}
+
+"""
+An exact rational amount.
+"""
+type LivepeerAmount {
+  numerator: String!
+  denominator: String!
+  currency: String!
+  unit: String!
+}
+
+"""
+Operator view of the Livepeer network: the public projection plus the
+fields it leaves out.
+"""
+type LivepeerNetworkDiagnostics {
+  network: LivepeerNetwork!
+  """
+  Per-endpoint checks and the probers assigned to it, in `network.inventory.endpoints` order.
+  """
+  endpoints: [LivepeerEndpointDiagnostics!]!
+  """
+  Observer identities and delivery health, in `network.inventory.observers` order.
+  """
+  observers: [LivepeerObserverDiagnostics!]!
+  """
+  Observer and correlation record per observation, in
+  `network.history.observations` order.
+  """
+  observations: [LivepeerObservationDiagnostics!]!
+}
+
+type LivepeerEndpointDiagnostics {
+  id: String!
+  assignedObservers: [String!]!
+  checks: [LivepeerCheck!]!
+}
+
+type LivepeerCheck {
+  observerId: String!
+  observedAt: Time!
+  success: Boolean!
+  qualifying: Boolean!
+  actualIp: String
+  latencyMs: Int!
+  failureKind: String
+}
+
+type LivepeerObserverDiagnostics {
+  """
+  The anonymous id `livepeerNetwork` shows.
+  """
+  id: String!
+  delivery: LivepeerObserverDelivery
+}
+
+type LivepeerObserverDelivery {
+  quarantinedRecords: Float!
+  capacityAvailable: Boolean!
+  sequence: Float!
+  lastUpload: Time!
+  oldestPending: Time!
+  pendingRecords: Int!
+  droppedRecords: Float!
+  assigned: Float!
+  completed: Float!
+  clockSkewSeconds: Float!
+}
+
+type LivepeerObservationDiagnostics {
+  observerId: String!
+  """
+  Free-form correlation record of the observation (gateway session,
+  dispatch and accounting identities); null when none.
+  """
+  details: JSON
 }
 
 # Cluster-aware streaming domains for building protocol-specific URLs.

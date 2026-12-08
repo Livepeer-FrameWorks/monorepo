@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { networkAPIURL } from "../../../../../packages/map-core/network-explorer";
 import config from "../../../config";
 import timezoneCoordinates from "../../../data/timezone-coordinates.json";
 import { browserTimeZone, frameClusters, timezoneOrigin } from "../../../lib/mapFraming";
@@ -25,11 +24,9 @@ export function NetworkExplorer({ viewport, onQueryChange, teaser = false }) {
       const origin = window.location.origin;
       stop = mountNetworkExplorer(container.current, {
         graphqlURL: new URL(config.gatewayUrl || "/graphql", origin).toString(),
-        summaryURL: networkAPIURL("/v1/network/summary", config.gatewayUrl, origin),
         livepeer: teaser
           ? undefined
           : {
-              apiURL: networkAPIURL("/v1/network/livepeer", config.gatewayUrl, origin),
               livepeerExplorerURL: config.livepeerExplorerUrl,
               modules: [livepeerLeaderboardModule],
             },

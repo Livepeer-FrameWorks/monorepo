@@ -20,6 +20,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/handlers"
+	"frameworks/api_gateway/internal/livepeernetwork"
 	mcpserver "frameworks/api_gateway/internal/mcp"
 	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/publicnetwork"
@@ -477,16 +478,16 @@ func main() {
 		server.HandleOptionalTrailingSlash(authProtected, http.MethodPost, "/me/newsletter", authHandlers.UpdateNewsletter())
 	}
 
-	networkReader, networkReaderOK := serviceClients.Periscope.(handlers.NetworkReader)
+	networkReader, networkReaderOK := serviceClients.Periscope.(livepeernetwork.Reader)
 	if observerClient != nil && !networkReaderOK {
 		logger.Fatal("Network observations require a compatible analytics client")
 	}
-	networkHandlers := &handlers.NetworkHandlers{Observer: observerClient, Analytics: networkReader, TenantIDs: cfg.NetworkPublicTenantIDs, Token: serviceToken, Network: cfg.NetworkID, Environment: cfg.NetworkEnvironment, JWTSecret: []byte(jwtSecret), Logger: logger,
+	if observerClient != nil {
+		resolver.LivepeerNetwork = livepeernetwork.New(livepeernetwork.Config{Observer: observerClient, Analytics: networkReader, TenantIDs: cfg.NetworkPublicTenantIDs,
+			Token: serviceToken, Network: cfg.NetworkID, Environment: cfg.NetworkEnvironment, Logger: logger})
+	}
+	networkHandlers := &handlers.NetworkHandlers{Observer: observerClient,
 		ClientIP: func(r *http.Request) string { return middleware.ClientIPFromRequestWithTrust(r, trustedProxies) }}
-	server.HandleOptionalTrailingSlash(app, http.MethodGet, "/v1/network/livepeer", middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "networkObservations"), networkHandlers.Public)
-	server.HandleOptionalTrailingSlash(app, http.MethodGet, "/v1/network/livepeer/diagnostics", middleware.RequireJWTAuth([]byte(jwtSecret)), networkHandlers.Diagnostics)
-	networkSummary := &handlers.NetworkSummaryHandler{Summaries: resolver.PublicNetwork, Logger: logger}
-	server.HandleOptionalTrailingSlash(app, http.MethodGet, "/v1/network/summary", middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "networkSummary"), middleware.DemoModePostAuth(logger), networkSummary.Get)
 	// External probers set NETWORK_OBSERVER_URL to <public API>/network-observer
 	// and append the observer's own /v1 paths. A prober polls work every five
 	// seconds and posts one batch per check, so each route has its own bucket.

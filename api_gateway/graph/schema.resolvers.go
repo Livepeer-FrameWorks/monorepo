@@ -4421,6 +4421,21 @@ func (r *queryResolver) NetworkStatus(ctx context.Context) (*model.NetworkStatus
 	return r.DoGetNetworkStatus(ctx)
 }
 
+// NetworkSummary is the resolver for the networkSummary field.
+func (r *queryResolver) NetworkSummary(ctx context.Context, window *model.NetworkSummaryWindow) (*model.PublicNetworkSummary, error) {
+	return r.DoNetworkSummary(ctx, window)
+}
+
+// LivepeerNetwork is the resolver for the livepeerNetwork field.
+func (r *queryResolver) LivepeerNetwork(ctx context.Context, region *string, start *time.Time, end *time.Time, includeInactive *bool, interval *model.LivepeerNetworkInterval, resource *string, ip *string) (*model.LivepeerNetwork, error) {
+	return r.DoLivepeerNetwork(ctx, resolvers.LivepeerNetworkArgs{Region: region, Start: start, End: end, IncludeInactive: includeInactive, Interval: interval, Resource: resource, IP: ip})
+}
+
+// LivepeerNetworkDiagnostics is the resolver for the livepeerNetworkDiagnostics field.
+func (r *queryResolver) LivepeerNetworkDiagnostics(ctx context.Context, region *string, start *time.Time, end *time.Time, includeInactive *bool, interval *model.LivepeerNetworkInterval, resource *string, ip *string) (*model.LivepeerNetworkDiagnostics, error) {
+	return r.DoLivepeerNetworkDiagnostics(ctx, resolvers.LivepeerNetworkArgs{Region: region, Start: start, End: end, IncludeInactive: includeInactive, Interval: interval, Resource: resource, IP: ip})
+}
+
 // StreamingConfig is the resolver for the streamingConfig field.
 func (r *queryResolver) StreamingConfig(ctx context.Context) (*model.StreamingConfig, error) {
 	return r.DoGetStreamingConfig(ctx)

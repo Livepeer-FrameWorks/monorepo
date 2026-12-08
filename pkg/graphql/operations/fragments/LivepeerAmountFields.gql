@@ -1,0 +1,6 @@
+fragment LivepeerAmountFields on LivepeerAmount {
+  numerator
+  denominator
+  currency
+  unit
+}

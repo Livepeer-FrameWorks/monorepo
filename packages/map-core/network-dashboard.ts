@@ -15,6 +15,14 @@ import type {
   CircleLayerSpecification,
 } from "maplibre-gl";
 import type { Endpoint, Cohort, Response, Options, GatewayCluster } from "./network-data";
+import {
+  graphqlField,
+  graphqlRequest,
+  GraphQLRequestError,
+  LIVEPEER_DIAGNOSTICS_QUERY,
+  LIVEPEER_NETWORK_QUERY,
+  withoutNulls,
+} from "./network-graphql";
 import { button, disclosure, facts, iconButton, node, select } from "./network-dom";
 import "./network-dashboard.css";
 
@@ -65,10 +73,8 @@ function formatPrice(p: Endpoint) {
 }
 function freshPrice(p: Endpoint) {
   if (!p.price) return false;
-  const age = Date.now() - Date.parse(p.price.observed_at);
-  return (
-    Number.isFinite(age) && age >= -60000 && age <= Math.max(180, 2 * p.cadence_seconds) * 1000
-  );
+  const age = Date.now() - Date.parse(p.price.observedAt);
+  return Number.isFinite(age) && age >= -60000 && age <= Math.max(180, 2 * p.cadenceSeconds) * 1000;
 }
 
 export type LivepeerLayer = "livepeer-endpoints" | "gateway-clusters" | "prober-sites";
@@ -117,7 +123,7 @@ export type LivepeerPanelContext = {
 // A LivepeerModule mounts into its slot and returns its cleanup.
 export type LivepeerModule = (context: LivepeerPanelContext) => () => void;
 
-export type LivepeerPanelOptions = Pick<Options, "apiURL" | "headers" | "livepeerExplorerURL"> & {
+export type LivepeerPanelOptions = Options & {
   modules?: LivepeerModule[];
 };
 
@@ -276,7 +282,7 @@ export function mountLivepeerPanel(
         (!regionChoice.input.value || c.region === regionChoice.input.value) &&
         (!profileChoice.input.value ||
           ["discovery", "state", "coverage"].includes(c.kind) ||
-          c.profile_key === profileChoice.input.value)
+          c.profileKey === profileChoice.input.value)
     );
   function historyKey(id: string) {
     return `${id}|${regionChoice.input.value}`;
@@ -287,7 +293,7 @@ export function mountLivepeerPanel(
   function endpointCohorts(p: Endpoint, summaries = false) {
     const history = endpointHistoryFor(p);
     return filtered(summaries ? history.summaries : history.cohorts).filter(
-      (c) => c.resource_id.toLowerCase() === p.resource.id.toLowerCase() && c.ip === p.ip
+      (c) => c.resourceId.toLowerCase() === p.resource.id.toLowerCase() && c.ip === p.ip
     );
   }
   function endpointErrors(p: Endpoint) {
@@ -303,13 +309,13 @@ export function mountLivepeerPanel(
   function observations(p?: Endpoint) {
     return (p ? endpointHistoryFor(p).observations : (data?.history.observations ?? [])).filter(
       (o) =>
-        (!p || (o.resource_id.toLowerCase() === p.resource.id.toLowerCase() && o.ip === p.ip)) &&
+        (!p || (o.resourceId.toLowerCase() === p.resource.id.toLowerCase() && o.ip === p.ip)) &&
         (!regionChoice.input.value || o.region === regionChoice.input.value)
     );
   }
   function renderErrors(target: HTMLElement, p?: Endpoint) {
     const errors = observations(p)
-      .filter((o) => !o.success && o.failure_kind)
+      .filter((o) => !o.success && o.failureKind)
       .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
     const rows = node("div", undefined, "observation-events");
     if (!errors.length) rows.append(node("p", "No errors in the returned data.", "muted"));
@@ -317,7 +323,7 @@ export function mountLivepeerPanel(
       const row = node("div", undefined, "observation-event");
       const title = node("div");
       title.append(
-        node("strong", error.failure_kind!.replace(/_/g, " ")),
+        node("strong", error.failureKind!.replace(/_/g, " ")),
         node("span", error.region || "Region unknown", "region-label")
       );
       row.append(
@@ -330,14 +336,13 @@ export function mountLivepeerPanel(
       );
       if (!p) {
         const endpoint = data?.inventory.endpoints.find(
-          (e) =>
-            e.resource.id.toLowerCase() === error.resource_id.toLowerCase() && e.ip === error.ip
+          (e) => e.resource.id.toLowerCase() === error.resourceId.toLowerCase() && e.ip === error.ip
         );
         if (endpoint)
           row.append(
             button(`${endpoint.ip} →`, () => pick(endpoint.id, true), "observation-worker")
           );
-        else row.append(node("code", error.uri || short(error.resource_id), "observation-target"));
+        else row.append(node("code", error.uri || short(error.resourceId), "observation-target"));
       }
       rows.append(row);
     }
@@ -391,7 +396,7 @@ export function mountLivepeerPanel(
           quantity(group.sites.filter((s) => s.kind === "prober").length, "prober"),
         quantity(group.endpoints.length, "worker") +
           " observed · " +
-          [...new Set(group.sites.map((s) => s.collection_status || "unverified"))].join(", "),
+          [...new Set(group.sites.map((s) => s.collectionStatus || "unverified"))].join(", "),
         () => explore("region", group.id)
       );
       row.dataset.region = group.id;
@@ -494,30 +499,25 @@ export function mountLivepeerPanel(
       target.append(section);
       return;
     }
-    const known = total.accounted_attempts > 0 || total.accepted_segments > 0;
-    const acceptedKnown = total.accepted_segments ? total.accepted_duration_samples > 0 : known;
-    const dispatchedKnown = total.dispatched_attempts
-      ? total.dispatched_duration_samples > 0
-      : known;
+    const known = total.accountedAttempts > 0 || total.acceptedSegments > 0;
+    const acceptedKnown = total.acceptedSegments ? total.acceptedDurationSamples > 0 : known;
+    const dispatchedKnown = total.dispatchedAttempts ? total.dispatchedDurationSamples > 0 : known;
     section.append(
       facts([
         [
           "Accepted source minutes",
-          acceptedKnown ? workMinutes(total.accepted_source_ms) : "No data",
+          acceptedKnown ? workMinutes(total.acceptedSourceMs) : "No data",
         ],
         [
           "Submitted source minutes",
-          dispatchedKnown ? workMinutes(total.dispatched_source_ms) : "No data",
+          dispatchedKnown ? workMinutes(total.dispatchedSourceMs) : "No data",
         ],
-        ["Accepted segments", String(total.accepted_segments)],
-        [
-          "Returned output pixels",
-          total.returned_attempts ? total.returned_pixels : "Not observed",
-        ],
-        ["Known service charges", workAmount(total.service_charge)],
+        ["Accepted segments", String(total.acceptedSegments)],
+        ["Returned output pixels", total.returnedAttempts ? total.returnedPixels : "Not observed"],
+        ["Known service charges", workAmount(total.serviceCharge)],
         [
           "Expected ticket credit sent",
-          total.ticket_credit_incomplete ? "Incomplete" : workAmount(total.ticket_credit_sent),
+          total.ticketCreditIncomplete ? "Incomplete" : workAmount(total.ticketCreditSent),
         ],
       ])
     );
@@ -610,11 +610,11 @@ export function mountLivepeerPanel(
       }
       const values = work.summaries.filter(
         (v) =>
-          v.resource_id.toLowerCase() === p.resource.id.toLowerCase() &&
+          v.resourceId.toLowerCase() === p.resource.id.toLowerCase() &&
           (!regionChoice.input.value || v.region === regionChoice.input.value) &&
-          (!profileChoice.input.value || v.profile_key === profileChoice.input.value)
+          (!profileChoice.input.value || v.profileKey === profileChoice.input.value)
       );
-      if (work.ticket_credit_truncated)
+      if (work.ticketCreditTruncated)
         content.append(
           node(
             "p",
@@ -650,8 +650,8 @@ export function mountLivepeerPanel(
               ? [p.location.city, p.location.country].filter(Boolean).join(", ") || "Known location"
               : "Location unknown",
           ],
-          ["Last successful check", time(p.last_success)],
-          ["Last checked", time(p.last_check)],
+          ["Last successful check", time(p.lastSuccess)],
+          ["Last checked", time(p.lastCheck)],
           ["Observed segments", segments(p) ? String(segments(p)) : "No returned samples"],
           [
             "Observed errors",
@@ -666,7 +666,7 @@ export function mountLivepeerPanel(
         content.append(
           node(
             "p",
-            `${freshPrice(p) ? "Price observed" : "Stale / undated quote"} ${time(p.price.observed_at)}`,
+            `${freshPrice(p) ? "Price observed" : "Stale / undated quote"} ${time(p.price.observedAt)}`,
             "evidence-note"
           )
         );
@@ -675,7 +675,7 @@ export function mountLivepeerPanel(
         facts([
           ["Onchain identity", p.resource.id],
           ["Advertised URI", p.resource.uri],
-          ["Scheduled checks", `${p.cadence_seconds}s`],
+          ["Scheduled checks", `${p.cadenceSeconds}s`],
         ])
       );
       const explorerLink = livepeerExplorerLink(p.resource.id);
@@ -725,11 +725,11 @@ export function mountLivepeerPanel(
       const buckets = cohorts.filter(
         (c) => c.kind === "discovery" && Date.parse(c.bucket) >= a && Date.parse(c.bucket) < b
       );
-      const samples = history.rolled_up ? buckets.reduce((n, c) => n + c.samples, 0) : raw.length;
-      const successes = history.rolled_up
+      const samples = history.rolledUp ? buckets.reduce((n, c) => n + c.samples, 0) : raw.length;
+      const successes = history.rolledUp
         ? buckets.reduce((n, c) => n + c.successes, 0)
         : raw.filter((c) => c.success).length;
-      const failures = history.rolled_up
+      const failures = history.rolledUp
         ? buckets.reduce((n, c) => n + c.failures, 0)
         : raw.filter((c) => !c.success && c.qualifying).length;
       timelineBuckets.push({
@@ -752,13 +752,13 @@ export function mountLivepeerPanel(
       content.append(
         node("p", "Some history was left out. Try a shorter period or one region.", "evidence-note")
       );
-    if (options.headers && history.details?.length) {
+    if (options.diagnostics && history.details?.length) {
       const diagnostics = disclosure("Operator diagnostics", "inspector-disclosure");
       for (let i = 0; i < history.observations.length; i++) {
         const event = history.observations[i],
           extra = history.details[i];
         if (
-          event.resource_id.toLowerCase() === p.resource.id.toLowerCase() &&
+          event.resourceId.toLowerCase() === p.resource.id.toLowerCase() &&
           event.ip === p.ip &&
           extra &&
           Object.keys(extra).length
@@ -773,7 +773,7 @@ export function mountLivepeerPanel(
     target.append(section);
     const history = endpointHistoryFor(p);
     const matches = (c: Cohort) =>
-      c.resource_id.toLowerCase() === p.resource.id.toLowerCase() &&
+      c.resourceId.toLowerCase() === p.resource.id.toLowerCase() &&
       c.ip === p.ip &&
       (c.kind === "attempt" || c.kind === "segment") &&
       c.samples > 0;
@@ -793,7 +793,7 @@ export function mountLivepeerPanel(
         return;
       }
       const saved = performanceSelection.get(p.id);
-      const profiles = [...new Set(available.map((c) => c.profile_key))].sort();
+      const profiles = [...new Set(available.map((c) => c.profileKey))].sort();
       const profile = select(
         "Worker performance profile",
         profiles.map((value) => [value, value || "Unspecified profile"])
@@ -802,7 +802,7 @@ export function mountLivepeerPanel(
       profile.input.value = saved && profiles.includes(saved.profile) ? saved.profile : profiles[0];
       const regions = [
         ...new Set(
-          available.filter((c) => c.profile_key === profile.input.value).map((c) => c.region)
+          available.filter((c) => c.profileKey === profile.input.value).map((c) => c.region)
         ),
       ].sort();
       const region = select(
@@ -828,7 +828,7 @@ export function mountLivepeerPanel(
             ?.focus({ preventScroll: true });
         };
       const path = (c: Cohort) =>
-        c.region === region.input.value && c.profile_key === profile.input.value;
+        c.region === region.input.value && c.profileKey === profile.input.value;
       const rows = samples.filter(path);
       const totals = summaries.filter(path);
       const kind = [...totals, ...rows].some((c) => c.kind === "attempt") ? "attempt" : "segment";
@@ -843,17 +843,17 @@ export function mountLivepeerPanel(
             [
               [
                 "p95 response time",
-                value.qualified_samples > 0 ? Math.round(value.p95_ms) + " ms" : "No timed samples",
+                value.qualifiedSamples > 0 ? Math.round(value.p95Ms) + " ms" : "No timed samples",
               ],
               [
                 "Video time used (p95)",
-                value.duration_samples > 0
-                  ? (value.p95_duration_ratio * 100).toFixed(1) + "%"
+                value.durationSamples > 0
+                  ? (value.p95DurationRatio * 100).toFixed(1) + "%"
                   : "No duration samples",
               ],
               ["Successful results", value.successes + " / " + value.samples],
               ["Errors", String(value.failures)],
-              ["Missed deadlines", String(value.deadline_misses)],
+              ["Missed deadlines", String(value.deadlineMisses)],
               ["Retries", String(value.retries)],
             ],
             "performance-metrics"
@@ -872,7 +872,7 @@ export function mountLivepeerPanel(
       }
       drawChart(
         section,
-        rows.filter((c) => c.kind === kind && c.qualified_samples > 0),
+        rows.filter((c) => c.kind === kind && c.qualifiedSamples > 0),
         history
       );
       const explanation = disclosure("How to read performance", "inspector-disclosure");
@@ -924,15 +924,13 @@ export function mountLivepeerPanel(
     if (endpointHistory.has(key) || pendingHistory.has(key)) return;
     const version = fetchVersion;
     pendingHistory.add(key);
-    const api = requestURL();
-    api.searchParams.set("resource", endpoint.resource.id);
-    api.searchParams.set("ip", endpoint.ip);
-    void fetch(api, { signal: controller?.signal, headers: options.headers?.() })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("History unavailable");
-        const next = (await response.json()) as Response;
+    void loadNetwork(
+      { ...requestVariables(), resource: endpoint.resource.id, ip: endpoint.ip },
+      controller?.signal
+    )
+      .then((next) => {
         if (disposed || version !== fetchVersion) return;
-        if (next.history_status === "unavailable") throw new Error("History unavailable");
+        if (next.historyStatus === "UNAVAILABLE") throw new Error("History unavailable");
         endpointHistory.set(key, next.history);
         if (selected === id && historyKey(id) === key) {
           renderDetail(endpoint);
@@ -991,11 +989,11 @@ export function mountLivepeerPanel(
     const rows = data.history.work.summaries.filter(
       (w) =>
         (!region || w.region === region) &&
-        (!profileChoice.input.value || w.profile_key === profileChoice.input.value) &&
+        (!profileChoice.input.value || w.profileKey === profileChoice.input.value) &&
         data!.inventory.endpoints.some(
           (e) =>
             ids.has(e.id) &&
-            e.resource.id.toLowerCase() === w.resource_id.toLowerCase() &&
+            e.resource.id.toLowerCase() === w.resourceId.toLowerCase() &&
             e.ip === w.ip
         )
     );
@@ -1078,7 +1076,7 @@ export function mountLivepeerPanel(
       content.append(
         facts([
           ["Region", site.region || "Unknown"],
-          ["Last seen", time(site.last_seen)],
+          ["Last seen", time(site.lastSeen)],
           [
             "Location",
             site.location.known
@@ -1106,12 +1104,12 @@ export function mountLivepeerPanel(
           data.history.work?.truncated
             ? "Incomplete"
             : work
-              ? String(work.accepted_segments)
+              ? String(work.acceptedSegments)
               : "No work data",
         ],
         [
           "Accepted source minutes",
-          work?.accepted_duration_samples ? workMinutes(work.accepted_source_ms) : "No data",
+          work?.acceptedDurationSamples ? workMinutes(work.acceptedSourceMs) : "No data",
         ],
       ])
     );
@@ -1123,7 +1121,7 @@ export function mountLivepeerPanel(
         row.append(
           node("span", "", "role-mark role-" + item.kind),
           node("strong", role),
-          node("span", time(item.last_seen), "muted")
+          node("span", time(item.lastSeen), "muted")
         );
         if (site?.id === item.id) row.setAttribute("aria-current", "true");
         content.append(row);
@@ -1183,10 +1181,10 @@ export function mountLivepeerPanel(
     if (selected) pick(selected, false, false);
     else if (explorerSelection) renderExplorerSelection();
     status(
-      data.history_status === "unavailable"
+      data.historyStatus === "UNAVAILABLE"
         ? "History unavailable · inventory visible"
-        : `Updated ${time(data.inventory.generated_at)}`,
-      data.history_status === "unavailable"
+        : `Updated ${time(data.inventory.generatedAt)}`,
+      data.historyStatus === "UNAVAILABLE"
     );
     updateMap();
   }
@@ -1194,8 +1192,8 @@ export function mountLivepeerPanel(
   // no region returned a timed check in this period.
   function fastestDiscovery(p: Endpoint) {
     const values = endpointCohorts(p, true)
-      .filter((c) => c.kind === "discovery" && c.qualified_samples > 0 && Number.isFinite(c.p95_ms))
-      .map((c) => c.p95_ms);
+      .filter((c) => c.kind === "discovery" && c.qualifiedSamples > 0 && Number.isFinite(c.p95Ms))
+      .map((c) => c.p95Ms);
     return values.length ? Math.min(...values) : undefined;
   }
   function updateMap() {
@@ -1298,7 +1296,7 @@ export function mountLivepeerPanel(
             name: "Gateway",
             site_id: p.id,
             region: p.region,
-            last_seen: p.last_seen,
+            lastSeen: p.lastSeen,
           })
         ),
         ...host
@@ -1331,7 +1329,7 @@ export function mountLivepeerPanel(
             name: "Prober",
             site_id: p.id,
             region: p.region,
-            last_seen: p.last_seen,
+            lastSeen: p.lastSeen,
           })
         ),
       "#e0af68"
@@ -1394,7 +1392,7 @@ export function mountLivepeerPanel(
         opacity: focused && !focusedIDs.has(p.id) ? 0.18 : 0.95,
         radius:
           metric === "availability" || metric === "latency"
-            ? p.last_success && Date.now() - Date.parse(p.last_success) < 7 * 86400000
+            ? p.lastSuccess && Date.now() - Date.parse(p.lastSuccess) < 7 * 86400000
               ? 6
               : 3
             : Math.min(13, 5 + Math.log2(1 + count)),
@@ -1507,16 +1505,48 @@ export function mountLivepeerPanel(
     }
     if (values.includes(current)) input.value = current;
   }
-  function requestURL() {
-    const api = new URL(options.apiURL, window.location.origin);
+  function requestVariables(): Record<string, unknown> {
     const region = regionChoice.input.value || (restoreFilters ? initial.get("lp_region") : "");
-    if (region) api.searchParams.set("region", region);
-    const end = Date.now();
-    api.searchParams.set("end", new Date(end).toISOString());
-    api.searchParams.set("start", new Date(end - host.windowHours() * 3600000).toISOString());
-    api.searchParams.set("include_inactive", String(inactive.checked));
-    api.searchParams.set("interval", host.windowHours() <= 24 ? "5m" : "1h");
-    return api;
+    // The window ends on a 15-second boundary, the span of Bridge's livepeerNetwork cache, so visitors share
+    // cached results.
+    const end = Math.floor(Date.now() / 15000) * 15000;
+    return {
+      ...(region ? { region } : {}),
+      start: new Date(end - host.windowHours() * 3600000).toISOString(),
+      end: new Date(end).toISOString(),
+      includeInactive: inactive.checked,
+      interval: host.windowHours() <= 24 ? "FIVE_MINUTES" : "ONE_HOUR",
+    };
+  }
+  // loadNetwork reads livepeerNetwork, or livepeerNetworkDiagnostics with each observation's correlation record
+  // attached to the history as details.
+  async function loadNetwork(
+    variables: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<Response> {
+    const field = options.diagnostics ? "livepeerNetworkDiagnostics" : "livepeerNetwork";
+    const result = await graphqlRequest(
+      options.graphqlURL,
+      {
+        query: options.diagnostics ? LIVEPEER_DIAGNOSTICS_QUERY : LIVEPEER_NETWORK_QUERY,
+        operationName: options.diagnostics ? "GetLivepeerNetworkDiagnostics" : "GetLivepeerNetwork",
+        variables,
+      },
+      { headers: options.headers?.(), signal }
+    );
+    const value = withoutNulls(graphqlField(result, field));
+    if (!options.diagnostics) return value as Response;
+    const diagnostics = value as {
+      network: Response;
+      observations?: Array<{ details?: Record<string, unknown> }>;
+    };
+    return {
+      ...diagnostics.network,
+      history: {
+        ...diagnostics.network.history,
+        details: (diagnostics.observations ?? []).map((entry) => entry.details ?? {}),
+      },
+    };
   }
   async function fetchData() {
     const version = ++fetchVersion;
@@ -1526,15 +1556,12 @@ export function mountLivepeerPanel(
     pendingHistory.clear();
     status("Refreshing network observations…", false);
     try {
-      const response = await fetch(requestURL(), {
-        signal: controller.signal,
-        headers: options.headers?.(),
-      });
-      if (!response.ok) {
-        const failure = observationsFailure(
-          response.status,
-          await response.json().catch(() => null)
-        );
+      let next: Response;
+      try {
+        next = await loadNetwork(requestVariables(), controller.signal);
+      } catch (error) {
+        if (!(error instanceof GraphQLRequestError)) throw error;
+        const failure = observationsFailure(error.code, error.message);
         if (disposed || version !== fetchVersion) return;
         if (failure.notConfigured) {
           status(failure.message, false);
@@ -1543,9 +1570,8 @@ export function mountLivepeerPanel(
           );
           return;
         }
-        throw new Error(failure.message);
+        throw new Error(failure.message, { cause: error });
       }
-      const next = (await response.json()) as Response;
       if (disposed || version !== fetchVersion) return;
       if (!Array.isArray(next.inventory?.endpoints) || !Array.isArray(next.history?.cohorts))
         throw new Error("Invalid network response");
@@ -1563,7 +1589,7 @@ export function mountLivepeerPanel(
         [
           ...new Set(
             [...data.history.summaries, ...(data.history.work?.summaries ?? [])]
-              .map((c) => c.profile_key)
+              .map((c) => c.profileKey)
               .filter(Boolean)
           ),
         ].sort(),

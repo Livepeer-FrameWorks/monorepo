@@ -27,6 +27,7 @@ from .enums import (
     IngestMode,
     InstanceStatus,
     InvoiceStatus,
+    LivepeerHistoryStatus,
     MediaPlacementClass,
     MediaPlacementErrorCode,
     MediaPlacementOptionKind,
@@ -36,6 +37,7 @@ from .enums import (
     MediaPlacementWarningSeverity,
     MessageSender,
     MonitoringToggle,
+    NetworkSummaryWindow,
     NodeOperationalMode,
     NodeStatus,
     PaymentMethod,
@@ -6896,6 +6898,216 @@ class LinkEmailPayloadDefault(BaseModel):
     "Whether a verification email was sent."
 
 
+class LivepeerNetworkDefault(BaseModel):
+    """Public Livepeer network observations."""
+
+    inventory: "LivepeerNetworkDefaultInventory"
+    history: "LivepeerNetworkDefaultHistory"
+    history_status: LivepeerHistoryStatus = Field(alias="historyStatus")
+
+
+class LivepeerNetworkDefaultInventory(BaseModel):
+    generated_at: datetime = Field(alias="generatedAt")
+    provider: str
+    network: str
+    environment: str
+    resources: list["LivepeerNetworkDefaultInventoryResources"]
+    endpoints: list["LivepeerNetworkDefaultInventoryEndpoints"]
+    observers: list["LivepeerNetworkDefaultInventoryObservers"] = Field(
+        description="Observation sites: FrameWorks gateways and probers, by stable anonymous id."
+    )
+    "Observation sites: FrameWorks gateways and probers, by stable anonymous id."
+
+
+class LivepeerNetworkDefaultInventoryResources(BaseModel):
+    """An orchestrator identity from the chain catalog."""
+
+    id: str = Field(description="Orchestrator eth address.")
+    "Orchestrator eth address."
+    uri: str
+    active: bool
+    catalog_source: Optional[str] = Field(alias="catalogSource")
+    catalog_seen: datetime = Field(alias="catalogSeen")
+
+
+class LivepeerNetworkDefaultInventoryEndpoints(BaseModel):
+    """One resolved address of an orchestrator."""
+
+    id: str
+    ip: Optional[str]
+    authority: str
+    first_seen: datetime = Field(alias="firstSeen")
+    dns_seen: datetime = Field(alias="dnsSeen")
+    last_check: datetime = Field(alias="lastCheck")
+    last_success: datetime = Field(alias="lastSuccess")
+    next_check: datetime = Field(alias="nextCheck")
+    failure_streak: int = Field(alias="failureStreak")
+    cadence_seconds: int = Field(alias="cadenceSeconds")
+    status: str
+    referenced: bool
+    capabilities: list[str]
+    hardware: Optional[str]
+
+
+class LivepeerNetworkDefaultInventoryObservers(BaseModel):
+    id: str
+    kind: Optional[str]
+    region: str
+    last_seen: datetime = Field(alias="lastSeen")
+    collection_status: Optional[str] = Field(
+        alias="collectionStatus",
+        description="`reporting`, `offline`, `unverified`, `delayed` or `idle`.",
+    )
+    "`reporting`, `offline`, `unverified`, `delayed` or `idle`."
+    location_updated_at: Optional[datetime] = Field(alias="locationUpdatedAt")
+
+
+class LivepeerNetworkDefaultHistory(BaseModel):
+    generated_at: datetime = Field(alias="generatedAt")
+    start: datetime
+    end: datetime
+    interval_seconds: int = Field(alias="intervalSeconds")
+    rolled_up: bool = Field(
+        alias="rolledUp",
+        description="True when the window was read from hourly rollups.",
+    )
+    "True when the window was read from hourly rollups."
+    truncated: bool = Field(
+        description="True when the window held more rows than one response carries."
+    )
+    "True when the window held more rows than one response carries."
+    cohorts: list["LivepeerNetworkDefaultHistoryCohorts"]
+    summaries: list["LivepeerNetworkDefaultHistorySummaries"] = Field(
+        description="Whole-window totals per endpoint."
+    )
+    "Whole-window totals per endpoint."
+    resource_summaries: list["LivepeerNetworkDefaultHistoryResourceSummaries"] = Field(
+        alias="resourceSummaries",
+        description="Whole-window totals per kind and orchestrator, merged across IPs and\nregions, once per profile and once across all profiles.",
+    )
+    "Whole-window totals per kind and orchestrator, merged across IPs and\nregions, once per profile and once across all profiles."
+    observations: list["LivepeerNetworkDefaultHistoryObservations"]
+    work: Optional["LivepeerNetworkDefaultHistoryWork"] = Field(
+        description="Transcoding work FrameWorks gateways sent; null when not recorded."
+    )
+    "Transcoding work FrameWorks gateways sent; null when not recorded."
+
+
+class LivepeerNetworkDefaultHistoryCohorts(BaseModel):
+    bucket: datetime
+    kind: str
+    resource_id: str = Field(alias="resourceId")
+    ip: str
+    region: str
+    workload: str
+    profile_key: str = Field(alias="profileKey")
+    samples: float
+    successes: float
+    failures: float
+    qualified_samples: float = Field(alias="qualifiedSamples")
+    p_50_ms: float = Field(alias="p50Ms")
+    p_95_ms: float = Field(alias="p95Ms")
+    p_99_ms: float = Field(alias="p99Ms")
+    duration_samples: float = Field(alias="durationSamples")
+    p_95_duration_ratio: float = Field(alias="p95DurationRatio")
+    retries: float
+    fallbacks: float
+    deadline_misses: float = Field(alias="deadlineMisses")
+    all_profiles: bool = Field(
+        alias="allProfiles",
+        description="True for a resource summary merged across every profile.",
+    )
+    "True for a resource summary merged across every profile."
+
+
+class LivepeerNetworkDefaultHistorySummaries(BaseModel):
+    bucket: datetime
+    kind: str
+    resource_id: str = Field(alias="resourceId")
+    ip: str
+    region: str
+    workload: str
+    profile_key: str = Field(alias="profileKey")
+    samples: float
+    successes: float
+    failures: float
+    qualified_samples: float = Field(alias="qualifiedSamples")
+    p_50_ms: float = Field(alias="p50Ms")
+    p_95_ms: float = Field(alias="p95Ms")
+    p_99_ms: float = Field(alias="p99Ms")
+    duration_samples: float = Field(alias="durationSamples")
+    p_95_duration_ratio: float = Field(alias="p95DurationRatio")
+    retries: float
+    fallbacks: float
+    deadline_misses: float = Field(alias="deadlineMisses")
+    all_profiles: bool = Field(
+        alias="allProfiles",
+        description="True for a resource summary merged across every profile.",
+    )
+    "True for a resource summary merged across every profile."
+
+
+class LivepeerNetworkDefaultHistoryResourceSummaries(BaseModel):
+    bucket: datetime
+    kind: str
+    resource_id: str = Field(alias="resourceId")
+    ip: str
+    region: str
+    workload: str
+    profile_key: str = Field(alias="profileKey")
+    samples: float
+    successes: float
+    failures: float
+    qualified_samples: float = Field(alias="qualifiedSamples")
+    p_50_ms: float = Field(alias="p50Ms")
+    p_95_ms: float = Field(alias="p95Ms")
+    p_99_ms: float = Field(alias="p99Ms")
+    duration_samples: float = Field(alias="durationSamples")
+    p_95_duration_ratio: float = Field(alias="p95DurationRatio")
+    retries: float
+    fallbacks: float
+    deadline_misses: float = Field(alias="deadlineMisses")
+    all_profiles: bool = Field(
+        alias="allProfiles",
+        description="True for a resource summary merged across every profile.",
+    )
+    "True for a resource summary merged across every profile."
+
+
+class LivepeerNetworkDefaultHistoryObservations(BaseModel):
+    event_id: str = Field(alias="eventId")
+    timestamp: datetime
+    region: str
+    producer_kind: str = Field(alias="producerKind")
+    kind: str
+    resource_id: str = Field(alias="resourceId")
+    uri: str
+    ip: str
+    workload: str
+    profile_key: str = Field(alias="profileKey")
+    success: bool
+    qualifying: bool
+    failure_kind: Optional[str] = Field(alias="failureKind")
+    disposition: Optional[str]
+    latency_ms: int = Field(alias="latencyMs")
+    source_duration_ms: int = Field(alias="sourceDurationMs")
+    response_headers_ms: int = Field(alias="responseHeadersMs")
+    response_body_ms: int = Field(alias="responseBodyMs")
+    attempts: int
+    fallback_count: int = Field(alias="fallbackCount")
+    deadline_exceeded: bool = Field(alias="deadlineExceeded")
+    cadence_seconds: int = Field(alias="cadenceSeconds")
+
+
+class LivepeerNetworkDefaultHistoryWork(BaseModel):
+    scope: str
+    start: datetime
+    end: datetime
+    interval_seconds: int = Field(alias="intervalSeconds")
+    truncated: bool
+    ticket_credit_truncated: bool = Field(alias="ticketCreditTruncated")
+
+
 class MarketplaceClusterDefault(BaseModel):
     cluster_id: str = Field(alias="clusterId")
     cluster_name: str = Field(alias="clusterName")
@@ -8929,6 +9141,207 @@ class PromoteToPaidPayloadDefault(BaseModel):
         alias="subscriptionId", description="The new subscription ID."
     )
     "The new subscription ID."
+
+
+class PublicNetworkSummaryDefault(BaseModel):
+    """Public platform summary of the public-topology clusters. Only those clusters
+    contribute and no account appears. A value the platform cannot source
+    truthfully is null, never zero."""
+
+    generated_at: datetime = Field(alias="generatedAt")
+    window: "PublicNetworkSummaryDefaultWindow"
+    live: "PublicNetworkSummaryDefaultLive"
+    totals: "PublicNetworkSummaryDefaultTotals"
+    regions: list["PublicNetworkSummaryDefaultRegions"] = Field(
+        description="Clusters grouped by the region most of their nodes report. A cluster whose\nnodes report no region is listed only in `clusters`."
+    )
+    "Clusters grouped by the region most of their nodes report. A cluster whose\nnodes report no region is listed only in `clusters`."
+    clusters: list["PublicNetworkSummaryDefaultClusters"]
+    series: list["PublicNetworkSummaryDefaultSeries"] = Field(
+        description="One point per bucket of the window, oldest first."
+    )
+    "One point per bucket of the window, oldest first."
+    countries: list["PublicNetworkSummaryDefaultCountries"] = Field(
+        description="Playback by viewer country: the top 30 by viewer hours, the rest summed\ninto `ZZ` together with sessions without a resolved country."
+    )
+    "Playback by viewer country: the top 30 by viewer hours, the rest summed\ninto `ZZ` together with sessions without a resolved country."
+
+
+class PublicNetworkSummaryDefaultWindow(BaseModel):
+    name: NetworkSummaryWindow
+    start: datetime
+    end: datetime
+    interval: str = Field(description="Width of each series bucket: `1h` or `1d`.")
+    "Width of each series bucket: `1h` or `1d`."
+
+
+class PublicNetworkSummaryDefaultLive(BaseModel):
+    """Current state: the freshest node and stream reports (at most 60 seconds old)
+    and node heartbeats."""
+
+    streams: int
+    viewers: int
+    ingress_mbps: float = Field(alias="ingressMbps")
+    egress_mbps: float = Field(alias="egressMbps")
+    egress_capacity_mbps: float = Field(alias="egressCapacityMbps")
+    nodes_healthy: int = Field(
+        alias="nodesHealthy",
+        description="Nodes with a heartbeat in the last five minutes.",
+    )
+    "Nodes with a heartbeat in the last five minutes."
+    nodes_total: int = Field(alias="nodesTotal")
+    clusters: int
+    livepeer_orchestrators_active: Optional[int] = Field(
+        alias="livepeerOrchestratorsActive",
+        description="Distinct active Livepeer orchestrators. Null when network observations are\nnot configured or the observer is unavailable.",
+    )
+    "Distinct active Livepeer orchestrators. Null when network observations are\nnot configured or the observer is unavailable."
+
+
+class PublicNetworkSummaryDefaultTotals(BaseModel):
+    viewer_hours: float = Field(
+        alias="viewerHours", description="Playback session time, in hours."
+    )
+    "Playback session time, in hours."
+    unique_viewers: int = Field(
+        alias="uniqueViewers",
+        description="Distinct viewers, approximate (merged HyperLogLog states).",
+    )
+    "Distinct viewers, approximate (merged HyperLogLog states)."
+    egress_bytes: float = Field(
+        alias="egressBytes",
+        description="Bytes delivered to viewers and restream targets.",
+    )
+    "Bytes delivered to viewers and restream targets."
+    stream_hours: float = Field(
+        alias="streamHours", description="Live stream runtime, in hours."
+    )
+    "Live stream runtime, in hours."
+    peak_viewers: Optional[int] = Field(
+        alias="peakViewers",
+        description="Most concurrent playback sessions in any five-minute window. Null for\nLAST_90D: five-minute data is kept for 30 days.",
+    )
+    "Most concurrent playback sessions in any five-minute window. Null for\nLAST_90D: five-minute data is kept for 30 days."
+    transcode_seconds: "PublicNetworkSummaryDefaultTotalsTranscodeSeconds" = Field(
+        alias="transcodeSeconds"
+    )
+    transcode_seconds_by_codec: "PublicNetworkSummaryDefaultTotalsTranscodeSecondsByCodec" = Field(
+        alias="transcodeSecondsByCodec"
+    )
+    storage: Optional["PublicNetworkSummaryDefaultTotalsStorage"] = Field(
+        description="Resident bytes at `generatedAt`. Null when no tier has a snapshot from the\nlast two hours."
+    )
+    "Resident bytes at `generatedAt`. Null when no tier has a snapshot from the\nlast two hours."
+
+
+class PublicNetworkSummaryDefaultTotalsTranscodeSeconds(BaseModel):
+    """Media seconds transcoded, all tracks."""
+
+    livepeer: float
+    local: float
+
+
+class PublicNetworkSummaryDefaultTotalsTranscodeSecondsByCodec(BaseModel):
+    """Media seconds transcoded per output video codec, Livepeer and local together."""
+
+    h_264: float = Field(alias="h264")
+    hevc: float
+    av_1: float = Field(alias="av1")
+    vp_9: float = Field(alias="vp9")
+
+
+class PublicNetworkSummaryDefaultTotalsStorage(BaseModel):
+    """Resident bytes on node disks (hot) and in object storage (cold). A synced
+    artifact is in both, so the tiers are never summed. A tier without a recent
+    snapshot is null."""
+
+    hot_bytes: Optional[float] = Field(alias="hotBytes")
+    cold_bytes: Optional[float] = Field(alias="coldBytes")
+
+
+class PublicNetworkSummaryDefaultRegions(BaseModel):
+    region: str
+    cluster_ids: list[str] = Field(alias="clusterIds")
+    live: "PublicNetworkSummaryDefaultRegionsLive"
+    totals: "PublicNetworkSummaryDefaultRegionsTotals"
+
+
+class PublicNetworkSummaryDefaultRegionsLive(BaseModel):
+    streams: int
+    viewers: int
+    ingress_mbps: float = Field(alias="ingressMbps")
+    egress_mbps: float = Field(alias="egressMbps")
+
+
+class PublicNetworkSummaryDefaultRegionsTotals(BaseModel):
+    viewer_hours: float = Field(alias="viewerHours")
+    egress_bytes: float = Field(alias="egressBytes")
+    stream_hours: float = Field(alias="streamHours")
+    transcode_seconds: float = Field(
+        alias="transcodeSeconds",
+        description="Livepeer and local transcoding together, in media seconds.",
+    )
+    "Livepeer and local transcoding together, in media seconds."
+
+
+class PublicNetworkSummaryDefaultClusters(BaseModel):
+    cluster_id: str = Field(alias="clusterId")
+    region: str
+    live: "PublicNetworkSummaryDefaultClustersLive"
+    totals: "PublicNetworkSummaryDefaultClustersTotals"
+
+
+class PublicNetworkSummaryDefaultClustersLive(BaseModel):
+    streams: int
+    viewers: int
+    ingress_mbps: float = Field(alias="ingressMbps")
+    egress_mbps: float = Field(alias="egressMbps")
+
+
+class PublicNetworkSummaryDefaultClustersTotals(BaseModel):
+    viewer_hours: float = Field(alias="viewerHours")
+    egress_bytes: float = Field(alias="egressBytes")
+    stream_hours: float = Field(alias="streamHours")
+    transcode_seconds: float = Field(
+        alias="transcodeSeconds",
+        description="Livepeer and local transcoding together, in media seconds.",
+    )
+    "Livepeer and local transcoding together, in media seconds."
+
+
+class PublicNetworkSummaryDefaultSeries(BaseModel):
+    ts: datetime = Field(description="Bucket start.")
+    "Bucket start."
+    viewer_hours: float = Field(alias="viewerHours")
+    peak_viewers: Optional[int] = Field(
+        alias="peakViewers", description="Null for LAST_90D."
+    )
+    "Null for LAST_90D."
+    egress_bytes: float = Field(alias="egressBytes")
+    stream_hours: float = Field(alias="streamHours")
+    transcode_seconds_livepeer: float = Field(alias="transcodeSecondsLivepeer")
+    transcode_seconds_local: float = Field(alias="transcodeSecondsLocal")
+    storage_hot_bytes: Optional[float] = Field(
+        alias="storageHotBytes",
+        description="Average resident bytes over the bucket's elapsed time on node disks. Null\nwhen the bucket has no storage usage for the tier.",
+    )
+    "Average resident bytes over the bucket's elapsed time on node disks. Null\nwhen the bucket has no storage usage for the tier."
+    storage_cold_bytes: Optional[float] = Field(
+        alias="storageColdBytes",
+        description="Average resident bytes over the bucket's elapsed time in object storage.\nNull when the bucket has no storage usage for the tier.",
+    )
+    "Average resident bytes over the bucket's elapsed time in object storage.\nNull when the bucket has no storage usage for the tier."
+
+
+class PublicNetworkSummaryDefaultCountries(BaseModel):
+    country_code: str = Field(
+        alias="countryCode",
+        description="ISO 3166-1 alpha-2 code; `ZZ` for the remainder.",
+    )
+    "ISO 3166-1 alpha-2 code; `ZZ` for the remainder."
+    viewer_hours: float = Field(alias="viewerHours")
+    egress_bytes: float = Field(alias="egressBytes", description="Playback bytes only.")
+    "Playback bytes only."
 
 
 class PullSourceEventDefault(BaseModel):
@@ -20326,6 +20739,7 @@ IngestEndpoint.model_rebuild()
 InvoiceDefault.model_rebuild()
 InvoicePaymentDefault.model_rebuild()
 LinkEmailPayloadDefault.model_rebuild()
+LivepeerNetworkDefault.model_rebuild()
 MarketplaceClusterDefault.model_rebuild()
 MediaCapacityConsentChangeDefault.model_rebuild()
 MediaCapacityConsentDefault.model_rebuild()
@@ -20369,6 +20783,7 @@ PrepaidBalanceDefault.model_rebuild()
 ProcessingUsageRecordDefault.model_rebuild()
 ProcessingUsageRecordInNodeDefault.model_rebuild()
 PromoteToPaidPayloadDefault.model_rebuild()
+PublicNetworkSummaryDefault.model_rebuild()
 PullSourceEventDefault.model_rebuild()
 PushTarget.model_rebuild()
 QualityTierDailyDefault.model_rebuild()
