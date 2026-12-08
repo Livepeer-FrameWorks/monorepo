@@ -9,6 +9,31 @@ fi
 temporary_root=$1
 shift
 command -v setsid >/dev/null || { echo 'remote-dev-job: setsid is required' >&2; exit 2; }
+
+# A job started under another account (a root SSH login reusing a developer's
+# paths) leaves cache entries and job directories the developer can no longer
+# rewrite, and Go then fails later with misleading errors. Refuse to start
+# instead, and name the foreign entry and the repair.
+job_uid=$(id -u)
+job_user=$(id -un)
+for cache in "${GOCACHE:-}" "${GOMODCACHE:-}"; do
+  [[ -n $cache && -e $cache ]] || continue
+  foreign=$(find "$cache" ! -user "$job_uid" -print -quit 2>/dev/null)
+  if [[ -n $foreign ]]; then
+    printf 'remote-dev-job: %s holds entries this account (%s, uid %s) does not own, e.g. %s\n' "$cache" "$job_user" "$job_uid" "$foreign" >&2
+    printf 'remote-dev-job: another account (usually a root SSH login) wrote into this cache; run jobs only through scripts/remote-dev.sh run, and have an administrator run: sudo chown -R %s %q\n' "$job_user" "$cache" >&2
+    exit 78
+  fi
+done
+for owner_path in "$temporary_root" "$(dirname -- "$temporary_root")"; do
+  [[ -e $owner_path ]] || continue
+  if [[ -z $(find "$owner_path" -maxdepth 0 -user "$job_uid" -print 2>/dev/null) ]]; then
+    printf 'remote-dev-job: %s belongs to another account; this job runs as %s (uid %s). Run jobs as the workspace owner through scripts/remote-dev.sh run, never over a root SSH login\n' "$owner_path" "$job_user" "$job_uid" >&2
+    exit 78
+  fi
+  break
+done
+
 command_umask=$(umask)
 umask 0077
 mkdir -p "$temporary_root" || exit 1

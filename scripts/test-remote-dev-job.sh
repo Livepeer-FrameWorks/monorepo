@@ -5,6 +5,8 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 runner="$repo/scripts/remote-dev-job.sh"
+# The runner inspects these caches; the caller's own must not decide the result.
+unset GOCACHE GOMODCACHE
 
 assert_empty() {
   if find "$1" -mindepth 1 -print -quit | grep -q .; then
@@ -69,6 +71,51 @@ if [[ -r "/proc/$background_pid/stat" ]] && [[ $(awk '{print $3}' "/proc/$backgr
   exit 1
 fi
 assert_empty "$fixture/background"
+
+# A job under another account (a root SSH login reusing a developer's paths)
+# must not start: it would leave cache entries and job directories the
+# developer cannot rewrite. A stub id reports a different uid, so every
+# fixture entry looks foreign to the job.
+mkdir -p "$fixture/foreign-bin" "$fixture/foreign/cache/aa" "$fixture/foreign/jobs"
+touch "$fixture/foreign/cache/aa/entry-a"
+real_id=$(command -v id)
+cat > "$fixture/foreign-bin/id" <<ID
+#!/usr/bin/env bash
+if [[ \${1:-} == -u ]]; then echo \$(( \$("$real_id" -u) + 1 )); else exec "$real_id" "\$@"; fi
+ID
+chmod +x "$fixture/foreign-bin/id"
+GOCACHE="$fixture/foreign/cache" bash "$runner" "$fixture/foreign/jobs" bash -c 'touch "$1/own-cache-started"' bash "$fixture"
+[[ -e "$fixture/own-cache-started" ]] || { echo 'FAIL: a cache owned by the job account blocked the job' >&2; exit 1; }
+set +e
+PATH="$fixture/foreign-bin:$PATH" GOCACHE="$fixture/foreign/cache" \
+  bash "$runner" "$fixture/foreign/jobs" bash -c 'touch "$1/foreign-cache-started"' bash "$fixture" 2>"$fixture/foreign-cache.err"
+status=$?
+set -e
+[[ "$status" = 78 && ! -e "$fixture/foreign-cache-started" ]] || {
+  echo "FAIL: a job started over a Go cache holding another account's entries (status $status)" >&2
+  exit 1
+}
+if ! grep -qF "$fixture/foreign/cache holds entries this account" "$fixture/foreign-cache.err" ||
+  ! grep -qF "sudo chown -R" "$fixture/foreign-cache.err"; then
+  echo 'FAIL: foreign Go cache refusal did not name the cache and its repair' >&2
+  cat "$fixture/foreign-cache.err" >&2
+  exit 1
+fi
+set +e
+PATH="$fixture/foreign-bin:$PATH" \
+  bash "$runner" "$fixture/foreign/jobs" bash -c 'touch "$1/foreign-tmp-started"' bash "$fixture" 2>"$fixture/foreign-tmp.err"
+status=$?
+set -e
+[[ "$status" = 78 && ! -e "$fixture/foreign-tmp-started" ]] || {
+  echo "FAIL: a job started in another account's temporary root (status $status)" >&2
+  exit 1
+}
+grep -qF "$fixture/foreign/jobs belongs to another account" "$fixture/foreign-tmp.err" || {
+  echo 'FAIL: foreign temporary root refusal did not name the directory' >&2
+  cat "$fixture/foreign-tmp.err" >&2
+  exit 1
+}
+assert_empty "$fixture/foreign/jobs"
 
 # Fixture paths travel through the environment so fake SSH rewrites only
 # paths belonging to the simulated remote filesystem.
