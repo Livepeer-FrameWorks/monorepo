@@ -408,6 +408,7 @@ describe("network explorer", () => {
       "Delivered",
       "Transcoding",
       "Stream hours",
+      "Active broadcasters",
       "Stored media",
       "Top viewer countries",
     ]);
@@ -430,6 +431,35 @@ describe("network explorer", () => {
     expect(container.querySelector(".country-bars")?.textContent).toContain("Other countries");
     expect(container.querySelector(".country-bars li")?.getAttribute("title")).toBe(
       "1 GB delivered for playback"
+    );
+  });
+
+  it("charts active broadcasters per interval as a line, with a zero drawn and a missing interval left as a gap", async () => {
+    const summary = summaryFixture();
+    const [first, second] = summary.series!;
+    const shifted = (hours: number) =>
+      new Date(Date.parse(first.ts) + hours * 3600000).toISOString();
+    // A zero interval, the fixture's 3, an interval without a value, then the fixture's 4.
+    summary.series = [
+      { ts: shifted(-1), activeBroadcasters: 0 },
+      first,
+      { ts: shifted(1) },
+      second,
+    ];
+    const { container } = mount({}, { summary });
+    await vi.waitFor(() => expect(container.querySelector(".series-chart")).not.toBeNull());
+    const chart = Array.from(container.querySelectorAll(".series-figure")).find(
+      (f) => f.querySelector(".series-title")?.textContent === "Active broadcasters"
+    )!;
+    expect(chart).toBeDefined();
+    // Distinct accounts per interval are never stacked or summed: one line, a point per known interval.
+    expect(chart.querySelectorAll(".chart-bar")).toHaveLength(0);
+    expect(chart.querySelectorAll(".chart-point")).toHaveLength(3);
+    // The zero joins the next interval; the missing interval breaks the line before the last point.
+    expect(chart.querySelectorAll(".chart-series-line")).toHaveLength(1);
+    expect(chart.querySelector(".chart-readout span")?.textContent).toBe("4");
+    expect(chart.querySelector(".series-note")?.textContent).toContain(
+      "an account active in several intervals counts in each"
     );
   });
 

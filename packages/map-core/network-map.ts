@@ -1161,6 +1161,18 @@ export function mountNetworkExplorer(
         series: [{ label: "Stream hours", color: "#6b93ec", values: pick("streamHours") }],
       },
       {
+        title: "Active broadcasters",
+        axis: "Accounts",
+        format: (v) => formatNumber(v),
+        range,
+        // A line, never bars: distinct accounts per interval do not add up to the period's count.
+        kind: "line",
+        series: [
+          { label: "Active broadcasters", color: "#6b93ec", values: pick("activeBroadcasters") },
+        ],
+        note: "Distinct accounts that streamed or had media processed in each interval; an account active in several intervals counts in each.",
+      },
+      {
         title: "Stored media",
         axis: "Stored (GB)",
         format: (v) => formatNumber(v, 1),
