@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# stack-scenario: default
+# staging: unsafe, asserts exact platform-wide live totals that other traffic changes
+# The unauthenticated /v1/network/summary reports the real platform: one
+# published stream with one HLS viewer moves its live streams and viewers by
+# exactly one, its clusters and nodes equal Quartermaster's active public
+# topology with the heartbeat freshness Bridge applies, no tenant id or stream
+# identity appears in any window's body, successful bodies are publicly
+# cacheable, and an unknown window is refused.
+# tenant: qa
+. "$(dirname "$0")/../lib.sh"
+need ffmpeg jq curl python3 psql || finish
+[ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires an isolated stack'; finish; }
+WORK="$STACK_STATE_DIR/public-summary-$(date +%s)"
+mkdir -p "$WORK"
+SID='' PUB='' VIEWER=''
+cleanup() {
+  [ -z "$VIEWER" ] || kill "$VIEWER" 2>/dev/null
+  [ -z "$PUB" ] || kill "$PUB" 2>/dev/null
+  [ -z "$SID" ] || delete_stream "$SID"
+}
+trap cleanup EXIT
+
+# summary <window> writes the body to $WORK/<window>.json and the response
+# headers to $WORK/<window>.headers, and prints the HTTP status.
+summary() {
+  curl -s -m 30 -o "$WORK/$1.json" -D "$WORK/$1.headers" -w '%{http_code}' "$BRIDGE_URL/v1/network/summary?window=$1"
+}
+live() {
+  [ "$(summary 24h)" = 200 ] || return 1
+  jq -c '.live' "$WORK/24h.json"
+}
+
+BASE=$(live) || { fail 'read the summary before publishing'; finish; }
+BASE_STREAMS=$(jq -r '.streams' <<<"$BASE")
+BASE_VIEWERS=$(jq -r '.viewers' <<<"$BASE")
+[[ "$BASE_STREAMS" =~ ^[0-9]+$ && "$BASE_VIEWERS" =~ ^[0-9]+$ ]] || { fail "baseline live figures are not counts: $BASE"; finish; }
+
+S=$(create_stream "stack-public-summary-$(date +%s)" false OFF)
+SID=$(jq -r '.id // empty' <<<"$S")
+UUID=$(jq -r '.streamId // empty' <<<"$S")
+KEY=$(jq -r '.streamKey // empty' <<<"$S")
+[ -n "$SID" ] && [ -n "$UUID" ] && [ -n "$KEY" ] || { fail 'create the summary stream'; finish; }
+IN=$(internal_name_of "$UUID")
+PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$KEY" 640x360 30 900) || { fail 'admit the publisher'; finish; }
+open_viewer() {
+  MEDIA=$(hls_session_url "$EDGE_A_URL/hls/live+$IN/index.m3u8")
+  [ -n "$MEDIA" ]
+}
+eventually 90 'one HLS viewer opens on the origin edge' open_viewer || finish
+hls_poll "$MEDIA" >"$WORK/viewer.log" &
+VIEWER=$!
+viewer_healthy() { [ "$(hls_poll_state "$WORK/viewer.log" 0)" = ok ]; }
+eventually 30 'the viewer receives TS segments' viewer_healthy || finish
+
+live_moved() {
+  local now
+  now=$(live) || return 1
+  if ! jq -e --argjson s "$((BASE_STREAMS + 1))" --argjson v "$((BASE_VIEWERS + 1))" '.streams==$s and .viewers==$v' <<<"$now" >/dev/null; then
+    echo "    live $now, want streams $((BASE_STREAMS + 1)) viewers $((BASE_VIEWERS + 1))"
+    return 1
+  fi
+}
+eventually 120 'live streams and viewers count the published stream and its viewer once' live_moved || finish
+
+# Bridge lists the active public-topology clusters and every node in them; a
+# node is healthy while its last heartbeat is at most five minutes old.
+topology_matches() {
+  local want got
+  want=$(pg quartermaster "SELECT json_build_object(
+      'clusters', (SELECT COALESCE(json_agg(cluster_id ORDER BY cluster_id), '[]') FROM quartermaster.infrastructure_clusters WHERE public_topology AND is_active),
+      'nodes', (SELECT count(*) FROM quartermaster.infrastructure_nodes n JOIN quartermaster.infrastructure_clusters c USING (cluster_id) WHERE c.public_topology AND c.is_active),
+      'healthy', (SELECT count(*) FROM quartermaster.infrastructure_nodes n JOIN quartermaster.infrastructure_clusters c USING (cluster_id)
+        WHERE c.public_topology AND c.is_active AND n.last_heartbeat >= (now() AT TIME ZONE 'UTC') - interval '5 minutes'))") || return 1
+  [ "$(summary 24h)" = 200 ] || return 1
+  got=$(jq -c '{clusters: ([.clusters[].cluster_id] | sort), nodes: .live.nodes_total, healthy: .live.nodes_healthy, count: .live.clusters}' "$WORK/24h.json") || return 1
+  if ! jq -e --argjson w "$want" '.clusters==$w.clusters and .count==($w.clusters|length) and .nodes==$w.nodes and .healthy==$w.healthy and ($w.clusters|length)>0' <<<"$got" >/dev/null; then
+    echo "    summary $got, Quartermaster $want"
+    return 1
+  fi
+}
+eventually 60 'clusters and nodes equal the active public topology' topology_matches || finish
+
+TENANTS=$(pg quartermaster "SELECT id::text FROM quartermaster.tenants") || { fail 'list tenant ids'; finish; }
+[ -n "$TENANTS" ] || { fail 'Quartermaster lists no tenants'; finish; }
+for window in 24h 7d 30d 90d; do
+  public_body() {
+    local id
+    [ "$(summary "$window")" = 200 ] || { echo "    $window: HTTP $(cat "$WORK/$window.json")"; return 1; }
+    grep -qi '^cache-control: public' "$WORK/$window.headers" || { echo "    $window: $(grep -i '^cache-control' "$WORK/$window.headers")"; return 1; }
+    while IFS= read -r id; do
+      [ -z "$id" ] || ! grep -qiF "$id" "$WORK/$window.json" || { echo "    $window body carries tenant $id"; return 1; }
+    done <<<"$TENANTS"
+    ! grep -qF -e "$UUID" -e "$IN" -e "$SID" "$WORK/$window.json" || { echo "    $window body carries the stream identity"; return 1; }
+  }
+  check "$window summary is 200, publicly cacheable and free of tenant and stream ids" public_body
+done
+
+bogus_refused() { [ "$(summary bogus)" = 400 ]; }
+check 'an unknown window is refused with 400' bogus_refused
+finish
