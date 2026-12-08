@@ -987,16 +987,6 @@
     "read_requests": 1,
     "rows_scanned": 5179
   },
-  "foghorn:ListExpiredThumbnailAttemptIDs@declared": {
-    "flags": ["SEQ_SCAN_LARGE"],
-    "read_requests": 1,
-    "rows_scanned": 342
-  },
-  "foghorn:ListExpiredThumbnailAttemptIDs@distributed": {
-    "flags": ["SEQ_SCAN_LARGE"],
-    "read_requests": 1,
-    "rows_scanned": 342
-  },
   "foghorn:ListFinalizedChaptersMissingDTSH@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 2,
@@ -1224,6 +1214,18 @@
     "flags": ["SEQ_SCAN_LARGE", "SLOW"],
     "read_requests": 20,
     "rows_scanned": 20000
+  },
+  "foghorn:PurgeOldNodeUpdateResults@declared": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 103,
+    "reason": "Retention batch of 100 superseded results through idx_foghorn_node_update_results_superseded_range; FOR UPDATE SKIP LOCKED takes one lock read per row, the same bounded cost as PurgeCompletedArtifactEvents.",
+    "rows_scanned": 400
+  },
+  "foghorn:PurgeOldNodeUpdateResults@distributed": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 103,
+    "reason": "Retention batch of 100 superseded results through idx_foghorn_node_update_results_superseded_range; FOR UPDATE SKIP LOCKED takes one lock read per row, the same bounded cost as PurgeCompletedArtifactEvents.",
+    "rows_scanned": 400
   },
   "foghorn:PurgeStaleArtifactNodes@declared": {
     "flags": ["SLOW"],
@@ -2058,6 +2060,18 @@
     "read_requests": 2,
     "rows_scanned": 1372
   },
+  "purser:ReleaseStuckProviderPaymentAttempts@declared": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 4,
+    "reason": "Reads only pending attempts past the cutoff through idx_billing_payment_attempts_pending_range, then their payment and invoice by primary key. The fixture seeds attempt, payment and invoice states independently, so few of its 363 stuck attempts have a pending payment on a marked invoice; in production a pending attempt past the cutoff is one whose provider call was lost.",
+    "rows_scanned": 1130
+  },
+  "purser:ReleaseStuckProviderPaymentAttempts@distributed": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 4,
+    "reason": "Reads only pending attempts past the cutoff through idx_billing_payment_attempts_pending_range, then their payment and invoice by primary key. The fixture seeds attempt, payment and invoice states independently, so few of its 363 stuck attempts have a pending payment on a marked invoice; in production a pending attempt past the cutoff is one whose provider call was lost.",
+    "rows_scanned": 1130
+  },
   "purser:UpdateBootstrapBillingTier@declared": {
     "flags": ["READ_AMPLIFICATION", "SLOW"],
     "read_requests": 5,
@@ -2357,11 +2371,6 @@
     "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
     "read_requests": 2,
     "rows_scanned": 2006
-  },
-  "quartermaster:UpdateBootstrapCluster@distributed": {
-    "flags": ["MANY_READ_RPCS", "SLOW"],
-    "read_requests": 138,
-    "rows_scanned": 290
   },
   "quartermaster:hw:AssignServicePoolCount@distributed": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
