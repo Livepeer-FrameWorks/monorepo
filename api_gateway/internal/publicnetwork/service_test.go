@@ -13,6 +13,7 @@ import (
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -60,7 +61,7 @@ func (f *fakePeriscope) GetPublicNetworkSummary(_ context.Context, clusterIDs []
 		},
 		UniqueViewers: 12, PeakViewers: &peak, TranscodeSecondsH264: 40,
 		Storage:   &periscopepb.PublicNetworkStorage{HotBytes: &hot, ColdBytes: &cold},
-		Series:    []*periscopepb.PublicNetworkSeriesPoint{{Ts: timestamppb.New(start), ViewerHours: 11.5, PeakViewers: &peak, EgressBytes: 1200, StorageHotBytes: 900, StorageColdBytes: 600}},
+		Series:    []*periscopepb.PublicNetworkSeriesPoint{{Ts: timestamppb.New(start), ViewerHours: 11.5, PeakViewers: &peak, EgressBytes: 1200, StorageHotBytes: proto.Uint64(900), StorageColdBytes: proto.Uint64(600)}},
 		Countries: []*periscopepb.PublicNetworkCountry{{CountryCode: "NL", ViewerHours: 11.5, EgressBytes: 1200}},
 	}, nil
 }
@@ -245,5 +246,22 @@ func TestSummaryOmitsUnavailableArtifactsAndStorageTiers(t *testing.T) {
 	body, _ := json.Marshal(onlyHot.Totals)
 	if !strings.Contains(string(body), `"storage":{"hot_bytes":5}`) {
 		t.Fatalf("totals = %s, want only the hot tier", body)
+	}
+}
+
+// A series point whose bucket had no storage usage for a tier leaves that
+// tier out of the JSON, so the explorer draws a gap instead of zero bytes.
+func TestSummarySeriesOmitsStorageTiersPeriscopeLeftOut(t *testing.T) {
+	hot := uint64(7)
+	got := buildSummary(nil, &periscopepb.GetNetworkLiveStatsResponse{}, &periscopepb.GetPublicNetworkSummaryResponse{Series: []*periscopepb.PublicNetworkSeriesPoint{
+		{Ts: timestamppb.New(time.Unix(0, 0)), StorageHotBytes: &hot},
+		{Ts: timestamppb.New(time.Unix(3600, 0))},
+	}}, nil)
+	body, err := json.Marshal(got.Series)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(body), "storage_hot_bytes") != 1 || strings.Contains(string(body), "storage_cold_bytes") {
+		t.Fatalf("series = %s, want hot only on the first point and no cold tier", body)
 	}
 }

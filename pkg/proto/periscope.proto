@@ -919,9 +919,10 @@ message PublicNetworkSeriesPoint {
   double transcode_seconds_local = 7;
   // Average resident bytes over the bucket's elapsed time on node disks
   // (hot) and in object storage (cold). A synced artifact is in both; the
-  // tiers are never summed.
-  uint64 storage_hot_bytes = 8;
-  uint64 storage_cold_bytes = 9;
+  // tiers are never summed. A tier with no storage usage rows in the bucket
+  // is absent rather than zero.
+  optional uint64 storage_hot_bytes = 8;
+  optional uint64 storage_cold_bytes = 9;
 }
 
 // PublicNetworkCountry is playback activity by viewer country.

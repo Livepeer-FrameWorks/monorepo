@@ -5298,9 +5298,9 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 			StreamHours:              math.Round(streamHours*100) / 100,
 			TranscodeSecondsLivepeer: math.Round(livepeer),
 			TranscodeSecondsLocal:    math.Round(local),
-			StorageHotBytes:          uint64(1.8e12 + float64(i)*2e9),
-			StorageColdBytes:         uint64(1.2e12 + float64(i)*1.5e9),
 		}
+		hot, cold := uint64(1.8e12+float64(i)*2e9), uint64(1.2e12+float64(i)*1.5e9)
+		point.StorageHotBytes, point.StorageColdBytes = &hot, &cold
 		if interval == time.Hour {
 			bucketPeak := uint64(viewers * 1.2)
 			point.PeakViewers = &bucketPeak
@@ -5361,7 +5361,7 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 	summary.Live.LivepeerOrchestratorsActive = &orchestrators
 
 	last := summary.Series[len(summary.Series)-1]
-	hot, cold := last.StorageHotBytes, last.StorageColdBytes
+	hot, cold := *last.StorageHotBytes, *last.StorageColdBytes
 	summary.Totals = publicnetwork.Totals{
 		ViewerHours:   math.Round(totalViewerHours*100) / 100,
 		UniqueViewers: uint64(totalViewerHours * 0.8),

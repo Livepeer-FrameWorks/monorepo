@@ -7410,9 +7410,10 @@ type PublicNetworkSeriesPoint struct {
 	TranscodeSecondsLocal    float64 `protobuf:"fixed64,7,opt,name=transcode_seconds_local,json=transcodeSecondsLocal,proto3" json:"transcode_seconds_local,omitempty"`
 	// Average resident bytes over the bucket's elapsed time on node disks
 	// (hot) and in object storage (cold). A synced artifact is in both; the
-	// tiers are never summed.
-	StorageHotBytes  uint64 `protobuf:"varint,8,opt,name=storage_hot_bytes,json=storageHotBytes,proto3" json:"storage_hot_bytes,omitempty"`
-	StorageColdBytes uint64 `protobuf:"varint,9,opt,name=storage_cold_bytes,json=storageColdBytes,proto3" json:"storage_cold_bytes,omitempty"`
+	// tiers are never summed. A tier with no storage usage rows in the bucket
+	// is absent rather than zero.
+	StorageHotBytes  *uint64 `protobuf:"varint,8,opt,name=storage_hot_bytes,json=storageHotBytes,proto3,oneof" json:"storage_hot_bytes,omitempty"`
+	StorageColdBytes *uint64 `protobuf:"varint,9,opt,name=storage_cold_bytes,json=storageColdBytes,proto3,oneof" json:"storage_cold_bytes,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -7497,15 +7498,15 @@ func (x *PublicNetworkSeriesPoint) GetTranscodeSecondsLocal() float64 {
 }
 
 func (x *PublicNetworkSeriesPoint) GetStorageHotBytes() uint64 {
-	if x != nil {
-		return x.StorageHotBytes
+	if x != nil && x.StorageHotBytes != nil {
+		return *x.StorageHotBytes
 	}
 	return 0
 }
 
 func (x *PublicNetworkSeriesPoint) GetStorageColdBytes() uint64 {
-	if x != nil {
-		return x.StorageColdBytes
+	if x != nil && x.StorageColdBytes != nil {
+		return *x.StorageColdBytes
 	}
 	return 0
 }
@@ -20435,7 +20436,7 @@ const file_periscope_proto_rawDesc = "" +
 	"\fegress_bytes\x18\x03 \x01(\x04R\vegressBytes\x12!\n" +
 	"\fstream_hours\x18\x04 \x01(\x01R\vstreamHours\x12<\n" +
 	"\x1atranscode_seconds_livepeer\x18\x05 \x01(\x01R\x18transcodeSecondsLivepeer\x126\n" +
-	"\x17transcode_seconds_local\x18\x06 \x01(\x01R\x15transcodeSecondsLocal\"\xb8\x03\n" +
+	"\x17transcode_seconds_local\x18\x06 \x01(\x01R\x15transcodeSecondsLocal\"\xef\x03\n" +
 	"\x18PublicNetworkSeriesPoint\x12*\n" +
 	"\x02ts\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02ts\x12!\n" +
 	"\fviewer_hours\x18\x02 \x01(\x01R\vviewerHours\x12&\n" +
@@ -20443,10 +20444,12 @@ const file_periscope_proto_rawDesc = "" +
 	"\fegress_bytes\x18\x04 \x01(\x04R\vegressBytes\x12!\n" +
 	"\fstream_hours\x18\x05 \x01(\x01R\vstreamHours\x12<\n" +
 	"\x1atranscode_seconds_livepeer\x18\x06 \x01(\x01R\x18transcodeSecondsLivepeer\x126\n" +
-	"\x17transcode_seconds_local\x18\a \x01(\x01R\x15transcodeSecondsLocal\x12*\n" +
-	"\x11storage_hot_bytes\x18\b \x01(\x04R\x0fstorageHotBytes\x12,\n" +
-	"\x12storage_cold_bytes\x18\t \x01(\x04R\x10storageColdBytesB\x0f\n" +
-	"\r_peak_viewers\"\x7f\n" +
+	"\x17transcode_seconds_local\x18\a \x01(\x01R\x15transcodeSecondsLocal\x12/\n" +
+	"\x11storage_hot_bytes\x18\b \x01(\x04H\x01R\x0fstorageHotBytes\x88\x01\x01\x121\n" +
+	"\x12storage_cold_bytes\x18\t \x01(\x04H\x02R\x10storageColdBytes\x88\x01\x01B\x0f\n" +
+	"\r_peak_viewersB\x14\n" +
+	"\x12_storage_hot_bytesB\x15\n" +
+	"\x13_storage_cold_bytes\"\x7f\n" +
 	"\x14PublicNetworkCountry\x12!\n" +
 	"\fcountry_code\x18\x01 \x01(\tR\vcountryCode\x12!\n" +
 	"\fviewer_hours\x18\x02 \x01(\x01R\vviewerHours\x12!\n" +

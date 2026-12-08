@@ -249,8 +249,8 @@ func TestPublicNetworkSummaryDailyWindowUsesDailyRollups_RealClickHouse(t *testi
 	}
 	for _, p := range resp.GetSeries() {
 		if p.GetTs().AsTime().Equal(day) {
-			if p.GetStorageHotBytes() != 1<<30 || p.GetStorageColdBytes() != 0 || p.GetPeakViewers() != 0 || p.PeakViewers != nil {
-				t.Fatalf("day point = %+v, want 1 GiB average and no peak", p)
+			if p.GetStorageHotBytes() != 1<<30 || p.StorageColdBytes != nil || p.GetPeakViewers() != 0 || p.PeakViewers != nil {
+				t.Fatalf("day point = %+v, want 1 GiB hot average, no cold tier and no peak", p)
 			}
 			return
 		}
@@ -403,5 +403,33 @@ func TestPublicNetworkSummaryOmitsATierWithoutAFreshSnapshot_RealClickHouse(t *t
 	s := publicSummary(t, serviceTestContext(), server, "24h").GetStorage()
 	if s == nil || s.HotBytes == nil || s.GetHotBytes() != 100 || s.ColdBytes != nil {
 		t.Fatalf("storage = %+v, want hot 100 and no cold tier", s)
+	}
+}
+
+// A bucket with no storage usage rows for a tier leaves that tier out of the
+// series point instead of reporting zero bytes, so a collection gap reads as
+// a gap and not as empty storage.
+func TestPublicNetworkSummarySeriesOmitsStorageWithoutUsageRows_RealClickHouse(t *testing.T) {
+	db := startQueryPackClickHouse(t)
+	server := NewPeriscopeServer(db, logging.NewLoggerWithService("public-network-summary-storage-gap-real-ch"))
+	hour := time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
+	pnsExec(t, db, `INSERT INTO periscope.storage_usage_hourly_store
+		(hour, tenant_id, cluster_id, storage_scope, storage_provider_tenant_id, storage_provider_cluster_id, storage_backend, gb_seconds, gb_hours, avg_gb, refresh_version_ms)
+		VALUES (?, ?, ?, 'hot', '', '', 'edge_disk', 3600, 1, 1, now64(3))`, hour, pnsTenantA, pnsPublicEU)
+
+	resp := publicSummary(t, serviceTestContext(), server, "24h")
+	if len(resp.GetSeries()) == 0 {
+		t.Fatal("no series points")
+	}
+	for _, p := range resp.GetSeries() {
+		if p.GetTs().AsTime().Equal(hour) {
+			if p.StorageHotBytes == nil || p.GetStorageHotBytes() != 1<<30 || p.StorageColdBytes != nil {
+				t.Fatalf("point at %v = hot %v cold %v, want 1 GiB hot and no cold tier", hour, p.StorageHotBytes, p.StorageColdBytes)
+			}
+			continue
+		}
+		if p.StorageHotBytes != nil || p.StorageColdBytes != nil {
+			t.Fatalf("point at %v = hot %v cold %v, want no storage without usage rows", p.GetTs().AsTime(), p.StorageHotBytes, p.StorageColdBytes)
+		}
 	}
 }

@@ -137,9 +137,10 @@ type SeriesPoint struct {
 	StreamHours              float64 `json:"stream_hours"`
 	TranscodeSecondsLivepeer float64 `json:"transcode_seconds_livepeer"`
 	TranscodeSecondsLocal    float64 `json:"transcode_seconds_local"`
-	// Average resident bytes over the bucket per tier, never summed.
-	StorageHotBytes  uint64 `json:"storage_hot_bytes"`
-	StorageColdBytes uint64 `json:"storage_cold_bytes"`
+	// Average resident bytes over the bucket per tier, never summed; a tier
+	// with no storage usage in the bucket is absent.
+	StorageHotBytes  *uint64 `json:"storage_hot_bytes,omitempty"`
+	StorageColdBytes *uint64 `json:"storage_cold_bytes,omitempty"`
 }
 
 // Country is playback by viewer country; "ZZ" sums the countries outside the

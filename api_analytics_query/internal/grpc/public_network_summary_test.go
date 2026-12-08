@@ -52,8 +52,8 @@ func TestPublicNetworkSeriesAveragesStorageOverElapsedTime(t *testing.T) {
 	current := now.Truncate(time.Hour)
 	full := current.Add(-time.Hour)
 	buckets := map[time.Time]*publicNetworkBucket{
-		full:    {hotGiBSeconds: 3600, coldGiBSeconds: 7200},
-		current: {hotGiBSeconds: 900, coldGiBSeconds: 1800},
+		full:    {hotGiBSeconds: 3600, coldGiBSeconds: 7200, hotPresent: true, coldPresent: true},
+		current: {hotGiBSeconds: 900, coldGiBSeconds: 1800, hotPresent: true, coldPresent: true},
 	}
 	series := publicNetworkSeries(w, buckets)
 	for _, p := range series {

@@ -87,13 +87,17 @@ func (w publicNetworkWindow) rollup(family string) (table, ts, where string) {
 }
 
 type publicNetworkBucket struct {
-	viewerSeconds      float64
-	egressBytes        uint64
-	runtimeSeconds     float64
-	livepeerSeconds    float64
-	localSeconds       float64
-	hotGiBSeconds      float64
-	coldGiBSeconds     float64
+	viewerSeconds   float64
+	egressBytes     uint64
+	runtimeSeconds  float64
+	livepeerSeconds float64
+	localSeconds    float64
+	hotGiBSeconds   float64
+	coldGiBSeconds  float64
+	// A tier is present only when the bucket has usage rows for it; without
+	// them the bucket's storage is unknown, not empty.
+	hotPresent         bool
+	coldPresent        bool
 	peakViewers        uint64
 	peakViewersPresent bool
 }
@@ -366,7 +370,8 @@ func (s *PeriscopeServer) GetPublicNetworkSummary(ctx context.Context, req *peri
 	// in both tiers, so hot and cold stay separate sums.
 	table, ts, where = window.rollup("storage_usage")
 	storageSeriesQuery := fmt.Sprintf(`
-		SELECT %s AS ts, sumIf(gb_seconds, storage_scope = 'hot'), sumIf(gb_seconds, storage_scope = 'cold')
+		SELECT %s AS ts, sumIf(gb_seconds, storage_scope = 'hot'), sumIf(gb_seconds, storage_scope = 'cold'),
+			countIf(storage_scope = 'hot'), countIf(storage_scope = 'cold')
 		FROM %s
 		WHERE %s AND coalesce(nullIf(storage_provider_cluster_id, ''), cluster_id) IN (%s)
 		GROUP BY ts`, ts, table, where, placeholders)
@@ -377,13 +382,16 @@ func (s *PeriscopeServer) GetPublicNetworkSummary(ctx context.Context, req *peri
 	for rows.Next() {
 		var at time.Time
 		var hotGiBSeconds, coldGiBSeconds float64
-		if err = rows.Scan(&at, &hotGiBSeconds, &coldGiBSeconds); err != nil {
+		var hotRows, coldRows uint64
+		if err = rows.Scan(&at, &hotGiBSeconds, &coldGiBSeconds, &hotRows, &coldRows); err != nil {
 			_ = rows.Close()
 			return nil, queryFailed(err, "storage series")
 		}
 		bucket := bucketAt(at)
 		bucket.hotGiBSeconds += hotGiBSeconds
 		bucket.coldGiBSeconds += coldGiBSeconds
+		bucket.hotPresent = bucket.hotPresent || hotRows > 0
+		bucket.coldPresent = bucket.coldPresent || coldRows > 0
 	}
 	if err = closeRows(rows); err != nil {
 		return nil, queryFailed(err, "storage series")
@@ -462,9 +470,13 @@ func publicNetworkSeries(window publicNetworkWindow, buckets map[time.Time]*publ
 			TranscodeSecondsLivepeer: sanitizeFloat64(b.livepeerSeconds),
 			TranscodeSecondsLocal:    sanitizeFloat64(b.localSeconds),
 		}
-		if elapsed > 0 {
-			point.StorageHotBytes = uint64(sanitizeFloat64(b.hotGiBSeconds / elapsed.Seconds() * bytesPerGiB))
-			point.StorageColdBytes = uint64(sanitizeFloat64(b.coldGiBSeconds / elapsed.Seconds() * bytesPerGiB))
+		if elapsed > 0 && b.hotPresent {
+			hot := uint64(sanitizeFloat64(b.hotGiBSeconds / elapsed.Seconds() * bytesPerGiB))
+			point.StorageHotBytes = &hot
+		}
+		if elapsed > 0 && b.coldPresent {
+			cold := uint64(sanitizeFloat64(b.coldGiBSeconds / elapsed.Seconds() * bytesPerGiB))
+			point.StorageColdBytes = &cold
 		}
 		if b.peakViewersPresent {
 			peak := b.peakViewers

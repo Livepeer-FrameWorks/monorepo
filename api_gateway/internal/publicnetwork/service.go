@@ -406,8 +406,8 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 			StreamHours:              round(p.GetStreamHours(), 4),
 			TranscodeSecondsLivepeer: round(p.GetTranscodeSecondsLivepeer(), 3),
 			TranscodeSecondsLocal:    round(p.GetTranscodeSecondsLocal(), 3),
-			StorageHotBytes:          p.GetStorageHotBytes(),
-			StorageColdBytes:         p.GetStorageColdBytes(),
+			StorageHotBytes:          p.StorageHotBytes,
+			StorageColdBytes:         p.StorageColdBytes,
 		})
 	}
 	for _, c := range history.GetCountries() {
