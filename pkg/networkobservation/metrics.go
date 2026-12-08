@@ -82,17 +82,24 @@ type Cohort struct {
 	Retries          uint64    `json:"retries"`
 	Fallbacks        uint64    `json:"fallbacks"`
 	DeadlineMisses   uint64    `json:"deadline_misses"`
+	// AllProfiles marks a resource summary merged across every profile_key.
+	AllProfiles bool `json:"all_profiles,omitempty"`
 }
 type History struct {
-	Work            *WorkHistory      `json:"work,omitempty"`
-	RolledUp        bool              `json:"rolled_up"`
-	Truncated       bool              `json:"truncated"`
-	Summaries       []Cohort          `json:"summaries"`
-	GeneratedAt     time.Time         `json:"generated_at"`
-	Start           time.Time         `json:"start"`
-	End             time.Time         `json:"end"`
-	IntervalSeconds int               `json:"interval_seconds"`
-	Cohorts         []Cohort          `json:"cohorts"`
-	Observations    []Metric          `json:"observations"`
-	Details         []json.RawMessage `json:"details,omitempty"`
+	Work      *WorkHistory `json:"work,omitempty"`
+	RolledUp  bool         `json:"rolled_up"`
+	Truncated bool         `json:"truncated"`
+	Summaries []Cohort     `json:"summaries"`
+	// ResourceSummaries are whole-window totals per kind and onchain identity,
+	// merged across IPs and regions, once per profile and once across all
+	// profiles. Their latency quantiles come from the merged distributions;
+	// endpoint summaries' quantiles cannot be combined into them.
+	ResourceSummaries []Cohort          `json:"resource_summaries"`
+	GeneratedAt       time.Time         `json:"generated_at"`
+	Start             time.Time         `json:"start"`
+	End               time.Time         `json:"end"`
+	IntervalSeconds   int               `json:"interval_seconds"`
+	Cohorts           []Cohort          `json:"cohorts"`
+	Observations      []Metric          `json:"observations"`
+	Details           []json.RawMessage `json:"details,omitempty"`
 }

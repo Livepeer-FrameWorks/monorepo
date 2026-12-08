@@ -64,8 +64,8 @@ func (s *PeriscopeServer) GetNetworkObservations(ctx context.Context, req *pb.Ne
 		}
 	}
 	history := obs.History{GeneratedAt: time.Now().UTC(), Start: start, End: end, IntervalSeconds: interval, Cohorts: []obs.Cohort{}, Observations: []obs.Metric{}}
-	selectMetrics := `kind,resource_id,resolved_ip,gateway_region,workload,profile_key,
-	count(),countIf(success=1 AND qualifying=1),countIf(success=0 AND qualifying=1),countIf(qualifying=1),
+	const cohortDimensions = "kind,resource_id,resolved_ip,gateway_region,workload,profile_key,"
+	metrics := `count(),countIf(success=1 AND qualifying=1),countIf(success=0 AND qualifying=1),countIf(qualifying=1),
  toFloat64(quantileTDigestIf(0.5)(latency_ms,qualifying=1)),toFloat64(quantileTDigestIf(0.95)(latency_ms,qualifying=1)),toFloat64(quantileTDigestIf(0.99)(latency_ms,qualifying=1)),
  countIf(source_duration_ms>0 AND qualifying=1),quantileTDigestIf(0.95)(latency_ms/toFloat64(greatest(source_duration_ms,1)),source_duration_ms>0 AND qualifying=1),
  sum(if(attempts>0,attempts-1,0)),sum(fallback_count),countIf(deadline_exceeded=1)`
@@ -78,11 +78,11 @@ func (s *PeriscopeServer) GetNetworkObservations(ctx context.Context, req *pb.Ne
 		}
 		aggregateTable = "periscope.network_observation_rollups"
 		aggregateWhere = strings.ReplaceAll(where, "timestamp", "bucket") + " AND interval_seconds=3600"
-		selectMetrics = `kind,resource_id,resolved_ip,gateway_region,workload,profile_key,
- sum(samples),sum(successes),sum(failures),sum(qualified_samples),
+		metrics = `sum(samples),sum(successes),sum(failures),sum(qualified_samples),
  toFloat64(quantilesTDigestIfMerge(0.5,0.95,0.99)(latency_state)[1]),toFloat64(quantilesTDigestIfMerge(0.5,0.95,0.99)(latency_state)[2]),toFloat64(quantilesTDigestIfMerge(0.5,0.95,0.99)(latency_state)[3]),
  sum(duration_samples),quantileTDigestIfMerge(0.95)(duration_ratio_state),sum(retries),sum(fallbacks),sum(deadline_misses)`
 	}
+	selectMetrics := cohortDimensions + metrics
 	bucketColumn := "timestamp"
 	if history.RolledUp {
 		bucketColumn = "bucket"
@@ -144,6 +144,39 @@ func (s *PeriscopeServer) GetNetworkObservations(ctx context.Context, req *pb.Ne
 	if len(history.Summaries) > limit {
 		history.Truncated = true
 		history.Summaries = history.Summaries[:limit]
+	}
+	// Each row is counted twice: once under its own profile and once under the
+	// all-profiles flag, so one scan yields both identity summary sets.
+	resourceQuery := fmt.Sprintf(`SELECT kind,resource_id,tupleElement(profile_split,1) AS split_profile,tupleElement(profile_split,2) AS split_all,%s
+ FROM %s FINAL ARRAY JOIN [(profile_key,toUInt8(0)),('',toUInt8(1))] AS profile_split WHERE %s
+ GROUP BY kind,resource_id,split_profile,split_all ORDER BY resource_id,kind,split_all DESC,split_profile LIMIT %d`, metrics, aggregateTable, aggregateWhere, limit+1)
+	rows, err = periscopequerydb.Query(queryCtx, s.clickhouse, resourceQuery, args...)
+	if err != nil {
+		return nil, wrapClickhouseError(err, "network identity comparison unavailable")
+	}
+	history.ResourceSummaries = []obs.Cohort{}
+	for rows.Next() {
+		var c obs.Cohort
+		var all uint8
+		if err = rows.Scan(&c.Kind, &c.ResourceID, &c.ProfileKey, &all, &c.Samples, &c.Successes, &c.Failures, &c.QualifiedSamples, &c.P50MS, &c.P95MS, &c.P99MS, &c.DurationSamples, &c.P95DurationRatio, &c.Retries, &c.Fallbacks, &c.DeadlineMisses); err != nil {
+			rows.Close()
+			return nil, wrapClickhouseError(err, "network identity comparison scan failed")
+		}
+		c.AllProfiles = all == 1
+		c.P50MS = sanitizeFloat64(c.P50MS)
+		c.P95MS = sanitizeFloat64(c.P95MS)
+		c.P99MS = sanitizeFloat64(c.P99MS)
+		c.P95DurationRatio = sanitizeFloat64(c.P95DurationRatio)
+		history.ResourceSummaries = append(history.ResourceSummaries, c)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, wrapClickhouseError(err, "network identity comparison query failed")
+	}
+	if len(history.ResourceSummaries) > limit {
+		history.Truncated = true
+		history.ResourceSummaries = history.ResourceSummaries[:limit]
 	}
 	columns := "public_data"
 	if req.IncludeDetails {

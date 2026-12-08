@@ -322,3 +322,72 @@ func TestPublicNetworkNotConfiguredHasAMachineReadableCode(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicNetworkPublishesChainEconomicsAndIdentitySummaries(t *testing.T) {
+	known := obs.Resource{Provider: "livepeer", Network: "42161", Environment: "production", ID: "0xknown", URI: "https://known.example:8935", Active: true, CatalogSource: "contract",
+		Economics: &obs.Economics{TotalStake: "4619623433555153133562170", RewardCutPPM: 40000, FeeSharePPM: 510000, LastRewardRound: 4432, CurrentRound: 4432, Block: 531447552}}
+	unknown := obs.Resource{Provider: "livepeer", Network: "42161", Environment: "production", ID: "0xunknown", URI: "https://unknown.example:8935", CatalogSource: "advertised"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(networkobserver.Inventory{Provider: "livepeer", Network: "42161", Environment: "production", Resources: []obs.Resource{known, unknown},
+			Endpoints: []obs.Endpoint{{ID: "known-endpoint", IP: "192.0.2.1", Resource: known}, {ID: "unknown-endpoint", IP: "192.0.2.2", Resource: unknown}}})
+	}))
+	t.Cleanup(server.Close)
+	client, err := networkobserver.New(server.URL, "ingest-secret", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := &networkReaderStub{History: obs.History{Cohorts: []obs.Cohort{}, Summaries: []obs.Cohort{}, Observations: []obs.Metric{},
+		ResourceSummaries: []obs.Cohort{{Kind: "attempt", ResourceID: "0xknown", Samples: 4, Successes: 2, Failures: 1, QualifiedSamples: 3, P95MS: 480, AllProfiles: true}}}}
+	h := &NetworkHandlers{Observer: client, Analytics: reader, TenantIDs: []string{"2f64c7d0-8c66-4b3b-88c4-421f8a3027f2"}, Token: "internal-token", Network: "42161", Environment: "production"}
+	router := gin.New()
+	router.GET("/network", h.Public)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequestWithContext(context.Background(), "GET", "/network", nil))
+	if response.Code != 200 {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	var body struct {
+		Inventory struct {
+			Resources []map[string]json.RawMessage `json:"resources"`
+			Endpoints []struct {
+				ID       string                     `json:"id"`
+				Resource map[string]json.RawMessage `json:"resource"`
+			} `json:"endpoints"`
+		} `json:"inventory"`
+		History struct {
+			ResourceSummaries []obs.Cohort `json:"resource_summaries"`
+		} `json:"history"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	economics := func(fields map[string]json.RawMessage) (obs.Economics, bool) {
+		raw, ok := fields["economics"]
+		var e obs.Economics
+		if ok && json.Unmarshal(raw, &e) != nil {
+			t.Fatalf("invalid economics %s", raw)
+		}
+		return e, ok
+	}
+	for _, resource := range body.Inventory.Resources {
+		e, ok := economics(resource)
+		switch string(resource["id"]) {
+		case `"0xknown"`:
+			if !ok || e != *known.Economics {
+				t.Fatalf("public resource economics = %+v (present %v)", e, ok)
+			}
+		case `"0xunknown"`:
+			if ok {
+				t.Fatalf("unknown economics were published as values: %+v", e)
+			}
+		}
+	}
+	for _, endpoint := range body.Inventory.Endpoints {
+		if _, ok := economics(endpoint.Resource); ok != (endpoint.ID == "known-endpoint") {
+			t.Fatalf("endpoint %s economics presence = %v", endpoint.ID, ok)
+		}
+	}
+	if len(body.History.ResourceSummaries) != 1 || !body.History.ResourceSummaries[0].AllProfiles || body.History.ResourceSummaries[0].P95MS != 480 {
+		t.Fatalf("identity summaries = %+v", body.History.ResourceSummaries)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -373,5 +374,97 @@ func verifyOrchestratorPerformanceParity(t *testing.T, ctx context.Context, db *
 	if !history.RolledUp || len(history.Summaries) != 1 || history.Summaries[0].Samples != retained.GetAttempts() ||
 		history.Summaries[0].Successes != retained.GetSuccesses() || history.Summaries[0].Failures != retained.GetFailures() {
 		t.Fatalf("public long window %+v differs from the series point %+v", history.Summaries, retained)
+	}
+}
+
+// verifyNetworkIdentitySummaries proves the per-identity summaries merge an
+// orchestrator's IPs and regions into one distribution, per profile and across
+// all profiles, from raw rows and from retained hourly snapshots alike.
+func verifyNetworkIdentitySummaries(t *testing.T, ctx context.Context, db *sql.DB, server *PeriscopeServer) {
+	t.Helper()
+	owner, foreign := uuid.NewString(), uuid.NewString()
+	now := time.Now().UTC().Truncate(time.Second)
+	orch := "0x" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
+	type row struct {
+		tenant, ip, region, profile string
+		success, qualifying         uint8
+		latency                     uint32
+	}
+	rows := []row{
+		{owner, "192.0.2.1", "eu", "720p", 1, 1, 100},
+		{owner, "192.0.2.2", "us", "720p", 1, 1, 300},
+		{owner, "192.0.2.2", "us", "1080p", 0, 1, 500},
+		// Unqualified outcomes count as samples but never enter the latency distribution.
+		{owner, "192.0.2.1", "eu", "1080p", 0, 0, 9000},
+		{foreign, "192.0.2.1", "eu", "720p", 1, 1, 7000},
+	}
+	at := now.Add(-10 * time.Minute)
+	for _, r := range rows {
+		if _, err := db.ExecContext(ctx, `INSERT INTO periscope.network_observations
+		 (tenant_id,event_id,timestamp,provider,network_id,environment,kind,resource_id,resolved_ip,gateway_region,workload,profile_key,success,qualifying,latency_ms,source_duration_ms,public_data)
+		 VALUES (?,?,?,'livepeer','42161','staging','attempt',?,?,?,'transcoding',?,?,?,?,2000,'{}')`,
+			r.tenant, uuid.NewString(), at, orch, r.ip, r.region, r.profile, r.success, r.qualifying, r.latency); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := now.Truncate(time.Hour).Add(-45 * 24 * time.Hour)
+	for _, r := range rows {
+		if _, err := db.ExecContext(ctx, `INSERT INTO periscope.network_observation_rollups
+		 (tenant_id,provider,network_id,environment,bucket,interval_seconds,kind,resource_id,resolved_ip,gateway_region,workload,profile_key,
+		  samples,successes,failures,qualified_samples,latency_state,duration_samples,duration_ratio_state,retries,fallbacks,deadline_misses,snapshot_version)
+		 SELECT ?,'livepeer','42161','staging',?,3600,'attempt',?,?,?,'transcoding',?,
+		  1,?,?,?,quantilesTDigestIfState(0.5,0.95,0.99)(toUInt32(?),toUInt8(?)),0,quantileTDigestIfState(0.95)(toFloat64(0),toUInt8(0)),0,0,0,now64(3)`,
+			r.tenant, old, orch, r.ip, r.region, r.profile, r.success*r.qualifying, (1-r.success)*r.qualifying, r.qualifying, r.latency, r.qualifying); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, window := range map[string][2]time.Time{"raw": {now.Add(-time.Hour), now}, "retained": {old, old.Add(time.Hour)}} {
+		t.Run("identity-summaries/"+name, func(t *testing.T) {
+			response, err := server.GetNetworkObservations(ctx, &pb.NetworkObservationsRequest{TenantIds: []string{owner}, Provider: "livepeer", NetworkId: "42161", Environment: "staging",
+				Limit: 100, TimeRange: &commonpb.TimeRange{Start: timestamppb.New(window[0]), End: timestamppb.New(window[1])}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var history obs.History
+			if err := json.Unmarshal(response.Json, &history); err != nil {
+				t.Fatal(err)
+			}
+			if history.RolledUp != (name == "retained") {
+				t.Fatalf("rolled_up = %v", history.RolledUp)
+			}
+			byProfile := map[string]obs.Cohort{}
+			for _, c := range history.ResourceSummaries {
+				if c.ResourceID != orch || c.Kind != "attempt" {
+					continue
+				}
+				key := c.ProfileKey
+				if c.AllProfiles {
+					key = "*"
+				}
+				if _, seen := byProfile[key]; seen {
+					t.Fatalf("duplicate identity summary %q: %+v", key, history.ResourceSummaries)
+				}
+				byProfile[key] = c
+			}
+			all, p720, p1080 := byProfile["*"], byProfile["720p"], byProfile["1080p"]
+			if len(byProfile) != 3 || all.ProfileKey != "" {
+				t.Fatalf("identity summaries = %+v", history.ResourceSummaries)
+			}
+			if all.Samples != 4 || all.Successes != 2 || all.Failures != 1 || all.QualifiedSamples != 3 {
+				t.Fatalf("all-profile identity counts merged other scopes or lost endpoints: %+v", all)
+			}
+			// The merged distribution spans both IPs: its p95 lies between the
+			// worst qualifying sample of one endpoint and the other's, and the
+			// unqualified 9000 ms and the foreign tenant's 7000 ms stay out.
+			if all.P95MS < 300 || all.P95MS > 500 {
+				t.Fatalf("all-profile p95 = %v, want within [300,500]", all.P95MS)
+			}
+			if p720.Samples != 2 || p720.Successes != 2 || p720.P95MS < 100 || p720.P95MS > 300 || p720.AllProfiles {
+				t.Fatalf("720p identity summary = %+v", p720)
+			}
+			if p1080.Samples != 2 || p1080.Failures != 1 || p1080.QualifiedSamples != 1 || p1080.P95MS != 500 {
+				t.Fatalf("1080p identity summary = %+v", p1080)
+			}
+		})
 	}
 }
