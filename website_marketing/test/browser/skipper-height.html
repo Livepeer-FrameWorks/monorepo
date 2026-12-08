@@ -52,6 +52,19 @@
         const active = () => tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
         preview.scrollIntoView({ block: "center" });
         await wait(700);
+        // Web fonts swap in after the first layout and reflow the whole page; fonts.ready can resolve before a
+        // font has started loading, so the baseline waits until the page height holds still as well.
+        let height = -1,
+          since = Date.now();
+        await until(() => {
+          if (doc.documentElement.scrollHeight !== height || doc.fonts.status !== "loaded") {
+            height = doc.documentElement.scrollHeight;
+            since = Date.now();
+          }
+          return Date.now() - since >= 1000;
+        }, 20000);
+        preview.scrollIntoView({ block: "center" });
+        await wait(100);
         const samples = [];
         const capture = (mode) => {
           const rect = preview.getBoundingClientRect();
