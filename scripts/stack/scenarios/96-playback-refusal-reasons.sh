@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: safe
+# tenant: qa
 # A playback request Foghorn refuses reaches Mist as a denial with its reason,
 # not as an unavailable handler that players retry every second.
 # Measures: the edge's answer to a new request for a deleted stream, and the
