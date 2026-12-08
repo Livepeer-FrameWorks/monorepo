@@ -8195,10 +8195,13 @@ class AsyncGraphQLClient(AsyncBaseClient):
                 nodesTotal
                 clusters
                 livepeerOrchestratorsActive
+                activeBroadcasters
               }
               totals {
                 viewerHours
                 uniqueViewers
+                activeBroadcasters
+                activeAccounts
                 egressBytes
                 streamHours
                 peakViewers
@@ -8259,6 +8262,7 @@ class AsyncGraphQLClient(AsyncBaseClient):
                 transcodeSecondsLocal
                 storageHotBytes
                 storageColdBytes
+                activeBroadcasters
               }
               countries {
                 countryCode

@@ -2728,6 +2728,7 @@ export const scalarFields = {
         "nodesTotal",
         "clusters",
         "livepeerOrchestratorsActive",
+        "activeBroadcasters",
         "__typename"
     ],
     "PublicNetworkPoint": [
@@ -2740,6 +2741,7 @@ export const scalarFields = {
         "transcodeSecondsLocal",
         "storageHotBytes",
         "storageColdBytes",
+        "activeBroadcasters",
         "__typename"
     ],
     "PublicNetworkRegion": [
@@ -2766,6 +2768,8 @@ export const scalarFields = {
     "PublicNetworkTotals": [
         "viewerHours",
         "uniqueViewers",
+        "activeBroadcasters",
+        "activeAccounts",
         "egressBytes",
         "streamHours",
         "peakViewers",

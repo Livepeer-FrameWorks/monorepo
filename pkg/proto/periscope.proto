@@ -889,6 +889,9 @@ message GetPublicNetworkSummaryRequest {
   repeated string cluster_ids = 1;
   // window is "24h" (default when empty), "7d", "30d" or "90d".
   string window = 2;
+  // exclude_tenant_ids are accounts the platform itself operates; they are
+  // left out of the active account counts. At most 50 UUIDs.
+  repeated string exclude_tenant_ids = 3;
 }
 
 // PublicNetworkClusterTotals is one cluster's activity over the window.
@@ -923,6 +926,9 @@ message PublicNetworkSeriesPoint {
   // is absent rather than zero.
   optional uint64 storage_hot_bytes = 8;
   optional uint64 storage_cold_bytes = 9;
+  // active_broadcasters is the number of distinct accounts with stream
+  // runtime or processed media on the clusters in the bucket.
+  uint64 active_broadcasters = 10;
 }
 
 // PublicNetworkCountry is playback activity by viewer country.
@@ -964,6 +970,28 @@ message GetPublicNetworkSummaryResponse {
   optional PublicNetworkStorage storage = 13;
   repeated PublicNetworkSeriesPoint series = 14;
   repeated PublicNetworkCountry countries = 15;
+  // active_broadcasters is the number of distinct accounts with stream
+  // runtime or processed media on the clusters in the window.
+  uint64 active_broadcasters = 16;
+  // active_accounts is the number of distinct accounts that broadcast, whose
+  // streams were watched on the clusters, or that called the API in the
+  // window. API usage carries no cluster, so an API call counts wherever the
+  // account's media runs.
+  uint64 active_accounts = 17;
+}
+
+// GetPublicLiveBroadcastersRequest names the clusters whose live streams
+// count and the platform-operated accounts left out.
+message GetPublicLiveBroadcastersRequest {
+  repeated string cluster_ids = 1;
+  // At most 50 UUIDs.
+  repeated string exclude_tenant_ids = 2;
+}
+
+message GetPublicLiveBroadcastersResponse {
+  // active_broadcasters is the number of distinct accounts with a live stream
+  // on the clusters now: status live and a state update within 60 seconds.
+  uint64 active_broadcasters = 1;
 }
 
 // ============================================================================
@@ -1041,6 +1069,9 @@ service PlatformAnalyticsService {
   // Service-only. Cross-tenant activity of the given clusters with no tenant
   // identity in the response.
   rpc GetPublicNetworkSummary(GetPublicNetworkSummaryRequest) returns (GetPublicNetworkSummaryResponse);
+  // Service-only. Distinct accounts live on the given clusters now, with no
+  // tenant identity in the response.
+  rpc GetPublicLiveBroadcasters(GetPublicLiveBroadcastersRequest) returns (GetPublicLiveBroadcastersResponse);
 }
 
 service ClipAnalyticsService {

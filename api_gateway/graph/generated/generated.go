@@ -3049,6 +3049,7 @@ type ComplexityRoot struct {
 	}
 
 	PublicNetworkLive struct {
+		ActiveBroadcasters          func(childComplexity int) int
 		Clusters                    func(childComplexity int) int
 		EgressCapacityMbps          func(childComplexity int) int
 		EgressMbps                  func(childComplexity int) int
@@ -3061,6 +3062,7 @@ type ComplexityRoot struct {
 	}
 
 	PublicNetworkPoint struct {
+		ActiveBroadcasters       func(childComplexity int) int
 		EgressBytes              func(childComplexity int) int
 		PeakViewers              func(childComplexity int) int
 		StorageColdBytes         func(childComplexity int) int
@@ -3103,6 +3105,8 @@ type ComplexityRoot struct {
 	}
 
 	PublicNetworkTotals struct {
+		ActiveAccounts          func(childComplexity int) int
+		ActiveBroadcasters      func(childComplexity int) int
 		Artifacts               func(childComplexity int) int
 		EgressBytes             func(childComplexity int) int
 		PeakViewers             func(childComplexity int) int
@@ -19519,6 +19523,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PublicNetworkCodecSeconds.Vp9(childComplexity), true
 
+	case "PublicNetworkLive.activeBroadcasters":
+		if e.ComplexityRoot.PublicNetworkLive.ActiveBroadcasters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkLive.ActiveBroadcasters(childComplexity), true
 	case "PublicNetworkLive.clusters":
 		if e.ComplexityRoot.PublicNetworkLive.Clusters == nil {
 			break
@@ -19574,6 +19584,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PublicNetworkLive.Viewers(childComplexity), true
 
+	case "PublicNetworkPoint.activeBroadcasters":
+		if e.ComplexityRoot.PublicNetworkPoint.ActiveBroadcasters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkPoint.ActiveBroadcasters(childComplexity), true
 	case "PublicNetworkPoint.egressBytes":
 		if e.ComplexityRoot.PublicNetworkPoint.EgressBytes == nil {
 			break
@@ -19741,6 +19757,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PublicNetworkSummaryPeriod.Start(childComplexity), true
 
+	case "PublicNetworkTotals.activeAccounts":
+		if e.ComplexityRoot.PublicNetworkTotals.ActiveAccounts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.ActiveAccounts(childComplexity), true
+	case "PublicNetworkTotals.activeBroadcasters":
+		if e.ComplexityRoot.PublicNetworkTotals.ActiveBroadcasters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PublicNetworkTotals.ActiveBroadcasters(childComplexity), true
 	case "PublicNetworkTotals.artifacts":
 		if e.ComplexityRoot.PublicNetworkTotals.Artifacts == nil {
 			break
@@ -35935,6 +35963,12 @@ type PublicNetworkLive {
   not configured or the observer is unavailable.
   """
   livepeerOrchestratorsActive: Int
+  """
+  Distinct accounts with a live stream on the public clusters now (state
+  updated within the last 60 seconds). Accounts the platform operates are not
+  counted. Null when the count is unavailable.
+  """
+  activeBroadcasters: Int
 }
 
 type PublicNetworkTotals {
@@ -35946,6 +35980,19 @@ type PublicNetworkTotals {
   Distinct viewers, approximate (merged HyperLogLog states).
   """
   uniqueViewers: Int!
+  """
+  Distinct accounts that had live stream runtime or processed media (VOD,
+  clip or transcode work) on the public clusters in the window. Exact.
+  Accounts the platform operates are not counted.
+  """
+  activeBroadcasters: Int!
+  """
+  Distinct accounts that broadcast, whose streams were watched on the public
+  clusters, or that called the API in the window. Exact. API usage carries no
+  cluster, so it counts platform-wide. Accounts the platform operates are not
+  counted.
+  """
+  activeAccounts: Int!
   """
   Bytes delivered to viewers and restream targets.
   """
@@ -36071,6 +36118,11 @@ type PublicNetworkPoint {
   Null when the bucket has no storage usage for the tier.
   """
   storageColdBytes: Float
+  """
+  Distinct accounts with live stream runtime or processed media on the public
+  clusters in the bucket.
+  """
+  activeBroadcasters: Int!
 }
 
 type PublicNetworkViewerCountry {
@@ -111368,6 +111420,35 @@ func (ec *executionContext) fieldContext_PublicNetworkLive_livepeerOrchestrators
 	return fc, nil
 }
 
+func (ec *executionContext) _PublicNetworkLive_activeBroadcasters(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkLive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkLive_activeBroadcasters,
+		func(ctx context.Context) (any, error) {
+			return obj.ActiveBroadcasters, nil
+		},
+		nil,
+		ec.marshalOInt2ᚖint,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkLive_activeBroadcasters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkLive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _PublicNetworkPoint_ts(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -111624,6 +111705,35 @@ func (ec *executionContext) fieldContext_PublicNetworkPoint_storageColdBytes(_ c
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkPoint_activeBroadcasters(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkPoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkPoint_activeBroadcasters,
+		func(ctx context.Context) (any, error) {
+			return obj.ActiveBroadcasters, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkPoint_activeBroadcasters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -111933,6 +112043,8 @@ func (ec *executionContext) fieldContext_PublicNetworkSummary_live(_ context.Con
 				return ec.fieldContext_PublicNetworkLive_clusters(ctx, field)
 			case "livepeerOrchestratorsActive":
 				return ec.fieldContext_PublicNetworkLive_livepeerOrchestratorsActive(ctx, field)
+			case "activeBroadcasters":
+				return ec.fieldContext_PublicNetworkLive_activeBroadcasters(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkLive", field.Name)
 		},
@@ -111968,6 +112080,10 @@ func (ec *executionContext) fieldContext_PublicNetworkSummary_totals(_ context.C
 				return ec.fieldContext_PublicNetworkTotals_viewerHours(ctx, field)
 			case "uniqueViewers":
 				return ec.fieldContext_PublicNetworkTotals_uniqueViewers(ctx, field)
+			case "activeBroadcasters":
+				return ec.fieldContext_PublicNetworkTotals_activeBroadcasters(ctx, field)
+			case "activeAccounts":
+				return ec.fieldContext_PublicNetworkTotals_activeAccounts(ctx, field)
 			case "egressBytes":
 				return ec.fieldContext_PublicNetworkTotals_egressBytes(ctx, field)
 			case "streamHours":
@@ -112109,6 +112225,8 @@ func (ec *executionContext) fieldContext_PublicNetworkSummary_series(_ context.C
 				return ec.fieldContext_PublicNetworkPoint_storageHotBytes(ctx, field)
 			case "storageColdBytes":
 				return ec.fieldContext_PublicNetworkPoint_storageColdBytes(ctx, field)
+			case "activeBroadcasters":
+				return ec.fieldContext_PublicNetworkPoint_activeBroadcasters(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type PublicNetworkPoint", field.Name)
 		},
@@ -112315,6 +112433,64 @@ func (ec *executionContext) _PublicNetworkTotals_uniqueViewers(ctx context.Conte
 }
 
 func (ec *executionContext) fieldContext_PublicNetworkTotals_uniqueViewers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_activeBroadcasters(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_activeBroadcasters,
+		func(ctx context.Context) (any, error) {
+			return obj.ActiveBroadcasters, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_activeBroadcasters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicNetworkTotals",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicNetworkTotals_activeAccounts(ctx context.Context, field graphql.CollectedField, obj *model.PublicNetworkTotals) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicNetworkTotals_activeAccounts,
+		func(ctx context.Context) (any, error) {
+			return obj.ActiveAccounts, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicNetworkTotals_activeAccounts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "PublicNetworkTotals",
 		Field:      field,
@@ -198143,6 +198319,8 @@ func (ec *executionContext) _PublicNetworkLive(ctx context.Context, sel ast.Sele
 			}
 		case "livepeerOrchestratorsActive":
 			out.Values[i] = ec._PublicNetworkLive_livepeerOrchestratorsActive(ctx, field, obj)
+		case "activeBroadcasters":
+			out.Values[i] = ec._PublicNetworkLive_activeBroadcasters(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -198213,6 +198391,11 @@ func (ec *executionContext) _PublicNetworkPoint(ctx context.Context, sel ast.Sel
 			out.Values[i] = ec._PublicNetworkPoint_storageHotBytes(ctx, field, obj)
 		case "storageColdBytes":
 			out.Values[i] = ec._PublicNetworkPoint_storageColdBytes(ctx, field, obj)
+		case "activeBroadcasters":
+			out.Values[i] = ec._PublicNetworkPoint_activeBroadcasters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -198474,6 +198657,16 @@ func (ec *executionContext) _PublicNetworkTotals(ctx context.Context, sel ast.Se
 			}
 		case "uniqueViewers":
 			out.Values[i] = ec._PublicNetworkTotals_uniqueViewers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "activeBroadcasters":
+			out.Values[i] = ec._PublicNetworkTotals_activeBroadcasters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "activeAccounts":
+			out.Values[i] = ec._PublicNetworkTotals_activeAccounts(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

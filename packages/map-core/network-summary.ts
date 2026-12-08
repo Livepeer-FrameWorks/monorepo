@@ -16,12 +16,18 @@ export type SummaryLive = {
   nodesTotal?: number;
   clusters?: number;
   livepeerOrchestratorsActive?: number;
+  // Distinct accounts with a live stream now.
+  activeBroadcasters?: number;
 };
 export type ArtifactKind = "vod" | "clip" | "dvr";
 export type SummaryTotals = {
   viewerHours?: number;
   // Approximate distinct viewers.
   uniqueViewers?: number;
+  // Distinct accounts that streamed or had media processed in the window; exact.
+  activeBroadcasters?: number;
+  // Broadcasters, accounts whose streams were watched and accounts that called the API; exact.
+  activeAccounts?: number;
   // Playback and restream delivery.
   egressBytes?: number;
   streamHours?: number;
@@ -69,6 +75,7 @@ export type SummaryPoint = {
   transcodeSecondsLocal?: number;
   storageHotBytes?: number;
   storageColdBytes?: number;
+  activeBroadcasters?: number;
 };
 export type NetworkSummary = {
   generatedAt: string;
@@ -190,6 +197,8 @@ export function ratio(left: unknown, right: unknown, format = formatNumber): str
   return b === undefined ? format(a) : `${format(a)} / ${format(b)}`;
 }
 
+const PLATFORM_ACCOUNTS_NOTE = "Accounts the platform itself operates are not counted.";
+
 // title explains what the figure counts and is shown as the counter's tooltip.
 export type Counter = { id: string; label: string; value: string; note?: string; title?: string };
 
@@ -218,6 +227,12 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
             : undefined,
       },
       {
+        id: "liveBroadcasters",
+        label: "Broadcasting accounts",
+        value: formatNumber(live.activeBroadcasters),
+        title: `Distinct accounts with a live stream on the public clusters now. ${PLATFORM_ACCOUNTS_NOTE}`,
+      },
+      {
         id: "nodes",
         label: "Healthy nodes",
         value: ratio(live.nodesHealthy, live.nodesTotal),
@@ -232,7 +247,6 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
       },
     ],
     totals: [
-      { id: "viewerHours", label: "Viewer hours", value: formatHours(totals.viewerHours) },
       {
         id: "uniqueViewers",
         label: "Unique viewers",
@@ -241,8 +255,21 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
             ? UNAVAILABLE
             : `≈ ${formatNumber(totals.uniqueViewers)}`,
         note: value(totals.uniqueViewers) === undefined ? undefined : "approximate",
-        title: "Approximate number of distinct viewers in the period",
+        title: "Approximate number of distinct viewers on the public clusters in the period",
       },
+      {
+        id: "activeBroadcasters",
+        label: "Active broadcasters",
+        value: formatNumber(totals.activeBroadcasters),
+        title: `Distinct accounts that streamed live or had media processed (recordings, clips, uploads, transcoding) on the public clusters in the period. ${PLATFORM_ACCOUNTS_NOTE}`,
+      },
+      {
+        id: "activeAccounts",
+        label: "Active accounts",
+        value: formatNumber(totals.activeAccounts),
+        title: `Distinct accounts that broadcast, whose streams were watched on the public clusters, or that called the API in the period. API calls count for any account, wherever its media runs. ${PLATFORM_ACCOUNTS_NOTE}`,
+      },
+      { id: "viewerHours", label: "Viewer hours", value: formatHours(totals.viewerHours) },
       {
         id: "peakViewers",
         label: "Peak viewers",

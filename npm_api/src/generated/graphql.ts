@@ -3111,15 +3111,18 @@ subscriptionId: string };
 export type PublicNetworkSummaryDefaultFieldsFragment = { generatedAt: string, window: { name: NetworkSummaryWindow, start: string, end: string, /** Width of each series bucket: `1h` or `1d`. */
 interval: string }, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number, egressCapacityMbps: number, /** Nodes with a heartbeat in the last five minutes. */
 nodesHealthy: number, nodesTotal: number, clusters: number, /** Distinct active Livepeer orchestrators. Null when network observations are not configured or the observer is unavailable. */
-livepeerOrchestratorsActive: number | null }, totals: { /** Playback session time, in hours. */
+livepeerOrchestratorsActive: number | null, /** Distinct accounts with a live stream on the public clusters now (state updated within the last 60 seconds). Accounts the platform operates are not counted. Null when the count is unavailable. */
+activeBroadcasters: number | null }, totals: { /** Playback session time, in hours. */
 viewerHours: number, /** Distinct viewers, approximate (merged HyperLogLog states). */
-uniqueViewers: number, /** Bytes delivered to viewers and restream targets. */
+uniqueViewers: number, /** Distinct accounts that had live stream runtime or processed media (VOD, clip or transcode work) on the public clusters in the window. Exact. Accounts the platform operates are not counted. */
+activeBroadcasters: number, /** Distinct accounts that broadcast, whose streams were watched on the public clusters, or that called the API in the window. Exact. API usage carries no cluster, so it counts platform-wide. Accounts the platform operates are not counted. */
+activeAccounts: number, /** Bytes delivered to viewers and restream targets. */
 egressBytes: number, /** Live stream runtime, in hours. */
 streamHours: number, /** Most concurrent playback sessions in any five-minute window. Null for LAST_90D: five-minute data is kept for 30 days. */
 peakViewers: number | null, transcodeSeconds: { livepeer: number, local: number }, transcodeSecondsByCodec: { h264: number, hevc: number, av1: number, vp9: number }, /** Resident bytes at `generatedAt`. Null when no tier has a snapshot from the last two hours. */
 storage: { hotBytes: number | null, coldBytes: number | null } | null }, /** Clusters grouped by the region most of their nodes report. A cluster whose nodes report no region is listed only in `clusters`. */
 regions: Array<{ region: string, clusterIds: Array<string>, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number }, totals: { viewerHours: number, egressBytes: number, streamHours: number, transcodeSeconds: number } }>, clusters: Array<{ clusterId: string, region: string, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number }, totals: { viewerHours: number, egressBytes: number, streamHours: number, transcodeSeconds: number } }>, /** One point per bucket of the window, oldest first. */
-series: Array<{ ts: string, viewerHours: number, peakViewers: number | null, egressBytes: number, streamHours: number, transcodeSecondsLivepeer: number, transcodeSecondsLocal: number, storageHotBytes: number | null, storageColdBytes: number | null }>, /** Playback by viewer country: the top 30 by viewer hours, the rest summed into `ZZ` together with sessions without a resolved country. */
+series: Array<{ ts: string, viewerHours: number, peakViewers: number | null, egressBytes: number, streamHours: number, transcodeSecondsLivepeer: number, transcodeSecondsLocal: number, storageHotBytes: number | null, storageColdBytes: number | null, activeBroadcasters: number }>, /** Playback by viewer country: the top 30 by viewer hours, the rest summed into `ZZ` together with sessions without a resolved country. */
 countries: Array<{ countryCode: string, viewerHours: number, egressBytes: number }> };
 
 /** A single pull-source resolution outcome from Foghorn's STREAM_SOURCE handler. Append-only; written every time a pull+ stream's source is re-evaluated (typically on each Mist input start). */
@@ -7101,15 +7104,18 @@ export type GetNetworkSummaryQuery = { /** Public platform summary: live load, a
 networkSummary: { generatedAt: string, window: { name: NetworkSummaryWindow, start: string, end: string, /** Width of each series bucket: `1h` or `1d`. */
 interval: string }, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number, egressCapacityMbps: number, /** Nodes with a heartbeat in the last five minutes. */
 nodesHealthy: number, nodesTotal: number, clusters: number, /** Distinct active Livepeer orchestrators. Null when network observations are not configured or the observer is unavailable. */
-livepeerOrchestratorsActive: number | null }, totals: { /** Playback session time, in hours. */
+livepeerOrchestratorsActive: number | null, /** Distinct accounts with a live stream on the public clusters now (state updated within the last 60 seconds). Accounts the platform operates are not counted. Null when the count is unavailable. */
+activeBroadcasters: number | null }, totals: { /** Playback session time, in hours. */
 viewerHours: number, /** Distinct viewers, approximate (merged HyperLogLog states). */
-uniqueViewers: number, /** Bytes delivered to viewers and restream targets. */
+uniqueViewers: number, /** Distinct accounts that had live stream runtime or processed media (VOD, clip or transcode work) on the public clusters in the window. Exact. Accounts the platform operates are not counted. */
+activeBroadcasters: number, /** Distinct accounts that broadcast, whose streams were watched on the public clusters, or that called the API in the window. Exact. API usage carries no cluster, so it counts platform-wide. Accounts the platform operates are not counted. */
+activeAccounts: number, /** Bytes delivered to viewers and restream targets. */
 egressBytes: number, /** Live stream runtime, in hours. */
 streamHours: number, /** Most concurrent playback sessions in any five-minute window. Null for LAST_90D: five-minute data is kept for 30 days. */
 peakViewers: number | null, transcodeSeconds: { livepeer: number, local: number }, transcodeSecondsByCodec: { h264: number, hevc: number, av1: number, vp9: number }, /** Resident bytes at `generatedAt`. Null when no tier has a snapshot from the last two hours. */
 storage: { hotBytes: number | null, coldBytes: number | null } | null }, /** Clusters grouped by the region most of their nodes report. A cluster whose nodes report no region is listed only in `clusters`. */
 regions: Array<{ region: string, clusterIds: Array<string>, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number }, totals: { viewerHours: number, egressBytes: number, streamHours: number, transcodeSeconds: number } }>, clusters: Array<{ clusterId: string, region: string, live: { streams: number, viewers: number, ingressMbps: number, egressMbps: number }, totals: { viewerHours: number, egressBytes: number, streamHours: number, transcodeSeconds: number } }>, /** One point per bucket of the window, oldest first. */
-series: Array<{ ts: string, viewerHours: number, peakViewers: number | null, egressBytes: number, streamHours: number, transcodeSecondsLivepeer: number, transcodeSecondsLocal: number, storageHotBytes: number | null, storageColdBytes: number | null }>, /** Playback by viewer country: the top 30 by viewer hours, the rest summed into `ZZ` together with sessions without a resolved country. */
+series: Array<{ ts: string, viewerHours: number, peakViewers: number | null, egressBytes: number, streamHours: number, transcodeSecondsLivepeer: number, transcodeSecondsLocal: number, storageHotBytes: number | null, storageColdBytes: number | null, activeBroadcasters: number }>, /** Playback by viewer country: the top 30 by viewer hours, the rest summed into `ZZ` together with sessions without a resolved country. */
 countries: Array<{ countryCode: string, viewerHours: number, egressBytes: number }> } };
 
 export type GetNodeQueryVariables = Exact<{
@@ -14593,10 +14599,13 @@ export const PublicNetworkSummaryDefaultFieldsFragmentDoc = /*#__PURE__*/ new Ty
     nodesTotal
     clusters
     livepeerOrchestratorsActive
+    activeBroadcasters
   }
   totals {
     viewerHours
     uniqueViewers
+    activeBroadcasters
+    activeAccounts
     egressBytes
     streamHours
     peakViewers
@@ -14657,6 +14666,7 @@ export const PublicNetworkSummaryDefaultFieldsFragmentDoc = /*#__PURE__*/ new Ty
     transcodeSecondsLocal
     storageHotBytes
     storageColdBytes
+    activeBroadcasters
   }
   countries {
     countryCode
@@ -24050,10 +24060,13 @@ export const GetNetworkSummaryDocument = /*#__PURE__*/ new TypedDocumentString(`
     nodesTotal
     clusters
     livepeerOrchestratorsActive
+    activeBroadcasters
   }
   totals {
     viewerHours
     uniqueViewers
+    activeBroadcasters
+    activeAccounts
     egressBytes
     streamHours
     peakViewers
@@ -24114,6 +24127,7 @@ export const GetNetworkSummaryDocument = /*#__PURE__*/ new TypedDocumentString(`
     transcodeSecondsLocal
     storageHotBytes
     storageColdBytes
+    activeBroadcasters
   }
   countries {
     countryCode

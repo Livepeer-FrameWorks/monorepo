@@ -3,10 +3,15 @@
 package grpc
 
 import (
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
-	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
+	"context"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestNetworkViewersFollowServingClusterAndFreshness_RealClickHouse(t *testing.T) {
@@ -76,5 +81,53 @@ func TestNetworkStreamsFollowStreamServingCluster_RealClickHouse(t *testing.T) {
 	}
 	if streams["stream-cluster-A"] != 0 || streams["stream-cluster-B"] != 1 {
 		t.Fatalf("streams=%v, want A 0 and B 1", streams)
+	}
+}
+
+// Live broadcasters are distinct accounts with a fresh live stream on the
+// given clusters: an account live on two public clusters counts once, and a
+// stream on another cluster, a stale or offline stream, or an excluded
+// platform account does not count.
+func TestPublicLiveBroadcastersCountDistinctAccounts_RealClickHouse(t *testing.T) {
+	db := startQueryPackClickHouse(t)
+	server := NewPeriscopeServer(db, logging.NewLoggerWithService("live-broadcasters-real-ch"))
+	now := time.Now().UTC().Truncate(time.Second)
+	const (
+		twoClusters = "a0000000-0000-4000-8000-0000000001a1"
+		single      = "b0000000-0000-4000-8000-0000000001b1"
+		private     = "c0000000-0000-4000-8000-0000000001c1"
+		stale       = "d0000000-0000-4000-8000-0000000001d1"
+		offline     = "e0000000-0000-4000-8000-0000000001e1"
+		platform    = "f0000000-0000-4000-8000-0000000001f1"
+	)
+	for i, row := range []struct {
+		tenant, cluster, status string
+		at                      time.Time
+	}{
+		{twoClusters, "live-public-eu", "live", now},
+		{twoClusters, "live-public-eu", "live", now},
+		{twoClusters, "live-public-us", "live", now},
+		{single, "live-public-us", "live", now},
+		{private, "live-private", "live", now},
+		{stale, "live-public-eu", "live", now.Add(-5 * time.Minute)},
+		{offline, "live-public-eu", "offline", now},
+		{platform, "live-public-eu", "live", now},
+	} {
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO periscope.stream_state_current(tenant_id,stream_id,internal_name,node_id,cluster_id,status,current_viewers,updated_at)
+			VALUES(?,generateUUIDv4(),?,'live-edge',?,?,0,?)`, row.tenant, fmt.Sprintf("live-stream-%d", i), row.cluster, row.status, row.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response, err := server.GetPublicLiveBroadcasters(serviceTestContext(), &periscopepb.GetPublicLiveBroadcastersRequest{
+		ClusterIds: []string{"live-public-eu", "live-public-us"}, ExcludeTenantIds: []string{platform},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.GetActiveBroadcasters() != 2 {
+		t.Fatalf("live broadcasters = %d, want 2", response.GetActiveBroadcasters())
+	}
+	if _, err = server.GetPublicLiveBroadcasters(context.Background(), &periscopepb.GetPublicLiveBroadcastersRequest{ClusterIds: []string{"live-public-eu"}}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("call without service credentials err = %v, want PermissionDenied", err)
 	}
 }

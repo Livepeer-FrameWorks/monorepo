@@ -4888,8 +4888,8 @@
     },
     {
       "name": "GetNetworkSummary",
-      "document": "query GetNetworkSummary ($window: NetworkSummaryWindow = LAST_24H) {\n  networkSummary(window: $window) {\n    ... PublicNetworkSummaryDefaultFields\n  }\n}\nfragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {\n  generatedAt\n  window {\n    name\n    start\n    end\n    interval\n  }\n  live {\n    streams\n    viewers\n    ingressMbps\n    egressMbps\n    egressCapacityMbps\n    nodesHealthy\n    nodesTotal\n    clusters\n    livepeerOrchestratorsActive\n  }\n  totals {\n    viewerHours\n    uniqueViewers\n    egressBytes\n    streamHours\n    peakViewers\n    transcodeSeconds {\n      livepeer\n      local\n    }\n    transcodeSecondsByCodec {\n      h264\n      hevc\n      av1\n      vp9\n    }\n    storage {\n      hotBytes\n      coldBytes\n    }\n  }\n  regions {\n    region\n    clusterIds\n    live {\n      streams\n      viewers\n      ingressMbps\n      egressMbps\n    }\n    totals {\n      viewerHours\n      egressBytes\n      streamHours\n      transcodeSeconds\n    }\n  }\n  clusters {\n    clusterId\n    region\n    live {\n      streams\n      viewers\n      ingressMbps\n      egressMbps\n    }\n    totals {\n      viewerHours\n      egressBytes\n      streamHours\n      transcodeSeconds\n    }\n  }\n  series {\n    ts\n    viewerHours\n    peakViewers\n    egressBytes\n    streamHours\n    transcodeSecondsLivepeer\n    transcodeSecondsLocal\n    storageHotBytes\n    storageColdBytes\n  }\n  countries {\n    countryCode\n    viewerHours\n    egressBytes\n  }\n}\n",
-      "identity": "sha256:658b010c629e92f30448409bbad42a1dd498a9829b263370dceb31f4503c1c50",
+      "document": "query GetNetworkSummary ($window: NetworkSummaryWindow = LAST_24H) {\n  networkSummary(window: $window) {\n    ... PublicNetworkSummaryDefaultFields\n  }\n}\nfragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {\n  generatedAt\n  window {\n    name\n    start\n    end\n    interval\n  }\n  live {\n    streams\n    viewers\n    ingressMbps\n    egressMbps\n    egressCapacityMbps\n    nodesHealthy\n    nodesTotal\n    clusters\n    livepeerOrchestratorsActive\n    activeBroadcasters\n  }\n  totals {\n    viewerHours\n    uniqueViewers\n    activeBroadcasters\n    activeAccounts\n    egressBytes\n    streamHours\n    peakViewers\n    transcodeSeconds {\n      livepeer\n      local\n    }\n    transcodeSecondsByCodec {\n      h264\n      hevc\n      av1\n      vp9\n    }\n    storage {\n      hotBytes\n      coldBytes\n    }\n  }\n  regions {\n    region\n    clusterIds\n    live {\n      streams\n      viewers\n      ingressMbps\n      egressMbps\n    }\n    totals {\n      viewerHours\n      egressBytes\n      streamHours\n      transcodeSeconds\n    }\n  }\n  clusters {\n    clusterId\n    region\n    live {\n      streams\n      viewers\n      ingressMbps\n      egressMbps\n    }\n    totals {\n      viewerHours\n      egressBytes\n      streamHours\n      transcodeSeconds\n    }\n  }\n  series {\n    ts\n    viewerHours\n    peakViewers\n    egressBytes\n    streamHours\n    transcodeSecondsLivepeer\n    transcodeSecondsLocal\n    storageHotBytes\n    storageColdBytes\n    activeBroadcasters\n  }\n  countries {\n    countryCode\n    viewerHours\n    egressBytes\n  }\n}\n",
+      "identity": "sha256:06ba354f4c29c29f0134aa7d5b47ed8fae2060062458f0880d9cc785b8978e75",
       "kind": "query",
       "variables": {},
       "response": {
@@ -4922,6 +4922,7 @@
             ],
             "generatedAt": "2026-09-19T14:03:27Z",
             "live": {
+              "activeBroadcasters": 1,
               "clusters": 1,
               "egressCapacityMbps": 1.5,
               "egressMbps": 1.5,
@@ -4954,6 +4955,7 @@
             ],
             "series": [
               {
+                "activeBroadcasters": 1,
                 "egressBytes": 1.5,
                 "peakViewers": 1,
                 "storageColdBytes": 1.5,
@@ -4966,6 +4968,8 @@
               }
             ],
             "totals": {
+              "activeAccounts": 1,
+              "activeBroadcasters": 1,
               "egressBytes": 1.5,
               "peakViewers": 1,
               "storage": {

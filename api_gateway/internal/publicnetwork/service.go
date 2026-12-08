@@ -22,6 +22,8 @@ import (
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
+	"github.com/google/uuid"
 )
 
 const (
@@ -68,7 +70,8 @@ func WindowNamed(name string) model.NetworkSummaryWindow {
 // Periscope is the analytics surface the summary reads.
 type Periscope interface {
 	GetNetworkLiveStats(ctx context.Context) (*periscopepb.GetNetworkLiveStatsResponse, error)
-	GetPublicNetworkSummary(ctx context.Context, clusterIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error)
+	GetPublicNetworkSummary(ctx context.Context, clusterIDs, excludeTenantIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error)
+	GetPublicLiveBroadcasters(ctx context.Context, clusterIDs, excludeTenantIDs []string) (*periscopepb.GetPublicLiveBroadcastersResponse, error)
 }
 
 // Topology is the Quartermaster surface the summary reads.
@@ -94,8 +97,12 @@ type Config struct {
 	// Orchestrators is nil when network observations are not configured; the
 	// summary then omits the orchestrator counter.
 	Orchestrators OrchestratorCounter
-	Logger        logging.Logger
-	Now           func() time.Time
+	// PlatformTenantIDs are accounts the platform operates
+	// (NETWORK_PUBLIC_TENANT_IDS); with the reserved system, anonymous and
+	// service identities they are left out of the active account counts.
+	PlatformTenantIDs []string
+	Logger            logging.Logger
+	Now               func() time.Time
 }
 
 // Service caches the live part for 15 seconds and each window's history for
@@ -106,6 +113,7 @@ type Service struct {
 	topology      Topology
 	artifacts     ArtifactCatalog
 	orchestrators OrchestratorCounter
+	excluded      []string
 	logger        logging.Logger
 	now           func() time.Time
 	live          *cache.Cache
@@ -122,11 +130,33 @@ func New(cfg Config) *Service {
 		topology:      cfg.Topology,
 		artifacts:     cfg.Artifacts,
 		orchestrators: cfg.Orchestrators,
+		excluded:      excludedTenants(cfg.PlatformTenantIDs),
 		logger:        cfg.Logger,
 		now:           now,
 		live:          cache.New(cache.Options{TTL: liveTTL, StaleWhileRevalidate: liveTTL, NegativeTTL: failureTTL, MaxEntries: 8}, cache.MetricsHooks{}),
 		history:       cache.New(cache.Options{TTL: historyTTL, StaleWhileRevalidate: historyTTL, NegativeTTL: failureTTL, MaxEntries: 32}, cache.MetricsHooks{}),
 	}
+}
+
+// excludedTenants is the sorted, deduplicated set of reserved platform
+// identities plus the configured platform tenants that parse as UUIDs.
+func excludedTenants(configured []string) []string {
+	set := map[string]struct{}{
+		tenants.ServiceAccountUserID.String(): {},
+		tenants.SystemTenantID.String():       {},
+		tenants.AnonymousTenantID.String():    {},
+	}
+	for _, id := range configured {
+		if parsed, err := uuid.Parse(strings.TrimSpace(id)); err == nil {
+			set[parsed.String()] = struct{}{}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // loadContext detaches a cache load from the visitor: the result is shared by
@@ -234,10 +264,30 @@ func (s *Service) activeOrchestrators(ctx context.Context) *int {
 	return &n
 }
 
+// liveBroadcasters counts the accounts live on the public clusters now,
+// cached with the other live counters. Nil when Periscope cannot answer.
+func (s *Service) liveBroadcasters(ctx context.Context, clusterIDs []string) *int {
+	key := "broadcasters|" + strings.Join(clusterIDs, ",")
+	resp, err := cached(ctx, s.live, key, func(loadCtx context.Context) (*periscopepb.GetPublicLiveBroadcastersResponse, error) {
+		if len(clusterIDs) == 0 {
+			return &periscopepb.GetPublicLiveBroadcastersResponse{}, nil
+		}
+		return s.periscope.GetPublicLiveBroadcasters(loadCtx, clusterIDs, s.excluded)
+	})
+	if err != nil {
+		if s.logger != nil {
+			s.logger.WithError(err).Warn("Public network summary: live broadcaster count unavailable; omitted")
+		}
+		return nil
+	}
+	n := int(resp.GetActiveBroadcasters())
+	return &n
+}
+
 func (s *Service) windowHistory(ctx context.Context, window string, clusterIDs []string) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
 	key := window + "|" + strings.Join(clusterIDs, ",")
 	return cached(ctx, s.history, key, func(loadCtx context.Context) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
-		return s.periscope.GetPublicNetworkSummary(loadCtx, clusterIDs, window)
+		return s.periscope.GetPublicNetworkSummary(loadCtx, clusterIDs, s.excluded, window)
 	})
 }
 
@@ -300,6 +350,7 @@ func (s *Service) Summary(ctx context.Context, requested model.NetworkSummaryWin
 		return nil, fmt.Errorf("history: %w", err)
 	}
 	out := buildSummary(topology, live, history, s.activeOrchestrators(ctx))
+	out.Live.ActiveBroadcasters = s.liveBroadcasters(ctx, clusterIDs)
 	out.Totals.Artifacts = s.artifactTotals(ctx, clusterIDs)
 	return out, nil
 }
@@ -406,6 +457,8 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 	out.Totals.TranscodeSeconds.Livepeer = round(out.Totals.TranscodeSeconds.Livepeer, 3)
 	out.Totals.TranscodeSeconds.Local = round(out.Totals.TranscodeSeconds.Local, 3)
 	out.Totals.UniqueViewers = int(history.GetUniqueViewers())
+	out.Totals.ActiveBroadcasters = int(history.GetActiveBroadcasters())
+	out.Totals.ActiveAccounts = int(history.GetActiveAccounts())
 	out.Totals.PeakViewers = intPtr(history.PeakViewers)
 	out.Totals.TranscodeSecondsByCodec = &model.PublicNetworkCodecSeconds{
 		H264: round(history.GetTranscodeSecondsH264(), 3),
@@ -427,6 +480,7 @@ func buildSummary(topology []clusterTopology, live *periscopepb.GetNetworkLiveSt
 			TranscodeSecondsLocal:    round(p.GetTranscodeSecondsLocal(), 3),
 			StorageHotBytes:          floatPtr(p.StorageHotBytes),
 			StorageColdBytes:         floatPtr(p.StorageColdBytes),
+			ActiveBroadcasters:       int(p.GetActiveBroadcasters()),
 		})
 	}
 	for _, c := range history.GetCountries() {

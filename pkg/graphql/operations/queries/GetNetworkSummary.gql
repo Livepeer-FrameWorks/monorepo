@@ -20,10 +20,13 @@ query GetNetworkSummary($window: NetworkSummaryWindow) {
       nodesTotal
       clusters
       livepeerOrchestratorsActive
+      activeBroadcasters
     }
     totals {
       viewerHours
       uniqueViewers
+      activeBroadcasters
+      activeAccounts
       egressBytes
       streamHours
       peakViewers
@@ -98,6 +101,7 @@ query GetNetworkSummary($window: NetworkSummaryWindow) {
       transcodeSecondsLocal
       storageHotBytes
       storageColdBytes
+      activeBroadcasters
     }
     countries {
       countryCode

@@ -235,6 +235,7 @@ function summary(variables) {
       transcodeSecondsLocal: 3600 + 900 * wave,
       storageHotBytes: 4e10 + i * 1e8,
       storageColdBytes: 9e10 + i * 3e8,
+      activeBroadcasters: Math.round(6 * wave + 2),
     });
   }
   const sum = (key) => series.reduce((n, p) => n + (p[key] ?? 0), 0);
@@ -255,10 +256,13 @@ function summary(variables) {
       nodesTotal: 8,
       clusters: clusters.length,
       livepeerOrchestratorsActive: places.length,
+      activeBroadcasters: 4,
     },
     totals: {
       viewerHours: sum("viewerHours"),
       uniqueViewers: 1240,
+      activeBroadcasters: 31,
+      activeAccounts: 58,
       egressBytes: sum("egressBytes"),
       streamHours: sum("streamHours"),
       ...(name === "LAST_90D"

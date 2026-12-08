@@ -88856,6 +88856,10 @@ type PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive struct {
 	// Distinct active Livepeer orchestrators. Null when network observations are
 	// not configured or the observer is unavailable.
 	LivepeerOrchestratorsActive *int `json:"livepeerOrchestratorsActive"`
+	// Distinct accounts with a live stream on the public clusters now (state
+	// updated within the last 60 seconds). Accounts the platform operates are not
+	// counted. Null when the count is unavailable.
+	ActiveBroadcasters *int `json:"activeBroadcasters"`
 }
 
 // GetStreams returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.Streams, and is useful for accessing the field via an interface.
@@ -88895,6 +88899,11 @@ func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetClusters() i
 // GetLivepeerOrchestratorsActive returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.LivepeerOrchestratorsActive, and is useful for accessing the field via an interface.
 func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetLivepeerOrchestratorsActive() *int {
 	return v.LivepeerOrchestratorsActive
+}
+
+// GetActiveBroadcasters returns PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive.ActiveBroadcasters, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsLivePublicNetworkLive) GetActiveBroadcasters() *int {
+	return v.ActiveBroadcasters
 }
 
 // PublicNetworkSummaryDefaultFieldsRegionsPublicNetworkRegion includes the requested fields of the GraphQL type PublicNetworkRegion.
@@ -88999,6 +89008,9 @@ type PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint struct {
 	// Average resident bytes over the bucket's elapsed time in object storage.
 	// Null when the bucket has no storage usage for the tier.
 	StorageColdBytes *float64 `json:"storageColdBytes"`
+	// Distinct accounts with live stream runtime or processed media on the public
+	// clusters in the bucket.
+	ActiveBroadcasters int `json:"activeBroadcasters"`
 }
 
 // GetTs returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.Ts, and is useful for accessing the field via an interface.
@@ -89044,12 +89056,26 @@ func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetStorageCo
 	return v.StorageColdBytes
 }
 
+// GetActiveBroadcasters returns PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint.ActiveBroadcasters, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsSeriesPublicNetworkPoint) GetActiveBroadcasters() int {
+	return v.ActiveBroadcasters
+}
+
 // PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals includes the requested fields of the GraphQL type PublicNetworkTotals.
 type PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals struct {
 	// Playback session time, in hours.
 	ViewerHours float64 `json:"viewerHours"`
 	// Distinct viewers, approximate (merged HyperLogLog states).
 	UniqueViewers int `json:"uniqueViewers"`
+	// Distinct accounts that had live stream runtime or processed media (VOD,
+	// clip or transcode work) on the public clusters in the window. Exact.
+	// Accounts the platform operates are not counted.
+	ActiveBroadcasters int `json:"activeBroadcasters"`
+	// Distinct accounts that broadcast, whose streams were watched on the public
+	// clusters, or that called the API in the window. Exact. API usage carries no
+	// cluster, so it counts platform-wide. Accounts the platform operates are not
+	// counted.
+	ActiveAccounts int `json:"activeAccounts"`
 	// Bytes delivered to viewers and restream targets.
 	EgressBytes float64 `json:"egressBytes"`
 	// Live stream runtime, in hours.
@@ -89072,6 +89098,16 @@ func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetViewerHo
 // GetUniqueViewers returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.UniqueViewers, and is useful for accessing the field via an interface.
 func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetUniqueViewers() int {
 	return v.UniqueViewers
+}
+
+// GetActiveBroadcasters returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.ActiveBroadcasters, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetActiveBroadcasters() int {
+	return v.ActiveBroadcasters
+}
+
+// GetActiveAccounts returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.ActiveAccounts, and is useful for accessing the field via an interface.
+func (v *PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals) GetActiveAccounts() int {
+	return v.ActiveAccounts
 }
 
 // GetEgressBytes returns PublicNetworkSummaryDefaultFieldsTotalsPublicNetworkTotals.EgressBytes, and is useful for accessing the field via an interface.
@@ -145961,10 +145997,13 @@ fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
 		nodesTotal
 		clusters
 		livepeerOrchestratorsActive
+		activeBroadcasters
 	}
 	totals {
 		viewerHours
 		uniqueViewers
+		activeBroadcasters
+		activeAccounts
 		egressBytes
 		streamHours
 		peakViewers
@@ -146025,6 +146064,7 @@ fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
 		transcodeSecondsLocal
 		storageHotBytes
 		storageColdBytes
+		activeBroadcasters
 	}
 	countries {
 		countryCode

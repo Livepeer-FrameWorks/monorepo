@@ -12,6 +12,8 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -430,6 +432,118 @@ func TestPublicNetworkSummarySeriesOmitsStorageWithoutUsageRows_RealClickHouse(t
 		}
 		if p.StorageHotBytes != nil || p.StorageColdBytes != nil {
 			t.Fatalf("point at %v = hot %v cold %v, want no storage without usage rows", p.GetTs().AsTime(), p.StorageHotBytes, p.StorageColdBytes)
+		}
+	}
+}
+
+// Active accounts are distinct across tenants and clusters: a broadcaster
+// streamed or had media processed on a public cluster, an active account also
+// had its streams watched there or called the API. Activity only on a private
+// cluster, outside the window or of an excluded platform account does not
+// count.
+func TestPublicNetworkSummaryCountsActiveAccounts_RealClickHouse(t *testing.T) {
+	db := startQueryPackClickHouse(t)
+	server := NewPeriscopeServer(db, logging.NewLoggerWithService("public-network-summary-accounts-real-ch"))
+	hour := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour)
+	earlier := hour.Add(-time.Hour)
+	const (
+		watched  = "c0000000-0000-4000-8000-0000000000c1"
+		apiOnly  = "d0000000-0000-4000-8000-0000000000d1"
+		platform = "e0000000-0000-4000-8000-0000000000e1"
+		private  = "f0000000-0000-4000-8000-0000000000f1"
+		stale    = "f0000000-0000-4000-8000-0000000000f2"
+	)
+	runtime := `INSERT INTO periscope.stream_runtime_hourly_store
+		(hour, tenant_id, cluster_id, stream_id, runtime_seconds, peak_viewers, refresh_version_ms)
+		VALUES (?, ?, ?, generateUUIDv4(), ?, 0, now64(3))`
+	pnsExec(t, db, runtime, hour, pnsTenantA, pnsPublicEU, 600)
+	pnsExec(t, db, runtime, hour, pnsTenantA, pnsPublicUS, 600)
+	pnsExec(t, db, runtime, earlier, pnsTenantA, pnsPublicEU, 600)
+	pnsExec(t, db, runtime, hour, platform, pnsPublicEU, 600)
+	pnsExec(t, db, runtime, hour, private, pnsPrivate, 600)
+	pnsExec(t, db, runtime, hour.Add(-48*time.Hour), stale, pnsPublicEU, 600)
+	pnsExec(t, db, runtime, hour, watched, pnsPublicEU, 0)
+	pnsExec(t, db, `INSERT INTO periscope.processing_hourly_store
+		(hour, tenant_id, cluster_id, process_type, output_codec, track_type, media_seconds, segment_count, refresh_version_ms)
+		VALUES (?, ?, ?, 'AV', 'h264', 'video', 30, 1, now64(3))`, hour, pnsTenantB, pnsPublicUS)
+	pnsExec(t, db, `INSERT INTO periscope.viewer_hours_hourly_store
+		(hour, tenant_id, cluster_id, stream_id, country_code, total_session_seconds, total_bytes, egress_bytes, unique_viewers_state, refresh_version_ms)
+		SELECT ?, toUUID(?), ?, generateUUIDv4(), 'NL', 120, 0, 10, arrayReduce('uniqCombinedState', ['v']), now64(3)`, hour, watched, pnsPublicEU)
+	pnsExec(t, db, `INSERT INTO periscope.viewer_hours_hourly_store
+		(hour, tenant_id, cluster_id, stream_id, country_code, total_session_seconds, total_bytes, egress_bytes, unique_viewers_state, refresh_version_ms)
+		SELECT ?, toUUID(?), ?, generateUUIDv4(), 'NL', 120, 0, 10, arrayReduce('uniqCombinedState', ['v']), now64(3)`, hour, private, pnsPrivate)
+	api := `INSERT INTO periscope.api_usage_hourly_store
+		(hour, tenant_id, auth_type, operation_type, operation_name, requests, errors, duration_ms, complexity, unique_users_state, unique_tokens_state, refresh_version_ms)
+		SELECT ?, toUUID(?), 'api_token', 'query', 'streams', ?, 0, 0, 0, arrayReduce('uniqCombinedState', [toUInt64(1)]), arrayReduce('uniqCombinedState', [toUInt64(1)]), now64(3)`
+	pnsExec(t, db, api, hour, apiOnly, 3)
+	pnsExec(t, db, api, hour, platform, 3)
+	pnsExec(t, db, api, hour, stale, 0)
+
+	resp, err := server.GetPublicNetworkSummary(serviceTestContext(), &periscopepb.GetPublicNetworkSummaryRequest{
+		ClusterIds: []string{pnsPublicEU, pnsPublicUS}, Window: "24h", ExcludeTenantIds: []string{platform},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.GetActiveBroadcasters() != 2 {
+		t.Fatalf("active broadcasters = %d, want 2 (A streamed on two clusters in two hours, B had media processed)", resp.GetActiveBroadcasters())
+	}
+	if resp.GetActiveAccounts() != 4 {
+		t.Fatalf("active accounts = %d, want 4 (A, B, the watched account and the API-only account)", resp.GetActiveAccounts())
+	}
+	perBucket := map[time.Time]uint64{}
+	for _, p := range resp.GetSeries() {
+		perBucket[p.GetTs().AsTime()] = p.GetActiveBroadcasters()
+	}
+	if perBucket[hour] != 2 || perBucket[earlier] != 1 {
+		t.Fatalf("series broadcasters at %v = %d and %v = %d, want 2 and 1", hour, perBucket[hour], earlier, perBucket[earlier])
+	}
+	encoded, err := protojson.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, identity := range []string{pnsTenantA, pnsTenantB, watched, apiOnly, platform} {
+		if strings.Contains(string(encoded), identity) {
+			t.Fatalf("summary leaks %q", identity)
+		}
+	}
+
+	everyone, err := server.GetPublicNetworkSummary(serviceTestContext(), &periscopepb.GetPublicNetworkSummaryRequest{
+		ClusterIds: []string{pnsPublicEU, pnsPublicUS}, Window: "24h",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if everyone.GetActiveBroadcasters() != 3 || everyone.GetActiveAccounts() != 5 {
+		t.Fatalf("without exclusions broadcasters=%d accounts=%d, want 3 and 5", everyone.GetActiveBroadcasters(), everyone.GetActiveAccounts())
+	}
+	if _, err = server.GetPublicNetworkSummary(serviceTestContext(), &periscopepb.GetPublicNetworkSummaryRequest{
+		ClusterIds: []string{pnsPublicEU}, ExcludeTenantIds: []string{"not-a-uuid"},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("invalid exclusion err = %v, want InvalidArgument", err)
+	}
+}
+
+// The daily window counts accounts from the daily rollups.
+func TestPublicNetworkSummaryCountsDailyActiveAccounts_RealClickHouse(t *testing.T) {
+	db := startQueryPackClickHouse(t)
+	server := NewPeriscopeServer(db, logging.NewLoggerWithService("public-network-summary-daily-accounts-real-ch"))
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -10)
+	pnsExec(t, db, `INSERT INTO periscope.stream_runtime_daily_store (day, tenant_id, cluster_id, stream_id, runtime_seconds, peak_viewers, refresh_version_ms)
+		VALUES (toDate(?), ?, ?, generateUUIDv4(), 7200, 0, now64(3))`, day, pnsTenantA, pnsPublicEU)
+	pnsExec(t, db, `INSERT INTO periscope.processing_daily_store (day, tenant_id, cluster_id, process_type, output_codec, track_type, media_seconds, segment_count, refresh_version_ms)
+		VALUES (toDate(?), ?, ?, 'Livepeer', 'h264', 'video', 40, 1, now64(3))`, day, pnsTenantB, pnsPrivate)
+	pnsExec(t, db, `INSERT INTO periscope.api_usage_daily_store
+		(day, tenant_id, auth_type, operation_type, operation_name, requests, errors, duration_ms, complexity, unique_users_state, unique_tokens_state, refresh_version_ms)
+		SELECT toDate(?), toUUID(?), 'jwt', 'query', 'streams', 5, 0, 0, 0, arrayReduce('uniqCombinedState', [toUInt64(1)]), arrayReduce('uniqCombinedState', [toUInt64(1)]), now64(3)`, day, pnsTenantB)
+
+	resp := publicSummary(t, serviceTestContext(), server, "90d")
+	if resp.GetActiveBroadcasters() != 1 || resp.GetActiveAccounts() != 2 {
+		t.Fatalf("90d broadcasters=%d accounts=%d, want 1 (A) and 2 (A and B's API calls)", resp.GetActiveBroadcasters(), resp.GetActiveAccounts())
+	}
+	for _, p := range resp.GetSeries() {
+		if p.GetTs().AsTime().Equal(day) && p.GetActiveBroadcasters() != 1 {
+			t.Fatalf("day point broadcasters = %d, want 1", p.GetActiveBroadcasters())
 		}
 	}
 }

@@ -24,8 +24,26 @@ type fakePeriscope struct {
 	liveReads    int
 	historyReads map[string]int
 	clusterIDs   []string
+	excluded     []string
 	liveErr      error
 	historyErr   error
+
+	broadcasterReads    int
+	broadcasterClusters []string
+	broadcasterExcluded []string
+	broadcasterErr      error
+}
+
+func (f *fakePeriscope) GetPublicLiveBroadcasters(_ context.Context, clusterIDs, excludeTenantIDs []string) (*periscopepb.GetPublicLiveBroadcastersResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.broadcasterReads++
+	f.broadcasterClusters = append([]string(nil), clusterIDs...)
+	f.broadcasterExcluded = append([]string(nil), excludeTenantIDs...)
+	if f.broadcasterErr != nil {
+		return nil, f.broadcasterErr
+	}
+	return &periscopepb.GetPublicLiveBroadcastersResponse{ActiveBroadcasters: 3}, nil
 }
 
 func (f *fakePeriscope) GetNetworkLiveStats(context.Context) (*periscopepb.GetNetworkLiveStatsResponse, error) {
@@ -42,7 +60,7 @@ func (f *fakePeriscope) GetNetworkLiveStats(context.Context) (*periscopepb.GetNe
 	}}, nil
 }
 
-func (f *fakePeriscope) GetPublicNetworkSummary(_ context.Context, clusterIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
+func (f *fakePeriscope) GetPublicNetworkSummary(_ context.Context, clusterIDs, excludeTenantIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.historyReads == nil {
@@ -50,6 +68,7 @@ func (f *fakePeriscope) GetPublicNetworkSummary(_ context.Context, clusterIDs []
 	}
 	f.historyReads[window]++
 	f.clusterIDs = append([]string(nil), clusterIDs...)
+	f.excluded = append([]string(nil), excludeTenantIDs...)
 	if f.historyErr != nil {
 		return nil, f.historyErr
 	}
@@ -61,9 +80,9 @@ func (f *fakePeriscope) GetPublicNetworkSummary(_ context.Context, clusterIDs []
 			{ClusterId: "media-eu-1", ViewerHours: 10, EgressBytes: 1000, StreamHours: 2, TranscodeSecondsLivepeer: 30, TranscodeSecondsLocal: 5},
 			{ClusterId: "media-us-1", ViewerHours: 1.5, EgressBytes: 200, StreamHours: 0.5, TranscodeSecondsLocal: 10},
 		},
-		UniqueViewers: 12, PeakViewers: &peak, TranscodeSecondsH264: 40,
+		UniqueViewers: 12, PeakViewers: &peak, TranscodeSecondsH264: 40, ActiveBroadcasters: 5, ActiveAccounts: 9,
 		Storage:   &periscopepb.PublicNetworkStorage{HotBytes: &hot, ColdBytes: &cold},
-		Series:    []*periscopepb.PublicNetworkSeriesPoint{{Ts: timestamppb.New(start), ViewerHours: 11.5, PeakViewers: &peak, EgressBytes: 1200, StorageHotBytes: proto.Uint64(900), StorageColdBytes: proto.Uint64(600)}},
+		Series:    []*periscopepb.PublicNetworkSeriesPoint{{Ts: timestamppb.New(start), ViewerHours: 11.5, PeakViewers: &peak, EgressBytes: 1200, StorageHotBytes: proto.Uint64(900), StorageColdBytes: proto.Uint64(600), ActiveBroadcasters: 4}},
 		Countries: []*periscopepb.PublicNetworkCountry{{CountryCode: "NL", ViewerHours: 11.5, EgressBytes: 1200}},
 	}, nil
 }
@@ -191,6 +210,54 @@ func TestSummaryAggregatesPublicClustersOnly(t *testing.T) {
 	}
 	if len(got.Countries) == 0 || got.Countries[0].CountryCode != "NL" {
 		t.Fatalf("countries = %+v", got.Countries)
+	}
+}
+
+// The active account counters come from Periscope with the platform's own
+// accounts excluded: the reserved identities always, the configured platform
+// tenants when they parse.
+func TestSummaryCountsActiveAccountsWithoutPlatformAccounts(t *testing.T) {
+	periscope := &fakePeriscope{}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	svc := New(Config{
+		Periscope: periscope, Topology: &fakeTopology{now: now}, Now: func() time.Time { return now },
+		PlatformTenantIDs: []string{" 5EED517E-BA5E-DA7A-517E-BA5EDA7A0001 ", "not-a-uuid", "00000000-0000-0000-0000-000000000001"},
+	})
+	got, err := svc.Summary(context.Background(), model.NetworkSummaryWindowLast24h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "00000000-0000-0000-0000-000000000000,00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002,5eed517e-ba5e-da7a-517e-ba5eda7a0001"
+	if strings.Join(periscope.excluded, ",") != want || strings.Join(periscope.broadcasterExcluded, ",") != want {
+		t.Fatalf("excluded summary=%v live=%v, want %s", periscope.excluded, periscope.broadcasterExcluded, want)
+	}
+	if strings.Join(periscope.broadcasterClusters, ",") != "core-central-primary,media-eu-1,media-us-1" {
+		t.Fatalf("live broadcaster clusters = %v, want the public clusters", periscope.broadcasterClusters)
+	}
+	if got.Live.ActiveBroadcasters == nil || *got.Live.ActiveBroadcasters != 3 || got.Totals.ActiveBroadcasters != 5 || got.Totals.ActiveAccounts != 9 || got.Series[0].ActiveBroadcasters != 4 {
+		t.Fatalf("live=%v totals broadcasters=%d accounts=%d point=%d", got.Live.ActiveBroadcasters, got.Totals.ActiveBroadcasters, got.Totals.ActiveAccounts, got.Series[0].ActiveBroadcasters)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err = svc.Summary(context.Background(), model.NetworkSummaryWindowLast24h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if periscope.broadcasterReads != 1 {
+		t.Fatalf("live broadcaster reads = %d, want 1 within the live cache", periscope.broadcasterReads)
+	}
+}
+
+// A failing live broadcaster count leaves that counter null and the rest of
+// the summary intact.
+func TestSummaryOmitsUnavailableLiveBroadcasters(t *testing.T) {
+	periscope := &fakePeriscope{broadcasterErr: errors.New("clickhouse down")}
+	svc, _ := newTestService(periscope, nil)
+	got, err := svc.Summary(context.Background(), model.NetworkSummaryWindowLast24h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Live.ActiveBroadcasters != nil || got.Live.Streams != 4 || got.Totals.ActiveAccounts != 9 {
+		t.Fatalf("live = %+v accounts = %d, want a null broadcaster counter only", got.Live, got.Totals.ActiveAccounts)
 	}
 }
 

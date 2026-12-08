@@ -32,7 +32,20 @@ func TestDemoNetworkStatusAndSummaryAgree(t *testing.T) {
 		t.Errorf("networkStatus totals %d/%d, clusters add up to %d/%d", status.HealthyNodes, status.TotalNodes, healthyNodes, totalNodes)
 	}
 	for _, window := range model.AllNetworkSummaryWindow {
-		live := GeneratePublicNetworkSummary(window).Live
+		summary := GeneratePublicNetworkSummary(window)
+		live := summary.Live
+		if live.ActiveBroadcasters == nil || *live.ActiveBroadcasters < 1 || *live.ActiveBroadcasters > live.Streams {
+			t.Errorf("%s live broadcasters = %v, want between 1 and the %d live streams", window, live.ActiveBroadcasters, live.Streams)
+		}
+		totals := summary.Totals
+		if totals.ActiveBroadcasters < *live.ActiveBroadcasters || totals.ActiveAccounts < totals.ActiveBroadcasters {
+			t.Errorf("%s window broadcasters=%d accounts=%d, want live <= broadcasters <= accounts", window, totals.ActiveBroadcasters, totals.ActiveAccounts)
+		}
+		for _, p := range summary.Series {
+			if p.ActiveBroadcasters > totals.ActiveBroadcasters {
+				t.Errorf("%s point %v has %d broadcasters, more than the window's %d", window, p.Ts, p.ActiveBroadcasters, totals.ActiveBroadcasters)
+			}
+		}
 		if live.NodesHealthy != status.HealthyNodes || live.NodesTotal != status.TotalNodes {
 			t.Errorf("%s summary nodes %d/%d, networkStatus %d/%d", window, live.NodesHealthy, live.NodesTotal, status.HealthyNodes, status.TotalNodes)
 		}

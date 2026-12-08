@@ -23,7 +23,8 @@ trap cleanup EXIT
 # The query selects every field that can carry an identifier, so the privacy
 # check below reads all of them.
 SUMMARY_QUERY='query($window: NetworkSummaryWindow) { networkSummary(window: $window) {
-  window { name } live { streams viewers nodesHealthy nodesTotal clusters }
+  window { name } live { streams viewers nodesHealthy nodesTotal clusters activeBroadcasters }
+  totals { uniqueViewers activeBroadcasters activeAccounts } series { activeBroadcasters }
   regions { region clusterIds } clusters { clusterId region live { streams viewers } }
   countries { countryCode viewerHours } } }'
 # summary <window> sends networkSummary without credentials, writes the body
@@ -103,6 +104,17 @@ for window in LAST_24H LAST_7D LAST_30D LAST_90D; do
     ! grep -qF -e "$UUID" -e "$IN" -e "$SID" "$WORK/$window.json" || { echo "    $window body carries the stream identity"; return 1; }
   }
   check "$window summary answers without credentials and is free of tenant and stream ids" public_body
+  # Account counters are counts, every broadcaster is an active account, and
+  # no bucket has more broadcasters than its window. The live count reads
+  # current state while the totals read rollups, so the two are not compared.
+  account_counts() {
+    jq -e '.totals as $t | ($t.activeBroadcasters | type == "number" and . >= 0)
+      and $t.activeAccounts >= $t.activeBroadcasters
+      and all(.series[]; .activeBroadcasters <= $t.activeBroadcasters)
+      and (.live.activeBroadcasters | type == "number" and . >= 0)' "$WORK/$window.result.json" >/dev/null ||
+      { echo "    $window: $(jq -c '{live: .live.activeBroadcasters, totals}' "$WORK/$window.result.json")"; return 1; }
+  }
+  check "$window account counters are consistent counts" account_counts
 done
 
 bogus_refused() {

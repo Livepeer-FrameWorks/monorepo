@@ -1795,7 +1795,7 @@ The [network page](https://frameworks.network/network) now answers those questio
 
 The two maps are now one. Our clusters and nodes, the links between them, Livepeer orchestrators, our gateways, the probers that measure them, and the countries viewers watch from are layers you switch on and off. A single control picks what the colors mean (health, live load, bandwidth, Livepeer work or latency), and one period setting drives the map, the counters and the charts together.
 
-Next to the map are counters for what is happening now: live streams and viewers, ingest and delivery bandwidth against capacity, healthy nodes and the number of active orchestrators. Below them are charts for the selected period, from the last day to the last 90 days: viewer hours and peak viewers, delivered bandwidth, stream hours, transcoding minutes split between Livepeer and our own nodes, and stored media. Totals for uploads, clips and DVR recordings sit with the storage chart, and the busiest viewer countries are listed beside it.
+Next to the map are counters for what is happening now: live streams and viewers, ingest and delivery bandwidth against capacity, healthy nodes, the number of accounts broadcasting right now and the number of active orchestrators. For the selected period the counters lead with unique viewers, active broadcasters (accounts that streamed or had media processed) and active accounts (broadcasters plus accounts whose streams were watched or that used the API). Below them are charts for the selected period, from the last day to the last 90 days: viewer hours and peak viewers, delivered bandwidth, stream hours, transcoding minutes split between Livepeer and our own nodes, and stored media. Totals for uploads, clips and DVR recordings sit with the storage chart, and the busiest viewer countries are listed beside it.
 
 Every number covers our official clusters only, summed per cluster, per region and in total. The page is an infrastructure view: it never shows which customer a stream or a viewer belongs to.
 
@@ -1815,7 +1815,7 @@ A public page is visited by anyone, and a status page gets the most traffic exac
 
 ## What it does not show
 
-The numbers are aggregates, and some are approximate by design. Unique viewers are an estimate. Peak viewers come from five-minute data we keep for 30 days, so the 90-day view shows the peak as unavailable rather than guessing. Stored media is shown separately for node disks and object storage, because a recording synced to both lives in both places; adding the two would count it twice. Livepeer fees are what we sent orchestrators, not what they redeemed. Self-hosted and private clusters are not included.
+The numbers are aggregates, and some are approximate by design. Unique viewers are an estimate; the account counts are exact and never name an account, and they leave out the accounts we operate ourselves. Peak viewers come from five-minute data we keep for 30 days, so the 90-day view shows the peak as unavailable rather than guessing. Stored media is shown separately for node disks and object storage, because a recording synced to both lives in both places; adding the two would count it twice. Livepeer fees are what we sent orchestrators, not what they redeemed. Self-hosted and private clusters are not included.
 
 The same data is in our public GraphQL API, as the `networkSummary` and `livepeerNetwork` queries, and needs no account or API key. Field definitions, periods and caching are in the [analytics API docs](/builders/analytics-api#public-network-summary), and how we measure orchestrators is described in [network observations](/operators/network-observations).
 
@@ -2706,25 +2706,35 @@ counters every 15 seconds and window history every 60 seconds, and every caller 
 the same cached result. The full selection the explorer sends is the `GetNetworkSummary`
 operation in the [GraphQL reference](/builders/api-schema/platform/).
 
-| Field                              | Meaning                                                                                                                                    |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `generatedAt`, `window`            | Answer time, window name, start, end and series `interval` (`1h` or `1d`)                                                                  |
-| `live`                             | Live streams, viewers, ingress/egress and egress capacity in Mbit/s, nodes with a heartbeat in the last 5 minutes, node and cluster counts |
-| `live.livepeerOrchestratorsActive` | Active Livepeer orchestrators in the observed catalog; null when network observations are unavailable                                      |
-| `totals.viewerHours`               | Playback session hours in the window                                                                                                       |
-| `totals.uniqueViewers`             | Approximate distinct viewers in the window                                                                                                 |
-| `totals.egressBytes`               | Bytes delivered to viewers and restream targets                                                                                            |
-| `totals.streamHours`               | Live stream runtime hours                                                                                                                  |
-| `totals.peakViewers`               | Most distinct playback sessions in any five-minute window; null for `LAST_90D`                                                             |
-| `totals.transcodeSeconds`          | Media seconds transcoded by Livepeer and locally; `transcodeSecondsByCodec` splits output video by codec                                   |
-| `totals.storage`                   | Bytes stored now on node disks (`hotBytes`) and in object storage (`coldBytes`); a tier without a recent report is null                    |
-| `totals.artifacts`                 | `count` and `bytes` of playable VODs, clips and DVR recordings held on public clusters; each recording is counted once                     |
-| `regions`, `clusters`              | Live counters and window totals per region and per public cluster                                                                          |
-| `series`                           | Per-bucket viewer hours, peak viewers, egress bytes, stream hours, transcode seconds, and average stored bytes per tier                    |
-| `countries`                        | Viewer hours and playback bytes for the top 30 viewer countries; `ZZ` sums the rest and sessions without a resolved country                |
+| Field                              | Meaning                                                                                                                                                     |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generatedAt`, `window`            | Answer time, window name, start, end and series `interval` (`1h` or `1d`)                                                                                   |
+| `live`                             | Live streams, viewers, ingress/egress and egress capacity in Mbit/s, nodes with a heartbeat in the last 5 minutes, node and cluster counts                  |
+| `live.livepeerOrchestratorsActive` | Active Livepeer orchestrators in the observed catalog; null when network observations are unavailable                                                       |
+| `live.activeBroadcasters`          | Distinct accounts with a live stream on the public clusters now (state updated within 60 seconds); null when the count is unavailable                       |
+| `totals.viewerHours`               | Playback session hours in the window                                                                                                                        |
+| `totals.uniqueViewers`             | Approximate distinct viewers in the window                                                                                                                  |
+| `totals.activeBroadcasters`        | Exact count of distinct accounts with live stream runtime or processed media (recordings, clips, uploads, transcoding) on the public clusters in the window |
+| `totals.activeAccounts`            | Exact count of distinct accounts that broadcast, whose streams were watched on the public clusters, or that called the API in the window                    |
+| `totals.egressBytes`               | Bytes delivered to viewers and restream targets                                                                                                             |
+| `totals.streamHours`               | Live stream runtime hours                                                                                                                                   |
+| `totals.peakViewers`               | Most distinct playback sessions in any five-minute window; null for `LAST_90D`                                                                              |
+| `totals.transcodeSeconds`          | Media seconds transcoded by Livepeer and locally; `transcodeSecondsByCodec` splits output video by codec                                                    |
+| `totals.storage`                   | Bytes stored now on node disks (`hotBytes`) and in object storage (`coldBytes`); a tier without a recent report is null                                     |
+| `totals.artifacts`                 | `count` and `bytes` of playable VODs, clips and DVR recordings held on public clusters; each recording is counted once                                      |
+| `regions`, `clusters`              | Live counters and window totals per region and per public cluster                                                                                           |
+| `series`                           | Per-bucket viewer hours, peak viewers, egress bytes, stream hours, transcode seconds, average stored bytes per tier, and active broadcasters                |
+| `countries`                        | Viewer hours and playback bytes for the top 30 viewer countries; `ZZ` sums the rest and sessions without a resolved country                                 |
 
 A recording copied to object storage is in both tiers, so `hotBytes` and `coldBytes`
-are never added together; `artifacts` counts it once. A value the platform cannot
+are never added together; `artifacts` counts it once.
+
+The account counters never name an account. They leave out the platform's reserved
+system, anonymous and service identities and the platform tenants listed in
+`NETWORK_PUBLIC_TENANT_IDS`; the platform has no other marker for internal, demo or test
+accounts, so any other account with activity is counted. API usage is recorded per
+account, not per cluster, so an API call counts towards `activeAccounts` wherever the
+account's media runs. A value the platform cannot
 measure is null rather than zero. Send `X-Demo-Mode: true` for generated sample data.
 
 ## Public Livepeer observations
@@ -13298,6 +13308,7 @@ Current state: the freshest node and stream reports (at most 60 seconds old) and
 - **nodesTotal**: `Int!`
 - **clusters**: `Int!`
 - **livepeerOrchestratorsActive**: `Int` — Distinct active Livepeer orchestrators. Null when network observations are not configured or the observer is unavailable.
+- **activeBroadcasters**: `Int` — Distinct accounts with a live stream on the public clusters now (state updated within the last 60 seconds). Accounts the platform operates are not counted. Null when the count is unavailable.
 
 ### PublicNetworkPoint
 
@@ -13312,6 +13323,7 @@ Current state: the freshest node and stream reports (at most 60 seconds old) and
 - **transcodeSecondsLocal**: `Float!`
 - **storageHotBytes**: `Float` — Average resident bytes over the bucket&#39;s elapsed time on node disks. Null when the bucket has no storage usage for the tier.
 - **storageColdBytes**: `Float` — Average resident bytes over the bucket&#39;s elapsed time in object storage. Null when the bucket has no storage usage for the tier.
+- **activeBroadcasters**: `Int!` — Distinct accounts with live stream runtime or processed media on the public clusters in the bucket.
 
 ### PublicNetworkRegion
 
@@ -13361,6 +13373,8 @@ Public platform summary of the public-topology clusters. Only those clusters con
 
 - **viewerHours**: `Float!` — Playback session time, in hours.
 - **uniqueViewers**: `Int!` — Distinct viewers, approximate (merged HyperLogLog states).
+- **activeBroadcasters**: `Int!` — Distinct accounts that had live stream runtime or processed media (VOD, clip or transcode work) on the public clusters in the window. Exact. Accounts the platform operates are not counted.
+- **activeAccounts**: `Int!` — Distinct accounts that broadcast, whose streams were watched on the public clusters, or that called the API in the window. Exact. API usage carries no cluster, so it counts platform-wide. Accounts the platform operates are not counted.
 - **egressBytes**: `Float!` — Bytes delivered to viewers and restream targets.
 - **streamHours**: `Float!` — Live stream runtime, in hours.
 - **peakViewers**: `Int` — Most concurrent playback sessions in any five-minute window. Null for LAST_90D: five-minute data is kept for 30 days.
@@ -46763,7 +46777,7 @@ Planned items in this area are detailed on the [Roadmap](/roadmap#infrastructure
 | Capability | Availability | Surfaces | What it does |
 | --- | --- | --- | --- |
 | **Geo-balanced viewer routing** *(foundation)* | Available | API, Agents (MCP), Dashboard, Docs | Foghorn resolves each viewer to the optimal edge by geography, load, and node health across federated clusters. |
-| **Public network explorer** | Available | API, Dashboard, Docs | A public, map-first view of the network on the website and in the dashboard. One map carries FrameWorks infrastructure, Livepeer orchestrators, gateways, probers and viewer countries as layers, with live counters and charts for streams, viewers, delivered bandwidth, transcoding, stored media and VOD, clip and DVR totals across the official clusters, per cluster and per region. A Livepeer view compares orchestrators by price, measured transcoding performance and chain economics. Both data sets are public GraphQL queries, networkSummary and livepeerNetwork, that need no account. |
+| **Public network explorer** | Available | API, Dashboard, Docs | A public, map-first view of the network on the website and in the dashboard. One map carries FrameWorks infrastructure, Livepeer orchestrators, gateways, probers and viewer countries as layers, with live counters and charts for streams, viewers, active broadcasters and accounts, delivered bandwidth, transcoding, stored media and VOD, clip and DVR totals across the official clusters, per cluster and per region. A Livepeer view compares orchestrators by price, measured transcoding performance and chain economics. Both data sets are public GraphQL queries, networkSummary and livepeerNetwork, that need no account. |
 | **Edge clusters** *(foundation)* | [Available](/roadmap#bring-your-own-edge) | API, Agents (MCP), CLI, Dashboard, Docs | Tenant-owned MistServer/Helmsman edge capacity with bootstrap and node enrollment; virtual private clusters are logical tenant-private slices on provider-operated Foghorn. |
 | ↳ Enrollment / bootstrap tokens *(foundation)* | Available | API, Agents (MCP), Dashboard, Docs | One-shot tokens used to enroll new edge nodes into a cluster. |
 | ↳ Nodes (edge / ingest / playback) *(foundation)* | Available | API, Agents (MCP), CLI, Dashboard, Docs | Per-node health, info, and discovery. |
@@ -46916,7 +46930,7 @@ This broader inventory includes the [product capability matrix](/platform/featur
 | Capability | Availability | Surfaces | Description |
 | --- | --- | --- | --- |
 | **Geo-balanced viewer routing** *(foundation)* | Available | API, Agents (MCP), Dashboard, Docs | Foghorn resolves each viewer to the optimal edge by geography, load, and node health across federated clusters. |
-| **Public network explorer** | Available | API, Dashboard, Docs | A public, map-first view of the network on the website and in the dashboard. One map carries FrameWorks infrastructure, Livepeer orchestrators, gateways, probers and viewer countries as layers, with live counters and charts for streams, viewers, delivered bandwidth, transcoding, stored media and VOD, clip and DVR totals across the official clusters, per cluster and per region. A Livepeer view compares orchestrators by price, measured transcoding performance and chain economics. Both data sets are public GraphQL queries, networkSummary and livepeerNetwork, that need no account. |
+| **Public network explorer** | Available | API, Dashboard, Docs | A public, map-first view of the network on the website and in the dashboard. One map carries FrameWorks infrastructure, Livepeer orchestrators, gateways, probers and viewer countries as layers, with live counters and charts for streams, viewers, active broadcasters and accounts, delivered bandwidth, transcoding, stored media and VOD, clip and DVR totals across the official clusters, per cluster and per region. A Livepeer view compares orchestrators by price, measured transcoding performance and chain economics. Both data sets are public GraphQL queries, networkSummary and livepeerNetwork, that need no account. |
 | **Network egress economics and peering** *(foundation)* *(platform)* | Planned | — | Operator-side supply-cost attribution, destination-network traffic analysis, percentile demand forecasting, and evidence-gated transit or peering evaluation for media egress. |
 | **Edge clusters** *(foundation)* | [Available](/roadmap#bring-your-own-edge) | API, Agents (MCP), CLI, Dashboard, Docs | Tenant-owned MistServer/Helmsman edge capacity with bootstrap and node enrollment; virtual private clusters are logical tenant-private slices on provider-operated Foghorn. |
 | ↳ Enrollment / bootstrap tokens *(foundation)* | Available | API, Agents (MCP), Dashboard, Docs | One-shot tokens used to enroll new edge nodes into a cluster. |

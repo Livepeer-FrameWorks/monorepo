@@ -10,6 +10,7 @@ import (
 	"frameworks/api_analytics_query/internal/database/periscopequerydb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -17,6 +18,7 @@ import (
 
 const (
 	publicNetworkMaxClusters  = 200
+	publicNetworkMaxExcluded  = 50
 	publicNetworkTopCountries = 30
 	publicNetworkOtherCountry = "ZZ"
 	bytesPerGiB               = 1 << 30
@@ -100,6 +102,7 @@ type publicNetworkBucket struct {
 	coldPresent        bool
 	peakViewers        uint64
 	peakViewersPresent bool
+	broadcasters       uint64
 }
 
 // GetPublicNetworkSummary aggregates activity of the given clusters across
@@ -129,6 +132,10 @@ func (s *PeriscopeServer) GetPublicNetworkSummary(ctx context.Context, req *peri
 		return nil, status.Errorf(codes.InvalidArgument, "at most %d clusters", publicNetworkMaxClusters)
 	}
 	sort.Strings(clusterIDs)
+	exclusion, exclusionArgs, err := publicTenantExclusion(req.GetExcludeTenantIds())
+	if err != nil {
+		return nil, err
+	}
 
 	resp := &periscopepb.GetPublicNetworkSummaryResponse{
 		Window:      window.name,
@@ -328,6 +335,66 @@ func (s *PeriscopeServer) GetPublicNetworkSummary(ctx context.Context, req *peri
 		return nil, queryFailed(err, "processing")
 	}
 
+	// Active accounts are distinct across tenants and clusters. A broadcaster
+	// had stream runtime or processed media on a cluster; an active account
+	// also had its streams watched there or called the API, whose usage rows
+	// carry no cluster. Tenant ids stay inside these queries.
+	runtimeTable, runtimeTS, runtimeWhere := window.rollup("stream_runtime")
+	processingTable, processingTS, processingWhere := window.rollup("processing")
+	broadcasterRows := fmt.Sprintf(`
+		SELECT %s AS ts, tenant_id FROM %s WHERE %s AND cluster_id IN (%s) AND runtime_seconds > 0%s
+		UNION ALL
+		SELECT %s AS ts, tenant_id FROM %s WHERE %s AND cluster_id IN (%s) AND media_seconds > 0%s`,
+		runtimeTS, runtimeTable, runtimeWhere, placeholders, exclusion,
+		processingTS, processingTable, processingWhere, placeholders, exclusion)
+	broadcasterArgs := func() []any {
+		var args []any
+		for range 2 {
+			args = append(args, rangeAndClusters()...)
+			args = append(args, exclusionArgs...)
+		}
+		return args
+	}
+	rows, err = periscopequerydb.Query(ctx, s.clickhouse, fmt.Sprintf(`
+		SELECT ts, toUInt64(uniqExact(tenant_id)) FROM (%s) GROUP BY ts`, broadcasterRows), broadcasterArgs()...)
+	if err != nil {
+		return nil, queryFailed(err, "broadcaster series")
+	}
+	for rows.Next() {
+		var at time.Time
+		var accounts uint64
+		if err = rows.Scan(&at, &accounts); err != nil {
+			_ = rows.Close()
+			return nil, queryFailed(err, "broadcaster series")
+		}
+		bucketAt(at).broadcasters = accounts
+	}
+	if err = closeRows(rows); err != nil {
+		return nil, queryFailed(err, "broadcaster series")
+	}
+	if err = periscopequerydb.QueryRow(ctx, s.clickhouse, fmt.Sprintf(`
+		SELECT toUInt64(uniqExact(tenant_id)) FROM (%s)`, broadcasterRows), broadcasterArgs()...).Scan(&resp.ActiveBroadcasters); err != nil {
+		return nil, queryFailed(err, "broadcaster")
+	}
+	apiTable, _, apiWhere := window.rollup("api_usage")
+	accountsQuery := fmt.Sprintf(`
+		SELECT toUInt64(uniqExact(tenant_id)) FROM (
+			SELECT tenant_id FROM (%s)
+			UNION ALL
+			SELECT tenant_id FROM periscope.viewer_hours_hourly
+			WHERE hour >= ? AND hour <= ? AND cluster_id IN (%s) AND total_session_seconds > 0%s
+			UNION ALL
+			SELECT tenant_id FROM %s WHERE %s AND requests > 0%s
+		)`, broadcasterRows, placeholders, exclusion, apiTable, apiWhere, exclusion)
+	accountsArgs := broadcasterArgs()
+	accountsArgs = append(accountsArgs, rangeAndClusters()...)
+	accountsArgs = append(accountsArgs, exclusionArgs...)
+	accountsArgs = append(accountsArgs, window.start, window.end)
+	accountsArgs = append(accountsArgs, exclusionArgs...)
+	if err = periscopequerydb.QueryRow(ctx, s.clickhouse, accountsQuery, accountsArgs...).Scan(&resp.ActiveAccounts); err != nil {
+		return nil, queryFailed(err, "active account")
+	}
+
 	// Concurrent audience comes from the five-minute rollup, retained for 30
 	// days, so the 90d window has no peak.
 	if !window.daily {
@@ -438,6 +505,69 @@ func (s *PeriscopeServer) GetPublicNetworkSummary(ctx context.Context, req *peri
 	return resp, nil
 }
 
+// publicTenantExclusion validates the platform accounts a public count leaves
+// out and returns the predicate that drops them, with its arguments.
+func publicTenantExclusion(ids []string) (string, []any, error) {
+	if len(ids) > publicNetworkMaxExcluded {
+		return "", nil, status.Errorf(codes.InvalidArgument, "at most %d excluded tenants", publicNetworkMaxExcluded)
+	}
+	seen := map[string]struct{}{}
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		parsed, err := uuid.Parse(id)
+		if err != nil {
+			return "", nil, status.Errorf(codes.InvalidArgument, "excluded tenant %q is not a UUID", id)
+		}
+		if _, dup := seen[parsed.String()]; dup {
+			continue
+		}
+		seen[parsed.String()] = struct{}{}
+		args = append(args, parsed.String())
+	}
+	if len(args) == 0 {
+		return "", nil, nil
+	}
+	return " AND toString(tenant_id) NOT IN (" + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + ")", args, nil
+}
+
+// GetPublicLiveBroadcasters counts the distinct accounts with a live stream on
+// the given clusters now, by the freshness and serving cluster
+// GetNetworkLiveStats counts streams with. Only the count leaves Periscope.
+func (s *PeriscopeServer) GetPublicLiveBroadcasters(ctx context.Context, req *periscopepb.GetPublicLiveBroadcastersRequest) (*periscopepb.GetPublicLiveBroadcastersResponse, error) {
+	if !middleware.IsServiceCall(ctx) {
+		return nil, status.Error(codes.PermissionDenied, "service credentials required")
+	}
+	clusterIDs := make([]any, 0, len(req.GetClusterIds()))
+	for _, id := range req.GetClusterIds() {
+		if id != "" {
+			clusterIDs = append(clusterIDs, id)
+		}
+	}
+	if len(clusterIDs) > publicNetworkMaxClusters {
+		return nil, status.Errorf(codes.InvalidArgument, "at most %d clusters", publicNetworkMaxClusters)
+	}
+	exclusion, exclusionArgs, err := publicTenantExclusion(req.GetExcludeTenantIds())
+	if err != nil {
+		return nil, err
+	}
+	resp := &periscopepb.GetPublicLiveBroadcastersResponse{}
+	if len(clusterIDs) == 0 {
+		return resp, nil
+	}
+	ctx, cancel := withClickhouseTimeout(ctx)
+	defer cancel()
+	query := fmt.Sprintf(`
+		SELECT toUInt64(uniqExact(tenant_id))
+		FROM periscope.stream_state_current FINAL
+		WHERE status = 'live' AND updated_at >= now() - INTERVAL 60 SECOND
+			AND cluster_id IN (%s)%s`, strings.TrimSuffix(strings.Repeat("?,", len(clusterIDs)), ","), exclusion)
+	if err = periscopequerydb.QueryRow(ctx, s.clickhouse, query, append(clusterIDs, exclusionArgs...)...).Scan(&resp.ActiveBroadcasters); err != nil {
+		s.logger.WithError(err).Warn("public live broadcaster query failed")
+		return nil, wrapClickhouseError(err, "public live broadcasters unavailable")
+	}
+	return resp, nil
+}
+
 func closeRows(rows *periscopequerydb.Rows) error {
 	err := rows.Err()
 	if closeErr := rows.Close(); err == nil {
@@ -469,6 +599,7 @@ func publicNetworkSeries(window publicNetworkWindow, buckets map[time.Time]*publ
 			StreamHours:              sanitizeFloat64(b.runtimeSeconds / 3600),
 			TranscodeSecondsLivepeer: sanitizeFloat64(b.livepeerSeconds),
 			TranscodeSecondsLocal:    sanitizeFloat64(b.localSeconds),
+			ActiveBroadcasters:       b.broadcasters,
 		}
 		if elapsed > 0 && b.hotPresent {
 			hot := uint64(sanitizeFloat64(b.hotGiBSeconds / elapsed.Seconds() * bytesPerGiB))

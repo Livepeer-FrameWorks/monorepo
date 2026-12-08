@@ -5289,7 +5289,7 @@ func GeneratePublicNetworkSummary(window model.NetworkSummaryWindow) *model.Publ
 		Countries:   []*model.PublicNetworkViewerCountry{},
 	}
 	var totalViewerHours, totalStreamHours, livepeerSeconds, localSeconds, totalEgress float64
-	var peak int
+	var peak, peakBroadcasters int
 	for i := 0; i < buckets; i++ {
 		ts := first.Add(time.Duration(i) * interval)
 		hours := interval.Hours()
@@ -5310,7 +5310,9 @@ func GeneratePublicNetworkSummary(window model.NetworkSummaryWindow) *model.Publ
 			TranscodeSecondsLocal:    math.Round(local),
 			StorageHotBytes:          &hot,
 			StorageColdBytes:         &cold,
+			ActiveBroadcasters:       int(math.Round(14 * curve * math.Sqrt(hours))),
 		}
+		peakBroadcasters = max(peakBroadcasters, point.ActiveBroadcasters)
 		if interval == time.Hour {
 			bucketPeak := int(viewers * 1.2)
 			point.PeakViewers = &bucketPeak
@@ -5369,14 +5371,21 @@ func GeneratePublicNetworkSummary(window model.NetworkSummaryWindow) *model.Publ
 	summary.Live.Clusters = len(clusters)
 	orchestrators := 42
 	summary.Live.LivepeerOrchestratorsActive = &orchestrators
+	// An account can run several streams, so fewer accounts are live than
+	// streams.
+	liveBroadcasters := (summary.Live.Streams + 1) / 2
+	summary.Live.ActiveBroadcasters = &liveBroadcasters
+	windowBroadcasters := peakBroadcasters + buckets/6
 
 	last := summary.Series[len(summary.Series)-1]
 	hot, cold := *last.StorageHotBytes, *last.StorageColdBytes
 	summary.Totals = &model.PublicNetworkTotals{
-		ViewerHours:   math.Round(totalViewerHours*100) / 100,
-		UniqueViewers: int(totalViewerHours * 0.8),
-		EgressBytes:   totalEgress,
-		StreamHours:   math.Round(totalStreamHours*100) / 100,
+		ViewerHours:        math.Round(totalViewerHours*100) / 100,
+		UniqueViewers:      int(totalViewerHours * 0.8),
+		ActiveBroadcasters: windowBroadcasters,
+		ActiveAccounts:     windowBroadcasters*2 + 7,
+		EgressBytes:        totalEgress,
+		StreamHours:        math.Round(totalStreamHours*100) / 100,
 		TranscodeSeconds: &model.PublicNetworkTranscodeSeconds{
 			Livepeer: livepeerSeconds,
 			Local:    localSeconds,

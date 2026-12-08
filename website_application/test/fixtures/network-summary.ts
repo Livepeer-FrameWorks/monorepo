@@ -19,10 +19,13 @@ export function summaryFixture(): NetworkSummary {
       nodesTotal: 4,
       clusters: 2,
       livepeerOrchestratorsActive: 7,
+      activeBroadcasters: 2,
     },
     totals: {
       viewerHours: 10,
       uniqueViewers: 40,
+      activeBroadcasters: 5,
+      activeAccounts: 9,
       egressBytes: 2e9,
       streamHours: 3,
       peakViewers: 20,
@@ -52,7 +55,14 @@ export function summaryFixture(): NetworkSummary {
       },
     ],
     series: [
-      { ts: iso(3), viewerHours: 4, peakViewers: 8, egressBytes: 1e9, streamHours: 1 },
+      {
+        ts: iso(3),
+        viewerHours: 4,
+        peakViewers: 8,
+        egressBytes: 1e9,
+        streamHours: 1,
+        activeBroadcasters: 3,
+      },
       {
         ts: iso(1),
         viewerHours: 6,
@@ -63,6 +73,7 @@ export function summaryFixture(): NetworkSummary {
         transcodeSecondsLocal: 7200,
         storageHotBytes: 4e10,
         storageColdBytes: 9e10,
+        activeBroadcasters: 4,
       },
     ],
     countries: [

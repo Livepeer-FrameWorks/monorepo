@@ -10252,6 +10252,9 @@ const types: CompressedTypeMap<number> = {
             "livepeerOrchestratorsActive": [
                 4
             ],
+            "activeBroadcasters": [
+                4
+            ],
             "__typename": [
                 1
             ]
@@ -10283,6 +10286,9 @@ const types: CompressedTypeMap<number> = {
             ],
             "storageColdBytes": [
                 7
+            ],
+            "activeBroadcasters": [
+                4
             ],
             "__typename": [
                 1
@@ -10367,6 +10373,12 @@ const types: CompressedTypeMap<number> = {
                 7
             ],
             "uniqueViewers": [
+                4
+            ],
+            "activeBroadcasters": [
+                4
+            ],
+            "activeAccounts": [
                 4
             ],
             "egressBytes": [

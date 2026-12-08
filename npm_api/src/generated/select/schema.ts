@@ -4697,6 +4697,12 @@ export interface PublicNetworkLive {
      * not configured or the observer is unavailable.
      */
     livepeerOrchestratorsActive: (Scalars['Int'] | null)
+    /**
+     * Distinct accounts with a live stream on the public clusters now (state
+     * updated within the last 60 seconds). Accounts the platform operates are not
+     * counted. Null when the count is unavailable.
+     */
+    activeBroadcasters: (Scalars['Int'] | null)
     __typename: 'PublicNetworkLive'
 }
 
@@ -4720,6 +4726,11 @@ export interface PublicNetworkPoint {
      * Null when the bucket has no storage usage for the tier.
      */
     storageColdBytes: (Scalars['Float'] | null)
+    /**
+     * Distinct accounts with live stream runtime or processed media on the public
+     * clusters in the bucket.
+     */
+    activeBroadcasters: Scalars['Int']
     __typename: 'PublicNetworkPoint'
 }
 
@@ -4784,6 +4795,19 @@ export interface PublicNetworkTotals {
     viewerHours: Scalars['Float']
     /** Distinct viewers, approximate (merged HyperLogLog states). */
     uniqueViewers: Scalars['Int']
+    /**
+     * Distinct accounts that had live stream runtime or processed media (VOD,
+     * clip or transcode work) on the public clusters in the window. Exact.
+     * Accounts the platform operates are not counted.
+     */
+    activeBroadcasters: Scalars['Int']
+    /**
+     * Distinct accounts that broadcast, whose streams were watched on the public
+     * clusters, or that called the API in the window. Exact. API usage carries no
+     * cluster, so it counts platform-wide. Accounts the platform operates are not
+     * counted.
+     */
+    activeAccounts: Scalars['Int']
     /** Bytes delivered to viewers and restream targets. */
     egressBytes: Scalars['Float']
     /** Live stream runtime, in hours. */
@@ -13424,6 +13448,12 @@ export interface PublicNetworkLiveGenqlSelection{
      * not configured or the observer is unavailable.
      */
     livepeerOrchestratorsActive?: boolean | number
+    /**
+     * Distinct accounts with a live stream on the public clusters now (state
+     * updated within the last 60 seconds). Accounts the platform operates are not
+     * counted. Null when the count is unavailable.
+     */
+    activeBroadcasters?: boolean | number
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -13448,6 +13478,11 @@ export interface PublicNetworkPointGenqlSelection{
      * Null when the bucket has no storage usage for the tier.
      */
     storageColdBytes?: boolean | number
+    /**
+     * Distinct accounts with live stream runtime or processed media on the public
+     * clusters in the bucket.
+     */
+    activeBroadcasters?: boolean | number
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -13517,6 +13552,19 @@ export interface PublicNetworkTotalsGenqlSelection{
     viewerHours?: boolean | number
     /** Distinct viewers, approximate (merged HyperLogLog states). */
     uniqueViewers?: boolean | number
+    /**
+     * Distinct accounts that had live stream runtime or processed media (VOD,
+     * clip or transcode work) on the public clusters in the window. Exact.
+     * Accounts the platform operates are not counted.
+     */
+    activeBroadcasters?: boolean | number
+    /**
+     * Distinct accounts that broadcast, whose streams were watched on the public
+     * clusters, or that called the API in the window. Exact. API usage carries no
+     * cluster, so it counts platform-wide. Accounts the platform operates are not
+     * counted.
+     */
+    activeAccounts?: boolean | number
     /** Bytes delivered to viewers and restream targets. */
     egressBytes?: boolean | number
     /** Live stream runtime, in hours. */

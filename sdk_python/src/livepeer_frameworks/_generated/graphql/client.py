@@ -8156,10 +8156,13 @@ class GraphQLClient(BaseClient):
                 nodesTotal
                 clusters
                 livepeerOrchestratorsActive
+                activeBroadcasters
               }
               totals {
                 viewerHours
                 uniqueViewers
+                activeBroadcasters
+                activeAccounts
                 egressBytes
                 streamHours
                 peakViewers
@@ -8220,6 +8223,7 @@ class GraphQLClient(BaseClient):
                 transcodeSecondsLocal
                 storageHotBytes
                 storageColdBytes
+                activeBroadcasters
               }
               countries {
                 countryCode

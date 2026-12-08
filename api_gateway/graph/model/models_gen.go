@@ -2932,6 +2932,10 @@ type PublicNetworkLive struct {
 	// Distinct active Livepeer orchestrators. Null when network observations are
 	// not configured or the observer is unavailable.
 	LivepeerOrchestratorsActive *int `json:"livepeerOrchestratorsActive,omitempty"`
+	// Distinct accounts with a live stream on the public clusters now (state
+	// updated within the last 60 seconds). Accounts the platform operates are not
+	// counted. Null when the count is unavailable.
+	ActiveBroadcasters *int `json:"activeBroadcasters,omitempty"`
 }
 
 type PublicNetworkPoint struct {
@@ -2950,6 +2954,9 @@ type PublicNetworkPoint struct {
 	// Average resident bytes over the bucket's elapsed time in object storage.
 	// Null when the bucket has no storage usage for the tier.
 	StorageColdBytes *float64 `json:"storageColdBytes,omitempty"`
+	// Distinct accounts with live stream runtime or processed media on the public
+	// clusters in the bucket.
+	ActiveBroadcasters int `json:"activeBroadcasters"`
 }
 
 type PublicNetworkRegion struct {
@@ -2999,6 +3006,15 @@ type PublicNetworkTotals struct {
 	ViewerHours float64 `json:"viewerHours"`
 	// Distinct viewers, approximate (merged HyperLogLog states).
 	UniqueViewers int `json:"uniqueViewers"`
+	// Distinct accounts that had live stream runtime or processed media (VOD,
+	// clip or transcode work) on the public clusters in the window. Exact.
+	// Accounts the platform operates are not counted.
+	ActiveBroadcasters int `json:"activeBroadcasters"`
+	// Distinct accounts that broadcast, whose streams were watched on the public
+	// clusters, or that called the API in the window. Exact. API usage carries no
+	// cluster, so it counts platform-wide. Accounts the platform operates are not
+	// counted.
+	ActiveAccounts int `json:"activeAccounts"`
 	// Bytes delivered to viewers and restream targets.
 	EgressBytes float64 `json:"egressBytes"`
 	// Live stream runtime, in hours.

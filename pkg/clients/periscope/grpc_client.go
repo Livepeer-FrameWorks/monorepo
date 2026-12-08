@@ -659,10 +659,22 @@ func (c *GRPCClient) GetNetworkLiveStats(ctx context.Context) (*periscopepb.GetN
 }
 
 // GetPublicNetworkSummary aggregates the given clusters' activity across
-// tenants over window ("24h", "7d", "30d" or "90d"). It always authenticates
-// as the service: the caller supplies the public cluster list.
-func (c *GRPCClient) GetPublicNetworkSummary(ctx context.Context, clusterIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
-	return c.platform.GetPublicNetworkSummary(withServiceAuth(ctx), &periscopepb.GetPublicNetworkSummaryRequest{ClusterIds: clusterIDs, Window: window})
+// tenants over window ("24h", "7d", "30d" or "90d"), leaving the excluded
+// platform accounts out of the active account counts. It always
+// authenticates as the service: the caller supplies the public cluster list.
+func (c *GRPCClient) GetPublicNetworkSummary(ctx context.Context, clusterIDs, excludeTenantIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
+	return c.platform.GetPublicNetworkSummary(withServiceAuth(ctx), &periscopepb.GetPublicNetworkSummaryRequest{
+		ClusterIds: clusterIDs, Window: window, ExcludeTenantIds: excludeTenantIDs,
+	})
+}
+
+// GetPublicLiveBroadcasters counts the distinct accounts live on the given
+// clusters now, without the excluded platform accounts. It always
+// authenticates as the service.
+func (c *GRPCClient) GetPublicLiveBroadcasters(ctx context.Context, clusterIDs, excludeTenantIDs []string) (*periscopepb.GetPublicLiveBroadcastersResponse, error) {
+	return c.platform.GetPublicLiveBroadcasters(withServiceAuth(ctx), &periscopepb.GetPublicLiveBroadcastersRequest{
+		ClusterIds: clusterIDs, ExcludeTenantIds: excludeTenantIDs,
+	})
 }
 
 // ============================================================================

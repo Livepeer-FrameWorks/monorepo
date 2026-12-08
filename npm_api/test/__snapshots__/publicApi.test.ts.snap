@@ -631,8 +631,8 @@ exports[`public API > operation manifest 1`] = `
       "since": "v0.3.16",
     },
     "GetNetworkSummary": {
-      "hash": "sha256:df17481dc3033a552550227e22d82c7d3cbb2c765e58ef9ed5587258e197a4d9",
-      "identity": "sha256:658b010c629e92f30448409bbad42a1dd498a9829b263370dceb31f4503c1c50",
+      "hash": "sha256:ad0f2a19a10d9c5ab0126d61498241d9f9c258708d4b7c005eba58aa3d30b493",
+      "identity": "sha256:06ba354f4c29c29f0134aa7d5b47ed8fae2060062458f0880d9cc785b8978e75",
       "kind": "query",
       "since": "v0.3.18",
     },

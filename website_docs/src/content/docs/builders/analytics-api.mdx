@@ -242,25 +242,35 @@ counters every 15 seconds and window history every 60 seconds, and every caller 
 the same cached result. The full selection the explorer sends is the `GetNetworkSummary`
 operation in the [GraphQL reference](/builders/api-schema/platform/).
 
-| Field                              | Meaning                                                                                                                                    |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `generatedAt`, `window`            | Answer time, window name, start, end and series `interval` (`1h` or `1d`)                                                                  |
-| `live`                             | Live streams, viewers, ingress/egress and egress capacity in Mbit/s, nodes with a heartbeat in the last 5 minutes, node and cluster counts |
-| `live.livepeerOrchestratorsActive` | Active Livepeer orchestrators in the observed catalog; null when network observations are unavailable                                      |
-| `totals.viewerHours`               | Playback session hours in the window                                                                                                       |
-| `totals.uniqueViewers`             | Approximate distinct viewers in the window                                                                                                 |
-| `totals.egressBytes`               | Bytes delivered to viewers and restream targets                                                                                            |
-| `totals.streamHours`               | Live stream runtime hours                                                                                                                  |
-| `totals.peakViewers`               | Most distinct playback sessions in any five-minute window; null for `LAST_90D`                                                             |
-| `totals.transcodeSeconds`          | Media seconds transcoded by Livepeer and locally; `transcodeSecondsByCodec` splits output video by codec                                   |
-| `totals.storage`                   | Bytes stored now on node disks (`hotBytes`) and in object storage (`coldBytes`); a tier without a recent report is null                    |
-| `totals.artifacts`                 | `count` and `bytes` of playable VODs, clips and DVR recordings held on public clusters; each recording is counted once                     |
-| `regions`, `clusters`              | Live counters and window totals per region and per public cluster                                                                          |
-| `series`                           | Per-bucket viewer hours, peak viewers, egress bytes, stream hours, transcode seconds, and average stored bytes per tier                    |
-| `countries`                        | Viewer hours and playback bytes for the top 30 viewer countries; `ZZ` sums the rest and sessions without a resolved country                |
+| Field                              | Meaning                                                                                                                                                     |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generatedAt`, `window`            | Answer time, window name, start, end and series `interval` (`1h` or `1d`)                                                                                   |
+| `live`                             | Live streams, viewers, ingress/egress and egress capacity in Mbit/s, nodes with a heartbeat in the last 5 minutes, node and cluster counts                  |
+| `live.livepeerOrchestratorsActive` | Active Livepeer orchestrators in the observed catalog; null when network observations are unavailable                                                       |
+| `live.activeBroadcasters`          | Distinct accounts with a live stream on the public clusters now (state updated within 60 seconds); null when the count is unavailable                       |
+| `totals.viewerHours`               | Playback session hours in the window                                                                                                                        |
+| `totals.uniqueViewers`             | Approximate distinct viewers in the window                                                                                                                  |
+| `totals.activeBroadcasters`        | Exact count of distinct accounts with live stream runtime or processed media (recordings, clips, uploads, transcoding) on the public clusters in the window |
+| `totals.activeAccounts`            | Exact count of distinct accounts that broadcast, whose streams were watched on the public clusters, or that called the API in the window                    |
+| `totals.egressBytes`               | Bytes delivered to viewers and restream targets                                                                                                             |
+| `totals.streamHours`               | Live stream runtime hours                                                                                                                                   |
+| `totals.peakViewers`               | Most distinct playback sessions in any five-minute window; null for `LAST_90D`                                                                              |
+| `totals.transcodeSeconds`          | Media seconds transcoded by Livepeer and locally; `transcodeSecondsByCodec` splits output video by codec                                                    |
+| `totals.storage`                   | Bytes stored now on node disks (`hotBytes`) and in object storage (`coldBytes`); a tier without a recent report is null                                     |
+| `totals.artifacts`                 | `count` and `bytes` of playable VODs, clips and DVR recordings held on public clusters; each recording is counted once                                      |
+| `regions`, `clusters`              | Live counters and window totals per region and per public cluster                                                                                           |
+| `series`                           | Per-bucket viewer hours, peak viewers, egress bytes, stream hours, transcode seconds, average stored bytes per tier, and active broadcasters                |
+| `countries`                        | Viewer hours and playback bytes for the top 30 viewer countries; `ZZ` sums the rest and sessions without a resolved country                                 |
 
 A recording copied to object storage is in both tiers, so `hotBytes` and `coldBytes`
-are never added together; `artifacts` counts it once. A value the platform cannot
+are never added together; `artifacts` counts it once.
+
+The account counters never name an account. They leave out the platform's reserved
+system, anonymous and service identities and the platform tenants listed in
+`NETWORK_PUBLIC_TENANT_IDS`; the platform has no other marker for internal, demo or test
+accounts, so any other account with activity is counted. API usage is recorded per
+account, not per cluster, so an API call counts towards `activeAccounts` wherever the
+account's media runs. A value the platform cannot
 measure is null rather than zero. Send `X-Demo-Mode: true` for generated sample data.
 
 ## Public Livepeer observations

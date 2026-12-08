@@ -615,6 +615,7 @@ Current state: the freshest node and stream reports (at most 60 seconds old) and
 - **nodesTotal**: `Int!`
 - **clusters**: `Int!`
 - **livepeerOrchestratorsActive**: `Int` — Distinct active Livepeer orchestrators. Null when network observations are not configured or the observer is unavailable.
+- **activeBroadcasters**: `Int` — Distinct accounts with a live stream on the public clusters now (state updated within the last 60 seconds). Accounts the platform operates are not counted. Null when the count is unavailable.
 
 ### PublicNetworkPoint
 
@@ -629,6 +630,7 @@ Current state: the freshest node and stream reports (at most 60 seconds old) and
 - **transcodeSecondsLocal**: `Float!`
 - **storageHotBytes**: `Float` — Average resident bytes over the bucket&#39;s elapsed time on node disks. Null when the bucket has no storage usage for the tier.
 - **storageColdBytes**: `Float` — Average resident bytes over the bucket&#39;s elapsed time in object storage. Null when the bucket has no storage usage for the tier.
+- **activeBroadcasters**: `Int!` — Distinct accounts with live stream runtime or processed media on the public clusters in the bucket.
 
 ### PublicNetworkRegion
 
@@ -678,6 +680,8 @@ Public platform summary of the public-topology clusters. Only those clusters con
 
 - **viewerHours**: `Float!` — Playback session time, in hours.
 - **uniqueViewers**: `Int!` — Distinct viewers, approximate (merged HyperLogLog states).
+- **activeBroadcasters**: `Int!` — Distinct accounts that had live stream runtime or processed media (VOD, clip or transcode work) on the public clusters in the window. Exact. Accounts the platform operates are not counted.
+- **activeAccounts**: `Int!` — Distinct accounts that broadcast, whose streams were watched on the public clusters, or that called the API in the window. Exact. API usage carries no cluster, so it counts platform-wide. Accounts the platform operates are not counted.
 - **egressBytes**: `Float!` — Bytes delivered to viewers and restream targets.
 - **streamHours**: `Float!` — Live stream runtime, in hours.
 - **peakViewers**: `Int` — Most concurrent playback sessions in any five-minute window. Null for LAST_90D: five-minute data is kept for 30 days.

@@ -178,11 +178,12 @@ func NewResolver(serviceClients *clients.ServiceClients, logger logging.Logger, 
 
 		NetworkPublicTenantIDs: cfg.NetworkPublicTenantIDs,
 		PublicNetwork: publicnetwork.New(publicnetwork.Config{
-			Periscope:     serviceClients.Periscope,
-			Topology:      serviceClients.Quartermaster,
-			Artifacts:     serviceClients.Commodore,
-			Orchestrators: cfg.LivepeerOrchestrators,
-			Logger:        logger,
+			Periscope:         serviceClients.Periscope,
+			Topology:          serviceClients.Quartermaster,
+			Artifacts:         serviceClients.Commodore,
+			Orchestrators:     cfg.LivepeerOrchestrators,
+			PlatformTenantIDs: cfg.NetworkPublicTenantIDs,
+			Logger:            logger,
 		}),
 	}
 }
@@ -191,7 +192,7 @@ func NewResolver(serviceClients *clients.ServiceClients, logger logging.Logger, 
 func (r *Resolver) publicNetwork() *publicnetwork.Service {
 	r.publicNetworkOnce.Do(func() {
 		if r.PublicNetwork == nil {
-			r.PublicNetwork = publicnetwork.New(publicnetwork.Config{Periscope: r.Clients.Periscope, Topology: r.Clients.Quartermaster, Logger: r.Logger})
+			r.PublicNetwork = publicnetwork.New(publicnetwork.Config{Periscope: r.Clients.Periscope, Topology: r.Clients.Quartermaster, PlatformTenantIDs: r.NetworkPublicTenantIDs, Logger: r.Logger})
 		}
 	})
 	return r.PublicNetwork

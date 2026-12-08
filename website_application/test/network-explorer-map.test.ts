@@ -344,6 +344,35 @@ describe("network explorer", () => {
     );
     expect(counter(container, "transcode")).toBe("3 h");
     expect(counter(container, "uniqueViewers")).toBe("≈ 40");
+    expect(counter(container, "liveBroadcasters")).toBe("2");
+    expect(counter(container, "activeBroadcasters")).toBe("5");
+    expect(counter(container, "activeAccounts")).toBe("9");
+  });
+
+  it("leads the period totals with the audience and account counters, each saying what it counts", async () => {
+    const { container } = mount();
+    await vi.waitFor(() => expect(counter(container, "activeAccounts")).toBe("9"));
+    const [, totals] = Array.from(container.querySelectorAll(".counter-group"));
+    const ids = Array.from(totals.querySelectorAll<HTMLElement>("[data-counter]")).map(
+      (row) => row.dataset.counter
+    );
+    expect(ids.slice(0, 3)).toEqual(["uniqueViewers", "activeBroadcasters", "activeAccounts"]);
+    const title = (id: string) =>
+      container.querySelector(`[data-counter="${id}"]`)?.getAttribute("title") ?? "";
+    expect(title("liveBroadcasters")).toContain("live stream on the public clusters now");
+    expect(title("activeBroadcasters")).toContain("streamed live or had media processed");
+    expect(title("activeAccounts")).toContain("called the API");
+    for (const id of ["liveBroadcasters", "activeBroadcasters", "activeAccounts"]) {
+      expect(title(id)).toContain("platform itself operates are not counted");
+    }
+  });
+
+  it("shows an unavailable live broadcaster count as unavailable, not zero", async () => {
+    const summary = summaryFixture();
+    delete summary.live!.activeBroadcasters;
+    const { container } = mount({}, { summary });
+    await vi.waitFor(() => expect(counter(container, "viewers")).toBe("12"));
+    expect(counter(container, "liveBroadcasters")).toBe("Unavailable");
   });
 
   it("states healthy nodes once, by the summary's heartbeat rule, in the rail and the counters", async () => {

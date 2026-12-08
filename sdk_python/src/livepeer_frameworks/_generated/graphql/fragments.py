@@ -9196,6 +9196,11 @@ class PublicNetworkSummaryDefaultLive(BaseModel):
         description="Distinct active Livepeer orchestrators. Null when network observations are\nnot configured or the observer is unavailable.",
     )
     "Distinct active Livepeer orchestrators. Null when network observations are\nnot configured or the observer is unavailable."
+    active_broadcasters: Optional[int] = Field(
+        alias="activeBroadcasters",
+        description="Distinct accounts with a live stream on the public clusters now (state\nupdated within the last 60 seconds). Accounts the platform operates are not\ncounted. Null when the count is unavailable.",
+    )
+    "Distinct accounts with a live stream on the public clusters now (state\nupdated within the last 60 seconds). Accounts the platform operates are not\ncounted. Null when the count is unavailable."
 
 
 class PublicNetworkSummaryDefaultTotals(BaseModel):
@@ -9208,6 +9213,16 @@ class PublicNetworkSummaryDefaultTotals(BaseModel):
         description="Distinct viewers, approximate (merged HyperLogLog states).",
     )
     "Distinct viewers, approximate (merged HyperLogLog states)."
+    active_broadcasters: int = Field(
+        alias="activeBroadcasters",
+        description="Distinct accounts that had live stream runtime or processed media (VOD,\nclip or transcode work) on the public clusters in the window. Exact.\nAccounts the platform operates are not counted.",
+    )
+    "Distinct accounts that had live stream runtime or processed media (VOD,\nclip or transcode work) on the public clusters in the window. Exact.\nAccounts the platform operates are not counted."
+    active_accounts: int = Field(
+        alias="activeAccounts",
+        description="Distinct accounts that broadcast, whose streams were watched on the public\nclusters, or that called the API in the window. Exact. API usage carries no\ncluster, so it counts platform-wide. Accounts the platform operates are not\ncounted.",
+    )
+    "Distinct accounts that broadcast, whose streams were watched on the public\nclusters, or that called the API in the window. Exact. API usage carries no\ncluster, so it counts platform-wide. Accounts the platform operates are not\ncounted."
     egress_bytes: float = Field(
         alias="egressBytes",
         description="Bytes delivered to viewers and restream targets.",
@@ -9331,6 +9346,11 @@ class PublicNetworkSummaryDefaultSeries(BaseModel):
         description="Average resident bytes over the bucket's elapsed time in object storage.\nNull when the bucket has no storage usage for the tier.",
     )
     "Average resident bytes over the bucket's elapsed time in object storage.\nNull when the bucket has no storage usage for the tier."
+    active_broadcasters: int = Field(
+        alias="activeBroadcasters",
+        description="Distinct accounts with live stream runtime or processed media on the public\nclusters in the bucket.",
+    )
+    "Distinct accounts with live stream runtime or processed media on the public\nclusters in the bucket."
 
 
 class PublicNetworkSummaryDefaultCountries(BaseModel):

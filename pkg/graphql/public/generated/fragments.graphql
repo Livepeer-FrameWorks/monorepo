@@ -3332,10 +3332,13 @@ fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
     nodesTotal
     clusters
     livepeerOrchestratorsActive
+    activeBroadcasters
   }
   totals {
     viewerHours
     uniqueViewers
+    activeBroadcasters
+    activeAccounts
     egressBytes
     streamHours
     peakViewers
@@ -3396,6 +3399,7 @@ fragment PublicNetworkSummaryDefaultFields on PublicNetworkSummary {
     transcodeSecondsLocal
     storageHotBytes
     storageColdBytes
+    activeBroadcasters
   }
   countries {
     countryCode

@@ -2787,10 +2787,13 @@ enum GQL {
         nodesTotal
         clusters
         livepeerOrchestratorsActive
+        activeBroadcasters
       }
       totals {
         viewerHours
         uniqueViewers
+        activeBroadcasters
+        activeAccounts
         egressBytes
         streamHours
         peakViewers
@@ -2865,6 +2868,7 @@ enum GQL {
         transcodeSecondsLocal
         storageHotBytes
         storageColdBytes
+        activeBroadcasters
       }
       countries {
         countryCode
