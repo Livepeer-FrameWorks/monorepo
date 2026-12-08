@@ -4971,7 +4971,7 @@ func GenerateNetworkStatus() *model.NetworkStatus {
 	return &model.NetworkStatus{
 		Clusters: []*model.NetworkClusterStatus{
 			{ClusterID: "central-primary", Name: "Central Platform", Region: "US-Central", Latitude: 41.8781, Longitude: -87.6298, NodeCount: 2, HealthyNodeCount: 2, PeerCount: 2, Status: "healthy", ClusterType: infra.ClusterTypeCentral, ShortDescription: &platformDesc, CurrentStreams: 0, CurrentViewers: 0, EgressMbps: 0, EgressCapacityMbps: 0, IngressMbps: 0, Services: []string{"bridge", "commodore", "decklog", "foghorn", "periscope-ingest", "purser", "signalman", "skipper"}},
-			{ClusterID: "demo-media", Name: "Demo Media Cluster", Region: "US-Central", Latitude: 41.9000, Longitude: -87.6500, NodeCount: 3, HealthyNodeCount: 3, PeerCount: 0, Status: "healthy", ClusterType: infra.ClusterTypeEdge, ShortDescription: &mediaDesc, CurrentStreams: 12, CurrentViewers: 340, EgressMbps: 1200, EgressCapacityMbps: 3000, EgressUsableMbps: 2550, DefaultBudgetNodes: 3, IngressMbps: 300, Services: []string{"helmsman"}},
+			{ClusterID: "demo-media", Name: "Demo Media Cluster", Region: "US-Central", Latitude: 41.9000, Longitude: -87.6500, NodeCount: 3, HealthyNodeCount: 1, PeerCount: 0, Status: "healthy", ClusterType: infra.ClusterTypeEdge, ShortDescription: &mediaDesc, CurrentStreams: 12, CurrentViewers: 340, EgressMbps: 1200, EgressCapacityMbps: 3000, EgressUsableMbps: 2550, DefaultBudgetNodes: 3, IngressMbps: 300, Services: []string{"helmsman"}},
 			{ClusterID: "us-east-edge", Name: "US East Edge", Region: "US-East", Latitude: 40.7128, Longitude: -74.0060, NodeCount: 3, HealthyNodeCount: 3, PeerCount: 1, Status: "healthy", ClusterType: infra.ClusterTypeEdge, ShortDescription: &usEastDesc, CurrentStreams: 5, CurrentViewers: 180, EgressMbps: 600, EgressCapacityMbps: 3000, EgressUsableMbps: 2550, DefaultBudgetNodes: 3, IngressMbps: 150, Services: []string{"foghorn", "helmsman"}},
 			{ClusterID: "apac-edge", Name: "APAC Edge", Region: "AP-Northeast", Latitude: 35.6762, Longitude: 139.6503, NodeCount: 2, HealthyNodeCount: 2, PeerCount: 1, Status: "healthy", ClusterType: infra.ClusterTypeEdge, ShortDescription: &apacDesc, CurrentStreams: 3, CurrentViewers: 95, EgressMbps: 280, EgressCapacityMbps: 2000, EgressUsableMbps: 1700, DefaultBudgetNodes: 2, IngressMbps: 80, Services: []string{"foghorn", "helmsman"}},
 		},
@@ -5257,17 +5257,27 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 		first = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(buckets - 1))
 	}
 
+	// The clusters, their live figures and node health come from the demo
+	// networkStatus, so the explorer's map and counters agree in demo mode.
 	type demoCluster struct {
 		id, region                     string
 		streams, viewers               int64
 		ingressMbps, egressMbps, share float64
 		nodes, healthy                 int
 	}
-	clusters := []demoCluster{
-		{"central-primary", "US-Central", 0, 0, 0, 0, 0, 2, 2},
-		{"demo-media", "US-Central", 12, 340, 300, 1200, 0.55, 3, 3},
-		{"us-east-edge", "US-East", 5, 180, 150, 600, 0.3, 3, 3},
-		{"apac-edge", "AP-Northeast", 3, 95, 80, 280, 0.15, 2, 2},
+	status := GenerateNetworkStatus()
+	shares := map[string]float64{"demo-media": 0.55, "us-east-edge": 0.3, "apac-edge": 0.15}
+	clusters := make([]demoCluster, 0, len(status.Clusters))
+	var capacity, liveViewers float64
+	for _, c := range status.Clusters {
+		liveViewers += float64(c.CurrentViewers)
+		clusters = append(clusters, demoCluster{
+			id: c.ClusterID, region: c.Region,
+			streams: int64(c.CurrentStreams), viewers: int64(c.CurrentViewers),
+			ingressMbps: float64(c.IngressMbps), egressMbps: float64(c.EgressMbps),
+			share: shares[c.ClusterID], nodes: c.NodeCount, healthy: c.HealthyNodeCount,
+		})
+		capacity += float64(c.EgressCapacityMbps)
 	}
 
 	summary := &publicnetwork.Summary{
@@ -5285,7 +5295,7 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 		ts := first.Add(time.Duration(i) * interval)
 		hours := interval.Hours()
 		curve := 0.65 + 0.35*math.Sin(2*math.Pi*float64(ts.Hour()-8)/24)
-		viewers := 615 * curve
+		viewers := liveViewers * curve
 		viewerHours := viewers * hours
 		streamHours := 20 * curve * hours
 		egress := uint64(viewerHours * 1.35e9)
@@ -5355,7 +5365,7 @@ func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
 	for _, name := range regionOrder {
 		summary.Regions = append(summary.Regions, *regions[name])
 	}
-	summary.Live.EgressCapacityMbps = 8000
+	summary.Live.EgressCapacityMbps = capacity
 	summary.Live.Clusters = len(clusters)
 	orchestrators := 42
 	summary.Live.LivepeerOrchestratorsActive = &orchestrators
