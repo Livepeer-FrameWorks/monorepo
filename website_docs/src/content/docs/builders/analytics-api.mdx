@@ -222,6 +222,44 @@ query NetworkStatus {
 }
 ```
 
+## Public network summary
+
+Platform v0.3.18 adds `GET /v1/network/summary` on the Bridge API origin. It returns
+platform-wide counters for the clusters FrameWorks publishes on its public network map,
+summed across every customer: no tenant, stream, session, node or URL appears in the
+response. It needs no account, API key or browser credentials, and browser clients can
+fetch it from any origin without cookies.
+
+```bash
+curl --fail --get "https://bridge.frameworks.network/v1/network/summary" \
+  --data-urlencode "window=7d"
+```
+
+`window` accepts `24h` (default), `7d`, `30d` or `90d`. Series buckets are hourly for
+the first three and daily (UTC) for `90d`. Responses carry
+`Cache-Control: public, max-age=30, stale-while-revalidate=30`; live counters refresh
+every 15 seconds and window history every 60 seconds.
+
+| Response field                       | Meaning                                                                                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `generated_at`, `window`             | Answer time, window name, start, end and series `interval` (`1h` or `1d`)                                                                  |
+| `live`                               | Live streams, viewers, ingress/egress and egress capacity in Mbit/s, nodes with a heartbeat in the last 5 minutes, node and cluster counts |
+| `live.livepeer_orchestrators_active` | Active Livepeer orchestrators in the observed catalog; absent when network observations are unavailable                                    |
+| `totals.viewer_hours`                | Playback session hours in the window                                                                                                       |
+| `totals.unique_viewers`              | Approximate distinct viewers in the window                                                                                                 |
+| `totals.egress_bytes`                | Bytes delivered to viewers and restream targets                                                                                            |
+| `totals.stream_hours`                | Live stream runtime hours                                                                                                                  |
+| `totals.peak_viewers`                | Most distinct playback sessions in any five-minute window; absent for `90d`                                                                |
+| `totals.transcode_seconds`           | Media seconds transcoded by Livepeer and locally; `transcode_seconds_by_codec` splits output video by codec                                |
+| `totals.storage_bytes`, `artifacts`  | Resident bytes now across node and object storage tiers, and VOD/clip/DVR bytes; absent when no fresh storage snapshot exists              |
+| `regions`, `clusters`                | Live counters and window totals per region and per public cluster                                                                          |
+| `series`                             | Per-bucket viewer hours, peak viewers, egress bytes, stream hours, transcode seconds and average stored bytes                              |
+| `countries`                          | Viewer hours and playback bytes for the top 30 viewer countries; `ZZ` sums the rest and sessions without a resolved country                |
+
+A field the platform cannot measure is left out rather than reported as zero. Artifact
+counts are not published. Send `X-Demo-Mode: true` or `?demo=true` for generated
+sample data.
+
 ## Public Livepeer observations
 
 Platform v0.3.13 adds `GET /v1/network/livepeer` on the Bridge API origin when network
