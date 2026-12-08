@@ -1,1 +1,1 @@
-export { NetworkMap } from "./NetworkMap";
+export { NetworkExplorer } from "./NetworkExplorer";

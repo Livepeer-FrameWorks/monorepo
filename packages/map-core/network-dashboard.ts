@@ -1,51 +1,23 @@
 import { renderLatencyChart, renderCheckTimeline, type CheckBucket } from "./network-charts";
 import {
-  addRequiredAttribution,
-  basemapMapOptions,
-  bindModifierScrollZoom,
-  loadMapLibre,
-  readRuntimePublicConfig,
-} from "./index";
-import {
-  bindExplorerViewport,
   livepeerOrchestratorURL,
   OBSERVATIONS_NOT_CONFIGURED_NOTE,
   observationsFailure,
 } from "./network-explorer";
-import {
-  observingRegions,
-  orchestratorGroups,
-  regionalEvidence,
-  roleImage,
-} from "./network-map-model";
+import { observingRegions, orchestratorGroups, roleImage } from "./network-map-model";
+import { SEQUENTIAL, sequentialColor, type ColorBy } from "./network-topology";
 import { sumWork, workMinutes, workAmount, isPartialWork, type WorkSummary } from "./network-work";
-import { mountLivepeerLeaderboard, orchestratorChainFacts } from "./network-leaderboard";
+import { orchestratorChainFacts } from "./network-leaderboard";
 import type {
   Map as MapLibreMap,
   GeoJSONSource,
   MapLayerMouseEvent,
   CircleLayerSpecification,
 } from "maplibre-gl";
-import type {
-  Endpoint,
-  Cohort,
-  Response,
-  Options,
-  GatewayCluster,
-  InfrastructureNode,
-} from "./network-data";
+import type { Endpoint, Cohort, Response, Options, GatewayCluster } from "./network-data";
+import { button, disclosure, facts, iconButton, node, select } from "./network-dom";
 import "./network-dashboard.css";
 
-function node<K extends keyof HTMLElementTagNameMap>(
-  name: K,
-  text?: string,
-  className?: string
-): HTMLElementTagNameMap[K] {
-  const element = document.createElement(name);
-  if (text !== undefined) element.textContent = text;
-  if (className) element.className = className;
-  return element;
-}
 function time(value?: string) {
   if (!value || value.startsWith("0001-") || !Number.isFinite(Date.parse(value)))
     return "Not observed";
@@ -61,53 +33,6 @@ function short(value: string) {
 }
 function quantity(value: number, noun: string) {
   return `${value} ${noun}${value === 1 ? "" : "s"}`;
-}
-function button(label: string, action: () => void, className = "") {
-  const result = node("button", label, className);
-  result.type = "button";
-  result.onclick = () => action();
-  return result;
-}
-const icons = {
-  refresh:
-    '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/>',
-  reset: '<path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/>',
-  expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
-  close: '<path d="m6 6 12 12M6 18 18 6"/>',
-};
-function iconButton(label: string, icon: keyof typeof icons, action: () => void) {
-  const result = button("", action, "map-icon-button");
-  result.setAttribute("aria-label", label);
-  result.title = label;
-  // These paths are static UI assets; response data always goes through textContent.
-  result.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[icon]}</svg>`;
-  return result;
-}
-function select(label: string, entries: Array<[string, string]>) {
-  const wrapper = node("label", undefined, "map-filter");
-  const input = node("select");
-  input.setAttribute("aria-label", label);
-  for (const [value, title] of entries) {
-    const option = node("option", title);
-    option.value = value;
-    input.append(option);
-  }
-  wrapper.append(node("span", label, "filter-label"), input);
-  return { wrapper, input };
-}
-function disclosure(label: string, className = "") {
-  const element = node("details", undefined, className);
-  element.append(node("summary", label));
-  return element;
-}
-function facts(entries: Array<[string, string]>, className = "map-facts") {
-  const list = node("dl", undefined, className);
-  for (const [label, value] of entries) {
-    const row = node("div");
-    row.append(node("dt", label), node("dd", value));
-    list.append(row);
-  }
-  return list;
 }
 function statusLabel(status: string) {
   return status === "up"
@@ -146,106 +71,85 @@ function freshPrice(p: Endpoint) {
   );
 }
 
-// React and Svelte mount the same public view so map behavior and evidence stay consistent.
-export function mountNetworkDashboard(container: HTMLElement, options: Options): () => void {
-  const initial = new URLSearchParams(window.location.search);
-  const root = node("section", undefined, "fw-network");
-  root.setAttribute("aria-label", "Livepeer network observations");
-  const header = node("header", undefined, "network-map-header");
-  const title = node("div");
-  title.append(node("span", "PUBLIC NETWORK", "map-eyebrow"), node("h2", "Livepeer"));
-  const message = node("span", "Loading observations…", "map-status");
-  message.setAttribute("role", "status");
-  message.setAttribute("aria-live", "polite");
-  const refresh = iconButton("Refresh observations", "refresh", () => void fetchData());
-  header.append(title, message);
-  if (options.operatorDiagnostics) {
-    const { enabled, onToggle } = options.operatorDiagnostics;
-    const toggle = node("label", undefined, "map-check map-diagnostics-toggle");
-    const input = node("input");
-    input.type = "checkbox";
-    input.checked = enabled;
-    input.onchange = () => onToggle(input.checked);
-    toggle.append(input, node("span", "Operator diagnostics"));
-    header.append(toggle);
-  }
-  header.append(refresh);
-  const toolbar = node("div", undefined, "map-toolbar");
-  const windowChoice = select("Period", [
-    ["0.25", "15 minutes"],
-    ["1", "1 hour"],
-    ["24", "24 hours"],
-    ["168", "7 days"],
-    ["720", "30 days"],
-    ["2160", "90 days"],
-    ["8760", "1 year"],
-    ["17520", "2 years"],
-  ]);
-  windowChoice.input.value = "24";
+export type LivepeerLayer = "livepeer-endpoints" | "gateway-clusters" | "prober-sites";
+
+// LivepeerHost is the part of the network explorer the Livepeer panel draws into: the explorer owns the one map,
+// the shared period, the layer switches, the colour choice, the tooltip and the page query; the panel owns the
+// Livepeer data, its filters, its rail views and its map layers.
+export type LivepeerHost = {
+  initial: URLSearchParams;
+  map(): MapLibreMap | undefined;
+  rail: HTMLElement;
+  toolbar: HTMLElement;
+  below: HTMLElement;
+  legend: HTMLElement;
+  windowHours(): number;
+  layerVisible(id: LivepeerLayer): boolean;
+  colorBy(): ColorBy;
+  showTooltip(event: MapLayerMouseEvent, title: string, lines: string[]): void;
+  hideTooltip(): void;
+  setStatus(text: string, warning: boolean): void;
+  // activate brings the Livepeer view forward when a Livepeer selection starts from the map in another view.
+  activate(): void;
+  gatewayClusters(): GatewayCluster[];
+  persist(entries: Record<string, string>): void;
+  onData(): void;
+};
+
+// LivepeerPanelContext is what a Livepeer module, such as the orchestrator leaderboard, gets to work with: its own
+// empty slot under the map, the current observations response and the panel's selection actions.
+export type LivepeerPanelContext = {
+  slot: HTMLElement;
+  data(): Response | undefined;
+  onData(listener: (data: Response) => void): () => void;
+  // The panel's output profile filter; empty for all profiles.
+  profile(): string;
+  // The orchestrator identity open in the inspector, directly or through one of its workers.
+  inspectedOrchestrator(): string | undefined;
+  onSelection(listener: (orchestrator: string | undefined) => void): () => void;
+  selectEndpoint(id: string): void;
+  selectOrchestrator(address: string): void;
+  windowHours(): number;
+  // Writes the module's own query keys into the page query; an empty value removes the key.
+  persist(entries: Record<string, string>): void;
+  livepeerExplorerURL?: string;
+};
+// A LivepeerModule mounts into its slot and returns its cleanup.
+export type LivepeerModule = (context: LivepeerPanelContext) => () => void;
+
+export type LivepeerPanelOptions = Pick<Options, "apiURL" | "headers" | "livepeerExplorerURL"> & {
+  modules?: LivepeerModule[];
+};
+
+export type LivepeerPanel = {
+  refresh(): Promise<void>;
+  redraw(): void;
+  setActive(active: boolean): void;
+  // escape closes the open directory or inspector and reports whether it did.
+  escape(): boolean;
+  showDirectory(): void;
+  hasInventory(): boolean;
+  stop(): void;
+};
+
+// mountLivepeerPanel draws the Livepeer observations (workers, gateways and probers) on the explorer's map, with
+// their overview, directory and inspector in the explorer's rail.
+export function mountLivepeerPanel(
+  host: LivepeerHost,
+  options: LivepeerPanelOptions
+): LivepeerPanel {
+  const initial = host.initial;
   const regionChoice = select("History region", [["", "All regions"]]);
-  const metricChoice = select("Map shows", [
-    ["availability", "Availability"],
-    ["errors", "Observed errors"],
-    ["activity", "Transcoding activity"],
-  ]);
   const profileChoice = select("Output profile", [["", "All profiles"]]);
-  const settings = disclosure("Layers & filters", "map-settings");
-  const settingsBody = node("div", undefined, "map-settings-body");
-  const layerControls = new Map<string, HTMLInputElement>();
-  for (const [id, label, enabled] of [
-    ["livepeer-endpoints", "Workers", true],
-    ["gateway-clusters", "Gateways", true],
-    ["prober-sites", "Probers", true],
-    ["frameworks-nodes", "FrameWorks nodes", false],
-  ] as const) {
-    const field = node("label", undefined, "map-check");
-    const input = node("input");
-    input.type = "checkbox";
-    input.checked = initial.has(`lp_layer_${id}`)
-      ? initial.get(`lp_layer_${id}`) === "true"
-      : enabled;
-    field.append(input, node("span", label));
-    settingsBody.append(field);
-    layerControls.set(id, input);
-    input.onchange = () => {
-      updateMap();
-      persist();
-    };
-  }
   const inactive = node("input");
   inactive.type = "checkbox";
   inactive.checked = initial.get("lp_inactive") === "true";
-  const inactiveLabel = node("label", undefined, "map-check");
+  const inactiveLabel = node("label", undefined, "map-check map-filter");
   inactiveLabel.append(inactive, node("span", "Include inactive workers"));
-  settingsBody.append(profileChoice.wrapper, inactiveLabel);
-  settings.append(settingsBody);
-  toolbar.append(windowChoice.wrapper, regionChoice.wrapper, metricChoice.wrapper, settings);
-  const workspace = node("div", undefined, "map-workspace");
-  const viewport = node("div", undefined, "map-viewport");
-  const mapContainer = node("div", undefined, "map");
-  mapContainer.dataset.mode = "map";
-  mapContainer.setAttribute("aria-label", "Map of Livepeer workers and measurement locations");
-  const mapControls = node("div", undefined, "map-controls");
-  const reset = iconButton("Reset map view", "reset", () =>
-    map?.easeTo({ center: [10, 25], zoom: 2, duration: 400 })
-  );
-  const maximize = iconButton("Open fullscreen map", "expand", () =>
-    fullscreen(!root.classList.contains("is-fullscreen"))
-  );
-  mapControls.append(reset, maximize);
-  const legend = node("div", undefined, "map-legend");
-  legend.setAttribute("aria-label", "Map legend");
-  const zoomHint = node("span", "Hold Alt or Ctrl + scroll to zoom", "map-zoom-hint");
-  const tooltip = node("div", undefined, "map-tooltip");
-  tooltip.hidden = true;
-  tooltip.setAttribute("role", "tooltip");
-  const mapNotice = node("div", undefined, "map-notice");
-  mapNotice.hidden = true;
-  mapNotice.setAttribute("role", "status");
-  viewport.append(mapContainer, mapControls, legend, zoomHint, tooltip, mapNotice);
-  const rail = node("div", undefined, "map-rail");
+  host.toolbar.append(regionChoice.wrapper, profileChoice.wrapper, inactiveLabel);
+  const rail = node("div", undefined, "livepeer-rail");
   const overview = node("aside", undefined, "network-overview");
-  overview.setAttribute("aria-label", "Network overview");
+  overview.setAttribute("aria-label", "Livepeer overview");
   const overviewBody = node("div");
   const browse = button("Browse workers", () => showDirectory(), "rail-action");
   overview.append(overviewBody, browse);
@@ -270,7 +174,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
   detail.hidden = true;
   detail.setAttribute("aria-label", "Selected worker");
   rail.append(overview, directory, detail);
-  workspace.append(viewport, rail);
+  host.rail.append(rail);
   const foot = disclosure("About these observations", "map-methodology");
   foot.append(
     node(
@@ -278,16 +182,8 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
       "Reachable means at least one location can connect. Grey means no recent result. Use the filters for regional history. Workers are network addresses, not GPU counts. Prices are quotes; work totals come from FrameWorks gateways."
     )
   );
-  const leaderboardHost = node("div");
-  root.append(header, toolbar, workspace, leaderboardHost, foot);
-  container.replaceChildren(root);
-  const leaderboard = mountLivepeerLeaderboard(leaderboardHost, {
-    onSelect: (id) => {
-      explore("orchestrator", id);
-      detail.scrollIntoView?.({ block: "nearest" });
-    },
-    onQueryChange: options.onQueryChange,
-  });
+  const moduleSlots = node("div", undefined, "livepeer-modules");
+  host.below.append(moduleSlots, foot);
   function livepeerExplorerLink(address: string) {
     const href = options.livepeerExplorerURL
       ? livepeerOrchestratorURL(options.livepeerExplorerURL, address)
@@ -312,24 +208,19 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
   const performanceSelection = new Map<string, { region: string; profile: string }>();
   let restoreFilters = true;
   let disposed = false;
-  let map: MapLibreMap | undefined;
+  let active = true;
   let controller: AbortController | undefined;
   let fetchVersion = 0;
-  let infrastructure: InfrastructureNode[] = [];
-  let gatewayClusters: GatewayCluster[] = [];
-  let unbindViewport = () => {};
-  let unbindScroll = () => {};
-  let oldOverflow: string | undefined;
-  const infrastructureController = new AbortController();
+  const dataListeners = new Set<(data: Response) => void>();
+  const selectionListeners = new Set<(orchestrator: string | undefined) => void>();
+  const moduleStops: Array<() => void> = [];
   const endpointHistory = new Map<string, Response["history"]>();
   const pendingHistory = new Set<string>();
   const knownRegions = new Set<string>(initial.get("lp_region") ? [initial.get("lp_region")!] : []);
-  for (const [input, key] of [
-    [windowChoice.input, "lp_window"],
-    [metricChoice.input, "lp_metric"],
-  ] as const) {
-    const value = initial.get(key);
-    if (value && Array.from(input.options).some((o) => o.value === value)) input.value = value;
+  let lastStatus: [string, boolean] = ["Loading observations…", false];
+  function status(text: string, warning: boolean) {
+    lastStatus = [text, warning];
+    if (active) host.setStatus(text, warning);
   }
   function inspectedOrchestrator() {
     return explorerSelection?.kind === "orchestrator"
@@ -337,43 +228,16 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
       : data?.inventory.endpoints.find((p) => p.id === selected)?.resource.id;
   }
   function persist() {
-    leaderboard.select(inspectedOrchestrator());
-    const query = new URLSearchParams(window.location.search);
-    query.set("view", "livepeer");
-    query.set("lp_mode", "map");
-    query.delete("lp_sort");
-    for (const [key, value] of Object.entries({
-      lp_window: windowChoice.input.value,
+    const orchestrator = inspectedOrchestrator();
+    for (const listener of selectionListeners) listener(orchestrator);
+    host.persist({
       lp_region: regionChoice.input.value,
       lp_profile: profileChoice.input.value,
-      lp_inactive: String(inactive.checked),
+      lp_inactive: inactive.checked ? "true" : "",
       lp_endpoint: selected,
-      lp_metric: metricChoice.input.value,
       lp_focus: explorerSelection?.kind || "",
       lp_focus_id: explorerSelection?.id || "",
-    })) {
-      if (value) query.set(key, value);
-      else query.delete(key);
-    }
-    for (const [id, input] of layerControls) query.set(`lp_layer_${id}`, String(input.checked));
-    if (query.toString() === window.location.search.slice(1)) return;
-    if (options.onQueryChange) options.onQueryChange(query);
-    else window.history.replaceState(window.history.state, "", `?${query}`);
-  }
-  function fullscreen(enabled: boolean) {
-    root.classList.toggle("is-fullscreen", enabled);
-    maximize.setAttribute("aria-label", enabled ? "Exit fullscreen map" : "Open fullscreen map");
-    maximize.title = enabled ? "Exit fullscreen map" : "Open fullscreen map";
-    if (enabled) {
-      oldOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      root.tabIndex = -1;
-      root.focus();
-    } else if (oldOverflow !== undefined) {
-      document.body.style.overflow = oldOverflow;
-      oldOverflow = undefined;
-    }
-    map?.resize();
+    });
   }
   function closeSelection() {
     explorerSelection = undefined;
@@ -381,12 +245,13 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     directoryIDs = undefined;
     detail.hidden = directory.hidden = true;
     overview.hidden = false;
-    tooltip.hidden = true;
+    host.hideTooltip();
     persist();
     updateMap();
     browse.focus({ preventScroll: true });
   }
   function showDirectory(ids?: string[], title?: string) {
+    host.activate();
     explorerSelection = undefined;
     selected = "";
     directoryIDs = ids ? new Set(ids) : undefined;
@@ -396,17 +261,15 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     search.value = "";
     detail.hidden = overview.hidden = true;
     directory.hidden = false;
-    rail.scrollTop = 0;
+    host.rail.scrollTop = 0;
     renderList();
     updateMap();
   }
-  function escape(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
-    if (settings.open) settings.open = false;
-    else if (!detail.hidden || !directory.hidden) closeSelection();
-    else if (root.classList.contains("is-fullscreen")) fullscreen(false);
+  function escape() {
+    if (detail.hidden && directory.hidden) return false;
+    closeSelection();
+    return true;
   }
-  container.addEventListener("keydown", escape);
   const filtered = (values: Cohort[] = data?.history.cohorts ?? []) =>
     values.filter(
       (c) =>
@@ -1029,15 +892,16 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
   function drawChart(target: HTMLElement, cohorts: Cohort[], history: Response["history"]) {
     renderLatencyChart(target, cohorts, history);
   }
-  function pick(id: string, locate = false) {
+  function pick(id: string, locate = false, activate = true) {
     if (!data) return;
     if (selected !== id) {
       detailTab = "overview";
-      rail.scrollTop = 0;
+      host.rail.scrollTop = 0;
     }
+    if (activate) host.activate();
     explorerSelection = undefined;
     selected = id;
-    tooltip.hidden = true;
+    host.hideTooltip();
     persist();
     const endpoint = data.inventory.endpoints.find((p) => p.id === id);
     if (!endpoint) {
@@ -1050,7 +914,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
       Number.isFinite(endpoint.location.latitude) &&
       Number.isFinite(endpoint.location.longitude)
     )
-      map?.easeTo({
+      host.map()?.easeTo({
         center: [endpoint.location.longitude, endpoint.location.latitude],
         duration: 500,
       });
@@ -1108,8 +972,9 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
   function explore(kind: ExplorerSelection["kind"], id: string) {
     selected = "";
     explorerSelection = { kind, id };
-    tooltip.hidden = true;
-    rail.scrollTop = 0;
+    host.activate();
+    host.hideTooltip();
+    host.rail.scrollTop = 0;
     renderExplorerSelection();
     const heading = detail.querySelector<HTMLElement>("h3");
     if (heading) {
@@ -1119,7 +984,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     persist();
     updateMap();
     const group = kind === "region" ? observingRegions(data!).find((g) => g.id === id) : undefined;
-    if (group?.anchor) map?.easeTo({ center: group.anchor, zoom: 3, duration: 500 });
+    if (group?.anchor) host.map()?.easeTo({ center: group.anchor, zoom: 3, duration: 500 });
   }
   function regionalWork(ids: Set<string>, region?: string) {
     if (!data?.history.work || data.history.work.truncated) return undefined;
@@ -1315,31 +1180,29 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     if (!data) return;
     renderOverview();
     renderList();
-    if (selected) pick(selected);
+    if (selected) pick(selected, false, false);
     else if (explorerSelection) renderExplorerSelection();
-    message.textContent =
+    status(
       data.history_status === "unavailable"
         ? "History unavailable · inventory visible"
-        : `Updated ${time(data.inventory.generated_at)}`;
-    message.classList.toggle("is-warning", data.history_status === "unavailable");
-    leaderboard.update({
-      data,
-      profile: profileChoice.input.value,
-      selected: inspectedOrchestrator(),
-    });
+        : `Updated ${time(data.inventory.generated_at)}`,
+      data.history_status === "unavailable"
+    );
     updateMap();
   }
-  function showTooltip(event: MapLayerMouseEvent, title: string, lines: string[]) {
-    tooltip.replaceChildren(node("strong", title));
-    for (const line of lines) tooltip.append(node("span", line));
-    const x = event.point?.x ?? 12,
-      y = event.point?.y ?? 12;
-    tooltip.style.left = `${Math.max(8, Math.min(x + 14, (viewport.clientWidth || 800) - 254))}px`;
-    tooltip.style.top = `${Math.max(8, Math.min(y + 14, (viewport.clientHeight || 600) - 132))}px`;
-    tooltip.hidden = false;
+  // fastestDiscovery is a worker's p95 discovery time from the region that reaches it fastest, or undefined when
+  // no region returned a timed check in this period.
+  function fastestDiscovery(p: Endpoint) {
+    const values = endpointCohorts(p, true)
+      .filter((c) => c.kind === "discovery" && c.qualified_samples > 0 && Number.isFinite(c.p95_ms))
+      .map((c) => c.p95_ms);
+    return values.length ? Math.min(...values) : undefined;
   }
   function updateMap() {
-    if (!data || !map?.isStyleLoaded()) return;
+    // The host hands out the map only once its style has loaded; isStyleLoaded() is not checked here because it
+    // stays false while any GeoJSON source on the shared map, the explorer's included, is still loading.
+    const map = host.map();
+    if (!data || !map) return;
     const put = (
       id: string,
       features: GeoJSON.Feature[],
@@ -1354,7 +1217,11 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
         map!.addLayer({ id, source: id, type: "circle", paint });
         setup?.();
       }
-      map!.setLayoutProperty(id, "visibility", layerControls.get(id)?.checked ? "visible" : "none");
+      map!.setLayoutProperty(
+        id,
+        "visibility",
+        host.layerVisible(id as LivepeerLayer) ? "visible" : "none"
+      );
     };
     const point = (
       longitude: number,
@@ -1365,19 +1232,6 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
       geometry: { type: "Point", coordinates: [longitude, latitude] },
       properties,
     });
-    put(
-      "frameworks-nodes",
-      infrastructure
-        .filter(
-          (p) =>
-            p.latitude !== null &&
-            p.longitude !== null &&
-            Number.isFinite(p.latitude) &&
-            Number.isFinite(p.longitude)
-        )
-        .map((p) => point(p.longitude!, p.latitude!, { name: p.name, status: p.status })),
-      { "circle-radius": 4, "circle-color": "#7aa2f7", "circle-opacity": 0.55 }
-    );
     const siteLayer = (id: string, features: GeoJSON.Feature[], color: string) => {
       put(
         id,
@@ -1397,13 +1251,13 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
           map!.on("mousemove", id, (event) => {
             const p = event.features?.[0]?.properties;
             if (p)
-              showTooltip(event, String(p.name), [
+              host.showTooltip(event, String(p.name), [
                 String(p.region || "Region unknown"),
                 "Click to inspect measurement coverage",
               ]);
           });
           map!.on("mouseleave", id, () => {
-            tooltip.hidden = true;
+            host.hideTooltip();
           });
         }
       );
@@ -1426,7 +1280,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
       map!.setLayoutProperty(
         symbolId,
         "visibility",
-        layerControls.get(id)?.checked ? "visible" : "none"
+        host.layerVisible(id as LivepeerLayer) ? "visible" : "none"
       );
     };
     const reportingGateways = (data.inventory.observers ?? []).filter(
@@ -1447,7 +1301,8 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
             last_seen: p.last_seen,
           })
         ),
-        ...gatewayClusters
+        ...host
+          .gatewayClusters()
           .filter(
             (p) =>
               !reportingGateways.some((site) => site.region === p.region) &&
@@ -1505,36 +1360,40 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
             : [];
     const focusedIDs = new Set(focusedEndpoints.map((p) => p.id));
     const focused = !!selected || !!explorerSelection || !!directoryIDs;
-    const metric = metricChoice.input.value;
+    const metric = workerMetric(host.colorBy());
     const endpoints = data.inventory.endpoints.filter(
       (p) =>
         p.location.known &&
         Number.isFinite(p.location.latitude) &&
         Number.isFinite(p.location.longitude)
     );
+    const latencies = new Map(endpoints.map((p) => [p.id, fastestDiscovery(p)]));
+    const slowest = Math.max(0, ...[...latencies.values()].map((v) => v ?? 0));
     const features = endpoints.map((p) => {
       const count = metric === "activity" ? segments(p) : endpointErrors(p);
       const color =
-        metric === "errors"
-          ? count
-            ? "#f7768e"
-            : "#737aa2"
-          : metric === "activity"
+        metric === "latency"
+          ? sequentialColor(latencies.get(p.id), slowest)
+          : metric === "errors"
             ? count
-              ? "#7aa2f7"
+              ? "#f7768e"
               : "#737aa2"
-            : p.status === "up"
-              ? "#9ece6a"
-              : p.status === "unavailable"
-                ? "#f7768e"
-                : "#737aa2";
+            : metric === "activity"
+              ? count
+                ? "#7aa2f7"
+                : "#737aa2"
+              : p.status === "up"
+                ? "#9ece6a"
+                : p.status === "unavailable"
+                  ? "#f7768e"
+                  : "#737aa2";
       return point(p.location.longitude, p.location.latitude, {
         id: p.id,
         color,
         selected: p.id === selected,
         opacity: focused && !focusedIDs.has(p.id) ? 0.18 : 0.95,
         radius:
-          metric === "availability"
+          metric === "availability" || metric === "latency"
             ? p.last_success && Date.now() - Date.parse(p.last_success) < 7 * 86400000
               ? 6
               : 3
@@ -1561,7 +1420,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
                 .filter(Boolean)
             ),
           ];
-          tooltip.hidden = true;
+          host.hideTooltip();
           if (ids.length > 1) showDirectory(ids);
           else if (ids[0]) pick(ids[0], true);
         });
@@ -1570,7 +1429,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
             (p) => p.id === event.features?.[0]?.properties?.id
           );
           if (p)
-            showTooltip(event, p.ip, [
+            host.showTooltip(event, p.ip, [
               statusLabel(p.status),
               formatPrice(p) + (p.price && !freshPrice(p) ? " · stale quote" : ""),
               `${p.location.country || "Location known"} · ${segments(p)} observed segments`,
@@ -1583,35 +1442,51 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
           map!.getCanvas().style.cursor = "pointer";
         });
         map!.on("mouseleave", "livepeer-endpoints", () => {
-          tooltip.hidden = true;
+          host.hideTooltip();
           map!.getCanvas().style.cursor = "";
         });
       }
     );
+    const legend = host.legend;
     legend.replaceChildren();
+    if (metric === "latency") {
+      legend.append(node("span", "Discovery p95, fastest region:", "legend-count"));
+      SEQUENTIAL.forEach((color, i) => {
+        const key = node(
+          "span",
+          i === 0 ? "faster" : i === SEQUENTIAL.length - 1 ? `≤ ${Math.round(slowest)} ms` : "",
+          "legend-key legend-scale"
+        );
+        key.style.setProperty("--legend-color", color);
+        legend.append(key);
+      });
+      legend.append(node("span", "No timed checks", "legend-key legend-unknown"));
+    }
     const entries =
-      metric === "availability"
-        ? [
-            ["good", "Reachable (any region)"],
-            ["bad", "Unreachable"],
-            ["unknown", "Unknown"],
-          ]
-        : metric === "errors"
+      metric === "latency"
+        ? []
+        : metric === "availability"
           ? [
-              ["bad", "Observed errors"],
-              ["unknown", "No returned errors"],
+              ["good", "Reachable (any region)"],
+              ["bad", "Unreachable"],
+              ["unknown", "Unknown"],
             ]
-          : [
-              ["activity", "Observed segments"],
-              ["unknown", "No returned work"],
-            ];
+          : metric === "errors"
+            ? [
+                ["bad", "Observed errors"],
+                ["unknown", "No returned errors"],
+              ]
+            : [
+                ["activity", "Observed segments"],
+                ["unknown", "No returned work"],
+              ];
     for (const [kind, label] of entries)
       legend.append(node("span", label, `legend-key legend-${kind}`));
     for (const [id, kind, label] of [
       ["gateway-clusters", "gateway", "Gateways"],
       ["prober-sites", "prober", "Probers"],
     ]) {
-      if (layerControls.get(id)?.checked)
+      if (host.layerVisible(id as LivepeerLayer))
         legend.append(node("span", label, `legend-key legend-${kind}`));
     }
     legend.append(
@@ -1638,22 +1513,18 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     if (region) api.searchParams.set("region", region);
     const end = Date.now();
     api.searchParams.set("end", new Date(end).toISOString());
-    api.searchParams.set(
-      "start",
-      new Date(end - Number(windowChoice.input.value) * 3600000).toISOString()
-    );
+    api.searchParams.set("start", new Date(end - host.windowHours() * 3600000).toISOString());
     api.searchParams.set("include_inactive", String(inactive.checked));
-    api.searchParams.set("interval", Number(windowChoice.input.value) <= 24 ? "5m" : "1h");
+    api.searchParams.set("interval", host.windowHours() <= 24 ? "5m" : "1h");
     return api;
   }
   async function fetchData() {
     const version = ++fetchVersion;
     controller?.abort();
     controller = new AbortController();
-    refresh.disabled = true;
     endpointHistory.clear();
     pendingHistory.clear();
-    message.textContent = "Refreshing network observations…";
+    status("Refreshing network observations…", false);
     try {
       const response = await fetch(requestURL(), {
         signal: controller.signal,
@@ -1666,8 +1537,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
         );
         if (disposed || version !== fetchVersion) return;
         if (failure.notConfigured) {
-          message.textContent = failure.message;
-          message.classList.remove("is-warning");
+          status(failure.message, false);
           overviewBody.replaceChildren(
             node("div", OBSERVATIONS_NOT_CONFIGURED_NOTE, "rail-section evidence-note")
           );
@@ -1711,10 +1581,10 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
         restoreFilters = false;
       }
       render();
+      for (const listener of dataListeners) listener(next);
     } catch (error) {
       if (disposed || version !== fetchVersion || controller.signal.aborted) return;
-      message.textContent = error instanceof Error ? error.message : "Observations unavailable";
-      message.classList.add("is-warning");
+      status(error instanceof Error ? error.message : "Observations unavailable", true);
       if (!data) {
         overviewBody.replaceChildren(
           node(
@@ -1725,11 +1595,11 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
         );
       }
     } finally {
-      if (!disposed && version === fetchVersion) refresh.disabled = false;
+      if (!disposed && version === fetchVersion) host.onData();
     }
   }
   search.oninput = renderList;
-  windowChoice.input.onchange = inactive.onchange = () => {
+  inactive.onchange = () => {
     persist();
     void fetchData();
   };
@@ -1748,85 +1618,61 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     persist();
     render();
   };
-  metricChoice.input.onchange = () => {
-    persist();
-    updateMap();
-  };
-  void loadMapLibre()
-    .then((module) => {
-      if (disposed) return;
-      const basemap = readRuntimePublicConfig().basemap;
-      map = new module.Map({
-        container: mapContainer,
-        ...basemapMapOptions(basemap),
-        center: [10, 25],
-        zoom: 2,
-        minZoom: 2,
-        maxZoom: 10,
-        scrollZoom: false,
-        doubleClickZoom: false,
-        ...options.viewport?.camera,
-      });
-      unbindViewport = bindExplorerViewport(map, options.viewport);
-      unbindScroll = bindModifierScrollZoom(map, () => {
-        zoomHint.hidden = true;
-      });
-      map.addControl(new module.NavigationControl({ showCompass: false }));
-      addRequiredAttribution(map, basemap);
-      map.on("load", updateMap);
-    })
-    .catch(() => {
-      if (!disposed) {
-        mapNotice.hidden = false;
-        mapNotice.append(
-          node("strong", "Map temporarily unavailable"),
-          node("p", "Worker observations are still available in the directory."),
-          button("Browse workers", showDirectory, "text-action")
-        );
-      }
+  if (options.modules?.length) {
+    const context = (slot: HTMLElement): LivepeerPanelContext => ({
+      slot,
+      data: () => data,
+      onData(listener) {
+        dataListeners.add(listener);
+        return () => dataListeners.delete(listener);
+      },
+      profile: () => profileChoice.input.value,
+      inspectedOrchestrator,
+      onSelection(listener) {
+        selectionListeners.add(listener);
+        return () => selectionListeners.delete(listener);
+      },
+      selectEndpoint: (id) => pick(id, true),
+      selectOrchestrator(address) {
+        explore("orchestrator", address.toLowerCase());
+        detail.scrollIntoView?.({ block: "nearest" });
+      },
+      windowHours: () => host.windowHours(),
+      persist: (entries) => host.persist(entries),
+      livepeerExplorerURL: options.livepeerExplorerURL,
     });
-  async function fetchInfrastructure() {
-    if (!options.graphqlURL) return;
-    try {
-      const response = await fetch(options.graphqlURL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: infrastructureController.signal,
-        body: JSON.stringify({
-          query:
-            "query NetworkMap { networkStatus { nodes { nodeId name latitude longitude status } clusters { clusterId name region latitude longitude services } } }",
-          operationName: "NetworkMap",
-        }),
-      });
-      if (!response.ok) return;
-      const next = await response.json();
-      if (!disposed && Array.isArray(next.data?.networkStatus?.nodes)) {
-        infrastructure = next.data.networkStatus.nodes;
-        gatewayClusters = (next.data.networkStatus.clusters ?? []).filter((c: GatewayCluster) =>
-          c.services?.some((s) => s === "livepeer-gateway" || s.startsWith("livepeer-gateway-"))
-        );
-        updateMap();
-      }
-    } catch {
-      /* Infrastructure and worker observations have independent availability. */
+    for (const module of options.modules) {
+      const slot = node("section", undefined, "livepeer-module");
+      moduleSlots.append(slot);
+      moduleStops.push(module(context(slot)));
     }
   }
   void fetchData();
-  void fetchInfrastructure();
   const timer = setInterval(() => void fetchData(), 60000);
-  const infrastructureTimer = setInterval(() => void fetchInfrastructure(), 60000);
-  return () => {
-    disposed = true;
-    clearInterval(timer);
-    clearInterval(infrastructureTimer);
-    infrastructureController.abort();
-    controller?.abort();
-    container.removeEventListener("keydown", escape);
-    if (oldOverflow !== undefined) document.body.style.overflow = oldOverflow;
-    unbindScroll();
-    unbindViewport();
-    map?.remove();
-    leaderboard.destroy();
-    container.replaceChildren();
+  return {
+    refresh: () => fetchData(),
+    redraw: updateMap,
+    setActive(next) {
+      active = next;
+      if (active) host.setStatus(...lastStatus);
+    },
+    escape,
+    showDirectory: () => showDirectory(),
+    hasInventory: () => !!data?.inventory.endpoints.length,
+    stop() {
+      disposed = true;
+      clearInterval(timer);
+      controller?.abort();
+      for (const stop of moduleStops) stop();
+      dataListeners.clear();
+      selectionListeners.clear();
+    },
   };
+}
+
+function workerMetric(colorBy: ColorBy): "availability" | "errors" | "activity" | "latency" {
+  if (colorBy === "errors") return "errors";
+  if (colorBy === "work") return "activity";
+  if (colorBy === "latency") return "latency";
+  return "availability";
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mountNetworkDashboard } from "../../packages/map-core/network-dashboard";
+import { mountLivepeerExplorer } from "./fixtures/network-explorer";
 import { workFixture } from "./fixtures/network-work";
 
 const mapHarness = vi.hoisted(() => ({ module: undefined as object | undefined }));
@@ -84,7 +84,7 @@ function mount(data: ReturnType<typeof fixture>) {
   vi.stubGlobal("fetch", fetch);
   const container = document.createElement("div");
   document.body.append(container);
-  stop = mountNetworkDashboard(container, { apiURL: "https://api.example/v1/network/livepeer" });
+  stop = mountLivepeerExplorer(container, { apiURL: "https://api.example/v1/network/livepeer" });
   return { container, fetch };
 }
 async function openWorker(container: HTMLElement, id = "endpoint") {
@@ -117,6 +117,10 @@ function withWork(summaries = [workFixture()], extra = {}) {
       },
     },
   };
+}
+// livepeerCalls are the requests to the observations API; the explorer also loads topology and the platform summary.
+function livepeerCalls(fetch: { mock: { calls: unknown[][] } }) {
+  return fetch.mock.calls.filter(([url]) => String(url).includes("/v1/network/livepeer"));
 }
 function fact(container: Element, name: string) {
   return Array.from(container.querySelectorAll("dl > div"))
@@ -159,8 +163,8 @@ describe("shared public network evidence", () => {
     const region = container.querySelector('[aria-label="History region"]') as HTMLSelectElement;
     region.value = "eu";
     region.dispatchEvent(new Event("change"));
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    expect((fetch.mock.calls[1][0] as URL).searchParams.get("region")).toBe("eu");
+    await vi.waitFor(() => expect(livepeerCalls(fetch)).toHaveLength(2));
+    expect((livepeerCalls(fetch)[1][0] as URL).searchParams.get("region")).toBe("eu");
   });
   it("aggregates orchestrator work across siblings independently of truncated charts", async () => {
     const { container } = mount(
@@ -322,7 +326,7 @@ describe("shared public network evidence", () => {
     );
     const container = document.createElement("div");
     document.body.append(container);
-    stop = mountNetworkDashboard(container, {
+    stop = mountLivepeerExplorer(container, {
       apiURL: "https://api.example/v1/network/livepeer",
       graphqlURL: "https://api.example/graphql",
     });
@@ -351,14 +355,14 @@ describe("shared public network evidence", () => {
     vi.stubGlobal("fetch", fetch);
     const container = document.createElement("div");
     document.body.append(container);
-    stop = mountNetworkDashboard(container, { apiURL: "https://api.example/v1/network/livepeer" });
+    stop = mountLivepeerExplorer(container, { apiURL: "https://api.example/v1/network/livepeer" });
     await openWorker(container);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(livepeerCalls(fetch)).toHaveLength(2);
     const region = container.querySelector('[aria-label="History region"]') as HTMLSelectElement;
     region.value = "us";
     region.dispatchEvent(new Event("change"));
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect((fetch.mock.calls[2][0] as URL).searchParams.get("region")).toBe("us");
+    expect(livepeerCalls(fetch)).toHaveLength(3);
+    expect((livepeerCalls(fetch)[2][0] as URL).searchParams.get("region")).toBe("us");
   });
   it("restores a shared worker and changes map emphasis without refetching", async () => {
     window.history.replaceState(
@@ -370,12 +374,12 @@ describe("shared public network evidence", () => {
     await vi.waitFor(() =>
       expect(container.querySelector(".worker-inspector")?.textContent).toContain("192.0.2.1")
     );
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    const metric = container.querySelector('[aria-label="Map shows"]') as HTMLSelectElement;
+    await vi.waitFor(() => expect(livepeerCalls(fetch)).toHaveLength(2));
+    const metric = container.querySelector('[aria-label="Colour by"]') as HTMLSelectElement;
     metric.value = "errors";
     metric.dispatchEvent(new Event("change"));
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(window.location.search).toContain("lp_metric=errors");
+    expect(livepeerCalls(fetch)).toHaveLength(2);
+    expect(window.location.search).toContain("color=errors");
     expect(container.querySelector(".worker-inspector")?.textContent).toContain("192.0.2.1");
   });
   it("shows worker performance immediately with local profile and region controls", async () => {
@@ -444,8 +448,8 @@ describe("shared public network evidence", () => {
     const inspector = await openWorker(container);
     expect(fact(inspector, "Observed segments")).toBe("10");
     expect(inspector.textContent).toContain("Location unknown");
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    const url = fetch.mock.calls[1][0] as URL;
+    await vi.waitFor(() => expect(livepeerCalls(fetch)).toHaveLength(2));
+    const url = livepeerCalls(fetch)[1][0] as URL;
     expect(url.searchParams.get("resource")).toBe("0xabc");
     expect(url.searchParams.get("ip")).toBe("192.0.2.1");
     tab(inspector, "Observations");

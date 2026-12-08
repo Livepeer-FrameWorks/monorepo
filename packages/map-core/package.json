@@ -6,7 +6,8 @@
   "main": "./index.ts",
   "types": "./index.ts",
   "dependencies": {
-    "@types/geojson": "^7946.0.16"
+    "@types/geojson": "^7946.0.16",
+    "world-countries": "^5.1.0"
   },
   "peerDependencies": {
     "maplibre-gl": "^6.6.0"

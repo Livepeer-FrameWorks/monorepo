@@ -1,0 +1,304 @@
+/* The one network map: view tabs, the shared toolbar, the counter strip and the platform charts. The map, rail and
+   inspector reuse the .fw-network slab rules of network-dashboard.css; every piece here joins its neighbours on
+   a seam rather than floating with a gap. */
+.fw-explorer .network-map-header > div {
+  align-items: center;
+}
+.fw-explorer .explorer-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-color, #737aa2);
+  box-shadow: 0 0 6px var(--status-color, #737aa2);
+}
+.fw-explorer .explorer-modes {
+  display: flex;
+  border-bottom: 1px solid var(--map-seam);
+}
+.fw-explorer .explorer-mode {
+  padding: 0.75rem 1.5rem;
+  border: 0;
+  border-right: 1px solid var(--map-seam);
+  border-radius: 0;
+  background: transparent;
+  color: var(--map-muted);
+}
+.fw-explorer .explorer-mode[aria-selected="true"] {
+  color: var(--map-accent);
+  background: var(--map-raised);
+  box-shadow: inset 0 -2px var(--map-accent);
+}
+.fw-explorer .map-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+}
+.fw-explorer .livepeer-filters .map-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+.fw-explorer .legend-group {
+  display: contents;
+}
+.fw-explorer .legend-scale::before {
+  background: var(--legend-color);
+}
+.fw-explorer .legend-ring::before {
+  box-shadow: 0 0 0 1.5px #c0caf5;
+}
+.fw-explorer .legend-line::before {
+  width: 14px;
+  height: 0;
+  border-radius: 0;
+  border-top: 2px dashed #7dcfff;
+  background: transparent;
+}
+.fw-explorer .legend-assignment::before {
+  border-top-color: #bb9af7;
+}
+.fw-explorer .legend-countries::before {
+  width: 10px;
+  height: 10px;
+  background: rgb(107 147 236 / 0.3);
+  border: 1px solid #a9c3ff;
+}
+.fw-explorer .service-tag {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--map-seam);
+  font-size: 0.6875rem;
+  color: var(--map-muted);
+}
+.fw-explorer .cluster-status {
+  font-size: 0.6875rem;
+  color: var(--map-muted);
+}
+.fw-explorer .cluster-status.status-healthy {
+  color: #9ece6a;
+}
+.fw-explorer .cluster-status.status-down {
+  color: #f7768e;
+}
+.fw-explorer .cluster-status.status-degraded {
+  color: #e0af68;
+}
+.fw-explorer .node-status-up {
+  background: #9ece6a;
+}
+
+/* Counter strip: live state, then the totals of the period, as one seamed grid. */
+.fw-explorer .network-counters {
+  border-top: 1px solid var(--map-seam);
+}
+.fw-explorer .counter-group + .counter-group {
+  border-top: 1px solid var(--map-seam);
+}
+.fw-explorer .counter-heading {
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--map-seam);
+  color: var(--map-muted);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.fw-explorer .counter-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.fw-explorer .counter {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  padding: 0.75rem 1rem;
+  border-right: 1px solid var(--map-seam);
+  min-width: 0;
+}
+.fw-explorer .counter:last-child {
+  border-right: 0;
+}
+.fw-explorer .counter dt {
+  color: var(--map-muted);
+  font-size: 0.6875rem;
+}
+.fw-explorer .counter dd {
+  font-size: 1.25rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.fw-explorer .counter dd.is-unavailable {
+  color: var(--map-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.fw-explorer .counter-note {
+  color: var(--map-muted);
+  font-size: 0.625rem;
+}
+.fw-explorer .counter-notice {
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--map-seam);
+}
+
+/* Platform charts: a seamed grid of single-measure charts. */
+.fw-explorer .explorer-below > * + * {
+  border-top: 1px solid var(--map-seam);
+}
+.fw-explorer .livepeer-below:empty {
+  display: none;
+}
+.fw-explorer .livepeer-below > .map-methodology {
+  border-top: 1px solid var(--map-seam);
+}
+.fw-explorer .insights-header {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid var(--map-seam);
+}
+.fw-explorer .insights-empty {
+  padding: 1rem;
+}
+.fw-explorer .insights-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.fw-explorer .insight-cell {
+  min-width: 0;
+  padding: 1rem;
+  border-right: 1px solid var(--map-seam);
+  border-bottom: 1px solid var(--map-seam);
+}
+.fw-explorer .insight-cell:nth-child(3n) {
+  border-right: 0;
+}
+.fw-explorer .insights-grid > :nth-last-child(-n + 3) {
+  border-bottom: 0;
+}
+.fw-explorer .series-figure {
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.fw-explorer .series-title {
+  font-weight: 600;
+}
+.fw-explorer .series-chart .chart-bar {
+  rx: 1;
+}
+.fw-explorer .chart-key-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.fw-explorer .chart-key-entry::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: var(--key-color);
+}
+.fw-explorer .country-bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.375rem;
+}
+.fw-explorer .country-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+}
+.fw-explorer .country-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fw-explorer .country-bar {
+  height: 8px;
+  background: linear-gradient(
+    to right,
+    #6b93ec calc(var(--share) * 100%),
+    transparent calc(var(--share) * 100%)
+  );
+  border-radius: 0 2px 2px 0;
+}
+.fw-explorer .country-value {
+  color: var(--map-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Homepage teaser: the map with live counters, without the rail. */
+.fw-explorer.is-teaser .map-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  height: clamp(360px, 52vh, 520px);
+}
+.fw-explorer.is-teaser .map-rail,
+.fw-explorer.is-teaser .map-controls > :last-child {
+  display: none;
+}
+.fw-explorer.is-teaser .counter-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .fw-explorer .counter-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .fw-explorer .counter {
+    border-bottom: 1px solid var(--map-seam);
+  }
+  .fw-explorer .insights-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fw-explorer .insight-cell:nth-child(3n) {
+    border-right: 1px solid var(--map-seam);
+  }
+  .fw-explorer .insight-cell:nth-child(2n) {
+    border-right: 0;
+  }
+  .fw-explorer .insights-grid > :nth-last-child(-n + 3) {
+    border-bottom: 1px solid var(--map-seam);
+  }
+  .fw-explorer .insights-grid > :nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
+}
+@media (max-width: 640px) {
+  .fw-explorer .explorer-mode {
+    flex: 1;
+  }
+  .fw-explorer .counter-strip,
+  .fw-explorer.is-teaser .counter-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fw-explorer .counter:nth-child(2n) {
+    border-right: 0;
+  }
+  .fw-explorer .insights-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fw-explorer .insight-cell,
+  .fw-explorer .insight-cell:nth-child(3n) {
+    border-right: 0;
+  }
+  .fw-explorer .insights-grid > :nth-last-child(-n + 3) {
+    border-bottom: 1px solid var(--map-seam);
+  }
+  .fw-explorer .insights-grid > :last-child {
+    border-bottom: 0;
+  }
+  .fw-explorer .livepeer-filters {
+    flex: 1 1 100%;
+    border-top: 1px solid var(--map-seam);
+  }
+  .fw-explorer .livepeer-filters > .map-filter {
+    flex: 1 1 50%;
+    min-width: 0;
+  }
+  .fw-explorer.is-teaser .map-workspace {
+    grid-template-rows: 320px;
+  }
+}

@@ -53,7 +53,8 @@
         if (query.get("view") === "network") {
           const viewport = rect(".map-viewport"),
             rail = rect(".map-rail");
-          if (!viewport || !rail) return;
+          // The leaderboard renders once observations arrive; checking before then would pass the table rule vacuously.
+          if (!viewport || !rail || !doc.querySelector(".network-leaderboard table")) return;
           check(
             "Map remains visible",
             viewport.height >= 260,
@@ -66,10 +67,11 @@
               : Math.abs(rail.left - viewport.right) <= 1,
             width <= 640 ? "stacked" : "side by side"
           );
+          const tables = Array.from(doc.querySelectorAll(".fw-network table"));
           check(
-            "No public accounting table",
-            !doc.querySelector(".fw-network table"),
-            "Worker details are contextual"
+            "Only the orchestrator leaderboard is a table",
+            tables.every((table) => table.closest(".network-leaderboard")),
+            `${tables.length} table(s); worker details are contextual`
           );
           const note = doc.querySelector(".map-association-note");
           const attribution = rect(".frameworks-map-attribution");
@@ -83,7 +85,7 @@
           }
           if (width <= 640) {
             const period = rect(".map-toolbar > .map-filter:first-child");
-            const metric = rect(".map-toolbar > .map-filter:nth-child(3)");
+            const metric = rect(".map-toolbar > :nth-child(3)");
             const toolbar = rect(".map-toolbar");
             check(
               "Mobile controls use two columns",

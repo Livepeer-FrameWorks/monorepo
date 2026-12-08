@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mountNetworkDashboard } from "../../packages/map-core/network-dashboard";
+import { mountLivepeerExplorer } from "./fixtures/network-explorer";
 import type { Response } from "../../packages/map-core/network-data";
 
 const harness = vi.hoisted(() => ({
@@ -132,7 +132,7 @@ function mount(workerCount = 1, observers: NonNullable<Response["inventory"]["ob
   );
   const container = document.createElement("div");
   document.body.append(container);
-  stop = mountNetworkDashboard(container, { apiURL: "https://api.example/v1/network/livepeer" });
+  stop = mountLivepeerExplorer(container, { apiURL: "https://api.example/v1/network/livepeer" });
   return container;
 }
 describe("public network map", () => {
@@ -165,10 +165,10 @@ describe("public network map", () => {
     (container.querySelector('[data-endpoint="worker-a"]') as HTMLButtonElement).click();
     expect(harness.moves).toHaveBeenCalledWith(expect.objectContaining({ center: [5, 52] }));
     const count = harness.moves.mock.calls.length;
-    (container.querySelector('[aria-label="Refresh observations"]') as HTMLButtonElement).click();
+    (container.querySelector('[aria-label="Refresh network data"]') as HTMLButtonElement).click();
     await vi.waitFor(() =>
       expect(
-        (container.querySelector('[aria-label="Refresh observations"]') as HTMLButtonElement)
+        (container.querySelector('[aria-label="Refresh network data"]') as HTMLButtonElement)
           .disabled
       ).toBe(false)
     );
@@ -198,10 +198,10 @@ describe("public network map", () => {
     );
     (container.querySelector('[aria-label="Orchestrator identities"]') as HTMLDetailsElement).open =
       true;
-    (container.querySelector('[aria-label="Refresh observations"]') as HTMLButtonElement).click();
+    (container.querySelector('[aria-label="Refresh network data"]') as HTMLButtonElement).click();
     await vi.waitFor(() =>
       expect(
-        (container.querySelector('[aria-label="Refresh observations"]') as HTMLButtonElement)
+        (container.querySelector('[aria-label="Refresh network data"]') as HTMLButtonElement)
           .disabled
       ).toBe(false)
     );
@@ -309,7 +309,7 @@ describe("public network map", () => {
     const container = mount();
     await vi.waitFor(() => expect(container.textContent).not.toContain("Refreshing network"));
     expect(container.querySelector(".map-viewport")).not.toBeNull();
-    expect(container.querySelector('[aria-label="Network overview"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Livepeer overview"]')).not.toBeNull();
     expect(
       Array.from(container.querySelectorAll("button")).map((b) => b.textContent)
     ).not.toContain("Compare");

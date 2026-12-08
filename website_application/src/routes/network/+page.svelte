@@ -1,20 +1,20 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { goto, replaceState } from "$app/navigation";
+  import { replaceState } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import NetworkObservations from "$lib/components/NetworkObservations.svelte";
-  import NetworkTopology from "$lib/components/NetworkTopology.svelte";
+  import { LIVEPEER_EXPLORER_URL } from "@frameworks/site-config";
   import { auth } from "$lib/stores/auth";
-  import { getDocsSiteUrl, getMarketingSiteUrl } from "$lib/config";
+  import { getAccessToken } from "$lib/stores/token";
+  import { getDocsSiteUrl, getGraphqlHttpUrl, getMarketingSiteUrl } from "$lib/config";
+  import "maplibre-gl/dist/maplibre-gl.css";
   import {
+    networkAPIURL,
     networkExplorerActions,
-    networkTabKey,
-    networkView,
-    networkViewURL,
-    type NetworkView,
     type ExplorerViewport,
   } from "../../../../packages/map-core/network-explorer";
   import "../../../../packages/map-core/network-explorer.css";
+
+  let container: HTMLDivElement;
   let diagnostics = $state(false);
   const viewport: ExplorerViewport = {};
   const marketing = getMarketingSiteUrl().replace(/\/+$/, "");
@@ -23,23 +23,58 @@
     docsURL: getDocsSiteUrl(),
     showcase: marketing ? `${marketing}/showcase` : "",
   });
-  let view = $derived(networkView(page.url.searchParams));
-  function choose(next: NetworkView) {
-    void goto(resolve(networkViewURL(page.url.searchParams, next)), {
-      noScroll: true,
-      keepFocus: true,
+  let platformOperator = $derived(Boolean($auth.user?.platform_operator));
+  const bearer = () => {
+    const token = getAccessToken();
+    return token ? { Authorization: `Bearer ${token}` } : ({} as Record<string, string>);
+  };
+
+  // The dashboard mounts the public explorer with the caller's token, so owned clusters, their service instances
+  // and the operator links join the public layers; the diagnostics switch remounts it on the diagnostics route.
+  function mount(withDiagnostics: boolean, operator: boolean) {
+    let disposed = false;
+    let stop: undefined | (() => void);
+    const graphqlURL = getGraphqlHttpUrl();
+    const origin = window.location.origin;
+    Promise.all([
+      import("../../../../packages/map-core/network-map"),
+      import("../../../../packages/map-core/network-leaderboard"),
+    ]).then(([{ mountNetworkExplorer }, { livepeerLeaderboardModule }]) => {
+      if (disposed) return;
+      stop = mountNetworkExplorer(container, {
+        graphqlURL: new URL(graphqlURL || "/graphql", origin).toString(),
+        summaryURL: networkAPIURL("/v1/network/summary", graphqlURL, origin),
+        headers: bearer,
+        livepeer: {
+          apiURL: networkAPIURL(
+            withDiagnostics ? "/v1/network/livepeer/diagnostics" : "/v1/network/livepeer",
+            graphqlURL,
+            origin
+          ),
+          headers: withDiagnostics ? bearer : undefined,
+          livepeerExplorerURL: LIVEPEER_EXPLORER_URL,
+          modules: [livepeerLeaderboardModule],
+        },
+        operator: {
+          links: [
+            { label: "Open federation diagnostics", href: resolve("/infrastructure/federation") },
+            { label: "Manage infrastructure", href: resolve("/infrastructure/network") },
+          ],
+          diagnostics: operator
+            ? { enabled: withDiagnostics, onToggle: (enabled) => (diagnostics = enabled) }
+            : undefined,
+        },
+        viewport,
+        onQueryChange: (query) =>
+          replaceState(resolve(query.size ? `/network?${query}` : "/network"), page.state),
+      });
     });
+    return () => {
+      disposed = true;
+      stop?.();
+    };
   }
-  function onTabKey(event: KeyboardEvent) {
-    const next = networkTabKey(view, event.key);
-    if (!next) return;
-    event.preventDefault();
-    choose(next);
-    document.getElementById(`network-tab-${next}`)?.focus();
-  }
-  function onQueryChange(query: URLSearchParams) {
-    replaceState(resolve(`/network?${query}`), page.state);
-  }
+  $effect(() => mount(diagnostics, platformOperator));
 </script>
 
 <svelte:head><title>Network explorer | FrameWorks</title></svelte:head>
@@ -48,34 +83,7 @@
     <h1>Network explorer</h1>
     <p>Infrastructure, compute and the paths between them.</p>
   </header>
-  <div role="tablist" aria-label="Network view" class="fw-explorer-tabs">
-    {#each ["frameworks", "livepeer"] as key (key)}
-      <button
-        type="button"
-        role="tab"
-        id="network-tab-{key}"
-        aria-selected={view === key}
-        aria-controls="network-panel"
-        tabindex={view === key ? 0 : -1}
-        onkeydown={onTabKey}
-        onclick={() => choose(key as NetworkView)}
-        class="fw-explorer-tab">{key === "frameworks" ? "FrameWorks" : "Livepeer"}</button
-      >
-    {/each}
-  </div>
-  <div role="tabpanel" id="network-panel" aria-labelledby="network-tab-{view}" tabindex="0">
-    {#if view === "frameworks"}
-      <div class="explorer-slab"><NetworkTopology {viewport} /></div>
-    {:else}
-      {#key diagnostics}<NetworkObservations
-          {diagnostics}
-          operator={Boolean($auth.user?.platform_operator)}
-          onDiagnosticsChange={(enabled) => (diagnostics = enabled)}
-          {viewport}
-          {onQueryChange}
-        />{/key}
-    {/if}
-  </div>
+  <div bind:this={container}></div>
   <nav aria-label="Next steps" class="fw-explorer-actions">
     {#each actions as action (action.id)}
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external docs and marketing URLs; the in-app link is resolved above -->
@@ -83,21 +91,3 @@
     {/each}
   </nav>
 </div>
-
-<style>
-  /* The slab draws the panel's one border, as .fw-network does on the Livepeer tab; the topology's text rows sit
-     flush inside it as seamed rows and its map frame loses its own border. */
-  .explorer-slab {
-    border: 1px solid hsl(var(--border));
-    background: hsl(var(--brand-surface-strong));
-  }
-  .explorer-slab > :global(p) {
-    margin: 0;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid hsl(var(--border));
-    font-size: 0.8125rem;
-  }
-  .explorer-slab > :global(div) {
-    border-width: 0;
-  }
-</style>

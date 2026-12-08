@@ -1,4 +1,5 @@
 import type { Cohort, Economics, Endpoint, Response } from "./network-data";
+import type { LivepeerModule } from "./network-dashboard";
 import {
   compareWorkAmounts,
   isPartialWork,
@@ -692,3 +693,31 @@ export function mountLivepeerLeaderboard(
     },
   };
 }
+
+// The leaderboard as a Livepeer panel module: rows open the panel's orchestrator inspector, and the row of the
+// orchestrator open there stays highlighted across refreshes and deep links.
+export const livepeerLeaderboardModule: LivepeerModule = (context) => {
+  const leaderboard = mountLivepeerLeaderboard(context.slot, {
+    onSelect: (id) => context.selectOrchestrator(id),
+    onQueryChange: (query) =>
+      context.persist({
+        [LEADERBOARD_SORT_PARAM]: query.get(LEADERBOARD_SORT_PARAM) ?? "",
+        [LEADERBOARD_DIRECTION_PARAM]: query.get(LEADERBOARD_DIRECTION_PARAM) ?? "",
+      }),
+  });
+  const show = (data: Response) =>
+    leaderboard.update({
+      data,
+      profile: context.profile(),
+      selected: context.inspectedOrchestrator(),
+    });
+  const current = context.data();
+  if (current) show(current);
+  const offData = context.onData(show);
+  const offSelection = context.onSelection((id) => leaderboard.select(id));
+  return () => {
+    offData();
+    offSelection();
+    leaderboard.destroy();
+  };
+};

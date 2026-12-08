@@ -341,3 +341,248 @@ export function renderCheckTimeline(target: HTMLElement, buckets: CheckBucket[])
   figure.append(timeline, axis, legend, readout);
   target.append(figure);
 }
+
+export type SeriesChartSeries = {
+  label: string;
+  color: string;
+  values: Array<{ ts: string; value?: number }>;
+};
+export type SeriesChartOptions = {
+  title: string;
+  axis: string;
+  format: (value: number) => string;
+  range: Range;
+  kind: "bar" | "line";
+  series: SeriesChartSeries[];
+};
+
+// renderSeriesChart draws one measure over time on a zero-based axis. Bars of several series stack at a timestamp;
+// an interval missing from the data stays a gap and is never drawn as zero. Hover, touch and arrow keys move one
+// readout, which names every series' value, across timestamps.
+export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptions) {
+  const start = Date.parse(options.range.start),
+    end = Date.parse(options.range.end);
+  const stamps = [
+    ...new Set(
+      options.series.flatMap((s) =>
+        s.values
+          .filter((v) => v.value !== undefined && Number.isFinite(v.value))
+          .map((v) => Date.parse(v.ts))
+      )
+    ),
+  ]
+    .filter((t) => Number.isFinite(t) && t >= start && t <= end)
+    .sort((a, b) => a - b);
+  const figure = element("figure", "series-figure");
+  figure.append(element("figcaption", "series-title", options.title));
+  if (!stamps.length || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    figure.append(element("p", "evidence-note", "No data for this period."));
+    target.append(figure);
+    return;
+  }
+  const at = (s: SeriesChartSeries, t: number) => {
+    const entry = s.values.find((v) => Date.parse(v.ts) === t);
+    return entry && entry.value !== undefined && Number.isFinite(entry.value)
+      ? Math.max(0, entry.value)
+      : undefined;
+  };
+  const stacked = options.kind === "bar";
+  const peak = Math.max(
+    1e-9,
+    ...stamps.map((t) =>
+      stacked
+        ? options.series.reduce((n, s) => n + (at(s, t) ?? 0), 0)
+        : Math.max(0, ...options.series.map((s) => at(s, t) ?? 0))
+    )
+  );
+  const svg = vector("svg", {
+    viewBox: "0 0 340 212",
+    class: "observation-chart series-chart",
+    role: "group",
+    tabindex: 0,
+    "aria-label": `${options.title} chart. Use left and right arrows to inspect intervals.`,
+  });
+  svg.append(
+    vector("title", {}, options.title),
+    vector("desc", {}, `${options.axis} over local time. Gaps mean no data.`)
+  );
+  const left = 52,
+    right = 322,
+    top = 28,
+    bottom = 154;
+  const { limit, steps } = niceScale(peak);
+  const span = end - start;
+  const slot = Math.max(1, ((right - left) * options.range.interval_seconds * 1000) / span);
+  const x = (t: number) => left + ((right - left) * (t - start)) / span;
+  const y = (v: number) => bottom - ((bottom - top) * v) / limit;
+  const yAxis = vector("g", { "aria-label": options.axis });
+  yAxis.append(vector("text", { x: left, y: 15, class: "chart-axis-title" }, options.axis));
+  for (let i = 0; i <= steps; i++) {
+    const tick = (limit * i) / steps,
+      position = bottom - ((bottom - top) * i) / steps;
+    yAxis.append(
+      vector("line", { x1: left, y1: position, x2: right, y2: position, class: "chart-grid" }),
+      vector(
+        "text",
+        { x: left - 7, y: position + 4, "text-anchor": "end", class: "chart-y-tick" },
+        options.format(tick)
+      )
+    );
+  }
+  const xAxis = vector("g", { "aria-label": "Time (local)" });
+  xAxis.append(
+    vector("path", { d: `M${left} ${top}V${bottom}H${right}`, class: "chart-axis-line" })
+  );
+  const daily = options.range.interval_seconds >= 86400;
+  for (let i = 0; i <= 2; i++) {
+    const tick = start + (span * i) / 2,
+      position = left + ((right - left) * i) / 2;
+    const label = vector("text", {
+      x: position,
+      y: 173,
+      class: "chart-x-tick",
+      "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle",
+    });
+    if (daily) label.append(vector("tspan", { x: position }, date(tick)));
+    else
+      label.append(
+        vector("tspan", { x: position }, clock(tick)),
+        vector("tspan", { x: position, dy: 15 }, date(tick))
+      );
+    xAxis.append(
+      vector("line", {
+        x1: position,
+        y1: bottom,
+        x2: position,
+        y2: bottom + 5,
+        class: "chart-axis-line",
+      }),
+      label
+    );
+  }
+  svg.append(yAxis, xAxis);
+  const guide = vector("line", {
+    x1: left,
+    x2: left,
+    y1: top,
+    y2: bottom,
+    class: "chart-crosshair",
+    visibility: "hidden",
+  });
+  const marks = vector("g", {});
+  svg.append(marks, guide);
+  const barWidth = Math.max(1, Math.min(14, slot - 2));
+  for (const t of stacked ? stamps : []) {
+    let base = 0;
+    for (const s of options.series) {
+      const v = at(s, t);
+      if (v === undefined || v <= 0) continue;
+      // A 1px surface gap separates stacked segments.
+      const y1 = y(base + v),
+        y0 = y(base);
+      marks.append(
+        vector("rect", {
+          x: x(t) - barWidth / 2,
+          y: y1,
+          width: barWidth,
+          height: Math.max(0.5, y0 - y1 - (base > 0 ? 1 : 0)),
+          fill: s.color,
+          class: "chart-bar",
+        })
+      );
+      base += v;
+    }
+  }
+  if (!stacked)
+    for (const s of options.series) {
+      let previous: number | undefined;
+      for (const t of stamps) {
+        const v = at(s, t);
+        if (v === undefined) {
+          previous = undefined;
+          continue;
+        }
+        const pv = previous === undefined ? undefined : at(s, previous);
+        if (
+          previous !== undefined &&
+          pv !== undefined &&
+          t - previous <= options.range.interval_seconds * 1500
+        )
+          marks.append(
+            vector("line", {
+              x1: x(previous),
+              y1: y(pv),
+              x2: x(t),
+              y2: y(v),
+              stroke: s.color,
+              class: "chart-series-line",
+            })
+          );
+        marks.append(
+          vector("circle", { cx: x(t), cy: y(v), r: 2.5, fill: s.color, class: "chart-point" })
+        );
+        previous = t;
+      }
+    }
+  const readout = element("div", "chart-readout");
+  readout.setAttribute("role", "status");
+  let selected = stamps.length - 1;
+  const describe = (t: number) =>
+    options.series.map((s) => {
+      const v = at(s, t);
+      return `${options.series.length > 1 ? `${s.label}: ` : ""}${v === undefined ? "No data" : options.format(v)}`;
+    });
+  const inspect = (index: number) => {
+    selected = (index + stamps.length) % stamps.length;
+    const t = stamps[selected];
+    guide.setAttribute("x1", String(x(t)));
+    guide.setAttribute("x2", String(x(t)));
+    guide.setAttribute("visibility", "visible");
+    readout.replaceChildren(
+      element("strong", "", daily ? date(t) : stamp(t)),
+      element("span", "", describe(t).join(" · "))
+    );
+  };
+  svg.addEventListener("keydown", (event) => {
+    const key = (event as KeyboardEvent).key;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+    event.preventDefault();
+    inspect(
+      key === "Home"
+        ? 0
+        : key === "End"
+          ? stamps.length - 1
+          : selected + (key === "ArrowRight" ? 1 : -1)
+    );
+  });
+  const inspectAtPointer = (event: PointerEvent) => {
+    const bounds = svg.getBoundingClientRect();
+    if (!bounds.width) return;
+    const px = ((event.clientX - bounds.left) * 340) / bounds.width;
+    if (px < left - slot || px > right + slot) return;
+    let nearest = 0,
+      distance = Infinity;
+    stamps.forEach((t, i) => {
+      if (Math.abs(x(t) - px) < distance) {
+        distance = Math.abs(x(t) - px);
+        nearest = i;
+      }
+    });
+    inspect(nearest);
+  };
+  svg.addEventListener("pointermove", (event) => inspectAtPointer(event as PointerEvent));
+  svg.addEventListener("pointerdown", (event) => inspectAtPointer(event as PointerEvent));
+  inspect(selected);
+  figure.append(svg);
+  if (options.series.length > 1) {
+    const legend = element("div", "chart-key");
+    for (const s of options.series) {
+      const key = element("span", "chart-key-entry", s.label);
+      key.style.setProperty("--key-color", s.color);
+      legend.append(key);
+    }
+    figure.append(legend);
+  }
+  figure.append(readout);
+  target.append(figure);
+}

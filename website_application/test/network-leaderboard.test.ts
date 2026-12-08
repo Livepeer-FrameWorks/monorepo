@@ -7,9 +7,10 @@ import {
   leaderboardRows,
   mountLivepeerLeaderboard,
   orchestratorChainFacts,
+  livepeerLeaderboardModule,
   sortLeaderboard,
 } from "../../packages/map-core/network-leaderboard";
-import { mountNetworkDashboard } from "../../packages/map-core/network-dashboard";
+import { mountLivepeerExplorer } from "./fixtures/network-explorer";
 import type { Cohort, Response } from "../../packages/map-core/network-data";
 import { workFixture } from "./fixtures/network-work";
 
@@ -323,7 +324,7 @@ describe("Livepeer orchestrator leaderboard", () => {
     ).toBe("0xaaa");
     board.destroy();
   });
-  it("opens the dashboard's orchestrator inspector from a leaderboard row", async () => {
+  it("opens the panel's orchestrator inspector from a leaderboard row", async () => {
     const data = fixture();
     vi.stubGlobal(
       "fetch",
@@ -335,7 +336,10 @@ describe("Livepeer orchestrator leaderboard", () => {
     );
     const container = document.createElement("div");
     document.body.append(container);
-    stop = mountNetworkDashboard(container, { apiURL: "https://api.example/v1/network/livepeer" });
+    stop = mountLivepeerExplorer(container, {
+      apiURL: "https://api.example/v1/network/livepeer",
+      modules: [livepeerLeaderboardModule],
+    });
     await vi.waitFor(() =>
       expect(container.querySelector(".network-leaderboard tbody tr")).not.toBeNull()
     );
@@ -350,6 +354,12 @@ describe("Livepeer orchestrator leaderboard", () => {
     const query = new URLSearchParams(window.location.search);
     expect(query.get("lp_focus")).toBe("orchestrator");
     expect(query.get("lp_focus_id")).toBe("0xaaa");
+    // The module's sort goes through the explorer's query, next to the panel's own keys.
+    header(container, "Stake").click();
+    const sorted = new URLSearchParams(window.location.search);
+    expect(sorted.get("lp_rank")).toBe("stake");
+    expect(sorted.get("lp_focus_id")).toBe("0xaaa");
+    expect(sorted.get("view")).toBe("livepeer");
   });
   it("highlights a selected identity and keeps it across data refreshes", () => {
     const container = document.createElement("div");
@@ -403,7 +413,10 @@ describe("Livepeer orchestrator leaderboard", () => {
     );
     const container = document.createElement("div");
     document.body.append(container);
-    stop = mountNetworkDashboard(container, { apiURL: "https://api.example/v1/network/livepeer" });
+    stop = mountLivepeerExplorer(container, {
+      apiURL: "https://api.example/v1/network/livepeer",
+      modules: [livepeerLeaderboardModule],
+    });
     await vi.waitFor(() =>
       expect(container.querySelector(".network-leaderboard tbody tr")).not.toBeNull()
     );
@@ -448,7 +461,10 @@ describe("Livepeer orchestrator leaderboard", () => {
     );
     const container = document.createElement("div");
     document.body.append(container);
-    stop = mountNetworkDashboard(container, { apiURL: "https://api.example/v1/network/livepeer" });
+    stop = mountLivepeerExplorer(container, {
+      apiURL: "https://api.example/v1/network/livepeer",
+      modules: [livepeerLeaderboardModule],
+    });
     await vi.waitFor(() =>
       expect(container.querySelector(".network-leaderboard tbody tr")).not.toBeNull()
     );

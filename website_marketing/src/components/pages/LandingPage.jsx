@@ -82,18 +82,18 @@ const generateGlitchStrips = () => {
 
 function DeferredNetworkMap() {
   const containerRef = useRef(null);
-  const [NetworkMapComponent, setNetworkMapComponent] = useState(null);
+  const [NetworkExplorer, setNetworkExplorer] = useState(null);
 
   useEffect(() => {
-    if (!containerRef.current || NetworkMapComponent) return undefined;
+    if (!containerRef.current || NetworkExplorer) return undefined;
 
     let active = true;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry.isIntersecting) return;
         observer.disconnect();
-        import("@/components/marketing/network/NetworkMap").then((module) => {
-          if (active) setNetworkMapComponent(() => module.NetworkMap);
+        import("@/components/marketing/network/NetworkExplorer").then((module) => {
+          if (active) setNetworkExplorer(() => module.NetworkExplorer);
         });
       },
       { rootMargin: "800px 0px" }
@@ -104,14 +104,14 @@ function DeferredNetworkMap() {
       active = false;
       observer.disconnect();
     };
-  }, [NetworkMapComponent]);
+  }, [NetworkExplorer]);
 
   return (
     <div
       ref={containerRef}
-      className={`network-viz-deferred${NetworkMapComponent ? "" : " network-viz-pending"}`}
+      className={`network-viz-deferred${NetworkExplorer ? "" : " network-viz-pending"}`}
     >
-      {NetworkMapComponent ? <NetworkMapComponent /> : null}
+      {NetworkExplorer ? <NetworkExplorer teaser /> : null}
       <nav className="network-viz-actions" aria-label="Explore the network">
         <Link to="/network">
           <span>FrameWorks topology</span>

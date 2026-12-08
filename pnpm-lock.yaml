@@ -667,6 +667,9 @@ importers:
       maplibre-gl:
         specifier: ^6.6.0
         version: 6.6.0
+      world-countries:
+        specifier: ^5.1.0
+        version: 5.1.0
 
   packages/site-config: {}
 
