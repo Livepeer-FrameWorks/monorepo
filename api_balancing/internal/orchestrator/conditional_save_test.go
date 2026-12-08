@@ -63,7 +63,7 @@ func (c rolloutConnOrch) saveOver(args []driver.NamedValue, start bool) (driver.
 	row.phase, _ = args[1].Value.(string)
 	row.lastError, _ = args[2].Value.(string)
 	if args[3].Value != nil {
-		row.deadline = args[3].Value
+		row.deadline = storedTime(args[3].Value)
 	}
 	if expected, ok := args[4].Value.(string); ok {
 		row.expected = expected
@@ -110,7 +110,7 @@ func (c rolloutConnOrch) saveIfMissing(args []driver.NamedValue) (driver.Result,
 	row.target, _ = args[1].Value.(string)
 	row.phase, _ = args[2].Value.(string)
 	row.lastError, _ = args[3].Value.(string)
-	row.deadline = args[4].Value
+	row.deadline = storedTime(args[4].Value)
 	row.expected, _ = args[5].Value.(string)
 	row.attemptID, _ = args[6].Value.(string)
 	row.includesMist = args[7].Value

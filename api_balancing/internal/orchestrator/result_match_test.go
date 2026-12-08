@@ -188,7 +188,7 @@ func TestResultWithAnUnknownSave(t *testing.T) {
 func TestResultOfAReplacedUpdateIsDecidedAgain(t *testing.T) {
 	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")
 	r.expectPass("edge-1: mist")
-	newer := rolloutRowOrch{target: "stable:v1.2.4", phase: "updating", expected: `{"mist":"v3"}`, deadline: time.Now().Add(time.Hour)}
+	newer := rolloutRowOrch{target: "stable:v1.2.4", phase: "updating", expected: `{"mist":"v3"}`, deadline: time.Now().Add(time.Hour).Truncate(time.Microsecond)}
 	r.db.beforeSave = func() { r.db.setRow("edge-1", newer) }
 	if err := r.deliver("edge-1", failedOrch("mist")); err == nil {
 		t.Error("a result that could not be saved was acknowledged")
@@ -622,7 +622,7 @@ func TestMissingArtifactKeepsTheStartOfAnotherReplica(t *testing.T) {
 // without another copy of the result and without sending anything.
 func TestSavedWarmupEndsWithoutItsWatcher(t *testing.T) {
 	r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")
-	warming := rolloutRowOrch{target: "stable:v1.2.3", phase: "warming", expected: `{"mist":"v2"}`, deadline: time.Now().Add(time.Hour)}
+	warming := rolloutRowOrch{target: "stable:v1.2.3", phase: "warming", expected: `{"mist":"v2"}`, deadline: time.Now().Add(time.Hour).Truncate(time.Microsecond)}
 	r.db.setRow("edge-1", warming)
 	r.expectPass()
 	if row := r.db.row("edge-1"); row != warming {

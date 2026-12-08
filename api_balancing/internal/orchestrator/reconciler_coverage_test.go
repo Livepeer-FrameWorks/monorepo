@@ -624,7 +624,17 @@ func (d *rolloutDBOrch) row(nodeID string) rolloutRowOrch {
 func (d *rolloutDBOrch) setRow(nodeID string, row rolloutRowOrch) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	row.deadline = storedTime(row.deadline)
 	d.progress[nodeID] = row
+}
+
+// storedTime is a time as PostgreSQL keeps it, in microseconds: time.Now()
+// has nanoseconds on Linux, and a value read back never does.
+func storedTime(v driver.Value) driver.Value {
+	if at, ok := v.(time.Time); ok && at.Nanosecond()%1000 != 0 {
+		return at.Truncate(time.Microsecond)
+	}
+	return v
 }
 
 func (d *rolloutDBOrch) report(nodeID, component, version string) {
@@ -674,7 +684,7 @@ func (d *rolloutDBOrch) openUpdates() driver.Rows {
 		}
 		updated, saved := d.updated[nodeID]
 		if !saved {
-			updated = time.Now()
+			updated = time.Now().Truncate(time.Microsecond)
 			if d.updated == nil {
 				d.updated = map[string]time.Time{}
 			}
@@ -689,6 +699,7 @@ func (d *rolloutDBOrch) openUpdates() driver.Rows {
 func (d *rolloutDBOrch) saveRow(nodeID string, row rolloutRowOrch) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	row.deadline = storedTime(row.deadline)
 	d.progress[nodeID] = row
 	if d.updated == nil {
 		d.updated = map[string]time.Time{}
@@ -741,7 +752,7 @@ func (c rolloutConnOrch) query(_ context.Context, query string, args []driver.Na
 		if found {
 			updated, saved := c.db.updated[nodeID]
 			if !saved {
-				updated = time.Now()
+				updated = time.Now().Truncate(time.Microsecond)
 				if c.db.updated == nil {
 					c.db.updated = map[string]time.Time{}
 				}
@@ -860,7 +871,7 @@ func (c rolloutConnOrch) ExecContext(_ context.Context, query string, args []dri
 	row.phase, _ = args[2].Value.(string)
 	row.lastError, _ = args[3].Value.(string)
 	if args[4].Value != nil {
-		row.deadline = args[4].Value
+		row.deadline = storedTime(args[4].Value)
 	}
 	if expected, ok := args[5].Value.(string); ok {
 		row.expected = expected
