@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { isolateFromHostNetwork } from "../../website_marketing/scripts/loopback-netns.mjs";
 import { createPlaybackBrowserPage } from "./playback-browser-context.mjs";
+
+// Chromium and the media fixture server talk only over loopback; a namespace of
+// their own keeps interfaces other jobs add to the host from aborting those requests.
+isolateFromHostNetwork();
 
 const require = createRequire(new URL("./package.json", import.meta.url));
 const { chromium } = require("playwright");
