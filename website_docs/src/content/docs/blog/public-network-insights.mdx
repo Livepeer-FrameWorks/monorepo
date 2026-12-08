@@ -1,0 +1,43 @@
+---
+title: "See What Our Network Is Doing, Live and Over Time"
+date: 2026-12-08
+authors:
+  - frameworks
+excerpt: "The public network page is now one map with live counters and history for streams, viewers, bandwidth, transcoding and stored media across our official clusters, plus a leaderboard of the Livepeer orchestrators that transcode for us."
+description: "The public network page is now one map with live counters and history for streams, viewers, bandwidth, transcoding and stored media across our official clusters, plus a leaderboard of the Livepeer orchestrators that transcode for us."
+tags:
+  - announcements
+  - observability
+---
+
+Until now, our public network page answered one question well: where is the infrastructure. You could see our clusters on a map, how they peer, and, on a separate tab, the Livepeer orchestrators we measure. What it could not tell you was how busy any of it is. How many streams are live right now? How many hours did people watch this week? How much of the transcoding ran on Livepeer, and which orchestrators did that work?
+
+The [network page](https://frameworks.network/network) now answers those questions on one map, with live counters and history for the whole platform.
+
+## One map, with the numbers next to it
+
+The two maps are now one. Our clusters and nodes, the links between them, Livepeer orchestrators, our gateways, the probers that measure them, and the countries viewers watch from are layers you switch on and off. A single control picks what the colors mean (health, live load, bandwidth, Livepeer work or latency), and one period setting drives the map, the counters and the charts together.
+
+Next to the map are counters for what is happening now: live streams and viewers, ingest and delivery bandwidth against capacity, healthy nodes and the number of active orchestrators. Below them are charts for the selected period, from the last day to the last 90 days: viewer hours and peak viewers, delivered bandwidth, stream hours, transcoding minutes split between Livepeer and our own nodes, and stored media. Totals for uploads, clips and DVR recordings sit with the storage chart, and the busiest viewer countries are listed beside it.
+
+Every number covers our official clusters only, summed per cluster, per region and in total. The page is an infrastructure view: it never shows which customer a stream or a viewer belongs to.
+
+## A week on the platform, at a glance
+
+Say you are deciding whether to run your next event on FrameWorks and want to know what the platform carries on an ordinary week. Pick 7 days. The counters show what is live at this moment; the charts show the shape of the week: when viewers peaked, how much bandwidth that took, and how much of the transcoding was done by Livepeer orchestrators versus our own hardware. Switch the map to color by egress and you see which regions carried that load. Switch to the Livepeer view and the leaderboard shows which orchestrators did the transcoding.
+
+## Who transcodes for us
+
+The Livepeer view now has a public leaderboard. Each orchestrator gets one row, covering all of its machines, with the work it did for FrameWorks in the selected period: source minutes accepted, success rate, 95th-percentile latency, its quoted price, and what we sent it in fees. Next to that are its on-chain economics: total stake, reward cut, fee share, whether it is in the active set, and the last round it claimed rewards. Sort by any column; selecting a row opens the orchestrator's full history.
+
+The orchestrator list and the economics are read from the Livepeer contracts on Arbitrum. A recent refresh found 94 orchestrators in the pool, all with stake and cut figures. Orchestrators whose figures could not be read show as unknown rather than zero.
+
+## Popular pages should not slow the platform down
+
+A public page is visited by anyone, and a status page gets the most traffic exactly when something is happening. So the page never asks our analytics for fresh numbers per visitor. The platform computes the summary once, caches it for a short time and serves the same answer to everyone. A thousand people watching the page cost the same as one. Before this change, every open copy of the old map triggered its own live queries every 30 seconds. Each summary query reads only the hours inside its period; in our tests, 5,000 rows outside the period were all skipped.
+
+## What it does not show
+
+The numbers are aggregates, and some are approximate by design. Unique viewers are an estimate. Peak viewers come from five-minute data we keep for 30 days, so the 90-day view shows the peak as unavailable rather than guessing. Stored media is shown separately for node disks and object storage, because a recording synced to both lives in both places; adding the two would count it twice. Livepeer fees are what we sent orchestrators, not what they redeemed. Self-hosted and private clusters are not included.
+
+The same data is available as two public endpoints, `/v1/network/summary` and `/v1/network/livepeer`. Field definitions, periods and caching are in the [analytics API docs](/builders/analytics-api), and how we measure orchestrators is described in [network observations](/operators/network-observations).

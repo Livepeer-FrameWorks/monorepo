@@ -999,10 +999,10 @@
         "title": "Network explorer",
         "summary": "A public map of the network your streams run on, from FrameWorks infrastructure to the Livepeer orchestrators that transcode them.",
         "bullets": [
-          "FrameWorks infrastructure topology on a map",
+          "FrameWorks infrastructure on one map, with live and historical counters for streams, viewers, bandwidth, transcoding and stored media",
           "Livepeer orchestrator prices and measured transcoding performance by region",
           "A sortable orchestrator leaderboard with FrameWorks work, success rate, latency, stake, reward cut and fee share",
-          "The same Livepeer data as a public API"
+          "The same network and Livepeer data as public APIs"
         ],
         "figure": null,
         "link": {

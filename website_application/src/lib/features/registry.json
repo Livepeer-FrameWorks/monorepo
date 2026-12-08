@@ -2197,7 +2197,7 @@
       "area": "infrastructure",
       "kind": "product",
       "audience": "product",
-      "description": "A public, map-first view of the network on the website and in the dashboard. The FrameWorks tab shows infrastructure topology; the Livepeer tab compares orchestrators, gateway clusters, and probers by price and measured transcoding performance per region. The Livepeer data is also a public REST endpoint, GET /v1/network/livepeer.",
+      "description": "A public, map-first view of the network on the website and in the dashboard. One map carries FrameWorks infrastructure, Livepeer orchestrators, gateways, probers and viewer countries as layers, with live counters and charts for streams, viewers, delivered bandwidth, transcoding, stored media and VOD, clip and DVR totals across the official clusters, per cluster and per region. A Livepeer view compares orchestrators by price, measured transcoding performance and chain economics. Both data sets are public REST endpoints, GET /v1/network/summary and GET /v1/network/livepeer.",
       "status": "shipped",
       "horizon": "now",
       "required_surfaces": {
@@ -2209,7 +2209,7 @@
         },
         "mcp": {
           "required": false,
-          "reason": "Public read-only page; the same Livepeer data is the public REST endpoint GET /v1/network/livepeer."
+          "reason": "Public read-only page; the same data is the public REST endpoints GET /v1/network/summary and GET /v1/network/livepeer."
         },
         "webapp": {
           "required": true
