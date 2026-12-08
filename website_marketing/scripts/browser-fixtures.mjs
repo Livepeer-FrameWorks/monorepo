@@ -11,7 +11,12 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { runBrowserFixture } from "./browser-fixture.mjs";
+import { isolateFromHostNetwork } from "./loopback-netns.mjs";
 import { startNetworkFixtureAPI } from "../test/browser/network-fixture-api.mjs";
+
+// The dev server, the fixture API and Chromium share one loopback-only network
+// namespace, so interfaces other jobs add to the host cannot abort their requests.
+isolateFromHostNetwork();
 
 const siteDir = join(import.meta.dirname, "..");
 const fixtureDir = join(siteDir, "test", "browser");
