@@ -63,7 +63,7 @@ type Orchestrator struct {
 	hyde            *HyDEGenerator
 	gateway         GatewayToolCaller
 	diag            *diagnostics.BaselineEvaluator
-	tools           []llm.Tool
+	localTools      []llm.Tool
 	maxRounds       int
 	searchLimit     int
 	globalTenantID  string
@@ -126,18 +126,14 @@ type KnowledgeEmbedder interface {
 }
 
 func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
-	// Start with local tool definitions (search_knowledge, search_web).
-	tools := make([]llm.Tool, 0, len(ToolDefinitions)+10)
+	// Local tool definitions (search_knowledge, search_web); the Gateway's are read per request.
+	tools := make([]llm.Tool, 0, len(ToolDefinitions))
 	for _, tool := range ToolDefinitions {
 		tools = append(tools, llm.Tool{
 			Name:        tool.Function.Name,
 			Description: tool.Function.Description,
 			Parameters:  tool.Function.Parameters,
 		})
-	}
-	// Append Gateway MCP tools (diagnostics, streams, billing, etc.).
-	if cfg.Gateway != nil {
-		tools = append(tools, cfg.Gateway.AvailableTools()...)
 	}
 	maxRounds := cfg.MaxRounds
 	if maxRounds <= 0 {
@@ -165,7 +161,7 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 		hyde:            cfg.HyDE,
 		gateway:         cfg.Gateway,
 		diag:            cfg.Diagnostics,
-		tools:           tools,
+		localTools:      tools,
 		maxRounds:       maxRounds,
 		searchLimit:     searchLimit,
 		globalTenantID:  globalTenantID,
@@ -582,16 +578,29 @@ var localSkipperTools = map[string]bool{
 	"search_web":       true,
 }
 
+// tools returns the local tools followed by the Gateway's current ones: the
+// Gateway client connects in the background and rediscovers its tools on every
+// reconnect, so its list is read per request.
+func (o *Orchestrator) tools() []llm.Tool {
+	if o.gateway == nil {
+		return o.localTools
+	}
+	gatewayTools := o.gateway.AvailableTools()
+	tools := make([]llm.Tool, 0, len(o.localTools)+len(gatewayTools))
+	return append(append(tools, o.localTools...), gatewayTools...)
+}
+
 func (o *Orchestrator) toolsForContext(ctx context.Context) []llm.Tool {
+	tools := o.tools()
 	switch skipper.GetMode(ctx) {
 	case "docs":
-		return filterTools(o.tools, docsAllowedTools)
+		return filterTools(tools, docsAllowedTools)
 	case "spoke":
-		return excludeTools(o.tools, spokeMutationBlocklist)
+		return excludeTools(tools, spokeMutationBlocklist)
 	case "heartbeat":
-		return filterTools(o.tools, heartbeatAllowedTools)
+		return filterTools(tools, heartbeatAllowedTools)
 	default:
-		return o.tools
+		return tools
 	}
 }
 
@@ -696,9 +705,10 @@ func (o *Orchestrator) listMCPTools(ctx context.Context, arguments string) (Tool
 
 func (o *Orchestrator) buildMCPToolInventory(ctx context.Context, includeInternal bool) MCPToolInventory {
 	mode := skipper.GetMode(ctx)
-	gatewayTools := make([]MCPToolInfo, 0, len(o.tools))
+	tools := o.tools()
+	gatewayTools := make([]MCPToolInfo, 0, len(tools))
 	internalTools := make([]MCPToolInfo, 0, len(localSkipperTools))
-	for _, tool := range o.tools {
+	for _, tool := range tools {
 		info := MCPToolInfo{
 			Name:                   tool.Name,
 			Category:               mcpToolCategory(tool.Name),

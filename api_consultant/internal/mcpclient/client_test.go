@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 
@@ -254,6 +255,65 @@ func TestGatewayClient_EndToEnd(t *testing.T) {
 	}
 	if parsed["stream_id"] != "abc" {
 		t.Fatalf("expected stream_id=abc, got %s", parsed["stream_id"])
+	}
+}
+
+func TestGatewayClient_ConnectsOnceGatewayComesUp(t *testing.T) {
+	gateway := testMCPServer(t)
+	var up atomic.Bool
+	starting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			http.Error(w, "starting", http.StatusServiceUnavailable)
+			return
+		}
+		gateway.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(starting.Close)
+
+	gc, err := New(context.Background(), Config{GatewayURL: starting.URL, ConnectTimeout: time.Second})
+	if err != nil {
+		t.Fatalf("New with the Gateway still starting: %v", err)
+	}
+	defer func() { _ = gc.Close() }()
+	if gc.HasTool("diagnose_rebuffering") {
+		t.Fatal("expected no tools before the Gateway answers")
+	}
+	if _, err := gc.CallTool(context.Background(), "diagnose_rebuffering", nil); err == nil {
+		t.Fatal("expected a call before the Gateway answers to fail")
+	}
+
+	up.Store(true)
+	deadline := time.Now().Add(10 * time.Second)
+	for !gc.HasTool("diagnose_rebuffering") {
+		if time.Now().After(deadline) {
+			t.Fatal("client did not connect after the Gateway came up")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := gc.CallTool(context.Background(), "diagnose_rebuffering", json.RawMessage(`{"stream_id":"abc"}`)); err != nil {
+		t.Fatalf("CallTool after the background connect: %v", err)
+	}
+}
+
+func TestGatewayClient_CloseStopsBackgroundConnect(t *testing.T) {
+	var attempts atomic.Int32
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attempts.Add(1)
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+
+	gc, err := New(context.Background(), Config{GatewayURL: down.URL, ConnectTimeout: time.Second})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := gc.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	settled := attempts.Load()
+	time.Sleep(2*gatewayRetryMin + 500*time.Millisecond)
+	if attempts.Load() != settled {
+		t.Fatalf("client kept connecting after Close: %d then %d attempts", settled, attempts.Load())
 	}
 }
 

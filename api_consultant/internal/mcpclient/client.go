@@ -17,7 +17,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const defaultConnectTimeout = 5 * time.Second
+const (
+	defaultConnectTimeout = 5 * time.Second
+	gatewayRetryMin       = time.Second
+	gatewayRetryMax       = 30 * time.Second
+)
 
 // GatewayClient communicates with the Gateway MCP server to invoke platform
 // tools (diagnostics, stream management, billing, etc.) on behalf of the
@@ -28,7 +32,11 @@ type GatewayClient struct {
 	logger        logging.Logger
 	cfg           Config
 	endpointIndex int
+	retryMin      time.Duration
 
+	// life ends at Close and stops the background connect.
+	life      context.Context
+	stopLife  context.CancelFunc
 	mu        sync.RWMutex
 	tools     []llm.Tool
 	toolIndex map[string]struct{}
@@ -54,7 +62,9 @@ type Config struct {
 	Logger       logging.Logger
 }
 
-// New creates a GatewayClient and connects to the Gateway MCP server.
+// New creates a GatewayClient and connects to the Gateway MCP server. When the
+// Gateway is unreachable it returns the client without tools and keeps
+// connecting in the background until it succeeds or Close is called.
 // Session establishment is unauthenticated (initialize and tools/list are
 // publicly allowed). Each CallTool request injects the calling user's JWT
 // via context so the Gateway scopes operations to the correct tenant.
@@ -80,19 +90,50 @@ func New(ctx context.Context, cfg Config) (*GatewayClient, error) {
 	}
 	client := mcp.NewClient(impl, nil)
 
+	life, stopLife := context.WithCancel(context.WithoutCancel(ctx))
 	gc := &GatewayClient{
 		client:    client,
 		logger:    cfg.Logger,
 		cfg:       cfg,
+		retryMin:  gatewayRetryMin,
+		life:      life,
+		stopLife:  stopLife,
 		allowlist: allowlist,
 		denylist:  denylist,
 	}
 
 	if err := gc.connect(ctx, 0); err != nil {
-		return nil, err
+		if gc.logger != nil {
+			gc.logger.WithError(err).Warn("Gateway MCP unreachable; platform tools stay unavailable until a background reconnect succeeds")
+		}
+		go gc.connectUntilReady(err)
 	}
 
 	return gc, nil
+}
+
+// connectUntilReady retries the first connection with capped backoff. Skipper
+// and the Gateway start independently, so the Gateway may come up after Skipper.
+func (gc *GatewayClient) connectUntilReady(lastErr error) {
+	wait := gc.retryMin
+	for {
+		timer := time.NewTimer(wait)
+		select {
+		case <-gc.life.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		err := gc.connect(gc.life, 0)
+		if err == nil || gc.life.Err() != nil {
+			return
+		}
+		if gc.logger != nil && err.Error() != lastErr.Error() {
+			gc.logger.WithError(err).Warn("Gateway MCP still unreachable")
+		}
+		lastErr = err
+		wait = min(wait*2, gatewayRetryMax)
+	}
 }
 
 func normalizeGatewayURLs(cfg Config) []string {
@@ -163,6 +204,9 @@ func (gc *GatewayClient) CallTool(ctx context.Context, name string, arguments js
 	session := gc.session
 	endpoint := gc.cfg.GatewayURL
 	gc.mu.RUnlock()
+	if session == nil {
+		return "", fmt.Errorf("mcpclient: gateway client is not connected")
+	}
 
 	start := time.Now()
 	if gc.logger != nil {
@@ -178,10 +222,14 @@ func (gc *GatewayClient) CallTool(ctx context.Context, name string, arguments js
 			gc.mu.RLock()
 			session = gc.session
 			gc.mu.RUnlock()
-			result, err = session.CallTool(ctx, &mcp.CallToolParams{
-				Name:      name,
-				Arguments: args,
-			})
+			if session == nil {
+				err = fmt.Errorf("gateway client closed during reconnect")
+			} else {
+				result, err = session.CallTool(ctx, &mcp.CallToolParams{
+					Name:      name,
+					Arguments: args,
+				})
+			}
 		}
 		if err != nil {
 			if gc.logger != nil {
@@ -278,6 +326,11 @@ func (gc *GatewayClient) connect(ctx context.Context, start int) error {
 		}
 
 		gc.mu.Lock()
+		if gc.life != nil && gc.life.Err() != nil {
+			gc.mu.Unlock()
+			_ = session.Close()
+			return fmt.Errorf("mcpclient: client closed")
+		}
 		old := gc.session
 		gc.session = session
 		gc.endpointIndex = idx
@@ -318,8 +371,15 @@ func (gc *GatewayClient) Close() error {
 	if gc == nil {
 		return nil
 	}
-	if gc.session != nil {
-		return gc.session.Close()
+	if gc.stopLife != nil {
+		gc.stopLife()
+	}
+	gc.mu.Lock()
+	session := gc.session
+	gc.session = nil
+	gc.mu.Unlock()
+	if session != nil {
+		return session.Close()
 	}
 	return nil
 }

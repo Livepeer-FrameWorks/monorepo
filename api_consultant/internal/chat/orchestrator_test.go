@@ -97,6 +97,25 @@ func (g *countingGateway) CallTool(_ context.Context, _ string, _ json.RawMessag
 	return "called", nil
 }
 
+func TestOrchestratorOffersGatewayToolsDiscoveredAfterStartup(t *testing.T) {
+	gateway := &countingGateway{}
+	orchestrator := NewOrchestrator(OrchestratorConfig{Gateway: gateway})
+
+	gateway.tools = []llm.Tool{{Name: "diagnose_rebuffering"}}
+
+	offered := map[string]bool{}
+	for _, tool := range orchestrator.toolsForContext(context.Background()) {
+		offered[tool.Name] = true
+	}
+	if !offered["diagnose_rebuffering"] || !offered["search_knowledge"] {
+		t.Fatalf("expected the local tools and the Gateway tool found after startup, got %v", offered)
+	}
+	inventory := orchestrator.buildMCPToolInventory(context.Background(), false)
+	if len(inventory.GatewayTools) != 1 || inventory.GatewayTools[0].Name != "diagnose_rebuffering" {
+		t.Fatalf("expected the tool inventory to list the Gateway tool found after startup, got %#v", inventory.GatewayTools)
+	}
+}
+
 func TestDocsModeBlocksMutatingToolExecution(t *testing.T) {
 	gateway := &countingGateway{
 		tools: []llm.Tool{

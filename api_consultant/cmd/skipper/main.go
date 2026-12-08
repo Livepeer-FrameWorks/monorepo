@@ -362,7 +362,7 @@ func main() {
 			Logger:         logger,
 		})
 		if connectErr != nil {
-			logger.WithError(connectErr).Fatal("Failed to connect to Gateway MCP")
+			logger.WithError(connectErr).Fatal("Invalid Gateway MCP configuration")
 		} else {
 			gatewayTools = gatewayClient
 			defer func() { _ = gatewayClient.Close() }()
