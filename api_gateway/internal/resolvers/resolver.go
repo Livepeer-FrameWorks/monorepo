@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/datafetcher"
 	"frameworks/api_gateway/internal/demo"
 	"frameworks/api_gateway/internal/middleware"
+	"frameworks/api_gateway/internal/publicnetwork"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
@@ -64,6 +66,11 @@ type Resolver struct {
 	// WebsocketSessions closes this replica's GraphQL WebSocket connections
 	// of an API token revoked here; nil closes none.
 	WebsocketSessions APITokenSockets
+	// PublicNetwork caches the public network counters shared by
+	// networkStatus and GET /v1/network/summary. A Resolver built without one
+	// creates it from Clients on first use.
+	PublicNetwork     *publicnetwork.Service
+	publicNetworkOnce sync.Once
 	// capabilityCache holds the capabilities query's per-tenant sections. It
 	// describes enforcement to clients; no enforcement path reads it.
 	capabilityCache capabilitySections
@@ -109,6 +116,9 @@ type ResolverConfig struct {
 	Streaming func() StreamingSettings
 	// NetworkPublicTenantIDs is Resolver.NetworkPublicTenantIDs.
 	NetworkPublicTenantIDs []string
+	// LivepeerOrchestrators counts active orchestrators for the public
+	// network summary; nil omits that counter.
+	LivepeerOrchestrators publicnetwork.OrchestratorCounter
 }
 
 // NewResolver creates a new GraphQL resolver
@@ -163,7 +173,23 @@ func NewResolver(serviceClients *clients.ServiceClients, logger logging.Logger, 
 		Streaming:       cfg.Streaming,
 
 		NetworkPublicTenantIDs: cfg.NetworkPublicTenantIDs,
+		PublicNetwork: publicnetwork.New(publicnetwork.Config{
+			Periscope:     serviceClients.Periscope,
+			Topology:      serviceClients.Quartermaster,
+			Orchestrators: cfg.LivepeerOrchestrators,
+			Logger:        logger,
+		}),
 	}
+}
+
+// publicNetwork returns the shared public network cache.
+func (r *Resolver) publicNetwork() *publicnetwork.Service {
+	r.publicNetworkOnce.Do(func() {
+		if r.PublicNetwork == nil {
+			r.PublicNetwork = publicnetwork.New(publicnetwork.Config{Periscope: r.Clients.Periscope, Topology: r.Clients.Quartermaster, Logger: r.Logger})
+		}
+	})
+	return r.PublicNetwork
 }
 
 // streamingSettings returns the current streamingConfig values. A resolver

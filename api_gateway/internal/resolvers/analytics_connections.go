@@ -4549,7 +4549,7 @@ func (r *Resolver) DoGetNetworkStatus(ctx context.Context) (*model.NetworkStatus
 	}
 
 	liveStatsByCluster := make(map[string]*periscopepb.NetworkClusterLiveStats)
-	liveStatsResp, err := r.Clients.Periscope.GetNetworkLiveStats(ctx)
+	liveStatsResp, err := r.publicNetwork().LiveStats(ctx)
 	if err != nil {
 		r.Logger.WithError(err).Warn("networkStatus: failed to get live stats from Periscope")
 	}

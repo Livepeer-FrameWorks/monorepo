@@ -879,6 +879,92 @@ message GetNetworkLiveStatsResponse {
 }
 
 // ============================================================================
+// Public network summary (public-topology clusters, aggregated across tenants)
+// ============================================================================
+
+// GetPublicNetworkSummaryRequest names the clusters to aggregate. The caller
+// supplies the public-topology cluster list from Quartermaster; Periscope
+// filters every query by it and never returns tenant identity.
+message GetPublicNetworkSummaryRequest {
+  repeated string cluster_ids = 1;
+  // window is "24h" (default when empty), "7d", "30d" or "90d".
+  string window = 2;
+}
+
+// PublicNetworkClusterTotals is one cluster's activity over the window.
+message PublicNetworkClusterTotals {
+  string cluster_id = 1;
+  // viewer_hours is playback session time, in hours.
+  double viewer_hours = 2;
+  // egress_bytes is bytes delivered to viewers and restream targets.
+  uint64 egress_bytes = 3;
+  // stream_hours is live stream runtime, in hours.
+  double stream_hours = 4;
+  // Media seconds processed by Livepeer and by local AV transcoding, all tracks.
+  double transcode_seconds_livepeer = 5;
+  double transcode_seconds_local = 6;
+}
+
+// PublicNetworkSeriesPoint is one interval bucket starting at ts.
+message PublicNetworkSeriesPoint {
+  google.protobuf.Timestamp ts = 1;
+  double viewer_hours = 2;
+  // peak_viewers is the largest number of distinct playback sessions in any
+  // five-minute window of the bucket. Absent for windows whose five-minute
+  // rollup is not retained.
+  optional uint64 peak_viewers = 3;
+  uint64 egress_bytes = 4;
+  double stream_hours = 5;
+  double transcode_seconds_livepeer = 6;
+  double transcode_seconds_local = 7;
+  // storage_bytes is the average resident bytes over the bucket's elapsed
+  // time, summed across hot (node) and cold (object storage) tiers.
+  uint64 storage_bytes = 8;
+}
+
+// PublicNetworkCountry is playback activity by viewer country.
+message PublicNetworkCountry {
+  // country_code is ISO 3166-1 alpha-2; "ZZ" sums every country outside the
+  // top 30 and sessions without a resolved country.
+  string country_code = 1;
+  double viewer_hours = 2;
+  // egress_bytes counts playback bytes only.
+  uint64 egress_bytes = 3;
+}
+
+// PublicNetworkStorage is resident storage at generated_at, from the latest
+// snapshot of each node and tier no older than two hours. A synced artifact
+// counts once per tier that holds it.
+message PublicNetworkStorage {
+  uint64 total_bytes = 1;
+  uint64 vod_bytes = 2;
+  uint64 clip_bytes = 3;
+  uint64 dvr_bytes = 4;
+}
+
+message GetPublicNetworkSummaryResponse {
+  string window = 1;
+  google.protobuf.Timestamp start = 2;
+  google.protobuf.Timestamp end = 3;
+  // interval is "1h" or "1d", the width of each series bucket.
+  string interval = 4;
+  google.protobuf.Timestamp generated_at = 5;
+  repeated PublicNetworkClusterTotals clusters = 6;
+  // unique_viewers merges approximate distinct-viewer states (uniqCombined)
+  // across tenants and clusters.
+  uint64 unique_viewers = 7;
+  optional uint64 peak_viewers = 8;
+  double transcode_seconds_h264 = 9;
+  double transcode_seconds_hevc = 10;
+  double transcode_seconds_av1 = 11;
+  double transcode_seconds_vp9 = 12;
+  // storage is absent when no public cluster reported a fresh snapshot.
+  optional PublicNetworkStorage storage = 13;
+  repeated PublicNetworkSeriesPoint series = 14;
+  repeated PublicNetworkCountry countries = 15;
+}
+
+// ============================================================================
 // Services
 // ============================================================================
 
@@ -950,6 +1036,9 @@ service PlatformAnalyticsService {
   rpc GetPlatformOverview(GetPlatformOverviewRequest) returns (GetPlatformOverviewResponse);
   rpc ListTenantActivity(ListTenantActivityRequest) returns (ListTenantActivityResponse);
   rpc GetNetworkLiveStats(GetNetworkLiveStatsRequest) returns (GetNetworkLiveStatsResponse);
+  // Service-only. Cross-tenant activity of the given clusters with no tenant
+  // identity in the response.
+  rpc GetPublicNetworkSummary(GetPublicNetworkSummaryRequest) returns (GetPublicNetworkSummaryResponse);
 }
 
 service ClipAnalyticsService {

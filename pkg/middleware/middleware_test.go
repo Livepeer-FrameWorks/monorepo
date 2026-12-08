@@ -343,7 +343,7 @@ func TestCORSMiddlewareBlocksWalletLoginPreflightFromUnconfiguredOrigin(t *testi
 }
 
 func TestCORSMiddlewarePublicNetworkImports(t *testing.T) {
-	for _, path := range []string{"/v1/network/livepeer", "/v1/network/livepeer/"} {
+	for _, path := range []string{"/v1/network/livepeer", "/v1/network/livepeer/", "/v1/network/summary", "/v1/network/summary/"} {
 		for _, method := range []string{http.MethodGet, http.MethodOptions} {
 			t.Run(method+path, func(t *testing.T) {
 				router := gin.New()

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"frameworks/api_gateway/graph/model"
+	"frameworks/api_gateway/internal/publicnetwork"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	infra "github.com/Livepeer-FrameWorks/monorepo/pkg/models"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
@@ -5233,4 +5234,166 @@ func GenerateDVRChapterConnection() *model.DVRChapterConnection {
 	node := &model.DVRChapterRef{ChapterID: "5eedc4a0000000000000000000000001", Mode: model.DVRChapterModeWindowSized, StartMs: float64(start), EndMs: float64(start + 3600000), State: model.DVRChapterStateFinalized, SegmentCount: 600, PlaybackID: proto.String("demo_chapter_playback")}
 	cursor := pagination.EncodeCursorWithSortKey(start, node.ChapterID)
 	return &model.DVRChapterConnection{Nodes: []*model.DVRChapterRef{node}, Edges: []*model.DVRChapterEdge{{Cursor: cursor, Node: node}}, PageInfo: &model.PageInfo{StartCursor: &cursor, EndCursor: &cursor}, TotalCount: 1}
+}
+
+// GeneratePublicNetworkSummary returns a /v1/network/summary body for the
+// demo clusters of GenerateNetworkStatus. Values follow a fixed daily curve,
+// so repeated calls differ only by the clock.
+func GeneratePublicNetworkSummary(window string) *publicnetwork.Summary {
+	now := time.Now().UTC()
+	interval, intervalName, buckets := time.Hour, "1h", 24
+	switch window {
+	case "7d":
+		buckets = 7 * 24
+	case "30d":
+		buckets = 30 * 24
+	case "90d":
+		interval, intervalName, buckets = 24*time.Hour, "1d", 90
+	default:
+		window = "24h"
+	}
+	first := now.Truncate(time.Hour).Add(-time.Duration(buckets-1) * time.Hour)
+	if interval == 24*time.Hour {
+		first = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(buckets - 1))
+	}
+
+	type demoCluster struct {
+		id, region                     string
+		streams, viewers               int64
+		ingressMbps, egressMbps, share float64
+		nodes, healthy                 int
+	}
+	clusters := []demoCluster{
+		{"central-primary", "US-Central", 0, 0, 0, 0, 0, 2, 2},
+		{"demo-media", "US-Central", 12, 340, 300, 1200, 0.55, 3, 3},
+		{"us-east-edge", "US-East", 5, 180, 150, 600, 0.3, 3, 3},
+		{"apac-edge", "AP-Northeast", 3, 95, 80, 280, 0.15, 2, 2},
+	}
+
+	summary := &publicnetwork.Summary{
+		GeneratedAt: now,
+		Window:      publicnetwork.Window{Name: window, Start: first, End: now, Interval: intervalName},
+		Regions:     []publicnetwork.Region{},
+		Clusters:    []publicnetwork.Cluster{},
+		Series:      []publicnetwork.SeriesPoint{},
+		Countries:   []publicnetwork.Country{},
+	}
+	var totalViewerHours, totalStreamHours, livepeerSeconds, localSeconds float64
+	var totalEgress uint64
+	var peak uint64
+	for i := 0; i < buckets; i++ {
+		ts := first.Add(time.Duration(i) * interval)
+		hours := interval.Hours()
+		curve := 0.65 + 0.35*math.Sin(2*math.Pi*float64(ts.Hour()-8)/24)
+		viewers := 615 * curve
+		viewerHours := viewers * hours
+		streamHours := 20 * curve * hours
+		egress := uint64(viewerHours * 1.35e9)
+		livepeer := streamHours * 3600 * 2
+		local := streamHours * 3600 * 0.5
+		point := publicnetwork.SeriesPoint{
+			TS:                       ts,
+			ViewerHours:              math.Round(viewerHours*100) / 100,
+			EgressBytes:              egress,
+			StreamHours:              math.Round(streamHours*100) / 100,
+			TranscodeSecondsLivepeer: math.Round(livepeer),
+			TranscodeSecondsLocal:    math.Round(local),
+			StorageBytes:             uint64(1.8e12 + float64(i)*2e9),
+		}
+		if interval == time.Hour {
+			bucketPeak := uint64(viewers * 1.2)
+			point.PeakViewers = &bucketPeak
+			peak = max(peak, bucketPeak)
+		}
+		summary.Series = append(summary.Series, point)
+		totalViewerHours += point.ViewerHours
+		totalStreamHours += point.StreamHours
+		totalEgress += egress
+		livepeerSeconds += point.TranscodeSecondsLivepeer
+		localSeconds += point.TranscodeSecondsLocal
+	}
+
+	regions := map[string]*publicnetwork.Region{}
+	var regionOrder []string
+	for _, c := range clusters {
+		cluster := publicnetwork.Cluster{
+			ClusterID: c.id,
+			Region:    c.region,
+			Live:      publicnetwork.AreaLive{Streams: c.streams, Viewers: c.viewers, IngressMbps: c.ingressMbps, EgressMbps: c.egressMbps},
+			Totals: publicnetwork.AreaTotals{
+				ViewerHours:      math.Round(totalViewerHours*c.share*100) / 100,
+				EgressBytes:      uint64(float64(totalEgress) * c.share),
+				StreamHours:      math.Round(totalStreamHours*c.share*100) / 100,
+				TranscodeSeconds: math.Round((livepeerSeconds + localSeconds) * c.share),
+			},
+		}
+		summary.Clusters = append(summary.Clusters, cluster)
+		summary.Live.Streams += c.streams
+		summary.Live.Viewers += c.viewers
+		summary.Live.IngressMbps += c.ingressMbps
+		summary.Live.EgressMbps += c.egressMbps
+		summary.Live.NodesTotal += c.nodes
+		summary.Live.NodesHealthy += c.healthy
+		r, ok := regions[c.region]
+		if !ok {
+			r = &publicnetwork.Region{Region: c.region, ClusterIDs: []string{}}
+			regions[c.region] = r
+			regionOrder = append(regionOrder, c.region)
+		}
+		r.ClusterIDs = append(r.ClusterIDs, c.id)
+		r.Live.Streams += cluster.Live.Streams
+		r.Live.Viewers += cluster.Live.Viewers
+		r.Live.IngressMbps += cluster.Live.IngressMbps
+		r.Live.EgressMbps += cluster.Live.EgressMbps
+		r.Totals.ViewerHours += cluster.Totals.ViewerHours
+		r.Totals.EgressBytes += cluster.Totals.EgressBytes
+		r.Totals.StreamHours += cluster.Totals.StreamHours
+		r.Totals.TranscodeSeconds += cluster.Totals.TranscodeSeconds
+	}
+	sort.Strings(regionOrder)
+	for _, name := range regionOrder {
+		summary.Regions = append(summary.Regions, *regions[name])
+	}
+	summary.Live.EgressCapacityMbps = 8000
+	summary.Live.Clusters = len(clusters)
+	orchestrators := 42
+	summary.Live.LivepeerOrchestratorsActive = &orchestrators
+
+	storage := summary.Series[len(summary.Series)-1].StorageBytes
+	summary.Totals = publicnetwork.Totals{
+		ViewerHours:   math.Round(totalViewerHours*100) / 100,
+		UniqueViewers: uint64(totalViewerHours * 0.8),
+		EgressBytes:   totalEgress,
+		StreamHours:   math.Round(totalStreamHours*100) / 100,
+		TranscodeSeconds: publicnetwork.TranscodeSeconds{
+			Livepeer: livepeerSeconds,
+			Local:    localSeconds,
+		},
+		TranscodeSecondsByCodec: publicnetwork.CodecSeconds{
+			H264: math.Round((livepeerSeconds + localSeconds) * 0.7),
+			HEVC: math.Round((livepeerSeconds + localSeconds) * 0.15),
+			AV1:  math.Round((livepeerSeconds + localSeconds) * 0.1),
+			VP9:  math.Round((livepeerSeconds + localSeconds) * 0.05),
+		},
+		StorageBytes: &storage,
+		Artifacts: &publicnetwork.Artifacts{
+			VOD:  publicnetwork.ArtifactTotals{Bytes: storage / 2},
+			Clip: publicnetwork.ArtifactTotals{Bytes: storage / 5},
+			DVR:  publicnetwork.ArtifactTotals{Bytes: storage - storage/2 - storage/5},
+		},
+	}
+	if interval == time.Hour {
+		summary.Totals.PeakViewers = &peak
+	}
+	for _, c := range []struct {
+		code  string
+		share float64
+	}{{"US", 0.38}, {"NL", 0.17}, {"DE", 0.12}, {"JP", 0.1}, {"GB", 0.08}, {"BR", 0.05}, {"ZZ", 0.1}} {
+		summary.Countries = append(summary.Countries, publicnetwork.Country{
+			CountryCode: c.code,
+			ViewerHours: math.Round(totalViewerHours*c.share*100) / 100,
+			EgressBytes: uint64(float64(totalEgress) * c.share),
+		})
+	}
+	return summary
 }

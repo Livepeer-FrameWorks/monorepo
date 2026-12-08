@@ -196,7 +196,7 @@ func isPublicCORSPath(path string) bool {
 	switch path {
 	case "/graphql", "/graphql/", "/graphql/ws", "/graphql/ws/", "/mcp", "/mcp/":
 		return true
-	case "/v1/network/livepeer", "/v1/network/livepeer/":
+	case "/v1/network/livepeer", "/v1/network/livepeer/", "/v1/network/summary", "/v1/network/summary/":
 		return true
 	case "/SKILL.md", "/heartbeat.md", "/skill.json", "/llms.txt":
 		return true

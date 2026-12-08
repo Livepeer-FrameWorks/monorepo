@@ -7193,8 +7193,10 @@ type FederationSummary {
   overallFailureRate: Float!
 }
 
-# Public cluster-level network status; node/service detail is populated only
-# for authenticated cluster owners.
+# Cluster-level network status. Load counters (streams, viewers, ingress and
+# egress) aggregate every tenant's traffic and are present for every visible
+# cluster, anonymous callers included. Node rows are listed for public-topology
+# and owned clusters; service detail only for owned clusters.
 type NetworkClusterStatus {
   clusterId: String!
   name: String!

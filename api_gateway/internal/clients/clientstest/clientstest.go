@@ -569,6 +569,7 @@ type FakePeriscope struct {
 	GetNodeMetricsFn            func(ctx context.Context, tenantID string, nodeID *string, timeRange *periscope.TimeRangeOpts, opts *periscope.CursorPaginationOpts) (*periscopepb.GetNodeMetricsResponse, error)
 	GetPlatformOverviewFn       func(ctx context.Context, tenantID string, timeRange *periscope.TimeRangeOpts) (*periscopepb.GetPlatformOverviewResponse, error)
 	GetNetworkLiveStatsFn       func(ctx context.Context) (*periscopepb.GetNetworkLiveStatsResponse, error)
+	GetPublicNetworkSummaryFn   func(ctx context.Context, clusterIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error)
 	ListTenantActivityFn        func(ctx context.Context, timeRange *periscope.TimeRangeOpts, tenantIDs []string, limit int32) (*periscopepb.ListTenantActivityResponse, error)
 	GetStreamHealthSummaryFn    func(ctx context.Context, tenantID string, streamID *string, timeRange *periscope.TimeRangeOpts) (*periscopepb.GetStreamHealthSummaryResponse, error)
 	GetNodePerformance5mFn      func(ctx context.Context, tenantID string, nodeID *string, timeRange *periscope.TimeRangeOpts, opts *periscope.CursorPaginationOpts) (*periscopepb.GetNodePerformance5MResponse, error)
@@ -765,6 +766,14 @@ func (f *FakePeriscope) GetNetworkLiveStats(ctx context.Context) (*periscopepb.G
 		panic("FakePeriscope.GetNetworkLiveStats not stubbed")
 	}
 	return f.GetNetworkLiveStatsFn(ctx)
+}
+
+func (f *FakePeriscope) GetPublicNetworkSummary(ctx context.Context, clusterIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
+	f.Calls++
+	if f.GetPublicNetworkSummaryFn == nil {
+		panic("FakePeriscope.GetPublicNetworkSummary not stubbed")
+	}
+	return f.GetPublicNetworkSummaryFn(ctx, clusterIDs, window)
 }
 
 func (f *FakePeriscope) GetStreamHealthSummary(ctx context.Context, tenantID string, streamID *string, timeRange *periscope.TimeRangeOpts) (*periscopepb.GetStreamHealthSummaryResponse, error) {

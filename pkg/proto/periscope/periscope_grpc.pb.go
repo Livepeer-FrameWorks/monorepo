@@ -1238,10 +1238,11 @@ var FederationAnalyticsService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	PlatformAnalyticsService_GetSecurityActivity_FullMethodName = "/periscope.PlatformAnalyticsService/GetSecurityActivity"
-	PlatformAnalyticsService_GetPlatformOverview_FullMethodName = "/periscope.PlatformAnalyticsService/GetPlatformOverview"
-	PlatformAnalyticsService_ListTenantActivity_FullMethodName  = "/periscope.PlatformAnalyticsService/ListTenantActivity"
-	PlatformAnalyticsService_GetNetworkLiveStats_FullMethodName = "/periscope.PlatformAnalyticsService/GetNetworkLiveStats"
+	PlatformAnalyticsService_GetSecurityActivity_FullMethodName     = "/periscope.PlatformAnalyticsService/GetSecurityActivity"
+	PlatformAnalyticsService_GetPlatformOverview_FullMethodName     = "/periscope.PlatformAnalyticsService/GetPlatformOverview"
+	PlatformAnalyticsService_ListTenantActivity_FullMethodName      = "/periscope.PlatformAnalyticsService/ListTenantActivity"
+	PlatformAnalyticsService_GetNetworkLiveStats_FullMethodName     = "/periscope.PlatformAnalyticsService/GetNetworkLiveStats"
+	PlatformAnalyticsService_GetPublicNetworkSummary_FullMethodName = "/periscope.PlatformAnalyticsService/GetPublicNetworkSummary"
 )
 
 // PlatformAnalyticsServiceClient is the client API for PlatformAnalyticsService service.
@@ -1252,6 +1253,9 @@ type PlatformAnalyticsServiceClient interface {
 	GetPlatformOverview(ctx context.Context, in *GetPlatformOverviewRequest, opts ...grpc.CallOption) (*GetPlatformOverviewResponse, error)
 	ListTenantActivity(ctx context.Context, in *ListTenantActivityRequest, opts ...grpc.CallOption) (*ListTenantActivityResponse, error)
 	GetNetworkLiveStats(ctx context.Context, in *GetNetworkLiveStatsRequest, opts ...grpc.CallOption) (*GetNetworkLiveStatsResponse, error)
+	// Service-only. Cross-tenant activity of the given clusters with no tenant
+	// identity in the response.
+	GetPublicNetworkSummary(ctx context.Context, in *GetPublicNetworkSummaryRequest, opts ...grpc.CallOption) (*GetPublicNetworkSummaryResponse, error)
 }
 
 type platformAnalyticsServiceClient struct {
@@ -1302,6 +1306,16 @@ func (c *platformAnalyticsServiceClient) GetNetworkLiveStats(ctx context.Context
 	return out, nil
 }
 
+func (c *platformAnalyticsServiceClient) GetPublicNetworkSummary(ctx context.Context, in *GetPublicNetworkSummaryRequest, opts ...grpc.CallOption) (*GetPublicNetworkSummaryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetPublicNetworkSummaryResponse)
+	err := c.cc.Invoke(ctx, PlatformAnalyticsService_GetPublicNetworkSummary_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PlatformAnalyticsServiceServer is the server API for PlatformAnalyticsService service.
 // All implementations must embed UnimplementedPlatformAnalyticsServiceServer
 // for forward compatibility.
@@ -1310,6 +1324,9 @@ type PlatformAnalyticsServiceServer interface {
 	GetPlatformOverview(context.Context, *GetPlatformOverviewRequest) (*GetPlatformOverviewResponse, error)
 	ListTenantActivity(context.Context, *ListTenantActivityRequest) (*ListTenantActivityResponse, error)
 	GetNetworkLiveStats(context.Context, *GetNetworkLiveStatsRequest) (*GetNetworkLiveStatsResponse, error)
+	// Service-only. Cross-tenant activity of the given clusters with no tenant
+	// identity in the response.
+	GetPublicNetworkSummary(context.Context, *GetPublicNetworkSummaryRequest) (*GetPublicNetworkSummaryResponse, error)
 	mustEmbedUnimplementedPlatformAnalyticsServiceServer()
 }
 
@@ -1331,6 +1348,9 @@ func (UnimplementedPlatformAnalyticsServiceServer) ListTenantActivity(context.Co
 }
 func (UnimplementedPlatformAnalyticsServiceServer) GetNetworkLiveStats(context.Context, *GetNetworkLiveStatsRequest) (*GetNetworkLiveStatsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetNetworkLiveStats not implemented")
+}
+func (UnimplementedPlatformAnalyticsServiceServer) GetPublicNetworkSummary(context.Context, *GetPublicNetworkSummaryRequest) (*GetPublicNetworkSummaryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPublicNetworkSummary not implemented")
 }
 func (UnimplementedPlatformAnalyticsServiceServer) mustEmbedUnimplementedPlatformAnalyticsServiceServer() {
 }
@@ -1426,6 +1446,24 @@ func _PlatformAnalyticsService_GetNetworkLiveStats_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PlatformAnalyticsService_GetPublicNetworkSummary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPublicNetworkSummaryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlatformAnalyticsServiceServer).GetPublicNetworkSummary(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlatformAnalyticsService_GetPublicNetworkSummary_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlatformAnalyticsServiceServer).GetPublicNetworkSummary(ctx, req.(*GetPublicNetworkSummaryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PlatformAnalyticsService_ServiceDesc is the grpc.ServiceDesc for PlatformAnalyticsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1448,6 +1486,10 @@ var PlatformAnalyticsService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetNetworkLiveStats",
 			Handler:    _PlatformAnalyticsService_GetNetworkLiveStats_Handler,
+		},
+		{
+			MethodName: "GetPublicNetworkSummary",
+			Handler:    _PlatformAnalyticsService_GetPublicNetworkSummary_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

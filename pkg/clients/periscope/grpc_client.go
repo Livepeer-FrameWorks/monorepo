@@ -658,6 +658,13 @@ func (c *GRPCClient) GetNetworkLiveStats(ctx context.Context) (*periscopepb.GetN
 	return c.platform.GetNetworkLiveStats(withServiceAuth(ctx), &periscopepb.GetNetworkLiveStatsRequest{})
 }
 
+// GetPublicNetworkSummary aggregates the given clusters' activity across
+// tenants over window ("24h", "7d", "30d" or "90d"). It always authenticates
+// as the service: the caller supplies the public cluster list.
+func (c *GRPCClient) GetPublicNetworkSummary(ctx context.Context, clusterIDs []string, window string) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
+	return c.platform.GetPublicNetworkSummary(withServiceAuth(ctx), &periscopepb.GetPublicNetworkSummaryRequest{ClusterIds: clusterIDs, Window: window})
+}
+
 // ============================================================================
 // Clip Analytics
 // ============================================================================

@@ -211,3 +211,29 @@ func TestNetworkStatusSubscribedPublicClusterKeepsPublicTopology(t *testing.T) {
 		t.Fatalf("subscriber received service inventory: %+v", got.ServiceInstances)
 	}
 }
+
+// Visitors poll networkStatus; its load counters come from one shared cached
+// Periscope read, not one read per request.
+func TestNetworkStatusReadsLiveStatsThroughSharedCache(t *testing.T) {
+	cluster := networkStatusTestCluster("platform")
+	r := networkStatusAccessResolver([]*quartermasterpb.InfrastructureCluster{cluster}, nil, nil)
+	periscope := r.Clients.Periscope.(*clientstest.FakePeriscope)
+	reads := 0
+	stats := periscope.GetNetworkLiveStatsFn
+	periscope.GetNetworkLiveStatsFn = func(ctx context.Context) (*periscopepb.GetNetworkLiveStatsResponse, error) {
+		reads++
+		return stats(ctx)
+	}
+	for i := 0; i < 3; i++ {
+		got, err := r.DoGetNetworkStatus(context.Background())
+		if err != nil {
+			t.Fatalf("DoGetNetworkStatus: %v", err)
+		}
+		if got.Clusters[0].CurrentViewers != 12 {
+			t.Fatalf("cached load counters lost: %+v", got.Clusters[0])
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("Periscope live stats read %d times for 3 requests, want 1", reads)
+	}
+}

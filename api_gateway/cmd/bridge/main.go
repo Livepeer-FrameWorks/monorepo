@@ -22,6 +22,7 @@ import (
 	"frameworks/api_gateway/internal/handlers"
 	mcpserver "frameworks/api_gateway/internal/mcp"
 	"frameworks/api_gateway/internal/middleware"
+	"frameworks/api_gateway/internal/publicnetwork"
 	"frameworks/api_gateway/internal/resolvers"
 	"frameworks/api_gateway/internal/webhooks"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
@@ -170,8 +171,17 @@ func main() {
 	}
 
 	// Initialize GraphQL resolver and server
+	var observerClient *networkobserver.Client
+	if cfg.NetworkObserverURL != "" {
+		observerClient, err = networkobserver.NewWithTLS(cfg.NetworkObserverURL, cfg.NetworkObserverSecret, !cfg.Release(), networkobserver.TLS{CAFile: cfg.GRPCTLSCAPath})
+		if err != nil {
+			logger.WithError(err).Fatal("Invalid network observer client configuration")
+		}
+	}
+
 	resolverCfg := resolverConfig(liveConfig)
 	resolverCfg.SessionGeoIP = sessionGeoIP
+	resolverCfg.LivepeerOrchestrators = publicnetwork.ObserverOrchestrators(observerClient, cfg.NetworkID, cfg.NetworkEnvironment)
 	resolver := graph.NewResolver(serviceClients, logger, graphqlMetrics, resolverCfg)
 	websocketSessions := middleware.NewWebsocketSessions(resolver.SubManager.WatchAPITokenRevocations)
 	resolver.SubManager.SetCredentialSockets(websocketSessions)
@@ -467,13 +477,6 @@ func main() {
 		server.HandleOptionalTrailingSlash(authProtected, http.MethodPost, "/me/newsletter", authHandlers.UpdateNewsletter())
 	}
 
-	var observerClient *networkobserver.Client
-	if cfg.NetworkObserverURL != "" {
-		observerClient, err = networkobserver.NewWithTLS(cfg.NetworkObserverURL, cfg.NetworkObserverSecret, !cfg.Release(), networkobserver.TLS{CAFile: cfg.GRPCTLSCAPath})
-		if err != nil {
-			logger.WithError(err).Fatal("Invalid network observer client configuration")
-		}
-	}
 	networkReader, networkReaderOK := serviceClients.Periscope.(handlers.NetworkReader)
 	if observerClient != nil && !networkReaderOK {
 		logger.Fatal("Network observations require a compatible analytics client")
@@ -482,6 +485,8 @@ func main() {
 		ClientIP: func(r *http.Request) string { return middleware.ClientIPFromRequestWithTrust(r, trustedProxies) }}
 	server.HandleOptionalTrailingSlash(app, http.MethodGet, "/v1/network/livepeer", middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "networkObservations"), networkHandlers.Public)
 	server.HandleOptionalTrailingSlash(app, http.MethodGet, "/v1/network/livepeer/diagnostics", middleware.RequireJWTAuth([]byte(jwtSecret)), networkHandlers.Diagnostics)
+	networkSummary := &handlers.NetworkSummaryHandler{Summaries: resolver.PublicNetwork, Logger: logger}
+	server.HandleOptionalTrailingSlash(app, http.MethodGet, "/v1/network/summary", middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "networkSummary"), middleware.DemoModePostAuth(logger), networkSummary.Get)
 	// External probers set NETWORK_OBSERVER_URL to <public API>/network-observer
 	// and append the observer's own /v1 paths. A prober polls work every five
 	// seconds and posts one batch per check, so each route has its own bucket.

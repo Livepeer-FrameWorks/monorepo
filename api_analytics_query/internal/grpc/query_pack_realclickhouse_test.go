@@ -214,7 +214,7 @@ func assertEveryQuerySiteReached(t *testing.T, traced map[string]int) {
 		}
 	}
 	var missing []string
-	for _, filename := range []string{"server.go", "orchestrators.go", "network_observations.go", "network_delivery.go", "security_activity.go"} {
+	for _, filename := range []string{"server.go", "orchestrators.go", "network_observations.go", "network_delivery.go", "security_activity.go", "public_network_summary.go"} {
 		set := token.NewFileSet()
 		file, err := parser.ParseFile(set, filename, nil, 0)
 		if err != nil {

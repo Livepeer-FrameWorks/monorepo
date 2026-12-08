@@ -152,6 +152,15 @@ func (s *networkLiveStatsAuthStub) GetNetworkLiveStats(ctx context.Context, _ *p
 	return &periscopepb.GetNetworkLiveStatsResponse{}, nil
 }
 
+func (s *networkLiveStatsAuthStub) GetPublicNetworkSummary(ctx context.Context, _ *periscopepb.GetPublicNetworkSummaryRequest) (*periscopepb.GetPublicNetworkSummaryResponse, error) {
+	isService := middleware.IsServiceCall(ctx)
+	s.serviceCall <- isService
+	if !isService {
+		return nil, status.Error(codes.PermissionDenied, "service credentials required")
+	}
+	return &periscopepb.GetPublicNetworkSummaryResponse{}, nil
+}
+
 func (s *workloadAuthStub) GetClusterWorkload(ctx context.Context, req *periscopepb.GetClusterWorkloadRequest) (*periscopepb.GetClusterWorkloadResponse, error) {
 	isService := middleware.IsServiceCall(ctx)
 	s.serviceCall <- isService
@@ -247,6 +256,12 @@ func TestGetNetworkLiveStatsUsesServiceCredentialsWithAPITokenContext(t *testing
 	}
 	if isService := <-stub.serviceCall; !isService {
 		t.Fatal("network live stats request reached Periscope with caller credentials")
+	}
+	if _, err := client.GetPublicNetworkSummary(ctx, []string{"cluster-a"}, "7d"); err != nil {
+		t.Fatal(err)
+	}
+	if isService := <-stub.serviceCall; !isService {
+		t.Fatal("public network summary request reached Periscope with caller credentials")
 	}
 }
 
