@@ -399,7 +399,7 @@ func TestUpsertArtifacts_VersionedReportDefersNegativeDiffToStaleSweep(t *testin
 	// does NOT immediately orphan the absent B. B is reconciled by the stale sweep / cordon /
 	// fenced-takeover, never by a same-tx authoritative removal — so there is NO diff-orphan query and NO
 	// B LOST emit here. The time-based sweep owns removals.
-	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*last_seen_at < NOW\\(\\).*RETURNING artifact_hash, role").
+	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*last_seen_at < LOCALTIMESTAMP.*RETURNING artifact_hash, role").
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
 	mock.ExpectCommit()

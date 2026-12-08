@@ -212,7 +212,7 @@ func TestRefreshNodeArtifactPresence_RefreshesWithoutRewritingCopies(t *testing.
 	mock.ExpectExec("UPDATE foghorn.artifact_nodes AS an SET.*last_seen_at = NOW\\(\\)").
 		WithArgs(int64(90000), "node-1", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 2))
-	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*last_seen_at < NOW\\(\\).*RETURNING artifact_hash, role").
+	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*last_seen_at < LOCALTIMESTAMP.*RETURNING artifact_hash, role").
 		WithArgs("node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
 	mock.ExpectCommit()

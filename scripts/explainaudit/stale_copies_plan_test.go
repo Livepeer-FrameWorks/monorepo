@@ -56,7 +56,13 @@ func TestRecordedStaleCopySweepsReadOnlyLiveStaleCopies(t *testing.T) {
 		if fixture.name == "OrphanStaleReportedArtifactNodes" && r.Metrics.RowsReturned != staleCopiesStale {
 			t.Errorf("%s/%s returned %.0f copies, want the %d stale ones", r.Layout, r.Name, r.Metrics.RowsReturned, staleCopiesStale)
 		}
-		if bound := 3*r.Metrics.RowsReturned + 60; r.Metrics.StorageRowsRead > bound {
+		// A copy costs its index entry and its row; the global sweep also looks each candidate up again for its
+		// UPDATE and reads it once more to take its FOR UPDATE SKIP LOCKED lock.
+		perCopy := 3.0
+		if fixture.name == "OrphanGloballyStaleArtifactNodes" {
+			perCopy = 4
+		}
+		if bound := perCopy*r.Metrics.RowsReturned + 60; r.Metrics.StorageRowsRead > bound {
 			t.Errorf("%s/%s read %.0f rows for %.0f returned, bound %.0f", r.Layout, r.Name, r.Metrics.StorageRowsRead, r.Metrics.RowsReturned, bound)
 		}
 		raw, readErr := os.ReadFile(filepath.Join(filepath.Dir(path), r.Layout, r.Database, safeFile(r.Name)+".json"))

@@ -851,6 +851,7 @@ type Querier interface {
 	OldestUnsavedArtifactAgeSeconds(ctx context.Context) (float64, error)
 	OrphanGloballyStaleArtifactNodes(ctx context.Context) ([]OrphanGloballyStaleArtifactNodesRow, error)
 	OrphanNodeArtifacts(ctx context.Context, nodeID string) ([]OrphanNodeArtifactsRow, error)
+	// last_seen_at is a TIMESTAMP: a TIMESTAMP threshold bounds the index range, a TIMESTAMPTZ one is only a filter.
 	OrphanStaleReportedArtifactNodes(ctx context.Context, nodeID string) ([]OrphanStaleReportedArtifactNodesRow, error)
 	OverrideFinalizedArtifactRetention(ctx context.Context, arg OverrideFinalizedArtifactRetentionParams) (int64, error)
 	PersistConfigSeed(ctx context.Context, arg PersistConfigSeedParams) (int64, error)

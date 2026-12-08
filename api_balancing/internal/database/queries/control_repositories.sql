@@ -329,10 +329,11 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND node_id = sqlc.arg(node_id);
 
 -- name: OrphanStaleReportedArtifactNodes :many
+-- last_seen_at is a TIMESTAMP: a TIMESTAMP threshold bounds the index range, a TIMESTAMPTZ one is only a filter.
 UPDATE foghorn.artifact_nodes
 SET is_orphaned = true
 WHERE node_id = $1
-  AND last_seen_at < NOW() - INTERVAL '10 minutes'
+  AND last_seen_at < LOCALTIMESTAMP - INTERVAL '10 minutes'
   AND is_orphaned = false
 RETURNING artifact_hash, role;
 

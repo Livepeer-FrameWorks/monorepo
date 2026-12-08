@@ -913,7 +913,7 @@ const orphanStaleReportedArtifactNodes = `-- name: OrphanStaleReportedArtifactNo
 UPDATE foghorn.artifact_nodes
 SET is_orphaned = true
 WHERE node_id = $1
-  AND last_seen_at < NOW() - INTERVAL '10 minutes'
+  AND last_seen_at < LOCALTIMESTAMP - INTERVAL '10 minutes'
   AND is_orphaned = false
 RETURNING artifact_hash, role
 `
@@ -923,6 +923,7 @@ type OrphanStaleReportedArtifactNodesRow struct {
 	Role         string `db:"role" json:"role"`
 }
 
+// last_seen_at is a TIMESTAMP: a TIMESTAMP threshold bounds the index range, a TIMESTAMPTZ one is only a filter.
 func (q *Queries) OrphanStaleReportedArtifactNodes(ctx context.Context, nodeID string) ([]OrphanStaleReportedArtifactNodesRow, error) {
 	rows, err := q.db.QueryContext(ctx, orphanStaleReportedArtifactNodes, nodeID)
 	if err != nil {
