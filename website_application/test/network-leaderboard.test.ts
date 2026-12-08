@@ -289,6 +289,22 @@ describe("Livepeer orchestrator leaderboard", () => {
     expect(order(restored)).toEqual(["0xaaa", "0xccc", "0xbbb"]);
     again.destroy();
   });
+  it("keeps every row cell a table cell so row seams align", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const board = mountLivepeerLeaderboard(container, { onSelect: vi.fn() });
+    board.update({ data: fixture() });
+    for (const row of container.querySelectorAll("tbody tr")) {
+      expect(row.children).toHaveLength(12);
+      for (const cell of row.children) {
+        expect(cell.tagName).toBe("TD");
+        // A flex container on the cell itself drops it out of the table row.
+        expect(cell.classList.contains("leaderboard-identity")).toBe(false);
+      }
+      expect(row.children[1].querySelector(".leaderboard-identity")).not.toBeNull();
+    }
+    board.destroy();
+  });
   it("opens the inspector for a row with workers and leaves catalog-only rows inert", () => {
     const container = document.createElement("div");
     document.body.append(container);

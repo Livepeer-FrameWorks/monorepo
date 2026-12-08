@@ -533,7 +533,9 @@ export function mountLivepeerLeaderboard(
         tr.classList.add("is-selected");
         tr.setAttribute("aria-current", "true");
       }
-      const identity = node("td", undefined, "leaderboard-identity");
+      const identityCell = node("td");
+      const identity = node("div", undefined, "leaderboard-identity");
+      identityCell.append(identity);
       const label = node(selectable ? "button" : "span", undefined, "leaderboard-orchestrator");
       if (label instanceof HTMLButtonElement) {
         label.type = "button";
@@ -558,7 +560,7 @@ export function mountLivepeerLeaderboard(
       const e = row.economics;
       tr.append(
         cell(String(index + 1), undefined, "leaderboard-rank"),
-        identity,
+        identityCell,
         cell(
           !row.work
             ? "Unavailable"
