@@ -36,6 +36,7 @@ import {
   formatNumber,
   intervalSeconds,
   parseSummary,
+  ratio,
   secondsToHours,
   summaryCounters,
   summaryWindow,
@@ -685,7 +686,15 @@ export function mountNetworkExplorer(
       facts(
         [
           ["Clusters", String(clusters.length)],
-          ["Healthy nodes", `${topology.healthyNodes} / ${topology.totalNodes}`],
+          // The counters count a node healthy by the summary's heartbeat rule; the overview uses the same figure
+          // so the page never shows two different healthy-node counts, and falls back to the topology without it.
+          [
+            "Healthy nodes",
+            value(summary?.live?.nodes_healthy) !== undefined &&
+            value(summary?.live?.nodes_total) !== undefined
+              ? ratio(summary!.live!.nodes_healthy, summary!.live!.nodes_total)
+              : `${topology.healthyNodes} / ${topology.totalNodes}`,
+          ],
           ["Connected links", String(topology.peerConnections.filter((p) => p.connected).length)],
           ["Livepeer instances", String(dedupeVantages(vantages).length)],
         ],

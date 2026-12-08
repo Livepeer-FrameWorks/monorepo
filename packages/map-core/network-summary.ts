@@ -27,7 +27,8 @@ export type SummaryTotals = {
   peak_viewers?: number;
   transcode_seconds?: { livepeer?: number; local?: number };
   transcode_seconds_by_codec?: Record<string, number | undefined>;
-  // Resident bytes per storage tier; the tiers are separate media and are never added together.
+  // Resident bytes on node disks (hot) and in object storage (cold). A synced artifact is in both, so the tiers
+  // are never added together.
   storage?: { hot_bytes?: number; cold_bytes?: number };
   // Each artifact counted once.
   artifacts?: Partial<Record<ArtifactKind, { count?: number; bytes?: number }>>;
@@ -282,7 +283,8 @@ export function summaryCounters(summary: NetworkSummary | undefined): {
           value(totals.storage?.cold_bytes) === undefined
             ? undefined
             : `Cold ${formatBytes(totals.storage?.cold_bytes)}`,
-        title: "Resident bytes in the hot and the cold storage tier, shown separately",
+        title:
+          "Resident bytes on node disks (hot) and in object storage (cold); a synced item is in both",
       },
     ],
   };

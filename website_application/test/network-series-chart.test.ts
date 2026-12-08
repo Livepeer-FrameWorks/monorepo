@@ -125,6 +125,22 @@ describe("series chart", () => {
     expect(readout.querySelector("span")?.textContent).toBe("Local: 2 · Livepeer: 1.5");
   });
 
+  it("draws a dense line without a marker per point but keeps markers on isolated points", () => {
+    const start = Date.parse("2026-11-08T00:00:00Z");
+    const values = Array.from({ length: 720 }, (_, i) => ({
+      ts: new Date(start + i * 3600000).toISOString(),
+      // One isolated point sits between two missing intervals.
+      value: i === 99 || i === 101 ? undefined : 10 + (i % 24),
+    }));
+    const target = render({
+      kind: "line",
+      range: { start: values[0].ts, end: values[719].ts, interval_seconds: 3600 },
+      series: [{ label: "Peak viewers", color: "#6b93ec", values }],
+    });
+    expect(target.querySelectorAll(".chart-series-line").length).toBeGreaterThan(700);
+    expect(target.querySelectorAll(".chart-point")).toHaveLength(1);
+  });
+
   it("says there is no data instead of drawing an empty axis", () => {
     const target = render({
       series: [

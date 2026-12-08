@@ -498,8 +498,12 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
       base += v;
     }
   }
+  // Past a couple of days of intervals a marker per point turns the line into a band of dots, so dense lines keep
+  // markers only on points no segment reaches; the readout still names every interval.
+  const dense = stamps.length > 48;
   if (!stacked)
     for (const s of options.series) {
+      const joined = new Set<number>();
       let previous: number | undefined;
       for (const t of stamps) {
         const v = at(s, t);
@@ -512,7 +516,7 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
           previous !== undefined &&
           pv !== undefined &&
           t - previous <= options.range.interval_seconds * 1500
-        )
+        ) {
           marks.append(
             vector("line", {
               x1: x(previous),
@@ -523,10 +527,16 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
               class: "chart-series-line",
             })
           );
+          joined.add(previous).add(t);
+        }
+        previous = t;
+      }
+      for (const t of stamps) {
+        const v = at(s, t);
+        if (v === undefined || (dense && joined.has(t))) continue;
         marks.append(
           vector("circle", { cx: x(t), cy: y(v), r: 2.5, fill: s.color, class: "chart-point" })
         );
-        previous = t;
       }
     }
   const readout = element("div", "chart-readout");
