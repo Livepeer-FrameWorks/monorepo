@@ -19,6 +19,7 @@ import {
   roleImage,
 } from "./network-map-model";
 import { sumWork, workMinutes, workAmount, isPartialWork, type WorkSummary } from "./network-work";
+import { mountLivepeerLeaderboard } from "./network-leaderboard";
 import type {
   Map as MapLibreMap,
   GeoJSONSource,
@@ -277,8 +278,16 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
       "Reachable means at least one location can connect. Grey means no recent result. Use the filters for regional history. Workers are network addresses, not GPU counts. Prices are quotes; work totals come from FrameWorks gateways."
     )
   );
-  root.append(header, toolbar, workspace, foot);
+  const leaderboardHost = node("div");
+  root.append(header, toolbar, workspace, leaderboardHost, foot);
   container.replaceChildren(root);
+  const leaderboard = mountLivepeerLeaderboard(leaderboardHost, {
+    onSelect: (id) => {
+      explore("orchestrator", id);
+      detail.scrollIntoView?.({ block: "nearest" });
+    },
+    onQueryChange: options.onQueryChange,
+  });
   function livepeerExplorerLink(address: string) {
     const href = options.livepeerExplorerURL
       ? livepeerOrchestratorURL(options.livepeerExplorerURL, address)
@@ -1306,6 +1315,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
         ? "History unavailable · inventory visible"
         : `Updated ${time(data.inventory.generated_at)}`;
     message.classList.toggle("is-warning", data.history_status === "unavailable");
+    leaderboard.update({ data, profile: profileChoice.input.value });
     updateMap();
   }
   function showTooltip(event: MapLayerMouseEvent, title: string, lines: string[]) {
@@ -1805,6 +1815,7 @@ export function mountNetworkDashboard(container: HTMLElement, options: Options):
     unbindScroll();
     unbindViewport();
     map?.remove();
+    leaderboard.destroy();
     container.replaceChildren();
   };
 }

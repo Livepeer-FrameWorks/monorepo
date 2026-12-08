@@ -277,16 +277,26 @@ curl --fail --get "https://bridge.frameworks.network/v1/network/livepeer" \
   --data-urlencode "interval=5m"
 ```
 
-| Response field         | Meaning                                                                                       |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| `inventory.resources`  | Contract catalog identities and advertised service URIs                                       |
-| `inventory.endpoints`  | Observed endpoints, IPs, availability, geography, latest quote and check times                |
-| `inventory.observers`  | Measurement roles, regions, known locations and last-seen times with opaque IDs               |
-| `history.summaries`    | Whole-window comparisons by identity, IP, region, workload, profile and event kind            |
-| `history.work`         | Full-window observed work, execution-time service charges and separate expected ticket credit |
-| `history.cohorts`      | Time buckets for charts, with sample counts and latency distributions                         |
-| `history.observations` | Bounded discovery, state, price, error and decision observations                              |
-| `history_status`       | Whether historical analytics was available for this response                                  |
+| Response field               | Meaning                                                                                       |
+| ---------------------------- | --------------------------------------------------------------------------------------------- |
+| `inventory.resources`        | Contract catalog identities, advertised service URIs, active-set status and chain `economics` |
+| `inventory.endpoints`        | Observed endpoints, IPs, availability, geography, latest quote and check times                |
+| `inventory.observers`        | Measurement roles, regions, known locations and last-seen times with opaque IDs               |
+| `history.summaries`          | Whole-window comparisons by identity, IP, region, workload, profile and event kind            |
+| `history.resource_summaries` | Whole-window totals per identity and event kind, merged across IPs and regions                |
+| `history.work`               | Full-window observed work, execution-time service charges and separate expected ticket credit |
+| `history.cohorts`            | Time buckets for charts, with sample counts and latency distributions                         |
+| `history.observations`       | Bounded discovery, state, price, error and decision observations                              |
+| `history_status`             | Whether historical analytics was available for this response                                  |
+
+`economics` on a resource (and on each endpoint's `resource`) is read from the Livepeer
+contracts at the catalog's `block`: `total_stake` (LPT base units as a decimal string),
+`reward_cut_ppm` (share of rewards the orchestrator keeps) and `fee_share_ppm` (share of
+fees passed to delegators) in parts per million, `last_reward_round` and `current_round`.
+The field is absent when the identity is not in the current contract pool; absence means
+unknown, not zero. `history.resource_summaries` has one row per identity and event kind
+with `all_profiles: true`, plus one row per profile. Its latency quantiles come from the
+merged distribution, so use them rather than combining per-endpoint quantiles.
 
 `start` and `end` accept RFC3339 timestamps; the default window is 24 hours and the
 maximum is 730 days. `resource`, `ip` and `region` filter history. Inventory remains

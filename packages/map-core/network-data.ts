@@ -9,9 +9,26 @@ export type Location = {
   country?: string;
   city?: string;
 };
+// Economics are BondingManager/RoundsManager facts read at `block`; absent
+// means unknown. Percentages are parts per million; stake is LPT base units.
+export type Economics = {
+  total_stake: string;
+  reward_cut_ppm: number;
+  fee_share_ppm: number;
+  last_reward_round: number;
+  current_round: number;
+  block: number;
+};
+export type Resource = {
+  id: string;
+  uri: string;
+  active: boolean;
+  catalog_source?: string;
+  economics?: Economics;
+};
 export type Endpoint = {
   id: string;
-  resource: { id: string; uri: string; active: boolean };
+  resource: Resource;
   ip: string;
   authority?: string;
   status: string;
@@ -48,6 +65,7 @@ export type Cohort = {
   retries: number;
   fallbacks: number;
   deadline_misses: number;
+  all_profiles?: boolean;
 };
 export type Observation = {
   profile_key?: string;
@@ -69,7 +87,7 @@ export type Response = {
   inventory: {
     generated_at: string;
     endpoints: Endpoint[];
-    resources: Array<{ id: string; uri: string; active: boolean }>;
+    resources: Resource[];
     observers?: Array<{
       id: string;
       kind: string;
@@ -87,6 +105,7 @@ export type Response = {
     interval_seconds: number;
     cohorts: Cohort[];
     summaries: Cohort[];
+    resource_summaries?: Cohort[];
     truncated: boolean;
     rolled_up: boolean;
     details?: Array<Record<string, unknown>>;

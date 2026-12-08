@@ -1001,6 +1001,7 @@
         "bullets": [
           "FrameWorks infrastructure topology on a map",
           "Livepeer orchestrator prices and measured transcoding performance by region",
+          "A sortable orchestrator leaderboard with FrameWorks work, success rate, latency, stake, reward cut and fee share",
           "The same Livepeer data as a public API"
         ],
         "figure": null,

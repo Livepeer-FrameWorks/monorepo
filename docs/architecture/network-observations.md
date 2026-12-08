@@ -86,9 +86,22 @@ remain separate. This version records transcoding only, with no synthetic paid w
 
 ## Discovery and instance identity
 
-The production adapter verifies chain ID 42161 and reads BondingManager and
-ServiceRegistry through the configured controller at a fixed block. A failed refresh
-preserves the last catalog. Production and staging observations have distinct namespaces.
+The production adapter verifies chain ID 42161 and reads BondingManager, RoundsManager
+and ServiceRegistry through the configured controller at a fixed block. A failed refresh
+preserves the last catalog.
+
+Each refresh also reads every pool member's economics at that block and stores them on
+the resource document (`economics`): `transcoderTotalStake` as `total_stake` (LPT base
+units, decimal string), `getTranscoder`'s `rewardCut` and `feeShare` as
+`reward_cut_ppm` and `fee_share_ppm` (parts per million, Livepeer's `PERC_DIVISOR`) and
+its `lastRewardRound`, `RoundsManager.currentRound` as `current_round`, and the `block`.
+Reward cut is the share of inflationary rewards the orchestrator keeps; fee share is the
+share of fees it passes to delegators. Active-set membership is the resource's `active`
+(`isActiveTranscoder`). Advertised resources of the same identity carry the same values.
+An identity outside the current pool, or one never read, has no `economics` field: the
+values are unknown, never zero. A malformed or out-of-range value (a cut above one
+million) fails the refresh rather than publishing a partial catalog. The pool walk is
+sequential; the per-member reads run eight at a time at the same block. Production and staging observations have distinct namespaces.
 Every healthy prober resolves the complete active catalog every five minutes. The
 coordinator unions answers across regions; one hostname can have several IPs even in
 one region. DNS resolution and assigned discovery RPCs run independently.
@@ -322,8 +335,34 @@ regional series. Window summaries supply metrics independently of bounded chart 
 when unavailable, the latest chart interval is explicitly labelled. Missing evidence stays unknown, and truncation is reported alongside the
 affected details. Quotes use exact rational arithmetic and identify stale observations.
 They reflect the observing broadcaster's offered price, not a guaranteed price for every
-broadcaster. Work and charge totals are contextual rather than a public comparison table.
-Raw correlation diagnostics remain restricted to the operator-authenticated view.
+broadcaster. Raw correlation diagnostics remain restricted to the operator-authenticated view.
+
+### Orchestrator leaderboard
+
+The explorer publishes a sortable leaderboard of onchain identities below the map
+(`packages/map-core/network-leaderboard.ts`). Each row aggregates all of an identity's
+endpoints over the selected period, history region and output profile:
+
+| Column         | Source                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Accepted min   | Sum of the identity's `history.work` accepted source minutes; FrameWorks gateways only                               |
+| Success        | `successes / qualified_samples` of the identity's `history.resource_summaries` row (attempts, else final segments)   |
+| p95 latency    | p95 of the same row: one distribution merged across every IP and region, not a combination of per-endpoint quantiles |
+| Price          | Lowest current quote among the identity's endpoints, marked stale like the inspector                                 |
+| Service charge | Exact sum of known service charges, shown in ETH; the exact rational is in the cell title                            |
+| Ticket credit  | Exact sum of expected ticket credit sent; `Incomplete` when the credit bound was reached                             |
+| Stake, cuts    | The resource's chain `economics`; `Unknown` when absent                                                              |
+
+The sort column and direction persist as `lp_rank` and `lp_rank_dir`; rows with an
+unknown value sort last in both directions. Selecting a row opens the existing
+orchestrator inspector. Catalog identities without an observed endpoint are listed but
+open nothing. Truncated work history shows no work ranking rather than partial totals.
+The work, success and latency columns describe only traffic through FrameWorks gateways,
+not the orchestrator's other customers; charges and credit are not redeemed earnings.
+
+Periscope computes `history.resource_summaries` in one scan per request: every row is
+grouped once under its own `profile_key` and once with `all_profiles=true`, from raw
+observations or, beyond raw retention, by merging the hourly snapshots' t-digest states.
 
 Latency charts use a zero baseline, labelled millisecond and local-time axes, and
 separate regional series. Hover, touch or arrow-key navigation exposes each plotted
