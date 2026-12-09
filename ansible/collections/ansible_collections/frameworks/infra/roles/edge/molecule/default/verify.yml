@@ -155,6 +155,12 @@
         in_mist 'rm -f /tmp/.sandbox-shared-tmp' >/dev/null
         echo "account_environ=$(as_account "$environ")"
         echo "helmsman_proc_owner=$(stat -c %u /proc/$helmsman/environ)"
+        # The sandbox Mist puts its configured commands in comes from its
+        # environment.
+        for name in READ_PATHS WRITE_PATHS NET SANDBOX DEVICES; do
+          value=$(tr '\0' '\n' <"/proc/$mist/environ" | sed -n "s/^MIST_CONFIGURED_$name=//p")
+          echo "mist_configured_$name=${value:-unset}"
+        done
         for unit in mist helmsman; do
           pid=$(eval echo \$$unit)
           echo "${unit}_no_new_privs=$(awk '/^NoNewPrivs:/ {print $2}' /proc/$pid/status)"
@@ -193,6 +199,13 @@
           - edge_sandbox.helmsman_no_new_privs == '1'
           - edge_sandbox.helmsman_seccomp == '2'
           - edge_sandbox.helmsman_cap_bounding == '0000000000000000'
+          - "'/usr' in edge_sandbox.mist_configured_READ_PATHS.split(':')"
+          - "'/var/lib/frameworks/demo' in edge_sandbox.mist_configured_READ_PATHS.split(':')"
+          - "'/etc/frameworks' not in edge_sandbox.mist_configured_READ_PATHS.split(':')"
+          - edge_sandbox.mist_configured_WRITE_PATHS == 'unset'
+          - edge_sandbox.mist_configured_NET == 'none'
+          - edge_sandbox.mist_configured_SANDBOX == 'optional'
+          - edge_sandbox.mist_configured_DEVICES == 'unset'
         fail_msg: "native edge sandbox: {{ edge_sandbox }}"
 
     - name: Rerun role (idempotence)

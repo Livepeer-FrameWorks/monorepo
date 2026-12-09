@@ -15,6 +15,29 @@
       ansible.builtin.assert:
         that: ansible_facts.services['frameworks-mistserver.service'].state == 'running'
 
+    - name: Read the sandbox settings in the MistServer controller environment
+      ansible.builtin.shell: |
+        set -euo pipefail
+        pid=$(systemctl show -p MainPID --value frameworks-mistserver)
+        tr '\0' '\n' <"/proc/$pid/environ" | sed -n 's/^\(MIST_CONFIGURED_[A-Z_]*\)=/\1 /p' | sort
+      args:
+        executable: /bin/bash
+      register: mistserver_configured_env
+      changed_when: false
+
+    - name: Assert MistServer confines its configured commands
+      ansible.builtin.assert:
+        that:
+          - mistserver_configured_names == ['MIST_CONFIGURED_NET', 'MIST_CONFIGURED_READ_PATHS', 'MIST_CONFIGURED_SANDBOX']
+          - mistserver_configured.MIST_CONFIGURED_NET == 'none'
+          - mistserver_configured.MIST_CONFIGURED_SANDBOX == 'optional'
+          - "'/usr' in mistserver_configured.MIST_CONFIGURED_READ_PATHS.split(':')"
+          - "'/var/lib/frameworks/demo' in mistserver_configured.MIST_CONFIGURED_READ_PATHS.split(':')"
+        fail_msg: "MistServer sandbox environment: {{ mistserver_configured_env.stdout_lines }}"
+      vars:
+        mistserver_configured: "{{ dict(mistserver_configured_env.stdout_lines | map('split', ' ', 1)) }}"
+        mistserver_configured_names: "{{ mistserver_configured_env.stdout_lines | map('split', ' ') | map('first') | list }}"
+
     - name: Read legacy MistServer active state
       ansible.builtin.command:
         argv: [systemctl, is-active, mistserver.service]
