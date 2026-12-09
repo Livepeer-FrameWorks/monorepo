@@ -41,7 +41,7 @@ PLAYABLE_CHAPTER='def playable: .state == "FINALIZED" or .state == "FROZEN" or .
 # whose media spans the whole interval.
 boundary_closed_chapter() {
   json_has "$1" "${PLAYABLE_CHAPTER}sort_by(.startMs) | .[0:-1] | any(playable and .mode == \"FIXED_INTERVAL\"
-    and .intervalSeconds == $2 and ((.endMs - .startMs) / 1000) as \$s | \$s >= $2 - $SEGMENT_SLACK and \$s <= $2 + $SEGMENT_SLACK)"
+    and .intervalSeconds == $2 and (((.endMs - .startMs) / 1000) as \$s | \$s >= $2 - $SEGMENT_SLACK and \$s <= $2 + $SEGMENT_SLACK))"
 }
 # stop_closed_tail <chapters json> <interval>: the last chapter of the fixed
 # interval is playable and shorter than the interval, so the stop closed it.
