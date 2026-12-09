@@ -45,14 +45,20 @@ pack_listed() {
   (
     cd "$dir" || exit 1
     mkdir -p share/mistserver && rm -f "$LIST" || exit 1
+    # The draft list lives outside the packed tree: the shell creates a redirect target before find runs, so a
+    # draft inside the tree would list itself and fail every install's proof.
     find . \( -type f -o -type l \) -print | sed 's|^\./||' | grep -E '^(bin|lib|share|opt)/' | LC_ALL=C sort |
       while IFS= read -r path; do
         printf '%s  %s\n' "$(sha256sum -- "$path" | cut -d' ' -f1)" "$path"
-      done >"$LIST.tmp" || exit 1
-    awk -v p="$wrong" 'substr($0, 67) == p { printf "%064d  %s\n", 0, p; next } { print }' "$LIST.tmp" >"$LIST" &&
-      rm -f "$LIST.tmp"
+      done >"$dir.list" || exit 1
+    awk -v p="$wrong" 'substr($0, 67) == p { printf "%064d  %s\n", 0, p; next } { print }' "$dir.list" >"$LIST" &&
+      rm -f "$dir.list"
   ) || return 1
   [ -s "$dir/$LIST" ] || { echo "    the packed tree lists no files" >&2; return 1; }
+  if awk 'substr($0, 67) ~ /^share\/mistserver\/SHA256SUMS/ { found = 1 } END { exit !found }' "$dir/$LIST"; then
+    echo "    the file list names a SHA256SUMS file, which no install keeps as listed" >&2
+    return 1
+  fi
   tar -C "$dir" -czf "$RELEASE_DIR/$1" . || return 1
   echo "sha256:$(sha256sum "$RELEASE_DIR/$1" | cut -d' ' -f1)"
 }
