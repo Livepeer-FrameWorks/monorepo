@@ -117,9 +117,11 @@ func testPublisherDrainReconnect(t *testing.T, conn *sql.DB) {
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("retry after reconnect: count=%d err=%v", len(effects), err)
 	}
-	complete, err = ApplyClaimedOfflineEffect(ctx, effects[0], func(context.Context, OfflineEffect) (OfflineEffectLegResults, error) {
-		// The acknowledgement can race the worker's unlocked network dispatch.
-		return OfflineEffectLegResults{}, MarkOfflinePublisherDrainDone(ctx, node, generation)
+	complete, err = ApplyClaimedOfflineEffect(ctx, effects[0], func(_ context.Context, effect OfflineEffect) (OfflineEffectLegResults, error) {
+		// The acknowledgement can race the worker's unlocked network dispatch. Like the trigger
+		// processor, the dispatch forwards the owed end of the confirmed session Foghorn ended.
+		legs := OfflineEffectLegResults{DecklogDone: OwedPlatformEndedStreamEnd(effect) != nil}
+		return legs, MarkOfflinePublisherDrainDone(ctx, node, generation)
 	})
 	if err != nil || !complete {
 		t.Fatalf("matching acknowledgement did not settle drain: complete=%v err=%v", complete, err)
