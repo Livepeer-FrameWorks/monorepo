@@ -11,7 +11,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { runBrowserFixture } from "./browser-fixture.mjs";
-import { isolateFromHostNetwork } from "./loopback-netns.mjs";
+import { isolateFromHostNetwork } from "../../scripts/loopback-netns.mjs";
 import { startNetworkFixtureAPI } from "../test/browser/network-fixture-api.mjs";
 
 // The dev server, the fixture API and Chromium share one loopback-only network

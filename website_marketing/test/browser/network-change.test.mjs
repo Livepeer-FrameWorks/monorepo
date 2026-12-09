@@ -14,7 +14,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loopbackNamespaceRefusal } from "../../scripts/loopback-netns.mjs";
+import { loopbackNamespaceRefusal } from "../../../scripts/loopback-netns.mjs";
 
 const repo = join(import.meta.dirname, "..", "..", "..");
 const runner = join(repo, "website_marketing", "scripts", "browser-fixtures.mjs");

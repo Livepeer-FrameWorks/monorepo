@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { loopbackNamespaceLaunch } from "../../scripts/loopback-netns.mjs";
+import { loopbackNamespaceLaunch } from "../../../scripts/loopback-netns.mjs";
 
 const host = "net:[4026531840]";
 const launch = (options) =>
