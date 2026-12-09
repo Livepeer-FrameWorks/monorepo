@@ -64,6 +64,8 @@ COPY npm_player/ npm_player/
 COPY npm_studio/ npm_studio/
 COPY website_marketing/ website_marketing/
 COPY docs/skills/ docs/skills/
+# packages/map-core imports the public network GraphQL operations as raw text.
+COPY pkg/graphql/operations/ pkg/graphql/operations/
 
 # build the marketing site
 COPY scripts/copy-agent-files.sh scripts/copy-agent-files.sh
