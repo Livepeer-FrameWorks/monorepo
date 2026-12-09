@@ -2140,6 +2140,59 @@ frameworks mesh wg promote edge-2 --gitops-dir gitops --cluster production
 
 ---
 
+## Support Commands
+
+### frameworks support tenant
+
+Answer "which streams does this customer have, and why did their viewers or
+ingest fail" without database or Redis access. Needs a platform-operator login;
+the command only reads.
+
+```bash
+frameworks support tenant <tenant-id>
+frameworks support tenant owner@example.com
+frameworks --context production support tenant owner@example.com --since 6h --sessions 10
+frameworks support tenant <tenant-id> --output json
+```
+
+The argument is a tenant UUID or the email of one of the tenant's accounts,
+which Commodore resolves to its tenant. Before anything else is read, the access
+is appended to the operator account's private history (`diagnose.support`); a
+history-write failure stops the command. The report shows:
+
+- **Tenant** - ID, name and deployment tier from Quartermaster, and the billing
+  tier, subscription status and billing model from Purser.
+- **Streams** - every stream of the tenant from Commodore, with its internal
+  name, title, stream and playback IDs, and ingest mode. The state is `live`
+  (an open ingest session), `starting` (an open session whose admission is
+  still pending), `offline`, or `unknown` when the cell could not be read. A
+  live stream shows its current ingest session ID, node and cluster. A recorded
+  ingest claim is shown with its last renewal; it is a lease observation, not
+  proof of liveness.
+- **Recent ended sessions** - the newest ended ingest sessions from the
+  recording cell's Foghorn ledger, with end time and reason (for example
+  `node_lost`), node, cluster and session ID. Foghorn returns the 20 newest
+  sessions; the line says how many the ledger holds. A stream that never
+  ingested has no ledger to read.
+- **Viewer failures** - the `PLAY_REWRITE` refusals, policy denials and
+  use-grant answers every cell's Foghorn counted for the tenant's streams within
+  `--since`, per stream, edge and reason, as in
+  `frameworks cluster diagnose playback`. The counts are kept in memory per
+  Foghorn replica for 24 hours and start again when a replica restarts.
+
+Stream keys, pull-source credentials, billing contacts, connection strings and
+other users' emails are never printed; the only email in the output is the one
+typed as the argument. Parts that cannot be read are reported in place, the
+rest is still printed, and the command exits non-zero.
+
+**Flags:**
+
+- `--since` - Viewer-failure window (default `24h`)
+- `--sessions` - Ended ingest sessions shown per stream (default `5`)
+- `--service` - Manifest Foghorn entry to ask (e.g. `foghorn-eu`) instead of the one serving each stream's recorded cluster
+
+---
+
 ## Admin Commands
 
 ### frameworks admin tokens
