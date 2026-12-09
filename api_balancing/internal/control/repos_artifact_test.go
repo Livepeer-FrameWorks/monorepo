@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"testing"
@@ -256,6 +257,43 @@ func TestRefreshNodesPresence_StaleReportChangesNothing(t *testing.T) {
 	}}})
 	if results[0].Err != nil || !results[0].Stale {
 		t.Fatalf("refresh result = %+v, want stale", results[0])
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A batch whose refresh ran into statement_timeout is rolled back and split: the half without the held row is
+// refreshed, and the node whose row stays held fails alone.
+func TestRefreshNodesPresence_SplitsABatchThatTimedOut(t *testing.T) {
+	repo, mock := setupRepoTest(t)
+	timedOut := &pq.Error{Code: "57014", Message: "canceling statement due to statement timeout"}
+	attempt := func(refreshErr error, present ...driver.Value) {
+		mock.ExpectBegin()
+		mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
+		q := mock.ExpectQuery("WITH refreshed AS").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg())
+		if refreshErr != nil {
+			q.WillReturnError(refreshErr)
+			mock.ExpectRollback()
+			return
+		}
+		q.WillReturnRows(sqlmock.NewRows([]string{"node_id", "present"}).AddRow(present...))
+		mock.ExpectCommit()
+	}
+	attempt(timedOut)
+	attempt(nil, "node-a", int64(1))
+	attempt(timedOut)
+
+	results := repo.RefreshNodesPresence(context.Background(), []state.NodePresenceRefresh{
+		{NodeID: "node-b", Warm: true, Artifacts: []state.ArtifactRecord{{ArtifactHash: "hash-b"}}},
+		{NodeID: "node-a", Warm: true, Artifacts: []state.ArtifactRecord{{ArtifactHash: "hash-a"}}},
+	})
+	if results[1].Err != nil || results[1].Present != 1 {
+		t.Fatalf("node-a = %+v, want its copy refreshed although node-b's row is held", results[1])
+	}
+	var pqErr *pq.Error
+	if !errors.As(results[0].Err, &pqErr) || pqErr.Code != "57014" {
+		t.Fatalf("node-b = %+v, want it failed alone with the statement timeout", results[0])
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

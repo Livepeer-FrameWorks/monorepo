@@ -11,6 +11,7 @@ import (
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -20,9 +21,10 @@ import (
 // one short transaction without row-lock skipping, and every statement in it is bounded by statement_timeout:
 // YugabyteDB does not apply lock_timeout to a row-lock wait (TestRowLockWaitIsBoundedByStatementTimeout_RealYugabyte),
 // so a row another transaction holds, such as the watermark of a node whose slow full write runs on another replica,
-// ends the statement with 57014 once the timeout passes, and the batch fails. The stale-copy sweep of the refreshed
-// nodes runs afterwards in its own transaction, bounded the same way, so a sweep that cannot run never takes back a
-// refresh.
+// ends the statement with 57014 once the timeout passes. The batch is then split in half and each half retried, down
+// to the single node whose row is held, which alone fails and is retried on a later pass. The stale-copy sweep of the
+// refreshed nodes runs afterwards in its own transaction, bounded and split the same way, so a sweep that cannot run
+// never takes back a refresh.
 const (
 	presenceStatementBase    = 2 * time.Second
 	presenceStatementPerCopy = time.Millisecond
@@ -30,9 +32,33 @@ const (
 )
 
 // presenceStatementTimeout is the statement_timeout of a presence transaction over the given number of copies: long
-// enough for a healthy batch to finish, short enough that a held row costs seconds.
+// enough for a healthy batch to finish, short enough that a held row costs seconds per split level.
 func presenceStatementTimeout(copies int) time.Duration {
 	return min(presenceStatementBase+time.Duration(copies)*presenceStatementPerCopy, presenceStatementMax)
+}
+
+func isStatementTimeout(err error) bool {
+	return database.SQLState(err) == "57014"
+}
+
+// splitOnStatementTimeout runs attempt over items. A part that ended with a statement timeout while ctx is still live
+// is split in half and each half retried, down to one item; fail receives every part that failed otherwise, and every
+// single item that still timed out.
+func splitOnStatementTimeout[T any](ctx context.Context, items []T, attempt func([]T) error, fail func([]T, error)) {
+	if len(items) == 0 {
+		return
+	}
+	err := attempt(items)
+	if err == nil {
+		return
+	}
+	if len(items) == 1 || !isStatementTimeout(err) || ctx.Err() != nil {
+		fail(items, err)
+		return
+	}
+	half := (len(items) + 1) / 2
+	splitOnStatementTimeout(ctx, items[:half], attempt, fail)
+	splitOnStatementTimeout(ctx, items[half:], attempt, fail)
 }
 
 // RefreshNodesPresence refreshes last_seen_at and the inventory capture time of the copies the given nodes' unchanged
@@ -56,14 +82,13 @@ func (r *artifactRepositoryDB) RefreshNodesPresence(ctx context.Context, nodes [
 	// Node order keeps two batches that share nodes from taking their watermarks in opposite sequences.
 	sort.SliceStable(order, func(a, b int) bool { return nodes[order[a]].NodeID < nodes[order[b]].NodeID })
 
-	if len(order) == 0 {
-		return results
-	}
-	if err := refreshPresencePart(ctx, nodes, order, results); err != nil {
-		for _, i := range order {
+	splitOnStatementTimeout(ctx, order, func(part []int) error {
+		return refreshPresencePart(ctx, nodes, part, results)
+	}, func(part []int, err error) {
+		for _, i := range part {
 			results[i] = state.NodePresenceResult{Err: err}
 		}
-	}
+	})
 
 	var refreshed []int
 	for _, i := range order {
@@ -71,13 +96,12 @@ func (r *artifactRepositoryDB) RefreshNodesPresence(ctx context.Context, nodes [
 			refreshed = append(refreshed, i)
 		}
 	}
-	if len(refreshed) == 0 {
-		return results
-	}
-	if err := sweepStalePresencePart(ctx, nodes, refreshed); err != nil {
-		controlLogger().WithError(err).WithFields(logging.Fields{"node_ids": strings.Join(presenceNodeIDs(nodes, refreshed), ",")}).
+	splitOnStatementTimeout(ctx, refreshed, func(part []int) error {
+		return sweepStalePresencePart(ctx, nodes, part)
+	}, func(part []int, err error) {
+		controlLogger().WithError(err).WithFields(logging.Fields{"node_ids": strings.Join(presenceNodeIDs(nodes, part), ",")}).
 			Warn("Stale-copy sweep after a presence refresh failed; the next refresh runs it again")
-	}
+	})
 	return results
 }
 
