@@ -40,6 +40,7 @@ type PreparedPublisherAdmission struct {
 	Resumed              bool                 `json:"resumed"`
 	IncumbentGeneration  string               `json:"incumbent_generation"`
 	IncumbentNode        string               `json:"incumbent_node"`
+	IncumbentCluster     string               `json:"incumbent_cluster"`
 	StopClaims           []DVRStopClaim       `json:"stop_claims"`
 }
 
@@ -62,6 +63,7 @@ type preparePublisherRequest struct {
 	Generation             string                   `json:"generation"`
 	AdmissionWindowMS      int64                    `json:"admission_window_ms"`
 	TakeoverGeneration     string                   `json:"takeover_generation"`
+	TakeoverEnd            []byte                   `json:"takeover_end"`
 	ConnectedSessionPrefix []byte                   `json:"connected_session_prefix"`
 	IdleSessionPrefix      []byte                   `json:"idle_session_prefix"`
 	ConnectedEvent         *events.Event            `json:"connected_event"`
@@ -161,6 +163,13 @@ func (r *PublisherAdmissionRepository) Prepare(ctx context.Context, request Inge
 			return PreparedPublisherAdmission{Outcome: IngestSessionRejectedDuplicate}, nil
 		}
 		payload.TakeoverGeneration = result.IncumbentGeneration
+		// The SQL ends the incumbent at this publisher's start and stores its end only when the
+		// incumbent was confirmed: its node is gone, so no Mist STREAM_END may end it.
+		payload.TakeoverEnd, err = sessionEndTrigger(request.TenantID, request.InternalName, request.StreamID, result.IncumbentNode,
+			result.IncumbentCluster, result.IncumbentGeneration, IngestEndedSupersededByNewNode, request.StartedAtMillis)
+		if err != nil {
+			return PreparedPublisherAdmission{}, fmt.Errorf("encode superseded publisher end: %w", err)
+		}
 	}
 	return PreparedPublisherAdmission{Outcome: IngestSessionRejectedDuplicate}, nil
 }
@@ -271,7 +280,20 @@ func (r *PublisherAdmissionRepository) Settle(ctx context.Context, request Inges
 		}
 		idle = &event
 	}
-	payload, err := json.Marshal(map[string]any{"tenant_id": request.TenantID, "node_id": request.NodeID, "internal_name": request.InternalName, "trigger_uuid": request.TriggerUUID, "generation": generation, "reason": reason, "admission_window_ms": IngestAdmissionWindow.Milliseconds(), "idle_event": idle})
+	fields := map[string]any{"tenant_id": request.TenantID, "node_id": request.NodeID, "internal_name": request.InternalName, "trigger_uuid": request.TriggerUUID, "generation": generation, "reason": reason, "admission_window_ms": IngestAdmissionWindow.Milliseconds(), "idle_event": idle}
+	if reason == IngestEndedAdmissionAbandoned {
+		// An abandoned execution may already be confirmed. The SQL ends it at endedAt and stores this
+		// end only when it was, since a confirmed session wrote stream_start.
+		endedAt := time.Now().UnixMilli()
+		end, err := r.settledSessionEnd(ctx, request, generation, reason, endedAt)
+		if err != nil {
+			return false, err
+		}
+		if end != nil {
+			fields["session_end"], fields["ended_at_millis"] = end, endedAt
+		}
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return false, err
 	}
@@ -284,6 +306,23 @@ func (r *PublisherAdmissionRepository) Settle(ctx context.Context, request Inges
 		QueueDVRStopsForGeneration(request.TenantID, generation)
 	}
 	return settled, err
+}
+
+// settledSessionEnd encodes the STREAM_END of the execution generation Settle ends, or returns nil
+// when that execution has no such generation.
+func (r *PublisherAdmissionRepository) settledSessionEnd(ctx context.Context, request IngestSessionRequest, generation, reason string, endedAtMillis int64) ([]byte, error) {
+	current, err := foghorndb.New(r.database).GetPublisherAdmission(ctx, foghorndb.GetPublisherAdmissionParams{TenantID: request.TenantID, NodeID: request.NodeID, TriggerUuid: request.TriggerUUID})
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && current.Generation != generation) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read settled publisher: %w", err)
+	}
+	streamID := request.StreamID
+	if streamID == "" {
+		streamID = current.StreamID
+	}
+	return sessionEndTrigger(request.TenantID, request.InternalName, streamID, request.NodeID, current.IngestClusterID, generation, reason, endedAtMillis)
 }
 
 func validatePreparedPublisher(prepared PreparedPublisherAdmission) error {

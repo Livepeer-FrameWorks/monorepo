@@ -57,7 +57,8 @@ SET ended_at = NOW(), ended_at_unix_millis = (EXTRACT(EPOCH FROM NOW()) * 1000):
     ended_reason = 'superseded_by_new_node'
 WHERE id = $1::text::uuid AND tenant_id = $2::text::uuid
   AND node_id = $3 AND ended_at IS NULL
-RETURNING id::text AS session_id
+RETURNING id::text AS session_id, COALESCE(stream_id::text, '')::text AS stream_id, projection_state,
+          COALESCE(ingest_cluster_id, '')::text AS cluster_id, ended_at_unix_millis::bigint AS ended_at_unix_millis
 `
 
 type EndSupersededNodeIngestSessionParams struct {
@@ -66,11 +67,25 @@ type EndSupersededNodeIngestSessionParams struct {
 	NodeID    string `db:"node_id" json:"node_id"`
 }
 
-func (q *Queries) EndSupersededNodeIngestSession(ctx context.Context, arg EndSupersededNodeIngestSessionParams) (string, error) {
+type EndSupersededNodeIngestSessionRow struct {
+	SessionID         string `db:"session_id" json:"session_id"`
+	StreamID          string `db:"stream_id" json:"stream_id"`
+	ProjectionState   string `db:"projection_state" json:"projection_state"`
+	ClusterID         string `db:"cluster_id" json:"cluster_id"`
+	EndedAtUnixMillis int64  `db:"ended_at_unix_millis" json:"ended_at_unix_millis"`
+}
+
+func (q *Queries) EndSupersededNodeIngestSession(ctx context.Context, arg EndSupersededNodeIngestSessionParams) (EndSupersededNodeIngestSessionRow, error) {
 	row := q.db.QueryRowContext(ctx, endSupersededNodeIngestSession, arg.SessionID, arg.TenantID, arg.NodeID)
-	var session_id string
-	err := row.Scan(&session_id)
-	return session_id, err
+	var i EndSupersededNodeIngestSessionRow
+	err := row.Scan(
+		&i.SessionID,
+		&i.StreamID,
+		&i.ProjectionState,
+		&i.ClusterID,
+		&i.EndedAtUnixMillis,
+	)
+	return i, err
 }
 
 const ingestClaimOwnerEnded = `-- name: IngestClaimOwnerEnded :one

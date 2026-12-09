@@ -730,7 +730,9 @@ loss is not evidence that the publisher stopped. The session ends only on
 evidence. One case is a publisher for the same stream admitted on another node
 while the old node has no `conn_owner` on any replica. That admission
 supersedes the old session in the same transaction (`superseded_by_new_node`)
-and replaces it one for one in the tenant count. The other cases are the
+and replaces it one for one in the tenant count. A confirmed old session also
+gets its analytics `stream_end` from that transaction, since its node may never
+send one ([finalized-fact-tables.md](finalized-fact-tables.md)). The other cases are the
 publisher's close, `STREAM_END`, Helmsman's runtime-absence report, the
 node's re-registration inventory (below), or the lost-node window. While the
 old node is connected, or its presence cannot be read, a second publisher is

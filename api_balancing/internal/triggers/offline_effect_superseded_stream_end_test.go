@@ -139,3 +139,62 @@ func TestApplyOfflineEffect_PlatformEndedSessionForwardsItsOwnEnd(t *testing.T) 
 		t.Fatalf("forwarded end = %+v, want the lost session's end id %s and reason node_lost", got[0], endID)
 	}
 }
+
+// The control layer hands the dispatcher an effect whose state legs a newer active session
+// superseded (StateSuperseded) when it still owes the end of a session Foghorn ended itself, such as
+// the incumbent a publisher on a new node took over. The dispatcher runs no state leg and forwards
+// only that end, which names the ended session.
+func TestApplyOfflineEffect_SupersededStateStillForwardsPlatformEnd(t *testing.T) {
+	installRegistryForTest(t)
+	state.ResetDefaultManagerForTests()
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	capture, client := startDecklogCapture(t)
+	p := NewProcessor(logging.NewLogger(), nil, nil, nil, nil)
+	p.decklogClient = client
+
+	const (
+		tenant   = "tenant-takeover"
+		internal = "takeover-stream"
+		oldNode  = "node-gone"
+		oldGen   = "gen-superseded"
+		streamID = "11111111-1111-4111-8111-0000000000cc"
+	)
+	endID := control.SessionEndEventID(oldGen)
+	tenantID, sid, nodeID := tenant, streamID, oldNode
+	platformEnd, err := proto.Marshal(&ipcpb.MistTrigger{
+		TriggerType: "STREAM_END", NodeId: oldNode, TenantId: &tenantID, StreamId: &sid, RequestId: endID, EventId: endID,
+		TriggerUnixMillis: 7000,
+		TriggerPayload: &ipcpb.MistTrigger_StreamEnd{StreamEnd: &ipcpb.StreamEndTrigger{
+			StreamName: "live+" + internal, NodeId: &nodeID, StreamId: &sid, TriggerUnixMillis: 7000,
+			Inferred: true, EndedReason: control.IngestEndedSupersededByNewNode,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("marshal platform end: %v", err)
+	}
+	legs, err := p.ApplyOfflineEffect(context.Background(), control.OfflineEffect{
+		TenantID: tenant, InternalName: internal, NodeID: oldNode, SourceGeneration: oldGen, SourceRevision: 2,
+		StateSuperseded: true, DecklogTrigger: platformEnd,
+	})
+	if err != nil {
+		t.Fatalf("ApplyOfflineEffect error = %v", err)
+	}
+	if !legs.StateSuperseded || !legs.DecklogDone || legs.SetNodeOfflineDone || legs.BroadcastOfflineDone {
+		t.Fatalf("legs = %+v, want superseded state and only the Decklog leg done", legs)
+	}
+	got := capture.received()
+	if len(got) != 1 || got[0].GetEventId() != endID || got[0].GetStreamEnd().GetEndedReason() != control.IngestEndedSupersededByNewNode {
+		t.Fatalf("Decklog received %v, want the superseded session's end once", got)
+	}
+
+	// An effect that already forwarded the end sends nothing again.
+	if _, err := p.ApplyOfflineEffect(context.Background(), control.OfflineEffect{
+		TenantID: tenant, InternalName: internal, NodeID: oldNode, SourceGeneration: oldGen, SourceRevision: 2,
+		StateSuperseded: true, DecklogTrigger: platformEnd, DecklogDone: true,
+	}); err != nil {
+		t.Fatalf("ApplyOfflineEffect after forward: %v", err)
+	}
+	if got := capture.received(); len(got) != 1 {
+		t.Fatalf("Decklog received %d trigger(s), want the end forwarded once", len(got))
+	}
+}

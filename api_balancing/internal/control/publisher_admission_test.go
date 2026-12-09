@@ -55,6 +55,7 @@ func TestPublisherSettlementIdleCarriesGeneration(t *testing.T) {
 	defer conn.Close()
 	generation := uuid.NewString()
 	matcher := publisherIdleGenerationMatcher{generation: generation}
+	mock.ExpectQuery("GetPublisherAdmission").WillReturnRows(sqlmock.NewRows([]string{"generation"}))
 	mock.ExpectQuery("SELECT foghorn.settle_publisher_admission_v1").WithArgs(matcher).WillReturnRows(sqlmock.NewRows([]string{"settled"}).AddRow(false))
 	_, err = NewPublisherAdmissionRepository(conn).Settle(t.Context(), IngestSessionRequest{TenantID: uuid.NewString(), StreamID: uuid.NewString(), NodeID: "node", InternalName: "stream", TriggerUUID: "execution"}, generation, IngestEndedAdmissionAbandoned)
 	if err != nil {

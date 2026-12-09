@@ -25,7 +25,8 @@ func (q *Queries) ConfirmPublisherAdmission(ctx context.Context, request json.Ra
 
 const getPublisherAdmission = `-- name: GetPublisherAdmission :one
 SELECT id::text AS generation, source_revision, projection_state, ended_reason, ended_at,
-       stream_internal_name, connector_pid, publisher_admission_version, COALESCE(stream_id::text, '')::text AS stream_id
+       stream_internal_name, connector_pid, publisher_admission_version, COALESCE(stream_id::text, '')::text AS stream_id,
+       COALESCE(ingest_cluster_id, '')::text AS ingest_cluster_id
 FROM foghorn.ingest_sessions
 WHERE tenant_id=$1::uuid AND node_id=$2 AND start_trigger_uuid=$3
 `
@@ -46,6 +47,7 @@ type GetPublisherAdmissionRow struct {
 	ConnectorPid              int64          `db:"connector_pid" json:"connector_pid"`
 	PublisherAdmissionVersion int16          `db:"publisher_admission_version" json:"publisher_admission_version"`
 	StreamID                  string         `db:"stream_id" json:"stream_id"`
+	IngestClusterID           string         `db:"ingest_cluster_id" json:"ingest_cluster_id"`
 }
 
 func (q *Queries) GetPublisherAdmission(ctx context.Context, arg GetPublisherAdmissionParams) (GetPublisherAdmissionRow, error) {
@@ -61,6 +63,7 @@ func (q *Queries) GetPublisherAdmission(ctx context.Context, arg GetPublisherAdm
 		&i.ConnectorPid,
 		&i.PublisherAdmissionVersion,
 		&i.StreamID,
+		&i.IngestClusterID,
 	)
 	return i, err
 }

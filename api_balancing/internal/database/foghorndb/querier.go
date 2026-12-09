@@ -246,7 +246,7 @@ type Querier interface {
 	DtshSyncedForArtifact(ctx context.Context, artifactHash string) (bool, error)
 	EndLapsedPendingIngestSession(ctx context.Context, arg EndLapsedPendingIngestSessionParams) (EndLapsedPendingIngestSessionRow, error)
 	EndPullBuffersForEvent(ctx context.Context, arg EndPullBuffersForEventParams) ([]EndPullBuffersForEventRow, error)
-	EndSupersededNodeIngestSession(ctx context.Context, arg EndSupersededNodeIngestSessionParams) (string, error)
+	EndSupersededNodeIngestSession(ctx context.Context, arg EndSupersededNodeIngestSessionParams) (EndSupersededNodeIngestSessionRow, error)
 	EndSupersededPIDIngestSession(ctx context.Context, arg EndSupersededPIDIngestSessionParams) error
 	EndSupersededPullBuffers(ctx context.Context, arg EndSupersededPullBuffersParams) ([]EndSupersededPullBuffersRow, error)
 	EnqueueAdmissionEffect(ctx context.Context, arg EnqueueAdmissionEffectParams) error

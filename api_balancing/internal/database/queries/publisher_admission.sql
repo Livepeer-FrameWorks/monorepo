@@ -13,7 +13,8 @@ WHERE tenant_id=sqlc.arg(tenant_id)::uuid AND id=sqlc.arg(generation)::uuid
 
 -- name: GetPublisherAdmission :one
 SELECT id::text AS generation, source_revision, projection_state, ended_reason, ended_at,
-       stream_internal_name, connector_pid, publisher_admission_version, COALESCE(stream_id::text, '')::text AS stream_id
+       stream_internal_name, connector_pid, publisher_admission_version, COALESCE(stream_id::text, '')::text AS stream_id,
+       COALESCE(ingest_cluster_id, '')::text AS ingest_cluster_id
 FROM foghorn.ingest_sessions
 WHERE tenant_id=sqlc.arg(tenant_id)::uuid AND node_id=sqlc.arg(node_id) AND start_trigger_uuid=sqlc.arg(trigger_uuid);
 

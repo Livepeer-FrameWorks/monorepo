@@ -30,7 +30,8 @@ SET ended_at = NOW(), ended_at_unix_millis = (EXTRACT(EPOCH FROM NOW()) * 1000):
     ended_reason = 'superseded_by_new_node'
 WHERE id = sqlc.arg(session_id)::text::uuid AND tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND node_id = sqlc.arg(node_id) AND ended_at IS NULL
-RETURNING id::text AS session_id;
+RETURNING id::text AS session_id, COALESCE(stream_id::text, '')::text AS stream_id, projection_state,
+          COALESCE(ingest_cluster_id, '')::text AS cluster_id, ended_at_unix_millis::bigint AS ended_at_unix_millis;
 
 -- name: RetireIngestSession :one
 UPDATE foghorn.ingest_sessions

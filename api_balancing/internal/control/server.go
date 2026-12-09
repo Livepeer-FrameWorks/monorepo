@@ -3759,13 +3759,29 @@ func MintIngestSession(ctx context.Context, req IngestSessionRequest, logger log
 
 		if takeoverSessionID != "" {
 			// The incumbent node is held off conn_owner by the takeover guard until this commits, so it
-			// cannot re-register between the absence check and the supersession. No offline effect is
-			// queued: the new generation's projection replaces the source, and its admission effect
-			// drains the old node's buffer when that node reconnects.
-			if _, endErr := q.EndSupersededNodeIngestSession(ctx, foghorndb.EndSupersededNodeIngestSessionParams{
+			// cannot re-register between the absence check and the supersession. The new generation's
+			// projection replaces the source, and its admission effect drains the old node's buffer
+			// when that node reconnects, so the offline effect queued for a confirmed incumbent owes
+			// only its stream_end: the old node may never send its own STREAM_END.
+			superseded, endErr := q.EndSupersededNodeIngestSession(ctx, foghorndb.EndSupersededNodeIngestSessionParams{
 				SessionID: takeoverSessionID, TenantID: tenantID, NodeID: takeoverNodeID,
-			}); endErr != nil {
+			})
+			if endErr != nil {
 				return fmt.Errorf("end ingest session superseded by a new node: %w", endErr)
+			}
+			end, encodeErr := platformEndedStreamEnd(tenantID, internalName, superseded.StreamID, takeoverNodeID, superseded.ClusterID,
+				takeoverSessionID, superseded.ProjectionState, IngestEndedSupersededByNewNode, superseded.EndedAtUnixMillis)
+			if encodeErr != nil {
+				return fmt.Errorf("encode superseded session end: %w", encodeErr)
+			}
+			if end != nil {
+				revision, revisionErr := nextSourceRevision(ctx, tx, tenantID, internalName)
+				if revisionErr != nil {
+					return revisionErr
+				}
+				if enqueueErr := enqueueOfflineEffectTx(ctx, tx, tenantID, internalName, takeoverNodeID, takeoverSessionID, revision, OfflineEffectIntent{DecklogTrigger: end}); enqueueErr != nil {
+					return enqueueErr
+				}
 			}
 			if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, streamID, req.PlaybackID, takeoverSessionID, StreamEndReason(IngestEndedSupersededByNewNode)); idleErr != nil {
 				return idleErr

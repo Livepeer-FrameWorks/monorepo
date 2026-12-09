@@ -126,7 +126,17 @@ func SessionEndEventID(sessionID string) string {
 // STREAM_END that does arrive for the session resolves the same id, so Periscope keeps one end. A
 // session that never confirmed wrote no stream_start and gets no end.
 func platformEndedStreamEnd(tenantID, internalName, streamID, nodeID, clusterID, sessionID, projectionState, endedReason string, endedAtMillis int64) ([]byte, error) {
-	if projectionState != "active" || sessionID == "" {
+	if projectionState != "active" {
+		return nil, nil
+	}
+	return sessionEndTrigger(tenantID, internalName, streamID, nodeID, clusterID, sessionID, endedReason, endedAtMillis)
+}
+
+// sessionEndTrigger encodes the STREAM_END platformEndedStreamEnd describes without reading the
+// session's projection state. The publisher admission SQL functions take it prebuilt and store it
+// only when the session they end is confirmed.
+func sessionEndTrigger(tenantID, internalName, streamID, nodeID, clusterID, sessionID, endedReason string, endedAtMillis int64) ([]byte, error) {
+	if sessionID == "" {
 		return nil, nil
 	}
 	endID := SessionEndEventID(sessionID)
@@ -153,6 +163,20 @@ func platformEndedStreamEnd(tenantID, internalName, streamID, nodeID, clusterID,
 func IsPlatformEndedStreamEnd(trigger *ipcpb.MistTrigger) bool {
 	end := trigger.GetStreamEnd()
 	return end != nil && end.GetInferred() && end.GetEndedReason() != "" && trigger.GetEventId() != ""
+}
+
+// OwedPlatformEndedStreamEnd returns the end of a session Foghorn ended itself that effect has not
+// yet forwarded, or nil. That end names its own session, so a newer source of the stream does not
+// make it stale: it stays owed when every state leg of the effect is superseded.
+func OwedPlatformEndedStreamEnd(effect OfflineEffect) *ipcpb.MistTrigger {
+	if effect.DecklogDone || len(effect.DecklogTrigger) == 0 {
+		return nil
+	}
+	var trigger ipcpb.MistTrigger
+	if err := proto.Unmarshal(effect.DecklogTrigger, &trigger); err != nil || !IsPlatformEndedStreamEnd(&trigger) {
+		return nil
+	}
+	return &trigger
 }
 
 // NodeConnectedSince returns when the node's current control connection to this replica began.
@@ -360,7 +384,9 @@ func ApplyClaimedOfflineEffect(ctx context.Context, effect OfflineEffect, apply 
 			return fmt.Errorf("recheck offline effect authority: %w", probeErr)
 		}
 		if active || flags.stateSuperseded {
-			if effect.DrainPublisher && !flags.drain {
+			// A newer source supersedes the state legs, but neither an owed publisher drain nor the
+			// owed end of a session Foghorn ended itself.
+			if (effect.DrainPublisher && !flags.drain) || OwedPlatformEndedStreamEnd(effect) != nil {
 				effect.StateSuperseded = true
 				return nil
 			}
@@ -407,7 +433,10 @@ func ApplyClaimedOfflineEffect(ctx context.Context, effect OfflineEffect, apply 
 		if probeErr != nil {
 			return fmt.Errorf("recheck offline effect authority for settle: %w", probeErr)
 		}
-		if (active || current.stateSuperseded || legs.StateSuperseded || errors.Is(applyErr, ErrOfflineEffectSuperseded)) && !effect.DrainPublisher {
+		// The end of a session Foghorn ended itself stays owed until Decklog took it.
+		owedEnd := !current.decklog && !legs.DecklogDone && OwedPlatformEndedStreamEnd(effect) != nil
+		superseded := active || current.stateSuperseded || legs.StateSuperseded || errors.Is(applyErr, ErrOfflineEffectSuperseded)
+		if superseded && !effect.DrainPublisher && !owedEnd {
 			n, updateErr := qtx3.SupersedeOfflineEffect(ctx, foghorndb.SupersedeOfflineEffectParams{EffectID: effect.ID, LeaseToken: effect.LeaseToken})
 			if updateErr != nil {
 				return fmt.Errorf("supersede offline effect after dispatch: %w", updateErr)
@@ -415,9 +444,10 @@ func ApplyClaimedOfflineEffect(ctx context.Context, effect OfflineEffect, apply 
 			settleSuperseded, settleOutcome = true, n == 1
 			return nil
 		}
-		if active || current.stateSuperseded || effect.StateSuperseded || legs.StateSuperseded || errors.Is(applyErr, ErrOfflineEffectSuperseded) {
+		if superseded || effect.StateSuperseded {
 			current.stateSuperseded = true
-			current.nodeOffline, current.teardown, current.broadcast, current.decklog = true, true, true, true
+			current.nodeOffline, current.teardown, current.broadcast = true, true, true
+			current.decklog = current.decklog || !owedEnd
 		}
 		current.nodeOffline = current.nodeOffline || legs.SetNodeOfflineDone
 		current.broadcast = current.broadcast || legs.BroadcastOfflineDone

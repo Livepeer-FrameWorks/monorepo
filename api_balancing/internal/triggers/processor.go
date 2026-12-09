@@ -5361,6 +5361,15 @@ func (p *Processor) ApplyOfflineEffect(ctx context.Context, effect control.Offli
 	}
 	if effect.StateSuperseded {
 		legs.StateSuperseded = true
+		// A newer source superseded the state legs; the end of a session Foghorn ended itself
+		// still names that session and is forwarded.
+		if end := control.OwedPlatformEndedStreamEnd(effect); end != nil {
+			if err := p.sendTriggerToDecklogContext(ctx, end); err != nil {
+				effectErr = errors.Join(effectErr, fmt.Errorf("forward ended session's end to Decklog: %w", err))
+			} else {
+				legs.DecklogDone = true
+			}
+		}
 		return legs, effectErr
 	}
 	registry := control.StreamRegistryInstance

@@ -2483,7 +2483,8 @@ BEGIN
         IF FOUND THEN
             IF incumbent.node_id <> node THEN
                 IF COALESCE(p->>'takeover_generation', '') <> incumbent.id::text THEN
-                    RETURN jsonb_build_object('outcome', 5, 'incumbent_generation', incumbent.id, 'incumbent_node', incumbent.node_id);
+                    RETURN jsonb_build_object('outcome', 5, 'incumbent_generation', incumbent.id, 'incumbent_node', incumbent.node_id,
+                      'incumbent_cluster', COALESCE(incumbent.ingest_cluster_id, ''));
                 END IF;
                 stale_reason := 'superseded_by_new_node';
             ELSIF incumbent.connector_pid=pid AND fired > incumbent.started_at_unix_millis THEN
@@ -2516,6 +2517,19 @@ BEGIN
             IF stale_reason='superseded_by_new_node' THEN
                 UPDATE foghorn.ingest_sessions SET ended_at=NOW(), ended_at_unix_millis=fired, ended_reason=stale_reason
                   WHERE id=incumbent.id AND tenant_id=tid;
+                -- A confirmed incumbent wrote stream_start and its node is gone, so no Mist STREAM_END
+                -- may end it. Its offline effect owes only the end the caller built for it.
+                IF incumbent.projection_state='active' AND COALESCE(octet_length(decode(p->>'takeover_end','base64')),0)>0 THEN
+                    INSERT INTO foghorn.source_projection_revision_counter(tenant_id,stream_internal_name,value)
+                      VALUES(tid,stream,4503599627370497)
+                      ON CONFLICT(tenant_id,stream_internal_name) DO UPDATE SET value=foghorn.source_projection_revision_counter.value+1
+                      RETURNING value INTO revision;
+                    INSERT INTO foghorn.ingest_offline_effects(tenant_id,stream_internal_name,source_node_id,source_generation,source_revision,
+                        set_node_offline,set_node_offline_done,teardown_stream,teardown_done,broadcast_offline,broadcast_offline_done,
+                        decklog_trigger,decklog_done)
+                      VALUES(tid,stream,incumbent.node_id,incumbent.id,revision,false,true,false,true,false,true,
+                        decode(p->>'takeover_end','base64'),false);
+                END IF;
             END IF;
             PERFORM foghorn.enqueue_publisher_session_event_v1(tid, sid, p->'idle_event', incumbent.id, p->>'idle_session_prefix');
             WITH stopped AS (
@@ -2630,6 +2644,7 @@ DECLARE
     current_row foghorn.ingest_sessions%ROWTYPE;
     revision bigint;
     active boolean;
+    session_end bytea;
 BEGIN
     IF tid IS NULL OR generation IS NULL OR node IS NULL OR execution IS NULL OR stream IS NULL
        OR reason NOT IN ('admission_abandoned','admission_lapsed') THEN
@@ -2645,7 +2660,11 @@ BEGIN
        OR current_row.started_at >= NOW() - ((p->>'admission_window_ms')::bigint * INTERVAL '1 millisecond')) THEN RETURN false; END IF;
     IF reason='admission_abandoned' AND NOT EXISTS(SELECT 1 FROM foghorn.ingest_admission_abandonments a WHERE a.node_id=node AND a.start_trigger_uuid=execution) THEN RETURN false; END IF;
     active := current_row.projection_state='active';
-    UPDATE foghorn.ingest_sessions SET ended_at=NOW(), ended_at_unix_millis=(EXTRACT(EPOCH FROM NOW())*1000)::bigint, ended_reason=reason
+    -- A confirmed session wrote stream_start, so its offline effect also owes the end the caller
+    -- built for it, at the end time the caller put in that end.
+    session_end := CASE WHEN active THEN decode(p->>'session_end','base64') END;
+    UPDATE foghorn.ingest_sessions SET ended_at=NOW(), ended_reason=reason,
+      ended_at_unix_millis=COALESCE((p->>'ended_at_millis')::bigint,(EXTRACT(EPOCH FROM NOW())*1000)::bigint)
       WHERE tenant_id=tid AND id=generation;
     PERFORM foghorn.enqueue_publisher_event_v1(tid,current_row.stream_id,p->'idle_event');
     UPDATE foghorn.artifacts SET dvr_start_dispatch=jsonb_set(COALESCE(dvr_start_dispatch,'{}'::jsonb),'{state}','"stop_pending"'::jsonb), status='stopping', updated_at=NOW()
@@ -2655,8 +2674,9 @@ BEGIN
       ON CONFLICT(tenant_id,stream_internal_name) DO UPDATE SET value=foghorn.source_projection_revision_counter.value+1
       RETURNING value INTO revision;
     INSERT INTO foghorn.ingest_offline_effects(tenant_id,stream_internal_name,source_node_id,source_generation,source_revision,
-      set_node_offline,set_node_offline_done,teardown_stream,teardown_done,broadcast_offline,broadcast_offline_done,decklog_done)
-      VALUES(tid,stream,node,generation,revision,active,NOT active,active,NOT active,active,NOT active,true);
+      set_node_offline,set_node_offline_done,teardown_stream,teardown_done,broadcast_offline,broadcast_offline_done,decklog_trigger,decklog_done)
+      VALUES(tid,stream,node,generation,revision,active,NOT active,active,NOT active,active,NOT active,
+        NULLIF(session_end,''::bytea),COALESCE(octet_length(session_end),0)=0);
     RETURN true;
 END;
 $$;
