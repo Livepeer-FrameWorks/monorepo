@@ -297,16 +297,28 @@ class CallerTest(MistTestCase):
 
 
 class AllowedCommandsTest(unittest.TestCase):
-    def allowed(self, compose):
+    def setting(self, compose, variable):
         services, service = {}, ""
         for line in (REPO / compose).read_text().splitlines():
             name = re.fullmatch(r"  ([a-z0-9-]+):", line)
             if name:
                 service = name.group(1)
-            value = re.fullmatch(r"\s+MIST_ALLOWED_COMMANDS: (\S+)", line)
+            value = re.fullmatch(r"\s+" + variable + r": (\S+)", line)
             if value:
-                services[service] = value.group(1).split(",")
+                services[service] = value.group(1)
         return services
+
+    def allowed(self, compose):
+        return {service: value.split(",") for service, value in self.setting(compose, "MIST_ALLOWED_COMMANDS").items()}
+
+    def test_stack_edges_require_the_configured_command_sandbox(self):
+        # Their curl source reads from the runner, so only the network is
+        # allowed; an edge that cannot apply the sandbox must refuse it.
+        edges = {"edge", "edge-b"}
+        self.assertEqual(self.setting("docker-compose.stack.yml", "MIST_CONFIGURED_SANDBOX"), dict.fromkeys(edges, "required"))
+        self.assertEqual(self.setting("docker-compose.stack.yml", "MIST_CONFIGURED_NET"), dict.fromkeys(edges, "any"))
+        for variable in ("MIST_CONFIGURED_READ_PATHS", "MIST_CONFIGURED_WRITE_PATHS", "MIST_CONFIGURED_DEVICES"):
+            self.assertEqual(self.setting("docker-compose.stack.yml", variable), {}, variable)
 
     def test_stack_edges_allow_the_programs_scenarios_configure(self):
         programs = {"ffmpeg"}

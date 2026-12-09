@@ -4,6 +4,9 @@
 # A managed stream stays live on its source edge while its destination replica
 # ends and is cleared. A new viewer opens the same public alias directly on
 # the destination, without /play, and must receive TS bytes under a new pull.
+# The origin's curl source runs in the sandbox of configured commands, which
+# keeps it from Mist's config, the media storage and (as the edge image sets
+# it) the network.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg jq curl python3 psql docker || finish
@@ -166,6 +169,18 @@ source_visible() {
   jq -es --arg cell "$cell" --arg tenant "$TENANT" 'length == 1 and (.[0] | .TenantID == $tenant and ([.Locations | to_entries[] | select(.key != $cell and .value.IsLiveNow) | .value.EdgeCandidates[]? | select(.IsOrigin and .Playable and .DTSCURL != "")] | length > 0))' <<<"$response" >/dev/null
 }
 cleared() { local current; current=$(replication) && [ -z "$current" ]; }
+# The curl source is a command from Mist's configuration: the origin edge's Mist
+# starts it through MistUtilSandbox, which keeps it from Mist's config and the
+# media storage, and with the image's network setting from the network.
+configured_sandbox() { # configured_sandbox <direction> <origin edge service>
+  local out want
+  out=$(stack_exec "$2" sh -s <"$STACK_LIB_DIR/configured-sandbox-probe.sh") || { fail "$1: probe the configured-command sandbox on $2"; return 1; }
+  printf '    %s\n' "${out//$'\n'/$'\n'    }"
+  for want in helper=yes mist_no_new_privs=0 source_no_new_privs=1 granted_read=yes config_bare=yes config_sandbox=no \
+    storage_bare=yes storage_sandbox=no net_bare=yes net_policy_sandbox=yes net_none_granted=yes net_none_sandbox=no; do
+    check "$1: configured-command sandbox on $2 reports $want" grep -qx "$want" <<<"$out"
+  done
+}
 has_ts() {
   local got
   got=$(segment_fetch "$1")
@@ -183,11 +198,11 @@ assert_ts() {
 for direction in a-to-b b-to-a; do
   if [ "$direction" = a-to-b ]; then
     PB=$PB_A SOURCE=${FOGHORN_A_URLS%% *} INTERNAL=${FOGHORN_B_INTERNAL_URLS%% *}
-    DEST=$STACK_EDGE_B_SERVICE BASE=$EDGE_B_URL SERVICES=(foghorn-b foghorn-b-2)
+    ORIGIN=$STACK_EDGE_A_SERVICE DEST=$STACK_EDGE_B_SERVICE BASE=$EDGE_B_URL SERVICES=(foghorn-b foghorn-b-2)
     REDIS=foghorn-redis-b
   else
     PB=$PB_B SOURCE=${FOGHORN_B_URLS%% *} INTERNAL=${FOGHORN_A_INTERNAL_URLS%% *}
-    DEST=$STACK_EDGE_A_SERVICE BASE=$EDGE_A_URL SERVICES=(foghorn foghorn-2)
+    ORIGIN=$STACK_EDGE_B_SERVICE DEST=$STACK_EDGE_A_SERVICE BASE=$EDGE_A_URL SERVICES=(foghorn foghorn-2)
     REDIS=foghorn-redis
   fi
   IN=$(pg commodore "SELECT internal_name FROM commodore.streams WHERE tenant_id='$TENANT' AND playback_id='$PB'")
@@ -196,6 +211,7 @@ for direction in a-to-b b-to-a; do
     curl -sS -m 10 "$SOURCE/play/$PB/hls"
     continue
   fi
+  configured_sandbox "$direction" "$ORIGIN"
   # Peer advertisements establish source visibility without preparing or
   # opening a viewer on the destination.
   eventually 45 "$direction: destination sees the remote origin" source_visible || continue
