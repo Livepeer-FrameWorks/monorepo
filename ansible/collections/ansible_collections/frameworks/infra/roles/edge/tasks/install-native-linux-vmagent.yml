@@ -60,17 +60,37 @@
   ansible.builtin.set_fact:
     edge_vmagent_install_sentinel: "/opt/frameworks/vmagent-edge/.installed-{{ edge_vmagent_artifact_checksum | default('') | hash('sha1') }}"
 
-# The sentinel names the pinned artifact, so the archive is fetched once per
-# pin rather than kept on disk to make the download a no-op.
-- name: Inspect vmagent install sentinel
+- name: Inspect vmagent binary
   ansible.builtin.stat:
-    path: "{{ edge_vmagent_install_sentinel }}"
-  register: edge_vmagent_sentinel_stat
+    path: /opt/frameworks/vmagent-edge/vmagent
+  register: edge_vmagent_binary_stat
+
+- name: Find vmagent install sentinels
+  ansible.builtin.find:
+    paths: /opt/frameworks/vmagent-edge
+    file_type: file
+    hidden: true
+    patterns: ".installed-*"
+  register: edge_vmagent_sentinels
+
+# The sentinel names the pinned artifact, so the archive is fetched once per
+# pin rather than kept on disk to make the download a no-op. Every install
+# removes the sentinels before it writes its own, so a sentinel beside the
+# pinned one belongs to an artifact installed later: after a rollback to an
+# earlier pin, that later artifact is the one on disk.
+- name: Determine whether vmagent reinstall is required
+  ansible.builtin.set_fact:
+    edge_vmagent_reinstall_required: >-
+      {{
+        not (edge_vmagent_binary_stat.stat.exists | default(false))
+        or (edge_vmagent_sentinels.files | map(attribute='path') | map('basename') | list
+            != [edge_vmagent_install_sentinel | basename])
+      }}
 
 - name: Report vmagent artifact drift in check mode
   ansible.builtin.debug:
     msg: "vmagent would be installed from {{ edge_vmagent_artifact_url }}"
-  changed_when: not (edge_vmagent_sentinel_stat.stat.exists | default(false))
+  changed_when: edge_vmagent_reinstall_required | bool
   notify: edge vmagent restart
   when: ansible_check_mode
 
@@ -82,7 +102,7 @@
     - name: Download and extract the vmutils tarball
       when:
         - not ansible_check_mode
-        - not (edge_vmagent_sentinel_stat.stat.exists | default(false))
+        - edge_vmagent_reinstall_required | bool
       block:
         - name: Download vmutils tarball
           ansible.builtin.get_url:
@@ -91,6 +111,16 @@
             checksum: "{{ edge_vmagent_artifact_checksum }}"
             mode: "0644"
             timeout: 300
+
+        # Every sentinel goes before the binary changes, so a partial install
+        # has none and the next run installs again.
+        - name: Remove vmagent install sentinels before reinstall
+          ansible.builtin.file:
+            path: "{{ item.path }}"
+            state: absent
+          loop: "{{ edge_vmagent_sentinels.files }}"
+          loop_control:
+            label: "{{ item.path }}"
 
         - name: Create vmutils extraction directory
           ansible.builtin.tempfile:
