@@ -12,6 +12,8 @@
 #   STACK_DVR_WINDOW_SECONDS=N  the demo tier's DVR window, so the chapter length
 #                           scenarios 04 and 39 record (default 120; 39 needs >=1800)
 #   STACK_SWEEP=0           skip the post-run invariant sweep (sweep.sh)
+#   <knob>=...              a scenario's own ${NAME:-default} knob, such as
+#                           scenario 94's HEVC_PATHS, reaches it in stack-runner
 #
 # Scenarios declared "# tenant: qa" run as the stack's QA customer (stack-qa in
 # bootstrap.yaml), as they run as the QA customer on a deployed target
@@ -27,6 +29,8 @@ if [ "${STACK_TARGET:-stack}" = staging ]; then
 fi
 # shellcheck source=scripts/stack/common.sh
 . "$here/common.sh"
+# shellcheck source=scripts/stack/scenario-knobs.sh
+. "$here/scenario-knobs.sh"
 cd "$stack_repo_root" || exit 1
 # Another checkout's stack in this slot is neither reused nor torn down.
 stack_require_slot || exit 1
@@ -86,10 +90,10 @@ if [ "$cli_scenarios" = 1 ]; then
   echo 'building the operator CLI for the selected stack scenarios'
   make build-bin-cli || exit 1
 fi
-if printf '%s\n' "${scenarios[@]}" | grep -Eq '/(27|54)-'; then
+if grep -Eq '/(27|54)-' <<<"$(printf '%s\n' "${scenarios[@]}")"; then
   make build-stack-billing-runner || exit 1
 fi
-if printf '%s\n' "${scenarios[@]}" | grep -Eq '/57-'; then
+if grep -Eq '/57-' <<<"$(printf '%s\n' "${scenarios[@]}")"; then
   make build-stack-walletsign || exit 1
 fi
 repeat=${STACK_REPEAT:-1}
@@ -151,6 +155,8 @@ if [ -n "$dead" ]; then
   summary+=("FAIL     containers down before the scenarios")
   failed=1
 fi
+runner_env="$STACK_STATE_DIR/runner-env.txt"
+stack_compose exec -T stack-runner env | sed 's/=.*//' >"$runner_env"
 for path in "${scenarios[@]}"; do
   name="$(basename "$path" .sh)"
   for iteration in $(seq 1 "$repeat"); do
@@ -163,7 +169,9 @@ for path in "${scenarios[@]}"; do
       # Docker ingress fixtures share host paths and compile with the host's Go cache.
       STACK_ENDPOINTS_FILE=/dev/null STACK_REPO="$stack_repo_root" bash "$scenario_file"
     else
-      stack_compose exec -T -e STACK_DVR_WINDOW_SECONDS="${STACK_DVR_WINDOW_SECONDS:-120}" stack-runner \
+      knobs=()
+      while IFS= read -r knob; do knobs+=(-e "$knob"); done < <(stack_scenario_knobs "$scenario_file" "$runner_env")
+      stack_compose exec -T ${knobs[@]+"${knobs[@]}"} -e STACK_DVR_WINDOW_SECONDS="${STACK_DVR_WINDOW_SECONDS:-120}" stack-runner \
         bash /repo/scripts/stack/stack-qa-tenant.sh run "$path"
     fi
     rc=$?
