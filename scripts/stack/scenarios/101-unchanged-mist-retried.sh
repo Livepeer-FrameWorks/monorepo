@@ -3,8 +3,8 @@
 # staging: unsafe, stages edge releases and updates an edge's Mist
 # A Mist update that failed before Helmsman changed anything is sent again by
 # Foghorn itself, a bounded number of times: the cluster's target becomes a
-# release of the edge image's Mist package under a new version label, but its
-# artifact is missing from the artifact server, so every download fails and
+# release of a Mist package no edge has installed, but its artifact is
+# missing from the artifact server, so every download fails and
 # every result proves nothing changed (proven_unchanged). Foghorn sends the
 # update five times in all: the retries come 1, 2, 4 and 8 minutes after the
 # failure before them (each within a few reconcile passes of its wait), and
@@ -17,7 +17,7 @@
 . "$(dirname "$0")/../lib.sh"
 . "$STACK_LIB_DIR/edge_release.sh"
 
-need jq curl python3 sha256sum || finish
+need jq curl python3 sha256sum openssl || finish
 [ "${STACK_TARGET:-stack}" = stack ] || { blocked 'stages Quartermaster release fixtures, so it runs on the stack only'; finish; }
 release_has_target && { blocked "$RELEASE_CLUSTER already has a release target"; finish; }
 
@@ -52,7 +52,12 @@ for line in sys.stdin:
 log "1. a Mist release whose artifact is never served"
 arch=$(release_edge_arch) || { fail 'read the edge architecture'; finish; }
 release_serve 18997 || { fail 'serve the staged artifacts'; finish; }
-sum=$(release_pack_image_mist staged-mist.tar.gz) || { fail "pack the edge image's Mist"; finish; }
+# A package no edge has installed. The image's own Mist package packs to the
+# same bytes on every run, and an edge that installed it in an earlier
+# scenario reports it installed and running without a download, so its update
+# would succeed instead of failing.
+openssl rand 4096 >"$RELEASE_DIR/staged-mist.tar.gz" || { fail 'write the staged artifact'; finish; }
+sum="sha256:$(sha256sum "$RELEASE_DIR/staged-mist.tar.gz" | cut -d' ' -f1)"
 version="stack-$(date +%s)-retry"
 target="stable:$version"
 since=$(utc_now)
