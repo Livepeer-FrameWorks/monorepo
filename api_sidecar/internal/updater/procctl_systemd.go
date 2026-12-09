@@ -48,8 +48,63 @@ func signalMistMainProcess(ctx context.Context) error {
 	return signalMistProcess(pid)
 }
 
+// restartCaddyUnit and caddyUnitMainPID are replaced in tests.
+var (
+	restartCaddyUnit = func(ctx context.Context) error {
+		return runCommand(ctx, "systemctl", "restart", "frameworks-caddy")
+	}
+	caddyUnitMainPID = func(ctx context.Context) (int, error) {
+		showCtx, cancel := context.WithTimeout(ctx, mistMainProcessTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(showCtx, "systemctl", "show", "-p", "MainPID", "--value", "frameworks-caddy")
+		cmd.WaitDelay = commandWaitDelay
+		out, err := cmd.Output()
+		if err != nil {
+			return 0, fmt.Errorf("read the main process of frameworks-caddy: %w", err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+		if err != nil {
+			return 0, fmt.Errorf("read the main process of frameworks-caddy: %q", strings.TrimSpace(string(out)))
+		}
+		return pid, nil
+	}
+)
+
+// RestartCaddy prefers the unit restart. Helmsman's own unit grants no right
+// to manage other units, so it then asks Caddy to exit through the admin API,
+// which it reaches through Caddy's group, and the unit (Restart=always) starts
+// the installed binary. Only a new main process whose admin API answers counts,
+// so the old Caddy still finishing its connections is never taken for the new one.
 func (systemdController) RestartCaddy(ctx context.Context) error {
-	return runCommand(ctx, "systemctl", "restart", "frameworks-caddy")
+	errService := restartCaddyUnit(ctx)
+	if errService == nil {
+		return nil
+	}
+	if err := restartCaddyThroughAdmin(ctx); err != nil {
+		return errors.Join(errService, err)
+	}
+	return nil
+}
+
+func restartCaddyThroughAdmin(ctx context.Context) error {
+	before, err := caddyUnitMainPID(ctx)
+	if err != nil {
+		return err
+	}
+	client, baseURL := caddyAdminHTTPClient()
+	if err := requestCaddyStop(ctx, client, baseURL); err != nil {
+		return err
+	}
+	return waitCaddyAdminReady(ctx, client, baseURL, func(ctx context.Context) error {
+		pid, err := caddyUnitMainPID(ctx)
+		if err != nil {
+			return err
+		}
+		if pid <= 1 || pid == before {
+			return fmt.Errorf("frameworks-caddy has not started a new main process (main process %d, before the stop %d)", pid, before)
+		}
+		return nil
+	})
 }
 
 // RestartMist prefers the unit restart and falls back to signaling Mist

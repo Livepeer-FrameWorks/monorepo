@@ -44,30 +44,51 @@ func (s6Controller) RestartMist(ctx context.Context) error {
 
 func (s6Controller) RestartCaddy(ctx context.Context) error {
 	client, baseURL := caddyAdminHTTPClient()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/stop", nil)
-	if err != nil {
+	if err := requestCaddyStop(ctx, client, baseURL); err != nil {
 		return err
-	}
-	// A transport error here means Caddy is already down and s6-supervise is
-	// relaunching it, which is the state /stop was driving at anyway — only
-	// the readiness poll below decides success.
-	if resp, stopErr := client.Do(req); stopErr == nil {
-		_ = resp.Body.Close()
 	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-time.After(caddyRestartGrace):
 	}
-	return waitCaddyAdminReady(ctx, client, baseURL)
+	return waitCaddyAdminReady(ctx, client, baseURL, nil)
 }
 
-func waitCaddyAdminReady(ctx context.Context, client *http.Client, baseURL string) error {
+// requestCaddyStop asks Caddy to exit through its admin API, so that its
+// supervisor starts it again. A transport error means Caddy is already down and
+// being relaunched, which is the state /stop drives at anyway; only the
+// readiness wait that follows decides success.
+func requestCaddyStop(ctx context.Context, client *http.Client, baseURL string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/stop", nil)
+	if err != nil {
+		return err
+	}
+	if resp, stopErr := client.Do(req); stopErr == nil {
+		_ = resp.Body.Close()
+	}
+	return nil
+}
+
+// waitCaddyAdminReady waits until Caddy's admin API answers. With
+// restarted set, the answer counts only once restarted reports no error.
+func waitCaddyAdminReady(ctx context.Context, client *http.Client, baseURL string, restarted func(context.Context) error) error {
 	deadline := time.Now().Add(caddyRestartTimeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if restarted != nil {
+			if err := restarted(ctx); err != nil {
+				lastErr = err
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(caddyReadyPollEvery):
+				}
+				continue
+			}
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/config/", nil)
 		if err != nil {

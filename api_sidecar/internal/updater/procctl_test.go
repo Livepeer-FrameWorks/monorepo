@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -88,6 +89,72 @@ func TestS6RestartCaddyFailsWhenAdminNeverReturns(t *testing.T) {
 
 	if err := (s6Controller{}).RestartCaddy(context.Background()); err == nil {
 		t.Fatal("expected error when admin endpoint never comes back")
+	}
+}
+
+// fakeSystemdCaddy stands in for systemctl: the unit restart is refused, as
+// it is for Helmsman's unit, and the main process changes to newPID once the
+// admin API was asked to stop (newPID 0 keeps the old process).
+func fakeSystemdCaddy(t *testing.T, stops *atomic.Int32, newPID int) {
+	t.Helper()
+	prevRestart, prevPID := restartCaddyUnit, caddyUnitMainPID
+	restartCaddyUnit = func(context.Context) error { return errors.New("Interactive authentication required") }
+	caddyUnitMainPID = func(context.Context) (int, error) {
+		if stops.Load() > 0 && newPID != 0 {
+			return newPID, nil
+		}
+		return 100, nil
+	}
+	t.Cleanup(func() { restartCaddyUnit, caddyUnitMainPID = prevRestart, prevPID })
+}
+
+func caddyAdminServerForTest(t *testing.T, stops, readyAfterStop *atomic.Int32) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/stop":
+			stops.Add(1)
+		case r.Method == http.MethodGet && r.URL.Path == "/config/":
+			if stops.Load() > 0 {
+				readyAfterStop.Add(1)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	appconfigtest.Setenv(t, "CADDY_ADMIN_SOCKET", "")
+	appconfigtest.Setenv(t, "CADDY_ADMIN_URL", server.URL)
+	t.Cleanup(setCaddyRestartTimingsForTest(t, time.Millisecond, 300*time.Millisecond, 10*time.Millisecond))
+}
+
+func TestSystemdRestartCaddyWithoutUnitRightsStopsThroughAdminAndWaitsForNewProcess(t *testing.T) {
+	var stops, ready atomic.Int32
+	caddyAdminServerForTest(t, &stops, &ready)
+	fakeSystemdCaddy(t, &stops, 200)
+
+	if err := (systemdController{}).RestartCaddy(context.Background()); err != nil {
+		t.Fatalf("RestartCaddy: %v", err)
+	}
+	if stops.Load() != 1 {
+		t.Fatalf("admin stops = %d, want 1", stops.Load())
+	}
+	if ready.Load() == 0 {
+		t.Fatal("RestartCaddy returned before the admin API of the new process answered")
+	}
+}
+
+func TestSystemdRestartCaddyFailsWhileTheOldProcessStillRuns(t *testing.T) {
+	var stops, ready atomic.Int32
+	caddyAdminServerForTest(t, &stops, &ready)
+	fakeSystemdCaddy(t, &stops, 0)
+
+	err := (systemdController{}).RestartCaddy(context.Background())
+	if err == nil {
+		t.Fatal("RestartCaddy succeeded although frameworks-caddy kept its old main process")
+	}
+	if ready.Load() != 0 {
+		t.Fatalf("the old process's admin API was taken as the restarted Caddy (%d readiness answers)", ready.Load())
 	}
 }
 
