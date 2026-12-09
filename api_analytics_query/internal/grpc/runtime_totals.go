@@ -303,11 +303,3 @@ func inPlaceholders(set map[string]bool) (string, []any) {
 	}
 	return strings.TrimSuffix(strings.Repeat("?, ", len(values)), ", "), args
 }
-
-func closeRows(rows *periscopequerydb.Rows) error {
-	err := rows.Err()
-	if closeErr := rows.Close(); err == nil {
-		err = closeErr
-	}
-	return err
-}
