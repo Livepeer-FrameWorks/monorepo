@@ -166,8 +166,10 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 	segmentsDir := filepath.Join(dvrDir, "segments")
 	manifestPath := filepath.Join(dvrDir, dvrHash+".m3u8")
 
-	// Build playlist entries (segment name -> timing). Missing playlist is
-	// not fatal — the union below still considers on-disk and ledger entries.
+	// Build playlist entries (segment name -> timing) with dvrPlaylistClocks,
+	// the timing the ledger rows were recorded with, so a ledger row and its
+	// playlist entry compare equal. Missing playlist is not fatal — the union
+	// below still considers on-disk and ledger entries.
 	type playlistEntry struct {
 		hasPDT       bool
 		mediaStartMs int64
@@ -177,23 +179,14 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 	playlist := make(map[string]playlistEntry)
 	if manifestBody, err := os.ReadFile(manifestPath); err == nil {
 		if parsed, perr := hls.Parse(string(manifestBody)); perr == nil && parsed != nil {
-			var nextClockMs int64
-			for _, seg := range parsed.Segments {
-				durationMs := int64(seg.Duration * 1000.0)
-				mediaStartMs := seg.ProgramDateTimeMs
-				if mediaStartMs <= 0 && nextClockMs > 0 {
-					mediaStartMs = nextClockMs
-				}
-				if mediaStartMs > 0 {
-					nextClockMs = mediaStartMs + durationMs
-				}
-				pe := playlistEntry{durationMs: durationMs}
-				if mediaStartMs > 0 {
+			for _, clock := range dvrPlaylistClocks(parsed) {
+				pe := playlistEntry{durationMs: clock.durationMs}
+				if clock.startMs > 0 {
 					pe.hasPDT = true
-					pe.mediaStartMs = mediaStartMs
-					pe.mediaEndMs = mediaStartMs + durationMs
+					pe.mediaStartMs = clock.startMs
+					pe.mediaEndMs = clock.startMs + clock.durationMs
 				}
-				playlist[seg.Name] = pe
+				playlist[clock.name] = pe
 			}
 		}
 	}

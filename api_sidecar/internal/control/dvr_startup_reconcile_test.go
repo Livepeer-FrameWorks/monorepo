@@ -1,6 +1,15 @@
 package control
 
-import "testing"
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+)
 
 // decideReconcileAction is the startup reconciliation matrix. Every documented
 // row is asserted here so a regression that mis-transitions a segment (the kind
@@ -56,5 +65,75 @@ func TestDecideReconcileAction(t *testing.T) {
 					tc.status, tc.present, tc.hasPDT, tc.pdtMatches, got, tc.want)
 			}
 		})
+	}
+}
+
+// A lost_local segment whose EXTINF does not convert to an exact millisecond
+// (8.014 s) and whose PDT Mist stamped before the previous segment ended is
+// recorded in the ledger with dvrPlaylistClocks timing: rounded duration and
+// a start clamped to the previous segment's end. The reconcile reads the same
+// playlist, so it reaches the same timing and heals the reappeared file.
+func TestReconcileSingleDVRHealsLostLocalWithLedgerPlaylistTiming(t *testing.T) {
+	const manifest = "#EXTM3U\n" +
+		"#EXT-X-PROGRAM-DATE-TIME:2026-10-12T20:49:20.000Z\n#EXTINF:8.014,\nsegments/seg-1.ts\n" +
+		"#EXT-X-PROGRAM-DATE-TIME:2026-10-12T20:49:28.000Z\n#EXTINF:8.014,\nsegments/seg-2.ts\n"
+	t0 := time.Date(2026, 10, 12, 20, 49, 20, 0, time.UTC).UnixMilli()
+	ledgerStart, ledgerEnd, ledgerDuration := t0+8014, t0+16028, int64(8014)
+
+	dvrDir := t.TempDir()
+	segDir := filepath.Join(dvrDir, "segments")
+	if err := os.MkdirAll(segDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dvrDir, "dvr-1.m3u8"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(segDir, "seg-2.ts"), []byte("media"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prevDM := dvrManager
+	dvrManager = &DVRManager{logger: logging.NewLogger(), jobs: make(map[string]*DVRJob), storagePath: t.TempDir()}
+	t.Cleanup(func() { dvrManager = prevDM })
+	stream := connectFake(t)
+
+	done := make(chan struct{})
+	var err error
+	go func() {
+		defer close(done)
+		err = reconcileSingleDVR(context.Background(), "dvr-1", dvrDir, logging.NewLogger())
+	}()
+
+	restore := waitForControlMessage(t, stream.sendCh, "restore local segment index request").GetRestoreLocalSegmentIndexRequest()
+	handleRestoreLocalSegmentIndexResponse(&ipcpb.RestoreLocalSegmentIndexResponse{
+		RequestId: restore.GetRequestId(),
+		DvrHash:   "dvr-1",
+		Segments: []*ipcpb.DVRSegmentRef{
+			{SegmentName: "seg-1.ts", Status: "uploaded", MediaStartMs: t0, MediaEndMs: t0 + 8014, DurationMs: 8014},
+			{SegmentName: "seg-2.ts", Status: "lost_local", MediaStartMs: ledgerStart, MediaEndMs: ledgerEnd, DurationMs: ledgerDuration},
+		},
+	})
+
+	var record *ipcpb.RecordDVRSegmentRequest
+	select {
+	case msg := <-stream.sendCh:
+		record = msg.GetRecordDvrSegmentRequest()
+	case <-done:
+		t.Fatal("lost_local seg-2.ts was skipped: reconcile playlist timing does not match the ledger row")
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for heal RecordDVRSegment request")
+	}
+	if record == nil || record.GetSegmentName() != "seg-2.ts" || !record.GetRecoveryInsert() {
+		t.Fatalf("expected recovery RecordDVRSegment for seg-2.ts, got %+v", record)
+	}
+	if record.GetMediaStartMs() != ledgerStart || record.GetMediaEndMs() != ledgerEnd || record.GetDurationMs() != ledgerDuration {
+		t.Fatalf("heal timing %d-%d (%d ms), want ledger %d-%d (%d ms)",
+			record.GetMediaStartMs(), record.GetMediaEndMs(), record.GetDurationMs(), ledgerStart, ledgerEnd, ledgerDuration)
+	}
+	handleRecordDVRSegmentResponse(&ipcpb.RecordDVRSegmentResponse{RequestId: record.GetRequestId(), Accepted: true})
+
+	waitForTestDone(t, done, "reconcile single dvr")
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
 	}
 }
