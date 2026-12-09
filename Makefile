@@ -976,6 +976,7 @@ stack-down:
 .PHONY: test-remote-dev-job test-stack-slot-ownership test-remote-dev-storage
 test-remote-dev-job: test-stack-slot-ownership test-remote-dev-storage
 	@bash $(CURDIR)/scripts/test-remote-dev-job.sh
+	@bash $(CURDIR)/scripts/test-remote-dev-sync.sh
 
 test-remote-dev-storage:
 	@python3 $(CURDIR)/scripts/test-remote-dev-storage.py
@@ -1473,6 +1474,7 @@ COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestMediaChoicesStayTenantScoped_RealPG
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestPublicArtifactTotalsCountEachPlayableArtifactOnceInItsHoldingCluster_RealPG
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestResolveIdentifierCatalogUsesRecordingPolicy_RealPG
+COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestTenantStreamSupportPageStaysOnOneTenant_RealPG
 COMMODORE_QUERY_CATALOG_REALYB_TESTS := $(COMMODORE_QUERY_CATALOG_REALYB_TESTS)|TestStreamFinalizationCascadeBounded_RealYugabyte
 COMMODORE_PLACEMENT_REALYB_TESTS_A := TestMediaPlacementRepository_RealYugabyte|TestMediaPlacementManagement_RealYugabyte|TestMediaPlacementOptions_RealYugabyte|TestMediaPlacementPreview_RealYugabyte
 COMMODORE_PLACEMENT_REALYB_TESTS_B := TestMediaPlacementObjectPolicy_RealYugabyte|TestMediaPlacementObjectPolicyRetainedDefault_RealYugabyte|TestMediaPlacementDeliveryClaims_RealYugabyte|TestMediaPlacementDeadlineDelivery_RealYugabyte

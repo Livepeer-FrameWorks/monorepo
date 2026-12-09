@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -117,6 +118,21 @@ FROM generate_series(1, $2::int) AS a, generate_series(0, $1::int - 1) AS n`, no
 		writesMu.Unlock()
 	}})
 	t.Cleanup(func() { state.SetInventoryWriterMetrics(state.InventoryWriterMetrics{}) })
+	var attemptsMu sync.Mutex
+	var refreshAttempts []time.Duration
+	var timedOutAttempts int
+	previousObserved := presenceAttemptObserved
+	presenceAttemptObserved = func(kind string, _ int, took time.Duration, attemptErr error) {
+		attemptsMu.Lock()
+		defer attemptsMu.Unlock()
+		if kind == "refresh" {
+			refreshAttempts = append(refreshAttempts, took)
+		}
+		if isStatementTimeout(attemptErr) {
+			timedOutAttempts++
+		}
+	}
+	t.Cleanup(func() { presenceAttemptObserved = previousObserved })
 	sm := state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 	t.Cleanup(sm.Shutdown)
@@ -169,5 +185,17 @@ SELECT count(*) FROM foghorn.node_artifact_report_watermark WHERE node_id LIKE $
 	}
 	if orphaned != 0 {
 		t.Errorf("%d copies of reporting nodes were orphaned, want none", orphaned)
+	}
+	attemptsMu.Lock()
+	defer attemptsMu.Unlock()
+	sorted := slices.Clone(refreshAttempts)
+	slices.Sort(sorted)
+	if len(sorted) > 0 {
+		t.Logf("refresh batch attempts: %d, p50 %s, p95 %s, max %s; %d timed out", len(sorted), sorted[len(sorted)/2].Round(time.Millisecond),
+			sorted[len(sorted)*95/100].Round(time.Millisecond), sorted[len(sorted)-1].Round(time.Millisecond), timedOutAttempts)
+	}
+	// No row is held here, so a healthy batch must fit its statement_timeout and never split.
+	if timedOutAttempts != 0 {
+		t.Errorf("%d presence attempts ran into statement_timeout with no row held, want none", timedOutAttempts)
 	}
 }

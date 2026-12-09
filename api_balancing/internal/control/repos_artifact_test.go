@@ -208,7 +208,7 @@ func TestRefreshNodesPresence_RefreshesABatchInOneTransaction(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
-	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("2003ms").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("1003ms").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("INSERT INTO foghorn.node_artifact_report_watermark").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
@@ -217,7 +217,7 @@ func TestRefreshNodesPresence_RefreshesABatchInOneTransaction(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "present"}).AddRow("node-1", int64(2)).AddRow("node-2", int64(1)))
 	mock.ExpectCommit()
 	mock.ExpectBegin()
-	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("2000ms").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("1000ms").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*node_id = ANY.*last_seen_at < LOCALTIMESTAMP.*RETURNING node_id").
 		WithArgs(sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "artifact_hash", "role"}))
@@ -246,7 +246,7 @@ func TestRefreshNodesPresence_StaleReportChangesNothing(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
-	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("2001ms").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("1001ms").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("INSERT INTO foghorn.node_artifact_report_watermark").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id"}))

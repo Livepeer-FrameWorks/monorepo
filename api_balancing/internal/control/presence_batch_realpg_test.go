@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,11 +121,20 @@ SELECT $2 || '-node-' || lpad(n::text, 3, '0'), $3, 5 FROM generate_series(0, $1
 		t.Fatalf("the slow write holds %d rows of %s, want 1", n, nodeID(heldNode))
 	}
 
+	var attempts []string
+	previousObserved := presenceAttemptObserved
+	presenceAttemptObserved = func(kind string, nodes int, took time.Duration, attemptErr error) {
+		attempts = append(attempts, fmt.Sprintf("%s %d nodes %s %s", kind, nodes, took.Round(time.Millisecond), database.SQLState(attemptErr)))
+	}
+	t.Cleanup(func() { presenceAttemptObserved = previousObserved })
 	refreshCtx, cancel := context.WithTimeout(ctx, batchDeadline)
 	refreshStarted := time.Now()
 	results := NewArtifactRepository().RefreshNodesPresence(refreshCtx, batch)
 	took := time.Since(refreshStarted)
 	cancel()
+	for _, a := range attempts {
+		t.Logf("attempt: %s", a)
+	}
 
 	refreshedCopies := func(node string) int {
 		var n int
@@ -151,8 +161,19 @@ WHERE node_id = $1 AND NOT is_orphaned AND last_seen_at > LOCALTIMESTAMP - INTER
 	t.Logf("held %s of %s: the batch of %d nodes returned after %s at %s per round trip; %d other nodes current, %d not; held node: %v",
 		held, nodeID(heldNode), nodeCount, took.Round(time.Millisecond), 2*remoteLeaderOneWay, current, failed, results[heldNode].Err)
 
-	if took >= batchDeadline {
-		t.Errorf("the batch took %s, want it back within its %s deadline", took.Round(time.Millisecond), batchDeadline)
+	// The held node is isolated in three timed-out attempts (25, 5, 1 nodes), each its statement_timeout plus up to
+	// 2.5 s for YugabyteDB to cancel the wait and the round trips, beside eight successful attempts of about 1 s.
+	timedOut := 0
+	for _, a := range attempts {
+		if strings.HasSuffix(a, " 57014") {
+			timedOut++
+		}
+	}
+	if timedOut > 3 {
+		t.Errorf("%d attempts timed out isolating one held node, want at most 3 (25, 5, 1 nodes)", timedOut)
+	}
+	if bound := 20 * time.Second; took >= bound {
+		t.Errorf("the batch took %s, want it back within %s, well inside its %s deadline", took.Round(time.Millisecond), bound, batchDeadline)
 	}
 	if results[heldNode].Err == nil || database.SQLState(results[heldNode].Err) != "57014" {
 		t.Errorf("held node result %+v, want it failed alone by the statement timeout", results[heldNode])

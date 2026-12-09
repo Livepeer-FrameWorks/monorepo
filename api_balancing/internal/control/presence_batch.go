@@ -21,14 +21,15 @@ import (
 // one short transaction without row-lock skipping, and every statement in it is bounded by statement_timeout:
 // YugabyteDB does not apply lock_timeout to a row-lock wait (TestRowLockWaitIsBoundedByStatementTimeout_RealYugabyte),
 // so a row another transaction holds, such as the watermark of a node whose slow full write runs on another replica,
-// ends the statement with 57014 once the timeout passes. The batch is then split in half and each half retried, down
-// to the single node whose row is held, which alone fails and is retried on a later pass. The stale-copy sweep of the
-// refreshed nodes runs afterwards in its own transaction, bounded and split the same way, so a sweep that cannot run
-// never takes back a refresh.
+// ends the statement with 57014 once the timeout passes. The batch is then split into up to presenceSplitParts parts
+// and each retried, down to the single node whose row is held, which alone fails and is retried on a later pass. The
+// stale-copy sweep of the refreshed nodes runs afterwards in its own transaction, bounded and split the same way, so a
+// sweep that cannot run never takes back a refresh.
 const (
-	presenceStatementBase    = 2 * time.Second
+	presenceStatementBase    = time.Second
 	presenceStatementPerCopy = time.Millisecond
 	presenceStatementMax     = 10 * time.Second
+	presenceSplitParts       = 5
 )
 
 // presenceStatementTimeout is the statement_timeout of a presence transaction over the given number of copies: long
@@ -37,13 +38,18 @@ func presenceStatementTimeout(copies int) time.Duration {
 	return min(presenceStatementBase+time.Duration(copies)*presenceStatementPerCopy, presenceStatementMax)
 }
 
+// presenceAttemptObserved is called after every transaction attempt of a presence batch part, refresh or sweep.
+var presenceAttemptObserved = func(kind string, nodes int, took time.Duration, err error) {}
+
 func isStatementTimeout(err error) bool {
 	return database.SQLState(err) == "57014"
 }
 
 // splitOnStatementTimeout runs attempt over items. A part that ended with a statement timeout while ctx is still live
-// is split in half and each half retried, down to one item; fail receives every part that failed otherwise, and every
-// single item that still timed out.
+// is split into up to presenceSplitParts parts and each retried, down to one item; fail receives every part that failed
+// otherwise, and every single item that still timed out. A timed-out attempt costs its statement_timeout plus the
+// 1.5 to 2 s YugabyteDB takes to cancel the waiting statement, several times a successful attempt, so a wide split
+// that isolates one held item of a full batch in three timed-out attempts (25, 5, 1) costs less than halving it in six.
 func splitOnStatementTimeout[T any](ctx context.Context, items []T, attempt func([]T) error, fail func([]T, error)) {
 	if len(items) == 0 {
 		return
@@ -56,9 +62,10 @@ func splitOnStatementTimeout[T any](ctx context.Context, items []T, attempt func
 		fail(items, err)
 		return
 	}
-	half := (len(items) + 1) / 2
-	splitOnStatementTimeout(ctx, items[:half], attempt, fail)
-	splitOnStatementTimeout(ctx, items[half:], attempt, fail)
+	size := (len(items) + presenceSplitParts - 1) / presenceSplitParts
+	for start := 0; start < len(items); start += size {
+		splitOnStatementTimeout(ctx, items[start:min(start+size, len(items))], attempt, fail)
+	}
 }
 
 // RefreshNodesPresence refreshes last_seen_at and the inventory capture time of the copies the given nodes' unchanged
@@ -83,7 +90,10 @@ func (r *artifactRepositoryDB) RefreshNodesPresence(ctx context.Context, nodes [
 	sort.SliceStable(order, func(a, b int) bool { return nodes[order[a]].NodeID < nodes[order[b]].NodeID })
 
 	splitOnStatementTimeout(ctx, order, func(part []int) error {
-		return refreshPresencePart(ctx, nodes, part, results)
+		started := time.Now()
+		err := refreshPresencePart(ctx, nodes, part, results)
+		presenceAttemptObserved("refresh", len(part), time.Since(started), err)
+		return err
 	}, func(part []int, err error) {
 		for _, i := range part {
 			results[i] = state.NodePresenceResult{Err: err}
@@ -97,7 +107,10 @@ func (r *artifactRepositoryDB) RefreshNodesPresence(ctx context.Context, nodes [
 		}
 	}
 	splitOnStatementTimeout(ctx, refreshed, func(part []int) error {
-		return sweepStalePresencePart(ctx, nodes, part)
+		started := time.Now()
+		err := sweepStalePresencePart(ctx, nodes, part)
+		presenceAttemptObserved("sweep", len(part), time.Since(started), err)
+		return err
 	}, func(part []int, err error) {
 		controlLogger().WithError(err).WithFields(logging.Fields{"node_ids": strings.Join(presenceNodeIDs(nodes, part), ",")}).
 			Warn("Stale-copy sweep after a presence refresh failed; the next refresh runs it again")

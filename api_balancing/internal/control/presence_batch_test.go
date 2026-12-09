@@ -14,20 +14,22 @@ import (
 
 var errStatementTimeout = &pq.Error{Code: "57014", Message: "canceling statement due to statement timeout"}
 
-// A part that holds the one item whose row stays locked times out; it is halved until that item is alone, and every
-// other item succeeds, in at most one timed-out and one successful attempt per level.
+// A part that holds the one item whose row stays locked times out; it is split until that item is alone, and every
+// other item succeeds. A full batch of 25 isolates the item in three timed-out attempts (25, 5, 1), since each costs
+// several successful ones on YugabyteDB.
 func TestSplitOnStatementTimeoutIsolatesTheHeldItem(t *testing.T) {
 	for _, held := range []int{0, 12, 17, 24} {
 		items := make([]int, 25)
 		for i := range items {
 			items[i] = i
 		}
-		var attempts int
+		var attempts, timedOut int
 		done := map[int]int{}
 		var failed [][]int
 		splitOnStatementTimeout(context.Background(), items, func(part []int) error {
 			attempts++
 			if slices.Contains(part, held) {
+				timedOut++
 				return errStatementTimeout
 			}
 			for _, i := range part {
@@ -48,8 +50,8 @@ func TestSplitOnStatementTimeoutIsolatesTheHeldItem(t *testing.T) {
 				t.Errorf("held %d: item %d succeeded %d times, want once", held, i, done[i])
 			}
 		}
-		if attempts > 11 {
-			t.Errorf("held %d: %d attempts, want at most 11 (1 + 2 per halving of 25)", held, attempts)
+		if timedOut > 3 || attempts > 11 {
+			t.Errorf("held %d: %d attempts of which %d timed out, want at most 3 timed out (25, 5, 1) and 11 in all", held, attempts, timedOut)
 		}
 	}
 }
