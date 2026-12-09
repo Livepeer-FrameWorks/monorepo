@@ -1442,8 +1442,9 @@ FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestReturnin
 FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestInventoryWriteSurvivesALostCommit_RealYugabyte
 FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestPublisherBurstAgainstForegroundPool_RealYugabyte
 FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestRowLockWaitIsBoundedByStatementTimeout_RealYugabyte
-FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestHundredsOfNodesStayLiveFromARemoteLeader_RealYugabyte
-FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestPresenceBatchNeverWaitsForOneNode_RealYugabyte
+# Batched presence refresh at fleet scale: about 7 minutes together, so they run in their own invocation and budget
+# instead of pushing the node-inventory floods past theirs.
+FOGHORN_PRESENCE_REALYB_TESTS := TestHundredsOfNodesStayLiveFromARemoteLeader_RealYugabyte|TestPresenceBatchNeverWaitsForOneNode_RealYugabyte
 FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestPullIngestSessions_RealYugabyte|TestPullAndPushShareTenantStreamCap_RealYugabyte|TestPullBufferPIDReuse_RealYugabyte|TestStreamIngestStates_RealYugabyte
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestR9EmptyTenantCannotMutateOrLockJob_RealPG|TestR9FortyMinuteMemoryWaitStaysQueued_RealPG|TestR9SoftEstimateMayShrinkWithoutLosingOOMFloor_RealPG
 
@@ -1592,7 +1593,7 @@ verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/grpc '$(FOGHORN_GRPC_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/triggers '$(FOGHORN_TRIGGERS_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/triggers 'TestPublisherAdmissionWAN_RealYugabyte' '^TestPublisherAdmissionWAN_RealYugabyte$$'
-	@./scripts/check-go-test-selection.sh api_balancing ./internal/control '$(FOGHORN_CONTROL_REALYB_TESTS)|$(FOGHORN_INVENTORY_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_balancing ./internal/control '$(FOGHORN_CONTROL_REALYB_TESTS)|$(FOGHORN_INVENTORY_REALYB_TESTS)|$(FOGHORN_PRESENCE_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc 'TestPublisherLease_RealYugabyte' '^TestPublisherLease_RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/jobs '$(FOGHORN_JOBS_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/jobs '$(FOGHORN_JOBS_REALYB_TESTS)' 'RealYugabyte$$'
@@ -2311,6 +2312,7 @@ verify-yugabyte-foghorn-contracts-a: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/free-footprint -tags schema_verify -run '^TestFreeTierMediaFootprint_RealYugabyte$$' -count=1 -timeout 180s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/publisher-admission -tags schema_verify -run '^($(FOGHORN_CONTROL_REALYB_TESTS))$$' -count=1 -timeout 300s ./internal/control/
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/node-inventory -p 1 -tags schema_verify -run '^($(FOGHORN_INVENTORY_REALYB_TESTS))$$' -count=1 -timeout 1200s ./internal/control/
+	@$(CONTRACT_GO_TEST) api_balancing yugabyte/node-presence -p 1 -tags schema_verify -run '^($(FOGHORN_PRESENCE_REALYB_TESTS))$$' -count=1 -timeout 900s ./internal/control/
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/foghorn-query-catalog-a -tags schema_verify -run '$(FOGHORN_QUERY_CATALOG_REALYB_TESTS_A)' -count=1 -timeout 1200s ./internal/database/foghorndb/
 
 verify-yugabyte-foghorn-contracts-b: verify-yugabyte-shared-fixture
