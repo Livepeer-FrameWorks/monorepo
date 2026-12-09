@@ -450,6 +450,7 @@ const (
 	DVRControlService_OverrideArtifactRetention_FullMethodName = "/foghorn.DVRControlService/OverrideArtifactRetention"
 	DVRControlService_TestPlaybackAccess_FullMethodName        = "/foghorn.DVRControlService/TestPlaybackAccess"
 	DVRControlService_DiagnoseDVR_FullMethodName               = "/foghorn.DVRControlService/DiagnoseDVR"
+	DVRControlService_ResetFailedDVRChapters_FullMethodName    = "/foghorn.DVRControlService/ResetFailedDVRChapters"
 	DVRControlService_DiagnoseMediaIndexes_FullMethodName      = "/foghorn.DVRControlService/DiagnoseMediaIndexes"
 	DVRControlService_RefinalizeDVR_FullMethodName             = "/foghorn.DVRControlService/RefinalizeDVR"
 )
@@ -492,6 +493,12 @@ type DVRControlServiceClient interface {
 	// Requires a platform-operator JWT; service and tenant credentials are
 	// refused.
 	DiagnoseDVR(ctx context.Context, in *DiagnoseDVRRequest, opts ...grpc.CallOption) (*DiagnoseDVRResponse, error)
+	// ResetFailedDVRChapters returns a recording's failed_permanent and
+	// failed_source_missing chapters to the finalization queue with a fresh
+	// attempt budget, and their failed playback artifacts to finalizing. The
+	// recording must belong to tenant_id. Requires a platform-operator JWT;
+	// service and tenant credentials are refused.
+	ResetFailedDVRChapters(ctx context.Context, in *ResetFailedDVRChaptersRequest, opts ...grpc.CallOption) (*ResetFailedDVRChaptersResponse, error)
 	// DiagnoseMediaIndexes lists this cell's stored clips and VODs whose index
 	// is older than its MistServers require, or of unknown version. With
 	// rebuild set it also queues index jobs for them, within the same limits as
@@ -595,6 +602,16 @@ func (c *dVRControlServiceClient) DiagnoseDVR(ctx context.Context, in *DiagnoseD
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) ResetFailedDVRChapters(ctx context.Context, in *ResetFailedDVRChaptersRequest, opts ...grpc.CallOption) (*ResetFailedDVRChaptersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResetFailedDVRChaptersResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_ResetFailedDVRChapters_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *dVRControlServiceClient) DiagnoseMediaIndexes(ctx context.Context, in *DiagnoseMediaIndexesRequest, opts ...grpc.CallOption) (*DiagnoseMediaIndexesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DiagnoseMediaIndexesResponse)
@@ -653,6 +670,12 @@ type DVRControlServiceServer interface {
 	// Requires a platform-operator JWT; service and tenant credentials are
 	// refused.
 	DiagnoseDVR(context.Context, *DiagnoseDVRRequest) (*DiagnoseDVRResponse, error)
+	// ResetFailedDVRChapters returns a recording's failed_permanent and
+	// failed_source_missing chapters to the finalization queue with a fresh
+	// attempt budget, and their failed playback artifacts to finalizing. The
+	// recording must belong to tenant_id. Requires a platform-operator JWT;
+	// service and tenant credentials are refused.
+	ResetFailedDVRChapters(context.Context, *ResetFailedDVRChaptersRequest) (*ResetFailedDVRChaptersResponse, error)
 	// DiagnoseMediaIndexes lists this cell's stored clips and VODs whose index
 	// is older than its MistServers require, or of unknown version. With
 	// rebuild set it also queues index jobs for them, within the same limits as
@@ -699,6 +722,9 @@ func (UnimplementedDVRControlServiceServer) TestPlaybackAccess(context.Context, 
 }
 func (UnimplementedDVRControlServiceServer) DiagnoseDVR(context.Context, *DiagnoseDVRRequest) (*DiagnoseDVRResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseDVR not implemented")
+}
+func (UnimplementedDVRControlServiceServer) ResetFailedDVRChapters(context.Context, *ResetFailedDVRChaptersRequest) (*ResetFailedDVRChaptersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResetFailedDVRChapters not implemented")
 }
 func (UnimplementedDVRControlServiceServer) DiagnoseMediaIndexes(context.Context, *DiagnoseMediaIndexesRequest) (*DiagnoseMediaIndexesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseMediaIndexes not implemented")
@@ -871,6 +897,24 @@ func _DVRControlService_DiagnoseDVR_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_ResetFailedDVRChapters_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResetFailedDVRChaptersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).ResetFailedDVRChapters(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_ResetFailedDVRChapters_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).ResetFailedDVRChapters(ctx, req.(*ResetFailedDVRChaptersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DVRControlService_DiagnoseMediaIndexes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DiagnoseMediaIndexesRequest)
 	if err := dec(in); err != nil {
@@ -945,6 +989,10 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseDVR",
 			Handler:    _DVRControlService_DiagnoseDVR_Handler,
+		},
+		{
+			MethodName: "ResetFailedDVRChapters",
+			Handler:    _DVRControlService_ResetFailedDVRChapters_Handler,
 		},
 		{
 			MethodName: "DiagnoseMediaIndexes",

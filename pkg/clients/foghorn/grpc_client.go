@@ -355,6 +355,14 @@ func (c *GRPCClient) DiagnoseDVR(ctx context.Context, dvrHash string) (*foghornp
 	return c.dvr.DiagnoseDVR(ctx, &foghornpb.DiagnoseDVRRequest{DvrHash: dvrHash})
 }
 
+// ResetFailedDVRChapters returns a tenant recording's failed chapters to the
+// finalization queue. Like DiagnoseDVR it needs a platform-operator JWT.
+func (c *GRPCClient) ResetFailedDVRChapters(ctx context.Context, req *foghornpb.ResetFailedDVRChaptersRequest) (*foghornpb.ResetFailedDVRChaptersResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.ResetFailedDVRChapters(ctx, req)
+}
+
 // DiagnoseMediaIndexes lists a cell's outdated media indexes and, when asked,
 // queues rebuilds. Like DiagnoseDVR it needs a platform-operator JWT.
 func (c *GRPCClient) DiagnoseMediaIndexes(ctx context.Context, req *foghornpb.DiagnoseMediaIndexesRequest) (*foghornpb.DiagnoseMediaIndexesResponse, error) {

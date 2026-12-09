@@ -2055,10 +2055,30 @@ log before Foghorn is asked.
 frameworks cluster diagnose dvr <dvr-hash> --refinalize
 ```
 
+`--reset-failed-chapters` first sends the recording's chapters that ended in
+`failed_permanent` or `failed_source_missing` back to the finalize queue;
+`--chapter` limits it to one chapter. In one transaction, Foghorn moves each
+failed chapter of the recording's tenant to `closed` and its failed playback
+video back to `finalizing`. The queue then dispatches the chapter with a fresh
+budget of five finalize attempts. The attempt number keeps counting, so the next
+finalize job ID is newer than any earlier one. A chapter whose source segments
+are gone fails again as `failed_source_missing`. The command prints the reset
+chapters with their attempt count before the report. Each reset is recorded in
+Commodore's operator audit log before Foghorn is asked; if the record cannot be
+written, nothing is reset. `--refinalize` requeues a repaired recording's
+chapters through the same path.
+
+```bash
+frameworks cluster diagnose dvr <dvr-hash> --reset-failed-chapters
+frameworks cluster diagnose dvr <dvr-hash> --reset-failed-chapters --chapter <chapter-id> --output json
+```
+
 **Flags:**
 
 - `--service` - Manifest Foghorn entry to ask (e.g. `foghorn-eu`) instead of the one serving the origin cluster
 - `--refinalize` - Finalize again a recording that failed with `no playable segments` and now has uploaded segments
+- `--reset-failed-chapters` - Send the recording's `failed_permanent` and `failed_source_missing` chapters back to the finalize queue
+- `--chapter` - With `--reset-failed-chapters`, reset only this chapter (its ID from the report)
 
 ---
 

@@ -88,6 +88,13 @@ service DVRControlService {
   // refused.
   rpc DiagnoseDVR(DiagnoseDVRRequest) returns (DiagnoseDVRResponse);
 
+  // ResetFailedDVRChapters returns a recording's failed_permanent and
+  // failed_source_missing chapters to the finalization queue with a fresh
+  // attempt budget, and their failed playback artifacts to finalizing. The
+  // recording must belong to tenant_id. Requires a platform-operator JWT;
+  // service and tenant credentials are refused.
+  rpc ResetFailedDVRChapters(ResetFailedDVRChaptersRequest) returns (ResetFailedDVRChaptersResponse);
+
   // DiagnoseMediaIndexes lists this cell's stored clips and VODs whose index
   // is older than its MistServers require, or of unknown version. With
   // rebuild set it also queues index jobs for them, within the same limits as
@@ -154,6 +161,21 @@ message DiagnoseMediaIndexesResponse {
 
 message DiagnoseDVRRequest {
   string dvr_hash = 1;
+}
+
+message ResetFailedDVRChaptersRequest {
+  string tenant_id = 1;
+  string dvr_hash = 2;
+  string chapter_id = 3;  // Empty resets every failed chapter of the recording
+}
+
+message ResetDVRChapter {
+  string chapter_id = 1;
+  int32 finalize_attempts = 2;  // The new attempt budget counts the attempts above this value
+}
+
+message ResetFailedDVRChaptersResponse {
+  repeated ResetDVRChapter chapters = 1;
 }
 
 message DiagnoseDVRResponse {

@@ -134,13 +134,24 @@ The request is recorded in Commodore's operator audit log first. Foghorn waits u
 
 3. Map the state to action:
 
-   | State                                | What to do                                                                                                                          |
-   | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-   | `open` / `closed`                    | Recording still in flight or queue hasn't picked up yet. Wait one finalization tick (30s).                                          |
-   | `finalizing`                         | Processing job dispatched. Check the recording origin's Helmsman logs for `chapter finalize` entries.                               |
-   | `finalized` / `frozen` / `reclaimed` | Chapter is playable. Use its Commodore-minted `playback_id` as the player input; the parent DVR's snapshotted policy still applies. |
-   | `failed_source_missing`              | Source segments lost from both local AND the recovery freeze. Chapter is unrecoverable. Inspect `lastFailureReason`.                |
-   | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`.                              |
+   | State                                | What to do                                                                                                                                                  |
+   | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `open` / `closed`                    | Recording still in flight or queue hasn't picked up yet. Wait one finalization tick (30s).                                                                  |
+   | `finalizing`                         | Processing job dispatched. Check the recording origin's Helmsman logs for `chapter finalize` entries.                                                       |
+   | `finalized` / `frozen` / `reclaimed` | Chapter is playable. Use its Commodore-minted `playback_id` as the player input; the parent DVR's snapshotted policy still applies.                         |
+   | `failed_source_missing`              | Source segments lost from both local AND the recovery freeze, or the origin stayed offline past the grace. Inspect `lastFailureReason`; see below to retry. |
+   | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`; see below to retry.                                  |
+
+## Retrying failed chapters
+
+A chapter in `failed_permanent` or `failed_source_missing` is retried on its own only when its recording is repaired as described above. Once the cause is fixed (the recording origin is back, a Helmsman or MistServer fix is deployed), send the recording's failed chapters back to the finalize queue:
+
+```bash
+frameworks cluster diagnose dvr <dvr_hash> --reset-failed-chapters
+frameworks cluster diagnose dvr <dvr_hash> --reset-failed-chapters --chapter <chapter_id>
+```
+
+The reset is recorded in the operator audit log, then the origin cell's Foghorn moves each failed chapter of the recording to `closed` and its failed playback video back to `finalizing`, in one transaction; the recording repair requeues chapters through the same path. The queue dispatches the chapter within a tick with a fresh budget of 5 finalize attempts; the attempt number in the job ID keeps counting up from the last attempt. Source segments of a failed chapter are not reclaimed while the recording is retained, so a chapter that failed on an offline origin or a transient finalize error can finalize. A chapter whose segments are gone from both the origin and the recovery freeze fails again as `failed_source_missing`. Follow the chapters with `frameworks cluster diagnose dvr <dvr_hash>`.
 
 ## Triage: chapter finalization stuck
 

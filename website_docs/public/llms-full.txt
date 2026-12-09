@@ -12745,8 +12745,8 @@ livepeerNetwork(
 **Arguments**
 
 - `region`: `String` — Only history observed from this gateway or prober region.
-- `start`: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Start of the history window. Defaults to 24 hours before `end`.
-- `end`: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — End of the history window. Defaults to now, rounded down to 15 seconds so callers without an end share cached results. The window may span at most 730 days.
+- `start`: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Start of the history window. Defaults to 24 hours before `end`. Rounded down to 15 seconds.
+- `end`: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — End of the history window. Defaults to now. Rounded down to 15 seconds so callers inside one 15-second boundary share cached results. The window may span at most 730 days.
 - `includeInactive`: `Boolean` (default `false`) — Include endpoints the catalog no longer lists as active.
 - `interval`: `LivepeerNetworkInterval` ([LivepeerNetworkInterval](/builders/api-schema/platform/#livepeernetworkinterval)) (default `FIVE_MINUTES`) — Width of the history cohorts.
 - `resource`: `String` — Only history of this orchestrator (eth address, case-insensitive).
@@ -14458,7 +14458,7 @@ Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 - **pushTargets**: `[PushTarget!]!` ([PushTarget](/builders/api-schema/shared-types-a-s/#pushtarget)) — Configured multistream push targets for this stream.
 - **playbackPolicy**: `PlaybackPolicy` ([PlaybackPolicy](/builders/api-schema/shared-types-a-s/#playbackpolicy)) — Playback access policy. null/PUBLIC = anyone with the playbackId can watch.
 - **dvrChapterMode**: `DVRChapterMode` ([DVRChapterMode](/builders/api-schema/shared-types-a-s/#dvrchaptermode)) — How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast.
-- **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour).
+- **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours).
 - **monitoring**: `MonitoringToggle!` ([MonitoringToggle](/builders/api-schema/shared-types-a-s/#monitoringtoggle)) — Per-stream Skipper monitoring override (INHERIT follows tier).
 - **recentPullSourceEvents**: `[PullSourceEvent!]` ([PullSourceEvent](/builders/api-schema/shared-types-a-s/#pullsourceevent)) — Recent pull-source resolution events for pull streams. Captures the customer-facing resolution outcome (resolved, not_found, disabled, blocked_uri, cluster_not_allowed_delegate, commodore_error, foghorn_base_unresolved). Null for push streams.
   - `limit`: `Int` (default `50`)
@@ -15669,7 +15669,7 @@ Input for updating an existing stream. All fields are optional - only provided f
 - **pullSource**: `PullSourceInput` ([PullSourceInput](/builders/api-schema/streams/#pullsourceinput)) — Update the pull-source configuration for an existing pull stream.
 - **sourceLocation**: `SourceLocationInput` ([SourceLocationInput](/builders/api-schema/streams/#sourcelocationinput)) — Replace where the source may be ingested. Omitted keeps the current location. Rejected for managed streams.
 - **dvrChapterMode**: `DVRChapterMode` ([DVRChapterMode](/builders/api-schema/shared-types-a-s/#dvrchaptermode)) — How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast, not to a recording in progress. NONE keeps live rewind only: viewers can rewind while live, but nothing is kept after the broadcast.
-- **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL. Minimum 3600 (1 hour). Send 0 with any other mode to clear a stored interval.
+- **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL. Between 24 (the longest recording segment) and 259200 (72 hours), independent of the live rewind window. Send 0 with any other mode to clear a stored interval.
 - **monitoring**: `MonitoringToggle` ([MonitoringToggle](/builders/api-schema/shared-types-a-s/#monitoringtoggle)) — Per-stream Skipper monitoring override. INHERIT follows the tenant tier.
 - **transcodeLadder**: `String` — Ladder name; empty inherits the account, then plan. Applies from the next broadcast.
 
@@ -17210,11 +17210,15 @@ mutation EnableChapters {
 | Mode             | Best for                                                                                  |
 | ---------------- | ----------------------------------------------------------------------------------------- |
 | `WINDOW_SIZED`   | Default. Parts as long as the recording's live rewind window, from the broadcast's start. |
-| `FIXED_INTERVAL` | Clock-aligned UTC parts such as hourly, 6-hour, or 24-hour chapters.                      |
+| `FIXED_INTERVAL` | Clock-aligned UTC parts such as 10-minute, hourly, 6-hour, or 24-hour chapters.           |
 | `NONE`           | Live rewind only: viewers can rewind while live, and nothing is kept after the broadcast. |
 
-`FIXED_INTERVAL` requires `dvrChapterIntervalSeconds ≥ 3600` (1 hour). The interval is used only
-by `FIXED_INTERVAL`; send `0` with another mode to clear it.
+`FIXED_INTERVAL` takes any `dvrChapterIntervalSeconds` from 24 to 259200 (72 hours). A chapter
+holds the source segments that start inside it, so it is at least as long as the longest segment a
+recording is cut into (24 seconds); 72 hours is the longest span the platform records into one
+chapter. The interval does not depend on the plan's live rewind window: a daily chapter on a plan
+with a 4-hour window is valid. The interval is used only by `FIXED_INTERVAL`; send `0` with
+another mode to clear it.
 
 A stopped recording's own playback ID plays its most recent finalized chapter. Before any chapter
 has finalized, playback by that ID answers `409 DVR_CHAPTERS_PENDING`.
@@ -17833,8 +17837,17 @@ live-rewind-only recording (stream `dvrChapterMode: NONE`) keeps nothing replaya
 with `recording.stopped` and no `recording.ready`. A recording that never captured anything
 emits only `recording.failed`.
 
-`recording.chapter_failed` fires once for each chapter that fails for good, while the broadcast
-is live or after it ended. The recording keeps no replayable media between `startMs` and `endMs`
+`recording.failed` is not always final. A recording that failed because none of its media had
+reached storage yet (for example while its recording node was disconnected) is finalized again
+when that media is stored later, and then emits `recording.ready` like any other recording once
+its first chapter is replayable. That `recording.ready` supersedes the earlier `recording.failed`:
+treat the most recent of the two as the recording's state. A chapter that had emitted
+`recording.chapter_failed` because its media was missing is saved in the same repair once that
+media is stored, and then shows as playable in `dvrChapters`.
+
+`recording.chapter_failed` fires when a chapter fails, while the broadcast is live or after it
+ended: once per chapter, and a second time only if a chapter saved again by that repair fails
+again. The recording keeps no replayable media between `startMs` and `endMs`
 (Unix epoch milliseconds, the chapter's scheduled bounds), while its other chapters stay
 playable; `chapterId` is the chapter's `chapterId` in `dvrChapters`. `reason` is
 `MEDIA_FAILURE_REASON_SOURCE_UNAVAILABLE` when the chapter's recorded segments were lost and
@@ -24563,7 +24576,7 @@ A new stream saves window-sized chapters (`WINDOW_SIZED`). Chapter shapes:
 | Shape                 | Use                                                                                                                   |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Window-sized chapters | Default. Sequential parts as long as the recording's live rewind window, from the broadcast's start (`WINDOW_SIZED`). |
-| Fixed UTC intervals   | Regular UTC buckets such as 6-hour or 24-hour spans. Minimum interval is 1 hour (enforced by Commodore + DB).         |
+| Fixed UTC intervals   | Regular UTC buckets such as 10-minute, 6-hour or 24-hour spans; 24 seconds to 72 hours (enforced by Commodore + DB).  |
 | Live rewind only      | `NONE`: nothing is saved. Viewers can rewind while live; no chapters are produced and `recording.ready` never fires.  |
 
 All chapter time fields are UTC epoch milliseconds. The API does not store timezone names or offsets; clients that care about civil-day boundaries should convert them to a UTC range and list the chapters in that range with `dvrChapters(rangeStartMs:, rangeEndMs:)`.
@@ -34613,9 +34626,41 @@ with a single unassigned Foghorn uses it. The report covers:
 - **Finalize queue** - the chapters in `closed` or `finalizing` state, waiting
   for or running a finalize attempt.
 
+`--refinalize` first finalizes again a recording that failed with `no playable
+segments` and whose node has since uploaded segments of it: the recording
+completes from its segment ledger, its chapters go back to the finalize queue,
+and the command prints the new status before the report. Any other recording is
+refused unchanged. Each `--refinalize` is recorded in Commodore's operator audit
+log before Foghorn is asked.
+
+```bash
+frameworks cluster diagnose dvr <dvr-hash> --refinalize
+```
+
+`--reset-failed-chapters` first sends the recording's chapters that ended in
+`failed_permanent` or `failed_source_missing` back to the finalize queue;
+`--chapter` limits it to one chapter. In one transaction, Foghorn moves each
+failed chapter of the recording's tenant to `closed` and its failed playback
+video back to `finalizing`. The queue then dispatches the chapter with a fresh
+budget of five finalize attempts. The attempt number keeps counting, so the next
+finalize job ID is newer than any earlier one. A chapter whose source segments
+are gone fails again as `failed_source_missing`. The command prints the reset
+chapters with their attempt count before the report. Each reset is recorded in
+Commodore's operator audit log before Foghorn is asked; if the record cannot be
+written, nothing is reset. `--refinalize` requeues a repaired recording's
+chapters through the same path.
+
+```bash
+frameworks cluster diagnose dvr <dvr-hash> --reset-failed-chapters
+frameworks cluster diagnose dvr <dvr-hash> --reset-failed-chapters --chapter <chapter-id> --output json
+```
+
 **Flags:**
 
 - `--service` - Manifest Foghorn entry to ask (e.g. `foghorn-eu`) instead of the one serving the origin cluster
+- `--refinalize` - Finalize again a recording that failed with `no playable segments` and now has uploaded segments
+- `--reset-failed-chapters` - Send the recording's `failed_permanent` and `failed_source_missing` chapters back to the finalize queue
+- `--chapter` - With `--reset-failed-chapters`, reset only this chapter (its ID from the report)
 
 ---
 
@@ -34706,6 +34751,59 @@ frameworks mesh join root@edge-2 \
 frameworks mesh reconcile --write-gitops --gitops-dir gitops --cluster production
 frameworks mesh wg promote edge-2 --gitops-dir gitops --cluster production
 ```
+
+---
+
+## Support Commands
+
+### frameworks support tenant
+
+Answer "which streams does this customer have, and why did their viewers or
+ingest fail" without database or Redis access. Needs a platform-operator login;
+the command only reads.
+
+```bash
+frameworks support tenant <tenant-id>
+frameworks support tenant owner@example.com
+frameworks --context production support tenant owner@example.com --since 6h --sessions 10
+frameworks support tenant <tenant-id> --output json
+```
+
+The argument is a tenant UUID or the email of one of the tenant's accounts,
+which Commodore resolves to its tenant. Before anything else is read, the access
+is appended to the operator account's private history (`diagnose.support`); a
+history-write failure stops the command. The report shows:
+
+- **Tenant** - ID, name and deployment tier from Quartermaster, and the billing
+  tier, subscription status and billing model from Purser.
+- **Streams** - every stream of the tenant from Commodore, with its internal
+  name, title, stream and playback IDs, and ingest mode. The state is `live`
+  (an open ingest session), `starting` (an open session whose admission is
+  still pending), `offline`, or `unknown` when the cell could not be read. A
+  live stream shows its current ingest session ID, node and cluster. A recorded
+  ingest claim is shown with its last renewal; it is a lease observation, not
+  proof of liveness.
+- **Recent ended sessions** - the newest ended ingest sessions from the
+  recording cell's Foghorn ledger, with end time and reason (for example
+  `node_lost`), node, cluster and session ID. Foghorn returns the 20 newest
+  sessions; the line says how many the ledger holds. A stream that never
+  ingested has no ledger to read.
+- **Viewer failures** - the `PLAY_REWRITE` refusals, policy denials and
+  use-grant answers every cell's Foghorn counted for the tenant's streams within
+  `--since`, per stream, edge and reason, as in
+  `frameworks cluster diagnose playback`. The counts are kept in memory per
+  Foghorn replica for 24 hours and start again when a replica restarts.
+
+Stream keys, pull-source credentials, billing contacts, connection strings and
+other users' emails are never printed; the only email in the output is the one
+typed as the argument. Parts that cannot be read are reported in place, the
+rest is still printed, and the command exits non-zero.
+
+**Flags:**
+
+- `--since` - Viewer-failure window (default `24h`)
+- `--sessions` - Ended ingest sessions shown per stream (default `5`)
+- `--service` - Manifest Foghorn entry to ask (e.g. `foghorn-eu`) instead of the one serving each stream's recorded cluster
 
 ---
 
@@ -36270,6 +36368,12 @@ or `not updated automatically`. A second line per node Foghorn reports shows its
 update attempt ID (and whether that attempt included Mist), its last saved
 update result with the outcome (`matched`, `unmatched` or `other_node`), and the
 last Mist package sent to it; a Foghorn before v0.3.18 shows `not reported`.
+The node line also shows `mist_proof=`, Helmsman's newest check of the
+installed MistServer against the package's own file list: `verified` (with the
+number of files and the installed version), `no_list` (a MistServer package
+from before the list), or `mismatch` or `unreadable` with the files that
+failed. An edge whose check is `mismatch` or `unreadable` counts as `failed`,
+also at the target versions. A Helmsman before v0.3.18 reports no check.
 Defaults to every manifest cluster; `--cluster-id` narrows it to one.
 
 A cluster counts as converged only when every edge reports the target versions
@@ -41190,7 +41294,7 @@ requested → starting → recording → finalizing
 | `finalizing`             | Stream ended; Foghorn running bounded retry on pending segments before classification                                                       |
 | `completed`              | All segments uploaded; archive complete                                                                                                     |
 | `completed_partial`      | Some segments are `lost_local`; chapter finalization recovers from S3 where it can, otherwise the chapter is marked `failed_source_missing` |
-| `failed`                 | No playable segments; recording produced nothing usable                                                                                     |
+| `failed`                 | No playable segments; recording produced nothing usable (repaired to `completed` if its segments upload later, see below)                   |
 | `deleted`                | Past retention; soft-deleted by the retention job                                                                                           |
 
 ## Triage: start with `cluster diagnose dvr`
@@ -41218,6 +41322,18 @@ To inspect, run `frameworks cluster diagnose dvr <dvr_hash>`. The segment summar
 
 Cross-reference with disk-pressure metrics on the recording sidecar (`storage_node_out_of_space` lifecycle events) to find root cause.
 
+## Triage: a `failed` recording whose segments uploaded later
+
+A recording fails with `no playable segments` when none of its segments reached S3 by the end of finalization, for example because its node lost its connection to Foghorn while recording. When the node reconnects, Helmsman uploads the segments still on its disk. Foghorn then finalizes the recording again on its own: it completes (`completed`, or `completed_partial` if some segments stay lost), and its chapters that failed for missing source but now have uploaded segments go back to the finalize queue. The tenant gets `recording.ready` once the first chapter is saved.
+
+If the report shows `status=failed error="no playable segments"` with `uploaded` segments in the segment summary, run the same repair by hand:
+
+```bash
+frameworks cluster diagnose dvr <dvr_hash> --refinalize
+```
+
+The request is recorded in Commodore's operator audit log first. Foghorn waits up to a minute for uploads still pending on the node, settles the recording, and the command prints the result followed by the usual report. A recording that failed for another reason, or that has no uploaded segment, is refused unchanged.
+
 ## Triage: chapter not appearing for a viewer
 
 1. Confirm the recording has historical chapters enabled. The chapter mode is snapshotted from the Stream (`Stream.dvrChapterMode`) at StartDVR. If `dvrChapters(dvrId: "<dvr_hash>")` returns no chapters for a recording that has been running longer than one chapter interval, the recording was started with historical chapters off: the active rolling DVR window still records and serves live time-shift, but no finalized replay chapter artifacts will appear after media rolls out of that window. Configure `dvrChapterMode` on the Stream via `updateStream`; the change applies to the **next** recording, not this one.
@@ -41226,13 +41342,24 @@ Cross-reference with disk-pressure metrics on the recording sidecar (`storage_no
 
 3. Map the state to action:
 
-   | State                                | What to do                                                                                                                          |
-   | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-   | `open` / `closed`                    | Recording still in flight or queue hasn't picked up yet. Wait one finalization tick (30s).                                          |
-   | `finalizing`                         | Processing job dispatched. Check the recording origin's Helmsman logs for `chapter finalize` entries.                               |
-   | `finalized` / `frozen` / `reclaimed` | Chapter is playable. Use its Commodore-minted `playback_id` as the player input; the parent DVR's snapshotted policy still applies. |
-   | `failed_source_missing`              | Source segments lost from both local AND the recovery freeze. Chapter is unrecoverable. Inspect `lastFailureReason`.                |
-   | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`.                              |
+   | State                                | What to do                                                                                                                                                  |
+   | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `open` / `closed`                    | Recording still in flight or queue hasn't picked up yet. Wait one finalization tick (30s).                                                                  |
+   | `finalizing`                         | Processing job dispatched. Check the recording origin's Helmsman logs for `chapter finalize` entries.                                                       |
+   | `finalized` / `frozen` / `reclaimed` | Chapter is playable. Use its Commodore-minted `playback_id` as the player input; the parent DVR's snapshotted policy still applies.                         |
+   | `failed_source_missing`              | Source segments lost from both local AND the recovery freeze, or the origin stayed offline past the grace. Inspect `lastFailureReason`; see below to retry. |
+   | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`; see below to retry.                                  |
+
+## Retrying failed chapters
+
+A chapter in `failed_permanent` or `failed_source_missing` is retried on its own only when its recording is repaired as described above. Once the cause is fixed (the recording origin is back, a Helmsman or MistServer fix is deployed), send the recording's failed chapters back to the finalize queue:
+
+```bash
+frameworks cluster diagnose dvr <dvr_hash> --reset-failed-chapters
+frameworks cluster diagnose dvr <dvr_hash> --reset-failed-chapters --chapter <chapter_id>
+```
+
+The reset is recorded in the operator audit log, then the origin cell's Foghorn moves each failed chapter of the recording to `closed` and its failed playback video back to `finalizing`, in one transaction; the recording repair requeues chapters through the same path. The queue dispatches the chapter within a tick with a fresh budget of 5 finalize attempts; the attempt number in the job ID keeps counting up from the last attempt. Source segments of a failed chapter are not reclaimed while the recording is retained, so a chapter that failed on an offline origin or a transient finalize error can finalize. A chapter whose segments are gone from both the origin and the recovery freeze fails again as `failed_source_missing`. Follow the chapters with `frameworks cluster diagnose dvr <dvr_hash>`.
 
 ## Triage: chapter finalization stuck
 
@@ -44391,20 +44518,33 @@ milestone, and the error names the step and its last progress. See
 1. **Pre-upgrade host convergence.** In order: the node baseline and OS tuning on every host,
    Privateer on every mesh host, every Redis server and Sentinel, the data services and managed
    dependencies described [below](#data-services-and-managed-dependencies), the declared Kafka
-   topics, and MirrorMaker2 workers. Each host runs the same role as `cluster provision` in check
-   mode first, and a host that already matches is skipped without a restart. `cluster release
+   topics, and MirrorMaker2 workers. Each step asks whether its service is installed and running,
+   runs the same role as `cluster provision` in check mode, and validates the service through
+   its role; a step that already matches is skipped without a restart. The steps' questions are
+   asked for many steps at once. The **host survey** printed after the plan asks every step for
+   its service state and role check and lists how many steps match and, for each other step,
+   what differs. Each part of the stage (Privateer, Redis, each data service) then starts by
+   asking its own steps, at once, whether their services still run and pass their role's
+   validation. Each step reads its answers and runs its role only when something differs. A step
+   asks for itself whenever an answer no longer holds: the release changed that host or ran that
+   role since, a role check is older than 15 minutes, or a service state or validation is older
+   than 2 minutes. `cluster release
 plan` and `release apply --dry-run` list every step and, per host, the role tasks that would
    change. The node baseline (operator tools, journald and logrotate retention, key-only sshd, a
    fail2ban `sshd` jail; see [Key-Only SSH](/operators/prerequisites/#key-only-ssh)) and OS tuning
-   converge in waves that start with a single canary host followed by batches of four; after
-   each wave a new SSH login must succeed on every host of that wave before the next wave starts.
-   They restart no platform service: sshd reloads and journald restarts only on a host whose
-   configuration changed. Privateer restarts in waves that start with a single canary host, and mesh health is
-   verified after each wave before the next starts. Privateer's DNS socket stays open across its
+   converge in waves that start with a single canary host followed by batches of four; after a
+   wave that changed a host, a new SSH login must succeed on every host of that wave before the
+   next wave starts, and the hosts of waves that changed nothing open their new login together
+   after the last wave. They restart no platform service: sshd reloads and journald restarts
+   only on a host whose configuration changed. Privateer restarts in waves that start with a
+   single canary host; after a wave that changed a host, mesh health is verified on every host
+   of that wave before the next wave starts, then once on the hosts of the waves that changed
+   nothing. Privateer's DNS socket stays open across its
    restart, so `.internal` lookups are delayed rather than failed. A Sentinel-mode Redis instance
    converges one host at a time: the servers that are not the live primary, each of which must
    then report a synced replication link, then each Sentinel, which must then pass
-   `SENTINEL CKQUORUM`, then the live primary. When the primary's configuration changed, Sentinel
+   `SENTINEL CKQUORUM`, then the live primary. When the primary's
+   configuration changed, Sentinel
    first fails it over to a synced replica, and the demoted server must sync from the new primary.
    The live primary is read from the servers, not the manifest, so a primary Sentinel moved is
    handled. The stage refuses to continue when two servers both report the primary role. A
@@ -44418,7 +44558,12 @@ plan` and `release apply --dry-run` list every step and, per host, the role task
    migrations run on PostgreSQL/YugabyteDB and ClickHouse. The
    [post-expand report](#post-expand-report) follows.
 3. **Service upgrades and reconciliations.** Platform services upgrade in dependency order, with
-   any reconciliation transitions the release declares run at their declared points. A platform
+   any reconciliation transitions the release declares run at their declared points. The stage
+   starts with the **replica survey**: every replica's installed version, the role check of each
+   replica already on the release's artifact, and each service's migration gates are read at
+   once, and each upgrade reads its answers. A service the release carries forward unchanged
+   from an earlier build is already on its artifact: its replicas are left alone unless their
+   role check finds their configuration differs. A platform
    service the manifest adds or moves to a new host is installed there. Foghorn cells roll one
    at a time: the next waits until the previous cell has no permissive schema-1 tenant authority.
    Explicit signed billing denials do not block; unreadable authority still does. Once the services are

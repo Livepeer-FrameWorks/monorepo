@@ -28,6 +28,17 @@ type fakeDVRDiagnosisSource struct {
 	refinalizeErr error
 	calls         []string
 	refinalizeJWT string
+
+	reset    *foghornpb.ResetFailedDVRChaptersResponse
+	resetReq *foghornpb.ResetFailedDVRChaptersRequest
+	resetJWT string
+}
+
+func (f *fakeDVRDiagnosisSource) ResetFailedDVRChapters(ctx context.Context, entry string, req *foghornpb.ResetFailedDVRChaptersRequest) (*foghornpb.ResetFailedDVRChaptersResponse, error) {
+	f.calls = append(f.calls, "reset@"+entry)
+	f.resetReq = req
+	f.resetJWT = ctxkeys.GetJWTToken(ctx)
+	return f.reset, nil
 }
 
 func (f *fakeDVRDiagnosisSource) RefinalizeDVR(ctx context.Context, entry, _ string) (*foghornpb.RefinalizeDVRResponse, error) {
@@ -84,7 +95,7 @@ func TestRunDVRDiagnoseRoutesToOriginCellEntry(t *testing.T) {
 		diagnosis: sampleDVRDiagnosis(),
 	}
 	var buf bytes.Buffer
-	if err := runDVRDiagnose(context.Background(), &buf, src, "operator-jwt", "dvrhash1", "", false, false); err != nil {
+	if err := runDVRDiagnose(context.Background(), &buf, src, "operator-jwt", "dvrhash1", "", false, dvrRepair{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(src.entries) != 1 || src.entries[0] != "foghorn-eu" {
@@ -120,7 +131,7 @@ func TestRunDVRDiagnoseJSON(t *testing.T) {
 		diagnosis: sampleDVRDiagnosis(),
 	}
 	var buf bytes.Buffer
-	if err := runDVRDiagnose(context.Background(), &buf, src, "jwt", "dvrhash1", "", true, false); err != nil {
+	if err := runDVRDiagnose(context.Background(), &buf, src, "jwt", "dvrhash1", "", true, dvrRepair{}); err != nil {
 		t.Fatal(err)
 	}
 	var decoded struct {
@@ -151,7 +162,7 @@ func TestRunDVRDiagnoseServiceOverrideAndRefusals(t *testing.T) {
 	}
 
 	src := base()
-	if err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, "jwt", "dvrhash1", "foghorn-us", false, false); err != nil {
+	if err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, "jwt", "dvrhash1", "foghorn-us", false, dvrRepair{}); err != nil {
 		t.Fatal(err)
 	}
 	if src.entries[0] != "foghorn-us" {
@@ -177,7 +188,7 @@ func TestRunDVRDiagnoseServiceOverrideAndRefusals(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(src)
 			}
-			err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, tc.jwt, "dvrhash1", tc.service, false, false)
+			err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, tc.jwt, "dvrhash1", tc.service, false, dvrRepair{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want containing %q", err, tc.want)
 			}
@@ -242,7 +253,7 @@ func TestRunDVRDiagnoseRefinalizesOnTheOriginCellFirst(t *testing.T) {
 		refinalized: &foghornpb.RefinalizeDVRResponse{Status: "completed", UploadedSegments: 2},
 	}
 	var buf bytes.Buffer
-	if err := runDVRDiagnose(context.Background(), &buf, src, "operator-jwt", "dvrhash1", "", false, true); err != nil {
+	if err := runDVRDiagnose(context.Background(), &buf, src, "operator-jwt", "dvrhash1", "", false, dvrRepair{Refinalize: true}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(src.calls, ",") != "refinalize@foghorn-eu,diagnose@foghorn-eu" {
@@ -257,7 +268,7 @@ func TestRunDVRDiagnoseRefinalizesOnTheOriginCellFirst(t *testing.T) {
 
 	var jsonOut bytes.Buffer
 	src.calls = nil
-	if err := runDVRDiagnose(context.Background(), &jsonOut, src, "operator-jwt", "dvrhash1", "", true, true); err != nil {
+	if err := runDVRDiagnose(context.Background(), &jsonOut, src, "operator-jwt", "dvrhash1", "", true, dvrRepair{Refinalize: true}); err != nil {
 		t.Fatal(err)
 	}
 	var decoded struct {
@@ -276,7 +287,7 @@ func TestRunDVRDiagnoseRefinalizesOnTheOriginCellFirst(t *testing.T) {
 		diagnosis:     sampleDVRDiagnosis(),
 		refinalizeErr: errors.New("recording is completed"),
 	}
-	err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, refused, "operator-jwt", "dvrhash1", "", false, true)
+	err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, refused, "operator-jwt", "dvrhash1", "", false, dvrRepair{Refinalize: true})
 	if err == nil || !strings.Contains(err.Error(), "refinalize DVR on foghorn-eu") {
 		t.Fatalf("refused refinalization: %v", err)
 	}

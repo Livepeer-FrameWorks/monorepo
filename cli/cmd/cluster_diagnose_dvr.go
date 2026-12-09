@@ -39,11 +39,20 @@ type dvrDiagnosisSource interface {
 	Manifest(ctx context.Context) (*inventory.Manifest, error)
 	DiagnoseDVR(ctx context.Context, entry, dvrHash string) (*foghornpb.DiagnoseDVRResponse, error)
 	RefinalizeDVR(ctx context.Context, entry, dvrHash string) (*foghornpb.RefinalizeDVRResponse, error)
+	ResetFailedDVRChapters(ctx context.Context, entry string, req *foghornpb.ResetFailedDVRChaptersRequest) (*foghornpb.ResetFailedDVRChaptersResponse, error)
+}
+
+// dvrRepair is the repair `cluster diagnose dvr` runs before its report.
+type dvrRepair struct {
+	Refinalize          bool
+	ResetFailedChapters bool
+	// ChapterID limits ResetFailedChapters to one chapter.
+	ChapterID string
 }
 
 func newClusterDiagnoseDVRCmd() *cobra.Command {
 	var service string
-	var refinalize bool
+	var repair dvrRepair
 	cmd := &cobra.Command{
 		Use:   "dvr <dvr-hash>",
 		Short: "Show a DVR recording's segments, chapters, and finalize queue on its cell",
@@ -59,24 +68,47 @@ chapters are queued for finalization, then the report shows the result. Any
 other recording is refused unchanged. Foghorn also does this on its own when
 such an upload arrives.
 
-Commodore resolves the hash to its origin cluster; the manifest Foghorn entry
-whose clusters include it serves the request. --service names the entry
-instead. Requires a platform-operator login; every --refinalize is recorded in
-Commodore's operator audit log first.`,
+--reset-failed-chapters first sends the recording's chapters that ended in
+failed_permanent or failed_source_missing back to the finalize queue with a
+fresh budget of finalize attempts, and their failed playback videos back to
+finalizing; --chapter limits it to one chapter. Run it once the cause is fixed.
+A chapter whose source segments are gone fails again as failed_source_missing.
+Finalize job IDs keep counting up from the last attempt.
+
+Commodore resolves the hash to its tenant and origin cluster; the manifest
+Foghorn entry whose clusters include it serves the request. --service names
+the entry instead. Requires a platform-operator login; every --refinalize and
+--reset-failed-chapters is recorded in Commodore's operator audit log first,
+and does not run when the record cannot be written.`,
 		Example: `  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b
   frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b --service foghorn-eu --output json
-  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b --refinalize`,
+  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b --refinalize
+  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b --reset-failed-chapters --chapter 0d4f6e1a9b2c7d3e8f5a0b6c1d7e2f9a`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if refinalize {
+			if repair.ChapterID != "" && !repair.ResetFailedChapters {
+				return errors.New("--chapter is used with --reset-failed-chapters")
+			}
+			switch {
+			case repair.Refinalize:
 				if err := recordDiagnosticRead(cmd.Context(), "dvr-refinalize", args[0], service); err != nil {
 					return err
 				}
-			} else if err := recordDiagnosticRead(cmd.Context(), "dvr", args[0], service); err != nil {
-				if !errors.Is(err, errDiagnosticAuditUnsupported) {
+			case repair.ResetFailedChapters:
+				target := args[0]
+				if repair.ChapterID != "" {
+					target += "/" + repair.ChapterID
+				}
+				if err := recordDiagnosticRead(cmd.Context(), "dvr-chapter-reset", target, service); err != nil {
 					return err
 				}
-				ux.Warn(cmd.ErrOrStderr(), "Commodore does not support diagnostic access records; continuing the authorized DVR read")
+			default:
+				if err := recordDiagnosticRead(cmd.Context(), "dvr", args[0], service); err != nil {
+					if !errors.Is(err, errDiagnosticAuditUnsupported) {
+						return err
+					}
+					ux.Warn(cmd.ErrOrStderr(), "Commodore does not support diagnostic access records; continuing the authorized DVR read")
+				}
 			}
 			ctxCfg, err := activeContextWithAuth(cmd.Context())
 			if err != nil {
@@ -84,15 +116,18 @@ Commodore's operator audit log first.`,
 			}
 			src := &liveDVRDiagnosisSource{ctxCfg: ctxCfg, resolver: controlplane.NewResolver(ctxCfg)}
 			defer src.resolver.Close()
-			return runDVRDiagnose(cmd.Context(), cmd.OutOrStdout(), src, ctxCfg.Auth.JWT, args[0], service, output == "json", refinalize)
+			return runDVRDiagnose(cmd.Context(), cmd.OutOrStdout(), src, ctxCfg.Auth.JWT, args[0], service, output == "json", repair)
 		},
 	}
 	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query (e.g. foghorn-eu)")
-	cmd.Flags().BoolVar(&refinalize, "refinalize", false, `finalize again a recording that failed with "no playable segments" and now has uploaded segments`)
+	cmd.Flags().BoolVar(&repair.Refinalize, "refinalize", false, `finalize again a recording that failed with "no playable segments" and now has uploaded segments`)
+	cmd.Flags().BoolVar(&repair.ResetFailedChapters, "reset-failed-chapters", false, "send the recording's failed_permanent and failed_source_missing chapters back to the finalize queue")
+	cmd.Flags().StringVar(&repair.ChapterID, "chapter", "", "with --reset-failed-chapters, reset only this chapter ID")
+	cmd.MarkFlagsMutuallyExclusive("refinalize", "reset-failed-chapters")
 	return cmd
 }
 
-func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jwt, dvrHash, service string, outputJSON, refinalize bool) error {
+func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jwt, dvrHash, service string, outputJSON bool, repair dvrRepair) error {
 	dvrHash = strings.TrimSpace(dvrHash)
 	service = strings.TrimSpace(service)
 	if dvrHash == "" {
@@ -124,12 +159,26 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 	}
 
 	var refinalized *foghornpb.RefinalizeDVRResponse
-	if refinalize {
+	if repair.Refinalize {
 		fctx, fcancel := adminRPCContextTimeout(ctx, jwt, dvrRefinalizeRPCTimeout)
 		refinalized, err = src.RefinalizeDVR(fhclient.WithOperatorBearer(fctx, jwt), entry, dvrHash)
 		fcancel()
 		if err != nil {
 			return fmt.Errorf("refinalize DVR on %s: %w", foghornEntryLabel(entry), err)
+		}
+	}
+	var reset *foghornpb.ResetFailedDVRChaptersResponse
+	if repair.ResetFailedChapters {
+		if resolved.GetTenantId() == "" {
+			return fmt.Errorf("commodore records no tenant for DVR %s", dvrHash)
+		}
+		rsctx, rscancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
+		reset, err = src.ResetFailedDVRChapters(fhclient.WithOperatorBearer(rsctx, jwt), entry, &foghornpb.ResetFailedDVRChaptersRequest{
+			TenantId: resolved.GetTenantId(), DvrHash: dvrHash, ChapterId: strings.TrimSpace(repair.ChapterID),
+		})
+		rscancel()
+		if err != nil {
+			return fmt.Errorf("reset failed chapters on %s: %w", foghornEntryLabel(entry), err)
 		}
 	}
 
@@ -145,9 +194,14 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 		if err != nil {
 			return err
 		}
-		var refinalizedBody json.RawMessage
+		var refinalizedBody, resetBody json.RawMessage
 		if refinalized != nil {
 			if refinalizedBody, err = (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(refinalized); err != nil {
+				return err
+			}
+		}
+		if reset != nil {
+			if resetBody, err = (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(reset); err != nil {
 				return err
 			}
 		}
@@ -159,12 +213,24 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 			OriginClusterID string          `json:"origin_cluster_id"`
 			FoghornService  string          `json:"foghorn_service"`
 			Refinalized     json.RawMessage `json:"refinalized,omitempty"`
+			ResetChapters   json.RawMessage `json:"reset_failed_chapters,omitempty"`
 			Diagnosis       json.RawMessage `json:"diagnosis"`
-		}{dvrHash, resolved.GetTenantId(), resolved.GetOriginClusterId(), entry, refinalizedBody, body})
+		}{dvrHash, resolved.GetTenantId(), resolved.GetOriginClusterId(), entry, refinalizedBody, resetBody, body})
 	}
 	if refinalized != nil {
 		ux.Success(w, fmt.Sprintf("Refinalized: status=%s uploaded_segments=%d lost_segments=%d",
 			refinalized.GetStatus(), refinalized.GetUploadedSegments(), refinalized.GetLostSegments()))
+	}
+	if reset != nil {
+		if len(reset.GetChapters()) == 0 {
+			ux.Warn(w, "Reset failed chapters: no chapter in failed_permanent or failed_source_missing matched; nothing was reset")
+		} else {
+			ids := make([]string, 0, len(reset.GetChapters()))
+			for _, c := range reset.GetChapters() {
+				ids = append(ids, fmt.Sprintf("%s (attempts=%d)", c.GetChapterId(), c.GetFinalizeAttempts()))
+			}
+			ux.Success(w, fmt.Sprintf("Reset %d failed chapter(s) to the finalize queue: %s", len(ids), strings.Join(ids, ", ")))
+		}
 	}
 	renderDVRDiagnosis(w, resolved, entry, diagnosis)
 	return nil
@@ -350,6 +416,15 @@ func (s *liveDVRDiagnosisSource) RefinalizeDVR(ctx context.Context, entry, dvrHa
 	}
 	defer fh.Close()
 	return fh.RefinalizeDVR(ctx, dvrHash)
+}
+
+func (s *liveDVRDiagnosisSource) ResetFailedDVRChapters(ctx context.Context, entry string, req *foghornpb.ResetFailedDVRChaptersRequest) (*foghornpb.ResetFailedDVRChaptersResponse, error) {
+	fh, err := s.foghornClient(ctx, entry)
+	if err != nil {
+		return nil, err
+	}
+	defer fh.Close()
+	return fh.ResetFailedDVRChapters(ctx, req)
 }
 
 func (s *liveDVRDiagnosisSource) foghornClient(ctx context.Context, entry string) (*fhclient.GRPCClient, error) {
