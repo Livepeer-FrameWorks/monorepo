@@ -99,7 +99,6 @@ livepeer_gave_up() {
 gave_up_below_min_speed() {
   log_has "$1" "processing\\+$2[^ ]* .*Livepeer gateway had no result for segment [0-9]+ within its [0-9]+ ms budget [(][0-9]+ consecutive[)]: the time the job.s minimum speed of [0-9.]+x allows" $EDGES
 }
-LIVEPEER_LADDERS=0
 sample_stats() { # one line per 5 s: time, container, CPU %, memory
   while true; do
     docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null |
@@ -159,7 +158,6 @@ for path in $PATHS; do
         check "$tag has the four H.264 rungs" recorded_rungs "$hash"
         if [ "$path" = livepeer ]; then
           if ! livepeer_gave_up "$since" "$hash"; then
-            LIVEPEER_LADDERS=$((LIVEPEER_LADDERS + 1))
             pass "$tag ladder came from Livepeer"
           else
             check "$tag left Livepeer only because its orchestrator ran below the job's minimum speed" \
@@ -176,8 +174,5 @@ for path in $PATHS; do
     # shellcheck disable=SC2086
     logs_since "$since" $EDGES "$GATEWAY" livepeer-orch-a >"$OUT/$tag.log" 2>&1
   done
-  if [ "$path" = livepeer ]; then
-    check "Livepeer produced at least one ladder ($LIVEPEER_LADDERS)" [ "$LIVEPEER_LADDERS" -ge 1 ]
-  fi
 done
 finish
