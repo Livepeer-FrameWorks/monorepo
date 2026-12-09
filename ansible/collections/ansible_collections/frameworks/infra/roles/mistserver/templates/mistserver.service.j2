@@ -11,6 +11,18 @@ WorkingDirectory={{ mistserver_install_dir }}/bin
 EnvironmentFile={{ mistserver_env_file }}
 Environment=MIST_LOG_SYSTEMD=1
 Environment=LD_LIBRARY_PATH={{ mistserver_install_dir }}/opt/mist-onnx/lib:{{ mistserver_install_dir }}/lib:{{ mistserver_install_dir }}/lib/x86_64-linux-gnu:{{ mistserver_install_dir }}/lib/aarch64-linux-gnu:/opt/mist-onnx/lib
+# Mist starts every command from its configuration (ts-exec sources such as
+# the demo loop, the FFMPEG process, executable triggers) through
+# MistUtilSandbox, which confines it with Landlock: it may read the system,
+# the TLS, font, name-service and GPU driver configuration and the demo media
+# folder, write nothing (its output goes to Mist through pipes) and open no
+# network connection. Device nodes keep the helper's default, every GPU,
+# capture and accelerator node. "optional": on a kernel without Landlock Mist
+# warns once and runs the commands unconfined. The edge image's Mist run
+# script sets the same policy. Mist releases without the helper ignore these.
+Environment=MIST_CONFIGURED_READ_PATHS=/usr:/lib:/lib64:/bin:/etc/ld.so.cache:/etc/alternatives:/etc/ssl:/etc/ca-certificates:/etc/pki:/etc/fonts:/etc/localtime:/etc/resolv.conf:/etc/hosts:/etc/nsswitch.conf:/etc/gai.conf:/etc/OpenCL:/etc/vulkan:/etc/libva.conf:/etc/drirc:/etc/nvidia:/var/lib/frameworks/demo
+Environment=MIST_CONFIGURED_NET=none
+Environment=MIST_CONFIGURED_SANDBOX=optional
 ExecStartPre=+/bin/bash -c "rm -f /dev/shm/Mst* /dev/shm/sem.MstSemStat"
 # MistController takes its API account from MIST_API_USERNAME/MIST_API_PASSWORD
 # in the EnvironmentFile and removes both from its environment before starting

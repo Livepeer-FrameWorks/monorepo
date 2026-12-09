@@ -337,8 +337,32 @@ can see, not from file ownership.
 - **Edge image.** s6 has no per-service mount namespaces, so Mist can still
   write what the account owns inside the container. It runs without the
   `caddy` group and Helmsman is not dumpable.
+- **Commands from Mist's configuration.** Mist runs each command its
+  configuration names (ts-exec sources such as the marketing demo loop, the
+  FFMPEG process, executable triggers), once `MIST_ALLOWED_COMMANDS` allows
+  it, through `MistUtilSandbox`, which confines it with Landlock and seccomp
+  before it starts. The `frameworks-mistserver` unit and the edge image's Mist
+  run script set the same policy in Mist's environment:
+  `MIST_CONFIGURED_READ_PATHS` grants the system (`/usr`, `/lib`, `/lib64`,
+  `/bin`), the loader cache, TLS, font, time zone, name-service and GPU driver
+  configuration under `/etc`, and the demo media folder
+  `/var/lib/frameworks/demo`, never `/etc/frameworks`, Mist's config or the
+  edge storage; nothing is writable, since the command's output reaches Mist
+  through pipes; `MIST_CONFIGURED_NET=none` blocks TCP, UDP where the kernel
+  can, MPTCP and io_uring; device nodes keep the helper's default, every GPU,
+  capture and accelerator node (never `/dev/shm`), so hardware encoding works
+  as before. Mist's own transcoding (`MistProcAV`, Livepeer, thumbnails) is not
+  a configured command and is not affected. `MIST_CONFIGURED_SANDBOX=optional`:
+  on a kernel without Landlock Mist logs one warning and runs these commands
+  unconfined, and `cluster doctor` warns about the missing Landlock; where the
+  kernel has Landlock but the helper cannot apply a rule, or its Landlock is
+  too old to keep the network off (before Linux 6.7), the command does not
+  run. A Mist release without the helper ignores these variables. The stack's
+  edges set the network on for their curl source and `required`.
 - **macOS.** launchd offers no equivalent sandbox; Mist, Helmsman and Caddy run
-  as one user and Caddy's admin API stays on loopback TCP.
+  as one user and Caddy's admin API stays on loopback TCP. macOS has no
+  Landlock, so its launchd plist sets no `MIST_CONFIGURED_*` variables and
+  configured commands run unconfined there.
 
 ### Preflight Checks
 

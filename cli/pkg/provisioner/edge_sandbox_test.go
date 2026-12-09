@@ -143,6 +143,85 @@ func TestMistserverUnitSandboxesMist(t *testing.T) {
 	}
 }
 
+const edgeMistRunScript = "edge/rootfs/etc/s6-overlay/s6-rc.d/mistserver/run"
+
+// mistConfiguredUnitEnv returns the MIST_CONFIGURED_* assignments of a unit's
+// Environment= lines.
+func mistConfiguredUnitEnv(unit string) map[string]string {
+	out := map[string]string{}
+	for _, value := range unitDirectives(unit)["Environment"] {
+		name, assigned, ok := strings.Cut(value, "=")
+		if ok && strings.HasPrefix(name, "MIST_CONFIGURED_") {
+			out[name] = assigned
+		}
+	}
+	return out
+}
+
+// mistConfiguredRunEnv returns the MIST_CONFIGURED_* exports of an s6 run
+// script; an export of "${NAME:-value}" counts as value, the one Mist gets
+// when the container sets none.
+func mistConfiguredRunEnv(script string) map[string]string {
+	out := map[string]string{}
+	for _, match := range regexp.MustCompile(`(?m)^export (MIST_CONFIGURED_[A-Z_]+)=(.*)$`).FindAllStringSubmatch(script, -1) {
+		value := strings.Trim(match[2], `"`)
+		if fallback := regexp.MustCompile(`^\$\{` + match[1] + `:-(.*)\}$`).FindStringSubmatch(value); fallback != nil {
+			value = fallback[1]
+		}
+		out[match[1]] = value
+	}
+	return out
+}
+
+// Mist starts every command from its configuration (ts-exec sources, the
+// FFMPEG process, executable triggers) through MistUtilSandbox when its
+// environment sets a sandbox. Native units and the edge image give Mist the
+// same policy: read the system, the TLS, font, name-service and GPU driver
+// configuration and the demo media folder; write nothing; no network; the
+// helper's default devices, which keep every GPU, capture and accelerator node
+// open; and optional, so an edge whose kernel lacks Landlock keeps its sources
+// running with Mist's warning.
+func TestEdgeMistConfinesConfiguredCommands(t *testing.T) {
+	unitEnv := mistConfiguredUnitEnv(readRepoFile(t, mistserverRoleDir+"templates/mistserver.service.j2"))
+	imageEnv := mistConfiguredRunEnv(readRepoFile(t, edgeMistRunScript))
+	for name, env := range map[string]map[string]string{"mistserver.service.j2": unitEnv, edgeMistRunScript: imageEnv} {
+		want := map[string]string{"MIST_CONFIGURED_NET": "none", "MIST_CONFIGURED_SANDBOX": "optional"}
+		for key, value := range want {
+			if env[key] != value {
+				t.Errorf("%s: %s=%q, want %q", name, key, env[key], value)
+			}
+		}
+		for _, absent := range []string{"MIST_CONFIGURED_WRITE_PATHS", "MIST_CONFIGURED_DEVICES"} {
+			if value, ok := env[absent]; ok {
+				t.Errorf("%s sets %s=%q; configured commands write only to their pipes, and the helper's default devices keep hardware encoders open", name, absent, value)
+			}
+		}
+		if env["MIST_CONFIGURED_READ_PATHS"] == "" {
+			t.Errorf("%s sets no MIST_CONFIGURED_READ_PATHS", name)
+			continue
+		}
+		read := strings.Split(env["MIST_CONFIGURED_READ_PATHS"], ":")
+		for _, path := range []string{"/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache", "/etc/ssl", "/etc/fonts", "/etc/OpenCL", "/etc/vulkan", "/var/lib/frameworks/demo"} {
+			if !slices.Contains(read, path) {
+				t.Errorf("%s: MIST_CONFIGURED_READ_PATHS %q does not grant %s", name, env["MIST_CONFIGURED_READ_PATHS"], path)
+			}
+		}
+		protected := append(roleDefaultList(t, mistserverRoleDir, "mistserver_inaccessible_paths"),
+			"/etc/mistserver.conf", "/etc/frameworks/mistserver.conf", "/opt/frameworks", "/dev/shm", "/proc/1",
+			"/tmp/mist_thumbs", "/data/state", "/data/storage", "/var/lib/frameworks/edge-storage")
+		for _, path := range read {
+			for _, secret := range protected {
+				if path == "" || path == secret || strings.HasPrefix(secret, strings.TrimSuffix(path, "/")+"/") {
+					t.Errorf("%s: MIST_CONFIGURED_READ_PATHS grants %q, which opens %s to configured commands", name, path, secret)
+				}
+			}
+		}
+	}
+	if unitEnv["MIST_CONFIGURED_READ_PATHS"] != imageEnv["MIST_CONFIGURED_READ_PATHS"] {
+		t.Errorf("native and container edges read different paths:\n unit  %q\n image %q", unitEnv["MIST_CONFIGURED_READ_PATHS"], imageEnv["MIST_CONFIGURED_READ_PATHS"])
+	}
+}
+
 // Helmsman keeps write access to exactly what it updates: the install root
 // (its own binary, MistServer and Caddy), /etc/frameworks, the Caddyfile
 // directory, its state and the media storage.

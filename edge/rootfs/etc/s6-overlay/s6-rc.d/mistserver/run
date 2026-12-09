@@ -3,6 +3,16 @@
 # a previous MistController would wedge the new one.
 rm -f /dev/shm/Mst* /dev/shm/sem.MstSemStat 2>/dev/null || true
 export LD_LIBRARY_PATH=/opt/frameworks/mistserver/opt/mist-onnx/lib:/opt/frameworks/mistserver/lib:/opt/frameworks/mistserver/lib/x86_64-linux-gnu:/opt/frameworks/mistserver/lib/aarch64-linux-gnu:/opt/mist-onnx/lib
+# The sandbox of commands from Mist's configuration, as the native unit sets
+# it: read the system, TLS, font, name-service and GPU driver configuration and
+# the demo media folder, write nothing, no network, the helper's default
+# device nodes, optional where the kernel has no Landlock. Never /etc/frameworks:
+# it holds Mist's own config and Helmsman's secrets. A container that sets the
+# network or the mode keeps its value; the stack turns the network on for its
+# curl source and requires the sandbox.
+export MIST_CONFIGURED_READ_PATHS=/usr:/lib:/lib64:/bin:/etc/ld.so.cache:/etc/alternatives:/etc/ssl:/etc/ca-certificates:/etc/pki:/etc/fonts:/etc/localtime:/etc/resolv.conf:/etc/hosts:/etc/nsswitch.conf:/etc/gai.conf:/etc/OpenCL:/etc/vulkan:/etc/libva.conf:/etc/drirc:/etc/nvidia:/var/lib/frameworks/demo
+export MIST_CONFIGURED_NET="${MIST_CONFIGURED_NET:-none}"
+export MIST_CONFIGURED_SANDBOX="${MIST_CONFIGURED_SANDBOX:-optional}"
 # MistController takes its API account from MIST_API_USERNAME (default
 # frameworks) and MIST_API_PASSWORD in the container environment (kept by
 # S6_KEEP_ENV) and removes both from its environment before starting anything;
