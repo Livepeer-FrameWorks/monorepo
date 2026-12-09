@@ -1,7 +1,8 @@
 // Validator + JSON generator for docs/platform-features.yaml.
 //
 // Validates that every GraphQL operation, MCP tool, webapp route, and docs page
-// referenced by the registry actually exists in the repo. Emits a flattened
+// referenced by the registry actually exists in the repo, and that every
+// example document parses and validates against schema.graphql. Emits a flattened
 // JSON copy at website_application/src/lib/features/registry.json for the
 // webapp's /developer/features browser to consume, the docs capability pages,
 // the serverInfo feature list, and website_marketing/src/data/status.json
@@ -24,6 +25,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vektah/gqlparser/v2"
+	"github.com/vektah/gqlparser/v2/ast"
 	"gopkg.in/yaml.v3"
 )
 
@@ -206,6 +209,7 @@ var enforcementGates = map[string]enforcementGate{
 
 type validator struct {
 	repoRoot            string
+	schema              *ast.Schema
 	schemaMutations     map[string]bool
 	schemaQueries       map[string]bool
 	schemaSubscriptions map[string]bool
@@ -825,6 +829,7 @@ func (v *validator) validateFeature(f *Feature) {
 		v.errf("%s: status=roadmap requires gap_reason", f.Slug)
 	}
 	v.validateConfigurability(f)
+	v.validateExamples(f)
 
 	if f.Status == "roadmap" {
 		// Roadmap rows skip reference validation; they describe future intent.
@@ -1012,6 +1017,23 @@ func (v *validator) validateConfigurability(f *Feature) {
 	}
 }
 
+// validateExamples parses every example document and runs the full GraphQL
+// validation rules against schema.graphql, so selections, arguments, enum
+// values, and literal types must all match the live schema. Examples are
+// validated whatever the feature's status because they render on public pages.
+func (v *validator) validateExamples(f *Feature) {
+	for _, ex := range f.Examples {
+		_, errs := gqlparser.LoadQueryWithRules(v.schema, ex.Query, nil)
+		for _, e := range errs {
+			where := ""
+			if len(e.Locations) > 0 {
+				where = fmt.Sprintf("line %d:%d: ", e.Locations[0].Line, e.Locations[0].Column)
+			}
+			v.errf("%s: example %q does not validate against schema.graphql: %s%s", f.Slug, ex.Title, where, e.Message)
+		}
+	}
+}
+
 func (v *validator) requireConfig(f *Feature, field, value string) {
 	if strings.TrimSpace(value) == "" {
 		v.errf("%s: configurability.%s must be set", f.Slug, field)
@@ -1024,6 +1046,11 @@ func (v *validator) loadSchema() error {
 	if err != nil {
 		return err
 	}
+	schema, gqlErr := gqlparser.LoadSchema(&ast.Source{Name: "schema.graphql", Input: string(data)})
+	if gqlErr != nil {
+		return gqlErr
+	}
+	v.schema = schema
 	v.schemaMutations = parseTypeBlock(string(data), "Mutation")
 	v.schemaQueries = parseTypeBlock(string(data), "Query")
 	v.schemaSubscriptions = parseTypeBlock(string(data), "Subscription")
