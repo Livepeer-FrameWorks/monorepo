@@ -655,7 +655,7 @@ Input for updating an existing stream. All fields are optional - only provided f
 - **pullSource**: `PullSourceInput` ([PullSourceInput](/builders/api-schema/streams/#pullsourceinput)) — Update the pull-source configuration for an existing pull stream.
 - **sourceLocation**: `SourceLocationInput` ([SourceLocationInput](/builders/api-schema/streams/#sourcelocationinput)) — Replace where the source may be ingested. Omitted keeps the current location. Rejected for managed streams.
 - **dvrChapterMode**: `DVRChapterMode` ([DVRChapterMode](/builders/api-schema/shared-types-a-s/#dvrchaptermode)) — How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast, not to a recording in progress. NONE keeps live rewind only: viewers can rewind while live, but nothing is kept after the broadcast.
-- **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL. Minimum 3600 (1 hour). Send 0 with any other mode to clear a stored interval.
+- **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL. Between 24 (the longest recording segment) and 259200 (72 hours), independent of the live rewind window. Send 0 with any other mode to clear a stored interval.
 - **monitoring**: `MonitoringToggle` ([MonitoringToggle](/builders/api-schema/shared-types-a-s/#monitoringtoggle)) — Per-stream Skipper monitoring override. INHERIT follows the tenant tier.
 - **transcodeLadder**: `String` — Ladder name; empty inherits the account, then plan. Applies from the next broadcast.
 

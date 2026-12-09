@@ -7,6 +7,7 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -19,8 +20,6 @@ import (
 // manifests.
 //
 // All operate on UTC epoch ranges.
-
-const minAutomaticChapterIntervalSeconds int32 = 3600
 
 // RetrieveDVRChapter returns the chapter metadata for a single range.
 // A range without a stored row is found only when ListDVRChapters lists
@@ -39,8 +38,9 @@ func (s *FoghornGRPCServer) RetrieveDVRChapter(ctx context.Context, req *foghorn
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "invalid mode: %q", mode)
 	}
-	if mode == control.ChapterModeFixedInterval && req.GetIntervalSeconds() < minAutomaticChapterIntervalSeconds {
-		return nil, status.Errorf(codes.InvalidArgument, "interval_seconds must be at least %d for fixed_interval mode", minAutomaticChapterIntervalSeconds)
+	if mode == control.ChapterModeFixedInterval && !dvrpolicy.ValidChapterInterval(req.GetIntervalSeconds()) {
+		return nil, status.Errorf(codes.InvalidArgument, "interval_seconds must be between %d and %d for fixed_interval mode",
+			dvrpolicy.MinChapterIntervalSeconds, dvrpolicy.MaxChapterIntervalSeconds)
 	}
 	if err := s.assertChapterTenant(ctx, req.GetDvrArtifactId(), req.GetTenantId()); err != nil {
 		return nil, err
@@ -143,15 +143,9 @@ func (s *FoghornGRPCServer) ListDVRChapters(ctx context.Context, req *foghorncon
 		if req.GetIntervalSeconds() <= 0 {
 			return nil, status.Error(codes.InvalidArgument, "interval_seconds is required for fixed_interval mode")
 		}
-		if req.GetIntervalSeconds() < minAutomaticChapterIntervalSeconds {
-			return nil, status.Errorf(codes.InvalidArgument, "interval_seconds must be at least %d for fixed_interval mode", minAutomaticChapterIntervalSeconds)
-		}
-		maxRangeMs, err := control.DVRChapterMaxRangeMs(ctx, s.db, req.GetDvrArtifactId(), "")
-		if err != nil {
-			return nil, status.Error(codes.NotFound, "DVR artifact not found")
-		}
-		if int64(req.GetIntervalSeconds())*1000 > maxRangeMs {
-			return nil, status.Errorf(codes.InvalidArgument, "interval_seconds exceeds maximum %d", maxRangeMs/1000)
+		if !dvrpolicy.ValidChapterInterval(req.GetIntervalSeconds()) {
+			return nil, status.Errorf(codes.InvalidArgument, "interval_seconds must be between %d and %d for fixed_interval mode",
+				dvrpolicy.MinChapterIntervalSeconds, dvrpolicy.MaxChapterIntervalSeconds)
 		}
 	}
 	rows, nextToken, err := control.ListVirtualChaptersForArtifact(

@@ -1137,9 +1137,9 @@ class UpdateStreamInput(BaseModel):
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
         default=None,
-        description="Chapter interval in seconds. Required when dvrChapterMode =\nFIXED_INTERVAL. Minimum 3600 (1 hour). Send 0 with any other mode to\nclear a stored interval.",
+        description="Chapter interval in seconds. Required when dvrChapterMode =\nFIXED_INTERVAL. Between 24 (the longest recording segment) and 259200\n(72 hours), independent of the live rewind window. Send 0 with any other\nmode to clear a stored interval.",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode =\nFIXED_INTERVAL. Minimum 3600 (1 hour). Send 0 with any other mode to\nclear a stored interval."
+    "Chapter interval in seconds. Required when dvrChapterMode =\nFIXED_INTERVAL. Between 24 (the longest recording segment) and 259200\n(72 hours), independent of the live rewind window. Send 0 with any other\nmode to clear a stored interval."
     monitoring: Optional[MonitoringToggle] = Field(
         default=None,
         description="Per-stream Skipper monitoring override. INHERIT follows the tenant tier.",

@@ -12,6 +12,7 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/storage"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
@@ -703,23 +704,27 @@ func TestRetrieveDVRChapter_RejectsUnknownMode(t *testing.T) {
 	}
 }
 
-// Invariant: fixed_interval below the 1h automatic-chapter floor is rejected
-// before tenant assertion / chapter lookup. This is the pre-control arm: with a
-// concrete (non-empty) mode there is no ReadDVRChapterPolicy call, and the
-// interval guard fires ahead of assertChapterTenant.
-func TestRetrieveDVRChapter_FixedIntervalBelowFloorRejected(t *testing.T) {
+// Invariant: a fixed_interval outside [dvrpolicy.MinChapterIntervalSeconds,
+// dvrpolicy.MaxChapterIntervalSeconds] is rejected before tenant assertion /
+// chapter lookup. This
+// is the pre-control arm: with a concrete (non-empty) mode there is no
+// ReadDVRChapterPolicy call, and the interval guard fires ahead of
+// assertChapterTenant.
+func TestRetrieveDVRChapter_FixedIntervalOutOfBoundsRejected(t *testing.T) {
 	srv, _, cleanup := newCompleteVodServer(t, &completeVodS3Stub{})
 	defer cleanup()
 
-	_, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
-		DvrArtifactId:   "dvr-1",
-		Mode:            control.ChapterModeFixedInterval,
-		IntervalSeconds: 600, // 10m < 3600s floor
-		StartMs:         0,
-		EndMs:           1000,
-	})
-	if got := status.Code(err); got != codes.InvalidArgument {
-		t.Fatalf("expected InvalidArgument for sub-floor interval, got %s", got)
+	for _, interval := range []int32{0, -1, dvrpolicy.MinChapterIntervalSeconds - 1, dvrpolicy.MaxChapterIntervalSeconds + 1} {
+		_, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+			DvrArtifactId:   "dvr-1",
+			Mode:            control.ChapterModeFixedInterval,
+			IntervalSeconds: interval,
+			StartMs:         0,
+			EndMs:           1000,
+		})
+		if got := status.Code(err); got != codes.InvalidArgument {
+			t.Fatalf("interval %d: expected InvalidArgument, got %s", interval, got)
+		}
 	}
 }
 
@@ -735,10 +740,10 @@ func TestListDVRChapters_RequiresArtifactID(t *testing.T) {
 	}
 }
 
-// Invariant: fixed_interval listing requires a positive interval_seconds at or
-// above the automatic-chapter floor. Both guards fire after the tenant assertion
-// passes (empty tenant_id is the internal-caller bypass) but before any
-// control-plane range/enumeration call. We pin both arms.
+// Invariant: fixed_interval listing requires an interval_seconds within the
+// dvrpolicy chapter bounds. Both guards fire after the
+// tenant assertion passes (empty tenant_id is the internal-caller bypass) but
+// before any control-plane enumeration call. We pin both arms.
 func TestListDVRChapters_FixedIntervalGuards(t *testing.T) {
 	srv, _, cleanup := newCompleteVodServer(t, &completeVodS3Stub{})
 	defer cleanup()
@@ -753,14 +758,16 @@ func TestListDVRChapters_FixedIntervalGuards(t *testing.T) {
 		t.Fatalf("interval<=0: expected InvalidArgument, got %s", got)
 	}
 
-	// 0 < interval_seconds < floor
-	_, err = srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
-		DvrArtifactId:   "dvr-1",
-		Mode:            control.ChapterModeFixedInterval,
-		IntervalSeconds: 60,
-	})
-	if got := status.Code(err); got != codes.InvalidArgument {
-		t.Fatalf("interval below floor: expected InvalidArgument, got %s", got)
+	// interval_seconds shorter than a segment or past the platform maximum
+	for _, interval := range []int32{dvrpolicy.MinChapterIntervalSeconds - 1, dvrpolicy.MaxChapterIntervalSeconds + 1} {
+		_, err = srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+			DvrArtifactId:   "dvr-1",
+			Mode:            control.ChapterModeFixedInterval,
+			IntervalSeconds: interval,
+		})
+		if got := status.Code(err); got != codes.InvalidArgument {
+			t.Fatalf("interval %d: expected InvalidArgument, got %s", interval, got)
+		}
 	}
 }
 

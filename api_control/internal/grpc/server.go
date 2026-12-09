@@ -3909,7 +3909,7 @@ func (s *CommodoreServer) StartDVR(ctx context.Context, req *sharedpb.StartDVRRe
 	mode, interval := streamDVRChapterPolicy(chapterConfig.DvrChapterMode, chapterConfig.DvrChapterIntervalSeconds)
 	switch mode {
 	case dvrChapterModeFixedInterval:
-		if interval < 3600 {
+		if !dvrpolicy.ValidChapterInterval(interval) {
 			return nil, status.Error(codes.Unavailable, "recording chapter policy unavailable")
 		}
 	case dvrChapterModeWindowSized, dvrChapterModeNone:
@@ -7312,29 +7312,29 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 		applyStreamUpdate = true
 		changedFields = append(changedFields, "is_recording_enabled")
 	}
-	// Cross-field validation: fixed_interval requires interval >= 3600s.
-	// Sub-hour intervals would explode finalization-job count and storage
-	// churn; the DB CHECK enforces the floor but rejecting here gives a
-	// clean InvalidArgument surface to callers.
-	const minChapterIntervalSeconds int32 = 3600
-	if req.DvrChapterIntervalSeconds != nil && req.GetDvrChapterIntervalSeconds() > 0 &&
-		req.GetDvrChapterIntervalSeconds() < minChapterIntervalSeconds {
-		return nil, status.Errorf(codes.InvalidArgument,
-			"dvr_chapter_interval_seconds must be >= %d (1 hour minimum)", minChapterIntervalSeconds)
+	// A chapter interval lies within the dvrpolicy chapter bounds; 0 clears it.
+	// The DB CHECK enforces the same bounds, and rejecting here gives callers a
+	// clean InvalidArgument.
+	if req.DvrChapterIntervalSeconds != nil {
+		if iv := req.GetDvrChapterIntervalSeconds(); iv != 0 && !dvrpolicy.ValidChapterInterval(iv) {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"dvr_chapter_interval_seconds must be between %d and %d, or 0 to clear it",
+				dvrpolicy.MinChapterIntervalSeconds, dvrpolicy.MaxChapterIntervalSeconds)
+		}
 	}
 	if req.DvrChapterMode != nil {
 		normalized := strings.ToLower(strings.TrimSpace(req.GetDvrChapterMode()))
 		if normalized == "fixed_interval" {
-			// Interval must come in this request at >= the floor or
-			// already be on the row at >= the floor.
-			supplied := req.DvrChapterIntervalSeconds != nil && req.GetDvrChapterIntervalSeconds() >= minChapterIntervalSeconds
+			// The interval comes in this request or is already on the row.
+			supplied := req.DvrChapterIntervalSeconds != nil && req.GetDvrChapterIntervalSeconds() != 0
 			if !supplied {
 				existing, lookupErr := queries.GetStreamDVRChapterInterval(ctx, commodoredb.GetStreamDVRChapterIntervalParams{
 					ID: streamID, TenantID: tenantID,
 				})
-				if lookupErr != nil || !existing.Valid || existing.Int32 < minChapterIntervalSeconds {
+				if lookupErr != nil || !existing.Valid || !dvrpolicy.ValidChapterInterval(existing.Int32) {
 					return nil, status.Errorf(codes.InvalidArgument,
-						"dvr_chapter_mode='fixed_interval' requires dvr_chapter_interval_seconds >= %d", minChapterIntervalSeconds)
+						"dvr_chapter_mode='fixed_interval' requires dvr_chapter_interval_seconds between %d and %d",
+						dvrpolicy.MinChapterIntervalSeconds, dvrpolicy.MaxChapterIntervalSeconds)
 				}
 			}
 		}

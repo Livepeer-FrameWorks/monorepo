@@ -353,7 +353,6 @@ type Querier interface {
 	GetDVRArtifactStatus(ctx context.Context, artifactHash string) (sql.NullString, error)
 	GetDVRArtifactTenantID(ctx context.Context, artifactHash string) (string, error)
 	GetDVRChapter(ctx context.Context, chapterID string) (GetDVRChapterRow, error)
-	GetDVRChapterMaxRange(ctx context.Context, artifactHash string) (sql.NullInt32, error)
 	GetDVRChapterPolicy(ctx context.Context, artifactHash string) (GetDVRChapterPolicyRow, error)
 	GetDVRChaptersByID(ctx context.Context, dollar_1 []string) ([]GetDVRChaptersByIDRow, error)
 	// Chapters are addressed by their range start within one recording's policy.
@@ -456,7 +455,6 @@ type Querier interface {
 	GetStreamRuntimeDiagnosis(ctx context.Context, arg GetStreamRuntimeDiagnosisParams) (json.RawMessage, error)
 	GetSyncCompletionAttempt(ctx context.Context, arg GetSyncCompletionAttemptParams) (GetSyncCompletionAttemptRow, error)
 	GetTenantAuthorityProjection(ctx context.Context, tenantID string) (GetTenantAuthorityProjectionRow, error)
-	GetTenantDVRChapterMaxRange(ctx context.Context, arg GetTenantDVRChapterMaxRangeParams) (sql.NullInt32, error)
 	// Use the same origin-owned bytes as the write cap, including retained upload
 	// originals without charging the same source object twice. One statement keeps
 	// completion from hiding an unknown-size artifact between separate reads.

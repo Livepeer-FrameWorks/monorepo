@@ -89,9 +89,9 @@ func (s *manualDVRStartSpy) StartDVR(_ context.Context, req *sharedpb.StartDVRRe
 }
 
 func TestManualDVRRequiredReadsCannotFallBackAndStart(t *testing.T) {
-	for _, failure := range []string{"chapter database", "chapter disappeared", "retention database", "processing policy", "healthy", "live rewind only", "forever retention"} {
+	for _, failure := range []string{"chapter database", "chapter disappeared", "retention database", "processing policy", "healthy", "live rewind only", "forever retention", "ten minute chapters", "chapter past the platform maximum"} {
 		t.Run(failure, func(t *testing.T) {
-			healthy := failure == "healthy" || failure == "live rewind only" || failure == "forever retention"
+			healthy := failure == "healthy" || failure == "live rewind only" || failure == "forever retention" || failure == "ten minute chapters"
 			s, mock, closeDB := newMockServer(t)
 			t.Cleanup(closeDB)
 			spy := &manualDVRStartSpy{}
@@ -145,6 +145,10 @@ func TestManualDVRRequiredReadsCannotFallBackAndStart(t *testing.T) {
 						chapter.WillReturnError(sql.ErrNoRows)
 					case "live rewind only":
 						chapter.WillReturnRows(sqlmock.NewRows([]string{"dvr_chapter_mode", "dvr_chapter_interval_seconds"}).AddRow(nil, nil))
+					case "ten minute chapters":
+						chapter.WillReturnRows(sqlmock.NewRows([]string{"dvr_chapter_mode", "dvr_chapter_interval_seconds"}).AddRow("fixed_interval", 600))
+					case "chapter past the platform maximum":
+						chapter.WillReturnRows(sqlmock.NewRows([]string{"dvr_chapter_mode", "dvr_chapter_interval_seconds"}).AddRow("fixed_interval", 72*3600+1))
 					default:
 						chapter.WillReturnRows(sqlmock.NewRows([]string{"dvr_chapter_mode", "dvr_chapter_interval_seconds"}).AddRow("fixed_interval", 86400))
 					}
@@ -169,6 +173,9 @@ func TestManualDVRRequiredReadsCannotFallBackAndStart(t *testing.T) {
 				mode, interval, days := "fixed_interval", int32(86400), int32(14)
 				if failure == "live rewind only" {
 					mode, interval = "none", 0
+				}
+				if failure == "ten minute chapters" {
+					interval = 600
 				}
 				if failure == "forever retention" {
 					days = 0

@@ -1008,7 +1008,7 @@ Implements [Node](/builders/api-schema/shared-types-a-s/#node).
 - **pushTargets**: `[PushTarget!]!` ([PushTarget](/builders/api-schema/shared-types-a-s/#pushtarget)) — Configured multistream push targets for this stream.
 - **playbackPolicy**: `PlaybackPolicy` ([PlaybackPolicy](/builders/api-schema/shared-types-a-s/#playbackpolicy)) — Playback access policy. null/PUBLIC = anyone with the playbackId can watch.
 - **dvrChapterMode**: `DVRChapterMode` ([DVRChapterMode](/builders/api-schema/shared-types-a-s/#dvrchaptermode)) — How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast.
-- **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour).
+- **dvrChapterIntervalSeconds**: `Int` — Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours).
 - **monitoring**: `MonitoringToggle!` ([MonitoringToggle](/builders/api-schema/shared-types-a-s/#monitoringtoggle)) — Per-stream Skipper monitoring override (INHERIT follows tier).
 - **recentPullSourceEvents**: `[PullSourceEvent!]` ([PullSourceEvent](/builders/api-schema/shared-types-a-s/#pullsourceevent)) — Recent pull-source resolution events for pull streams. Captures the customer-facing resolution outcome (resolved, not_found, disabled, blocked_uri, cluster_not_allowed_delegate, commodore_error, foghorn_base_unresolved). Null for push streams.
   - `limit`: `Int` (default `50`)

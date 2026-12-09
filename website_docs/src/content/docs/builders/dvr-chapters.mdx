@@ -39,11 +39,15 @@ mutation EnableChapters {
 | Mode             | Best for                                                                                  |
 | ---------------- | ----------------------------------------------------------------------------------------- |
 | `WINDOW_SIZED`   | Default. Parts as long as the recording's live rewind window, from the broadcast's start. |
-| `FIXED_INTERVAL` | Clock-aligned UTC parts such as hourly, 6-hour, or 24-hour chapters.                      |
+| `FIXED_INTERVAL` | Clock-aligned UTC parts such as 10-minute, hourly, 6-hour, or 24-hour chapters.           |
 | `NONE`           | Live rewind only: viewers can rewind while live, and nothing is kept after the broadcast. |
 
-`FIXED_INTERVAL` requires `dvrChapterIntervalSeconds ≥ 3600` (1 hour). The interval is used only
-by `FIXED_INTERVAL`; send `0` with another mode to clear it.
+`FIXED_INTERVAL` takes any `dvrChapterIntervalSeconds` from 24 to 259200 (72 hours). A chapter
+holds the source segments that start inside it, so it is at least as long as the longest segment a
+recording is cut into (24 seconds); 72 hours is the longest span the platform records into one
+chapter. The interval does not depend on the plan's live rewind window: a daily chapter on a plan
+with a 4-hour window is valid. The interval is used only by `FIXED_INTERVAL`; send `0` with
+another mode to clear it.
 
 A stopped recording's own playback ID plays its most recent finalized chapter. Before any chapter
 has finalized, playback by that ID answers `409 DVR_CHAPTERS_PENDING`.

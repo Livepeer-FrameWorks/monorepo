@@ -4308,7 +4308,7 @@ type ArtifactEventDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -4936,7 +4936,7 @@ type ArtifactEventInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -5608,7 +5608,7 @@ type ArtifactStateDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -11325,7 +11325,7 @@ type ClientMetrics5mDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -12613,7 +12613,7 @@ type ClipInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -15129,7 +15129,7 @@ type ConnectionEventDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -15831,7 +15831,7 @@ type ConnectionEventInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -31297,7 +31297,7 @@ type GeographicDistributionDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -86794,7 +86794,7 @@ type ProcessingUsageRecordDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -87652,7 +87652,7 @@ type ProcessingUsageRecordInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -89480,7 +89480,7 @@ type QualityTierDailyDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -90130,7 +90130,7 @@ type RebufferingEventDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -99011,7 +99011,7 @@ type RoutingEventDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -108073,7 +108073,7 @@ type StorageEventDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -108701,7 +108701,7 @@ type StorageEventInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -109381,7 +109381,7 @@ type StreamAnalyticsDailyDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -110188,7 +110188,7 @@ type StreamAnalyticsSummaryDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -110847,7 +110847,7 @@ type StreamConnectionHourlyDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -111611,7 +111611,7 @@ type StreamEventDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -112323,7 +112323,7 @@ type StreamEventInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -112917,7 +112917,7 @@ type StreamFields struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -113369,7 +113369,7 @@ type StreamHealthMetricDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -114087,7 +114087,7 @@ type StreamHealthMetricInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -114744,7 +114744,7 @@ type StreamInNodeDefaultFields struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -116806,7 +116806,7 @@ type TenantEventDefaultFieldsConnectionEventStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -117272,7 +117272,7 @@ type TenantEventDefaultFieldsProcessingEventProcessingUsageRecordStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -117540,7 +117540,7 @@ type TenantEventDefaultFieldsRoutingEventStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -117720,7 +117720,7 @@ type TenantEventDefaultFieldsStorageEventStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -118060,7 +118060,7 @@ type TenantEventDefaultFieldsStreamEventStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -118298,7 +118298,7 @@ type TenantEventDefaultFieldsTrackListUpdateStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -118570,7 +118570,7 @@ type TenantEventDefaultFieldsViewerMetricsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -122540,7 +122540,7 @@ type TrackListEventDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -123200,7 +123200,7 @@ type TrackListEventInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -123952,7 +123952,7 @@ type TrackListUpdateDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -126712,8 +126712,9 @@ type UpdateStreamInput struct {
 	// while live, but nothing is kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode =
-	// FIXED_INTERVAL. Minimum 3600 (1 hour). Send 0 with any other mode to
-	// clear a stored interval.
+	// FIXED_INTERVAL. Between 24 (the longest recording segment) and 259200
+	// (72 hours), independent of the live rewind window. Send 0 with any other
+	// mode to clear a stored interval.
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override. INHERIT follows the tenant tier.
 	Monitoring *MonitoringToggle `json:"monitoring"`
@@ -128557,7 +128558,7 @@ type ViewerCountBucketDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -129293,7 +129294,7 @@ type ViewerGeographicDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -129911,7 +129912,7 @@ type ViewerHoursHourlyDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -130539,7 +130540,7 @@ type ViewerHoursHourlyInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -131237,7 +131238,7 @@ type ViewerMetricsDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -131885,7 +131886,7 @@ type ViewerSessionDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`
@@ -132543,7 +132544,7 @@ type ViewerSessionInNodeDefaultFieldsStream struct {
 	// nothing kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode"`
 	// Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,
-	// ignored otherwise. Minimum 3600 (1 hour).
+	// ignored otherwise. Between 24 and 259200 (72 hours).
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds"`
 	// Per-stream Skipper monitoring override (INHERIT follows tier).
 	Monitoring MonitoringToggle `json:"monitoring"`

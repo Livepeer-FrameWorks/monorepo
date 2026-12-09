@@ -3,9 +3,7 @@ package control
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"testing"
-	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
@@ -203,113 +201,6 @@ func TestResolveRecordingChapterPolicy(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestDVRChapterMaxRangeMs pins the max-range lookup contract: the tenant filter
-// is only appended when a tenant is supplied; a valid positive window converts
-// seconds→milliseconds; a NULL/zero window falls back to a 1h cap; and a nil
-// querier short-circuits to ErrConnDone.
-func TestDVRChapterMaxRangeMs(t *testing.T) {
-	const oneHourMs = int64(time.Hour / time.Millisecond)
-
-	t.Run("nil querier returns ErrConnDone", func(t *testing.T) {
-		got, err := DVRChapterMaxRangeMs(context.Background(), nil, "art", "tenant")
-		if !errors.Is(err, sql.ErrConnDone) {
-			t.Fatalf("err = %v, want sql.ErrConnDone", err)
-		}
-		if got != 0 {
-			t.Fatalf("got %d, want 0", got)
-		}
-	})
-
-	t.Run("valid window converts seconds to ms with tenant filter", func(t *testing.T) {
-		dbm, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer dbm.Close()
-		mock.ExpectQuery(`SELECT dvr_window_seconds\s+FROM foghorn.artifacts\s+WHERE artifact_hash = \$1\s+AND artifact_type = 'dvr'\s+AND tenant_id = \$2`).
-			WithArgs("art", "tenant").
-			WillReturnRows(sqlmock.NewRows([]string{"dvr_window_seconds"}).AddRow(int64(120)))
-
-		got, err := DVRChapterMaxRangeMs(context.Background(), dbm, "art", "tenant")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if got != 120_000 {
-			t.Fatalf("got %d, want 120000", got)
-		}
-		if err := mock.ExpectationsWereMet(); err != nil {
-			t.Fatal(err)
-		}
-	})
-
-	t.Run("empty tenant omits tenant filter", func(t *testing.T) {
-		dbm, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer dbm.Close()
-		// Only artifact_hash is bound; a second arg here would fail expectations.
-		mock.ExpectQuery(`SELECT dvr_window_seconds\s+FROM foghorn.artifacts\s+WHERE artifact_hash = \$1\s+AND artifact_type = 'dvr'`).
-			WithArgs("art").
-			WillReturnRows(sqlmock.NewRows([]string{"dvr_window_seconds"}).AddRow(int64(60)))
-
-		got, err := DVRChapterMaxRangeMs(context.Background(), dbm, "art", "")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if got != 60_000 {
-			t.Fatalf("got %d, want 60000", got)
-		}
-		if err := mock.ExpectationsWereMet(); err != nil {
-			t.Fatal(err)
-		}
-	})
-
-	t.Run("null window falls back to one hour", func(t *testing.T) {
-		dbm, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer dbm.Close()
-		mock.ExpectQuery(`SELECT dvr_window_seconds`).
-			WithArgs("art").
-			WillReturnRows(sqlmock.NewRows([]string{"dvr_window_seconds"}).AddRow(nil))
-
-		got, err := DVRChapterMaxRangeMs(context.Background(), dbm, "art", "")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if got != oneHourMs {
-			t.Fatalf("got %d, want %d (1h)", got, oneHourMs)
-		}
-		if err := mock.ExpectationsWereMet(); err != nil {
-			t.Fatal(err)
-		}
-	})
-
-	t.Run("zero window falls back to one hour", func(t *testing.T) {
-		dbm, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer dbm.Close()
-		mock.ExpectQuery(`SELECT dvr_window_seconds`).
-			WithArgs("art").
-			WillReturnRows(sqlmock.NewRows([]string{"dvr_window_seconds"}).AddRow(int64(0)))
-
-		got, err := DVRChapterMaxRangeMs(context.Background(), dbm, "art", "")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if got != oneHourMs {
-			t.Fatalf("got %d, want %d (1h)", got, oneHourMs)
-		}
-		if err := mock.ExpectationsWereMet(); err != nil {
-			t.Fatal(err)
-		}
-	})
 }
 
 // TestReadDVRChapterPolicy pins the policy-read gate that decides whether an

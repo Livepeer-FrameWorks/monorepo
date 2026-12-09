@@ -14,6 +14,28 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// A fixed interval is valid when positive and within the platform's longest DVR
+// horizon, whatever the recording's live rewind window: ten-minute chapters and
+// daily chapters on a one-hour window both list from the recording's policy.
+func TestListDVRChaptersAcceptsIntervalsIndependentOfTheLiveWindow(t *testing.T) {
+	const artifactID = "dvr-short-window"
+	for _, interval := range []int32{600, 86400} {
+		srv, mock := withControlDBRpcMore(t)
+		// A recording that has not started yet lists no chapters, which keeps
+		// the enumeration out of this test.
+		expectChapterPolicy(mock, artifactID, control.ChapterModeFixedInterval, interval, 0, 0, 3600)
+		resp, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+			DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval, IntervalSeconds: interval,
+		})
+		if err != nil || len(resp.GetChapters()) != 0 {
+			t.Fatalf("interval %d on a 3600 s window: resp=%v err=%v", interval, resp, err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A chapter list reports a finalized chapter by the media it holds, which
 // rarely equals its scheduled range. A chapter is retrieved by the range the
 // list reported for it, and still by its scheduled range. Any other range that

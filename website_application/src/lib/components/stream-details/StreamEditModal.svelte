@@ -32,6 +32,10 @@
   import { untrack } from "svelte";
 
   type ChapterMode = "WINDOW_SIZED" | "FIXED_INTERVAL" | "NONE";
+  // A fixed part lasts at least the longest DVR segment (24 s) and at most the
+  // platform's longest DVR horizon (72 h); the API refuses anything else.
+  const MIN_CHAPTER_INTERVAL_SECONDS = 24;
+  const MAX_CHAPTER_INTERVAL_SECONDS = 72 * 3600;
 
   interface EditableStream {
     id?: string | null;
@@ -107,7 +111,7 @@
     pullSourceEnabled: boolean;
     sourceLocation: SourceLocationDraft;
     dvrChapterMode: ChapterMode;
-    dvrChapterIntervalHours: string;
+    dvrChapterIntervalMinutes: string;
     dvrRetentionOverride: OverrideField;
     clipRetentionOverride: OverrideField;
   }>({
@@ -120,7 +124,7 @@
     pullSourceEnabled: true,
     sourceLocation: anySourceLocation(),
     dvrChapterMode: "WINDOW_SIZED",
-    dvrChapterIntervalHours: "1",
+    dvrChapterIntervalMinutes: "60",
     dvrRetentionOverride: null,
     clipRetentionOverride: null,
   });
@@ -184,8 +188,7 @@
       pullSourceEnabled: source.pullSource?.enabled ?? true,
       sourceLocation: draftFromSourceLocation(source.sourceLocation) ?? anySourceLocation(),
       dvrChapterMode: mode,
-      dvrChapterIntervalHours:
-        intervalSeconds >= 3600 ? String(Math.round(intervalSeconds / 3600)) : "1",
+      dvrChapterIntervalMinutes: intervalSeconds > 0 ? String(intervalSeconds / 60) : "60",
       dvrRetentionOverride: dvrOverride,
       clipRetentionOverride: clipOverride,
     };
@@ -214,10 +217,13 @@
   }
 
   async function handleSubmit() {
-    const hours = Math.floor(Number(formData.dvrChapterIntervalHours));
+    const seconds = Math.round(Number(formData.dvrChapterIntervalMinutes) * 60);
     const interval =
-      formData.dvrChapterMode === "FIXED_INTERVAL" && Number.isFinite(hours) && hours >= 1
-        ? hours * 3600
+      formData.dvrChapterMode === "FIXED_INTERVAL" &&
+      Number.isFinite(seconds) &&
+      seconds >= MIN_CHAPTER_INTERVAL_SECONDS &&
+      seconds <= MAX_CHAPTER_INTERVAL_SECONDS
+        ? seconds
         : 0;
 
     // Pack the retention-override payload only when something changed; let
@@ -326,19 +332,21 @@
               <option value="WINDOW_SIZED">
                 Parts the length of the live rewind window, from broadcast start
               </option>
-              <option value="FIXED_INTERVAL">Fixed clock-aligned parts every N hours (UTC)</option>
+              <option value="FIXED_INTERVAL">Fixed clock-aligned parts every N minutes (UTC)</option
+              >
             </select>
             {#if formData.dvrChapterMode === "FIXED_INTERVAL"}
               <Label for="editChapterInterval" class="block text-sm font-medium text-foreground">
-                Hours per part
+                Minutes per part
               </Label>
               <Input
                 id="editChapterInterval"
                 type="number"
-                min="1"
-                step="1"
+                min={MIN_CHAPTER_INTERVAL_SECONDS / 60}
+                max={MAX_CHAPTER_INTERVAL_SECONDS / 60}
+                step="any"
                 required
-                bind:value={formData.dvrChapterIntervalHours}
+                bind:value={formData.dvrChapterIntervalMinutes}
               />
             {/if}
           {/if}

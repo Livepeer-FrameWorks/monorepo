@@ -3854,8 +3854,9 @@ type UpdateStreamInput struct {
 	// while live, but nothing is kept after the broadcast.
 	DvrChapterMode *DVRChapterMode `json:"dvrChapterMode,omitempty"`
 	// Chapter interval in seconds. Required when dvrChapterMode =
-	// FIXED_INTERVAL. Minimum 3600 (1 hour). Send 0 with any other mode to
-	// clear a stored interval.
+	// FIXED_INTERVAL. Between 24 (the longest recording segment) and 259200
+	// (72 hours), independent of the live rewind window. Send 0 with any other
+	// mode to clear a stored interval.
 	DvrChapterIntervalSeconds *int `json:"dvrChapterIntervalSeconds,omitempty"`
 	// Per-stream Skipper monitoring override. INHERIT follows the tenant tier.
 	Monitoring *MonitoringToggle `json:"monitoring,omitempty"`

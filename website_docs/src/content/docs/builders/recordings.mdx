@@ -216,7 +216,7 @@ A new stream saves window-sized chapters (`WINDOW_SIZED`). Chapter shapes:
 | Shape                 | Use                                                                                                                   |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Window-sized chapters | Default. Sequential parts as long as the recording's live rewind window, from the broadcast's start (`WINDOW_SIZED`). |
-| Fixed UTC intervals   | Regular UTC buckets such as 6-hour or 24-hour spans. Minimum interval is 1 hour (enforced by Commodore + DB).         |
+| Fixed UTC intervals   | Regular UTC buckets such as 10-minute, 6-hour or 24-hour spans; 24 seconds to 72 hours (enforced by Commodore + DB).  |
 | Live rewind only      | `NONE`: nothing is saved. Viewers can rewind while live; no chapters are produced and `recording.ready` never fires.  |
 
 All chapter time fields are UTC epoch milliseconds. The API does not store timezone names or offsets; clients that care about civil-day boundaries should convert them to a UTC range and list the chapters in that range with `dvrChapters(rangeStartMs:, rangeEndMs:)`.

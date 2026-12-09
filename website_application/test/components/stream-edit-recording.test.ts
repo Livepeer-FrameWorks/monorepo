@@ -40,8 +40,8 @@ describe("stream edit recording settings", () => {
       "Split saved recordings into"
     )) as HTMLSelectElement;
     await fireEvent.change(select, { target: { value: "FIXED_INTERVAL" } });
-    const hours = (await screen.findByLabelText("Hours per part")) as HTMLInputElement;
-    await fireEvent.input(hours, { target: { value: "2" } });
+    const minutes = (await screen.findByLabelText("Minutes per part")) as HTMLInputElement;
+    await fireEvent.input(minutes, { target: { value: "120" } });
 
     // The page re-emits the same stream on its poll and subscriptions.
     await view.rerender({ open: true, stream: streamWith("WINDOW_SIZED"), onSave });
@@ -84,5 +84,44 @@ describe("stream edit recording settings", () => {
       dvrChapterMode: "WINDOW_SIZED",
       dvrChapterIntervalSeconds: 0,
     });
+  });
+
+  it("saves ten-minute fixed parts", async () => {
+    const onSave = vi.fn();
+    render(StreamEditModal, { open: true, stream: streamWith("FIXED_INTERVAL", 3600), onSave });
+
+    const minutes = (await screen.findByLabelText("Minutes per part")) as HTMLInputElement;
+    expect(minutes.value).toBe("60");
+    await fireEvent.input(minutes, { target: { value: "10" } });
+    await submit();
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      dvrChapterMode: "FIXED_INTERVAL",
+      dvrChapterIntervalSeconds: 600,
+    });
+  });
+
+  it("keeps a stored interval that is not a whole number of minutes", async () => {
+    const onSave = vi.fn();
+    render(StreamEditModal, { open: true, stream: streamWith("FIXED_INTERVAL", 90), onSave });
+
+    await submit();
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      dvrChapterMode: "FIXED_INTERVAL",
+      dvrChapterIntervalSeconds: 90,
+    });
+  });
+
+  it("caps the part length at the platform's 72-hour maximum", async () => {
+    render(StreamEditModal, {
+      open: true,
+      stream: streamWith("FIXED_INTERVAL", 86400),
+      onSave: vi.fn(),
+    });
+
+    const minutes = (await screen.findByLabelText("Minutes per part")) as HTMLInputElement;
+    expect(minutes.value).toBe("1440");
+    expect(minutes.max).toBe("4320");
   });
 });

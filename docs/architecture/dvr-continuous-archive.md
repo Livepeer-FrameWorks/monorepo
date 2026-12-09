@@ -91,7 +91,7 @@ A chapter is a `(start_ms, end_ms)` slice of the artifact's ledger, finalized in
 
 ```
 window_sized_chapters    default; chapters as long as the recording's dvr_window_seconds, from started_at
-fixed_interval           UTC-only interval_seconds buckets (≥3600s) anchored at unix epoch 0
+fixed_interval           UTC-only interval_seconds buckets (24..259200 s) anchored at unix epoch 0
 (NULL)                   NONE: live rewind only, no chapters, no recording.ready
 ```
 

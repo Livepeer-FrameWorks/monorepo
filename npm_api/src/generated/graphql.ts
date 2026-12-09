@@ -1373,8 +1373,9 @@ export type UpdateStreamInput = {
   description?: string | null | undefined;
   /**
    * Chapter interval in seconds. Required when dvrChapterMode =
-   * FIXED_INTERVAL. Minimum 3600 (1 hour). Send 0 with any other mode to
-   * clear a stored interval.
+   * FIXED_INTERVAL. Between 24 (the longest recording segment) and 259200
+   * (72 hours), independent of the live rewind window. Send 0 with any other
+   * mode to clear a stored interval.
    */
   dvrChapterIntervalSeconds?: number | null | undefined;
   /**
@@ -1546,7 +1547,7 @@ record: boolean, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -1576,7 +1577,7 @@ record: boolean, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -1737,7 +1738,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -1794,7 +1795,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -1851,7 +1852,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -2153,7 +2154,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -2240,7 +2241,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -2389,7 +2390,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -2446,7 +2447,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -2656,7 +2657,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3000,7 +3001,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3057,7 +3058,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3144,7 +3145,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3205,7 +3206,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3270,7 +3271,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3368,7 +3369,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3425,7 +3426,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3484,7 +3485,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3544,7 +3545,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3603,7 +3604,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3660,7 +3661,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3717,7 +3718,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3778,7 +3779,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3835,7 +3836,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -3894,7 +3895,7 @@ record: boolean, /** INHERIT or OFF for live video renditions. */
 liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
 streamStreamId: string, /** When this stream was last modified. */
@@ -3998,7 +3999,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null } | null, viewerMetrics: { nodeId: string, streamId: string, action: string, protocol: string, host: string | null, sessionId: string | null, connectionTime: number | null, position: number | null, /** Bandwidth in bytes per second sent to the viewer; legacy field name. */
 bandwidthInBps: number | null, /** Bandwidth in bytes per second received from the viewer; legacy field name. */
@@ -4014,7 +4015,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null } | null, connectionEvent: { id: string, eventId: string, timestamp: string, streamId: string, sessionId: string, connectionAddr: string | null, connector: string, nodeId: string, countryCode: string | null, city: string | null, latitude: number | null, longitude: number | null, eventType: string, requestUrl: string | null, clusterId: string, originClusterId: string | null, controlCellId: string | null, sessionDurationSeconds: number | null, bytesTransferred: number | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
@@ -4028,7 +4029,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null, clientBucket: { h3Index: string, resolution: number } | null, nodeBucket: { h3Index: string, resolution: number } | null } | null, trackListUpdate: { streamId: string, totalTracks: number | null, videoTrackCount: number | null, audioTrackCount: number | null, qualityTier: string | null, primaryWidth: number | null, primaryHeight: number | null, primaryFps: number | null, /** Primary video bitrate in kbps. */
 primaryVideoBitrate: number | null, primaryVideoCodec: string | null, /** Primary audio bitrate in kbps. */
@@ -4044,7 +4045,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null, tracks: Array<{ trackName: string, trackType: string, codec: string | null, bitrateKbps: number | null, bitrateBps: number | null, buffer: number | null, jitter: number | null, width: number | null, height: number | null, fps: number | null, resolution: string | null, hasBFrames: boolean | null, channels: number | null, sampleRate: number | null }> | null } | null, storageEvent: { id: string, timestamp: string, streamId: string, assetHash: string, action: string, assetType: string, sizeBytes: number, s3Url: string | null, localPath: string | null, nodeId: string, clusterId: string | null, originClusterId: string | null, controlCellId: string | null, durationMs: number | null, warmDurationMs: number | null, error: string | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
@@ -4058,7 +4059,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null } | null, storageSnapshot: { nodeId: string, timestamp: number, tenantId: string | null, location: string | null, storageScope: string | null, usage: Array<{ tenantId: string, totalBytes: number, fileCount: number, dvrBytes: number, clipBytes: number, vodBytes: number, frozenDvrBytes: number, frozenClipBytes: number, frozenVodBytes: number }> } | null, processingEvent: { id: string, timestamp: string, nodeId: string, streamId: string, processType: string, clusterId: string | null, originClusterId: string | null, controlCellId: string | null, trackType: string | null, durationMs: number, inputCodec: string | null, outputCodec: string | null, segmentNumber: number | null, width: number | null, height: number | null, renditionCount: number | null, broadcasterUrl: string | null, uploadTimeUs: number | null, livepeerSessionId: string | null, segmentStartMs: number | null, inputBytes: number | null, outputBytesTotal: number | null, attemptCount: number | null, turnaroundMs: number | null, speedFactor: number | null, renditionsJson: string | null, inputFrames: number | null, outputFrames: number | null, decodeUsPerFrame: number | null, transformUsPerFrame: number | null, encodeUsPerFrame: number | null, isFinal: boolean | null, inputFramesDelta: number | null, outputFramesDelta: number | null, inputBytesDelta: number | null, outputBytesDelta: number | null, inputWidth: number | null, inputHeight: number | null, outputWidth: number | null, outputHeight: number | null, inputFpks: number | null, outputFpsMeasured: number | null, sampleRate: number | null, channels: number | null, sourceTimestampMs: number | null, sinkTimestampMs: number | null, sourceAdvancedMs: number | null, sinkAdvancedMs: number | null, rtfIn: number | null, rtfOut: number | null, pipelineLagMs: number | null, outputBitrateBps: number | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
@@ -4072,7 +4073,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null } | null, routingEvent: { timestamp: string, streamId: string, selectedNode: string, nodeId: string | null, status: string, details: string | null, score: number | null, clientCountry: string | null, clientLatitude: number | null, clientLongitude: number | null, nodeLatitude: number | null, nodeLongitude: number | null, nodeName: string | null, routingDistance: number | null, candidatesCount: number | null, latencyMs: number | null, eventType: string | null, source: string | null, streamTenantId: string | null, clusterId: string | null, remoteClusterId: string | null, selectedClusterId: string | null, controlCellId: string | null, originClusterId: string | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
@@ -4086,7 +4087,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null, clientBucket: { h3Index: string, resolution: number } | null, nodeBucket: { h3Index: string, resolution: number } | null } | null, systemHealthEvent: { nodeId: string | null, node: string, location: string, status: NodeStatus, cpuTenths: number, isHealthy: boolean, ramMax: number | null, ramCurrent: number | null, diskTotalBytes: number | null, diskUsedBytes: number | null, shmTotalBytes: number | null, shmUsedBytes: number | null, timestamp: string } | null, skipperInvestigation: { reportId: string, resourceType: string } | null, incidentUpdated: { incidentId: string, clusterId: string | null, status: IncidentStatus, severity: string, title: string, /** Timeline change that produced the update, e.g. opened, alert_firing, acknowledged, resolved. */
 change: string, updatedAt: string } | null };
@@ -4106,7 +4107,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4163,7 +4164,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4222,7 +4223,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4281,7 +4282,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4342,7 +4343,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4399,7 +4400,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4456,7 +4457,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4515,7 +4516,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4572,7 +4573,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -4629,7 +4630,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -6761,7 +6762,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7144,7 +7145,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7201,7 +7202,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7283,7 +7284,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7380,7 +7381,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7499,7 +7500,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7555,7 +7556,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7619,7 +7620,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7674,7 +7675,7 @@ record: boolean, /** INHERIT or OFF for live video renditions. */
 liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
 streamStreamId: string, /** When this stream was last modified. */
@@ -7740,7 +7741,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7796,7 +7797,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7852,7 +7853,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7909,7 +7910,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -7966,7 +7967,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -8023,7 +8024,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -8079,7 +8080,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -8689,7 +8690,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -9049,7 +9050,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -9132,7 +9133,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null } | null, viewerMetrics: { nodeId: string, streamId: string, action: string, protocol: string, host: string | null, sessionId: string | null, connectionTime: number | null, position: number | null, /** Bandwidth in bytes per second sent to the viewer; legacy field name. */
 bandwidthInBps: number | null, /** Bandwidth in bytes per second received from the viewer; legacy field name. */
@@ -9148,7 +9149,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null } | null, connectionEvent: { id: string, eventId: string, timestamp: string, streamId: string, sessionId: string, connectionAddr: string | null, connector: string, nodeId: string, countryCode: string | null, city: string | null, latitude: number | null, longitude: number | null, eventType: string, requestUrl: string | null, clusterId: string, originClusterId: string | null, controlCellId: string | null, sessionDurationSeconds: number | null, bytesTransferred: number | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
@@ -9162,7 +9163,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null, clientBucket: { h3Index: string, resolution: number } | null, nodeBucket: { h3Index: string, resolution: number } | null } | null, trackListUpdate: { streamId: string, totalTracks: number | null, videoTrackCount: number | null, audioTrackCount: number | null, qualityTier: string | null, primaryWidth: number | null, primaryHeight: number | null, primaryFps: number | null, /** Primary video bitrate in kbps. */
 primaryVideoBitrate: number | null, primaryVideoCodec: string | null, /** Primary audio bitrate in kbps. */
@@ -9178,7 +9179,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null, tracks: Array<{ trackName: string, trackType: string, codec: string | null, bitrateKbps: number | null, bitrateBps: number | null, buffer: number | null, jitter: number | null, width: number | null, height: number | null, fps: number | null, resolution: string | null, hasBFrames: boolean | null, channels: number | null, sampleRate: number | null }> | null } | null, storageEvent: { id: string, timestamp: string, streamId: string, assetHash: string, action: string, assetType: string, sizeBytes: number, s3Url: string | null, localPath: string | null, nodeId: string, clusterId: string | null, originClusterId: string | null, controlCellId: string | null, durationMs: number | null, warmDurationMs: number | null, error: string | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
@@ -9192,7 +9193,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null } | null, storageSnapshot: { nodeId: string, timestamp: number, tenantId: string | null, location: string | null, storageScope: string | null, usage: Array<{ tenantId: string, totalBytes: number, fileCount: number, dvrBytes: number, clipBytes: number, vodBytes: number, frozenDvrBytes: number, frozenClipBytes: number, frozenVodBytes: number }> } | null, processingEvent: { id: string, timestamp: string, nodeId: string, streamId: string, processType: string, clusterId: string | null, originClusterId: string | null, controlCellId: string | null, trackType: string | null, durationMs: number, inputCodec: string | null, outputCodec: string | null, segmentNumber: number | null, width: number | null, height: number | null, renditionCount: number | null, broadcasterUrl: string | null, uploadTimeUs: number | null, livepeerSessionId: string | null, segmentStartMs: number | null, inputBytes: number | null, outputBytesTotal: number | null, attemptCount: number | null, turnaroundMs: number | null, speedFactor: number | null, renditionsJson: string | null, inputFrames: number | null, outputFrames: number | null, decodeUsPerFrame: number | null, transformUsPerFrame: number | null, encodeUsPerFrame: number | null, isFinal: boolean | null, inputFramesDelta: number | null, outputFramesDelta: number | null, inputBytesDelta: number | null, outputBytesDelta: number | null, inputWidth: number | null, inputHeight: number | null, outputWidth: number | null, outputHeight: number | null, inputFpks: number | null, outputFpsMeasured: number | null, sampleRate: number | null, channels: number | null, sourceTimestampMs: number | null, sinkTimestampMs: number | null, sourceAdvancedMs: number | null, sinkAdvancedMs: number | null, rtfIn: number | null, rtfOut: number | null, pipelineLagMs: number | null, outputBitrateBps: number | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
@@ -9206,7 +9207,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null } | null, routingEvent: { timestamp: string, streamId: string, selectedNode: string, nodeId: string | null, status: string, details: string | null, score: number | null, clientCountry: string | null, clientLatitude: number | null, clientLongitude: number | null, nodeLatitude: number | null, nodeLongitude: number | null, nodeName: string | null, routingDistance: number | null, candidatesCount: number | null, latencyMs: number | null, eventType: string | null, source: string | null, streamTenantId: string | null, clusterId: string | null, remoteClusterId: string | null, selectedClusterId: string | null, controlCellId: string | null, originClusterId: string | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
@@ -9220,7 +9221,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle } | null, clientBucket: { h3Index: string, resolution: number } | null, nodeBucket: { h3Index: string, resolution: number } | null } | null, systemHealthEvent: { nodeId: string | null, node: string, location: string, status: NodeStatus, cpuTenths: number, isHealthy: boolean, ramMax: number | null, ramCurrent: number | null, diskTotalBytes: number | null, diskUsedBytes: number | null, shmTotalBytes: number | null, shmUsedBytes: number | null, timestamp: string } | null, skipperInvestigation: { reportId: string, resourceType: string } | null, incidentUpdated: { incidentId: string, clusterId: string | null, status: IncidentStatus, severity: string, title: string, /** Timeline change that produced the update, e.g. opened, alert_firing, acknowledged, resolved. */
 change: string, updatedAt: string } | null } };
@@ -9266,7 +9267,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -9330,7 +9331,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -9394,7 +9395,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -9467,7 +9468,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -9533,7 +9534,7 @@ liveVideoAbr: string, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -10033,7 +10034,7 @@ record: boolean, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -10074,7 +10075,7 @@ record: boolean, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -10130,7 +10131,7 @@ record: boolean, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */
@@ -10510,7 +10511,7 @@ record: boolean, /** How source media enters the stream. */
 ingestMode: IngestMode, /** When this stream was created. */
 createdAt: string, /** When this stream was last modified. */
 updatedAt: string, /** How saved recordings are split into chapters. Snapshotted when a recording starts; changes apply from the next broadcast. NONE = live rewind only, nothing kept after the broadcast. */
-dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Minimum 3600 (1 hour). */
+dvrChapterMode: DVRChapterMode | null, /** Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL, ignored otherwise. Between 24 and 259200 (72 hours). */
 dvrChapterIntervalSeconds: number | null, /** Per-stream Skipper monitoring override (INHERIT follows tier). */
 monitoring: MonitoringToggle, /** Pull-source config for pull streams; null for push streams. */
 pullSource: { /** Redacted upstream URI with credentials removed. */

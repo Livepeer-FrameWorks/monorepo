@@ -183,9 +183,9 @@ class ArtifactEventDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -556,9 +556,9 @@ class ArtifactEventInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -934,9 +934,9 @@ class ArtifactStateDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -2855,9 +2855,9 @@ class ClientMetrics5mDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -3565,9 +3565,9 @@ class ClipInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -4404,9 +4404,9 @@ class ConnectionEventDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -4799,9 +4799,9 @@ class ConnectionEventInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -5933,9 +5933,9 @@ class GeographicDistributionDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -8437,9 +8437,9 @@ class ProcessingUsageRecordDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -8855,9 +8855,9 @@ class ProcessingUsageRecordInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -9528,9 +9528,9 @@ class QualityTierDailyDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -9914,9 +9914,9 @@ class RebufferingEventDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -10328,9 +10328,9 @@ class RoutingEventDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -11028,9 +11028,9 @@ class StorageEventDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -11402,9 +11402,9 @@ class StorageEventInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -11787,9 +11787,9 @@ class StreamAnalyticsDailyDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -12189,9 +12189,9 @@ class StreamAnalyticsSummaryDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -12581,9 +12581,9 @@ class StreamConnectionHourlyDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -12978,9 +12978,9 @@ class StreamEventDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -13371,9 +13371,9 @@ class StreamEventInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -13689,9 +13689,9 @@ class Stream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -13880,9 +13880,9 @@ class StreamHealthMetricDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -14273,9 +14273,9 @@ class StreamHealthMetricInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -14642,9 +14642,9 @@ class StreamInNodeDefault(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -15325,9 +15325,9 @@ class TenantEventDefaultStreamEventStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -15419,9 +15419,9 @@ class TenantEventDefaultViewerMetricsStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -15510,9 +15510,9 @@ class TenantEventDefaultConnectionEventStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -15607,9 +15607,9 @@ class TenantEventDefaultTrackListUpdateStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -15713,9 +15713,9 @@ class TenantEventDefaultStorageEventStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -15852,9 +15852,9 @@ class TenantEventDefaultProcessingEventStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -15948,9 +15948,9 @@ class TenantEventDefaultRoutingEventStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -16115,9 +16115,9 @@ class TrackListEventDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -16506,9 +16506,9 @@ class TrackListEventInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -16911,9 +16911,9 @@ class TrackListUpdateDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -17327,9 +17327,9 @@ class ViewerCountBucketDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -17727,9 +17727,9 @@ class ViewerGeographicDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -18094,9 +18094,9 @@ class ViewerHoursHourlyDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -18467,9 +18467,9 @@ class ViewerHoursHourlyInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -18855,9 +18855,9 @@ class ViewerMetricsDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -19233,9 +19233,9 @@ class ViewerSessionDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )
@@ -19616,9 +19616,9 @@ class ViewerSessionInNodeDefaultStream(BaseModel):
     "How saved recordings are split into chapters. Snapshotted when a recording\nstarts; changes apply from the next broadcast. NONE = live rewind only,\nnothing kept after the broadcast."
     dvr_chapter_interval_seconds: Optional[int] = Field(
         alias="dvrChapterIntervalSeconds",
-        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour).",
+        description="Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours).",
     )
-    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Minimum 3600 (1 hour)."
+    "Chapter interval in seconds. Required when dvrChapterMode = FIXED_INTERVAL,\nignored otherwise. Between 24 and 259200 (72 hours)."
     monitoring: MonitoringToggle = Field(
         description="Per-stream Skipper monitoring override (INHERIT follows tier)."
     )

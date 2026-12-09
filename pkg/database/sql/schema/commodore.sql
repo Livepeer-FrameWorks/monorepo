@@ -352,6 +352,9 @@ CREATE TABLE IF NOT EXISTS commodore.streams (
     -- Snapshotted onto foghorn.artifacts at StartDVR. NULL = NONE: live
     -- rewind only, nothing is kept after the broadcast. The interval is set
     -- only for fixed_interval. Changes take effect on the next recording.
+    -- A fixed interval lies within pkg/dvrpolicy's chapter bounds: at least
+    -- 24 s, the longest segment a recording is cut into, and at most 259200 s,
+    -- the platform's 72 h DVR horizon.
     dvr_chapter_mode             VARCHAR(32) DEFAULT 'window_sized_chapters'
         CONSTRAINT chk_streams_chapter_mode CHECK (
             dvr_chapter_mode IS NULL
@@ -361,7 +364,8 @@ CREATE TABLE IF NOT EXISTS commodore.streams (
         CONSTRAINT chk_streams_chapter_interval CHECK (
             dvr_chapter_mode IS DISTINCT FROM 'fixed_interval'
             OR (dvr_chapter_interval_seconds IS NOT NULL
-                AND dvr_chapter_interval_seconds >= 3600)
+                AND dvr_chapter_interval_seconds >= 24
+                AND dvr_chapter_interval_seconds <= 259200)
         ),
 
     -- ===== INGEST MODE =====

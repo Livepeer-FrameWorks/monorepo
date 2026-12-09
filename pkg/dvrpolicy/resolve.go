@@ -18,6 +18,29 @@ package dvrpolicy
 // a live DVR product.
 const PlatformAbsoluteMaxSeconds = 72 * 3600 // 3 days
 
+// LongestSegmentDurationSeconds is the longest segment duration the resolver
+// picks on its own (windows past one day); the tier presets use 6, 12 or 24.
+const LongestSegmentDurationSeconds = 24
+
+// MinChapterIntervalSeconds and MaxChapterIntervalSeconds bound a fixed DVR
+// chapter interval; the tier's live rewind window does not.
+//
+// A chapter finalizes the segments that start inside it, so a chapter shorter
+// than a segment can own none and fails as source-missing: the interval is at
+// least the longest segment the resolver assigns. A chapter is finalized from one
+// HLS VOD playlist of its segments, and its edge keeps them until the chapter
+// freezes, so it spans no more than the platform's longest DVR horizon.
+const (
+	MinChapterIntervalSeconds int32 = LongestSegmentDurationSeconds
+	MaxChapterIntervalSeconds int32 = PlatformAbsoluteMaxSeconds
+)
+
+// ValidChapterInterval reports whether a fixed chapter interval lies within
+// [MinChapterIntervalSeconds, MaxChapterIntervalSeconds].
+func ValidChapterInterval(seconds int32) bool {
+	return seconds >= MinChapterIntervalSeconds && seconds <= MaxChapterIntervalSeconds
+}
+
 // Tier is the billing-tier-level DVR policy. Sourced from purser tier
 // entitlements via shared.DVRPolicy on the wire.
 type Tier struct {
@@ -140,10 +163,10 @@ func segmentDurationFor(windowSeconds int, tier Tier) int {
 		return 12
 	default:
 		// >1d: 24s lands at 10,800 for 3d.
-		if tierDefault > 24 {
+		if tierDefault > LongestSegmentDurationSeconds {
 			return tierDefault
 		}
-		return 24
+		return LongestSegmentDurationSeconds
 	}
 }
 

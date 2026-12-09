@@ -57,13 +57,3 @@ SELECT COALESCE(dvr_chapter_mode, '')::text AS mode,
        COALESCE(dvr_window_seconds, 0)::integer AS window_seconds
 FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND artifact_type = 'dvr';
-
--- name: GetDVRChapterMaxRange :one
-SELECT dvr_window_seconds
-FROM foghorn.artifacts
-WHERE artifact_hash = $1 AND artifact_type = 'dvr';
-
--- name: GetTenantDVRChapterMaxRange :one
-SELECT dvr_window_seconds
-FROM foghorn.artifacts
-WHERE artifact_hash = $1 AND artifact_type = 'dvr' AND tenant_id = $2;

@@ -18,10 +18,12 @@ chapter_id = sha256_hex(
 
 ```
 window_sized_chapters    interval_seconds = 0       sequential since started_at, length = tier.MaxWindowSeconds (or dvr_window_seconds)
-fixed_interval           interval_seconds >= 3600   UTC-only, anchored at unix epoch 0
+fixed_interval           24 <= interval_seconds <= 259200   UTC-only, anchored at unix epoch 0
 ```
 
-- `fixed_interval` below 3600 seconds is rejected at the API layer (`InvalidArgument`). Automatic chapters are for keeping the chapter list bounded on long archives; sub-hour granularity belongs to per-clip workflows.
+- `fixed_interval` takes an interval within `dvrpolicy.ValidChapterInterval`: `MinChapterIntervalSeconds` (24 s) to `MaxChapterIntervalSeconds` (259200 s). Commodore rejects anything else with `InvalidArgument`, Foghorn's chapter list/retrieve do the same, Commodore's StartDVR refuses to dispatch one, and the `chk_streams_chapter_interval` CHECK holds the same bounds.
+- Both bounds come from the media path. A chapter finalizes the segments whose start falls inside it (`ListDVRSegmentsOwnedByChapter`), so a chapter shorter than a segment can own none and fails `FAILED_SOURCE_MISSING`; the floor is the longest segment the DVR policy assigns (`LongestSegmentDurationSeconds`). A chapter is finalized from one HLS VOD playlist of its segments and the recording edge keeps them until the chapter freezes, so the ceiling is the platform's DVR horizon (`PlatformAbsoluteMaxSeconds`).
+- The live rewind window does not bound the interval; a daily chapter on a 4 h window is valid.
 - `explicit_range` is retired. Historical chapter mode is configured per-stream (`commodore.streams.dvr_chapter_mode`) and snapshotted onto the DVR artifact at StartDVR; mid-recording mode changes are not supported.
 
 ## UTC-only API surface

@@ -81,19 +81,6 @@ func (q *Queries) DeleteOpenDVRChapters(ctx context.Context, artifactHash string
 	return err
 }
 
-const getDVRChapterMaxRange = `-- name: GetDVRChapterMaxRange :one
-SELECT dvr_window_seconds
-FROM foghorn.artifacts
-WHERE artifact_hash = $1 AND artifact_type = 'dvr'
-`
-
-func (q *Queries) GetDVRChapterMaxRange(ctx context.Context, artifactHash string) (sql.NullInt32, error) {
-	row := q.db.QueryRowContext(ctx, getDVRChapterMaxRange, artifactHash)
-	var dvr_window_seconds sql.NullInt32
-	err := row.Scan(&dvr_window_seconds)
-	return dvr_window_seconds, err
-}
-
 const getDVRChapterPolicy = `-- name: GetDVRChapterPolicy :one
 SELECT COALESCE(dvr_chapter_mode, '')::text AS mode,
        COALESCE(dvr_chapter_interval, 0)::integer AS interval_seconds,
@@ -138,24 +125,6 @@ func (q *Queries) GetDVRLastSegmentStartMs(ctx context.Context, artifactHash str
 	var last_start_ms int64
 	err := row.Scan(&last_start_ms)
 	return last_start_ms, err
-}
-
-const getTenantDVRChapterMaxRange = `-- name: GetTenantDVRChapterMaxRange :one
-SELECT dvr_window_seconds
-FROM foghorn.artifacts
-WHERE artifact_hash = $1 AND artifact_type = 'dvr' AND tenant_id = $2
-`
-
-type GetTenantDVRChapterMaxRangeParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	TenantID     string `db:"tenant_id" json:"tenant_id"`
-}
-
-func (q *Queries) GetTenantDVRChapterMaxRange(ctx context.Context, arg GetTenantDVRChapterMaxRangeParams) (sql.NullInt32, error) {
-	row := q.db.QueryRowContext(ctx, getTenantDVRChapterMaxRange, arg.ArtifactHash, arg.TenantID)
-	var dvr_window_seconds sql.NullInt32
-	err := row.Scan(&dvr_window_seconds)
-	return dvr_window_seconds, err
 }
 
 const insertClosedDVRChapter = `-- name: InsertClosedDVRChapter :exec

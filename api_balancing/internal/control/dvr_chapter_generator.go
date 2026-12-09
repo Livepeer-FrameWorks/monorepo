@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -374,27 +373,6 @@ func readDVRChapterPolicy(ctx context.Context, conn foghorndb.DBTX, artifactHash
 		return p, false, nil
 	}
 	return p, true, nil
-}
-
-func DVRChapterMaxRangeMs(ctx context.Context, conn foghorndb.DBTX, artifactHash, tenantID string) (int64, error) {
-	if conn == nil {
-		return 0, sql.ErrConnDone
-	}
-	q := foghorndb.New(conn)
-	var windowSeconds sql.NullInt32
-	var err error
-	if tenantID != "" {
-		windowSeconds, err = q.GetTenantDVRChapterMaxRange(ctx, foghorndb.GetTenantDVRChapterMaxRangeParams{ArtifactHash: artifactHash, TenantID: tenantID})
-	} else {
-		windowSeconds, err = q.GetDVRChapterMaxRange(ctx, artifactHash)
-	}
-	if err != nil {
-		return 0, err
-	}
-	if windowSeconds.Valid && windowSeconds.Int32 > 0 {
-		return int64(windowSeconds.Int32) * 1000, nil
-	}
-	return int64(time.Hour / time.Millisecond), nil
 }
 
 // EffectiveChapterInterval returns the chapter length for a recording.

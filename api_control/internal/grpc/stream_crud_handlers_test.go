@@ -239,6 +239,104 @@ func TestUpdateStream(t *testing.T) {
 		}
 	})
 
+	// A fixed chapter interval needs only to be positive and within the platform's
+	// longest DVR horizon; ten-minute chapters are saved as sent.
+	t.Run("fixed_interval_ten_minutes_saved", func(t *testing.T) {
+		s, mock, done := newMockServer(t)
+		defer done()
+		mock.ExpectQuery("ingest_mode, is_recording_enabled").
+			WithArgs("s1", "u1", testTenantID).
+			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
+				AddRow("live+abc", "push", true))
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE commodore.streams SET").
+			WithArgs(
+				false, "", false, nil, false, false,
+				true, "fixed_interval", true, int64(600), false, nil,
+				false, "", false, "", "s1", "u1", testTenantID,
+			).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
+		mock.ExpectCommit()
+		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
+			WithArgs("s1", "u1", testTenantID).
+			WillReturnRows(pushFullRow().AddRow(
+				"s1", "live+abc", "key-1", "pb-1", "Title", nil,
+				true, fixedTS, fixedTS, "push",
+				nil, nil, "{}", nil, false, nil, "{}", nil,
+				nil, nil, nil, nil, nil, "INHERIT", ""))
+		expectStreamPlacementRead(mock, nil)
+
+		if _, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
+			StreamId: "s1", DvrChapterMode: proto.String("fixed_interval"), DvrChapterIntervalSeconds: proto.Int32(600),
+		}); err != nil {
+			t.Fatalf("ten-minute fixed interval refused: %v", err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet: %v", err)
+		}
+	})
+
+	// Switching to fixed_interval without an interval keeps a stored ten-minute one.
+	t.Run("fixed_interval_mode_keeps_stored_ten_minutes", func(t *testing.T) {
+		s, mock, done := newMockServer(t)
+		defer done()
+		mock.ExpectQuery("ingest_mode, is_recording_enabled").
+			WithArgs("s1", "u1", testTenantID).
+			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
+				AddRow("live+abc", "push", true))
+		mock.ExpectQuery("SELECT dvr_chapter_interval_seconds").
+			WillReturnRows(sqlmock.NewRows([]string{"dvr_chapter_interval_seconds"}).AddRow(int32(600)))
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE commodore.streams SET").
+			WithArgs(
+				false, "", false, nil, false, false,
+				true, "fixed_interval", false, nil, false, nil,
+				false, "", false, "", "s1", "u1", testTenantID,
+			).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
+		mock.ExpectCommit()
+		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
+			WithArgs("s1", "u1", testTenantID).
+			WillReturnRows(pushFullRow().AddRow(
+				"s1", "live+abc", "key-1", "pb-1", "Title", nil,
+				true, fixedTS, fixedTS, "push",
+				nil, nil, "{}", nil, false, nil, "{}", nil,
+				nil, nil, nil, nil, nil, "INHERIT", ""))
+		expectStreamPlacementRead(mock, nil)
+
+		if _, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
+			StreamId: "s1", DvrChapterMode: proto.String("fixed_interval"),
+		}); err != nil {
+			t.Fatalf("fixed_interval with a stored ten-minute interval refused: %v", err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet: %v", err)
+		}
+	})
+
+	// An interval longer than the platform's longest DVR horizon, shorter than
+	// the longest segment a recording is cut into, or negative is refused
+	// before any write.
+	for name, interval := range map[string]int32{"past_platform_maximum": 72*3600 + 1, "shorter_than_a_segment": 23, "negative": -1} {
+		t.Run("chapter_interval_"+name+"_refused", func(t *testing.T) {
+			s, mock, done := newMockServer(t)
+			defer done()
+			mock.ExpectQuery("ingest_mode, is_recording_enabled").
+				WithArgs("s1", "u1", testTenantID).
+				WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
+					AddRow("live+abc", "push", true))
+			_, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
+				StreamId: "s1", DvrChapterMode: proto.String("fixed_interval"), DvrChapterIntervalSeconds: proto.Int32(interval),
+			})
+			wantCode(t, err, codes.InvalidArgument)
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Errorf("unmet: %v", err)
+			}
+		})
+	}
+
 	// A serialization abort replays the update in a fresh transaction, and the change event is emitted once, after
 	// the commit, naming the fields of the committed attempt.
 	t.Run("title_update_replays_serialization_failure", func(t *testing.T) {
