@@ -28,6 +28,7 @@ type durableFoghorn struct {
 
 	registered chan time.Time
 	received   chan *ipcpb.ControlMessage
+	heartbeats chan time.Time
 }
 
 func startDurableFoghorn(t *testing.T, announce, ack bool) *durableFoghorn {
@@ -40,6 +41,7 @@ func startDurableFoghorn(t *testing.T, announce, ack bool) *durableFoghorn {
 		server:     grpc.NewServer(),
 		registered: make(chan time.Time, 16),
 		received:   make(chan *ipcpb.ControlMessage, 64),
+		heartbeats: make(chan time.Time, 64),
 	}
 	ipcpb.RegisterHelmsmanControlServer(f.server, f)
 	go func() { _ = f.server.Serve(lis) }()
@@ -78,6 +80,13 @@ func (f *durableFoghorn) Connect(stream ipcpb.HelmsmanControl_ConnectServer) err
 		msg, err := stream.Recv()
 		if err != nil {
 			return err
+		}
+		if msg.GetHeartbeat() != nil {
+			select {
+			case f.heartbeats <- time.Now():
+			default:
+			}
+			continue
 		}
 		if msg.GetArtifactDeleted() == nil {
 			continue
@@ -256,5 +265,50 @@ func TestDurableOutboxFallsBackToHeartbeatConfirmationWithoutAckCapability(t *te
 			t.Fatalf("row not confirmed by heartbeat on a Foghorn without acks: %v", durableOutboxRows(t, outboxDir))
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Foghorn keeps a node's control ownership alive on its heartbeats. Draining a
+// large durable outbox holds the outbox lock for as long as the scan takes, and
+// a heartbeat that waited for it would let that ownership lapse on a connected
+// edge: a connection whose Foghorn acknowledges deliveries heartbeats on time
+// while the outbox is busy.
+func TestHeartbeatsKeepTheirPaceWhileTheDurableOutboxIsBusy(t *testing.T) {
+	prevHeartbeat := controlHeartbeatInterval
+	controlHeartbeatInterval = 100 * time.Millisecond
+	t.Cleanup(func() { controlHeartbeatInterval = prevHeartbeat })
+	resetTestOutbox(t)
+	appconfigtest.Setenv(t, "FRAMEWORKS_CONTROL_OUTBOX_DIR", t.TempDir())
+
+	foghorn := startDurableFoghorn(t, true, true)
+	runDurableControlDialer(t, []string{foghorn.addr}, foghorn.addr, foghorn)
+	awaitDurableRegistration(t, foghorn, 10*time.Second)
+	awaitPublishedConnection(t)
+	deadline := time.Now().Add(5 * time.Second)
+	for getConnection().delivery.current() != durableContractAck {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection never learned that Foghorn acknowledges deliveries")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for len(foghorn.heartbeats) > 0 {
+		<-foghorn.heartbeats
+	}
+
+	durableOutboxMu.Lock()
+	busy := time.After(time.Second)
+	received := 0
+wait:
+	for {
+		select {
+		case <-foghorn.heartbeats:
+			received++
+		case <-busy:
+			break wait
+		}
+	}
+	durableOutboxMu.Unlock()
+	if received < 5 {
+		t.Fatalf("Foghorn received %d heartbeats in 1 s of a busy outbox at a %s interval, want at least 5", received, controlHeartbeatInterval)
 	}
 }

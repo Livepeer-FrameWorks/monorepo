@@ -1672,6 +1672,15 @@ func sendHeartbeatAndConfirmDurableOutbox(conn *streamConn, msg *ipcpb.ControlMe
 	if conn == nil || conn.stream == nil || strings.TrimSpace(conn.epoch) == "" {
 		return errors.New("durable confirmation requires a connection epoch")
 	}
+	// Foghorn keeps this node's control ownership alive on heartbeats, so a
+	// heartbeat that confirms nothing never waits for the outbox lock, which a
+	// drain of a large outbox holds for as long as its scan takes.
+	if conn.delivery.current() == durableContractAck {
+		if active := getConnection(); active == nil || active.epoch != conn.epoch {
+			return errStreamDisconnected
+		}
+		return conn.stream.Send(msg)
+	}
 	// Hold the durable transition lock across the heartbeat and confirmation.
 	// Otherwise a terminal message could become .sent immediately after the
 	// heartbeat and be incorrectly confirmed by an exchange that preceded it.
@@ -2189,6 +2198,26 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 	hbTicker := time.NewTicker(controlHeartbeatInterval)
 	defer hbTicker.Stop()
 
+	// The durable outbox drains beside the heartbeats: a pass over a large
+	// outbox must not hold back the next heartbeat.
+	drainRequests := make(chan struct{}, 1)
+	drainDone := make(chan struct{})
+	defer close(drainDone)
+	go func() {
+		for {
+			select {
+			case <-drainRequests:
+			case <-drainDone:
+				return
+			}
+			// Make a pass over rows persisted since the reconnect edge and rows
+			// Foghorn refused; these remain in flight until confirmed.
+			if err := drainDurableOutboxForConnection(connection); err != nil && !errors.Is(err, errStreamDisconnected) {
+				logger.WithError(err).Warn("Durable control outbox remains pending")
+			}
+		}
+	}()
+
 	// Receive loop and heartbeat sender
 	errCh := make(chan error, 1)
 	go func() {
@@ -2512,10 +2541,9 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 			}); err != nil {
 				return fmt.Errorf("heartbeat send or durable confirmation: %w", err)
 			}
-			// Make a pass over rows persisted since the reconnect edge and rows
-			// Foghorn refused; these remain in flight until confirmed.
-			if err := drainDurableOutboxForConnection(connection); err != nil {
-				logger.WithError(err).Warn("Durable control outbox remains pending")
+			select {
+			case drainRequests <- struct{}{}:
+			default:
 			}
 		case e := <-errCh:
 			return e
