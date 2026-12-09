@@ -549,9 +549,9 @@ func TestProcessMarkDVRSegmentUploaded_MutatesRow(t *testing.T) {
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-u", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
-	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), pq.Array([]int64{4096}), pq.Array([]string{"seg-1.ts"}), "dvr-u", "tenant-1").
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("UPDATE foghorn.dvr_segments").
+		WithArgs("dvr-u", "tenant-1", pq.Array([]int64{4096}), pq.Array([]string{"seg-1.ts"}), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"marked_segments", "parent_status"}).AddRow(1, "recording"))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\)::bigint AS segment_count, COALESCE\\(SUM\\(size_bytes\\), 0\\)::bigint AS size_bytes").
 		WithArgs("dvr-u", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"count", "sum"}).AddRow(2, 8192))
@@ -584,8 +584,8 @@ func TestProcessMarkDVRSegmentUploaded_ReportsOfOneRecordingShareTheirStatements
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-b", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
-	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WillReturnResult(sqlmock.NewResult(0, reports))
+	mock.ExpectQuery("UPDATE foghorn.dvr_segments").
+		WillReturnRows(sqlmock.NewRows([]string{"marked_segments", "parent_status"}).AddRow(reports, "recording"))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\)::bigint AS segment_count, COALESCE\\(SUM\\(size_bytes\\), 0\\)::bigint AS size_bytes").
 		WithArgs("dvr-b", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"count", "sum"}).AddRow(reports, reports*4096))

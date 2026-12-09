@@ -182,8 +182,17 @@ live-rewind-only recording (stream `dvrChapterMode: NONE`) keeps nothing replaya
 with `recording.stopped` and no `recording.ready`. A recording that never captured anything
 emits only `recording.failed`.
 
-`recording.chapter_failed` fires once for each chapter that fails for good, while the broadcast
-is live or after it ended. The recording keeps no replayable media between `startMs` and `endMs`
+`recording.failed` is not always final. A recording that failed because none of its media had
+reached storage yet (for example while its recording node was disconnected) is finalized again
+when that media is stored later, and then emits `recording.ready` like any other recording once
+its first chapter is replayable. That `recording.ready` supersedes the earlier `recording.failed`:
+treat the most recent of the two as the recording's state. A chapter that had emitted
+`recording.chapter_failed` because its media was missing is saved in the same repair once that
+media is stored, and then shows as playable in `dvrChapters`.
+
+`recording.chapter_failed` fires when a chapter fails, while the broadcast is live or after it
+ended: once per chapter, and a second time only if a chapter saved again by that repair fails
+again. The recording keeps no replayable media between `startMs` and `endMs`
 (Unix epoch milliseconds, the chapter's scheduled bounds), while its other chapters stay
 playable; `chapterId` is the chapter's `chapterId` in `dvrChapters`. `reason` is
 `MEDIA_FAILURE_REASON_SOURCE_UNAVAILABLE` when the chapter's recorded segments were lost and

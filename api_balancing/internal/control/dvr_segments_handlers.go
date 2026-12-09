@@ -362,13 +362,17 @@ func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error
 	for i, name := range names {
 		sizeList[i] = sizes[name]
 	}
-	if markErr := MarkDVRSegmentsUploaded(ctx, tenantID, batch.dvrHash, names, sizeList); markErr != nil {
+	marked, parentStatus, markErr := MarkDVRSegmentsUploaded(ctx, tenantID, batch.dvrHash, names, sizeList)
+	if markErr != nil {
 		logger.WithError(markErr).WithFields(logging.Fields{
 			"dvr_hash": batch.dvrHash,
 			"segments": len(names),
 			"node_id":  batch.nodeID,
 		}).Error("Failed to mark DVR segments uploaded")
 		return fmt.Errorf("mark dvr segments uploaded: %w", markErr)
+	}
+	if marked > 0 && parentStatus == "failed" {
+		go repairDVRAfterUpload(batch.dvrHash, tenantID, batch.nodeID, logger)
 	}
 	count, size, err := DVRSegmentProgress(ctx, tenantID, batch.dvrHash)
 	if err != nil {
@@ -377,6 +381,24 @@ func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error
 	}
 	publishDVRSegmentProgress(ctx, batch.dvrHash, "recording", count, size, batch.nodeID, logger)
 	return nil
+}
+
+// repairDVRAfterUpload finalizes again a failed recording whose segments the
+// node uploaded after it failed. It runs off the report path: the repair waits
+// for the node's remaining uploads, which arrive as further reports.
+func repairDVRAfterUpload(dvrHash, tenantID, nodeID string, logger logging.Logger) {
+	// The upload retry window plus the classification, chapter and completion writes.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(FinalizeRetrySeconds)*time.Second+2*time.Minute)
+	defer cancel()
+	result, err := RepairFailedDVR(ctx, dvrHash, tenantID, nodeID)
+	fields := logging.Fields{"dvr_hash": dvrHash, "node_id": nodeID, "status": result.ArtifactStatus}
+	if err != nil {
+		logger.WithError(err).WithFields(fields).Warn("Repair of a failed DVR after its segments uploaded did not finish")
+		return
+	}
+	if !result.NoOp {
+		logger.WithFields(fields).Info("Repaired a failed DVR after its segments uploaded")
+	}
 }
 
 // processDVRSegmentDropped records a sidecar-reported eviction. was_uploaded

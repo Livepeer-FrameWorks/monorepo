@@ -261,19 +261,20 @@ func MarkDVRSegmentUploaded(ctx context.Context, tenantID, artifactHash, segment
 }
 
 // MarkDVRSegmentsUploaded is MarkDVRSegmentUploaded for several segments of one recording in one
-// statement; sizes[i] is the size of names[i].
-func MarkDVRSegmentsUploaded(ctx context.Context, tenantID, artifactHash string, names []string, sizes []int64) error {
+// statement; sizes[i] is the size of names[i]. It returns how many segment rows changed and the
+// recording's status.
+func MarkDVRSegmentsUploaded(ctx context.Context, tenantID, artifactHash string, names []string, sizes []int64) (marked int64, parentStatus string, err error) {
 	if db == nil {
-		return sql.ErrConnDone
+		return 0, "", sql.ErrConnDone
 	}
-	_, err := foghorndb.New(db).MarkDVRSegmentsUploaded(ctx, foghorndb.MarkDVRSegmentsUploadedParams{
+	row, err := foghorndb.New(db).MarkDVRSegmentsUploaded(ctx, foghorndb.MarkDVRSegmentsUploadedParams{
 		ArtifactHash: artifactHash, SegmentNames: names, SegmentSizes: sizes, TenantID: tenantID,
 		StorageClusterID: localClusterID, BackendID: localBackendFingerprint(),
 	})
 	if err != nil {
-		return fmt.Errorf("mark uploaded: %w", err)
+		return 0, "", fmt.Errorf("mark uploaded: %w", err)
 	}
-	return nil
+	return row.MarkedSegments, row.ParentStatus, nil
 }
 
 func DVRSegmentProgress(ctx context.Context, tenantID, artifactHash string) (segmentCount int64, sizeBytes int64, err error) {

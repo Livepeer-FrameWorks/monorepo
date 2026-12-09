@@ -790,8 +790,9 @@ type Querier interface {
 	MarkDVRSegmentUploaded(ctx context.Context, arg MarkDVRSegmentUploadedParams) error
 	MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegmentsDroppedParams) (int64, error)
 	// MarkDVRSegmentUploaded for several segments of one recording in one statement:
-	// segment_sizes[i] is the size of segment_names[i].
-	MarkDVRSegmentsUploaded(ctx context.Context, arg MarkDVRSegmentsUploadedParams) (int64, error)
+	// segment_sizes[i] is the size of segment_names[i]. Returns how many segment
+	// rows changed and the recording's status, which the statement leaves as is.
+	MarkDVRSegmentsUploaded(ctx context.Context, arg MarkDVRSegmentsUploadedParams) (MarkDVRSegmentsUploadedRow, error)
 	MarkDVRStarting(ctx context.Context, arg MarkDVRStartingParams) (int64, error)
 	MarkDVRStopPending(ctx context.Context, arg MarkDVRStopPendingParams) error
 	MarkExhaustedArtifactFailed(ctx context.Context, arg MarkExhaustedArtifactFailedParams) (int64, error)
@@ -911,6 +912,20 @@ type Querier interface {
 	RearmAdmissionPushTargetsAfterRuntimeEnd(ctx context.Context, arg RearmAdmissionPushTargetsAfterRuntimeEndParams) (int64, error)
 	RearmCapacityPendingPushTargetEffectByID(ctx context.Context, arg RearmCapacityPendingPushTargetEffectByIDParams) (int64, error)
 	RearmCooledDownRuntimePushTargetEffectByID(ctx context.Context, arg RearmCooledDownRuntimePushTargetEffectByIDParams) (int64, error)
+	// Moves the source-missing chapters of a repaired recording that now own a
+	// stored segment back to 'closed' so the finalize queue saves them, and moves
+	// their already allocated playback artifacts from 'failed' back to
+	// 'finalizing'.
+	// finalize_attempts is kept, so a late result of an earlier attempt still
+	// fails the attempt fence.
+	RearmRepairedDVRChapters(ctx context.Context, arg RearmRepairedDVRChaptersParams) (RearmRepairedDVRChaptersRow, error)
+	// Moves a recording that failed for having no uploaded segment back to
+	// 'finalizing' once its ledger holds a stored segment again, so finalization
+	// can settle it from the ledger. The status guard is the fence: concurrent
+	// callers serialize on the row and only the first sees 'failed'. An
+	// outstanding stop obligation stays with the row and is reported so the
+	// finalizer keeps it.
+	ReclaimRepairableFailedDVR(ctx context.Context, arg ReclaimRepairableFailedDVRParams) (ReclaimRepairableFailedDVRRow, error)
 	ReconstructThumbnailAttemptObjectKeys(ctx context.Context, attemptID string) ([]ReconstructThumbnailAttemptObjectKeysRow, error)
 	RecordAdmissionPushTargetDispatch(ctx context.Context, arg RecordAdmissionPushTargetDispatchParams) (int64, error)
 	RecordArtifactEventFailure(ctx context.Context, arg RecordArtifactEventFailureParams) error

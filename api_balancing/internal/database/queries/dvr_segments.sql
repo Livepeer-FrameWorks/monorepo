@@ -58,9 +58,10 @@ WHERE parent.artifact_hash IN (SELECT marked.artifact_hash FROM marked)
   AND parent.artifact_type = 'dvr'
   AND COALESCE(parent.sync_status, 'pending') = 'pending';
 
--- name: MarkDVRSegmentsUploaded :execrows
+-- name: MarkDVRSegmentsUploaded :one
 -- MarkDVRSegmentUploaded for several segments of one recording in one statement:
--- segment_sizes[i] is the size of segment_names[i].
+-- segment_sizes[i] is the size of segment_names[i]. Returns how many segment
+-- rows changed and the recording's status, which the statement leaves as is.
 WITH marked AS (
     UPDATE foghorn.dvr_segments
     SET status = 'uploaded',
@@ -75,15 +76,20 @@ WITH marked AS (
             AND a.artifact_type = 'dvr' AND a.tenant_id = sqlc.arg(tenant_id)
       )
     RETURNING foghorn.dvr_segments.artifact_hash
+), parent_storage AS (
+    UPDATE foghorn.artifacts AS parent
+    SET storage_location = 's3', sync_status = 'in_progress',
+        storage_cluster_id = COALESCE(parent.storage_cluster_id, NULLIF(sqlc.arg(storage_cluster_id)::text, '')),
+        backend_id = COALESCE(parent.backend_id, NULLIF(sqlc.arg(backend_id)::text, '')),
+        durable_backend_local = true, updated_at = NOW()
+    WHERE parent.artifact_hash IN (SELECT DISTINCT marked.artifact_hash FROM marked)
+      AND parent.artifact_type = 'dvr'
+      AND COALESCE(parent.sync_status, 'pending') = 'pending'
 )
-UPDATE foghorn.artifacts AS parent
-SET storage_location = 's3', sync_status = 'in_progress',
-    storage_cluster_id = COALESCE(parent.storage_cluster_id, NULLIF(sqlc.arg(storage_cluster_id)::text, '')),
-    backend_id = COALESCE(parent.backend_id, NULLIF(sqlc.arg(backend_id)::text, '')),
-    durable_backend_local = true, updated_at = NOW()
-WHERE parent.artifact_hash IN (SELECT DISTINCT marked.artifact_hash FROM marked)
-  AND parent.artifact_type = 'dvr'
-  AND COALESCE(parent.sync_status, 'pending') = 'pending';
+SELECT (SELECT COUNT(*) FROM marked)::bigint AS marked_segments,
+       COALESCE((SELECT a.status FROM foghorn.artifacts a
+                 WHERE a.artifact_hash = sqlc.arg(artifact_hash) AND a.artifact_type = 'dvr'
+                   AND a.tenant_id = sqlc.arg(tenant_id)), '')::text AS parent_status;
 
 -- name: GetDVRSegmentProgress :one
 SELECT COUNT(*)::bigint AS segment_count, COALESCE(SUM(size_bytes), 0)::bigint AS size_bytes

@@ -418,6 +418,99 @@ func (q *Queries) LockDVRFinalizationPrior(ctx context.Context, artifactHash str
 	return i, err
 }
 
+const rearmRepairedDVRChapters = `-- name: RearmRepairedDVRChapters :one
+WITH rearmed AS (
+    UPDATE foghorn.dvr_chapters c
+    SET state = 'closed', last_failure_reason = NULL, finalize_node_id = NULL
+    WHERE c.artifact_hash = $1 AND c.state = 'failed_source_missing'
+      AND EXISTS (
+          SELECT 1 FROM foghorn.artifacts a
+          WHERE a.artifact_hash = c.artifact_hash AND a.artifact_type = 'dvr'
+            AND a.tenant_id = $2::uuid
+      )
+      AND EXISTS (
+          SELECT 1 FROM foghorn.dvr_segments s
+          WHERE s.artifact_hash = c.artifact_hash
+            AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+            AND s.status IN ('uploaded', 'deleted_local')
+      )
+    RETURNING c.playback_artifact_hash
+), revived AS (
+    UPDATE foghorn.artifacts pa
+    SET status = 'finalizing', error_message = NULL, updated_at = NOW()
+    WHERE pa.artifact_hash IN (SELECT rearmed.playback_artifact_hash FROM rearmed WHERE rearmed.playback_artifact_hash IS NOT NULL)
+      AND pa.origin_type = 'dvr_chapter' AND pa.status = 'failed'
+      AND pa.tenant_id = $2::uuid
+    RETURNING pa.artifact_hash
+)
+SELECT (SELECT COUNT(*) FROM rearmed)::bigint AS rearmed_chapters,
+       (SELECT COUNT(*) FROM revived)::bigint AS revived_artifacts
+`
+
+type RearmRepairedDVRChaptersParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+type RearmRepairedDVRChaptersRow struct {
+	RearmedChapters  int64 `db:"rearmed_chapters" json:"rearmed_chapters"`
+	RevivedArtifacts int64 `db:"revived_artifacts" json:"revived_artifacts"`
+}
+
+// Moves the source-missing chapters of a repaired recording that now own a
+// stored segment back to 'closed' so the finalize queue saves them, and moves
+// their already allocated playback artifacts from 'failed' back to
+// 'finalizing'.
+// finalize_attempts is kept, so a late result of an earlier attempt still
+// fails the attempt fence.
+func (q *Queries) RearmRepairedDVRChapters(ctx context.Context, arg RearmRepairedDVRChaptersParams) (RearmRepairedDVRChaptersRow, error) {
+	row := q.db.QueryRowContext(ctx, rearmRepairedDVRChapters, arg.ArtifactHash, arg.TenantID)
+	var i RearmRepairedDVRChaptersRow
+	err := row.Scan(&i.RearmedChapters, &i.RevivedArtifacts)
+	return i, err
+}
+
+const reclaimRepairableFailedDVR = `-- name: ReclaimRepairableFailedDVR :one
+UPDATE foghorn.artifacts AS rec
+SET status = 'finalizing', error_message = NULL, updated_at = NOW()
+WHERE rec.artifact_hash = $1 AND rec.artifact_type = 'dvr'
+  AND rec.tenant_id = $2::uuid
+  AND rec.status = 'failed' AND rec.error_message = $3::text
+  AND rec.ended_at IS NOT NULL
+  AND (EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+               WHERE s.artifact_hash = rec.artifact_hash AND s.status = 'uploaded')
+       OR EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+               WHERE s.artifact_hash = rec.artifact_hash AND s.status = 'deleted_local'))
+RETURNING rec.tenant_id::text AS tenant_id,
+          COALESCE(FLOOR(EXTRACT(EPOCH FROM rec.ended_at) * 1000), 0)::bigint AS ended_at_ms,
+          COALESCE(rec.dvr_start_dispatch ? 'state', false)::boolean AS retain_stop_obligation
+`
+
+type ReclaimRepairableFailedDVRParams struct {
+	ArtifactHash  string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID      string `db:"tenant_id" json:"tenant_id"`
+	FailureReason string `db:"failure_reason" json:"failure_reason"`
+}
+
+type ReclaimRepairableFailedDVRRow struct {
+	TenantID             string `db:"tenant_id" json:"tenant_id"`
+	EndedAtMs            int64  `db:"ended_at_ms" json:"ended_at_ms"`
+	RetainStopObligation bool   `db:"retain_stop_obligation" json:"retain_stop_obligation"`
+}
+
+// Moves a recording that failed for having no uploaded segment back to
+// 'finalizing' once its ledger holds a stored segment again, so finalization
+// can settle it from the ledger. The status guard is the fence: concurrent
+// callers serialize on the row and only the first sees 'failed'. An
+// outstanding stop obligation stays with the row and is reported so the
+// finalizer keeps it.
+func (q *Queries) ReclaimRepairableFailedDVR(ctx context.Context, arg ReclaimRepairableFailedDVRParams) (ReclaimRepairableFailedDVRRow, error) {
+	row := q.db.QueryRowContext(ctx, reclaimRepairableFailedDVR, arg.ArtifactHash, arg.TenantID, arg.FailureReason)
+	var i ReclaimRepairableFailedDVRRow
+	err := row.Scan(&i.TenantID, &i.EndedAtMs, &i.RetainStopObligation)
+	return i, err
+}
+
 const recordDVRSourceHandoffInterrupted = `-- name: RecordDVRSourceHandoffInterrupted :exec
 UPDATE foghorn.artifacts
 SET error_message = 'recording_source_handoff_interrupted'

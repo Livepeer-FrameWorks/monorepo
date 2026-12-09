@@ -95,7 +95,8 @@ func TestDVRParentStorageSettles_RealPG(t *testing.T) {
 }
 
 // One statement marks several segments of a recording uploaded, each with its own size, leaves a
-// segment it does not name pending, and moves the parent to s3 as the single-segment mark does.
+// segment it does not name pending, moves the parent to s3 as the single-segment mark does, and
+// counts only the rows it changed, so a repeated report counts none.
 func TestMarkDVRSegmentsUploadedMarksEachNamedSegmentWithItsSize_RealPG(t *testing.T) {
 	conn := startRealPG(t)
 	prevDB := db
@@ -121,8 +122,15 @@ func TestMarkDVRSegmentsUploadedMarksEachNamedSegmentWithItsSize_RealPG(t *testi
 		}
 	}
 
-	if err := MarkDVRSegmentsUploaded(t.Context(), tenant, hash, []string{"c.ts", "a.ts"}, []int64{300, 100}); err != nil {
+	marked, parentStatus, err := MarkDVRSegmentsUploaded(t.Context(), tenant, hash, []string{"c.ts", "a.ts"}, []int64{300, 100})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if marked != 2 || parentStatus != "recording" {
+		t.Fatalf("batch mark = %d rows on a %q recording, want 2 on recording", marked, parentStatus)
+	}
+	if again, _, err := MarkDVRSegmentsUploaded(t.Context(), tenant, hash, []string{"c.ts", "a.ts"}, []int64{300, 100}); err != nil || again != 0 {
+		t.Fatalf("repeated batch mark = %d rows, %v; want 0", again, err)
 	}
 	rows, err := conn.QueryContext(t.Context(), `SELECT segment_name, status, COALESCE(size_bytes, -1) FROM foghorn.dvr_segments
 		WHERE artifact_hash = $1 ORDER BY segment_name`, hash)

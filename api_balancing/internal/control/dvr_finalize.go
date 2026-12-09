@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/database/foghorndb"
+	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvr"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -231,6 +232,16 @@ func FinalizeDVR(ctx context.Context, dvrHash string, opts FinalizeOptions) (Fin
 	if err != nil {
 		return FinalizeResult{}, fmt.Errorf("claim finalizing: %w", err)
 	}
+	return finalizeClaimedDVR(ctx, dvrHash, claimed, opts, false, logger)
+}
+
+// finalizeClaimedDVR settles a recording this caller moved to 'finalizing':
+// it waits out outstanding uploads, classifies the ledger, closes the terminal
+// chapters and writes the terminal status with its lifecycle event. With
+// rearmChapters the completion also returns the recording's source-missing
+// chapters that now own a stored segment to the finalize queue, in the same
+// transaction.
+func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.ClaimDVRFinalizationRow, opts FinalizeOptions, rearmChapters bool, logger logging.Logger) (FinalizeResult, error) {
 	claimTenant := claimed.TenantID
 
 	// Bounded retry of in-flight uploads via the sidecar control stream.
@@ -295,7 +306,7 @@ func FinalizeDVR(ctx context.Context, dvrHash string, opts FinalizeOptions) (Fin
 		return FinalizeResult{ArtifactStatus: status, NoOp: !failApplied}, fmt.Errorf("classify final counts: %w", err)
 	}
 	if uploadedCount == 0 {
-		failApplied, failErr := setArtifactFailed(ctx, dvrHash, "no playable segments", retentionUntilArg, endedAt, claimTenant, opts.RetainStopObligation)
+		failApplied, failErr := setArtifactFailed(ctx, dvrHash, dvrNoPlayableSegmentsReason, retentionUntilArg, endedAt, claimTenant, opts.RetainStopObligation)
 		if failErr != nil {
 			logger.WithError(failErr).WithField("dvr_hash", dvrHash).Warn("setArtifactFailed after no-playable also failed")
 		}
@@ -340,13 +351,23 @@ func FinalizeDVR(ctx context.Context, dvrHash string, opts FinalizeOptions) (Fin
 	// keep-forever horizon) commit as ONE transaction, so the parent and its children never
 	// diverge. Chapters allocated AFTER this point inherit the now-set horizon at allocation.
 	lostFinalizeRace := false
+	rearmedChapters := false
 	if finErr := database.WithRetryablePostgresTx(ctx, db, nil, func(finTx *sql.Tx) error {
-		lostFinalizeRace = false
+		lostFinalizeRace, rearmedChapters = false, false
 		// Guard on status='finalizing' + tenant: this finalizer claimed the row as 'finalizing', but the long
 		// retry/classify work above ran outside a lock, so a concurrent DELETE could have moved it to
 		// 'deleted'. Only transition a row STILL 'finalizing' (RowsAffected==0 => we lost the race, e.g. the
 		// artifact was deleted) — never resurrect a terminal row with a stale 'completed'.
 		qfin := foghorndb.New(finTx)
+		if rearmChapters {
+			// Chapter mutations of one recording serialize on this lock, taken
+			// before the parent row as every chapter mutation does.
+			if lockErr := qfin.LockDVRChapterMutation(ctx, foghorndb.LockDVRChapterMutationParams{
+				LockNamespace: dvrChapterMutationLockNamespace, ArtifactHash: dvrHash,
+			}); lockErr != nil {
+				return lockErr
+			}
+		}
 		s3URL, urlErr := dvrParentS3URL(ctx, qfin, dvrHash, claimTenant)
 		if urlErr != nil {
 			return fmt.Errorf("resolve dvr storage prefix: %w", urlErr)
@@ -367,6 +388,13 @@ func FinalizeDVR(ctx context.Context, dvrHash string, opts FinalizeOptions) (Fin
 			// state or enqueue a STOPPED event over it; the guarded update changed nothing.
 			lostFinalizeRace = true
 			return errTxRollbackNoop
+		}
+		if rearmChapters {
+			rearmed, rearmErr := qfin.RearmRepairedDVRChapters(ctx, foghorndb.RearmRepairedDVRChaptersParams{ArtifactHash: dvrHash, TenantID: claimTenant})
+			if rearmErr != nil {
+				return fmt.Errorf("rearm repaired chapters: %w", rearmErr)
+			}
+			rearmedChapters = rearmed.RearmedChapters > 0
 		}
 		if _, propErr := PropagateChapterRetentionTx(ctx, finTx, claimTenant, dvrHash, retentionUntilArg); propErr != nil {
 			logger.WithError(propErr).WithField("dvr_hash", dvrHash).Error("Failed to propagate retention to child chapters")
@@ -437,6 +465,9 @@ func FinalizeDVR(ctx context.Context, dvrHash string, opts FinalizeOptions) (Fin
 			Warn("FinalizeDVR: row left 'finalizing' during work (deleted/re-claimed); skipping terminal transition")
 		return FinalizeResult{ArtifactStatus: current, UploadedCount: uploadedCount, LostCount: lostCount, NoOp: true}, nil
 	}
+	if rearmedChapters {
+		NotifyChapterMutationCommitted()
+	}
 	// size_bytes/duration_seconds were written to foghorn.artifacts above; the reconciler projects the
 	// DVR duration onto the catalog (single writer), so no immediate duration RPC here.
 
@@ -457,6 +488,51 @@ func FinalizeDVR(ctx context.Context, dvrHash string, opts FinalizeOptions) (Fin
 		return result, backfillErr
 	}
 	return result, nil
+}
+
+// dvrNoPlayableSegmentsReason is the error a recording fails with when no
+// segment of it reached storage. It is the only failure RepairFailedDVR undoes.
+const dvrNoPlayableSegmentsReason = "no playable segments"
+
+// RepairFailedDVR finalizes again a recording that failed with no playable
+// segments once its ledger holds a stored segment: its node uploaded the
+// segments after the recording was settled, typically when it reconnected.
+// The recording returns to 'finalizing' under the same status fence as
+// FinalizeDVR's claim, so concurrent repairs and finalizers run the work once;
+// the others return NoOp with the current status. Finalization then completes
+// the recording from the ledger, closes its terminal chapters and requeues the
+// chapters that failed for lost source but now own a stored segment.
+// storageNodeID is the node asked to retry uploads still pending.
+func RepairFailedDVR(ctx context.Context, dvrHash, tenantID, storageNodeID string) (FinalizeResult, error) {
+	if dvrHash == "" || tenantID == "" {
+		return FinalizeResult{}, errors.New("dvr_hash and tenant_id required")
+	}
+	if db == nil {
+		return FinalizeResult{}, sql.ErrConnDone
+	}
+	logger := logging.NewLogger()
+	row, err := foghorndb.New(db).ReclaimRepairableFailedDVR(ctx, foghorndb.ReclaimRepairableFailedDVRParams{
+		ArtifactHash: dvrHash, TenantID: tenantID, FailureReason: dvrNoPlayableSegmentsReason,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		current, readErr := readArtifactStatus(ctx, dvrHash)
+		return FinalizeResult{ArtifactStatus: current, NoOp: true}, readErr
+	}
+	if err != nil {
+		return FinalizeResult{}, fmt.Errorf("reclaim failed dvr: %w", err)
+	}
+	logger.WithFields(logging.Fields{"dvr_hash": dvrHash, "tenant_id": tenantID}).
+		Info("Repairing a DVR that failed with no playable segments: its segments are now stored")
+	claimed := foghorndb.ClaimDVRFinalizationRow{TenantID: row.TenantID, EndedAtMs: row.EndedAtMs}
+	result, err := finalizeClaimedDVR(ctx, dvrHash, claimed, FinalizeOptions{
+		StorageNodeID: storageNodeID, RetainStopObligation: row.RetainStopObligation,
+	}, true, logger)
+	if !result.NoOp && result.ArtifactStatus != "" {
+		if applyErr := state.DefaultManager().ApplyDVRStopped(ctx, dvrHash, result.ArtifactStatus, 0, 0, "", "", storageNodeID); applyErr != nil {
+			logger.WithError(applyErr).WithField("dvr_hash", dvrHash).Warn("ApplyDVRStopped after DVR repair failed")
+		}
+	}
+	return result, err
 }
 
 // classifyFinalCounts returns (uploaded_or_deleted_local, lost_local) via
