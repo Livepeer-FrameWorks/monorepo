@@ -61,5 +61,16 @@ provisioner:
           {{ lookup('env', 'EDGE_CADDY_ARTIFACT_URL') | default('', true) }}
         edge_caddy_artifact_checksum: >-
           {{ lookup('env', 'EDGE_CADDY_ARTIFACT_CHECKSUM') | default('', true) }}
+        # Edge telemetry installs vmagent and node_exporter beside the edge
+        # services. Nothing listens at the telemetry URL; vmagent queues what
+        # it scrapes. The pins mirror config/infrastructure.yaml.
+        edge_telemetry_url: http://127.0.0.1:8428/api/v1/write
+        edge_telemetry_token: molecule-telemetry-token
+        edge_vmagent_artifact_url: >-
+          https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.143.0/vmutils-linux-amd64-v1.143.0.tar.gz
+        edge_vmagent_artifact_checksum: "sha256:a2f6f1cec8233c34b3df7ade591adbadbedfa79b96e8845565d3fd75d1d604f7"
+        edge_node_exporter_artifact_url: >-
+          https://github.com/prometheus/node_exporter/releases/download/v1.12.1/node_exporter-1.12.1.linux-amd64.tar.gz
+        edge_node_exporter_artifact_checksum: "sha256:b51d8a76aa2a9156a55d501aca6276fae09e262259a5e4e831d2c2222f084e63"
 verifier:
   name: ansible

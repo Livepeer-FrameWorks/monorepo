@@ -355,3 +355,128 @@
     - name: Assert the role released every install lock
       ansible.builtin.assert:
         that: edge_caddy_lock_handles.files | length == 0
+
+    # A rollback asks for the pinned vmagent again while the build installed
+    # after it is on disk, with that build's marker beside the pinned one. The
+    # check run must report the reinstall, and the role must put the pinned
+    # binary back, restart vmagent and leave only the pinned marker. The role
+    # without the rule sees the pinned marker and keeps the other build.
+    - name: Read the pinned vmagent binary
+      ansible.builtin.stat:
+        path: /opt/frameworks/vmagent-edge/vmagent
+        checksum_algorithm: sha256
+      register: edge_vmagent_binary_before
+
+    - name: Read the vmagent main PID of the converged host
+      ansible.builtin.command: &edge_vmagent_main_pid
+        argv: [systemctl, show, --property=MainPID, --value, frameworks-vmagent-edge]
+      register: edge_vmagent_pid_before
+      changed_when: false
+
+    - name: Make the vmagent binary another build's and leave that build's marker
+      ansible.builtin.shell: |
+        set -euo pipefail
+        # vmagent runs from this file, so another build replaces it instead of writing into it.
+        cp /opt/frameworks/vmagent-edge/vmagent /opt/frameworks/vmagent-edge/vmagent.another-build
+        printf 'another-build' >> /opt/frameworks/vmagent-edge/vmagent.another-build
+        mv -f /opt/frameworks/vmagent-edge/vmagent.another-build /opt/frameworks/vmagent-edge/vmagent
+        touch /opt/frameworks/vmagent-edge/.installed-0000000000000000000000000000000000000000
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    # Its own ansible-playbook process under --check, so the recap is the one
+    # the CLI reads.
+    - name: Check the role with two vmagent markers
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../../../molecule/install/tasks/run-role.yml"
+      vars:
+        install_run_name: vmagent two markers check
+        install_run_role: frameworks.infra.edge
+        install_run_flags: ["--check"]
+
+    - name: Apply the role with two vmagent markers
+      ansible.builtin.include_role:
+        name: frameworks.infra.edge
+
+    - name: Find the vmagent markers after the run
+      ansible.builtin.find:
+        paths: /opt/frameworks/vmagent-edge
+        file_type: file
+        hidden: true
+        patterns: ".installed-*"
+      register: edge_vmagent_markers_after
+
+    - name: Read the vmagent binary after the run
+      ansible.builtin.stat:
+        path: /opt/frameworks/vmagent-edge/vmagent
+        checksum_algorithm: sha256
+      register: edge_vmagent_binary_after
+
+    - name: Read the vmagent main PID after the run
+      ansible.builtin.command: *edge_vmagent_main_pid
+      register: edge_vmagent_pid_after
+      changed_when: false
+
+    - name: Assert the check run reported the vmagent reinstall
+      ansible.builtin.assert:
+        that:
+          - install_runs['vmagent two markers check'].stdout is search(edge_vmagent_reported)
+        fail_msg: >-
+          the check run did not report the vmagent reinstall:
+          {{ install_runs['vmagent two markers check'].stdout_lines | select('search', 'vmagent|changed=') | join(' | ') }}
+      vars:
+        edge_vmagent_reported: 'Report vmagent artifact drift in check mode\][^\n]*\n(?:[^\n]*\n)?changed: '
+      register: edge_vmagent_assert_check
+      ignore_errors: true
+
+    - name: Assert the role reinstalled vmagent, restarted it and left only the pinned marker
+      ansible.builtin.assert:
+        that:
+          - edge_vmagent_binary_after.stat.checksum == edge_vmagent_binary_before.stat.checksum
+          - >-
+            edge_vmagent_markers_after.files | map(attribute='path') | map('basename') | list
+            == ['.installed-' ~ (edge_vmagent_artifact_checksum | hash('sha1'))]
+          - edge_vmagent_pid_after.stdout | int > 0
+          - edge_vmagent_pid_after.stdout != edge_vmagent_pid_before.stdout
+        fail_msg: >-
+          binary {{ edge_vmagent_binary_after.stat.checksum }} (pinned {{ edge_vmagent_binary_before.stat.checksum }}),
+          markers {{ edge_vmagent_markers_after.files | map(attribute='path') | list }},
+          MainPID {{ edge_vmagent_pid_before.stdout }} -> {{ edge_vmagent_pid_after.stdout }}
+      register: edge_vmagent_assert_reinstall
+      ignore_errors: true
+
+    - name: Rerun role with only the pinned vmagent marker
+      ansible.builtin.include_role:
+        name: frameworks.infra.edge
+
+    - name: Read the vmagent binary after the run with only the pinned marker
+      ansible.builtin.stat:
+        path: /opt/frameworks/vmagent-edge/vmagent
+        checksum_algorithm: sha256
+      register: edge_vmagent_binary_kept
+
+    - name: Read the vmagent main PID after the run with only the pinned marker
+      ansible.builtin.command: *edge_vmagent_main_pid
+      register: edge_vmagent_pid_kept
+      changed_when: false
+
+    - name: Assert the run with only the pinned vmagent marker reinstalled nothing
+      ansible.builtin.assert:
+        that:
+          - edge_vmagent_binary_kept.stat.inode == edge_vmagent_binary_after.stat.inode
+          - edge_vmagent_binary_kept.stat.mtime == edge_vmagent_binary_after.stat.mtime
+          - edge_vmagent_pid_kept.stdout | int > 0
+          - edge_vmagent_pid_kept.stdout == edge_vmagent_pid_after.stdout
+        fail_msg: >-
+          binary {{ edge_vmagent_binary_kept.stat }} replaced, was {{ edge_vmagent_binary_after.stat }};
+          MainPID {{ edge_vmagent_pid_after.stdout }} -> {{ edge_vmagent_pid_kept.stdout }}
+      register: edge_vmagent_assert_kept
+      ignore_errors: true
+
+    - name: Fail when a vmagent rollback check failed
+      ansible.builtin.assert:
+        that:
+          - edge_vmagent_assert_check is not failed
+          - edge_vmagent_assert_reinstall is not failed
+          - edge_vmagent_assert_kept is not failed
+        fail_msg: "vmagent rollback checks failed; each failed check above prints what it found"
