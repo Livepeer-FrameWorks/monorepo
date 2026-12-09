@@ -387,6 +387,25 @@ create_stream() { # create_stream <name> <record:true|false> [liveVideoAbr] -> J
   sweep_ledger created "$(echo "$r" | jq -r '.id // empty')" "$(echo "$r" | jq -r '.streamId // empty')"
   printf '%s\n' "$r"
 }
+# set_fixed_chapters <stream id> <seconds>: saves clock-aligned chapters of that
+# length on the stream through the public API, so a recording's chapter length
+# does not depend on the tenant's plan window. Applies from the next recording.
+set_fixed_chapters() {
+  local response
+  response=$(gql 'mutation($id:ID!,$s:Int!){updateStream(id:$id,input:{dvrChapterMode:FIXED_INTERVAL,dvrChapterIntervalSeconds:$s}){__typename ... on Stream{dvrChapterMode dvrChapterIntervalSeconds} ... on ValidationError{message}}}' \
+    "$(jq -cn --arg id "$1" --argjson s "$2" '{id:$id,s:$s}')") || return 1
+  json_has "$response" ".errors==null and .data.updateStream.dvrChapterMode==\"FIXED_INTERVAL\" and .data.updateStream.dvrChapterIntervalSeconds==$2" ||
+    { echo "    updateStream: $response"; return 1; }
+}
+# next_chapter_boundary <seconds> <epoch>: the first fixed-interval chapter
+# boundary at or after the epoch; fixed chapters are aligned to Unix epoch 0.
+next_chapter_boundary() { echo $((($2 + $1 - 1) / $1 * $1)); }
+# sleep_until <epoch>: returns once the clock reaches the epoch.
+sleep_until() {
+  local left=$(($1 - $(date +%s)))
+  [ "$left" -le 0 ] || sleep "$left"
+}
+
 # Scenarios delete their streams before the sweep runs, so the stream's API
 # round-trip (scripts/stack/sweep.py, invariant "api") is captured here, just
 # before the deletion.

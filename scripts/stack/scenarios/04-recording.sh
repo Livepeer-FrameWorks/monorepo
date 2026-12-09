@@ -2,10 +2,14 @@
 # stack-scenario: default
 # staging: safe
 # tenant: qa
-# A default record:true stream, pushed past one DVR window and stopped:
-# chapters close, finalize faster than real time, freeze with an accepted
-# .dtsh, keep their id across the stop, announce recording.ready with the
-# chapter's playback id, and replay through every replica of both cells.
+# A record:true stream (created with the WINDOW_SIZED default, then saved with
+# CHAPTER_SECONDS fixed chapters through the public API, so the chapter length
+# never depends on the tenant's plan window), pushed past one whole chapter and
+# stopped: a chapter of exactly that interval closes at its boundary while the
+# push runs, the stop closes a shorter tail, chapters finalize faster than real
+# time, freeze with an accepted .dtsh, keep their id across the stop, announce
+# recording.ready with the chapter's playback id, and replay through every
+# replica of both cells.
 # Catches: F9 (default not replayable), R1 (two inputs -> Mist crash), R2 (DTSH
 # upload truncated, chapters never freeze), R4 (finalize pinned at 1x), N16
 # (recording.ready at stop without a playback id; chapter id changed at stop),
@@ -17,10 +21,34 @@
 # answer was refused as a previous source writer's report.
 . "$(dirname "$0")/../lib.sh"
 
-WINDOW=${STACK_DVR_WINDOW_SECONDS:-120}
-PUSH=$((WINDOW + 90))
-# Finalize runs unconstrained (R4): well under real time for a WINDOW-long chapter.
-FINALIZE_BOUND=${STACK_FINALIZE_BOUND_SECONDS:-$((WINDOW / 2 + 90))}
+CHAPTER=${CHAPTER_SECONDS:-120}
+# The stop closes a tail this long after the first whole chapter: longer than
+# the chapter sweeper's 60 s tick, so the whole chapter's boundary closes it
+# before the stop does.
+TAIL=90
+# Each chapter holds the segments that start inside it, so its media span is
+# within one segment of its interval (dvrpolicy.LongestSegmentDurationSeconds).
+SEGMENT_SLACK=24
+# Finalize runs unconstrained (R4): well under real time for a CHAPTER-long chapter.
+FINALIZE_BOUND=${STACK_FINALIZE_BOUND_SECONDS:-$((CHAPTER / 2 + 90))}
+# A playable chapter (DVRChapter.playableNow): finalized, frozen, or reclaimed,
+# which the reclaim sweep makes a frozen chapter once its source segments are
+# gone; playback uses the chapter artifact in all three.
+PLAYABLE_CHAPTER='def playable: .state == "FINALIZED" or .state == "FROZEN" or .state == "RECLAIMED"; '
+
+# boundary_closed_chapter <chapters json> <interval>: a playable chapter of the
+# fixed interval that a later chapter follows, so its boundary closed it, and
+# whose media spans the whole interval.
+boundary_closed_chapter() {
+  json_has "$1" "${PLAYABLE_CHAPTER}sort_by(.startMs) | .[0:-1] | any(playable and .mode == \"FIXED_INTERVAL\"
+    and .intervalSeconds == $2 and ((.endMs - .startMs) / 1000) as \$s | \$s >= $2 - $SEGMENT_SLACK and \$s <= $2 + $SEGMENT_SLACK)"
+}
+# stop_closed_tail <chapters json> <interval>: the last chapter of the fixed
+# interval is playable and shorter than the interval, so the stop closed it.
+stop_closed_tail() {
+  json_has "$1" "${PLAYABLE_CHAPTER}sort_by(.startMs) | length >= 2 and (last | playable and .mode == \"FIXED_INTERVAL\"
+    and .intervalSeconds == $2 and ((.endMs - .startMs) / 1000) < $2)"
+}
 need ffmpeg jq curl python3 || finish
 SINCE=$(date +%s)
 LOG_SINCE=$(utc_now)
@@ -32,26 +60,44 @@ UUID=$(echo "$S" | jq -r '.streamId // empty')
 KEY=$(echo "$S" | jq -r '.streamKey // empty')
 [ -n "$SID" ] || { fail "createStream: $S"; finish; }
 check "record:true without settings defaults to WINDOW_SIZED" json_has "$S" '.dvrChapterMode == "WINDOW_SIZED"'
-PUB=$(publish "$EDGE_A_RTMP" "$KEY" 854x480 15 "$PUSH")
+check "the stream saves ${CHAPTER}s fixed chapters" set_fixed_chapters "$SID" "$CHAPTER"
+# Saving chapter settings publishes the stream's recording authority, which may
+# refuse a connection while that is pending; publish_until_admitted retries.
+# The publisher runs until this scenario stops it at STOP_AT.
+PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$KEY" 854x480 15 $((2 * CHAPTER + 300))) || { fail "publisher was not admitted"; finish; }
+PUB_START=$(date +%s)
 trap 'kill "$PUB" 2>/dev/null' EXIT
+# The first boundary at least 30 s after admission, so the recording runs
+# before it; the chapter after it is whole, and the stop closes a TAIL-long one.
+FULL_START=$(next_chapter_boundary "$CHAPTER" $((PUB_START + 30)))
+STOP_AT=$((FULL_START + CHAPTER + TAIL))
+echo "    whole chapter expected from $FULL_START; stop at $STOP_AT"
 # A second recording whose publisher stops 5 s before its first chapter
 # boundary: the writer outlives the publisher by Mist's resume window (about
 # 15 s) and crosses the boundary with no media after it. The post-run sweep
 # checks its chapters (scripts/stack/sweep.py, invariant "dvr"); staging left
 # such a tail as an empty chapter FAILED_SOURCE_MISSING.
-TAIL_KEY=$(create_stream "stack-recording-tail-$(date +%s)" true | jq -r '.streamKey // empty')
-if [ -n "$TAIL_KEY" ]; then
-  TAIL_PUB=$(publish "$EDGE_A_RTMP" "$TAIL_KEY" 640x360 15 $((WINDOW - 5)))
-  trap 'kill "$PUB" "$TAIL_PUB" 2>/dev/null' EXIT
+TAIL_S=$(create_stream "stack-recording-tail-$(date +%s)" true)
+TAIL_SID=$(echo "$TAIL_S" | jq -r '.id // empty')
+TAIL_KEY=$(echo "$TAIL_S" | jq -r '.streamKey // empty')
+if [ -n "$TAIL_KEY" ] && set_fixed_chapters "$TAIL_SID" "$CHAPTER" &&
+  TAIL_PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$TAIL_KEY" 640x360 15 $((2 * CHAPTER + 300))); then
+  TAIL_STOP=$(($(next_chapter_boundary "$CHAPTER" $(($(date +%s) + 30))) - 5))
+  (
+    sleep_until "$TAIL_STOP"
+    kill "$TAIL_PUB" 2>/dev/null
+  ) &
+  TAIL_STOPPER=$!
+  trap 'kill "$PUB" "$TAIL_PUB" "$TAIL_STOPPER" 2>/dev/null' EXIT
 else
-  fail "createStream for the boundary-tail recording"
+  fail "boundary-tail recording with ${CHAPTER}s fixed chapters"
 fi
 
 dvr_id() { pg commodore "SELECT id FROM commodore.dvr_recordings WHERE tenant_id='$STACK_TENANT_ID' AND stream_id='$UUID' ORDER BY created_at DESC LIMIT 1"; }
 chapters() {
   local after="" next="" response page all='[]' count=0
   while :; do
-    response=$(gql 'query($d:ID!,$a:String){dvrRecording(id:$d){chapters(page:{first:1,after:$a}){nodes{chapterId mode state isCurrent playbackId segmentCount startMs endMs}pageInfo{hasNextPage endCursor}}}}' "$(jq -cn --arg d "$DVR" --arg a "$after" '{d:$d,a:(if $a=="" then null else $a end)}')")
+    response=$(gql 'query($d:ID!,$a:String){dvrRecording(id:$d){chapters(page:{first:1,after:$a}){nodes{chapterId mode intervalSeconds state isCurrent playbackId segmentCount startMs endMs}pageInfo{hasNextPage endCursor}}}}' "$(jq -cn --arg d "$DVR" --arg a "$after" '{d:$d,a:(if $a=="" then null else $a end)}')")
     echo "$response" | jq -e '.data.dvrRecording.chapters != null and ((.errors // []) | length)==0' >/dev/null || return 1
     page=$(echo "$response" | jq -c '.data.dvrRecording.chapters.nodes')
     all=$(jq -cn --argjson old "$all" --argjson page "$page" '$old+$page')
@@ -80,9 +126,19 @@ eventually 60 "an OPEN chapter exists while live" open_chapter
 FIRST_ID=$OPEN_ID
 echo "    first open chapter: $FIRST_ID"
 
-log "stop after ${PUSH}s"
-wait_publisher "$PUB" $((PUSH + 60)) || fail "publisher still running $((PUSH + 60))s after it started"
+# The whole chapter's boundary closes it while the push still runs. Until it
+# finalizes a chapter reports its scheduled start, after that its first media.
+whole_chapter_closed_live() {
+  kill -0 "$PUB" 2>/dev/null || return 1
+  json_has "$(chapters)" "any(.startMs >= $((FULL_START * 1000)) and .startMs < $(((FULL_START + SEGMENT_SLACK) * 1000)) and .state != \"OPEN\")"
+}
+eventually $((STOP_AT - $(date +%s) - 5)) "the ${CHAPTER}s chapter from $FULL_START closes at its boundary while the push runs" whole_chapter_closed_live
+
+log "stop at $STOP_AT"
+sleep_until "$STOP_AT"
+stop_publisher "$PUB" || fail "publisher did not stop"
 STOPPED=$(date +%s)
+PUSH=$((STOPPED - PUB_START))
 eventually 60 "recording.stopped webhook" saw_event "$SINCE" recording.stopped
 # Before any chapter finalizes, recording.ready must not have fired for this
 # recording. The tail recording above stops earlier and announces its own.
@@ -177,10 +233,6 @@ eventually 90 "the recording catalog projects its capture lifetime" recording_ca
 log "replay"
 [ -n "$FIRST_PB" ] && every_replica "chapter replays" "$FIRST_PB" media_at
 
-# A playable chapter (DVRChapter.playableNow): finalized, frozen, or reclaimed,
-# which the reclaim sweep makes a frozen chapter once its source segments are
-# gone; playback uses the chapter artifact in all three.
-PLAYABLE_CHAPTER='def playable: .state == "FINALIZED" or .state == "FROZEN" or .state == "RECLAIMED"; '
 # Every finalized chapter holds its whole interval: a finalize fed faster than
 # its recorder used to lose the chapter's start to buffer eviction (N25).
 log "chapters at full length"
@@ -192,8 +244,8 @@ while IFS=' ' read -r cid cpb clen; do
 done < <(chapters | jq -r "$PLAYABLE_CHAPTER"'.[] | select(playable) | "\(.chapterId) \(.playbackId // "") \(((.endMs - .startMs) / 1000) | floor)"')
 C=$(chapters)
 F=$FAIL
-check "a chapter of the full ${WINDOW}s window was recorded" json_has "$C" \
-  "${PLAYABLE_CHAPTER}any(playable and ((.endMs - .startMs) / 1000) >= $((WINDOW - 4)))"
+check "a whole ${CHAPTER}s fixed chapter closed at its boundary before the stop" boundary_closed_chapter "$C" "$CHAPTER"
+check "the stop closed a fixed chapter shorter than ${CHAPTER}s" stop_closed_tail "$C" "$CHAPTER"
 # The chapters hold the whole ${PUSH}s push back to back: a segment that reached
 # the ledger after its chapter was dispatched, or after the stop claimed the
 # recording, is in no chapter.

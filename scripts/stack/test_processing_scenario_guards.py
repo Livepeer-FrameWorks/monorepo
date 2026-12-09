@@ -370,5 +370,54 @@ gateway_present
                 result = subprocess.run(["bash", "-c", script, "fixture", state, health, str(code)], capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
 
+    def test_recording_proves_a_boundary_closed_fixed_chapter_and_a_stop_closed_tail(self):
+        source = (ROOT / "scenarios/04-recording.sh").read_text()
+        lib = (ROOT / "lib.sh").read_text()
+        json_has = re.search(r"^json_has\(\) \{.*\}$", lib, re.M).group(0)
+        setup = "\n".join(re.search(r"^" + name + r"=.*$", source, re.M).group(0)
+                          for name in ("SEGMENT_SLACK", "PLAYABLE_CHAPTER"))
+        predicates = function("04-recording.sh", "boundary_closed_chapter") + "\n" + \
+            function("04-recording.sh", "stop_closed_tail")
+
+        def chapter(start, end, state="FINALIZED", mode="FIXED_INTERVAL", interval=120):
+            return {"mode": mode, "intervalSeconds": interval, "state": state,
+                    "startMs": start * 1000, "endMs": end * 1000}
+
+        def holds(name, chapters, interval=120):
+            script = "\n".join((json_has, setup, predicates,
+                                name + " " + shlex.quote(json.dumps(chapters)) + " " + str(interval)))
+            return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=20).returncode == 0
+
+        partial, whole, tail = chapter(1000, 1078), chapter(1080, 1199), chapter(1200, 1288)
+        self.assertTrue(holds("boundary_closed_chapter", [tail, whole, partial]))
+        self.assertTrue(holds("stop_closed_tail", [partial, whole, tail]))
+        self.assertTrue(holds("boundary_closed_chapter", [chapter(1800, 3600, interval=1800), chapter(3600, 3690, interval=1800)], 1800))
+        # Staging met the old window check with the stop-closed chapter of a
+        # window-sized recording on a 4 h plan window: no fixed chapter closed.
+        stop_only = [chapter(1000, 1210, mode="WINDOW_SIZED", interval=None)]
+        self.assertFalse(holds("boundary_closed_chapter", stop_only))
+        self.assertFalse(holds("stop_closed_tail", stop_only))
+        # The whole chapter is the last one: the stop, not its boundary, closed it.
+        self.assertFalse(holds("boundary_closed_chapter", [partial, whole]))
+        # A chapter of another interval, a short one, or one still finalizing.
+        self.assertFalse(holds("boundary_closed_chapter", [chapter(0, 3600, interval=3600), tail]))
+        self.assertFalse(holds("boundary_closed_chapter", [partial, chapter(1080, 1150), tail]))
+        self.assertFalse(holds("boundary_closed_chapter", [partial, chapter(1080, 1199, state="FINALIZING"), tail]))
+        self.assertFalse(holds("stop_closed_tail", [partial, whole, chapter(1200, 1288, state="FAILED_SOURCE_MISSING")]))
+
+    def test_recording_chapter_length_never_depends_on_the_plan_window(self):
+        recording = (ROOT / "scenarios/04-recording.sh").read_text()
+        long_chapter = (ROOT / "scenarios/39-long-chapter-finalize.sh").read_text()
+        for name, source in (("04", recording), ("39", long_chapter)):
+            self.assertNotIn("STACK_DVR_WINDOW_SECONDS", source, name)
+        self.assertRegex(recording, r'set_fixed_chapters "\$SID" "\$CHAPTER"')
+        self.assertRegex(long_chapter, r'(?m)^CHAPTER_SECONDS=1800 bash "\$\(dirname "\$0"\)/04-recording\.sh"$')
+        lib = (ROOT / "lib.sh").read_text()
+        boundary = re.search(r"^next_chapter_boundary\(\) \{.*\}$", lib, re.M).group(0)
+        for interval, epoch, want in ((120, 1000, 1080), (120, 1080, 1080), (1800, 1801, 3600)):
+            out = subprocess.run(["bash", "-c", boundary + f"\nnext_chapter_boundary {interval} {epoch}"],
+                                 capture_output=True, text=True, timeout=10).stdout.strip()
+            self.assertEqual(out, str(want), (interval, epoch))
+
 if __name__ == "__main__":
     unittest.main()

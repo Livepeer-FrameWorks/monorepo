@@ -9,8 +9,8 @@
 #   STACK_KEEP=1            leave the slot running afterwards (for debugging)
 #   STACK_REUSE=1           run against an already-up slot instead of up.sh
 #   STACK_REPEAT=N          repeat each selected scenario N times (default 1)
-#   STACK_DVR_WINDOW_SECONDS=N  the demo tier's DVR window, so the chapter length
-#                           scenarios 04 and 39 record (default 120; 39 needs >=1800)
+#   STACK_DVR_WINDOW_SECONDS=N  the demo tier's DVR window, the length of the
+#                           window-sized chapters scenarios record (default 120)
 #   STACK_SWEEP=0           skip the post-run invariant sweep (sweep.sh)
 #   <knob>=...              a scenario's own ${NAME:-default} knob, such as
 #                           scenario 94's HEVC_PATHS, reaches it in stack-runner

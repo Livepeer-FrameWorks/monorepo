@@ -5,7 +5,8 @@
 -- dev demo seed keeps local-only live processing on purpose.
 -- psql variable :window is the tier's DVR window (STACK_DVR_WINDOW_SECONDS,
 -- default 120 s), short enough for a window-sized chapter to close within one
--- run; up.sh and the scenarios read the same variable.
+-- run; up.sh reads the same variable. Scenarios that need a chapter of a given
+-- length save fixed chapters on their stream instead.
 
 UPDATE purser.billing_tiers
 SET processes_live = :'live'::jsonb
