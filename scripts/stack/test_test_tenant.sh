@@ -200,7 +200,7 @@ mint() { # mint <token last used, seconds ago>: RUN_TOKEN_* and the mutations it
         *) echo '{"data":{"revokeDeveloperToken":{"__typename":"DeveloperToken"},"deleteWebhookEndpoint":{"__typename":"DeleteSuccess"}}}' ;;
       esac
     }
-    mint_run_token jwt stack-x-qa- "QA tenant" 900 >/dev/null
+    RUN_TOKEN_BUSY_SECONDS=900 mint_run_token jwt stack-x-qa- "QA tenant" >/dev/null
     echo "rc=$? id=$RUN_TOKEN_ID value=$RUN_TOKEN_VALUE"
     grep '^mutation' "$STACK_STATE_DIR/calls" | sed -E 's/^mutation[^{]*\{([a-zA-Z]+).*/\1/' | tr '\n' ' '
     echo
@@ -447,6 +447,13 @@ case " $* " in
     printf 200 ;;
   *"/graphql"*)
     case "$data" in
+      *mutation*) echo "$data" >>"$FIXTURE_DIR/stack-mutations" ;;
+    esac
+    case "$data" in
+      *developerTokensConnection*)
+        # FIXTURE_QA_TOKEN_USED: when another run's QA token was last used.
+        jq -cn --arg used "${FIXTURE_QA_TOKEN_USED:-}" '{data:{developerTokensConnection:{nodes:(if $used == "" then [] else
+          [{id:"other-run",tokenName:"stack-slot-8-qa-1",status:"active",lastUsedAt:$used}] end)}}}' ;;
       *createDeveloperToken*)
         echo "$data" >>"$FIXTURE_DIR/stack-mints"
         echo '{"data":{"createDeveloperToken":{"__typename":"DeveloperToken","id":"qa-tok","tokenValue":"qa-secret"}}}' ;;
@@ -480,6 +487,53 @@ stack_run_without_login_blocks() {
   [ "$rc" = 2 ] && [[ "$out" == BLOCKED*"did not sign in as the QA tenant"* ]]
 }
 expect "a stack tenant: qa scenario without the QA sign-in is BLOCKED, never run as the demo tenant" stack_run_without_login_blocks
+# A deployed target is shared by runs from several hosts. A run's QA token is
+# in use while its operator token idles through QA scenarios, so the QA
+# sign-in itself must leave a token another run used recently alone: staging
+# lost a live run's QA token, webhook endpoint and recording streams to a
+# second run's sign-in this way.
+qa_login_beside_live_run() { # qa_login_beside_live_run <busy window>: login rc and mutations sent
+  local rc
+  rm -rf "$work/stackstate" "$work/stack-mutations"
+  FIXTURE_QA_TOKEN_USED=$(jq -rn --argjson t "$(($(date +%s) - 60))" '$t | todate | sub("Z$"; ".123Z")') \
+    RUN_TOKEN_BUSY_SECONDS=$1 stack_runner login >/dev/null 2>&1
+  rc=$?
+  echo "rc=$rc mutations=$(grep -c . "$work/stack-mutations" 2>/dev/null || echo 0)"
+}
+qa_login_leaves_live_run_alone() { [ "$(qa_login_beside_live_run 900)" = "rc=3 mutations=0" ]; }
+expect "with a busy window the QA sign-in changes nothing while another run's QA token is in use" qa_login_leaves_live_run_alone
+qa_login_recovers_without_window() { [ "$(qa_login_beside_live_run '')" = "rc=0 mutations=2" ]; }
+expect "without a busy window (one compose slot) the QA sign-in revokes the previous run's QA token and mints" qa_login_recovers_without_window
+# verify-target sets the window before any sign-in and keeps every token it
+# minted in use for the whole run, so a second run finds them busy.
+verify_target_guards_all_tokens() {
+  local f="$here/verify-target.sh" window_line mint_line keep_line
+  window_line=$(grep -n '^export RUN_TOKEN_BUSY_SECONDS=' "$f" | head -1 | cut -d: -f1)
+  mint_line=$(grep -n '^mint_run_token "\$operator_jwt"' "$f" | head -1 | cut -d: -f1)
+  keep_line=$(grep -n 'keep_run_tokens_in_use \$\$ "\$STACK_API_TOKEN" "\$QA_API_TOKEN" "\$TEST_API_TOKEN"' "$f" | head -1 | cut -d: -f1)
+  [ -n "$window_line" ] && [ -n "$mint_line" ] && [ -n "$keep_line" ] && [ "$window_line" -lt "$mint_line" ] &&
+    [ "$(grep -n 'qa_tenant_login "\$gitops' "$f" | head -1 | cut -d: -f1)" -lt "$keep_line" ]
+}
+expect "verify-target applies the busy window to every sign-in and keeps the run's operator, QA and test tokens in use" verify_target_guards_all_tokens
+keepalive_touches_tokens_while_run_lives() {
+  (
+    export STACK_STATE_DIR="$work/keepalive" RUN_TOKEN_KEEPALIVE_SECONDS=1
+    rm -rf "$STACK_STATE_DIR" && mkdir -p "$STACK_STATE_DIR"
+    # shellcheck source=scripts/stack/test-tenant.sh
+    . "$here/test-tenant.sh" || exit 1
+    gql() { echo "${3:-}" >>"$STACK_STATE_DIR/used"; }
+    sleep 30 &
+    run=$!
+    loop=$(keep_run_tokens_in_use "$run" op-token "" qa-token)
+    sleep 2
+    kill "$run"
+    wait "$run" 2>/dev/null
+    sleep 2
+    kill -0 "$loop" 2>/dev/null && exit 1
+    grep -qx op-token "$STACK_STATE_DIR/used" && grep -qx qa-token "$STACK_STATE_DIR/used" && ! grep -qx '' "$STACK_STATE_DIR/used"
+  )
+}
+expect "the keepalive uses each run token until the run's process exits, then stops" keepalive_touches_tokens_while_run_lives
 stack_verify_uses_tenant_path() {
   ! grep -q 'stack-runner bash "$path"' "$here/verify.sh" &&
     grep -q 'stack-qa-tenant.sh run "$path"' "$here/verify.sh" &&

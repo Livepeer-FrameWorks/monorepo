@@ -118,8 +118,10 @@ receiver_dir=""
 sdk_venv="$STACK_STATE_DIR/sdk-venv"
 # shellcheck source=scripts/stack/test-tenant.sh
 . "$here/test-tenant.sh"
+keepalive_pid=""
 cleanup_run() {
   local jwt code endpoint
+  [ -n "$keepalive_pid" ] && kill "$keepalive_pid" 2>/dev/null
   rm -rf "$sdk_venv"
   test_tenant_cleanup
   qa_tenant_cleanup
@@ -152,10 +154,12 @@ cleanup_run() {
 }
 trap cleanup_run EXIT
 
-# A run killed before its exit cleanup leaves its token, webhook endpoint and
-# objects behind; this run recovers them. A stack token used in the last 15
-# minutes belongs to a run still in progress, which this one must not disturb.
-mint_run_token "$operator_jwt" "stack-$cluster-" operator 900
+# A run killed before its exit cleanup leaves its tokens, webhook endpoints and
+# objects behind; this run recovers them. A stack token of any of the run's
+# tenants used in the last 15 minutes belongs to a run still in progress, which
+# this one must not disturb.
+export RUN_TOKEN_BUSY_SECONDS=900
+mint_run_token "$operator_jwt" "stack-$cluster-" operator
 case $? in
   0) ;;
   3)
@@ -181,18 +185,35 @@ cleanup_run_objects "$STACK_API_TOKEN" | sed 's/^cleanup:/recovering a killed ru
 # declared "tenant: qa" as the QA customer.
 for path in "${scenarios[@]}"; do
   if scenario_needs_test_tenant "$path"; then
-    test_tenant_login "$gitops/secrets/$cluster.env" "$gitops/clusters/$cluster/bootstrap.yaml" "$cluster" ||
-      echo "WARN: $TEST_BLOCKED_REASON; test tenant scenarios will report BLOCKED" >&2
+    test_tenant_login "$gitops/secrets/$cluster.env" "$gitops/clusters/$cluster/bootstrap.yaml" "$cluster"
+    case $? in
+      0) ;;
+      3)
+        echo "BLOCKED: another $cluster run is in progress: $TEST_BLOCKED_REASON" >&2
+        exit 2
+        ;;
+      *) echo "WARN: $TEST_BLOCKED_REASON; test tenant scenarios will report BLOCKED" >&2 ;;
+    esac
     break
   fi
 done
 for path in "${scenarios[@]}"; do
   if scenario_needs_qa_tenant "$path"; then
-    qa_tenant_login "$gitops/secrets/$cluster.env" "$gitops/clusters/$cluster/bootstrap.yaml" "$cluster" ||
-      echo "WARN: $QA_BLOCKED_REASON; QA tenant scenarios will report BLOCKED" >&2
+    qa_tenant_login "$gitops/secrets/$cluster.env" "$gitops/clusters/$cluster/bootstrap.yaml" "$cluster"
+    case $? in
+      0) ;;
+      3)
+        echo "BLOCKED: another $cluster run is in progress: $QA_BLOCKED_REASON" >&2
+        exit 2
+        ;;
+      *) echo "WARN: $QA_BLOCKED_REASON; QA tenant scenarios will report BLOCKED" >&2 ;;
+    esac
     break
   fi
 done
+# Scenarios use one tenant's token at a time; the others stay in use too, so a
+# second run finds every token of this one busy.
+keepalive_pid=$(keep_run_tokens_in_use $$ "$STACK_API_TOKEN" "$QA_API_TOKEN" "$TEST_API_TOKEN")
 
 # Webhook deliveries need a receiver the cluster can reach and this runner can
 # read: the development host (scripts/remote-dev.sh's inventory) serves

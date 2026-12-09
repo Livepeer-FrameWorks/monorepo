@@ -38,18 +38,26 @@ scenario_needs_test_tenant() { [ "$(scenario_tenant "$1")" = test ]; }
 scenario_needs_qa_tenant() { [ "$(scenario_tenant "$1")" = qa ]; }
 
 RUN_TOKEN_ID='' RUN_TOKEN_VALUE='' RUN_TOKEN_ERROR=''
+# On a deployed target, which runs from several hosts share, a run token used
+# within RUN_TOKEN_BUSY_SECONDS belongs to a run still in progress;
+# verify-target.sh sets it for the operator, QA and test tenant tokens alike.
+# keep_run_tokens_in_use touches a live run's tokens well inside that window,
+# also while its scenarios use another tenant's token. A compose slot runs one
+# verify at a time, so it leaves the window unset.
+RUN_TOKEN_BUSY_SECONDS=${RUN_TOKEN_BUSY_SECONDS:-}
+RUN_TOKEN_KEEPALIVE_SECONDS=${RUN_TOKEN_KEEPALIVE_SECONDS:-60}
 
-# mint_run_token <session jwt> <token name prefix> <who> [busy seconds]: the
-# run's API token for the tenant the jwt signs in to. A killed run leaves an
-# active token named with the prefix and webhook endpoints described "stack
-# scenarios"; those are revoked and deleted first. With busy seconds, a token
-# used within that window belongs to a run still in progress, so nothing is
-# changed and it returns 3. The token carries what customer flows use:
-# webhook endpoints (developer:write) and stream placement policy changes
-# (placement:write, scenario 47). Sets RUN_TOKEN_ID and RUN_TOKEN_VALUE, or
-# RUN_TOKEN_ERROR.
+# mint_run_token <session jwt> <token name prefix> <who>: the run's API token
+# for the tenant the jwt signs in to. With RUN_TOKEN_BUSY_SECONDS set, a token
+# named with the prefix and used within that window belongs to a run still in
+# progress, so nothing is changed and it returns 3. Otherwise an active token
+# named with the prefix and webhook endpoints described "stack scenarios" are
+# a killed run's; those are revoked and deleted first. The token carries what
+# customer flows use: webhook endpoints (developer:write) and stream placement
+# policy changes (placement:write, scenario 47). Sets RUN_TOKEN_ID and
+# RUN_TOKEN_VALUE, or RUN_TOKEN_ERROR.
 mint_run_token() {
-  local jwt=$1 prefix=$2 who=$3 busy=${4:-} stale created id name idle
+  local jwt=$1 prefix=$2 who=$3 busy=$RUN_TOKEN_BUSY_SECONDS stale created id name idle
   RUN_TOKEN_ID='' RUN_TOKEN_VALUE='' RUN_TOKEN_ERROR=''
   stale=$(gql '{developerTokensConnection(page:{first:200}){nodes{id tokenName status lastUsedAt}}}' '{}' "$jwt" |
     jq -r --arg prefix "$prefix" --argjson now "$(date +%s)" '.data.developerTokensConnection.nodes[]?
@@ -84,6 +92,24 @@ mint_run_token() {
     RUN_TOKEN_ID='' RUN_TOKEN_VALUE=''
     return 1
   fi
+}
+
+# keep_run_tokens_in_use <run pid> <token>...: in the background, uses each
+# token every RUN_TOKEN_KEEPALIVE_SECONDS while the run's process lives, so
+# another run's mint_run_token finds them busy even while this run's scenarios
+# use a different tenant's token. Prints the background loop's pid.
+keep_run_tokens_in_use() {
+  local run=$1
+  shift
+  (
+    while kill -0 "$run" 2>/dev/null; do
+      for token in "$@"; do
+        [ -n "$token" ] && gql '{streamsConnection(page:{first:1}){totalCount}}' '{}' "$token" >/dev/null 2>&1
+      done
+      sleep "$RUN_TOKEN_KEEPALIVE_SECONDS"
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  echo $!
 }
 
 # test_tenant_session_jwt: a live test tenant access token. Scenario 37 signs
@@ -142,10 +168,20 @@ test_tenant_login() {
   fi
   jwt=$(awk '$6 == "access_token" { print $7 }' "$dir/session.jar" | tail -1)
   TEST_TENANT_ID=$(awk '$6 == "tenant_id" { print $7 }' "$dir/session.jar" | tail -1)
-  # verify-target.sh has already refused to start while another run's token is
-  # in use, so any active test tenant token is a killed run's.
-  if ! mint_run_token "$jwt" "stack-$cluster-test-" "test tenant" || [ -z "$TEST_TENANT_ID" ]; then
-    TEST_BLOCKED_REASON=${RUN_TOKEN_ERROR:-"the test tenant session names no tenant"}
+  mint_run_token "$jwt" "stack-$cluster-test-" "test tenant"
+  case $? in
+    0) ;;
+    3)
+      TEST_BLOCKED_REASON=$RUN_TOKEN_ERROR
+      return 3
+      ;;
+    *)
+      TEST_BLOCKED_REASON=$RUN_TOKEN_ERROR
+      return 1
+      ;;
+  esac
+  if [ -z "$TEST_TENANT_ID" ]; then
+    TEST_BLOCKED_REASON="the test tenant session names no tenant"
     return 1
   fi
   TEST_TOKEN_ID=$RUN_TOKEN_ID TEST_API_TOKEN=$RUN_TOKEN_VALUE
@@ -299,8 +335,20 @@ qa_tenant_sign_in() {
   fi
   rm -f "$body"
   jwt=$(awk '$6 == "access_token" { print $7 }' "$dir/session.jar" | tail -1)
-  if ! mint_run_token "$jwt" "stack-$cluster-qa-" "QA tenant" || [ -z "$QA_TENANT_ID" ]; then
-    QA_BLOCKED_REASON=${RUN_TOKEN_ERROR:-"the QA sign-in names no tenant"}
+  mint_run_token "$jwt" "stack-$cluster-qa-" "QA tenant"
+  case $? in
+    0) ;;
+    3)
+      QA_BLOCKED_REASON=$RUN_TOKEN_ERROR
+      return 3
+      ;;
+    *)
+      QA_BLOCKED_REASON=$RUN_TOKEN_ERROR
+      return 1
+      ;;
+  esac
+  if [ -z "$QA_TENANT_ID" ]; then
+    QA_BLOCKED_REASON="the QA sign-in names no tenant"
     return 1
   fi
   QA_TOKEN_ID=$RUN_TOKEN_ID QA_API_TOKEN=$RUN_TOKEN_VALUE
