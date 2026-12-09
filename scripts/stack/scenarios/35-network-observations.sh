@@ -123,6 +123,10 @@ livepeer_public() {
     jq -c '.data.livepeerNetwork' "$work_dir/livepeer.response" >"$1"
     echo "$code"
   else
+    local detail
+    detail=$(jq -c '.errors // {livepeerNetwork: .data.livepeerNetwork}' "$work_dir/livepeer.response" 2>/dev/null) ||
+      detail=$(head -c 500 "$work_dir/livepeer.response" 2>/dev/null)
+    echo "    livepeerNetwork HTTP $code: ${detail:0:2000}" >&2
     echo "$code-error"
   fi
 }
