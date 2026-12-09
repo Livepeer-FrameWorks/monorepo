@@ -796,6 +796,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	bash scripts/stack/test_scenario_knobs.sh
 	bash scripts/stack/test_list.sh
 	bash scripts/stack/test_extra_edge_cleanup.sh
+	bash scripts/stack/test_private_edge_warmup.sh
 	bash scripts/stack/test_staging_adapter.sh
 	bash scripts/stack/test_sdk_prereqs.sh
 	bash scripts/stack/test_mcp_smoke.sh

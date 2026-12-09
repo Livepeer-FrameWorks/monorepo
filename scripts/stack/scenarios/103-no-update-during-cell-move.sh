@@ -10,7 +10,10 @@
 #      HoldClusterEdgeUpdates sets before a move checks for open updates) and
 #      its target becomes a release of the image's own Helmsman under a new
 #      label: over three reconcile passes no update is sent; once the hold is
-#      lifted, the update runs and ends idle.
+#      lifted, the update runs: the edge reports the new Helmsman, and the
+#      warm-up fails at its deadline naming the refused probe, as Foghorn
+#      never connects to the private stack address of a customer's edge
+#      (RELEASE_PRIVATE_WARMUP_REFUSED in edge_release.sh).
 #   2. a Mist release whose artifact server never answers keeps an update
 #      open; `admin clusters reassign-control-cell` for the cluster holds its
 #      edge updates, is refused naming the open update before Quartermaster is
@@ -117,14 +120,17 @@ row_of() {
   pg "$FOGHORN_A_DB" "SELECT phase || '|' || COALESCE(target_release, '') || '|' || COALESCE(last_error, '')
     FROM foghorn.node_update_state WHERE node_id = '$node'"
 }
+# helmsman_at <version> <release>: the private edge runs the Helmsman version,
+# and the update ended as one of a customer's edge at a private address does.
 helmsman_at() {
   local row version
   row=$(row_of)
   version=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(current_version, '') FROM foghorn.node_components
     WHERE node_id = '$node' AND component = 'helmsman'")
   echo "    helmsman $version | $row"
-  case "$row" in "failed|stable:$1|"*) return 2 ;; esac
-  [ "$version" = "$1" ] && [ "${row%%|*}" = idle ]
+  [ "$row" = "failed|$2|$RELEASE_PRIVATE_WARMUP_REFUSED" ] && [ "$version" = "$1" ] && return 0
+  case "$row" in "failed|$2|"*) return 2 ;; esac
+  return 1
 }
 
 log '1. nothing starts while the cluster holds its edge updates'
@@ -142,7 +148,7 @@ stage_target "$version" "{\"helmsman\":$(release_component "$version-h" "$arch" 
 sleep 180
 check 'no update was sent while the cluster held its updates' test "$(release_sends "$since" "$node" "stable:$version" helmsman)" = 0
 hold_updates off || { fail 'lift the hold'; finish; }
-eventually 900 "the private edge reports Helmsman $version-h once the hold is lifted" helmsman_at "$version-h" || finish
+eventually 900 "the private edge reports Helmsman $version-h once the hold is lifted" helmsman_at "$version-h" "stable:$version" || finish
 
 log '2. a move is refused while an edge update is open'
 python3 - "$STALL_PORT" >"$WORK/stall.log" 2>&1 <<'PY' &
