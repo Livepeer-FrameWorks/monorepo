@@ -90,10 +90,10 @@ func (r *rehydrateArtifactRepo) UpsertArtifacts(_ context.Context, _ string, _ [
 func (r *rehydrateArtifactRepo) WriteNodeInventory(_ context.Context, _ string, records []ArtifactRecord) (NodeInventoryWrite, error) {
 	return NodeInventoryWrite{Present: len(records)}, nil
 }
-func (r *rehydrateArtifactRepo) RefreshNodeArtifactPresence(_ context.Context, _ string, records []ArtifactRecord) (NodeInventoryWrite, error) {
-	return NodeInventoryWrite{Present: len(records)}, nil
+func (r *rehydrateArtifactRepo) RefreshNodesPresence(_ context.Context, nodes []NodePresenceRefresh) []NodePresenceResult {
+	return everyCopyPresent(nodes)
 }
-func (r *rehydrateArtifactRepo) RaiseNodeArtifactStats(_ context.Context, _ string, _ []ArtifactRecord) error {
+func (r *rehydrateArtifactRepo) RaiseArtifactReportStats(_ context.Context, _ []ArtifactRecord) error {
 	return nil
 }
 func (r *rehydrateArtifactRepo) ArtifactsNeedingDtshSync(_ context.Context, _ map[string]*int64) ([]DtshSyncNeed, error) {
@@ -591,8 +591,4 @@ func (r *resolvingDVRRepo) UpdateDVRProgressByHash(_ context.Context, _, _ strin
 func (r *resolvingDVRRepo) UpdateDVRCompletionByHash(_ context.Context, _, _ string, _, _ int64, _, _ string) error {
 	r.completionCalls++
 	return nil
-}
-
-func (r *rehydrateArtifactRepo) WarmNodeArtifactPresence(_ context.Context, _ string, records []ArtifactRecord) (int, error) {
-	return len(records), nil
 }

@@ -48,8 +48,8 @@ VALUES ('dvr-handoff', $1, '/data/dvr/s/dvr-handoff', 10, false, false, 'origin'
 	for i := range records {
 		records[i].ReportSeq = 2
 	}
-	if _, err := repo.RefreshNodeArtifactPresence(ctx, nodeID, records); err != nil {
-		t.Fatal(err)
+	if res := repo.RefreshNodesPresence(ctx, []state.NodePresenceRefresh{{NodeID: nodeID, Artifacts: records}}); res[0].Err != nil {
+		t.Fatal(res[0].Err)
 	}
 
 	stale, err := foghorndb.New(conn).ListStaleDVRStartObligations(ctx, foghorndb.ListStaleDVRStartObligationsParams{StaleSeconds: 120, BatchLimit: 10})

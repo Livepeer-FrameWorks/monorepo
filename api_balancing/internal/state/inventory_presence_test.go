@@ -29,13 +29,11 @@ func (r *presenceRepo) WriteNodeInventory(_ context.Context, nodeID string, reco
 	return NodeInventoryWrite{Present: len(records)}, nil
 }
 
-func (r *presenceRepo) RefreshNodeArtifactPresence(_ context.Context, nodeID string, records []ArtifactRecord) (NodeInventoryWrite, error) {
-	r.stamp(nodeID)
-	return NodeInventoryWrite{Present: len(records)}, nil
-}
-
-func (r *presenceRepo) RaiseNodeArtifactStats(_ context.Context, _ string, _ []ArtifactRecord) error {
-	return nil
+func (r *presenceRepo) RefreshNodesPresence(_ context.Context, nodes []NodePresenceRefresh) []NodePresenceResult {
+	for _, n := range nodes {
+		r.stamp(n.NodeID)
+	}
+	return everyCopyPresent(nodes)
 }
 
 func (r *presenceRepo) oldest(now time.Time) (string, time.Duration) {
@@ -102,11 +100,6 @@ func TestInventoryPresenceRefreshNeverWaitsBehindFullWrites(t *testing.T) {
 		t.Fatalf("node %s went %s without a presence refresh while reporting an unchanged inventory (want <= %s)",
 			worstNode, worst.Round(time.Millisecond), maxAge)
 	}
-}
-
-func (r *presenceRepo) WarmNodeArtifactPresence(_ context.Context, nodeID string, records []ArtifactRecord) (int, error) {
-	r.stamp(nodeID)
-	return len(records), nil
 }
 
 // A replica that takes over nodes after a failover has no memo for any of them, so each node's first

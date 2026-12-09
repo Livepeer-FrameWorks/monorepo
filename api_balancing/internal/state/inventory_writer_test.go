@@ -33,6 +33,9 @@ type writerRepo struct {
 	// missing marks hashes the database cannot place; refreshPresent overrides the refresh count.
 	missing        map[string]bool
 	refreshPresent func(records []ArtifactRecord) int
+	// failRefresh fails the presence refresh of these nodes; batches records each presence call's nodes.
+	failRefresh map[string]bool
+	batches     [][]string
 }
 
 func newWriterRepo() *writerRepo {
@@ -99,22 +102,37 @@ func (r *writerRepo) WriteNodeInventory(_ context.Context, nodeID string, record
 	return result, nil
 }
 
-func (r *writerRepo) RefreshNodeArtifactPresence(_ context.Context, nodeID string, records []ArtifactRecord) (NodeInventoryWrite, error) {
-	r.begin(nodeID, "refresh", records)
-	defer r.end(nodeID, "refresh")
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	present := len(records)
-	if r.refreshPresent != nil {
-		present = r.refreshPresent(records)
+func (r *writerRepo) RefreshNodesPresence(_ context.Context, nodes []NodePresenceRefresh) []NodePresenceResult {
+	out := make([]NodePresenceResult, len(nodes))
+	batch := make([]string, 0, len(nodes))
+	for i, n := range nodes {
+		batch = append(batch, n.NodeID)
+		kind := "refresh"
+		if n.Warm {
+			kind = "warm"
+		}
+		r.begin(n.NodeID, kind, n.Artifacts)
+		r.mu.Lock()
+		out[i].Present = len(n.Artifacts)
+		if r.refreshPresent != nil && !n.Warm {
+			out[i].Present = r.refreshPresent(n.Artifacts)
+		}
+		if r.failRefresh[n.NodeID] {
+			out[i] = NodePresenceResult{Err: errors.New("injected refresh failure")}
+		}
+		r.mu.Unlock()
+		r.end(n.NodeID, kind)
 	}
-	return NodeInventoryWrite{Present: present}, nil
+	r.mu.Lock()
+	r.batches = append(r.batches, batch)
+	r.mu.Unlock()
+	return out
 }
 
-func (r *writerRepo) RaiseNodeArtifactStats(_ context.Context, nodeID string, records []ArtifactRecord) error {
+func (r *writerRepo) RaiseArtifactReportStats(_ context.Context, records []ArtifactRecord) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.calls = append(r.calls, writerCall{nodeID: nodeID, kind: "stats", seq: records[0].ReportSeq, hashes: hashesOf(records), written: time.Now()})
+	r.calls = append(r.calls, writerCall{kind: "stats", seq: records[0].ReportSeq, hashes: hashesOf(records), written: time.Now()})
 	return nil
 }
 
@@ -432,12 +450,6 @@ func TestRecordPrintsCoverPlacementFieldsOnly(t *testing.T) {
 			t.Errorf("prints unchanged when %s changed", name)
 		}
 	}
-}
-
-func (r *writerRepo) WarmNodeArtifactPresence(_ context.Context, nodeID string, records []ArtifactRecord) (int, error) {
-	r.begin(nodeID, "warm", records)
-	defer r.end(nodeID, "warm")
-	return len(records), nil
 }
 
 // A node whose first write is still waiting is warmed only while it keeps reporting; once it stops, its copies

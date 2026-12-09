@@ -125,3 +125,64 @@ WHERE an.is_orphaned = false AND an.last_emitted_version = 0
 ORDER BY an.artifact_hash, an.node_id
 LIMIT sqlc.arg(row_limit)::int
 FOR UPDATE OF an SKIP LOCKED;
+
+-- name: SetLocalNodePresenceStatementTimeout :exec
+-- Bounds every later statement of a presence refresh transaction. YugabyteDB
+-- does not apply lock_timeout to a row-lock wait; statement_timeout ends it.
+SELECT set_config('statement_timeout', sqlc.arg(statement_timeout), true);
+
+-- name: AdvanceNodeArtifactReportWatermarksForRefresh :many
+-- A presence refresh re-asserts each node's latest written snapshot, so it may
+-- carry the stored (fence, seq) itself; only an older pair is stale. Returns the
+-- nodes whose watermark accepted the refresh, in node order.
+INSERT INTO foghorn.node_artifact_report_watermark AS w (node_id, connection_fence, seq)
+SELECT r.node_id, r.connection_fence, r.seq
+FROM (SELECT unnest(sqlc.arg(node_ids)::text[]) AS node_id,
+             unnest(sqlc.arg(connection_fences)::bigint[]) AS connection_fence,
+             unnest(sqlc.arg(seqs)::bigint[]) AS seq) AS r
+ORDER BY r.node_id
+ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence, seq = EXCLUDED.seq
+WHERE (w.connection_fence, w.seq) <= (EXCLUDED.connection_fence, EXCLUDED.seq)
+RETURNING w.node_id::text AS node_id;
+
+-- name: RefreshNodesArtifactPresence :many
+-- Refreshes presence for the copies unchanged inventory snapshots of several
+-- nodes still assert, one (node, artifact, report time) triple per copy, and
+-- counts the refreshed copies per node. It never inserts or restores a row and
+-- honors the node-clock deletion watermark, so a copy deleted or orphaned since
+-- the node's last full write is absent from its count.
+WITH refreshed AS (
+    UPDATE foghorn.artifact_nodes AS an SET
+        last_seen_at = NOW(),
+        inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, r.reported_at_ms)
+    FROM (SELECT unnest(sqlc.arg(node_ids)::text[]) AS node_id,
+                 unnest(sqlc.arg(artifact_hashes)::text[]) AS artifact_hash,
+                 unnest(sqlc.arg(reported_at_ms)::bigint[]) AS reported_at_ms) AS r
+    WHERE an.artifact_hash = r.artifact_hash
+      AND an.node_id = r.node_id
+      AND an.is_orphaned = false
+      AND (
+        r.reported_at_ms <= 0
+        OR NOT EXISTS (
+          SELECT 1
+          FROM foghorn.artifact_node_deletion_watermark deletion
+          WHERE deletion.artifact_hash = an.artifact_hash
+            AND deletion.node_id = an.node_id
+            AND deletion.deleted_at_ms >= r.reported_at_ms
+        )
+      )
+    RETURNING an.node_id
+)
+SELECT refreshed.node_id::text AS node_id, count(*)::bigint AS present
+FROM refreshed
+GROUP BY refreshed.node_id;
+
+-- name: OrphanStaleReportedArtifactNodesForNodes :many
+-- The stale-copy sweep of OrphanStaleReportedArtifactNodes for several nodes.
+-- last_seen_at is a TIMESTAMP: a TIMESTAMP threshold bounds the index range, a TIMESTAMPTZ one is only a filter.
+UPDATE foghorn.artifact_nodes
+SET is_orphaned = true
+WHERE node_id = ANY(sqlc.arg(node_ids)::text[])
+  AND last_seen_at < LOCALTIMESTAMP - INTERVAL '10 minutes'
+  AND is_orphaned = false
+RETURNING node_id::text AS node_id, artifact_hash, role;

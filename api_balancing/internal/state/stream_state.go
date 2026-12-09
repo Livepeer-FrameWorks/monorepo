@@ -4536,14 +4536,12 @@ type ArtifactRepository interface {
 	UpsertArtifacts(ctx context.Context, nodeID string, artifacts []ArtifactRecord) error
 	// WriteNodeInventory persists one full versioned inventory snapshot for a node.
 	WriteNodeInventory(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (NodeInventoryWrite, error)
-	// RefreshNodeArtifactPresence refreshes presence for an unchanged snapshot's copies without
-	// rewriting them, and runs the node's stale-copy sweep.
-	RefreshNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (NodeInventoryWrite, error)
-	// WarmNodeArtifactPresence refreshes presence of a snapshot's existing copies without advancing
-	// the report watermark, for a node whose first write on this replica has not run yet.
-	WarmNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []ArtifactRecord) (int, error)
-	// RaiseNodeArtifactStats applies a node's reported access statistics to its artifacts.
-	RaiseNodeArtifactStats(ctx context.Context, nodeID string, artifacts []ArtifactRecord) error
+	// RefreshNodesPresence refreshes presence for several nodes' unchanged snapshots without
+	// rewriting their copies, then runs the stale-copy sweep of the refreshed nodes, and returns one
+	// result per node in the given order.
+	RefreshNodesPresence(ctx context.Context, nodes []NodePresenceRefresh) []NodePresenceResult
+	// RaiseArtifactReportStats applies reported access statistics to their artifacts.
+	RaiseArtifactReportStats(ctx context.Context, artifacts []ArtifactRecord) error
 	// ArtifactsNeedingDtshSync returns the reported artifacts, given with their local index
 	// version, whose .dtsh index still has to be synced or is stored in an older version.
 	ArtifactsNeedingDtshSync(ctx context.Context, reported map[string]*int64) ([]DtshSyncNeed, error)

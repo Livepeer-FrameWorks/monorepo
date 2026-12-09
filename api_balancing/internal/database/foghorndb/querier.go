@@ -39,9 +39,10 @@ type Querier interface {
 	// deletes older than the window outstanding, which its re-drive sends.
 	AdvanceCaughtUpNodeRelayDeleteCursors(ctx context.Context, arg AdvanceCaughtUpNodeRelayDeleteCursorsParams) error
 	AdvanceNodeArtifactReportWatermark(ctx context.Context, arg AdvanceNodeArtifactReportWatermarkParams) (int64, error)
-	// A presence refresh re-asserts the latest written snapshot, so it may carry the
-	// stored (fence, seq) itself; only an older pair is stale.
-	AdvanceNodeArtifactReportWatermarkForRefresh(ctx context.Context, arg AdvanceNodeArtifactReportWatermarkForRefreshParams) (int64, error)
+	// A presence refresh re-asserts each node's latest written snapshot, so it may
+	// carry the stored (fence, seq) itself; only an older pair is stale. Returns the
+	// nodes whose watermark accepted the refresh, in node order.
+	AdvanceNodeArtifactReportWatermarksForRefresh(ctx context.Context, arg AdvanceNodeArtifactReportWatermarksForRefreshParams) ([]string, error)
 	AdvanceNodeRelayDeleteCursor(ctx context.Context, arg AdvanceNodeRelayDeleteCursorParams) error
 	AdvanceVodToProcessing(ctx context.Context, arg AdvanceVodToProcessingParams) (int64, error)
 	// Each (artifact, node) pair may appear once.
@@ -853,6 +854,9 @@ type Querier interface {
 	OrphanNodeArtifacts(ctx context.Context, nodeID string) ([]OrphanNodeArtifactsRow, error)
 	// last_seen_at is a TIMESTAMP: a TIMESTAMP threshold bounds the index range, a TIMESTAMPTZ one is only a filter.
 	OrphanStaleReportedArtifactNodes(ctx context.Context, nodeID string) ([]OrphanStaleReportedArtifactNodesRow, error)
+	// The stale-copy sweep of OrphanStaleReportedArtifactNodes for several nodes.
+	// last_seen_at is a TIMESTAMP: a TIMESTAMP threshold bounds the index range, a TIMESTAMPTZ one is only a filter.
+	OrphanStaleReportedArtifactNodesForNodes(ctx context.Context, nodeIds []string) ([]OrphanStaleReportedArtifactNodesForNodesRow, error)
 	OverrideFinalizedArtifactRetention(ctx context.Context, arg OverrideFinalizedArtifactRetentionParams) (int64, error)
 	PersistConfigSeed(ctx context.Context, arg PersistConfigSeedParams) (int64, error)
 	PersistSourceProjectionRevision(ctx context.Context, arg PersistSourceProjectionRevisionParams) error
@@ -943,11 +947,12 @@ type Querier interface {
 	// counts as an attempt and the asset is not reconsidered every pass.
 	RecordSkippedThumbnailJob(ctx context.Context, arg RecordSkippedThumbnailJobParams) error
 	RefreshDVRArtifactNodeProgress(ctx context.Context, arg RefreshDVRArtifactNodeProgressParams) error
-	// Refreshes presence for copies an unchanged inventory snapshot still
-	// asserts. It never inserts or restores a row and honors the node-clock
-	// deletion watermark, so a copy deleted or orphaned since the last full write
-	// is absent from the count and the caller falls back to the full write.
-	RefreshReportedArtifactNodePresence(ctx context.Context, arg RefreshReportedArtifactNodePresenceParams) (int64, error)
+	// Refreshes presence for the copies unchanged inventory snapshots of several
+	// nodes still assert, one (node, artifact, report time) triple per copy, and
+	// counts the refreshed copies per node. It never inserts or restores a row and
+	// honors the node-clock deletion watermark, so a copy deleted or orphaned since
+	// the node's last full write is absent from its count.
+	RefreshNodesArtifactPresence(ctx context.Context, arg RefreshNodesArtifactPresenceParams) ([]RefreshNodesArtifactPresenceRow, error)
 	// The set-based part of a whole inventory write: refreshes, in one statement,
 	// every reported copy that already exists and that the reported upsert would
 	// only refresh. It matches a present copy with the reported path and size
@@ -1032,6 +1037,9 @@ type Querier interface {
 	SetFreezePublicationLedgerCursor(ctx context.Context, lastKey string) error
 	SetLegacyActiveObjectKey(ctx context.Context, arg SetLegacyActiveObjectKeyParams) (int64, error)
 	SetLocalMediaAuthorityLockTimeout(ctx context.Context, lockTimeout string) error
+	// Bounds every later statement of a presence refresh transaction. YugabyteDB
+	// does not apply lock_timeout to a row-lock wait; statement_timeout ends it.
+	SetLocalNodePresenceStatementTimeout(ctx context.Context, statementTimeout string) error
 	// The update flow's mode write: only over the version it read, and only over
 	// a mode it set itself or the normal mode, so it never replaces an operator's.
 	SetNodeMaintenanceIfOwned(ctx context.Context, arg SetNodeMaintenanceIfOwnedParams) (int64, error)

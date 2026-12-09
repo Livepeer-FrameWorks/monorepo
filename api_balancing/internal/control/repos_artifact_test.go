@@ -200,56 +200,62 @@ func TestWriteNodeInventory_UnchangedCopiesSkipTheTransitionPath(t *testing.T) {
 	}
 }
 
-// An unchanged snapshot refreshes presence in one short transaction: the watermark advances, one UPDATE
-// refreshes the asserted copies, and the node's stale sweep runs.
-func TestRefreshNodeArtifactPresence_RefreshesWithoutRewritingCopies(t *testing.T) {
+// Unchanged snapshots of several nodes refresh presence in one short transaction bounded by statement_timeout: the
+// guarded nodes' watermarks advance in one statement, one UPDATE refreshes every node's asserted copies, and the stale
+// sweep of the refreshed (not warmed) nodes runs afterwards in its own transaction.
+func TestRefreshNodesPresence_RefreshesABatchInOneTransaction(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
+	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("2003ms").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("INSERT INTO foghorn.node_artifact_report_watermark").
-		WithArgs("node-1", int64(5), int64(9)).
-		WillReturnRows(sqlmock.NewRows([]string{"connection_fence"}).AddRow(int64(5)))
-	mock.ExpectExec("UPDATE foghorn.artifact_nodes AS an SET.*last_seen_at = NOW\\(\\)").
-		WithArgs(int64(90000), "node-1", sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 2))
-	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*last_seen_at < LOCALTIMESTAMP.*RETURNING artifact_hash, role").
-		WithArgs("node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "role"}))
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
+	mock.ExpectQuery("WITH refreshed AS \\(\\s*UPDATE foghorn.artifact_nodes AS an SET").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "present"}).AddRow("node-1", int64(2)).AddRow("node-2", int64(1)))
+	mock.ExpectCommit()
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("2000ms").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*node_id = ANY.*last_seen_at < LOCALTIMESTAMP.*RETURNING node_id").
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "artifact_hash", "role"}))
 	mock.ExpectCommit()
 
-	result, err := repo.RefreshNodeArtifactPresence(context.Background(), "node-1", []state.ArtifactRecord{
-		{ArtifactHash: "hash-b", ReportConnectionFence: 5, ReportSeq: 9, ReportedAtMs: 90000},
-		{ArtifactHash: "hash-a", ReportConnectionFence: 5, ReportSeq: 9, ReportedAtMs: 90000},
+	results := repo.RefreshNodesPresence(context.Background(), []state.NodePresenceRefresh{
+		{NodeID: "node-2", Warm: true, Artifacts: []state.ArtifactRecord{{ArtifactHash: "hash-c", ReportConnectionFence: 6, ReportSeq: 1, ReportedAtMs: 90000}}},
+		{NodeID: "node-1", Artifacts: []state.ArtifactRecord{
+			{ArtifactHash: "hash-b", ReportConnectionFence: 5, ReportSeq: 9, ReportedAtMs: 90000},
+			{ArtifactHash: "hash-a", ReportConnectionFence: 5, ReportSeq: 9, ReportedAtMs: 90000},
+		}},
 	})
-	if err != nil {
-		t.Fatal(err)
+	if results[0].Err != nil || results[0].Present != 1 || results[0].Stale {
+		t.Fatalf("warm node result = %+v, want one present copy", results[0])
 	}
-	if result.Present != 2 || result.Stale {
-		t.Fatalf("refresh result = %+v, want two present copies", result)
+	if results[1].Err != nil || results[1].Present != 2 || results[1].Stale {
+		t.Fatalf("refreshed node result = %+v, want two present copies", results[1])
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// A refresh that loses the (fence, seq) compare-and-set changes nothing and reports itself stale.
-func TestRefreshNodeArtifactPresence_StaleReportChangesNothing(t *testing.T) {
+// A node whose refresh loses the (fence, seq) compare-and-set is reported stale; its copies are not refreshed or swept.
+func TestRefreshNodesPresence_StaleReportChangesNothing(t *testing.T) {
 	repo, mock := setupRepoTest(t)
 
 	mock.ExpectBegin()
+	mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs("2001ms").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("INSERT INTO foghorn.node_artifact_report_watermark").
-		WithArgs("node-1", int64(5), int64(9)).
-		WillReturnError(sql.ErrNoRows)
-	mock.ExpectRollback()
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}))
+	mock.ExpectCommit()
 
-	result, err := repo.RefreshNodeArtifactPresence(context.Background(), "node-1", []state.ArtifactRecord{
+	results := repo.RefreshNodesPresence(context.Background(), []state.NodePresenceRefresh{{NodeID: "node-1", Artifacts: []state.ArtifactRecord{
 		{ArtifactHash: "hash-a", ReportConnectionFence: 5, ReportSeq: 9, ReportedAtMs: 90000},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !result.Stale {
-		t.Fatalf("refresh result = %+v, want stale", result)
+	}}})
+	if results[0].Err != nil || !results[0].Stale {
+		t.Fatalf("refresh result = %+v, want stale", results[0])
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

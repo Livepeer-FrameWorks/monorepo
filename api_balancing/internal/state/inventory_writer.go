@@ -29,25 +29,32 @@ import (
 //     arrives while the node is queued or written replaces the waiting snapshot.
 //   - The refresh lane keeps the copies of a still-reporting node live: once per jittered
 //     presenceRefreshInterval it refreshes last_seen_at for the placed artifacts of the node's
-//     latest snapshot in one short transaction, which also runs the node's stale-copy sweep. It
-//     never waits behind full writes. A refresh that finds fewer copies than the memo expects (one
-//     was deleted or orphaned elsewhere) re-verifies the node with a full write.
+//     latest snapshot. The due nodes are refreshed in batches of up to presenceBatchNodes nodes and
+//     presenceBatchCopies copies, each in one short transaction; the repository then runs the
+//     stale-copy sweep of the refreshed nodes. It never waits behind full writes. A node is current
+//     only when the refresh found every copy the memo expects; a refresh that finds fewer (one was
+//     deleted or orphaned elsewhere) re-verifies the node with a full write.
 //   - Until a node has a memo for its current connection fence (its first report on this replica,
 //     after a failover or a reconnect), the refresh lane warms its existing copies instead: the
-//     same presence refresh, without advancing the report watermark, so a backlog of first full
-//     writes never lets copies that were live on the previous replica age out.
+//     same presence refresh, in the same batches, without advancing the report watermark or
+//     sweeping, so a backlog of first full writes never lets copies that were live on the previous
+//     replica age out.
 //
 // While the refresh worker can serve every node within an interval, a node's copies age at most
 // presenceRefreshInterval plus its own write's deadline, 60 s, inside the 90 s origin-liveness window
 // that relay and federation read from last_seen_at and the 10 min stale-copy sweep. Beyond that, they
-// age by the worker's pass over all nodes: its time per refresh, including the .dtsh check, times
-// their number. The worker counts match the inventory database pool, so inventory work
+// age by the worker's pass over all nodes: its time per batch times the number of batches, plus each
+// refreshed node's .dtsh check. The worker counts match the inventory database pool, so inventory work
 // holds at most that many connections.
 const (
 	inventoryWriteWorkers   = 2
 	inventoryRefreshWorkers = 1
 	inventoryWriteTimeout   = 30 * time.Second
-	inventoryRefreshTimeout = 10 * time.Second
+	// inventoryRefreshTimeout bounds one batch, including the retries of its parts that ran into the
+	// repository's statement timeout.
+	inventoryRefreshTimeout = 30 * time.Second
+	presenceBatchNodes      = 25
+	presenceBatchCopies     = 2500
 )
 
 var (
@@ -65,6 +72,22 @@ type NodeInventoryWrite struct {
 	Missing []string
 	// Stale is true when a newer (fence, seq) report had already been applied durably.
 	Stale bool
+}
+
+// NodePresenceRefresh is one node's part of a batched presence refresh.
+type NodePresenceRefresh struct {
+	NodeID    string
+	Artifacts []ArtifactRecord
+	// Warm refreshes the node's existing copies without advancing its report watermark or sweeping
+	// its stale copies, for a node whose first write on this replica has not run yet.
+	Warm bool
+}
+
+// NodePresenceResult is what a batched presence refresh did for one node. Present counts the
+// node's refreshed copies; Stale is never set for a warm refresh.
+type NodePresenceResult struct {
+	NodeInventoryWrite
+	Err error
 }
 
 // Snapshot outcomes and write kinds and results passed to the metrics hooks.
@@ -449,11 +472,11 @@ func (w *inventoryWriter) runRefreshes() {
 			return
 		case <-ticker.C:
 		}
-		for _, nodeID := range w.dueRefreshes() {
+		for due := w.dueRefreshes(); len(due) > 0; {
 			if w.ctx.Err() != nil {
 				return
 			}
-			w.refresh(nodeID)
+			due = due[w.refreshBatch(due):]
 		}
 	}
 }
@@ -524,125 +547,187 @@ func (w *inventoryWriter) refreshableLocked(nodeID string, m *inventoryMemo) boo
 	return true
 }
 
-func (w *inventoryWriter) refresh(nodeID string) {
-	w.mu.Lock()
-	if wm := w.warm[nodeID]; wm != nil && !w.processing[nodeID] && !w.stopped {
+// presenceEntry is one node of a presence refresh batch.
+type presenceEntry struct {
+	nodeID string
+	gen    uint64
+	// warm marks a node without a memo for its connection fence: its existing copies are warmed.
+	warm   bool
+	latest inventoryJob
+	// records are the copies refreshed: the placed artifacts of the latest snapshot, or all of a
+	// warm node's snapshot.
+	records    []ArtifactRecord
+	stats      [sha256.Size]byte
+	raiseStats bool
+	result     NodePresenceResult
+}
+
+// presenceEntryLocked returns the refresh the node is due for, or nil when it may not be refreshed now.
+func (w *inventoryWriter) presenceEntryLocked(nodeID string) *presenceEntry {
+	if w.processing[nodeID] {
+		return nil
+	}
+	if wm := w.warm[nodeID]; wm != nil {
 		if m := w.memo[nodeID]; m == nil || m.fence != wm.latest.fence {
-			w.mu.Unlock()
-			w.warmUp(nodeID)
-			return
+			return &presenceEntry{nodeID: nodeID, gen: w.gen[nodeID], warm: true, latest: wm.latest, records: wm.latest.records}
 		}
 	}
 	m := w.memo[nodeID]
-	if m == nil || w.stopped || !w.refreshableLocked(nodeID, m) {
+	if m == nil || !w.refreshableLocked(nodeID, m) {
+		return nil
+	}
+	e := &presenceEntry{nodeID: nodeID, gen: w.gen[nodeID], latest: m.latest}
+	e.records = make([]ArtifactRecord, 0, len(m.latest.records))
+	for _, r := range m.latest.records {
+		if _, known := m.prints[r.ArtifactHash]; known && !m.missing[r.ArtifactHash] {
+			e.records = append(e.records, r)
+		}
+	}
+	e.stats = statsDigest(m.latest.records)
+	e.raiseStats = e.stats != m.stats
+	return e
+}
+
+// refreshBatch refreshes the first due nodes, up to presenceBatchNodes nodes and presenceBatchCopies
+// copies (a larger node alone), and returns how many of the due nodes it went through.
+func (w *inventoryWriter) refreshBatch(due []string) int {
+	w.mu.Lock()
+	if w.stopped {
 		w.mu.Unlock()
-		return
+		return len(due)
 	}
 	now := w.now()
-	m.lastAttempt = now
-	w.processing[nodeID] = true
-	gen := w.gen[nodeID]
-	latest := m.latest
-	placed := make([]ArtifactRecord, 0, len(latest.records))
-	for _, r := range latest.records {
-		if _, known := m.prints[r.ArtifactHash]; known && !m.missing[r.ArtifactHash] {
-			placed = append(placed, r)
+	var entries []*presenceEntry
+	taken, copies := 0, 0
+	for _, nodeID := range due {
+		if e := w.presenceEntryLocked(nodeID); e != nil {
+			if len(entries) == presenceBatchNodes || (len(entries) > 0 && copies+len(e.records) > presenceBatchCopies) {
+				break
+			}
+			if e.warm {
+				w.warm[nodeID].lastAttempt = now
+			} else {
+				w.memo[nodeID].lastAttempt = now
+			}
+			w.processing[nodeID] = true
+			entries = append(entries, e)
+			copies += len(e.records)
 		}
+		taken++
 	}
-	stats := statsDigest(latest.records)
-	raiseStats := stats != m.stats
 	w.mu.Unlock()
 
-	repo := w.repo()
-	var result NodeInventoryWrite
-	var err error
-	if repo != nil && len(placed) > 0 {
-		ctx, cancel := context.WithTimeout(w.ctx, inventoryRefreshTimeout)
-		result, err = repo.RefreshNodeArtifactPresence(ctx, nodeID, placed)
-		if err == nil && !result.Stale && raiseStats {
-			if serr := repo.RaiseNodeArtifactStats(ctx, nodeID, latest.records); serr != nil {
-				raiseStats = false
-				if stateLogger != nil {
-					stateLogger.WithError(serr).WithField("node_id", nodeID).Warn("Failed to raise reported artifact access statistics")
-				}
-			}
-		}
-		cancel()
-		outcome := refreshResult(err, result, len(placed))
-		observeInventoryWrite(InventoryWriteRefresh, outcome, w.now().Sub(now).Seconds())
-		w.recordOutcome(nodeID, gen, InventoryWriteRefresh, outcome, err)
-		if err == nil && !result.Stale && w.onDtsh != nil {
-			w.onDtsh(w.ctx, nodeID, latest.artifacts)
-		}
-	}
-	if err != nil {
-		logInventoryWriteFailure(nodeID, err)
-	}
+	w.refreshPresence(entries, now)
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	delete(w.processing, nodeID)
-	cur := w.memo[nodeID]
-	if w.gen[nodeID] != gen || cur == nil {
-		w.requeueLocked(nodeID)
+	for _, e := range entries {
+		w.applyPresenceLocked(e, now)
+	}
+	return taken
+}
+
+// refreshPresence sends the entries that have copies to the repository in one call, raises the access
+// statistics of the refreshed nodes that reported new ones, and records each node's outcome.
+func (w *inventoryWriter) refreshPresence(entries []*presenceEntry, started time.Time) {
+	repo := w.repo()
+	if repo == nil {
+		return
+	}
+	var sent []*presenceEntry
+	var requests []NodePresenceRefresh
+	for _, e := range entries {
+		if len(e.records) > 0 {
+			sent = append(sent, e)
+			requests = append(requests, NodePresenceRefresh{NodeID: e.nodeID, Artifacts: e.records, Warm: e.warm})
+		}
+	}
+	if len(requests) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(w.ctx, inventoryRefreshTimeout)
+	results := repo.RefreshNodesPresence(ctx, requests)
+	var stats []ArtifactRecord
+	for i, e := range sent {
+		if i < len(results) {
+			e.result = results[i]
+		} else {
+			e.result = NodePresenceResult{Err: context.Canceled}
+		}
+		if !e.warm && e.result.Err == nil && !e.result.Stale && e.raiseStats {
+			stats = append(stats, e.latest.records...)
+		} else {
+			e.raiseStats = false
+		}
+	}
+	if len(stats) > 0 {
+		if err := repo.RaiseArtifactReportStats(ctx, stats); err != nil {
+			for _, e := range sent {
+				e.raiseStats = false
+			}
+			if stateLogger != nil {
+				stateLogger.WithError(err).Warn("Failed to raise reported artifact access statistics")
+			}
+		}
+	}
+	cancel()
+
+	elapsed := w.now().Sub(started).Seconds()
+	for _, e := range sent {
+		kind, outcome := InventoryWriteRefresh, refreshResult(e.result.Err, e.result.NodeInventoryWrite, len(e.records))
+		if e.warm {
+			kind, outcome = InventoryWriteWarm, InventoryResultOK
+			if e.result.Err != nil {
+				outcome = InventoryResultFailed
+			}
+		}
+		observeInventoryWrite(kind, outcome, elapsed)
+		w.recordOutcome(e.nodeID, e.gen, kind, outcome, e.result.Err)
+		if e.result.Err != nil {
+			logInventoryWriteFailure(e.nodeID, e.result.Err)
+			continue
+		}
+		if !e.warm && !e.result.Stale && w.onDtsh != nil {
+			w.onDtsh(w.ctx, e.nodeID, e.latest.artifacts)
+		}
+	}
+}
+
+// applyPresenceLocked stores one node's refresh outcome. A refreshed node is current only when every
+// copy its memo expects was refreshed.
+func (w *inventoryWriter) applyPresenceLocked(e *presenceEntry, now time.Time) {
+	delete(w.processing, e.nodeID)
+	defer w.requeueLocked(e.nodeID)
+	if w.gen[e.nodeID] != e.gen {
+		return
+	}
+	if e.warm {
+		if cur := w.warm[e.nodeID]; cur != nil && e.result.Err == nil {
+			cur.lastSeen = now
+		}
+		return
+	}
+	cur := w.memo[e.nodeID]
+	if cur == nil {
 		return
 	}
 	switch {
-	case err != nil:
+	case e.result.Err != nil:
 		// Retried after the attempt back-off; the memo stays as it was.
-	case result.Stale:
-		delete(w.memo, nodeID)
-	case result.Present != len(placed):
+	case e.result.Stale:
+		delete(w.memo, e.nodeID)
+	case e.result.Present != len(e.records):
 		// A copy was deleted or orphaned since the memo was written: re-verify in full.
 		cur.verifyAt = now
-		if _, waiting := w.pending[nodeID]; !waiting {
-			w.pending[nodeID] = cur.latest
+		if _, waiting := w.pending[e.nodeID]; !waiting {
+			w.pending[e.nodeID] = cur.latest
 		}
 	default:
 		cur.lastSeen = now
-		if raiseStats {
-			cur.stats = stats
+		if e.raiseStats {
+			cur.stats = e.stats
 		}
 	}
-	w.requeueLocked(nodeID)
-}
-
-// warmUp refreshes the existing copies of a node that has no memo for its connection fence yet.
-func (w *inventoryWriter) warmUp(nodeID string) {
-	w.mu.Lock()
-	wm := w.warm[nodeID]
-	if wm == nil || w.processing[nodeID] || w.stopped {
-		w.mu.Unlock()
-		return
-	}
-	now := w.now()
-	wm.lastAttempt = now
-	w.processing[nodeID] = true
-	gen := w.gen[nodeID]
-	latest := wm.latest
-	w.mu.Unlock()
-
-	var err error
-	if repo := w.repo(); repo != nil && len(latest.records) > 0 {
-		ctx, cancel := context.WithTimeout(w.ctx, inventoryRefreshTimeout)
-		_, err = repo.WarmNodeArtifactPresence(ctx, nodeID, latest.records)
-		cancel()
-		result := InventoryResultOK
-		if err != nil {
-			result = InventoryResultFailed
-			logInventoryWriteFailure(nodeID, err)
-		}
-		observeInventoryWrite(InventoryWriteWarm, result, w.now().Sub(now).Seconds())
-		w.recordOutcome(nodeID, gen, InventoryWriteWarm, result, err)
-	}
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	delete(w.processing, nodeID)
-	if cur := w.warm[nodeID]; cur != nil && w.gen[nodeID] == gen && err == nil {
-		cur.lastSeen = now
-	}
-	w.requeueLocked(nodeID)
 }
 
 func (w *inventoryWriter) requeueLocked(nodeID string) {

@@ -46,11 +46,20 @@ func (r *tripleWriteArtifactRepo) WriteNodeInventory(ctx context.Context, nodeID
 	return NodeInventoryWrite{Present: len(records)}, nil
 }
 
-func (r *tripleWriteArtifactRepo) RefreshNodeArtifactPresence(_ context.Context, _ string, records []ArtifactRecord) (NodeInventoryWrite, error) {
-	return NodeInventoryWrite{Present: len(records)}, nil
+func (r *tripleWriteArtifactRepo) RefreshNodesPresence(_ context.Context, nodes []NodePresenceRefresh) []NodePresenceResult {
+	return everyCopyPresent(nodes)
 }
 
-func (r *tripleWriteArtifactRepo) RaiseNodeArtifactStats(_ context.Context, _ string, _ []ArtifactRecord) error {
+// everyCopyPresent reports every copy of every node refreshed.
+func everyCopyPresent(nodes []NodePresenceRefresh) []NodePresenceResult {
+	out := make([]NodePresenceResult, len(nodes))
+	for i, n := range nodes {
+		out[i].Present = len(n.Artifacts)
+	}
+	return out
+}
+
+func (r *tripleWriteArtifactRepo) RaiseArtifactReportStats(_ context.Context, _ []ArtifactRecord) error {
 	return nil
 }
 
@@ -893,8 +902,4 @@ func TestTripleWrite_TypeInference(t *testing.T) {
 	if states[0].ArtifactType != "dvr" {
 		t.Fatalf("expected inferred type 'dvr', got %q", states[0].ArtifactType)
 	}
-}
-
-func (r *tripleWriteArtifactRepo) WarmNodeArtifactPresence(_ context.Context, _ string, records []ArtifactRecord) (int, error) {
-	return len(records), nil
 }

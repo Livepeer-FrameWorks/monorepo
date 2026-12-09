@@ -160,15 +160,6 @@ ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence
 WHERE (w.connection_fence, w.seq) < (EXCLUDED.connection_fence, EXCLUDED.seq)
 RETURNING connection_fence;
 
--- name: AdvanceNodeArtifactReportWatermarkForRefresh :one
--- A presence refresh re-asserts the latest written snapshot, so it may carry the
--- stored (fence, seq) itself; only an older pair is stale.
-INSERT INTO foghorn.node_artifact_report_watermark AS w (node_id, connection_fence, seq)
-VALUES ($1, $2, $3)
-ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence, seq = EXCLUDED.seq
-WHERE (w.connection_fence, w.seq) <= (EXCLUDED.connection_fence, EXCLUDED.seq)
-RETURNING connection_fence;
-
 -- name: AllocateNodeControlFence :one
 INSERT INTO foghorn.node_control_fence_counter (node_id, value)
 VALUES (sqlc.arg(node_id), 4503599627370497)
@@ -293,28 +284,6 @@ WHERE an.node_id = sqlc.arg(node_id)
     )
   )
 RETURNING an.artifact_hash;
-
--- name: RefreshReportedArtifactNodePresence :execrows
--- Refreshes presence for copies an unchanged inventory snapshot still
--- asserts. It never inserts or restores a row and honors the node-clock
--- deletion watermark, so a copy deleted or orphaned since the last full write
--- is absent from the count and the caller falls back to the full write.
-UPDATE foghorn.artifact_nodes AS an SET
-    last_seen_at = NOW(),
-    inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, sqlc.arg(reported_at_ms)::bigint)
-WHERE an.node_id = sqlc.arg(node_id)
-  AND an.artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
-  AND an.is_orphaned = false
-  AND (
-    sqlc.arg(reported_at_ms)::bigint <= 0
-    OR NOT EXISTS (
-      SELECT 1
-      FROM foghorn.artifact_node_deletion_watermark deletion
-      WHERE deletion.artifact_hash = an.artifact_hash
-        AND deletion.node_id = an.node_id
-        AND deletion.deleted_at_ms >= sqlc.arg(reported_at_ms)::bigint
-    )
-  );
 
 -- name: LockArtifactNodeState :one
 SELECT role, is_orphaned, is_complete

@@ -480,84 +480,41 @@ func (r *artifactRepositoryDB) WriteNodeInventory(ctx context.Context, nodeID st
 	return result, nil
 }
 
-// RefreshNodeArtifactPresence refreshes last_seen_at and the inventory capture time for the copies
-// an unchanged snapshot still asserts, advances the report watermark, and runs the node's stale
-// sweep, in one short transaction. Present counts the refreshed copies; the caller compares it with
-// the copies it last made present and writes the snapshot again when one was deleted or orphaned.
-func (r *artifactRepositoryDB) RefreshNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
-	if db == nil {
-		return state.NodeInventoryWrite{}, sql.ErrConnDone
-	}
-	if len(artifacts) == 0 {
-		return state.NodeInventoryWrite{}, nil
-	}
-	records := sortedArtifactRecords(artifacts)
-	hashes := make([]string, 0, len(records))
-	for _, a := range records {
-		hashes = append(hashes, a.ArtifactHash)
-	}
-	head := records[0]
-
-	var result state.NodeInventoryWrite
-	err := withInventoryTx(ctx, nodeID, inventoryDB(), func(tx *sql.Tx) error {
-		result = state.NodeInventoryWrite{}
-		if stale, gerr := applyRefreshRevisionGuard(ctx, tx, nodeID, head.ReportConnectionFence, head.ReportSeq); gerr != nil {
-			return gerr
-		} else if stale {
-			result.Stale = true
-			return errTxRollbackNoop
-		}
-		qtx := foghorndb.New(tx)
-		touched, uerr := qtx.RefreshReportedArtifactNodePresence(ctx, foghorndb.RefreshReportedArtifactNodePresenceParams{
-			ReportedAtMs: head.ReportedAtMs, NodeID: nodeID, ArtifactHashes: hashes,
-		})
-		if uerr != nil {
-			return uerr
-		}
-		result.Present = int(touched)
-		return sweepStaleReportedArtifactNodes(ctx, tx, nodeID, head.ReportedAtMs)
-	})
-	if errors.Is(err, errTxRollbackNoop) {
-		return result, nil
-	}
-	if err != nil {
-		return state.NodeInventoryWrite{}, err
-	}
-	return result, nil
-}
-
-// WarmNodeArtifactPresence refreshes last_seen_at and the capture time of the existing copies a
-// snapshot asserts, for a node whose snapshot this replica accepted but has not written yet: after a
-// failover or reconnect, its full write can wait behind other nodes'. It neither advances the report
-// watermark, so the full write of the same report still applies, nor inserts, restores or sweeps
-// copies, and it honors the node-clock deletion watermark.
-func (r *artifactRepositoryDB) WarmNodeArtifactPresence(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (int, error) {
-	if db == nil {
-		return 0, sql.ErrConnDone
-	}
-	if len(artifacts) == 0 {
-		return 0, nil
-	}
-	records := sortedArtifactRecords(artifacts)
-	hashes := make([]string, 0, len(records))
-	for _, a := range records {
-		hashes = append(hashes, a.ArtifactHash)
-	}
-	touched, err := foghorndb.New(inventoryDB()).RefreshReportedArtifactNodePresence(ctx, foghorndb.RefreshReportedArtifactNodePresenceParams{
-		ReportedAtMs: records[0].ReportedAtMs, NodeID: nodeID, ArtifactHashes: hashes,
-	})
-	return int(touched), err
-}
-
-// RaiseNodeArtifactStats applies a node's reported access statistics to its artifacts.
-func (r *artifactRepositoryDB) RaiseNodeArtifactStats(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) error {
+// RaiseArtifactReportStats applies reported access statistics to their artifacts. An artifact reported more than
+// once is raised to the highest values reported for it.
+func (r *artifactRepositoryDB) RaiseArtifactReportStats(ctx context.Context, artifacts []state.ArtifactRecord) error {
 	if db == nil {
 		return sql.ErrConnDone
 	}
 	if len(artifacts) == 0 {
 		return nil
 	}
-	return raiseArtifactReportStatsErr(ctx, sortedArtifactRecords(artifacts))
+	return raiseArtifactReportStatsErr(ctx, highestArtifactReportStats(artifacts))
+}
+
+// highestArtifactReportStats returns one record per artifact, in artifact order, with the highest access count and
+// last access any of its records reports, so one statement can raise them without the same row appearing twice.
+func highestArtifactReportStats(artifacts []state.ArtifactRecord) []state.ArtifactRecord {
+	byHash := make(map[string]int, len(artifacts))
+	out := make([]state.ArtifactRecord, 0, len(artifacts))
+	for _, a := range sortedArtifactRecords(artifacts) {
+		i, seen := byHash[a.ArtifactHash]
+		if !seen {
+			byHash[a.ArtifactHash] = len(out)
+			out = append(out, a)
+			continue
+		}
+		if a.AccessCount > out[i].AccessCount {
+			out[i].AccessCount = a.AccessCount
+		}
+		if a.LastAccessed > out[i].LastAccessed {
+			out[i].LastAccessed = a.LastAccessed
+		}
+		if out[i].StreamName == "" {
+			out[i].StreamName = a.StreamName
+		}
+	}
+	return out
 }
 
 // ArtifactsNeedingDtshSync returns the reported artifacts whose .dtsh index this cell has not synced
@@ -651,24 +608,6 @@ func applyReportRevisionGuard(ctx context.Context, tx *sql.Tx, nodeID string, co
 	})
 	if errors.Is(qerr, sql.ErrNoRows) {
 		return true, nil // a newer (fence, seq) is already stored — drop this stale report
-	}
-	if qerr != nil {
-		return false, qerr
-	}
-	return false, nil
-}
-
-// applyRefreshRevisionGuard is applyReportRevisionGuard for a presence refresh, which re-asserts the latest written
-// snapshot: an equal (connectionFence, seq) applies, only an older pair is stale.
-func applyRefreshRevisionGuard(ctx context.Context, tx *sql.Tx, nodeID string, connectionFence, seq int64) (stale bool, err error) {
-	if connectionFence == 0 || seq == 0 {
-		return false, nil
-	}
-	_, qerr := foghorndb.New(tx).AdvanceNodeArtifactReportWatermarkForRefresh(ctx, foghorndb.AdvanceNodeArtifactReportWatermarkForRefreshParams{
-		NodeID: nodeID, ConnectionFence: connectionFence, Seq: seq,
-	})
-	if errors.Is(qerr, sql.ErrNoRows) {
-		return true, nil
 	}
 	if qerr != nil {
 		return false, qerr

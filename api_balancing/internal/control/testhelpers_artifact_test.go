@@ -321,11 +321,15 @@ func (m *mockArtifactRepo) WriteNodeInventory(_ context.Context, _ string, recor
 	return state.NodeInventoryWrite{Present: len(records)}, nil
 }
 
-func (m *mockArtifactRepo) RefreshNodeArtifactPresence(_ context.Context, _ string, records []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
-	return state.NodeInventoryWrite{Present: len(records)}, nil
+func (m *mockArtifactRepo) RefreshNodesPresence(_ context.Context, nodes []state.NodePresenceRefresh) []state.NodePresenceResult {
+	out := make([]state.NodePresenceResult, len(nodes))
+	for i, n := range nodes {
+		out[i].Present = len(n.Artifacts)
+	}
+	return out
 }
 
-func (m *mockArtifactRepo) RaiseNodeArtifactStats(_ context.Context, _ string, _ []state.ArtifactRecord) error {
+func (m *mockArtifactRepo) RaiseArtifactReportStats(_ context.Context, _ []state.ArtifactRecord) error {
 	return nil
 }
 
@@ -552,8 +556,4 @@ func (cs *captureStream) lastSent() *ipcpb.ControlMessage {
 		return nil
 	}
 	return cs.sent[len(cs.sent)-1]
-}
-
-func (m *mockArtifactRepo) WarmNodeArtifactPresence(_ context.Context, _ string, records []state.ArtifactRecord) (int, error) {
-	return len(records), nil
 }

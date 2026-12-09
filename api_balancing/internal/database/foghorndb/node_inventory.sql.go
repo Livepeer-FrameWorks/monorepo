@@ -11,6 +11,50 @@ import (
 	"github.com/lib/pq"
 )
 
+const advanceNodeArtifactReportWatermarksForRefresh = `-- name: AdvanceNodeArtifactReportWatermarksForRefresh :many
+INSERT INTO foghorn.node_artifact_report_watermark AS w (node_id, connection_fence, seq)
+SELECT r.node_id, r.connection_fence, r.seq
+FROM (SELECT unnest($1::text[]) AS node_id,
+             unnest($2::bigint[]) AS connection_fence,
+             unnest($3::bigint[]) AS seq) AS r
+ORDER BY r.node_id
+ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence, seq = EXCLUDED.seq
+WHERE (w.connection_fence, w.seq) <= (EXCLUDED.connection_fence, EXCLUDED.seq)
+RETURNING w.node_id::text AS node_id
+`
+
+type AdvanceNodeArtifactReportWatermarksForRefreshParams struct {
+	NodeIds          []string `db:"node_ids" json:"node_ids"`
+	ConnectionFences []int64  `db:"connection_fences" json:"connection_fences"`
+	Seqs             []int64  `db:"seqs" json:"seqs"`
+}
+
+// A presence refresh re-asserts each node's latest written snapshot, so it may
+// carry the stored (fence, seq) itself; only an older pair is stale. Returns the
+// nodes whose watermark accepted the refresh, in node order.
+func (q *Queries) AdvanceNodeArtifactReportWatermarksForRefresh(ctx context.Context, arg AdvanceNodeArtifactReportWatermarksForRefreshParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, advanceNodeArtifactReportWatermarksForRefresh, pq.Array(arg.NodeIds), pq.Array(arg.ConnectionFences), pq.Array(arg.Seqs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const allocateArtifactNodeCopyVersions = `-- name: AllocateArtifactNodeCopyVersions :many
 INSERT INTO foghorn.artifact_node_copy_version_counter (artifact_hash, node_id, value)
 SELECT p.artifact_hash, p.node_id, 4503599627370497
@@ -305,6 +349,113 @@ func (q *Queries) LockUnemittedArtifactNodes(ctx context.Context, rowLimit int32
 	return items, nil
 }
 
+const orphanStaleReportedArtifactNodesForNodes = `-- name: OrphanStaleReportedArtifactNodesForNodes :many
+UPDATE foghorn.artifact_nodes
+SET is_orphaned = true
+WHERE node_id = ANY($1::text[])
+  AND last_seen_at < LOCALTIMESTAMP - INTERVAL '10 minutes'
+  AND is_orphaned = false
+RETURNING node_id::text AS node_id, artifact_hash, role
+`
+
+type OrphanStaleReportedArtifactNodesForNodesRow struct {
+	NodeID       string `db:"node_id" json:"node_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	Role         string `db:"role" json:"role"`
+}
+
+// The stale-copy sweep of OrphanStaleReportedArtifactNodes for several nodes.
+// last_seen_at is a TIMESTAMP: a TIMESTAMP threshold bounds the index range, a TIMESTAMPTZ one is only a filter.
+func (q *Queries) OrphanStaleReportedArtifactNodesForNodes(ctx context.Context, nodeIds []string) ([]OrphanStaleReportedArtifactNodesForNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, orphanStaleReportedArtifactNodesForNodes, pq.Array(nodeIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrphanStaleReportedArtifactNodesForNodesRow{}
+	for rows.Next() {
+		var i OrphanStaleReportedArtifactNodesForNodesRow
+		if err := rows.Scan(&i.NodeID, &i.ArtifactHash, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refreshNodesArtifactPresence = `-- name: RefreshNodesArtifactPresence :many
+WITH refreshed AS (
+    UPDATE foghorn.artifact_nodes AS an SET
+        last_seen_at = NOW(),
+        inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, r.reported_at_ms)
+    FROM (SELECT unnest($1::text[]) AS node_id,
+                 unnest($2::text[]) AS artifact_hash,
+                 unnest($3::bigint[]) AS reported_at_ms) AS r
+    WHERE an.artifact_hash = r.artifact_hash
+      AND an.node_id = r.node_id
+      AND an.is_orphaned = false
+      AND (
+        r.reported_at_ms <= 0
+        OR NOT EXISTS (
+          SELECT 1
+          FROM foghorn.artifact_node_deletion_watermark deletion
+          WHERE deletion.artifact_hash = an.artifact_hash
+            AND deletion.node_id = an.node_id
+            AND deletion.deleted_at_ms >= r.reported_at_ms
+        )
+      )
+    RETURNING an.node_id
+)
+SELECT refreshed.node_id::text AS node_id, count(*)::bigint AS present
+FROM refreshed
+GROUP BY refreshed.node_id
+`
+
+type RefreshNodesArtifactPresenceParams struct {
+	NodeIds        []string `db:"node_ids" json:"node_ids"`
+	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
+	ReportedAtMs   []int64  `db:"reported_at_ms" json:"reported_at_ms"`
+}
+
+type RefreshNodesArtifactPresenceRow struct {
+	NodeID  string `db:"node_id" json:"node_id"`
+	Present int64  `db:"present" json:"present"`
+}
+
+// Refreshes presence for the copies unchanged inventory snapshots of several
+// nodes still assert, one (node, artifact, report time) triple per copy, and
+// counts the refreshed copies per node. It never inserts or restores a row and
+// honors the node-clock deletion watermark, so a copy deleted or orphaned since
+// the node's last full write is absent from its count.
+func (q *Queries) RefreshNodesArtifactPresence(ctx context.Context, arg RefreshNodesArtifactPresenceParams) ([]RefreshNodesArtifactPresenceRow, error) {
+	rows, err := q.db.QueryContext(ctx, refreshNodesArtifactPresence, pq.Array(arg.NodeIds), pq.Array(arg.ArtifactHashes), pq.Array(arg.ReportedAtMs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefreshNodesArtifactPresenceRow{}
+	for rows.Next() {
+		var i RefreshNodesArtifactPresenceRow
+		if err := rows.Scan(&i.NodeID, &i.Present); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setArtifactNodeLastEmittedVersions = `-- name: SetArtifactNodeLastEmittedVersions :exec
 UPDATE foghorn.artifact_nodes AS an
 SET last_emitted_version = v.version
@@ -322,6 +473,17 @@ type SetArtifactNodeLastEmittedVersionsParams struct {
 
 func (q *Queries) SetArtifactNodeLastEmittedVersions(ctx context.Context, arg SetArtifactNodeLastEmittedVersionsParams) error {
 	_, err := q.db.ExecContext(ctx, setArtifactNodeLastEmittedVersions, pq.Array(arg.ArtifactHashes), pq.Array(arg.NodeIds), pq.Array(arg.Versions))
+	return err
+}
+
+const setLocalNodePresenceStatementTimeout = `-- name: SetLocalNodePresenceStatementTimeout :exec
+SELECT set_config('statement_timeout', $1, true)
+`
+
+// Bounds every later statement of a presence refresh transaction. YugabyteDB
+// does not apply lock_timeout to a row-lock wait; statement_timeout ends it.
+func (q *Queries) SetLocalNodePresenceStatementTimeout(ctx context.Context, statementTimeout string) error {
+	_, err := q.db.ExecContext(ctx, setLocalNodePresenceStatementTimeout, statementTimeout)
 	return err
 }
 

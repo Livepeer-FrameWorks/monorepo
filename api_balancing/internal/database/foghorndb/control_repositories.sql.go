@@ -35,29 +35,6 @@ func (q *Queries) AdvanceNodeArtifactReportWatermark(ctx context.Context, arg Ad
 	return connection_fence, err
 }
 
-const advanceNodeArtifactReportWatermarkForRefresh = `-- name: AdvanceNodeArtifactReportWatermarkForRefresh :one
-INSERT INTO foghorn.node_artifact_report_watermark AS w (node_id, connection_fence, seq)
-VALUES ($1, $2, $3)
-ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence, seq = EXCLUDED.seq
-WHERE (w.connection_fence, w.seq) <= (EXCLUDED.connection_fence, EXCLUDED.seq)
-RETURNING connection_fence
-`
-
-type AdvanceNodeArtifactReportWatermarkForRefreshParams struct {
-	NodeID          string `db:"node_id" json:"node_id"`
-	ConnectionFence int64  `db:"connection_fence" json:"connection_fence"`
-	Seq             int64  `db:"seq" json:"seq"`
-}
-
-// A presence refresh re-asserts the latest written snapshot, so it may carry the
-// stored (fence, seq) itself; only an older pair is stale.
-func (q *Queries) AdvanceNodeArtifactReportWatermarkForRefresh(ctx context.Context, arg AdvanceNodeArtifactReportWatermarkForRefreshParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, advanceNodeArtifactReportWatermarkForRefresh, arg.NodeID, arg.ConnectionFence, arg.Seq)
-	var connection_fence int64
-	err := row.Scan(&connection_fence)
-	return connection_fence, err
-}
-
 const allocateNodeControlFence = `-- name: AllocateNodeControlFence :one
 INSERT INTO foghorn.node_control_fence_counter (node_id, value)
 VALUES ($1, 4503599627370497)
@@ -1087,43 +1064,6 @@ func (q *Queries) RecordDVRStartTime(ctx context.Context, arg RecordDVRStartTime
 		arg.NodeID,
 	)
 	return err
-}
-
-const refreshReportedArtifactNodePresence = `-- name: RefreshReportedArtifactNodePresence :execrows
-UPDATE foghorn.artifact_nodes AS an SET
-    last_seen_at = NOW(),
-    inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, $1::bigint)
-WHERE an.node_id = $2
-  AND an.artifact_hash = ANY($3::text[])
-  AND an.is_orphaned = false
-  AND (
-    $1::bigint <= 0
-    OR NOT EXISTS (
-      SELECT 1
-      FROM foghorn.artifact_node_deletion_watermark deletion
-      WHERE deletion.artifact_hash = an.artifact_hash
-        AND deletion.node_id = an.node_id
-        AND deletion.deleted_at_ms >= $1::bigint
-    )
-  )
-`
-
-type RefreshReportedArtifactNodePresenceParams struct {
-	ReportedAtMs   int64    `db:"reported_at_ms" json:"reported_at_ms"`
-	NodeID         string   `db:"node_id" json:"node_id"`
-	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
-}
-
-// Refreshes presence for copies an unchanged inventory snapshot still
-// asserts. It never inserts or restores a row and honors the node-clock
-// deletion watermark, so a copy deleted or orphaned since the last full write
-// is absent from the count and the caller falls back to the full write.
-func (q *Queries) RefreshReportedArtifactNodePresence(ctx context.Context, arg RefreshReportedArtifactNodePresenceParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, refreshReportedArtifactNodePresence, arg.ReportedAtMs, arg.NodeID, pq.Array(arg.ArtifactHashes))
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const refreshUnchangedReportedArtifactNodes = `-- name: RefreshUnchangedReportedArtifactNodes :many

@@ -194,7 +194,7 @@ func (b *binder) bind(text string, names []string, types []string) []paramBindin
 			}
 		}
 		if fixture := staleCopiesFixtureFor(b.queryID); fixture != nil {
-			pb.Source, pb.Value = "stale copies fixture", fixture.parameter()
+			pb.Source, pb.Value = "stale copies fixture", fixture.parameter(nameAt(names, i), typ)
 			out[i] = pb
 			continue
 		}
