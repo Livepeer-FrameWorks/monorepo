@@ -9,7 +9,7 @@ import {
   STATUS_COLORS,
   type NetworkStatus,
   type Vantage,
-} from "../../packages/map-core/network-topology";
+} from "@frameworks/map-core/network-topology";
 import {
   formatBytes,
   formatMbps,
@@ -17,7 +17,7 @@ import {
   ratio,
   summaryCounters,
   summaryWindow,
-} from "../../packages/map-core/network-summary";
+} from "@frameworks/map-core/network-summary";
 
 const vantage = (extra: Partial<Vantage>): Vantage => ({
   orchAddr: "0xorch",

@@ -1,4 +1,4 @@
-import { withoutNulls } from "./network-graphql";
+import { withoutNulls } from "./network-source";
 
 // Public platform summary served by Bridge's networkSummary query. Only public-topology clusters contribute and no
 // tenant appears. A numeric field the backend cannot source truthfully is null; parseSummary drops nulls, so every

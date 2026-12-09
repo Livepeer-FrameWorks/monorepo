@@ -21,7 +21,7 @@ import {
   type LivepeerPanelOptions,
 } from "./network-dashboard";
 import type { GatewayCluster } from "./network-data";
-import { graphqlField, graphqlRequest, NETWORK_SUMMARY_QUERY } from "./network-graphql";
+import type { NetworkSource } from "./network-source";
 import { button, disclosure, facts, iconButton, node, select } from "./network-dom";
 import {
   bindExplorerViewport,
@@ -81,12 +81,11 @@ export type ExplorerLayer =
   | LivepeerLayer;
 
 export type NetworkExplorerOptions = {
-  // graphqlURL is Bridge's GraphQL endpoint, which serves the topology, the summary and the Livepeer observations.
-  graphqlURL: string;
+  // source reads the topology, the summary and the Livepeer observations through the app's generated client. A
+  // source that authenticates its requests also returns the caller's subscribed and owned clusters.
+  source: NetworkSource;
   // livepeer mounts the Livepeer observations panel; the teaser leaves it out.
-  livepeer?: Omit<LivepeerPanelOptions, "graphqlURL">;
-  // headers authenticate the topology query, so a signed-in operator also sees owned clusters.
-  headers?: () => Record<string, string>;
+  livepeer?: Omit<LivepeerPanelOptions, "source">;
   // operator adds the dashboard's operator layers: service instances on owned nodes, links into infrastructure
   // management and the Livepeer diagnostics switch.
   operator?: {
@@ -1261,11 +1260,7 @@ export function mountNetworkExplorer(
 
   async function loadTopology() {
     try {
-      const next = await fetchTopology(options.graphqlURL, {
-        serviceInstances: operator,
-        headers: options.headers?.(),
-        signal: topologyController.signal,
-      });
+      const next = await fetchTopology(options.source, topologyController.signal);
       if (disposed) return;
       topologyFailed = !next.status;
       if (next.status) topology = next.status;
@@ -1303,16 +1298,9 @@ export function mountNetworkExplorer(
     const controller = new AbortController();
     summaryController = controller;
     try {
-      const result = await graphqlRequest(
-        options.graphqlURL,
-        {
-          query: NETWORK_SUMMARY_QUERY,
-          operationName: "GetNetworkSummary",
-          variables: { window: summaryWindow(hours) },
-        },
-        { signal: controller.signal }
+      const next = parseSummary(
+        await options.source.networkSummary(summaryWindow(hours), controller.signal)
       );
-      const next = parseSummary(graphqlField(result, "networkSummary"));
       if (!next) throw new Error("Invalid summary");
       if (disposed || controller.signal.aborted) return;
       summary = next;
@@ -1356,7 +1344,7 @@ export function mountNetworkExplorer(
     });
 
   if (options.livepeer && !teaser)
-    panel = mountLivepeerPanel(host, { ...options.livepeer, graphqlURL: options.graphqlURL });
+    panel = mountLivepeerPanel(host, { ...options.livepeer, source: options.source });
   setView(view);
   renderFrameworksRail();
   renderCounters();

@@ -6,7 +6,7 @@ import {
   networkView,
   networkViewURL,
   type ExplorerViewport,
-} from "../../packages/map-core/network-explorer";
+} from "@frameworks/map-core/network-explorer";
 
 describe("network explorer navigation", () => {
   it("keeps Livepeer filters when selecting either tab and defaults unknown views to topology", () => {

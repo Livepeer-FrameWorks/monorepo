@@ -37,6 +37,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches/ patches/
 COPY packages/site-config/ packages/site-config/
 COPY website_docs/package.json website_docs/
+COPY npm_api/package.json npm_api/
 
 # install dependencies for the docs workspace (dev deps required for build)
 # --ignore-scripts: skip postinstall hooks like lefthook which require git
@@ -49,8 +50,7 @@ RUN if [ "$BUILD_ENV" = "development" ]; then \
 # copy the remaining sources now that deps are cached
 COPY website_docs/ website_docs/
 COPY docs/skills/ docs/skills/
-COPY npm_api/tsconfig.json npm_api/tsconfig.json
-COPY npm_api/examples/ npm_api/examples/
+COPY npm_api/ npm_api/
 COPY sdk_go/examples/ sdk_go/examples/
 COPY sdk_python/examples/ sdk_python/examples/
 COPY pkg/graphql/public/catalog.json pkg/graphql/public/catalog.json

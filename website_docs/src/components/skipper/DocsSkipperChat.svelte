@@ -5,30 +5,13 @@
     type SkipperConfidence,
   } from "./SkipperMessage.svelte";
   import SkipperInput from "./SkipperInput.svelte";
+  import { SkipperChatDocument } from "@livepeer-frameworks/api";
   import { getSubscriptionClient, disposeSubscriptionClient } from "../../lib/graphql";
 
   const STORAGE_KEY = "skipper-docs-chat";
   const CONVO_KEY = "skipper-docs-convo";
   const SEEN_KEY = "skipper-docs-seen";
   const NUDGE_KEY = "skipper-docs-nudge-dismissed";
-
-  const SKIPPER_CHAT_SUBSCRIPTION = `
-    subscription SkipperChat($input: SkipperChatInput!) {
-      skipperChat(input: $input) {
-        ... on SkipperToken { content }
-        ... on SkipperToolStartEvent { tool }
-        ... on SkipperToolEndEvent { tool error }
-        ... on SkipperMeta {
-          confidence
-          citations { label url }
-          externalLinks { label url }
-          details { title payload }
-          blocks { content confidence sources { label url } }
-        }
-        ... on SkipperDone { conversationId tokensInput tokensOutput }
-      }
-    }
-  `;
 
   let isOpen = $state(false);
   let isStreaming = $state(false);
@@ -232,7 +215,7 @@
       const subscription = client.iterate<{
         skipperChat: Record<string, unknown>;
       }>({
-        query: SKIPPER_CHAT_SUBSCRIPTION,
+        query: SkipperChatDocument.toString(),
         variables: { input },
       });
 

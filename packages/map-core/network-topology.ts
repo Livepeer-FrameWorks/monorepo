@@ -2,6 +2,7 @@
 // public-topology clusters; a signed-in caller also sees subscribed and owned clusters, with service instances for
 // owned ones) and the gateway-observed Livepeer orchestrator vantages.
 import { associationPath } from "./network-map-model";
+import type { NetworkSource } from "./network-source";
 import type { NetworkSummary, SummaryCluster } from "./network-summary";
 import { value } from "./network-summary";
 
@@ -71,57 +72,18 @@ export type Vantage = {
   dialedRecently: boolean;
 };
 
-const CLUSTER_FIELDS =
-  "clusterId name region latitude longitude nodeCount healthyNodeCount peerCount status clusterType shortDescription currentStreams currentViewers egressMbps egressCapacityMbps ingressMbps services";
-
-export function networkStatusQuery(serviceInstances: boolean): string {
-  return `query NetworkExplorerStatus { networkStatus { clusters { ${CLUSTER_FIELDS} } peerConnections { sourceCluster targetCluster connected connectionType } nodes { nodeId name nodeType latitude longitude status clusterId }${
-    serviceInstances
-      ? " serviceInstances { instanceId serviceId clusterId nodeId status healthStatus }"
-      : ""
-  } totalNodes healthyNodes updatedAt } }`;
-}
-
-export const VANTAGES_QUERY =
-  "query NetworkExplorerVantages { orchestratorVantages { orchAddr resolvedIp gatewayId gatewayRegion latitude longitude city countryCode geoSource latestLatencyMs score dialedRecently } }";
-
-async function graphql(
-  url: string,
-  query: string,
-  operationName: string,
-  headers: Record<string, string>,
-  signal: AbortSignal
-) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify({ query, operationName }),
-    signal,
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return (await response.json()) as { data?: Record<string, unknown> };
-}
-
 // fetchTopology issues the status and vantage queries separately, so a failing vantage query cannot null-bubble
 // through the GraphQL root and hide the clusters, and the reverse.
 export async function fetchTopology(
-  url: string,
-  options: { serviceInstances: boolean; headers?: Record<string, string>; signal: AbortSignal }
+  source: NetworkSource,
+  signal: AbortSignal
 ): Promise<{ status?: NetworkStatus; vantages?: Vantage[] }> {
-  const headers = options.headers ?? {};
   const [status, vantages] = await Promise.allSettled([
-    graphql(
-      url,
-      networkStatusQuery(options.serviceInstances),
-      "NetworkExplorerStatus",
-      headers,
-      options.signal
-    ),
-    graphql(url, VANTAGES_QUERY, "NetworkExplorerVantages", headers, options.signal),
+    source.networkStatus(signal),
+    source.orchestratorVantages(signal),
   ]);
-  const raw = status.status === "fulfilled" ? status.value.data?.networkStatus : undefined;
-  const list =
-    vantages.status === "fulfilled" ? vantages.value.data?.orchestratorVantages : undefined;
+  const raw = status.status === "fulfilled" ? status.value : undefined;
+  const list = vantages.status === "fulfilled" ? vantages.value : undefined;
   return {
     status:
       raw && typeof raw === "object" && Array.isArray((raw as NetworkStatus).clusters)

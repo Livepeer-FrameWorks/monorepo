@@ -4,7 +4,7 @@ import { writable } from "svelte/store";
 import NetworkPage from "../../src/routes/network/+page.svelte";
 
 const sources = vi.hoisted(() => new Map<string, { features: unknown[] }>());
-vi.mock("../../../packages/map-core/index", () => ({
+vi.mock("@frameworks/map-core/index", () => ({
   loadMapLibre: async () => ({
     Map: class {
       own = new Map<string, unknown>();
@@ -56,14 +56,16 @@ vi.mock("../../../packages/map-core/index", () => ({
   bindModifierScrollZoom: () => () => {},
 }));
 vi.mock("$lib/config", () => ({
-  getGraphqlHttpUrl: () => "http://bridge.test/graphql",
   getDocsSiteUrl: () => "",
   getMarketingSiteUrl: () => "",
 }));
 vi.mock("$lib/stores/auth", () => ({
   auth: writable({ user: { platform_operator: false } }),
 }));
-vi.mock("$lib/stores/token", () => ({ getAccessToken: () => "jwt" }));
+// The page reads through the webapp's Houdini stores; the test answers the same operations from the stubbed fetch.
+vi.mock("$lib/network-source", async () => ({
+  networkSource: (await import("../fixtures/network-explorer")).testSource,
+}));
 
 const vantage = {
   orchAddr: "0x1111111111111111111111111111111111111111",

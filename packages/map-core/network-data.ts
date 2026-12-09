@@ -1,3 +1,4 @@
+import type { NetworkSource } from "./network-source";
 import type { WorkHistory } from "./network-work";
 
 export type Location = {
@@ -114,9 +115,8 @@ export type Response = {
   };
 };
 export type Options = {
-  // graphqlURL is Bridge's GraphQL endpoint, which serves livepeerNetwork.
-  graphqlURL: string;
-  headers?: () => Record<string, string>;
+  // source reads livepeerNetwork (and livepeerNetworkDiagnostics) through the app's generated client.
+  source: NetworkSource;
   // diagnostics reads livepeerNetworkDiagnostics, the platform operator's view with each observation's
   // correlation record, instead of the public livepeerNetwork.
   diagnostics?: boolean;

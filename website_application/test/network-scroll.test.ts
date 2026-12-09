@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { bindModifierScrollZoom } from "../../packages/map-core/index";
+import { bindModifierScrollZoom } from "@frameworks/map-core/index";
 
 describe("shared map scroll policy", () => {
   it.each(["altKey", "ctrlKey", "metaKey"])(

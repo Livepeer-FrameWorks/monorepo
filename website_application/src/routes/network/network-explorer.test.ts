@@ -3,7 +3,7 @@ import {
   livepeerOrchestratorURL,
   networkExplorerActions,
   observationsFailure,
-} from "../../../../packages/map-core/network-explorer";
+} from "@frameworks/map-core/network-explorer";
 import { devProxy } from "../../../vite.config.js";
 
 describe("dashboard dev proxy", () => {

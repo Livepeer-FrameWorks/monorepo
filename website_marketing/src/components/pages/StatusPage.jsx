@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import config from "../../config";
+import { networkSource } from "@/lib/networkSource";
 import { signupUrl } from "@/lib/siteLinks";
 import { contactPath } from "@/lib/contactTopics";
 import { Button } from "@/components/ui/button";
@@ -111,33 +112,10 @@ const StatusPage = () => {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(config.gatewayUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query: `query PublicStatus {
-            networkStatus {
-              clusters {
-                clusterId
-                name
-                clusterType
-                status
-                nodeCount
-                healthyNodeCount
-                currentStreams
-                currentViewers
-                egressMbps
-                ingressMbps
-              }
-            }
-          }`,
-          operationName: "PublicStatus",
-        }),
-      });
-      if (!res.ok) throw new Error(`Gateway status ${res.status}`);
-      const json = await res.json();
-      if (json.errors?.length) throw new Error(json.errors[0]?.message || "GraphQL error");
-      const list = json.data?.networkStatus?.clusters || [];
+      const status = await networkSource(
+        new URL(config.gatewayUrl || "/graphql", window.location.origin).toString()
+      ).networkStatus();
+      const list = status?.clusters || [];
       setClusters(Array.isArray(list) ? list : []);
       setLastUpdated(Date.now());
     } catch (e) {

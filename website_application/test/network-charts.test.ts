@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { renderLatencyChart, renderCheckTimeline } from "../../packages/map-core/network-charts";
-import type { Cohort } from "../../packages/map-core/network-data";
+import { renderLatencyChart, renderCheckTimeline } from "@frameworks/map-core/network-charts";
+import type { Cohort } from "@frameworks/map-core/network-data";
 const start = "2026-10-26T08:00:00Z";
 const end = "2026-10-26T12:00:00Z";
 const sample = (bucket: string, p95Ms: number): Cohort => ({

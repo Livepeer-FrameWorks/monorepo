@@ -1,6 +1,48 @@
-import { mountNetworkExplorer } from "../../../packages/map-core/network-map";
-import type { ExplorerViewport } from "../../../packages/map-core/network-explorer";
-import type { LivepeerModule } from "../../../packages/map-core/network-dashboard";
+import { mountNetworkExplorer } from "@frameworks/map-core/network-map";
+import type { ExplorerViewport } from "@frameworks/map-core/network-explorer";
+import type { LivepeerModule } from "@frameworks/map-core/network-dashboard";
+import type { NetworkSource } from "@frameworks/map-core/network-source";
+
+// testSource stands in for an app's generated client: it posts each explorer operation by its name, with the root
+// field it reads, to the stubbed fetch, and rejects with the first GraphQL error and its extensions.code.
+export function testSource(url = "https://api.example/graphql"): NetworkSource {
+  async function call(
+    operationName: string,
+    field: string,
+    variables: unknown,
+    signal?: AbortSignal
+  ) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ operationName, field, variables }),
+      signal,
+    });
+    const body = (await response.json().catch(() => undefined)) as
+      | {
+          data?: Record<string, unknown> | null;
+          errors?: { message?: string; extensions?: { code?: unknown } }[];
+        }
+      | undefined;
+    const value = body?.data?.[field];
+    if (value !== undefined && value !== null) return value;
+    const first = body?.errors?.[0];
+    throw Object.assign(new Error(first?.message || `HTTP ${response.status}`), {
+      code: typeof first?.extensions?.code === "string" ? first.extensions.code : "",
+    });
+  }
+  return {
+    networkStatus: (signal) => call("GetNetworkStatus", "networkStatus", undefined, signal),
+    orchestratorVantages: (signal) =>
+      call("GetOrchestratorVantages", "orchestratorVantages", undefined, signal),
+    networkSummary: (window, signal) =>
+      call("GetNetworkSummary", "networkSummary", { window }, signal),
+    livepeerNetwork: (variables, diagnostics, signal) =>
+      diagnostics
+        ? call("GetLivepeerNetworkDiagnostics", "livepeerNetworkDiagnostics", variables, signal)
+        : call("GetLivepeerNetwork", "livepeerNetwork", variables, signal),
+  };
+}
 
 // livepeerReply is the GraphQL body of a livepeerNetwork answer. The explorer's topology and summary queries share
 // the endpoint, so a fixture that answers every request with it leaves those two without data.
@@ -19,9 +61,7 @@ export function livepeerRequests(fetch: { mock: { calls: unknown[][] } }) {
 export function mountLivepeerExplorer(
   container: HTMLElement,
   options: {
-    graphqlURL?: string;
     diagnostics?: boolean;
-    headers?: () => Record<string, string>;
     livepeerExplorerURL?: string;
     viewport?: ExplorerViewport;
     onQueryChange?: (query: URLSearchParams) => void;
@@ -34,10 +74,9 @@ export function mountLivepeerExplorer(
     window.history.replaceState(window.history.state, "", `${window.location.pathname}?${query}`);
   }
   return mountNetworkExplorer(container, {
-    graphqlURL: options.graphqlURL ?? "https://api.example/graphql",
+    source: testSource(),
     livepeer: {
       diagnostics: options.diagnostics,
-      headers: options.headers,
       livepeerExplorerURL: options.livepeerExplorerURL,
       modules: options.modules,
     },

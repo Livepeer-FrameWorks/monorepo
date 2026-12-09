@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sumWork, workAmount, workMinutes } from "../../packages/map-core/network-work";
+import { sumWork, workAmount, workMinutes } from "@frameworks/map-core/network-work";
 
 import { workFixture } from "./fixtures/network-work";
 

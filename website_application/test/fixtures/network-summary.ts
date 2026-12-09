@@ -1,4 +1,4 @@
-import type { NetworkSummary } from "../../../packages/map-core/network-summary";
+import type { NetworkSummary } from "@frameworks/map-core/network-summary";
 
 // summaryFixture is a complete networkSummary result: every field GetNetworkSummary selects is present, which
 // network-summary-shape.test.ts checks against the shape the Go GraphQL test pins.

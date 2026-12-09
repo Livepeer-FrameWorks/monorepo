@@ -3,8 +3,8 @@ import {
   associationPath,
   observingRegions,
   orchestratorGroups,
-} from "../../packages/map-core/network-map-model";
-import type { Response, Endpoint } from "../../packages/map-core/network-data";
+} from "@frameworks/map-core/network-map-model";
+import type { Response, Endpoint } from "@frameworks/map-core/network-data";
 
 function fixture(): Response {
   const now = new Date().toISOString();

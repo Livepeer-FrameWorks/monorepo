@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { livepeerReply, mountLivepeerExplorer } from "./fixtures/network-explorer";
-import type { Response } from "../../packages/map-core/network-data";
+import type { Response } from "@frameworks/map-core/network-data";
 
 const harness = vi.hoisted(() => ({
   options: {} as Record<string, unknown>,
@@ -11,7 +11,7 @@ const harness = vi.hoisted(() => ({
   layers: new Map<string, Record<string, unknown>>(),
   moves: vi.fn(),
 }));
-vi.mock("../../packages/map-core/index", () => ({
+vi.mock("@frameworks/map-core/index", () => ({
   loadMapLibre: async () => ({
     Map: class {
       sources = new Map<string, { setData(data: { features: unknown[] }): void }>();

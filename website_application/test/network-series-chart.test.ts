@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { renderSeriesChart, type SeriesChartOptions } from "../../packages/map-core/network-charts";
+import { renderSeriesChart, type SeriesChartOptions } from "@frameworks/map-core/network-charts";
 
 const range = {
   start: "2026-12-08T08:00:00Z",

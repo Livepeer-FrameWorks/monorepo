@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { NetworkExplorer } from "../../src/components/marketing/network/NetworkExplorer";
-import { networkExplorerActions } from "../../../packages/map-core/network-explorer";
+import { networkExplorerActions } from "@frameworks/map-core/network-explorer";
 import "../../../packages/map-core/network-explorer.css";
 import config from "../../src/config";
 import { signupUrl } from "../../src/lib/siteLinks";

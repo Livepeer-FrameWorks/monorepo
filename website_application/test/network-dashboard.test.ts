@@ -8,7 +8,7 @@ import {
 import { workFixture } from "./fixtures/network-work";
 
 const mapHarness = vi.hoisted(() => ({ module: undefined as object | undefined }));
-vi.mock("../../packages/map-core/index", () => ({
+vi.mock("@frameworks/map-core/index", () => ({
   loadMapLibre: () =>
     mapHarness.module
       ? Promise.resolve(mapHarness.module)
@@ -324,9 +324,7 @@ describe("shared public network evidence", () => {
     );
     const container = document.createElement("div");
     document.body.append(container);
-    stop = mountLivepeerExplorer(container, {
-      graphqlURL: "https://api.example/graphql",
-    });
+    stop = mountLivepeerExplorer(container, {});
     await vi.waitFor(() => expect(sources.get("gateway-clusters")?.data.features).toHaveLength(1));
     expect(sources.get("prober-sites")?.data.features).toHaveLength(1);
     (container.querySelector('[data-region="us"]') as HTMLButtonElement).click();
@@ -482,15 +480,13 @@ describe("shared public network evidence", () => {
     vi.stubGlobal("fetch", fetch);
     const container = document.createElement("div");
     document.body.append(container);
-    stop = mountLivepeerExplorer(container, {
-      diagnostics: true,
-      headers: () => ({ Authorization: "Bearer operator" }),
-    });
+    stop = mountLivepeerExplorer(container, { diagnostics: true });
     const inspector = await openWorker(container);
-    const request = fetch.mock.calls
-      .map(([, init]) => init as RequestInit)
-      .find((init) => String(init.body).includes("GetLivepeerNetworkDiagnostics"))!;
-    expect(request.headers).toMatchObject({ Authorization: "Bearer operator" });
+    expect(
+      fetch.mock.calls.some(([, init]) =>
+        String((init as RequestInit | undefined)?.body).includes("GetLivepeerNetworkDiagnostics")
+      )
+    ).toBe(true);
     tab(inspector, "Observations");
     const record = inspector.querySelector(".inspector-disclosure pre")?.textContent ?? "";
     expect(record).toContain('"session_id": "s-1"');

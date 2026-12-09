@@ -1,6 +1,6 @@
 <script lang="ts">
   import { parse, Kind, getOperationAST } from "graphql";
-  import { ListStreamsDocument } from "../../../../npm_api/src/generated/graphql";
+  import { ListStreamsDocument } from "@livepeer-frameworks/api";
   import { SvelteSet } from "svelte/reactivity";
   import {
     explorerService,

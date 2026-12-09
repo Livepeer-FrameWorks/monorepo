@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
   OBSERVATIONS_NOT_CONFIGURED_NOTE,
   observationsFailure,
-} from "../../../packages/map-core/network-explorer.ts";
+} from "@frameworks/map-core/network-explorer.ts";
 
 const dashboardSource = readFileSync(
   new URL("../../../packages/map-core/network-dashboard.ts", import.meta.url),

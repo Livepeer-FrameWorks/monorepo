@@ -9,12 +9,12 @@ import {
   orchestratorChainFacts,
   livepeerLeaderboardModule,
   sortLeaderboard,
-} from "../../packages/map-core/network-leaderboard";
+} from "@frameworks/map-core/network-leaderboard";
 import { livepeerReply, mountLivepeerExplorer } from "./fixtures/network-explorer";
-import type { Cohort, Response } from "../../packages/map-core/network-data";
+import type { Cohort, Response } from "@frameworks/map-core/network-data";
 import { workFixture } from "./fixtures/network-work";
 
-vi.mock("../../packages/map-core/index", () => ({
+vi.mock("@frameworks/map-core/index", () => ({
   loadMapLibre: () => Promise.reject(new Error("Map disabled in DOM test")),
   readRuntimePublicConfig: () => ({}),
   basemapMapOptions: () => ({}),

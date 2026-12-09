@@ -18,6 +18,7 @@
   "dependencies": {
     "@frameworks/site-config": "workspace:^",
     "@frameworks/map-core": "workspace:^",
+    "@livepeer-frameworks/api": "workspace:^",
     "@heroicons/react": "^2.2.0",
     "@livepeer-frameworks/player-core": "workspace:^",
     "@livepeer-frameworks/player-react": "workspace:^",

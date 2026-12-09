@@ -15,14 +15,7 @@ import type {
   CircleLayerSpecification,
 } from "maplibre-gl";
 import type { Endpoint, Cohort, Response, Options, GatewayCluster } from "./network-data";
-import {
-  graphqlField,
-  graphqlRequest,
-  GraphQLRequestError,
-  LIVEPEER_DIAGNOSTICS_QUERY,
-  LIVEPEER_NETWORK_QUERY,
-  withoutNulls,
-} from "./network-graphql";
+import { errorCode, withoutNulls, type LivepeerNetworkVariables } from "./network-source";
 import { button, disclosure, facts, iconButton, node, select } from "./network-dom";
 import "./network-dashboard.css";
 
@@ -1505,7 +1498,7 @@ export function mountLivepeerPanel(
     }
     if (values.includes(current)) input.value = current;
   }
-  function requestVariables(): Record<string, unknown> {
+  function requestVariables(): LivepeerNetworkVariables {
     const region = regionChoice.input.value || (restoreFilters ? initial.get("lp_region") : "");
     // The window ends on a 15-second boundary, the span of Bridge's livepeerNetwork cache, so visitors share
     // cached results.
@@ -1521,20 +1514,12 @@ export function mountLivepeerPanel(
   // loadNetwork reads livepeerNetwork, or livepeerNetworkDiagnostics with each observation's correlation record
   // attached to the history as details.
   async function loadNetwork(
-    variables: Record<string, unknown>,
+    variables: LivepeerNetworkVariables,
     signal?: AbortSignal
   ): Promise<Response> {
-    const field = options.diagnostics ? "livepeerNetworkDiagnostics" : "livepeerNetwork";
-    const result = await graphqlRequest(
-      options.graphqlURL,
-      {
-        query: options.diagnostics ? LIVEPEER_DIAGNOSTICS_QUERY : LIVEPEER_NETWORK_QUERY,
-        operationName: options.diagnostics ? "GetLivepeerNetworkDiagnostics" : "GetLivepeerNetwork",
-        variables,
-      },
-      { headers: options.headers?.(), signal }
+    const value = withoutNulls(
+      await options.source.livepeerNetwork(variables, Boolean(options.diagnostics), signal)
     );
-    const value = withoutNulls(graphqlField(result, field));
     if (!options.diagnostics) return value as Response;
     const diagnostics = value as {
       network: Response;
@@ -1560,8 +1545,10 @@ export function mountLivepeerPanel(
       try {
         next = await loadNetwork(requestVariables(), controller.signal);
       } catch (error) {
-        if (!(error instanceof GraphQLRequestError)) throw error;
-        const failure = observationsFailure(error.code, error.message);
+        const failure = observationsFailure(
+          errorCode(error),
+          error instanceof Error ? error.message : String(error)
+        );
         if (disposed || version !== fetchVersion) return;
         if (failure.notConfigured) {
           status(failure.message, false);

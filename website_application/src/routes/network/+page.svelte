@@ -4,14 +4,14 @@
   import { resolve } from "$app/paths";
   import { LIVEPEER_EXPLORER_URL } from "@frameworks/site-config";
   import { auth } from "$lib/stores/auth";
-  import { getAccessToken } from "$lib/stores/token";
-  import { getDocsSiteUrl, getGraphqlHttpUrl, getMarketingSiteUrl } from "$lib/config";
+  import { getDocsSiteUrl, getMarketingSiteUrl } from "$lib/config";
+  import { networkSource } from "$lib/network-source";
   import "maplibre-gl/dist/maplibre-gl.css";
   import {
     networkExplorerActions,
     type ExplorerViewport,
-  } from "../../../../packages/map-core/network-explorer";
-  import "../../../../packages/map-core/network-explorer.css";
+  } from "@frameworks/map-core/network-explorer";
+  import "@frameworks/map-core/network-explorer.css";
 
   let container: HTMLDivElement;
   let diagnostics = $state(false);
@@ -23,29 +23,22 @@
     showcase: marketing ? `${marketing}/showcase` : "",
   });
   let platformOperator = $derived(Boolean($auth.user?.platform_operator));
-  const bearer = () => {
-    const token = getAccessToken();
-    return token ? { Authorization: `Bearer ${token}` } : ({} as Record<string, string>);
-  };
 
-  // The dashboard mounts the public explorer with the caller's token, so owned clusters, their service instances
-  // and the operator links join the public layers; the diagnostics switch remounts it on livepeerNetworkDiagnostics.
+  // The dashboard mounts the public explorer on the webapp's Houdini client, which authenticates as the caller, so
+  // owned clusters, their service instances and the operator links join the public layers; the diagnostics switch
+  // remounts it on livepeerNetworkDiagnostics.
   function mount(withDiagnostics: boolean, operator: boolean) {
     let disposed = false;
     let stop: undefined | (() => void);
-    const graphqlURL = getGraphqlHttpUrl();
-    const origin = window.location.origin;
     Promise.all([
-      import("../../../../packages/map-core/network-map"),
-      import("../../../../packages/map-core/network-leaderboard"),
+      import("@frameworks/map-core/network-map"),
+      import("@frameworks/map-core/network-leaderboard"),
     ]).then(([{ mountNetworkExplorer }, { livepeerLeaderboardModule }]) => {
       if (disposed) return;
       stop = mountNetworkExplorer(container, {
-        graphqlURL: new URL(graphqlURL || "/graphql", origin).toString(),
-        headers: bearer,
+        source: networkSource(),
         livepeer: {
           diagnostics: withDiagnostics,
-          headers: withDiagnostics ? bearer : undefined,
           livepeerExplorerURL: LIVEPEER_EXPLORER_URL,
           modules: [livepeerLeaderboardModule],
         },

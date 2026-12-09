@@ -1,4 +1,4 @@
-import type { WorkSummary } from "../../../packages/map-core/network-work";
+import type { WorkSummary } from "@frameworks/map-core/network-work";
 
 export function workFixture(overrides: Partial<WorkSummary> = {}): WorkSummary {
   return {

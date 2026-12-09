@@ -4,7 +4,7 @@
   import {
     bindExplorerViewport,
     type ExplorerViewport,
-  } from "../../../../../packages/map-core/network-explorer";
+  } from "@frameworks/map-core/network-explorer";
   import type { Feature, Geometry } from "geojson";
   import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
   import {

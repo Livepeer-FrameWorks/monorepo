@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { explorerState, mountNetworkExplorer } from "../../packages/map-core/network-map";
-import type { LivepeerModule } from "../../packages/map-core/network-dashboard";
+import { explorerState, mountNetworkExplorer } from "@frameworks/map-core/network-map";
+import type { LivepeerModule } from "@frameworks/map-core/network-dashboard";
 import { summaryFixture } from "./fixtures/network-summary";
+import { testSource } from "./fixtures/network-explorer";
 
 const harness = vi.hoisted(() => ({
   events: new Map<string, (event: unknown) => void>(),
   sources: new Map<string, { features: Array<{ properties: Record<string, unknown> }> }>(),
   visibility: new Map<string, string>(),
 }));
-vi.mock("../../packages/map-core/index", () => ({
+vi.mock("@frameworks/map-core/index", () => ({
   loadMapLibre: async () => ({
     Map: class {
       own = new Map<string, unknown>();
@@ -259,7 +260,7 @@ function mount(
   const container = document.createElement("div");
   document.body.append(container);
   stop = mountNetworkExplorer(container, {
-    graphqlURL: "https://api.example/graphql",
+    source: testSource(),
     livepeer: {},
     ...options,
   });
@@ -556,23 +557,12 @@ describe("network explorer", () => {
 
   it("shows service instances and operator links only in the operator view", async () => {
     const { container } = mount({
-      headers: () => ({ Authorization: "Bearer jwt" }),
       operator: { links: [{ label: "Manage infrastructure", href: "/infrastructure/network" }] },
     });
     await vi.waitFor(() => expect(harness.sources.get("fw-services")?.features).toHaveLength(1));
     expect(container.textContent).toContain("Manage infrastructure");
     harness.events.get("click:fw-nodes")!({ features: [{ properties: { id: "edge-1" } }] });
     expect(container.querySelector(".frameworks-rail")?.textContent).toContain("helmsman");
-  });
-
-  it("sends the caller's token with the topology query", async () => {
-    const { fetch } = mount({ headers: () => ({ Authorization: "Bearer jwt" }), operator: {} });
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-    const status = fetch.mock.calls.find(([, init]) =>
-      String((init as RequestInit | undefined)?.body).includes("networkStatus")
-    )!;
-    expect((status[1] as RequestInit).headers).toMatchObject({ Authorization: "Bearer jwt" });
-    expect(String((status[1] as RequestInit).body)).toContain("serviceInstances");
   });
 
   it("keeps the homepage teaser to the map and live counters without touching the query", async () => {
