@@ -429,9 +429,11 @@ func (c *Consumer) Start(parent context.Context) error {
 			retries.rewind(poller, records, failedAt, time.Now())
 
 			// BlockRebalanceOnPoll keeps partition ownership stable while handlers
-			// run. Release it after every non-empty batch, including failed commit
-			// attempts, so the group can complete pending rebalances.
-			if len(records) > 0 {
+			// run. Every poll that returned a fetch holds that block, including
+			// one carrying only an error such as a lost group session or the
+			// poll's own timeout. Release it after each of them, also after failed
+			// commit attempts: a held block stops the group from ever rejoining.
+			if len(fetches) > 0 {
 				poller.AllowRebalance()
 			}
 
