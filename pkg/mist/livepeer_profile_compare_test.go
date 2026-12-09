@@ -36,13 +36,13 @@ func gatewayWire(t *testing.T, rungs []wireRung, fpsNum, fpsDen int) []LivepeerJ
 	return out
 }
 
-func expectedCatalogProfiles(t *testing.T, source SourceMediaInfo) []LivepeerJSONProfile {
+func catalogSpecProfiles(t *testing.T) []LivepeerJSONProfile {
 	t.Helper()
 	spec, err := LivepeerJobSpecFromProcessesJSON(catalogLivepeerProcesses)
 	if err != nil {
 		t.Fatalf("parse catalog spec: %v", err)
 	}
-	return NormalizeLivepeerProfiles(spec.Profiles, source)
+	return spec.Profiles
 }
 
 // Widths below come from Mist's process_livepeer evenScaledDimension
@@ -82,8 +82,8 @@ func TestLivepeerProfileMismatchAcceptsGatewayWireShape(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			expected := expectedCatalogProfiles(t, tc.source)
-			observed := NormalizeLivepeerProfiles(gatewayWire(t, tc.rungs, tc.fpsNum, tc.fpsDen), tc.source)
+			expected := catalogSpecProfiles(t)
+			observed := gatewayWire(t, tc.rungs, tc.fpsNum, tc.fpsDen)
 			// The wire carries lpms fields the spec never sets, so a structural
 			// comparison of the two can never succeed (staging rc5 spec_mismatch).
 			if _, ok := expected[0]["encoder"]; ok {
@@ -126,9 +126,7 @@ func TestLivepeerProfileMismatchRejectsChangedWork(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			expected := expectedCatalogProfiles(t, source)
-			observed := NormalizeLivepeerProfiles(tc.wire(t), source)
-			diff := LivepeerProfileMismatch(observed, expected, source)
+			diff := LivepeerProfileMismatch(tc.wire(t), catalogSpecProfiles(t), source)
 			if !strings.Contains(diff, tc.field) {
 				t.Fatalf("want a %q difference, got %q", tc.field, diff)
 			}
@@ -149,9 +147,9 @@ func TestLivepeerProfileMismatchExplicitRateIsExact(t *testing.T) {
 	}
 }
 
-func TestLivepeerProfileMismatchUnknownSourceUsesDefaultRate(t *testing.T) {
+func TestLivepeerProfileMismatchUnknownSourceAcceptsMistFallbackRate(t *testing.T) {
 	source := SourceMediaInfo{Width: 1280, Height: 720}
-	expected := expectedCatalogProfiles(t, source)
+	expected := catalogSpecProfiles(t)
 	rungs := []wireRung{{"360p", 640, 360, 900000}, {"480p", 854, 480, 1600000}, {"720p", 1280, 720, 3200000}}
 	observed := gatewayWire(t, rungs, 60000, 1000)
 	if diff := LivepeerProfileMismatch(observed, expected, source); !strings.Contains(diff, "fps") {
@@ -159,7 +157,43 @@ func TestLivepeerProfileMismatchUnknownSourceUsesDefaultRate(t *testing.T) {
 	}
 	observed = gatewayWire(t, rungs, 25000, 1000)
 	if diff := LivepeerProfileMismatch(observed, expected, source); diff != "" {
-		t.Fatalf("default 25 fps rate should match, got %q", diff)
+		t.Fatalf("Mist's 25 fps fallback should match, got %q", diff)
+	}
+}
+
+// Mist requests its track rate for a rung that follows the source. That rate
+// is accepted when it is within 1 fps of the rate Mist reported for the track,
+// even when the gateway's probe reads the 90 kHz timebase.
+func TestLivepeerProfileMismatchFollowSourceAcceptsKnownTrackRate(t *testing.T) {
+	source := SourceMediaInfo{Width: 1280, Height: 720, FPS: 90000}
+	rungs := []wireRung{{"360p", 640, 360, 900000}, {"480p", 854, 480, 1600000}, {"720p", 1280, 720, 3200000}}
+	if diff := LivepeerProfileMismatch(gatewayWire(t, rungs, 29970, 1000), catalogSpecProfiles(t), source, 29.97); diff != "" {
+		t.Fatalf("Mist's track rate refused: %s", diff)
+	}
+	if diff := LivepeerProfileMismatch(gatewayWire(t, rungs, 29970, 1000), catalogSpecProfiles(t), source); !strings.Contains(diff, "fps") {
+		t.Fatalf("29.97 fps accepted without a measured rate near it, got %q", diff)
+	}
+	if diff := LivepeerProfileMismatch(gatewayWire(t, rungs, 60000, 1000), catalogSpecProfiles(t), source, 29.97); !strings.Contains(diff, "fps") {
+		t.Fatalf("60 fps accepted for a 29.97 fps track, got %q", diff)
+	}
+}
+
+func TestLivepeerProfilesRewritten(t *testing.T) {
+	sent := gatewayWire(t, []wireRung{{"360p", 640, 360, 900000}}, 25000, 1000)
+	answered, diff := LivepeerAuthorizedProfiles(sent, []LivepeerJSONProfile{{"name": "360p", "bitrate": 900000, "height": 360, "profile": "H264ConstrainedHigh"}},
+		SourceMediaInfo{Width: 1280, Height: 720, FPS: 90000})
+	if diff != "" {
+		t.Fatal(diff)
+	}
+	if !LivepeerProfilesRewritten(sent, answered) {
+		t.Fatalf("a 25 fps request answered with passthrough counts as rewritten: sent %v, answered %v", sent, answered)
+	}
+	if LivepeerProfilesRewritten(answered, answered) {
+		t.Fatal("identical profiles count as rewritten")
+	}
+	widthless := []LivepeerJSONProfile{{"name": "360p", "bitrate": 900000, "height": 360, "profile": "H264ConstrainedHigh", "gop": "0.0"}}
+	if !LivepeerProfilesRewritten(widthless, answered) {
+		t.Fatal("a request without width answered with the computed width counts as rewritten")
 	}
 }
 
@@ -189,7 +223,7 @@ func retainProfiles(retainable ...bool) []LivepeerJSONProfile {
 
 func TestLivepeerAuthorizedProfilesAcceptsOmittedRetainableRungs(t *testing.T) {
 	source := SourceMediaInfo{Width: 1920, Height: 1080, FPS: 30}
-	expected := NormalizeLivepeerProfiles(retainProfiles(true, true, true), source)
+	expected := retainProfiles(true, true, true)
 	observed := gatewayWire(t, []wireRung{{"360p", 640, 360, 900000}}, 30000, 1000)
 	got, diff := LivepeerAuthorizedProfiles(observed, expected, source)
 	if diff != "" {
@@ -209,7 +243,7 @@ func TestLivepeerAuthorizedProfilesAcceptsOmittedRetainableRungs(t *testing.T) {
 
 func TestLivepeerAuthorizedProfilesRejectsOmittedRungWithoutRetain(t *testing.T) {
 	source := SourceMediaInfo{Width: 1920, Height: 1080, FPS: 30}
-	expected := NormalizeLivepeerProfiles(retainProfiles(false, true, true), source)
+	expected := retainProfiles(false, true, true)
 	for name, observed := range map[string][]LivepeerJSONProfile{
 		"missing non-retainable 360p": gatewayWire(t, []wireRung{{"720p", 1280, 720, 4500000}}, 30000, 1000),
 		"unknown extra profile":       gatewayWire(t, []wireRung{{"360p", 640, 360, 900000}, {"540p", 960, 540, 2000000}}, 30000, 1000),
@@ -218,6 +252,60 @@ func TestLivepeerAuthorizedProfilesRejectsOmittedRungWithoutRetain(t *testing.T)
 	} {
 		if got, diff := LivepeerAuthorizedProfiles(observed, expected, source); diff == "" {
 			t.Errorf("%s accepted: %v", name, got)
+		}
+	}
+}
+
+// followSourceSpec is a ladder whose rungs set no fps, so they follow the source.
+func followSourceSpec() []LivepeerJSONProfile {
+	return []LivepeerJSONProfile{
+		{"name": "360p", "bitrate": 900000, "width": 640, "height": 360, "profile": "H264ConstrainedHigh"},
+		{"name": "480p", "bitrate": 1600000, "width": 854, "height": 480, "profile": "H264ConstrainedHigh"},
+		{"name": "720p", "bitrate": 3200000, "width": 1280, "height": 720, "profile": "H264ConstrainedHigh"},
+	}
+}
+
+// A rung that sets no fps follows the source. The gateway's source
+// rate is lpms' r_frame_rate: 29.97 or 59.94 for NTSC sources and 90000 (the
+// 90 kHz timebase) for variable-rate sources. Mist requests 0 (passthrough), or
+// its 25 fps fallback when it does not know the track rate; neither may be
+// refused, and the answer must not hand the gateway its own probe as the rate.
+func TestLivepeerAuthorizedProfilesFollowSourceRateIgnoresGatewayProbe(t *testing.T) {
+	ladder := []wireRung{{"360p", 640, 360, 900000}, {"480p", 854, 480, 1600000}, {"720p", 1280, 720, 3200000}}
+	for _, gatewayFPS := range []float64{90000, 29.97, 59.94} {
+		for _, requested := range [][2]int{{25000, 1000}, {0, 0}} {
+			t.Run(fmt.Sprintf("gateway %v fps, requested %d/%d", gatewayFPS, requested[0], requested[1]), func(t *testing.T) {
+				source := SourceMediaInfo{Width: 1280, Height: 720, FPS: gatewayFPS}
+				got, diff := LivepeerAuthorizedProfiles(gatewayWire(t, ladder, requested[0], requested[1]), followSourceSpec(), source)
+				if diff != "" {
+					t.Fatalf("follow-the-source rungs refused: %s", diff)
+				}
+				if len(got) != len(ladder) {
+					t.Fatalf("authorized %d profiles, want %d", len(got), len(ladder))
+				}
+				for _, p := range got {
+					if num, _ := livepeerProfileFrameRate(p); num != 0 {
+						t.Errorf("profile %v: authorized fps %v, want 0 (passthrough)", p["name"], p["fps"])
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestLivepeerAuthorizedProfilesExplicitRateStaysExact(t *testing.T) {
+	spec := []LivepeerJSONProfile{{"name": "720p", "bitrate": 3200000, "width": 1280, "height": 720, "fps": 30, "fpsDen": 1, "profile": "H264ConstrainedHigh"}}
+	for _, gatewayFPS := range []float64{90000, 29.97, 30} {
+		source := SourceMediaInfo{Width: 1280, Height: 720, FPS: gatewayFPS}
+		for _, requested := range [][2]int{{25000, 1000}, {0, 0}, {29970, 1000}} {
+			observed := gatewayWire(t, []wireRung{{"720p", 1280, 720, 3200000}}, requested[0], requested[1])
+			if got, diff := LivepeerAuthorizedProfiles(observed, spec, source); !strings.Contains(diff, "fps") {
+				t.Errorf("gateway %v fps: a configured 30 fps rung accepted %d/%d: %v %q", gatewayFPS, requested[0], requested[1], got, diff)
+			}
+		}
+		matching := gatewayWire(t, []wireRung{{"720p", 1280, 720, 3200000}}, 30000, 1000)
+		if _, diff := LivepeerAuthorizedProfiles(matching, spec, source); diff != "" {
+			t.Errorf("gateway %v fps: configured 30 fps refused its own rate: %s", gatewayFPS, diff)
 		}
 	}
 }

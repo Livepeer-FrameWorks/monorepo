@@ -7,9 +7,15 @@ import (
 	"strings"
 )
 
+// mistUnknownRateFPS is the rate MistProcLivepeer requests for a rung that
+// follows the source when it does not know the source track's rate.
+const mistUnknownRateFPS = 25
+
 // LivepeerProfileMismatch compares the transcode profiles a Livepeer gateway
 // reports with the profiles a job spec authorises and describes the first
-// difference, or returns "" when they would transcode identically.
+// difference, or returns "" when they would transcode identically. Both sides
+// are the raw profiles: the gateway's wire profiles and the job spec's
+// target_profiles; the comparison normalises them itself.
 //
 // The gateway does not forward Mist's profile JSON verbatim: it decodes it into
 // lpms' ffmpeg.JsonProfile and re-encodes that struct, which drops every key
@@ -18,24 +24,52 @@ import (
 // exactly the JsonProfile fields, treats their zero values as "unset" the way
 // lpms does, and compares frame rates as rationals and GOPs numerically.
 //
-// A profile that follows the source frame rate is filled from two independent
-// measurements: Mist's own track rate on the edge and the gateway's probe of
-// the segment (source). Such a rate matches when the observed one is within
-// 1 fps of the source; an explicitly configured rate must match exactly.
-func LivepeerProfileMismatch(observed, expected []LivepeerJSONProfile, source SourceMediaInfo) string {
+// A spec rung that sets no fps follows the source, and its accepted rates are
+// listed at livepeerFollowSourceRateAccepted; trackFPS are the source track's
+// rates as Mist reported them. An explicitly configured rate must match exactly.
+func LivepeerProfileMismatch(observed, spec []LivepeerJSONProfile, source SourceMediaInfo, trackFPS ...float64) string {
+	observed = normalizeLivepeerProfiles(observed, source, false)
+	expected := normalizeLivepeerProfiles(spec, source, false)
 	if len(observed) != len(expected) {
 		return fmt.Sprintf("profile count: observed %d, expected %d (observed %s, expected %s)",
 			len(observed), len(expected), livepeerProfileNames(observed), livepeerProfileNames(expected))
 	}
 	for i := range observed {
-		if diff := livepeerProfileFieldMismatch(observed[i], expected[i], source); diff != "" {
+		if diff := livepeerProfileFieldMismatch(observed[i], expected[i], followSourceRates(source, trackFPS)); diff != "" {
 			return fmt.Sprintf("profile %d (%s): %s", i, livepeerProfileString(expected[i], "name"), diff)
 		}
 	}
 	return ""
 }
 
-func livepeerProfileFieldMismatch(observed, expected LivepeerJSONProfile, source SourceMediaInfo) string {
+// LivepeerProfilesRewritten reports whether the profiles Foghorn answers a
+// gateway with differ from the profiles that gateway sent, comparing the
+// JsonProfile fields as given with zero values as unset and frame rates exactly.
+func LivepeerProfilesRewritten(sent, answered []LivepeerJSONProfile) bool {
+	if len(sent) != len(answered) {
+		return true
+	}
+	for i := range sent {
+		if livepeerProfileFieldMismatch(sent[i], answered[i], nil) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// followSourceRates returns the frame-rate check for a rung that follows the
+// source, with the rates measured for this source.
+func followSourceRates(source SourceMediaInfo, trackFPS []float64) func(float64) bool {
+	return func(observedFPS float64) bool {
+		return livepeerFollowSourceRateAccepted(observedFPS, source.FPS, trackFPS)
+	}
+}
+
+// livepeerProfileFieldMismatch compares one observed profile with one expected
+// profile. An expected fps of 0 means the rung follows the source; with
+// followSource set its observed rate is checked by followSource, otherwise it
+// must be 0 as well.
+func livepeerProfileFieldMismatch(observed, expected LivepeerJSONProfile, followSource func(observedFPS float64) bool) string {
 	for _, key := range []string{"name", "profile", "encoder"} {
 		o, e := livepeerProfileString(observed, key), livepeerProfileString(expected, key)
 		if o != e {
@@ -51,8 +85,12 @@ func livepeerProfileFieldMismatch(observed, expected LivepeerJSONProfile, source
 	}
 	oNum, oDen := livepeerProfileFrameRate(observed)
 	eNum, eDen := livepeerProfileFrameRate(expected)
-	if oNum*eDen != eNum*oDen && !livepeerSourceRateMatches(oNum/oDen, eNum, eDen, source) {
-		return fmt.Sprintf("fps: observed %v/%v, expected %v/%v (source %v fps)", oNum, oDen, eNum, eDen, source.FPS)
+	if eNum == 0 && followSource != nil {
+		if !followSource(oNum / oDen) {
+			return fmt.Sprintf("fps: observed %v/%v for a rung that follows the source", oNum, oDen)
+		}
+	} else if oNum*eDen != eNum*oDen {
+		return fmt.Sprintf("fps: observed %v/%v, expected %v/%v", oNum, oDen, eNum, eDen)
 	}
 	if o, e := livepeerProfileGOP(observed), livepeerProfileGOP(expected); o != e {
 		return fmt.Sprintf("gop: observed %q, expected %q", o, e)
@@ -79,19 +117,22 @@ func livepeerProfileFrameRate(profile LivepeerJSONProfile) (float64, float64) {
 	return math.Round(num), math.Round(den)
 }
 
-// livepeerSourceRateMatches reports whether an expected rate is the
-// source-derived one NormalizeLivepeerProfiles fills in (source fps in fpks, or
-// its 25 fps default when the source rate is unknown) and the observed rate is
-// an equivalent measurement of that source.
-func livepeerSourceRateMatches(observedFPS, expectedNum, expectedDen float64, source SourceMediaInfo) bool {
-	sourceFpks := math.Round(source.FPS * 1000)
-	if sourceFpks == 0 {
-		return expectedNum == 25000 && expectedDen == 1000 && observedFPS == 25
+// livepeerFollowSourceRateAccepted reports whether a gateway may request
+// observedFPS for a rung that follows the source: 0 (lpms passes the source
+// rate through), Mist's 25 fps unknown-rate fallback, or within 1 fps of a
+// measured source rate (Mist's track rate or the gateway's probe). The gateway's
+// probe is lpms' r_frame_rate, which reads 90000 for a variable-rate source,
+// so it is never the only rate a request can match.
+func livepeerFollowSourceRateAccepted(observedFPS, gatewayFPS float64, trackFPS []float64) bool {
+	if observedFPS == 0 || observedFPS == mistUnknownRateFPS {
+		return true
 	}
-	if expectedNum != sourceFpks || expectedDen != 1000 {
-		return false
+	for _, rate := range append([]float64{gatewayFPS}, trackFPS...) {
+		if rate > 0 && math.Abs(observedFPS-rate) <= 1 {
+			return true
+		}
 	}
-	return math.Abs(observedFPS-source.FPS) <= 1
+	return false
 }
 
 // livepeerProfileGOP canonicalises the GOP string: a numeric GOP compares by
@@ -115,19 +156,26 @@ func livepeerProfileNames(profiles []LivepeerJSONProfile) string {
 	return "[" + strings.Join(names, ",") + "]"
 }
 
-// LivepeerAuthorizedProfiles matches the profiles a Livepeer gateway reports
-// against a job spec's normalised profiles and returns the spec profiles the
-// gateway will transcode, or describes the first difference. Mist leaves out a
-// profile whose track_retain selected an original track, so the gateway may
-// report an in-order subset of the spec in which every omitted profile carries
-// track_retain; any other omission, addition or reordering is a mismatch. The
-// returned profiles carry no track_retain, a key lpms' strict decoder refuses.
-func LivepeerAuthorizedProfiles(observed, expected []LivepeerJSONProfile, source SourceMediaInfo) ([]LivepeerJSONProfile, string) {
+// LivepeerAuthorizedProfiles matches the raw profiles a Livepeer gateway reports
+// against a job spec's raw target_profiles and returns the normalised spec
+// profiles the gateway will transcode, or describes the first difference. Mist
+// leaves out a profile whose track_retain selected an original track, so the
+// gateway may report an in-order subset of the spec in which every omitted
+// profile carries track_retain; any other omission, addition or reordering is a
+// mismatch. Fields compare as in LivepeerProfileMismatch.
+//
+// The returned profiles carry no track_retain, a key lpms' strict decoder
+// refuses, and a rung that follows the source keeps fps 0, so the gateway passes
+// the source rate through instead of encoding at whatever rate either side
+// measured.
+func LivepeerAuthorizedProfiles(observed, spec []LivepeerJSONProfile, source SourceMediaInfo, trackFPS ...float64) ([]LivepeerJSONProfile, string) {
+	observed = normalizeLivepeerProfiles(observed, source, false)
+	expected := normalizeLivepeerProfiles(spec, source, false)
 	authorized := make([]LivepeerJSONProfile, 0, len(expected))
 	next := 0
 	for i, want := range expected {
 		if next < len(observed) && livepeerProfileString(observed[next], "name") == livepeerProfileString(want, "name") {
-			if diff := livepeerProfileFieldMismatch(observed[next], want, source); diff != "" {
+			if diff := livepeerProfileFieldMismatch(observed[next], want, followSourceRates(source, trackFPS)); diff != "" {
 				return nil, fmt.Sprintf("profile %d (%s): %s", i, livepeerProfileString(want, "name"), diff)
 			}
 			profile := copyLivepeerProfile(want)

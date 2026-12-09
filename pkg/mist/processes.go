@@ -684,6 +684,13 @@ func LivepeerProfilesFromProcessesJSON(processesJSON string, source SourceMediaI
 // NormalizeLivepeerProfiles mirrors MistProcLivepeer's target_profiles defaults
 // before it sets the Livepeer-Transcode-Configuration header.
 func NormalizeLivepeerProfiles(profiles []LivepeerJSONProfile, source SourceMediaInfo) []LivepeerJSONProfile {
+	return normalizeLivepeerProfiles(profiles, source, true)
+}
+
+// normalizeLivepeerProfiles applies MistProcLivepeer's target_profiles defaults.
+// With fillFPS false a profile without a frame rate keeps fps unset (0), which
+// lpms treats as passing the source rate through.
+func normalizeLivepeerProfiles(profiles []LivepeerJSONProfile, source SourceMediaInfo, fillFPS bool) []LivepeerJSONProfile {
 	source.Width, source.Height = source.DisplaySize()
 	source.Rotation = 0
 	if len(profiles) == 0 {
@@ -695,7 +702,7 @@ func NormalizeLivepeerProfiles(profiles []LivepeerJSONProfile, source SourceMedi
 		if _, ok := p["gop"]; !ok {
 			p["gop"] = "0.0"
 		}
-		if !livepeerProfileNumberSet(p, "fps") {
+		if fillFPS && !livepeerProfileNumberSet(p, "fps") {
 			fpks := int(math.Round(source.FPS * 1000))
 			if fpks == 0 {
 				fpks = 25000

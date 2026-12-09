@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -726,5 +727,89 @@ func TestFinishLivepeerAuthorizationAcceptsRetainedProfileSubset(t *testing.T) {
 	got, reason = finishLivepeerAuthorization("processing+job", request, claims, &LivepeerAuthContext{ProcessesJSON: spec})
 	if got != nil || reason != authRejectSpecMismatch {
 		t.Fatalf("omitted non-retainable 360p accepted: reason=%q context=%+v", reason, got)
+	}
+}
+
+// postLiveLivepeerAuth binds a live stream to a single follow-the-source 360p rung
+// (Mist reporting streamDetails for its tracks) and posts one gateway auth request.
+func postLiveLivepeerAuth(t *testing.T, streamDetails string, source livepeerSource, observed livepeerJSONProfile) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	sm := configureLivepeerAuthNode(t, true, true, false)
+	processesJSON := `[{"process":"Livepeer","target_profiles":[{"name":"360p","bitrate":900000,"fps":0,"height":360,"profile":"H264ConstrainedHigh"}],"workload":"live","deadline_ms":1000,"min_speed":1,"frameworks_gateway_cluster_ids":["media-gateway"]}]`
+	digest, err := mist.LivepeerJobSpecDigest(processesJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = sm.UpdateStreamFromBuffer("live+stream", "stream", "edge-1", "tenant-1", "FULL", streamDetails); err != nil {
+		t.Fatal(err)
+	}
+	sm.SetStreamStreamID("stream", "stream-id")
+	if _, err = sm.BindStreamLivepeerAuth("stream", processesJSON, digest, "state:generation-1"); err != nil {
+		t.Fatal(err)
+	}
+	token := mintLivepeerAuthToken(t, control.TranscodeJobClaims{
+		ManifestID: "live+stream", AttemptOrGeneration: "state:generation-1", Session: "state:generation-1", SpecDigest: digest,
+	})
+	body, err := json.Marshal(livepeerAuthRequest{
+		URL: "http://gw:8935/live/live%252bstream-ABCDEFGH/0.ts", JobToken: token, RemoteIP: "203.0.113.4",
+		Source: source, Profiles: []livepeerJSONProfile{observed},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/webhooks/livepeer/auth", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	HandleLivepeerAuth(c)
+	return w
+}
+
+// The gateway reports lpms' r_frame_rate as the source rate: 29.97/59.94 for
+// NTSC sources and 90000 (the 90 kHz timebase) for variable-rate sources. A rung
+// that sets no fps is authorised for Mist's passthrough request (0), Mist's 25 fps
+// fallback for a track of unknown rate, and the rate Mist reported for the track,
+// and the gateway is told to pass the source rate through rather than encode at
+// its own probe.
+func TestHandleLivepeerAuthFollowSourceRungIgnoresGatewayRate(t *testing.T) {
+	trackDetails := `{"video_H264_1280x720_29fps_1":{"codec":"H264","fpks":29970,"width":1280,"height":720}}`
+	for _, gatewayFPS := range []float64{90000, 29.97, 59.94} {
+		for _, requested := range [][2]int{{0, 0}, {25000, 1000}, {29970, 1000}} {
+			t.Run(fmt.Sprintf("gateway %v fps, requested %d/%d", gatewayFPS, requested[0], requested[1]), func(t *testing.T) {
+				w := postLiveLivepeerAuth(t, trackDetails, livepeerSource{Width: 1280, Height: 720, FPS: gatewayFPS, Codec: "h264"},
+					gatewayWireProfile("360p", 640, 360, 900000, requested[0], requested[1]))
+				if w.Code != http.StatusOK {
+					t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+				}
+				var resp livepeerAuthResponse
+				if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+					t.Fatal(err)
+				}
+				if len(resp.Profiles) != 1 {
+					t.Fatalf("profiles = %v", resp.Profiles)
+				}
+				if fps, _ := resp.Profiles[0]["fps"].(float64); fps != 0 {
+					t.Fatalf("authorised fps %v/%v, want 0 (passthrough)", resp.Profiles[0]["fps"], resp.Profiles[0]["fpsDen"])
+				}
+			})
+		}
+	}
+}
+
+// A refusal names its reason class so the gateway's log says why, and the
+// class is one of the fixed rejection constants, never request content.
+func TestHandleLivepeerAuthRefusalNamesReason(t *testing.T) {
+	w := postLiveLivepeerAuth(t, "", livepeerSource{Width: 1280, Height: 720, FPS: 30, Codec: "h264"},
+		gatewayWireProfile("360p", 640, 360, 1800000, 30000, 1000))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("doubled bitrate status=%d body=%s", w.Code, w.Body.String())
+	}
+	var body map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != 1 || body["error"] != authRejectSpecMismatch {
+		t.Fatalf("refusal body = %s, want {\"error\":%q}", w.Body.String(), authRejectSpecMismatch)
 	}
 }

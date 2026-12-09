@@ -109,10 +109,12 @@ func HandleLivepeerAuth(c *gin.Context) {
 		if reason == authRejectSessionEnded {
 			entry.Info("livepeer auth: stream rejected")
 		} else {
-			entry.Warn("livepeer auth: unknown stream rejected")
+			entry.Warn("livepeer auth: stream rejected")
 		}
 		incLivepeerAuthRejected(reason)
-		c.JSON(http.StatusForbidden, gin.H{"error": "unknown stream"})
+		// The reason is one of the fixed authReject* classes, never request or
+		// token content, so the gateway's refusal log names the cause.
+		c.JSON(http.StatusForbidden, gin.H{"error": reason})
 		return
 	}
 
@@ -218,32 +220,33 @@ func finishLivepeerAuthorization(manifestID string, req livepeerAuthRequest, cla
 	if err != nil {
 		return nil, authRejectInvalidSpec
 	}
-	profiles := mist.NormalizeLivepeerProfiles(spec.Profiles, source)
-	if len(profiles) == 0 {
+	if len(mist.NormalizeLivepeerProfiles(spec.Profiles, source)) == 0 {
 		return nil, authRejectInvalidSpec
 	}
+	trackFPS := livepeerSourceTrackRates(claims.ManifestID, authCtx)
+	var profiles []livepeerJSONProfile
 	if len(req.Profiles) > 0 {
-		observed := mist.NormalizeLivepeerProfiles(req.Profiles, source)
-		authorized, diff := mist.LivepeerAuthorizedProfiles(observed, profiles, source)
+		authorized, diff := mist.LivepeerAuthorizedProfiles(req.Profiles, spec.Profiles, source, trackFPS...)
 		if diff != "" {
 			if logger != nil {
 				logger.WithFields(logging.Fields{
 					"manifest_id":       manifestID,
 					"difference":        diff,
-					"observed_profiles": observed,
-					"expected_profiles": profiles,
+					"observed_profiles": req.Profiles,
+					"expected_profiles": spec.Profiles,
 					"source":            req.Source,
+					"track_fps":         trackFPS,
 				}).Warn("livepeer auth: gateway profiles differ from the authorised job spec")
 			}
 			return nil, authRejectSpecMismatch
 		}
-		if mist.LivepeerProfileMismatch(req.Profiles, authorized, source) != "" && metrics != nil && metrics.LivepeerAuthProfileNormalized != nil {
+		if mist.LivepeerProfilesRewritten(req.Profiles, authorized) && metrics != nil && metrics.LivepeerAuthProfileNormalized != nil {
 			metrics.LivepeerAuthProfileNormalized.WithLabelValues().Inc()
 		}
 		profiles = authorized
 	} else {
 		// A gateway that reports no profiles transcodes the full spec.
-		profiles, _ = mist.LivepeerAuthorizedProfiles(profiles, profiles, source)
+		profiles, _ = mist.LivepeerAuthorizedProfiles(spec.Profiles, spec.Profiles, source)
 	}
 	authCtx.InternalName = canonicalLivepeerManifestID(manifestID)
 	authCtx.ProcessesJSON = ""
@@ -254,6 +257,27 @@ func finishLivepeerAuthorization(manifestID string, req livepeerAuthRequest, cla
 	authCtx.NodeID = claims.NodeID
 	authCtx.SpecDigest = claims.SpecDigest
 	return authCtx, ""
+}
+
+// livepeerSourceTrackRates returns the source frame rates Foghorn knows for a job, which a
+// rung that follows the source may be requested at: the processing job's recorded input rate,
+// or the video track rates the live stream's Mist last reported.
+func livepeerSourceTrackRates(manifestID string, authCtx *LivepeerAuthContext) []float64 {
+	var rates []float64
+	if authCtx.ExpectedSource != nil && authCtx.ExpectedSource.FPS > 0 {
+		rates = append(rates, authCtx.ExpectedSource.FPS)
+	}
+	if isProcessingManifestID(manifestID) {
+		return rates
+	}
+	if stream := state.DefaultManager().GetStreamState(mist.ExtractInternalName(manifestID)); stream != nil {
+		for _, track := range stream.Tracks {
+			if track.Type == "video" && track.FPS > 0 {
+				rates = append(rates, track.FPS)
+			}
+		}
+	}
+	return rates
 }
 
 // livepeerSourceNodeRecord reads a node's Quartermaster inventory record; tests replace it.
