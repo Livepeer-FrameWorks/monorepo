@@ -32,8 +32,8 @@ var (
 
 // DiagnosePlayback returns the viewer refusals, denials and use-grant
 // answers this replica counted, and, unless local_only is set, those of every
-// other replica that holds a node connection of this cell. A replica that
-// cannot be read is named; the others' counts are still returned.
+// other live replica of this cell. A replica that cannot be read is named; the
+// others' counts are still returned.
 func (s *FoghornGRPCServer) DiagnosePlayback(ctx context.Context, req *foghornpb.DiagnosePlaybackRequest) (*foghornpb.DiagnosePlaybackResponse, error) {
 	if ctxkeys.GetAuthType(ctx) != "service" {
 		if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {

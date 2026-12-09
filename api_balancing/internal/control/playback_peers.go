@@ -10,8 +10,7 @@ import (
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 )
 
-// PlaybackPeer is another replica of this cell: one that holds the control
-// connection of at least one recently seen node.
+// PlaybackPeer is another live replica of this cell and its relay address.
 type PlaybackPeer struct {
 	InstanceID string
 	Addr       string
@@ -21,17 +20,37 @@ type PlaybackPeer struct {
 // connection owner to be asked.
 const playbackPeerNodeWindow = 10 * time.Minute
 
-// PlaybackPeers lists the other replicas that own a node connection, from the
-// connection owners in Redis. Without the HA relay there are none.
+// playbackPeerReportWindow is how recently a replica must have published its
+// report to be asked: four publish intervals.
+const playbackPeerReportWindow = 4 * state.InventoryDiagnosticsPublishInterval
+
+// PlaybackPeers lists the other live replicas of this cell: those whose
+// published report is fresh and names their relay address, and the owners of
+// recently seen nodes' connections in Redis, which covers a replica that
+// publishes no address. A replica counts while it holds node connections and
+// keeps its counts after it lost them, so connection owners alone miss one.
+// Without the HA relay there are none.
 func PlaybackPeers(ctx context.Context) ([]PlaybackPeer, error) {
 	if commandRelay == nil || commandRelay.store == nil {
 		return nil, nil
 	}
 	seen := map[string]PlaybackPeer{}
+	reports, err := commandRelay.store.ListInventoryDiagnostics(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read replica reports: %w", err)
+	}
+	now := time.Now()
+	for _, report := range reports {
+		if report.ReplicaID == "" || report.ReplicaID == commandRelay.instanceID || report.RelayAddr == "" ||
+			now.Sub(report.ObservedAt) > playbackPeerReportWindow {
+			continue
+		}
+		seen[report.ReplicaID] = PlaybackPeer{InstanceID: report.ReplicaID, Addr: report.RelayAddr}
+	}
 	for _, nodeID := range state.DefaultManager().AliveNodeIDs(playbackPeerNodeWindow) {
-		owner, err := commandRelay.store.GetConnOwner(ctx, nodeID)
-		if err != nil {
-			return nil, fmt.Errorf("read connection owner of %s: %w", nodeID, err)
+		owner, ownerErr := commandRelay.store.GetConnOwner(ctx, nodeID)
+		if ownerErr != nil {
+			return nil, fmt.Errorf("read connection owner of %s: %w", nodeID, ownerErr)
 		}
 		if owner.InstanceID == "" || owner.InstanceID == commandRelay.instanceID || owner.GRPCAddr == "" {
 			continue

@@ -1797,8 +1797,9 @@ func main() {
 	foghornServer.SetRedisStateStore(redisStore)
 	foghornServer.SetInventoryDiagnostics(instanceID, control.DatabasePoolStats)
 	if redisStore != nil {
-		// Each replica publishes its inventory report so whichever replica answers DiagnoseInventory reports all.
-		go state.RunInventoryDiagnosticsPublisher(context.Background(), redisStore, instanceID, control.DatabasePoolStats, logger)
+		// Each replica publishes its inventory report so whichever replica answers DiagnoseInventory reports all,
+		// and its relay address so whichever replica answers DiagnosePlayback reads all.
+		go state.RunInventoryDiagnosticsPublisher(context.Background(), redisStore, instanceID, control.GetAdvertiseAddr, control.DatabasePoolStats, logger)
 	}
 
 	// Wire DVR service to trigger processor for auto-start recordings on stream start

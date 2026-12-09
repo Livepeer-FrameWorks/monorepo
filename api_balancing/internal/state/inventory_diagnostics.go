@@ -46,10 +46,12 @@ type DatabasePoolStats struct {
 	MaxLifetimeClosed int64  `json:"max_lifetime_closed"`
 }
 
-// ReplicaInventoryDiagnosis is one replica's report: its database pools and the nodes whose inventory it writes.
+// ReplicaInventoryDiagnosis is one replica's report: its database pools, the nodes whose inventory it writes, and
+// the HA relay address its peers use to read its other in-memory diagnostics.
 type ReplicaInventoryDiagnosis struct {
 	ReplicaID  string                   `json:"replica_id"`
 	ObservedAt time.Time                `json:"observed_at"`
+	RelayAddr  string                   `json:"relay_addr,omitempty"`
 	Pools      []DatabasePoolStats      `json:"pools"`
 	Nodes      []NodeInventoryDiagnosis `json:"nodes"`
 }
@@ -237,12 +239,16 @@ func (r *RedisStateStore) ListInventoryDiagnostics(ctx context.Context) ([]Repli
 const InventoryDiagnosticsPublishInterval = 15 * time.Second
 
 // RunInventoryDiagnosticsPublisher publishes this replica's inventory report every
-// InventoryDiagnosticsPublishInterval until ctx ends, so any replica can answer for its peers.
-func RunInventoryDiagnosticsPublisher(ctx context.Context, store *RedisStateStore, replicaID string, pools func() []DatabasePoolStats, log logging.Logger) {
+// InventoryDiagnosticsPublishInterval until ctx ends, so any replica can answer for its peers. relayAddr is read
+// on every publish, as the HA relay starts after the publisher.
+func RunInventoryDiagnosticsPublisher(ctx context.Context, store *RedisStateStore, replicaID string, relayAddr func() string, pools func() []DatabasePoolStats, log logging.Logger) {
 	ticker := time.NewTicker(InventoryDiagnosticsPublishInterval)
 	defer ticker.Stop()
 	for {
 		report := ReplicaInventoryDiagnosis{ReplicaID: replicaID, ObservedAt: time.Now().UTC(), Nodes: DefaultManager().InventoryDiagnostics()}
+		if relayAddr != nil {
+			report.RelayAddr = relayAddr()
+		}
 		if pools != nil {
 			report.Pools = pools()
 		}
