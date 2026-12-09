@@ -12,7 +12,6 @@ import (
 	"frameworks/cli/internal/readiness"
 	"frameworks/cli/internal/xexec"
 	"frameworks/cli/pkg/health"
-	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 )
@@ -76,11 +75,7 @@ func doctorEdgeCapacity(ctx context.Context, rc *resolvedCluster) *health.CheckR
 	}
 	resolver := controlplane.NewResolverWithManifest(cfg, rc.Manifest, rc.ManifestPath, rc.AgeKey)
 	defer resolver.Close()
-	endpoint, err := resolver.ResolveGRPC(ctx, "quartermaster")
-	if err != nil {
-		return notChecked(err)
-	}
-	qm, err := qmclient.NewGRPCClient(clusterNodesQuartermasterGRPCConfig(endpoint, cfg))
+	qm, err := doctorQuartermasterClient(ctx, resolver, cfg)
 	if err != nil {
 		return notChecked(err)
 	}

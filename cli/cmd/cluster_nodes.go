@@ -1301,6 +1301,34 @@ func clusterNodesQMClient(cmd *cobra.Command) (*qmclient.GRPCClient, fwcfg.Conte
 	return qm, ctxCfg, cleanup, nil
 }
 
+// doctorQuartermasterProbeTimeout bounds the doctor's reachability probe of
+// Quartermaster. A refused or unresolvable address fails at once; this covers
+// an address that accepts connections but never answers.
+const doctorQuartermasterProbeTimeout = 5 * time.Second
+
+// doctorQuartermasterClient resolves and dials Quartermaster for a doctor
+// check and proves it answers before the check's first call. The client waits
+// for a ready connection on every call, so without the probe an address
+// nothing serves holds the check until its RPC deadline and the check reports
+// a bare "context deadline exceeded" without the address it tried.
+func doctorQuartermasterClient(ctx context.Context, resolver *controlplane.Resolver, ctxCfg fwcfg.Context) (*qmclient.GRPCClient, error) {
+	ep, err := resolver.ResolveGRPC(ctx, "quartermaster")
+	if err != nil {
+		return nil, fmt.Errorf("resolve quartermaster: %w", err)
+	}
+	qm, err := qmclient.NewGRPCClient(clusterNodesQuartermasterGRPCConfig(ep, ctxCfg))
+	if err != nil {
+		return nil, fmt.Errorf("connect Quartermaster gRPC at %s: %w", ep.Address, err)
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, doctorQuartermasterProbeTimeout)
+	defer cancel()
+	if err := qm.CheckHealth(probeCtx); err != nil {
+		_ = qm.Close()
+		return nil, fmt.Errorf("quartermaster at %s unreachable: %w", ep.Address, err)
+	}
+	return qm, nil
+}
+
 func clusterNodesQuartermasterGRPCConfig(ep controlplane.Endpoint, ctxCfg fwcfg.Context) qmclient.GRPCConfig {
 	return qmclient.GRPCConfig{
 		GRPCAddr:      ep.Address,
