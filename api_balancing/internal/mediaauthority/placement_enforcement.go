@@ -42,9 +42,12 @@ const (
 	// relayed to it, and stamps each with the connection's update connection
 	// ID; it saves a Mist failure that Helmsman proved changed nothing and
 	// sends that Mist again by itself after a bounded wait; it starts no update
-	// over a connection that registered without a usable result queue. New edge updates
-	// start only while no live replica is below it.
-	ReplicaUpdateFeatureLevel = 3
+	// over a connection that registered without a usable result queue. Level 4:
+	// it completes a Mist update's warm-up only with a passing check of the
+	// installed package from a Helmsman that registered as one that checks,
+	// and keeps that capability and the node's newest check in node state.
+	// New edge updates start only while no live replica is below it.
+	ReplicaUpdateFeatureLevel = 4
 )
 
 // placementEnforced is process state: startup sets it only after the public

@@ -2298,6 +2298,8 @@ receiveLoop:
 					return err
 				}
 			}
+			// Every replica's Mist warm-up reads it, so it lives in node state.
+			state.DefaultManager().SetNodeMistPackageProofReported(canonicalNodeID, x.Register.GetMistPackageProof())
 			state.DefaultManager().TouchNode(canonicalNodeID, true)
 			if newConn.features().RestreamAttemptFence {
 				scheduleReconnectPushTargetRearmFn(canonicalNodeID, connFence, GetInstanceID(), registry.log)
@@ -7573,6 +7575,16 @@ func CompleteUpdateWarmupIfReady(ctx context.Context, nodeID, targetRelease stri
 	}
 	if ok, reason := nodeWarmupReady(nodeID, expectedVersions, notBefore); !ok {
 		return false, reason, nil
+	}
+	if version, mist := expectedVersions["mist"]; mist {
+		ok, reason, proofErr := mistPackageProofPasses(nodeID, current.AttemptID, version)
+		if proofErr != nil {
+			return false, "", proofErr
+		}
+		if !ok {
+			RequestMistPackageProof(nodeID, current.AttemptID, notBefore)
+			return false, reason, nil
+		}
 	}
 	// A node warmed up on the target release no longer needs a fence the
 	// update flow placed after an earlier failed attempt.
