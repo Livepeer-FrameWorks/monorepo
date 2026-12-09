@@ -11,6 +11,7 @@ import (
 
 	"frameworks/api_gateway/graph/model"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/networkobserver"
 	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
@@ -272,5 +273,29 @@ func TestPublicPublishesChainEconomicsAndResourceSummaries(t *testing.T) {
 	}
 	if s := got.History.ResourceSummaries; len(s) != 1 || !s[0].AllProfiles || s[0].P95Ms != 480 {
 		t.Fatalf("resource summaries = %+v", s)
+	}
+}
+
+// Periscope's whole-window summaries carry no bucket, and LivepeerCohort.bucket
+// is Time!, which gqlgen marshals as null for the zero time.
+func TestPublicSummariesCarryTheWindowStartAsTheirBucket(t *testing.T) {
+	svc, reader, _ := fixture()
+	start := time.Date(2026, 12, 9, 17, 0, 0, 0, time.UTC)
+	reader.history.Start, reader.history.End = start, start.Add(time.Hour)
+	reader.history.Cohorts = []obs.Cohort{{Bucket: start.Add(5 * time.Minute), Kind: "discovery", ResourceID: "0xknown", IP: "192.0.2.1", Region: "eu", Samples: 1}}
+	reader.history.Summaries = []obs.Cohort{{Kind: "discovery", ResourceID: "0xknown", IP: "192.0.2.1", Region: "eu", Samples: 1}}
+	reader.history.ResourceSummaries = []obs.Cohort{{Kind: "discovery", ResourceID: "0xknown", Samples: 1, AllProfiles: true}}
+	got, err := svc.Public(context.Background(), Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, set := range map[string][]*model.LivepeerCohort{"cohorts": got.History.Cohorts, "summaries": got.History.Summaries, "resourceSummaries": got.History.ResourceSummaries} {
+		if len(set) != 1 || graphql.MarshalTime(set[0].Bucket) == graphql.Null {
+			t.Fatalf("%s = %+v: bucket would marshal as null for a non-null field", name, set)
+		}
+	}
+	if !got.History.Cohorts[0].Bucket.Equal(start.Add(5*time.Minute)) || !got.History.Summaries[0].Bucket.Equal(start) || !got.History.ResourceSummaries[0].Bucket.Equal(start) {
+		t.Fatalf("buckets = %v / %v / %v, want the series bucket and the window start %v",
+			got.History.Cohorts[0].Bucket, got.History.Summaries[0].Bucket, got.History.ResourceSummaries[0].Bucket, start)
 	}
 }

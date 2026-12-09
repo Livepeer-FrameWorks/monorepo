@@ -3,6 +3,7 @@ package livepeernetwork
 import (
 	"encoding/json"
 	"strconv"
+	"time"
 
 	"frameworks/api_gateway/graph/model"
 
@@ -116,7 +117,7 @@ func amount(a *obs.Amount) *model.LivepeerAmount {
 
 func history(h obs.History) *model.LivepeerNetworkHistory {
 	out := &model.LivepeerNetworkHistory{GeneratedAt: h.GeneratedAt, Start: h.Start, End: h.End, IntervalSeconds: h.IntervalSeconds, RolledUp: h.RolledUp, Truncated: h.Truncated,
-		Cohorts: cohorts(h.Cohorts), Summaries: cohorts(h.Summaries), ResourceSummaries: cohorts(h.ResourceSummaries),
+		Cohorts: cohorts(h.Cohorts), Summaries: windowCohorts(h.Summaries, h.Start), ResourceSummaries: windowCohorts(h.ResourceSummaries, h.Start),
 		Observations: make([]*model.LivepeerObservation, 0, len(h.Observations))}
 	for _, m := range h.Observations {
 		o := &model.LivepeerObservation{EventID: m.EventID, Timestamp: m.Timestamp, Region: m.Region, ProducerKind: m.ProducerKind, Kind: m.Kind, ResourceID: m.ResourceID,
@@ -155,6 +156,17 @@ func cohorts(in []obs.Cohort) []*model.LivepeerCohort {
 			Samples: float64(c.Samples), Successes: float64(c.Successes), Failures: float64(c.Failures), QualifiedSamples: float64(c.QualifiedSamples),
 			P50Ms: c.P50MS, P95Ms: c.P95MS, P99Ms: c.P99MS, DurationSamples: float64(c.DurationSamples), P95DurationRatio: c.P95DurationRatio,
 			Retries: float64(c.Retries), Fallbacks: float64(c.Fallbacks), DeadlineMisses: float64(c.DeadlineMisses), AllProfiles: c.AllProfiles})
+	}
+	return out
+}
+
+// windowCohorts projects whole-window totals, whose bucket is the window they
+// cover: Periscope sends them without one, and LivepeerCohort.bucket is
+// non-null, which gqlgen answers with an error for the zero time.
+func windowCohorts(in []obs.Cohort, start time.Time) []*model.LivepeerCohort {
+	out := cohorts(in)
+	for _, c := range out {
+		c.Bucket = start
 	}
 	return out
 }
