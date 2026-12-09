@@ -813,3 +813,37 @@ func TestHandleLivepeerAuthRefusalNamesReason(t *testing.T) {
 		t.Fatalf("refusal body = %s, want {\"error\":%q}", w.Body.String(), authRejectSpecMismatch)
 	}
 }
+
+// The gateway's source fps is lpms' r_frame_rate, which for a variable-rate
+// source reads the stream timebase (90000 for MPEG-TS, 1000 for FLV) and for an
+// unprobed one reads 0. Neither measures the frame rate, so a processing job
+// whose recorded rate is 29.97 is not refused on it; a real rate that differs
+// and every other source field still refuse.
+func TestFinishLivepeerAuthorizationProcessingSourceIgnoresTimebaseRate(t *testing.T) {
+	spec := `[{"process":"Livepeer","workload":"vod","target_profiles":[{"name":"360p","bitrate":900000,"height":360,"profile":"H264ConstrainedHigh"}]}]`
+	expected := livepeerSource{Width: 1920, Height: 1080, FPS: 29.97, Codec: "h264"}
+	claims := control.TranscodeJobClaims{NodeID: "edge-1", SpecDigest: strings.Repeat("a", 64)}
+	authorize := func(source livepeerSource) (*LivepeerAuthContext, string) {
+		want := expected
+		return finishLivepeerAuthorization("processing+job", livepeerAuthRequest{
+			Source:   source,
+			Profiles: []livepeerJSONProfile{gatewayWireProfile("360p", 640, 360, 900000, 0, 0)},
+		}, claims, &LivepeerAuthContext{ProcessesJSON: spec, ExpectedSource: &want})
+	}
+	for _, fps := range []float64{90000, 1000, 0, 29.97} {
+		if got, reason := authorize(livepeerSource{Width: 1920, Height: 1080, FPS: fps, Codec: "h264"}); got == nil {
+			t.Errorf("gateway source %v fps against a recorded 29.97 fps refused: %s", fps, reason)
+		}
+	}
+	for name, source := range map[string]livepeerSource{
+		"different real rate":          {Width: 1920, Height: 1080, FPS: 59.94, Codec: "h264"},
+		"timebase rate, other width":   {Width: 1280, Height: 1080, FPS: 90000, Codec: "h264"},
+		"timebase rate, other height":  {Width: 1920, Height: 720, FPS: 90000, Codec: "h264"},
+		"timebase rate, other codec":   {Width: 1920, Height: 1080, FPS: 90000, Codec: "hevc"},
+		"unknown rate, other geometry": {Width: 640, Height: 360, FPS: 0, Codec: "h264"},
+	} {
+		if got, reason := authorize(source); got != nil || reason != authRejectSourceMismatch {
+			t.Errorf("%s accepted: reason=%q", name, reason)
+		}
+	}
+}

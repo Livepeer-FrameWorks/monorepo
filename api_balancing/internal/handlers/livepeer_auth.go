@@ -525,6 +525,15 @@ func rejectLiveTranscode(claims control.TranscodeJobClaims, check string, observ
 	return nil, authRejectStaleJob
 }
 
+// livepeerTimebaseFPS is the lowest gateway source fps read as a timebase rather than a frame
+// rate. lpms reports av_q2d(r_frame_rate), which for a variable-rate source falls back to the
+// stream timebase: 90000 for MPEG-TS, 1000 for FLV.
+const livepeerTimebaseFPS = 1000
+
+// livepeerSourceMatches compares the gateway's probe of the segment source with the authorised
+// job's recorded source. The frame rate is compared only when the gateway measured one: an fps of
+// 0 (not probed) or a timebase value says nothing about the rate, while geometry and codec are
+// always compared.
 func livepeerSourceMatches(observed, expected livepeerSource) bool {
 	if expected.Width > 0 && observed.Width != expected.Width {
 		return false
@@ -532,7 +541,8 @@ func livepeerSourceMatches(observed, expected livepeerSource) bool {
 	if expected.Height > 0 && observed.Height != expected.Height {
 		return false
 	}
-	if expected.FPS > 0 && math.Abs(observed.FPS-expected.FPS) > 0.1 {
+	gatewayMeasuredRate := observed.FPS > 0 && observed.FPS < livepeerTimebaseFPS
+	if expected.FPS > 0 && gatewayMeasuredRate && math.Abs(observed.FPS-expected.FPS) > 0.1 {
 		return false
 	}
 	canonicalCodec := func(value string) string {
