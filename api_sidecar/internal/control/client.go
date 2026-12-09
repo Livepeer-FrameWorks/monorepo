@@ -2834,10 +2834,17 @@ func deriveRolesFromConfig(cfg *sidecarcfg.HelmsmanConfig) []string {
 // collectNodeFingerprint builds a stable fingerprint from local network/machine info.
 func collectNodeFingerprint() *ipcpb.NodeFingerprint {
 	fp := &ipcpb.NodeFingerprint{}
-	ifaces, _ := net.Interfaces()
-	// Collect local IPs (exclude loopback, link-local)
+	// Collect local IPs (exclude loopback, link-local). An interface list or
+	// address list that cannot be read contributes no addresses.
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		ifaces = nil
+	}
 	for _, iface := range ifaces {
-		addrs, _ := iface.Addrs()
+		addrs, addrErr := iface.Addrs()
+		if addrErr != nil {
+			continue
+		}
 		for _, a := range addrs {
 			var ip net.IP
 			switch v := a.(type) {
