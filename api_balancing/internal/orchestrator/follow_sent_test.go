@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -46,7 +47,7 @@ func TestPausedTargetStillExpiresASentUpdateOrch(t *testing.T) {
 			upToDate, control.HelmsmanReconnectFailure},
 		{"Mist warm-up, target paused", "edge-1",
 			rolloutRowOrch{target: releaseOrch, phase: "warming", expected: `{"mist":"v2"}`, deadline: expired()},
-			func(r *rolloutOrch) { r.paused = true }, "warmup deadline reached"},
+			func(r *rolloutOrch) { r.paused = true }, "warmup deadline reached: fresh heartbeat pending"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRolloutOrch(t, manifestOrch("mist=v2"), "edge-1")
@@ -60,6 +61,30 @@ func TestPausedTargetStillExpiresASentUpdateOrch(t *testing.T) {
 				t.Errorf("state = %+v, want failed for %s with %q", row, tc.row.target, tc.want)
 			}
 		})
+	}
+}
+
+// A warm-up that fails at its deadline names what it still waited for, here a
+// warm-up probe that could not connect, as a customer's edge at a private
+// address gets.
+func TestWarmupFailureNamesWhatItWaitedFor(t *testing.T) {
+	t.Cleanup(control.SetupTestWarmupProbe(func(*http.Request, bool) (*http.Response, error) {
+		return nil, errors.New("address not allowed")
+	}))
+	r := newRolloutOrch(t, manifestOrch("helmsman=v2"), "edge-1")
+	r.sm.SetNodeInfo("edge-1", "https://edge-1.example", true, nil, nil, "", "", nil)
+	r.db.report("edge-1", "helmsman", "v1")
+	if sent := r.reconcileAll(); len(sent) != 1 || sent[0] != "edge-1: helmsman" {
+		t.Fatalf("precondition: sent %q, want the Helmsman step", sent)
+	}
+	r.result("edge-1", appliedOrch("helmsman", "v2"))
+	r.db.report("edge-1", "helmsman", "v2")
+	r.sm.TouchNode("edge-1", true)
+	r.expire("edge-1")
+	r.reconcileAll()
+	want := "warmup deadline reached: warmup endpoint probe failed: address not allowed"
+	if row := r.db.row("edge-1"); row.phase != "failed" || row.lastError != want {
+		t.Errorf("state = %+v, want failed with %q", row, want)
 	}
 }
 

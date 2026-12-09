@@ -89,7 +89,7 @@ func followWarmup(ctx context.Context, nodeID, targetRelease string, progress up
 		_, _, err := savePhase(ctx, nodeID, progress, failed("warmup expected components missing"))
 		return err
 	}
-	ready, _, err := control.CompleteUpdateWarmupIfReady(ctx, nodeID, targetRelease, expected, progress.UpdatedAt, nil)
+	ready, waitingFor, err := control.CompleteUpdateWarmupIfReady(ctx, nodeID, targetRelease, expected, progress.UpdatedAt, nil)
 	if err != nil {
 		return failWarmup(ctx, nodeID, progress, failed(err.Error()), err)
 	}
@@ -107,5 +107,10 @@ func followWarmup(ctx context.Context, nodeID, targetRelease string, progress up
 		}
 		return nil
 	}
-	return failWarmup(ctx, nodeID, progress, failed("warmup deadline reached"), nil)
+	// The failure names the condition the warm-up still waited for.
+	reason := "warmup deadline reached"
+	if waitingFor != "" {
+		reason += ": " + waitingFor
+	}
+	return failWarmup(ctx, nodeID, progress, failed(reason), nil)
 }
