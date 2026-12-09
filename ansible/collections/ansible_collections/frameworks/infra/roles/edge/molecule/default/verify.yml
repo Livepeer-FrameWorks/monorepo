@@ -356,6 +356,28 @@
       ansible.builtin.assert:
         that: edge_caddy_lock_handles.files | length == 0
 
+    # Helmsman updates Caddy as frameworks: on an edge installed before the
+    # role took the lock there is no lock file yet, so Helmsman creates it,
+    # then swaps the binary next to the old one.
+    - name: Remove the Caddy install lock file like an edge installed before the lock
+      ansible.builtin.file:
+        path: /opt/frameworks/caddy/.install.lock
+        state: absent
+
+    - name: Update the Caddy binary under the install lock as Helmsman's account
+      ansible.builtin.command:
+        argv:
+          - flock
+          - --exclusive
+          - --nonblock
+          - /opt/frameworks/caddy/.install.lock
+          - /bin/sh
+          - -c
+          - cp -p /opt/frameworks/caddy/caddy /opt/frameworks/caddy/caddy.new && mv -f /opt/frameworks/caddy/caddy.new /opt/frameworks/caddy/caddy
+      become: true
+      become_user: frameworks
+      changed_when: true
+
     # A rollback asks for the pinned vmagent again while the build installed
     # after it is on disk, with that build's marker beside the pinned one. The
     # check run must report the reinstall, and the role must put the pinned

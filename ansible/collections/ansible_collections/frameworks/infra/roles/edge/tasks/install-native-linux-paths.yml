@@ -37,6 +37,9 @@
     group: caddy
     mode: "0750"
 
+# Helmsman runs as frameworks and updates Caddy in place: it creates the
+# install lock, swaps the binary and its markers in /opt/frameworks/caddy, so
+# that account owns the directory, as it owns the Mist and Helmsman installs.
 - name: Ensure caddy directories
   ansible.builtin.file:
     path: "{{ item.path }}"
@@ -45,7 +48,7 @@
     group: "{{ item.group | default('root') }}"
     mode: "{{ item.mode | default('0755') }}"
   loop:
-    - { path: /opt/frameworks/caddy }
+    - { path: /opt/frameworks/caddy, owner: frameworks, group: frameworks }
     - { path: /etc/caddy, owner: frameworks, group: caddy, mode: "2775" }
     - { path: /var/lib/caddy, owner: caddy, group: caddy }
 
