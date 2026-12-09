@@ -7685,9 +7685,18 @@ type LivepeerEndpoint {
   location: LivepeerLocation!
   firstSeen: Time!
   dnsSeen: Time!
-  lastCheck: Time!
-  lastSuccess: Time!
-  nextCheck: Time!
+  """
+  Null until a prober or gateway has checked the endpoint.
+  """
+  lastCheck: Time
+  """
+  Null while no check of the endpoint has succeeded.
+  """
+  lastSuccess: Time
+  """
+  Null until the endpoint's first check cycle has settled.
+  """
+  nextCheck: Time
   failureStreak: Int!
   cadenceSeconds: Int!
   status: String!
@@ -7723,7 +7732,10 @@ type LivepeerObserver {
   kind: String
   region: String!
   location: LivepeerLocation!
-  lastSeen: Time!
+  """
+  Null for a configured prober that has not polled for work yet.
+  """
+  lastSeen: Time
   """
   `reporting`, `offline`, `unverified`, `delayed` or `idle`.
   """
@@ -7932,8 +7944,14 @@ type LivepeerObserverDelivery {
   quarantinedRecords: Float!
   capacityAvailable: Boolean!
   sequence: Float!
-  lastUpload: Time!
-  oldestPending: Time!
+  """
+  Null until the prober has uploaded a batch.
+  """
+  lastUpload: Time
+  """
+  Null when nothing is pending.
+  """
+  oldestPending: Time
   pendingRecords: Int!
   droppedRecords: Float!
   assigned: Float!

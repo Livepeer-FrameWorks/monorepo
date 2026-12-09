@@ -6942,9 +6942,21 @@ class LivepeerNetworkDefaultInventoryEndpoints(BaseModel):
     authority: str
     first_seen: datetime = Field(alias="firstSeen")
     dns_seen: datetime = Field(alias="dnsSeen")
-    last_check: datetime = Field(alias="lastCheck")
-    last_success: datetime = Field(alias="lastSuccess")
-    next_check: datetime = Field(alias="nextCheck")
+    last_check: Optional[datetime] = Field(
+        alias="lastCheck",
+        description="Null until a prober or gateway has checked the endpoint.",
+    )
+    "Null until a prober or gateway has checked the endpoint."
+    last_success: Optional[datetime] = Field(
+        alias="lastSuccess",
+        description="Null while no check of the endpoint has succeeded.",
+    )
+    "Null while no check of the endpoint has succeeded."
+    next_check: Optional[datetime] = Field(
+        alias="nextCheck",
+        description="Null until the endpoint's first check cycle has settled.",
+    )
+    "Null until the endpoint's first check cycle has settled."
     failure_streak: int = Field(alias="failureStreak")
     cadence_seconds: int = Field(alias="cadenceSeconds")
     status: str
@@ -6957,7 +6969,11 @@ class LivepeerNetworkDefaultInventoryObservers(BaseModel):
     id: str
     kind: Optional[str]
     region: str
-    last_seen: datetime = Field(alias="lastSeen")
+    last_seen: Optional[datetime] = Field(
+        alias="lastSeen",
+        description="Null for a configured prober that has not polled for work yet.",
+    )
+    "Null for a configured prober that has not polled for work yet."
     collection_status: Optional[str] = Field(
         alias="collectionStatus",
         description="`reporting`, `offline`, `unverified`, `delayed` or `idle`.",

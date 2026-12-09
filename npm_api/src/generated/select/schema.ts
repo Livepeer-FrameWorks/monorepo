@@ -2600,9 +2600,12 @@ export interface LivepeerEndpoint {
     location: LivepeerLocation
     firstSeen: Scalars['Time']
     dnsSeen: Scalars['Time']
-    lastCheck: Scalars['Time']
-    lastSuccess: Scalars['Time']
-    nextCheck: Scalars['Time']
+    /** Null until a prober or gateway has checked the endpoint. */
+    lastCheck: (Scalars['Time'] | null)
+    /** Null while no check of the endpoint has succeeded. */
+    lastSuccess: (Scalars['Time'] | null)
+    /** Null until the endpoint's first check cycle has settled. */
+    nextCheck: (Scalars['Time'] | null)
     failureStreak: Scalars['Int']
     cadenceSeconds: Scalars['Int']
     status: Scalars['String']
@@ -2712,7 +2715,8 @@ export interface LivepeerObserver {
     kind: (Scalars['String'] | null)
     region: Scalars['String']
     location: LivepeerLocation
-    lastSeen: Scalars['Time']
+    /** Null for a configured prober that has not polled for work yet. */
+    lastSeen: (Scalars['Time'] | null)
     /** `reporting`, `offline`, `unverified`, `delayed` or `idle`. */
     collectionStatus: (Scalars['String'] | null)
     locationUpdatedAt: (Scalars['Time'] | null)
@@ -10944,8 +10948,11 @@ export interface LivepeerEndpointGenqlSelection{
     location?: LivepeerLocationGenqlSelection
     firstSeen?: boolean | number
     dnsSeen?: boolean | number
+    /** Null until a prober or gateway has checked the endpoint. */
     lastCheck?: boolean | number
+    /** Null while no check of the endpoint has succeeded. */
     lastSuccess?: boolean | number
+    /** Null until the endpoint's first check cycle has settled. */
     nextCheck?: boolean | number
     failureStreak?: boolean | number
     cadenceSeconds?: boolean | number
@@ -11051,6 +11058,7 @@ export interface LivepeerObserverGenqlSelection{
     kind?: boolean | number
     region?: boolean | number
     location?: LivepeerLocationGenqlSelection
+    /** Null for a configured prober that has not polled for work yet. */
     lastSeen?: boolean | number
     /** `reporting`, `offline`, `unverified`, `delayed` or `idle`. */
     collectionStatus?: boolean | number

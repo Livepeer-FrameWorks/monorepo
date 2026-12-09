@@ -262,9 +262,9 @@ One resolved address of an orchestrator.
 - **location**: `LivepeerLocation!` ([LivepeerLocation](/builders/api-schema/platform/#livepeerlocation))
 - **firstSeen**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **dnsSeen**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
-- **lastCheck**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
-- **lastSuccess**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
-- **nextCheck**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **lastCheck**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Null until a prober or gateway has checked the endpoint.
+- **lastSuccess**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Null while no check of the endpoint has succeeded.
+- **nextCheck**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Null until the endpoint&#39;s first check cycle has settled.
 - **failureStreak**: `Int!`
 - **cadenceSeconds**: `Int!`
 - **status**: `String!`
@@ -378,7 +378,7 @@ Width of Livepeer network history cohorts.
 - **kind**: `String`
 - **region**: `String!`
 - **location**: `LivepeerLocation!` ([LivepeerLocation](/builders/api-schema/platform/#livepeerlocation))
-- **lastSeen**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **lastSeen**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — Null for a configured prober that has not polled for work yet.
 - **collectionStatus**: `String` — `reporting`, `offline`, `unverified`, `delayed` or `idle`.
 - **locationUpdatedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 

@@ -81361,20 +81361,23 @@ func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventory) GetObser
 //
 // One resolved address of an orchestrator.
 type LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint struct {
-	Id             string    `json:"id"`
-	Ip             *string   `json:"ip"`
-	Authority      string    `json:"authority"`
-	FirstSeen      time.Time `json:"firstSeen"`
-	DnsSeen        time.Time `json:"dnsSeen"`
-	LastCheck      time.Time `json:"lastCheck"`
-	LastSuccess    time.Time `json:"lastSuccess"`
-	NextCheck      time.Time `json:"nextCheck"`
-	FailureStreak  int       `json:"failureStreak"`
-	CadenceSeconds int       `json:"cadenceSeconds"`
-	Status         string    `json:"status"`
-	Referenced     bool      `json:"referenced"`
-	Capabilities   []string  `json:"capabilities"`
-	Hardware       *string   `json:"hardware"`
+	Id        string    `json:"id"`
+	Ip        *string   `json:"ip"`
+	Authority string    `json:"authority"`
+	FirstSeen time.Time `json:"firstSeen"`
+	DnsSeen   time.Time `json:"dnsSeen"`
+	// Null until a prober or gateway has checked the endpoint.
+	LastCheck *time.Time `json:"lastCheck"`
+	// Null while no check of the endpoint has succeeded.
+	LastSuccess *time.Time `json:"lastSuccess"`
+	// Null until the endpoint's first check cycle has settled.
+	NextCheck      *time.Time `json:"nextCheck"`
+	FailureStreak  int        `json:"failureStreak"`
+	CadenceSeconds int        `json:"cadenceSeconds"`
+	Status         string     `json:"status"`
+	Referenced     bool       `json:"referenced"`
+	Capabilities   []string   `json:"capabilities"`
+	Hardware       *string    `json:"hardware"`
 }
 
 // GetId returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.Id, and is useful for accessing the field via an interface.
@@ -81403,17 +81406,17 @@ func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsL
 }
 
 // GetLastCheck returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.LastCheck, and is useful for accessing the field via an interface.
-func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetLastCheck() time.Time {
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetLastCheck() *time.Time {
 	return v.LastCheck
 }
 
 // GetLastSuccess returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.LastSuccess, and is useful for accessing the field via an interface.
-func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetLastSuccess() time.Time {
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetLastSuccess() *time.Time {
 	return v.LastSuccess
 }
 
 // GetNextCheck returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint.NextCheck, and is useful for accessing the field via an interface.
-func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetNextCheck() time.Time {
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsLivepeerEndpoint) GetNextCheck() *time.Time {
 	return v.NextCheck
 }
 
@@ -81449,10 +81452,11 @@ func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryEndpointsL
 
 // LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver includes the requested fields of the GraphQL type LivepeerObserver.
 type LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver struct {
-	Id       string    `json:"id"`
-	Kind     *string   `json:"kind"`
-	Region   string    `json:"region"`
-	LastSeen time.Time `json:"lastSeen"`
+	Id     string  `json:"id"`
+	Kind   *string `json:"kind"`
+	Region string  `json:"region"`
+	// Null for a configured prober that has not polled for work yet.
+	LastSeen *time.Time `json:"lastSeen"`
 	// `reporting`, `offline`, `unverified`, `delayed` or `idle`.
 	CollectionStatus  *string    `json:"collectionStatus"`
 	LocationUpdatedAt *time.Time `json:"locationUpdatedAt"`
@@ -81474,7 +81478,7 @@ func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversL
 }
 
 // GetLastSeen returns LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver.LastSeen, and is useful for accessing the field via an interface.
-func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver) GetLastSeen() time.Time {
+func (v *LivepeerNetworkDefaultFieldsInventoryLivepeerNetworkInventoryObserversLivepeerObserver) GetLastSeen() *time.Time {
 	return v.LastSeen
 }
 

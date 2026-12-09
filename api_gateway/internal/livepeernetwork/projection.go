@@ -42,7 +42,7 @@ func diagnosticsProjection(r *raw) *model.LivepeerNetworkDiagnostics {
 		d := &model.LivepeerObserverDiagnostics{ID: o.ID}
 		if h := o.Delivery; h != nil {
 			d.Delivery = &model.LivepeerObserverDelivery{QuarantinedRecords: float64(h.QuarantinedRecords), CapacityAvailable: h.CapacityAvailable, Sequence: float64(h.Sequence),
-				LastUpload: h.LastUpload, OldestPending: h.OldestPending, PendingRecords: h.PendingRecords, DroppedRecords: float64(h.DroppedRecords),
+				LastUpload: optionalTime(h.LastUpload), OldestPending: optionalTime(h.OldestPending), PendingRecords: h.PendingRecords, DroppedRecords: float64(h.DroppedRecords),
 				Assigned: float64(h.Assigned), Completed: float64(h.Completed), ClockSkewSeconds: h.ClockSkewSeconds}
 		}
 		out.Observers = append(out.Observers, d)
@@ -72,17 +72,13 @@ func inventory(in *networkobserver.Inventory) *model.LivepeerNetworkInventory {
 	}
 	for _, e := range in.Endpoints {
 		out.Endpoints = append(out.Endpoints, &model.LivepeerEndpoint{ID: e.ID, Resource: resource(e.Resource), IP: optional(e.IP), Authority: e.Authority,
-			Location: location(e.Location), FirstSeen: e.FirstSeen, DNSSeen: e.DNSSeen, LastCheck: e.LastCheck, LastSuccess: e.LastSuccess, NextCheck: e.NextCheck,
+			Location: location(e.Location), FirstSeen: e.FirstSeen, DNSSeen: e.DNSSeen, LastCheck: optionalTime(e.LastCheck), LastSuccess: optionalTime(e.LastSuccess), NextCheck: optionalTime(e.NextCheck),
 			FailureStreak: int(e.FailureStreak), CadenceSeconds: int(e.CadenceSeconds), Status: e.Status, Referenced: e.Referenced, Price: quote(e.Price),
 			Capabilities: nonNil(e.Capabilities), Hardware: optional(e.Hardware)})
 	}
 	for _, o := range in.Observers {
-		observer := &model.LivepeerObserver{ID: o.ID, Kind: optional(o.Kind), Region: o.Region, Location: location(o.Location), LastSeen: o.LastSeen,
-			CollectionStatus: optional(o.CollectionStatus)}
-		if !o.LocationUpdatedAt.IsZero() {
-			at := o.LocationUpdatedAt
-			observer.LocationUpdatedAt = &at
-		}
+		observer := &model.LivepeerObserver{ID: o.ID, Kind: optional(o.Kind), Region: o.Region, Location: location(o.Location), LastSeen: optionalTime(o.LastSeen),
+			CollectionStatus: optional(o.CollectionStatus), LocationUpdatedAt: optionalTime(o.LocationUpdatedAt)}
 		out.Observers = append(out.Observers, observer)
 	}
 	return out
@@ -178,6 +174,15 @@ func optional(v string) *string {
 		return nil
 	}
 	return &v
+}
+
+// optionalTime is nil for a fact the observer has not recorded yet; gqlgen
+// answers a zero time with null, which a non-null field turns into an error.
+func optionalTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 func nonNil(v []string) []string {

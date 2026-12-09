@@ -1697,16 +1697,19 @@ type LivepeerEconomics struct {
 
 // One resolved address of an orchestrator.
 type LivepeerEndpoint struct {
-	ID             string              `json:"id"`
-	Resource       *LivepeerResource   `json:"resource"`
-	IP             *string             `json:"ip,omitempty"`
-	Authority      string              `json:"authority"`
-	Location       *LivepeerLocation   `json:"location"`
-	FirstSeen      time.Time           `json:"firstSeen"`
-	DNSSeen        time.Time           `json:"dnsSeen"`
-	LastCheck      time.Time           `json:"lastCheck"`
-	LastSuccess    time.Time           `json:"lastSuccess"`
-	NextCheck      time.Time           `json:"nextCheck"`
+	ID        string            `json:"id"`
+	Resource  *LivepeerResource `json:"resource"`
+	IP        *string           `json:"ip,omitempty"`
+	Authority string            `json:"authority"`
+	Location  *LivepeerLocation `json:"location"`
+	FirstSeen time.Time         `json:"firstSeen"`
+	DNSSeen   time.Time         `json:"dnsSeen"`
+	// Null until a prober or gateway has checked the endpoint.
+	LastCheck *time.Time `json:"lastCheck,omitempty"`
+	// Null while no check of the endpoint has succeeded.
+	LastSuccess *time.Time `json:"lastSuccess,omitempty"`
+	// Null until the endpoint's first check cycle has settled.
+	NextCheck      *time.Time          `json:"nextCheck,omitempty"`
 	FailureStreak  int                 `json:"failureStreak"`
 	CadenceSeconds int                 `json:"cadenceSeconds"`
 	Status         string              `json:"status"`
@@ -1822,23 +1825,26 @@ type LivepeerObserver struct {
 	Kind     *string           `json:"kind,omitempty"`
 	Region   string            `json:"region"`
 	Location *LivepeerLocation `json:"location"`
-	LastSeen time.Time         `json:"lastSeen"`
+	// Null for a configured prober that has not polled for work yet.
+	LastSeen *time.Time `json:"lastSeen,omitempty"`
 	// `reporting`, `offline`, `unverified`, `delayed` or `idle`.
 	CollectionStatus  *string    `json:"collectionStatus,omitempty"`
 	LocationUpdatedAt *time.Time `json:"locationUpdatedAt,omitempty"`
 }
 
 type LivepeerObserverDelivery struct {
-	QuarantinedRecords float64   `json:"quarantinedRecords"`
-	CapacityAvailable  bool      `json:"capacityAvailable"`
-	Sequence           float64   `json:"sequence"`
-	LastUpload         time.Time `json:"lastUpload"`
-	OldestPending      time.Time `json:"oldestPending"`
-	PendingRecords     int       `json:"pendingRecords"`
-	DroppedRecords     float64   `json:"droppedRecords"`
-	Assigned           float64   `json:"assigned"`
-	Completed          float64   `json:"completed"`
-	ClockSkewSeconds   float64   `json:"clockSkewSeconds"`
+	QuarantinedRecords float64 `json:"quarantinedRecords"`
+	CapacityAvailable  bool    `json:"capacityAvailable"`
+	Sequence           float64 `json:"sequence"`
+	// Null until the prober has uploaded a batch.
+	LastUpload *time.Time `json:"lastUpload,omitempty"`
+	// Null when nothing is pending.
+	OldestPending    *time.Time `json:"oldestPending,omitempty"`
+	PendingRecords   int        `json:"pendingRecords"`
+	DroppedRecords   float64    `json:"droppedRecords"`
+	Assigned         float64    `json:"assigned"`
+	Completed        float64    `json:"completed"`
+	ClockSkewSeconds float64    `json:"clockSkewSeconds"`
 }
 
 type LivepeerObserverDiagnostics struct {

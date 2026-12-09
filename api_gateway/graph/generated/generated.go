@@ -36250,9 +36250,18 @@ type LivepeerEndpoint {
   location: LivepeerLocation!
   firstSeen: Time!
   dnsSeen: Time!
-  lastCheck: Time!
-  lastSuccess: Time!
-  nextCheck: Time!
+  """
+  Null until a prober or gateway has checked the endpoint.
+  """
+  lastCheck: Time
+  """
+  Null while no check of the endpoint has succeeded.
+  """
+  lastSuccess: Time
+  """
+  Null until the endpoint's first check cycle has settled.
+  """
+  nextCheck: Time
   failureStreak: Int!
   cadenceSeconds: Int!
   status: String!
@@ -36288,7 +36297,10 @@ type LivepeerObserver {
   kind: String
   region: String!
   location: LivepeerLocation!
-  lastSeen: Time!
+  """
+  Null for a configured prober that has not polled for work yet.
+  """
+  lastSeen: Time
   """
   ` + "`" + `reporting` + "`" + `, ` + "`" + `offline` + "`" + `, ` + "`" + `unverified` + "`" + `, ` + "`" + `delayed` + "`" + ` or ` + "`" + `idle` + "`" + `.
   """
@@ -36497,8 +36509,14 @@ type LivepeerObserverDelivery {
   quarantinedRecords: Float!
   capacityAvailable: Boolean!
   sequence: Float!
-  lastUpload: Time!
-  oldestPending: Time!
+  """
+  Null until the prober has uploaded a batch.
+  """
+  lastUpload: Time
+  """
+  Null when nothing is pending.
+  """
+  oldestPending: Time
   pendingRecords: Int!
   droppedRecords: Float!
   assigned: Float!
@@ -79831,9 +79849,9 @@ func (ec *executionContext) _LivepeerEndpoint_lastCheck(ctx context.Context, fie
 			return obj.LastCheck, nil
 		},
 		nil,
-		ec.marshalNTime2timeᚐTime,
+		ec.marshalOTime2ᚖtimeᚐTime,
 		true,
-		true,
+		false,
 	)
 }
 
@@ -79860,9 +79878,9 @@ func (ec *executionContext) _LivepeerEndpoint_lastSuccess(ctx context.Context, f
 			return obj.LastSuccess, nil
 		},
 		nil,
-		ec.marshalNTime2timeᚐTime,
+		ec.marshalOTime2ᚖtimeᚐTime,
 		true,
-		true,
+		false,
 	)
 }
 
@@ -79889,9 +79907,9 @@ func (ec *executionContext) _LivepeerEndpoint_nextCheck(ctx context.Context, fie
 			return obj.NextCheck, nil
 		},
 		nil,
-		ec.marshalNTime2timeᚐTime,
+		ec.marshalOTime2ᚖtimeᚐTime,
 		true,
-		true,
+		false,
 	)
 }
 
@@ -82381,9 +82399,9 @@ func (ec *executionContext) _LivepeerObserver_lastSeen(ctx context.Context, fiel
 			return obj.LastSeen, nil
 		},
 		nil,
-		ec.marshalNTime2timeᚐTime,
+		ec.marshalOTime2ᚖtimeᚐTime,
 		true,
-		true,
+		false,
 	)
 }
 
@@ -82555,9 +82573,9 @@ func (ec *executionContext) _LivepeerObserverDelivery_lastUpload(ctx context.Con
 			return obj.LastUpload, nil
 		},
 		nil,
-		ec.marshalNTime2timeᚐTime,
+		ec.marshalOTime2ᚖtimeᚐTime,
 		true,
-		true,
+		false,
 	)
 }
 
@@ -82584,9 +82602,9 @@ func (ec *executionContext) _LivepeerObserverDelivery_oldestPending(ctx context.
 			return obj.OldestPending, nil
 		},
 		nil,
-		ec.marshalNTime2timeᚐTime,
+		ec.marshalOTime2ᚖtimeᚐTime,
 		true,
-		true,
+		false,
 	)
 }
 
@@ -186218,19 +186236,10 @@ func (ec *executionContext) _LivepeerEndpoint(ctx context.Context, sel ast.Selec
 			}
 		case "lastCheck":
 			out.Values[i] = ec._LivepeerEndpoint_lastCheck(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "lastSuccess":
 			out.Values[i] = ec._LivepeerEndpoint_lastSuccess(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "nextCheck":
 			out.Values[i] = ec._LivepeerEndpoint_nextCheck(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "failureStreak":
 			out.Values[i] = ec._LivepeerEndpoint_failureStreak(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -186861,9 +186870,6 @@ func (ec *executionContext) _LivepeerObserver(ctx context.Context, sel ast.Selec
 			}
 		case "lastSeen":
 			out.Values[i] = ec._LivepeerObserver_lastSeen(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "collectionStatus":
 			out.Values[i] = ec._LivepeerObserver_collectionStatus(ctx, field, obj)
 		case "locationUpdatedAt":
@@ -186919,14 +186925,8 @@ func (ec *executionContext) _LivepeerObserverDelivery(ctx context.Context, sel a
 			}
 		case "lastUpload":
 			out.Values[i] = ec._LivepeerObserverDelivery_lastUpload(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "oldestPending":
 			out.Values[i] = ec._LivepeerObserverDelivery_oldestPending(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "pendingRecords":
 			out.Values[i] = ec._LivepeerObserverDelivery_pendingRecords(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
