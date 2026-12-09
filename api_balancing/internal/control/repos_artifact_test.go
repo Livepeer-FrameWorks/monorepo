@@ -212,7 +212,7 @@ func TestRefreshNodesPresence_RefreshesABatchInOneTransaction(t *testing.T) {
 	mock.ExpectQuery("INSERT INTO foghorn.node_artifact_report_watermark").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
-	mock.ExpectQuery("WITH refreshed AS \\(\\s*UPDATE foghorn.artifact_nodes AS an SET").
+	mock.ExpectQuery("refreshed AS \\(\\s*UPDATE foghorn.artifact_nodes AS an SET").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "present"}).AddRow("node-1", int64(2)).AddRow("node-2", int64(1)))
 	mock.ExpectCommit()
@@ -271,7 +271,7 @@ func TestRefreshNodesPresence_SplitsABatchThatTimedOut(t *testing.T) {
 	attempt := func(refreshErr error, present ...driver.Value) {
 		mock.ExpectBegin()
 		mock.ExpectExec("SELECT set_config\\('statement_timeout'").WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
-		q := mock.ExpectQuery("WITH refreshed AS").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg())
+		q := mock.ExpectQuery("refreshed AS \\(\\s*UPDATE foghorn.artifact_nodes").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg())
 		if refreshErr != nil {
 			q.WillReturnError(refreshErr)
 			mock.ExpectRollback()

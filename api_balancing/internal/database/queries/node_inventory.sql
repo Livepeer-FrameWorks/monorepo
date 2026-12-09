@@ -151,26 +151,27 @@ RETURNING w.node_id::text AS node_id;
 -- counts the refreshed copies per node. It never inserts or restores a row and
 -- honors the node-clock deletion watermark, so a copy deleted or orphaned since
 -- the node's last full write is absent from its count.
-WITH refreshed AS (
+WITH deletion AS MATERIALIZED (
+    -- The batch's watermarks, read in one index scan: probing the watermark
+    -- table per copy costs one storage read per copy.
+    SELECT d.artifact_hash, d.node_id, d.deleted_at_ms
+    FROM foghorn.artifact_node_deletion_watermark d
+    WHERE d.node_id = ANY(sqlc.arg(node_ids)::text[])
+      AND d.artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
+), refreshed AS (
     UPDATE foghorn.artifact_nodes AS an SET
         last_seen_at = NOW(),
         inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, r.reported_at_ms)
     FROM (SELECT unnest(sqlc.arg(node_ids)::text[]) AS node_id,
                  unnest(sqlc.arg(artifact_hashes)::text[]) AS artifact_hash,
                  unnest(sqlc.arg(reported_at_ms)::bigint[]) AS reported_at_ms) AS r
+    LEFT JOIN deletion
+      ON deletion.artifact_hash = r.artifact_hash
+     AND deletion.node_id = r.node_id
     WHERE an.artifact_hash = r.artifact_hash
       AND an.node_id = r.node_id
       AND an.is_orphaned = false
-      AND (
-        r.reported_at_ms <= 0
-        OR NOT EXISTS (
-          SELECT 1
-          FROM foghorn.artifact_node_deletion_watermark deletion
-          WHERE deletion.artifact_hash = an.artifact_hash
-            AND deletion.node_id = an.node_id
-            AND deletion.deleted_at_ms >= r.reported_at_ms
-        )
-      )
+      AND (r.reported_at_ms <= 0 OR deletion.deleted_at_ms IS NULL OR deletion.deleted_at_ms < r.reported_at_ms)
     RETURNING an.node_id
 )
 SELECT refreshed.node_id::text AS node_id, count(*)::bigint AS present

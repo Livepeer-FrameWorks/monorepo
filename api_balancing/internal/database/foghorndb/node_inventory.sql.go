@@ -390,26 +390,27 @@ func (q *Queries) OrphanStaleReportedArtifactNodesForNodes(ctx context.Context, 
 }
 
 const refreshNodesArtifactPresence = `-- name: RefreshNodesArtifactPresence :many
-WITH refreshed AS (
+WITH deletion AS MATERIALIZED (
+    -- The batch's watermarks, read in one index scan: probing the watermark
+    -- table per copy costs one storage read per copy.
+    SELECT d.artifact_hash, d.node_id, d.deleted_at_ms
+    FROM foghorn.artifact_node_deletion_watermark d
+    WHERE d.node_id = ANY($1::text[])
+      AND d.artifact_hash = ANY($2::text[])
+), refreshed AS (
     UPDATE foghorn.artifact_nodes AS an SET
         last_seen_at = NOW(),
         inventory_reported_at_ms = GREATEST(an.inventory_reported_at_ms, r.reported_at_ms)
     FROM (SELECT unnest($1::text[]) AS node_id,
                  unnest($2::text[]) AS artifact_hash,
                  unnest($3::bigint[]) AS reported_at_ms) AS r
+    LEFT JOIN deletion
+      ON deletion.artifact_hash = r.artifact_hash
+     AND deletion.node_id = r.node_id
     WHERE an.artifact_hash = r.artifact_hash
       AND an.node_id = r.node_id
       AND an.is_orphaned = false
-      AND (
-        r.reported_at_ms <= 0
-        OR NOT EXISTS (
-          SELECT 1
-          FROM foghorn.artifact_node_deletion_watermark deletion
-          WHERE deletion.artifact_hash = an.artifact_hash
-            AND deletion.node_id = an.node_id
-            AND deletion.deleted_at_ms >= r.reported_at_ms
-        )
-      )
+      AND (r.reported_at_ms <= 0 OR deletion.deleted_at_ms IS NULL OR deletion.deleted_at_ms < r.reported_at_ms)
     RETURNING an.node_id
 )
 SELECT refreshed.node_id::text AS node_id, count(*)::bigint AS present
