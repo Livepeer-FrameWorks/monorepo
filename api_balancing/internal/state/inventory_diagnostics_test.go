@@ -30,7 +30,10 @@ func TestInventoryDiagnosticsReportWritesFailuresAndPresence(t *testing.T) {
 
 	w.submit("node-1", inventoryJobAt(1, "a", "b"))
 	waitForCalls(t, repo, "write", 1)
-	waitForDiagnosis(t, w, "node-1", func(d NodeInventoryDiagnosis) bool { return d.LastWriteResult == InventoryResultOK })
+	// The write's result is recorded before the node's memo is stored, so wait for both.
+	waitForDiagnosis(t, w, "node-1", func(d NodeInventoryDiagnosis) bool {
+		return d.LastWriteResult == InventoryResultOK && !d.PresenceRefreshedAt.IsZero()
+	})
 	first := nodeDiagnosis(t, w, "node-1")
 	if first.PresenceRefreshedAt.IsZero() || first.CopiesHeld != 2 || first.LastWriteKind != InventoryWriteFull || len(first.Failures) != 0 {
 		t.Fatalf("after a full write: %+v, want presence set, 2 copies held, kind full, no failures", first)
