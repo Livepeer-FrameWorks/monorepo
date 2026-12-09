@@ -58,6 +58,9 @@ contexts:
       commodore_grpc_addr: commodore:19001
       foghorn_grpc_addr: foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}
       allow_insecure: true
+    gitops:
+      source: manifest
+      manifest_path: "$manifest_path"
 EOF
 operator_cli() { FW_USER_TOKEN="$OPERATOR_TOKEN" "$CLI" "$@"; }
 
@@ -80,11 +83,16 @@ fi
 # cluster doctor resolves cell A from a manifest; its SSH probes go through a
 # stack adapter, as in scenario 28.
 doctor_manifest="$WORK/cli-doctor.yaml"
+# The doctor reads the service token from the manifest's env files, as an
+# operator's does; cli-context.sh wrote it beside the stack manifest.
+cp "$STACK_STATE_DIR/cli-auth.env" "$WORK/cli-auth.env" || { fail 'copy the stack CLI service token'; finish; }
 cat >"$doctor_manifest" <<YAML
 version: v1
 type: cluster
 profile: dev
 root_domain: frameworks.test
+env_files:
+  - cli-auth.env
 hosts:
   stack-a:
     external_ip: 127.0.0.1
@@ -183,25 +191,31 @@ refused_offline() {
 }
 eventually 120 "a new viewer of the stopped stream is refused" refused_offline || finish
 
-diagnosis=''
+diagnosis='' diagnosis_err="$WORK/diagnose-playback.err"
+# The runner's jq 1.6 exits 0 under -e on empty input, so every check first
+# requires a diagnosis that is a JSON object.
+diagnosis_is() { # diagnosis_is <jq filter> [jq args...]
+  local filter=$1
+  shift
+  json_has "$diagnosis" 'type == "object"' && jq -e "$@" "$filter" <<<"$diagnosis" >/dev/null 2>&1
+}
 diagnosis_shows() { # diagnosis_shows <kind> <reason>
-  diagnosis=$(operator_cli cluster diagnose playback --stream "$PB" --since 30m --output json 2>/dev/null) || true
-  jq -e --arg k "$1" --arg r "$2" '[.cells[].diagnosis.counts[]? | select(.kind == $k and .reason == $r and (.count | tonumber) >= 1)] | length > 0' <<<"$diagnosis" >/dev/null
+  diagnosis=$(operator_cli cluster diagnose playback --stream "$PB" --since 30m --output json 2>"$diagnosis_err") || true
+  diagnosis_is '[.cells[].diagnosis.counts[]? | select(.kind == $k and .reason == $r and (.count | tonumber) >= 1)] | length > 0' --arg k "$1" --arg r "$2"
 }
-eventually 30 "diagnose playback shows the expired-token denial" diagnosis_shows denial jwt-expired
+if ! eventually 30 "diagnose playback shows the expired-token denial" diagnosis_shows denial jwt-expired; then
+  printf 'diagnose playback output:\n%s\n%s\n' "$diagnosis" "$(cat "$diagnosis_err" 2>/dev/null)"
+fi
 check "diagnose playback shows the offline refusal" diagnosis_shows refusal offline
-denial_names_kid() {
-  jq -e --arg kid "$KID" '[.cells[].diagnosis.counts[]? | select(.kind == "denial" and .reason == "jwt-expired" and .kid == $kid)] | length > 0' <<<"$diagnosis" >/dev/null
-}
-check "the denial names the token's key ID" denial_names_kid
-counts_name_edge() {
-  jq -e --arg n "$EDGE_NODE" '[.cells[].diagnosis.counts[]? | select(.node_id == $n)] | length >= 2' <<<"$diagnosis" >/dev/null
-}
-check "both counts name edge $EDGE_NODE" counts_name_edge
-replicas=$(jq -r '[.cells[].diagnosis.replicas[]?] | unique | length' <<<"$diagnosis")
-replica_errors=$(jq -c '[.cells[].diagnosis.replica_errors[]?]' <<<"$diagnosis")
-check "both replicas of cell A were read (got $replicas)" [ "${replicas:-0}" -ge 2 ]
-check "no replica was left unread ($replica_errors)" [ "$replica_errors" = '[]' ]
+check "the denial names the token's key ID" \
+  diagnosis_is '[.cells[].diagnosis.counts[]? | select(.kind == "denial" and .reason == "jwt-expired" and .kid == $kid)] | length > 0' --arg kid "$KID"
+check "both counts name edge $EDGE_NODE" \
+  diagnosis_is '[.cells[].diagnosis.counts[]? | select(.node_id == $n)] | length >= 2' --arg n "$EDGE_NODE"
+check "both replicas of cell A were read" \
+  diagnosis_is '[.cells[].diagnosis.replicas[]?] | unique | length >= 2'
+check "no replica was left unread" \
+  diagnosis_is '[.cells[] | (.error // empty), (.diagnosis.replica_errors[]?)] | length == 0'
+json_has "$diagnosis" 'type == "object"' && jq -c '[.cells[] | {service, error, replicas: .diagnosis.replicas, replica_errors: .diagnosis.replica_errors}]' <<<"$diagnosis"
 text=$(operator_cli cluster diagnose playback --stream "$PB" --since 30m 2>&1) || true
 printf '%s\n' "$text"
 finish
