@@ -31,12 +31,14 @@ cleanup() {
   delete_stream "$SID"
 }
 trap cleanup EXIT
+# Foghorn pushes a stream's grant to an edge with the first viewer it admits
+# there, once per stream per control connection. The liveness check below is
+# usually that first viewer (its /play redirect lands on the publishing edge),
+# so the log window opens before it.
+START_TS=$(utc_now)
 PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$KEY" 640x360 15 900) || { fail "grant stream publisher was not admitted"; finish; }
 eventually 90 "grant stream is live" media_at "$FOGHORN_A_URL" "$PB" || finish
 
-# A viewer admitted on the publishing edge makes Foghorn push the stream's
-# grant to that edge.
-START_TS=$(utc_now)
 MASTER="$EDGE_A_URL/hls/$PB/index.m3u8"
 first_viewer() { [ -n "$(hls_session_url "$MASTER")" ]; }
 eventually 30 "a first viewer plays from the publishing edge" first_viewer || finish
