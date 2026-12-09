@@ -18,16 +18,18 @@
   check_mode: false
   when: clickhouse_databases | length > 0
 
-# The command task that creates a database is skipped under --check.
+# The command task that creates a database is skipped under --check. reject
+# keeps the declared order; difference goes through a Python set, whose order
+# changes with each ansible-playbook process's hash seed.
 - name: Report pending database creation under --check
   ansible.builtin.debug:
-    msg: >-
-      ClickHouse would create
-      {{ clickhouse_databases | difference(ch_db_list.stdout_lines | default([])) | join(', ') }}
+    msg: "ClickHouse would create {{ ch_missing_databases | join(', ') }}"
+  vars:
+    ch_missing_databases: "{{ clickhouse_databases | reject('in', ch_db_list.stdout_lines | default([])) | list }}"
   changed_when: true
   when:
     - ansible_check_mode
-    - clickhouse_databases | difference(ch_db_list.stdout_lines | default([])) | length > 0
+    - ch_missing_databases | length > 0
 
 # When clustered (clickhouse_keeper_nodes set), create the database with the
 # Replicated engine so its tables replicate and refreshable MVs coordinate. Must
