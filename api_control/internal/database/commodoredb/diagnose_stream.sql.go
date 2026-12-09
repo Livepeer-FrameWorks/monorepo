@@ -7,6 +7,7 @@ package commodoredb
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 )
 
@@ -56,6 +57,76 @@ func (q *Queries) GetStreamDiagnosis(ctx context.Context, arg GetStreamDiagnosis
 	var diagnosis json.RawMessage
 	err := row.Scan(&diagnosis)
 	return diagnosis, err
+}
+
+const listTenantStreamSupportPage = `-- name: ListTenantStreamSupportPage :many
+SELECT s.id::text AS id, s.internal_name::text AS internal_name, s.title::text AS title,
+  s.playback_id::text AS playback_id, COALESCE(s.ingest_mode, 'push')::text AS ingest_mode,
+  COALESCE(s.active_ingest_cluster_id, '')::text AS active_cluster_id,
+  COALESCE(s.last_ingest_cluster_id, '')::text AS last_cluster_id,
+  COALESCE(s.active_ingest_node_id, '')::text AS node_id,
+  COALESCE(s.active_ingest_cluster_updated_at::text, '')::text AS claim_updated_at,
+  s.created_at
+FROM commodore.streams s
+WHERE s.tenant_id = $1::uuid
+  AND s.deleted_at IS NULL
+  AND ($2::text = '' OR s.id > NULLIF($2::text, '')::uuid)
+ORDER BY s.id
+LIMIT $3::integer
+`
+
+type ListTenantStreamSupportPageParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	AfterID  string `db:"after_id" json:"after_id"`
+	RowLimit int32  `db:"row_limit" json:"row_limit"`
+}
+
+type ListTenantStreamSupportPageRow struct {
+	ID              string       `db:"id" json:"id"`
+	InternalName    string       `db:"internal_name" json:"internal_name"`
+	Title           string       `db:"title" json:"title"`
+	PlaybackID      string       `db:"playback_id" json:"playback_id"`
+	IngestMode      string       `db:"ingest_mode" json:"ingest_mode"`
+	ActiveClusterID string       `db:"active_cluster_id" json:"active_cluster_id"`
+	LastClusterID   string       `db:"last_cluster_id" json:"last_cluster_id"`
+	NodeID          string       `db:"node_id" json:"node_id"`
+	ClaimUpdatedAt  string       `db:"claim_updated_at" json:"claim_updated_at"`
+	CreatedAt       sql.NullTime `db:"created_at" json:"created_at"`
+}
+
+// Operator support read of one tenant's streams; selects no credential columns.
+func (q *Queries) ListTenantStreamSupportPage(ctx context.Context, arg ListTenantStreamSupportPageParams) ([]ListTenantStreamSupportPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantStreamSupportPage, arg.TenantID, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantStreamSupportPageRow{}
+	for rows.Next() {
+		var i ListTenantStreamSupportPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.InternalName,
+			&i.Title,
+			&i.PlaybackID,
+			&i.IngestMode,
+			&i.ActiveClusterID,
+			&i.LastClusterID,
+			&i.NodeID,
+			&i.ClaimUpdatedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const resolveDiagnosticStreamTenant = `-- name: ResolveDiagnosticStreamTenant :one

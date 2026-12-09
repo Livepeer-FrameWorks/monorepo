@@ -21,7 +21,7 @@ func (s *CommodoreServer) AdminRecordDiagnosticRead(ctx context.Context, req *co
 		return nil, err
 	}
 	switch req.GetKind() {
-	case "billing", "webhooks", "stream", "node", "dvr", "media-index", "inventory", "playback", "runtime-totals":
+	case "billing", "webhooks", "stream", "node", "dvr", "media-index", "inventory", "playback", "runtime-totals", "support":
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown diagnostic kind")
 	}
@@ -33,7 +33,7 @@ func (s *CommodoreServer) AdminRecordDiagnosticRead(ctx context.Context, req *co
 	if err != nil {
 		return nil, status.Error(codes.PermissionDenied, "operator account tenant is required")
 	}
-	if req.GetKind() == "billing" || req.GetKind() == "webhooks" || req.GetKind() == "runtime-totals" {
+	if req.GetKind() == "billing" || req.GetKind() == "webhooks" || req.GetKind() == "runtime-totals" || req.GetKind() == "support" {
 		if _, targetErr := uuid.Parse(target); targetErr != nil {
 			return nil, status.Error(codes.InvalidArgument, "target must be a tenant UUID")
 		}

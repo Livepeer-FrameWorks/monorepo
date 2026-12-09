@@ -4833,6 +4833,7 @@ const (
 	StreamService_ListStreamArtifacts_FullMethodName          = "/commodore.StreamService/ListStreamArtifacts"
 	StreamService_GetStreamIngestStates_FullMethodName        = "/commodore.StreamService/GetStreamIngestStates"
 	StreamService_DiagnoseStream_FullMethodName               = "/commodore.StreamService/DiagnoseStream"
+	StreamService_AdminListTenantStreams_FullMethodName       = "/commodore.StreamService/AdminListTenantStreams"
 	StreamService_CreateStream_FullMethodName                 = "/commodore.StreamService/CreateStream"
 	StreamService_GetStream_FullMethodName                    = "/commodore.StreamService/GetStream"
 	StreamService_GetStreamsBatch_FullMethodName              = "/commodore.StreamService/GetStreamsBatch"
@@ -4852,6 +4853,9 @@ type StreamServiceClient interface {
 	GetStreamIngestStates(ctx context.Context, in *foghorn_control.GetStreamIngestStatesRequest, opts ...grpc.CallOption) (*foghorn_control.GetStreamIngestStatesResponse, error)
 	// Support metadata only; requires a platform-operator JWT.
 	DiagnoseStream(ctx context.Context, in *DiagnoseStreamRequest, opts ...grpc.CallOption) (*DiagnoseStreamResponse, error)
+	// Pages one tenant's streams with their recorded ingest claims and no
+	// credentials. Requires a platform-operator JWT.
+	AdminListTenantStreams(ctx context.Context, in *AdminListTenantStreamsRequest, opts ...grpc.CallOption) (*AdminListTenantStreamsResponse, error)
 	CreateStream(ctx context.Context, in *CreateStreamRequest, opts ...grpc.CallOption) (*CreateStreamResponse, error)
 	GetStream(ctx context.Context, in *GetStreamRequest, opts ...grpc.CallOption) (*Stream, error)
 	GetStreamsBatch(ctx context.Context, in *GetStreamsBatchRequest, opts ...grpc.CallOption) (*GetStreamsBatchResponse, error)
@@ -4896,6 +4900,16 @@ func (c *streamServiceClient) DiagnoseStream(ctx context.Context, in *DiagnoseSt
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DiagnoseStreamResponse)
 	err := c.cc.Invoke(ctx, StreamService_DiagnoseStream_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *streamServiceClient) AdminListTenantStreams(ctx context.Context, in *AdminListTenantStreamsRequest, opts ...grpc.CallOption) (*AdminListTenantStreamsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListTenantStreamsResponse)
+	err := c.cc.Invoke(ctx, StreamService_AdminListTenantStreams_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -5000,6 +5014,9 @@ type StreamServiceServer interface {
 	GetStreamIngestStates(context.Context, *foghorn_control.GetStreamIngestStatesRequest) (*foghorn_control.GetStreamIngestStatesResponse, error)
 	// Support metadata only; requires a platform-operator JWT.
 	DiagnoseStream(context.Context, *DiagnoseStreamRequest) (*DiagnoseStreamResponse, error)
+	// Pages one tenant's streams with their recorded ingest claims and no
+	// credentials. Requires a platform-operator JWT.
+	AdminListTenantStreams(context.Context, *AdminListTenantStreamsRequest) (*AdminListTenantStreamsResponse, error)
 	CreateStream(context.Context, *CreateStreamRequest) (*CreateStreamResponse, error)
 	GetStream(context.Context, *GetStreamRequest) (*Stream, error)
 	GetStreamsBatch(context.Context, *GetStreamsBatchRequest) (*GetStreamsBatchResponse, error)
@@ -5028,6 +5045,9 @@ func (UnimplementedStreamServiceServer) GetStreamIngestStates(context.Context, *
 }
 func (UnimplementedStreamServiceServer) DiagnoseStream(context.Context, *DiagnoseStreamRequest) (*DiagnoseStreamResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseStream not implemented")
+}
+func (UnimplementedStreamServiceServer) AdminListTenantStreams(context.Context, *AdminListTenantStreamsRequest) (*AdminListTenantStreamsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListTenantStreams not implemented")
 }
 func (UnimplementedStreamServiceServer) CreateStream(context.Context, *CreateStreamRequest) (*CreateStreamResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateStream not implemented")
@@ -5127,6 +5147,24 @@ func _StreamService_DiagnoseStream_Handler(srv interface{}, ctx context.Context,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(StreamServiceServer).DiagnoseStream(ctx, req.(*DiagnoseStreamRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _StreamService_AdminListTenantStreams_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListTenantStreamsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StreamServiceServer).AdminListTenantStreams(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StreamService_AdminListTenantStreams_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StreamServiceServer).AdminListTenantStreams(ctx, req.(*AdminListTenantStreamsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -5311,6 +5349,10 @@ var StreamService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseStream",
 			Handler:    _StreamService_DiagnoseStream_Handler,
+		},
+		{
+			MethodName: "AdminListTenantStreams",
+			Handler:    _StreamService_AdminListTenantStreams_Handler,
 		},
 		{
 			MethodName: "CreateStream",

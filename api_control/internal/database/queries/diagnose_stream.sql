@@ -37,3 +37,19 @@ FROM commodore.streams s
 WHERE s.tenant_id = sqlc.arg(tenant_id)::uuid
   AND (s.id = NULLIF(sqlc.arg(stream_id)::text, '')::uuid OR s.playback_id = sqlc.arg(playback_id)::text)
   AND s.deleted_at IS NULL;
+
+-- name: ListTenantStreamSupportPage :many
+-- Operator support read of one tenant's streams; selects no credential columns.
+SELECT s.id::text AS id, s.internal_name::text AS internal_name, s.title::text AS title,
+  s.playback_id::text AS playback_id, COALESCE(s.ingest_mode, 'push')::text AS ingest_mode,
+  COALESCE(s.active_ingest_cluster_id, '')::text AS active_cluster_id,
+  COALESCE(s.last_ingest_cluster_id, '')::text AS last_cluster_id,
+  COALESCE(s.active_ingest_node_id, '')::text AS node_id,
+  COALESCE(s.active_ingest_cluster_updated_at::text, '')::text AS claim_updated_at,
+  s.created_at
+FROM commodore.streams s
+WHERE s.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND s.deleted_at IS NULL
+  AND (sqlc.arg(after_id)::text = '' OR s.id > NULLIF(sqlc.arg(after_id)::text, '')::uuid)
+ORDER BY s.id
+LIMIT sqlc.arg(row_limit)::integer;

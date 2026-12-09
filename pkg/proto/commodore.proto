@@ -2028,6 +2028,9 @@ service StreamService {
   rpc GetStreamIngestStates(foghorn_control.GetStreamIngestStatesRequest) returns (foghorn_control.GetStreamIngestStatesResponse);
   // Support metadata only; requires a platform-operator JWT.
   rpc DiagnoseStream(DiagnoseStreamRequest) returns (DiagnoseStreamResponse);
+  // Pages one tenant's streams with their recorded ingest claims and no
+  // credentials. Requires a platform-operator JWT.
+  rpc AdminListTenantStreams(AdminListTenantStreamsRequest) returns (AdminListTenantStreamsResponse);
   rpc CreateStream(CreateStreamRequest) returns (CreateStreamResponse);
   rpc GetStream(GetStreamRequest) returns (Stream);
   rpc GetStreamsBatch(GetStreamsBatchRequest) returns (GetStreamsBatchResponse);
@@ -3126,9 +3129,37 @@ message AdminUnretireIngestCellResponse {
 }
 
 message AdminRecordDiagnosticReadRequest {
-  string kind = 1; // billing, webhooks, stream, node, or dvr.
+  string kind = 1; // billing, webhooks, stream, node, dvr, media-index, inventory, playback, runtime-totals or support.
   string target_id = 2;
   string service = 3; // Optional manifest service entry.
+}
+
+// AdminListTenantStreamsRequest selects one page of a tenant's streams, ordered by stream UUID.
+message AdminListTenantStreamsRequest {
+  string tenant_id = 1; // Tenant UUID.
+  int32 limit = 2; // Page size, 1..500; zero selects the default of 100.
+  string after_stream_id = 3; // Last stream UUID of the preceding page; empty selects the first page.
+}
+
+// TenantStreamEntry is one stream's identity and recorded ingest claim. It
+// carries no stream key or source credentials.
+message TenantStreamEntry {
+  string stream_id = 1;
+  string internal_name = 2;
+  string title = 3;
+  string playback_id = 4;
+  string ingest_mode = 5;
+  string active_cluster_id = 6; // Empty while no ingest claim is recorded.
+  string last_cluster_id = 7;
+  string node_id = 8; // Node of the recorded ingest claim; empty without one.
+  string claim_updated_at = 9; // Last claim renewal; a lease observation, not proof of liveness.
+  google.protobuf.Timestamp created_at = 10;
+}
+
+message AdminListTenantStreamsResponse {
+  string tenant_id = 1;
+  repeated TenantStreamEntry streams = 2;
+  bool has_more = 3; // Pass the last stream_id as after_stream_id to read the next page.
 }
 
 message DiagnoseStreamRequest { string identifier = 1; }

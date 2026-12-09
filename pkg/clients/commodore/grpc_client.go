@@ -1794,6 +1794,11 @@ func (c *GRPCClient) DiagnoseStream(ctx context.Context, identifier string) (*co
 	return c.stream.DiagnoseStream(ctx, &commodorepb.DiagnoseStreamRequest{Identifier: identifier})
 }
 
+// AdminListTenantStreams pages one tenant's streams without credentials. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListTenantStreams(ctx context.Context, req *commodorepb.AdminListTenantStreamsRequest) (*commodorepb.AdminListTenantStreamsResponse, error) {
+	return c.stream.AdminListTenantStreams(ctx, req)
+}
+
 func (c *GRPCClient) GetTranscodeLadderPolicy(ctx context.Context, req *commodorepb.GetTranscodeLadderPolicyRequest) (*commodorepb.TranscodeLadderPolicy, error) {
 	return c.internal.GetTranscodeLadderPolicy(ctx, req)
 }

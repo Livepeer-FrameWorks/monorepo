@@ -543,6 +543,8 @@ type Querier interface {
 	// current version is oldest, so a caller looking for any unconverged object
 	// usually stops at the first row.
 	ListTenantPlacementDependents(ctx context.Context, tenantID string) ([]ListTenantPlacementDependentsRow, error)
+	// Operator support read of one tenant's streams; selects no credential columns.
+	ListTenantStreamSupportPage(ctx context.Context, arg ListTenantStreamSupportPageParams) ([]ListTenantStreamSupportPageRow, error)
 	// Platform-wide discovery only; settlement metadata is retained for 30 days.
 	ListTerminalAccountEmailKeys(ctx context.Context, limit int32) ([]ListTerminalAccountEmailKeysRow, error)
 	ListUnassignedRefreshRetentionKeys(ctx context.Context, arg ListUnassignedRefreshRetentionKeysParams) ([]ListUnassignedRefreshRetentionKeysRow, error)
