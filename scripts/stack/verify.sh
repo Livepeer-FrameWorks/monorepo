@@ -44,6 +44,12 @@ teardown() {
   if [ "$rc" -ne 0 ]; then
     stack_compose logs --no-color --timestamps >"$STACK_STATE_DIR/compose.log" 2>&1 || true
     echo "compose logs of the failed run: $STACK_STATE_DIR/compose.log"
+    # The scenarios' own evidence (per-upload logs, stats) lives in stack-runner's
+    # state directory; rendered media sources are left out.
+    rm -rf "$STACK_STATE_DIR/runner-state" && mkdir -p "$STACK_STATE_DIR/runner-state"
+    stack_compose exec -T stack-runner tar -C /tmp/fw-stack --exclude='*.mp4' --exclude='*.mkv' --exclude='*.ts' -cf - . 2>/dev/null |
+      tar -C "$STACK_STATE_DIR/runner-state" -xf - 2>/dev/null || true
+    echo "scenario state of the failed run: $STACK_STATE_DIR/runner-state"
   fi
   if [ "${STACK_KEEP:-}" = 1 ]; then
     echo "STACK_KEEP=1: slot $STACK_SLOT left running (scripts/stack/down.sh removes it)"
