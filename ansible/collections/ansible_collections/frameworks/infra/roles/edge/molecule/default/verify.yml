@@ -256,24 +256,37 @@
         checksum_algorithm: sha256
       register: edge_caddy_binary_after
 
+    # The files on disk prove the reinstall. The role's registered results do
+    # not: the Darwin Caddy tasks are imported too and, skipped here, replace
+    # every variable the Linux tasks registered under the same name.
     - name: Assert the role reinstalled Caddy and left only the pinned marker
       ansible.builtin.assert:
         that:
-          - edge_caddy_extract_result is changed
           - edge_caddy_binary_after.stat.checksum == edge_caddy_binary_before.stat.checksum
           - >-
             edge_caddy_markers_after.files | map(attribute='path') | map('basename') | list
             == ['.installed-' ~ (edge_caddy_artifact_checksum | hash('sha1'))]
-        fail_msg: "markers: {{ edge_caddy_markers_after.files | map(attribute='path') | list }}"
+        fail_msg: >-
+          binary {{ edge_caddy_binary_after.stat.checksum }} (pinned {{ edge_caddy_binary_before.stat.checksum }}),
+          markers {{ edge_caddy_markers_after.files | map(attribute='path') | list }}
 
     - name: Rerun role with only the pinned Caddy marker
       ansible.builtin.include_role:
         name: frameworks.infra.edge
       register: edge_caddy_idem
 
+    - name: Read the Caddy binary after the run with only the pinned marker
+      ansible.builtin.stat:
+        path: /opt/frameworks/caddy/caddy
+        checksum_algorithm: sha256
+      register: edge_caddy_binary_kept
+
     - name: Assert the run with only the pinned marker reinstalled nothing
       ansible.builtin.assert:
-        that: edge_caddy_extract_result is skipped
+        that:
+          - edge_caddy_binary_kept.stat.inode == edge_caddy_binary_after.stat.inode
+          - edge_caddy_binary_kept.stat.mtime == edge_caddy_binary_after.stat.mtime
+        fail_msg: "binary {{ edge_caddy_binary_kept.stat }} replaced, was {{ edge_caddy_binary_after.stat }}"
 
     # A Helmsman update of Caddy holds flock(2) on .install.lock while it
     # replaces the files; flock(1) takes the same lock here. Without its marker

@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -93,9 +94,15 @@ func TestEdgeCaddyReinstallsUnlessOnlyThePinnedMarkerIsLeft(t *testing.T) {
 		if err := yaml.Unmarshal([]byte(readRepoFile(t, tc.file)), &tasks); err != nil {
 			t.Fatalf("parse %s: %v", tc.file, err)
 		}
+		// The markers are read and the decision made before any marker goes,
+		// so a stray marker always leads to the reinstall that removes it.
 		order := []string{}
 		walkRoleBlocks(tasks, nil, func(task map[string]any, enclosing []map[string]any) {
 			name := stringValue(task["name"])
+			if name == "Find Caddy install sentinels"+tc.suffix || name == "Determine whether Caddy reinstall is required"+tc.suffix {
+				order = append(order, name)
+				return
+			}
 			if name != "Remove Caddy install sentinels before reinstall"+tc.suffix && name != "Extract Caddy"+tc.suffix {
 				return
 			}
@@ -109,8 +116,42 @@ func TestEdgeCaddyReinstallsUnlessOnlyThePinnedMarkerIsLeft(t *testing.T) {
 			}
 			order = append(order, name)
 		})
-		if !slices.Equal(order, []string{"Remove Caddy install sentinels before reinstall" + tc.suffix, "Extract Caddy" + tc.suffix}) {
-			t.Errorf("%s: every marker must be removed before the extract: %v", tc.file, order)
+		if !slices.Equal(order, []string{
+			"Find Caddy install sentinels" + tc.suffix, "Determine whether Caddy reinstall is required" + tc.suffix,
+			"Remove Caddy install sentinels before reinstall" + tc.suffix, "Extract Caddy" + tc.suffix,
+		}) {
+			t.Errorf("%s: the markers must be read and the reinstall decided before every marker is removed, and that before the extract: %v", tc.file, order)
+		}
+	}
+}
+
+// The edge role imports its Linux and its Darwin tasks, so on either system
+// the other system's tasks are skipped and replace every variable registered
+// under the same name with a skipped result. The role's Molecule checks must
+// not read such a variable: they read the files instead.
+func TestEdgeMoleculeChecksReadNoVariableBothSystemsRegister(t *testing.T) {
+	const role = "ansible/collections/ansible_collections/frameworks/infra/roles/edge/"
+	registered := func(files ...string) map[string]bool {
+		out := map[string]bool{}
+		for _, file := range files {
+			var tasks []any
+			if err := yaml.Unmarshal([]byte(readRepoFile(t, role+"tasks/"+file)), &tasks); err != nil {
+				t.Fatalf("parse %s: %v", file, err)
+			}
+			walkRoleBlocks(tasks, nil, func(task map[string]any, _ []map[string]any) {
+				if name := stringValue(task["register"]); name != "" {
+					out[name] = true
+				}
+			})
+		}
+		return out
+	}
+	linux := registered("install-native-linux-caddy.yml", "install-native-linux-caddy-files.yml")
+	darwin := registered("install-native-darwin-caddy.yml", "install-native-darwin-caddy-files.yml")
+	verify := readRepoFile(t, role+"molecule/default/verify.yml")
+	for name := range linux {
+		if darwin[name] && regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).MatchString(verify) {
+			t.Errorf("molecule/default/verify.yml reads %s, which the skipped Darwin tasks replace after the Linux tasks set it", name)
 		}
 	}
 }
