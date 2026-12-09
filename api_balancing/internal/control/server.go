@@ -1705,6 +1705,10 @@ type Server struct {
 	ipcpb.UnimplementedHelmsmanControlServer
 }
 
+// connOwnerMessageRefreshInterval bounds how often a control message other than a heartbeat
+// refreshes its node's conn_owner key.
+var connOwnerMessageRefreshInterval = 15 * time.Second
+
 func (s *Server) Connect(stream ipcpb.HelmsmanControl_ConnectServer) error {
 	// An instance that is draining has told its nodes to reconnect elsewhere.
 	// Its listener is already closed, so this only catches a stream that was
@@ -1746,6 +1750,48 @@ func (s *Server) Connect(stream ipcpb.HelmsmanControl_ConnectServer) error {
 	releasedToControlCell := false
 	received := receiveControlMessages(stream)
 	// On initial message we expect a Register
+	// keepConnOwnership refreshes, or restores after a lapse, this connection's conn_owner key for
+	// its node (and its canonical id) under the connection's fence. A strictly higher fence that
+	// took the node over makes this stream superseded: it is cleaned up and must close.
+	var ownershipRefreshedAt time.Time
+	keepConnOwnership := func(canonicalNodeID string) error {
+		rs := GetRedisStore()
+		if rs == nil {
+			return nil
+		}
+		ownershipRefreshedAt = time.Now()
+		refreshOrRestore := func(nid string) (lost bool) {
+			err := rs.RefreshConnOwnerFenced(context.Background(), nid, GetInstanceID(), GetAdvertiseAddr(), connFence, state.ConnProtocol{ProtocolVersion: connProtocolVersion, ClusterID: connSession.ClusterID})
+			switch {
+			case err == nil:
+				return false
+			case errors.Is(err, state.ErrConnOwnerMissing):
+				// Key expired (Redis blip / TTL lapse): re-acquire with our fence. If a strictly
+				// higher fence beat us to it, we lost ownership and must close.
+				acquired, aerr := rs.AcquireConnOwnerFenced(context.Background(), nid, GetInstanceID(), GetAdvertiseAddr(), connFence, state.ConnProtocol{ProtocolVersion: connProtocolVersion, ClusterID: connSession.ClusterID})
+				if aerr != nil {
+					registry.log.WithError(aerr).WithField("node_id", nid).Warn("Failed to restore conn owner in Redis")
+					return false
+				}
+				return !acquired
+			case errors.Is(err, state.ErrConnOwnerLost):
+				return true
+			default:
+				registry.log.WithError(err).WithField("node_id", nid).Warn("Failed to refresh conn owner TTL")
+				return false
+			}
+		}
+		lost := refreshOrRestore(nodeID)
+		if canonicalNodeID != nodeID {
+			lost = refreshOrRestore(canonicalNodeID) || lost
+		}
+		if lost {
+			registry.log.WithField("node_id", nodeID).Warn("Lost conn ownership to a higher-fence connection; closing superseded stream")
+			cleanupControlDisconnect(nodeID, canonicalNodeID, stream, registry.log)
+			return status.Error(codes.Aborted, "superseded by a newer control connection")
+		}
+		return nil
+	}
 receiveLoop:
 	for {
 		var msg *ipcpb.ControlMessage
@@ -1774,6 +1820,24 @@ receiveLoop:
 		if _, isRegister := msg.GetPayload().(*ipcpb.ControlMessage_Register); !isRegister && connSession.NodeID() == "" {
 			registry.log.Warn("Dropping control message received before node identity resolution")
 			continue
+		}
+		// Heartbeats keep this connection's ownership alive, but an edge whose heartbeats are late
+		// still talks on the stream that owns it: any message from it keeps that ownership too, so
+		// the lost-node pass never takes a connected edge for lost.
+		switch msg.GetPayload().(type) {
+		case *ipcpb.ControlMessage_Register, *ipcpb.ControlMessage_Heartbeat:
+		default:
+			if nodeID != "" && connFence > 0 && time.Since(ownershipRefreshedAt) >= connOwnerMessageRefreshInterval {
+				canonicalNodeID := nodeID
+				registry.mu.Lock()
+				if c := registry.conns[nodeID]; c != nil && c.stream == stream && c.canonicalID != "" {
+					canonicalNodeID = c.canonicalID
+				}
+				registry.mu.Unlock()
+				if err := keepConnOwnership(canonicalNodeID); err != nil {
+					return err
+				}
+			}
 		}
 		switch x := msg.GetPayload().(type) {
 		case *ipcpb.ControlMessage_Register:
@@ -2432,37 +2496,8 @@ receiveLoop:
 				// HA: refresh connection ownership TTL under the fence. If a higher-fence connection has
 				// taken over (a reconnect landed on another instance), this stream is superseded and MUST
 				// close — that is how the losing connection is torn down after ownership handoff.
-				if rs := GetRedisStore(); rs != nil {
-					refreshOrRestore := func(nid string) (lost bool) {
-						err := rs.RefreshConnOwnerFenced(context.Background(), nid, GetInstanceID(), GetAdvertiseAddr(), connFence, state.ConnProtocol{ProtocolVersion: connProtocolVersion, ClusterID: connSession.ClusterID})
-						switch {
-						case err == nil:
-							return false
-						case errors.Is(err, state.ErrConnOwnerMissing):
-							// Key expired (Redis blip / TTL lapse): re-acquire with our fence. If a strictly
-							// higher fence beat us to it, we lost ownership and must close.
-							acquired, aerr := rs.AcquireConnOwnerFenced(context.Background(), nid, GetInstanceID(), GetAdvertiseAddr(), connFence, state.ConnProtocol{ProtocolVersion: connProtocolVersion, ClusterID: connSession.ClusterID})
-							if aerr != nil {
-								registry.log.WithError(aerr).WithField("node_id", nid).Warn("Failed to restore conn owner in Redis")
-								return false
-							}
-							return !acquired
-						case errors.Is(err, state.ErrConnOwnerLost):
-							return true
-						default:
-							registry.log.WithError(err).WithField("node_id", nid).Warn("Failed to refresh conn owner TTL")
-							return false
-						}
-					}
-					lost := refreshOrRestore(nodeID)
-					if canonicalNodeID != nodeID {
-						lost = refreshOrRestore(canonicalNodeID) || lost
-					}
-					if lost {
-						registry.log.WithField("node_id", nodeID).Warn("Lost conn ownership to a higher-fence connection; closing superseded stream")
-						cleanupControlDisconnect(nodeID, canonicalNodeID, stream, registry.log)
-						return status.Error(codes.Aborted, "superseded by a newer control connection")
-					}
+				if err := keepConnOwnership(canonicalNodeID); err != nil {
+					return err
 				}
 			}
 		case *ipcpb.ControlMessage_DvrStartRequest:

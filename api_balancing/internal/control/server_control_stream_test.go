@@ -1083,3 +1083,80 @@ func TestConnectKeyMismatchStillReachesTokenRecovery(t *testing.T) {
 		t.Fatal("key mismatch did not reach token-authorized recovery")
 	}
 }
+
+// scriptedControlStream registers once and then delivers the messages the test sends on next.
+type scriptedControlStream struct {
+	*liveControlStream
+	next chan *ipcpb.ControlMessage
+}
+
+func (s *scriptedControlStream) Recv() (*ipcpb.ControlMessage, error) {
+	s.mu.Lock()
+	first := !s.registered
+	s.mu.Unlock()
+	if first {
+		return s.liveControlStream.Recv()
+	}
+	select {
+	case msg := <-s.next:
+		return msg, nil
+	case <-s.ctx.Done():
+		return nil, io.EOF
+	}
+}
+
+// A connected edge whose heartbeats are late keeps sending other control messages on the stream
+// that owns it. Its ownership lapsing in Redis would let the lost-node pass end its live sessions
+// as node_lost, so any message on the owning stream restores the ownership a heartbeat would.
+func TestConnectRestoresLapsedOwnershipOnAnyMessageOfTheOwningStream(t *testing.T) {
+	const nodeID = "node-busy"
+	stubFingerprintResolves(t, nodeID, "tenant-a")
+	store, redis, _ := prepareLiveControlStreams(t, nodeID, 1)
+	previousInterval := connOwnerMessageRefreshInterval
+	connOwnerMessageRefreshInterval = 0
+	t.Cleanup(func() { connOwnerMessageRefreshInterval = previousInterval })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	stream := &scriptedControlStream{
+		liveControlStream: &liveControlStream{ctx: ctx, register: &ipcpb.Register{NodeId: nodeID, ControlProtocolVersion: MinControlProtocolVersion, AppliedConfigSeedVersion: 1}},
+		next:              make(chan *ipcpb.ControlMessage, 1),
+	}
+	done := make(chan error, 1)
+	go func() { done <- (&Server{}).Connect(stream) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("Connect did not exit with its stream")
+		}
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if session, ok := currentNodeSession(nodeID); ok && session.Fence == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("node was not registered")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	redis.FastForward(2 * time.Minute)
+	if owner, err := store.GetConnOwner(context.Background(), nodeID); err != nil || owner.InstanceID != "" {
+		t.Fatalf("conn_owner after its TTL = %+v (err %v), want it lapsed", owner, err)
+	}
+	stream.next <- &ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_DvrStartRequest{DvrStartRequest: &ipcpb.DVRStartRequest{}}}
+
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		owner, err := store.GetConnOwner(context.Background(), nodeID)
+		if err == nil && owner.InstanceID == "inst-self" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("conn_owner after a message on the owning stream = %+v (err %v), want it restored to inst-self", owner, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
