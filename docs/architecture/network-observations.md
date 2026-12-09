@@ -438,8 +438,9 @@ topology or ones the caller owns or subscribes to.
 `livepeerNetwork` is on the anonymous GraphQL allowlist and shares the per-IP rate limit
 of anonymous GraphQL. Bridge caches each result for 15 seconds per window and filter set,
 with singleflight, and runs at most eight uncached loads at once; a ninth answers
-`RATE_LIMITED`. A window without an explicit end ends on a 15-second boundary so those
-callers share cache entries; the explorer sends its own windows aligned the same way.
+`RATE_LIMITED`. Both ends of every public window, given or defaulted, are rounded down to
+a 15-second boundary, so callers sending different times inside one boundary share one
+cache entry and one load. Diagnostics serve the window exactly as asked.
 `livepeerNetworkDiagnostics` adds endpoint checks and assigned probers, observer delivery
 health, and each observation's observer ID and correlation record. It is not on the
 allowlist, requires an interactive platform-operator JWT, is audited and is never cached.

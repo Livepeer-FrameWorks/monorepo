@@ -13996,12 +13996,15 @@ export interface QueryGenqlSelection{
     livepeerNetwork?: (LivepeerNetworkGenqlSelection & { __args?: {
     /** Only history observed from this gateway or prober region. */
     region?: (Scalars['String'] | null),
-    /** Start of the history window. Defaults to 24 hours before `end`. */
+    /**
+     * Start of the history window. Defaults to 24 hours before `end`. Rounded
+     * down to 15 seconds.
+     */
     start?: (Scalars['Time'] | null),
     /**
-     * End of the history window. Defaults to now, rounded down to 15 seconds so
-     * callers without an end share cached results. The window may span at most
-     * 730 days.
+     * End of the history window. Defaults to now. Rounded down to 15 seconds so
+     * callers inside one 15-second boundary share cached results. The window may
+     * span at most 730 days.
      */
     end?: (Scalars['Time'] | null),
     /** Include endpoints the catalog no longer lists as active. */

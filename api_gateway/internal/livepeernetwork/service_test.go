@@ -143,6 +143,25 @@ func TestPublicSharesOneLoadPerWindowAcrossCallers(t *testing.T) {
 	}
 }
 
+func TestPublicSharesOneLoadAcrossExplicitWindowsInOneBoundary(t *testing.T) {
+	svc, reader, _ := fixture()
+	svc.now = func() time.Time { return time.Date(2026, 12, 8, 12, 0, 20, 0, time.UTC) }
+	for i := range 3 {
+		end := time.Date(2026, 12, 8, 12, 0, 1+i*3, 123, time.UTC)
+		start := end.Add(-6 * time.Hour)
+		if _, err := svc.Public(context.Background(), Query{Start: &start, End: &end, Interval: "5m"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(reader.requests) != 1 {
+		t.Fatalf("history read %d times for explicit windows inside one 15-second boundary, want once", len(reader.requests))
+	}
+	tr := reader.requests[0].TimeRange
+	if start, end := tr.Start.AsTime(), tr.End.AsTime(); start != time.Date(2026, 12, 8, 6, 0, 0, 0, time.UTC) || end != time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC) {
+		t.Fatalf("window = %v..%v, want both ends floored to the 15-second boundary", start, end)
+	}
+}
+
 func TestDiagnosticsCarryTheOperatorFields(t *testing.T) {
 	svc, reader, _ := fixture()
 	got, err := svc.Diagnostics(context.Background(), Query{Interval: "5m"})

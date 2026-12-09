@@ -571,13 +571,14 @@ type Query {
     """
     region: String
     """
-    Start of the history window. Defaults to 24 hours before `end`.
+    Start of the history window. Defaults to 24 hours before `end`. Rounded
+    down to 15 seconds.
     """
     start: Time
     """
-    End of the history window. Defaults to now, rounded down to 15 seconds so
-    callers without an end share cached results. The window may span at most
-    730 days.
+    End of the history window. Defaults to now. Rounded down to 15 seconds so
+    callers inside one 15-second boundary share cached results. The window may
+    span at most 730 days.
     """
     end: Time
     """

@@ -126,18 +126,18 @@ type resolved struct {
 
 func (s *Service) resolve(q Query, floor bool) (resolved, error) {
 	end := s.now().UTC()
-	if floor {
-		// A window without an end ends at the last 15-second boundary, so
-		// callers asking for "now" share one cache entry; an explicit window is
-		// served as asked.
-		end = end.Truncate(publicTTL)
-	}
 	if q.End != nil {
 		end = q.End.UTC()
 	}
 	start := end.Add(-24 * time.Hour)
 	if q.Start != nil {
 		start = q.Start.UTC()
+	}
+	if floor {
+		// Public windows, given or defaulted, start and end on 15-second
+		// boundaries, so every caller inside one boundary shares one cache
+		// entry and one load, whatever times it sends.
+		start, end = start.Truncate(publicTTL), end.Truncate(publicTTL)
 	}
 	if !end.After(start) || end.Sub(start) > maxWindow {
 		return resolved{}, invalid("time window must end after it starts and span at most 730 days")
