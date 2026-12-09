@@ -33,7 +33,7 @@ func accountTenantCtx() context.Context {
 // the billing fakes: the tier cap, the tier's processing flag, and the tenant's
 // entitled clusters.
 func accountResolver(serviceClients *clients.ServiceClients) *resolvers.Resolver {
-	serviceClients.Quartermaster = accountQuartermaster{&clientstest.FakeQuartermaster{
+	serviceClients.Quartermaster = accountQuartermaster{FakeQuartermaster: &clientstest.FakeQuartermaster{
 		GetTenantClusterCapabilitiesFn: func(context.Context, string) (*quartermasterpb.GetTenantClusterCapabilitiesResponse, error) {
 			return &quartermasterpb.GetTenantClusterCapabilitiesResponse{
 				CustomSubdomain: true,
@@ -54,10 +54,45 @@ func accountResolver(serviceClients *clients.ServiceClients) *resolvers.Resolver
 // for a caller with a user.
 type accountQuartermaster struct {
 	*clientstest.FakeQuartermaster
+	rateLimitResponse *quartermasterpb.ValidateTenantResponse
 }
 
-func (accountQuartermaster) ValidateTenant(context.Context, string, string) (*quartermasterpb.ValidateTenantResponse, error) {
+func (q accountQuartermaster) ValidateTenant(context.Context, string, string) (*quartermasterpb.ValidateTenantResponse, error) {
+	if q.rateLimitResponse != nil {
+		return q.rateLimitResponse, nil
+	}
 	return &quartermasterpb.ValidateTenantResponse{Valid: true, RateLimitPerMinute: 60}, nil
+}
+
+func TestAccountStatusReportsEffectiveTierRateLimit(t *testing.T) {
+	purser := &clientstest.FakePurser{
+		GetBillingStatusFn: noBillingLifecycle,
+		GetTenantBillingStatusFn: func(context.Context, string) (*purserpb.GetTenantBillingStatusResponse, error) {
+			return &purserpb.GetTenantBillingStatusResponse{BillingModel: "postpaid", TierName: "production", CollectionReady: true}, nil
+		},
+		GetBillingDetailsFn: func(context.Context, string) (*purserpb.BillingDetails, error) {
+			return &purserpb.BillingDetails{IsComplete: true}, nil
+		},
+		GetSubscriptionFn: func(context.Context, string) (*purserpb.GetSubscriptionResponse, error) {
+			return &purserpb.GetSubscriptionResponse{Subscription: &purserpb.TenantSubscription{TierId: "tier-production"}}, nil
+		},
+		GetBillingTierFn: func(context.Context, string) (*purserpb.BillingTier, error) {
+			return &purserpb.BillingTier{Id: "tier-production", Features: &purserpb.BillingFeatures{}}, nil
+		},
+	}
+	serviceClients := clientstest.Clients(clientstest.WithPurser(purser))
+	resolver := accountResolver(serviceClients)
+	quartermaster := serviceClients.Quartermaster.(accountQuartermaster)
+	quartermaster.rateLimitResponse = &quartermasterpb.ValidateTenantResponse{Valid: true, TierName: "production", RateLimitPerMinute: 100, RateLimitBurst: 20}
+	serviceClients.Quartermaster = quartermaster
+	result, err := handleAccountStatus(accountTenantCtx(), serviceClients, resolver, preflight.NewChecker(serviceClients, clientstest.DiscardLogger()), clientstest.DiscardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := decodeResource[AccountStatus](t, result.Contents[0].Text)
+	if status.RateLimits.RequestsPerMinute != 1200 {
+		t.Fatalf("reported rate limit = %d, want effective production limit 1200", status.RateLimits.RequestsPerMinute)
+	}
 }
 
 func noBillingLifecycle(context.Context, string) (*purserpb.BillingStatusResponse, error) {
@@ -264,7 +299,7 @@ func TestAccountStatusNamesUnreadableCapabilitySectionsInsteadOfGuessing(t *test
 		},
 	}
 	serviceClients := clientstest.Clients(clientstest.WithPurser(purser))
-	serviceClients.Quartermaster = accountQuartermaster{&clientstest.FakeQuartermaster{
+	serviceClients.Quartermaster = accountQuartermaster{FakeQuartermaster: &clientstest.FakeQuartermaster{
 		GetTenantClusterCapabilitiesFn: func(context.Context, string) (*quartermasterpb.GetTenantClusterCapabilitiesResponse, error) {
 			return nil, errors.New("quartermaster unavailable")
 		},

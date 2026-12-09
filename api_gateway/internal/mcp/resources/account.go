@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/preflight"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -222,7 +223,7 @@ func handleAccountStatus(ctx context.Context, clients *clients.ServiceClients, r
 		if err != nil {
 			logger.WithError(err).Debug("Failed to get tenant info for rate limits")
 		} else {
-			rateLimits.RequestsPerMinute = int(tenant.RateLimitPerMinute)
+			rateLimits.RequestsPerMinute, _ = middleware.EffectiveTenantRateLimits(tenant.TierName, int(tenant.RateLimitPerMinute), int(tenant.RateLimitBurst))
 		}
 	}
 

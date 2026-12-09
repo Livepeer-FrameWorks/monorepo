@@ -1579,10 +1579,7 @@ func (tc *TenantCache) fetchTenantInfo(ctx context.Context, tenantID string) (*T
 		return &kept, nil
 	}
 
-	limit, burst := int(resp.RateLimitPerMinute), int(resp.RateLimitBurst)
-	if strings.TrimSpace(resp.TierName) != "" || limit <= 0 || burst <= 0 {
-		limit, burst = billingTierRateLimits(resp.TierName)
-	}
+	limit, burst := EffectiveTenantRateLimits(resp.TierName, int(resp.RateLimitPerMinute), int(resp.RateLimitBurst))
 	limits := &TenantRateLimits{
 		Limit:                    limit,
 		Burst:                    burst,
@@ -1705,11 +1702,25 @@ func (tc *TenantCache) GetLimitsFunc() func(tenantID string) (limit, burst int) 
 	return tc.GetLimits
 }
 
-// The current contract grants the same API allowance to every billing tier.
-// Tier-specific values can be introduced here when the catalog is approved.
+// EffectiveTenantRateLimits applies the tier policy. Enterprise tenants can
+// carry an individually agreed allowance in their tenant row.
+func EffectiveTenantRateLimits(tier string, rowLimit, rowBurst int) (int, int) {
+	normalized := strings.ToLower(strings.TrimSpace(tier))
+	if (normalized == "" || normalized == "enterprise") && rowLimit > 0 && rowBurst > 0 {
+		return rowLimit, rowBurst
+	}
+	return billingTierRateLimits(normalized)
+}
+
 func billingTierRateLimits(tier string) (int, int) {
 	switch strings.ToLower(strings.TrimSpace(tier)) {
-	case "payg", "free", "supporter", "developer", "production", "enterprise":
+	case "supporter":
+		return 300, 60
+	case "developer":
+		return 600, 120
+	case "production":
+		return 1200, 240
+	case "payg", "free", "enterprise":
 		return 100, 20
 	default:
 		return 100, 20

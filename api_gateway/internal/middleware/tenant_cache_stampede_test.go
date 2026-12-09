@@ -289,12 +289,32 @@ func TestRefreshBillingAccessStatusIsSharedAcrossConcurrentRefusals(t *testing.T
 	}
 }
 
-func TestTenantCacheZeroRowLimitUsesBillingTierDefault(t *testing.T) {
-	validator := &countingTenantValidator{}
-	validator.set(&quartermasterpb.ValidateTenantResponse{Valid: true, TierName: "production", RateLimitPerMinute: 0, RateLimitBurst: 0}, nil)
-	cache := NewTenantCache(validator, logging.NewLogger())
-	limit, burst := cache.GetLimits("tenant-a")
-	if limit != 100 || burst != 20 {
-		t.Fatalf("limits = %d/%d, want billing tier default 100/20", limit, burst)
+func TestTenantCacheUsesBillingTierRateLimits(t *testing.T) {
+	tests := []struct {
+		name      string
+		tier      string
+		rowLimit  int32
+		rowBurst  int32
+		wantLimit int
+		wantBurst int
+	}{
+		{name: "free", tier: "free", wantLimit: 100, wantBurst: 20},
+		{name: "payg", tier: "payg", wantLimit: 100, wantBurst: 20},
+		{name: "supporter", tier: "supporter", wantLimit: 300, wantBurst: 60},
+		{name: "developer", tier: "developer", wantLimit: 600, wantBurst: 120},
+		{name: "production", tier: "production", wantLimit: 1200, wantBurst: 240},
+		{name: "enterprise default", tier: "enterprise", wantLimit: 100, wantBurst: 20},
+		{name: "enterprise contract", tier: "enterprise", rowLimit: 750, rowBurst: 75, wantLimit: 750, wantBurst: 75},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			validator := &countingTenantValidator{}
+			validator.set(&quartermasterpb.ValidateTenantResponse{Valid: true, TierName: tt.tier, RateLimitPerMinute: tt.rowLimit, RateLimitBurst: tt.rowBurst}, nil)
+			cache := NewTenantCache(validator, logging.NewLogger())
+			limit, burst := cache.GetLimits("tenant-a")
+			if limit != tt.wantLimit || burst != tt.wantBurst {
+				t.Fatalf("limits = %d/%d, want %d/%d", limit, burst, tt.wantLimit, tt.wantBurst)
+			}
+		})
 	}
 }
