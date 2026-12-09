@@ -355,7 +355,7 @@ services:
     name: grafana
     title: Grafana (Dashboards)
     role: observability
-    image: grafana/grafana:13.0.1
+    image: grafana/grafana:13.0.13
     ports: ["3000:3000"]
     health:
       protocol: http
@@ -365,7 +365,7 @@ services:
     name: metabase
     title: Metabase (BI Analytics)
     role: observability
-    image: metabase/metabase:v0.60.7
+    image: metabase/metabase:v0.60.17
     ports: ["3001:3000"]
     health:
       protocol: http
@@ -375,7 +375,7 @@ services:
     name: listmonk
     title: Listmonk (Mailing Lists)
     role: support
-    image: listmonk/listmonk:v6.1.0
+    image: listmonk/listmonk:v6.2.0
     ports: ["9001:9000"]
     health:
       protocol: http
