@@ -41,6 +41,9 @@ type Readiness struct {
 	kafkaAssignedAt time.Time
 	kafkaProgressAt time.Time
 	kafkaStopped    string
+	// kafkaStalled is the consumer's own report that it has stopped
+	// consuming for longer than its group's session and rebalance timeouts.
+	kafkaStalled string
 }
 
 // KafkaSample is one observation of the observer's consumer group.
@@ -126,6 +129,16 @@ func (r *Readiness) KafkaStopped(err error) {
 	}
 }
 
+// KafkaConsuming records the consumer's latest stall report; nil clears it.
+func (r *Readiness) KafkaConsuming(stalled error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.kafkaStalled = ""
+	if stalled != nil {
+		r.kafkaStalled = stalled.Error()
+	}
+}
+
 func (r *Readiness) Check(now time.Time) ReadinessReport {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -150,6 +163,8 @@ func (r *Readiness) Check(now time.Time) ReadinessReport {
 	switch {
 	case r.kafkaStopped != "":
 		report.Reasons = append(report.Reasons, "kafka: consumer stopped: "+r.kafkaStopped)
+	case r.kafkaStalled != "":
+		report.Reasons = append(report.Reasons, "kafka: "+r.kafkaStalled)
 	case r.kafkaSampledAt.IsZero() && starting:
 		report.Reasons = append(report.Reasons, withError("kafka: waiting for the first consumer group sample", r.kafkaError))
 	case r.kafkaSampledAt.IsZero():

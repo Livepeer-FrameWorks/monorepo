@@ -89,6 +89,14 @@ func TestReadinessKafkaConsumerStopped(t *testing.T) {
 	assertNotReady(t, r, readinessStart.Add(2*time.Minute), "kafka: consumer stopped: flush poll batch: outbox full")
 }
 
+func TestReadinessKafkaConsumerStalled(t *testing.T) {
+	r := readyAt(readinessStart.Add(time.Minute))
+	r.KafkaConsuming(errors.New("kafka consumer not consuming: group g: group is Empty for 2m0s"))
+	assertNotReady(t, r, readinessStart.Add(2*time.Minute), "kafka: kafka consumer not consuming: group g: group is Empty")
+	r.KafkaConsuming(nil)
+	assertReady(t, r, readinessStart.Add(2*time.Minute))
+}
+
 func TestReadinessKafkaNeverSampled(t *testing.T) {
 	r := NewReadiness(testCatalogInterval, readinessStart)
 	r.CatalogRefreshed(readinessStart.Add(time.Second), nil)

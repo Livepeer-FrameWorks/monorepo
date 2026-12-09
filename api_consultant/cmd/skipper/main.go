@@ -561,6 +561,7 @@ func main() {
 				lookoutCtx, stopLookout := context.WithCancel(context.Background())
 				defer func() { _ = lookoutConsumer.Close() }()
 				defer stopLookout()
+				healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(lookoutConsumer))
 				lookoutTrigger := &heartbeat.LookoutTrigger{
 					Consumer: lookoutConsumer,
 					Agent:    heartbeatAgent,

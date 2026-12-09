@@ -103,11 +103,21 @@ func main() {
 			sampleCtx, stop := context.WithTimeout(ctx, 10*time.Second)
 			memberID, _ := consumer.GetClient().GroupMetadata()
 			sample := coordinator.SampleKafkaGroup(sampleCtx, admin, consumerGroup, memberID)
+			consumingErr := consumer.ConsumingHealth(sampleCtx)
 			stop()
 			if ctx.Err() != nil {
 				return
 			}
 			readiness.KafkaSampled(time.Now().UTC(), sample)
+			// An unreachable broker is left to the sample's own failure window
+			// and keeps the previous stall report; a consumer past its stall
+			// bound is reported at once.
+			switch {
+			case consumingErr == nil:
+				readiness.KafkaConsuming(nil)
+			case errors.Is(consumingErr, kafka.ErrNotConsuming):
+				readiness.KafkaConsuming(consumingErr)
+			}
 			// Joining the group takes seconds; sample quickly until then.
 			wait := coordinator.KafkaSampleInterval
 			if !sample.Joined || sample.Partitions == 0 {

@@ -367,6 +367,9 @@ func main() {
 	}()
 
 	logger.Info("JobManager started - background billing jobs active")
+	if billingConsumer := jobManager.KafkaConsumer(); billingConsumer != nil {
+		healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(billingConsumer))
+	}
 
 	// Start Livepeer deposit monitor (optional - requires ARBITRUM_RPC_ENDPOINT)
 	if cfg.LivepeerDepositMonitorEnabled {

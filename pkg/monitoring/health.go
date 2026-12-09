@@ -170,37 +170,42 @@ func KafkaProducerHealthCheck(client *kgo.Client) HealthCheck {
 	}
 }
 
-// KafkaConsumerHealthCheck creates a health check for Kafka consumer using franz-go
-func KafkaConsumerHealthCheck(client *kgo.Client) HealthCheck {
+// KafkaConsumer is a consumer that can tell whether it is consuming.
+type KafkaConsumer interface {
+	ConsumingHealth(ctx context.Context) error
+}
+
+// KafkaConsumerHealthCheck fails while consumer reports that it is not
+// consuming, not only when its broker is unreachable.
+func KafkaConsumerHealthCheck(consumer KafkaConsumer) HealthCheck {
 	return func() CheckResult {
 		start := time.Now()
 
-		if client == nil {
+		if consumer == nil {
 			return CheckResult{
 				Status:  "unhealthy",
-				Message: "Kafka consumer client is nil",
+				Message: "Kafka consumer is nil",
 				Latency: time.Since(start).String(),
 			}
 		}
 
-		// Check broker connectivity using Ping
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		err := client.Ping(ctx)
+		err := consumer.ConsumingHealth(ctx)
 		duration := time.Since(start)
 
 		if err != nil {
 			return CheckResult{
 				Status:  "unhealthy",
-				Message: fmt.Sprintf("Kafka consumer ping failed: %v", err),
+				Message: err.Error(),
 				Latency: duration.String(),
 			}
 		}
 
 		return CheckResult{
 			Status:  "healthy",
-			Message: "Kafka consumer connection healthy",
+			Message: "Kafka consumer is consuming",
 			Latency: duration.String(),
 		}
 	}

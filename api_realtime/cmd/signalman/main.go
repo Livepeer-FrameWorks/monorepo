@@ -309,7 +309,7 @@ func main() {
 	})
 
 	// Add health checks
-	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(consumer.GetClient()))
+	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(consumer))
 	if dlqProducer != nil {
 		healthChecker.AddCheck("kafka_dlq_producer", monitoring.KafkaProducerHealthCheck(dlqProducer.GetClient()))
 	}

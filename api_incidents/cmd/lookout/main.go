@@ -217,7 +217,7 @@ func main() {
 		}
 		return ownershipHandler.HandleUntilApplied(ctx, msg)
 	})
-	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(ownershipConsumer.GetClient()))
+	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(ownershipConsumer))
 	go func() {
 		// Start returns when group membership is lost; restarting the process
 		// rejoins the group from committed offsets.

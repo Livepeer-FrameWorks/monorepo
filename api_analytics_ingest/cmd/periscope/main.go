@@ -131,7 +131,7 @@ func main() {
 	// Now add health checks with all dependencies
 	healthChecker.AddCheck("clickhouse", monitoring.ClickHouseNativeHealthCheck(clickhouse))
 	healthChecker.AddCheck("postgres", monitoring.DatabaseHealthCheck(postgres))
-	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(consumer.GetClient()))
+	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(consumer))
 	if dlqProducer != nil {
 		healthChecker.AddCheck("kafka_dlq_producer", monitoring.KafkaProducerHealthCheck(dlqProducer.GetClient()))
 	}

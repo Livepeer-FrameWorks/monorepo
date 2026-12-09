@@ -502,6 +502,12 @@ func wireAdvanceBilling(billing *Service, jm *JobManager) {
 	billing.recoverHeldDowngrade = jm.recoverHeldDowngrade
 }
 
+// KafkaConsumer returns the billing event consumer, nil when it could not be
+// created.
+func (jm *JobManager) KafkaConsumer() *kafka.Consumer {
+	return jm.kafkaConsumer
+}
+
 // Start begins all background jobs
 func (jm *JobManager) Start(ctx context.Context) {
 	jm.logger.Info("Starting billing job manager")

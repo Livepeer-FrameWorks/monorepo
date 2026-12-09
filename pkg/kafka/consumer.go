@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -65,6 +66,38 @@ type Consumer struct {
 	runMu   sync.Mutex
 	stopRun context.CancelFunc
 	runDone chan struct{}
+
+	// running is true while Start runs. batchSince is the UnixNano time the
+	// poll batch being handled was returned, zero while Start waits in a poll.
+	running    atomic.Bool
+	batchSince atomic.Int64
+	// stallBound is how long the consumer may be outside a Stable group or
+	// hold one poll batch before ConsumingHealth fails.
+	stallBound time.Duration
+	healthMu   sync.Mutex
+	// lastConsuming is when ConsumingHealth last saw Start running as a
+	// member of the Stable group; construction time until then.
+	lastConsuming time.Time
+}
+
+// The group session and rebalance timeouts every consumer joins with; they
+// are franz-go's defaults, set explicitly because ConsumingHealth derives its
+// stall bound from them.
+const (
+	groupSessionTimeout   = 45 * time.Second
+	groupRebalanceTimeout = 60 * time.Second
+)
+
+// consumerStallBound is how long a consumer may stop consuming before its
+// health fails. A member whose session was lost waits up to the session
+// timeout for the coordinator to expire it and up to the rebalance timeout
+// for its rejoin to complete, and a normal rebalance ends within the
+// rebalance timeout; together they bound every outage the group recovers
+// from on its own. A poll batch holds the rebalance block, so one longer than
+// the rebalance timeout already costs the member its place at the next
+// rebalance.
+func consumerStallBound(sessionTimeout, rebalanceTimeout time.Duration) time.Duration {
+	return sessionTimeout + rebalanceTimeout
 }
 
 // consumerCloseTimeout bounds each step of a consumer's or producer's Close:
@@ -82,6 +115,9 @@ type consumerOptions struct {
 	resetAtEnd  bool
 	lagTracker  *LagTrackerConfig
 	flusher     BatchFlusher
+
+	sessionTimeout   time.Duration
+	rebalanceTimeout time.Duration
 }
 
 // BatchFlusher lets handlers defer side effects to one flush per poll batch.
@@ -135,12 +171,23 @@ func WithResetOffsetLatest() ConsumerOption {
 	}
 }
 
+// withGroupTimeouts replaces the group session and rebalance timeouts, so
+// tests can reach the stall bound in seconds.
+func withGroupTimeouts(session, rebalance time.Duration) ConsumerOption {
+	return func(o *consumerOptions) {
+		o.sessionTimeout = session
+		o.rebalanceTimeout = rebalance
+	}
+}
+
 // NewConsumer creates a new Kafka consumer. Default reset offset is AtStart
 // (earliest), which is correct for durable consumers; broadcast groups should
 // pass WithResetOffsetLatest.
 func NewConsumer(brokers []string, groupID string, clusterID string, clientID string, logger *logrus.Logger, options ...ConsumerOption) (*Consumer, error) {
 	cfg := consumerOptions{
-		resetOffset: kgo.NewOffset().AtStart(),
+		resetOffset:      kgo.NewOffset().AtStart(),
+		sessionTimeout:   groupSessionTimeout,
+		rebalanceTimeout: groupRebalanceTimeout,
 	}
 	for _, opt := range options {
 		opt(&cfg)
@@ -153,6 +200,8 @@ func NewConsumer(brokers []string, groupID string, clusterID string, clientID st
 		kgo.ConsumeResetOffset(cfg.resetOffset),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
+		kgo.SessionTimeout(cfg.sessionTimeout),
+		kgo.RebalanceTimeout(cfg.rebalanceTimeout),
 	}
 
 	client, err := kgo.NewClient(opts...)
@@ -161,16 +210,18 @@ func NewConsumer(brokers []string, groupID string, clusterID string, clientID st
 	}
 
 	return &Consumer{
-		client:     client,
-		poller:     client,
-		logger:     logger,
-		clusterID:  clusterID,
-		groupID:    groupID,
-		handlers:   make(map[string]Handler),
-		lagTracker: cfg.lagTracker,
-		resetAtEnd: cfg.resetAtEnd,
-		lagSeries:  make(map[string]struct{}),
-		flusher:    cfg.flusher,
+		client:        client,
+		poller:        client,
+		logger:        logger,
+		clusterID:     clusterID,
+		groupID:       groupID,
+		handlers:      make(map[string]Handler),
+		lagTracker:    cfg.lagTracker,
+		resetAtEnd:    cfg.resetAtEnd,
+		lagSeries:     make(map[string]struct{}),
+		flusher:       cfg.flusher,
+		stallBound:    consumerStallBound(cfg.sessionTimeout, cfg.rebalanceTimeout),
+		lastConsuming: time.Now(),
 	}, nil
 }
 
@@ -367,7 +418,10 @@ func (c *Consumer) Start(parent context.Context) error {
 	// Under BlockRebalanceOnPoll every poll blocks rebalancing until
 	// AllowRebalance, including the poll answered with the context's error
 	// that ends this loop. Releasing it on return lets Close leave the group.
+	c.running.Store(true)
 	defer func() {
+		c.running.Store(false)
+		c.batchSince.Store(0)
 		poller.AllowRebalance()
 		stop()
 		close(done)
@@ -388,7 +442,9 @@ func (c *Consumer) Start(parent context.Context) error {
 			if wait := retries.resumeDue(poller, time.Now()); wait > 0 {
 				pollCtx, cancelPoll = context.WithTimeout(ctx, wait)
 			}
+			c.batchSince.Store(0)
 			fetches := poller.PollRecords(pollCtx, defaultMaxPollRecords)
+			c.batchSince.Store(time.Now().UnixNano())
 			pollTimedOut := pollCtx.Err() != nil && ctx.Err() == nil
 			cancelPoll()
 			if errs := fetches.Errors(); len(errs) > 0 && !pollTimedOut {
@@ -664,6 +720,76 @@ func (c *Consumer) HealthCheck() error {
 		return fmt.Errorf("kafka health check failed: %w", err)
 	}
 	return nil
+}
+
+// ErrNotConsuming wraps the ConsumingHealth errors of a consumer that has
+// stopped consuming for longer than its stall bound, as opposed to a broker
+// that cannot be reached.
+var ErrNotConsuming = errors.New("kafka consumer not consuming")
+
+// ConsumingHealth returns an error when the consumer is not consuming. An
+// unreachable broker fails at once. The poll loop holding one batch, or Start
+// not running as a member of the group in the Stable state, fails only once
+// it has lasted longer than the stall bound, so a normal rebalance never
+// fails it. Membership comes from the coordinator, because a member whose
+// session was lost still holds its old member ID and generation locally.
+func (c *Consumer) ConsumingHealth(ctx context.Context) error {
+	if c == nil || c.client == nil {
+		return errors.New("kafka consumer client is nil")
+	}
+	if err := c.client.Ping(ctx); err != nil {
+		return fmt.Errorf("kafka consumer ping failed: %w", err)
+	}
+	now := time.Now()
+	if since := c.batchSince.Load(); since != 0 {
+		if held := now.Sub(time.Unix(0, since)); held > c.stallBound {
+			return fmt.Errorf("%w: group %s has been handling one poll batch for %s", ErrNotConsuming, c.groupID, held.Round(time.Second))
+		}
+	}
+	reason := c.notConsumingReason(ctx)
+	c.healthMu.Lock()
+	defer c.healthMu.Unlock()
+	if reason == "" {
+		c.lastConsuming = now
+		return nil
+	}
+	if out := now.Sub(c.lastConsuming); out > c.stallBound {
+		return fmt.Errorf("%w: group %s: %s for %s", ErrNotConsuming, c.groupID, reason, out.Round(time.Second))
+	}
+	return nil
+}
+
+// notConsumingReason returns why the consumer is not a consuming member of
+// its group, or "" when Start runs and the coordinator lists this member in
+// the Stable group.
+func (c *Consumer) notConsumingReason(ctx context.Context) string {
+	if !c.running.Load() {
+		return "poll loop is not running"
+	}
+	memberID, _ := c.client.GroupMetadata()
+	described, err := kadm.NewClient(c.client).DescribeGroups(ctx, c.groupID)
+	if err != nil {
+		return fmt.Sprintf("describing the group failed: %v", err)
+	}
+	group, ok := described[c.groupID]
+	if !ok {
+		return "coordinator did not describe the group"
+	}
+	if group.Err != nil {
+		return fmt.Sprintf("describing the group failed: %v", group.Err)
+	}
+	if group.State != "Stable" {
+		return fmt.Sprintf("group is %s", group.State)
+	}
+	if memberID == "" {
+		return "not a member of the group"
+	}
+	for _, member := range group.Members {
+		if member.MemberID == memberID {
+			return ""
+		}
+	}
+	return "member " + memberID + " is not in the group"
 }
 
 func (c *Consumer) GetClient() *kgo.Client {

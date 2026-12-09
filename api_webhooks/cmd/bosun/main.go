@@ -184,7 +184,7 @@ func main() {
 	eventHandler := &consumer.Handler{Recorder: store, Metrics: domainMetrics, Logger: logger}
 	topics := consumer.Register(eventConsumer, cfg.MirrorRegionPrefixes, eventHandler.Handle, consumer.DeadLetter(dlqProducer, cfg.DLQTopic, logger))
 	logger.WithField("topics", topics).Info("Consuming public domain events")
-	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(eventConsumer.GetClient()))
+	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(eventConsumer))
 
 	// Webhook destinations get the shared destination policy: the URL, its DNS
 	// answer at validation, and the address of every connection must be public,
