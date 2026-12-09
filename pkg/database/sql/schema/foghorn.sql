@@ -730,6 +730,10 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_chapters (
         -- timeline uses these so video.currentTime maps to wall-clock
         -- without drift.
     created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finalize_attempts_at_reset INTEGER NOT NULL DEFAULT 0,
+        -- finalize_attempts when an operator last reset the failed chapter
+        -- to 'closed'. The finalize retry budget counts only the attempts
+        -- above it, so finalize_attempts stays monotonic across resets.
     CONSTRAINT chk_foghorn_dvr_chapters_mode CHECK (mode IN (
         'window_sized_chapters', 'fixed_interval'
     )),

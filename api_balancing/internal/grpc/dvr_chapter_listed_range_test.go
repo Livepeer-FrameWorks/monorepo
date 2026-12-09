@@ -70,7 +70,7 @@ func TestRetrieveDVRChapterByItsListedRange(t *testing.T) {
 					sql.NullString{}, sql.NullString{}, sql.NullString{}, sql.NullTime{},
 					int32(7), false,
 					sql.NullInt64{Int64: mediaStart, Valid: true}, sql.NullInt64{Int64: mediaEnd, Valid: true},
-					time.Unix(0, 0),
+					time.Unix(0, 0), int32(0),
 				))
 			resp, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
 				DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval, IntervalSeconds: interval,

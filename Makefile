@@ -2955,6 +2955,7 @@ verify-media-recovery-ownership-db:
 	@$(CONTRACT_GO_TEST) api_balancing postgres/media-recovery-ownership -tags schema_verify -run '^TestMediaRecoveryExpiryOwnership_RealPG$$' -count=1 -timeout 180s ./internal/jobs/
 FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestMediaRecoveryExpiryOwnership_RealPG
 FOGHORN_JOBS_REALYB_TESTS := $(FOGHORN_JOBS_REALYB_TESTS)|TestMediaRecoveryExpiryOwnership_RealYugabyte
+FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestOperatorResetRequeuesFailedChapter_RealPG
 
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestPricedAssignmentReview_RealPG|TestFreeCancellationReview_RealPG
 PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestCompletedInvoiceCashRefund_RealPG|TestOperatorRefundAfterMoveToPrepaid_RealPG|TestAutomaticTopupQueueJobCompletes_RealPG|TestAutomaticTopupConsentAndBudget_RealPG|TestAutomaticTopupReplayDecidesAgain_RealPG|TestBaseFeeReplayForgetsTheRolledBackInvoice_RealPG

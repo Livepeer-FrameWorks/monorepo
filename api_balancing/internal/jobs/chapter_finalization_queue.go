@@ -215,7 +215,9 @@ func (q *ChapterFinalizationQueue) finalizeProcessesJSON(processesJSON string) s
 // failed; transient failures bounce the chapter back to 'closed' so
 // the next tick retries.
 func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c control.DVRChapterRow) error {
-	if c.FinalizeAttempts >= chapterFinalizationMaxAttempts {
+	// The budget counts the attempts since the last operator reset; the
+	// attempt number itself never goes back, it fences every report.
+	if c.FinalizeAttempts-c.FinalizeAttemptsAtReset >= chapterFinalizationMaxAttempts {
 		return q.markChapterFailed(ctx, c, control.ChapterStateFailedPermanent,
 			fmt.Sprintf("max attempts (%d) exceeded", chapterFinalizationMaxAttempts), c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}

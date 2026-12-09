@@ -120,11 +120,18 @@ func TestFailedRecordingCompletesWhenItsSegmentsUpload_RealPG(t *testing.T) {
 	for _, id := range chapters {
 		var state string
 		var reason sql.NullString
-		if err := conn.QueryRowContext(t.Context(), `SELECT state, last_failure_reason FROM foghorn.dvr_chapters WHERE chapter_id = $1`, id).Scan(&state, &reason); err != nil {
+		var attempts, atReset int32
+		if err := conn.QueryRowContext(t.Context(), `SELECT state, last_failure_reason, finalize_attempts, finalize_attempts_at_reset
+			FROM foghorn.dvr_chapters WHERE chapter_id = $1`, id).Scan(&state, &reason, &attempts, &atReset); err != nil {
 			t.Fatal(err)
 		}
 		if state != ChapterStateClosed || reason.Valid {
 			t.Fatalf("chapter %s after repair = %s (%q), want closed for finalization", id, state, reason.String)
+		}
+		// The repair requeues through the operator reset's path: a fresh
+		// attempt budget above the kept attempt number.
+		if atReset != attempts {
+			t.Fatalf("chapter %s after repair attempts=%d at_reset=%d, want a fresh budget above the kept attempts", id, attempts, atReset)
 		}
 	}
 	if status, errMsg := readRecordingStatus(t, conn, chapterPlaybackHashForTest(hash)); status != "finalizing" || errMsg.Valid {

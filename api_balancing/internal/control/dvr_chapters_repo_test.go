@@ -22,7 +22,7 @@ func chapterRowCols() []string {
 		"last_failure_reason", "reclaim_started_at",
 		"segment_count", "has_gaps",
 		"actual_media_start_ms", "actual_media_end_ms",
-		"created_at",
+		"created_at", "finalize_attempts_at_reset",
 	}
 }
 
@@ -35,7 +35,7 @@ func sampleChapterRow() *sqlmock.Rows {
 		nil, nil,
 		int64(5), false,
 		nil, nil,
-		time.Unix(1700000000, 0),
+		time.Unix(1700000000, 0), int64(0),
 	)
 }
 

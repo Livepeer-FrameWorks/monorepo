@@ -43,40 +43,6 @@ RETURNING rec.tenant_id::text AS tenant_id,
           COALESCE(FLOOR(EXTRACT(EPOCH FROM rec.ended_at) * 1000), 0)::bigint AS ended_at_ms,
           COALESCE(rec.dvr_start_dispatch ? 'state', false)::boolean AS retain_stop_obligation;
 
--- name: RearmRepairedDVRChapters :one
--- Moves the source-missing chapters of a repaired recording that now own a
--- stored segment back to 'closed' so the finalize queue saves them, and moves
--- their already allocated playback artifacts from 'failed' back to
--- 'finalizing'.
--- finalize_attempts is kept, so a late result of an earlier attempt still
--- fails the attempt fence.
-WITH rearmed AS (
-    UPDATE foghorn.dvr_chapters c
-    SET state = 'closed', last_failure_reason = NULL, finalize_node_id = NULL
-    WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.state = 'failed_source_missing'
-      AND EXISTS (
-          SELECT 1 FROM foghorn.artifacts a
-          WHERE a.artifact_hash = c.artifact_hash AND a.artifact_type = 'dvr'
-            AND a.tenant_id = sqlc.arg(tenant_id)::uuid
-      )
-      AND EXISTS (
-          SELECT 1 FROM foghorn.dvr_segments s
-          WHERE s.artifact_hash = c.artifact_hash
-            AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
-            AND s.status IN ('uploaded', 'deleted_local')
-      )
-    RETURNING c.playback_artifact_hash
-), revived AS (
-    UPDATE foghorn.artifacts pa
-    SET status = 'finalizing', error_message = NULL, updated_at = NOW()
-    WHERE pa.artifact_hash IN (SELECT rearmed.playback_artifact_hash FROM rearmed WHERE rearmed.playback_artifact_hash IS NOT NULL)
-      AND pa.origin_type = 'dvr_chapter' AND pa.status = 'failed'
-      AND pa.tenant_id = sqlc.arg(tenant_id)::uuid
-    RETURNING pa.artifact_hash
-)
-SELECT (SELECT COUNT(*) FROM rearmed)::bigint AS rearmed_chapters,
-       (SELECT COUNT(*) FROM revived)::bigint AS revived_artifacts;
-
 -- name: RecordDVRSourceHandoffInterrupted :exec
 UPDATE foghorn.artifacts
 SET error_message = 'recording_source_handoff_interrupted'

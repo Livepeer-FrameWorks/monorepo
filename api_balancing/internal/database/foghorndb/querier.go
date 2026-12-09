@@ -912,13 +912,6 @@ type Querier interface {
 	RearmAdmissionPushTargetsAfterRuntimeEnd(ctx context.Context, arg RearmAdmissionPushTargetsAfterRuntimeEndParams) (int64, error)
 	RearmCapacityPendingPushTargetEffectByID(ctx context.Context, arg RearmCapacityPendingPushTargetEffectByIDParams) (int64, error)
 	RearmCooledDownRuntimePushTargetEffectByID(ctx context.Context, arg RearmCooledDownRuntimePushTargetEffectByIDParams) (int64, error)
-	// Moves the source-missing chapters of a repaired recording that now own a
-	// stored segment back to 'closed' so the finalize queue saves them, and moves
-	// their already allocated playback artifacts from 'failed' back to
-	// 'finalizing'.
-	// finalize_attempts is kept, so a late result of an earlier attempt still
-	// fails the attempt fence.
-	RearmRepairedDVRChapters(ctx context.Context, arg RearmRepairedDVRChaptersParams) (RearmRepairedDVRChaptersRow, error)
 	// Moves a recording that failed for having no uploaded segment back to
 	// 'finalizing' once its ledger holds a stored segment again, so finalization
 	// can settle it from the ledger. The status guard is the fence: concurrent
@@ -992,6 +985,16 @@ type Querier interface {
 	// Capacity backpressure is not a failed processing attempt. Only the assigned
 	// node can return an active job, and the queue delay bounds redispatch traffic.
 	RequeueCapacityDeferredProcessingJob(ctx context.Context, arg RequeueCapacityDeferredProcessingJobParams) (int32, error)
+	// Returns failed chapters of one recording to 'closed' for the finalization
+	// queue, and their failed playback artifacts to 'finalizing', the state they
+	// are allocated in. Only chapters in one of the given states are moved; an
+	// empty chapter_id moves every such chapter of the recording, and
+	// require_stored_segment keeps only chapters that own a stored segment.
+	// finalize_attempts keeps its value as the dispatch identity, so a late result
+	// of an earlier attempt still fails the attempt fence; the retry budget
+	// restarts above it. The parent must be the tenant's own, non-deleted, local
+	// recording.
+	RequeueFailedDVRChapters(ctx context.Context, arg RequeueFailedDVRChaptersParams) ([]RequeueFailedDVRChaptersRow, error)
 	// Requeues a job its node reported as failed in a retryable way, while the
 	// retry budget lasts. Bound to the reporting node like every result. The job
 	// keeps processes_json, so the next attempt runs the persisted ladder.

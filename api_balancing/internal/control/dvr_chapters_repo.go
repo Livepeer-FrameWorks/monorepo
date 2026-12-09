@@ -93,6 +93,11 @@ type DVRChapterRow struct {
 	ReclaimStartedAt     sql.NullTime
 	SegmentCount         int32
 	HasGaps              bool
+
+	// FinalizeAttemptsAtReset is FinalizeAttempts at the last operator reset;
+	// the finalize retry budget counts only the attempts above it.
+	FinalizeAttemptsAtReset int32
+
 	// Actual MKV span; null until MarkChapterFinalized. May differ from
 	// StartMs/EndMs when chapter boundaries don't align with segments.
 	ActualMediaStartMs sql.NullInt64
@@ -105,7 +110,7 @@ func mapDVRChapter(row foghorndb.FoghornDvrChapter) DVRChapterRow {
 		ChapterID: row.ChapterID, ArtifactHash: row.ArtifactHash, Mode: row.Mode,
 		IntervalSeconds: row.IntervalSeconds, StartMs: row.StartMs, EndMs: row.EndMs,
 		IsCurrent: row.IsCurrent, State: row.State, PlaybackArtifactHash: row.PlaybackArtifactHash,
-		PlaybackID: row.PlaybackID, FinalizeAttempts: row.FinalizeAttempts,
+		PlaybackID: row.PlaybackID, FinalizeAttempts: row.FinalizeAttempts, FinalizeAttemptsAtReset: row.FinalizeAttemptsAtReset,
 		FinalizeStartedAt: row.FinalizeStartedAt, FinalizeNodeID: row.FinalizeNodeID, FrozenAt: row.FrozenAt,
 		LastFailureReason: row.LastFailureReason, ReclaimStartedAt: row.ReclaimStartedAt,
 		SegmentCount: row.SegmentCount, HasGaps: row.HasGaps,

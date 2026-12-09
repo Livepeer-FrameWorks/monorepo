@@ -53,7 +53,7 @@ func storedChapterRow(chapterID, artifactID, mode string, interval int32, startM
 		nil, nil,
 		int32(3), false,
 		startMs, endMs,
-		time.Now(),
+		time.Now(), int32(0),
 	}
 }
 

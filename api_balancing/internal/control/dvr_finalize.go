@@ -390,11 +390,12 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 			return errTxRollbackNoop
 		}
 		if rearmChapters {
-			rearmed, rearmErr := qfin.RearmRepairedDVRChapters(ctx, foghorndb.RearmRepairedDVRChaptersParams{ArtifactHash: dvrHash, TenantID: claimTenant})
+			rearmed, rearmErr := requeueFailedDVRChaptersTx(ctx, qfin, claimTenant, dvrHash, "",
+				[]string{ChapterStateFailedSourceMissing}, true)
 			if rearmErr != nil {
 				return fmt.Errorf("rearm repaired chapters: %w", rearmErr)
 			}
-			rearmedChapters = rearmed.RearmedChapters > 0
+			rearmedChapters = len(rearmed) > 0
 		}
 		if _, propErr := PropagateChapterRetentionTx(ctx, finTx, claimTenant, dvrHash, retentionUntilArg); propErr != nil {
 			logger.WithError(propErr).WithField("dvr_hash", dvrHash).Error("Failed to propagate retention to child chapters")
