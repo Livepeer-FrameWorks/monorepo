@@ -116,3 +116,16 @@ func TestNewClusterDiffTaskCarriesEffectiveServiceCluster(t *testing.T) {
 		t.Fatalf("ClusterID = %q, want media-eu-1", task.ClusterID)
 	}
 }
+
+func TestInferredAnsibleKindsEnvFileTasks(t *testing.T) {
+	for _, task := range []string{
+		"Render env file for restart-only service",
+		"Render env file for reload-capable service",
+		"Render env file",
+	} {
+		got := inferredAnsibleKinds([]string{task})
+		if len(got) != 1 || got[0] != orchestrator.DiffEnv {
+			t.Errorf("inferredAnsibleKinds(%q) = %v, want [env]", task, got)
+		}
+	}
+}

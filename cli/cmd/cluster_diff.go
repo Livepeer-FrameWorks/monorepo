@@ -324,7 +324,7 @@ func inferredAnsibleKinds(tasks []string) []orchestrator.DiffKind {
 			kind = orchestrator.DiffBinary
 		case strings.Contains(name, "certificate"), strings.Contains(name, "service pki"), strings.Contains(name, " tls "):
 			kind = orchestrator.DiffCert
-		case strings.Contains(name, "environment file"), strings.Contains(name, "service environment"):
+		case strings.Contains(name, "env file"), strings.Contains(name, "environment file"), strings.Contains(name, "service environment"):
 			kind = orchestrator.DiffEnv
 		case strings.Contains(name, "systemd unit"), strings.Contains(name, "unit file"):
 			kind = orchestrator.DiffUnit
