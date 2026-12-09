@@ -91,6 +91,23 @@ check 'the publisher stayed connected' kill -0 "$PUB"
 G2=$(open_generation "$FOGHORN_A_DB" "$IN" | head -1)
 check "the stream kept ingest generation $G1 (now $G2)" test -n "$G1" -a "$G2" = "$G1"
 check 'the viewer from before the update is still running' kill -0 "$VIEWER"
+# The update ends as soon as Helmsman finds the package installed, so the
+# viewer needs a few more segment durations before the check counts them.
+viewer_after_update() {
+  python3 - "$VIEWER_LOG" "$UPDATE_TO" <<'PY'
+import json, sys
+after = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    try:
+        sample = json.loads(line)
+    except ValueError:
+        continue  # the line the viewer is writing now
+    if "seq" in sample and sample["t"] > float(sys.argv[2]):
+        after += 1
+sys.exit(0 if after >= 3 else 1)
+PY
+}
+eventually 60 'the viewer receives segments after the second update' viewer_after_update
 check 'the viewer read every segment through the second update' \
   python3 "$STACK_LIB_DIR/update_viewer.py" continuity "$VIEWER_LOG" --from "$UPDATE_FROM" --to "$UPDATE_TO"
 finish
