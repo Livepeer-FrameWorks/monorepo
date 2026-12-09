@@ -183,17 +183,19 @@ accounting applies. `USER_NEW` rechecks admission without preparing media again.
   `USER_NEW`, a stream context or playback policy it could not read from the
   control plane. A trigger that reached Foghorn without an answer in time, and
   every other Foghorn error (billing authority unavailable, placement faults or
-  expiry, a bandwidth store error, a starting source), is answered 503 and never
-  admitted on the grant: Foghorn may still refuse it, and the grant checks no
-  capacity, viewer cap or suspension it has not learned of. Refusals (deleted or
+  expiry, a bandwidth store error, a starting source), is never admitted on the
+  grant: Foghorn may still refuse it, and the grant checks no capacity, viewer
+  cap or suspension it has not learned of. A `PLAY_REWRITE` is answered 503,
+  which players retry; a `USER_NEW` is denied by Helmsman itself (`false` with
+  the reason), so Mist never falls back to the trigger's on-fail setting. Refusals (deleted or
   inactive stream, owner suspended, inactive or unpaid, placement denial, a
   protocol placement cannot serve, node egress capacity, a session ID serving
   another stream) are denials with their reason, never 503. On the grant, public
   streams are admitted, JWT streams on the token (signature with the grant's
   keys, allowed kid, `exp`/`nbf`, audience, claims) and origin, webhook streams
   are refused, and a stream with no grant is refused; a use-grant answer the
-  grant does not admit is a 503 to Mist and the action itself never reaches
-  Mist. Foghorn sends use-grant with the internal error code, so a Helmsman that
+  grant does not admit is a 503 `PLAY_REWRITE` or a denied `USER_NEW`, and the
+  action itself never reaches Mist. Foghorn sends use-grant with the internal error code, so a Helmsman that
   does not know the action answers 503 as before. Sessions admitted on the grant
   are sent back to Foghorn (Mist session invalidation, which re-runs
   `USER_NEW`), spread over 30 seconds, so Foghorn accounts and re-decides them:

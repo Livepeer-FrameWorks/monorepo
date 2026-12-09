@@ -78,28 +78,30 @@ func TestPlayRewriteAdmitsOnGrantWhenFoghornAnswersUseGrant(t *testing.T) {
 	}
 }
 
+// A session Foghorn received but did not answer is not admitted: Helmsman
+// denies it itself, so Mist never falls back to the trigger's on-fail default.
 func TestUserNewDoesNotAdmitOnGrantAfterForwardedTimeout(t *testing.T) {
 	grantBoundaryFixture(t, sentNoAnswer)
-	if code, body, _ := userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open")); code != http.StatusServiceUnavailable {
-		t.Fatalf("forwarded USER_NEW without an answer = %d %q, want 503", code, body)
+	if code, body, _ := userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open")); code != http.StatusOK || body != "false" {
+		t.Fatalf("forwarded USER_NEW without an answer = %d %q, want 200 false", code, body)
 	}
 }
 
 func TestUserNewAdmitsOnGrantOnlyWhenNotSent(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answer func() (*control.MistTriggerResult, error)
-		want   int
+		want   string
 	}{
-		"not sent":           {notSent, http.StatusOK},
-		"sent, no answer":    {sentNoAnswer, http.StatusServiceUnavailable},
-		"Foghorn fault":      {foghornFault, http.StatusServiceUnavailable},
-		"Foghorn uses grant": {foghornSaysUseGrant, http.StatusOK},
+		"not sent":           {notSent, "true"},
+		"sent, no answer":    {sentNoAnswer, "false"},
+		"Foghorn fault":      {foghornFault, "false"},
+		"Foghorn uses grant": {foghornSaysUseGrant, "true"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			grantBoundaryFixture(t, tc.answer)
 			code, body, _ := userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open"))
-			if code != tc.want || (code == http.StatusOK && body != "true") {
-				t.Fatalf("USER_NEW = %d %q, want %d", code, body, tc.want)
+			if code != http.StatusOK || body != tc.want {
+				t.Fatalf("USER_NEW = %d %q, want 200 %q", code, body, tc.want)
 			}
 		})
 	}
@@ -114,21 +116,15 @@ func TestUserNewAdmitsOnGrantWhenFoghornAnswersUseGrant(t *testing.T) {
 }
 
 // Use-grant is an answer to Helmsman only. Without a grant that admits the
-// request, Mist gets the unavailable answer, never the action.
+// request, Mist gets an unavailable PLAY_REWRITE, which stays retryable, and a
+// denied USER_NEW, never the use-grant action.
 func TestUseGrantIsNeverSentToMist(t *testing.T) {
 	grantBoundaryFixture(t, foghornSaysUseGrant)
-	for name, request := range map[string]func() (int, string, string){
-		"PLAY_REWRITE without a grant": func() (int, string, string) {
-			return playRewrite(t, playRewriteBody("pbunknown", "198.51.100.6", "http://edge:8080/hls/pbunknown/index.m3u8"))
-		},
-		"USER_NEW without a grant": func() (int, string, string) {
-			return userNew(t, userNewBody("live+unknown", "198.51.100.6", "tkn-unknown", "sess-unknown"))
-		},
-	} {
-		code, _, action := request()
-		if code != http.StatusServiceUnavailable || action != "" {
-			t.Fatalf("%s = %d action %q, want 503 without an action", name, code, action)
-		}
+	if code, _, action := playRewrite(t, playRewriteBody("pbunknown", "198.51.100.6", "http://edge:8080/hls/pbunknown/index.m3u8")); code != http.StatusServiceUnavailable || action != "" {
+		t.Fatalf("PLAY_REWRITE without a grant = %d action %q, want 503 without an action", code, action)
+	}
+	if code, body, action := userNew(t, userNewBody("live+unknown", "198.51.100.6", "tkn-unknown", "sess-unknown")); code != http.StatusOK || body != "false" || action != "deny" {
+		t.Fatalf("USER_NEW without a grant = %d %q action %q, want 200 false with deny", code, body, action)
 	}
 	for _, errorCode := range []ipcpb.IngestErrorCode{ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, ipcpb.IngestErrorCode_INGEST_ERROR_NONE} {
 		ctx, rec := newWebhookContext("")

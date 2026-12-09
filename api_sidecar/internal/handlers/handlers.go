@@ -1853,15 +1853,35 @@ func HandleUserNew(c *gin.Context) {
 			"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": decision.Reason, "kid": decision.Kid, "grant_basis": basis,
 		}).Warn("USER_NEW refused: Foghorn did not decide and the playback grant does not admit the session")
 	}
+	// A session Foghorn did not decide and the grant did not admit is denied
+	// here, so the answer never depends on the trigger's on-fail setting in
+	// Mist; the viewer's player retries.
 	if err != nil {
 		incMistWebhook("USER_NEW", "forward_error")
-		logger.WithError(err).Error("Failed to forward USER_NEW to Foghorn")
-		c.String(http.StatusServiceUnavailable, "trigger handler unavailable")
+		logger.WithError(err).Error("USER_NEW denied: Foghorn did not answer it")
+		respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY, "foghorn_unanswered", "false")
 		return
 	}
 	if result == nil {
 		incMistWebhook("USER_NEW", "missing_result")
-		c.String(http.StatusServiceUnavailable, "trigger handler unavailable")
+		logger.Error("USER_NEW denied: Foghorn returned no result")
+		respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY, "foghorn_unanswered", "false")
+		return
+	}
+	// Foghorn could not decide (an internal fault, a timeout, or use-grant the
+	// grant did not admit): the session is denied here as well.
+	if result.Action == ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT || (result.Abort &&
+		(result.ErrorCode == ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL || result.ErrorCode == ipcpb.IngestErrorCode_INGEST_ERROR_TIMEOUT)) {
+		incMistWebhook("USER_NEW", "undecided")
+		reason := "use_grant_refused"
+		if result.Action != ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT {
+			reason = strings.ToLower(strings.TrimPrefix(result.ErrorCode.String(), "INGEST_ERROR_"))
+		}
+		logger.WithField("reason", reason).Warn("USER_NEW denied: Foghorn could not decide it")
+		if viewer != nil && playbackGrants != nil {
+			playbackGrants.ForgetSession(viewer)
+		}
+		respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY, reason, "false")
 		return
 	}
 

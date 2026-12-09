@@ -40,7 +40,7 @@ func TestPlayRewriteDoesNotLogViewerCredentials(t *testing.T) {
 	}
 }
 
-func TestUserNewMissingFoghornReplyIsUnavailable(t *testing.T) {
+func TestUserNewMissingFoghornReplyIsDenied(t *testing.T) {
 	for _, failure := range []error{nil, errors.New("foghorn unavailable")} {
 		t.Run(fmt.Sprint(failure), func(t *testing.T) {
 			setupTriggerTest(t, "tenant")
@@ -49,9 +49,12 @@ func TestUserNewMissingFoghornReplyIsUnavailable(t *testing.T) {
 			})
 			ctx, recorder := newWebhookContext("live+stream\n203.0.113.1\nprivate-viewer-token\nHLS\nhttps://edge/hls/live/index.m3u8\nsession")
 			HandleUserNew(ctx)
-			assertStatus(t, recorder, http.StatusServiceUnavailable)
+			assertStatus(t, recorder, http.StatusOK)
+			if body := recorder.Body.String(); body != "false" {
+				t.Fatalf("USER_NEW without a Foghorn reply answered %q, want false", body)
+			}
 			if strings.Contains(recorder.Body.String(), "private-viewer-token") {
-				t.Fatal("unavailable admission exposed a credential")
+				t.Fatal("denied admission exposed a credential")
 			}
 		})
 	}

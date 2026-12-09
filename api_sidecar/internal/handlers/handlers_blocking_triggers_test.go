@@ -392,7 +392,10 @@ func TestHandleUserNewDenialBranches(t *testing.T) {
 		})
 		ctx, rec := newWebhookContext(body)
 		HandleUserNew(ctx)
-		assertStatus(t, rec, http.StatusServiceUnavailable)
+		assertStatus(t, rec, http.StatusOK)
+		if got := rec.Body.String(); got != "false" {
+			t.Fatalf("forward error answered %q, want false", got)
+		}
 	})
 
 	t.Run("abort denies", func(t *testing.T) {

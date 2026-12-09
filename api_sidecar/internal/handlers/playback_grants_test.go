@@ -219,8 +219,8 @@ func TestFoghornOutageServesAdmittedSessionsAndRefusesNewWebhookSessions(t *test
 	if code, _, _ := playRewrite(t, playRewriteBody("pbhook", "198.51.100.4", "http://edge:8080/hls/pbhook/index.m3u8")); code != http.StatusServiceUnavailable {
 		t.Fatalf("new webhook-policy request during outage = %d, want 503", code)
 	}
-	if code, _, _ := userNew(t, userNewBody("live+hook", "198.51.100.4", "tkn-new", "sess-new")); code != http.StatusServiceUnavailable {
-		t.Fatalf("new webhook-policy session during outage = %d, want 503", code)
+	if code, body, _ := userNew(t, userNewBody("live+hook", "198.51.100.4", "tkn-new", "sess-new")); code != http.StatusOK || body != "false" {
+		t.Fatalf("new webhook-policy session during outage = %d %q, want 200 false", code, body)
 	}
 
 	if code, body, action := playRewrite(t, playRewriteBody("pbopen", "198.51.100.5", "http://edge:8080/hls/pbopen/index.m3u8")); code != http.StatusOK || body != "live+open" || action != "value" {
