@@ -16470,6 +16470,21 @@ https://logbook.frameworks.network/builders/billing
 
 Paid plans are rated from metered usage. Prepaid balances are deducted as usage is reported; postpaid invoices are drafted for the active billing period. API request rate limits still apply for abuse protection.
 
+## API Request Limits
+
+Dashboard sessions share an interactive bucket per tenant, separate from API tokens. Each API token has its own bucket. The limits below apply per bucket; burst is the additional short-term allowance above the per-minute rate.
+
+| Billing tier  |                Requests per minute |                             Burst |
+| ------------- | ---------------------------------: | --------------------------------: |
+| Free          |                                100 |                                20 |
+| Pay As You Go |                                100 |                                20 |
+| Supporter     |                                300 |                                60 |
+| Developer     |                                600 |                               120 |
+| Production    |                               1200 |                               240 |
+| Enterprise    | Agreed per account; 100 by default | Agreed per account; 20 by default |
+
+Playback and ingest endpoint resolution use separate per-address protection and do not consume these buckets. Anonymous API requests have their own per-address limit.
+
 <Aside type="note">
   The billing dashboard and your active subscription are the authoritative sources for your rates
   and allowances. Public beta pricing can change for new subscriptions.
