@@ -29,8 +29,8 @@ func TestTenantStreamSupportPageStaysOnOneTenant_RealPG(t *testing.T) {
 	}
 	for _, s := range streams {
 		if _, err := db.Exec(`INSERT INTO commodore.streams(id,tenant_id,user_id,stream_key,playback_id,internal_name,title,deleted_at)
-			VALUES($1,$2,$3,$4,$5,$4,$4,CASE WHEN $6 = '' THEN NULL ELSE NOW() END)`,
-			s.id, s.tenant, s.user, s.name, s.name+"-play", s.deleted); err != nil {
+			VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::text = '' THEN NULL ELSE NOW() END)`,
+			s.id, s.tenant, s.user, s.name+"-key", s.name+"-play", s.name, s.name, s.deleted); err != nil {
 			t.Fatal(err)
 		}
 	}
