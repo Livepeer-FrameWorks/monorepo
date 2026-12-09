@@ -195,6 +195,24 @@ message NodeUpdateStatus {
   // The saved attempt, its last result and the last Mist package sent. A
   // Foghorn before v0.3.18 does not set it.
   NodeUpdateAttemptStatus attempt = 12;
+  // The node's newest check of its installed MistServer against the package
+  // file list. Unset for a Helmsman that does not check, or a node this
+  // Foghorn holds no state for.
+  NodeMistPackageProof mist_package_proof = 13;
+}
+
+// NodeMistPackageProof mirrors helmsmancontrol.MistPackageProof as Foghorn
+// holds it.
+message NodeMistPackageProof {
+  // verified, mismatch, no_list or unreadable.
+  string state = 1;
+  string version = 2;
+  string list_sha256 = 3;
+  int32 files_checked = 4;
+  int32 files_failed = 5;
+  repeated string failures = 6;
+  string request_id = 7;
+  int64 checked_at_unix = 8;
 }
 
 message NodeUpdateAttemptStatus {

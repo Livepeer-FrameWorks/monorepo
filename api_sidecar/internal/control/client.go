@@ -27,7 +27,6 @@ import (
 	sidecarcfg "frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/leases"
 	"frameworks/api_sidecar/internal/storage"
-	"frameworks/api_sidecar/internal/updater"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -695,6 +694,7 @@ func Start(logger logging.Logger, cfg *sidecarcfg.HelmsmanConfig) {
 	// Recover managed-stream ownership from Mist's persisted config so
 	// Foghorn-issued Retract commands work across sidecar restarts.
 	HydrateAppliedManagedStreamsFromMist(logger)
+	go checkInstalledMist("")
 	dialer := &controlDialer{
 		addrs:  parseControlAddrs(cfg.FoghornControlAddr),
 		lookup: net.DefaultResolver.LookupHost,
@@ -1152,11 +1152,14 @@ func handleDesiredStateUpdate(ctx context.Context, logger logging.Logger, reques
 			}
 		}
 		applyCtx, cancel := context.WithTimeout(ctx, desiredStateComponentApplyTimeout)
-		outcome := updater.Apply(applyCtx, component)
+		outcome := applyUpdateComponent(applyCtx, component)
 		cancel()
 		applyResult.Success = outcome.Success
 		applyResult.Detail = outcome.Detail
 		applyResult.ProvenUnchanged = !outcome.Success && outcome.Unchanged
+		if outcome.Success && strings.TrimSpace(component.GetComponent()) == "mist" {
+			applyResult.MistPackageProof = checkInstalledMist(requestID)
+		}
 		if outcome.RestartSelf {
 			restartSelf = true
 		}
@@ -2204,6 +2207,9 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 		// This program sends its login with every Mist API request, see
 		// pkg/mist and handlers.MistAdminProxy.
 		MistRequestLogin: true,
+		// The installed MistServer is checked at start, after every Mist
+		// install and on MistPackageProofRequest; see checkInstalledMist.
+		MistPackageProof: true,
 	}
 	registration.LiveIngestGenerations, registration.LiveIngestGenerationsReported = liveIngestGenerationsForRegister()
 	registration.LiveSourceBuffers, registration.LiveSourceBuffersReported, registration.LiveSourceBuffersSampledUnixMillis = liveSourceBuffersForRegister(logger, cfg)
@@ -2434,6 +2440,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				}
 			case *ipcpb.ControlMessage_HelmsmanRestartRequest:
 				handleHelmsmanRestartRequest(logger, msg.GetRequestId(), x.HelmsmanRestartRequest)
+			case *ipcpb.ControlMessage_MistPackageProofRequest:
+				handleMistPackageProofRequest(logger, msg.GetRequestId())
 			case *ipcpb.ControlMessage_FreezePermissionResponse:
 				// Handle freeze permission response from Foghorn
 				go handleFreezePermissionResponse(x.FreezePermissionResponse)

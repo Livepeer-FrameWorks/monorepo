@@ -450,7 +450,39 @@ message ControlMessage {
     // request_id is the attempt ID of the Helmsman update. A Helmsman that
     // predates the message ignores it.
     HelmsmanRestartRequest helmsman_restart_request = 190;
+    // Foghorn -> Helmsman: check the installed MistServer against its package
+    // file list now. Helmsman reports the proof, with request_id, in its next
+    // NodeLifecycleUpdate. A Helmsman that predates the message ignores it.
+    MistPackageProofRequest mist_package_proof_request = 191;
   }
+}
+
+// MistPackageProofRequest asks Helmsman for a new MistPackageProof. It carries
+// nothing; ControlMessage.request_id names the request.
+message MistPackageProofRequest {}
+
+// MistPackageProof is Helmsman's check of the installed MistServer against
+// the package's own file list, share/mistserver/SHA256SUMS in the install
+// root: one "<sha256 lowercase hex><two spaces><path>" line per file, links
+// listed with the hash of their target.
+message MistPackageProof {
+  // verified: every listed file is there with its hash. mismatch: a listed
+  // file is missing or has another hash. no_list: the installed package has
+  // no file list (MistServer releases before the list existed). unreadable:
+  // the list or a listed file could not be read, or the list is malformed.
+  string state = 1;
+  // The version in the install's manifest.json; empty when it has none.
+  string version = 2;
+  // SHA-256 of the file list itself, lowercase hex; empty without a list.
+  string list_sha256 = 3;
+  int32 files_checked = 4;
+  int32 files_failed = 5;
+  // Up to ten "path: reason" entries for the failed files.
+  repeated string failures = 6;
+  // The update attempt ID (after an install) or the MistPackageProofRequest
+  // request_id that this check answers; empty for the check at start.
+  string request_id = 7;
+  int64 checked_at_unix = 8;
 }
 
 // HelmsmanRestartRequest is sent while a Helmsman update waits for the new
@@ -680,6 +712,9 @@ message ComponentApplyResult {
   // restart, or the update ending before the install began. Foghorn retries
   // such a Mist failure by itself a bounded number of times.
   bool proven_unchanged = 6;
+  // For a MistServer component that succeeded: the check of the installed
+  // package right after the install, with the update's attempt ID.
+  MistPackageProof mist_package_proof = 7;
 }
 
 message UpdateApplyResult {
@@ -1026,6 +1061,12 @@ message Register {
   // ControlCapabilities announced starts_no_update_without_result_queue;
   // Foghorn then starts no edge update over this connection.
   bool update_results_unusable = 32;
+  // True when this Helmsman checks the installed MistServer against its
+  // package file list after every install, at start and on
+  // MistPackageProofRequest, and reports the proof in NodeLifecycleUpdate.
+  // Foghorn then completes a MistServer update's warm-up only with a passing
+  // proof of that update.
+  bool mist_package_proof = 33;
 }
 
 message LiveSourceBuffer {
@@ -2812,6 +2853,9 @@ message NodeLifecycleUpdate {
   // Host facts Helmsman read on this node. Unset from sidecars that do not
   // collect them.
   EdgeHostFacts host_facts = 66;
+  // Helmsman's newest check of the installed MistServer. Unset before the
+  // first check and from sidecars that do not check.
+  MistPackageProof mist_package_proof = 67;
 }
 
 // EdgeHostFacts are facts about the host and the running MistServer
