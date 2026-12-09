@@ -81,7 +81,11 @@ else
 fi
 
 # cluster doctor resolves cell A from a manifest; its SSH probes go through a
-# stack adapter, as in scenario 28.
+# stack adapter, as in scenario 28. A manifest selected with --manifest and
+# profile dev dials the control plane at the CLI's localhost defaults, which
+# nothing serves in the stack runner, so the doctor runs on a stack context
+# whose gitops manifest is this one: its edge checks then dial the stack's
+# Quartermaster and Foghorn.
 doctor_manifest="$WORK/cli-doctor.yaml"
 # The doctor reads the service token from the manifest's env files, as an
 # operator's does; cli-context.sh wrote it beside the stack manifest.
@@ -134,7 +138,23 @@ else
 fi
 SH
 chmod +x "$fake_bin/ssh"
-doctor_out=$(PATH="$fake_bin:$PATH" operator_cli cluster doctor --manifest "$doctor_manifest" 2>&1) || true
+cat >>"$XDG_CONFIG_HOME/frameworks/config.yaml" <<EOF
+  stack-doctor:
+    name: stack-doctor
+    persona: platform
+    access_mode: local
+    endpoints:
+      bridge_url: http://bridge:18000
+      quartermaster_grpc_addr: quartermaster:19002
+      purser_grpc_addr: purser:19003
+      commodore_grpc_addr: commodore:19001
+      foghorn_grpc_addr: foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}
+      allow_insecure: true
+    gitops:
+      source: manifest
+      manifest_path: "$doctor_manifest"
+EOF
+doctor_out=$(PATH="$fake_bin:$PATH" operator_cli --context stack-doctor cluster doctor 2>&1) || true
 check "cluster doctor runs the Edge host facts check" grep -q 'Edge host facts' <<<"$doctor_out"
 host_facts_checked() {
   local block
