@@ -1715,7 +1715,9 @@ with no-new-privileges, `MIST_ALLOWED_COMMANDS` and every `MIST_CONFIGURED_*`
 variable the controller runs with, the ffmpeg on the controller's `PATH`,
 whether the controller runs the installed `MistController` file, and whether the
 applied config names an edge domain. A Helmsman that predates these facts shows
-"not reported". `cluster doctor` warns, per edge, on no Landlock, a controller
+"not reported". `cluster doctor` warns, per edge, on no Landlock, a Landlock
+older than Linux 6.7's (ABI below 4) while Mist keeps configured commands off
+the network (Mist then refuses to start them), a controller
 without no-new-privileges (service sandbox inactive), no edge domain (peer relay
 reads fall back to plain HTTP), a controller that does not run the installed
 package, and on edges that report no host facts.

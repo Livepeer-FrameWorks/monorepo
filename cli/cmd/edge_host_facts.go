@@ -26,6 +26,16 @@ func hostFactsWarnings(nodeID string, facts *foghorncontrolpb.NodeHostFacts) []s
 	if facts.GetLandlockAbi() == 0 {
 		warnings = append(warnings, nodeID+": no Landlock in the kernel")
 	}
+	// Landlock restricts the network from ABI 4. Mist confines configured
+	// commands when any of these three is set, and MistUtilSandbox refuses to
+	// start one whose network stays off on an older ABI.
+	env := facts.GetMistSandboxEnv()
+	_, read := env["MIST_CONFIGURED_READ_PATHS"]
+	_, write := env["MIST_CONFIGURED_WRITE_PATHS"]
+	net, netSet := env["MIST_CONFIGURED_NET"]
+	if abi := facts.GetLandlockAbi(); abi > 0 && abi < 4 && (read || write || netSet) && net != "any" {
+		warnings = append(warnings, fmt.Sprintf("%s: Landlock ABI %d cannot keep configured commands off the network, so Mist refuses to start them", nodeID, abi))
+	}
 	if facts.MistNoNewPrivileges != nil && !facts.GetMistNoNewPrivileges() {
 		warnings = append(warnings, nodeID+": Mist controller runs without no-new-privileges (service sandbox inactive)")
 	}

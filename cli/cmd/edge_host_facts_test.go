@@ -76,3 +76,34 @@ func TestEdgeHostFactsDoctorWarnings(t *testing.T) {
 		t.Fatalf("sound edge failed: %+v", ok)
 	}
 }
+
+// Landlock restricts the network from ABI 4 (Linux 6.7). With the network off,
+// MistUtilSandbox refuses to start a configured command on an older Landlock,
+// so doctor names the edges whose sources and configured processes cannot run.
+func TestEdgeHostFactsDoctorWarnsOnLandlockWithoutNetworkRules(t *testing.T) {
+	facts := func(abi int32, env map[string]string) *foghorncontrolpb.NodeHostFacts {
+		f := sandboxedHostFacts()
+		f.LandlockAbi = abi
+		f.MistSandboxEnv = env
+		return f
+	}
+	off := map[string]string{"MIST_CONFIGURED_READ_PATHS": "/usr", "MIST_CONFIGURED_NET": "none"}
+	for name, tc := range map[string]struct {
+		facts *foghorncontrolpb.NodeHostFacts
+		warn  bool
+	}{
+		"abi 3, network off":   {facts(3, off), true},
+		"abi 1, network unset": {facts(1, map[string]string{"MIST_CONFIGURED_READ_PATHS": "/usr"}), true},
+		"abi 3, network any":   {facts(3, map[string]string{"MIST_CONFIGURED_READ_PATHS": "/usr", "MIST_CONFIGURED_NET": "any"}), false},
+		"abi 4, network off":   {facts(4, off), false},
+		"abi 0, network off":   {facts(0, off), false},
+		"abi 3, no sandbox":    {facts(3, map[string]string{"MIST_ALLOWED_COMMANDS": "ffmpeg"}), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			warnings := strings.Join(hostFactsWarnings("edge", tc.facts), "\n")
+			if got := strings.Contains(warnings, "cannot keep configured commands off the network"); got != tc.warn {
+				t.Fatalf("warned=%v, want %v: %q", got, tc.warn, warnings)
+			}
+		})
+	}
+}
