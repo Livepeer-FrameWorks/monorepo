@@ -85,6 +85,7 @@ jobs:
               - '**/*.html'
               - '**/*.gql'
               - '**/*.graphql'
+              - 'scripts/check-graphql-sources.sh'
               - '.prettierignore'
               - 'pnpm-lock.yaml'
               - 'scripts/test-logbook-image-health.sh'
@@ -742,6 +743,8 @@ jobs:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-node-pnpm
       - run: pnpm lint
+      - name: GraphQL only through generated clients
+        run: scripts/check-graphql-sources.sh
       - run: pnpm format:check
       - run: pnpm --dir website_docs check:links
       - name: Type-check the webapp, player, and StreamCrafter packages

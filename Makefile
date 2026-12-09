@@ -487,6 +487,7 @@ verify-yugabyte-contracts-deps:
 # conflict resolutions and generated docs bypass the pre-commit Prettier hook.
 verify-frontend-lint:
 	pnpm lint
+	scripts/check-graphql-sources.sh
 	pnpm format:check
 	pnpm --dir website_docs check:links
 	$(MAKE) --no-print-directory check-frontend-types
