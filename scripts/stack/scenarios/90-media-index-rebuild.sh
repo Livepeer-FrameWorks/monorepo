@@ -75,7 +75,10 @@ has_version() { [ -n "$(artifact "dtsh_version")" ]; }
 eventually 180 "Foghorn knows the stored index version" has_version || finish
 CURRENT=$(artifact "dtsh_version")
 OLD=$((CURRENT - 1))
-lowerable() { [ "$CURRENT" -ge 2 ] && [ "${#CURRENT}" = "${#OLD}" ]; }
+# The index is rewritten in place, so a version with fewer digits (10 to 9) is
+# padded with a space to the same length, which is still valid JSON.
+OLD_TEXT=$(printf "%${#CURRENT}s" "$OLD")
+lowerable() { [ "$CURRENT" -ge 2 ]; }
 require "the index version can be lowered in place ($CURRENT)" lowerable
 EXT=$(artifact "LOWER(format)")
 
@@ -137,8 +140,8 @@ mp4 | mov) FIELD=mp4_input_version ;;
 *) fail "no index version field for $EXT"; finish ;;
 esac
 first_key=$(artifact "active_dtsh_key")
-stack_exec "$EDGE" sed -i "s/\"$FIELD\":$CURRENT\\b/\"$FIELD\":$OLD/" "$INDEX"
-require "the edge's index says version $OLD" stack_exec "$EDGE" grep -aqE "\"$FIELD\":$OLD([^0-9]|$)" "$INDEX"
+stack_exec "$EDGE" sed -i "s/\"$FIELD\":$CURRENT\\b/\"$FIELD\":$OLD_TEXT/" "$INDEX"
+require "the edge's index says version $OLD" stack_exec "$EDGE" grep -aqE "\"$FIELD\": *$OLD([^0-9]|$)" "$INDEX"
 # The row is young, so the background rebuild leaves it alone until it is aged
 # below. With an even older stored version, the edge's report replaces it.
 pg "$DB" "UPDATE foghorn.artifacts SET dtsh_version=$((OLD - 1)) WHERE $WHERE" >/dev/null
