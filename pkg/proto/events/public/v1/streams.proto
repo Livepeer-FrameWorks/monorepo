@@ -62,6 +62,19 @@ message StreamLive {
   string session_id = 3;
 }
 
+// StreamEndReason says why an ingest session ended.
+enum StreamEndReason {
+  // The platform could not classify the end, or the event predates the field.
+  STREAM_END_REASON_UNSPECIFIED = 0;
+  // The encoder or pull source closed its connection or stopped sending.
+  STREAM_END_REASON_PUBLISHER_DISCONNECTED = 1;
+  // The platform ended the session: the ingest node was lost, the stream's
+  // ownership moved away, or the admission never completed.
+  STREAM_END_REASON_PLATFORM_ENDED = 2;
+  // A newer publisher of the same stream took over the session.
+  STREAM_END_REASON_REPLACED = 3;
+}
+
 // StreamIdle reports that the stream's ingest session ended.
 message StreamIdle {
   option (frameworks.events.event) = {type: "stream.idle", visibility: VISIBILITY_PUBLIC, scope: SCOPE_TENANT, aggregate: "streams"};
@@ -70,6 +83,7 @@ message StreamIdle {
   // not resolve the stream while the control plane was unreachable.
   string playback_id = 2;
   string session_id = 3;
+  StreamEndReason end_reason = 4;
 }
 
 // StreamEnded reports that the origin unloaded the latest ingest buffer.
@@ -78,6 +92,8 @@ message StreamEnded {
   string stream_id = 1;
   string playback_id = 2;
   string session_id = 3;
+  // end_reason is why the session whose buffer unloaded ended.
+  StreamEndReason end_reason = 4;
 }
 
 // StreamIngestDisconnected reports an explicitly requested publisher disconnect.

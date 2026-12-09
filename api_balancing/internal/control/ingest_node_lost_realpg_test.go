@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/state"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -93,11 +95,31 @@ func TestLostNodeSessionsEndAfterWindow_RealPG(t *testing.T) {
 		t.Fatalf("offline effects for the lost session = %d, want 1", n)
 	}
 	var teardown bool
-	if err := db.QueryRowContext(ctx, `SELECT teardown_stream FROM foghorn.ingest_offline_effects WHERE source_generation=$1::uuid`, lostGen).Scan(&teardown); err != nil || !teardown {
+	var decklogTrigger []byte
+	if err := db.QueryRowContext(ctx, `SELECT teardown_stream, decklog_trigger FROM foghorn.ingest_offline_effects WHERE source_generation=$1::uuid`, lostGen).Scan(&teardown, &decklogTrigger); err != nil || !teardown {
 		t.Fatalf("offline effect for the lost generation: teardown=%v err=%v", teardown, err)
 	}
-	if idle := domainRows(t, db, "stream.idle"); len(idle) != 1 || idle[0].aggregateID != lostStreamID {
+	// The session started analytics with its admission's stream_start, and its node is gone, so no
+	// Mist STREAM_END will end it: the offline effect carries the session's own end under the id a
+	// Mist STREAM_END for it would get.
+	var end ipcpb.MistTrigger
+	if err := proto.Unmarshal(decklogTrigger, &end); err != nil || end.GetStreamEnd() == nil {
+		t.Fatalf("lost session's offline effect carries no STREAM_END: %d bytes, err=%v", len(decklogTrigger), err)
+	}
+	if want := SessionEndEventID(lostGen); end.GetEventId() != want || end.GetRequestId() != want {
+		t.Fatalf("lost session end id = %q/%q, want %q", end.GetEventId(), end.GetRequestId(), want)
+	}
+	if se := end.GetStreamEnd(); !se.GetInferred() || se.GetEndedReason() != IngestEndedNodeLost || se.GetStreamId() != lostStreamID ||
+		end.GetNodeId() != lost || end.GetTenantId() != domainTenant || se.GetStreamName() != "live+"+lostStream || se.GetTriggerUnixMillis() <= 0 {
+		t.Fatalf("lost session end = %+v", &end)
+	}
+	idle := domainRows(t, db, "stream.idle")
+	if len(idle) != 1 || idle[0].aggregateID != lostStreamID {
 		t.Fatalf("stream.idle rows = %+v, want one for the lost stream", idle)
+	}
+	if _, msg, err := events.Decode("stream.idle", idle[0].payload); err != nil ||
+		msg.(*publicv1.StreamIdle).GetEndReason() != publicv1.StreamEndReason_STREAM_END_REASON_PLATFORM_ENDED {
+		t.Fatalf("lost session's stream.idle = %+v err=%v, want end reason PLATFORM_ENDED", msg, err)
 	}
 	if _, tracked := absence[lost]; tracked {
 		t.Fatal("absence clock kept after the node's sessions ended")

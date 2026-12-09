@@ -460,6 +460,17 @@ Values of frameworks.events.public.v1.PaymentFailureReason, named as in the prot
 - `PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED`
 - `PAYMENT_FAILURE_REASON_PROCESSING_ERROR`
 
+### EventStreamEndReason
+
+**enum**
+
+Values of frameworks.events.public.v1.StreamEndReason, named as in the proto and the webhook JSON.
+
+- `STREAM_END_REASON_UNSPECIFIED`
+- `STREAM_END_REASON_PUBLISHER_DISCONNECTED`
+- `STREAM_END_REASON_PLATFORM_ENDED`
+- `STREAM_END_REASON_REPLACED`
+
 ### EventSuspensionReason
 
 **enum**
@@ -784,6 +795,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 - **streamId**: `ID!`
 - **playbackId**: `ID!`
 - **sessionId**: `ID!`
+- **endReason**: `EventStreamEndReason!` ([EventStreamEndReason](/builders/api-schema/live/#eventstreamendreason))
 
 ### StreamIdle
 
@@ -794,6 +806,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 - **streamId**: `ID!`
 - **playbackId**: `ID!`
 - **sessionId**: `ID!`
+- **endReason**: `EventStreamEndReason!` ([EventStreamEndReason](/builders/api-schema/live/#eventstreamendreason))
 
 ### StreamIngestDisconnected
 

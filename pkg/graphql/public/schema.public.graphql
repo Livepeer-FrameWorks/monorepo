@@ -2962,6 +2962,16 @@ enum EventPaymentFailureReason {
 }
 
 """
+Values of frameworks.events.public.v1.StreamEndReason, named as in the proto and the webhook JSON.
+"""
+enum EventStreamEndReason {
+  STREAM_END_REASON_UNSPECIFIED
+  STREAM_END_REASON_PUBLISHER_DISCONNECTED
+  STREAM_END_REASON_PLATFORM_ENDED
+  STREAM_END_REASON_REPLACED
+}
+
+"""
 Values of frameworks.events.public.v1.SuspensionReason, named as in the proto and the webhook JSON.
 """
 enum EventSuspensionReason {
@@ -9371,6 +9381,7 @@ type StreamEnded {
   streamId: ID!
   playbackId: ID!
   sessionId: ID!
+  endReason: EventStreamEndReason!
 }
 
 type StreamEvent implements Node {
@@ -9537,6 +9548,7 @@ type StreamIdle {
   streamId: ID!
   playbackId: ID!
   sessionId: ID!
+  endReason: EventStreamEndReason!
 }
 
 """

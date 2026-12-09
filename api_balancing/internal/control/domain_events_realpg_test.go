@@ -105,6 +105,18 @@ func TestStreamLifecycleDomainEvents_RealPG(t *testing.T) {
 			t.Fatalf("%s playback ID = %q, want %q", eventType, got, want)
 		}
 	}
+	assertEndReason := func(eventType string, row domainRow, want publicv1.StreamEndReason) {
+		t.Helper()
+		_, msg, err := events.Decode(eventType, row.payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := msg.(interface {
+			GetEndReason() publicv1.StreamEndReason
+		}).GetEndReason(); got != want {
+			t.Fatalf("%s end reason = %v, want %v", eventType, got, want)
+		}
+	}
 
 	first, outcome := mintStreamSession(t, "node-owner", stream, 101, "trig-1", 1000)
 	if outcome != IngestSessionActive {
@@ -174,6 +186,7 @@ func TestStreamLifecycleDomainEvents_RealPG(t *testing.T) {
 		t.Fatalf("session close emits one stream.idle, got %d", len(idle))
 	}
 	assertStreamPlayback("stream.idle", idle[0], domainStreamPlayback)
+	assertEndReason("stream.idle", idle[0], publicv1.StreamEndReason_STREAM_END_REASON_PUBLISHER_DISCONNECTED)
 
 	if _, err := EndIngestSessionsForSourceAbsence(ctx, domainTenant, "node-owner", stream, 3400, logging.NewLogger()); err != nil {
 		t.Fatal(err)
@@ -187,9 +200,11 @@ func TestStreamLifecycleDomainEvents_RealPG(t *testing.T) {
 	if _, err := EndIngestSessionsForStreamEnd(ctx, domainTenant, "node-owner", stream, 3600, logging.NewLogger()); err != nil {
 		t.Fatal(err)
 	}
-	if rows := domainRows(t, conn, "stream.ended"); len(rows) != 1 {
-		t.Fatalf("buffer unload after publisher close must emit one stream.ended, got %d", len(rows))
+	ended := domainRows(t, conn, "stream.ended")
+	if len(ended) != 1 {
+		t.Fatalf("buffer unload after publisher close must emit one stream.ended, got %d", len(ended))
 	}
+	assertEndReason("stream.ended", ended[0], publicv1.StreamEndReason_STREAM_END_REASON_PUBLISHER_DISCONNECTED)
 
 	// A new generation connects again, and the STREAM_END reaper ending it emits idle.
 	second, outcome := mintStreamSession(t, "node-owner", stream, 102, "trig-2", 4000)
@@ -211,6 +226,7 @@ func TestStreamLifecycleDomainEvents_RealPG(t *testing.T) {
 		t.Fatalf("the reaper end emits stream.idle, got %d total", len(idle))
 	}
 	assertStreamPlayback("stream.idle", idle[1], domainStreamPlayback)
+	assertEndReason("stream.idle", idle[1], publicv1.StreamEndReason_STREAM_END_REASON_PUBLISHER_DISCONNECTED)
 
 	// PID reuse on the same node supersedes the open generation: idle, then connected.
 	third, _ := mintStreamSession(t, "node-owner", stream, 103, "trig-3", 6000)
@@ -221,6 +237,7 @@ func TestStreamLifecycleDomainEvents_RealPG(t *testing.T) {
 	if idle, conn3 := len(domainRows(t, conn, "stream.idle")), len(domainRows(t, conn, "stream.connected")); idle != 3 || conn3 != 4 {
 		t.Fatalf("PID reuse emits idle+connected: idle=%d connected=%d", idle, conn3)
 	}
+	assertEndReason("stream.idle", domainRows(t, conn, "stream.idle")[2], publicv1.StreamEndReason_STREAM_END_REASON_REPLACED)
 	var order []string
 	rows, err := conn.Query(`SELECT event_type FROM foghorn.domain_event_outbox ORDER BY enqueued_at, event_id`)
 	if err != nil {

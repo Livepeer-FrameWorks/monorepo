@@ -81,6 +81,64 @@ func (IngestProtocol) EnumDescriptor() ([]byte, []int) {
 	return file_events_public_v1_streams_proto_rawDescGZIP(), []int{0}
 }
 
+// StreamEndReason says why an ingest session ended.
+type StreamEndReason int32
+
+const (
+	// The platform could not classify the end, or the event predates the field.
+	StreamEndReason_STREAM_END_REASON_UNSPECIFIED StreamEndReason = 0
+	// The encoder or pull source closed its connection or stopped sending.
+	StreamEndReason_STREAM_END_REASON_PUBLISHER_DISCONNECTED StreamEndReason = 1
+	// The platform ended the session: the ingest node was lost, the stream's
+	// ownership moved away, or the admission never completed.
+	StreamEndReason_STREAM_END_REASON_PLATFORM_ENDED StreamEndReason = 2
+	// A newer publisher of the same stream took over the session.
+	StreamEndReason_STREAM_END_REASON_REPLACED StreamEndReason = 3
+)
+
+// Enum value maps for StreamEndReason.
+var (
+	StreamEndReason_name = map[int32]string{
+		0: "STREAM_END_REASON_UNSPECIFIED",
+		1: "STREAM_END_REASON_PUBLISHER_DISCONNECTED",
+		2: "STREAM_END_REASON_PLATFORM_ENDED",
+		3: "STREAM_END_REASON_REPLACED",
+	}
+	StreamEndReason_value = map[string]int32{
+		"STREAM_END_REASON_UNSPECIFIED":            0,
+		"STREAM_END_REASON_PUBLISHER_DISCONNECTED": 1,
+		"STREAM_END_REASON_PLATFORM_ENDED":         2,
+		"STREAM_END_REASON_REPLACED":               3,
+	}
+)
+
+func (x StreamEndReason) Enum() *StreamEndReason {
+	p := new(StreamEndReason)
+	*p = x
+	return p
+}
+
+func (x StreamEndReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (StreamEndReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_events_public_v1_streams_proto_enumTypes[1].Descriptor()
+}
+
+func (StreamEndReason) Type() protoreflect.EnumType {
+	return &file_events_public_v1_streams_proto_enumTypes[1]
+}
+
+func (x StreamEndReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use StreamEndReason.Descriptor instead.
+func (StreamEndReason) EnumDescriptor() ([]byte, []int) {
+	return file_events_public_v1_streams_proto_rawDescGZIP(), []int{1}
+}
+
 type StreamCreated struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	StreamId      string                 `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
@@ -423,8 +481,9 @@ type StreamIdle struct {
 	StreamId string                 `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
 	// playback_id is the stream's public playback ID; empty when Foghorn could
 	// not resolve the stream while the control plane was unreachable.
-	PlaybackId    string `protobuf:"bytes,2,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
-	SessionId     string `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	PlaybackId    string          `protobuf:"bytes,2,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
+	SessionId     string          `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	EndReason     StreamEndReason `protobuf:"varint,4,opt,name=end_reason,json=endReason,proto3,enum=frameworks.events.public.v1.StreamEndReason" json:"end_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -480,12 +539,21 @@ func (x *StreamIdle) GetSessionId() string {
 	return ""
 }
 
+func (x *StreamIdle) GetEndReason() StreamEndReason {
+	if x != nil {
+		return x.EndReason
+	}
+	return StreamEndReason_STREAM_END_REASON_UNSPECIFIED
+}
+
 // StreamEnded reports that the origin unloaded the latest ingest buffer.
 type StreamEnded struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	StreamId      string                 `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
-	PlaybackId    string                 `protobuf:"bytes,2,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
-	SessionId     string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	StreamId   string                 `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	PlaybackId string                 `protobuf:"bytes,2,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
+	SessionId  string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// end_reason is why the session whose buffer unloaded ended.
+	EndReason     StreamEndReason `protobuf:"varint,4,opt,name=end_reason,json=endReason,proto3,enum=frameworks.events.public.v1.StreamEndReason" json:"end_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -539,6 +607,13 @@ func (x *StreamEnded) GetSessionId() string {
 		return x.SessionId
 	}
 	return ""
+}
+
+func (x *StreamEnded) GetEndReason() StreamEndReason {
+	if x != nil {
+		return x.EndReason
+	}
+	return StreamEndReason_STREAM_END_REASON_UNSPECIFIED
 }
 
 // StreamIngestDisconnected reports an explicitly requested publisher disconnect.
@@ -638,21 +713,25 @@ const file_events_public_v1_streams_proto_rawDesc = "" +
 	"playbackId\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x03 \x01(\tR\tsessionId:\x1e\xc2\xf3\x18\x1a\n" +
-	"\vstream.live\x10\x01\x18\x01\"\astreams\"\x89\x01\n" +
+	"\vstream.live\x10\x01\x18\x01\"\astreams\"\xd6\x01\n" +
 	"\n" +
 	"StreamIdle\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x1f\n" +
 	"\vplayback_id\x18\x02 \x01(\tR\n" +
 	"playbackId\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x03 \x01(\tR\tsessionId:\x1e\xc2\xf3\x18\x1a\n" +
-	"\vstream.idle\x10\x01\x18\x01\"\astreams\"\x8b\x01\n" +
+	"session_id\x18\x03 \x01(\tR\tsessionId\x12K\n" +
+	"\n" +
+	"end_reason\x18\x04 \x01(\x0e2,.frameworks.events.public.v1.StreamEndReasonR\tendReason:\x1e\xc2\xf3\x18\x1a\n" +
+	"\vstream.idle\x10\x01\x18\x01\"\astreams\"\xd8\x01\n" +
 	"\vStreamEnded\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x1f\n" +
 	"\vplayback_id\x18\x02 \x01(\tR\n" +
 	"playbackId\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x03 \x01(\tR\tsessionId:\x1f\xc2\xf3\x18\x1b\n" +
+	"session_id\x18\x03 \x01(\tR\tsessionId\x12K\n" +
+	"\n" +
+	"end_reason\x18\x04 \x01(\x0e2,.frameworks.events.public.v1.StreamEndReasonR\tendReason:\x1f\xc2\xf3\x18\x1b\n" +
 	"\fstream.ended\x10\x01\x18\x01\"\astreams\"\x9d\x01\n" +
 	"\x18StreamIngestDisconnected\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x1d\n" +
@@ -666,7 +745,12 @@ const file_events_public_v1_streams_proto_rawDesc = "" +
 	"\x13INGEST_PROTOCOL_SRT\x10\x02\x12\x18\n" +
 	"\x14INGEST_PROTOCOL_WHIP\x10\x03\x12\x18\n" +
 	"\x14INGEST_PROTOCOL_PULL\x10\x04\x12\x17\n" +
-	"\x13INGEST_PROTOCOL_MKV\x10\x05BMZKgithub.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1;publicv1b\x06proto3"
+	"\x13INGEST_PROTOCOL_MKV\x10\x05*\xa8\x01\n" +
+	"\x0fStreamEndReason\x12!\n" +
+	"\x1dSTREAM_END_REASON_UNSPECIFIED\x10\x00\x12,\n" +
+	"(STREAM_END_REASON_PUBLISHER_DISCONNECTED\x10\x01\x12$\n" +
+	" STREAM_END_REASON_PLATFORM_ENDED\x10\x02\x12\x1e\n" +
+	"\x1aSTREAM_END_REASON_REPLACED\x10\x03BMZKgithub.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1;publicv1b\x06proto3"
 
 var (
 	file_events_public_v1_streams_proto_rawDescOnce sync.Once
@@ -680,27 +764,30 @@ func file_events_public_v1_streams_proto_rawDescGZIP() []byte {
 	return file_events_public_v1_streams_proto_rawDescData
 }
 
-var file_events_public_v1_streams_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_events_public_v1_streams_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_events_public_v1_streams_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_events_public_v1_streams_proto_goTypes = []any{
 	(IngestProtocol)(0),              // 0: frameworks.events.public.v1.IngestProtocol
-	(*StreamCreated)(nil),            // 1: frameworks.events.public.v1.StreamCreated
-	(*StreamUpdated)(nil),            // 2: frameworks.events.public.v1.StreamUpdated
-	(*StreamDeleted)(nil),            // 3: frameworks.events.public.v1.StreamDeleted
-	(*StreamKeyRotated)(nil),         // 4: frameworks.events.public.v1.StreamKeyRotated
-	(*StreamConnected)(nil),          // 5: frameworks.events.public.v1.StreamConnected
-	(*StreamLive)(nil),               // 6: frameworks.events.public.v1.StreamLive
-	(*StreamIdle)(nil),               // 7: frameworks.events.public.v1.StreamIdle
-	(*StreamEnded)(nil),              // 8: frameworks.events.public.v1.StreamEnded
-	(*StreamIngestDisconnected)(nil), // 9: frameworks.events.public.v1.StreamIngestDisconnected
+	(StreamEndReason)(0),             // 1: frameworks.events.public.v1.StreamEndReason
+	(*StreamCreated)(nil),            // 2: frameworks.events.public.v1.StreamCreated
+	(*StreamUpdated)(nil),            // 3: frameworks.events.public.v1.StreamUpdated
+	(*StreamDeleted)(nil),            // 4: frameworks.events.public.v1.StreamDeleted
+	(*StreamKeyRotated)(nil),         // 5: frameworks.events.public.v1.StreamKeyRotated
+	(*StreamConnected)(nil),          // 6: frameworks.events.public.v1.StreamConnected
+	(*StreamLive)(nil),               // 7: frameworks.events.public.v1.StreamLive
+	(*StreamIdle)(nil),               // 8: frameworks.events.public.v1.StreamIdle
+	(*StreamEnded)(nil),              // 9: frameworks.events.public.v1.StreamEnded
+	(*StreamIngestDisconnected)(nil), // 10: frameworks.events.public.v1.StreamIngestDisconnected
 }
 var file_events_public_v1_streams_proto_depIdxs = []int32{
 	0, // 0: frameworks.events.public.v1.StreamConnected.protocol:type_name -> frameworks.events.public.v1.IngestProtocol
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	1, // 1: frameworks.events.public.v1.StreamIdle.end_reason:type_name -> frameworks.events.public.v1.StreamEndReason
+	1, // 2: frameworks.events.public.v1.StreamEnded.end_reason:type_name -> frameworks.events.public.v1.StreamEndReason
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_events_public_v1_streams_proto_init() }
@@ -713,7 +800,7 @@ func file_events_public_v1_streams_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_events_public_v1_streams_proto_rawDesc), len(file_events_public_v1_streams_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,

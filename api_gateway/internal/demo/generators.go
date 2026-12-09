@@ -4328,7 +4328,7 @@ func GenerateTenantEvents() []*signalmanpb.TenantEvent {
 	}{
 		{"stream.connected", "streams/" + DemoStreamID, &publicv1.StreamConnected{StreamId: DemoStreamID, PlaybackId: DemoPlaybackID, Protocol: publicv1.IngestProtocol_INGEST_PROTOCOL_RTMP, SessionId: "demo-session-" + DemoStreamID}},
 		{"stream.live", "streams/" + DemoStreamID, &publicv1.StreamLive{StreamId: DemoStreamID, PlaybackId: DemoPlaybackID, SessionId: "demo-session-" + DemoStreamID}},
-		{"stream.ended", "streams/" + DemoStreamID, &publicv1.StreamEnded{StreamId: DemoStreamID, PlaybackId: DemoPlaybackID, SessionId: "demo-ended-session-" + DemoStreamID}},
+		{"stream.ended", "streams/" + DemoStreamID, &publicv1.StreamEnded{StreamId: DemoStreamID, PlaybackId: DemoPlaybackID, SessionId: "demo-ended-session-" + DemoStreamID, EndReason: publicv1.StreamEndReason_STREAM_END_REASON_PUBLISHER_DISCONNECTED}},
 		{"clip.requested", "artifacts/" + DemoClipHash, &publicv1.ClipRequested{Artifact: clip, DurationMs: 30000}},
 		{"clip.ready", "artifacts/" + DemoClipHash, &publicv1.ClipReady{Artifact: clip, DurationMs: 30000, SizeBytes: 4_812_345}},
 		{"upload.ready", "artifacts/" + DemoVodHash, &publicv1.UploadReady{Artifact: upload, DurationMs: 4000, SizeBytes: 149099}},

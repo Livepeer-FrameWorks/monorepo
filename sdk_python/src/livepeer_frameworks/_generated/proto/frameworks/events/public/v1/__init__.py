@@ -34,6 +34,7 @@ __all__ = (
     "StreamConnected",
     "StreamCreated",
     "StreamDeleted",
+    "StreamEndReason",
     "StreamEnded",
     "StreamIdle",
     "StreamIngestDisconnected",
@@ -279,6 +280,51 @@ class PaymentFailureReason(betterproto2.Enum):
             "PAYMENT_FAILURE_REASON_EXPIRED_METHOD": 3,
             "PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED": 4,
             "PAYMENT_FAILURE_REASON_PROCESSING_ERROR": 5,
+        }
+
+
+class StreamEndReason(betterproto2.Enum):
+    """
+    StreamEndReason says why an ingest session ended.
+    """
+
+    UNSPECIFIED = 0
+    """
+    The platform could not classify the end, or the event predates the field.
+    """
+
+    PUBLISHER_DISCONNECTED = 1
+    """
+    The encoder or pull source closed its connection or stopped sending.
+    """
+
+    PLATFORM_ENDED = 2
+    """
+    The platform ended the session: the ingest node was lost, the stream's
+    ownership moved away, or the admission never completed.
+    """
+
+    REPLACED = 3
+    """
+    A newer publisher of the same stream took over the session.
+    """
+
+    @classmethod
+    def betterproto_value_to_renamed_proto_names(cls) -> dict[int, str]:
+        return {
+            0: "STREAM_END_REASON_UNSPECIFIED",
+            1: "STREAM_END_REASON_PUBLISHER_DISCONNECTED",
+            2: "STREAM_END_REASON_PLATFORM_ENDED",
+            3: "STREAM_END_REASON_REPLACED",
+        }
+
+    @classmethod
+    def betterproto_renamed_proto_names_to_value(cls) -> dict[str, int]:
+        return {
+            "STREAM_END_REASON_UNSPECIFIED": 0,
+            "STREAM_END_REASON_PUBLISHER_DISCONNECTED": 1,
+            "STREAM_END_REASON_PLATFORM_ENDED": 2,
+            "STREAM_END_REASON_REPLACED": 3,
         }
 
 
@@ -797,6 +843,13 @@ class StreamEnded(betterproto2.Message):
 
     session_id: "str" = betterproto2.field(3, betterproto2.TYPE_STRING)
 
+    end_reason: "StreamEndReason" = betterproto2.field(
+        4, betterproto2.TYPE_ENUM, default_factory=lambda: StreamEndReason(0)
+    )
+    """
+    end_reason is why the session whose buffer unloaded ended.
+    """
+
 
 default_message_pool.register_message(
     "frameworks.events.public.v1", "StreamEnded", StreamEnded
@@ -818,6 +871,10 @@ class StreamIdle(betterproto2.Message):
     """
 
     session_id: "str" = betterproto2.field(3, betterproto2.TYPE_STRING)
+
+    end_reason: "StreamEndReason" = betterproto2.field(
+        4, betterproto2.TYPE_ENUM, default_factory=lambda: StreamEndReason(0)
+    )
 
 
 default_message_pool.register_message(

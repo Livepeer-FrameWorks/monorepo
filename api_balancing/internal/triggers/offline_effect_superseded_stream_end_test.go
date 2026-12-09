@@ -83,3 +83,59 @@ func TestApplyOfflineEffect_SupersededStreamEndStillForwardsAnalytics(t *testing
 		t.Fatalf("a superseded vanish was forwarded: Decklog received %d trigger(s)", len(got))
 	}
 }
+
+// A session Foghorn ends itself (node_lost, placement_claim_lost, ...) gets no Mist STREAM_END, so
+// its offline effect carries the end Foghorn infers for it under the session's own end id. That end
+// must reach Decklog exactly once and unchanged, also when a newer publisher's source already took
+// the stream over and the effect loses the revision CAS: it names the ended session, not the stream's
+// current source.
+func TestApplyOfflineEffect_PlatformEndedSessionForwardsItsOwnEnd(t *testing.T) {
+	reg := installRegistryForTest(t)
+	state.ResetDefaultManagerForTests()
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	capture, client := startDecklogCapture(t)
+	p := NewProcessor(logging.NewLogger(), nil, nil, nil, nil)
+	p.decklogClient = client
+
+	const (
+		tenant   = "tenant-lost"
+		internal = "lost-stream"
+		lostNode = "node-lost"
+		lostGen  = "gen-lost"
+		streamID = "11111111-1111-4111-8111-0000000000bb"
+	)
+	endID := control.SessionEndEventID(lostGen)
+	tenantID, sid, nodeID := tenant, streamID, lostNode
+	platformEnd, err := proto.Marshal(&ipcpb.MistTrigger{
+		TriggerType: "STREAM_END", NodeId: lostNode, TenantId: &tenantID, StreamId: &sid, RequestId: endID, EventId: endID,
+		TriggerUnixMillis: 5000,
+		TriggerPayload: &ipcpb.MistTrigger_StreamEnd{StreamEnd: &ipcpb.StreamEndTrigger{
+			StreamName: "live+" + internal, NodeId: &nodeID, StreamId: &sid, TriggerUnixMillis: 5000,
+			Inferred: true, EndedReason: control.IngestEndedNodeLost,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("marshal platform end: %v", err)
+	}
+	// A newer publisher on another node already owns the stream at a later revision.
+	projectSourceForTest(t, reg, internal, "node-new", 9, "trigger-new", "gen-new", 5)
+
+	legs, err := p.ApplyOfflineEffect(context.Background(), control.OfflineEffect{
+		TenantID: tenant, InternalName: internal, NodeID: lostNode, SourceGeneration: lostGen, SourceRevision: 2,
+		SetNodeOffline: true, TeardownStream: true, BroadcastOffline: true, DecklogTrigger: platformEnd,
+	})
+	if !errors.Is(err, control.ErrOfflineEffectSuperseded) {
+		t.Fatalf("ApplyOfflineEffect error = %v, want superseded", err)
+	}
+	if !legs.DecklogDone {
+		t.Fatalf("legs = %+v, want the Decklog leg done", legs)
+	}
+	got := capture.received()
+	if len(got) != 1 || got[0].GetStreamEnd() == nil {
+		t.Fatalf("Decklog received %d trigger(s) %v, want the lost session's end once", len(got), got)
+	}
+	if got[0].GetEventId() != endID || got[0].GetRequestId() != endID ||
+		got[0].GetStreamEnd().GetEndedReason() != control.IngestEndedNodeLost || !got[0].GetStreamEnd().GetInferred() {
+		t.Fatalf("forwarded end = %+v, want the lost session's end id %s and reason node_lost", got[0], endID)
+	}
+}

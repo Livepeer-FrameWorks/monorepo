@@ -385,7 +385,8 @@ SET ended_at = NOW(), ended_at_unix_millis = (EXTRACT(EPOCH FROM NOW()) * 1000):
     ended_reason = $1::text
 WHERE id = $2::text::uuid AND tenant_id = $3::text::uuid
   AND stream_internal_name = $4 AND ended_at IS NULL
-RETURNING node_id, start_trigger_uuid, COALESCE(stream_id::text, '')::text AS stream_id
+RETURNING node_id, start_trigger_uuid, COALESCE(stream_id::text, '')::text AS stream_id,
+          projection_state, COALESCE(ingest_cluster_id, '')::text AS cluster_id, ended_at_unix_millis::bigint AS ended_at_unix_millis
 `
 
 type RetireIngestSessionParams struct {
@@ -396,9 +397,12 @@ type RetireIngestSessionParams struct {
 }
 
 type RetireIngestSessionRow struct {
-	NodeID           string `db:"node_id" json:"node_id"`
-	StartTriggerUuid string `db:"start_trigger_uuid" json:"start_trigger_uuid"`
-	StreamID         string `db:"stream_id" json:"stream_id"`
+	NodeID            string `db:"node_id" json:"node_id"`
+	StartTriggerUuid  string `db:"start_trigger_uuid" json:"start_trigger_uuid"`
+	StreamID          string `db:"stream_id" json:"stream_id"`
+	ProjectionState   string `db:"projection_state" json:"projection_state"`
+	ClusterID         string `db:"cluster_id" json:"cluster_id"`
+	EndedAtUnixMillis int64  `db:"ended_at_unix_millis" json:"ended_at_unix_millis"`
 }
 
 func (q *Queries) RetireIngestSession(ctx context.Context, arg RetireIngestSessionParams) (RetireIngestSessionRow, error) {
@@ -409,7 +413,14 @@ func (q *Queries) RetireIngestSession(ctx context.Context, arg RetireIngestSessi
 		arg.StreamInternalName,
 	)
 	var i RetireIngestSessionRow
-	err := row.Scan(&i.NodeID, &i.StartTriggerUuid, &i.StreamID)
+	err := row.Scan(
+		&i.NodeID,
+		&i.StartTriggerUuid,
+		&i.StreamID,
+		&i.ProjectionState,
+		&i.ClusterID,
+		&i.EndedAtUnixMillis,
+	)
 	return i, err
 }
 
@@ -421,7 +432,8 @@ WHERE tenant_id = $1::text::uuid
   AND stream_internal_name = $2
   AND start_trigger_uuid = $3 AND ended_at IS NULL
 RETURNING id::text AS session_id, node_id, COALESCE(stream_id::text, '')::text AS stream_id,
-          COALESCE(NULLIF(runtime_name,''),'live+'||stream_internal_name)::text AS runtime_name
+          COALESCE(NULLIF(runtime_name,''),'live+'||stream_internal_name)::text AS runtime_name,
+          projection_state, COALESCE(ingest_cluster_id, '')::text AS cluster_id, ended_at_unix_millis::bigint AS ended_at_unix_millis
 `
 
 type RetireIngestSessionByClaimParams struct {
@@ -431,10 +443,13 @@ type RetireIngestSessionByClaimParams struct {
 }
 
 type RetireIngestSessionByClaimRow struct {
-	SessionID   string `db:"session_id" json:"session_id"`
-	NodeID      string `db:"node_id" json:"node_id"`
-	StreamID    string `db:"stream_id" json:"stream_id"`
-	RuntimeName string `db:"runtime_name" json:"runtime_name"`
+	SessionID         string `db:"session_id" json:"session_id"`
+	NodeID            string `db:"node_id" json:"node_id"`
+	StreamID          string `db:"stream_id" json:"stream_id"`
+	RuntimeName       string `db:"runtime_name" json:"runtime_name"`
+	ProjectionState   string `db:"projection_state" json:"projection_state"`
+	ClusterID         string `db:"cluster_id" json:"cluster_id"`
+	EndedAtUnixMillis int64  `db:"ended_at_unix_millis" json:"ended_at_unix_millis"`
 }
 
 func (q *Queries) RetireIngestSessionByClaim(ctx context.Context, arg RetireIngestSessionByClaimParams) (RetireIngestSessionByClaimRow, error) {
@@ -445,6 +460,9 @@ func (q *Queries) RetireIngestSessionByClaim(ctx context.Context, arg RetireInge
 		&i.NodeID,
 		&i.StreamID,
 		&i.RuntimeName,
+		&i.ProjectionState,
+		&i.ClusterID,
+		&i.EndedAtUnixMillis,
 	)
 	return i, err
 }

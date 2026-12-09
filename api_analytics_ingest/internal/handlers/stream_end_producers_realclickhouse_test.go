@@ -128,6 +128,8 @@ func TestStreamEndFromEitherProducerLandsOnce_RealClickHouse(t *testing.T) {
 		order     []string
 		sameBatch bool
 		wantBytes int64
+		// wantReason is the ended_reason the stream_end row's event_data carries.
+		wantReason string
 	}{
 		{name: "inferred only", order: []string{"inferred"}, wantBytes: 0},
 		{name: "mist only", order: []string{"mist"}, wantBytes: 4096},
@@ -135,6 +137,11 @@ func TestStreamEndFromEitherProducerLandsOnce_RealClickHouse(t *testing.T) {
 		{name: "inferred then mist", order: []string{"inferred", "mist"}, wantBytes: 4096},
 		{name: "mist then inferred in one poll batch", order: []string{"mist", "inferred"}, sameBatch: true, wantBytes: 4096},
 		{name: "inferred redelivered", order: []string{"inferred", "inferred"}, wantBytes: 0},
+		// A session Foghorn ended itself (here its node was lost) is ended by Foghorn's end alone, and
+		// a Mist STREAM_END for it from a node that came back dedupes with it.
+		{name: "platform ended", order: []string{"platform"}, wantBytes: 0, wantReason: "node_lost"},
+		{name: "platform ended then mist", order: []string{"platform", "mist"}, wantBytes: 4096, wantReason: "node_lost"},
+		{name: "platform ended redelivered", order: []string{"platform", "platform"}, wantBytes: 0, wantReason: "node_lost"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tenantID, streamID := uuid.NewString(), uuid.NewString()
@@ -160,6 +167,10 @@ func TestStreamEndFromEitherProducerLandsOnce_RealClickHouse(t *testing.T) {
 				"inferred": {decklogAt: endedAt.Add(3 * time.Second), trigger: envelope(endedAt.Add(2*time.Second), &ipcpb.StreamEndTrigger{
 					StreamName: "live+" + internal, TriggerUnixMillis: endedAt.Add(2 * time.Second).UnixMilli(), Inferred: true,
 				})},
+				"platform": {decklogAt: endedAt.Add(3 * time.Second), trigger: envelope(endedAt.Add(2*time.Second), &ipcpb.StreamEndTrigger{
+					StreamName: "live+" + internal, TriggerUnixMillis: endedAt.Add(2 * time.Second).UnixMilli(), Inferred: true,
+					EndedReason: "node_lost",
+				})},
 			}
 			ordered := make([]streamEndProducer, 0, len(tc.order))
 			for _, name := range tc.order {
@@ -174,6 +185,20 @@ func TestStreamEndFromEitherProducerLandsOnce_RealClickHouse(t *testing.T) {
 			}
 			if endEvents != 1 {
 				t.Fatalf("stream_event_log holds %d stream_end rows, want 1", endEvents)
+			}
+			var endData string
+			if err := conn.QueryRow(ctx, `SELECT event_data FROM periscope.stream_event_log
+				WHERE tenant_id = ? AND stream_id = ? AND event_type = 'stream_end'`, tenantID, streamID).Scan(&endData); err != nil {
+				t.Fatal(err)
+			}
+			var stored struct {
+				EndedReason string `json:"ended_reason"`
+			}
+			if err := json.Unmarshal([]byte(endData), &stored); err != nil {
+				t.Fatalf("decode stream_end event_data %q: %v", endData, err)
+			}
+			if stored.EndedReason != tc.wantReason {
+				t.Fatalf("stream_end event_data ended_reason = %q, want %q (%s)", stored.EndedReason, tc.wantReason, endData)
 			}
 			var finals uint64
 			var uploaded int64

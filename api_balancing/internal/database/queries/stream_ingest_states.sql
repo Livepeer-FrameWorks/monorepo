@@ -36,7 +36,7 @@ WHERE target.tenant_id=sqlc.arg(tenant_id)::uuid AND target.id=c.id
     WHERE newer.tenant_id=target.tenant_id AND newer.stream_internal_name=target.stream_internal_name
       AND (newer.started_at,newer.id)>(c.started_at,c.id)
   )
-RETURNING target.id::text AS session_id,COALESCE(target.stream_id::text,'')::text AS stream_id;
+RETURNING target.id::text AS session_id,COALESCE(target.stream_id::text,'')::text AS stream_id,COALESCE(target.ended_reason,'')::text AS ended_reason;
 
 -- name: MarkBoundPushBufferEnded :one
 UPDATE foghorn.ingest_sessions
@@ -46,7 +46,7 @@ WHERE tenant_id=sqlc.arg(tenant_id)::uuid AND id=sqlc.arg(generation)::uuid
   AND runtime_name=sqlc.arg(runtime_name) AND runtime_layout_version=1
   AND ended_at IS NOT NULL AND buffer_ended_at IS NULL
   AND playable_at_unix_millis<sqlc.arg(event_millis)::bigint
-RETURNING id::text AS session_id,COALESCE(stream_id::text,'')::text AS stream_id;
+RETURNING id::text AS session_id,COALESCE(stream_id::text,'')::text AS stream_id,COALESCE(ended_reason,'')::text AS ended_reason;
 
 -- name: MarkPullBufferEnded :one
 WITH candidate AS (
@@ -73,4 +73,4 @@ WHERE target.tenant_id=sqlc.arg(tenant_id)::uuid AND target.cell_session_id=c.ce
       AND newer.admission_state='active' AND newer.cell_session_id<>c.cell_session_id
       AND (newer.started_at,newer.id)>(c.started_at,c.id)
   )
-RETURNING target.cell_session_id::text AS session_id,target.stream_id::text AS stream_id;
+RETURNING target.cell_session_id::text AS session_id,target.stream_id::text AS stream_id,COALESCE(target.ended_reason,'')::text AS ended_reason;

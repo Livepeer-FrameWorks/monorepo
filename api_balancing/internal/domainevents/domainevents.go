@@ -53,14 +53,14 @@ func StreamLive(ctx context.Context, exec outbox.Execer, tenantID, streamID, pla
 	return err
 }
 
-// StreamIdle records that an ingest session of the stream ended. A session
-// admitted without a public stream ID emits nothing, matching its absent
-// stream.connected.
-func StreamIdle(ctx context.Context, exec outbox.Execer, tenantID, streamID, playbackID, sessionID string) error {
+// StreamIdle records that an ingest session of the stream ended, and why. A
+// session admitted without a public stream ID emits nothing, matching its
+// absent stream.connected.
+func StreamIdle(ctx context.Context, exec outbox.Execer, tenantID, streamID, playbackID, sessionID string, endReason publicv1.StreamEndReason) error {
 	if streamID == "" {
 		return nil
 	}
-	_, err := Enqueue(ctx, exec, tenantID, streamID, &publicv1.StreamIdle{StreamId: streamID, PlaybackId: playbackID, SessionId: sessionID})
+	_, err := Enqueue(ctx, exec, tenantID, streamID, &publicv1.StreamIdle{StreamId: streamID, PlaybackId: playbackID, SessionId: sessionID, EndReason: endReason})
 	return err
 }
 
@@ -82,9 +82,10 @@ func IngestProtocol(protocol string) publicv1.IngestProtocol {
 	}
 }
 
-// StreamEnded records that the latest session's origin buffer unloaded.
-func StreamEnded(ctx context.Context, exec outbox.Execer, tenantID, streamID, playbackID, sessionID string) error {
-	_, err := Enqueue(ctx, exec, tenantID, streamID, &publicv1.StreamEnded{StreamId: streamID, PlaybackId: playbackID, SessionId: sessionID})
+// StreamEnded records that the latest session's origin buffer unloaded, with
+// the reason that session ended.
+func StreamEnded(ctx context.Context, exec outbox.Execer, tenantID, streamID, playbackID, sessionID string, endReason publicv1.StreamEndReason) error {
+	_, err := Enqueue(ctx, exec, tenantID, streamID, &publicv1.StreamEnded{StreamId: streamID, PlaybackId: playbackID, SessionId: sessionID, EndReason: endReason})
 	return err
 }
 

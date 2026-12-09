@@ -14533,8 +14533,12 @@ type StreamEndTrigger struct {
 	// from the poller's vanish (Mist's own STREAM_END never reached Helmsman). It carries the same
 	// request_id/event_id a Mist STREAM_END for that session gets, and no counters. Periscope drops
 	// an inferred end once a different end with that id is journaled, so a Mist STREAM_END is never
-	// replaced by the inferred one.
-	Inferred      bool `protobuf:"varint,12,opt,name=inferred,proto3" json:"inferred,omitempty"`
+	// replaced by the inferred one. Foghorn also infers the end of a session it ended itself.
+	Inferred bool `protobuf:"varint,12,opt,name=inferred,proto3" json:"inferred,omitempty"`
+	// Foghorn's ended_reason of the session, set on the STREAM_END it infers for a session it ended
+	// itself (node_lost, placement_claim_lost, absent_on_reregister, ...). Such an end carries the
+	// session's end id from the start, so a later Mist STREAM_END for the session dedupes with it.
+	EndedReason   string `protobuf:"bytes,13,opt,name=ended_reason,json=endedReason,proto3" json:"ended_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14651,6 +14655,13 @@ func (x *StreamEndTrigger) GetInferred() bool {
 		return x.Inferred
 	}
 	return false
+}
+
+func (x *StreamEndTrigger) GetEndedReason() string {
+	if x != nil {
+		return x.EndedReason
+	}
+	return ""
 }
 
 // StreamTrackListTrigger (formerly LIVE_TRACK_LIST) provides track inventory.
@@ -26436,7 +26447,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x10_max_keepaway_msB\f\n" +
 	"\n" +
 	"_stream_idB\r\n" +
-	"\v_buffer_pid\"\xf0\x04\n" +
+	"\v_buffer_pid\"\x93\x05\n" +
 	"\x10StreamEndTrigger\x12\x1f\n" +
 	"\vstream_name\x18\x01 \x01(\tR\n" +
 	"streamName\x12.\n" +
@@ -26451,7 +26462,8 @@ const file_ipc_proto_rawDesc = "" +
 	"\x13trigger_unix_millis\x18\n" +
 	" \x01(\x03R\x11triggerUnixMillis\x12!\n" +
 	"\ftrigger_uuid\x18\v \x01(\tR\vtriggerUuid\x12\x1a\n" +
-	"\binferred\x18\f \x01(\bR\binferredB\x13\n" +
+	"\binferred\x18\f \x01(\bR\binferred\x12!\n" +
+	"\fended_reason\x18\r \x01(\tR\vendedReasonB\x13\n" +
 	"\x11_downloaded_bytesB\x11\n" +
 	"\x0f_uploaded_bytesB\x10\n" +
 	"\x0e_total_viewersB\x0f\n" +

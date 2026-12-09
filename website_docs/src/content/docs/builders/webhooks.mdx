@@ -120,6 +120,11 @@ webhook-signature: v1,He6+qzzEV3oT+kg/zD4Sd/hJNCLcjDehxhA4waNbaqw=
 `artifact.playbackId` is always empty on clip, recording, and upload events. Look the playback ID
 up by `artifactId` (see [Events](/builders/events#the-payload-fields-are-the-contract)).
 
+`data` carries every field of its type, also those at their default. A `stream.idle` body, for
+example, always has `endReason`, which tells an encoder disconnect
+(`STREAM_END_REASON_PUBLISHER_DISCONNECTED`) apart from a session the platform ended
+(`STREAM_END_REASON_PLATFORM_ENDED`); see [Streams](/builders/events#streams) for every value.
+
 | Field         | Meaning                                                                                                                       |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `id`          | The event ID, equal to `webhook-id`. Deduplicate on it.                                                                       |

@@ -3949,6 +3949,7 @@ type ComplexityRoot struct {
 	}
 
 	StreamEnded struct {
+		EndReason  func(childComplexity int) int
 		PlaybackId func(childComplexity int) int
 		SessionId  func(childComplexity int) int
 		StreamId   func(childComplexity int) int
@@ -4092,6 +4093,7 @@ type ComplexityRoot struct {
 	}
 
 	StreamIdle struct {
+		EndReason  func(childComplexity int) int
 		PlaybackId func(childComplexity int) int
 		SessionId  func(childComplexity int) int
 		StreamId   func(childComplexity int) int
@@ -23732,6 +23734,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.StreamEdge.Node(childComplexity), true
 
+	case "StreamEnded.endReason":
+		if e.ComplexityRoot.StreamEnded.EndReason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamEnded.EndReason(childComplexity), true
 	case "StreamEnded.playbackId":
 		if e.ComplexityRoot.StreamEnded.PlaybackId == nil {
 			break
@@ -24403,6 +24411,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.StreamHealthSummary.TotalRebufferCount(childComplexity), true
 
+	case "StreamIdle.endReason":
+		if e.ComplexityRoot.StreamIdle.EndReason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamIdle.EndReason(childComplexity), true
 	case "StreamIdle.playbackId":
 		if e.ComplexityRoot.StreamIdle.PlaybackId == nil {
 			break
@@ -39154,6 +39168,7 @@ type StreamEnded {
   streamId: ID!
   playbackId: ID!
   sessionId: ID!
+  endReason: EventStreamEndReason!
 }
 
 """
@@ -39163,6 +39178,7 @@ type StreamIdle {
   streamId: ID!
   playbackId: ID!
   sessionId: ID!
+  endReason: EventStreamEndReason!
 }
 
 """
@@ -39308,6 +39324,14 @@ enum EventPaymentFailureReason {
   PAYMENT_FAILURE_REASON_EXPIRED_METHOD
   PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED
   PAYMENT_FAILURE_REASON_PROCESSING_ERROR
+}
+
+"Values of frameworks.events.public.v1.StreamEndReason, named as in the proto and the webhook JSON."
+enum EventStreamEndReason {
+  STREAM_END_REASON_UNSPECIFIED
+  STREAM_END_REASON_PUBLISHER_DISCONNECTED
+  STREAM_END_REASON_PLATFORM_ENDED
+  STREAM_END_REASON_REPLACED
 }
 
 "Values of frameworks.events.public.v1.SuspensionReason, named as in the proto and the webhook JSON."
@@ -134003,6 +134027,35 @@ func (ec *executionContext) fieldContext_StreamEnded_sessionId(_ context.Context
 	return fc, nil
 }
 
+func (ec *executionContext) _StreamEnded_endReason(ctx context.Context, field graphql.CollectedField, obj *publicv1.StreamEnded) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_StreamEnded_endReason,
+		func(ctx context.Context) (any, error) {
+			return obj.EndReason, nil
+		},
+		nil,
+		ec.marshalNEventStreamEndReason2githubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐStreamEndReason,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_StreamEnded_endReason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamEnded",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type EventStreamEndReason does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _StreamEvent_id(ctx context.Context, field graphql.CollectedField, obj *model.StreamEvent) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -137684,6 +137737,35 @@ func (ec *executionContext) fieldContext_StreamIdle_sessionId(_ context.Context,
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamIdle_endReason(ctx context.Context, field graphql.CollectedField, obj *publicv1.StreamIdle) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_StreamIdle_endReason,
+		func(ctx context.Context) (any, error) {
+			return obj.EndReason, nil
+		},
+		nil,
+		ec.marshalNEventStreamEndReason2githubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐStreamEndReason,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_StreamIdle_endReason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamIdle",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type EventStreamEndReason does not have child fields")
 		},
 	}
 	return fc, nil
@@ -209591,6 +209673,11 @@ func (ec *executionContext) _StreamEnded(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "endReason":
+			out.Values[i] = ec._StreamEnded_endReason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -211144,6 +211231,11 @@ func (ec *executionContext) _StreamIdle(ctx context.Context, sel ast.SelectionSe
 			}
 		case "sessionId":
 			out.Values[i] = ec._StreamIdle_sessionId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endReason":
+			out.Values[i] = ec._StreamIdle_endReason(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -224110,6 +224202,38 @@ var (
 		publicv1.PaymentFailureReason_PAYMENT_FAILURE_REASON_EXPIRED_METHOD:          "PAYMENT_FAILURE_REASON_EXPIRED_METHOD",
 		publicv1.PaymentFailureReason_PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED: "PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED",
 		publicv1.PaymentFailureReason_PAYMENT_FAILURE_REASON_PROCESSING_ERROR:        "PAYMENT_FAILURE_REASON_PROCESSING_ERROR",
+	}
+)
+
+func (ec *executionContext) unmarshalNEventStreamEndReason2githubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐStreamEndReason(ctx context.Context, v any) (publicv1.StreamEndReason, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNEventStreamEndReason2githubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐStreamEndReason[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNEventStreamEndReason2githubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐStreamEndReason(ctx context.Context, sel ast.SelectionSet, v publicv1.StreamEndReason) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNEventStreamEndReason2githubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐStreamEndReason[v])
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+var (
+	unmarshalNEventStreamEndReason2githubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐStreamEndReason = map[string]publicv1.StreamEndReason{
+		"STREAM_END_REASON_UNSPECIFIED":            publicv1.StreamEndReason_STREAM_END_REASON_UNSPECIFIED,
+		"STREAM_END_REASON_PUBLISHER_DISCONNECTED": publicv1.StreamEndReason_STREAM_END_REASON_PUBLISHER_DISCONNECTED,
+		"STREAM_END_REASON_PLATFORM_ENDED":         publicv1.StreamEndReason_STREAM_END_REASON_PLATFORM_ENDED,
+		"STREAM_END_REASON_REPLACED":               publicv1.StreamEndReason_STREAM_END_REASON_REPLACED,
+	}
+	marshalNEventStreamEndReason2githubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐStreamEndReason = map[publicv1.StreamEndReason]string{
+		publicv1.StreamEndReason_STREAM_END_REASON_UNSPECIFIED:            "STREAM_END_REASON_UNSPECIFIED",
+		publicv1.StreamEndReason_STREAM_END_REASON_PUBLISHER_DISCONNECTED: "STREAM_END_REASON_PUBLISHER_DISCONNECTED",
+		publicv1.StreamEndReason_STREAM_END_REASON_PLATFORM_ENDED:         "STREAM_END_REASON_PLATFORM_ENDED",
+		publicv1.StreamEndReason_STREAM_END_REASON_REPLACED:               "STREAM_END_REASON_REPLACED",
 	}
 )
 

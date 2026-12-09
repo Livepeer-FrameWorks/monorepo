@@ -2060,6 +2060,7 @@ exports[`public API > select entry exports 1`] = `
   "enumEventMediaFailureReason",
   "enumEventMultistreamStatus",
   "enumEventPaymentFailureReason",
+  "enumEventStreamEndReason",
   "enumEventSuspensionReason",
   "enumFreeFallbackReason",
   "enumFreeFallbackStage",
@@ -2703,6 +2704,7 @@ exports[`public API > webhooks entry exports 1`] = `
   "StreamConnected",
   "StreamCreated",
   "StreamDeleted",
+  "StreamEndReason",
   "StreamEnded",
   "StreamIdle",
   "StreamIngestDisconnected",
@@ -2725,6 +2727,7 @@ exports[`public API > webhooks entry exports 1`] = `
   "multistreamStatusFromJSON",
   "parseWebhookEvent",
   "paymentFailureReasonFromJSON",
+  "streamEndReasonFromJSON",
   "suspensionReasonFromJSON",
 ]
 `;

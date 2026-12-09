@@ -3584,6 +3584,7 @@ export const scalarFields = {
         "streamId",
         "playbackId",
         "sessionId",
+        "endReason",
         "__typename"
     ],
     "StreamEvent": [
@@ -3713,6 +3714,7 @@ export const scalarFields = {
         "streamId",
         "playbackId",
         "sessionId",
+        "endReason",
         "__typename"
     ],
     "StreamIngest": [

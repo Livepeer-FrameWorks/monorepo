@@ -1181,6 +1181,18 @@ models:
         value: github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1.PaymentFailureReason_PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED
       PAYMENT_FAILURE_REASON_PROCESSING_ERROR:
         value: github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1.PaymentFailureReason_PAYMENT_FAILURE_REASON_PROCESSING_ERROR
+  EventStreamEndReason:
+    model:
+      - github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1.StreamEndReason
+    enum_values:
+      STREAM_END_REASON_UNSPECIFIED:
+        value: github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1.StreamEndReason_STREAM_END_REASON_UNSPECIFIED
+      STREAM_END_REASON_PUBLISHER_DISCONNECTED:
+        value: github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1.StreamEndReason_STREAM_END_REASON_PUBLISHER_DISCONNECTED
+      STREAM_END_REASON_PLATFORM_ENDED:
+        value: github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1.StreamEndReason_STREAM_END_REASON_PLATFORM_ENDED
+      STREAM_END_REASON_REPLACED:
+        value: github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1.StreamEndReason_STREAM_END_REASON_REPLACED
   EventSuspensionReason:
     model:
       - github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1.SuspensionReason

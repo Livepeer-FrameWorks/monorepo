@@ -38,7 +38,8 @@ SET ended_at = NOW(), ended_at_unix_millis = (EXTRACT(EPOCH FROM NOW()) * 1000):
     ended_reason = sqlc.arg(ended_reason)::text
 WHERE id = sqlc.arg(session_id)::text::uuid AND tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND stream_internal_name = sqlc.arg(stream_internal_name) AND ended_at IS NULL
-RETURNING node_id, start_trigger_uuid, COALESCE(stream_id::text, '')::text AS stream_id;
+RETURNING node_id, start_trigger_uuid, COALESCE(stream_id::text, '')::text AS stream_id,
+          projection_state, COALESCE(ingest_cluster_id, '')::text AS cluster_id, ended_at_unix_millis::bigint AS ended_at_unix_millis;
 
 -- name: RetireIngestSessionByClaim :one
 UPDATE foghorn.ingest_sessions
@@ -48,7 +49,8 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND stream_internal_name = sqlc.arg(stream_internal_name)
   AND start_trigger_uuid = sqlc.arg(claim_token) AND ended_at IS NULL
 RETURNING id::text AS session_id, node_id, COALESCE(stream_id::text, '')::text AS stream_id,
-          COALESCE(NULLIF(runtime_name,''),'live+'||stream_internal_name)::text AS runtime_name;
+          COALESCE(NULLIF(runtime_name,''),'live+'||stream_internal_name)::text AS runtime_name,
+          projection_state, COALESCE(ingest_cluster_id, '')::text AS cluster_id, ended_at_unix_millis::bigint AS ended_at_unix_millis;
 
 -- name: IngestClaimOwnerEnded :one
 SELECT COALESCE(

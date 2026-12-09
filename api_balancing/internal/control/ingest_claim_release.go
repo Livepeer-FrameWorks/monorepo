@@ -181,6 +181,7 @@ func EndLapsedPendingIngestSession(ctx context.Context, tenantID, internalName, 
 // endLapsedPendingIngestSessionTx ends the lapsed pending session and emits its stream.idle inside
 // the caller's transaction, which must hold the stream's admission lock. sql.ErrNoRows means no
 // session matched: it projected, ended, is still inside its admission window, or is not this node's.
+// Both callers end the session for a newer publisher of the stream, so its stream.idle is REPLACED.
 func endLapsedPendingIngestSessionTx(ctx context.Context, tx *sql.Tx, tenantID, internalName, nodeID, claimToken, playbackID string) (foghorndb.EndLapsedPendingIngestSessionRow, error) {
 	row, err := foghorndb.New(tx).EndLapsedPendingIngestSession(ctx, foghorndb.EndLapsedPendingIngestSessionParams{
 		TenantID: tenantID, StreamInternalName: internalName, NodeID: nodeID, ClaimToken: claimToken,
@@ -192,7 +193,7 @@ func endLapsedPendingIngestSessionTx(ctx context.Context, tx *sql.Tx, tenantID, 
 		}
 		return row, fmt.Errorf("end lapsed pending ingest session: %w", err)
 	}
-	if err := domainevents.StreamIdle(ctx, tx, tenantID, row.StreamID, playbackID, row.SessionID); err != nil {
+	if err := domainevents.StreamIdle(ctx, tx, tenantID, row.StreamID, playbackID, row.SessionID, replacedAtAdmission); err != nil {
 		return row, err
 	}
 	return row, nil

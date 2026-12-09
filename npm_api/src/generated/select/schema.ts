@@ -1946,6 +1946,10 @@ export type EventMultistreamStatus = 'MULTISTREAM_STATUS_UNSPECIFIED' | 'MULTIST
 export type EventPaymentFailureReason = 'PAYMENT_FAILURE_REASON_UNSPECIFIED' | 'PAYMENT_FAILURE_REASON_DECLINED' | 'PAYMENT_FAILURE_REASON_INSUFFICIENT_FUNDS' | 'PAYMENT_FAILURE_REASON_EXPIRED_METHOD' | 'PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED' | 'PAYMENT_FAILURE_REASON_PROCESSING_ERROR'
 
 
+/** Values of frameworks.events.public.v1.StreamEndReason, named as in the proto and the webhook JSON. */
+export type EventStreamEndReason = 'STREAM_END_REASON_UNSPECIFIED' | 'STREAM_END_REASON_PUBLISHER_DISCONNECTED' | 'STREAM_END_REASON_PLATFORM_ENDED' | 'STREAM_END_REASON_REPLACED'
+
+
 /** Values of frameworks.events.public.v1.SuspensionReason, named as in the proto and the webhook JSON. */
 export type EventSuspensionReason = 'SUSPENSION_REASON_UNSPECIFIED' | 'SUSPENSION_REASON_BALANCE_EXHAUSTED' | 'SUSPENSION_REASON_PAYMENT_OVERDUE' | 'SUSPENSION_REASON_POLICY'
 
@@ -6283,6 +6287,7 @@ export interface StreamEnded {
     streamId: Scalars['ID']
     playbackId: Scalars['ID']
     sessionId: Scalars['ID']
+    endReason: EventStreamEndReason
     __typename: 'StreamEnded'
 }
 
@@ -6445,6 +6450,7 @@ export interface StreamIdle {
     streamId: Scalars['ID']
     playbackId: Scalars['ID']
     sessionId: Scalars['ID']
+    endReason: EventStreamEndReason
     __typename: 'StreamIdle'
 }
 
@@ -15517,6 +15523,7 @@ export interface StreamEndedGenqlSelection{
     streamId?: boolean | number
     playbackId?: boolean | number
     sessionId?: boolean | number
+    endReason?: boolean | number
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -15686,6 +15693,7 @@ export interface StreamIdleGenqlSelection{
     streamId?: boolean | number
     playbackId?: boolean | number
     sessionId?: boolean | number
+    endReason?: boolean | number
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -21906,6 +21914,13 @@ export const enumEventPaymentFailureReason = {
    PAYMENT_FAILURE_REASON_EXPIRED_METHOD: 'PAYMENT_FAILURE_REASON_EXPIRED_METHOD' as const,
    PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED: 'PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED' as const,
    PAYMENT_FAILURE_REASON_PROCESSING_ERROR: 'PAYMENT_FAILURE_REASON_PROCESSING_ERROR' as const
+}
+
+export const enumEventStreamEndReason = {
+   STREAM_END_REASON_UNSPECIFIED: 'STREAM_END_REASON_UNSPECIFIED' as const,
+   STREAM_END_REASON_PUBLISHER_DISCONNECTED: 'STREAM_END_REASON_PUBLISHER_DISCONNECTED' as const,
+   STREAM_END_REASON_PLATFORM_ENDED: 'STREAM_END_REASON_PLATFORM_ENDED' as const,
+   STREAM_END_REASON_REPLACED: 'STREAM_END_REASON_REPLACED' as const
 }
 
 export const enumEventSuspensionReason = {

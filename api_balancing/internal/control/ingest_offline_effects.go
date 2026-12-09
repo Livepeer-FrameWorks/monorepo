@@ -12,8 +12,10 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 // OfflineEffectIntent describes the idempotent stream-offline work that must follow an authoritative
@@ -114,6 +116,43 @@ func IngestSessionEndEventID(ctx context.Context, tenantID, internalName, nodeID
 // SessionEndEventID is the request/event id of the end of ingest session sessionID.
 func SessionEndEventID(sessionID string) string {
 	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("frameworks:ingest-session-end:"+sessionID)).String()
+}
+
+// platformEndedStreamEnd returns the Decklog payload of an offline effect for an ingest session
+// Foghorn ended itself, or nil when the session needs none. A confirmed session wrote stream_start
+// through its admission's Decklog event, and with its node lost or its ownership gone no Mist
+// STREAM_END may follow, so the effect carries the STREAM_END Foghorn infers for it: the session's
+// end id (SessionEndEventID) in request_id and event_id, the end time, and the ended reason. A Mist
+// STREAM_END that does arrive for the session resolves the same id, so Periscope keeps one end. A
+// session that never confirmed wrote no stream_start and gets no end.
+func platformEndedStreamEnd(tenantID, internalName, streamID, nodeID, clusterID, sessionID, projectionState, endedReason string, endedAtMillis int64) ([]byte, error) {
+	if projectionState != "active" || sessionID == "" {
+		return nil, nil
+	}
+	endID := SessionEndEventID(sessionID)
+	end := &ipcpb.StreamEndTrigger{
+		StreamName: "live+" + internalName, NodeId: &nodeID, TriggerUnixMillis: endedAtMillis,
+		Inferred: true, EndedReason: endedReason,
+	}
+	trigger := &ipcpb.MistTrigger{
+		TriggerType: "STREAM_END", NodeId: nodeID, Timestamp: endedAtMillis / 1000, RequestId: endID, EventId: endID,
+		TenantId: &tenantID, TriggerUnixMillis: endedAtMillis,
+		TriggerPayload: &ipcpb.MistTrigger_StreamEnd{StreamEnd: end},
+	}
+	if clusterID != "" {
+		trigger.ClusterId = &clusterID
+	}
+	if streamID != "" {
+		trigger.StreamId, end.StreamId = &streamID, &streamID
+	}
+	return proto.Marshal(trigger)
+}
+
+// IsPlatformEndedStreamEnd reports whether trigger is the end platformEndedStreamEnd builds: an
+// inferred STREAM_END that already names its session through its end id and ended reason.
+func IsPlatformEndedStreamEnd(trigger *ipcpb.MistTrigger) bool {
+	end := trigger.GetStreamEnd()
+	return end != nil && end.GetInferred() && end.GetEndedReason() != "" && trigger.GetEventId() != ""
 }
 
 // NodeConnectedSince returns when the node's current control connection to this replica began.

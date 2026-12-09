@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
 	"github.com/google/uuid"
@@ -524,6 +526,47 @@ func testPublisherAdmissionOperations(t *testing.T, conn *sql.DB, dsn string) {
 		}
 		if got, err := repository.Prepare(ctx, req, logger); err != nil || got.Outcome != IngestSessionAlreadyEnded {
 			t.Fatalf("abandoned execution resumed: %+v %v", got, err)
+		}
+	})
+	t.Run("ended publishers report their public end reason", func(t *testing.T) {
+		idleReason := func(t *testing.T, streamID, sessionID string) publicv1.StreamEndReason {
+			t.Helper()
+			for _, row := range domainRows(t, conn, "stream.idle") {
+				if row.aggregateID != streamID {
+					continue
+				}
+				_, msg, err := events.Decode("stream.idle", row.payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if idle := msg.(*publicv1.StreamIdle); idle.GetSessionId() == sessionID {
+					return idle.GetEndReason()
+				}
+			}
+			t.Fatalf("no stream.idle for session %s", sessionID)
+			return 0
+		}
+		reused := request()
+		incumbent := prepare(t, reused)
+		reused.TriggerUUID, reused.StartedAtMillis = uuid.NewString(), reused.StartedAtMillis+1000
+		successor := prepare(t, reused)
+		if successor.Generation == incumbent.Generation {
+			t.Fatal("PID reuse resumed the incumbent")
+		}
+		if got := idleReason(t, reused.StreamID, incumbent.Generation); got != publicv1.StreamEndReason_STREAM_END_REASON_REPLACED {
+			t.Fatalf("incumbent ended by a newer publisher on its connection slot: end reason %v, want REPLACED", got)
+		}
+
+		lapsed := request()
+		pending := prepare(t, lapsed)
+		if _, err := conn.ExecContext(ctx, `UPDATE foghorn.ingest_sessions SET started_at=NOW()-INTERVAL '1 minute' WHERE tenant_id=$1::uuid AND id=$2::uuid`, lapsed.TenantID, pending.Generation); err != nil {
+			t.Fatal(err)
+		}
+		if settled, err := repository.Settle(ctx, lapsed, pending.Generation, IngestEndedAdmissionLapsed); err != nil || !settled {
+			t.Fatalf("settle lapsed admission: settled=%v err=%v", settled, err)
+		}
+		if got := idleReason(t, lapsed.StreamID, pending.Generation); got != publicv1.StreamEndReason_STREAM_END_REASON_PLATFORM_ENDED {
+			t.Fatalf("admission the platform let lapse: end reason %v, want PLATFORM_ENDED", got)
 		}
 	})
 	t.Run("lapsed scan cannot retire a subsequently confirmed publisher", func(t *testing.T) {

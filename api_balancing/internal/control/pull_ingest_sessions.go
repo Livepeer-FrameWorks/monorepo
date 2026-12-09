@@ -104,7 +104,7 @@ func ObservePlayablePullBuffer(ctx context.Context, o PullIngestObservation) (bo
 			return err
 		}
 		if len(replaced) > 0 && active == 0 {
-			if eventErr := domainevents.StreamIdle(ctx, tx, o.TenantID, o.StreamID, playbackID, replaced[0].CellSessionID); eventErr != nil {
+			if eventErr := domainevents.StreamIdle(ctx, tx, o.TenantID, o.StreamID, playbackID, replaced[0].CellSessionID, StreamEndReason(ingestEndedSupersededBuffer)); eventErr != nil {
 				return eventErr
 			}
 		}
@@ -170,7 +170,7 @@ func endPullIngestSessionsForBufferEnd(ctx context.Context, tenant, node, intern
 		if err != nil {
 			return err
 		}
-		if err := finishPullRetirementTx(ctx, tx, tenant, ended[0].StreamID, internal, node, playbackID, ended[0].CellSessionID); err != nil {
+		if err := finishPullRetirementTx(ctx, tx, tenant, ended[0].StreamID, internal, node, playbackID, ended[0].CellSessionID, ingestEndedPullStreamEnd); err != nil {
 			return err
 		}
 		count = len(ended)
@@ -185,12 +185,12 @@ func endPullIngestSessionsForBufferEnd(ctx context.Context, tenant, node, intern
 	return count, err
 }
 
-func finishPullRetirementTx(ctx context.Context, tx *sql.Tx, tenant, stream, internal, node, playbackID, cellSessionID string) error {
+func finishPullRetirementTx(ctx context.Context, tx *sql.Tx, tenant, stream, internal, node, playbackID, cellSessionID, endedReason string) error {
 	active, err := foghorndb.New(tx).CountActivePullStreamSessions(ctx, foghorndb.CountActivePullStreamSessionsParams{TenantID: tenant, InternalName: internal})
 	if err != nil || active > 0 {
 		return err
 	}
-	if eventErr := domainevents.StreamIdle(ctx, tx, tenant, stream, playbackID, cellSessionID); eventErr != nil {
+	if eventErr := domainevents.StreamIdle(ctx, tx, tenant, stream, playbackID, cellSessionID, StreamEndReason(endedReason)); eventErr != nil {
 		return eventErr
 	}
 	revision, err := nextSourceRevision(ctx, tx, tenant, internal)
@@ -226,7 +226,7 @@ func RetirePullIngestSession(ctx context.Context, tenant, internal, generation, 
 			if err != nil {
 				return err
 			}
-			if err := finishPullRetirementTx(ctx, tx, tenant, ended.StreamID, internal, ended.NodeID, playbackID, ended.CellSessionID); err != nil {
+			if err := finishPullRetirementTx(ctx, tx, tenant, ended.StreamID, internal, ended.NodeID, playbackID, ended.CellSessionID, reason); err != nil {
 				return err
 			}
 		}
@@ -288,7 +288,7 @@ func ReapLapsedPullAdmissions(ctx context.Context, logger logging.Logger) error 
 		return err
 	}
 	for _, row := range rows {
-		if _, err := RetirePullIngestSession(ctx, row.TenantID, row.StreamInternalName, row.ID, "admission_lapsed", true, logger); err != nil {
+		if _, err := RetirePullIngestSession(ctx, row.TenantID, row.StreamInternalName, row.ID, IngestEndedAdmissionLapsed, true, logger); err != nil {
 			logger.WithError(err).WithField("internal_name", row.StreamInternalName).Warn("Failed to retire lapsed pull admission")
 		}
 	}

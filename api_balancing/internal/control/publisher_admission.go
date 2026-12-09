@@ -116,8 +116,10 @@ func (r *PublisherAdmissionRepository) Prepare(ctx context.Context, request Inge
 	if err != nil {
 		return PreparedPublisherAdmission{}, err
 	}
+	// The admission ends an incumbent only for the publisher it admits, so the prebuilt idle the
+	// SQL enqueues for that incumbent reports it replaced.
 	idle, err := events.New(domainevents.Source, request.TenantID, request.StreamID,
-		&publicv1.StreamIdle{StreamId: request.StreamID, PlaybackId: request.PlaybackID})
+		&publicv1.StreamIdle{StreamId: request.StreamID, PlaybackId: request.PlaybackID, EndReason: replacedAtAdmission})
 	if err != nil {
 		return PreparedPublisherAdmission{}, err
 	}
@@ -263,7 +265,7 @@ func (r *PublisherAdmissionRepository) Settle(ctx context.Context, request Inges
 	}
 	var idle *events.Event
 	if request.StreamID != "" {
-		event, err := events.New(domainevents.Source, request.TenantID, request.StreamID, &publicv1.StreamIdle{StreamId: request.StreamID, PlaybackId: request.PlaybackID, SessionId: generation})
+		event, err := events.New(domainevents.Source, request.TenantID, request.StreamID, &publicv1.StreamIdle{StreamId: request.StreamID, PlaybackId: request.PlaybackID, SessionId: generation, EndReason: StreamEndReason(reason)})
 		if err != nil {
 			return false, err
 		}

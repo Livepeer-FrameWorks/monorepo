@@ -5425,7 +5425,9 @@ func (p *Processor) ApplyOfflineEffect(ctx context.Context, effect control.Offli
 // offline effect, and only the one holding the later revision applies. A superseded STREAM_END
 // forwards itself and a superseded vanish forwards the end inferred from it; the vanish lifecycle
 // update itself is not forwarded. The caller confirmed under the stream lock that no ingest session
-// is active, and a live projection in the registry also skips the forward. Periscope dedupes the
+// is active, and a live projection in the registry also skips the forward, except for the end of a
+// session Foghorn ended itself (control.IsPlatformEndedStreamEnd), which names that session and
+// is forwarded whatever source the stream has since. Periscope dedupes the
 // fact by the session end id and versions stream_state_current by event time, so a retried or late
 // forward cannot duplicate the session or regress newer state. A Decklog or session lookup failure
 // is returned as a plain error so the durable row stays pending for retry.
@@ -5434,12 +5436,16 @@ func (p *Processor) forwardSupersededStreamEnd(ctx context.Context, registry *co
 	if effect.DecklogDone || len(effect.DecklogTrigger) == 0 {
 		return legs, control.ErrOfflineEffectSuperseded
 	}
-	if _, active, ok := registry.SourceGenerationSnapshot(effect.InternalName, ""); ok && active {
-		return legs, control.ErrOfflineEffectSuperseded
-	}
 	var trigger ipcpb.MistTrigger
 	if err := proto.Unmarshal(effect.DecklogTrigger, &trigger); err != nil {
 		return legs, control.ErrOfflineEffectSuperseded
+	}
+	// The end of a session Foghorn ended itself names that session, so a newer source of the
+	// stream does not make it stale.
+	if !control.IsPlatformEndedStreamEnd(&trigger) {
+		if _, active, ok := registry.SourceGenerationSnapshot(effect.InternalName, ""); ok && active {
+			return legs, control.ErrOfflineEffectSuperseded
+		}
 	}
 	end, err := p.sessionEndFact(ctx, effect, &trigger)
 	if err != nil {
@@ -5483,8 +5489,12 @@ func (p *Processor) forwardOfflineAnalytics(ctx context.Context, effect control.
 // owner vanish yields the STREAM_END Foghorn infers for that session under the same id, so the
 // session still gets its end when Mist's STREAM_END never reached Helmsman; Periscope keeps Mist's
 // STREAM_END over the inferred one whichever arrives first. A STREAM_END whose session does not
-// resolve keeps its own request_id, and such a vanish yields nothing.
+// resolve keeps its own request_id, and such a vanish yields nothing. The end of a session Foghorn
+// ended itself already carries that session's end id and is returned unchanged.
 func (p *Processor) sessionEndFact(ctx context.Context, effect control.OfflineEffect, trigger *ipcpb.MistTrigger) (*ipcpb.MistTrigger, error) {
+	if control.IsPlatformEndedStreamEnd(trigger) {
+		return trigger, nil
+	}
 	lifecycle := trigger.GetStreamLifecycleUpdate()
 	if trigger.GetStreamEnd() == nil && (lifecycle == nil || lifecycle.GetStatus() != "offline") {
 		return nil, nil

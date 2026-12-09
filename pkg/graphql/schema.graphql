@@ -10603,6 +10603,7 @@ type StreamEnded {
   streamId: ID!
   playbackId: ID!
   sessionId: ID!
+  endReason: EventStreamEndReason!
 }
 
 """
@@ -10612,6 +10613,7 @@ type StreamIdle {
   streamId: ID!
   playbackId: ID!
   sessionId: ID!
+  endReason: EventStreamEndReason!
 }
 
 """
@@ -10757,6 +10759,14 @@ enum EventPaymentFailureReason {
   PAYMENT_FAILURE_REASON_EXPIRED_METHOD
   PAYMENT_FAILURE_REASON_AUTHENTICATION_REQUIRED
   PAYMENT_FAILURE_REASON_PROCESSING_ERROR
+}
+
+"Values of frameworks.events.public.v1.StreamEndReason, named as in the proto and the webhook JSON."
+enum EventStreamEndReason {
+  STREAM_END_REASON_UNSPECIFIED
+  STREAM_END_REASON_PUBLISHER_DISCONNECTED
+  STREAM_END_REASON_PLATFORM_ENDED
+  STREAM_END_REASON_REPLACED
 }
 
 "Values of frameworks.events.public.v1.SuspensionReason, named as in the proto and the webhook JSON."

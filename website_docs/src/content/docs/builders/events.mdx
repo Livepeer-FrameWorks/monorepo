@@ -126,8 +126,8 @@ Subject: `streams/<stream id>`.
 | `stream.key_rotated`         | The stream key is replaced. The key itself is never in the event. | `streamId`                                                                                                   |
 | `stream.connected`           | An encoder or pull source starts a new ingest session.            | `streamId`, `playbackId`, `sessionId`, `protocol` (`INGEST_PROTOCOL_RTMP`, `_SRT`, `_WHIP`, `_MKV`, `_PULL`) |
 | `stream.live`                | The stream becomes playable.                                      | `streamId`, `playbackId`, `sessionId`                                                                        |
-| `stream.idle`                | The ingest session ends.                                          | `streamId`, `playbackId`, `sessionId`                                                                        |
-| `stream.ended`               | The origin unloads the latest ingest buffer.                      | `streamId`, `playbackId`, `sessionId`                                                                        |
+| `stream.idle`                | The ingest session ends.                                          | `streamId`, `playbackId`, `sessionId`, `endReason` (see below)                                               |
+| `stream.ended`               | The origin unloads the latest ingest buffer.                      | `streamId`, `playbackId`, `sessionId`, `endReason` (see below)                                               |
 | `stream.ingest_disconnected` | An explicit publisher disconnect finishes.                        | `streamId`, `sessionId`, `reason` (`requested` or `key_rotated`)                                             |
 
 `changedFields` values are snake_case identifiers, not GraphQL field names: `title`,
@@ -143,6 +143,17 @@ ends. Each cell emits its own lifecycle, while relay copies emit none. An idle
 event describes ingest ending; buffered playback or DVR replay may still work. `stream.ended`
 means the live buffer was unloaded; saved recordings remain independently playable. Correlate
 connected, live, idle, ended, and explicit-disconnect events by `sessionId`, not by delivery order.
+
+`endReason` on `stream.idle` says why that session ended; on `stream.ended` it is the reason of the
+session whose buffer was unloaded. It tells an encoder that dropped apart from a session the
+platform ended:
+
+| Value                                      | Meaning                                                                                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STREAM_END_REASON_PUBLISHER_DISCONNECTED` | Your encoder or pull source closed the connection or stopped sending.                                                                                                                 |
+| `STREAM_END_REASON_PLATFORM_ENDED`         | The platform ended the session: the ingest node was lost, the stream's placement could not be renewed, or the connection never finished admission. Reconnecting starts a new session. |
+| `STREAM_END_REASON_REPLACED`               | A newer connection publishing the same stream took the session over, for example your encoder reconnecting before the old connection closed.                                          |
+| `STREAM_END_REASON_UNSPECIFIED`            | The platform could not classify the end. Events sent before the field existed also carry it.                                                                                          |
 
 Their
 `playbackId` is the stream's playback ID when the event was emitted; on `stream.live` and

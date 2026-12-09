@@ -3659,7 +3659,7 @@ func MintIngestSession(ctx context.Context, req IngestSessionRequest, logger log
 				if endErr := q.EndSupersededPIDIngestSession(ctx, foghorndb.EndSupersededPIDIngestSessionParams{SessionID: incID, EndedAtUnixMillis: sql.NullInt64{Int64: startedAtMillis, Valid: true}}); endErr != nil {
 					return fmt.Errorf("end stale ingest session on PID reuse: %w", endErr)
 				}
-				if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, streamID, req.PlaybackID, incID); idleErr != nil {
+				if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, streamID, req.PlaybackID, incID, StreamEndReason(ingestEndedSupersededPIDReuse)); idleErr != nil {
 					return idleErr
 				}
 				claims, claimErr := ClaimDVRStops(ctx, tx, `ingest_generation = $1::uuid AND tenant_id::text = $2`, incID, tenantID)
@@ -3767,7 +3767,7 @@ func MintIngestSession(ctx context.Context, req IngestSessionRequest, logger log
 			}); endErr != nil {
 				return fmt.Errorf("end ingest session superseded by a new node: %w", endErr)
 			}
-			if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, streamID, req.PlaybackID, takeoverSessionID); idleErr != nil {
+			if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, streamID, req.PlaybackID, takeoverSessionID, StreamEndReason(IngestEndedSupersededByNewNode)); idleErr != nil {
 				return idleErr
 			}
 			claims, claimErr := ClaimDVRStops(ctx, tx, `ingest_generation = $1::uuid AND tenant_id::text = $2`, takeoverSessionID, tenantID)
@@ -4163,7 +4163,7 @@ func endIngestSessionsForBufferEnd(ctx context.Context, tenantID, nodeID, intern
 				return fmt.Errorf("claim DVR stop for reaped session %s: %w", ended.SessionID, claimErr)
 			}
 			allClaims = append(allClaims, claims...)
-			if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, ended.StreamID, playbackID, ended.SessionID); idleErr != nil {
+			if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, ended.StreamID, playbackID, ended.SessionID, StreamEndReason(ingestEndedStreamEndReaped)); idleErr != nil {
 				return idleErr
 			}
 		}
@@ -4234,7 +4234,7 @@ func EndExactMissingIngestSession(ctx context.Context, tenantID, nodeID, interna
 		if err != nil {
 			return fmt.Errorf("claim DVR stop for missing runtime %s: %w", ended.SessionID, err)
 		}
-		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, ended.StreamID, playbackID, ended.SessionID); idleErr != nil {
+		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, ended.StreamID, playbackID, ended.SessionID, StreamEndReason(ingestEndedRuntimeAbsent)); idleErr != nil {
 			return idleErr
 		}
 		reaped = true
@@ -4656,7 +4656,7 @@ func abortPendingSourceProjection(ctx context.Context, tenantID, internalName, g
 		if err != nil {
 			return fmt.Errorf("end pending source projection: %w", err)
 		}
-		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, aborted.StreamID, playbackID, generation); idleErr != nil {
+		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, aborted.StreamID, playbackID, generation, StreamEndReason(ingestEndedProjectionFailed)); idleErr != nil {
 			return idleErr
 		}
 		revision, err := nextSourceRevision(ctx, tx, tenantID, internalName)
@@ -4767,7 +4767,7 @@ func FinalizeIngestSessionClose(ctx context.Context, tenantID, nodeID string, co
 		res.EndedSessionID = ended.ID
 		res.ClaimToken = ended.StartTriggerUuid
 		res.ClusterID = ended.ClusterID
-		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, ended.StreamID, playbackID, ended.ID); idleErr != nil {
+		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, ended.StreamID, playbackID, ended.ID, StreamEndReason(ingestEndedPushInputClose)); idleErr != nil {
 			return idleErr
 		}
 		revision, revisionErr := nextSourceRevision(ctx, tx, tenantID, internalName)

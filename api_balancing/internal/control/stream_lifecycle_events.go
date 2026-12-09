@@ -95,7 +95,7 @@ func MarkIngestSessionPlayable(ctx context.Context, tenantID, nodeID, internalNa
 // outbox insert commit together, so retries cannot duplicate or end a newer session.
 func markStreamBufferEndedTx(ctx context.Context, tx *sql.Tx, tenant, node, internal string, eventMillis int64, pull bool, playbackID string) error {
 	q := foghorndb.New(tx)
-	var streamID, sessionID string
+	var streamID, sessionID, endedReason string
 	if pull {
 		row, err := q.MarkPullBufferEnded(ctx, foghorndb.MarkPullBufferEndedParams{TenantID: tenant, NodeID: node, InternalName: internal, EventMillis: eventMillis})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -104,7 +104,7 @@ func markStreamBufferEndedTx(ctx context.Context, tx *sql.Tx, tenant, node, inte
 		if err != nil {
 			return err
 		}
-		streamID, sessionID = row.StreamID, row.SessionID
+		streamID, sessionID, endedReason = row.StreamID, row.SessionID, row.EndedReason
 	} else {
 		row, err := q.MarkPushBufferEnded(ctx, foghorndb.MarkPushBufferEndedParams{TenantID: tenant, NodeID: node, InternalName: internal, EventMillis: eventMillis})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -113,12 +113,12 @@ func markStreamBufferEndedTx(ctx context.Context, tx *sql.Tx, tenant, node, inte
 		if err != nil {
 			return err
 		}
-		streamID, sessionID = row.StreamID, row.SessionID
+		streamID, sessionID, endedReason = row.StreamID, row.SessionID, row.EndedReason
 	}
 	if streamID == "" {
 		return nil
 	}
-	return domainevents.StreamEnded(ctx, tx, tenant, streamID, playbackID, sessionID)
+	return domainevents.StreamEnded(ctx, tx, tenant, streamID, playbackID, sessionID, StreamEndReason(endedReason))
 }
 
 // markBoundPublisherBufferEnded records a historical runtime's unload without
@@ -139,6 +139,6 @@ func markBoundPublisherBufferEnded(ctx context.Context, tenant, node, internal, 
 		if err != nil || row.StreamID == "" {
 			return err
 		}
-		return domainevents.StreamEnded(ctx, tx, tenant, row.StreamID, playbackID, row.SessionID)
+		return domainevents.StreamEnded(ctx, tx, tenant, row.StreamID, playbackID, row.SessionID, StreamEndReason(row.EndedReason))
 	})
 }

@@ -38,7 +38,8 @@ type NodeRetireGuardFunc func(ctx context.Context, nodeID string) (release func(
 // RetireIngestSession ends one active session with the given reason and, in the SAME transaction,
 // claims the bound DVR stop and queues the source-offline transition in the same stream-locked
 // transaction. The end is guarded on ended_at IS NULL, so another finalizer makes this a no-op.
-// DVR dispatch occurs after commit; both stop and offline work are already durable.
+// DVR dispatch occurs after commit; both stop and offline work are already durable. A confirmed
+// session's offline effect also carries its stream_end analytics fact (platformEndedStreamEnd).
 func RetireIngestSession(ctx context.Context, sessionID, tenantID, internalName, reason string, logger logging.Logger) (retired bool, err error) {
 	if db == nil {
 		return false, nil
@@ -77,15 +78,20 @@ func RetireIngestSession(ctx context.Context, sessionID, tenantID, internalName,
 		if claimErr != nil {
 			return fmt.Errorf("claim DVR stop on retire: %w", claimErr)
 		}
-		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, retiredRow.StreamID, playbackID, sessionID); idleErr != nil {
+		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, retiredRow.StreamID, playbackID, sessionID, StreamEndReason(reason)); idleErr != nil {
 			return idleErr
+		}
+		end, endErr := platformEndedStreamEnd(tenantID, internalName, retiredRow.StreamID, nodeID, retiredRow.ClusterID, sessionID,
+			retiredRow.ProjectionState, reason, retiredRow.EndedAtUnixMillis)
+		if endErr != nil {
+			return fmt.Errorf("encode retired session end: %w", endErr)
 		}
 		revision, revErr := nextSourceRevision(ctx, tx, tenantID, internalName)
 		if revErr != nil {
 			return revErr
 		}
 		if enqueueErr := enqueueOfflineEffectTx(ctx, tx, tenantID, internalName, nodeID, sessionID, revision, OfflineEffectIntent{
-			SetNodeOffline: true, TeardownStream: true, BroadcastOffline: true,
+			SetNodeOffline: true, TeardownStream: true, BroadcastOffline: true, DecklogTrigger: end,
 		}); enqueueErr != nil {
 			return enqueueErr
 		}
@@ -135,8 +141,13 @@ func RetireIngestSessionByClaim(ctx context.Context, tenantID, internalName, cla
 		if err != nil {
 			return err
 		}
-		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, retiredRow.StreamID, playbackID, sessionID); idleErr != nil {
+		if idleErr := domainevents.StreamIdle(ctx, tx, tenantID, retiredRow.StreamID, playbackID, sessionID, StreamEndReason(ingestEndedPlacementClaimLost)); idleErr != nil {
 			return idleErr
+		}
+		end, err := platformEndedStreamEnd(tenantID, internalName, retiredRow.StreamID, retiredRow.NodeID, retiredRow.ClusterID, sessionID,
+			retiredRow.ProjectionState, ingestEndedPlacementClaimLost, retiredRow.EndedAtUnixMillis)
+		if err != nil {
+			return fmt.Errorf("encode retired claim session end: %w", err)
 		}
 		revision, err := nextSourceRevision(ctx, tx, tenantID, internalName)
 		if err != nil {
@@ -144,7 +155,7 @@ func RetireIngestSessionByClaim(ctx context.Context, tenantID, internalName, cla
 		}
 		if err := enqueueOfflineEffectTx(ctx, tx, tenantID, internalName, retiredRow.NodeID, sessionID, revision, OfflineEffectIntent{
 			SetNodeOffline: true, TeardownStream: true, BroadcastOffline: true,
-			DrainPublisher: true, DrainRuntimeName: retiredRow.RuntimeName,
+			DrainPublisher: true, DrainRuntimeName: retiredRow.RuntimeName, DecklogTrigger: end,
 		}); err != nil {
 			return err
 		}
@@ -204,7 +215,7 @@ func ReapNeverProjectedIngestSessions(ctx context.Context, olderThan time.Durati
 			if err != nil {
 				return err
 			}
-			if idleErr := domainevents.StreamIdle(ctx, tx, candidate.tenant, ended.StreamID, playbackID, candidate.id); idleErr != nil {
+			if idleErr := domainevents.StreamIdle(ctx, tx, candidate.tenant, ended.StreamID, playbackID, candidate.id, StreamEndReason(ingestEndedProjectionTimeout)); idleErr != nil {
 				return idleErr
 			}
 			revision, err := nextSourceRevision(ctx, tx, candidate.tenant, candidate.stream)

@@ -2330,8 +2330,12 @@ message StreamEndTrigger {
   // from the poller's vanish (Mist's own STREAM_END never reached Helmsman). It carries the same
   // request_id/event_id a Mist STREAM_END for that session gets, and no counters. Periscope drops
   // an inferred end once a different end with that id is journaled, so a Mist STREAM_END is never
-  // replaced by the inferred one.
+  // replaced by the inferred one. Foghorn also infers the end of a session it ended itself.
   bool inferred = 12;
+  // Foghorn's ended_reason of the session, set on the STREAM_END it infers for a session it ended
+  // itself (node_lost, placement_claim_lost, absent_on_reregister, ...). Such an end carries the
+  // session's end id from the start, so a later Mist STREAM_END for the session dedupes with it.
+  string ended_reason = 13;
 }
 
 // StreamTrackListTrigger (formerly LIVE_TRACK_LIST) provides track inventory.

@@ -44,6 +44,43 @@ export function ingestProtocolFromJSON(object: any): IngestProtocol {
   }
 }
 
+/** StreamEndReason says why an ingest session ended. */
+export enum StreamEndReason {
+  /** STREAM_END_REASON_UNSPECIFIED - The platform could not classify the end, or the event predates the field. */
+  STREAM_END_REASON_UNSPECIFIED = "STREAM_END_REASON_UNSPECIFIED",
+  /** STREAM_END_REASON_PUBLISHER_DISCONNECTED - The encoder or pull source closed its connection or stopped sending. */
+  STREAM_END_REASON_PUBLISHER_DISCONNECTED = "STREAM_END_REASON_PUBLISHER_DISCONNECTED",
+  /**
+   * STREAM_END_REASON_PLATFORM_ENDED - The platform ended the session: the ingest node was lost, the stream's
+   * ownership moved away, or the admission never completed.
+   */
+  STREAM_END_REASON_PLATFORM_ENDED = "STREAM_END_REASON_PLATFORM_ENDED",
+  /** STREAM_END_REASON_REPLACED - A newer publisher of the same stream took over the session. */
+  STREAM_END_REASON_REPLACED = "STREAM_END_REASON_REPLACED",
+  UNRECOGNIZED = "UNRECOGNIZED",
+}
+
+export function streamEndReasonFromJSON(object: any): StreamEndReason {
+  switch (object) {
+    case 0:
+    case "STREAM_END_REASON_UNSPECIFIED":
+      return StreamEndReason.STREAM_END_REASON_UNSPECIFIED;
+    case 1:
+    case "STREAM_END_REASON_PUBLISHER_DISCONNECTED":
+      return StreamEndReason.STREAM_END_REASON_PUBLISHER_DISCONNECTED;
+    case 2:
+    case "STREAM_END_REASON_PLATFORM_ENDED":
+      return StreamEndReason.STREAM_END_REASON_PLATFORM_ENDED;
+    case 3:
+    case "STREAM_END_REASON_REPLACED":
+      return StreamEndReason.STREAM_END_REASON_REPLACED;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return StreamEndReason.UNRECOGNIZED;
+  }
+}
+
 export interface StreamCreated {
   streamId: string;
   name: string;
@@ -97,6 +134,7 @@ export interface StreamIdle {
    */
   playbackId: string;
   sessionId: string;
+  endReason: StreamEndReason;
 }
 
 /** StreamEnded reports that the origin unloaded the latest ingest buffer. */
@@ -104,6 +142,8 @@ export interface StreamEnded {
   streamId: string;
   playbackId: string;
   sessionId: string;
+  /** end_reason is why the session whose buffer unloaded ended. */
+  endReason: StreamEndReason;
 }
 
 /** StreamIngestDisconnected reports an explicitly requested publisher disconnect. */
@@ -237,6 +277,11 @@ export const StreamIdle: MessageFns<StreamIdle> = {
         : isSet(object.session_id)
         ? globalThis.String(object.session_id)
         : "",
+      endReason: isSet(object.endReason)
+        ? streamEndReasonFromJSON(object.endReason)
+        : isSet(object.end_reason)
+        ? streamEndReasonFromJSON(object.end_reason)
+        : StreamEndReason.STREAM_END_REASON_UNSPECIFIED,
     };
   },
 };
@@ -259,6 +304,11 @@ export const StreamEnded: MessageFns<StreamEnded> = {
         : isSet(object.session_id)
         ? globalThis.String(object.session_id)
         : "",
+      endReason: isSet(object.endReason)
+        ? streamEndReasonFromJSON(object.endReason)
+        : isSet(object.end_reason)
+        ? streamEndReasonFromJSON(object.end_reason)
+        : StreamEndReason.STREAM_END_REASON_UNSPECIFIED,
     };
   },
 };

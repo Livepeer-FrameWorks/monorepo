@@ -88,7 +88,7 @@ WHERE tenant_id=$1::uuid AND id=$2::uuid
   AND runtime_name=$5 AND runtime_layout_version=1
   AND ended_at IS NOT NULL AND buffer_ended_at IS NULL
   AND playable_at_unix_millis<$6::bigint
-RETURNING id::text AS session_id,COALESCE(stream_id::text,'')::text AS stream_id
+RETURNING id::text AS session_id,COALESCE(stream_id::text,'')::text AS stream_id,COALESCE(ended_reason,'')::text AS ended_reason
 `
 
 type MarkBoundPushBufferEndedParams struct {
@@ -101,8 +101,9 @@ type MarkBoundPushBufferEndedParams struct {
 }
 
 type MarkBoundPushBufferEndedRow struct {
-	SessionID string `db:"session_id" json:"session_id"`
-	StreamID  string `db:"stream_id" json:"stream_id"`
+	SessionID   string `db:"session_id" json:"session_id"`
+	StreamID    string `db:"stream_id" json:"stream_id"`
+	EndedReason string `db:"ended_reason" json:"ended_reason"`
 }
 
 func (q *Queries) MarkBoundPushBufferEnded(ctx context.Context, arg MarkBoundPushBufferEndedParams) (MarkBoundPushBufferEndedRow, error) {
@@ -115,7 +116,7 @@ func (q *Queries) MarkBoundPushBufferEnded(ctx context.Context, arg MarkBoundPus
 		arg.EventMillis,
 	)
 	var i MarkBoundPushBufferEndedRow
-	err := row.Scan(&i.SessionID, &i.StreamID)
+	err := row.Scan(&i.SessionID, &i.StreamID, &i.EndedReason)
 	return i, err
 }
 
@@ -144,7 +145,7 @@ WHERE target.tenant_id=$1::uuid AND target.cell_session_id=c.cell_session_id
       AND newer.admission_state='active' AND newer.cell_session_id<>c.cell_session_id
       AND (newer.started_at,newer.id)>(c.started_at,c.id)
   )
-RETURNING target.cell_session_id::text AS session_id,target.stream_id::text AS stream_id
+RETURNING target.cell_session_id::text AS session_id,target.stream_id::text AS stream_id,COALESCE(target.ended_reason,'')::text AS ended_reason
 `
 
 type MarkPullBufferEndedParams struct {
@@ -155,8 +156,9 @@ type MarkPullBufferEndedParams struct {
 }
 
 type MarkPullBufferEndedRow struct {
-	SessionID string `db:"session_id" json:"session_id"`
-	StreamID  string `db:"stream_id" json:"stream_id"`
+	SessionID   string `db:"session_id" json:"session_id"`
+	StreamID    string `db:"stream_id" json:"stream_id"`
+	EndedReason string `db:"ended_reason" json:"ended_reason"`
 }
 
 func (q *Queries) MarkPullBufferEnded(ctx context.Context, arg MarkPullBufferEndedParams) (MarkPullBufferEndedRow, error) {
@@ -167,7 +169,7 @@ func (q *Queries) MarkPullBufferEnded(ctx context.Context, arg MarkPullBufferEnd
 		arg.EventMillis,
 	)
 	var i MarkPullBufferEndedRow
-	err := row.Scan(&i.SessionID, &i.StreamID)
+	err := row.Scan(&i.SessionID, &i.StreamID, &i.EndedReason)
 	return i, err
 }
 
@@ -187,7 +189,7 @@ WHERE target.tenant_id=$1::uuid AND target.id=c.id
     WHERE newer.tenant_id=target.tenant_id AND newer.stream_internal_name=target.stream_internal_name
       AND (newer.started_at,newer.id)>(c.started_at,c.id)
   )
-RETURNING target.id::text AS session_id,COALESCE(target.stream_id::text,'')::text AS stream_id
+RETURNING target.id::text AS session_id,COALESCE(target.stream_id::text,'')::text AS stream_id,COALESCE(target.ended_reason,'')::text AS ended_reason
 `
 
 type MarkPushBufferEndedParams struct {
@@ -198,8 +200,9 @@ type MarkPushBufferEndedParams struct {
 }
 
 type MarkPushBufferEndedRow struct {
-	SessionID string `db:"session_id" json:"session_id"`
-	StreamID  string `db:"stream_id" json:"stream_id"`
+	SessionID   string `db:"session_id" json:"session_id"`
+	StreamID    string `db:"stream_id" json:"stream_id"`
+	EndedReason string `db:"ended_reason" json:"ended_reason"`
 }
 
 func (q *Queries) MarkPushBufferEnded(ctx context.Context, arg MarkPushBufferEndedParams) (MarkPushBufferEndedRow, error) {
@@ -210,6 +213,6 @@ func (q *Queries) MarkPushBufferEnded(ctx context.Context, arg MarkPushBufferEnd
 		arg.EventMillis,
 	)
 	var i MarkPushBufferEndedRow
-	err := row.Scan(&i.SessionID, &i.StreamID)
+	err := row.Scan(&i.SessionID, &i.StreamID, &i.EndedReason)
 	return i, err
 }
