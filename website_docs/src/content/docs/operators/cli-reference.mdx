@@ -3699,6 +3699,12 @@ or `not updated automatically`. A second line per node Foghorn reports shows its
 update attempt ID (and whether that attempt included Mist), its last saved
 update result with the outcome (`matched`, `unmatched` or `other_node`), and the
 last Mist package sent to it; a Foghorn before v0.3.18 shows `not reported`.
+The node line also shows `mist_proof=`, Helmsman's newest check of the
+installed MistServer against the package's own file list: `verified` (with the
+number of files and the installed version), `no_list` (a MistServer package
+from before the list), or `mismatch` or `unreadable` with the files that
+failed. An edge whose check is `mismatch` or `unreadable` counts as `failed`,
+also at the target versions. A Helmsman before v0.3.18 reports no check.
 Defaults to every manifest cluster; `--cluster-id` narrows it to one.
 
 A cluster counts as converged only when every edge reports the target versions
