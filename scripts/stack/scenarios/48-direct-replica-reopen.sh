@@ -176,7 +176,7 @@ configured_sandbox() { # configured_sandbox <direction> <origin edge service>
   local out want
   out=$(stack_exec "$2" sh -s <"$STACK_LIB_DIR/configured-sandbox-probe.sh") || { fail "$1: probe the configured-command sandbox on $2"; return 1; }
   printf '    %s\n' "${out//$'\n'/$'\n'    }"
-  for want in helper=yes mist_no_new_privs=0 source_no_new_privs=1 granted_read=yes config_bare=yes config_sandbox=no \
+  for want in helper=yes mist_no_new_privs=0 source_no_new_privs=1 policy_read_paths=yes granted_read=yes config_bare=yes config_sandbox=no \
     storage_bare=yes storage_sandbox=no net_bare=yes net_policy_sandbox=yes net_none_granted=yes net_none_sandbox=no; do
     check "$1: configured-command sandbox on $2 reports $want" grep -qx "$want" <<<"$out"
   done

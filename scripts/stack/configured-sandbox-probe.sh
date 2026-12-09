@@ -9,11 +9,19 @@ set -u
 set -f
 helper=/opt/frameworks/mistserver/bin/MistUtilSandbox
 mist=$(pgrep -o -x MistController) || { echo mist=missing; exit 0; }
-source=$(pgrep -n -f 'curl --no-buffer -fsS http://stack-runner:18948/loop.ts')
+# The curl process itself: MistInTS carries the same source string in its
+# arguments, so a match on the command line can find the input instead.
+source=""
+for pid in $(pgrep -u frameworks -x curl); do
+  if tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q 'http://stack-runner:18948/loop.ts'; then source=$pid; fi
+done
 echo "helper=$([ -x "$helper" ] && echo yes || echo no)"
 echo "mist_no_new_privs=$(awk '/^NoNewPrivs:/ {print $2}' "/proc/$mist/status")"
 echo "source_no_new_privs=$(awk '/^NoNewPrivs:/ {print $2}' "/proc/${source:-none}/status" 2>/dev/null)"
-policy=$(tr '\0' '\n' <"/proc/$mist/environ" | grep -E '^(MIST_CONFIGURED_[A-Z_]+|PATH|LD_LIBRARY_PATH)=')
+# Only Mist's account may read its environment: root in the container lacks
+# CAP_SYS_PTRACE, which reading another account's environ takes.
+policy=$(/command/s6-setuidgid frameworks cat "/proc/$mist/environ" | tr '\0' '\n' | grep -E '^(MIST_CONFIGURED_[A-Z_]+|PATH|LD_LIBRARY_PATH)=')
+echo "policy_read_paths=$(printf '%s\n' "$policy" | grep -q '^MIST_CONFIGURED_READ_PATHS=.' && echo yes || echo no)"
 # probe <sandbox|bare> <extra environment> <command...>: yes when the command
 # succeeds as Mist's account.
 probe() {
