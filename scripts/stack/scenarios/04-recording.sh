@@ -98,13 +98,21 @@ chapters() {
   local after="" next="" response page all='[]' count=0
   while :; do
     response=$(gql 'query($d:ID!,$a:String){dvrRecording(id:$d){chapters(page:{first:1,after:$a}){nodes{chapterId mode intervalSeconds state isCurrent playbackId segmentCount startMs endMs}pageInfo{hasNextPage endCursor}}}}' "$(jq -cn --arg d "$DVR" --arg a "$after" '{d:$d,a:(if $a=="" then null else $a end)}')")
-    echo "$response" | jq -e '.data.dvrRecording.chapters != null and ((.errors // []) | length)==0' >/dev/null || return 1
+    # A failed page names its response on stderr: an empty chapter list in the
+    # log otherwise hides whether the API refused the query or found nothing.
+    if ! echo "$response" | jq -e '.data.dvrRecording.chapters != null and ((.errors // []) | length)==0' >/dev/null 2>&1; then
+      echo "    chapters(after=${after:-start}) failed: ${response:-no response}" | cut -c1-600 >&2
+      return 1
+    fi
     page=$(echo "$response" | jq -c '.data.dvrRecording.chapters.nodes')
     all=$(jq -cn --argjson old "$all" --argjson page "$page" '$old+$page')
     [ "$(echo "$response" | jq -r '.data.dvrRecording.chapters.pageInfo.hasNextPage')" = true ] || break
     next=$(echo "$response" | jq -r '.data.dvrRecording.chapters.pageInfo.endCursor // empty')
-    [ -n "$next" ] && [ "$next" != "$after" ] || return 1
-    after=$next; count=$((count+1)); [ "$count" -lt 1000 ] || return 1
+    if [ -z "$next" ] || [ "$next" = "$after" ]; then
+      echo "    chapters(after=${after:-start}) failed: hasNextPage without a new endCursor" >&2
+      return 1
+    fi
+    after=$next; count=$((count+1)); [ "$count" -lt 1000 ] || { echo "    chapters: more than 1000 pages" >&2; return 1; }
   done
   echo "$all"
 }
