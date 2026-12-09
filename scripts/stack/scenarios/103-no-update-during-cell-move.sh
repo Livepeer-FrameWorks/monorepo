@@ -21,6 +21,7 @@
 # leaves a running update behind or a hold in place.
 . "$(dirname "$0")/../lib.sh"
 . "$STACK_LIB_DIR/edge_release.sh"
+. "$STACK_LIB_DIR/extra_edge.sh"
 
 need jq curl python3 sha256sum docker openssl || finish
 [ "${STACK_TARGET:-stack}" = stack ] || { blocked 'stages Quartermaster release fixtures, so it runs on the stack only'; finish; }
@@ -44,11 +45,15 @@ cleanup() {
     pg_fixture quartermaster "DELETE FROM quartermaster.edge_releases WHERE channel = 'stable' AND version = '$v'" >/dev/null
   done
   [ -z "$RELEASE_SRV" ] || kill "$RELEASE_SRV" 2>/dev/null
-  docker logs "$edge" >"$WORK/edge.log" 2>&1 || true
-  docker rm -fv "$edge" >/dev/null 2>&1 || true
-  return 0
+  [ -z "$cluster" ] || retire_extra_edge "$edge" "$node" "$cluster" || fail "retire the private edge $node"
 }
-trap cleanup EXIT
+on_exit() {
+  local rc=$?
+  cleanup
+  [ "$FAIL" = 0 ] || rc=1
+  exit "$rc"
+}
+trap on_exit EXIT
 
 log '0. a fresh tenant creates a private cluster and enrolls an edge into it'
 email=$(test_email "$run")

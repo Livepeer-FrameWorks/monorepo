@@ -11,6 +11,7 @@
 # lease-expiry wait or encoder retry. Scenario 47 covers the platform-capacity
 # lifecycle as the run's tenant.
 . "$(dirname "$0")/../lib.sh"
+. "$STACK_LIB_DIR/extra_edge.sh"
 
 need ffmpeg jq curl python3 docker openssl psql timeout || finish
 [ -S /var/run/docker.sock ] || { blocked 'private edge enrollment needs the stack Docker socket'; finish; }
@@ -33,10 +34,11 @@ cleanup() {
   [ -z "$clip" ] || gql 'mutation($id:ID!){deleteClip(id:$id){__typename}}' "$(jq -cn --arg id "$clip" '{id:$id}')" >/dev/null
   [ -z "$dvr_hash" ] || gql 'mutation($id:ID!){deleteDVR(dvrHash:$id){__typename}}' "$(jq -cn --arg id "$dvr_hash" '{id:$id}')" >/dev/null
   [ -z "$endpoint" ] || gql 'mutation($id:ID!){deleteWebhookEndpoint(id:$id){__typename}}' "$(jq -cn --arg id "$endpoint" '{id:$id}')" >/dev/null
-  docker logs "$edge" >"$STACK_STATE_DIR/$run-edge.log" 2>&1 || true
-  docker rm -fv "$edge" >/dev/null 2>&1 || true
   # The account is disposable with this stack's volumes, like scenario 08.
-  # Streams and containers are removed while the rest of the suite runs.
+  # Streams are removed and the edge retired while the rest of the suite runs.
+  if [ -n "${cluster:-}" ]; then
+    retire_extra_edge "$edge" "${node:-}" "$cluster" || return 1
+  fi
   return 0
 }
 end_scenario() { cleanup || fail 'disposable tenant cleanup failed'; finish; }

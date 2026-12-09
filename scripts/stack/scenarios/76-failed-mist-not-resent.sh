@@ -17,6 +17,7 @@
 # update that may still run on the edge was started a second time.
 . "$(dirname "$0")/../lib.sh"
 . "$STACK_LIB_DIR/edge_release.sh"
+. "$STACK_LIB_DIR/extra_edge.sh"
 
 need jq curl python3 docker openssl sha256sum || finish
 [ "${STACK_TARGET:-stack}" = stack ] || { blocked 'stages Quartermaster release fixtures, so it runs on the stack only'; finish; }
@@ -24,30 +25,30 @@ need jq curl python3 docker openssl sha256sum || finish
 release_has_target && { blocked "$RELEASE_CLUSTER already has a release target"; finish; }
 
 run="update76-$(date +%s)"
-# Quartermaster has no call that deletes a node; `cluster nodes evict` only
-# marks it evicted. So every run uses the same node and container: the first
-# run enrolls it, later runs start the stopped container again under the
-# identity it enrolled with, and the cluster keeps at most this one extra node.
-# The name sorts after the stack's own edge, so scenarios that pick the
-# cluster's first active edge keep picking edge-node-1.
-second="edge-node-update-76"
-edge="$COMPOSE_PROJECT_NAME-update76"
+# Each run enrolls its own second edge and retires it on exit, also after a
+# failure: the node is evicted, its container removed, and the cleanup waits
+# until Foghorn no longer tracks it, so no later rollout check of the
+# cluster counts it. The name sorts after the stack's own edge, so scenarios
+# that pick the cluster's first active edge keep picking edge-node-1.
+second="edge-node-update-76-${run#update76-}"
+edge="$COMPOSE_PROJECT_NAME-$run"
 cleanup() {
   release_cleanup
-  docker logs "$edge" >"$STACK_STATE_DIR/$run-edge.log" 2>&1 || true
-  docker stop "$edge" >/dev/null 2>&1 || true
+  retire_extra_edge "$edge" "$second" "$RELEASE_CLUSTER" || fail "retire the second edge $second"
 }
-trap cleanup EXIT
+on_exit() {
+  local rc=$?
+  cleanup
+  [ "$FAIL" = 0 ] || rc=1
+  exit "$rc"
+}
+trap on_exit EXIT
 
 log '1. a second edge joins the cluster'
-if [ -n "$(docker ps -aq --filter "name=^${edge}\$")" ]; then
-  docker start "$edge" >/dev/null || { fail 'start the second edge again'; finish; }
-else
-  # The demo bootstrap token of the stack's own edge allows further
-  # enrollments into the same cluster.
-  start_private_edge "$edge" "$second" "$RELEASE_CLUSTER" demo_bootstrap_token_for_local_development_testing_only "$(openssl rand -hex 16)" ||
-    { fail 'start the second edge'; finish; }
-fi
+# The demo bootstrap token of the stack's own edge allows further enrollments
+# into the same cluster.
+start_private_edge "$edge" "$second" "$RELEASE_CLUSTER" demo_bootstrap_token_for_local_development_testing_only "$(openssl rand -hex 16)" ||
+  { fail 'start the second edge'; finish; }
 seeded() { docker exec "$edge" test -s /data/state/config-seed.pb; }
 eventually 420 'the second edge enrolls and persists ConfigSeed' seeded || finish
 docker exec "$edge" /command/s6-svc -r /run/service/helmsman || { fail 'reconnect the second edge'; finish; }

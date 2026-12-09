@@ -4,6 +4,7 @@
 # The round trip uses the tenant API and Quartermaster RPC; inventory SQL is
 # read-only. Live reports must agree without changing the controller process.
 . "$(dirname "$0")/../lib.sh"
+. "$STACK_LIB_DIR/extra_edge.sh"
 need ffmpeg jq curl python3 docker openssl psql timeout || finish
 [ -S /var/run/docker.sock ] || { blocked 'capacity round trip needs the stack Docker socket'; finish; }
 foreign_token=$(session_token) || { fail 'sign in as the unrelated demo tenant'; finish; }
@@ -28,11 +29,18 @@ cleanup() {
   [ -z "$publisher" ] || kill "$publisher" 2>/dev/null || true
   [ -z "$stream" ] || delete_stream "$stream"
   [ -z "$dvr_hash" ] || gql 'mutation($id:ID!){deleteDVR(dvrHash:$id){__typename}}' "$(jq -cn --arg id "$dvr_hash" '{id:$id}')" >/dev/null
-  docker logs "$edge" >"$STACK_STATE_DIR/edge.log" 2>&1 || true
-  docker rm -fv "$edge" >/dev/null 2>&1 || true
+  if [ -n "${cluster:-}" ]; then
+    retire_extra_edge "$edge" "${node:-}" "$cluster" || fail "retire the private edge ${node:-}"
+  fi
 }
 end_scenario() { cleanup; finish; }
-trap cleanup EXIT
+on_exit() {
+  local rc=$?
+  cleanup
+  [ "$FAIL" = 0 ] || rc=1
+  exit "$rc"
+}
+trap on_exit EXIT
 log 'sign up, verify email and log in as an ordinary tenant'
 code=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" \
   '{email:$e,password:$p,first_name:"Stack",last_name:"Streaming"} + $b' |
