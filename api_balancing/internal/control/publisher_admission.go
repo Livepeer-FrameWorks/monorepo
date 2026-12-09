@@ -152,7 +152,7 @@ func (r *PublisherAdmissionRepository) Prepare(ctx context.Context, request Inge
 		if err != nil {
 			return PreparedPublisherAdmission{}, fmt.Errorf("prepare publisher admission: %w", err)
 		}
-		if err := validatePreparedPublisher(result); err != nil {
+		if err = validatePreparedPublisher(result); err != nil {
 			return PreparedPublisherAdmission{}, err
 		}
 		if result.Outcome != ingestSessionTakeoverRequired {
