@@ -537,10 +537,6 @@ var (
 	disconnectNotify   = make(chan struct{})
 	disconnectNotifyMu sync.Mutex
 
-	// test-only hook to avoid flake in disconnect retry tests
-	disconnectSubscribedHookMu sync.Mutex
-	disconnectSubscribedHook   chan string
-
 	jitterRandMu sync.Mutex
 	jitterRand   = rand.New(rand.NewSource(time.Now().UnixNano()))
 
@@ -802,6 +798,10 @@ func SendMistTriggerContext(ctx context.Context, mistTrigger *ipcpb.MistTrigger,
 		if time.Now().After(deadline) {
 			break
 		}
+		var disconnectCh <-chan struct{}
+		if stream != nil {
+			stream, disconnectCh = streamWithDisconnectWatch()
+		}
 		if stream == nil {
 			TriggersSent.WithLabelValues(triggerType, "stream_disconnected").Inc()
 			BlockingTriggerRetries.WithLabelValues(triggerType, "stream_disconnected").Inc()
@@ -821,7 +821,7 @@ func SendMistTriggerContext(ctx context.Context, mistTrigger *ipcpb.MistTrigger,
 		<-pendingMutex
 
 		sendCtx, cancel := context.WithDeadline(context.Background(), deadline)
-		sendErr := sendMistTriggerOnceContext(sendCtx, triggerType, mistTrigger)
+		sendErr := sendMistTriggerOnStream(sendCtx, stream, triggerType, mistTrigger)
 		cancel()
 		if sendErr != nil {
 			pendingMutex <- struct{}{}
@@ -840,7 +840,7 @@ func SendMistTriggerContext(ctx context.Context, mistTrigger *ipcpb.MistTrigger,
 			<-pendingMutex
 			break
 		}
-		awaited, awaitErr := awaitMistTriggerResponseContext(ctx, responseCh, mistTrigger.RequestId, remaining)
+		awaited, awaitErr := awaitMistTriggerResponseContext(ctx, responseCh, mistTrigger.RequestId, remaining, disconnectCh)
 		if awaitErr == nil {
 			return awaited, nil
 		}
@@ -944,7 +944,10 @@ func sendMistTriggerOnce(triggerType string, mistTrigger *ipcpb.MistTrigger) err
 }
 
 func sendMistTriggerOnceContext(ctx context.Context, triggerType string, mistTrigger *ipcpb.MistTrigger) error {
-	stream := getStream()
+	return sendMistTriggerOnStream(ctx, getStream(), triggerType, mistTrigger)
+}
+
+func sendMistTriggerOnStream(ctx context.Context, stream ipcpb.HelmsmanControl_ConnectClient, triggerType string, mistTrigger *ipcpb.MistTrigger) error {
 	if stream == nil {
 		TriggersSent.WithLabelValues(triggerType, "stream_disconnected").Inc()
 		return fmt.Errorf("gRPC control stream not connected")
@@ -976,26 +979,31 @@ func sendMistTriggerOnceContext(ctx context.Context, triggerType string, mistTri
 // The channel must be created and inserted into pendingMistTriggers BEFORE
 // the trigger is sent — otherwise a fast Foghorn reply races the registration.
 func awaitMistTriggerResponse(responseCh chan *ipcpb.MistTriggerResponse, requestID string, timeout time.Duration) (*MistTriggerResult, error) {
-	return awaitMistTriggerResponseContext(context.Background(), responseCh, requestID, timeout)
+	_, disconnectCh := streamWithDisconnectWatch()
+	return awaitMistTriggerResponseContext(context.Background(), responseCh, requestID, timeout, disconnectCh)
 }
 
-func awaitMistTriggerResponseContext(ctx context.Context, responseCh chan *ipcpb.MistTriggerResponse, requestID string, timeout time.Duration) (*MistTriggerResult, error) {
-	disconnectNotifyMu.Lock()
-	disconnectCh := disconnectNotify
-	disconnectNotifyMu.Unlock()
-
-	// Test hook: allow a test to synchronize on this request's subscription.
-	disconnectSubscribedHookMu.Lock()
-	subscribedHook := disconnectSubscribedHook
-	disconnectSubscribedHookMu.Unlock()
-	if subscribedHook != nil {
+// streamWithDisconnectWatch returns the active stream together with a channel that is closed no
+// later than that stream's disconnect. A stream is cleared before notifyDisconnect closes the
+// channel, so a channel taken before the stream is read and still open after it cannot miss that
+// stream's disconnect, even one that happens while a trigger is still being sent on it.
+func streamWithDisconnectWatch() (ipcpb.HelmsmanControl_ConnectClient, <-chan struct{}) {
+	for {
+		disconnectNotifyMu.Lock()
+		disconnectCh := disconnectNotify
+		disconnectNotifyMu.Unlock()
+		stream := getStream()
 		select {
-		case subscribedHook <- requestID:
+		case <-disconnectCh:
 		default:
+			return stream, disconnectCh
 		}
 	}
+}
 
-	// Wait for response, disconnect, or timeout
+// awaitMistTriggerResponseContext waits for the response, the context, the timeout, or
+// disconnectCh, which must come from streamWithDisconnectWatch for the stream the trigger was sent on.
+func awaitMistTriggerResponseContext(ctx context.Context, responseCh chan *ipcpb.MistTriggerResponse, requestID string, timeout time.Duration, disconnectCh <-chan struct{}) (*MistTriggerResult, error) {
 	select {
 	case response := <-responseCh:
 		pendingMutex <- struct{}{}

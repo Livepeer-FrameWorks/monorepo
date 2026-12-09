@@ -33,6 +33,8 @@ type fakeControlStream struct {
 	sendCh    chan *ipcpb.ControlMessage
 	sendCtx   context.Context
 	sendBlock <-chan struct{}
+	// afterSend runs once a message is written, before Send returns.
+	afterSend func()
 }
 
 func (f *fakeControlStream) Send(msg *ipcpb.ControlMessage) error {
@@ -48,7 +50,11 @@ func (f *fakeControlStream) Send(msg *ipcpb.ControlMessage) error {
 		<-f.sendCtx.Done()
 	}
 	err := f.sendErr
+	afterSend := f.afterSend
 	f.sendMu.Unlock()
+	if afterSend != nil {
+		afterSend()
+	}
 	return err
 }
 
@@ -1263,6 +1269,13 @@ func signalReconnect() {
 	streamReconnectedM.Unlock()
 }
 
+// dropControlStream ends the active stream in the control loop's order: the connection is cleared
+// before waiters are told it disconnected.
+func dropControlStream() {
+	clearConn()
+	notifyDisconnect()
+}
+
 func waitForPendingTrigger(t *testing.T, requestID string) {
 	t.Helper()
 	deadline := time.Now().Add(200 * time.Millisecond)
@@ -1472,6 +1485,7 @@ func TestSendStorageLifecycleDisconnected(t *testing.T) {
 
 func TestSendMistTriggerRetriesAfterDisconnect(t *testing.T) {
 	resetControlState(t)
+	blockingGraceMs = 2000
 
 	stream1 := &fakeControlStream{sendCh: make(chan *ipcpb.ControlMessage, 1)}
 	stream2 := &fakeControlStream{sendCh: make(chan *ipcpb.ControlMessage, 1)}
@@ -1484,16 +1498,6 @@ func TestSendMistTriggerRetriesAfterDisconnect(t *testing.T) {
 		Blocking:    true,
 	}
 
-	hook := make(chan string, 1)
-	disconnectSubscribedHookMu.Lock()
-	disconnectSubscribedHook = hook
-	disconnectSubscribedHookMu.Unlock()
-	t.Cleanup(func() {
-		disconnectSubscribedHookMu.Lock()
-		disconnectSubscribedHook = nil
-		disconnectSubscribedHookMu.Unlock()
-	})
-
 	resultCh := make(chan *MistTriggerResult, 1)
 	errCh := make(chan error, 1)
 	go func() {
@@ -1503,23 +1507,8 @@ func TestSendMistTriggerRetriesAfterDisconnect(t *testing.T) {
 	}()
 
 	waitForControlMessage(t, stream1.sendCh, "initial Mist trigger send")
-	waitForPendingTrigger(t, trigger.RequestId)
 
-	deadline := time.After(time.Second)
-	subscribed := false
-	for !subscribed {
-		select {
-		case requestID := <-hook:
-			if requestID == trigger.RequestId {
-				subscribed = true
-			}
-		case <-deadline:
-			t.Fatal("timeout waiting for disconnect subscription")
-		}
-	}
-
-	notifyDisconnect()
-
+	dropControlStream()
 	storeConn(stream2, "")
 	signalReconnect()
 
@@ -1551,5 +1540,50 @@ func TestSendMistTriggerRetriesAfterDisconnect(t *testing.T) {
 	<-pendingMutex
 	if pendingCount != 0 {
 		t.Fatalf("expected pending triggers cleaned up, found %d", pendingCount)
+	}
+}
+
+// A stream that drops after the trigger is written but before the sender starts waiting for the
+// answer must still send the trigger again on the next connection instead of waiting out its budget.
+func TestSendMistTriggerRetriesAfterDisconnectDuringSend(t *testing.T) {
+	resetControlState(t)
+	blockingGraceMs = 2000
+
+	stream2 := &fakeControlStream{sendCh: make(chan *ipcpb.ControlMessage, 1)}
+	stream1 := &fakeControlStream{afterSend: func() {
+		dropControlStream()
+		storeConn(stream2, "")
+		signalReconnect()
+	}}
+	storeConn(stream1, "")
+
+	trigger := &ipcpb.MistTrigger{
+		TriggerType: "stream_stop",
+		RequestId:   "req-retry-during-send",
+		Blocking:    true,
+	}
+
+	resultCh := make(chan *MistTriggerResult, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		result, err := SendMistTrigger(trigger, logging.NewLogger())
+		resultCh <- result
+		errCh <- err
+	}()
+
+	// Within the trigger's own budget: a sender that missed the disconnect only gives up after it.
+	select {
+	case <-stream2.sendCh:
+	case <-time.After(blockingTriggerTimeout / 2):
+		t.Fatal("trigger was not sent again on the new stream after a disconnect during its send")
+	}
+	handleMistTriggerResponse(&ipcpb.MistTriggerResponse{RequestId: trigger.RequestId, Response: "ack"})
+
+	result := waitForMistTriggerResult(t, resultCh, "Mist trigger retry result")
+	if err := waitForError(t, errCh, "Mist trigger retry error"); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if result.Response != "ack" {
+		t.Fatalf("expected response ack, got %q", result.Response)
 	}
 }
