@@ -71,6 +71,36 @@ type edgeNodeRollout struct {
 	// nil when the Foghorn that reported it predates attempt reporting.
 	Reported bool
 	Attempt  *foghorncontrolpb.NodeUpdateAttemptStatus
+	// MistProof is the node's newest check of its installed MistServer; nil
+	// from a Helmsman or Foghorn that does not report one.
+	MistProof *foghorncontrolpb.NodeMistPackageProof
+}
+
+// mistProofFails reports whether the installed MistServer did not match its
+// package file list. A package without a list proves nothing either way.
+func mistProofFails(proof *foghorncontrolpb.NodeMistPackageProof) bool {
+	if proof == nil {
+		return false
+	}
+	switch proof.GetState() {
+	case "verified", "no_list":
+		return false
+	}
+	return true
+}
+
+// mistProofText renders the check as "state (detail)".
+func mistProofText(proof *foghorncontrolpb.NodeMistPackageProof) string {
+	version := dashIfEmpty(proof.GetVersion())
+	switch {
+	case proof.GetState() == "verified":
+		return fmt.Sprintf("verified (%d files, %s)", proof.GetFilesChecked(), version)
+	case !mistProofFails(proof):
+		return fmt.Sprintf("%s (%s)", proof.GetState(), version)
+	case proof.GetFilesFailed() > 0:
+		return fmt.Sprintf("%s (%d of %d files failed, %s: %s)", proof.GetState(), proof.GetFilesFailed(), proof.GetFilesChecked(), version, strings.Join(proof.GetFailures(), "; "))
+	}
+	return fmt.Sprintf("%s (%s: %s)", proof.GetState(), version, strings.Join(proof.GetFailures(), "; "))
 }
 
 // attemptLine is the second line of a reported node: its saved attempt, its
@@ -187,6 +217,7 @@ func evaluateEdgeNode(exp edgeRolloutExpectation, status *foghorncontrolpb.NodeU
 		Deadline:  status.GetPhaseDeadline(),
 		Reported:  true,
 		Attempt:   status.GetAttempt(),
+		MistProof: status.GetMistPackageProof(),
 	}
 	reported := map[string]string{}
 	for _, cv := range status.GetComponentVersions() {
@@ -205,6 +236,9 @@ func evaluateEdgeNode(exp edgeRolloutExpectation, status *foghorncontrolpb.NodeU
 	}
 	switch {
 	case status.GetPhase() == "failed" && status.GetTargetRelease() == exp.TargetRelease:
+		node.State = edgeNodeFailed
+	// Its installed MistServer is not the package it reports.
+	case mistProofFails(node.MistProof):
 		node.State = edgeNodeFailed
 	case len(node.Behind) == 0:
 		node.State = edgeNodeConverged
@@ -371,6 +405,9 @@ func renderEdgeRollout(w io.Writer, outcome edgeRolloutOutcome) {
 			}
 			if node.Deadline != "" && (node.State == edgeNodePending || node.State == edgeNodeMissing) {
 				line += " deadline=" + node.Deadline
+			}
+			if node.MistProof != nil {
+				line += " mist_proof=" + mistProofText(node.MistProof)
 			}
 			if len(node.Behind) > 0 {
 				line += " behind=[" + strings.Join(node.Behind, ", ") + "]"

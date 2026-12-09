@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -159,6 +161,7 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 			Connected:         node.IsHealthy && !node.IsStale,
 			OperationalMode:   string(node.OperationalMode),
 			AutomaticUpdates:  orchestrator.NodeSupportsAutomaticReleaseUpdate(node),
+			MistPackageProof:  nodeMistPackageProof(node.MistPackageProof),
 		}
 		if entry.OperationalMode == "" {
 			entry.OperationalMode = string(state.NodeModeNormal)
@@ -213,5 +216,23 @@ func withSavedUpdate(entry *foghorncontrolpb.NodeUpdateStatus, row foghorndb.Lis
 	}
 	if !row.UpdatedAt.IsZero() {
 		entry.PhaseUpdatedAt = row.UpdatedAt.UTC().Format(time.RFC3339)
+	}
+}
+
+// nodeMistPackageProof copies the node's newest check of its installed
+// MistServer into rollout status; nil when the node reported none.
+func nodeMistPackageProof(proof *ipcpb.MistPackageProof) *foghorncontrolpb.NodeMistPackageProof {
+	if proof == nil {
+		return nil
+	}
+	return &foghorncontrolpb.NodeMistPackageProof{
+		State:         proof.GetState(),
+		Version:       proof.GetVersion(),
+		ListSha256:    proof.GetListSha256(),
+		FilesChecked:  proof.GetFilesChecked(),
+		FilesFailed:   proof.GetFilesFailed(),
+		Failures:      slices.Clone(proof.GetFailures()),
+		RequestId:     proof.GetRequestId(),
+		CheckedAtUnix: proof.GetCheckedAtUnix(),
 	}
 }
