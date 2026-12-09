@@ -815,6 +815,9 @@ jobs:
         run: pnpm --dir website_marketing exec playwright install --with-deps chromium
       - name: Public-origin playback fixture network permissions
         run: make test-stack-playback-browser-context
+      # The site's Vite server resolves its workspace packages (the API client, player, map) from their built dist.
+      - name: Build the site's workspace packages
+        run: pnpm --filter 'frameworks-website^...' run build
       - name: Header, landing layout and Skipper fixtures in headless Chromium
         run: pnpm --filter frameworks-website test:browser
 

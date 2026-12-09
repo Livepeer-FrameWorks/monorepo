@@ -466,6 +466,7 @@ verify-frontend-build:
 verify-marketing-browser:
 	pnpm --dir website_marketing exec playwright install chromium
 	$(MAKE) --no-print-directory test-stack-playback-browser-context
+	pnpm --filter 'frameworks-website^...' run build
 	pnpm --filter frameworks-website test:browser
 
 .PHONY: test-stack-playback-browser-context
