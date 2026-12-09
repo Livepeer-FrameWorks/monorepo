@@ -571,6 +571,58 @@ func (q *Queries) MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegment
 	return result.RowsAffected()
 }
 
+const markDVRSegmentsUploaded = `-- name: MarkDVRSegmentsUploaded :execrows
+WITH marked AS (
+    UPDATE foghorn.dvr_segments
+    SET status = 'uploaded',
+        size_bytes = ($3::bigint[])[array_position($4::text[], foghorn.dvr_segments.segment_name)],
+        uploaded_at = NOW()
+    WHERE foghorn.dvr_segments.artifact_hash = $5
+      AND segment_name = ANY($4::text[])
+      AND status IN ('pending', 'failed_upload')
+      AND EXISTS (
+          SELECT 1 FROM foghorn.artifacts a
+          WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
+            AND a.artifact_type = 'dvr' AND a.tenant_id = $6
+      )
+    RETURNING foghorn.dvr_segments.artifact_hash
+)
+UPDATE foghorn.artifacts AS parent
+SET storage_location = 's3', sync_status = 'in_progress',
+    storage_cluster_id = COALESCE(parent.storage_cluster_id, NULLIF($1::text, '')),
+    backend_id = COALESCE(parent.backend_id, NULLIF($2::text, '')),
+    durable_backend_local = true, updated_at = NOW()
+WHERE parent.artifact_hash IN (SELECT DISTINCT marked.artifact_hash FROM marked)
+  AND parent.artifact_type = 'dvr'
+  AND COALESCE(parent.sync_status, 'pending') = 'pending'
+`
+
+type MarkDVRSegmentsUploadedParams struct {
+	StorageClusterID string   `db:"storage_cluster_id" json:"storage_cluster_id"`
+	BackendID        string   `db:"backend_id" json:"backend_id"`
+	SegmentSizes     []int64  `db:"segment_sizes" json:"segment_sizes"`
+	SegmentNames     []string `db:"segment_names" json:"segment_names"`
+	ArtifactHash     string   `db:"artifact_hash" json:"artifact_hash"`
+	TenantID         string   `db:"tenant_id" json:"tenant_id"`
+}
+
+// MarkDVRSegmentUploaded for several segments of one recording in one statement:
+// segment_sizes[i] is the size of segment_names[i].
+func (q *Queries) MarkDVRSegmentsUploaded(ctx context.Context, arg MarkDVRSegmentsUploadedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markDVRSegmentsUploaded,
+		arg.StorageClusterID,
+		arg.BackendID,
+		pq.Array(arg.SegmentSizes),
+		pq.Array(arg.SegmentNames),
+		arg.ArtifactHash,
+		arg.TenantID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const markRemainingDVRSegmentsLost = `-- name: MarkRemainingDVRSegmentsLost :execrows
 UPDATE foghorn.dvr_segments
 SET status = 'lost_local', drop_reason = $2, dropped_at = NOW()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -558,7 +559,7 @@ func TestProcessMarkDVRSegmentUploaded_MutatesRow(t *testing.T) {
 		WithArgs("dvr-u", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), int64(4096), "dvr-u", "seg-1.ts", "tenant-1").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), pq.Array([]int64{4096}), pq.Array([]string{"seg-1.ts"}), "dvr-u", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\)::bigint AS segment_count, COALESCE\\(SUM\\(size_bytes\\), 0\\)::bigint AS size_bytes").
 		WithArgs("dvr-u", "tenant-1").
@@ -570,6 +571,47 @@ func TestProcessMarkDVRSegmentUploaded_MutatesRow(t *testing.T) {
 		SizeBytes:   4096,
 	}, "node-1", logging.NewLogger())
 
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A recording that runs for days reports thousands of uploaded segments, and an edge sends its
+// whole backlog of them at once. Each report checked its owner, marked one row and aggregated the
+// recording on its own, four database round trips each: over a slow path to the database every
+// report ran past its deadline, the backlog only grew and the edge resent all of it. Reports that
+// arrive together for one recording share one owner check, one marking statement and one progress
+// read, and each is acknowledged once that statement committed it.
+func TestProcessMarkDVRSegmentUploaded_ReportsOfOneRecordingShareTheirStatements(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	mock.MatchExpectationsInOrder(false)
+	const reports = 100
+
+	mock.ExpectQuery(dvrOwnerTenantRe).
+		WithArgs("dvr-b").
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
+	mock.ExpectQuery(dvrNodeAuthSelectRe).
+		WithArgs("dvr-b", "tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
+	mock.ExpectExec("UPDATE foghorn.dvr_segments").
+		WillReturnResult(sqlmock.NewResult(0, reports))
+	mock.ExpectQuery("SELECT COUNT\\(\\*\\)::bigint AS segment_count, COALESCE\\(SUM\\(size_bytes\\), 0\\)::bigint AS size_bytes").
+		WithArgs("dvr-b", "tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"count", "sum"}).AddRow(reports, reports*4096))
+
+	errs := make(chan error, reports)
+	for i := range reports {
+		go func() {
+			errs <- processMarkDVRSegmentUploaded(&ipcpb.MarkDVRSegmentUploaded{
+				DvrHash: "dvr-b", SegmentName: fmt.Sprintf("seg-%d.ts", i), SizeBytes: 4096,
+			}, "node-1", logging.NewLogger())
+		}()
+	}
+	for range reports {
+		if err := <-errs; err != nil {
+			t.Fatalf("report failed: %v", err)
+		}
+	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
@@ -245,49 +246,132 @@ func dvrSegmentReportOwner(ctx context.Context, conn *sql.DB, dvrHash, segmentNa
 }
 
 // An edge sends its whole backlog of uploaded reports at once after a
-// reconnect. The lane bounds how many run, so a backlog leaves foreground
-// connections for playback and publishing. Dropped reports do not use it, so
-// a reclaim does not delay the uploads of a live recording. A report's
-// deadline starts once it enters the lane; while it waits, the delivery
-// tracker collapses its resends and Helmsman keeps its row.
+// reconnect. The lane bounds how many batches run, so a backlog leaves
+// foreground connections for playback and publishing. Dropped reports do not
+// use it, so a reclaim does not delay the uploads of a live recording. A
+// batch's deadline starts once it enters the lane; while its reports wait, the
+// delivery tracker collapses their resends and Helmsman keeps their rows.
 var dvrSegmentUploadedLane = make(chan struct{}, 3)
 
+// Uploaded reports of one recording from one node that arrive within
+// dvrUploadedBatchWindow of the first share one owner check, one marking
+// statement and one progress read, up to dvrUploadedBatchMax reports. A
+// recording that runs for days has an edge report thousands of segments at
+// once; one statement per report, each with its own round trips to the
+// database, would not keep up with a recording over a slow database path.
+const (
+	dvrUploadedBatchWindow = 50 * time.Millisecond
+	dvrUploadedBatchMax    = 256
+	dvrUploadedBatchTimout = 10 * time.Second
+)
+
+type dvrUploadedReport struct {
+	segmentName string
+	sizeBytes   int64
+	done        chan error
+}
+
+type dvrUploadedBatch struct {
+	dvrHash, nodeID string
+	reports         []dvrUploadedReport
+	full            chan struct{}
+}
+
+var dvrUploadedBatches = struct {
+	mu   sync.Mutex
+	open map[string]*dvrUploadedBatch
+}{open: make(map[string]*dvrUploadedBatch)}
+
 // processMarkDVRSegmentUploaded transitions a ledger row to 'uploaded' after
-// the sidecar's S3 PUT confirmed. An error means the ledger was not updated
-// and the report must be delivered again. Its deadline starts once it enters
-// the lane: time spent waiting never fails the report.
+// the sidecar's S3 PUT confirmed, together with the other reports of the same
+// recording that arrive with it (see dvrUploadedBatchWindow). It returns once
+// the batch holding the report was applied; an error means the ledger was not
+// updated and the report must be delivered again. Marking an already uploaded
+// row is a no-op, since the sidecar may resend a mark.
 func processMarkDVRSegmentUploaded(req *ipcpb.MarkDVRSegmentUploaded, nodeID string, logger logging.Logger) error {
 	dvrHash := req.GetDvrHash()
 	segmentName := req.GetSegmentName()
 	if dvrHash == "" || segmentName == "" {
 		return nil
 	}
+	done := make(chan error, 1)
+	key := nodeID + "\x00" + dvrHash
+	dvrUploadedBatches.mu.Lock()
+	batch := dvrUploadedBatches.open[key]
+	if batch == nil {
+		batch = &dvrUploadedBatch{dvrHash: dvrHash, nodeID: nodeID, full: make(chan struct{})}
+		dvrUploadedBatches.open[key] = batch
+		go runDVRUploadedBatch(key, batch, logger)
+	}
+	batch.reports = append(batch.reports, dvrUploadedReport{segmentName: segmentName, sizeBytes: int64(req.GetSizeBytes()), done: done})
+	if len(batch.reports) >= dvrUploadedBatchMax {
+		delete(dvrUploadedBatches.open, key)
+		close(batch.full)
+	}
+	dvrUploadedBatches.mu.Unlock()
+	return <-done
+}
+
+// runDVRUploadedBatch closes the batch to new reports after its window or once
+// it is full, applies it in the lane and answers every report in it.
+func runDVRUploadedBatch(key string, batch *dvrUploadedBatch, logger logging.Logger) {
+	timer := time.NewTimer(dvrUploadedBatchWindow)
+	select {
+	case <-timer.C:
+		dvrUploadedBatches.mu.Lock()
+		if dvrUploadedBatches.open[key] == batch {
+			delete(dvrUploadedBatches.open, key)
+		}
+		dvrUploadedBatches.mu.Unlock()
+	case <-batch.full:
+		timer.Stop()
+	}
 	dvrSegmentUploadedLane <- struct{}{}
-	defer func() { <-dvrSegmentUploadedLane }()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	err := applyDVRUploadedBatch(batch, logger)
+	<-dvrSegmentUploadedLane
+	for _, report := range batch.reports {
+		report.done <- err
+	}
+}
+
+// applyDVRUploadedBatch gates the (tenant-scoped) ledger mutation on the
+// dispatched recording owner, then marks every segment of the batch and
+// publishes the recording's progress. A non-owner reporting uploads for
+// another node's recording is rejected with no mutation; a hash with no local
+// DVR row is refused.
+func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error {
+	ctx, cancel := context.WithTimeout(context.Background(), dvrUploadedBatchTimout)
 	defer cancel()
-	// Resolve the owning tenant from the hash, then gate the (tenant-scoped) ledger mutation on the
-	// dispatched recording owner. The ledger mutation keys on (artifact_hash, segment_name), so both the
-	// owner check and the mutation are scoped to the tenant-owned parent. A non-owner reporting an upload
-	// for another node's recording is rejected with no mutation; a hash with no local DVR row is refused.
-	tenantID, ok, err := dvrSegmentReportOwner(ctx, db, dvrHash, segmentName, nodeID, "uploaded", logger)
+	tenantID, ok, err := dvrSegmentReportOwner(ctx, db, batch.dvrHash, batch.reports[0].segmentName, batch.nodeID, "uploaded", logger)
 	if !ok {
 		return err
 	}
-	if markErr := MarkDVRSegmentUploaded(ctx, tenantID, dvrHash, segmentName, int64(req.GetSizeBytes())); markErr != nil {
-		logger.WithError(markErr).WithFields(logging.Fields{
-			"dvr_hash":     dvrHash,
-			"segment_name": segmentName,
-			"node_id":      nodeID,
-		}).Error("Failed to mark DVR segment uploaded")
-		return fmt.Errorf("mark dvr segment uploaded: %w", markErr)
+	sizes := make(map[string]int64, len(batch.reports))
+	names := make([]string, 0, len(batch.reports))
+	for _, report := range batch.reports {
+		if _, seen := sizes[report.segmentName]; !seen {
+			names = append(names, report.segmentName)
+		}
+		sizes[report.segmentName] = report.sizeBytes
 	}
-	count, size, err := DVRSegmentProgress(ctx, tenantID, dvrHash)
+	sizeList := make([]int64, len(names))
+	for i, name := range names {
+		sizeList[i] = sizes[name]
+	}
+	if markErr := MarkDVRSegmentsUploaded(ctx, tenantID, batch.dvrHash, names, sizeList); markErr != nil {
+		logger.WithError(markErr).WithFields(logging.Fields{
+			"dvr_hash": batch.dvrHash,
+			"segments": len(names),
+			"node_id":  batch.nodeID,
+		}).Error("Failed to mark DVR segments uploaded")
+		return fmt.Errorf("mark dvr segments uploaded: %w", markErr)
+	}
+	count, size, err := DVRSegmentProgress(ctx, tenantID, batch.dvrHash)
 	if err != nil {
-		logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Failed to aggregate DVR segment progress")
+		logger.WithError(err).WithField("dvr_hash", batch.dvrHash).Warn("Failed to aggregate DVR segment progress")
 		return nil
 	}
-	publishDVRSegmentProgress(ctx, dvrHash, "recording", count, size, nodeID, logger)
+	publishDVRSegmentProgress(ctx, batch.dvrHash, "recording", count, size, batch.nodeID, logger)
 	return nil
 }
 

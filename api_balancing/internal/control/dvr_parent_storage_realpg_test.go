@@ -4,6 +4,7 @@ package control
 
 import (
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -90,5 +91,65 @@ func TestDVRParentStorageSettles_RealPG(t *testing.T) {
 	}
 	if !counted {
 		t.Fatalf("cold storage usage %+v does not count the finalized recording", usage)
+	}
+}
+
+// One statement marks several segments of a recording uploaded, each with its own size, leaves a
+// segment it does not name pending, and moves the parent to s3 as the single-segment mark does.
+func TestMarkDVRSegmentsUploadedMarksEachNamedSegmentWithItsSize_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prevDB := db
+	SetDB(conn)
+	prevLocal := localClusterID
+	SetLocalClusterID("cluster-eu")
+	t.Cleanup(func() {
+		SetDB(prevDB)
+		SetLocalClusterID(prevLocal)
+	})
+	const tenant = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	const hash = "recording-batch-marks"
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO foghorn.artifacts
+		(artifact_hash, artifact_type, tenant_id, status, stream_internal_name, origin_cluster_id, dvr_start_dispatch, size_bytes)
+		VALUES ($1, 'dvr', $2, 'recording', 'live-stream', 'cluster-eu', '{"node_id":"owner"}', 0)`, hash, tenant); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"a.ts", "b.ts", "c.ts"} {
+		if _, err := conn.ExecContext(t.Context(), `INSERT INTO foghorn.dvr_segments
+			(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status)
+			VALUES ($1, $2, $3, $4, $5, 6000, $6, 'pending')`, hash, name, i, int64(i)*6000, int64(i)*6000+6000, "dvr/"+name); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := MarkDVRSegmentsUploaded(t.Context(), tenant, hash, []string{"c.ts", "a.ts"}, []int64{300, 100}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := conn.QueryContext(t.Context(), `SELECT segment_name, status, COALESCE(size_bytes, -1) FROM foghorn.dvr_segments
+		WHERE artifact_hash = $1 ORDER BY segment_name`, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[string]string{}
+	for rows.Next() {
+		var name, status string
+		var size int64
+		if err := rows.Scan(&name, &status, &size); err != nil {
+			t.Fatal(err)
+		}
+		got[name] = fmt.Sprintf("%s/%d", status, size)
+	}
+	want := map[string]string{"a.ts": "uploaded/100", "b.ts": "pending/-1", "c.ts": "uploaded/300"}
+	for name, w := range want {
+		if got[name] != w {
+			t.Errorf("segment %s = %s, want %s", name, got[name], w)
+		}
+	}
+	var location, sync string
+	if err := conn.QueryRowContext(t.Context(), `SELECT storage_location, sync_status FROM foghorn.artifacts WHERE artifact_hash = $1`, hash).Scan(&location, &sync); err != nil {
+		t.Fatal(err)
+	}
+	if location != "s3" || sync != "in_progress" {
+		t.Fatalf("parent after the batch = %s/%s, want s3/in_progress", location, sync)
 	}
 }

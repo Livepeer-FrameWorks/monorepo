@@ -58,6 +58,33 @@ WHERE parent.artifact_hash IN (SELECT marked.artifact_hash FROM marked)
   AND parent.artifact_type = 'dvr'
   AND COALESCE(parent.sync_status, 'pending') = 'pending';
 
+-- name: MarkDVRSegmentsUploaded :execrows
+-- MarkDVRSegmentUploaded for several segments of one recording in one statement:
+-- segment_sizes[i] is the size of segment_names[i].
+WITH marked AS (
+    UPDATE foghorn.dvr_segments
+    SET status = 'uploaded',
+        size_bytes = (sqlc.arg(segment_sizes)::bigint[])[array_position(sqlc.arg(segment_names)::text[], foghorn.dvr_segments.segment_name)],
+        uploaded_at = NOW()
+    WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
+      AND segment_name = ANY(sqlc.arg(segment_names)::text[])
+      AND status IN ('pending', 'failed_upload')
+      AND EXISTS (
+          SELECT 1 FROM foghorn.artifacts a
+          WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
+            AND a.artifact_type = 'dvr' AND a.tenant_id = sqlc.arg(tenant_id)
+      )
+    RETURNING foghorn.dvr_segments.artifact_hash
+)
+UPDATE foghorn.artifacts AS parent
+SET storage_location = 's3', sync_status = 'in_progress',
+    storage_cluster_id = COALESCE(parent.storage_cluster_id, NULLIF(sqlc.arg(storage_cluster_id)::text, '')),
+    backend_id = COALESCE(parent.backend_id, NULLIF(sqlc.arg(backend_id)::text, '')),
+    durable_backend_local = true, updated_at = NOW()
+WHERE parent.artifact_hash IN (SELECT DISTINCT marked.artifact_hash FROM marked)
+  AND parent.artifact_type = 'dvr'
+  AND COALESCE(parent.sync_status, 'pending') = 'pending';
+
 -- name: GetDVRSegmentProgress :one
 SELECT COUNT(*)::bigint AS segment_count, COALESCE(SUM(size_bytes), 0)::bigint AS size_bytes
 FROM foghorn.dvr_segments
