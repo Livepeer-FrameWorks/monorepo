@@ -2,18 +2,23 @@
 # stack-scenario: manual
 # staging: unsafe, enrolls a second edge into the platform cluster and stages edge releases
 # Foghorn never sends Mist again by itself after a failed Mist attempt at the
-# same target, also on a cluster with more than one routable edge: a second
-# edge joins cell A's cluster, the cluster's target becomes a release whose
-# Mist artifact does not match its checksum, both edges record the failed
-# attempt, and over the next reconcile passes each edge got that Mist update
-# exactly once. Both edges keep their Mist version and stay routable.
-# Catches: a failed or unanswered Mist attempt sent again every minute while
-# another edge of the cluster was routable, so a Mist update that may still
-# run on the edge was started a second time.
+# same target that may have changed something on the edge, also on a cluster
+# with more than one routable edge: a second edge joins cell A's cluster, and
+# the cluster's target becomes a release whose Mist artifact downloads and
+# matches its checksum but is not a Mist archive. Helmsman's install step
+# fails on it (extracting it in the install directory), after the point where
+# Helmsman can still prove nothing changed, so the result does not carry
+# proven_unchanged and the bounded retry of scenario 101 does not apply. Both
+# edges record the failed attempt and a saved result without that proof, and
+# over the next reconcile passes each edge got that Mist update exactly once.
+# Both edges keep their Mist version and stay routable.
+# Catches: a failed Mist attempt that may have changed the edge sent again
+# every minute while another edge of the cluster was routable, so a Mist
+# update that may still run on the edge was started a second time.
 . "$(dirname "$0")/../lib.sh"
 . "$STACK_LIB_DIR/edge_release.sh"
 
-need jq curl python3 docker openssl || finish
+need jq curl python3 docker openssl sha256sum || finish
 [ "${STACK_TARGET:-stack}" = stack ] || { blocked 'stages Quartermaster release fixtures, so it runs on the stack only'; finish; }
 [ -S /var/run/docker.sock ] || { blocked 'a second edge needs the stack Docker socket'; finish; }
 release_has_target && { blocked "$RELEASE_CLUSTER already has a release target"; finish; }
@@ -54,20 +59,34 @@ eventually 180 'the second edge is active and reports its Mist version' reportin
 MIST_FIRST=$(release_mist_version "$RELEASE_NODE")
 MIST_SECOND=$(release_mist_version "$second")
 
-log '2. a Mist release whose artifact does not match its checksum'
+log '2. a Mist release whose artifact verifies but fails to install'
 arch=$(release_edge_arch) || { fail 'read the edge architecture'; finish; }
 release_serve 18994 || { fail 'serve the staged artifacts'; finish; }
+# The bytes match the release's checksum, so the download and its check pass;
+# the install step cannot extract them.
 printf 'not a Mist package\n' >"$RELEASE_DIR/mist.tar.gz"
+sum="sha256:$(sha256sum "$RELEASE_DIR/mist.tar.gz" | cut -d' ' -f1)"
 version="stack-$(date +%s)-bad-mist"
 target="stable:$version"
 since=$(utc_now)
-release_target "$version" "{\"mist\":$(release_component "$version" "$arch" "$RELEASE_BASE/mist.tar.gz" "sha256:$(printf '0%.0s' $(seq 64))")}" ||
+release_target "$version" "{\"mist\":$(release_component "$version" "$arch" "$RELEASE_BASE/mist.tar.gz" "$sum")}" ||
   { fail 'stage the release'; finish; }
+# failed_on <node>: the attempt is saved failed at the target, with a saved
+# result whose Mist component failed without proven_unchanged and no count
+# of failures that changed nothing.
 failed_on() {
-  local row
+  local row unproven count
   row=$(release_row "$1")
-  echo "    $1: $row"
+  unproven=$(pg "$FOGHORN_A_DB" "SELECT COUNT(*) FROM foghorn.node_update_results r,
+      jsonb_array_elements(r.components) c
+    WHERE r.node_id = '$1' AND r.target_release = '$target' AND r.outcome = 'matched'
+      AND c->>'component' = 'mist' AND (c->>'success')::boolean = false
+      AND COALESCE((c->>'proven_unchanged')::boolean, false) = false")
+  count=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(MAX(unchanged_count), 0) FROM foghorn.node_mist_sends
+    WHERE node_id = '$1' AND target_release = '$target'")
+  echo "    $1: $row | results without proof $unproven | unchanged_count $count"
   case "$row" in "failed|$target|"*) ;; *) return 1 ;; esac
+  [ "${unproven:-0}" -ge 1 ] && [ "${count:-0}" = 0 ]
 }
 eventually 600 "$RELEASE_NODE recorded the failed Mist attempt" failed_on "$RELEASE_NODE" || finish
 eventually 600 "$second recorded the failed Mist attempt" failed_on "$second" || finish
