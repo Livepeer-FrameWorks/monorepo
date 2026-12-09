@@ -10,10 +10,9 @@
 #      HoldClusterEdgeUpdates sets before a move checks for open updates) and
 #      its target becomes a release of the image's own Helmsman under a new
 #      label: over three reconcile passes no update is sent; once the hold is
-#      lifted, the update runs: the edge reports the new Helmsman, and the
-#      warm-up fails at its deadline naming the refused probe, as Foghorn
-#      never connects to the private stack address of a customer's edge
-#      (RELEASE_PRIVATE_WARMUP_REFUSED in edge_release.sh).
+#      lifted, the update runs and ends idle with the new Helmsman. Foghorn
+#      never connects to the private stack address of a customer's edge, so
+#      the warm-up ends on Helmsman's check of its own endpoint.
 #   2. a Mist release whose artifact server never answers keeps an update
 #      open; `admin clusters reassign-control-cell` for the cluster holds its
 #      edge updates, is refused naming the open update before Quartermaster is
@@ -121,16 +120,15 @@ row_of() {
     FROM foghorn.node_update_state WHERE node_id = '$node'"
 }
 # helmsman_at <version> <release>: the private edge runs the Helmsman version,
-# and the update ended as one of a customer's edge at a private address does.
+# and its update of the release ended idle; a failed one ends the wait.
 helmsman_at() {
   local row version
   row=$(row_of)
   version=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(current_version, '') FROM foghorn.node_components
     WHERE node_id = '$node' AND component = 'helmsman'")
   echo "    helmsman $version | $row"
-  [ "$row" = "failed|$2|$RELEASE_PRIVATE_WARMUP_REFUSED" ] && [ "$version" = "$1" ] && return 0
   case "$row" in "failed|$2|"*) return 2 ;; esac
-  return 1
+  [ "$version" = "$1" ] && [ "$row" = "idle|$2|" ]
 }
 
 log '1. nothing starts while the cluster holds its edge updates'

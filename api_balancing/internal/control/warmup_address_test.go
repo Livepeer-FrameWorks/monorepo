@@ -27,7 +27,7 @@ func TestWarmupNeverConnectsToThisHost(t *testing.T) {
 	sm.TouchNode("edge", true)
 	mock, _ := installUpdateWarmupDoubles(t)
 	mock.ExpectQuery("GetNodeComponentVersion").WillReturnRows(sqlmock.NewRows([]string{"current_version"}).AddRow("v2"))
-	if ready, reason := nodeWarmupReady("edge", map[string]string{"mist": "v2"}, time.Now().Add(-time.Minute)); ready || hits.Load() != 0 {
+	if ready, reason := nodeWarmupReady("edge", "attempt-1", "rc:v2", map[string]string{"mist": "v2"}, time.Now().Add(-time.Minute)); ready || hits.Load() != 0 {
 		t.Fatalf("ready = %v (%s) after %d requests, want not ready and none", ready, reason, hits.Load())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

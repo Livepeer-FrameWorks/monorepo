@@ -185,7 +185,7 @@ func keepNewerNodeObservations(incoming, local *NodeState) {
 		incoming.MediaIndexRules = maps.Clone(local.MediaIndexRules)
 	}
 	// A replica that does not know these fields sends them zero, so the zero
-	// stamp loses too; the warm-up of a Mist update relies on them.
+	// stamp loses too; update warm-ups rely on them.
 	if !incoming.MistPackageProofReportedAt.After(local.MistPackageProofReportedAt) {
 		incoming.MistPackageProofReported = local.MistPackageProofReported
 		incoming.MistPackageProofReportedAt = local.MistPackageProofReportedAt
@@ -193,6 +193,14 @@ func keepNewerNodeObservations(incoming, local *NodeState) {
 	if !incoming.MistPackageProofAt.After(local.MistPackageProofAt) {
 		incoming.MistPackageProof = local.MistPackageProof
 		incoming.MistPackageProofAt = local.MistPackageProofAt
+	}
+	if !incoming.LocalWarmupCheckReportedAt.After(local.LocalWarmupCheckReportedAt) {
+		incoming.LocalWarmupCheckReported = local.LocalWarmupCheckReported
+		incoming.LocalWarmupCheckReportedAt = local.LocalWarmupCheckReportedAt
+	}
+	if !incoming.LocalWarmupCheckAt.After(local.LocalWarmupCheckAt) {
+		incoming.LocalWarmupCheck = local.LocalWarmupCheck
+		incoming.LocalWarmupCheckAt = local.LocalWarmupCheckAt
 	}
 
 	older := local.LastHeartbeat.After(incoming.LastHeartbeat) &&

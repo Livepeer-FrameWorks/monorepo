@@ -95,7 +95,7 @@ func TestMistPackageProofRequestChecksTheInstalledMist(t *testing.T) {
 	}
 }
 
-func TestEveryRegistrationReportsTheMistPackageProof(t *testing.T) {
+func TestEveryRegistrationReportsTheUpdateChecks(t *testing.T) {
 	lis := listenLoopback(t)
 	foghorn := &registeringFoghorn{registered: make(chan *ipcpb.Register, 4)}
 	server := grpc.NewServer()
@@ -109,6 +109,9 @@ func TestEveryRegistrationReportsTheMistPackageProof(t *testing.T) {
 		case register := <-foghorn.registered:
 			if !register.GetMistPackageProof() {
 				t.Errorf("%s: Register does not report mist_package_proof", connection)
+			}
+			if !register.GetLocalWarmupCheck() {
+				t.Errorf("%s: Register does not report local_warmup_check", connection)
 			}
 		case <-time.After(30 * time.Second):
 			t.Fatalf("%s: no Register", connection)

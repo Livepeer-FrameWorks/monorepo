@@ -2210,6 +2210,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 		// The installed MistServer is checked at start, after every Mist
 		// install and on MistPackageProofRequest; see checkInstalledMist.
 		MistPackageProof: true,
+		// LocalWarmupCheckRequest is answered by checkLocalWarmup.
+		LocalWarmupCheck: true,
 	}
 	registration.LiveIngestGenerations, registration.LiveIngestGenerationsReported = liveIngestGenerationsForRegister()
 	registration.LiveSourceBuffers, registration.LiveSourceBuffersReported, registration.LiveSourceBuffersSampledUnixMillis = liveSourceBuffersForRegister(logger, cfg)
@@ -2442,6 +2444,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				handleHelmsmanRestartRequest(logger, msg.GetRequestId(), x.HelmsmanRestartRequest)
 			case *ipcpb.ControlMessage_MistPackageProofRequest:
 				handleMistPackageProofRequest(logger, msg.GetRequestId())
+			case *ipcpb.ControlMessage_LocalWarmupCheckRequest:
+				handleLocalWarmupCheckRequest(logger, msg.GetRequestId(), x.LocalWarmupCheckRequest)
 			case *ipcpb.ControlMessage_FreezePermissionResponse:
 				// Handle freeze permission response from Foghorn
 				go handleFreezePermissionResponse(x.FreezePermissionResponse)

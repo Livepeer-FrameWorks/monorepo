@@ -2298,8 +2298,9 @@ receiveLoop:
 					return err
 				}
 			}
-			// Every replica's Mist warm-up reads it, so it lives in node state.
+			// Every replica's warm-up reads them, so they live in node state.
 			state.DefaultManager().SetNodeMistPackageProofReported(canonicalNodeID, x.Register.GetMistPackageProof())
+			state.DefaultManager().SetNodeLocalWarmupCheckReported(canonicalNodeID, x.Register.GetLocalWarmupCheck())
 			state.DefaultManager().TouchNode(canonicalNodeID, true)
 			if newConn.features().RestreamAttemptFence {
 				scheduleReconnectPushTargetRearmFn(canonicalNodeID, connFence, GetInstanceID(), registry.log)
@@ -7573,7 +7574,7 @@ func CompleteUpdateWarmupIfReady(ctx context.Context, nodeID, targetRelease stri
 	if !warmupCanComplete(current, expectedVersions) {
 		return false, "update state changed", nil
 	}
-	if ok, reason := nodeWarmupReady(nodeID, expectedVersions, notBefore); !ok {
+	if ok, reason := nodeWarmupReady(nodeID, current.AttemptID, targetRelease, expectedVersions, notBefore); !ok {
 		return false, reason, nil
 	}
 	if version, mist := expectedVersions["mist"]; mist {
@@ -7634,7 +7635,7 @@ func (p nodeUpdateProgress) saved() SavedNodeUpdate {
 	}
 }
 
-func nodeWarmupReady(nodeID string, expectedVersions map[string]string, notBefore time.Time) (bool, string) {
+func nodeWarmupReady(nodeID, attemptID, targetRelease string, expectedVersions map[string]string, notBefore time.Time) (bool, string) {
 	node := state.DefaultManager().GetNodeState(nodeID)
 	if node == nil {
 		return false, "node state missing"
@@ -7649,7 +7650,7 @@ func nodeWarmupReady(nodeID string, expectedVersions map[string]string, notBefor
 		return false, reason
 	}
 	if err := probeWarmupEndpoint(nodeID, node.BaseURL); err != nil {
-		return false, err.Error()
+		return warmupProbeFailed(node, attemptID, targetRelease, notBefore, err)
 	}
 	return true, ""
 }

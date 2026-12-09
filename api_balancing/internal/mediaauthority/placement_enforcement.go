@@ -46,8 +46,13 @@ const (
 	// it completes a Mist update's warm-up only with a passing check of the
 	// installed package from a Helmsman that registered as one that checks,
 	// and keeps that capability and the node's newest check in node state.
+	// Level 5: when it may not connect to the address a node reports, it ends
+	// the warm-up on a passing check of the node's own endpoint from a
+	// Helmsman that registered as one that checks, made for that update's
+	// attempt and release, and keeps that capability and the node's newest
+	// check in node state.
 	// New edge updates start only while no live replica is below it.
-	ReplicaUpdateFeatureLevel = 4
+	ReplicaUpdateFeatureLevel = 5
 )
 
 // placementEnforced is process state: startup sets it only after the public

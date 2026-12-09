@@ -11,15 +11,6 @@ RELEASE_EDGE=${STACK_EDGE_A_SERVICE:-edge}
 RELEASE_NODE=${STACK_EDGE_A_NODE:-edge-node-1}
 RELEASE_DIR="$STACK_STATE_DIR/edge-release-$STACK_SCENARIO"
 RELEASE_SRV="" RELEASE_BASE="" RELEASE_STAGED="" RELEASE_EDGES=""
-# The end of an update of an edge in a tenant-private cluster that a stack
-# scenario enrolls (start_private_edge). Its address is on the stack's private
-# network, and Foghorn never connects to a private address of a customer's
-# edge, so its warm-up probe is refused and the warm-up fails at its deadline
-# naming that, after the edge applied the update. Such an update never ends
-# idle on the stack; test_private_edge_warmup.sh checks that the scenarios
-# wait for this end.
-# shellcheck disable=SC2034 # read by the scenarios that source this file
-RELEASE_PRIVATE_WARMUP_REFUSED='warmup deadline reached: warmup endpoint probe failed: relay request failed: address not allowed'
 
 # release_edge_arch [service]: the release architecture of an edge.
 release_edge_arch() {

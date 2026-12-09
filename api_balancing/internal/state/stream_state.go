@@ -441,6 +441,15 @@ type NodeState struct {
 	// mutated.
 	MistPackageProof   *ipcpb.MistPackageProof `json:"mist_package_proof,omitempty"`
 	MistPackageProofAt time.Time               `json:"mist_package_proof_at"`
+	// LocalWarmupCheckReported is Register.local_warmup_check of the node's
+	// newest registration, made at LocalWarmupCheckReportedAt.
+	LocalWarmupCheckReported   bool      `json:"local_warmup_check_reported,omitempty"`
+	LocalWarmupCheckReportedAt time.Time `json:"local_warmup_check_reported_at"`
+	// LocalWarmupCheck is the newest check of its own endpoint the node's
+	// Helmsman reported, received at LocalWarmupCheckAt; replaced whole, never
+	// mutated.
+	LocalWarmupCheck   *ipcpb.LocalWarmupCheck `json:"local_warmup_check,omitempty"`
+	LocalWarmupCheckAt time.Time               `json:"local_warmup_check_at"`
 	// MediaIndexRules is the index version the node's MistServer writes, by media format.
 	MediaIndexRules             map[string]int64             `json:"media_index_rules,omitempty"`
 	Latitude                    *float64                     `json:"latitude,omitempty"`
@@ -4229,6 +4238,7 @@ func (sm *StreamStateManager) ApplyNodeLifecycle(ctx context.Context, update *ip
 	}
 	healthy := NodeLifecycleHealthy(update)
 	sm.SetNodeMistPackageProof(update.GetNodeId(), update.GetMistPackageProof())
+	sm.SetNodeLocalWarmupCheck(update.GetNodeId(), update.GetLocalWarmupCheck())
 	sm.TouchNode(update.GetNodeId(), healthy)
 	sm.SetNodeInfo(update.GetNodeId(), update.GetBaseUrl(), healthy, latPtr, lonPtr, update.GetLocation(), update.GetOutputsJson(), nil)
 	sm.SetNodeRuntimeInfo(update.GetNodeId(), update.GetDeployMode(), update.GetOs(), update.GetArch(), update.GetOnnxProfile())
@@ -4388,6 +4398,42 @@ func (sm *StreamStateManager) SetNodeMistPackageProof(nodeID string, proof *ipcp
 	}
 	n.MistPackageProof = copied
 	n.MistPackageProofAt = time.Now()
+}
+
+// SetNodeLocalWarmupCheckReported records whether the node's Helmsman
+// registered as one that answers LocalWarmupCheckRequest. Every registration
+// replaces it.
+func (sm *StreamStateManager) SetNodeLocalWarmupCheckReported(nodeID string, reported bool) {
+	if strings.TrimSpace(nodeID) == "" {
+		return
+	}
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	n := sm.nodes[nodeID]
+	if n == nil {
+		n = newNodeState(nodeID)
+		sm.nodes[nodeID] = n
+	}
+	n.LocalWarmupCheckReported = reported
+	n.LocalWarmupCheckReportedAt = time.Now()
+}
+
+// SetNodeLocalWarmupCheck records the newest check of its own endpoint a
+// node reported. A report without one keeps the recorded check.
+func (sm *StreamStateManager) SetNodeLocalWarmupCheck(nodeID string, check *ipcpb.LocalWarmupCheck) {
+	if strings.TrimSpace(nodeID) == "" || check == nil {
+		return
+	}
+	copied := proto.CloneOf(check)
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	n := sm.nodes[nodeID]
+	if n == nil {
+		n = newNodeState(nodeID)
+		sm.nodes[nodeID] = n
+	}
+	n.LocalWarmupCheck = copied
+	n.LocalWarmupCheckAt = time.Now()
 }
 
 func (sm *StreamStateManager) queueNodeLifecycleWrite(update *ipcpb.NodeLifecycleUpdate) {

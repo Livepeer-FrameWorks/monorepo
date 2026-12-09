@@ -454,7 +454,37 @@ message ControlMessage {
     // file list now. Helmsman reports the proof, with request_id, in its next
     // NodeLifecycleUpdate. A Helmsman that predates the message ignores it.
     MistPackageProofRequest mist_package_proof_request = 191;
+    // Foghorn -> Helmsman: check the edge's own endpoint on this box for the
+    // warm-up of an update whose address Foghorn may not connect to.
+    // request_id is the update's attempt ID. Helmsman reports the result in
+    // its next NodeLifecycleUpdate. A Helmsman that predates the message
+    // ignores it.
+    LocalWarmupCheckRequest local_warmup_check_request = 192;
   }
+}
+
+// LocalWarmupCheckRequest asks Helmsman for a new LocalWarmupCheck.
+// ControlMessage.request_id names the update attempt.
+message LocalWarmupCheckRequest {
+  // The release the attempt applies; the check carries it back.
+  string target_release = 1;
+}
+
+// LocalWarmupCheck is Helmsman's request to the base URL it reports to
+// Foghorn, sent to the same port and path on this box's loopback address
+// with the URL's host name, so it never leaves the box. It passes on the rule
+// of Foghorn's own warm-up probe: an answer below HTTP 500 that is no
+// redirect, within the probe's timeout.
+message LocalWarmupCheck {
+  // The LocalWarmupCheckRequest's request_id and target_release.
+  string request_id = 1;
+  string target_release = 2;
+  bool ready = 3;
+  // The HTTP status of the answer; 0 without one.
+  int32 status_code = 4;
+  // Why the check did not pass; empty when it passed.
+  string detail = 5;
+  int64 checked_at_unix = 6;
 }
 
 // MistPackageProofRequest asks Helmsman for a new MistPackageProof. It carries
@@ -1067,6 +1097,10 @@ message Register {
   // Foghorn then completes a MistServer update's warm-up only with a passing
   // proof of that update.
   bool mist_package_proof = 33;
+  // True when this Helmsman answers LocalWarmupCheckRequest and reports the
+  // check in NodeLifecycleUpdate. Foghorn then ends the warm-up of an update
+  // whose address it may not connect to on a passing check of that update.
+  bool local_warmup_check = 34;
 }
 
 message LiveSourceBuffer {
@@ -2856,6 +2890,9 @@ message NodeLifecycleUpdate {
   // Helmsman's newest check of the installed MistServer. Unset before the
   // first check and from sidecars that do not check.
   MistPackageProof mist_package_proof = 67;
+  // Helmsman's newest LocalWarmupCheck. Unset before the first request and
+  // from sidecars that do not check.
+  LocalWarmupCheck local_warmup_check = 68;
 }
 
 // EdgeHostFacts are facts about the host and the running MistServer

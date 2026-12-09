@@ -23,11 +23,11 @@ func TestNewUpdatesWaitForAReplicaThatWarmsUpMistWithoutTheProof(t *testing.T) {
 		_ = mockDB.Close()
 	})
 	mock.ExpectQuery("CountLiveReplicasBelowUpdateFeatureLevel").
-		WithArgs(sqlmock.AnyArg(), 4).
+		WithArgs(sqlmock.AnyArg(), 5).
 		WillReturnRows(sqlmock.NewRows([]string{"below"}).AddRow(1))
 	wait, err := startsWait(context.Background(), "edge-1", "stable:v2")
 	if err != nil || !wait {
-		t.Fatalf("wait=%t err=%v; want new updates to wait for a replica below level 4", wait, err)
+		t.Fatalf("wait=%t err=%v; want new updates to wait for a replica below level 5", wait, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
