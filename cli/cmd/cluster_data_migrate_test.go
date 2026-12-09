@@ -46,11 +46,12 @@ func runBoundedDataMigrateCommand(shellCmd string) (string, error) {
 
 // A run that keeps printing progress lines completes however long it takes in total.
 func TestDataMigrateRunThatPrintsProgressOutlivesTheStallWindow(t *testing.T) {
-	withDataMigrateStallWindow(t, 300*time.Millisecond)
+	// The window is ten times the print interval, so a loaded test host that delays one sleep or fork does not fake a stall.
+	withDataMigrateStallWindow(t, time.Second)
 	out, err := runBoundedDataMigrateCommand(
-		`i=0; while [ $i -lt 12 ]; do echo "example/<whole-job> progress: scanned=$i"; sleep 0.1; i=$((i+1)); done; echo "example completed"`)
+		`i=0; while [ $i -lt 30 ]; do echo "example/<whole-job> progress: scanned=$i"; sleep 0.1; i=$((i+1)); done; echo "example completed"`)
 	if err != nil {
-		t.Fatalf("a run printing progress every 100ms was cancelled within a 300ms stall window after 1.2s: %v", err)
+		t.Fatalf("a run printing progress every 100ms was cancelled within a 1s stall window after 3s: %v", err)
 	}
 	if !strings.Contains(out, "example completed") {
 		t.Fatalf("stdout = %q, want the completion line", out)
