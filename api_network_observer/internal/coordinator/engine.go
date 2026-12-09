@@ -168,6 +168,14 @@ func (e Engine) Apply(s *store.State, b obs.Batch, now time.Time) error {
 					p.FailureStreak = 0
 				}
 				p.Price = v.Quote
+				// The quote came with this check; one sent without its own
+				// time is dated by the check, since the public price carries
+				// its observation time.
+				if v.Quote != nil && v.Quote.ObservedAt.IsZero() {
+					quote := *v.Quote
+					quote.ObservedAt = v.Check.ObservedAt
+					p.Price = &quote
+				}
 				p.Capabilities = v.Capabilities
 				p.Hardware = v.Hardware
 			}

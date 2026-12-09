@@ -79,6 +79,27 @@ func TestAttributableSuccessAndCompleteFailure(t *testing.T) {
 		t.Fatal("accepted unrelated socket success")
 	}
 }
+func TestUndatedQuoteTakesItsCheckTime(t *testing.T) {
+	s, e, now, p := fixture()
+	e.Schedule(s, now)
+	var a obs.Assignment
+	for _, v := range s.Assignments {
+		a = v
+	}
+	checked := now.Add(time.Second)
+	b := obs.Batch{ID: uuid.NewString(), ObserverID: "eu", Results: []obs.ProbeResult{{ID: uuid.NewString(), AssignmentID: a.ID, EndpointID: p.ID,
+		Check: obs.Check{ObserverID: "eu", ObservedAt: checked, Success: true, Qualifying: true, ActualIP: p.IP},
+		Quote: &obs.Quote{Numerator: "1200", Denominator: "1", Currency: "wei", Unit: "pixel"}}}}
+	if err := e.Apply(s, b, checked); err != nil {
+		t.Fatal(err)
+	}
+	if price := s.Endpoints[p.ID].Price; price == nil || !price.ObservedAt.Equal(checked) || price.Numerator != "1200" {
+		t.Fatalf("undated quote stored as %+v; want it dated %s", price, checked)
+	}
+	if !b.Results[0].Quote.ObservedAt.IsZero() {
+		t.Fatal("dating the stored quote changed the batch")
+	}
+}
 func TestChecksFromDifferentRegionsSurviveReverseDelivery(t *testing.T) {
 	s, e, now, p := fixture()
 	s.Observers["us"] = obs.Observer{ID: "us", LastSeen: now}
