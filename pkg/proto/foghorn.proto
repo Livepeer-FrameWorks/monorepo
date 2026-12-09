@@ -94,6 +94,24 @@ service DVRControlService {
   // the background rebuild. Requires a platform-operator JWT; service and
   // tenant credentials are refused.
   rpc DiagnoseMediaIndexes(DiagnoseMediaIndexesRequest) returns (DiagnoseMediaIndexesResponse);
+
+  // RefinalizeDVR finalizes again a recording on this cell that failed with
+  // no playable segments and whose node has since uploaded segments of it: the
+  // recording completes from its segment ledger and its chapters are queued
+  // for finalization. Any other recording is refused with FailedPrecondition.
+  // Requires a platform-operator JWT; service and tenant credentials are
+  // refused.
+  rpc RefinalizeDVR(RefinalizeDVRRequest) returns (RefinalizeDVRResponse);
+}
+
+message RefinalizeDVRRequest {
+  string dvr_hash = 1;
+}
+
+message RefinalizeDVRResponse {
+  string status = 1;            // completed | completed_partial | failed
+  int32 uploaded_segments = 2;  // Stored segments the recording completed with
+  int32 lost_segments = 3;
 }
 
 message DiagnoseMediaIndexesRequest {

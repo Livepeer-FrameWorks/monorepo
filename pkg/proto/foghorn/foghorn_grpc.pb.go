@@ -451,6 +451,7 @@ const (
 	DVRControlService_TestPlaybackAccess_FullMethodName        = "/foghorn.DVRControlService/TestPlaybackAccess"
 	DVRControlService_DiagnoseDVR_FullMethodName               = "/foghorn.DVRControlService/DiagnoseDVR"
 	DVRControlService_DiagnoseMediaIndexes_FullMethodName      = "/foghorn.DVRControlService/DiagnoseMediaIndexes"
+	DVRControlService_RefinalizeDVR_FullMethodName             = "/foghorn.DVRControlService/RefinalizeDVR"
 )
 
 // DVRControlServiceClient is the client API for DVRControlService service.
@@ -497,6 +498,13 @@ type DVRControlServiceClient interface {
 	// the background rebuild. Requires a platform-operator JWT; service and
 	// tenant credentials are refused.
 	DiagnoseMediaIndexes(ctx context.Context, in *DiagnoseMediaIndexesRequest, opts ...grpc.CallOption) (*DiagnoseMediaIndexesResponse, error)
+	// RefinalizeDVR finalizes again a recording on this cell that failed with
+	// no playable segments and whose node has since uploaded segments of it: the
+	// recording completes from its segment ledger and its chapters are queued
+	// for finalization. Any other recording is refused with FailedPrecondition.
+	// Requires a platform-operator JWT; service and tenant credentials are
+	// refused.
+	RefinalizeDVR(ctx context.Context, in *RefinalizeDVRRequest, opts ...grpc.CallOption) (*RefinalizeDVRResponse, error)
 }
 
 type dVRControlServiceClient struct {
@@ -597,6 +605,16 @@ func (c *dVRControlServiceClient) DiagnoseMediaIndexes(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) RefinalizeDVR(ctx context.Context, in *RefinalizeDVRRequest, opts ...grpc.CallOption) (*RefinalizeDVRResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RefinalizeDVRResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_RefinalizeDVR_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DVRControlServiceServer is the server API for DVRControlService service.
 // All implementations must embed UnimplementedDVRControlServiceServer
 // for forward compatibility.
@@ -641,6 +659,13 @@ type DVRControlServiceServer interface {
 	// the background rebuild. Requires a platform-operator JWT; service and
 	// tenant credentials are refused.
 	DiagnoseMediaIndexes(context.Context, *DiagnoseMediaIndexesRequest) (*DiagnoseMediaIndexesResponse, error)
+	// RefinalizeDVR finalizes again a recording on this cell that failed with
+	// no playable segments and whose node has since uploaded segments of it: the
+	// recording completes from its segment ledger and its chapters are queued
+	// for finalization. Any other recording is refused with FailedPrecondition.
+	// Requires a platform-operator JWT; service and tenant credentials are
+	// refused.
+	RefinalizeDVR(context.Context, *RefinalizeDVRRequest) (*RefinalizeDVRResponse, error)
 	mustEmbedUnimplementedDVRControlServiceServer()
 }
 
@@ -677,6 +702,9 @@ func (UnimplementedDVRControlServiceServer) DiagnoseDVR(context.Context, *Diagno
 }
 func (UnimplementedDVRControlServiceServer) DiagnoseMediaIndexes(context.Context, *DiagnoseMediaIndexesRequest) (*DiagnoseMediaIndexesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseMediaIndexes not implemented")
+}
+func (UnimplementedDVRControlServiceServer) RefinalizeDVR(context.Context, *RefinalizeDVRRequest) (*RefinalizeDVRResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RefinalizeDVR not implemented")
 }
 func (UnimplementedDVRControlServiceServer) mustEmbedUnimplementedDVRControlServiceServer() {}
 func (UnimplementedDVRControlServiceServer) testEmbeddedByValue()                           {}
@@ -861,6 +889,24 @@ func _DVRControlService_DiagnoseMediaIndexes_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_RefinalizeDVR_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RefinalizeDVRRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).RefinalizeDVR(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_RefinalizeDVR_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).RefinalizeDVR(ctx, req.(*RefinalizeDVRRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DVRControlService_ServiceDesc is the grpc.ServiceDesc for DVRControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -903,6 +949,10 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseMediaIndexes",
 			Handler:    _DVRControlService_DiagnoseMediaIndexes_Handler,
+		},
+		{
+			MethodName: "RefinalizeDVR",
+			Handler:    _DVRControlService_RefinalizeDVR_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

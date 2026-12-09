@@ -2044,9 +2044,21 @@ with a single unassigned Foghorn uses it. The report covers:
 - **Finalize queue** - the chapters in `closed` or `finalizing` state, waiting
   for or running a finalize attempt.
 
+`--refinalize` first finalizes again a recording that failed with `no playable
+segments` and whose node has since uploaded segments of it: the recording
+completes from its segment ledger, its chapters go back to the finalize queue,
+and the command prints the new status before the report. Any other recording is
+refused unchanged. Each `--refinalize` is recorded in Commodore's operator audit
+log before Foghorn is asked.
+
+```bash
+frameworks cluster diagnose dvr <dvr-hash> --refinalize
+```
+
 **Flags:**
 
 - `--service` - Manifest Foghorn entry to ask (e.g. `foghorn-eu`) instead of the one serving the origin cluster
+- `--refinalize` - Finalize again a recording that failed with `no playable segments` and now has uploaded segments
 
 ---
 

@@ -363,6 +363,14 @@ func (c *GRPCClient) DiagnoseMediaIndexes(ctx context.Context, req *foghornpb.Di
 	return c.dvr.DiagnoseMediaIndexes(ctx, req)
 }
 
+// RefinalizeDVR finalizes again a recording that failed with no playable
+// segments and now has stored segments. Like DiagnoseDVR it needs a
+// platform-operator JWT. The repair waits out the recording's pending uploads,
+// so it runs under the caller's deadline instead of the client timeout.
+func (c *GRPCClient) RefinalizeDVR(ctx context.Context, dvrHash string) (*foghornpb.RefinalizeDVRResponse, error) {
+	return c.dvr.RefinalizeDVR(ctx, &foghornpb.RefinalizeDVRRequest{DvrHash: dvrHash})
+}
+
 // OverrideArtifactRetention pushes a per-asset retention horizon onto an
 // existing foghorn.artifacts row so the next RetentionJob tick uses the new
 // value. Called by Commodore.UpdateAssetRetention / ResetAssetRetention.

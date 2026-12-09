@@ -86,7 +86,7 @@ requested → starting → recording → finalizing
 | `finalizing`             | Stream ended; Foghorn running bounded retry on pending segments before classification                                                       |
 | `completed`              | All segments uploaded; archive complete                                                                                                     |
 | `completed_partial`      | Some segments are `lost_local`; chapter finalization recovers from S3 where it can, otherwise the chapter is marked `failed_source_missing` |
-| `failed`                 | No playable segments; recording produced nothing usable                                                                                     |
+| `failed`                 | No playable segments; recording produced nothing usable (repaired to `completed` if its segments upload later, see below)                   |
 | `deleted`                | Past retention; soft-deleted by the retention job                                                                                           |
 
 ## Triage: start with `cluster diagnose dvr`
@@ -113,6 +113,18 @@ A `completed_partial` artifact has at least one segment that was force-evicted f
 To inspect, run `frameworks cluster diagnose dvr <dvr_hash>`. The segment summary counts segments per status (force-evicted segments appear as `lost_local`) and lists the gaps in the ledger; chapters in `failed_source_missing` overlap a lost segment, with the reason in `last_failure`. Through the GraphQL API, `dvrChapters(dvrId: "<dvr_hash>")` shows the same chapters with `hasGaps: true` or `state: FAILED_SOURCE_MISSING`.
 
 Cross-reference with disk-pressure metrics on the recording sidecar (`storage_node_out_of_space` lifecycle events) to find root cause.
+
+## Triage: a `failed` recording whose segments uploaded later
+
+A recording fails with `no playable segments` when none of its segments reached S3 by the end of finalization, for example because its node lost its connection to Foghorn while recording. When the node reconnects, Helmsman uploads the segments still on its disk. Foghorn then finalizes the recording again on its own: it completes (`completed`, or `completed_partial` if some segments stay lost), and its chapters that failed for missing source but now have uploaded segments go back to the finalize queue. The tenant gets `recording.ready` once the first chapter is saved.
+
+If the report shows `status=failed error="no playable segments"` with `uploaded` segments in the segment summary, run the same repair by hand:
+
+```bash
+frameworks cluster diagnose dvr <dvr_hash> --refinalize
+```
+
+The request is recorded in Commodore's operator audit log first. Foghorn waits up to a minute for uploads still pending on the node, settles the recording, and the command prints the result followed by the usual report. A recording that failed for another reason, or that has no uploaded segment, is refused unchanged.
 
 ## Triage: chapter not appearing for a viewer
 

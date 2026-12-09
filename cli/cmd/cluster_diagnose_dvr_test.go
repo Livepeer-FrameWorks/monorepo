@@ -23,6 +23,17 @@ type fakeDVRDiagnosisSource struct {
 	diagnoseErr error
 	entries     []string
 	diagnoseJWT string
+
+	refinalized   *foghornpb.RefinalizeDVRResponse
+	refinalizeErr error
+	calls         []string
+	refinalizeJWT string
+}
+
+func (f *fakeDVRDiagnosisSource) RefinalizeDVR(ctx context.Context, entry, _ string) (*foghornpb.RefinalizeDVRResponse, error) {
+	f.calls = append(f.calls, "refinalize@"+entry)
+	f.refinalizeJWT = ctxkeys.GetJWTToken(ctx)
+	return f.refinalized, f.refinalizeErr
 }
 
 func (f *fakeDVRDiagnosisSource) ResolveDVRHash(ctx context.Context, _ string) (*commodorepb.ResolveDVRHashResponse, error) {
@@ -36,6 +47,7 @@ func (f *fakeDVRDiagnosisSource) Manifest(context.Context) (*inventory.Manifest,
 
 func (f *fakeDVRDiagnosisSource) DiagnoseDVR(ctx context.Context, entry, _ string) (*foghornpb.DiagnoseDVRResponse, error) {
 	f.entries = append(f.entries, entry)
+	f.calls = append(f.calls, "diagnose@"+entry)
 	f.diagnoseJWT = ctxkeys.GetJWTToken(ctx)
 	return f.diagnosis, f.diagnoseErr
 }
@@ -72,7 +84,7 @@ func TestRunDVRDiagnoseRoutesToOriginCellEntry(t *testing.T) {
 		diagnosis: sampleDVRDiagnosis(),
 	}
 	var buf bytes.Buffer
-	if err := runDVRDiagnose(context.Background(), &buf, src, "operator-jwt", "dvrhash1", "", false); err != nil {
+	if err := runDVRDiagnose(context.Background(), &buf, src, "operator-jwt", "dvrhash1", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(src.entries) != 1 || src.entries[0] != "foghorn-eu" {
@@ -108,7 +120,7 @@ func TestRunDVRDiagnoseJSON(t *testing.T) {
 		diagnosis: sampleDVRDiagnosis(),
 	}
 	var buf bytes.Buffer
-	if err := runDVRDiagnose(context.Background(), &buf, src, "jwt", "dvrhash1", "", true); err != nil {
+	if err := runDVRDiagnose(context.Background(), &buf, src, "jwt", "dvrhash1", "", true, false); err != nil {
 		t.Fatal(err)
 	}
 	var decoded struct {
@@ -139,7 +151,7 @@ func TestRunDVRDiagnoseServiceOverrideAndRefusals(t *testing.T) {
 	}
 
 	src := base()
-	if err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, "jwt", "dvrhash1", "foghorn-us", false); err != nil {
+	if err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, "jwt", "dvrhash1", "foghorn-us", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if src.entries[0] != "foghorn-us" {
@@ -165,7 +177,7 @@ func TestRunDVRDiagnoseServiceOverrideAndRefusals(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(src)
 			}
-			err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, tc.jwt, "dvrhash1", tc.service, false)
+			err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, tc.jwt, "dvrhash1", tc.service, false, false)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want containing %q", err, tc.want)
 			}
@@ -216,5 +228,59 @@ func TestClusterDiagnoseRegistersDVRSubcommand(t *testing.T) {
 	parent, _, err := newClusterDiagnoseCmd().Find([]string{"network"})
 	if err != nil || parent.Name() != "diagnose" {
 		t.Fatalf("existing components must still reach the parent: %v %v", parent, err)
+	}
+}
+
+// --refinalize asks the recording's origin cell to finalize it again under the
+// operator session, then reports the recording as it is afterwards. A refused
+// refinalization stops before the report.
+func TestRunDVRDiagnoseRefinalizesOnTheOriginCellFirst(t *testing.T) {
+	src := &fakeDVRDiagnosisSource{
+		resolved:    &commodorepb.ResolveDVRHashResponse{Found: true, TenantId: "tenant-a", OriginClusterId: "media-eu"},
+		manifest:    perCellFoghornManifest(),
+		diagnosis:   sampleDVRDiagnosis(),
+		refinalized: &foghornpb.RefinalizeDVRResponse{Status: "completed", UploadedSegments: 2},
+	}
+	var buf bytes.Buffer
+	if err := runDVRDiagnose(context.Background(), &buf, src, "operator-jwt", "dvrhash1", "", false, true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(src.calls, ",") != "refinalize@foghorn-eu,diagnose@foghorn-eu" {
+		t.Fatalf("calls = %v, want refinalize then diagnose on foghorn-eu", src.calls)
+	}
+	if src.refinalizeJWT != "operator-jwt" {
+		t.Fatalf("RefinalizeDVR context JWT = %q, want the operator session", src.refinalizeJWT)
+	}
+	if out := buf.String(); !strings.Contains(out, "Refinalized: status=completed uploaded_segments=2 lost_segments=0") {
+		t.Fatalf("output missing the refinalization result:\n%s", out)
+	}
+
+	var jsonOut bytes.Buffer
+	src.calls = nil
+	if err := runDVRDiagnose(context.Background(), &jsonOut, src, "operator-jwt", "dvrhash1", "", true, true); err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Refinalized struct {
+			Status           string `json:"status"`
+			UploadedSegments int    `json:"uploaded_segments"`
+		} `json:"refinalized"`
+	}
+	if err := json.Unmarshal(jsonOut.Bytes(), &decoded); err != nil || decoded.Refinalized.Status != "completed" || decoded.Refinalized.UploadedSegments != 2 {
+		t.Fatalf("json refinalized = %+v, %v\n%s", decoded.Refinalized, err, jsonOut.String())
+	}
+
+	refused := &fakeDVRDiagnosisSource{
+		resolved:      &commodorepb.ResolveDVRHashResponse{Found: true, OriginClusterId: "media-eu"},
+		manifest:      perCellFoghornManifest(),
+		diagnosis:     sampleDVRDiagnosis(),
+		refinalizeErr: errors.New("recording is completed"),
+	}
+	err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, refused, "operator-jwt", "dvrhash1", "", false, true)
+	if err == nil || !strings.Contains(err.Error(), "refinalize DVR on foghorn-eu") {
+		t.Fatalf("refused refinalization: %v", err)
+	}
+	if len(refused.entries) != 0 {
+		t.Fatalf("diagnosed %v after a refused refinalization", refused.entries)
 	}
 }

@@ -5057,8 +5057,8 @@ func appendCommonInterceptors(opts []grpc.ServerOption, cfg GRPCServerConfig) []
 }
 
 // jwtCapableMethods are the RPCs that accept a user JWT as well as the service
-// token: tenant node lifecycle, and operator diagnostics whose handlers require
-// a platform-operator session. Every other method stays service-token only.
+// token: tenant node lifecycle, and operator diagnostics and repairs whose
+// handlers require a platform-operator session. Every other method stays service-token only.
 func jwtCapableMethods() []string {
 	return []string{
 		foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName,
@@ -5067,6 +5067,7 @@ func jwtCapableMethods() []string {
 		foghornpb.NodeControlService_DiagnoseInventory_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseDVR_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
+		foghornpb.DVRControlService_RefinalizeDVR_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnoseStream_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnosePlayback_FullMethodName,
 	}

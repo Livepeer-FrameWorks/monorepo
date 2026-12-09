@@ -32,13 +32,20 @@ func (operatorDiagnoseDVRServer) DiagnoseDVR(ctx context.Context, _ *foghornpb.D
 	return &foghornpb.DiagnoseDVRResponse{}, nil
 }
 
+func (operatorDiagnoseDVRServer) RefinalizeDVR(ctx context.Context, _ *foghornpb.RefinalizeDVRRequest) (*foghornpb.RefinalizeDVRResponse, error) {
+	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
+		return nil, err
+	}
+	return &foghornpb.RefinalizeDVRResponse{}, nil
+}
+
 func (operatorDiagnoseDVRServer) StopDVR(context.Context, *sharedpb.StopDVRRequest) (*sharedpb.StopDVRResponse, error) {
 	return &sharedpb.StopDVRResponse{}, nil
 }
 
 // The production interceptor chain must let an operator JWT reach DiagnoseDVR
-// while every other DVR control method keeps refusing JWTs.
-func TestCommonInterceptorsAdmitOperatorJWTForDiagnoseDVROnly(t *testing.T) {
+// and RefinalizeDVR while every other DVR control method keeps refusing JWTs.
+func TestCommonInterceptorsAdmitOperatorJWTForOperatorDVRMethodsOnly(t *testing.T) {
 	secret := "operator-secret"
 	operatorJWT, err := auth.GenerateSessionJWT("user-op", "tenant-a", "op@example.test", "member", []string{auth.RolePlatformOperator}, time.Time{}, []byte(secret))
 	if err != nil {
@@ -73,6 +80,12 @@ func TestCommonInterceptorsAdmitOperatorJWTForDiagnoseDVROnly(t *testing.T) {
 	}
 	if _, err := client.DiagnoseDVR(call("service-token"), &foghornpb.DiagnoseDVRRequest{DvrHash: "h"}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("service token on DiagnoseDVR: got %v, want PermissionDenied", err)
+	}
+	if _, err := client.RefinalizeDVR(call(operatorJWT), &foghornpb.RefinalizeDVRRequest{DvrHash: "h"}); err != nil {
+		t.Fatalf("operator JWT refused on RefinalizeDVR: %v", err)
+	}
+	if _, err := client.RefinalizeDVR(call("service-token"), &foghornpb.RefinalizeDVRRequest{DvrHash: "h"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service token on RefinalizeDVR: got %v, want PermissionDenied", err)
 	}
 	streamClient := foghornpb.NewMediaPlacementControlServiceClient(conn)
 	if _, err := streamClient.DiagnoseStream(call(operatorJWT), &foghornpb.DiagnoseStreamRequest{}); err != nil {

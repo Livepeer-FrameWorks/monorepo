@@ -26,18 +26,24 @@ import (
 
 const dvrDiagnoseRPCTimeout = 30 * time.Second
 
+// dvrRefinalizeRPCTimeout covers Foghorn's wait for the recording's pending
+// uploads before it settles the recording.
+const dvrRefinalizeRPCTimeout = 4 * time.Minute
+
 // dvrDiagnosisSource is what `cluster diagnose dvr` reads: Commodore's DVR
 // registry, the manifest that names each cell's Foghorn entry, and the
-// DiagnoseDVR RPC of one entry. An empty entry is the context's single Foghorn
-// endpoint (local access).
+// DiagnoseDVR and RefinalizeDVR RPCs of one entry. An empty entry is the
+// context's single Foghorn endpoint (local access).
 type dvrDiagnosisSource interface {
 	ResolveDVRHash(ctx context.Context, dvrHash string) (*commodorepb.ResolveDVRHashResponse, error)
 	Manifest(ctx context.Context) (*inventory.Manifest, error)
 	DiagnoseDVR(ctx context.Context, entry, dvrHash string) (*foghornpb.DiagnoseDVRResponse, error)
+	RefinalizeDVR(ctx context.Context, entry, dvrHash string) (*foghornpb.RefinalizeDVRResponse, error)
 }
 
 func newClusterDiagnoseDVRCmd() *cobra.Command {
 	var service string
+	var refinalize bool
 	cmd := &cobra.Command{
 		Use:   "dvr <dvr-hash>",
 		Short: "Show a DVR recording's segments, chapters, and finalize queue on its cell",
@@ -46,14 +52,27 @@ storage state, the segment ledger (count, media range, gaps), every chapter's
 finalization state (attempts, last failure, finalize job ID), and the chapters
 waiting in the finalize queue.
 
+--refinalize first finalizes again a recording that failed with "no playable
+segments" whose node has since uploaded its segments (for example after the
+node reconnected): the recording completes from its segment ledger and its
+chapters are queued for finalization, then the report shows the result. Any
+other recording is refused unchanged. Foghorn also does this on its own when
+such an upload arrives.
+
 Commodore resolves the hash to its origin cluster; the manifest Foghorn entry
 whose clusters include it serves the request. --service names the entry
-instead. Requires a platform-operator login.`,
+instead. Requires a platform-operator login; every --refinalize is recorded in
+Commodore's operator audit log first.`,
 		Example: `  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b
-  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b --service foghorn-eu --output json`,
+  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b --service foghorn-eu --output json
+  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b --refinalize`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := recordDiagnosticRead(cmd.Context(), "dvr", args[0], service); err != nil {
+			if refinalize {
+				if err := recordDiagnosticRead(cmd.Context(), "dvr-refinalize", args[0], service); err != nil {
+					return err
+				}
+			} else if err := recordDiagnosticRead(cmd.Context(), "dvr", args[0], service); err != nil {
 				if !errors.Is(err, errDiagnosticAuditUnsupported) {
 					return err
 				}
@@ -65,14 +84,15 @@ instead. Requires a platform-operator login.`,
 			}
 			src := &liveDVRDiagnosisSource{ctxCfg: ctxCfg, resolver: controlplane.NewResolver(ctxCfg)}
 			defer src.resolver.Close()
-			return runDVRDiagnose(cmd.Context(), cmd.OutOrStdout(), src, ctxCfg.Auth.JWT, args[0], service, output == "json")
+			return runDVRDiagnose(cmd.Context(), cmd.OutOrStdout(), src, ctxCfg.Auth.JWT, args[0], service, output == "json", refinalize)
 		},
 	}
 	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query (e.g. foghorn-eu)")
+	cmd.Flags().BoolVar(&refinalize, "refinalize", false, `finalize again a recording that failed with "no playable segments" and now has uploaded segments`)
 	return cmd
 }
 
-func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jwt, dvrHash, service string, outputJSON bool) error {
+func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jwt, dvrHash, service string, outputJSON, refinalize bool) error {
 	dvrHash = strings.TrimSpace(dvrHash)
 	service = strings.TrimSpace(service)
 	if dvrHash == "" {
@@ -103,6 +123,16 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 		return err
 	}
 
+	var refinalized *foghornpb.RefinalizeDVRResponse
+	if refinalize {
+		fctx, fcancel := adminRPCContextTimeout(ctx, jwt, dvrRefinalizeRPCTimeout)
+		refinalized, err = src.RefinalizeDVR(fhclient.WithOperatorBearer(fctx, jwt), entry, dvrHash)
+		fcancel()
+		if err != nil {
+			return fmt.Errorf("refinalize DVR on %s: %w", foghornEntryLabel(entry), err)
+		}
+	}
+
 	dctx, dcancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
 	defer dcancel()
 	diagnosis, err := src.DiagnoseDVR(fhclient.WithOperatorBearer(dctx, jwt), entry, dvrHash)
@@ -115,6 +145,12 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 		if err != nil {
 			return err
 		}
+		var refinalizedBody json.RawMessage
+		if refinalized != nil {
+			if refinalizedBody, err = (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(refinalized); err != nil {
+				return err
+			}
+		}
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(struct {
@@ -122,8 +158,13 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 			TenantID        string          `json:"tenant_id"`
 			OriginClusterID string          `json:"origin_cluster_id"`
 			FoghornService  string          `json:"foghorn_service"`
+			Refinalized     json.RawMessage `json:"refinalized,omitempty"`
 			Diagnosis       json.RawMessage `json:"diagnosis"`
-		}{dvrHash, resolved.GetTenantId(), resolved.GetOriginClusterId(), entry, body})
+		}{dvrHash, resolved.GetTenantId(), resolved.GetOriginClusterId(), entry, refinalizedBody, body})
+	}
+	if refinalized != nil {
+		ux.Success(w, fmt.Sprintf("Refinalized: status=%s uploaded_segments=%d lost_segments=%d",
+			refinalized.GetStatus(), refinalized.GetUploadedSegments(), refinalized.GetLostSegments()))
 	}
 	renderDVRDiagnosis(w, resolved, entry, diagnosis)
 	return nil
@@ -300,6 +341,15 @@ func (s *liveDVRDiagnosisSource) DiagnoseDVR(ctx context.Context, entry, dvrHash
 	}
 	defer fh.Close()
 	return fh.DiagnoseDVR(ctx, dvrHash)
+}
+
+func (s *liveDVRDiagnosisSource) RefinalizeDVR(ctx context.Context, entry, dvrHash string) (*foghornpb.RefinalizeDVRResponse, error) {
+	fh, err := s.foghornClient(ctx, entry)
+	if err != nil {
+		return nil, err
+	}
+	defer fh.Close()
+	return fh.RefinalizeDVR(ctx, dvrHash)
 }
 
 func (s *liveDVRDiagnosisSource) foghornClient(ctx context.Context, entry string) (*fhclient.GRPCClient, error) {

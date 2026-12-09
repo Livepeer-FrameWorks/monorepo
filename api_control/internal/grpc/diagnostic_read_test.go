@@ -28,6 +28,10 @@ func TestDiagnosticAccessHistory(t *testing.T) {
 	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "media-index", TargetId: "rebuild"}); err != nil {
 		t.Fatal(err)
 	}
+	m.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, actor, "dvr-hash-1", "diagnose.dvr-refinalize", `CLI diagnostic access requested; service="foghorn-eu"`).WillReturnResult(sqlmock.NewResult(0, 1))
+	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "dvr-refinalize", TargetId: "dvr-hash-1", Service: "foghorn-eu"}); err != nil {
+		t.Fatalf("dvr-refinalize record: %v", err)
+	}
 	m.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, actor, "all-cells", "diagnose.inventory", `CLI diagnostic access requested; service=""`).WillReturnResult(sqlmock.NewResult(0, 1))
 	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "inventory", TargetId: "all-cells"}); err != nil {
 		t.Fatalf("inventory read: %v", err)
