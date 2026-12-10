@@ -253,39 +253,7 @@ func main() {
 		logger.Warn("Storage manager not initialized; relay /internal/artifact/* routes skipped")
 	}
 
-	// Webhook routes - MistServer triggers and webhooks
-	webhooks := r.Group("/webhooks")
-	{
-		// MistServer Triggers (for stream routing and validation)
-		webhooks.POST("/mist/push_rewrite", handlers.HandlePushRewrite)
-		webhooks.POST("/mist/play_rewrite", handlers.HandlePlayRewrite)
-		webhooks.POST("/mist/stream_source", handlers.HandleStreamSource)
-		webhooks.POST("/mist/stream_process", handlers.HandleStreamProcess)
-
-		// MistServer Webhooks (for event forwarding)
-		webhooks.POST("/mist/push_end", handlers.HandlePushEnd)
-		webhooks.POST("/mist/push_input_close", handlers.HandlePushInputClose)
-		webhooks.POST("/mist/push_out_start", handlers.HandlePushOutStart)
-		webhooks.POST("/mist/recording_end", handlers.HandleRecordingEnd)
-		webhooks.POST("/mist/stream_buffer", handlers.HandleStreamBuffer)
-		webhooks.POST("/mist/stream_end", handlers.HandleStreamEnd)
-		webhooks.POST("/mist/user_new", handlers.HandleUserNew)
-		webhooks.POST("/mist/conn_play", handlers.HandleConnPlay)
-		webhooks.POST("/mist/user_end", handlers.HandleUserEnd)
-		webhooks.POST("/mist/live_track_list", handlers.HandleLiveTrackList)
-		webhooks.POST("/mist/recording_segment", handlers.HandleRecordingSegment)
-
-		// Processing billing triggers (for tracking transcoding usage)
-		webhooks.POST("/mist/livepeer_segment_complete", handlers.HandleLivepeerSegmentComplete)
-		webhooks.POST("/mist/process_av_segment_complete", handlers.HandleProcessAVSegmentComplete)
-
-		// Thumbnail triggers
-		webhooks.POST("/mist/thumbnail_updated", handlers.HandleThumbnailUpdated)
-
-		// Process exit trigger (from MistServer PROCESS_EXIT)
-		webhooks.POST("/mist/process_exit", handlers.HandleProcessExit)
-		webhooks.POST("/mist/process_replace", handlers.HandleProcessReplace)
-	}
+	handlers.RegisterMistTriggerRoutes(r)
 
 	// server.Run calls this only when SIGINT or SIGTERM stopped it, so the
 	// announcement covers every planned exit and never a listener failure.

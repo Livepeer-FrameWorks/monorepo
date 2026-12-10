@@ -14,10 +14,6 @@
     respond "ok" 200
   }
 
-  handle_path /webhooks/* {
-    reverse_proxy {{HELMSMAN_UPSTREAM}}
-  }
-
   respond "Node bootstrapping - awaiting activation" 503
 }
 

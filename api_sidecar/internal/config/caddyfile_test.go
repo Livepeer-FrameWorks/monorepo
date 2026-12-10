@@ -180,6 +180,20 @@ func TestRenderCaddyfile_MistAdminRouteIsHostMatchedNotBare(t *testing.T) {
 	}
 }
 
+// Helmsman's Mist trigger handlers answer only the local MistServer; a public
+// route to them lets anyone forge this node's triggers to Foghorn.
+func TestRenderCaddyfile_DoesNotExposeHelmsmanWebhooks(t *testing.T) {
+	p := baseParams()
+	p.EdgeDomain = "edge-us-1.media-us-1.frameworks.network"
+	out, err := RenderCaddyfile(p)
+	if err != nil {
+		t.Fatalf("RenderCaddyfile: %v", err)
+	}
+	if strings.Contains(out, "/webhooks") {
+		t.Fatalf("rendered Caddyfile routes /webhooks to Helmsman's Mist trigger handlers:\n%s", out)
+	}
+}
+
 func TestRenderCaddyfile_MistAdminReverseProxiesToHelmsman(t *testing.T) {
 	p := baseParams()
 	p.EdgeDomain = "edge-us-1.media-us-1.frameworks.network"

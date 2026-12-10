@@ -130,9 +130,6 @@ const caddyfileTmpl = `{
 		Permissions-Policy "geolocation=(), microphone=()"
 	}
 
-	handle_path /webhooks/* {
-		reverse_proxy {{.HelmsmanUpstream}}
-	}
 {{- if .EdgeDomain}}
 
 	@mist_admin {

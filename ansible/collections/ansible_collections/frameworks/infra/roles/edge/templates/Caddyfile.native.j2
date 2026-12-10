@@ -21,10 +21,6 @@
         respond "ok" 200
     }
 
-    handle_path /webhooks/* {
-        reverse_proxy localhost:18007
-    }
-
     @mist_admin {
         path /_mist-session /_mist /_mist/*
     }

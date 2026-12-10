@@ -100,7 +100,7 @@ Edge listeners, with every off-host caller:
 | MistServer WebRTC 18203/udp   | every interface | WebRTC media for viewers and WHIP publishers (signalling goes through Caddy)                                                                                                                                                                                                                                       |
 | MistServer HTTP 8080          | loopback        | Caddy, Helmsman (`MISTSERVER_HTTP_URL`), `frameworks edge diagnose`                                                                                                                                                                                                                                                |
 | MistController API 4242       | loopback        | Helmsman, the edge vmagent, the CLI over SSH                                                                                                                                                                                                                                                                       |
-| Helmsman 18007 / 18017        | loopback        | Caddy (`/webhooks`, `/_mist`, `/health`, `/internal/artifact`) and Mist triggers on 18007; the local management API on 18017                                                                                                                                                                                       |
+| Helmsman 18007 / 18017        | loopback        | Caddy (`/_mist`, `/health`, `/internal/artifact`) and Mist triggers on 18007; the local management API on 18017                                                                                                                                                                                                    |
 
 The media listeners stay public because their callers have no other path: edges are not on
 the mesh, so a peer edge in another cell pulls DTSC from the source edge's public address,
@@ -109,7 +109,10 @@ triggers that Helmsman answers through Foghorn and that fail closed when Foghorn
 unreachable (`onfail: deny`): `USER_NEW` admits every viewer connection on every output,
 DTSC included (a peer's accepted origin pull is admitted as that pull, everything else as a
 viewer under the stream's playback policy), and `PUSH_REWRITE` admits an incoming push only
-with a valid stream key over an ingest protocol (RTMP, SRT, WHIP, HTTP Matroska). The HTTP
+with a valid stream key over an ingest protocol (RTMP, SRT, WHIP, HTTP Matroska). No Caddy route
+reaches Helmsman's Mist trigger handlers, and Helmsman refuses a trigger request that carries
+a reverse proxy's forwarding headers: Helmsman forwards each trigger to Foghorn as the node's
+own, so only the local MistServer may send one. The HTTP
 connector binds loopback because every HTTP caller goes through Caddy's TLS; a plain-HTTP
 listener on the public interface would bypass it. Helmsman sets the HTTP connector's
 `interface` when it reconciles Mist's protocols, on native and container edges alike, so an
