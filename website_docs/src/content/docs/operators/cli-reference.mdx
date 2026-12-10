@@ -1872,6 +1872,84 @@ general-protection faults, and OOM kills. Every finding fails the command.
 
 ---
 
+### frameworks cluster diagnose host-inventory
+
+Collect a read-only inventory of every cluster host and edge node over SSH, and
+optionally check it or compare it with an earlier snapshot.
+
+**Usage:**
+
+```bash
+frameworks cluster diagnose host-inventory [--since "24 hours ago"] [--host <name>]... [--edge <name>]... [--check] [--write <file>] [--diff <file>] [--output json]
+```
+
+Collection reports raw facts per host, with no allowlist applied:
+
+- Processes: user, PID, parent, executable path (and whether it was deleted),
+  working directory, start time, CPU and memory, and a shortened command line
+- Listening TCP and UDP sockets with their owning process; established TCP
+  connections, outbound ones per remote address, port and process, inbound
+  ones counted per local port
+- systemd service units with state, start time and restart count
+- Files changed in the window under cron, systemd, `/etc/init.d`, SSH
+  (`/root/.ssh`, `/home/*/.ssh`, `sshd_config`), sudoers, `/etc/ld.so.preload`
+  and `ld.so.conf`, `rc.local`, shell profiles, `passwd`, `group` and `shadow`,
+  and every executable in `/tmp`, `/var/tmp` and `/dev/shm`; each with owner,
+  modification time, size and SHA-256 (files up to 16 MiB)
+- Logins in the window (`last`), current sessions (`who`) and sudo use per user,
+  target user and program
+- Unit failures, automatic restarts, core dumps, segfaults and OOM kills, as
+  `diagnose crashes` reads them
+- MistServer (native `/etc/mistserver.conf`, or the `frameworks-edge`
+  container's config): configured streams with the scheme and host of their
+  source and whether they carry the managed-stream tags, auto-pushes, active
+  streams, and every address, redirect and `-exec:` command Mist logged
+- Warning and error log lines per unit, from the journal and the
+  `frameworks-edge` container, grouped by message with numbers and hex
+  normalized, with count and first and last time
+- The CPU, load, memory and filesystem summary of `diagnose resources`
+
+The probe runs as root through `sudo -n` when the SSH user may, otherwise as
+that user (the report says so). It reads only, at `nice 19`. Linux hosts only.
+The report never contains secrets: URLs are reduced to scheme and host, query
+strings, credential-like `key=value` pairs and flags, and tokens of 32 or more
+characters are replaced with `<redacted>`, environment variables are not read,
+and of the Mist config only stream names, source scheme and host, and tags are
+kept.
+
+`--check` evaluates the inventory against one rule table. Rules run after
+collection and never remove data from it. A `warn` fails the command, `info`
+is reported only:
+
+| Rule                   | Level | Flags                                                                                                                                                                                                                                                                       |
+| ---------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mist-streams`         | warn  | A stream that is neither a Helmsman template (`live`, `vod`, `pull` with a `balance:` source, `dvr` and `processing` with the inert `/tmp/none` source) nor a Foghorn managed stream tagged `fw:managed:foghorn` and `fw:stream:<id>`; any `-exec:` source on such a stream |
+| `mist-auto-push`       | warn  | Any configured auto-push (Helmsman starts pushes at runtime and never configures one)                                                                                                                                                                                       |
+| `mist-log-targets`     | warn  | `-exec:` commands no managed stream declares, tunnel services (trycloudflare, ngrok and similar), and redirects to loopback, link-local (`169.254.0.0/16`, cloud metadata) or `localhost`                                                                                   |
+| `suspicious-processes` | warn  | Tunnel clients, miners, reverse shells (`/dev/tcp`, `nc -e`, `ncat`, `socat`, `bash -i`), inline interpreters (`python -c`), `base64 -d`, `curl` or `wget` piped to a shell, and processes running from a temporary directory or `memfd`                                    |
+| `tmp-executables`      | warn  | Executables in temporary directories changed in the window (Mist's `/dev/shm/Mst*` pages excluded)                                                                                                                                                                          |
+| `persistence-changes`  | warn  | Any file changed in the window under the persistence paths above                                                                                                                                                                                                            |
+| `unexpected-listeners` | warn  | A TCP listener on a non-loopback address whose port the manifest does not place on the host (as `diagnose ports` plans it; the edge bundle on edges); SSH is always expected                                                                                                |
+| `crashes`              | warn  | Core dumps, segfaults and OOM kills                                                                                                                                                                                                                                         |
+| `failed-units`         | warn  | Failed units and units that failed or restarted automatically in the window                                                                                                                                                                                                 |
+| `logins`, `sudo`       | info  | Logins and sudo use in the window. This command's own `sudo -n` appears here                                                                                                                                                                                                |
+| `log-errors`           | info  | The ten largest warning/error groups                                                                                                                                                                                                                                        |
+
+`--write <file>` saves the snapshot as JSON (mode 0600). `--diff <file>`
+compares the new collection with that snapshot and lists, per host, processes
+(by user and program), listening sockets, outbound peers, files (by path and
+SHA-256) and Mist streams that were not in it. To check a host again later,
+write a snapshot and diff against it:
+
+```bash
+frameworks cluster diagnose host-inventory --write before.json --check
+# hours later
+frameworks cluster diagnose host-inventory --diff before.json --check
+frameworks cluster diagnose host-inventory --edge edge-eu-1 --since "6 hours ago" --output json
+```
+
+---
+
 ### frameworks cluster diagnose kafka
 
 Check Kafka cluster health, topics, consumer groups, and broker status.
