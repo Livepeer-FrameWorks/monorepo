@@ -16,10 +16,10 @@ import (
 )
 
 // Every section reads the current schema: usage comes from the hourly
-// rollups inside the window, a publisher address counts once it served two
-// tenants, sign-in failures and anonymous rejections count each event ID
-// once, and the anonymous section reads as unrecorded until Bridge recorded a
-// rejection event.
+// rollups inside the window and error classes from the api_requests
+// aggregates, a publisher address counts once it served two tenants, and
+// sign-in failures, Bridge's rejected API calls and Foghorn's refused
+// publishes count each event or aggregate ID once.
 func TestGetPlatformSignals_RealClickHouse(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	if err != nil {
@@ -30,7 +30,6 @@ func TestGetPlatformSignals_RealClickHouse(t *testing.T) {
 	const tenantA = "5eed0005-7a11-4e5e-8001-5eed0000000a"
 	const tenantB = "5eed0005-7a11-4e5e-8001-5eed0000000b"
 	const streamA = "5eed0005-7a11-4e5e-8001-5eed000000a1"
-	const anonymous = "00000000-0000-0000-0000-000000000002"
 	now := time.Now().UTC().Truncate(time.Hour)
 	since, until := now.Add(-24*time.Hour), now.Add(time.Hour)
 	inWindow, before := now.Add(-2*time.Hour), now.Add(-48*time.Hour)
@@ -50,7 +49,14 @@ func TestGetPlatformSignals_RealClickHouse(t *testing.T) {
 			VALUES (?, ?, 'media-a', 'Livepeer', 'h264', 'video', 30, 3, now64(3)), (?, ?, 'media-a', 'AV', 'opus', 'audio', 10, 1, now64(3))`, at, tenantA, at, tenantA)
 		exec("api usage", `INSERT INTO periscope.api_usage_hourly_store (hour, tenant_id, auth_type, operation_type, operation_name, requests, errors, duration_ms, complexity, refresh_version_ms)
 			VALUES (?, ?, 'api_token', 'query', 'Streams', 100, 40, 9000, 500, now64(3))`, at, tenantB)
+		exec("api requests", `INSERT INTO periscope.api_requests (timestamp, tenant_id, source_event_id, operation_type, request_count, error_count,
+				not_found_count, forbidden_count, invalid_argument_count, unauthenticated_count, ingest_id)
+			VALUES (?, ?, ?, 'query', 100, 40, 30, 6, 3, 1, generateUUIDv4())`, at, tenantB, "api-batch-"+at.Format(time.RFC3339)+":0")
 	}
+	// A mirrored copy of an aggregate shares its source_event_id.
+	exec("api requests copy", `INSERT INTO periscope.api_requests (timestamp, tenant_id, source_event_id, operation_type, request_count, error_count,
+			not_found_count, forbidden_count, invalid_argument_count, unauthenticated_count, ingest_id)
+		VALUES (?, ?, ?, 'query', 100, 40, 30, 6, 3, 1, generateUUIDv4())`, inWindow, tenantB, "api-batch-"+inWindow.Format(time.RFC3339)+":0")
 	for _, at := range []time.Time{inWindow, inWindow.Add(time.Minute), before} {
 		exec("dvr failure", `INSERT INTO periscope.artifact_events (timestamp, tenant_id, stream_id, internal_name, request_id, stage, content_type, event_id)
 			VALUES (?, ?, ?, 'live-a', 'dvr-hash-1', 'failed', 'dvr', generateUUIDv4())`, at, tenantA, streamA)
@@ -104,7 +110,8 @@ func TestGetPlatformSignals_RealClickHouse(t *testing.T) {
 		a.GetDvrFailures() != 1 || a.GetAnomalousIngestSessions() != 1 {
 		t.Fatalf("tenant A = %v", a)
 	}
-	if b == nil || b.GetApiRequests() != 100 || b.GetApiErrors() != 40 || b.GetApiDurationMs() != 9000 || b.GetApiComplexity() != 500 || b.GetIngestSeconds() != 0 {
+	if b == nil || b.GetApiRequests() != 100 || b.GetApiErrors() != 40 || b.GetApiDurationMs() != 9000 || b.GetApiComplexity() != 500 || b.GetIngestSeconds() != 0 ||
+		b.GetApiNotFound() != 30 || b.GetApiForbidden() != 6 || b.GetApiInvalidArgument() != 3 || b.GetApiUnauthenticated() != 1 {
 		t.Fatalf("tenant B = %v", b)
 	}
 	if len(resp.GetSharedPublishers()) != 1 {
@@ -130,23 +137,52 @@ func TestGetPlatformSignals_RealClickHouse(t *testing.T) {
 	if f := resp.GetAuthFailures()[0]; f.GetIpBucket() != "198.51.100.0/24" || f.GetFailures() != 2 || f.GetAccounts() != 2 || f.GetTenants() != 2 || len(f.GetReasons()) != 2 {
 		t.Fatalf("auth failure bucket = %v", f)
 	}
-	if resp.GetAnonymousRejectionsRecorded() || len(resp.GetAnonymousRejections()) != 0 {
-		t.Fatalf("anonymous rejections before any event: %v", resp.GetAnonymousRejections())
+	// Bridge's rejected public API calls land in api_auth_failures; a mirrored
+	// copy of an aggregate shares its source_event_id and counts once.
+	failure := func(sourceEventID string, at time.Time, prefix, surface, reason string, count uint32) {
+		t.Helper()
+		exec("api auth failure", `INSERT INTO periscope.api_auth_failures (timestamp, last_seen, ip_prefix, surface, reason, failure_count, source_node, source_event_id, ingest_id)
+			VALUES (?, ?, ?, ?, ?, ?, 'bridge-1', ?, generateUUIDv4())`, at, at.Add(30*time.Second), prefix, surface, reason, count, sourceEventID)
 	}
+	failure("0193a6b4-8f00-7000-8000-0000000000b1:0", inWindow, "192.0.2.0/24", "/graphql", "rate_limited", 5)
+	failure("0193a6b4-8f00-7000-8000-0000000000b1:0", inWindow, "192.0.2.0/24", "/graphql", "rate_limited", 5)
+	failure("0193a6b4-8f00-7000-8000-0000000000b2:0", inWindow.Add(time.Minute), "192.0.2.0/24", "/graphql", "rate_limited", 3)
+	failure("0193a6b4-8f00-7000-8000-0000000000b2:1", inWindow, "192.0.2.0/24", "/auth/login", "invalid_credential", 1)
+	failure("0193a6b4-8f00-7000-8000-0000000000b3:0", before, "192.0.2.0/24", "/graphql", "rate_limited", 50)
 
-	event("5eed0005-7a11-4e5e-8001-5eed00000b01", anonymous, anonymousRejectionEventType, `{"ip_bucket":"192.0.2.0/24","reason":"rate_limited","count":"5"}`, inWindow)
-	event("5eed0005-7a11-4e5e-8001-5eed00000b01", anonymous, anonymousRejectionEventType, `{"ip_bucket":"192.0.2.0/24","reason":"rate_limited","count":"5"}`, inWindow)
-	event("5eed0005-7a11-4e5e-8001-5eed00000b02", anonymous, anonymousRejectionEventType, `{"ip_bucket":"192.0.2.0/24","reason":"rate_limited","count":3}`, inWindow)
-	event("5eed0005-7a11-4e5e-8001-5eed00000b03", anonymous, anonymousRejectionEventType, `{"ip_bucket":"192.0.2.0/24","reason":"auth_failed"}`, inWindow)
-	event("5eed0005-7a11-4e5e-8001-5eed00000b04", anonymous, anonymousRejectionEventType, `{"ip_bucket":"192.0.2.0/24","reason":"rate_limited","count":50}`, before)
+	// Foghorn's refused publishes land in ingest_refusals; a refusal names a
+	// tenant only when its stream key was valid.
+	refusal := func(sourceEventID string, at time.Time, prefix, protocol, reason string, tenant any, count uint32) {
+		t.Helper()
+		exec("ingest refusal", `INSERT INTO periscope.ingest_refusals (timestamp, last_seen, ip_prefix, protocol, reason, tenant_id, refusal_count, source_node, source_event_id, ingest_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, 'foghorn-1', ?, generateUUIDv4())`, at, at.Add(20*time.Second), prefix, protocol, reason, tenant, count, sourceEventID)
+	}
+	refusal("0193a6b4-8f00-7000-8000-0000000000c1:0", inWindow, "203.0.113.0/24", "RTMP", "invalid_stream_key", nil, 40)
+	refusal("0193a6b4-8f00-7000-8000-0000000000c1:0", inWindow, "203.0.113.0/24", "RTMP", "invalid_stream_key", nil, 40)
+	refusal("0193a6b4-8f00-7000-8000-0000000000c2:0", inWindow.Add(time.Minute), "203.0.113.0/24", "RTMP", "invalid_stream_key", nil, 2)
+	refusal("0193a6b4-8f00-7000-8000-0000000000c2:1", inWindow, "2001:db8:1::/48", "SRT", "duplicate_ingest", tenantA, 3)
+	refusal("0193a6b4-8f00-7000-8000-0000000000c3:0", before, "203.0.113.0/24", "RTMP", "invalid_stream_key", nil, 500)
+
 	resp = read()
-	if !resp.GetAnonymousRejectionsRecorded() || len(resp.GetAnonymousRejections()) != 2 {
-		t.Fatalf("anonymous rejections = %v", resp.GetAnonymousRejections())
+	if len(resp.GetApiAuthFailures()) != 2 || resp.GetApiAuthFailuresTruncated() {
+		t.Fatalf("API auth failures = %v", resp.GetApiAuthFailures())
 	}
-	if r := resp.GetAnonymousRejections()[0]; r.GetReason() != "rate_limited" || r.GetRejections() != 8 || r.GetIpBucket() != "192.0.2.0/24" {
-		t.Fatalf("rate-limit bucket = %v", r)
+	if f := resp.GetApiAuthFailures()[0]; f.GetIpPrefix() != "192.0.2.0/24" || f.GetSurface() != "/graphql" || f.GetReason() != "rate_limited" ||
+		f.GetFailures() != 8 || !f.GetFirstAt().AsTime().Equal(inWindow) || !f.GetLastAt().AsTime().Equal(inWindow.Add(time.Minute+30*time.Second)) {
+		t.Fatalf("rate-limit bucket = %v", f)
 	}
-	if r := resp.GetAnonymousRejections()[1]; r.GetReason() != "auth_failed" || r.GetRejections() != 1 {
-		t.Fatalf("auth bucket = %v", r)
+	if f := resp.GetApiAuthFailures()[1]; f.GetSurface() != "/auth/login" || f.GetReason() != "invalid_credential" || f.GetFailures() != 1 {
+		t.Fatalf("credential bucket = %v", f)
+	}
+	if len(resp.GetIngestRefusals()) != 2 || resp.GetIngestRefusalsTruncated() {
+		t.Fatalf("ingest refusals = %v", resp.GetIngestRefusals())
+	}
+	if r := resp.GetIngestRefusals()[0]; r.GetIpPrefix() != "203.0.113.0/24" || r.GetProtocol() != "RTMP" || r.GetReason() != "invalid_stream_key" ||
+		r.GetRefusals() != 42 || len(r.GetTenantIds()) != 0 {
+		t.Fatalf("unknown-key bucket = %v", r)
+	}
+	if r := resp.GetIngestRefusals()[1]; r.GetIpPrefix() != "2001:db8:1::/48" || r.GetReason() != "duplicate_ingest" || r.GetRefusals() != 3 ||
+		len(r.GetTenantIds()) != 1 || r.GetTenantIds()[0] != tenantA {
+		t.Fatalf("duplicate bucket = %v", r)
 	}
 }

@@ -802,6 +802,13 @@ message PlatformTenantSignal {
   uint64 api_complexity = 9;              // summed GraphQL complexity
   uint64 dvr_failures = 10;               // failed DVR lifecycle events
   uint64 anomalous_ingest_sessions = 11;  // ingest sessions closed without a final stream end
+  // API errors by class from api_requests: GraphQL errors by public code, or
+  // one per non-GraphQL request answered 400, 401, 403 or 404. One request
+  // probing many IDs adds one per probe, so a count can exceed api_requests.
+  uint64 api_not_found = 12;
+  uint64 api_forbidden = 13;
+  uint64 api_invalid_argument = 14;
+  uint64 api_unauthenticated = 15;
 }
 
 // PlatformSharedPublisher is one publisher address that ingested for more
@@ -839,13 +846,29 @@ message PlatformAuthFailureBucket {
   google.protobuf.Timestamp last_at = 6;
 }
 
-// PlatformAnonymousRejectionBucket counts requests Bridge refused without an
-// account (failed authentication, rate limits) from one address prefix.
-message PlatformAnonymousRejectionBucket {
-  string ip_bucket = 1;
-  string reason = 2;
-  uint64 rejections = 3;
-  google.protobuf.Timestamp last_at = 4;
+// PlatformAPIAuthFailureBucket counts the public API calls Bridge rejected
+// (api_auth_failures) from one address prefix on one route for one reason.
+message PlatformAPIAuthFailureBucket {
+  string ip_prefix = 1;  // IPv4 /24 or IPv6 /48; empty when unknown or past Bridge's per-window network bound
+  string surface = 2;    // Bridge route, e.g. /auth/login, /graphql
+  string reason = 3;     // invalid_credential, invalid_token, bot_check_failed, ip_throttled, account_throttled, rate_limited
+  uint64 failures = 4;
+  google.protobuf.Timestamp first_at = 5;
+  google.protobuf.Timestamp last_at = 6;
+}
+
+// PlatformIngestRefusalBucket counts the publishes Foghorn refused
+// (ingest_refusals) from one address prefix over one protocol for one reason.
+message PlatformIngestRefusalBucket {
+  string ip_prefix = 1;  // IPv4 /24 or IPv6 /48; empty when the publisher address was unknown
+  string protocol = 2;   // Mist's observed connector; empty when unknown
+  string reason = 3;     // invalid_stream_key, account_suspended, payment_required, duplicate_ingest, placement_denied, ...
+  uint64 refusals = 4;
+  // Tenants whose valid stream key the refused publishes presented; at most
+  // 20. Refusals of a key that named no tenant add none.
+  repeated string tenant_ids = 5;
+  google.protobuf.Timestamp first_at = 6;
+  google.protobuf.Timestamp last_at = 7;
 }
 
 message GetPlatformSignalsResponse {
@@ -858,11 +881,12 @@ message GetPlatformSignalsResponse {
   repeated PlatformSignupActivity signups = 7;  // one per asked tenant, in asked order
   repeated PlatformAuthFailureBucket auth_failures = 8;  // most failures first
   bool auth_failures_truncated = 9;
-  // False while no anonymous rejection event has ever been recorded, so an
-  // empty list is not read as a quiet platform.
-  bool anonymous_rejections_recorded = 10;
-  repeated PlatformAnonymousRejectionBucket anonymous_rejections = 11;  // most rejections first
-  bool anonymous_rejections_truncated = 12;
+  reserved 10, 11, 12;
+  reserved "anonymous_rejections_recorded", "anonymous_rejections", "anonymous_rejections_truncated";
+  repeated PlatformAPIAuthFailureBucket api_auth_failures = 13;  // most failures first
+  bool api_auth_failures_truncated = 14;
+  repeated PlatformIngestRefusalBucket ingest_refusals = 15;  // most refusals first
+  bool ingest_refusals_truncated = 16;
 }
 
 // ============================================================================

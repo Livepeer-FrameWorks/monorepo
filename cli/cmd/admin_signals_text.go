@@ -50,6 +50,10 @@ var signalsMetrics = []signalsMetric{
 	}, func(t signalsTenant) string {
 		return fmt.Sprintf("%.0f%% of %d", 100*float64(t.APIErrors)/float64(t.APIRequests), t.APIRequests)
 	}},
+	{"API NotFound and Forbidden errors", func(t signalsTenant) float64 { return float64(t.APINotFound + t.APIForbidden) }, func(t signalsTenant) string {
+		return fmt.Sprintf("not_found=%d forbidden=%d invalid_argument=%d unauthenticated=%d over %d requests",
+			t.APINotFound, t.APIForbidden, t.APIInvalidArgument, t.APIUnauthenticated, t.APIRequests)
+	}},
 	{"failed DVR recordings", func(t signalsTenant) float64 { return float64(t.DVRFailures) }, func(t signalsTenant) string {
 		return fmt.Sprintf("%d", t.DVRFailures)
 	}},
@@ -227,27 +231,32 @@ func writePlatformSignalsText(w io.Writer, r *platformSignalsReport, opts platfo
 			dashIfEmpty(strings.Join(f.Reasons, ",")), dashIfEmpty(f.LastAt))
 	}
 
-	a := r.AnonymousRejections
-	if !a.Recorded {
-		_, _ = fmt.Fprintf(w, "\nRequests refused without an account: not recorded (%s)\n", dashIfEmpty(a.NotRecorded))
-	} else {
-		_, _ = fmt.Fprintf(w, "\nRequests refused without an account by address prefix (%d", len(a.Buckets))
-		if a.Truncated {
-			_, _ = fmt.Fprint(w, ", truncated")
+	_, _ = fmt.Fprintf(w, "\nAPI calls Bridge rejected by address prefix, route and reason (%d", len(r.APIAuthFailures))
+	if r.APIAuthFailuresTruncated {
+		_, _ = fmt.Fprint(w, ", truncated")
+	}
+	_, _ = fmt.Fprintln(w, ")")
+	for i, b := range r.APIAuthFailures {
+		if i == signalsTextList {
+			signalsTruncatedNote(w, i, len(r.APIAuthFailures))
+			break
 		}
-		_, _ = fmt.Fprintln(w, ")")
-		for i, b := range a.Buckets {
-			if i == signalsTextList {
-				signalsTruncatedNote(w, i, len(a.Buckets))
-				break
-			}
-			_, _ = fmt.Fprintf(w, "  %s reason=%s rejections=%d last=%s\n", dashIfEmpty(b.IPBucket), dashIfEmpty(b.Reason), b.Rejections, dashIfEmpty(b.LastAt))
-		}
+		_, _ = fmt.Fprintf(w, "  %s route=%s reason=%s failures=%d first=%s last=%s\n", dashIfEmpty(b.IPPrefix), dashIfEmpty(b.Surface), dashIfEmpty(b.Reason),
+			b.Failures, dashIfEmpty(b.FirstAt), dashIfEmpty(b.LastAt))
 	}
 
-	_, _ = fmt.Fprintln(w, "\nNot recorded by any service")
-	for _, u := range r.Unrecorded {
-		_, _ = fmt.Fprintf(w, "  %s: %s\n", u.Signal, u.Reason)
+	_, _ = fmt.Fprintf(w, "\nPublishes Foghorn refused by address prefix, protocol and reason (%d", len(r.IngestRefusals))
+	if r.IngestRefusalsTruncated {
+		_, _ = fmt.Fprint(w, ", truncated")
+	}
+	_, _ = fmt.Fprintln(w, ")")
+	for i, b := range r.IngestRefusals {
+		if i == signalsTextList {
+			signalsTruncatedNote(w, i, len(r.IngestRefusals))
+			break
+		}
+		_, _ = fmt.Fprintf(w, "  %s protocol=%s reason=%s refusals=%d tenants=%s first=%s last=%s\n", dashIfEmpty(b.IPPrefix), dashIfEmpty(b.Protocol),
+			dashIfEmpty(b.Reason), b.Refusals, dashIfEmpty(strings.Join(b.Tenants, ",")), dashIfEmpty(b.FirstAt), dashIfEmpty(b.LastAt))
 	}
 
 	if d := r.Diff; d != nil {

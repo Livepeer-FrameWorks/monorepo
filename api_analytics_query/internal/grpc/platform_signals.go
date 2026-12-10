@@ -10,7 +10,6 @@ import (
 	"frameworks/api_analytics_query/internal/database/periscopequerydb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -24,10 +23,6 @@ const (
 	// platformSignalsMaxWindow is the retention of stream_event_log, the
 	// shortest-lived table the read uses.
 	platformSignalsMaxWindow = 90 * 24 * time.Hour
-	// anonymousRejectionEventType is the aggregated service event Bridge
-	// records under the anonymous usage tenant for requests it refuses without
-	// an account. Its details carry ip_bucket, reason and count.
-	anonymousRejectionEventType = "api_request_rejected_batch"
 )
 
 // GetPlatformSignals reads cross-tenant usage, failures and access patterns
@@ -80,7 +75,10 @@ func (s *PeriscopeServer) GetPlatformSignals(ctx context.Context, req *pb.GetPla
 	if err := s.platformAuthFailures(ctx, resp, since, until, limit); err != nil {
 		return nil, err
 	}
-	if err := s.platformAnonymousRejections(ctx, resp, since, until, limit); err != nil {
+	if err := s.platformAPIAuthFailures(ctx, resp, since, until, limit); err != nil {
+		return nil, err
+	}
+	if err := s.platformIngestRefusals(ctx, resp, since, until, limit); err != nil {
 		return nil, err
 	}
 	return resp, nil
@@ -181,6 +179,30 @@ func (s *PeriscopeServer) platformTenantSignals(ctx context.Context, resp *pb.Ge
 			}
 			t := get(id)
 			t.ApiRequests, t.ApiErrors, t.ApiDurationMs, t.ApiComplexity = requests, errs, duration, complexity
+			return nil
+		}, false},
+		// The rollups keep no error class, so the classes are read from the
+		// api_requests aggregates over the same whole hours; a mirrored copy
+		// of an aggregate shares its source_event_id and counts once.
+		{"API error classes", `
+			SELECT toString(tenant_id), toUInt64(sum(nf)), toUInt64(sum(fb)), toUInt64(sum(ia)), toUInt64(sum(ua))
+			FROM (
+				SELECT tenant_id, source_event_id,
+					any(not_found_count) AS nf, any(forbidden_count) AS fb,
+					any(invalid_argument_count) AS ia, any(unauthenticated_count) AS ua
+				FROM periscope.api_requests
+				WHERE timestamp >= toStartOfHour(?) AND timestamp < ?
+				GROUP BY tenant_id, source_event_id
+			)
+			GROUP BY tenant_id
+			HAVING sum(nf) + sum(fb) + sum(ia) + sum(ua) > 0`, func(rows *periscopequerydb.Rows) error {
+			var id string
+			var notFound, forbidden, invalid, unauthenticated uint64
+			if err := rows.Scan(&id, &notFound, &forbidden, &invalid, &unauthenticated); err != nil {
+				return err
+			}
+			t := get(id)
+			t.ApiNotFound, t.ApiForbidden, t.ApiInvalidArgument, t.ApiUnauthenticated = notFound, forbidden, invalid, unauthenticated
 			return nil
 		}, false},
 		{"DVR failures", `
@@ -320,8 +342,8 @@ func (s *PeriscopeServer) platformSignupActivity(ctx context.Context, resp *pb.G
 		var id, hosts, countries string
 		var first time.Time
 		var starts uint64
-		if err := rows.Scan(&id, &first, &starts, &hosts, &countries); err != nil {
-			return err
+		if scanErr := rows.Scan(&id, &first, &starts, &hosts, &countries); scanErr != nil {
+			return scanErr
 		}
 		if a := byTenant[id]; a != nil {
 			a.FirstIngestAt, a.IngestStarts = timestamppb.New(first), starts
@@ -369,52 +391,78 @@ func (s *PeriscopeServer) platformAuthFailures(ctx context.Context, resp *pb.Get
 	return nil
 }
 
-func (s *PeriscopeServer) platformAnonymousRejections(ctx context.Context, resp *pb.GetPlatformSignalsResponse, since, until time.Time, limit int) error {
-	anonymous := tenants.AnonymousTenantID.String()
-	var recorded uint64
-	if err := periscopequerydb.QueryRow(ctx, s.clickhouse, `
-		SELECT count() FROM (
-			SELECT 1 FROM periscope.api_events WHERE tenant_id = ? AND event_type = ? LIMIT 1
-		)`, anonymous, anonymousRejectionEventType).Scan(&recorded); err != nil {
-		return status.Errorf(codes.Internal, "read anonymous rejections: %v", err)
-	}
-	resp.AnonymousRejectionsRecorded = recorded > 0
-	if !resp.AnonymousRejectionsRecorded {
-		return nil
-	}
-	// An aggregate without a count stands for one request; a mirrored copy
-	// shares its event_id and is counted once.
-	err := s.scanPlatformRows(ctx, "anonymous rejections", `
-		SELECT ip, reason, toUInt64(sum(n)) AS rejections, toDateTime(max(at))
+// platformAPIAuthFailures reads Bridge's rejected public API calls
+// (api_auth_failure_batch) per address prefix, route and reason. Each row is
+// one aggregate of one Bridge flush window; a mirrored copy shares its
+// source_event_id and is counted once.
+func (s *PeriscopeServer) platformAPIAuthFailures(ctx context.Context, resp *pb.GetPlatformSignalsResponse, since, until time.Time, limit int) error {
+	err := s.scanPlatformRows(ctx, "API auth failures", `
+		SELECT prefix, route, why, toUInt64(sum(n)) AS failures, min(first_at), max(last_at)
 		FROM (
-			SELECT event_id,
-				any(JSONExtractString(details, 'ip_bucket')) AS ip,
-				any(JSONExtractString(details, 'reason')) AS reason,
-				any(if(JSONHas(details, 'count'),
-					if(JSONType(details, 'count') = 'String', toUInt64OrZero(JSONExtractString(details, 'count')), JSONExtractUInt(details, 'count')),
-					1)) AS n,
-				max(timestamp) AS at
-			FROM periscope.api_events
-			WHERE tenant_id = ? AND event_type = ? AND timestamp >= ? AND timestamp < ?
-			GROUP BY event_id
+			SELECT source_event_id,
+				any(ip_prefix) AS prefix, any(surface) AS route, any(reason) AS why,
+				any(failure_count) AS n, min(timestamp) AS first_at, max(last_seen) AS last_at
+			FROM periscope.api_auth_failures
+			WHERE timestamp >= ? AND timestamp < ?
+			GROUP BY source_event_id
 		)
-		GROUP BY ip, reason
-		ORDER BY rejections DESC, ip, reason
+		GROUP BY prefix, route, why
+		ORDER BY failures DESC, prefix, route, why
 		LIMIT ?`, func(rows *periscopequerydb.Rows) error {
-		b := &pb.PlatformAnonymousRejectionBucket{}
-		var last time.Time
-		if err := rows.Scan(&b.IpBucket, &b.Reason, &b.Rejections, &last); err != nil {
+		b := &pb.PlatformAPIAuthFailureBucket{}
+		var first, last time.Time
+		if err := rows.Scan(&b.IpPrefix, &b.Surface, &b.Reason, &b.Failures, &first, &last); err != nil {
 			return err
 		}
-		b.LastAt = timestamppb.New(last)
-		resp.AnonymousRejections = append(resp.AnonymousRejections, b)
+		b.FirstAt, b.LastAt = timestamppb.New(first), timestamppb.New(last)
+		resp.ApiAuthFailures = append(resp.ApiAuthFailures, b)
 		return nil
-	}, anonymous, anonymousRejectionEventType, since, until, limit+1)
+	}, since, until, limit+1)
 	if err != nil {
 		return err
 	}
-	if len(resp.AnonymousRejections) > limit {
-		resp.AnonymousRejections, resp.AnonymousRejectionsTruncated = resp.AnonymousRejections[:limit], true
+	if len(resp.ApiAuthFailures) > limit {
+		resp.ApiAuthFailures, resp.ApiAuthFailuresTruncated = resp.ApiAuthFailures[:limit], true
+	}
+	return nil
+}
+
+// platformIngestRefusals reads Foghorn's refused publishes
+// (ingest_refusal_batch) per address prefix, protocol and reason, with the
+// tenants whose valid keys the refused publishes presented. A mirrored copy
+// of an aggregate shares its source_event_id and is counted once.
+func (s *PeriscopeServer) platformIngestRefusals(ctx context.Context, resp *pb.GetPlatformSignalsResponse, since, until time.Time, limit int) error {
+	err := s.scanPlatformRows(ctx, "ingest refusals", `
+		SELECT prefix, proto, why, toUInt64(sum(n)) AS refusals,
+			arrayStringConcat(arraySort(groupUniqArrayIf(20)(tid, tid != '')), ','),
+			min(first_at), max(last_at)
+		FROM (
+			SELECT source_event_id,
+				any(ip_prefix) AS prefix, any(protocol) AS proto, any(reason) AS why,
+				any(ifNull(toString(tenant_id), '')) AS tid,
+				any(refusal_count) AS n, min(timestamp) AS first_at, max(last_seen) AS last_at
+			FROM periscope.ingest_refusals
+			WHERE timestamp >= ? AND timestamp < ?
+			GROUP BY source_event_id
+		)
+		GROUP BY prefix, proto, why
+		ORDER BY refusals DESC, prefix, proto, why
+		LIMIT ?`, func(rows *periscopequerydb.Rows) error {
+		b := &pb.PlatformIngestRefusalBucket{}
+		var tenantIDs string
+		var first, last time.Time
+		if err := rows.Scan(&b.IpPrefix, &b.Protocol, &b.Reason, &b.Refusals, &tenantIDs, &first, &last); err != nil {
+			return err
+		}
+		b.TenantIds, b.FirstAt, b.LastAt = splitSignalList(tenantIDs), timestamppb.New(first), timestamppb.New(last)
+		resp.IngestRefusals = append(resp.IngestRefusals, b)
+		return nil
+	}, since, until, limit+1)
+	if err != nil {
+		return err
+	}
+	if len(resp.IngestRefusals) > limit {
+		resp.IngestRefusals, resp.IngestRefusalsTruncated = resp.IngestRefusals[:limit], true
 	}
 	return nil
 }

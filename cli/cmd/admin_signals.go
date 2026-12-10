@@ -115,6 +115,11 @@ type signalsTenant struct {
 	APIComplexity           uint64  `json:"api_complexity"`
 	DVRFailures             uint64  `json:"dvr_failures"`
 	AnomalousIngestSessions uint64  `json:"anomalous_ingest_sessions"`
+	// API errors by class; one request probing many IDs adds one per probe.
+	APINotFound        uint64 `json:"api_not_found"`
+	APIForbidden       uint64 `json:"api_forbidden"`
+	APIInvalidArgument uint64 `json:"api_invalid_argument"`
+	APIUnauthenticated uint64 `json:"api_unauthenticated"`
 }
 
 type signalsSharedPublisher struct {
@@ -184,31 +189,28 @@ type signalsAuthFailure struct {
 	LastAt   string   `json:"last_at,omitempty"`
 }
 
-type signalsRejection struct {
-	IPBucket   string `json:"ip_bucket"`
-	Reason     string `json:"reason"`
-	Rejections uint64 `json:"rejections"`
-	LastAt     string `json:"last_at,omitempty"`
+// signalsAPIAuthFailure is the public API calls Bridge rejected from one
+// address prefix on one route for one reason.
+type signalsAPIAuthFailure struct {
+	IPPrefix string `json:"ip_prefix"`
+	Surface  string `json:"surface"`
+	Reason   string `json:"reason"`
+	Failures uint64 `json:"failures"`
+	FirstAt  string `json:"first_at,omitempty"`
+	LastAt   string `json:"last_at,omitempty"`
 }
 
-type signalsAnonymous struct {
-	Recorded    bool               `json:"recorded"`
-	NotRecorded string             `json:"not_recorded,omitempty"`
-	Buckets     []signalsRejection `json:"buckets"`
-	Truncated   bool               `json:"truncated,omitempty"`
-}
-
-// signalsUnrecorded names a signal no service records yet.
-type signalsUnrecorded struct {
-	Signal string `json:"signal"`
-	Reason string `json:"reason"`
-}
-
-// signalsUnrecordedSignals are the asked-for signals no service persists, so
-// the report says so instead of showing an empty list.
-var signalsUnrecordedSignals = []signalsUnrecorded{
-	{Signal: "refused publishes per source address", Reason: "Foghorn answers a refused PUSH_REWRITE (bad stream key, duplicate publisher, admission refusal) to Mist and logs it; no table or event keeps the refusal with its source address"},
-	{Signal: "API NotFound and Forbidden ratios per tenant", Reason: "Bridge's api_request_batch counts failed requests and GraphQL errors but not their error class"},
+// signalsIngestRefusal is the publishes Foghorn refused from one address
+// prefix over one protocol for one reason, with the tenants whose valid
+// stream keys they presented.
+type signalsIngestRefusal struct {
+	IPPrefix string   `json:"ip_prefix"`
+	Protocol string   `json:"protocol"`
+	Reason   string   `json:"reason"`
+	Refusals uint64   `json:"refusals"`
+	Tenants  []string `json:"tenants"`
+	FirstAt  string   `json:"first_at,omitempty"`
+	LastAt   string   `json:"last_at,omitempty"`
 }
 
 type platformSignalsReport struct {
@@ -223,16 +225,18 @@ type platformSignalsReport struct {
 	SharedPublishersTruncated bool                     `json:"shared_publishers_truncated,omitempty"`
 	Endpoints                 []signalsEndpoint        `json:"endpoints"`
 	// EndpointsTruncated lists tenants with more endpoints than one inventory read returns.
-	EndpointsTruncated    []string             `json:"endpoints_truncated,omitempty"`
-	Nodes                 []signalsNode        `json:"nodes"`
-	Fingerprints          []signalsFingerprint `json:"fingerprints"`
-	AuthFailures          []signalsAuthFailure `json:"auth_failures"`
-	AuthFailuresTruncated bool                 `json:"auth_failures_truncated,omitempty"`
-	AnonymousRejections   signalsAnonymous     `json:"anonymous_rejections"`
-	Unrecorded            []signalsUnrecorded  `json:"unrecorded"`
-	Findings              []inspectFinding     `json:"findings,omitempty"`
-	Diff                  *signalsDiff         `json:"diff,omitempty"`
-	Errors                []string             `json:"errors,omitempty"`
+	EndpointsTruncated       []string                `json:"endpoints_truncated,omitempty"`
+	Nodes                    []signalsNode           `json:"nodes"`
+	Fingerprints             []signalsFingerprint    `json:"fingerprints"`
+	AuthFailures             []signalsAuthFailure    `json:"auth_failures"`
+	AuthFailuresTruncated    bool                    `json:"auth_failures_truncated,omitempty"`
+	APIAuthFailures          []signalsAPIAuthFailure `json:"api_auth_failures"`
+	APIAuthFailuresTruncated bool                    `json:"api_auth_failures_truncated,omitempty"`
+	IngestRefusals           []signalsIngestRefusal  `json:"ingest_refusals"`
+	IngestRefusalsTruncated  bool                    `json:"ingest_refusals_truncated,omitempty"`
+	Findings                 []inspectFinding        `json:"findings,omitempty"`
+	Diff                     *signalsDiff            `json:"diff,omitempty"`
+	Errors                   []string                `json:"errors,omitempty"`
 }
 
 func newAdminSignalsCmd() *cobra.Command {
@@ -240,7 +244,7 @@ func newAdminSignalsCmd() *cobra.Command {
 	opts := platformSignalsOptions{}
 	cmd := &cobra.Command{
 		Use:   "signals",
-		Short: "Collect platform-wide abuse signals: signups, heavy tenants, risky endpoints, node enrollments, sign-in failures",
+		Short: "Collect platform-wide abuse signals: signups, heavy tenants, risky endpoints, node enrollments, sign-in failures, API rejections, refused publishes",
 		Long: `Collect raw abuse and attack signals across every tenant for a platform
 operator over a window:
 
@@ -248,25 +252,28 @@ operator over a window:
     and first ingest of each new account, and addresses or countries that
     several new accounts share
   - per-tenant ingest hours, egress, Livepeer and local transcoding, API
-    requests, errors, summed duration and complexity, failed DVR recordings
-    and ingest sessions closed without a final end (top tenants per metric in
-    the text output, every tenant in --output json)
+    requests, errors, NotFound, Forbidden, invalid-argument and
+    unauthenticated errors, summed duration and complexity, failed DVR
+    recordings and ingest sessions closed without a final end (top tenants
+    per metric in the text output, every tenant in --output json)
   - publisher addresses that ingested for more than one tenant
   - every tenant's stream sources, push targets and webhooks as scheme and
     host only
   - node enrollments and node fingerprint bindings
-  - rejected sign-ins to existing accounts per address prefix, and requests
-    Bridge refused without an account per address prefix once Bridge records
-    them
-
-Signals no service records (refused publishes per source address, API
-NotFound/Forbidden ratios) are listed as not recorded rather than shown empty.
+  - rejected sign-ins to existing accounts per address prefix
+  - public API calls Bridge rejected (bad credentials or tokens, failed bot
+    checks, auth-failure throttles, rate limits) per address prefix, route
+    and reason
+  - publishes Foghorn refused per publisher address prefix, protocol and
+    reason, naming the tenant only when the stream key was valid
 
 --check adds findings from a fixed rule table (signup bursts and shared
 addresses, ingest right after signup, shared publishers, private, tunnel and
-exec endpoints, heavy new tenants, API error ratios, DVR and ingest failures,
-sign-in failure and rejection bursts, node enrollments and shared hardware
-fingerprints). Rules only add findings; they never remove collected data.
+exec endpoints, heavy new tenants, API error ratios, NotFound/Forbidden runs
+that look like ID enumeration, DVR and ingest failures, sign-in failure,
+API rejection and refused-publish bursts, node enrollments and shared
+hardware fingerprints). Rules only add findings; they never remove collected
+data.
 
 --write saves the snapshot as JSON; --diff <old.json> lists endpoints, nodes
 and fingerprint bindings that are new or gone since that snapshot.
@@ -274,7 +281,8 @@ and fingerprint bindings that are new or gone since that snapshot.
 Needs a platform-operator login. The access is appended to the operator
 account's private history before anything is read. Nothing is changed. Emails,
 stream keys, token values, URL paths, query strings and credentials are never
-printed; sign-in addresses are /24 or /48 prefixes.`,
+printed; sign-in, API-rejection and refused-publish addresses are /24 or /48
+prefixes.`,
 		Example: `  frameworks admin signals --check
   frameworks admin signals --since 7d --top 20
   frameworks admin signals --write signals-before.json
@@ -389,7 +397,6 @@ func runPlatformSignals(ctx context.Context, w io.Writer, src platformSignalsSou
 	collectSignalsPeriscope(service, src, r, tenants, newTenants, since, until, fail)
 	collectSignalsEndpoints(operator, src, r, tenants, fail)
 	collectSignalsNodes(ctx, src, jwt, r, fail)
-	r.Unrecorded = signalsUnrecordedSignals
 	normalizeSignalsReport(r)
 
 	if opts.WritePath != "" {
@@ -504,7 +511,6 @@ func collectSignalsPeriscope(service rpcContext, src platformSignalsSource, r *p
 	cancel()
 	if err != nil {
 		fail("read platform signals from Periscope: %v", err)
-		r.AnonymousRejections.NotRecorded = "Periscope could not be read"
 		return
 	}
 
@@ -534,7 +540,8 @@ func collectSignalsPeriscope(service rpcContext, src platformSignalsSource, r *p
 		row := signalsTenant{TenantID: t.GetTenantId(), IngestSeconds: t.GetIngestSeconds(), EgressBytes: t.GetEgressBytes(),
 			LivepeerSeconds: t.GetLivepeerSeconds(), LocalTranscodeSeconds: t.GetLocalTranscodeSeconds(),
 			APIRequests: t.GetApiRequests(), APIErrors: t.GetApiErrors(), APIDurationMS: t.GetApiDurationMs(), APIComplexity: t.GetApiComplexity(),
-			DVRFailures: t.GetDvrFailures(), AnomalousIngestSessions: t.GetAnomalousIngestSessions()}
+			DVRFailures: t.GetDvrFailures(), AnomalousIngestSessions: t.GetAnomalousIngestSessions(),
+			APINotFound: t.GetApiNotFound(), APIForbidden: t.GetApiForbidden(), APIInvalidArgument: t.GetApiInvalidArgument(), APIUnauthenticated: t.GetApiUnauthenticated()}
 		if tenant := byID[row.TenantID]; tenant != nil {
 			row.Name, row.CreatedAt = tenant.GetName(), inspectTime(tenant.GetCreatedAt())
 		}
@@ -551,15 +558,20 @@ func collectSignalsPeriscope(service rpcContext, src platformSignalsSource, r *p
 			Tenants: f.GetTenants(), Reasons: f.GetReasons(), LastAt: inspectTime(f.GetLastAt())})
 	}
 	r.AuthFailuresTruncated = resp.GetAuthFailuresTruncated()
-	r.AnonymousRejections.Recorded = resp.GetAnonymousRejectionsRecorded()
-	if !r.AnonymousRejections.Recorded {
-		r.AnonymousRejections.NotRecorded = "no api_request_rejected_batch event from Bridge has been recorded; failed anonymous authentication and rate-limit refusals are not available"
+	for _, b := range resp.GetApiAuthFailures() {
+		r.APIAuthFailures = append(r.APIAuthFailures, signalsAPIAuthFailure{IPPrefix: b.GetIpPrefix(), Surface: b.GetSurface(), Reason: b.GetReason(),
+			Failures: b.GetFailures(), FirstAt: inspectTime(b.GetFirstAt()), LastAt: inspectTime(b.GetLastAt())})
 	}
-	for _, b := range resp.GetAnonymousRejections() {
-		r.AnonymousRejections.Buckets = append(r.AnonymousRejections.Buckets, signalsRejection{IPBucket: b.GetIpBucket(), Reason: b.GetReason(),
-			Rejections: b.GetRejections(), LastAt: inspectTime(b.GetLastAt())})
+	r.APIAuthFailuresTruncated = resp.GetApiAuthFailuresTruncated()
+	for _, b := range resp.GetIngestRefusals() {
+		tenants := b.GetTenantIds()
+		if tenants == nil {
+			tenants = []string{}
+		}
+		r.IngestRefusals = append(r.IngestRefusals, signalsIngestRefusal{IPPrefix: b.GetIpPrefix(), Protocol: b.GetProtocol(), Reason: b.GetReason(),
+			Refusals: b.GetRefusals(), Tenants: tenants, FirstAt: inspectTime(b.GetFirstAt()), LastAt: inspectTime(b.GetLastAt())})
 	}
-	r.AnonymousRejections.Truncated = resp.GetAnonymousRejectionsTruncated()
+	r.IngestRefusalsTruncated = resp.GetIngestRefusalsTruncated()
 }
 
 // signalsSignupClusters groups new tenants by signup address prefix, ingest
@@ -742,8 +754,11 @@ func normalizeSignalsReport(r *platformSignalsReport) {
 	if r.AuthFailures == nil {
 		r.AuthFailures = []signalsAuthFailure{}
 	}
-	if r.AnonymousRejections.Buckets == nil {
-		r.AnonymousRejections.Buckets = []signalsRejection{}
+	if r.APIAuthFailures == nil {
+		r.APIAuthFailures = []signalsAPIAuthFailure{}
+	}
+	if r.IngestRefusals == nil {
+		r.IngestRefusals = []signalsIngestRefusal{}
 	}
 }
 

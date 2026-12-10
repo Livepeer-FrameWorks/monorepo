@@ -71,6 +71,8 @@ func TestGetPlatformSignalsMergesTenantReadsAndSplitsLists(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"t", "l", "o"}).AddRow(tenantB, 90.5, 12.0))
 	mock.ExpectQuery("FROM periscope.api_usage_hourly").WithArgs(since, until).
 		WillReturnRows(sqlmock.NewRows([]string{"t", "r", "e", "d", "c"}).AddRow(tenantA, uint64(100), uint64(60), uint64(5000), uint64(900)))
+	mock.ExpectQuery("FROM periscope.api_requests").WithArgs(since, until).
+		WillReturnRows(sqlmock.NewRows([]string{"t", "nf", "fb", "ia", "ua"}).AddRow(tenantA, uint64(45), uint64(8), uint64(3), uint64(1)))
 	mock.ExpectQuery("FROM periscope.artifact_events").WithArgs(since, until).
 		WillReturnRows(sqlmock.NewRows([]string{"t", "f"}).AddRow(tenantB, uint64(2)))
 	mock.ExpectQuery("FROM periscope.stream_sessions_anomalous").WithArgs(since.UnixMilli(), until.UnixMilli()).
@@ -85,8 +87,13 @@ func TestGetPlatformSignalsMergesTenantReadsAndSplitsLists(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"t", "first", "n", "hosts", "cc"}).AddRow(tenantA, at.Add(5*time.Minute), uint64(4), "203.0.113.7", "NL"))
 	mock.ExpectQuery("auth_login_failed").WithArgs(since, until, 2).
 		WillReturnRows(sqlmock.NewRows([]string{"ip", "f", "a", "t", "r", "last"}).AddRow("192.0.2.0/24", uint64(40), uint64(12), uint64(9), "account_inactive,invalid_credentials", at))
-	mock.ExpectQuery("LIMIT 1").WithArgs("00000000-0000-0000-0000-000000000002", anonymousRejectionEventType).
-		WillReturnRows(sqlmock.NewRows([]string{"n"}).AddRow(uint64(0)))
+	mock.ExpectQuery("FROM periscope.api_auth_failures").WithArgs(since, until, 2).
+		WillReturnRows(sqlmock.NewRows([]string{"p", "s", "r", "n", "first", "last"}).
+			AddRow("198.51.100.0/24", "/graphql", "rate_limited", uint64(900), at, at.Add(time.Hour)).
+			AddRow("192.0.2.0/24", "/auth/login", "invalid_credential", uint64(30), at, at))
+	mock.ExpectQuery("FROM periscope.ingest_refusals").WithArgs(since, until, 2).
+		WillReturnRows(sqlmock.NewRows([]string{"p", "proto", "r", "n", "tenants", "first", "last"}).
+			AddRow("203.0.113.0/24", "RTMP", "invalid_stream_key", uint64(70), "", at, at.Add(time.Minute)))
 
 	resp, err := server.GetPlatformSignals(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "service"), &periscopepb.GetPlatformSignalsRequest{
 		Since: timestamppb.New(since), Until: timestamppb.New(until), SignupTenantIds: []string{tenantA}, Limit: 1,
@@ -100,7 +107,8 @@ func TestGetPlatformSignalsMergesTenantReadsAndSplitsLists(t *testing.T) {
 	if len(resp.GetTenants()) != 1 || !resp.GetTenantsTruncated() || resp.GetTenants()[0].GetTenantId() != tenantA {
 		t.Fatalf("tenants = %v truncated=%v, want the first tenant by ID", resp.GetTenants(), resp.GetTenantsTruncated())
 	}
-	if a := resp.GetTenants()[0]; a.GetEgressBytes() != 1<<30 || a.GetApiErrors() != 60 || a.GetApiDurationMs() != 5000 || a.GetApiComplexity() != 900 {
+	if a := resp.GetTenants()[0]; a.GetEgressBytes() != 1<<30 || a.GetApiErrors() != 60 || a.GetApiDurationMs() != 5000 || a.GetApiComplexity() != 900 ||
+		a.GetApiNotFound() != 45 || a.GetApiForbidden() != 8 || a.GetApiInvalidArgument() != 3 || a.GetApiUnauthenticated() != 1 {
 		t.Fatalf("tenant A = %v", a)
 	}
 	if len(resp.GetSharedPublishers()) != 1 || !resp.GetSharedPublishersTruncated() {
@@ -118,43 +126,18 @@ func TestGetPlatformSignalsMergesTenantReadsAndSplitsLists(t *testing.T) {
 	if len(resp.GetAuthFailures()) != 1 || len(resp.GetAuthFailures()[0].GetReasons()) != 2 || resp.GetAuthFailures()[0].GetAccounts() != 12 {
 		t.Fatalf("auth failures = %v", resp.GetAuthFailures())
 	}
-	if resp.GetAnonymousRejectionsRecorded() || len(resp.GetAnonymousRejections()) != 0 {
-		t.Fatalf("anonymous rejections without any recorded event: %v", resp)
+	if len(resp.GetApiAuthFailures()) != 1 || !resp.GetApiAuthFailuresTruncated() {
+		t.Fatalf("API auth failures = %v truncated=%v", resp.GetApiAuthFailures(), resp.GetApiAuthFailuresTruncated())
 	}
-}
-
-// Once Bridge has recorded a rejection event, the buckets are read and an
-// empty window reads as recorded-and-quiet.
-func TestGetPlatformSignalsReadsAnonymousRejectionsOnceRecorded(t *testing.T) {
-	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
-	if err != nil {
-		t.Fatal(err)
+	if f := resp.GetApiAuthFailures()[0]; f.GetIpPrefix() != "198.51.100.0/24" || f.GetSurface() != "/graphql" || f.GetReason() != "rate_limited" ||
+		f.GetFailures() != 900 || !f.GetFirstAt().AsTime().Equal(at) || !f.GetLastAt().AsTime().Equal(at.Add(time.Hour)) {
+		t.Fatalf("API auth failure = %v", f)
 	}
-	t.Cleanup(func() { _ = db.Close() })
-	server := &PeriscopeServer{clickhouse: db, logger: logging.NewLoggerWithService("platform-signals-test")}
-	until := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	since := until.Add(-time.Hour)
-	empty := func(cols ...string) *sqlmock.Rows { return sqlmock.NewRows(cols) }
-	for _, table := range []string{"stream_runtime_hourly", "tenant_usage_hourly", "processing_hourly", "api_usage_hourly", "artifact_events", "stream_sessions_anomalous"} {
-		mock.ExpectQuery("FROM periscope." + table).WillReturnRows(empty("t"))
+	if len(resp.GetIngestRefusals()) != 1 || resp.GetIngestRefusalsTruncated() {
+		t.Fatalf("ingest refusals = %v", resp.GetIngestRefusals())
 	}
-	mock.ExpectQuery("HAVING tenants >= 2").WillReturnRows(empty("h"))
-	mock.ExpectQuery("auth_login_failed").WillReturnRows(empty("ip"))
-	mock.ExpectQuery("LIMIT 1").WillReturnRows(sqlmock.NewRows([]string{"n"}).AddRow(uint64(1)))
-	mock.ExpectQuery("GROUP BY event_id").WithArgs("00000000-0000-0000-0000-000000000002", anonymousRejectionEventType, since, until, platformSignalsDefaultLimit+1).
-		WillReturnRows(sqlmock.NewRows([]string{"ip", "r", "n", "at"}).AddRow("198.51.100.0/24", "rate_limited", uint64(900), until.Add(-time.Minute)))
-	resp, err := server.GetPlatformSignals(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "service"),
-		&periscopepb.GetPlatformSignalsRequest{Since: timestamppb.New(since), Until: timestamppb.New(until)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
-	}
-	if !resp.GetAnonymousRejectionsRecorded() || len(resp.GetAnonymousRejections()) != 1 || resp.GetAnonymousRejections()[0].GetRejections() != 900 {
-		t.Fatalf("anonymous rejections = %v recorded=%v", resp.GetAnonymousRejections(), resp.GetAnonymousRejectionsRecorded())
-	}
-	if len(resp.GetSignups()) != 0 {
-		t.Fatalf("signups without asked tenants: %v", resp.GetSignups())
+	if r := resp.GetIngestRefusals()[0]; r.GetIpPrefix() != "203.0.113.0/24" || r.GetProtocol() != "RTMP" || r.GetReason() != "invalid_stream_key" ||
+		r.GetRefusals() != 70 || len(r.GetTenantIds()) != 0 {
+		t.Fatalf("ingest refusal = %v", r)
 	}
 }

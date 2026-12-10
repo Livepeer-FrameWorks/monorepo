@@ -2590,10 +2590,12 @@ The report contains:
   and the signup address prefixes, ingest addresses and ingest countries that
   two or more new tenants share. Emails and wallet addresses are not printed.
 - **Tenants**: per tenant with activity, ingest hours, egress, Livepeer and
-  local transcoding, API requests, errors, summed duration and complexity,
-  failed DVR recordings and ingest sessions closed without a final end. The
-  text output shows the top `--top` (default 10) tenants per metric;
-  `--output json` carries every tenant.
+  local transcoding, API requests, errors, errors by class (NotFound,
+  Forbidden, invalid argument, unauthenticated; one request probing many IDs
+  counts once per probe), summed duration and complexity, failed DVR
+  recordings and ingest sessions closed without a final end. The text output
+  shows the top `--top` (default 10) tenants per metric; `--output json`
+  carries every tenant.
 - **Shared publishers**: publisher addresses that ingested for two or more
   tenants.
 - **Endpoints**: every tenant's pull sources, Mist-native sources, push
@@ -2603,13 +2605,15 @@ The report contains:
   MAC hash prefixes and how many bindings share them.
 - **Sign-in failures**: rejected sign-ins to existing accounts per address
   prefix, with accounts, tenants and reasons.
-- **Requests refused without an account**: Bridge's failed anonymous
-  authentications and rate-limit refusals per address prefix, read from
-  `api_request_rejected_batch` events; shown as not recorded until Bridge
-  emits them.
-- **Not recorded**: refused publishes per source address and API
-  NotFound/Forbidden ratios are not persisted by any service and are listed as
-  such.
+- **API calls Bridge rejected**: public API calls with credentials or tokens
+  that did not authenticate, failed bot checks, auth-failure throttles and
+  rate-limit refusals, per /24 or /48 address prefix, Bridge route and reason,
+  with the first and last time seen.
+- **Publishes Foghorn refused**: refused publishes per /24 or /48 publisher
+  address prefix, protocol and reason (such as `invalid_stream_key`,
+  `duplicate_ingest`, `placement_denied`), with the tenants whose valid stream
+  keys they presented. Stream keys are never recorded, and a refusal of an
+  unknown key names no tenant.
 
 `--check` adds findings from a fixed rule table: five or more signups in one
 hour (`signup-burst`), new tenants sharing a signup address prefix or an
@@ -2620,10 +2624,14 @@ the `admin tenants inspect` endpoint rules per tenant (`private-host`,
 `tunnel-host`, `non-network-scheme`, `unusual-protocol`), new tenants with 10
 or more ingest hours, an hour of transcoding or 50 GB of egress
 (`heavy-new-tenant`), half or more of 100 or more API requests failing
-(`api-error-ratio`), five or more failed DVR recordings or unclosed ingest
-sessions (`media-failures`), 20 sign-in failures or five accounts tried from
-one prefix (`login-failures`), 100 refusals without an account from one prefix
-(`anonymous-rejections`), nodes created or fingerprints bound in the window
+(`api-error-ratio`), 50 or more NotFound or Forbidden errors that are also a
+fifth or more of a tenant's API requests (`api-enumeration`), five or more
+failed DVR recordings or unclosed ingest sessions (`media-failures`), 20
+sign-in failures or five accounts tried from one prefix (`login-failures`),
+100 rejected API calls from one prefix on one route for one reason
+(`api-auth-failures`), 20 publishes refused for an invalid stream key or 100
+for any other reason from one prefix (`ingest-refusals`), nodes created or
+fingerprints bound in the window
 (`node-enrolled`) and fingerprint hashes shared by bindings
 (`shared-fingerprint`). Rules only add findings. When a section cannot be read
 the rest is still printed and the command exits non-zero.

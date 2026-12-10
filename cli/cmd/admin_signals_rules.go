@@ -29,9 +29,19 @@ const (
 	// prefix by its failures or by how many accounts it tried.
 	signalsLoginFailures = 20
 	signalsLoginAccounts = 5
-	// signalsAnonymousRejections flags an address prefix Bridge refused this
-	// often without an account.
-	signalsAnonymousRejections = 100
+	// signalsAPIAuthFailures flags an address prefix whose calls Bridge
+	// rejected this often on one route for one reason.
+	signalsAPIAuthFailures = 100
+	// signalsEnumerationMinErrors and signalsEnumerationRatio flag a tenant
+	// whose NotFound or Forbidden answers run high against its requests, the
+	// shape of probing for other tenants' IDs.
+	signalsEnumerationMinErrors = 50
+	signalsEnumerationRatio     = 0.2
+	// signalsKeyGuessRefusals flags an address prefix whose publishes Foghorn
+	// refused this often for an invalid stream key; signalsIngestRefusals
+	// flags any other refusal reason at this count.
+	signalsKeyGuessRefusals = 20
+	signalsIngestRefusals   = 100
 )
 
 type signalsRule struct {
@@ -48,9 +58,11 @@ var signalsRules = []signalsRule{
 	{ID: "endpoints", Eval: ruleSignalsEndpoints},
 	{ID: "heavy-new-tenant", Eval: ruleSignalsHeavyNewTenant},
 	{ID: "api-error-ratio", Eval: ruleSignalsAPIErrorRatio},
+	{ID: "api-enumeration", Eval: ruleSignalsAPIEnumeration},
 	{ID: "media-failures", Eval: ruleSignalsMediaFailures},
 	{ID: "login-failures", Eval: ruleSignalsLoginFailures},
-	{ID: "anonymous-rejections", Eval: ruleSignalsAnonymousRejections},
+	{ID: "api-auth-failures", Eval: ruleSignalsAPIAuthFailures},
+	{ID: "ingest-refusals", Eval: ruleSignalsIngestRefusals},
 	{ID: "node-enrolled", Eval: ruleSignalsNodeEnrolled},
 	{ID: "shared-fingerprint", Eval: ruleSignalsSharedFingerprint},
 }
@@ -212,13 +224,58 @@ func ruleSignalsLoginFailures(r *platformSignalsReport, _ time.Time) []inspectFi
 	return out
 }
 
-func ruleSignalsAnonymousRejections(r *platformSignalsReport, _ time.Time) []inspectFinding {
+// ruleSignalsAPIEnumeration flags a tenant whose NotFound or Forbidden
+// answers are both numerous and a large share of its requests. A class
+// counts GraphQL errors, so one request probing many IDs adds one per probe.
+func ruleSignalsAPIEnumeration(r *platformSignalsReport, _ time.Time) []inspectFinding {
 	var out []inspectFinding
-	for _, b := range r.AnonymousRejections.Buckets {
-		if b.Rejections >= signalsAnonymousRejections {
-			out = append(out, inspectFinding{Rule: "anonymous-rejections", Subject: "address " + dashIfEmpty(b.IPBucket),
-				Detail: fmt.Sprintf("%d requests refused without an account (%s)", b.Rejections, dashIfEmpty(b.Reason))})
+	for _, t := range r.Tenants {
+		if t.APIRequests == 0 {
+			continue
 		}
+		var high []string
+		for _, class := range []struct {
+			name  string
+			count uint64
+		}{{"NotFound", t.APINotFound}, {"Forbidden", t.APIForbidden}} {
+			if ratio := float64(class.count) / float64(t.APIRequests); class.count >= signalsEnumerationMinErrors && ratio >= signalsEnumerationRatio {
+				high = append(high, fmt.Sprintf("%d %s (%.0f%% of requests)", class.count, class.name, ratio*100))
+			}
+		}
+		if len(high) > 0 {
+			out = append(out, inspectFinding{Rule: "api-enumeration", Subject: "tenant " + t.TenantID,
+				Detail: fmt.Sprintf("%s over %d API requests", strings.Join(high, ", "), t.APIRequests)})
+		}
+	}
+	return out
+}
+
+func ruleSignalsAPIAuthFailures(r *platformSignalsReport, _ time.Time) []inspectFinding {
+	var out []inspectFinding
+	for _, b := range r.APIAuthFailures {
+		if b.Failures >= signalsAPIAuthFailures {
+			out = append(out, inspectFinding{Rule: "api-auth-failures", Subject: "address " + dashIfEmpty(b.IPPrefix),
+				Detail: fmt.Sprintf("%d API calls rejected on %s (%s)", b.Failures, dashIfEmpty(b.Surface), dashIfEmpty(b.Reason))})
+		}
+	}
+	return out
+}
+
+func ruleSignalsIngestRefusals(r *platformSignalsReport, _ time.Time) []inspectFinding {
+	var out []inspectFinding
+	for _, b := range r.IngestRefusals {
+		threshold := uint64(signalsIngestRefusals)
+		if b.Reason == "invalid_stream_key" {
+			threshold = signalsKeyGuessRefusals
+		}
+		if b.Refusals < threshold {
+			continue
+		}
+		detail := fmt.Sprintf("%d %s publishes refused (%s)", b.Refusals, dashIfEmpty(b.Protocol), dashIfEmpty(b.Reason))
+		if len(b.Tenants) > 0 {
+			detail += " for tenants " + strings.Join(b.Tenants, ", ")
+		}
+		out = append(out, inspectFinding{Rule: "ingest-refusals", Subject: "address " + dashIfEmpty(b.IPPrefix), Detail: detail})
 	}
 	return out
 }

@@ -46,7 +46,6 @@ type fakeSignalsSource struct {
 	calls            []string
 	recordErr        error
 	periscopeErr     error
-	anonRecorded     bool
 	extraEndpoint    bool
 	dropOldNode      bool
 	periscopeRequest *periscopepb.GetPlatformSignalsRequest
@@ -112,7 +111,8 @@ func (f *fakeSignalsSource) PlatformSignals(_ context.Context, req *periscopepb.
 		Tenants: []*periscopepb.PlatformTenantSignal{
 			{TenantId: sigTenantA, IngestSeconds: 11 * 3600, EgressBytes: 3 << 30, ApiRequests: 10},
 			{TenantId: sigTenantB, LivepeerSeconds: 4000, LocalTranscodeSeconds: 20},
-			{TenantId: sigTenantOld, ApiRequests: 200, ApiErrors: 150, ApiDurationMs: 40000, ApiComplexity: 9000, DvrFailures: 6, AnomalousIngestSessions: 1},
+			{TenantId: sigTenantOld, ApiRequests: 200, ApiErrors: 150, ApiDurationMs: 40000, ApiComplexity: 9000, DvrFailures: 6, AnomalousIngestSessions: 1,
+				ApiNotFound: 120, ApiForbidden: 20, ApiInvalidArgument: 5, ApiUnauthenticated: 2},
 			{TenantId: "00000000-0000-0000-0000-000000000002", ApiRequests: 5000, ApiErrors: 10},
 		},
 		SharedPublishers: []*periscopepb.PlatformSharedPublisher{{SourceAddress: "198.51.100.7", TenantCount: 2, TenantIds: []string{sigTenantA, sigTenantB}, Starts: 6, CountryCodes: []string{"NL"}}},
@@ -120,10 +120,14 @@ func (f *fakeSignalsSource) PlatformSignals(_ context.Context, req *periscopepb.
 			{IpBucket: "192.0.2.0/24", Failures: 25, Accounts: 3, Tenants: 2, Reasons: []string{"invalid_credentials"}, LastAt: inspectTS(signalsNow.Add(-time.Minute))},
 			{IpBucket: "198.51.100.0/24", Failures: 2, Accounts: 1, Tenants: 1, Reasons: []string{"email_not_verified"}},
 		},
-		AnonymousRejectionsRecorded: f.anonRecorded,
-	}
-	if f.anonRecorded {
-		resp.AnonymousRejections = []*periscopepb.PlatformAnonymousRejectionBucket{{IpBucket: "192.0.2.0/24", Reason: "rate_limited", Rejections: 900}}
+		ApiAuthFailures: []*periscopepb.PlatformAPIAuthFailureBucket{
+			{IpPrefix: "192.0.2.0/24", Surface: "/graphql", Reason: "rate_limited", Failures: 900, FirstAt: inspectTS(signalsNow.Add(-time.Hour)), LastAt: inspectTS(signalsNow.Add(-time.Minute))},
+			{IpPrefix: "198.51.100.0/24", Surface: "/auth/login", Reason: "invalid_credential", Failures: 3},
+		},
+		IngestRefusals: []*periscopepb.PlatformIngestRefusalBucket{
+			{IpPrefix: "203.0.113.0/24", Protocol: "RTMP", Reason: "invalid_stream_key", Refusals: 40},
+			{IpPrefix: "2001:db8:1::/48", Protocol: "SRT", Reason: "duplicate_ingest", Refusals: 3, TenantIds: []string{sigTenantA}},
+		},
 	}
 	return resp, nil
 }
@@ -274,11 +278,18 @@ func TestPlatformSignalsCollectsEverySectionAfterRecordingAccess(t *testing.T) {
 	if len(r.AuthFailures) != 2 || r.AuthFailures[0].Failures != 25 {
 		t.Fatalf("auth failures = %+v", r.AuthFailures)
 	}
-	if r.AnonymousRejections.Recorded || !strings.Contains(r.AnonymousRejections.NotRecorded, "api_request_rejected_batch") || r.AnonymousRejections.Buckets == nil {
-		t.Fatalf("anonymous rejections = %+v", r.AnonymousRejections)
+	if len(r.APIAuthFailures) != 2 || r.APIAuthFailures[0].IPPrefix != "192.0.2.0/24" || r.APIAuthFailures[0].Surface != "/graphql" ||
+		r.APIAuthFailures[0].Failures != 900 || r.APIAuthFailures[0].FirstAt == "" {
+		t.Fatalf("API auth failures = %+v", r.APIAuthFailures)
 	}
-	if len(r.Unrecorded) != 2 {
-		t.Fatalf("unrecorded = %+v", r.Unrecorded)
+	if len(r.IngestRefusals) != 2 || r.IngestRefusals[0].Refusals != 40 || r.IngestRefusals[0].Tenants == nil ||
+		len(r.IngestRefusals[1].Tenants) != 1 || r.IngestRefusals[1].Tenants[0] != sigTenantA {
+		t.Fatalf("ingest refusals = %+v", r.IngestRefusals)
+	}
+	for _, tenant := range r.Tenants {
+		if tenant.TenantID == sigTenantOld && (tenant.APINotFound != 120 || tenant.APIForbidden != 20 || tenant.APIInvalidArgument != 5 || tenant.APIUnauthenticated != 2) {
+			t.Fatalf("error classes of %s = %+v", sigTenantOld, tenant)
+		}
 	}
 	if r.Findings != nil || r.Diff != nil {
 		t.Fatalf("findings or diff without --check/--diff: %+v %+v", r.Findings, r.Diff)
@@ -306,8 +317,8 @@ func TestPlatformSignalsKeepsOtherSectionsWhenPeriscopeFails(t *testing.T) {
 	if len(r.Errors) != 1 || len(r.Signups.Tenants) != 5 || len(r.Endpoints) != 5 || len(r.Nodes) != 2 || len(r.Findings) == 0 {
 		t.Fatalf("errors=%v signups=%d endpoints=%d nodes=%d findings=%d", r.Errors, len(r.Signups.Tenants), len(r.Endpoints), len(r.Nodes), len(r.Findings))
 	}
-	if r.AnonymousRejections.Recorded || r.AnonymousRejections.NotRecorded == "" {
-		t.Fatalf("anonymous rejections after a failed read = %+v", r.AnonymousRejections)
+	if r.APIAuthFailures == nil || len(r.APIAuthFailures) != 0 || r.IngestRefusals == nil || len(r.IngestRefusals) != 0 {
+		t.Fatalf("Periscope sections after a failed read: API auth failures %+v, ingest refusals %+v", r.APIAuthFailures, r.IngestRefusals)
 	}
 }
 
@@ -338,7 +349,8 @@ func TestPlatformSignalsCheckAddsFindingsWithoutDroppingData(t *testing.T) {
 	want := map[string]int{
 		"signup-burst": 1, "signup-shared-address": 2, "signup-shared-country": 1, "quick-ingest": 1, "shared-publisher": 1,
 		"private-host": 1, "tunnel-host": 1, "non-network-scheme": 1, "unusual-protocol": 1,
-		"heavy-new-tenant": 2, "api-error-ratio": 1, "media-failures": 1, "login-failures": 1, "node-enrolled": 2, "shared-fingerprint": 2,
+		"heavy-new-tenant": 2, "api-error-ratio": 1, "api-enumeration": 1, "media-failures": 1, "login-failures": 1,
+		"api-auth-failures": 1, "ingest-refusals": 1, "node-enrolled": 2, "shared-fingerprint": 2,
 	}
 	got := signalsRuleCounts(findings)
 	for rule, n := range want {
@@ -358,14 +370,12 @@ func TestPlatformSignalsCheckAddsFindingsWithoutDroppingData(t *testing.T) {
 		if f.Rule == "quick-ingest" && f.Subject != "tenant "+sigTenantA {
 			t.Errorf("quick ingest flagged %s", f.Subject)
 		}
-	}
-
-	recorded, _, err := runSignalsJSON(t, &fakeSignalsSource{anonRecorded: true}, platformSignalsOptions{Check: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !recorded.AnonymousRejections.Recorded || recorded.AnonymousRejections.NotRecorded != "" || signalsRuleCounts(recorded.Findings)["anonymous-rejections"] != 1 {
-		t.Fatalf("recorded anonymous rejections = %+v findings=%+v", recorded.AnonymousRejections, recorded.Findings)
+		if f.Rule == "api-enumeration" && (f.Subject != "tenant "+sigTenantOld || !strings.Contains(f.Detail, "120 NotFound")) {
+			t.Errorf("enumeration finding = %+v", f)
+		}
+		if f.Rule == "ingest-refusals" && (f.Subject != "address 203.0.113.0/24" || !strings.Contains(f.Detail, "invalid_stream_key")) {
+			t.Errorf("refused-publish finding = %+v", f)
+		}
 	}
 }
 
@@ -381,11 +391,18 @@ func TestPlatformSignalsRulesKeepTheirThresholds(t *testing.T) {
 			{TenantID: "few", APIRequests: signalsErrorRatioMinRequests - 1, APIErrors: signalsErrorRatioMinRequests - 1},
 			{TenantID: "old-heavy", CreatedAt: since.Add(-time.Second).Format(time.RFC3339), IngestSeconds: signalsHeavyIngestSeconds},
 			{TenantID: "media", DVRFailures: signalsMediaFailures - 1, AnomalousIngestSessions: signalsMediaFailures - 1},
+			// Few NotFound answers at a high ratio, and many at a low one.
+			{TenantID: "few-probes", APIRequests: 10, APINotFound: signalsEnumerationMinErrors - 1},
+			{TenantID: "busy", APIRequests: 100 * signalsEnumerationMinErrors, APINotFound: signalsEnumerationMinErrors, APIForbidden: signalsEnumerationMinErrors},
 		},
-		AuthFailures:        []signalsAuthFailure{{IPBucket: "x", Failures: signalsLoginFailures - 1, Accounts: signalsLoginAccounts - 1}},
-		AnonymousRejections: signalsAnonymous{Recorded: true, Buckets: []signalsRejection{{IPBucket: "y", Rejections: signalsAnonymousRejections - 1}}},
-		Nodes:               []signalsNode{{NodeID: "n", CreatedAt: since.Add(-time.Second).Format(time.RFC3339)}},
-		Fingerprints:        []signalsFingerprint{{NodeID: "n", MachineDuplicates: 1, MacsDuplicates: 1, FirstSeen: since.Add(-time.Second).Format(time.RFC3339)}},
+		AuthFailures:    []signalsAuthFailure{{IPBucket: "x", Failures: signalsLoginFailures - 1, Accounts: signalsLoginAccounts - 1}},
+		APIAuthFailures: []signalsAPIAuthFailure{{IPPrefix: "y", Failures: signalsAPIAuthFailures - 1}},
+		IngestRefusals: []signalsIngestRefusal{
+			{IPPrefix: "z", Reason: "invalid_stream_key", Refusals: signalsKeyGuessRefusals - 1},
+			{IPPrefix: "z", Reason: "duplicate_ingest", Refusals: signalsIngestRefusals - 1},
+		},
+		Nodes:        []signalsNode{{NodeID: "n", CreatedAt: since.Add(-time.Second).Format(time.RFC3339)}},
+		Fingerprints: []signalsFingerprint{{NodeID: "n", MachineDuplicates: 1, MacsDuplicates: 1, FirstSeen: since.Add(-time.Second).Format(time.RFC3339)}},
 	}
 	if findings := evaluateSignalsRules(r, since); len(findings) != 0 {
 		t.Fatalf("values below every threshold fired: %+v", findings)
@@ -485,7 +502,10 @@ func TestPlatformSignalsTextNamesEverySection(t *testing.T) {
 		"Nodes created in window (1 of 2)", "edge-new cluster=media-a type=edge origin=runtime_enrolled",
 		"Fingerprint bindings first seen in window or shared (3 of 3)", "machine=cdcdcdcdcdcd(x2)",
 		"192.0.2.0/24 failures=25 accounts=3 tenants=2 reasons=invalid_credentials",
-		"Requests refused without an account: not recorded", "refused publishes per source address", "NotFound and Forbidden",
+		"Top by API NotFound and Forbidden errors", "not_found=120 forbidden=20 invalid_argument=5 unauthenticated=2 over 200 requests",
+		"API calls Bridge rejected by address prefix, route and reason (2)", "192.0.2.0/24 route=/graphql reason=rate_limited failures=900",
+		"Publishes Foghorn refused by address prefix, protocol and reason (2)", "203.0.113.0/24 protocol=RTMP reason=invalid_stream_key refusals=40 tenants=-",
+		"2001:db8:1::/48 protocol=SRT reason=duplicate_ingest refusals=3 tenants=" + sigTenantA,
 		"Changes since", "new endpoints: 1", "push_target p-2 srt://203.0.113.50:9000",
 		"[signup-burst] hour 2026-12-10T09:00:00Z", "[tunnel-host] tenant " + sigTenantA + " webhook wh-a", "[node-enrolled] node edge-new",
 	} {
