@@ -423,28 +423,7 @@ func main() {
 	// Auth endpoints (gRPC to Commodore)
 	auth := app.Group("/auth")
 	{
-		// Public auth endpoints (no auth required)
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/login", authHandlers.Login())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/wallet-challenge",
-			middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "walletChallenge"),
-			authHandlers.WalletChallenge())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/wallet-login",
-			middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "walletLogin"),
-			authHandlers.WalletLogin())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/register", authHandlers.Register())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/verify",
-			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "verifyEmail", 10, 5),
-			authHandlers.VerifyEmail())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/resend-verification",
-			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "resendVerification", 5, 5),
-			authHandlers.ResendVerification())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/refresh", authHandlers.RefreshToken())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/forgot-password",
-			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "forgotPassword", 5, 5),
-			authHandlers.ForgotPassword())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/reset-password",
-			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "resetPassword", 10, 5),
-			authHandlers.ResetPassword())
+		mountPublicAuthRoutes(auth, authHandlers, rateLimiter, trustedProxies)
 		server.HandleOptionalTrailingSlash(auth, http.MethodGet, "/webapp-url", authHandlers.WebappURL())
 		server.HandleOptionalTrailingSlash(auth, http.MethodGet, "/token/validate", middleware.PublicOrJWTAuth([]byte(jwtSecret), serviceClients), func(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{
@@ -688,6 +667,37 @@ func main() {
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
 	}
+}
+
+// mountPublicAuthRoutes registers the unauthenticated credential, account
+// creation and recovery endpoints with their per-IP rate limits.
+func mountPublicAuthRoutes(auth *gin.RouterGroup, authHandlers *handlers.AuthHandlers, rateLimiter *middleware.RateLimiter, trustedProxies *middleware.TrustedProxies) {
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/login", authHandlers.Login())
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/wallet-challenge",
+		middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "walletChallenge"),
+		authHandlers.WalletChallenge())
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/wallet-login",
+		middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "walletLogin"),
+		authHandlers.WalletLogin())
+	// Registration creates a tenant before the email is verified. A person
+	// retrying a form needs a handful of attempts; sustained account creation
+	// from one address gets one per minute.
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/register",
+		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "register", 1, 4),
+		authHandlers.Register())
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/verify",
+		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "verifyEmail", 10, 5),
+		authHandlers.VerifyEmail())
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/resend-verification",
+		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "resendVerification", 5, 5),
+		authHandlers.ResendVerification())
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/refresh", authHandlers.RefreshToken())
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/forgot-password",
+		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "forgotPassword", 5, 5),
+		authHandlers.ForgotPassword())
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/reset-password",
+		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "resetPassword", 10, 5),
+		authHandlers.ResetPassword())
 }
 
 func seconds(n int) time.Duration {
