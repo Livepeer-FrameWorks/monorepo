@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/playbackgrant/playbackgranttest"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 )
 
 func assertOK(t *testing.T, rec *httptest.ResponseRecorder, wantBody string) {
@@ -153,6 +156,38 @@ func TestHandlePushRewriteDenialBranches(t *testing.T) {
 		HandlePushRewrite(ctx)
 		assertStatus(t, rec, http.StatusServiceUnavailable)
 	})
+}
+
+// A refused publish is logged with the publisher's address and protocol, so
+// repeated stream-key guesses from one address can be counted and blocked,
+// and without the stream key it tried.
+func TestHandlePushRewriteRefusalLogsPublisherAddress(t *testing.T) {
+	setupTriggerTest(t, "tenant-blk")
+	log, hook := logtest.NewNullLogger()
+	logger = log
+	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) {
+		return &control.MistTriggerResult{Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_INVALID_STREAM_KEY}, nil
+	})
+	ctx, _ := newWebhookContext("rtmp://ingest/live/sk_guess\n198.51.100.7\nsk_guess\nRTMP")
+	HandlePushRewrite(ctx)
+
+	var refusal *logrus.Entry
+	for _, entry := range hook.AllEntries() {
+		if entry.Message == "PUSH_REWRITE aborted by Foghorn" {
+			refusal = entry
+		}
+	}
+	if refusal == nil {
+		t.Fatal("refused publish was not logged")
+	}
+	if refusal.Data["publisher_addr"] != "198.51.100.7" || refusal.Data["connector"] != "RTMP" {
+		t.Fatalf("refused publish log fields = %v, want publisher_addr 198.51.100.7 and connector RTMP", refusal.Data)
+	}
+	for key, value := range refusal.Data {
+		if strings.Contains(fmt.Sprint(value), "sk_guess") {
+			t.Fatalf("refused publish log field %s carries the tried stream key: %v", key, value)
+		}
+	}
 }
 
 // PLAY_REWRITE distinguishes authoritative denial from handler unavailability.

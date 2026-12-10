@@ -769,9 +769,14 @@ func HandlePushRewrite(c *gin.Context) {
 
 	if result.Abort {
 		incMistWebhook("PUSH_REWRITE", "aborted")
+		// The publisher's address and protocol let repeated stream-key guesses
+		// from one address be counted; the tried key itself is a credential.
+		pushRewrite := mistTrigger.GetPushRewrite()
 		logger.WithFields(logging.Fields{
-			"response":   result.Response,
-			"error_code": result.ErrorCode.String(),
+			"response":       result.Response,
+			"error_code":     result.ErrorCode.String(),
+			"publisher_addr": pushRewrite.GetHostname(),
+			"connector":      pushRewrite.GetObservedConnector(),
 		}).Info("PUSH_REWRITE aborted by Foghorn")
 
 		if metrics != nil {
