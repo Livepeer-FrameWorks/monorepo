@@ -44,8 +44,8 @@ func TestPrometheusStackRefusesComponentsWithoutMetricsCredentials(t *testing.T)
 		{"vmauth", map[string]string{"VM_HTTP_AUTH_USERNAME": "telemetry", "VM_HTTP_AUTH_PASSWORD": "w", "VMAUTH_UPSTREAM_WRITE_URL": "http://victoriametrics.internal:8428/api/v1/write"}, credentials.VictoriaMetricsAuthPasswordKey},
 		{"vmalert", map[string]string{credentials.AlertmanagerAuthPasswordKey: "am"}, credentials.VictoriaMetricsAuthPasswordKey},
 		{"vmalert", map[string]string{credentials.VictoriaMetricsAuthPasswordKey: "vm"}, credentials.AlertmanagerAuthPasswordKey},
-		{"alertmanager", map[string]string{credentials.AlertmanagerAuthPasswordKey: "am"}, credentials.AlertmanagerAuthPasswordHashKey},
-		{"alertmanager", map[string]string{credentials.AlertmanagerAuthPasswordKey: "am", credentials.AlertmanagerAuthPasswordHashKey: alertmanagerTestHash(t, "other")}, credentials.AlertmanagerAuthPasswordHashKey},
+		{"alertmanager", map[string]string{}, credentials.AlertmanagerAuthPasswordHashKey},
+		{"alertmanager", map[string]string{credentials.AlertmanagerAuthPasswordHashKey: "change-me"}, credentials.AlertmanagerAuthPasswordHashKey},
 	} {
 		_, err := metricsAuthRoleVars(t, tc.component, tc.env, nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -60,6 +60,19 @@ func keysOf(env map[string]string) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+func TestPrometheusStackRendersAlertmanagerFromScopedHash(t *testing.T) {
+	hash := alertmanagerTestHash(t, "am-secret")
+	vars, err := metricsAuthRoleVars(t, "alertmanager", map[string]string{
+		credentials.AlertmanagerAuthPasswordHashKey: hash,
+	}, nil)
+	if err != nil {
+		t.Fatalf("Alertmanager role could not render its scoped credentials: %v", err)
+	}
+	if vars["alertmanager_auth_password_bcrypt"] != hash {
+		t.Fatal("Alertmanager role did not render the configured hash")
+	}
 }
 
 func TestPrometheusStackRendersMetricsCredentials(t *testing.T) {

@@ -7809,9 +7809,16 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 		}
 	}
 
-	if baseName == "alertmanager" && env["ALERTMANAGER_LOOKOUT_URL"] == "" {
-		if url := lookoutAlertmanagerWebhookURL(manifest, task); url != "" {
-			env["ALERTMANAGER_LOOKOUT_URL"] = url
+	if baseName == "alertmanager" {
+		// Check the pair while both credentials are available. The role
+		// receives only the hash after the metrics credentials are scoped.
+		if err := credentials.ValidateAlertmanagerAuth(env[credentials.AlertmanagerAuthPasswordKey], env[credentials.AlertmanagerAuthPasswordHashKey]); err != nil {
+			return nil, err
+		}
+		if env["ALERTMANAGER_LOOKOUT_URL"] == "" {
+			if url := lookoutAlertmanagerWebhookURL(manifest, task); url != "" {
+				env["ALERTMANAGER_LOOKOUT_URL"] = url
+			}
 		}
 	}
 

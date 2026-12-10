@@ -34,11 +34,16 @@ func metricsAuthManifest(withVMAuth bool) *inventory.Manifest {
 	return manifest
 }
 
-func metricsAuthSharedEnv() map[string]string {
+func metricsAuthSharedEnv(t *testing.T) map[string]string {
+	t.Helper()
+	hash, err := credentials.AlertmanagerPasswordHash("am-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
 	return map[string]string{
 		credentials.VictoriaMetricsAuthPasswordKey:  "vm-secret",
 		credentials.AlertmanagerAuthPasswordKey:     "am-secret",
-		credentials.AlertmanagerAuthPasswordHashKey: "$2a$10$hash",
+		credentials.AlertmanagerAuthPasswordHashKey: hash,
 		"VM_HTTP_AUTH_USERNAME":                     "telemetry",
 		"VM_HTTP_AUTH_PASSWORD":                     "telemetry-secret",
 	}
@@ -48,7 +53,7 @@ func metricsAuthEnv(t *testing.T, manifest *inventory.Manifest, taskType, host s
 	t.Helper()
 	env, err := buildServiceEnvVars(&orchestrator.Task{
 		Name: taskType + "@" + host, Type: taskType, ServiceID: taskType, Host: host,
-	}, manifest, map[string]any{}, "", "", metricsAuthSharedEnv(), nil, "native")
+	}, manifest, map[string]any{}, "", "", metricsAuthSharedEnv(t), nil, "native")
 	if err != nil {
 		t.Fatalf("%s on %s: %v", taskType, host, err)
 	}
@@ -80,6 +85,19 @@ func TestBuildServiceEnvVarsScopesMetricsCredentials(t *testing.T) {
 			if value, ok := env[key]; ok {
 				t.Errorf("%s on %s holds %s=%q", tc.taskType, tc.host, key, value)
 			}
+		}
+	}
+}
+
+func TestAlertmanagerRejectsMismatchedSharedCredentialsBeforeScoping(t *testing.T) {
+	sharedEnv := metricsAuthSharedEnv(t)
+	for _, password := range []string{"", "mismatched"} {
+		sharedEnv[credentials.AlertmanagerAuthPasswordKey] = password
+		_, err := buildServiceEnvVars(&orchestrator.Task{
+			Name: "alertmanager", Type: "alertmanager", ServiceID: "alertmanager", Host: "obs-1",
+		}, metricsAuthManifest(true), nil, "", "", sharedEnv, nil, "native")
+		if err == nil || !strings.Contains(err.Error(), credentials.AlertmanagerAuthPasswordHashKey) {
+			t.Errorf("expected a refusal for missing or mismatched credentials, got %v", err)
 		}
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	repografana "github.com/Livepeer-FrameWorks/monorepo/pkg/grafana"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // NodeExporterArtifact is the release-manifest infrastructure entry pinning
@@ -193,13 +194,12 @@ func prometheusStackRoleVars(ctx context.Context, host inventory.Host, config Se
 			externalNotificationsEnabled = parsed
 		}
 		vars["alertmanager_external_notifications_enabled"] = externalNotificationsEnabled
-		// Alertmanager holds only the hash; the check refuses a hash of a
-		// password other than the one vmalert presents.
-		if err := credentials.ValidateAlertmanagerAuth(config.EnvVars[credentials.AlertmanagerAuthPasswordKey], config.EnvVars[credentials.AlertmanagerAuthPasswordHashKey]); err != nil {
-			return nil, err
+		hash := strings.TrimSpace(config.EnvVars[credentials.AlertmanagerAuthPasswordHashKey])
+		if _, err := bcrypt.Cost([]byte(hash)); err != nil {
+			return nil, fmt.Errorf("%s must be a bcrypt hash: %w", credentials.AlertmanagerAuthPasswordHashKey, err)
 		}
 		vars["alertmanager_auth_username"] = credentials.AlertmanagerAuthUsername
-		vars["alertmanager_auth_password_bcrypt"] = strings.TrimSpace(config.EnvVars[credentials.AlertmanagerAuthPasswordHashKey])
+		vars["alertmanager_auth_password_bcrypt"] = hash
 		// The critical-alert email fallback sends through the platform's
 		// shared SMTP settings, the same mailbox pkg/email uses.
 		for envKey, varName := range map[string]string{

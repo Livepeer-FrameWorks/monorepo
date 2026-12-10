@@ -137,6 +137,9 @@ func TestReleaseConvergenceIncludesMetricsStoreAlertmanagerAndPostgresInstances(
 		"LOOKOUT_ALERTMANAGER_TOKEN": "t", "ALERTMANAGER_HEARTBEAT_URL": "https://heartbeat.test", "ALERTMANAGER_EMAIL_TO": "ops@example.test",
 		"SMTP_HOST": "smtp.example.test", "SMTP_PORT": "587", "FROM_EMAIL": "alerts@example.test",
 	}}
+	for key, value := range metricsAuthSharedEnv(t) {
+		manifest.Observability["alertmanager"].Config[key] = value
+	}
 	manifest.Infrastructure.Postgres = &inventory.PostgresConfig{
 		Enabled: true, Engine: "postgres", Host: "obs-2", Port: 5432,
 		Instances: []inventory.PostgresInstance{{Name: "support", Host: "obs-2", Port: 5433}},

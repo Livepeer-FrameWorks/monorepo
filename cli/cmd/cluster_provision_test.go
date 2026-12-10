@@ -4150,6 +4150,7 @@ func TestBuildServiceEnvVarsVMAlertTargetsVictoriaMetricsAndAlertmanager(t *test
 }
 
 func TestBuildServiceEnvVarsAlertmanagerTargetsLookoutWebhook(t *testing.T) {
+	sharedEnv := metricsAuthSharedEnv(t)
 	manifest := &inventory.Manifest{
 		Profile: "dev",
 		Hosts: map[string]inventory.Host{
@@ -4167,7 +4168,7 @@ func TestBuildServiceEnvVarsAlertmanagerTargetsLookoutWebhook(t *testing.T) {
 		Type:      "alertmanager",
 		ServiceID: "alertmanager",
 		Host:      "central-1",
-	}, manifest, map[string]any{}, "", "", nil, nil, "native")
+	}, manifest, map[string]any{}, "", "", sharedEnv, nil, "native")
 	if err != nil {
 		t.Fatalf("buildServiceEnvVars alertmanager: %v", err)
 	}
@@ -4180,7 +4181,7 @@ func TestBuildServiceEnvVarsAlertmanagerTargetsLookoutWebhook(t *testing.T) {
 		Type:      "alertmanager",
 		ServiceID: "alertmanager",
 		Host:      "central-1",
-	}, manifest, map[string]any{}, "", "", nil, nil, "native")
+	}, manifest, map[string]any{}, "", "", sharedEnv, nil, "native")
 	if err != nil {
 		t.Fatalf("buildServiceEnvVars alertmanager without lookout: %v", err)
 	}
