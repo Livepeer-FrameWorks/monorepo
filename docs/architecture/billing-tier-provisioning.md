@@ -7,9 +7,9 @@ Billing tiers drive cluster access. When an account is created or promoted, the 
 ```
                     ┌─────────────┐
                     │  Commodore  │
-                    │  (Register) │
+                    │(VerifyEmail)│
                     └──────┬──────┘
-                           │ InitializePostpaidAccount
+                           │ EnsureFreeAccount
                            ▼
                     ┌─────────────┐       ┌────────────────┐
                     │   Purser    │──────▶│  Quartermaster  │
@@ -27,7 +27,7 @@ Billing tiers drive cluster access. When an account is created or promoted, the 
 
 | Service       | Role                                                     | Data                                                       |
 | ------------- | -------------------------------------------------------- | ---------------------------------------------------------- |
-| Commodore     | Triggers billing init during Register                    | Calls Purser after user creation                           |
+| Commodore     | Triggers billing init during VerifyEmail                 | Calls Purser before marking the email verified             |
 | Purser        | Resolves tier, creates subscription, provisions clusters | `billing_tiers`, `tenant_subscriptions`, `cluster_pricing` |
 | Quartermaster | Materializes tier-derived grants and primary routing     | `tenant_cluster_access`, `tenants.primary_cluster_id`      |
 
@@ -36,8 +36,11 @@ Billing tiers drive cluster access. When an account is created or promoted, the 
 ### New Email Account (Postpaid)
 
 ```
-1. Commodore.Register creates tenant via Quartermaster
-2. Commodore calls Purser.InitializePostpaidAccount(tenant_id)
+1. Commodore.Register creates tenant via Quartermaster and the unverified user;
+   it creates no subscription
+2. Commodore.VerifyEmail calls Purser.EnsureFreeAccount(tenant_id) and marks the
+   email verified only after that succeeds (a failed call leaves the token valid
+   for retry). InitializePostpaidAccount is a compatibility alias for the same RPC
 3. Purser resolves tier WHERE is_default_postpaid = true
 4. Purser creates subscription (billing_model=postpaid)
 5. Purser.ensureTierClusterAccess:
@@ -450,8 +453,8 @@ as primary (most capable cluster the tier grants access to).
 
 ## Key Files
 
-- `api_billing/internal/grpc` - `ensureTierClusterAccess`, `InitializePrepaidAccount`, `InitializePostpaidAccount`, `PromoteToPaid`
-- `api_control/internal/grpc` - `Register` calls `InitializePostpaidAccount`
+- `api_billing/internal/grpc` - `ensureTierClusterAccess`, `InitializePrepaidAccount`, `EnsureFreeAccount`, `PromoteToPaid`
+- `api_control/internal/grpc` - `VerifyEmail` calls `EnsureFreeAccount`
 - `pkg/proto` - RPC definitions and response messages
 - `pkg/database/sql/schema` - `billing_tiers` (with default flags), `cluster_pricing`
 - `pkg/database/sql/seeds/static` - Default flag assignments
