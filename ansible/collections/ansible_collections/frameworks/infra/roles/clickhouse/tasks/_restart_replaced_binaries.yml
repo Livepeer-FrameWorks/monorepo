@@ -9,9 +9,7 @@
     msg: clickhouse-keeper runs a replaced binary and restarts
   changed_when: true
   notify: keeper restart
-  when:
-    - "'clickhouse-keeper' in frameworks_clickhouse_replaced_units"
-    - clickhouse_keeper_nodes | default([]) | length > 0
+  when: "'clickhouse-keeper' in frameworks_clickhouse_replaced_units"
 
 - name: ClickHouse | restart the server on its replaced binary
   ansible.builtin.debug:

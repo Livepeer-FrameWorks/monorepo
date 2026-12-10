@@ -353,6 +353,30 @@ func TestClickHouseRoleConfigChangesNotifyOneRestartHandler(t *testing.T) {
 
 const clickhouseRestartTasks = "_restart_server.yml"
 
+func TestClickHouseRoleRestartsAnyUnitOnAReplacedBinary(t *testing.T) {
+	const file = "ansible/collections/ansible_collections/frameworks/infra/roles/clickhouse/tasks/_restart_replaced_binaries.yml"
+	for _, tc := range []struct {
+		name    string
+		unit    string
+		handler string
+	}{
+		{"ClickHouse | restart Keeper on its replaced binary", "clickhouse-keeper", "keeper restart"},
+		{"ClickHouse | restart the server on its replaced binary", "clickhouse-server", "clickhouse restart"},
+	} {
+		t.Run(tc.unit, func(t *testing.T) {
+			task := roleTaskByName(t, file, tc.name)
+			want := "'" + tc.unit + "' in frameworks_clickhouse_replaced_units"
+			condition := task["when"]
+			if condition != want && !reflect.DeepEqual(condition, []any{want}) {
+				t.Errorf("restart must depend only on whether %s runs a replaced binary, got %v", tc.unit, condition)
+			}
+			if task["notify"] != tc.handler || task["changed_when"] != true {
+				t.Errorf("replaced %s must notify %q, got %v", tc.unit, tc.handler, task)
+			}
+		})
+	}
+}
+
 // clickhouseUnitRestartSec is RestartSec in the clickhouse-server unit the
 // ClickHouse packages ship.
 const clickhouseUnitRestartSec = 30

@@ -41,7 +41,8 @@
 
 - name: Read the server and Keeper PIDs before the role refuses an older line
   ansible.builtin.command:
-    argv: [systemctl, show, -p, MainPID, --value, clickhouse-server, clickhouse-keeper]
+    argv: [systemctl, show, -p, MainPID, --value, "{{ item }}"]
+  loop: [clickhouse-server, clickhouse-keeper]
   register: packages_pids_before_refusal
   changed_when: false
 
@@ -77,7 +78,8 @@
 
 - name: Read the server and Keeper PIDs after the refusal
   ansible.builtin.command:
-    argv: [systemctl, show, -p, MainPID, --value, clickhouse-server, clickhouse-keeper]
+    argv: [systemctl, show, -p, MainPID, --value, "{{ item }}"]
+  loop: [clickhouse-server, clickhouse-keeper]
   register: packages_pids_after_refusal
   changed_when: false
 
@@ -85,10 +87,13 @@
   ansible.builtin.assert:
     that:
       - packages_version_after_refusal.stdout == clickhouse_version
-      - packages_pids_after_refusal.stdout == packages_pids_before_refusal.stdout
+      - after_pids == before_pids
     fail_msg: >-
       installed {{ packages_version_after_refusal.stdout }}, PIDs
-      {{ packages_pids_before_refusal.stdout_lines }} -> {{ packages_pids_after_refusal.stdout_lines }}
+      {{ before_pids }} -> {{ after_pids }}
+  vars:
+    before_pids: "{{ packages_pids_before_refusal.results | items2dict(key_name='item', value_name='stdout') }}"
+    after_pids: "{{ packages_pids_after_refusal.results | items2dict(key_name='item', value_name='stdout') }}"
 
 # Reinstalling the package replaces /usr/bin/clickhouse under the running
 # processes, as an upgrade does.
@@ -118,6 +123,13 @@
       - "'clickhouse-server' in frameworks_clickhouse_replaced_units"
     fail_msg: "the reinstall did not replace the running binary: {{ frameworks_clickhouse_replaced_units }}"
 
+- name: Assert the reinstall left the running Keeper on a replaced binary
+  ansible.builtin.assert:
+    that:
+      - "'clickhouse-keeper' in frameworks_clickhouse_replaced_units"
+    fail_msg: "the reinstall did not replace the running Keeper binary: {{ frameworks_clickhouse_replaced_units }}"
+  when: clickhouse_keeper_nodes | default([]) | length > 0
+
 - name: Apply the role after the binary changed
   ansible.builtin.include_role:
     name: frameworks.infra.clickhouse
@@ -132,7 +144,8 @@
 
 - name: Read the server and Keeper PIDs after the role ran
   ansible.builtin.command:
-    argv: [systemctl, show, -p, MainPID, --value, clickhouse-server, clickhouse-keeper]
+    argv: [systemctl, show, -p, MainPID, --value, "{{ item }}"]
+  loop: [clickhouse-server, clickhouse-keeper]
   register: packages_pids_after_restart
   changed_when: false
 
@@ -140,14 +153,22 @@
   ansible.builtin.assert:
     that:
       - frameworks_clickhouse_replaced_units | length == 0
-      - packages_pids_after_restart.stdout_lines[0] != packages_pids_after_refusal.stdout_lines[0]
+      - restarted_pids['clickhouse-server'] | int > 0
+      - restarted_pids['clickhouse-server'] != previous_pids['clickhouse-server']
     fail_msg: >-
       still on a replaced binary: {{ frameworks_clickhouse_replaced_units }};
-      PIDs {{ packages_pids_after_refusal.stdout_lines }} -> {{ packages_pids_after_restart.stdout_lines }}
+      PIDs {{ previous_pids }} -> {{ restarted_pids }}
+  vars:
+    previous_pids: "{{ packages_pids_after_refusal.results | items2dict(key_name='item', value_name='stdout') }}"
+    restarted_pids: "{{ packages_pids_after_restart.results | items2dict(key_name='item', value_name='stdout') }}"
 
 - name: Assert the role restarted Keeper on the replaced binary
   ansible.builtin.assert:
     that:
-      - packages_pids_after_restart.stdout_lines[1] != packages_pids_after_refusal.stdout_lines[1]
-    fail_msg: "Keeper PID stayed {{ packages_pids_after_restart.stdout_lines[1] }} after its binary was replaced"
+      - restarted_pids['clickhouse-keeper'] | int > 0
+      - restarted_pids['clickhouse-keeper'] != previous_pids['clickhouse-keeper']
+    fail_msg: "Keeper PID {{ previous_pids['clickhouse-keeper'] }} -> {{ restarted_pids['clickhouse-keeper'] }}"
+  vars:
+    previous_pids: "{{ packages_pids_after_refusal.results | items2dict(key_name='item', value_name='stdout') }}"
+    restarted_pids: "{{ packages_pids_after_restart.results | items2dict(key_name='item', value_name='stdout') }}"
   when: clickhouse_keeper_nodes | default([]) | length > 0
