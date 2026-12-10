@@ -60,8 +60,8 @@
     # when they are not installed.
     - ansible_facts.services[item].status | default('') not in ['masked', 'not-found']
 
-# No validate: Ubuntu's AppArmor profile lets chronyd read configuration only
-# under /etc/chrony, so `chronyd -p` cannot open the template's temporary
+# No validate: Ubuntu's AppArmor profile confines chronyd's configuration reads
+# to /etc/chrony, so `chronyd -p` cannot open the template's temporary
 # file. The verify tasks prove the restarted daemon runs this file.
 - name: Node_tuning | write managed chrony configuration
   ansible.builtin.template:
