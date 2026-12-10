@@ -94,6 +94,7 @@ docker-compose.override.yml
 *.pid
 *.seed
 bin
+.build/
 
 # Compiled Go binaries inside cmd/ directories
 **/cmd/*/*
