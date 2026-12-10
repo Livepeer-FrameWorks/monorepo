@@ -905,9 +905,15 @@ func resolveCurrentPeriod(start, end sql.NullTime, now time.Time) (time.Time, ti
 	return monthStart, monthEnd
 }
 
-// computeAllowances loads the tenant's tier pricing rule for delivered_minutes
-// and the corresponding current-period usage, returning a single allowance
-// snapshot.
+// allowanceMeters are the meters whose included quantity gates admission:
+// delivered minutes for viewer load, and processing media seconds for
+// transcoding paid from the platform's Livepeer deposit. A tier without a
+// pricing rule for a meter reports no allowance for it.
+var allowanceMeters = []string{"delivered_minutes", "media_seconds"}
+
+// computeAllowances loads the tenant's tier pricing rule for each allowance
+// meter and the corresponding current-period usage, returning one allowance
+// snapshot per priced meter.
 //
 // is_free_tier is set from the tier identity (tier_name == 'free'), not from
 // the meter's unit_price. A paid tier with a coincidentally zero-priced meter
@@ -916,8 +922,16 @@ func resolveCurrentPeriod(start, end sql.NullTime, now time.Time) (time.Time, ti
 // Surfaced via GetTenantBillingStatusResponse.Allowances so Foghorn
 // PUSH_REWRITE can apply load-aware admission without a second RPC.
 func (s *PurserServer) computeAllowances(ctx context.Context, tenantID, tierID string, periodStart, periodEnd time.Time) []*meteringpb.MeterAllowance {
-	const meter = "delivered_minutes"
+	var allowances []*meteringpb.MeterAllowance
+	for _, meter := range allowanceMeters {
+		if allowance := s.computeMeterAllowance(ctx, tenantID, tierID, meter, periodStart, periodEnd); allowance != nil {
+			allowances = append(allowances, allowance)
+		}
+	}
+	return allowances
+}
 
+func (s *PurserServer) computeMeterAllowance(ctx context.Context, tenantID, tierID, meter string, periodStart, periodEnd time.Time) *meteringpb.MeterAllowance {
 	var pricing purserdb.GetAllowancePricingRow
 	err := fwdb.RetryPostgres(ctx, fwdb.DefaultRetryAttempts, 25*time.Millisecond, func() error {
 		var queryErr error
@@ -944,7 +958,7 @@ func (s *PurserServer) computeAllowances(ctx context.Context, tenantID, tierID s
 		prior, priorErr := handlers.PriorFreeAllowanceUsage(ctx, s.db, tenantID, periodStart, meter)
 		if priorErr != nil {
 			s.logger.WithError(priorErr).WithField("tenant_id", tenantID).Warn("Free allowance history unavailable; treating allowance as exhausted")
-			return []*meteringpb.MeterAllowance{{Meter: meter, Included: pricing.IncludedQuantity, Used: pricing.IncludedQuantity, Remaining: 0, Exhausted: true, IsFreeTier: true}}
+			return &meteringpb.MeterAllowance{Meter: meter, Included: pricing.IncludedQuantity, Used: pricing.IncludedQuantity, Remaining: 0, Exhausted: true, IsFreeTier: true}
 		}
 		priorFree, _ = prior.Float64()
 	}
@@ -962,9 +976,9 @@ func (s *PurserServer) computeAllowances(ctx context.Context, tenantID, tierID s
 			"tenant_id": tenantID,
 			"meter":     meter,
 			"error":     err,
-		}).Warn("Failed to sum current-period delivered_minutes for allowance")
+		}).Warn("Failed to sum current-period usage for allowance")
 		if pricing.TierName == "free" {
-			return []*meteringpb.MeterAllowance{{Meter: meter, Included: pricing.IncludedQuantity, Used: pricing.IncludedQuantity, Remaining: 0, Exhausted: true, IsFreeTier: true}}
+			return &meteringpb.MeterAllowance{Meter: meter, Included: pricing.IncludedQuantity, Used: pricing.IncludedQuantity, Remaining: 0, Exhausted: true, IsFreeTier: true}
 		}
 		return nil
 	}
@@ -975,15 +989,13 @@ func (s *PurserServer) computeAllowances(ctx context.Context, tenantID, tierID s
 		remaining = 0
 	}
 
-	return []*meteringpb.MeterAllowance{
-		{
-			Meter:      meter,
-			Included:   pricing.IncludedQuantity,
-			Used:       used,
-			Remaining:  remaining,
-			Exhausted:  used >= pricing.IncludedQuantity,
-			IsFreeTier: pricing.TierName == "free",
-		},
+	return &meteringpb.MeterAllowance{
+		Meter:      meter,
+		Included:   pricing.IncludedQuantity,
+		Used:       used,
+		Remaining:  remaining,
+		Exhausted:  used >= pricing.IncludedQuantity,
+		IsFreeTier: pricing.TierName == "free",
 	}
 }
 
