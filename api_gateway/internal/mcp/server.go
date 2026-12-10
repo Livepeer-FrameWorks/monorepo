@@ -459,9 +459,12 @@ func (s *Server) registerAccessMiddleware() {
 						if ownerTenantID != "" {
 							// Billing switches to the content owner; the rate-limit bucket
 							// stays the caller's so an anonymous viewer can't exhaust the
-							// owner's tenant bucket (see mcpAccessIdentity).
+							// owner's tenant bucket (see mcpAccessIdentity). The owner
+							// tenant stays in this local billing identity only: the
+							// context handed to the handler keeps the caller's tenant, so
+							// downstream service calls never pair the caller's user and
+							// permissions with the owner's tenant.
 							tenantID, rateLimitTenantID = mcpAccessIdentity(tenantID, ownerTenantID)
-							ctx = context.WithValue(ctx, ctxkeys.KeyTenantID, tenantID)
 						}
 					}
 				}
@@ -585,15 +588,17 @@ func (s *Server) registerAccessMiddleware() {
 				durationMs := uint64(time.Since(start).Milliseconds())
 				authType := deriveAuthType(ctx)
 				userID := ctxkeys.GetUserID(ctx)
-				tenantID := ctxkeys.GetTenantID(ctx)
-				if tenantID == "" {
-					tenantID = tenants.AnonymousTenantID.String()
+				// Usage is attributed to the billing tenant (the content owner for a
+				// playback resolve), matching the access decision above.
+				usageTenantID := tenantID
+				if usageTenantID == "" {
+					usageTenantID = tenants.AnonymousTenantID.String()
 				}
 				failed := err != nil
 				if toolResult, ok := result.(*mcp.CallToolResult); ok && toolResult != nil && toolResult.IsError {
 					failed = true
 				}
-				s.usageTracker.Record(start, tenantID, authType, "mcp", opName, nil, userID, getContextTokenHash(ctx), durationMs, 0, failed, 0, middleware.GRPCErrorClasses(err))
+				s.usageTracker.Record(start, usageTenantID, authType, "mcp", opName, nil, userID, getContextTokenHash(ctx), durationMs, 0, failed, 0, middleware.GRPCErrorClasses(err))
 			}
 
 			return result, err
