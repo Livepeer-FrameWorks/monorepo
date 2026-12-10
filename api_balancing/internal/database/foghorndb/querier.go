@@ -483,6 +483,7 @@ type Querier interface {
 	IngestCloseTombstoneExists(ctx context.Context, arg IngestCloseTombstoneExistsParams) (bool, error)
 	IngestGenerationEnded(ctx context.Context, arg IngestGenerationEndedParams) (bool, error)
 	IngestRegistrationCutoff(ctx context.Context) (time.Time, error)
+	IngestSessionHeldOnNode(ctx context.Context, arg IngestSessionHeldOnNodeParams) (bool, error)
 	InsertAcceptedArtifactCreationCommand(ctx context.Context, arg InsertAcceptedArtifactCreationCommandParams) error
 	InsertClosedDVRChapter(ctx context.Context, arg InsertClosedDVRChapterParams) error
 	InsertDiscoveredArtifact(ctx context.Context, arg InsertDiscoveredArtifactParams) error

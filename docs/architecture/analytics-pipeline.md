@@ -211,7 +211,9 @@ Rule of thumb:
 
 - If an event is associated with a stream, Foghorn should be able to derive tenant context from `internal_name` (or stream key validation paths).
 - “Missing tenant” events should not silently sink into a “zero UUID” tenant.
-
+- The stream's owner alone does not attribute a node's report. Any node can name any stream, and tenants run their own private-cluster edges, so Foghorn attributes a node's usage report (USER_END, STREAM_END, PUSH_END, PUSH_INPUT_CLOSE, RECORDING_END/SEGMENT, ProcessBilling samples, client lifecycle samples, the source's stream lifecycle forward) only when the reporting node's cluster, taken from its authenticated session and never the payload, is entitled for the owner. Delivery reports need the cluster to be one USER_NEW may serve the tenant from. Ingest, processing and recording reports need a cluster the tenant's media may run on: its official cluster or a granted one. The entitlement comes from the tenant's signed authority in the cell, then from Quartermaster's grants.
+- A session admitted on the node for the tenant keeps reporting after the cluster loses access: a viewer recorded at USER_NEW admission for that node and Mist session, or a push or pull ingest session of the stream on that node, open or ended within a day. Only admission writes this evidence.
+- A report whose entitlement and session evidence cannot be read is returned as retryable, so a durable trigger stays in Helmsman's WAL until it can be judged. A report that is neither entitled nor session-bound is acknowledged and discarded with a warning naming the node, cluster and claimed tenant, and counted in `node_report_attribution_total{outcome="refused"}`.
 ## 3) Kafka Backbone: Foghorn → Decklog → Kafka
 
 Decklog publishes analytics events to Kafka as a single envelope type (see `api_firehose`), including:

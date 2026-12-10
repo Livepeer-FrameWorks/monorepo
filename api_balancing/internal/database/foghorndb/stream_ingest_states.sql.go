@@ -80,6 +80,33 @@ func (q *Queries) GetStreamIngestStates(ctx context.Context, arg GetStreamIngest
 	return items, nil
 }
 
+const ingestSessionHeldOnNode = `-- name: IngestSessionHeldOnNode :one
+SELECT (EXISTS (
+  SELECT 1 FROM foghorn.ingest_sessions s
+  WHERE s.tenant_id = $1::uuid AND s.stream_internal_name = $2::text
+    AND s.node_id = $3::text
+    AND (s.ended_at IS NULL OR s.ended_at > NOW() - INTERVAL '24 hours')
+) OR EXISTS (
+  SELECT 1 FROM foghorn.pull_ingest_sessions p
+  WHERE p.tenant_id = $1::uuid AND p.stream_internal_name = $2::text
+    AND p.node_id = $3::text
+    AND (p.ended_at IS NULL OR p.ended_at > NOW() - INTERVAL '24 hours')
+))::boolean AS held
+`
+
+type IngestSessionHeldOnNodeParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	InternalName string `db:"internal_name" json:"internal_name"`
+	NodeID       string `db:"node_id" json:"node_id"`
+}
+
+func (q *Queries) IngestSessionHeldOnNode(ctx context.Context, arg IngestSessionHeldOnNodeParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, ingestSessionHeldOnNode, arg.TenantID, arg.InternalName, arg.NodeID)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const markBoundPushBufferEnded = `-- name: MarkBoundPushBufferEnded :one
 UPDATE foghorn.ingest_sessions
 SET buffer_ended_at=NOW()

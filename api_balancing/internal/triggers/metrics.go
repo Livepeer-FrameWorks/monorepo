@@ -64,4 +64,10 @@ type ProcessorMetrics struct {
 	// mist_id_mismatch, bind_failed). Values never contain tenant, stream, or
 	// target identity.
 	RestreamFinalFences *prometheus.CounterVec
+
+	// ReportAttribution counts node reports about a tenant's media that were
+	// not attributed on the reporting cluster's current entitlement. Labels:
+	// trigger_type and outcome (session_bound, deferred, refused). The node,
+	// cluster and claimed tenant of a refusal are in its log line.
+	ReportAttribution *prometheus.CounterVec
 }

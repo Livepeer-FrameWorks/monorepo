@@ -152,6 +152,7 @@ type Processor struct {
 	systemTenantID            uuid.UUID
 	ownerTenantID             string
 	viewerClusterAccess       func(clusterID, tenantID, officialClusterID string, peers []*clusterpeerpb.TenantClusterPeer) bool
+	reportEntitled            sync.Map // scope/cluster/tenant -> time.Time a positive report entitlement is held until
 	mediaAuthorityStore       *localauthority.Store
 	publisherAdmissions       *control.PublisherAdmissionRepository
 	viewerPlacementRequired   bool
@@ -1529,10 +1530,20 @@ func (p *Processor) deliveredMediaContext(ctx context.Context, trigger *ipcpb.Mi
 }
 
 // finalReportContext distinguishes exhausted identity from an unavailable authority.
-// Durable reports with retained ownership still run their accounting and finalizers.
-func (p *Processor) finalReportContext(trigger *ipcpb.MistTrigger, name string) (streamContext, bool, error) {
+// Durable reports with retained ownership still run their accounting and finalizers,
+// but only when the reporting node may report for the owner (see attributeReport).
+// A refused report is not reportable; an unverifiable one is a retryable error.
+func (p *Processor) finalReportContext(trigger *ipcpb.MistTrigger, name string, scope reportScope, sessionID string) (streamContext, bool, error) {
+	sessionCluster := trigger.GetClusterId()
 	info, err := p.deliveredMediaContext(context.Background(), trigger, name)
 	if info.TenantID != "" {
+		attributeErr := attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, name, scope, sessionID)
+		if errors.Is(attributeErr, errReportRefused) {
+			return info, false, nil
+		}
+		if attributeErr != nil {
+			return info, false, attributeErr
+		}
 		return info, true, nil
 	}
 	if errors.Is(err, errStreamIdentifierNotFound) {
@@ -1565,6 +1576,7 @@ func (p *Processor) handleProcessBilling(trigger *ipcpb.MistTrigger) (string, bo
 	if assertedTenant != "" {
 		trigger.TenantId = &assertedTenant
 	}
+	sessionCluster := trigger.GetClusterId()
 	info, resolveErr := p.deliveredMediaContext(context.Background(), trigger, sourceName)
 	if assertedTenantConflicts(assertedTenant, trigger.GetTenantId()) {
 		p.logger.WithFields(logging.Fields{
@@ -1585,6 +1597,12 @@ func (p *Processor) handleProcessBilling(trigger *ipcpb.MistTrigger) (string, bo
 			resolveErr = errors.New("stream owner unavailable")
 		}
 		return "", false, fmt.Errorf("resolve processing billing owner: %w", resolveErr)
+	}
+	if err := attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, sourceName, reportRun, ""); err != nil {
+		if errors.Is(err, errReportRefused) {
+			return "", false, nil
+		}
+		return "", false, err
 	}
 	resolved := info.TenantID
 	pbill.TenantId = &resolved
@@ -4364,7 +4382,7 @@ func (p *Processor) handlePushEnd(trigger *ipcpb.MistTrigger) (string, bool, err
 		return "", false, nil
 	}
 
-	_, reportable, resolveErr := p.finalReportContext(trigger, pushEnd.GetStreamName())
+	_, reportable, resolveErr := p.finalReportContext(trigger, pushEnd.GetStreamName(), reportServe, "")
 	if resolveErr != nil || !reportable {
 		return "", false, resolveErr
 	}
@@ -4657,7 +4675,7 @@ func (p *Processor) handlePushInputClose(trigger *ipcpb.MistTrigger) (string, bo
 
 	// The close stays inside Foghorn: no analytics consumer handles it, and
 	// stream_end / stream_lifecycle_update record the stream going offline.
-	_, reportable, resolveErr := p.finalReportContext(trigger, pic.GetStreamName())
+	_, reportable, resolveErr := p.finalReportContext(trigger, pic.GetStreamName(), reportRun, "")
 	if resolveErr != nil || !reportable {
 		return "", false, resolveErr
 	}
@@ -4999,6 +5017,13 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 		}).Error("Failed to send user connection trigger to Decklog")
 	}
 
+	// The admission vouches for this session's own later reports should the
+	// cluster lose access mid-session. Without the record a revoked cluster's
+	// reports of this session are refused, so a failure is logged, not fatal.
+	if err := state.DefaultTenantCapacity().RecordViewerAdmission(requestCtx, info.TenantID, trigger.GetNodeId(), userNew.GetSessionId()); err != nil {
+		p.logger.WithError(err).WithFields(logging.Fields{"session_id": userNew.GetSessionId(), "node_id": trigger.GetNodeId()}).Warn("Could not record viewer admission")
+	}
+
 	clientIP := userNew.GetHost()
 	correlationID := mist.ViewerSessionID(userNew.GetRequestUrl())
 	if attached := state.DefaultManager().AttachVirtualViewerSession(
@@ -5161,7 +5186,7 @@ func (p *Processor) handleStreamEnd(trigger *ipcpb.MistTrigger) (string, bool, e
 
 	// Control-plane stream lifecycle is derived from Decklog events.
 
-	_, reportable, resolveErr := p.finalReportContext(trigger, streamEnd.GetStreamName())
+	_, reportable, resolveErr := p.finalReportContext(trigger, streamEnd.GetStreamName(), reportServe, "")
 	if resolveErr != nil || !reportable {
 		return "", false, resolveErr
 	}
@@ -6013,7 +6038,7 @@ func (p *Processor) handleUserEnd(trigger *ipcpb.MistTrigger) (string, bool, err
 		return "", false, nil
 	}
 
-	info, reportable, resolveErr := p.finalReportContext(trigger, userEnd.GetStreamName())
+	info, reportable, resolveErr := p.finalReportContext(trigger, userEnd.GetStreamName(), reportServe, userEnd.GetSessionId())
 	if resolveErr != nil || !reportable {
 		return "", false, resolveErr
 	}
@@ -6168,7 +6193,7 @@ func (p *Processor) handleRecordingEnd(trigger *ipcpb.MistTrigger) (string, bool
 
 	// Control-plane recording lifecycle is derived from Decklog events.
 
-	_, reportable, resolveErr := p.finalReportContext(trigger, recordingEnd.GetStreamName())
+	_, reportable, resolveErr := p.finalReportContext(trigger, recordingEnd.GetStreamName(), reportRun, "")
 	if resolveErr != nil || !reportable {
 		return "", false, resolveErr
 	}
@@ -6209,7 +6234,7 @@ func (p *Processor) handleRecordingSegment(trigger *ipcpb.MistTrigger) (string, 
 	internalName := mist.ExtractInternalName(seg.GetStreamName())
 
 	// Enrich tenant context before forwarding
-	info, reportable, resolveErr := p.finalReportContext(trigger, seg.GetStreamName())
+	info, reportable, resolveErr := p.finalReportContext(trigger, seg.GetStreamName(), reportRun, "")
 	if resolveErr != nil || !reportable {
 		return "", false, resolveErr
 	}
@@ -6273,6 +6298,7 @@ func (p *Processor) handleStreamLifecycleUpdate(trigger *ipcpb.MistTrigger) (str
 	if assertedTenant != "" {
 		trigger.TenantId = &assertedTenant
 	}
+	sessionCluster := trigger.GetClusterId()
 	var info streamContext
 	if slu.GetStatus() == "offline" {
 		// Final reports retain accounting identity after admission is denied.
@@ -6300,6 +6326,13 @@ func (p *Processor) handleStreamLifecycleUpdate(trigger *ipcpb.MistTrigger) (str
 	// that must run regardless of tenant provenance and legitimately uses the tenant the stream was admitted
 	// under. So suppress ONLY the analytics forward here; the operational path below still runs.
 	suppressUnverifiedForward := assertedTenant != "" && strings.TrimSpace(info.TenantID) == ""
+	// A node whose cluster may not serve the owner's media, and that holds no
+	// ingest session of the stream, reports nothing about it under the owner. An
+	// unverifiable entitlement leaves this periodic report as it was: only the
+	// stream's source forwards, and the source holds an ingest session.
+	if info.TenantID != "" && errors.Is(attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, slu.GetInternalName(), reportServe, ""), errReportRefused) {
+		suppressUnverifiedForward = true
+	}
 	if suppressUnverifiedForward {
 		p.logger.WithFields(logging.Fields{
 			"trigger_type":    trigger.GetTriggerType(),
@@ -6674,6 +6707,7 @@ func (p *Processor) handleClientLifecycleUpdate(trigger *ipcpb.MistTrigger) (str
 	if assertedTenant != "" {
 		trigger.TenantId = &assertedTenant
 	}
+	sessionCluster := trigger.GetClusterId()
 	var info streamContext
 	if clu.GetAction() == "disconnect" {
 		var resolveErr error
@@ -6705,6 +6739,13 @@ func (p *Processor) handleClientLifecycleUpdate(trigger *ipcpb.MistTrigger) (str
 			"node_id":         trigger.GetNodeId(),
 		}).Warn("Dropping client lifecycle update: stream owner unresolved; refusing to forward a node-asserted tenant unverified")
 		return "", false, nil
+	}
+	// Samples are periodic: one that cannot be attributed now is dropped and the
+	// next sample of the session is judged afresh.
+	if info.TenantID != "" {
+		if err := attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, internal, reportServe, clu.GetSessionId()); err != nil {
+			return "", false, nil //nolint:nilerr // a lossy periodic sample is dropped, not retried
+		}
 	}
 	if info.TenantID != "" && clu.TenantId == nil {
 		clu.TenantId = &info.TenantID

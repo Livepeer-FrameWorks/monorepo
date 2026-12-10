@@ -45,6 +45,10 @@ type TenantCapacityManager struct {
 	viewers         map[string]map[string]viewerCapacityLease // tenant -> node/session -> lease
 	lastViewerPrune time.Time
 
+	// admissions: tenant -> node/session -> retained until. See RecordViewerAdmission.
+	admissions         map[string]map[string]time.Time
+	lastAdmissionPrune time.Time
+
 	redis     goredis.UniversalClient
 	clusterID string
 	now       func() time.Time

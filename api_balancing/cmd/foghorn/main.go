@@ -1327,6 +1327,11 @@ func main() {
 			"Restream final-fact decisions at the durable Mist push identity fence",
 			[]string{"outcome"},
 		),
+		ReportAttribution: metricsCollector.NewCounter(
+			"node_report_attribution_total",
+			"Node reports about a tenant's media attributed by an admitted session, deferred for unverifiable entitlement, or refused",
+			[]string{"trigger_type", "outcome"},
+		),
 	})
 	if geoipReader != nil && geoipCache != nil {
 		triggerProcessor.SetGeoIPCache(geoipCache)

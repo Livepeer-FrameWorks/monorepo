@@ -74,3 +74,16 @@ WHERE target.tenant_id=sqlc.arg(tenant_id)::uuid AND target.cell_session_id=c.ce
       AND (newer.started_at,newer.id)>(c.started_at,c.id)
   )
 RETURNING target.cell_session_id::text AS session_id,target.stream_id::text AS stream_id,COALESCE(target.ended_reason,'')::text AS ended_reason;
+
+-- name: IngestSessionHeldOnNode :one
+SELECT (EXISTS (
+  SELECT 1 FROM foghorn.ingest_sessions s
+  WHERE s.tenant_id = sqlc.arg(tenant_id)::uuid AND s.stream_internal_name = sqlc.arg(internal_name)::text
+    AND s.node_id = sqlc.arg(node_id)::text
+    AND (s.ended_at IS NULL OR s.ended_at > NOW() - INTERVAL '24 hours')
+) OR EXISTS (
+  SELECT 1 FROM foghorn.pull_ingest_sessions p
+  WHERE p.tenant_id = sqlc.arg(tenant_id)::uuid AND p.stream_internal_name = sqlc.arg(internal_name)::text
+    AND p.node_id = sqlc.arg(node_id)::text
+    AND (p.ended_at IS NULL OR p.ended_at > NOW() - INTERVAL '24 hours')
+))::boolean AS held;
