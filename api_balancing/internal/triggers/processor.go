@@ -1606,10 +1606,8 @@ func (p *Processor) handleProcessBilling(trigger *ipcpb.MistTrigger) (string, bo
 	}
 	resolved := info.TenantID
 	pbill.TenantId = &resolved
-	if pbill.StreamId == nil || *pbill.StreamId == "" {
-		if streamID := trigger.GetStreamId(); streamID != "" {
-			pbill.StreamId = &streamID
-		}
+	if streamID := trigger.GetStreamId(); streamID != "" && (info.StreamID != "" || pbill.StreamId == nil || *pbill.StreamId == "") {
+		pbill.StreamId = &streamID
 	}
 
 	// Placement on the authenticated envelope is authoritative. The boundary
@@ -6344,10 +6342,8 @@ func (p *Processor) handleStreamLifecycleUpdate(trigger *ipcpb.MistTrigger) (str
 	if info.TenantID != "" && slu.TenantId == nil {
 		slu.TenantId = &info.TenantID
 	}
-	if slu.StreamId == nil || *slu.StreamId == "" {
-		if streamID := trigger.GetStreamId(); streamID != "" {
-			slu.StreamId = &streamID
-		}
+	if streamID := trigger.GetStreamId(); streamID != "" && (info.StreamID != "" || slu.StreamId == nil || *slu.StreamId == "") {
+		slu.StreamId = &streamID
 	}
 	// An uploaded VOD has no stream; the artifact resolved above names it, as on
 	// its viewer and QoE events.
@@ -6750,10 +6746,8 @@ func (p *Processor) handleClientLifecycleUpdate(trigger *ipcpb.MistTrigger) (str
 	if info.TenantID != "" && clu.TenantId == nil {
 		clu.TenantId = &info.TenantID
 	}
-	if clu.StreamId == nil || *clu.StreamId == "" {
-		if streamID := trigger.GetStreamId(); streamID != "" {
-			clu.StreamId = &streamID
-		}
+	if streamID := trigger.GetStreamId(); streamID != "" && (info.StreamID != "" || clu.StreamId == nil || *clu.StreamId == "") {
+		clu.StreamId = &streamID
 	}
 	clu.ArtifactHash = nil
 	if artifactHash := trigger.GetArtifactHash(); artifactHash != "" {
@@ -7871,11 +7865,15 @@ func (p *Processor) applyResolvedStreamContext(trigger *ipcpb.MistTrigger, strea
 			trigger.TenantId = &resolved
 		}
 	}
-	if info.UserID != "" && (trigger.UserId == nil || *trigger.UserId == "") {
-		trigger.UserId = &info.UserID
+	// The resolved owner's user and stream win over anything the node put on the
+	// envelope, so a node cannot relabel which stream a tenant's usage belongs to.
+	if info.UserID != "" {
+		resolved := info.UserID
+		trigger.UserId = &resolved
 	}
-	if info.StreamID != "" && (trigger.StreamId == nil || *trigger.StreamId == "") {
-		trigger.StreamId = &info.StreamID
+	if info.StreamID != "" {
+		resolved := info.StreamID
+		trigger.StreamId = &resolved
 	}
 	// Non-live content is identified by its artifact, as resolved here; a node
 	// cannot assert one. processing+ reads are internal transcode inputs, not

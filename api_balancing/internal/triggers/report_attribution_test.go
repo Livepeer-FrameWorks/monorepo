@@ -218,6 +218,29 @@ func TestRevokedClusterStillBillsTranscodeOfItsAdmittedIngest(t *testing.T) {
 	}
 }
 
+// An entitled node cannot move a tenant's usage onto another of its streams
+// by naming that stream on the envelope or in the billing payload.
+func TestNodeAssertedStreamIDDoesNotRelabelUsage(t *testing.T) {
+	const internalName = "relabel-live"
+	p, sends := attributionProcessor(t, internalName)
+	useAttributionGate(t, nil, nil)
+
+	end := userEndFrom(victimNode, victimCluster, internalName, "relabel-session")
+	end.StreamId = ptrTrigHandlers("cheaper-stream-id")
+	_, _, err := p.handleUserEnd(end)
+	if !forwardedFor(t, sends, end, err, victimTenant) || end.GetStreamId() != "victim-stream-id" || end.GetViewerDisconnect().GetStreamId() != "victim-stream-id" {
+		t.Fatalf("USER_END kept the node's stream label: envelope %q payload %q", end.GetStreamId(), end.GetViewerDisconnect().GetStreamId())
+	}
+
+	sample := billingFrom(victimNode, victimCluster, internalName)
+	sample.StreamId = ptrTrigHandlers("cheaper-stream-id")
+	sample.GetProcessBilling().StreamId = ptrTrigHandlers("cheaper-stream-id")
+	_, _, err = p.handleProcessBilling(sample)
+	if !forwardedFor(t, sends, sample, err, victimTenant) || sample.GetProcessBilling().GetStreamId() != "victim-stream-id" {
+		t.Fatalf("billing sample kept the node's stream label %q", sample.GetProcessBilling().GetStreamId())
+	}
+}
+
 // When neither the cell's signed authority nor Quartermaster can answer, a
 // durable report is returned as retryable so Helmsman keeps it in its WAL; it
 // is neither dropped nor attributed unchecked.
