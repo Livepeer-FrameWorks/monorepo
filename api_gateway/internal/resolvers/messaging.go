@@ -179,6 +179,9 @@ func (r *Resolver) CreateConversation(ctx context.Context, input model.CreateCon
 	if err := gatewaymiddleware.RequirePermission(ctx, "support:write"); err != nil {
 		return nil, err
 	}
+	if gatewaymiddleware.IsDemoMode(ctx) {
+		return nil, errDemoUnavailable("Support messaging")
+	}
 	if r.Clients.Deckhand == nil {
 		return &model.ValidationError{
 			Message: "Messaging not configured",
@@ -212,6 +215,9 @@ func (r *Resolver) CreateConversation(ctx context.Context, input model.CreateCon
 func (r *Resolver) SendMessage(ctx context.Context, input model.SendMessageInput) (model.SendMessageResult, error) {
 	if err := gatewaymiddleware.RequirePermission(ctx, "support:write"); err != nil {
 		return nil, err
+	}
+	if gatewaymiddleware.IsDemoMode(ctx) {
+		return nil, errDemoUnavailable("Support messaging")
 	}
 	if r.Clients.Deckhand == nil {
 		return &model.ValidationError{

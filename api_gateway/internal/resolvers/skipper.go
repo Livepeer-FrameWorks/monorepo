@@ -352,6 +352,9 @@ func (r *Resolver) DoDeleteSkipperConversation(ctx context.Context, id string) (
 	if err := middleware.RequirePermission(ctx, "consultant:use"); err != nil {
 		return false, err
 	}
+	if middleware.IsDemoMode(ctx) {
+		return false, errDemoUnavailable("Skipper conversations")
+	}
 	if r.Clients.Skipper == nil {
 		return false, fmt.Errorf("skipper service unavailable")
 	}
@@ -369,6 +372,9 @@ func (r *Resolver) DoDeleteSkipperConversation(ctx context.Context, id string) (
 func (r *Resolver) DoUpdateSkipperConversation(ctx context.Context, id, title string) (*model.SkipperConversationSummary, error) {
 	if err := middleware.RequirePermission(ctx, "consultant:use"); err != nil {
 		return nil, err
+	}
+	if middleware.IsDemoMode(ctx) {
+		return nil, errDemoUnavailable("Skipper conversations")
 	}
 	if r.Clients.Skipper == nil {
 		return nil, fmt.Errorf("skipper service unavailable")
@@ -465,6 +471,9 @@ func (r *Resolver) DoSkipperUnreadReportCount(ctx context.Context) (int, error) 
 func (r *Resolver) DoMarkSkipperReportsRead(ctx context.Context, ids []string) (int, error) {
 	if err := middleware.RequirePermission(ctx, "consultant:use"); err != nil {
 		return 0, err
+	}
+	if middleware.IsDemoMode(ctx) {
+		return 0, errDemoUnavailable("Skipper reports")
 	}
 	if r.Clients.Skipper == nil {
 		return 0, fmt.Errorf("skipper service unavailable")
