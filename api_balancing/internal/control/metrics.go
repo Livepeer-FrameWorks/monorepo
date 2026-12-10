@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -107,7 +108,34 @@ func incMistTrigger(triggerType string, blocking bool, status string) {
 	if blocking {
 		b = "true"
 	}
-	controlMetrics.MistTriggers.WithLabelValues(triggerType, b, status).Inc()
+	controlMetrics.MistTriggers.WithLabelValues(boundedEdgeLabel(triggerType, knownTriggerTypeLabels), b, status).Inc()
+}
+
+// Trigger and process types arrive from edges, including tenant-run ones, so
+// a value outside these sets is counted as "other" rather than as a new series.
+var knownTriggerTypeLabels = func() map[string]struct{} {
+	known := map[string]struct{}{"stream_start": {}, "stream_stop": {}, "storage_lifecycle": {}}
+	for _, triggerType := range []mist.TriggerType{
+		mist.TriggerPushRewrite, mist.TriggerPlayRewrite, mist.TriggerStreamSource, mist.TriggerPushOutStart,
+		mist.TriggerPushEnd, mist.TriggerPushInputClose, mist.TriggerStreamBuffer, mist.TriggerStreamEnd,
+		mist.TriggerUserNew, mist.TriggerConnPlay, mist.TriggerUserEnd, mist.TriggerLiveTrackList,
+		mist.TriggerRecordingEnd, mist.TriggerRecordingSegment, mist.TriggerLivepeerSegmentComplete,
+		mist.TriggerProcessAVSegmentComplete, mist.TriggerStreamProcess, mist.TriggerThumbnailUpdated,
+		mist.TriggerStreamLifecycle, mist.TriggerClientLifecycle, mist.TriggerNodeLifecycle,
+		mist.TriggerRestreamStatus, mist.TriggerRestreamStatusFinal, mist.TriggerIngestAdmissionAbandoned,
+	} {
+		known[string(triggerType)] = struct{}{}
+	}
+	return known
+}()
+
+var knownProcessTypeLabels = map[string]struct{}{"Livepeer": {}, "AV": {}, "FFMPEG": {}, "Thumbs": {}, "unknown": {}}
+
+func boundedEdgeLabel(value string, known map[string]struct{}) string {
+	if _, ok := known[value]; ok {
+		return value
+	}
+	return "other"
 }
 
 func incRelayForward(commandType, status string) {
@@ -141,7 +169,7 @@ func incStreamTranscodeDegraded(failedProcessType, streamKind string, replaced b
 	} else if failedProcessType == "Livepeer" && streamKind == "processing" {
 		r = "deferred"
 	}
-	controlMetrics.StreamTranscodeDegraded.WithLabelValues(failedProcessType, streamKind, r).Inc()
+	controlMetrics.StreamTranscodeDegraded.WithLabelValues(boundedEdgeLabel(failedProcessType, knownProcessTypeLabels), streamKind, r).Inc()
 }
 
 func incProcessingResultIgnored(status, reason string) {
