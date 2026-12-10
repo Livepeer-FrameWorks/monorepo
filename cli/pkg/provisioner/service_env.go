@@ -156,9 +156,18 @@ func scopeProcessEnv(serviceName string, env map[string]string) map[string]strin
 	}
 	out := make(map[string]string, len(env))
 	for key, value := range env {
-		if allowed(key) {
+		// pkg/auth reads the rotation peer of SERVICE_TOKEN outside the typed
+		// configuration, so it goes wherever SERVICE_TOKEN goes.
+		if allowed(key) || (key == serviceTokenAcceptedEnv && allowed(serviceTokenEnv)) {
 			out[key] = value
 		}
 	}
 	return out
 }
+
+// serviceTokenEnv and serviceTokenAcceptedEnv mirror pkg/auth's
+// ServiceTokenEnv and ServiceTokenAcceptedEnv.
+const (
+	serviceTokenEnv         = "SERVICE_TOKEN"
+	serviceTokenAcceptedEnv = "SERVICE_TOKEN_ACCEPTED"
+)

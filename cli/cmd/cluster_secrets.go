@@ -22,6 +22,7 @@ func newClusterSecretsCmd() *cobra.Command {
 	cmd.AddCommand(newClusterSecretsGenerateCapacityConsentCmd())
 	cmd.AddCommand(newClusterSecretsGenerateNetworkObserverCmd())
 	cmd.AddCommand(newClusterSecretsGenerateKafkaAuthCmd())
+	cmd.AddCommand(newClusterSecretsRotateServiceTokenCmd())
 	return cmd
 }
 

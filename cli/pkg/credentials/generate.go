@@ -353,6 +353,9 @@ func ValidateShared(env map[string]string) error {
 	if err := ValidateTelemetryTokenSecret(env["TELEMETRY_TOKEN_SECRET"]); err != nil {
 		return err
 	}
+	if err := ValidateServiceTokenRotation(env); err != nil {
+		return err
+	}
 	return validateMediaAuthorityKeys(env)
 }
 

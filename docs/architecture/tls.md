@@ -276,6 +276,38 @@ SASL; otherwise it names the clients and the next run retries. `cluster
 provision` moves a cluster one stage per run. A new cluster formats enforced,
 with the `kafka-broker` SCRAM credential written at format time.
 
+## Service Token
+
+`SERVICE_TOKEN` is one bearer shared by every platform service, Privateer on
+every mesh host, the network observer, the Livepeer gateway and the CLI. Every
+receiver checks it through `pkg/auth.ServiceTokenMatches` (gRPC interceptors,
+the internal HTTP endpoints, the debug surface), which also accepts
+`SERVICE_TOKEN_ACCEPTED` when that is set. Nothing sends
+`SERVICE_TOKEN_ACCEPTED`; it exists only while the token rotates, and the
+matcher honours it only for the process's own `SERVICE_TOKEN`, never for a
+verifier of another secret. Provisioning renders it to exactly the processes
+that receive `SERVICE_TOKEN`.
+
+`frameworks cluster secrets rotate-service-token --stage <begin|promote|finish>`
+computes each step from the shared env; every step is one shared-env change
+followed by one rollout of every service:
+
+| Stage   | Shared env after the step                         | During the rollout                                                 |
+| ------- | ------------------------------------------------- | ------------------------------------------------------------------ |
+| begin   | `SERVICE_TOKEN=old`, `SERVICE_TOKEN_ACCEPTED=new` | all replicas send old; rolled ones also accept new                 |
+| promote | `SERVICE_TOKEN=new`, `SERVICE_TOKEN_ACCEPTED=old` | rolled replicas send new, which un-rolled ones accept since begin  |
+| finish  | `SERVICE_TOKEN=new`                               | every replica already sends new, so dropping old rejects no caller |
+
+The token is not scoped per service: a receiver cannot tell which service
+called, and any host that holds it can call any internal API as a service.
+Per-service tokens derived from one root would need every receiver to hold
+that root, which restores the shared secret, so scoping needs either one
+verifier entry per caller or the internal CA's client certificates (see Open
+Items). The CLI keeps the token off processes that never read it (Chartroom,
+Foredeck, Logbook, Metabase, Grafana, the Livepeer signer, Chatwoot and
+Listmonk); Privateer still holds it on every mesh host, auxiliary ones
+included, because it authenticates its mesh and certificate calls with it.
+
 ## Environment Knobs
 
 | Variable                                                      | Scope                                                                                   |
