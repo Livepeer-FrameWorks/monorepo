@@ -1327,6 +1327,7 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 	sections = append(sections,
 		doctorSection{title: "Listener Exposure", checks: doctorListenerChecks(pool, manifest, hostTargets)},
 		doctorSection{title: "Source-Port Range", checks: doctorEphemeralRangeChecks(pool, manifest, hostTargets)},
+		doctorSection{title: "Clock Sync", checks: doctorClockChecks(pool, manifest, hostTargets)},
 	)
 
 	if pg != nil && pg.Enabled {
