@@ -118,7 +118,7 @@ var knownTriggerTypeLabels = func() map[string]struct{} {
 	for _, triggerType := range []mist.TriggerType{
 		mist.TriggerPushRewrite, mist.TriggerPlayRewrite, mist.TriggerStreamSource, mist.TriggerPushOutStart,
 		mist.TriggerPushEnd, mist.TriggerPushInputClose, mist.TriggerStreamBuffer, mist.TriggerStreamEnd,
-		mist.TriggerUserNew, mist.TriggerConnPlay, mist.TriggerUserEnd, mist.TriggerLiveTrackList,
+		mist.TriggerUserNew, mist.TriggerUserEnd, mist.TriggerLiveTrackList,
 		mist.TriggerRecordingEnd, mist.TriggerRecordingSegment, mist.TriggerLivepeerSegmentComplete,
 		mist.TriggerProcessAVSegmentComplete, mist.TriggerStreamProcess, mist.TriggerThumbnailUpdated,
 		mist.TriggerStreamLifecycle, mist.TriggerClientLifecycle, mist.TriggerNodeLifecycle,
