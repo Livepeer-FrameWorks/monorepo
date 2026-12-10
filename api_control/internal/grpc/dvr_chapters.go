@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"frameworks/api_control/internal/database/commodoredb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	"google.golang.org/grpc/codes"
@@ -30,6 +31,9 @@ func (s *CommodoreServer) RetrieveDVRChapter(ctx context.Context, req *foghornco
 	if permissionErr := requireTenantStreamPermission(ctx, "streams:read"); permissionErr != nil {
 		return nil, permissionErr
 	}
+	if intervalErr := validateChapterRequestInterval(req.GetMode(), req.GetIntervalSeconds()); intervalErr != nil {
+		return nil, intervalErr
+	}
 	originClusterID, dvrHash, err := s.assertDVRTenant(ctx, req.GetDvrArtifactId(), tenantID)
 	if err != nil {
 		return nil, err
@@ -42,7 +46,15 @@ func (s *CommodoreServer) RetrieveDVRChapter(ctx context.Context, req *foghornco
 	req.DvrArtifactId = dvrHash
 	resp, trailers, err := foghornClient.RetrieveDVRChapter(ctx, req)
 	if err != nil {
-		logFoghornCallFailure(s.logger.WithField("operation", "retrieve_chapter"), err, "Foghorn.RetrieveDVRChapter failed")
+		entry := s.logger.WithField("operation", "retrieve_chapter")
+		// A range with no chapter is the normal answer to a client that names
+		// a range the recording has not produced; API clients ask it at a high
+		// rate, so the miss logs at debug and reaches the caller as NotFound.
+		if status.Code(err) == codes.NotFound {
+			entry.WithError(err).WithField("grpc_code", codes.NotFound.String()).Debug("Foghorn.RetrieveDVRChapter failed")
+		} else {
+			logFoghornCallFailure(entry, err, "Foghorn.RetrieveDVRChapter failed")
+		}
 		return nil, grpcutil.PropagateError(ctx, err, trailers)
 	}
 	return resp, nil
@@ -57,6 +69,9 @@ func (s *CommodoreServer) ListDVRChapters(ctx context.Context, req *foghorncontr
 	}
 	if permissionErr := requireTenantStreamPermission(ctx, "streams:read"); permissionErr != nil {
 		return nil, permissionErr
+	}
+	if intervalErr := validateChapterRequestInterval(req.GetMode(), req.GetIntervalSeconds()); intervalErr != nil {
+		return nil, intervalErr
 	}
 	originClusterID, dvrHash, err := s.assertDVRTenant(ctx, req.GetDvrArtifactId(), tenantID)
 	if err != nil {
@@ -74,6 +89,18 @@ func (s *CommodoreServer) ListDVRChapters(ctx context.Context, req *foghorncontr
 		return nil, grpcutil.PropagateError(ctx, err, trailers)
 	}
 	return resp, nil
+}
+
+// validateChapterRequestInterval refuses a fixed_interval chapter request
+// whose interval lies outside the bounds Foghorn accepts, before the tenant
+// lookup and the Foghorn call. Foghorn applies the same dvrpolicy bounds and
+// stays the authority for every other request field.
+func validateChapterRequestInterval(mode string, intervalSeconds int32) error {
+	if mode != dvrChapterModeFixedInterval || dvrpolicy.ValidChapterInterval(intervalSeconds) {
+		return nil
+	}
+	return status.Errorf(codes.InvalidArgument, "interval_seconds must be between %d and %d for fixed_interval mode",
+		dvrpolicy.MinChapterIntervalSeconds, dvrpolicy.MaxChapterIntervalSeconds)
 }
 
 // assertDVRTenant verifies the DVR artifact belongs to the given tenant and

@@ -3,12 +3,14 @@ package grpc
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
@@ -75,6 +77,9 @@ func TestListDVRChaptersPropagatesARefusal(t *testing.T) {
 	}
 }
 
+// A chapter that does not exist for the named range is an answer about the
+// request, which API clients ask for many times a minute: the caller gets
+// NotFound and the miss logs at debug only.
 func TestRetrieveDVRChapterPropagatesMissingChapter(t *testing.T) {
 	s, mock, done := newMockServer(t)
 	t.Cleanup(done)
@@ -108,12 +113,51 @@ func TestRetrieveDVRChapterPropagatesMissingChapter(t *testing.T) {
 			continue
 		}
 		logged = true
-		if entry.Level != logrus.InfoLevel {
-			t.Fatalf("missing chapter logged at %s, want info", entry.Level)
+		if entry.Level != logrus.DebugLevel {
+			t.Fatalf("missing chapter logged at %s, want debug", entry.Level)
 		}
 	}
 	if !logged {
 		t.Fatal("missing chapter was not logged")
+	}
+}
+
+// A fixed_interval chapter request whose interval lies outside the bounds
+// Foghorn accepts is refused at Commodore with InvalidArgument, before the
+// tenant lookup and the Foghorn call, and is not logged as a fault.
+func TestDVRChapterRequestsRejectAnOutOfBoundsInterval(t *testing.T) {
+	for _, interval := range []int32{0, dvrpolicy.MinChapterIntervalSeconds - 1, dvrpolicy.MaxChapterIntervalSeconds + 1} {
+		for name, call := range map[string]func(*CommodoreServer) error{
+			"list": func(s *CommodoreServer) error {
+				_, err := s.ListDVRChapters(ctxAs("user", "tenant", "owner"), &foghorncontrolpb.ListDVRChaptersRequest{
+					DvrArtifactId: "dvr", Mode: "fixed_interval", IntervalSeconds: interval,
+				})
+				return err
+			},
+			"retrieve": func(s *CommodoreServer) error {
+				_, err := s.RetrieveDVRChapter(ctxAs("user", "tenant", "owner"), &foghorncontrolpb.RetrieveDVRChapterRequest{
+					DvrArtifactId: "dvr", Mode: "fixed_interval", IntervalSeconds: interval, StartMs: 1, EndMs: 2,
+				})
+				return err
+			},
+		} {
+			t.Run(fmt.Sprintf("%s/%d", name, interval), func(t *testing.T) {
+				s, mock, done := newMockServer(t)
+				t.Cleanup(done)
+				logger, logs := logtest.NewNullLogger()
+				logger.SetLevel(logrus.DebugLevel)
+				s.logger = logger
+				wantCode(t, call(s), codes.InvalidArgument)
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range logs.AllEntries() {
+					if entry.Level <= logrus.WarnLevel {
+						t.Fatalf("out-of-bounds interval logged at %s: %s", entry.Level, entry.Message)
+					}
+				}
+			})
+		}
 	}
 }
 

@@ -49,3 +49,23 @@ func TestChapterIntervalCheckMatchesBounds(t *testing.T) {
 		}
 	}
 }
+
+// The web app's stream editor bounds its fixed chapter interval input by the
+// same values the API accepts, so it never offers an interval the API refuses.
+func TestWebAppChapterIntervalInputMatchesBounds(t *testing.T) {
+	body, err := os.ReadFile(filepath.FromSlash("../../website_application/src/lib/components/stream-details/StreamEditModal.svelte"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []*regexp.Regexp{
+		regexp.MustCompile(fmt.Sprintf(`const MIN_CHAPTER_INTERVAL_SECONDS = %d;`, MinChapterIntervalSeconds)),
+		regexp.MustCompile(fmt.Sprintf(`const MAX_CHAPTER_INTERVAL_SECONDS = %d \* 3600;`, MaxChapterIntervalSeconds/3600)),
+	} {
+		if !want.Match(body) {
+			t.Errorf("StreamEditModal.svelte does not declare %s", want)
+		}
+	}
+	if MaxChapterIntervalSeconds%3600 != 0 {
+		t.Fatalf("MaxChapterIntervalSeconds %d is not a whole number of hours", MaxChapterIntervalSeconds)
+	}
+}
