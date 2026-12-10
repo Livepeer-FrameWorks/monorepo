@@ -109,6 +109,15 @@
       changed_when: false
       failed_when: false
 
+    # Keeper drops a word outside its list without an answer, so a status word
+    # proves the empty ydld answer is the refusal and not a dead connection.
+    - name: Ask Keeper whether it is ok
+      ansible.builtin.command:
+        argv: [clickhouse, keeper-client, --host=127.0.0.1, --port=9181, -q, flwc ruok]
+      register: clickhouse_auth_keeper_ruok
+      changed_when: false
+      failed_when: false
+
     - name: Read the rendered Keeper config
       ansible.builtin.slurp:
         src: /etc/clickhouse-keeper/keeper_config.xml
@@ -135,7 +144,8 @@
         that:
           - clickhouse_auth_keeper_read.rc != 0 or (clickhouse_auth_keeper_read.stdout ~ clickhouse_auth_keeper_read.stderr) is search('(?i)ZNOAUTH|not authenticated')
           - clickhouse_auth_keeper_intruder.stdout | trim != '1'
-          - clickhouse_auth_keeper_ydld.stdout is search('(?i)whitelist')
+          - clickhouse_auth_keeper_ydld.stdout is not search('(?i)yield')
+          - clickhouse_auth_keeper_ruok.stdout | trim == 'imok'
           - "'<enable_reconfiguration>false</enable_reconfiguration>' in (clickhouse_auth_keeper_config.content | b64decode)"
           - clickhouse_auth_interserver_anon.status == 401
           - clickhouse_auth_interserver_creds.status not in [-1, 401]
@@ -144,6 +154,7 @@
           err={{ clickhouse_auth_keeper_read.stderr | truncate(200) }};
           intruder exists={{ clickhouse_auth_keeper_intruder.stdout | trim }};
           ydld={{ clickhouse_auth_keeper_ydld.stdout | truncate(200) }};
+          ruok={{ clickhouse_auth_keeper_ruok.stdout | truncate(200) }};
           interserver anonymous={{ clickhouse_auth_interserver_anon.status }},
           with credentials={{ clickhouse_auth_interserver_creds.status }}
 
