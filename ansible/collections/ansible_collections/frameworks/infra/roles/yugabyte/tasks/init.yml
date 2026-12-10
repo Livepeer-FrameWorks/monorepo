@@ -30,6 +30,37 @@
   no_log: true
   when: yugabyte_databases | length > 0
 
+# The HBA admits the built-in superusers only through the node-local trust
+# line; clearing their passwords also removes the well-known "yugabyte"
+# password YSQL creates, so no password login as them exists at all.
+- name: Read built-in superusers that still have a password
+  community.postgresql.postgresql_query:
+    login_host: "{{ yugabyte_ysql_local_host }}"
+    login_port: "{{ yugabyte_ysql_port }}"
+    login_user: "{{ yugabyte_superuser_role }}"
+    login_password: "{{ yugabyte_superuser_password }}"
+    login_db: yugabyte
+    query: >-
+      SELECT rolname FROM pg_authid
+      WHERE rolname = ANY(string_to_array(%(roles)s, ',')) AND rolpassword IS NOT NULL
+    # Passed joined, as for the runtime roles below.
+    named_args:
+      roles: "{{ yugabyte_hba_superuser_roles | join(',') }}"
+  register: yugabyte_superusers_with_password
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Clear the built-in superusers' passwords
+  community.postgresql.postgresql_query:
+    login_host: "{{ yugabyte_ysql_local_host }}"
+    login_port: "{{ yugabyte_ysql_port }}"
+    login_user: "{{ yugabyte_superuser_role }}"
+    login_password: "{{ yugabyte_superuser_password }}"
+    login_db: yugabyte
+    query: ALTER ROLE "{{ item }}" PASSWORD NULL
+  loop: "{{ yugabyte_superusers_with_password.query_result | default([]) | map(attribute='rolname') | list }}"
+  when: not ansible_check_mode
+
 - name: Create application owner roles
   community.postgresql.postgresql_user:
     name: "{{ item.owner | default(item.name, true) }}"

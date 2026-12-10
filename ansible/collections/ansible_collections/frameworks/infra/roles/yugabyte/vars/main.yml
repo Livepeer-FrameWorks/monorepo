@@ -8,6 +8,10 @@ yugabyte_post_install_sentinel: "{{ yugabyte_release_dir }}/.post_install_done"
 yugabyte_current_link: "{{ yugabyte_install_dir }}/current"
 yugabyte_master_conf_path: "{{ yugabyte_conf_dir }}/master.conf"
 yugabyte_tserver_conf_path: "{{ yugabyte_conf_dir }}/tserver.conf"
+# The built-in superusers log in only through the node-local trust line. YSQL
+# creates yugabyte with the well-known password "yugabyte", so without the
+# reject lines the mesh password rule would admit it from every mesh host.
+yugabyte_hba_superuser_roles: "{{ ([yugabyte_superuser_role, 'yugabyte', 'postgres'] | unique) }}"
 # Flags below this line of tserver.conf take effect when the tserver next
 # starts: changing them neither restarts it nor marks it stale. The applied
 # configuration receipt hashes only the lines above it; the CLI's tserver

@@ -92,6 +92,26 @@
       loop_control:
         label: "{{ item.item.user }}"
 
+    - name: Run the role's init tasks
+      ansible.builtin.include_role:
+        name: frameworks.infra.yugabyte
+        tasks_from: init.yml
+
+    - name: Read which built-in superusers still have a password
+      ansible.builtin.shell: |
+        set -eu
+        ysqlsh=/opt/yugabyte/current/postgres/bin/ysqlsh
+        [ -x "$ysqlsh" ] || ysqlsh=/opt/yugabyte/current/bin/ysqlsh
+        "$ysqlsh" -X -h {{ yugabyte_node_address }} -p 5433 -U yugabyte -d yugabyte -v ON_ERROR_STOP=1 -tA \
+          -c "SELECT count(*) FROM pg_authid WHERE rolname IN ('yugabyte', 'postgres') AND rolpassword IS NOT NULL"
+      register: yugabyte_superuser_passwords
+      changed_when: false
+
+    - name: Assert init cleared the built-in superusers' passwords
+      ansible.builtin.assert:
+        that: yugabyte_superuser_passwords.stdout | trim == '0'
+        fail_msg: "{{ yugabyte_superuser_passwords.stdout }} built-in superuser(s) still have a password"
+
     # The post-expand report reads the quartermaster database.
     - name: Create the database the post-expand report reads
       ansible.builtin.shell: |

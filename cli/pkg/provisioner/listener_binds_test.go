@@ -114,7 +114,11 @@ func TestYugabyteListenersBindTheNodeAddress(t *testing.T) {
 	for _, want := range []string{
 		"--pgsql_proxy_bind_address={{ yugabyte_node_address }}:{{ yugabyte_ysql_port }}",
 		"--cql_proxy_bind_address=127.0.0.1:{{ yugabyte_ycql_port }}",
-		"host all {{ yugabyte_superuser_role }} {{ yugabyte_node_address }}/32 trust,host all all {{ yugabyte_hba_client_cidr }} scram-sha-256",
+		// The superusers log in through the node-local trust line only; the
+		// reject lines precede the mesh password rule.
+		"host all {{ yugabyte_superuser_role }} {{ yugabyte_node_address }}/32 trust," +
+			"{% for role in yugabyte_hba_superuser_roles %}host all {{ role }} all reject,{% endfor %}" +
+			"host all all {{ yugabyte_hba_client_cidr }} scram-sha-256",
 	} {
 		if !strings.Contains(tserver, want) {
 			t.Fatalf("tserver.conf.j2 lacks %q:\n%s", want, tserver)
