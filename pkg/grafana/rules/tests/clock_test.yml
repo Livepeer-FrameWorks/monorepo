@@ -1,0 +1,80 @@
+# vmalert-tool unit tests for the clock rules; run with `make
+# test-alert-rules`. The shapes follow yuga-eu-1 on 2026-12-09: chrony lost
+# its majority of sources, stopped updating the clock, and the yb-tserver
+# aborted 85 times once it trailed its peers' hybrid time by 0.8-0.9s.
+rule_files:
+  - ../infrastructure.yml
+
+evaluation_interval: 1m
+
+tests:
+  # chrony stops updating at 2m: the kernel grows the error bound by 30ms
+  # per minute from chrony's last 10ms estimate, past 250ms at 10m.
+  - interval: 1m
+    input_series:
+      - series: 'node_timex_maxerror_seconds{job="node-exporter",node_id="yuga-eu-1"}'
+        values: "0.01 0.01 0.04 0.07 0.10 0.13 0.16 0.19 0.22 0.25 0.28 0.31 0.34 0.37 0.40 0.43 0.46"
+      - series: 'node_timex_maxerror_seconds{job="node-exporter",node_id="yuga-eu-2"}'
+        values: "0.01x16"
+    alert_rule_test:
+      - eval_time: 12m
+        groupname: host.rules
+        alertname: HostClockErrorHigh
+        exp_alerts: []
+      - eval_time: 15m
+        groupname: host.rules
+        alertname: HostClockErrorHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node-exporter
+              node_id: yuga-eu-1
+            exp_annotations:
+              summary: "Clock error on yuga-eu-1 may exceed 250ms"
+              description: "The kernel bounds the clock error at 430ms: chrony has not updated the clock for minutes, usually because fewer than minsources of its time sources agree. `chronyc -n sources` on the host shows unreachable sources and falsetickers."
+
+  # The tserver trails its peers by 0 until 3m, then by 250ms, 450ms and
+  # finally the 917ms it aborted on.
+  - interval: 1m
+    input_series:
+      - series: 'hybrid_clock_skew{job="yugabyte-tserver",region="eu",cluster="core-central-primary",node_id="yuga-eu-1"}'
+        values: "0 0 0 250000 250000 450000 917000"
+      - series: 'hybrid_clock_skew{job="yugabyte-tserver",region="eu",cluster="core-central-primary",node_id="yuga-eu-2"}'
+        values: "0x6"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: yugabyte.rules
+        alertname: YugabyteClockSkewHigh
+        exp_alerts: []
+      - eval_time: 4m
+        groupname: yugabyte.rules
+        alertname: YugabyteClockSkewHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              region: eu
+              cluster: core-central-primary
+              node_id: yuga-eu-1
+            exp_annotations:
+              summary: "YugabyteDB tserver on yuga-eu-1 trails its peers' clocks by over 200ms"
+              description: "The tserver's clock is 250000us behind the hybrid time it has seen; it aborts at 500000us. One of the hosts' clocks is off: compare `chronyc tracking` on the database hosts."
+      - eval_time: 5m
+        groupname: yugabyte.rules
+        alertname: YugabyteClockSkewHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              region: eu
+              cluster: core-central-primary
+              node_id: yuga-eu-1
+            exp_annotations:
+              summary: "YugabyteDB tserver on yuga-eu-1 is within 100ms of its clock skew abort"
+              description: "The tserver's clock is 450000us behind the hybrid time it has seen; it aborts at 500000us."
+          - exp_labels:
+              severity: warning
+              region: eu
+              cluster: core-central-primary
+              node_id: yuga-eu-1
+            exp_annotations:
+              summary: "YugabyteDB tserver on yuga-eu-1 trails its peers' clocks by over 200ms"
+              description: "The tserver's clock is 450000us behind the hybrid time it has seen; it aborts at 500000us. One of the hosts' clocks is off: compare `chronyc tracking` on the database hosts."

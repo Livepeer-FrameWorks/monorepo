@@ -151,6 +151,19 @@ groups:
           summary: "Clock on {{ $labels.node_id }}{{ $labels.frameworks_node }} is unsynchronised or drifting"
           description: "NTP sync is lost or the offset exceeds 50ms. YugabyteDB refuses operations beyond its maximum clock skew, and signed tokens fail validation on skewed hosts."
 
+      # chronyd writes its bound on the clock error into the kernel on every
+      # clock update; without updates the kernel grows it by 500us per
+      # second. Past 250ms this host and a peer erring the other way can be
+      # YugabyteDB's 500ms skew bound apart, and a tserver aborts there.
+      - alert: HostClockErrorHigh
+        expr: node_timex_maxerror_seconds > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Clock error on {{ $labels.node_id }}{{ $labels.frameworks_node }} may exceed 250ms"
+          description: "The kernel bounds the clock error at {{ $value | humanizeDuration }}: chrony has not updated the clock for minutes, usually because fewer than minsources of its time sources agree. `chronyc -n sources` on the host shows unreachable sources and falsetickers."
+
       # Core targets carry node_id and page through ServiceDown; edge targets
       # carry frameworks_node instead, so ServiceDown does not see them.
       - alert: HostExporterDown
@@ -362,6 +375,28 @@ groups:
         annotations:
           summary: "YugabyteDB follower on {{ $labels.node_id }} lags {{ $labels.table_name }} by over 30s"
           description: "A tserver replica of {{ $labels.namespace_name }}.{{ $labels.table_name }} is {{ $value }}ms behind its leader; one more replica loss can cost the tablet its majority."
+
+      # hybrid_clock_skew (microseconds) is how far the tserver's own clock
+      # trails the highest hybrid time it has issued or received from a
+      # peer, 0 while it leads. At max_clock_skew_usec (500ms) the tserver
+      # aborts with "Too big clock skew is detected". The bounds follow
+      # YugabyteDB Anywhere's clock alerts (200ms warning, 400ms severe).
+      - alert: YugabyteClockSkewHigh
+        expr: max by (region, cluster, node_id) (hybrid_clock_skew{job="yugabyte-tserver"}) > 200000
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "YugabyteDB tserver on {{ $labels.node_id }} trails its peers' clocks by over 200ms"
+          description: "The tserver's clock is {{ $value }}us behind the hybrid time it has seen; it aborts at 500000us. One of the hosts' clocks is off: compare `chronyc tracking` on the database hosts."
+
+      - alert: YugabyteClockSkewHigh
+        expr: max by (region, cluster, node_id) (hybrid_clock_skew{job="yugabyte-tserver"}) > 400000
+        labels:
+          severity: critical
+        annotations:
+          summary: "YugabyteDB tserver on {{ $labels.node_id }} is within 100ms of its clock skew abort"
+          description: "The tserver's clock is {{ $value }}us behind the hybrid time it has seen; it aborts at 500000us."
 
   - name: redis.rules
     rules:

@@ -37,9 +37,9 @@ same host; nothing needs adding to the cluster manifest.
 
 | Source                                                                | Where it runs                             | Port (loopback)              | Rules                                                                                                                                                                                      |
 | --------------------------------------------------------------------- | ----------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| node_exporter with the systemd collector and the host crash scan      | every `vmagent` host and every Linux edge | 9110                         | filesystem space and inodes, disk I/O latency and saturation, iowait, memory and PSI pressure, OOM kills, load, clock sync, systemd restarts and failed units, process crashes             |
+| node_exporter with the systemd collector and the host crash scan      | every `vmagent` host and every Linux edge | 9110                         | filesystem space and inodes, disk I/O latency and saturation, iowait, memory and PSI pressure, OOM kills, load, clock sync and error, systemd restarts and failed units, process crashes   |
 | JMX exporter in each Kafka broker and KRaft controller                | Kafka hosts                               | 9405 broker, 9406 controller | quorum leader, election churn, unreachable voters, active controller count, offline / under-min-ISR / under-replicated partitions, fenced brokers, controller event queue, metadata errors |
-| YugabyteDB yb-master and yb-tserver `/prometheus-metrics`             | YugabyteDB nodes                          | 7000, 11000 (mesh)           | leaderless tablets and tables, follower lag                                                                                                                                                |
+| YugabyteDB yb-master and yb-tserver `/prometheus-metrics`             | YugabyteDB nodes                          | 7000, 11000 (mesh)           | leaderless tablets and tables, follower lag, hybrid clock skew                                                                                                                             |
 | redis_exporter per Redis/Valkey server (Sentinels excluded)           | Redis hosts                               | instance port + 10000        | down, replica lost its primary, primary count per Sentinel set, failed background saves                                                                                                    |
 | postgres_exporter per PostgreSQL instance (peer auth over the socket) | PostgreSQL hosts                          | instance port + 10000        | down, replica lag                                                                                                                                                                          |
 | ClickHouse built-in Prometheus endpoint                               | ClickHouse hosts                          | 9363                         | read-only replicas, lost Keeper session, replication delay, part count, broken distributed inserts                                                                                         |
@@ -53,6 +53,13 @@ as Mist's `MistProc*` workers, that never fail a systemd unit. `HostProcessCrash
 process; `journalctl -k` and `coredumpctl list` on the host hold the details.
 `SystemdServiceRestarting` fires on any restart systemd makes under `Restart=`; operator and deploy
 restarts do not count.
+
+A yb-tserver or yb-master aborts once a peer's clock runs more than 500 ms ahead of its own.
+`HostClockErrorHigh` fires when the kernel's bound on a host's clock error passes 250 ms, which
+happens within minutes of chrony losing the agreeing sources it needs to update the clock.
+`YugabyteClockSkewHigh` reads the tserver's `hybrid_clock_skew`, how far its clock trails the
+hybrid time its peers sent: a warning past 200 ms, critical past 400 ms. `frameworks cluster doctor`
+reports the same per host under **Clock Sync**.
 
 ## Secrets
 
