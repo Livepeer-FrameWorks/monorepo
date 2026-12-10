@@ -12,7 +12,7 @@ const insertAPIRequest = `INSERT INTO api_requests (
 	request_count, error_count, total_duration_ms, total_complexity,
 	llm_input_tokens, llm_output_tokens, llm_model, llm_provider,
 	user_hashes, token_hashes, source_region, stream_origin_region, stream_origin_cluster_id, schema_version,
-	root_fields, graphql_error_count
+	root_fields, graphql_error_count, not_found_count, forbidden_count, invalid_argument_count, unauthenticated_count
 )`
 
 type APIRequestRow struct {
@@ -37,6 +37,9 @@ type APIRequestRow struct {
 	// GraphQLErrorCount is the total number of GraphQL errors; ErrorCount
 	// counts failed requests.
 	GraphQLErrorCount uint32
+	// Errors by public class: GraphQL errors by code, or one per non-GraphQL
+	// request answered 400, 401, 403 or 404.
+	NotFoundCount, ForbiddenCount, InvalidArgumentCount, UnauthenticatedCount uint32
 }
 
 func PrepareAPIRequest(ctx context.Context, db BatchPreparer) (*Writer[APIRequestRow], error) {
@@ -45,7 +48,8 @@ func PrepareAPIRequest(ctx context.Context, db BatchPreparer) (*Writer[APIReques
 		if rootFields == nil {
 			rootFields = []string{}
 		}
-		return []interface{}{row.Timestamp, row.TenantID, row.SourceNode, row.SourceEventID, row.IngestedAtMS, row.AuthType, row.OperationName, row.OperationType, row.RequestCount, row.ErrorCount, row.TotalDurationMS, row.TotalComplexity, row.LLMInputTokens, row.LLMOutputTokens, row.LLMModel, row.LLMProvider, row.UserHashes, row.TokenHashes, row.SourceRegion, row.StreamOriginRegion, row.StreamOriginClusterID, row.SchemaVersion, rootFields, row.GraphQLErrorCount}
+		return []interface{}{row.Timestamp, row.TenantID, row.SourceNode, row.SourceEventID, row.IngestedAtMS, row.AuthType, row.OperationName, row.OperationType, row.RequestCount, row.ErrorCount, row.TotalDurationMS, row.TotalComplexity, row.LLMInputTokens, row.LLMOutputTokens, row.LLMModel, row.LLMProvider, row.UserHashes, row.TokenHashes, row.SourceRegion, row.StreamOriginRegion, row.StreamOriginClusterID, row.SchemaVersion, rootFields, row.GraphQLErrorCount,
+			row.NotFoundCount, row.ForbiddenCount, row.InvalidArgumentCount, row.UnauthenticatedCount}
 	})
 }
 
@@ -68,6 +72,30 @@ type APIAuthFailureRow struct {
 func PrepareAPIAuthFailure(ctx context.Context, db BatchPreparer) (*Writer[APIAuthFailureRow], error) {
 	return prepare(ctx, db, insertAPIAuthFailure, func(row APIAuthFailureRow) []interface{} {
 		return []interface{}{row.Timestamp, row.LastSeen, row.IPPrefix, row.Surface, row.Reason, row.FailureCount, row.SourceNode, row.SourceEventID, row.SourceRegion}
+	})
+}
+
+const insertIngestRefusal = `INSERT INTO ingest_refusals (
+	timestamp, last_seen, ip_prefix, protocol, reason, tenant_id, refusal_count,
+	source_node, source_event_id, source_region
+)`
+
+// IngestRefusalRow is one ingest_refusal_batch aggregate: publishes Foghorn
+// refused from one coarse publisher network over one protocol for one reason.
+// TenantID is set only when the refused publish presented a valid key.
+type IngestRefusalRow struct {
+	Timestamp, LastSeen      time.Time
+	IPPrefix, Protocol       string
+	Reason                   string
+	TenantID                 *uuid.UUID
+	RefusalCount             uint32
+	SourceNode, SourceRegion string
+	SourceEventID            string
+}
+
+func PrepareIngestRefusal(ctx context.Context, db BatchPreparer) (*Writer[IngestRefusalRow], error) {
+	return prepare(ctx, db, insertIngestRefusal, func(row IngestRefusalRow) []interface{} {
+		return []interface{}{row.Timestamp, row.LastSeen, row.IPPrefix, row.Protocol, row.Reason, row.TenantID, row.RefusalCount, row.SourceNode, row.SourceEventID, row.SourceRegion}
 	})
 }
 

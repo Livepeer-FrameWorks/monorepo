@@ -593,7 +593,7 @@ func (s *Server) registerAccessMiddleware() {
 				if toolResult, ok := result.(*mcp.CallToolResult); ok && toolResult != nil && toolResult.IsError {
 					failed = true
 				}
-				s.usageTracker.Record(start, tenantID, authType, "mcp", opName, nil, userID, getContextTokenHash(ctx), durationMs, 0, failed, 0)
+				s.usageTracker.Record(start, tenantID, authType, "mcp", opName, nil, userID, getContextTokenHash(ctx), durationMs, 0, failed, 0, middleware.GRPCErrorClasses(err))
 			}
 
 			return result, err

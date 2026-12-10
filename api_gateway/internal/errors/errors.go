@@ -167,6 +167,32 @@ func PublicCode(code codes.Code) string {
 	}
 }
 
+// ErrorClasses counts presented GraphQL errors by the public extensions.code
+// ErrorPresenter gave them. Codes outside the four classes are not counted.
+func ErrorClasses(errs gqlerror.List) middleware.APIErrorClasses {
+	var classes middleware.APIErrorClasses
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+		code, ok := err.Extensions["code"].(string)
+		if !ok {
+			continue
+		}
+		switch code {
+		case PublicCode(codes.NotFound):
+			classes.NotFound++
+		case PublicCode(codes.PermissionDenied):
+			classes.Forbidden++
+		case PublicCode(codes.InvalidArgument):
+			classes.InvalidArgument++
+		case PublicCode(codes.Unauthenticated):
+			classes.Unauthenticated++
+		}
+	}
+	return classes
+}
+
 // PublicGRPCError returns the safe message and structured details shared by GraphQL and MCP.
 func PublicGRPCError(err error) (string, map[string]any, bool) {
 	st, ok := status.FromError(err)

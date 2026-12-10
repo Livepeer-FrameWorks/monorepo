@@ -354,6 +354,8 @@ func serviceEventPayloadToMap(event *ipcpb.ServiceEvent) (map[string]any, error)
 		return protoMessageToMap(payload.IncidentEvent)
 	case *ipcpb.ServiceEvent_ApiAuthFailureBatch:
 		return protoMessageToMap(payload.ApiAuthFailureBatch)
+	case *ipcpb.ServiceEvent_IngestRefusalBatch:
+		return protoMessageToMap(payload.IngestRefusalBatch)
 	default:
 		return map[string]any{}, nil
 	}

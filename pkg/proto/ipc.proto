@@ -97,6 +97,7 @@ message ServiceEvent {
     ArtifactNodeCopyEvent artifact_node_copy_event = 29;
     IncidentEvent incident_event = 30;
     APIAuthFailureBatch api_auth_failure_batch = 31;
+    IngestRefusalBatch ingest_refusal_batch = 32;
   }
 
   // ===== Envelope v2 =====
@@ -3763,6 +3764,28 @@ message APIAuthFailureAggregate {
   int64 last_seen = 6;      // Unix seconds of the last rejection in the window
 }
 
+// Foghorn's per-window count of refused publishes (PUSH_REWRITE admissions it
+// denied). It is platform-scoped (event type ingest_refusal_batch, no envelope
+// tenant) and names publishers only by a coarse network (IPv4 /24, IPv6 /48),
+// never by address or stream key.
+message IngestRefusalBatch {
+  int64 timestamp = 1;    // Flush time (Unix seconds)
+  string source_node = 2; // Foghorn instance
+  repeated IngestRefusalAggregate aggregates = 3;
+}
+
+message IngestRefusalAggregate {
+  string ip_prefix = 1;  // 203.0.113.0/24 or 2001:db8:1::/48; empty when unknown
+  string protocol = 2;   // Mist's observed connector (RTMP, SRT, WebRTC, ...); empty when unknown
+  string reason = 3;     // invalid_stream_key, account_suspended, payment_required, duplicate_ingest, placement_denied, ...
+  // The tenant whose stream key the refused publish presented; empty when
+  // the key named no tenant (an unknown or rejected key).
+  string tenant_id = 4;
+  uint32 count = 5;
+  int64 first_seen = 6;  // Unix seconds of the first refusal in the window
+  int64 last_seen = 7;   // Unix seconds of the last refusal in the window
+}
+
 message APIRequestAggregate {
   string tenant_id = 1;
   string auth_type = 2;             // jwt, api_token, wallet
@@ -3789,6 +3812,13 @@ message APIRequestAggregate {
   // Total GraphQL errors across the aggregate's responses; one failed
   // request can carry several.
   uint32 graphql_error_count = 17;
+  // GraphQL errors by public extensions.code across the aggregate's
+  // responses; a request without GraphQL errors that ended with HTTP 400,
+  // 401, 403 or 404 counts once under its class.
+  uint32 not_found_count = 18;         // NOT_FOUND
+  uint32 forbidden_count = 19;         // FORBIDDEN (PermissionDenied)
+  uint32 invalid_argument_count = 20;  // VALIDATION_ERROR (InvalidArgument, OutOfRange)
+  uint32 unauthenticated_count = 21;   // UNAUTHORIZED (Unauthenticated)
 }
 
 

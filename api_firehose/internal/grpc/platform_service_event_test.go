@@ -49,6 +49,31 @@ func TestSendServiceEventPublishesTenantlessAuthFailureBatch(t *testing.T) {
 	}
 }
 
+// Foghorn's refused-publish batch names no envelope tenant and must reach
+// Kafka with its aggregates, including a tenant named inside one.
+func TestSendServiceEventPublishesTenantlessIngestRefusalBatch(t *testing.T) {
+	producer := &fakeProducer{}
+	server := newTestServer(producer)
+	event := &ipcpb.ServiceEvent{
+		EventId: "0193a6b4-8f00-7000-8000-000000000003", EventType: serviceevents.IngestRefusalBatch, Source: "foghorn",
+		Payload: &ipcpb.ServiceEvent_IngestRefusalBatch{IngestRefusalBatch: &ipcpb.IngestRefusalBatch{
+			SourceNode: "foghorn-1",
+			Aggregates: []*ipcpb.IngestRefusalAggregate{{IpPrefix: "198.51.100.0/24", Protocol: "RTMP", Reason: "duplicate_ingest",
+				TenantId: "5eed0005-7a11-4e5e-8001-5eed0000000a", Count: 2}},
+		}},
+	}
+	if _, err := server.SendServiceEvent(context.Background(), event); err != nil {
+		t.Fatalf("ingest refusal batch rejected: %v", err)
+	}
+	if len(producer.produceCalls) != 1 {
+		t.Fatalf("published %d records, want 1", len(producer.produceCalls))
+	}
+	value := string(producer.produceCalls[0].value)
+	if !strings.Contains(value, `"ip_prefix":"198.51.100.0/24"`) || !strings.Contains(value, `"tenant_id":"5eed0005-7a11-4e5e-8001-5eed0000000a"`) {
+		t.Fatalf("published record without the aggregate payload: %s", value)
+	}
+}
+
 func TestSendServiceEventAcceptsPayloadFreeStewardActivity(t *testing.T) {
 	producer := &fakeProducer{}
 	server := newTestServer(producer)

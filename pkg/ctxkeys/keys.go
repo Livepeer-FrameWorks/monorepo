@@ -128,6 +128,9 @@ const (
 	KeyGraphQLOperationName Key = "graphql_operation_name"
 	KeyGraphQLComplexity    Key = "graphql_complexity"
 	KeyGraphQLErrorCount    Key = "graphql_error_count"
+	// KeyGraphQLErrorClasses carries the response's GraphQL errors counted by
+	// public error class, for API usage aggregation.
+	KeyGraphQLErrorClasses Key = "graphql_error_classes"
 	// KeyGraphQLRootFields carries the []string of root field names the
 	// operation resolved, for API usage aggregation.
 	KeyGraphQLRootFields Key = "graphql_root_fields"

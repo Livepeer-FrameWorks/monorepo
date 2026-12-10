@@ -1754,6 +1754,13 @@ CREATE TABLE IF NOT EXISTS api_requests (
     -- client and empty for anonymous operations; root fields name what was actually used.
     root_fields Array(LowCardinality(String)) DEFAULT [],
     graphql_error_count UInt32 DEFAULT 0,
+    -- Errors by public class: GraphQL errors by extensions.code, or one per
+    -- non-GraphQL request answered 404, 403, 400 or 401. A request probing
+    -- many IDs adds one per probe, so a count can exceed request_count.
+    not_found_count UInt32 DEFAULT 0,
+    forbidden_count UInt32 DEFAULT 0,
+    invalid_argument_count UInt32 DEFAULT 0,
+    unauthenticated_count UInt32 DEFAULT 0,
     -- Kafka record identity; Periscope Ingest drops redelivered rows by it.
     ingest_id UUID,
     INDEX idx_ingest_id ingest_id TYPE bloom_filter(0.01) GRANULARITY 1
@@ -1788,6 +1795,34 @@ CREATE TABLE IF NOT EXISTS api_auth_failures (
 ) ENGINE = ReplicatedMergeTree()
 PARTITION BY toYYYYMM(timestamp)
 ORDER BY (timestamp, ip_prefix, surface, reason)
+TTL timestamp + INTERVAL 90 DAY;
+
+-- ============================================================================
+-- INGEST REFUSALS (Foghorn, platform-scoped)
+-- ============================================================================
+-- One row per ingest_refusal_batch aggregate: publishes Foghorn refused at
+-- PUSH_REWRITE admission from one coarse publisher network (IPv4 /24, IPv6
+-- /48) over one protocol for one reason. It never holds a full address or a
+-- stream key; tenant_id is set only when the refused publish presented a
+-- stream key that validated to that tenant.
+
+CREATE TABLE IF NOT EXISTS ingest_refusals (
+    timestamp DateTime,                               -- first refusal in the Foghorn flush window
+    last_seen DateTime,
+    ip_prefix String,                                 -- '' when the address was unknown or the window overflowed
+    protocol LowCardinality(String),                  -- Mist's observed connector, e.g. RTMP, SRT
+    reason LowCardinality(String),                    -- invalid_stream_key, account_suspended, payment_required, duplicate_ingest, placement_denied, ...
+    tenant_id Nullable(UUID),
+    refusal_count UInt32,
+    source_node LowCardinality(String),
+    source_event_id String,
+    source_region LowCardinality(String) DEFAULT '',
+    -- Kafka record identity; Periscope Ingest drops redelivered rows by it.
+    ingest_id UUID,
+    INDEX idx_ingest_id ingest_id TYPE bloom_filter(0.01) GRANULARITY 1
+) ENGINE = ReplicatedMergeTree()
+PARTITION BY toYYYYMM(timestamp)
+ORDER BY (timestamp, ip_prefix, protocol, reason)
 TTL timestamp + INTERVAL 90 DAY;
 
 -- ============================================================================

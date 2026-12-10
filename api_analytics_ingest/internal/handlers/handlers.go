@@ -392,6 +392,8 @@ func (h *AnalyticsHandler) HandleServiceEventContext(ctx context.Context, event 
 		err = h.processServiceAPIRequestBatch(ctx, event)
 	case serviceevents.APIAuthFailureBatch:
 		err = h.processAPIAuthFailureBatch(ctx, event)
+	case serviceevents.IngestRefusalBatch:
+		err = h.processIngestRefusalBatch(ctx, event)
 	case "artifact_node_copy":
 		err = h.processArtifactNodeCopy(ctx, event)
 	case "tenant_created":
@@ -4150,6 +4152,89 @@ func (h *AnalyticsHandler) processAPIAuthFailureBatch(ctx context.Context, event
 	return nil
 }
 
+// processIngestRefusalBatch writes Foghorn's refused publishes to
+// ingest_refusals, one row per network, protocol, reason and tenant. The
+// batch is platform telemetry and never reaches a tenant's audit log; a row
+// names a tenant only when the aggregate carries a valid tenant UUID.
+func (h *AnalyticsHandler) processIngestRefusalBatch(ctx context.Context, event kafka.ServiceEvent) error {
+	const handler = "ingest_refusal_batch"
+	if strings.TrimSpace(event.EventID) == "" {
+		return fmt.Errorf("%s service event missing stable event_id", handler)
+	}
+	if h.metrics != nil {
+		h.metrics.HandlerWrites.WithLabelValues(handler, "attempt").Inc()
+	}
+	aggregates, ok := event.Data["aggregates"].([]interface{})
+	if !ok {
+		return fmt.Errorf("%s service event has no aggregates", handler)
+	}
+	sourceNode := getStringFromMap(event.Data, "source_node")
+	env := serviceEnvelopeColumns(event)
+
+	chBatch, err := periscopeingestdb.PrepareIngestRefusal(ctx, h.clickhouse)
+	if err != nil {
+		if h.metrics != nil {
+			h.metrics.HandlerWrites.WithLabelValues(handler, "error").Inc()
+		}
+		return err
+	}
+	defer chBatch.Close()
+
+	rows := 0
+	for index, raw := range aggregates {
+		agg, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		count := uint32(getUint64FromMap(agg, "count"))
+		reason := getStringFromMap(agg, "reason")
+		if count == 0 || reason == "" {
+			continue
+		}
+		firstSeen := event.Timestamp
+		if ts, ok := getInt64FromMap(agg, "first_seen"); ok && ts > 0 {
+			firstSeen = time.Unix(ts, 0)
+		}
+		lastSeen := firstSeen
+		if ts, ok := getInt64FromMap(agg, "last_seen"); ok && ts > 0 {
+			lastSeen = time.Unix(ts, 0)
+		}
+		var tenantID *uuid.UUID
+		if id := parseUUID(getStringFromMap(agg, "tenant_id")); id != uuid.Nil {
+			tenantID = &id
+		}
+		if err := chBatch.Append(periscopeingestdb.IngestRefusalRow{
+			Timestamp: firstSeen, LastSeen: lastSeen,
+			IPPrefix: getStringFromMap(agg, "ip_prefix"), Protocol: getStringFromMap(agg, "protocol"),
+			Reason: reason, TenantID: tenantID, RefusalCount: count,
+			SourceNode: sourceNode, SourceRegion: env.sourceRegion,
+			SourceEventID: fmt.Sprintf("%s:%d", event.EventID, index),
+		}); err != nil {
+			if h.metrics != nil {
+				h.metrics.HandlerWrites.WithLabelValues(handler, "error").Inc()
+			}
+			return fmt.Errorf("%s append: %w", handler, err)
+		}
+		rows++
+	}
+	if rows == 0 {
+		if h.metrics != nil {
+			h.metrics.HandlerWrites.WithLabelValues(handler, "skip").Inc()
+		}
+		return nil
+	}
+	if err := chBatch.Send(); err != nil {
+		if h.metrics != nil {
+			h.metrics.HandlerWrites.WithLabelValues(handler, "error").Inc()
+		}
+		return err
+	}
+	if h.metrics != nil {
+		h.metrics.HandlerWrites.WithLabelValues(handler, "success").Inc()
+	}
+	return nil
+}
+
 // processServiceAPIRequestBatch handles API usage aggregates from ServiceEvent payloads.
 func (h *AnalyticsHandler) processServiceAPIRequestBatch(ctx context.Context, event kafka.ServiceEvent) error {
 	h.logger.Debugf("Processing service API request batch event: %s", event.EventID)
@@ -4229,8 +4314,12 @@ func (h *AnalyticsHandler) processServiceAPIRequestBatch(ctx context.Context, ev
 			LLMProvider: getStringFromMap(aggMap, "provider"), UserHashes: userHashes, TokenHashes: tokenHashes,
 			SourceRegion: env.sourceRegion, StreamOriginRegion: env.streamOriginRegion,
 			StreamOriginClusterID: env.streamOriginClusterID, SchemaVersion: env.schemaVersion,
-			RootFields:        getStringSliceFromMap(aggMap, "root_fields"),
-			GraphQLErrorCount: uint32(getUint64FromMap(aggMap, "graphql_error_count")),
+			RootFields:           getStringSliceFromMap(aggMap, "root_fields"),
+			GraphQLErrorCount:    uint32(getUint64FromMap(aggMap, "graphql_error_count")),
+			NotFoundCount:        uint32(getUint64FromMap(aggMap, "not_found_count")),
+			ForbiddenCount:       uint32(getUint64FromMap(aggMap, "forbidden_count")),
+			InvalidArgumentCount: uint32(getUint64FromMap(aggMap, "invalid_argument_count")),
+			UnauthenticatedCount: uint32(getUint64FromMap(aggMap, "unauthenticated_count")),
 		}); err != nil {
 			h.logger.WithFields(logging.Fields{
 				"tenant_id": getStringFromMap(aggMap, "tenant_id"),

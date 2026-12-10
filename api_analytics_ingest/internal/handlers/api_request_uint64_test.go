@@ -23,6 +23,10 @@ const (
 	apiRequestUserHashesColumn        = 16
 	apiRequestTokenHashesColumn       = 17
 	apiRequestGraphQLErrorCountColumn = 23
+	apiRequestNotFoundCountColumn     = 24
+	apiRequestForbiddenCountColumn    = 25
+	apiRequestInvalidArgumentColumn   = 26
+	apiRequestUnauthenticatedColumn   = 27
 )
 
 // Decklog puts ServiceEvent payloads on service_events as protojson, which
@@ -38,6 +42,7 @@ func TestServiceAPIRequestBatchReadsProtojsonUint64Strings(t *testing.T) {
 		Aggregates: []*ipcpb.APIRequestAggregate{{
 			TenantId: tenantID, AuthType: "api_token", OperationType: "query",
 			RequestCount: 4, ErrorCount: 2, GraphqlErrorCount: 5,
+			NotFoundCount: 3, ForbiddenCount: 1, InvalidArgumentCount: 6, UnauthenticatedCount: 2,
 			TotalDurationMs: 12345, LlmInputTokens: 700, LlmOutputTokens: 80,
 			UserHashes: []uint64{bigHash, 42}, TokenHashes: []uint64{9},
 		}},
@@ -73,6 +78,10 @@ func TestServiceAPIRequestBatchReadsProtojsonUint64Strings(t *testing.T) {
 	}{
 		"error_count":         {apiRequestErrorCountColumn, uint32(2)},
 		"graphql_error_count": {apiRequestGraphQLErrorCountColumn, uint32(5)},
+		"not_found_count":     {apiRequestNotFoundCountColumn, uint32(3)},
+		"forbidden_count":     {apiRequestForbiddenCountColumn, uint32(1)},
+		"invalid_argument":    {apiRequestInvalidArgumentColumn, uint32(6)},
+		"unauthenticated":     {apiRequestUnauthenticatedColumn, uint32(2)},
 		"total_duration_ms":   {apiRequestTotalDurationColumn, uint64(12345)},
 		"llm_input_tokens":    {apiRequestLLMInputTokensColumn, uint64(700)},
 		"llm_output_tokens":   {apiRequestLLMOutputTokensColumn, uint64(80)},

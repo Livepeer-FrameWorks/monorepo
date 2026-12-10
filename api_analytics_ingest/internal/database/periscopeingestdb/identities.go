@@ -60,6 +60,9 @@ var identifiedStatements = map[string]*statementIdentity{
 
 	// api_auth_failures has no tenant; its window start bounds the lookup.
 	insertAPIAuthFailure: {timeColumn: "timestamp", timeField: "Timestamp", scope: rowScopeOf},
+	// ingest_refusals names a tenant on some rows only; its window start
+	// bounds the lookup.
+	insertIngestRefusal: {timeColumn: "timestamp", timeField: "Timestamp", scope: rowScopeOf},
 }
 
 var (

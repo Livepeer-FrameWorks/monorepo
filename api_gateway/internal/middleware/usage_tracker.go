@@ -154,6 +154,7 @@ type aggregate struct {
 	GraphQLErrors   uint32
 	TotalDurationMs uint64
 	TotalComplexity uint32
+	Classes         APIErrorClasses
 	UserHashes      map[uint64]struct{}
 	TokenHashes     map[uint64]struct{}
 	FirstSeenAt     int64
@@ -276,19 +277,23 @@ func (ut *UsageTracker) flush() {
 		}
 
 		protoAgg := &ipcpb.APIRequestAggregate{
-			TenantId:          key.TenantID,
-			AuthType:          key.AuthType,
-			OperationType:     key.OperationType,
-			OperationName:     key.OperationName,
-			RequestCount:      agg.RequestCount,
-			ErrorCount:        agg.ErrorCount,
-			GraphqlErrorCount: agg.GraphQLErrors,
-			TotalDurationMs:   agg.TotalDurationMs,
-			TotalComplexity:   agg.TotalComplexity,
-			UserHashes:        userHashes,
-			TokenHashes:       tokenHashes,
-			Timestamp:         agg.FirstSeenAt,
-			RootFields:        rootFieldsFromSignature(key.RootFields),
+			TenantId:             key.TenantID,
+			AuthType:             key.AuthType,
+			OperationType:        key.OperationType,
+			OperationName:        key.OperationName,
+			RequestCount:         agg.RequestCount,
+			ErrorCount:           agg.ErrorCount,
+			GraphqlErrorCount:    agg.GraphQLErrors,
+			TotalDurationMs:      agg.TotalDurationMs,
+			TotalComplexity:      agg.TotalComplexity,
+			UserHashes:           userHashes,
+			TokenHashes:          tokenHashes,
+			Timestamp:            agg.FirstSeenAt,
+			RootFields:           rootFieldsFromSignature(key.RootFields),
+			NotFoundCount:        agg.Classes.NotFound,
+			ForbiddenCount:       agg.Classes.Forbidden,
+			InvalidArgumentCount: agg.Classes.InvalidArgument,
+			UnauthenticatedCount: agg.Classes.Unauthenticated,
 		}
 
 		// Reset counters after snapshotting so a failed send can be retried.
@@ -297,6 +302,7 @@ func (ut *UsageTracker) flush() {
 		agg.GraphQLErrors = 0
 		agg.TotalDurationMs = 0
 		agg.TotalComplexity = 0
+		agg.Classes = APIErrorClasses{}
 		agg.UserHashes = nil
 		agg.TokenHashes = nil
 		agg.FirstSeenAt = 0
@@ -498,8 +504,8 @@ func (ut *UsageTracker) sendServiceEvent(event *ipcpb.ServiceEvent, aggregateCou
 // names the request resolved; requests with different signatures aggregate
 // separately. A request counts once toward the error count when it failed or
 // returned any GraphQL error; graphqlErrors is the number of GraphQL errors
-// in its response.
-func (ut *UsageTracker) Record(startedAt time.Time, tenantID, authType, opType, opName string, rootFields []string, userID string, tokenHash uint64, durationMs uint64, complexity uint32, failed bool, graphqlErrors uint32) {
+// in its response, and classes counts its errors by public error class.
+func (ut *UsageTracker) Record(startedAt time.Time, tenantID, authType, opType, opName string, rootFields []string, userID string, tokenHash uint64, durationMs uint64, complexity uint32, failed bool, graphqlErrors uint32, classes APIErrorClasses) {
 	key := aggregateKey{
 		TenantID:      tenantID,
 		AuthType:      authType,
@@ -523,6 +529,7 @@ func (ut *UsageTracker) Record(startedAt time.Time, tenantID, authType, opType, 
 		agg.ErrorCount++
 	}
 	agg.GraphQLErrors += graphqlErrors
+	agg.Classes.add(classes)
 	if userID != "" {
 		userHash := hashIdentifier(userID)
 		if userHash != 0 {
@@ -691,6 +698,12 @@ func UsageTrackerMiddleware(tracker *UsageTracker) gin.HandlerFunc {
 			}
 		}
 		failed := len(c.Errors) > 0 || c.Writer.Status() >= 400
+		classes := HTTPErrorClasses(c.Writer.Status())
+		if v, ok := c.Get(string(ctxkeys.KeyGraphQLErrorClasses)); ok {
+			if graphQLClasses, isClasses := v.(APIErrorClasses); isClasses {
+				classes = graphQLClasses
+			}
+		}
 
 		var rootFields []string
 		if v, ok := c.Get(string(ctxkeys.KeyGraphQLRootFields)); ok {
@@ -702,6 +715,6 @@ func UsageTrackerMiddleware(tracker *UsageTracker) gin.HandlerFunc {
 		}
 
 		// Record the request
-		tracker.Record(start, tenantID, authType, opType, opName, rootFields, userID, tokenHash, uint64(duration), complexity, failed, graphqlErrors)
+		tracker.Record(start, tenantID, authType, opType, opName, rootFields, userID, tokenHash, uint64(duration), complexity, failed, graphqlErrors, classes)
 	}
 }

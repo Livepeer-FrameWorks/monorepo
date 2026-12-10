@@ -240,6 +240,7 @@ func main() {
 		if resp != nil {
 			if ginCtx, ok := ctx.Value(ctxkeys.KeyGinContext).(*gin.Context); ok && ginCtx != nil {
 				ginCtx.Set(string(ctxkeys.KeyGraphQLErrorCount), len(resp.Errors))
+				ginCtx.Set(string(ctxkeys.KeyGraphQLErrorClasses), gatewayerrors.ErrorClasses(resp.Errors))
 				if graphql.HasOperationContext(ctx) {
 					if opCtx := graphql.GetOperationContext(ctx); opCtx.Operation != nil {
 						ginCtx.Set(string(ctxkeys.KeyGraphQLOperationType), string(opCtx.Operation.Operation))
@@ -273,7 +274,7 @@ func main() {
 			go func(subCtx context.Context) {
 				<-subCtx.Done()
 				durationMs := time.Since(start).Milliseconds()
-				usageTracker.Record(start, tenantID, authType, opType, opName, rootFields, userID, tokenHash, uint64(durationMs), complexity, false, 0)
+				usageTracker.Record(start, tenantID, authType, opType, opName, rootFields, userID, tokenHash, uint64(durationMs), complexity, false, 0, middleware.APIErrorClasses{})
 			}(ctx)
 		}
 		return next(ctx)

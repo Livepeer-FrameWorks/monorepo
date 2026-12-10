@@ -34,6 +34,31 @@ func TestErrorPresenterMapsLocalAuthorizationErrors(t *testing.T) {
 	}
 }
 
+// ErrorClasses counts the errors the presenter gave a public class code, from
+// a resolver's gRPC status or the gateway's own refusal, and nothing else.
+func TestErrorClassesCountsPresentedErrorsByPublicCode(t *testing.T) {
+	present := ErrorPresenter(logging.NewLogger())
+	var list gqlerror.List
+	for _, err := range []error{
+		status.Error(codes.NotFound, "stream not found"),
+		fmt.Errorf("clip: %w", middleware.ErrNotFound),
+		status.Error(codes.PermissionDenied, "not yours"),
+		middleware.ErrForbidden,
+		status.Error(codes.InvalidArgument, "bad id"),
+		status.Error(codes.OutOfRange, "page too large"),
+		auth.ErrUnauthenticated,
+		status.Error(codes.Internal, "boom"),
+		errors.New("plain"),
+	} {
+		list = append(list, present(context.Background(), err))
+	}
+	got := ErrorClasses(list)
+	want := middleware.APIErrorClasses{NotFound: 2, Forbidden: 2, InvalidArgument: 2, Unauthenticated: 1}
+	if got != want {
+		t.Fatalf("classes = %+v, want %+v", got, want)
+	}
+}
+
 func TestErrorPresenterNamesTheRefundThatBlocksAnOperatorCredit(t *testing.T) {
 	const refund = "2f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
 	present := func(reason, refundID string) map[string]any {

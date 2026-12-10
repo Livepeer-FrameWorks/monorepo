@@ -82,13 +82,18 @@ Business facts that consumers act on (stream, media, billing, account, tenant, a
 
 Event types are string constants emitted by services. The list below reflects current producers (not exhaustive).
 
-### 4.1 API Usage (Bridge)
+### 4.1 API Usage and Refusals (Bridge, Foghorn)
 
 - `api_request_batch`: per flush window, one aggregate per tenant, auth type, operation type, operation name, and
   root-field signature (the sorted GraphQL root field names the requests resolved; operation names are chosen by the
   client). Bridge mints the event ID once, so a retried batch keeps it. Periscope writes `api_requests.root_fields`
   and `api_usage_5m.root_fields`; `api_usage_5m_v` keys on the signature, and a source event keeps the signature of
-  its first stored copy.
+  its first stored copy. Each aggregate also counts its errors by public class: `not_found_count`,
+  `forbidden_count`, `invalid_argument_count` and `unauthenticated_count` add one per GraphQL error whose
+  `extensions.code` is `NOT_FOUND`, `FORBIDDEN`, `VALIDATION_ERROR` or `UNAUTHORIZED` (an MCP tool call by its gRPC
+  status; a request with no GraphQL response by its HTTP 404, 403, 400 or 401). One request probing many IDs adds one
+  per probe, so a class can exceed `request_count`. Periscope writes them to the same-named `api_requests` columns;
+  `frameworks admin signals` reads them per tenant to flag ID enumeration.
 
 - `api_auth_failure_batch`: per flush window, the public API calls Bridge rejected, counted per coarse client
   network, route and reason. It is platform-scoped: no envelope `tenant_id`, since a rejected caller has no
@@ -104,6 +109,20 @@ Event types are string constants emitted by services. The list below reflects cu
   request without a credential are not failures. Periscope Ingest writes one `api_auth_failures` row per aggregate
   (`ip_prefix`, `surface`, `reason`, `failure_count`, `timestamp` = first seen, `last_seen`, `source_node`,
   `source_region`; 90-day TTL).
+
+- `ingest_refusal_batch` (Foghorn): per 30-second flush window, the publishes Foghorn refused at PUSH_REWRITE
+  admission, counted per coarse publisher network, protocol, reason and tenant. It is platform-scoped: no envelope
+  `tenant_id`, and it never reaches a tenant's `api_events`. Payload `IngestRefusalBatch` (`pkg/proto/ipc.proto`):
+  `timestamp`, `source_node` (the Foghorn instance), and `aggregates[]` of `ip_prefix` (IPv4 `/24` or IPv6 `/48` of
+  the publisher address Mist reported; empty when unknown or past 4096 networks in one window), `protocol` (Mist's
+  observed connector, never the publisher-supplied push URL), `reason` (the public ingest error code in lower case:
+  `invalid_stream_key`, `account_suspended`, `payment_required`, `duplicate_ingest`, `free_tier_exhausted`,
+  `tenant_stream_cap`, `placement_denied`, `internal`, `timeout`), `tenant_id`, `count`, `first_seen`, `last_seen`.
+  `tenant_id` is set only when the stream key validated to that tenant before the refusal, so a guessed or rejected
+  key never attributes a refusal to an account. No stream key or full address is carried. Foghorn mints the event ID
+  once and retries a failed send on its next three flushes. Periscope Ingest writes one `ingest_refusals` row per
+  aggregate (`ip_prefix`, `protocol`, `reason`, `tenant_id` (Nullable), `refusal_count`, `timestamp` = first seen,
+  `last_seen`, `source_node`, `source_region`; 90-day TTL).
 
 ### 4.2 Mutation Audit (owning services)
 

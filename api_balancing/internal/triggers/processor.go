@@ -206,6 +206,10 @@ type Processor struct {
 	clientBatcher   *clientLifecycleBatcher
 	clientBatcherMu sync.Mutex
 
+	// ingestRefusals counts refused publishes for ingest_refusal_batch.
+	ingestRefusals   *ingestRefusalRecorder
+	ingestRefusalsMu sync.Mutex
+
 	// drainStream dispatches a DrainStreamRequest to the named owner node
 	// over the long-lived Connect(stream ControlMessage) channel. Set by
 	// the gRPC server bootstrap once the Helmsman control stream router
@@ -1188,16 +1192,37 @@ func (p *Processor) getClientBatcher() *clientLifecycleBatcher {
 	return p.clientBatcher
 }
 
-// Shutdown drains any in-flight client-lifecycle batches before the process
-// exits. Safe to call multiple times; further calls are no-ops.
+// getIngestRefusals returns the lazily started refused-publish recorder, or
+// nil without a Decklog client.
+func (p *Processor) getIngestRefusals() *ingestRefusalRecorder {
+	p.ingestRefusalsMu.Lock()
+	defer p.ingestRefusalsMu.Unlock()
+	if p.ingestRefusals != nil || p.decklogClient == nil {
+		return p.ingestRefusals
+	}
+	p.ingestRefusals = newIngestRefusalRecorder(p.decklogClient.SendServiceEvent, p.nodeID, p.logger)
+	p.ingestRefusals.start()
+	return p.ingestRefusals
+}
+
+// Shutdown drains any in-flight client-lifecycle and refused-publish batches
+// before the process exits. Safe to call multiple times; further calls are
+// no-ops.
 func (p *Processor) Shutdown(ctx context.Context) error {
+	p.ingestRefusalsMu.Lock()
+	refusals := p.ingestRefusals
+	p.ingestRefusalsMu.Unlock()
+	var refusalsErr error
+	if refusals != nil {
+		refusalsErr = refusals.Shutdown(ctx)
+	}
 	p.clientBatcherMu.Lock()
 	b := p.clientBatcher
 	p.clientBatcherMu.Unlock()
 	if b == nil {
-		return nil
+		return refusalsErr
 	}
-	return b.Shutdown(ctx)
+	return errors.Join(refusalsErr, b.Shutdown(ctx))
 }
 
 // SetClusterID sets the emitting cluster identifier for trigger enrichment.
@@ -1867,6 +1892,15 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 		return "", false, fmt.Errorf("unexpected payload type for PushRewrite: %T", trigger.GetTriggerPayload())
 	}
 	pushRewrite := payload.PushRewrite
+	// Every refusal is counted per publisher network, observed protocol and
+	// reason. The tenant is named only once a stream key validated to it, so
+	// a guessed or rejected key never attributes a refusal to an account.
+	refusalTenantID := ""
+	defer func() {
+		if retErr != nil {
+			p.getIngestRefusals().Record(pushRewrite.GetHostname(), pushRewrite.GetObservedConnector(), retErr, refusalTenantID)
+		}
+	}()
 	p.logger.WithFields(logging.Fields{
 		// The Mist stream name on PUSH_REWRITE *is* the publishing credential,
 		// so it is logged only as a stable non-reversible tag.
@@ -1971,6 +2005,7 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 		}
 		return "", true, ingesterrors.New(ingestErrorCodeForStreamKeyRejection(identity.GetRejectionReason()), message)
 	}
+	refusalTenantID = identity.GetTenantId()
 	// The control plane validated a key this cell holds no authority for: a
 	// stream nobody has used for a while. Its authority is asked for now, because
 	// placement admission further down decides on the local pair alone.

@@ -17,6 +17,7 @@ func TestPlatformScopedAllowsOnlyClusterLifecycleAndOperatorEvents(t *testing.T)
 		"node.fingerprint_unbound":  true,
 		NodeCapacityUpdated:         true,
 		APIAuthFailureBatch:         true,
+		IngestRefusalBatch:          true,
 		"api_request_batch":         false,
 		"incident_updated":          false,
 		"cluster_invite_created":    false,

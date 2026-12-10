@@ -32,6 +32,12 @@ const NodeCapacityUpdated = "node.capacity_updated"
 // authenticated tenant, so it is platform telemetry for the operator.
 const APIAuthFailureBatch = "api_auth_failure_batch"
 
+// IngestRefusalBatch is Foghorn's aggregate of refused publishes per coarse
+// publisher network, protocol and reason. A refused publisher has no
+// authenticated tenant, so it is platform telemetry for the operator; an
+// aggregate names a tenant only inside its payload.
+const IngestRefusalBatch = "ingest_refusal_batch"
+
 // domainCounterparts maps service_events types that Quartermaster still writes
 // alongside their domain event to that domain event type, whose registry spec
 // decides the scope.
@@ -48,7 +54,7 @@ var domainCounterparts = map[string]string{
 // a tenant.
 func PlatformScoped(eventType string) bool {
 	switch eventType {
-	case PlatformIncidentUpdated, MarketingContactDelivered, MarketingSubscriberCreated, NodeFingerprintUnbound, NodeCapacityUpdated, APIAuthFailureBatch:
+	case PlatformIncidentUpdated, MarketingContactDelivered, MarketingSubscriberCreated, NodeFingerprintUnbound, NodeCapacityUpdated, APIAuthFailureBatch, IngestRefusalBatch:
 		return true
 	}
 	domainType, ok := domainCounterparts[eventType]

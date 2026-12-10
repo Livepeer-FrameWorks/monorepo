@@ -55,7 +55,7 @@ func TestUsageTrackerFlushWithNilDecklogDoesNotResetAggregates(t *testing.T) {
 	defer tracker.Stop()
 
 	startedAt := time.Now()
-	tracker.Record(startedAt, "tenant-1", "jwt", "query", "GetStreams", []string{"streams"}, "user-1", 0, 100, 5, false, 0)
+	tracker.Record(startedAt, "tenant-1", "jwt", "query", "GetStreams", []string{"streams"}, "user-1", 0, 100, 5, false, 0, APIErrorClasses{})
 
 	tracker.flush()
 
@@ -91,9 +91,9 @@ func TestUsageTrackerAggregatesByRootFieldSignature(t *testing.T) {
 	defer tracker.Stop()
 
 	now := time.Now()
-	tracker.Record(now, "tenant-1", "api_token", "query", "", []string{"streams", "clips"}, "user-1", 7, 10, 1, false, 0)
-	tracker.Record(now, "tenant-1", "api_token", "query", "", []string{"clips", "streams", "clips"}, "user-1", 7, 20, 1, false, 0)
-	tracker.Record(now, "tenant-1", "api_token", "query", "", []string{"invoices"}, "user-1", 7, 30, 1, false, 1)
+	tracker.Record(now, "tenant-1", "api_token", "query", "", []string{"streams", "clips"}, "user-1", 7, 10, 1, false, 0, APIErrorClasses{})
+	tracker.Record(now, "tenant-1", "api_token", "query", "", []string{"clips", "streams", "clips"}, "user-1", 7, 20, 1, false, 0, APIErrorClasses{})
+	tracker.Record(now, "tenant-1", "api_token", "query", "", []string{"invoices"}, "user-1", 7, 30, 1, false, 1, APIErrorClasses{})
 	tracker.flush()
 
 	if len(sink.delivered) != 1 {
@@ -160,6 +160,51 @@ func TestUsageTrackerMiddlewareCountsFailedRequestsAndGraphQLErrorsSeparately(t 
 	}
 }
 
+// The aggregate carries the window's errors by public class: the GraphQL
+// classes the response handler recorded, or the HTTP status of a request
+// that produced no GraphQL response.
+func TestUsageTrackerMiddlewareCountsErrorClasses(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	sink := &recordingDecklog{}
+	tracker := NewUsageTracker(UsageTrackerConfig{Decklog: sink, FlushInterval: time.Hour, ServiceTenantID: "owner"})
+	defer tracker.Stop()
+
+	r := gin.New()
+	r.Use(UsageTrackerMiddleware(tracker))
+	r.POST("/graphql", func(c *gin.Context) {
+		switch c.Query("case") {
+		case "probe":
+			c.Set(string(ctxkeys.KeyGraphQLErrorCount), 4)
+			c.Set(string(ctxkeys.KeyGraphQLErrorClasses), APIErrorClasses{NotFound: 3, Forbidden: 1})
+			c.Status(http.StatusOK)
+		case "invalid":
+			c.Set(string(ctxkeys.KeyGraphQLErrorCount), 2)
+			c.Set(string(ctxkeys.KeyGraphQLErrorClasses), APIErrorClasses{InvalidArgument: 1, Unauthenticated: 1})
+			c.Status(http.StatusOK)
+		case "not-graphql":
+			c.Status(http.StatusForbidden)
+		}
+	})
+	for _, name := range []string{"probe", "probe", "invalid", "not-graphql"} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/graphql?case="+name, nil)
+		r.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	tracker.flush()
+
+	if len(sink.delivered) != 1 {
+		t.Fatalf("delivered %d batches, want 1", len(sink.delivered))
+	}
+	aggs := sink.delivered[0].GetApiRequestBatch().GetAggregates()
+	if len(aggs) != 1 {
+		t.Fatalf("got %d aggregates, want 1", len(aggs))
+	}
+	agg := aggs[0]
+	if agg.GetNotFoundCount() != 6 || agg.GetForbiddenCount() != 3 || agg.GetInvalidArgumentCount() != 1 || agg.GetUnauthenticatedCount() != 1 {
+		t.Fatalf("not_found/forbidden/invalid_argument/unauthenticated = %d/%d/%d/%d, want 6/3/1/1",
+			agg.GetNotFoundCount(), agg.GetForbiddenCount(), agg.GetInvalidArgumentCount(), agg.GetUnauthenticatedCount())
+	}
+}
+
 // A GraphQL WebSocket stays inside the middleware for the socket's lifetime.
 // It counts as one request but adds no request duration, so api_duration_ms
 // measures request handling rather than how long subscriptions stayed open.
@@ -201,7 +246,7 @@ func TestUsageTrackerRetriesBatchWithStableEventID(t *testing.T) {
 	tracker := NewUsageTracker(UsageTrackerConfig{Decklog: sink, FlushInterval: time.Hour, ServiceTenantID: "owner"})
 	defer tracker.Stop()
 
-	tracker.Record(time.Now(), "tenant-1", "jwt", "mutation", "CreateStream", []string{"createStream"}, "user-1", 0, 5, 1, false, 0)
+	tracker.Record(time.Now(), "tenant-1", "jwt", "mutation", "CreateStream", []string{"createStream"}, "user-1", 0, 5, 1, false, 0, APIErrorClasses{})
 	tracker.flush()
 	tracker.flush()
 
