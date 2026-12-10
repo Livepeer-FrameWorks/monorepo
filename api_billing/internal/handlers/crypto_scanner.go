@@ -716,6 +716,26 @@ func (cm *CryptoMonitor) allocateConfirmedDepositEvents(ctx context.Context) {
 	}
 }
 
+// cryptoPriceLockedOverpaymentReviewReason marks a receipt of a market-priced
+// asset that exceeds its quote by more than priceLockedOverpaymentTolerancePct.
+const cryptoPriceLockedOverpaymentReviewReason = "deposit_exceeds_price_locked_quote"
+
+// priceLockedOverpaymentTolerancePct bounds the surplus credited at a quote's
+// locked price. The quote stays valid for hours, so an unbounded surplus would
+// let a payer buy any amount of credit at a stale market price.
+const priceLockedOverpaymentTolerancePct = 1
+
+// exceedsPriceLockedQuote reports whether a receipt of an asset priced from a
+// market feed exceeds its quote beyond the tolerance. One-to-one assets carry
+// no market price and are credited for their whole receipt.
+func exceedsPriceLockedQuote(wallet PendingWallet, received *big.Int) bool {
+	if wallet.QuoteSource == "one_to_one" || wallet.ExpectedAmountBaseUnits == nil || received == nil {
+		return false
+	}
+	limit := new(big.Int).Mul(wallet.ExpectedAmountBaseUnits, big.NewInt(100+priceLockedOverpaymentTolerancePct))
+	return new(big.Int).Mul(received, big.NewInt(100)).Cmp(limit) > 0
+}
+
 func (cm *CryptoMonitor) allocateObservedDeposit(ctx context.Context, eventID, txHash string, blockNumber int64, amount string, wallet PendingWallet) {
 	network, ok := Networks[wallet.Network]
 	if !ok || wallet.ExpectedAmountBaseUnits == nil {
@@ -745,6 +765,13 @@ func (cm *CryptoMonitor) allocateObservedDeposit(ctx context.Context, eventID, t
 		cm.markDepositForReview(wallet, tx, match.txBaseUnits, "invoice payment is below the exact quote")
 		_ = purserdb.New(cm.db).MarkCryptoDepositAllocationReview(ctx, purserdb.MarkCryptoDepositAllocationReviewParams{
 			WalletID: wallet.ID, AllocationError: sql.NullString{String: "invoice payment is below the exact quote", Valid: true}, EventID: eventID,
+		})
+		return
+	}
+	if exceedsPriceLockedQuote(wallet, match.txBaseUnits) {
+		cm.markDepositForReview(wallet, tx, match.txBaseUnits, cryptoPriceLockedOverpaymentReviewReason)
+		_ = purserdb.New(cm.db).MarkCryptoDepositAllocationReview(ctx, purserdb.MarkCryptoDepositAllocationReviewParams{
+			WalletID: wallet.ID, AllocationError: sql.NullString{String: cryptoPriceLockedOverpaymentReviewReason, Valid: true}, EventID: eventID,
 		})
 		return
 	}

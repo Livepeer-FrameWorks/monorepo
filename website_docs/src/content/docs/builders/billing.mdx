@@ -265,7 +265,9 @@ Invoice deposits below the exact quote remain in operator review and never mark
 the invoice paid. A confirmed overpayment pays the invoice and atomically
 credits the locked-quote value of the surplus to the customer's prepaid
 balance; the surplus has its own ledger reference and is also reversed if the
-deposit later fails canonicality checks.
+deposit later fails canonicality checks. An ETH receipt more than 1% above its
+quote, for a top-up or an invoice, is held for operator review instead of being
+credited at the locked price; USDC overpayments are credited in full.
 
 **Finality:** balance credit waits for the network's consensus-labelled
 `finalized` head and then verifies the receipt block hash. A fixed number of
