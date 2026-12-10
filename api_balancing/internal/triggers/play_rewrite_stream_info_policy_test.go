@@ -38,6 +38,7 @@ func TestPlayRewriteStreamInfoFollowsPlaybackPolicy(t *testing.T) {
 	}{
 		{name: "json_ without a token", connector: "HTTP", requestURL: "http://edge/json_live+stream.js?metaeverywhere=1&fwsid=attach", origin: embedOrigin, referer: embedReferer, requiresAuth: true},
 		{name: "info_ without a token", connector: "HTTP", requestURL: "http://edge/info_live+stream.js", origin: emptyOrigin, referer: emptyReferer, requiresAuth: true},
+		{name: "smil without a token", connector: "HTTP", requestURL: "http://edge/live+stream.smil", origin: embedOrigin, referer: embedReferer, requiresAuth: true},
 		{name: "json_ websocket upgrade without a token", connector: "HTTP", requestURL: "ws://edge/json_live+stream.js?rate=1", origin: embedOrigin, referer: emptyReferer, requiresAuth: true},
 		{name: "json_ with an invalid token", connector: "HTTP", requestURL: "http://edge/json_live+stream.js?fwjwt=not.a.jwt", origin: embedOrigin, referer: embedReferer, requiresAuth: true},
 		{name: "json_ with fwjwt", connector: "HTTP", requestURL: "http://edge/json_live+stream.js?fwjwt=" + token, origin: embedOrigin, referer: embedReferer, requiresAuth: true, wantAllowed: true},
@@ -109,6 +110,7 @@ func TestIsStreamInfoRequest(t *testing.T) {
 		{"HTTP", "http://edge/embed_live+s.js", false},
 		{"HTTP", "http://edge/player.js?src=json_x.js", false},
 		{"HTTP", "http://edge/live+s.html", false},
+		{"HTTP", "http://edge/live+s.smil", true},
 		{"HLS", "http://edge/json_live+s.js", false},
 		{"Raw/WS", "http://edge/json_live+s.js", false},
 	} {

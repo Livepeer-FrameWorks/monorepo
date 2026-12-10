@@ -1204,7 +1204,8 @@ a stream's media, a JPG snapshot and ThumbVTT preview sprites, pass the stream's
 at `PLAY_REWRITE`: Mist opens no viewer session for a JPG and `USER_NEW` admits ThumbVTT as an
 asset, so a protected stream refuses them to a request whose token does not pass its policy.
 Stream info (`json_<stream>.js` and `info_<stream>.js` on Mist's HTTP connector, over HTTP or
-WebSocket) passes the same check: it opens no session either and lists the stream's source URLs.
+WebSocket, and `<stream>.smil`) passes the same check: Mist answers it without waiting for a
+viewer session's `USER_NEW`, and it lists the stream's source URLs or track sizes and bitrates.
 Mist reports the request's `Origin`, `Referer` and session token (the token `USER_NEW` reports:
 bearer, `jwt` query or cookie, `tkn`) as `PLAY_REWRITE` lines 5 to 7; Helmsman forwards them,
 Foghorn evaluates `fwjwt` from the URL or that token and the origin rule, and the token is

@@ -83,9 +83,10 @@ func isMediaPreviewConnector(connector string) bool {
 }
 
 // isStreamInfoRequest reports whether a Mist HTTP request asks for stream
-// info, json_<stream>.js or info_<stream>.js: the stream's tracks, sources and
-// state, served without a viewer session, so USER_NEW never runs for it. The
-// path is read without URL parsing so no spelling of it escapes the check.
+// info: json_<stream>.js or info_<stream>.js (the stream's tracks, sources and
+// state) or <stream>.smil (its video tracks' sizes and bitrates). Mist answers
+// them without waiting for a viewer session's USER_NEW. The path is read
+// without URL parsing so no spelling of it escapes the check.
 func isStreamInfoRequest(connector, requestURL string) bool {
 	if !strings.EqualFold(strings.TrimSpace(connector), "HTTP") {
 		return false
@@ -93,6 +94,9 @@ func isStreamInfoRequest(connector, requestURL string) bool {
 	requestPath, _, _ := strings.Cut(strings.TrimSpace(requestURL), "?")
 	requestPath, _, _ = strings.Cut(requestPath, "#")
 	base := strings.ToLower(requestPath[strings.LastIndex(requestPath, "/")+1:])
+	if strings.HasSuffix(base, ".smil") {
+		return true
+	}
 	return strings.HasSuffix(base, ".js") && (strings.HasPrefix(base, "json_") || strings.HasPrefix(base, "info_"))
 }
 
