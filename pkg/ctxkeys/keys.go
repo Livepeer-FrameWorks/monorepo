@@ -135,6 +135,10 @@ const (
 	// (possibly Relay/global) content_id, so the MCP access middleware and the tool
 	// handler share one normalization instead of resolving twice.
 	KeyPlaybackContentID Key = "playback_content_id"
+	// KeyAuthFailureReason is set on the gin context by a handler that
+	// rejected a credential with a status other than 401, so Bridge's auth
+	// failure guard counts and records it.
+	KeyAuthFailureReason Key = "auth_failure_reason"
 )
 
 // GetTenantID extracts tenant_id from context.

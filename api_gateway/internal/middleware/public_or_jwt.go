@@ -16,6 +16,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// MaxGraphQLRequestBytes bounds a GraphQL HTTP request body. PublicOrJWTAuth
+// reads the body before authenticating the caller, so without a bound an
+// anonymous request could make Bridge buffer any amount of memory. A document
+// at MaxGraphQLQueryTokens with its variables is far smaller.
+const MaxGraphQLRequestBytes = 2 << 20
+
 // RequireJWTAuth requires a valid JWT from cookie or Authorization header.
 // Unlike PublicOrJWTAuth, this does not allow unauthenticated access.
 func RequireJWTAuth(secret []byte) gin.HandlerFunc {
@@ -38,6 +44,7 @@ func RequireJWTAuth(secret []byte) gin.HandlerFunc {
 		}
 
 		if token == "" {
+			MarkAuthFailure(c, AuthFailureNoCredential)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "No authorization token"})
 			c.Abort()
 			return
@@ -49,6 +56,9 @@ func RequireJWTAuth(secret []byte) gin.HandlerFunc {
 			return
 		}
 		if err != nil {
+			if lapsedCredential(err) {
+				MarkAuthFailure(c, AuthFailureNoCredential)
+			}
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid token"})
 			c.Abort()
 			return
@@ -102,7 +112,12 @@ func PublicOrJWTAuth(secret []byte, serviceClients *clients.ServiceClients) gin.
 		// For POST requests, check allowlist FIRST (before looking at tokens)
 		// This ensures public endpoints work even if client sends stale/invalid tokens
 		if c.Request.Method == http.MethodPost {
-			body, err := io.ReadAll(c.Request.Body)
+			body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, MaxGraphQLRequestBytes))
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request body too large", "limit_bytes": MaxGraphQLRequestBytes})
+				return
+			}
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 				c.Abort()
@@ -139,6 +154,7 @@ func PublicOrJWTAuth(secret []byte, serviceClients *clients.ServiceClients) gin.
 			// sends its refresh_token cookie. That caller is a signed-in user
 			// who must refresh, not an anonymous caller to charge via x402.
 			if hasRefreshTokenCookie(c.Request) {
+				MarkAuthFailure(c, AuthFailureNoCredential)
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "access token expired", "code": "TOKEN_EXPIRED"})
 				c.Abort()
 				return
@@ -177,6 +193,9 @@ func PublicOrJWTAuth(secret []byte, serviceClients *clients.ServiceClients) gin.
 			return
 		}
 		if err != nil {
+			if lapsedCredential(err) {
+				MarkAuthFailure(c, AuthFailureNoCredential)
+			}
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication failed"})
 			c.Abort()
 			return
@@ -212,6 +231,13 @@ func PublicOrJWTAuth(secret []byte, serviceClients *clients.ServiceClients) gin.
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}
+}
+
+// lapsedCredential reports whether err rejects a token this platform issued
+// that has since expired or been signed out, as opposed to one that never
+// authenticated.
+func lapsedCredential(err error) bool {
+	return errors.Is(err, auth.ErrExpiredJWT) || errors.Is(err, ErrSessionRevoked)
 }
 
 func hasAuthCredentials(r *http.Request) bool {

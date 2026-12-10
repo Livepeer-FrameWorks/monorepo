@@ -386,12 +386,15 @@ A request can fail in three places, and each has its own shape.
 **Before GraphQL runs**, the gateway answers with an HTTP status and a JSON body that has `error`,
 often `message` and `code`, and no `errors` array:
 
-| Status | Meaning                                                                                                            |
-| ------ | ------------------------------------------------------------------------------------------------------------------ |
-| 401    | The token is invalid, expired, or revoked, or a payment header arrived without a credential.                       |
-| 402    | No credential on a non-public operation (with its x402 challenge), or the tenant needs credit or a payment method. |
-| 429    | Rate limited. `Retry-After` gives the seconds to wait.                                                             |
-| 5xx    | The gateway or a service behind it failed. Queries are safe to retry.                                              |
+| Status | Meaning                                                                                                                                                                                   |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401    | The token is invalid, expired, or revoked, or a payment header arrived without a credential.                                                                                              |
+| 402    | No credential on a non-public operation (with its x402 challenge), or the tenant needs credit or a payment method.                                                                        |
+| 413    | The request body is over 2 MiB.                                                                                                                                                           |
+| 429    | Rate limited. `Retry-After` gives the seconds to wait. `code: AUTH_THROTTLED` means your network sent too many credentials that did not authenticate; fix the credential before retrying. |
+| 5xx    | The gateway or a service behind it failed. Queries are safe to retry.                                                                                                                     |
+
+A GraphQL document may hold at most 15,000 tokens; a longer one fails validation before it runs.
 
 **While GraphQL runs**, errors come in the `errors` array with `extensions.code`:
 

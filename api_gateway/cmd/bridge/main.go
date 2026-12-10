@@ -91,20 +91,6 @@ func main() {
 		}()
 	}
 
-	// Initialize auth handlers (gRPC-based)
-	authHandlers := handlers.NewAuthHandlers(serviceClients.Commodore, logger, handlers.AuthConfig{
-		CookieDomain: cfg.CookieDomain,
-		SessionGeoIP: sessionGeoIP,
-		Runtime: func() handlers.AuthRuntime {
-			current := liveConfig.Get()
-			return handlers.AuthRuntime{
-				SecureCookies:   !current.IsDevelopment(),
-				JWTSecret:       []byte(current.JWTSecret),
-				WebappPublicURL: current.WebappPublicURL,
-			}
-		},
-	})
-
 	// Initialize rate limiter with tenant cache (fetches limits from Quartermaster)
 	rateLimiter := middleware.NewRateLimiter(middleware.RateLimitConfig{
 		Logger: logger,
@@ -118,6 +104,21 @@ func main() {
 		},
 	})
 	defer rateLimiter.Stop()
+
+	// Initialize auth handlers (gRPC-based)
+	authHandlers := handlers.NewAuthHandlers(serviceClients.Commodore, logger, handlers.AuthConfig{
+		CookieDomain:  cfg.CookieDomain,
+		SessionGeoIP:  sessionGeoIP,
+		LoginThrottle: middleware.NewLoginThrottle(rateLimiter),
+		Runtime: func() handlers.AuthRuntime {
+			current := liveConfig.Get()
+			return handlers.AuthRuntime{
+				SecureCookies:   !current.IsDevelopment(),
+				JWTSecret:       []byte(current.JWTSecret),
+				WebappPublicURL: current.WebappPublicURL,
+			}
+		},
+	})
 
 	tenantCache := middleware.NewTenantCache(serviceClients.Quartermaster, logger)
 
@@ -225,31 +226,7 @@ func main() {
 		return next(resolvers.WithStoragePricingCache(ctx))
 	})
 
-	// Enable introspection for developer API explorer
-	gqlHandler.Use(extension.Introspection{})
-
-	// Add query complexity limit to prevent expensive queries. Cost is computed with
-	// scalar/enum leaves valued at zero, so it reflects object structure and per-row
-	// fetch work rather than how many cheap scalars a row projects (see graph package).
-	complexityLimit := cfg.GraphQLComplexityLimit
-	if complexityLimit > 0 {
-		gqlHandler.Use(&graph.ScalarFreeComplexityLimit{
-			Func: func(_ context.Context, opCtx *graphql.OperationContext) int {
-				if isIntrospectionOperation(opCtx.Operation) {
-					return math.MaxInt
-				}
-				return complexityLimit
-			},
-		})
-		logger.WithField("limit", complexityLimit).Info("GraphQL complexity limit enabled")
-	}
-
-	// Add query depth limit to prevent deeply nested queries
-	maxDepth := cfg.GraphQLMaxDepth
-	if maxDepth > 0 {
-		gqlHandler.AroundOperations(queryDepthLimit(maxDepth))
-		logger.WithField("max_depth", maxDepth).Info("GraphQL depth limit enabled")
-	}
+	installQueryLimits(gqlHandler, cfg.GraphQLComplexityLimit, cfg.GraphQLMaxDepth, logger)
 
 	// WebSocket upgrades pass the HTTP auth and rate-limit layers because their
 	// connectionParams are processed later. Enforce the same public-operation
@@ -421,7 +398,11 @@ func main() {
 	}
 
 	// Auth endpoints (gRPC to Commodore)
-	auth := app.Group("/auth")
+	// Every /auth route and the GraphQL endpoint check a credential, so a
+	// client network that keeps presenting wrong ones is refused before the
+	// check runs, and each rejection is recorded for the operator.
+	authFailureGuard := middleware.AuthFailureGuard(rateLimiter, trustedProxies, usageTracker)
+	auth := app.Group("/auth", authFailureGuard)
 	{
 		mountPublicAuthRoutes(auth, authHandlers, rateLimiter, trustedProxies)
 		server.HandleOptionalTrailingSlash(auth, http.MethodGet, "/webapp-url", authHandlers.WebappURL())
@@ -438,10 +419,19 @@ func main() {
 		// device-code grant (RFC 8628). Public endpoints called by the tray
 		// loopback receiver and the CLI; the matching webapp consent
 		// endpoints are protected and live in the authProtected group below.
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/oauth/token", authHandlers.OAuthToken())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/authorize/start", authHandlers.AuthorizeStart())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/device/start", authHandlers.DeviceStart())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/device/poll", authHandlers.DevicePoll())
+		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/oauth/token",
+			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "oauthToken", 60, 30),
+			authHandlers.OAuthToken())
+		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/authorize/start",
+			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "authorizeStart", 10, 10),
+			authHandlers.AuthorizeStart())
+		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/device/start",
+			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "deviceStart", 10, 10),
+			authHandlers.DeviceStart())
+		// RFC 8628 clients poll every five seconds by default.
+		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/device/poll",
+			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "devicePoll", 60, 30),
+			authHandlers.DevicePoll())
 
 		// Protected auth endpoints (require JWT from cookie or header)
 		authProtected := auth.Group("", middleware.RequireJWTAuth([]byte(jwtSecret)))
@@ -546,6 +536,7 @@ func main() {
 
 	// GraphQL endpoint (single route group)
 	graphqlGroup := app.Group("/graphql")
+	graphqlGroup.Use(authFailureGuard)
 	graphqlGroup.Use(middleware.PublicOrJWTAuth([]byte(jwtSecret), serviceClients)) // Allowlist public queries or require auth
 	graphqlGroup.Use(middleware.DemoModePostAuth(logger))                           // Demo mode detection (after auth)
 
@@ -672,7 +663,11 @@ func main() {
 // mountPublicAuthRoutes registers the unauthenticated credential, account
 // creation and recovery endpoints with their per-IP rate limits.
 func mountPublicAuthRoutes(auth *gin.RouterGroup, authHandlers *handlers.AuthHandlers, rateLimiter *middleware.RateLimiter, trustedProxies *middleware.TrustedProxies) {
-	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/login", authHandlers.Login())
+	// Each public auth route has its own per-IP bucket on top of the failure
+	// guard, which charges only rejections.
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/login",
+		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "login", 20, 10),
+		authHandlers.Login())
 	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/wallet-challenge",
 		middleware.PublicOperationRateLimitMiddleware(rateLimiter, trustedProxies, "walletChallenge"),
 		authHandlers.WalletChallenge())
@@ -691,7 +686,9 @@ func mountPublicAuthRoutes(auth *gin.RouterGroup, authHandlers *handlers.AuthHan
 	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/resend-verification",
 		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "resendVerification", 5, 5),
 		authHandlers.ResendVerification())
-	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/refresh", authHandlers.RefreshToken())
+	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/refresh",
+		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "refresh", 60, 30),
+		authHandlers.RefreshToken())
 	server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/forgot-password",
 		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "forgotPassword", 5, 5),
 		authHandlers.ForgotPassword())
@@ -887,6 +884,43 @@ func isIntrospectionOperation(op *ast.OperationDefinition) bool {
 		}
 	}
 	return true
+}
+
+// installQueryLimits bounds what one GraphQL operation may cost before any
+// resolver runs: the document's token count, the scalar-free complexity
+// limit, and the selection depth limit. Zero disables the complexity or depth
+// limit; the token limit always applies. Introspection is exempt from the
+// complexity and depth limits; gqlparser's MaxIntrospectionDepth validation
+// rule bounds how often it may re-enter a type's fields.
+func installQueryLimits(gqlHandler *handler.Server, complexityLimit, maxDepth int, logger logging.Logger) {
+	// The parser stops at the token limit, so neither parsing nor validation
+	// (whose overlapping-fields rule is quadratic in repeated fields) ever
+	// sees a larger document.
+	gqlHandler.SetParserTokenLimit(middleware.MaxGraphQLQueryTokens)
+
+	// Enable introspection for developer API explorer
+	gqlHandler.Use(extension.Introspection{})
+
+	// Add query complexity limit to prevent expensive queries. Cost is computed with
+	// scalar/enum leaves valued at zero, so it reflects object structure and per-row
+	// fetch work rather than how many cheap scalars a row projects (see graph package).
+	if complexityLimit > 0 {
+		gqlHandler.Use(&graph.ScalarFreeComplexityLimit{
+			Func: func(_ context.Context, opCtx *graphql.OperationContext) int {
+				if isIntrospectionOperation(opCtx.Operation) {
+					return math.MaxInt
+				}
+				return complexityLimit
+			},
+		})
+		logger.WithField("limit", complexityLimit).Info("GraphQL complexity limit enabled")
+	}
+
+	// Add query depth limit to prevent deeply nested queries
+	if maxDepth > 0 {
+		gqlHandler.AroundOperations(queryDepthLimit(maxDepth))
+		logger.WithField("max_depth", maxDepth).Info("GraphQL depth limit enabled")
+	}
 }
 
 func queryDepthLimit(maxDepth int) graphql.OperationMiddleware {

@@ -8,6 +8,11 @@ import (
 	"github.com/vektah/gqlparser/v2/parser"
 )
 
+// MaxGraphQLQueryTokens is the most lexical tokens Bridge parses in one
+// GraphQL document, before or after authentication. The largest operation the
+// clients send, with every fragment it spreads, is a few thousand tokens.
+const MaxGraphQLQueryTokens = 15000
+
 var allowlistedOperations = []string{
 	"resolveviewerendpoint",
 	"resolveingestendpoint",
@@ -65,7 +70,7 @@ func isAllowlistedOperation(query, operationName string) bool {
 		return false
 	}
 
-	doc, err := parser.ParseQuery(&ast.Source{Input: query})
+	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: query}, MaxGraphQLQueryTokens)
 	if err != nil {
 		return false
 	}
@@ -118,7 +123,7 @@ func parseGraphQLTopLevelFields(query, operationName string) (string, []string) 
 	if query == "" {
 		return "", nil
 	}
-	doc, err := parser.ParseQuery(&ast.Source{Input: query})
+	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: query}, MaxGraphQLQueryTokens)
 	if err != nil {
 		return "", nil
 	}

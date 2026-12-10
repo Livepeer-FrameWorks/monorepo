@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"frameworks/api_gateway/internal/attribution"
 	gatewayerrors "frameworks/api_gateway/internal/errors"
+	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
@@ -54,6 +56,7 @@ func handleBotCheckError(c *gin.Context, err error) bool {
 	if !grpcutil.IsBotCheckFailed(err) {
 		return false
 	}
+	middleware.MarkAuthFailure(c, middleware.AuthFailureBotCheck)
 	c.JSON(http.StatusForbidden, gin.H{
 		"error":      "browser verification required",
 		"error_code": "BOT_CHECK_FAILED",
@@ -89,13 +92,20 @@ func parseBehavior(behaviorStr string) *commodorepb.BehaviorData {
 	}
 }
 
+// LoginThrottle bounds failed password sign-ins per account.
+type LoginThrottle interface {
+	Blocked(email string) (blocked bool, retryAfterSeconds int)
+	Failed(email string)
+}
+
 // AuthHandlers handles authentication requests using gRPC client
 type AuthHandlers struct {
-	commodore    commodore.Interface
-	logger       logging.Logger
-	cookieDomain string
-	sessionGeoIP *geoip.Reader
-	runtime      func() AuthRuntime
+	commodore     commodore.Interface
+	logger        logging.Logger
+	cookieDomain  string
+	sessionGeoIP  *geoip.Reader
+	runtime       func() AuthRuntime
+	loginThrottle LoginThrottle
 }
 
 // AuthConfig configures AuthHandlers.
@@ -107,6 +117,9 @@ type AuthConfig struct {
 	CookieDomain string
 	// Runtime is read on each request, so an env-file reload takes effect.
 	Runtime func() AuthRuntime
+	// LoginThrottle refuses password sign-in for an account that failed too
+	// often. Nil applies no per-account limit.
+	LoginThrottle LoginThrottle
 }
 
 // AuthRuntime holds the auth settings read on each request.
@@ -123,11 +136,12 @@ type AuthRuntime struct {
 // NewAuthHandlers creates a new auth handlers instance.
 func NewAuthHandlers(commodoreClient commodore.Interface, logger logging.Logger, cfg AuthConfig) *AuthHandlers {
 	return &AuthHandlers{
-		commodore:    commodoreClient,
-		logger:       logger,
-		sessionGeoIP: cfg.SessionGeoIP,
-		cookieDomain: strings.TrimPrefix(strings.TrimSpace(cfg.CookieDomain), "."),
-		runtime:      cfg.Runtime,
+		commodore:     commodoreClient,
+		logger:        logger,
+		sessionGeoIP:  cfg.SessionGeoIP,
+		cookieDomain:  strings.TrimPrefix(strings.TrimSpace(cfg.CookieDomain), "."),
+		runtime:       cfg.Runtime,
+		loginThrottle: cfg.LoginThrottle,
 	}
 }
 
@@ -157,6 +171,19 @@ func (h *AuthHandlers) Login() gin.HandlerFunc {
 			return
 		}
 
+		if h.loginThrottle != nil {
+			if blocked, retryAfter := h.loginThrottle.Blocked(req.Email); blocked {
+				middleware.MarkAuthFailure(c, middleware.AuthFailureAccountThrottled)
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+				c.JSON(http.StatusTooManyRequests, gin.H{
+					"error":       "too many failed sign-in attempts for this account; try again later or reset the password",
+					"error_code":  "ACCOUNT_THROTTLED",
+					"retry_after": retryAfter,
+				})
+				return
+			}
+		}
+
 		resp, err := h.commodore.Login(c.Request.Context(), &commodorepb.LoginRequest{
 			Email:          req.Email,
 			Password:       req.Password,
@@ -176,6 +203,10 @@ func (h *AuthHandlers) Login() gin.HandlerFunc {
 			}
 			if handleEmailNotVerifiedLoginStatusError(c, err) {
 				return
+			}
+			// A deactivated account answers only after the password matched.
+			if h.loginThrottle != nil && status.Code(err) == codes.Unauthenticated && !strings.Contains(status.Convert(err).Message(), "deactivated") {
+				h.loginThrottle.Failed(req.Email)
 			}
 			errMsg := gatewayerrors.SanitizeGRPCError(err, "invalid credentials", loginAllowedErrors)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": errMsg})
@@ -546,6 +577,7 @@ func (h *AuthHandlers) VerifyEmail() gin.HandlerFunc {
 		}
 
 		if !resp.Success {
+			middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
 			message := gatewayerrors.SanitizeMessage(resp.Message, "verification failed", verifyEmailAllowedErrors)
 			c.JSON(http.StatusBadRequest, gin.H{"error": message})
 			return
@@ -716,6 +748,7 @@ func (h *AuthHandlers) OAuthToken() gin.HandlerFunc {
 			if err != nil {
 				h.logger.WithError(err).Debug("Native token refresh failed")
 				if status.Code(err) == codes.Unauthenticated {
+					middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
 					c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_grant"})
 				} else {
 					c.JSON(http.StatusServiceUnavailable, gin.H{"error": "temporarily_unavailable"})
@@ -747,6 +780,7 @@ func (h *AuthHandlers) OAuthToken() gin.HandlerFunc {
 			case codes.Unauthenticated, codes.PermissionDenied:
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_grant"})
 			case codes.AlreadyExists:
+				middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_grant", "error_description": "authorization code already used"})
 			default:
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "token exchange failed"})
@@ -883,6 +917,7 @@ func (h *AuthHandlers) DeviceLookup() gin.HandlerFunc {
 			st, _ := status.FromError(err)
 			switch st.Code() {
 			case codes.NotFound:
+				middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
 				c.JSON(http.StatusNotFound, gin.H{"error": st.Message()})
 			case codes.InvalidArgument:
 				c.JSON(http.StatusBadRequest, gin.H{"error": st.Message()})
@@ -937,6 +972,7 @@ func (h *AuthHandlers) DeviceApprove() gin.HandlerFunc {
 			st, _ := status.FromError(err)
 			switch st.Code() {
 			case codes.NotFound:
+				middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
 				c.JSON(http.StatusNotFound, gin.H{"error": st.Message()})
 			case codes.InvalidArgument:
 				c.JSON(http.StatusBadRequest, gin.H{"error": st.Message()})
@@ -974,6 +1010,9 @@ func (h *AuthHandlers) ResetPassword() gin.HandlerFunc {
 		}
 
 		if !resp.Success {
+			if strings.Contains(resp.Message, "invalid or expired") {
+				middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
+			}
 			message := gatewayerrors.SanitizeMessage(resp.Message, "password reset failed", resetPasswordAllowedErrors)
 			c.JSON(http.StatusBadRequest, gin.H{"error": message})
 			return

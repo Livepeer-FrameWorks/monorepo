@@ -12,7 +12,9 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -48,7 +50,29 @@ type UsageTracker struct {
 	serviceTenantID atomic.Value
 	failedMu        sync.Mutex
 	failedBatches   []failedBatch
+
+	authFailuresMu sync.Mutex
+	authFailures   map[authFailureKey]*authFailureAggregate
 }
+
+// authFailureKey is one row of api_auth_failure_batch: a coarse client
+// network, the Bridge route, and the reason.
+type authFailureKey struct {
+	IPPrefix string
+	Surface  string
+	Reason   string
+}
+
+type authFailureAggregate struct {
+	Count     uint32
+	FirstSeen int64
+	LastSeen  int64
+}
+
+// maxAuthFailureKeys bounds the distinct rows one flush window holds; a
+// caller spraying from many networks cannot grow the map without limit.
+// Further networks are counted under an empty prefix.
+const maxAuthFailureKeys = 4096
 
 type failedBatch struct {
 	event          *ipcpb.ServiceEvent
@@ -226,6 +250,7 @@ func (ut *UsageTracker) flush() {
 	}
 
 	ut.retryFailedBatches()
+	ut.flushAuthFailures()
 
 	// Collect all aggregates
 	var aggregates []*ipcpb.APIRequestAggregate
@@ -303,6 +328,76 @@ func (ut *UsageTracker) flush() {
 		Payload:   &ipcpb.ServiceEvent_ApiRequestBatch{ApiRequestBatch: batch},
 	}
 
+	if err := ut.sendServiceEvent(event, len(aggregates)); err != nil {
+		ut.enqueueFailedBatch(event, len(aggregates))
+	}
+}
+
+// RecordAuthFailure counts one rejected public API call under the caller's
+// coarse network (IPv4 /24, IPv6 /48), never its address.
+func (ut *UsageTracker) RecordAuthFailure(clientIP, surface, reason string) {
+	if ut == nil {
+		return
+	}
+	at := time.Now().Unix()
+	key := authFailureKey{IPPrefix: sharedmw.IPAuditPrefix(clientIP), Surface: surface, Reason: reason}
+	ut.authFailuresMu.Lock()
+	defer ut.authFailuresMu.Unlock()
+	if ut.authFailures == nil {
+		ut.authFailures = make(map[authFailureKey]*authFailureAggregate)
+	}
+	agg, ok := ut.authFailures[key]
+	if !ok && len(ut.authFailures) >= maxAuthFailureKeys {
+		key.IPPrefix = ""
+		agg, ok = ut.authFailures[key]
+	}
+	if !ok {
+		agg = &authFailureAggregate{FirstSeen: at}
+		ut.authFailures[key] = agg
+	}
+	agg.Count++
+	agg.LastSeen = at
+}
+
+// flushAuthFailures sends the window's auth failures as one platform-scoped
+// api_auth_failure_batch. A failed send is retried with the usage batches.
+func (ut *UsageTracker) flushAuthFailures() {
+	ut.authFailuresMu.Lock()
+	pending := ut.authFailures
+	ut.authFailures = nil
+	ut.authFailuresMu.Unlock()
+	if len(pending) == 0 {
+		return
+	}
+	aggregates := make([]*ipcpb.APIAuthFailureAggregate, 0, len(pending))
+	for key, agg := range pending {
+		aggregates = append(aggregates, &ipcpb.APIAuthFailureAggregate{
+			IpPrefix: key.IPPrefix, Surface: key.Surface, Reason: key.Reason,
+			Count: agg.Count, FirstSeen: agg.FirstSeen, LastSeen: agg.LastSeen,
+		})
+	}
+	sort.Slice(aggregates, func(i, j int) bool {
+		a, b := aggregates[i], aggregates[j]
+		if a.IpPrefix != b.IpPrefix {
+			return a.IpPrefix < b.IpPrefix
+		}
+		if a.Surface != b.Surface {
+			return a.Surface < b.Surface
+		}
+		return a.Reason < b.Reason
+	})
+	batch := &ipcpb.APIAuthFailureBatch{
+		Timestamp:  time.Now().Unix(),
+		SourceNode: ut.config.SourceNode,
+		Aggregates: aggregates,
+	}
+	event := &ipcpb.ServiceEvent{
+		EventId:   newEventID(),
+		EventType: serviceevents.APIAuthFailureBatch,
+		Timestamp: timestamppb.New(time.Unix(batch.GetTimestamp(), 0)),
+		Source:    "bridge",
+		Payload:   &ipcpb.ServiceEvent_ApiAuthFailureBatch{ApiAuthFailureBatch: batch},
+	}
 	if err := ut.sendServiceEvent(event, len(aggregates)); err != nil {
 		ut.enqueueFailedBatch(event, len(aggregates))
 	}

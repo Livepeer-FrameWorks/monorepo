@@ -267,6 +267,7 @@ func GraphQLWebsocketInit(serviceClients *clients.ServiceClients, jwtSecret []by
 		if header := initPayload.Authorization(); header != "" {
 			token, ok := bearerToken(header)
 			if !ok {
+				reportAuthFailure(ctx, AuthFailureInvalidCredential)
 				return ctx, nil, ErrWebsocketInvalidAuthorization
 			}
 			result, err := authenticateWebsocketBearer(ctx, token, serviceClients, jwtSecret)
@@ -280,6 +281,9 @@ func GraphQLWebsocketInit(serviceClients *clients.ServiceClients, jwtSecret []by
 			} else if errors.Is(err, ErrAccountDeactivated) {
 				return ctx, nil, ErrWebsocketAccountDeactivated
 			} else if err != nil {
+				if !lapsedCredential(err) {
+					reportAuthFailure(ctx, AuthFailureInvalidCredential)
+				}
 				return ctx, nil, ErrWebsocketInvalidAuthorization
 			}
 			ctx = withWebsocketIdentity(ApplyAuthToContext(ctx, result), bearerIdentity(token, result))
@@ -301,6 +305,8 @@ func GraphQLWebsocketInit(serviceClients *clients.ServiceClients, jwtSecret []by
 			if result, err := authenticateWallet(ctx, req, serviceClients, jwtSecret, logger); err == nil {
 				id := bearerIdentity(result.JWTToken, result)
 				ctx = withWebsocketIdentity(ApplyAuthToContext(ctx, result), id)
+			} else if !errors.Is(err, ErrAuthBackendUnavailable) {
+				reportAuthFailure(ctx, AuthFailureInvalidCredential)
 			}
 		}
 
