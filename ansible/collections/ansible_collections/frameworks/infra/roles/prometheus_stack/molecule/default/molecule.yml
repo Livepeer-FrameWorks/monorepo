@@ -40,7 +40,9 @@ provisioner:
         victoriametrics_auth_password: molecule-vm-test-only-password
         alertmanager_auth_username: vmalert
         # bcrypt of alertmanager_test_password below.
-        alertmanager_auth_password_bcrypt: "$2a$10$KU7cUdljrfGKoByyDAjum.gzyZU4joFonL1YfnjfcnCqpJrL3S6gi"
+        # molecule interpolates dollar signs in this file, comments included;
+        # a doubled one yields the literal bcrypt dollar sign.
+        alertmanager_auth_password_bcrypt: "$$2a$$10$$KU7cUdljrfGKoByyDAjum.gzyZU4joFonL1YfnjfcnCqpJrL3S6gi"
         alertmanager_test_password: molecule-am-password
         prometheus_version: "2.54.1"
         node_exporter_version: "1.12.1"
