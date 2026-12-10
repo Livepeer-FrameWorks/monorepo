@@ -23,6 +23,8 @@ func servicePort(id string) int { return servicedefs.Services[id].DefaultPort }
 // where it is tied to its single declaration.
 var rolePortDefaults = map[string]int{
 	"caddy/caddy_admin_listen":                        servicedefs.CaddyAdminPort,
+	"caddy/caddy_default_port_http":                   servicedefs.PublicHTTPPort,
+	"caddy/caddy_default_port_https":                  servicedefs.PublicHTTPSPort,
 	"chatwoot/chatwoot_port":                          servicePort("chatwoot"),
 	"clickhouse/clickhouse_port_http":                 servicedefs.ClickHouseHTTPPort,
 	"clickhouse/clickhouse_port_tcp":                  servicedefs.ClickHouseNativePort,
@@ -45,6 +47,8 @@ var rolePortDefaults = map[string]int{
 	"listmonk/listmonk_db_port":                       servicedefs.PostgresPort,
 	"mistserver/mistserver_controller_port":           servicedefs.MistAPIPort,
 	"nginx/nginx_http_port":                           servicePort("nginx"),
+	"nginx/nginx_public_http_port":                    servicedefs.PublicHTTPPort,
+	"nginx/nginx_https_port":                          servicedefs.PublicHTTPSPort,
 	"nginx/nginx_tenant_alias_playback.upstream_port": servicePort("foghorn"),
 	"postgres/postgres_port":                          servicedefs.PostgresPort,
 	"privateer/privateer_port":                        servicePort("privateer"),

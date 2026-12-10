@@ -365,9 +365,9 @@ type plannedListener struct {
 // plans node_exporter.
 func edgeBundleListeners(mode string, vmagentRunning bool) []plannedListener {
 	listeners := []plannedListener{
-		{80, "tcp", "caddy-http"},
-		{443, "tcp", "caddy-https"},
-		{443, "udp", "caddy-http3"},
+		{servicedefs.PublicHTTPPort, "tcp", "caddy-http"},
+		{servicedefs.PublicHTTPSPort, "tcp", "caddy-https"},
+		{servicedefs.PublicHTTPSPort, "udp", "caddy-http3"},
 		{servicedefs.Services["helmsman"].DefaultPort, "tcp", "helmsman"},
 		{servicedefs.HelmsmanManagementPort, "tcp", "helmsman-management"},
 		{servicedefs.Services["mistserver"].DefaultPort, "tcp", "mist-http"},

@@ -57,6 +57,11 @@ const (
 	LivepeerGatewayRTMPPort = 1936
 	LivepeerSignerCLIPort   = 3935
 
+	// PublicHTTPPort and PublicHTTPSPort are the public listeners of a
+	// cluster host's reverse proxy (nginx or Caddy) and of an edge's Caddy.
+	PublicHTTPPort  = 80
+	PublicHTTPSPort = 443
+
 	// CaddyAdminPort is the loopback admin API of a cluster node's Caddy. A
 	// native Linux edge's Caddy serves only its metrics there and its admin
 	// API on a unix socket.

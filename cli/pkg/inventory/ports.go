@@ -3,6 +3,7 @@ package inventory
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 )
@@ -174,6 +175,24 @@ func (m *Manifest) registerInfrastructurePorts(addPort func(string, int, string)
 				owner := fmt.Sprintf("kafka-broker-%d-controller", broker.ID)
 				if err := addPort(broker.Host, ctrlPort, owner); err != nil {
 					return err
+				}
+			}
+		}
+
+		// A host may carry several links; it runs one MirrorMaker2 worker
+		// with one REST server for all of them.
+		if mm := m.Infrastructure.Kafka.MirrorMaker; mm != nil && mm.Enabled {
+			workers := map[string]bool{}
+			for _, link := range mm.Links {
+				for _, host := range link.Hosts {
+					host = strings.TrimSpace(host)
+					if host == "" || workers[host] {
+						continue
+					}
+					workers[host] = true
+					if err := addPort(host, servicedefs.KafkaMirrorMakerRESTPort, "kafka-mirrormaker"); err != nil {
+						return err
+					}
 				}
 			}
 		}

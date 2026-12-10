@@ -68,7 +68,7 @@ func publicListenerPorts(manifest *inventory.Manifest, hostName string) (tcp, ud
 		return false
 	}
 	if runs(manifest.Interfaces, "nginx") || runs(manifest.Interfaces, "caddy") {
-		tcp[80], tcp[443] = true, true
+		tcp[servicedefs.PublicHTTPPort], tcp[servicedefs.PublicHTTPSPort] = true, true
 	}
 	if runs(manifest.Services, "foghorn") {
 		tcp[servicedefs.FoghornExternalGRPCPort] = true

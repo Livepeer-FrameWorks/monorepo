@@ -92,8 +92,8 @@ func (p edgeListenerPolicy) allows(l exposedListener) bool {
 // public Mist connectors on the ports the Mist config sets.
 func parseEdgeListenerProbe(output string) (string, edgeListenerPolicy, error) {
 	policy := edgeListenerPolicy{
-		tcp:          map[int]bool{22: true, 80: true, 443: true},
-		udp:          map[int]bool{443: true},
+		tcp:          map[int]bool{22: true, servicedefs.PublicHTTPPort: true, servicedefs.PublicHTTPSPort: true},
+		udp:          map[int]bool{servicedefs.PublicHTTPSPort: true},
 		whipPushPIDs: map[int]bool{},
 	}
 	rangeAt := strings.Index(output, edgePortRangeMarker)

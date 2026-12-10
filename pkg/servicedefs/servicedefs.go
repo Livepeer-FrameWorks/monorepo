@@ -307,6 +307,10 @@ var auxiliaryPorts = map[string][]PortSpec{
 	"helmsman":         {{Name: "helmsman-management", Port: HelmsmanManagementPort}},
 	"decklog":          {{Name: "decklog-metrics", Port: DecklogMetricsPort}},
 	"network-observer": {{Name: "network-observer-internal", Port: NetworkObserverInternalPort}},
+	// A cluster reverse proxy's DefaultPort is its loopback health site; it
+	// serves the public sites on the standard ports.
+	"nginx": {{Name: "nginx-public-http", Port: PublicHTTPPort}, {Name: "nginx-https", Port: PublicHTTPSPort}},
+	"caddy": {{Name: "caddy-public-http", Port: PublicHTTPPort}, {Name: "caddy-https", Port: PublicHTTPSPort}},
 }
 
 // AuxiliaryPorts returns non-primary, non-gRPC listeners that a service binds.
@@ -330,6 +334,7 @@ func ClickHousePorts(nativePort int, clustered bool) []PortSpec {
 		{"clickhouse-native", nativePort},
 		{"clickhouse-http", ClickHouseHTTPPort},
 		{"clickhouse-interserver", ClickHouseInterserverPort},
+		{"clickhouse-prometheus", ClickHousePrometheusPort},
 	}
 	if clustered {
 		ports = append(ports,
