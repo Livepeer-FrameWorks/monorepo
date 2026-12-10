@@ -215,6 +215,7 @@ Rule of thumb:
 - A session admitted on the node for the tenant keeps reporting after the cluster loses access: a viewer recorded at USER_NEW admission for that node and Mist session, or a push or pull ingest session of the stream on that node, open or ended within a day. Only admission writes this evidence.
 - A report whose entitlement and session evidence cannot be read is returned as retryable, so a durable trigger stays in Helmsman's WAL until it can be judged. A report that is neither entitled nor session-bound is acknowledged and discarded with a warning naming the node, cluster and claimed tenant, and counted in `node_report_attribution_total{outcome="refused"}`.
 - The resolved owner's stream and user IDs replace whatever the node put on the envelope or the billing, client and lifecycle payloads, so an entitled node cannot move a tenant's usage onto another of its streams.
+
 ## 3) Kafka Backbone: Foghorn → Decklog → Kafka
 
 Decklog publishes analytics events to Kafka as a single envelope type (see `api_firehose`), including:
