@@ -1,0 +1,2 @@
+basic_auth_users:
+  {{ alertmanager_auth_username | to_json }}: {{ alertmanager_auth_password_bcrypt | to_json }}

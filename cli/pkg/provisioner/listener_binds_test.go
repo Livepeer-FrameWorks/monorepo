@@ -186,7 +186,10 @@ func TestClickHouseKeeperRaftBindsListenHosts(t *testing.T) {
 }
 
 func TestMetricsStackListenersBindLoopbackAndMesh(t *testing.T) {
-	vars, err := prometheusStackRoleVars(context.Background(), meshHost, ServiceConfig{Metadata: map[string]any{"component": "victoriametrics"}}, alertingTestHelpers(t, "victoriametrics"))
+	vars, err := prometheusStackRoleVars(context.Background(), meshHost, ServiceConfig{
+		EnvVars:  map[string]string{"VICTORIAMETRICS_AUTH_PASSWORD": "vm-secret"},
+		Metadata: map[string]any{"component": "victoriametrics"},
+	}, alertingTestHelpers(t, "victoriametrics"))
 	if err != nil {
 		t.Fatal(err)
 	}

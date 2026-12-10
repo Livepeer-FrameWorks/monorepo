@@ -24,6 +24,7 @@ func newClusterSecretsCmd() *cobra.Command {
 	cmd.AddCommand(newClusterSecretsGenerateKafkaAuthCmd())
 	cmd.AddCommand(newClusterSecretsRotateServiceTokenCmd())
 	cmd.AddCommand(newClusterSecretsGenerateClickHouseAuthCmd())
+	cmd.AddCommand(newClusterSecretsGenerateMetricsAuthCmd())
 	return cmd
 }
 
@@ -215,6 +216,32 @@ func newClusterSecretsGenerateCapacityConsentCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Capacity consent review signer written to %s (mode 0600).\n", outputPath)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&outputPath, "out", "", "new dotenv fragment path (required; never overwritten)")
+	return cmd
+}
+
+func newClusterSecretsGenerateMetricsAuthCmd() *cobra.Command {
+	var outputPath string
+	cmd := &cobra.Command{
+		Use:   "generate-metrics-auth",
+		Short: "Generate the VictoriaMetrics and Alertmanager basic-auth credentials",
+		Long:  "Writes VICTORIAMETRICS_AUTH_PASSWORD, ALERTMANAGER_AUTH_PASSWORD and ALERTMANAGER_AUTH_PASSWORD_BCRYPT (the hash Alertmanager stores) to a new mode-0600 dotenv fragment and refuses to overwrite an existing file. Import all three into the SOPS-managed shared env. It never rotates other platform credentials.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(outputPath) == "" {
+				return fmt.Errorf("--out is required")
+			}
+			values, err := credentials.GenerateMetricsAuthMaterial()
+			if err != nil {
+				return err
+			}
+			if err := writeSecretFragment(outputPath, "VictoriaMetrics and Alertmanager basic-auth credentials; merge with the existing shared-secret set.", values); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Metrics basic-auth credentials written to %s (mode 0600).\n", outputPath)
 			return nil
 		},
 	}

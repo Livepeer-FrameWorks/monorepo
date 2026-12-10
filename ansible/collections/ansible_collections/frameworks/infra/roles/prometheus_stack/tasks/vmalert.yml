@@ -7,7 +7,14 @@
       - vmalert_datasource_url | length > 0
       - vmalert_notifier_urls | length > 0
       - vmalert_rule_files | length > 0
-    fail_msg: "vmalert requires artifact URL/checksum, a datasource URL, at least one notifier URL, and at least one rule file"
+      - vmalert_datasource_auth_username | length > 0
+      - vmalert_datasource_auth_password | length > 0
+      - vmalert_notifier_auth_username | length > 0
+      - vmalert_notifier_auth_password | length > 0
+    fail_msg: >-
+      vmalert requires artifact URL/checksum, a datasource URL, at least one
+      notifier URL, at least one rule file, and the VictoriaMetrics and
+      Alertmanager basic-auth credentials
 
 - name: Set vmalert extract directory
   ansible.builtin.set_fact:
@@ -176,6 +183,35 @@
       | difference(vmalert_rule_files | map(attribute='name') | map('regex_replace', '^', vmalert_rules_dir ~ '/') | list)
     }}
   notify: vmalert reload
+
+- name: Ensure vmalert auth directory
+  ansible.builtin.file:
+    path: "{{ vmalert_auth_dir }}"
+    state: directory
+    owner: root
+    group: "{{ omit if ansible_check_mode else prometheus_stack_group }}"
+    mode: "0750"
+
+- name: Render vmalert password files
+  ansible.builtin.copy:
+    content: "{{ item.password }}"
+    dest: "{{ item.path }}"
+    owner: root
+    group: "{{ omit if ansible_check_mode else prometheus_stack_group }}"
+    mode: "0640"
+  loop:
+    - {
+        path: "{{ vmalert_datasource_password_file }}",
+        password: "{{ vmalert_datasource_auth_password }}",
+      }
+    - {
+        path: "{{ vmalert_notifier_password_file }}",
+        password: "{{ vmalert_notifier_auth_password }}",
+      }
+  loop_control:
+    label: "{{ item.path }}"
+  no_log: true
+  notify: vmalert restart
 
 - name: Render vmalert systemd unit
   ansible.builtin.template:

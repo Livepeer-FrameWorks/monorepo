@@ -1,13 +1,24 @@
 {# The datasource also receives vmalert's ALERTS series (-remoteWrite.url) and
-   restores alert state from it on restart (-remoteRead.url). Flags stay on one
-   line so a notifier list never leaves a dangling continuation. #}
+   restores alert state from it on restart (-remoteRead.url); all three use
+   VictoriaMetrics' credential. Each notifier URL gets Alertmanager's
+   credential at the same position of the notifier.basicAuth flag arrays.
+   Flags stay on one line so a notifier list never leaves a dangling
+   continuation. #}
 {% set vmalert_args = [
   '-httpListenAddr=127.0.0.1:' ~ vmalert_port,
   '-rule=' ~ vmalert_rules_dir ~ '/*.yml',
   '-datasource.url=' ~ vmalert_datasource_url,
   '-remoteWrite.url=' ~ vmalert_datasource_url,
   '-remoteRead.url=' ~ vmalert_datasource_url,
-] + (vmalert_notifier_urls | map('regex_replace', '^', '-notifier.url=') | list) %}
+  '-datasource.basicAuth.username=' ~ vmalert_datasource_auth_username,
+  '-datasource.basicAuth.passwordFile=' ~ vmalert_datasource_password_file,
+  '-remoteWrite.basicAuth.username=' ~ vmalert_datasource_auth_username,
+  '-remoteWrite.basicAuth.passwordFile=' ~ vmalert_datasource_password_file,
+  '-remoteRead.basicAuth.username=' ~ vmalert_datasource_auth_username,
+  '-remoteRead.basicAuth.passwordFile=' ~ vmalert_datasource_password_file,
+] + (vmalert_notifier_urls | map('regex_replace', '^', '-notifier.url=') | list)
+  + (vmalert_notifier_urls | map('regex_replace', '^.*$', '-notifier.basicAuth.username=' ~ vmalert_notifier_auth_username) | list)
+  + (vmalert_notifier_urls | map('regex_replace', '^.*$', '-notifier.basicAuth.passwordFile=' ~ vmalert_notifier_password_file) | list) %}
 [Unit]
 Description=VictoriaMetrics vmalert
 After=network-online.target

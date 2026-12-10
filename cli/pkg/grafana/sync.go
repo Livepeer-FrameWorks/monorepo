@@ -47,6 +47,10 @@ type SyncOptions struct {
 	// VictoriaMetricsURL ensures the uid=victoriametrics datasource when
 	// non-empty (the VM base URL; the plugin handles API paths itself).
 	VictoriaMetricsURL string
+	// VictoriaMetricsUsername and VictoriaMetricsPassword are the basic-auth
+	// credential VictoriaMetrics requires; the datasource presents it.
+	VictoriaMetricsUsername string
+	VictoriaMetricsPassword string
 	// ClickHouse ensures the uid=clickhouse datasource when non-nil.
 	ClickHouse *ClickHouseDatasource
 	Dashboards []DashboardSource
@@ -103,12 +107,17 @@ func Sync(ctx context.Context, opts SyncOptions) (SyncSummary, error) {
 
 	if opts.VictoriaMetricsURL != "" {
 		created, updated, err := c.ensureDatasource(ctx, "victoriametrics", map[string]any{
-			"uid":       "victoriametrics",
-			"name":      "VictoriaMetrics",
-			"type":      vmPluginID,
-			"access":    "proxy",
-			"url":       opts.VictoriaMetricsURL,
-			"isDefault": true,
+			"uid":           "victoriametrics",
+			"name":          "VictoriaMetrics",
+			"type":          vmPluginID,
+			"access":        "proxy",
+			"url":           opts.VictoriaMetricsURL,
+			"isDefault":     true,
+			"basicAuth":     opts.VictoriaMetricsPassword != "",
+			"basicAuthUser": opts.VictoriaMetricsUsername,
+			"secureJsonData": map[string]any{
+				"basicAuthPassword": opts.VictoriaMetricsPassword,
+			},
 		}, opts.DryRun, opts.Out)
 		if err != nil {
 			if strings.Contains(err.Error(), "plugin") {

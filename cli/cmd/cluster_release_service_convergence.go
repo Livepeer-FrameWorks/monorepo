@@ -43,7 +43,10 @@ func releaseServiceStages() []releaseServiceStage {
 		{name: "postgres", taskTypes: []string{"postgres"}, include: isPostgresInstanceTask, describe: describePostgresConvergence, run: runPostgresConvergence},
 		{name: "clickhouse", taskTypes: []string{"clickhouse"}, describe: describeClickHouseConvergence, run: runClickHouseConvergence},
 		{name: "kafka", taskTypes: []string{"kafka-controller", "kafka"}, describe: describeKafkaConvergence, run: runKafkaConvergence},
-		{name: "observability", taskTypes: []string{"victoriametrics", "alertmanager", "vmagent", "vmalert", "vmauth"}, describe: describeObservabilityConvergence, run: runObservabilityConvergence},
+		// Callers first: vmagent, vmauth and vmalert start presenting
+		// credentials, which a server without auth ignores, before
+		// VictoriaMetrics and Alertmanager start requiring them.
+		{name: "observability", taskTypes: []string{"vmagent", "vmauth", "vmalert", "alertmanager", "victoriametrics"}, describe: describeObservabilityConvergence, run: runObservabilityConvergence},
 		{name: "proxies", taskTypes: []string{"nginx", "caddy"}, describe: describeProxyConvergence, run: runProxyConvergence},
 		{name: "compose dependencies", taskTypes: []string{"chatwoot", "listmonk", "metabase", "grafana"}, describe: describeComposeDependencyConvergence, run: runComposeDependencyConvergence},
 	}

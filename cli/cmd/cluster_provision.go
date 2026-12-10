@@ -7765,7 +7765,23 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 				env["VMAGENT_REMOTE_WRITE_URL"] = url
 			} else if url := defaultVictoriaMetricsWriteURL(manifest); url != "" {
 				env["VMAGENT_REMOTE_WRITE_URL"] = url
+				// Without vmauth the agent writes to VictoriaMetrics itself,
+				// which takes its own credential, not vmauth's write-only one.
+				if env["VMAGENT_REMOTE_WRITE_BASIC_AUTH_USERNAME"] == "" {
+					env["VMAGENT_REMOTE_WRITE_BASIC_AUTH_USERNAME"] = credentials.VictoriaMetricsAuthUsername
+				}
+				if env["VMAGENT_REMOTE_WRITE_BASIC_AUTH_PASSWORD"] == "" {
+					env["VMAGENT_REMOTE_WRITE_BASIC_AUTH_PASSWORD"] = env[credentials.VictoriaMetricsAuthPasswordKey]
+				}
 			}
+		}
+		// The agent scrapes VictoriaMetrics and Alertmanager on its own host,
+		// and both require basic auth on every listener.
+		if observabilityRunsOn(manifest, "victoriametrics", task.Host) {
+			env["VMAGENT_SCRAPE_VICTORIAMETRICS_PASSWORD"] = env[credentials.VictoriaMetricsAuthPasswordKey]
+		}
+		if observabilityRunsOn(manifest, "alertmanager", task.Host) {
+			env["VMAGENT_SCRAPE_ALERTMANAGER_PASSWORD"] = env[credentials.AlertmanagerAuthPasswordKey]
 		}
 		if env["VMAGENT_REMOTE_WRITE_BASIC_AUTH_USERNAME"] == "" && env["VM_HTTP_AUTH_USERNAME"] != "" {
 			env["VMAGENT_REMOTE_WRITE_BASIC_AUTH_USERNAME"] = env["VM_HTTP_AUTH_USERNAME"]
@@ -7779,8 +7795,8 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 	}
 
 	if baseName == "vmalert" {
-		// vmalert queries VictoriaMetrics directly, the same unauthenticated
-		// mesh endpoint Grafana reads; vmauth only fronts remote write.
+		// vmalert queries VictoriaMetrics directly, as Grafana does, with
+		// VictoriaMetrics' own credential; vmauth only fronts remote write.
 		if env["VMALERT_DATASOURCE_URL"] == "" {
 			if url := defaultObservabilityURL(manifest, "victoriametrics"); url != "" {
 				env["VMALERT_DATASOURCE_URL"] = url
@@ -7812,6 +7828,7 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 		return nil, err
 	}
 	restrictClusterAccessSecrets(baseName, env)
+	restrictMetricsAuthSecrets(baseName, env)
 	restrictBasemapCredentials(baseName, env)
 	restrictMeteringSourceIdentity(baseName, env)
 
@@ -7892,6 +7909,36 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 // workloads even when operators source all platform secrets from one env file.
 // The shared SERVICE_TOKEN migration is tracked separately; these newer keys do
 // not need to inherit that ambient distribution model.
+// restrictMetricsAuthSecrets keeps the VictoriaMetrics and Alertmanager
+// credentials on the components that present or check them; a vmagent gets
+// the ones it needs under its own keys before this runs.
+func restrictMetricsAuthSecrets(serviceID string, env map[string]string) {
+	switch serviceID {
+	case "victoriametrics", "vmauth", "vmalert":
+	default:
+		delete(env, credentials.VictoriaMetricsAuthPasswordKey)
+	}
+	if serviceID != "vmalert" {
+		delete(env, credentials.AlertmanagerAuthPasswordKey)
+	}
+	if serviceID != "alertmanager" {
+		delete(env, credentials.AlertmanagerAuthPasswordHashKey)
+	}
+}
+
+// observabilityRunsOn reports whether the manifest places the observability
+// component on hostName.
+func observabilityRunsOn(manifest *inventory.Manifest, component, hostName string) bool {
+	if manifest == nil || hostName == "" {
+		return false
+	}
+	obs, ok := manifest.Observability[component]
+	if !ok || !obs.Enabled {
+		return false
+	}
+	return obs.Host == hostName || containsHost(obs.Hosts, hostName)
+}
+
 func restrictClusterAccessSecrets(serviceID string, env map[string]string) {
 	if serviceID != "quartermaster" {
 		delete(env, "CAPACITY_CONSENT_REVIEW_KEY_ID")

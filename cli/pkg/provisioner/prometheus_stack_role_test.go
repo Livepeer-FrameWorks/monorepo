@@ -48,8 +48,10 @@ func TestPrometheusStackRoleVarsVMAlertShipsEmbeddedRulesAndEndpoints(t *testing
 	vars, err := prometheusStackRoleVars(context.Background(), inventory.Host{}, ServiceConfig{
 		Port: 8880,
 		EnvVars: map[string]string{
-			"VMALERT_DATASOURCE_URL": "http://victoriametrics.internal:8428/",
-			"VMALERT_NOTIFIER_URL":   "http://alertmanager.internal:9093/, http://alertmanager-b.internal:9093",
+			"VMALERT_DATASOURCE_URL":        "http://victoriametrics.internal:8428/",
+			"VMALERT_NOTIFIER_URL":          "http://alertmanager.internal:9093/, http://alertmanager-b.internal:9093",
+			"VICTORIAMETRICS_AUTH_PASSWORD": "vm-secret",
+			"ALERTMANAGER_AUTH_PASSWORD":    "am-secret",
 		},
 		Metadata: map[string]any{"component": "vmalert", "platform_channel": "stable"},
 	}, alertingTestHelpers(t, "vmalert"))
@@ -109,17 +111,19 @@ func TestPrometheusStackRoleVarsAlertmanagerMapsReceiverEnv(t *testing.T) {
 	vars, err := prometheusStackRoleVars(context.Background(), inventory.Host{}, ServiceConfig{
 		Port: 9093,
 		EnvVars: map[string]string{
-			"ALERTMANAGER_LOOKOUT_URL":        "http://lookout.internal:18022/v1/alertmanager",
-			"LOOKOUT_ALERTMANAGER_TOKEN":      "lookout-token",
-			"ALERTMANAGER_HEARTBEAT_URL":      "https://heartbeat.example.test/ping",
-			"ALERTMANAGER_EMAIL_TO":           "ops@example.test",
-			"SMTP_HOST":                       "smtp.example.test",
-			"SMTP_PORT":                       "587",
-			"FROM_EMAIL":                      "alerts@example.test",
-			"SMTP_USER":                       "alerts",
-			"SMTP_PASSWORD":                   "secret",
-			"ALERTMANAGER_SMTP_SMARTHOST":     "ignored.example.test:25",
-			"ALERTMANAGER_SMTP_AUTH_PASSWORD": "ignored",
+			"ALERTMANAGER_LOOKOUT_URL":          "http://lookout.internal:18022/v1/alertmanager",
+			"LOOKOUT_ALERTMANAGER_TOKEN":        "lookout-token",
+			"ALERTMANAGER_HEARTBEAT_URL":        "https://heartbeat.example.test/ping",
+			"ALERTMANAGER_EMAIL_TO":             "ops@example.test",
+			"SMTP_HOST":                         "smtp.example.test",
+			"SMTP_PORT":                         "587",
+			"FROM_EMAIL":                        "alerts@example.test",
+			"SMTP_USER":                         "alerts",
+			"SMTP_PASSWORD":                     "secret",
+			"ALERTMANAGER_SMTP_SMARTHOST":       "ignored.example.test:25",
+			"ALERTMANAGER_SMTP_AUTH_PASSWORD":   "ignored",
+			"ALERTMANAGER_AUTH_PASSWORD":        "am-secret",
+			"ALERTMANAGER_AUTH_PASSWORD_BCRYPT": alertmanagerTestHash(t, "am-secret"),
 		},
 		Metadata: map[string]any{"component": "alertmanager", "platform_channel": "stable"},
 	}, alertingTestHelpers(t, "alertmanager"))
@@ -150,6 +154,8 @@ func TestPrometheusStackRoleVarsAlertmanagerCanDisableExternalNotifications(t *t
 	vars, err := prometheusStackRoleVars(context.Background(), inventory.Host{}, ServiceConfig{
 		EnvVars: map[string]string{
 			"ALERTMANAGER_EXTERNAL_NOTIFICATIONS_ENABLED": "false",
+			"ALERTMANAGER_AUTH_PASSWORD":                  "am-secret",
+			"ALERTMANAGER_AUTH_PASSWORD_BCRYPT":           alertmanagerTestHash(t, "am-secret"),
 		},
 		Metadata: map[string]any{"component": "alertmanager", "platform_channel": "stable"},
 	}, alertingTestHelpers(t, "alertmanager"))
@@ -201,6 +207,7 @@ func TestPrometheusStackRoleVarsMapsVMAUTHEdgeJWTKey(t *testing.T) {
 			"VM_HTTP_AUTH_USERNAME":                 "telemetry",
 			"VM_HTTP_AUTH_PASSWORD":                 "secret",
 			"VMAUTH_UPSTREAM_WRITE_URL":             "http://victoriametrics.internal:8428/api/v1/write",
+			"VICTORIAMETRICS_AUTH_PASSWORD":         "vm-secret",
 		},
 		Metadata: map[string]any{
 			"component":        "vmauth",

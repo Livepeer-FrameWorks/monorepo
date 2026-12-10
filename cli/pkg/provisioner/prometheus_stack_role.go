@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/cli/pkg/credentials"
 	"frameworks/cli/pkg/detect"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/ssh"
@@ -100,10 +101,21 @@ func prometheusStackRoleVars(ctx context.Context, host inventory.Host, config Se
 	}
 
 	switch component {
+	case "victoriametrics":
+		password := strings.TrimSpace(config.EnvVars[credentials.VictoriaMetricsAuthPasswordKey])
+		if err := credentials.ValidateVictoriaMetricsAuth(password); err != nil {
+			return nil, err
+		}
+		vars["victoriametrics_auth_username"] = credentials.VictoriaMetricsAuthUsername
+		vars["victoriametrics_auth_password"] = password
 	case "vmagent":
 		vars["node_exporter_port"] = NodeExporterPort
 		if targets, ok := config.Metadata["scrape_targets"]; ok {
-			vars["vmagent_scrape_targets"] = targets
+			withAuth, err := vmagentScrapeTargetsWithAuth(targets, config.EnvVars)
+			if err != nil {
+				return nil, err
+			}
+			vars["vmagent_scrape_targets"] = withAuth
 		}
 		if labels, ok := config.Metadata["external_labels"]; ok {
 			vars["vmagent_external_labels"] = labels
@@ -133,6 +145,14 @@ func prometheusStackRoleVars(ctx context.Context, host inventory.Host, config Se
 		if upstream := vmauthUpstreamURL(config.EnvVars); upstream != "" {
 			vars["vmauth_upstream_url"] = upstream
 		}
+		// vmauth authenticates its upstream requests to VictoriaMetrics with
+		// VictoriaMetrics' own credential; its callers never hold it.
+		upstreamPassword := strings.TrimSpace(config.EnvVars[credentials.VictoriaMetricsAuthPasswordKey])
+		if err := credentials.ValidateVictoriaMetricsAuth(upstreamPassword); err != nil {
+			return nil, err
+		}
+		vars["vmauth_upstream_auth_username"] = credentials.VictoriaMetricsAuthUsername
+		vars["vmauth_upstream_auth_password"] = upstreamPassword
 		if publicKey := firstNonEmpty(
 			config.EnvVars["VMAUTH_EDGE_JWT_PUBLIC_KEY_PEM_B64"],
 			config.EnvVars["EDGE_TELEMETRY_JWT_PUBLIC_KEY_PEM_B64"],
@@ -151,6 +171,18 @@ func prometheusStackRoleVars(ctx context.Context, host inventory.Host, config Se
 		if notifiers := splitURLList(config.EnvVars["VMALERT_NOTIFIER_URL"]); len(notifiers) > 0 {
 			vars["vmalert_notifier_urls"] = notifiers
 		}
+		datasourcePassword := strings.TrimSpace(config.EnvVars[credentials.VictoriaMetricsAuthPasswordKey])
+		if err := credentials.ValidateVictoriaMetricsAuth(datasourcePassword); err != nil {
+			return nil, err
+		}
+		vars["vmalert_datasource_auth_username"] = credentials.VictoriaMetricsAuthUsername
+		vars["vmalert_datasource_auth_password"] = datasourcePassword
+		notifierPassword := strings.TrimSpace(config.EnvVars[credentials.AlertmanagerAuthPasswordKey])
+		if isMissingSecret(notifierPassword) {
+			return nil, fmt.Errorf("%s is required for vmalert to notify Alertmanager; generate it with `frameworks cluster secrets generate-metrics-auth --out <file>` and import it into the SOPS-managed shared env", credentials.AlertmanagerAuthPasswordKey)
+		}
+		vars["vmalert_notifier_auth_username"] = credentials.AlertmanagerAuthUsername
+		vars["vmalert_notifier_auth_password"] = notifierPassword
 	case "alertmanager":
 		externalNotificationsEnabled := true
 		if raw := strings.TrimSpace(config.EnvVars["ALERTMANAGER_EXTERNAL_NOTIFICATIONS_ENABLED"]); raw != "" {
@@ -161,6 +193,13 @@ func prometheusStackRoleVars(ctx context.Context, host inventory.Host, config Se
 			externalNotificationsEnabled = parsed
 		}
 		vars["alertmanager_external_notifications_enabled"] = externalNotificationsEnabled
+		// Alertmanager holds only the hash; the check refuses a hash of a
+		// password other than the one vmalert presents.
+		if err := credentials.ValidateAlertmanagerAuth(config.EnvVars[credentials.AlertmanagerAuthPasswordKey], config.EnvVars[credentials.AlertmanagerAuthPasswordHashKey]); err != nil {
+			return nil, err
+		}
+		vars["alertmanager_auth_username"] = credentials.AlertmanagerAuthUsername
+		vars["alertmanager_auth_password_bcrypt"] = strings.TrimSpace(config.EnvVars[credentials.AlertmanagerAuthPasswordHashKey])
 		// The critical-alert email fallback sends through the platform's
 		// shared SMTP settings, the same mailbox pkg/email uses.
 		for envKey, varName := range map[string]string{
@@ -240,6 +279,60 @@ func splitURLList(raw string) []string {
 		}
 	}
 	return out
+}
+
+// isMissingSecret reports an absent or template-placeholder secret value.
+func isMissingSecret(value string) bool {
+	value = strings.TrimSpace(value)
+	return value == "" || value == "change-me"
+}
+
+// vmagentScrapeTargetPasswordKeys names, per scraped service, the env key of
+// the password its scrape presents: VictoriaMetrics and Alertmanager require
+// basic auth on every listener, loopback included.
+var vmagentScrapeTargetPasswordKeys = map[string]struct {
+	username, passwordKey string
+}{
+	"victoriametrics": {credentials.VictoriaMetricsAuthUsername, "VMAGENT_SCRAPE_VICTORIAMETRICS_PASSWORD"},
+	"alertmanager":    {credentials.AlertmanagerAuthUsername, "VMAGENT_SCRAPE_ALERTMANAGER_PASSWORD"},
+}
+
+// vmagentScrapeTargetsWithAuth returns the scrape targets with basic auth
+// added to each target of a service that requires it, and refuses a target
+// whose password the env lacks.
+func vmagentScrapeTargetsWithAuth(targets any, env map[string]string) (any, error) {
+	list, ok := targets.([]map[string]any)
+	if !ok {
+		return targets, nil
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, target := range list {
+		service := ""
+		switch labels := target["labels"].(type) {
+		case map[string]string:
+			service = labels["frameworks_service"]
+		case map[string]any:
+			if name, isString := labels["frameworks_service"].(string); isString {
+				service = name
+			}
+		}
+		auth, ok := vmagentScrapeTargetPasswordKeys[service]
+		if !ok {
+			out = append(out, target)
+			continue
+		}
+		password := strings.TrimSpace(env[auth.passwordKey])
+		if isMissingSecret(password) {
+			return nil, fmt.Errorf("vmagent scrapes %s on this host but has no password for it (%s); generate the metrics credentials with `frameworks cluster secrets generate-metrics-auth --out <file>` and import them into the SOPS-managed shared env", service, auth.passwordKey)
+		}
+		withAuth := make(map[string]any, len(target)+1)
+		for k, v := range target {
+			withAuth[k] = v
+		}
+		withAuth["basic_auth"] = map[string]any{"username": auth.username, "password": password}
+		out = append(out, withAuth)
+	}
+	return out, nil
 }
 
 func vmauthUpstreamURL(env map[string]string) string {

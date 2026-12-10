@@ -47,6 +47,11 @@ func TestSyncCreatesFolderDatasourcesAndDashboards(t *testing.T) {
 				if body["url"] != "http://10.10.0.1:8428" {
 					t.Fatalf("victoriametrics datasource URL wrong: %#v", body["url"])
 				}
+				// VictoriaMetrics requires basic auth on every listener.
+				secure, _ := body["secureJsonData"].(map[string]any)
+				if body["basicAuth"] != true || body["basicAuthUser"] != "frameworks" || secure["basicAuthPassword"] != "vm-pass" {
+					t.Fatalf("victoriametrics datasource does not authenticate: basicAuth=%#v user=%#v secure=%#v", body["basicAuth"], body["basicAuthUser"], secure)
+				}
 			case "clickhouse":
 				chCreated = true
 				jsonData := body["jsonData"].(map[string]any)
@@ -79,10 +84,12 @@ func TestSyncCreatesFolderDatasourcesAndDashboards(t *testing.T) {
 
 	var out bytes.Buffer
 	summary, err := Sync(context.Background(), SyncOptions{
-		BaseURL:            "http://grafana.local",
-		Username:           "admin",
-		Password:           "secret",
-		VictoriaMetricsURL: "http://10.10.0.1:8428",
+		BaseURL:                 "http://grafana.local",
+		Username:                "admin",
+		Password:                "secret",
+		VictoriaMetricsURL:      "http://10.10.0.1:8428",
+		VictoriaMetricsUsername: "frameworks",
+		VictoriaMetricsPassword: "vm-pass",
 		ClickHouse: &ClickHouseDatasource{
 			Server:   "yuga-eu-1.internal",
 			Port:     8123,

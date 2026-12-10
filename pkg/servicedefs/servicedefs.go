@@ -109,9 +109,11 @@ var Services = map[string]Service{
 	"vmauth":          {ID: "vmauth", DefaultPort: 8427, HealthPath: "/health", HealthProtocol: "http", Role: "observability"},
 	"vmagent":         {ID: "vmagent", DefaultPort: 8429, HealthPath: "/health", HealthProtocol: "http", Role: "observability"},
 	"vmalert":         {ID: "vmalert", DefaultPort: 8880, HealthPath: "/health", HealthProtocol: "http", Role: "observability"},
-	"alertmanager":    {ID: "alertmanager", DefaultPort: 9093, HealthPath: "/-/healthy", HealthProtocol: "http", Role: "observability"},
-	"grafana":         {ID: "grafana", DefaultPort: 3000, HealthPath: "/api/health", HealthProtocol: "http", Role: "observability"},
-	"metabase":        {ID: "metabase", DefaultPort: 3001, HealthPath: "/api/health", HealthProtocol: "http", Role: "observability"},
+	// Alertmanager requires basic auth on every path, /-/healthy included, so
+	// Quartermaster's poller checks that it accepts connections.
+	"alertmanager": {ID: "alertmanager", DefaultPort: 9093, HealthPath: "", HealthProtocol: "tcp", Role: "observability"},
+	"grafana":      {ID: "grafana", DefaultPort: 3000, HealthPath: "/api/health", HealthProtocol: "http", Role: "observability"},
+	"metabase":     {ID: "metabase", DefaultPort: 3001, HealthPath: "/api/health", HealthProtocol: "http", Role: "observability"},
 }
 
 // Lookup returns the service definition for a canonical ID.

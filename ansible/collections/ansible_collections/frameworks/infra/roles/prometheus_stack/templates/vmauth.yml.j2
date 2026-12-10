@@ -1,7 +1,14 @@
+{# vmauth_username is the vmagents' remote-write credential, so it reaches
+   only the write paths. Every route presents VictoriaMetrics' own credential
+   upstream in place of the caller's. #}
+{% set vmauth_upstream_headers = ['Authorization: Basic ' ~ ((vmauth_upstream_auth_username ~ ':' ~ vmauth_upstream_auth_password) | b64encode)] %}
 users:
   - username: {{ vmauth_username | to_json }}
     password: {{ vmauth_password | to_json }}
-    url_prefix: {{ vmauth_upstream_url | to_json }}
+    url_map:
+      - src_paths: {{ vmauth_write_paths | to_json }}
+        url_prefix: {{ vmauth_upstream_url | to_json }}
+        headers: {{ vmauth_upstream_headers | to_json }}
 {% if vmauth_edge_jwt_public_key_pem_b64 | length > 0 %}
   - jwt:
       public_keys:
@@ -13,4 +20,5 @@ users:
       - src_paths:
           - "/api/v1/write"
         url_prefix: '{{ vmauth_upstream_url }}/?extra_label={% raw %}{{.MetricsExtraLabels}}{% endraw %}'
+        headers: {{ vmauth_upstream_headers | to_json }}
 {% endif %}

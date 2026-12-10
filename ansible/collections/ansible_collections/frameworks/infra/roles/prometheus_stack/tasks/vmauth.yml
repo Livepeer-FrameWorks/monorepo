@@ -7,7 +7,9 @@
       - vmauth_username | length > 0
       - vmauth_password | length > 0
       - vmauth_upstream_url | length > 0
-    fail_msg: "vmauth requires artifact URL/checksum, basic auth credentials, and an upstream URL"
+      - vmauth_upstream_auth_username | length > 0
+      - vmauth_upstream_auth_password | length > 0
+    fail_msg: "vmauth requires artifact URL/checksum, basic auth credentials, an upstream URL, and VictoriaMetrics' credential for the upstream"
 
 - name: Validate vmauth edge JWT support
   ansible.builtin.assert:
@@ -160,6 +162,7 @@
     mode: "0640"
     validate: "{{ omit if ansible_check_mode else vmauth_bin ~ ' -dryRun -auth.config=%s' }}"
   notify: vmauth reload
+  no_log: true
 
 - name: Render vmauth systemd unit
   ansible.builtin.template:

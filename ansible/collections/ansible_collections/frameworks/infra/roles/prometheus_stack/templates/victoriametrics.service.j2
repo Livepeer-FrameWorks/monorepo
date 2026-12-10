@@ -6,12 +6,17 @@ Wants=network-online.target
 [Service]
 User={{ prometheus_stack_user }}
 Group={{ prometheus_stack_group }}
+# -envflag.enable reads the basic-auth password from the EnvironmentFile
+# (httpAuth_password), so it never appears in the process command line.
+EnvironmentFile={{ victoriametrics_auth_env_path }}
 ExecStart={{ victoriametrics_bin }} \
 {% for addr in prometheus_stack_listen_addrs %}
   -httpListenAddr={{ addr }}:{{ victoriametrics_port }} \
 {% endfor %}
   -storageDataPath={{ victoriametrics_storage_path }} \
-  -retentionPeriod={{ victoriametrics_retention_period }}
+  -retentionPeriod={{ victoriametrics_retention_period }} \
+  -httpAuth.username={{ victoriametrics_auth_username }} \
+  -envflag.enable
 Restart=always
 RestartSec=5
 LimitNOFILE=1048576

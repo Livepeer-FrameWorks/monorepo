@@ -55,6 +55,8 @@ var featureGeneratable = []secretSpec{
 	{NetworkObserverSecretKey, 32},
 	{KafkaSCRAMRootSecretKey, 32},
 	{ClickHouseClusterSecretKey, 32},
+	{VictoriaMetricsAuthPasswordKey, 32},
+	{AlertmanagerAuthPasswordKey, 32},
 }
 
 type MediaAuthoritySealPrivate struct {
@@ -186,6 +188,17 @@ func GenerateIfMissing(env map[string]string) (map[string]string, error) {
 
 		env[spec.Key] = val
 		generated[spec.Key] = val
+	}
+
+	// The Alertmanager hash follows its password: a missing hash, or one of a
+	// different password, is derived again.
+	if ValidateAlertmanagerAuth(env[AlertmanagerAuthPasswordKey], env[AlertmanagerAuthPasswordHashKey]) != nil {
+		hash, err := AlertmanagerPasswordHash(env[AlertmanagerAuthPasswordKey])
+		if err != nil {
+			return nil, err
+		}
+		env[AlertmanagerAuthPasswordHashKey] = hash
+		generated[AlertmanagerAuthPasswordHashKey] = hash
 	}
 
 	if missingAuthority == len(mediaAuthorityKeys) {

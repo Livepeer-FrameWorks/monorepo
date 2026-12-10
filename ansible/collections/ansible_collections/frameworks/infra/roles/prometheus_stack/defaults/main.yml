@@ -2,6 +2,7 @@
 # Addresses VictoriaMetrics, vmauth and Alertmanager listen on: loopback for
 # direct role use; cluster provisioning adds the host's WireGuard address,
 # where vmagents, vmalert, Grafana and Quartermaster on other hosts dial them.
+# Each of the three requires basic auth on every address.
 # vmagent and vmalert answer only their local scrape and listen on loopback.
 prometheus_stack_listen_addrs:
   - 127.0.0.1
@@ -39,6 +40,11 @@ victoriametrics_version: ""
 victoriametrics_port: 8428
 victoriametrics_storage_path: /var/lib/victoria-metrics-data
 victoriametrics_retention_period: "12"
+# Every VictoriaMetrics listener, loopback included, requires this basic-auth
+# credential; /health stays open for Quartermaster's health poller.
+victoriametrics_auth_username: ""
+victoriametrics_auth_password: ""
+victoriametrics_auth_env_path: /etc/victoria-metrics/auth.env
 
 vmagent_artifact_url: ""
 vmagent_artifact_checksum: ""
@@ -66,6 +72,13 @@ vmauth_config_path: /etc/vmauth/config.yml
 vmauth_username: ""
 vmauth_password: ""
 vmauth_upstream_url: ""
+# The credential vmauth presents to VictoriaMetrics on behalf of its users.
+# vmauth_username, which every vmagent host holds, reaches only
+# vmauth_write_paths.
+vmauth_upstream_auth_username: ""
+vmauth_upstream_auth_password: ""
+vmauth_write_paths:
+  - /api/v1/write
 vmauth_edge_jwt_public_key_pem_b64: ""
 
 # vmalert evaluates the CLI-embedded rule files against VictoriaMetrics and
@@ -79,6 +92,14 @@ vmalert_rules_dir: /etc/vmalert/rules
 vmalert_rule_files: []
 vmalert_datasource_url: ""
 vmalert_notifier_urls: []
+# vmalert reads and writes VictoriaMetrics with its credential and notifies
+# Alertmanager with Alertmanager's; the passwords live in files under
+# vmalert_auth_dir, never on the command line.
+vmalert_datasource_auth_username: ""
+vmalert_datasource_auth_password: ""
+vmalert_notifier_auth_username: ""
+vmalert_notifier_auth_password: ""
+vmalert_auth_dir: /etc/vmalert/auth
 
 alertmanager_artifact_url: ""
 alertmanager_artifact_checksum: ""
@@ -86,6 +107,11 @@ alertmanager_version: ""
 alertmanager_port: 9093
 alertmanager_config_path: /etc/alertmanager/alertmanager.yml
 alertmanager_storage_path: /var/lib/alertmanager
+# Every Alertmanager listener requires basic auth as alertmanager_auth_username;
+# the web config stores only the bcrypt hash of that user's password.
+alertmanager_auth_username: ""
+alertmanager_auth_password_bcrypt: ""
+alertmanager_web_config_path: /etc/alertmanager/web.yml
 alertmanager_lookout_url: ""
 alertmanager_lookout_token: ""
 alertmanager_external_notifications_enabled: true

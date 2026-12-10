@@ -6,6 +6,15 @@
       - victoriametrics_artifact_checksum | length > 0
     fail_msg: "victoriametrics requires artifact URL and checksum"
 
+# VictoriaMetrics listens on the WireGuard address, which every mesh host
+# reaches, so it never starts without basic auth.
+- name: Validate VictoriaMetrics authentication
+  ansible.builtin.assert:
+    that:
+      - victoriametrics_auth_username | length > 0
+      - victoriametrics_auth_password | length > 0
+    fail_msg: "victoriametrics requires victoriametrics_auth_username and victoriametrics_auth_password (VICTORIAMETRICS_AUTH_PASSWORD)"
+
 - name: Set VictoriaMetrics extract directory
   ansible.builtin.set_fact:
     victoriametrics_extract_dir: "/tmp/frameworks-victoriametrics-{{ victoriametrics_artifact_checksum | hash('sha1') }}"
@@ -139,6 +148,24 @@
     owner: "{{ omit if ansible_check_mode else prometheus_stack_user }}"
     group: "{{ omit if ansible_check_mode else prometheus_stack_group }}"
     mode: "0755"
+
+- name: Ensure VictoriaMetrics auth directory
+  ansible.builtin.file:
+    path: "{{ victoriametrics_auth_env_path | dirname }}"
+    state: directory
+    owner: root
+    group: "{{ omit if ansible_check_mode else prometheus_stack_group }}"
+    mode: "0750"
+
+- name: Render VictoriaMetrics auth env file
+  ansible.builtin.template:
+    src: victoriametrics-auth.env.j2
+    dest: "{{ victoriametrics_auth_env_path }}"
+    owner: root
+    group: "{{ omit if ansible_check_mode else prometheus_stack_group }}"
+    mode: "0640"
+  no_log: true
+  notify: victoriametrics restart
 
 - name: Render VictoriaMetrics systemd unit
   ansible.builtin.template:

@@ -19,7 +19,7 @@ import (
 // role's validation of a changed host must pass before the next host starts.
 
 func describeObservabilityConvergence(out io.Writer, tasks []*orchestrator.Task) {
-	describeDependencyConvergence(out, "VictoriaMetrics, Alertmanager, vmagent, vmalert, and vmauth (configs validated, then reloaded; a changed unit restarts)", tasks)
+	describeDependencyConvergence(out, "vmagent, vmauth and vmalert, then Alertmanager and VictoriaMetrics, so callers present credentials before the servers require them (configs validated, then reloaded; a changed unit restarts)", tasks)
 }
 
 func describePostgresConvergence(out io.Writer, tasks []*orchestrator.Task) {

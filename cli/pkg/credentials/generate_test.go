@@ -48,6 +48,8 @@ func TestKeys(t *testing.T) {
 		"NETWORK_OBSERVER_SECRET":                     true,
 		"KAFKA_SCRAM_ROOT_SECRET":                     true,
 		"CLICKHOUSE_CLUSTER_SECRET":                   true,
+		"VICTORIAMETRICS_AUTH_PASSWORD":               true,
+		"ALERTMANAGER_AUTH_PASSWORD":                  true,
 	}
 	for _, k := range keys {
 		if !want[k] {

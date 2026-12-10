@@ -152,15 +152,18 @@
 
 # vmagent -dryRun parses the scrape config, so an invalid one never replaces
 # the running file; a valid one is reloaded without dropping buffered samples.
+# It carries the basic-auth passwords of the local VictoriaMetrics and
+# Alertmanager scrapes, so only root and the service group read it.
 - name: Render vmagent scrape config
   ansible.builtin.template:
     src: vmagent-scrape.yml.j2
     dest: "{{ vmagent_config_path }}"
     owner: root
-    group: root
-    mode: "0644"
+    group: "{{ omit if ansible_check_mode else prometheus_stack_group }}"
+    mode: "0640"
     validate: "{{ omit if ansible_check_mode else vmagent_bin ~ ' -dryRun -promscrape.config=%s' }}"
   notify: vmagent reload
+  no_log: true
 
 - name: Render vmagent env file
   ansible.builtin.template:

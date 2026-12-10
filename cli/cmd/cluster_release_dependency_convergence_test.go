@@ -49,7 +49,7 @@ func TestReleaseDependencyConvergenceConvergesOneHostAtATimeInTypeOrder(t *testi
 	if run.err != nil {
 		t.Fatalf("run: %v\n%s", run.err, run.out)
 	}
-	want := []string{"vmagent:obs-1", "vmalert:obs-1", "vmauth:obs-1", "nginx:edge-1", "nginx:edge-2"}
+	want := []string{"vmagent:obs-1", "vmauth:obs-1", "vmalert:obs-1", "nginx:edge-1", "nginx:edge-2"}
 	if got := dependencyEvents(run.events); !slices.Equal(got, want) {
 		t.Fatalf("converged %v, want %v", got, want)
 	}
@@ -91,7 +91,7 @@ func TestReleaseComposeDependencyConvergence(t *testing.T) {
 		t.Fatalf("err = %v, want the metabase failure", run.err)
 	}
 	got := dependencyEvents(run.events)
-	want := []string{"vmagent:obs-1", "vmagent:obs-2", "vmalert:obs-1", "vmauth:obs-1", "nginx:edge-1", "nginx:edge-2", "metabase:app-2"}
+	want := []string{"vmagent:obs-1", "vmagent:obs-2", "vmauth:obs-1", "vmalert:obs-1", "nginx:edge-1", "nginx:edge-2", "metabase:app-2"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("converged %v, want %v", got, want)
 	}
@@ -116,7 +116,7 @@ func TestReleaseDependencyConvergencePlanLines(t *testing.T) {
 	var out bytes.Buffer
 	writeReleaseHostConvergencePlan(&out, "1. pre-upgrade host convergence", manifest, planReleaseHostConvergence(plan, manifest), "")
 	for _, line := range []string{
-		"· VictoriaMetrics, Alertmanager, vmagent, vmalert, and vmauth (configs validated, then reloaded; a changed unit restarts), one host at a time: vmagent@obs-1 -> vmagent@obs-2 -> vmalert@obs-1 -> vmauth@obs-1",
+		"· vmagent, vmauth and vmalert, then Alertmanager and VictoriaMetrics, so callers present credentials before the servers require them (configs validated, then reloaded; a changed unit restarts), one host at a time: vmagent@obs-1 -> vmagent@obs-2 -> vmauth@obs-1 -> vmalert@obs-1",
 		"· control-plane nginx and caddy (config tested, then reloaded), one host at a time: nginx@edge-1 -> nginx@edge-2",
 	} {
 		if !strings.Contains(out.String(), line) {
@@ -148,7 +148,7 @@ func TestReleaseConvergenceIncludesMetricsStoreAlertmanagerAndPostgresInstances(
 		t.Fatalf("run: %v\n%s", run.err, run.out)
 	}
 	got := dependencyEvents(run.events)
-	want := []string{"postgres:obs-2", "victoriametrics:obs-1", "alertmanager:obs-1", "vmagent:obs-1", "vmagent:obs-2", "vmalert:obs-1", "vmauth:obs-1", "nginx:edge-1", "nginx:edge-2"}
+	want := []string{"postgres:obs-2", "vmagent:obs-1", "vmagent:obs-2", "vmauth:obs-1", "vmalert:obs-1", "alertmanager:obs-1", "victoriametrics:obs-1", "nginx:edge-1", "nginx:edge-2"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("converged %v, want %v", got, want)
 	}

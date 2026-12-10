@@ -6,6 +6,8 @@
       - alertmanager_artifact_checksum | length > 0
       - alertmanager_lookout_url | length > 0
       - alertmanager_lookout_token | length > 0
+      - alertmanager_auth_username | length > 0
+      - alertmanager_auth_password_bcrypt is match('^\\$2[aby]?\\$')
       - not (alertmanager_external_notifications_enabled | bool) or alertmanager_heartbeat_url | length > 0
       - not (alertmanager_external_notifications_enabled | bool) or alertmanager_email_to | length > 0
       - not (alertmanager_external_notifications_enabled | bool) or alertmanager_smtp_smarthost | length > 0
@@ -13,7 +15,8 @@
     fail_msg: >-
       alertmanager requires artifact URL/checksum, a Lookout service in the
       manifest (rendered as ALERTMANAGER_LOOKOUT_URL), plus
-      LOOKOUT_ALERTMANAGER_TOKEN and, when external notifications are enabled,
+      LOOKOUT_ALERTMANAGER_TOKEN, the basic-auth user and bcrypt hash
+      (ALERTMANAGER_AUTH_PASSWORD_BCRYPT) and, when external notifications are enabled,
       ALERTMANAGER_HEARTBEAT_URL, ALERTMANAGER_EMAIL_TO, and the platform
       SMTP_HOST, SMTP_PORT and FROM_EMAIL in the manifest env files
 
@@ -175,6 +178,17 @@
     group: "{{ prometheus_stack_group }}"
     mode: "0640"
     validate: "{{ amtool_bin }} check-config %s"
+  no_log: true
+  notify: alertmanager restart
+
+# Every listener requires basic auth; the file holds only the bcrypt hash.
+- name: Render alertmanager web config
+  ansible.builtin.template:
+    src: alertmanager-web.yml.j2
+    dest: "{{ alertmanager_web_config_path }}"
+    owner: root
+    group: "{{ prometheus_stack_group }}"
+    mode: "0640"
   no_log: true
   notify: alertmanager restart
 

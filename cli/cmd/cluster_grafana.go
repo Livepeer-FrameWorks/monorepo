@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"frameworks/cli/pkg/credentials"
 	"frameworks/cli/pkg/grafana"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/provisioner"
@@ -142,6 +143,12 @@ func fillGrafanaAccessFromManifest(cmd *cobra.Command, opts *grafana.SyncOptions
 	if opts.VictoriaMetricsURL == "" {
 		return errors.New("manifest defines no victoriametrics observability host; the metrics datasource cannot be derived")
 	}
+	vmPassword := env[credentials.VictoriaMetricsAuthPasswordKey]
+	if err := credentials.ValidateVictoriaMetricsAuth(vmPassword); err != nil {
+		return fmt.Errorf("the metrics datasource authenticates to VictoriaMetrics: %w", err)
+	}
+	opts.VictoriaMetricsUsername = credentials.VictoriaMetricsAuthUsername
+	opts.VictoriaMetricsPassword = vmPassword
 
 	ch := manifest.Infrastructure.ClickHouse
 	if ch == nil || !ch.Enabled {
