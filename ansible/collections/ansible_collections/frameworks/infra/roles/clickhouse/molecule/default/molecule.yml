@@ -66,6 +66,17 @@ provisioner:
         clickhouse_databases:
           - analytics
           - tenants
+    # One instance runs a single-node Keeper ensemble and Replicated cluster so
+    # the Keeper and interserver authentication paths run; the other stays a
+    # singleton.
+    host_vars:
+      clickhouse-ubuntu2404:
+        clickhouse_keeper_nodes:
+          - { id: 1, host: 127.0.0.1, port: 9181 }
+        clickhouse_cluster_nodes:
+          - { host: 127.0.0.1, port: 9000 }
+        clickhouse_interserver_password: molecule-interserver-password
+        clickhouse_keeper_password: molecule-keeper-password
 
 verifier:
   name: ansible

@@ -117,3 +117,6 @@
 
     - name: Check, create and recheck the declared databases
       ansible.builtin.include_tasks: tasks/init.yml
+
+    - name: Refuse callers without the cluster's credentials
+      ansible.builtin.include_tasks: tasks/auth.yml

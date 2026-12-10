@@ -1,0 +1,157 @@
+---
+# Every ClickHouse surface a mesh peer can reach refuses a caller without the
+# cluster's credentials: users from outside their networks or without a
+# password, Keeper reads and writes without the server identity, Keeper's
+# control four-letter words and dynamic reconfiguration, and interserver part
+# fetches without the interserver credentials.
+- name: Log in as the readonly user with the well-known password
+  ansible.builtin.command:
+    argv:
+      [
+        clickhouse-client,
+        --host=127.0.0.1,
+        --port=9000,
+        --user=readonly,
+        --password=readonly,
+        -q,
+        SELECT 1,
+      ]
+  register: clickhouse_auth_readonly
+  changed_when: false
+  failed_when: false
+
+- name: Log in as the default user without a password
+  ansible.builtin.command:
+    argv: [clickhouse-client, --host=127.0.0.1, --port=9000, --user=default, -q, SELECT 1]
+  register: clickhouse_auth_default_nopass
+  changed_when: false
+  failed_when: false
+
+- name: Log in as the frameworks user from the host's own non-loopback address
+  ansible.builtin.command:
+    argv:
+      - clickhouse-client
+      - --host={{ ansible_default_ipv4.address }}
+      - --port=9000
+      - --user=frameworks
+      - --password=molecule-test-password
+      - -q
+      - SELECT 1
+  register: clickhouse_auth_frameworks_remote
+  changed_when: false
+  failed_when: false
+
+- name: Log in as the frameworks user over loopback
+  ansible.builtin.command:
+    argv:
+      [
+        clickhouse-client,
+        --host=127.0.0.1,
+        --port=9000,
+        --user=frameworks,
+        --password=molecule-test-password,
+        -q,
+        SELECT 1,
+      ]
+  register: clickhouse_auth_frameworks_local
+  changed_when: false
+
+- name: Probe Keeper and the interserver endpoint on the clustered instance
+  when: clickhouse_keeper_nodes | default([]) | length > 0
+  vars:
+    clickhouse_auth_interserver_url: >-
+      http://127.0.0.1:9009/?endpoint=DataPartsExchange%3A%2Fclickhouse%2Ftables%2Fx%2Freplicas%2Fy&part=all_0_0_0
+  block:
+    - name: Read Keeper's tree without the server identity
+      ansible.builtin.command:
+        argv: [clickhouse, keeper-client, --host=127.0.0.1, --port=9181, -q, "ls '/clickhouse'"]
+      register: clickhouse_auth_keeper_read
+      changed_when: false
+      failed_when: false
+
+    - name: Create a Keeper node without the server identity
+      ansible.builtin.command:
+        argv:
+          [
+            clickhouse,
+            keeper-client,
+            --host=127.0.0.1,
+            --port=9181,
+            -q,
+            "create '/molecule-intruder' 'x'",
+          ]
+      register: clickhouse_auth_keeper_create
+      changed_when: false
+      failed_when: false
+
+    - name: Check whether the unauthenticated create landed
+      ansible.builtin.command:
+        argv:
+          - clickhouse
+          - keeper-client
+          - --host=127.0.0.1
+          - --port=9181
+          - --identity=clickhouse:{{ clickhouse_keeper_password }}
+          - -q
+          - "exists '/molecule-intruder'"
+      register: clickhouse_auth_keeper_intruder
+      changed_when: false
+      failed_when: false
+
+    - name: Ask Keeper to yield leadership without credentials
+      ansible.builtin.command:
+        argv: [clickhouse, keeper-client, --host=127.0.0.1, --port=9181, -q, flwc ydld]
+      register: clickhouse_auth_keeper_ydld
+      changed_when: false
+      failed_when: false
+
+    - name: Read the rendered Keeper config
+      ansible.builtin.slurp:
+        src: /etc/clickhouse-keeper/keeper_config.xml
+      register: clickhouse_auth_keeper_config
+
+    - name: Fetch a part from the interserver endpoint without credentials
+      ansible.builtin.uri:
+        url: "{{ clickhouse_auth_interserver_url }}"
+        status_code: "{{ [-1] + range(100, 600) | list }}"
+      register: clickhouse_auth_interserver_anon
+
+    - name: Fetch the same part with the interserver credentials
+      ansible.builtin.uri:
+        url: "{{ clickhouse_auth_interserver_url }}"
+        url_username: interserver
+        url_password: "{{ clickhouse_interserver_password }}"
+        force_basic_auth: true
+        status_code: "{{ [-1] + range(100, 600) | list }}"
+      register: clickhouse_auth_interserver_creds
+      no_log: true
+
+    - name: Assert Keeper and the interserver endpoint refuse unauthenticated callers
+      ansible.builtin.assert:
+        that:
+          - clickhouse_auth_keeper_read.rc != 0 or (clickhouse_auth_keeper_read.stdout ~ clickhouse_auth_keeper_read.stderr) is search('(?i)ZNOAUTH|not authenticated')
+          - clickhouse_auth_keeper_intruder.stdout | trim != '1'
+          - clickhouse_auth_keeper_ydld.stdout is search('(?i)whitelist')
+          - "'<enable_reconfiguration>false</enable_reconfiguration>' in (clickhouse_auth_keeper_config.content | b64decode)"
+          - clickhouse_auth_interserver_anon.status == 401
+          - clickhouse_auth_interserver_creds.status not in [-1, 401]
+        fail_msg: >-
+          keeper ls rc={{ clickhouse_auth_keeper_read.rc }} out={{ clickhouse_auth_keeper_read.stdout | truncate(200) }}
+          err={{ clickhouse_auth_keeper_read.stderr | truncate(200) }};
+          intruder exists={{ clickhouse_auth_keeper_intruder.stdout | trim }};
+          ydld={{ clickhouse_auth_keeper_ydld.stdout | truncate(200) }};
+          interserver anonymous={{ clickhouse_auth_interserver_anon.status }},
+          with credentials={{ clickhouse_auth_interserver_creds.status }}
+
+- name: Assert ClickHouse users refuse callers without a password or outside their networks
+  ansible.builtin.assert:
+    that:
+      - clickhouse_auth_readonly.rc != 0
+      - clickhouse_auth_default_nopass.rc != 0
+      - clickhouse_auth_frameworks_remote.rc != 0
+      - clickhouse_auth_frameworks_local.stdout | trim == '1'
+    fail_msg: >-
+      readonly/readonly rc={{ clickhouse_auth_readonly.rc }},
+      default without password rc={{ clickhouse_auth_default_nopass.rc }},
+      frameworks from {{ ansible_default_ipv4.address }} rc={{ clickhouse_auth_frameworks_remote.rc }};
+      each must be refused
