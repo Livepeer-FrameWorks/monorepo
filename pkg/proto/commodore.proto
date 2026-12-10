@@ -3136,7 +3136,7 @@ message AdminUnretireIngestCellResponse {
 }
 
 message AdminRecordDiagnosticReadRequest {
-  string kind = 1; // billing, webhooks, stream, node, dvr, media-index, inventory, playback, runtime-totals, support or tenant-inspect.
+  string kind = 1; // billing, webhooks, stream, node, dvr, media-index, inventory, playback, runtime-totals, support, tenant-inspect or platform-signals.
   string target_id = 2;
   string service = 3; // Optional manifest service entry.
 }

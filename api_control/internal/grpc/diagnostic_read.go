@@ -21,7 +21,7 @@ func (s *CommodoreServer) AdminRecordDiagnosticRead(ctx context.Context, req *co
 		return nil, err
 	}
 	switch req.GetKind() {
-	case "billing", "webhooks", "stream", "node", "dvr", "dvr-refinalize", "dvr-chapter-reset", "media-index", "inventory", "playback", "runtime-totals", "support", "tenant-inspect":
+	case "billing", "webhooks", "stream", "node", "dvr", "dvr-refinalize", "dvr-chapter-reset", "media-index", "inventory", "playback", "runtime-totals", "support", "tenant-inspect", "platform-signals":
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown diagnostic kind")
 	}

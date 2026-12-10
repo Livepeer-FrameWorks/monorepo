@@ -18386,7 +18386,7 @@ func (x *AdminUnretireIngestCellResponse) GetRetirementReason() string {
 
 type AdminRecordDiagnosticReadRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"` // billing, webhooks, stream, node, dvr, media-index, inventory, playback, runtime-totals or support.
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"` // billing, webhooks, stream, node, dvr, media-index, inventory, playback, runtime-totals, support or tenant-inspect.
 	TargetId      string                 `protobuf:"bytes,2,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
 	Service       string                 `protobuf:"bytes,3,opt,name=service,proto3" json:"service,omitempty"` // Optional manifest service entry.
 	unknownFields protoimpl.UnknownFields
