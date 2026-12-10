@@ -1,0 +1,36 @@
+---
+# Refuses to install clickhouse_version when a pinned package is installed from
+# a newer YY.M release line. A newer line may already have written data that an
+# older line cannot read: Keeper from 26.4 on writes snapshot format v8, which
+# 26.3 Keeper refuses to load. A version older than the installed one within the
+# same line keeps every on-disk format, so the install may downgrade to it.
+#
+# Input: frameworks_clickhouse_installed_versions, the installed versions of the
+# pinned packages. Output: frameworks_clickhouse_allow_downgrade.
+- name: ClickHouse | refuse to install an older release line
+  ansible.builtin.assert:
+    that:
+      - frameworks_clickhouse_newer_installed | length == 0
+    fail_msg: >-
+      Refusing to install ClickHouse {{ clickhouse_version }}: this host has ClickHouse
+      {{ frameworks_clickhouse_newer_installed | unique | join(', ') }} installed, from a newer
+      release line than {{ frameworks_clickhouse_target_line }}. A newer line can write data and
+      Keeper snapshots that {{ clickhouse_version }} cannot read, so the role installs an older
+      version only within the installed release line. Deploy a release that pins a ClickHouse
+      version at or above the installed one.
+    quiet: true
+  vars:
+    frameworks_clickhouse_target_line: "{{ (clickhouse_version | string).split('.')[:2] | join('.') }}"
+    frameworks_clickhouse_newer_installed: >-
+      {%- set newer = [] -%}
+      {%- for installed in frameworks_clickhouse_installed_versions | default([], true) -%}
+      {%- if (installed | string).split('.')[:2] | join('.') is version(frameworks_clickhouse_target_line, '>') -%}
+      {%- set _ = newer.append(installed) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{- newer -}}
+
+- name: ClickHouse | allow a downgrade within the installed release line
+  ansible.builtin.set_fact:
+    frameworks_clickhouse_allow_downgrade: >-
+      {{ frameworks_clickhouse_installed_versions | default([], true) | select('version', clickhouse_version, '>') | list | length > 0 }}

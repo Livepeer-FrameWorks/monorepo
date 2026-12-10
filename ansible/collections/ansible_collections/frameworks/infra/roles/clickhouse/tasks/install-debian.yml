@@ -57,12 +57,27 @@
     signed_by: "{{ clickhouse_repository_key_url }}"
     state: present
 
+- name: ClickHouse | read installed package versions
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: ClickHouse | refuse to install an older release line
+  ansible.builtin.import_tasks: _version_guard.yml
+  vars:
+    frameworks_clickhouse_installed_versions: >-
+      {{ ansible_facts.packages | default({}) | dict2items
+         | selectattr('key', 'in', frameworks_clickhouse_pinned_packages)
+         | map(attribute='value') | flatten | map(attribute='version') | list }}
+
+# The pinned packages are held, so this install is the one place that may
+# change them.
 - name: ClickHouse | install pinned packages
   ansible.builtin.apt:
     name: "{{ frameworks_clickhouse_packages }}"
     state: present
     update_cache: true
-    allow_downgrades: true
+    allow_downgrades: "{{ frameworks_clickhouse_allow_downgrade }}"
+    allow_change_held_packages: true
   # async kills a stalled apt fetch at the deadline; until re-runs it.
   register: clickhouse_package_attempt
   until: clickhouse_package_attempt is succeeded
@@ -70,6 +85,20 @@
   delay: 10
   async: 600
   poll: 5
+
+- name: ClickHouse | hold the pinned packages
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop: "{{ frameworks_clickhouse_pinned_packages }}"
+  # Check mode installs nothing, so a fresh host has no package to hold yet.
+  when: not (ansible_check_mode and clickhouse_package_attempt is changed)
+
+- name: ClickHouse | find Keeper and server processes on a replaced binary
+  ansible.builtin.import_tasks: _replaced_binaries.yml
+
+- name: ClickHouse | restart Keeper and server processes on a replaced binary
+  ansible.builtin.import_tasks: _restart_replaced_binaries.yml
 
 - name: ClickHouse | inspect installed server unit
   ansible.builtin.stat:

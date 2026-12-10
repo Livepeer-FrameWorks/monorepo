@@ -112,6 +112,9 @@
           - '''<postgresql_port remove="remove"/>'' in (clickhouse_compat_dropin.content | b64decode)'
         fail_msg: "server PID {{ clickhouse_pid_before.stdout }} -> {{ clickhouse_pid_after.stdout }}; the protocol drop-in must not restart ClickHouse"
 
+    - name: Hold, version guard and restart on a replaced binary
+      ansible.builtin.include_tasks: tasks/packages.yml
+
     - name: Apply, rerun and refuse fixture migrations
       ansible.builtin.include_tasks: tasks/migrate.yml
 

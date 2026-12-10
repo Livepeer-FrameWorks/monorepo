@@ -29,6 +29,29 @@
       no_log: "{{ clickhouse_default_password | length > 0 }}"
       failed_when: ch_version.rc != 0 or ch_version.stdout | length == 0
 
+    # Check mode installs nothing, so the running build is still the old one.
+    - name: Assert the server runs the pinned version
+      ansible.builtin.assert:
+        that:
+          - ch_version.stdout | trim == clickhouse_version
+        fail_msg: >-
+          clickhouse-server runs {{ ch_version.stdout | trim }}, but the installed
+          pinned version is {{ clickhouse_version }}
+      when: not ansible_check_mode
+
+    - name: Find Keeper and server processes still on a replaced binary
+      ansible.builtin.import_tasks: _replaced_binaries.yml
+      when: not ansible_check_mode
+
+    - name: Assert Keeper and the server run the installed binary
+      ansible.builtin.assert:
+        that:
+          - frameworks_clickhouse_replaced_units | length == 0
+        fail_msg: >-
+          {{ frameworks_clickhouse_replaced_units | join(', ') }} still run a binary that
+          the installed ClickHouse {{ clickhouse_version }} package replaced
+      when: not ansible_check_mode
+
   rescue:
     - name: Capture clickhouse-server systemctl status after failed validation
       ansible.builtin.command: systemctl status {{ clickhouse_service_name }} --no-pager --full

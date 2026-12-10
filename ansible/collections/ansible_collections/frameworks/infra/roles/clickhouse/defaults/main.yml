@@ -3,11 +3,14 @@
 clickhouse_version: "24.8.9.95"
 clickhouse_release_type: lts
 clickhouse_repository_key_url: https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key
-frameworks_clickhouse_packages:
-  - procps
-  - "clickhouse-client={{ clickhouse_version }}"
-  - "clickhouse-common-static={{ clickhouse_version }}"
-  - "clickhouse-server={{ clickhouse_version }}"
+# Installed at clickhouse_version and held, so apt upgrade (cluster os update)
+# never moves them. clickhouse-server also provides the standalone Keeper.
+frameworks_clickhouse_pinned_packages:
+  - clickhouse-client
+  - clickhouse-common-static
+  - clickhouse-server
+frameworks_clickhouse_packages: >-
+  {{ ['procps'] + frameworks_clickhouse_pinned_packages | map('regex_replace', '$', '=' ~ clickhouse_version) | list }}
 
 # Keep direct role use loopback-only unless the caller explicitly publishes
 # ClickHouse. Cluster provisioning passes clickhouse_listen_hosts with

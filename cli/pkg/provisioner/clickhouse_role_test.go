@@ -18,7 +18,6 @@ func TestClickHouseRoleUsesScopedDeb822Repository(t *testing.T) {
 		"https://packages.clickhouse.com/deb",
 		"signed_by: \"{{ clickhouse_repository_key_url }}\"",
 		"python3-debian",
-		"allow_downgrades: true",
 	} {
 		if !strings.Contains(install, want) {
 			t.Fatalf("ClickHouse Debian installer missing %q:\n%s", want, install)

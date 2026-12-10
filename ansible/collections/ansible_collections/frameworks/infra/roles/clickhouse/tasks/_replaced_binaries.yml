@@ -1,0 +1,27 @@
+---
+# Lists the ClickHouse units whose running process executes a binary that a
+# package change has since replaced: /proc/<pid>/exe of such a process ends in
+# " (deleted)". clickhouse-server and clickhouse-keeper both run
+# /usr/bin/clickhouse from clickhouse-common-static.
+#
+# Output: frameworks_clickhouse_replaced_units, unit names without .service.
+- name: ClickHouse | read the binary each running unit executes
+  ansible.builtin.shell: |
+    set -eu
+    for unit in clickhouse-keeper clickhouse-server; do
+      pid=$(systemctl show --property=MainPID --value "$unit.service" 2>/dev/null || echo 0)
+      [ "${pid:-0}" -gt 0 ] || continue
+      exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
+      case "$exe" in
+        *" (deleted)") echo "$unit" ;;
+      esac
+    done
+  args:
+    executable: /bin/bash
+  register: frameworks_clickhouse_replaced_binary_probe
+  changed_when: false
+  check_mode: false
+
+- name: ClickHouse | record units running a replaced binary
+  ansible.builtin.set_fact:
+    frameworks_clickhouse_replaced_units: "{{ frameworks_clickhouse_replaced_binary_probe.stdout_lines }}"

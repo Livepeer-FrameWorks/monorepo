@@ -1,0 +1,153 @@
+---
+- name: Read the dpkg selections of the pinned packages
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - -W
+      - -f=${Package} ${Status}\n
+      - clickhouse-client
+      - clickhouse-common-static
+      - clickhouse-server
+  register: packages_selections
+  changed_when: false
+
+- name: Assert the role held every pinned package
+  ansible.builtin.assert:
+    that:
+      - packages_selections.stdout_lines | length == 3
+      - packages_selections.stdout_lines | select('search', ' hold ok installed$') | list | length == 3
+    fail_msg: "pinned packages are not all held: {{ packages_selections.stdout_lines }}"
+
+- name: Read the version the server runs
+  ansible.builtin.command:
+    argv:
+      [
+        clickhouse-client,
+        --host=127.0.0.1,
+        --port=9000,
+        --password,
+        molecule-test-password,
+        -q,
+        SELECT version(),
+      ]
+  register: packages_running_version
+  changed_when: false
+
+- name: Assert the server runs the pinned version
+  ansible.builtin.assert:
+    that:
+      - packages_running_version.stdout | trim == clickhouse_version
+    fail_msg: "clickhouse-server runs {{ packages_running_version.stdout }}, want {{ clickhouse_version }}"
+
+- name: Read the server and Keeper PIDs before the role refuses an older line
+  ansible.builtin.command:
+    argv: [systemctl, show, -p, MainPID, --value, clickhouse-server, clickhouse-keeper]
+  register: packages_pids_before_refusal
+  changed_when: false
+
+# The refusal comes before apt, so the older version need not be published.
+- name: Apply the role with an older release line
+  block:
+    - name: Apply the role pinned to an older release line
+      ansible.builtin.include_role:
+        name: frameworks.infra.clickhouse
+      vars:
+        clickhouse_version: "25.8.1.1"
+
+    - name: Fail when the role installed an older release line
+      ansible.builtin.fail:
+        msg: the role installed ClickHouse 25.8.1.1 over {{ clickhouse_version }}
+  rescue:
+    - name: Assert the role refused the older release line by name
+      ansible.builtin.assert:
+        that:
+          - "'Refusing to install ClickHouse 25.8.1.1' in (ansible_failed_result.msg | default(''))"
+          - clickhouse_version in (ansible_failed_result.msg | default(''))
+        fail_msg: "unexpected failure: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+
+- name: Read the installed server package version after the refusal
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - -W
+      - -f=${Version}
+      - clickhouse-server
+  register: packages_version_after_refusal
+  changed_when: false
+
+- name: Read the server and Keeper PIDs after the refusal
+  ansible.builtin.command:
+    argv: [systemctl, show, -p, MainPID, --value, clickhouse-server, clickhouse-keeper]
+  register: packages_pids_after_refusal
+  changed_when: false
+
+- name: Assert the refusal changed no package and restarted nothing
+  ansible.builtin.assert:
+    that:
+      - packages_version_after_refusal.stdout == clickhouse_version
+      - packages_pids_after_refusal.stdout == packages_pids_before_refusal.stdout
+    fail_msg: >-
+      installed {{ packages_version_after_refusal.stdout }}, PIDs
+      {{ packages_pids_before_refusal.stdout_lines }} -> {{ packages_pids_after_refusal.stdout_lines }}
+
+# Reinstalling the package replaces /usr/bin/clickhouse under the running
+# processes, as an upgrade does.
+- name: Replace the ClickHouse binary under the running processes
+  ansible.builtin.command:
+    argv:
+      [
+        apt-get,
+        install,
+        -y,
+        --reinstall,
+        --allow-change-held-packages,
+        "clickhouse-common-static={{ clickhouse_version }}",
+      ]
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  changed_when: true
+
+- name: Read the processes left on a replaced binary
+  ansible.builtin.include_role:
+    name: frameworks.infra.clickhouse
+    tasks_from: _replaced_binaries.yml
+
+- name: Assert the reinstall left the running server on a replaced binary
+  ansible.builtin.assert:
+    that:
+      - "'clickhouse-server' in frameworks_clickhouse_replaced_units"
+    fail_msg: "the reinstall did not replace the running binary: {{ frameworks_clickhouse_replaced_units }}"
+
+- name: Apply the role after the binary changed
+  ansible.builtin.include_role:
+    name: frameworks.infra.clickhouse
+
+- name: Flush the restarts the role notified
+  ansible.builtin.meta: flush_handlers
+
+- name: Read the processes still on a replaced binary
+  ansible.builtin.include_role:
+    name: frameworks.infra.clickhouse
+    tasks_from: _replaced_binaries.yml
+
+- name: Read the server and Keeper PIDs after the role ran
+  ansible.builtin.command:
+    argv: [systemctl, show, -p, MainPID, --value, clickhouse-server, clickhouse-keeper]
+  register: packages_pids_after_restart
+  changed_when: false
+
+- name: Assert the role restarted every process on the replaced binary
+  ansible.builtin.assert:
+    that:
+      - frameworks_clickhouse_replaced_units | length == 0
+      - packages_pids_after_restart.stdout_lines[0] != packages_pids_after_refusal.stdout_lines[0]
+    fail_msg: >-
+      still on a replaced binary: {{ frameworks_clickhouse_replaced_units }};
+      PIDs {{ packages_pids_after_refusal.stdout_lines }} -> {{ packages_pids_after_restart.stdout_lines }}
+
+- name: Assert the role restarted Keeper on the replaced binary
+  ansible.builtin.assert:
+    that:
+      - packages_pids_after_restart.stdout_lines[1] != packages_pids_after_refusal.stdout_lines[1]
+    fail_msg: "Keeper PID stayed {{ packages_pids_after_restart.stdout_lines[1] }} after its binary was replaced"
+  when: clickhouse_keeper_nodes | default([]) | length > 0
