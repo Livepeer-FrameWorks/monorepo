@@ -924,7 +924,7 @@ func newAdminBootstrapTokensRevokeCmd() *cobra.Command {
 func newAdminTenantsCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "tenants", Short: "Manage tenants"}
 	cmd.AddCommand(newAdminTenantsListCmd())
-	cmd.AddCommand(newAdminTenantsActivityCmd(), newAdminTenantsDeactivateCmd(), newAdminTenantsGetCmd(), newAdminTenantsHistoryCmd())
+	cmd.AddCommand(newAdminTenantsActivityCmd(), newAdminTenantsDeactivateCmd(), newAdminTenantsGetCmd(), newAdminTenantsHistoryCmd(), newAdminTenantsInspectCmd())
 	cmd.AddCommand(newAdminTenantsSuspendCmd(), newAdminTenantsUnsuspendCmd(), newAdminTenantsUsersCmd())
 	return cmd
 }
@@ -978,7 +978,24 @@ func runTenantsList(ctx context.Context, w io.Writer, qm adminTenantsClient, jwt
 }
 
 func newAdminTenantsListCmd() *cobra.Command {
-	return &cobra.Command{Use: "list", Short: "List all tenants", RunE: func(cmd *cobra.Command, args []string) error {
+	var since string
+	cmd := &cobra.Command{Use: "list", Short: "List all tenants, or recent signups with --since", RunE: func(cmd *cobra.Command, args []string) error {
+		if since != "" {
+			normalized, err := normalizeDuration(since)
+			if err != nil {
+				return fmt.Errorf("--since: %w", err)
+			}
+			window, err := time.ParseDuration(normalized)
+			if err != nil {
+				return fmt.Errorf("--since: %w", err)
+			}
+			src, jwt, cleanup, err := newLiveTenantRecentSource(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			return runTenantsRecent(cmd.Context(), cmd.OutOrStdout(), src, jwt, window, time.Now().UTC(), output == "json")
+		}
 		qm, ctxCfg, cleanup, err := qmGRPCClientFromContext(cmd.Context())
 		if err != nil {
 			return err
@@ -987,6 +1004,8 @@ func newAdminTenantsListCmd() *cobra.Command {
 		defer func() { _ = qm.Close() }()
 		return runTenantsList(cmd.Context(), cmd.OutOrStdout(), qm, ctxCfg.Auth.JWT, output == "json")
 	}}
+	cmd.Flags().StringVar(&since, "since", "", "only tenants created within this window (e.g. 24h, 7d), with signup method and first activity; needs a platform-operator login")
+	return cmd
 }
 
 // === Quartermaster Clusters ===

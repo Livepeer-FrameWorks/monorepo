@@ -2430,6 +2430,69 @@ Periscope cross-tenant rollup. The Periscope RPC only answers service
 credentials, so the command needs an active context with a resolvable
 service token.
 
+`list --since` lists only tenants created within the window, oldest first,
+with the signup method (`email`, `wallet` or `unknown`), user count, whether
+any user verified an email, the last login, the first ingest start since
+signup, and ingest hours, viewer hours and API requests in the window. A first
+ingest shown as `<=` is the oldest of the newest 5000 starts. It needs a
+platform-operator session and a resolvable service token. A tenant whose users
+or ingest cannot be read is still listed, and the command then exits non-zero.
+
+```bash
+frameworks admin tenants list --since 7d
+frameworks admin tenants list --since 24h --output json
+```
+
+#### frameworks admin tenants inspect
+
+Collect one tenant's raw activity signals in one read, for checking a
+suspicious signup. Requires a platform-operator session and a resolvable
+service token. The access is appended to the operator account's private
+history before anything is read; nothing is changed. `--since` (default `7d`)
+sets the window for ingest, API usage, viewer totals and newly created media.
+
+The report contains:
+
+- **Account**: creation time, active state, signup method (a user without an
+  email, or whose wallet was linked within five minutes of the user's creation,
+  signed up with a wallet), every user with email, role, verification, creation
+  and last login, and full wallet addresses with link and last sign-in times;
+  subscription status, billing tier and model, prepaid balances, suspension
+  and closure.
+- **Streams**: creation time, ingest mode, recording, DVR chapter mode and
+  always-on settings, Periscope's live state with the last start and end, and
+  the current cluster and node claim.
+- **Ingest**: every stream start in the window with edge node, protocol,
+  publisher address, country and city as the edge reported them, and every
+  ended ingest session with close reason and bytes. No ASN is recorded.
+- **Endpoints**: pull sources, Mist-native sources, push targets and Bosun
+  webhooks as scheme and host only. Paths, query strings, stream keys and
+  credentials are never returned. An encrypted URI that cannot be decrypted
+  or parsed is shown as `decrypt_failed` or `unparseable`.
+- **API**: requests and errors per operation in the window, and API token
+  metadata (name, scopes, status, creation, last use, expiry). Token values
+  are never returned.
+- **Usage**: ingest and viewer hours, egress, unique viewers and API totals in
+  the window, and clip, DVR and VOD counts, storage size and how many were
+  created in the window.
+- **History**: the first page of private operator account history.
+
+`--check` adds findings from a fixed rule table: hosts on private, loopback,
+link-local, CGNAT or internal names (`private-host`), public tunnel services
+such as trycloudflare.com and ngrok (`tunnel-host`), Mist-native and exec or
+file sources (`non-network-scheme`), schemes or ingest protocols outside the
+usual set for their kind (`unusual-protocol`), three or more streams or two or
+more API tokens within an hour of signup (`burst-after-signup`), and five or
+more publisher addresses or three or more countries in the window
+(`many-ingest-sources`). Rules only add findings; the collected data is the
+same with or without `--check`. When a section cannot be read the rest is
+still printed and the command exits non-zero.
+
+```bash
+frameworks admin tenants inspect <UUID>
+frameworks admin tenants inspect <UUID> --since 30d --check --output json
+```
+
 #### frameworks admin tenants deactivate
 
 Permanently close a tenant, disable all users, and tear down its domains and media

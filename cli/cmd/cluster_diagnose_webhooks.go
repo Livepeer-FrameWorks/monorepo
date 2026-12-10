@@ -5,12 +5,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
-	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/internal/ux"
-	bosunclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/bosun"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	bosunpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/bosun"
 	"github.com/spf13/cobra"
 )
@@ -34,16 +30,11 @@ func newClusterDiagnoseWebhooksCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ep, err := controlplane.ResolveGRPC(cmd.Context(), cfg, "bosun")
+			p, cleanup, err := bosunGRPCClientFromContext(cmd.Context(), cfg)
 			if err != nil {
 				return err
 			}
-			defer ep.Cleanup()
-			p, err := bosunclient.NewGRPCClient(bosunclient.GRPCConfig{GRPCAddr: ep.Address, Timeout: 30 * time.Second, Logger: logging.NewLogger(), ServiceToken: cfg.Auth.ServiceToken, AllowInsecure: ep.AllowInsecure, CACertFile: ep.CACertFile, CACertPEM: ep.CACertPEM, ServerName: ep.ServerName})
-			if err != nil {
-				return err
-			}
-			defer p.Close()
+			defer cleanup()
 			return runWebhooksDiagnose(cmd.Context(), cmd.OutOrStdout(), p, cfg.Auth.JWT, tenant, output == "json")
 		}}
 	cmd.Flags().StringVar(&tenant, "tenant-id", "", "tenant UUID (required)")
