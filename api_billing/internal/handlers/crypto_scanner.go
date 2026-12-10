@@ -158,7 +158,18 @@ func (cm *CryptoMonitor) noteNetworkScanResult(ctx context.Context, network stri
 	}).Warn("Crypto RPC scan failed")
 }
 
+// scanRPCNetwork scans the network's finalized blocks and then reconciles its
+// deposit addresses' native balances up to the block the scan covered. A
+// failed balance check is logged and counted but does not fail the scan.
 func (cm *CryptoMonitor) scanRPCNetwork(ctx context.Context, network NetworkConfig) error {
+	if err := cm.scanRPCNetworkBlocks(ctx, network); err != nil {
+		return err
+	}
+	cm.noteNativeBalanceResult(network.Name, cm.reconcileNativeBalances(ctx, network))
+	return nil
+}
+
+func (cm *CryptoMonitor) scanRPCNetworkBlocks(ctx context.Context, network NetworkConfig) error {
 	if err := cm.verifyRPCChainID(ctx, network); err != nil {
 		return newCryptoScannerError("chain_id", err)
 	}
@@ -608,6 +619,9 @@ func (cm *CryptoMonitor) rewindScanCursor(ctx context.Context, network string, b
 	return database.WithRetryablePostgresTx(ctx, cm.db, nil, func(tx *sql.Tx) error {
 		queries := purserdb.New(tx)
 		if err := queries.MarkCryptoDepositsReorgedFromBlock(ctx, purserdb.MarkCryptoDepositsReorgedFromBlockParams{Network: network, BlockNumber: block}); err != nil {
+			return err
+		}
+		if err := queries.ResetCryptoNativeBalanceChecksFromBlock(ctx, purserdb.ResetCryptoNativeBalanceChecksFromBlockParams{Network: network, BlockNumber: sql.NullInt64{Int64: block, Valid: true}}); err != nil {
 			return err
 		}
 		return queries.RewindCryptoScanCursor(ctx, purserdb.RewindCryptoScanCursorParams{BlockNumber: block, Network: network})

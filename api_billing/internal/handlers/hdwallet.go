@@ -310,6 +310,11 @@ func (hw *HDWallet) GenerateDepositAddressTx(ctx context.Context, tx *sql.Tx, p 
 	if err != nil {
 		return "", "", fmt.Errorf("failed to insert crypto wallet: %w", err)
 	}
+	if err = queries.EnsureCryptoNativeBalanceCheck(ctx, purserdb.EnsureCryptoNativeBalanceCheckParams{
+		Network: p.Network, Address: address, WalletID: walletID,
+	}); err != nil {
+		return "", "", fmt.Errorf("failed to register deposit address for balance checks: %w", err)
+	}
 	if p.Asset == "ETH" || p.Asset == "USDC" {
 		if err = queries.RegisterDirectDepositCustodyAddress(ctx, purserdb.RegisterDirectDepositCustodyAddressParams{
 			TenantID: p.TenantID, WalletID: walletID, Network: p.Network, Asset: p.Asset,

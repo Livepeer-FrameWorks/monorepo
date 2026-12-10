@@ -97,6 +97,28 @@ reversal. Readiness reports
 the unresolved count. Never “resolve” an item by editing a balance or settlement
 row; use an audited compensating operation backed by canonical evidence.
 
+### Native ETH without a visible transfer
+
+Native ETH can reach a deposit address through a contract's internal call,
+which leaves no transaction to the address and no log for the block scan to
+see. After each scan, Purser reads the native balance and nonce of up to 25
+deposit addresses per network at the last scanned finalized block, through the
+same endpoint quorum, and explains the change since the address's previous
+check with the native transfers recorded for it and the value its own sweep
+transactions sent. Any rise left over becomes a `purser.crypto_deposit_events`
+row with status `review_required`, transaction hash
+`balance:<address>:<block>` and allocation error
+`native balance rose by an amount no observed transfer explains`. These rows
+are never credited automatically; they count toward the `review_required`
+deposit metrics. The last check per address is kept in
+`purser.crypto_native_balance_checks`.
+
+Gas paid by a sweep is not recorded, so in a window where the address sent a
+sweep the check can miss an unexplained amount up to that gas; it never reports
+an amount that did not arrive. A failed check (for example, no endpoint
+quorum) records nothing and is retried on the next tick; it is counted in
+`purser_crypto_scanner_errors_total` with stage `native_balance`.
+
 ## Reorg behavior
 
 Credits are issued only after consensus-labelled finality and a canonical block

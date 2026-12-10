@@ -48,6 +48,9 @@ type CryptoMonitor struct {
 	scanState *string
 	// networkFailures holds each failing network's last logged stage/reason.
 	networkFailures map[string]string
+	// nativeBalanceFailures holds each network's last logged native balance
+	// check failure reason.
+	nativeBalanceFailures map[string]string
 	// caughtUpStamped holds the networks whose caught-up gauge this process
 	// has stamped at least once.
 	caughtUpStamped map[string]bool

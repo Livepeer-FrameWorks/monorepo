@@ -53,6 +53,8 @@ distributed_tables:
   - purser.billing_payments
   - purser.crypto_wallets
   - purser.crypto_deposit_events
+  # One row per deposit address, so it grows with crypto wallets.
+  - purser.crypto_native_balance_checks
   - purser.crypto_custody_addresses
   - purser.crypto_sweep_batches
   - purser.crypto_sweep_items

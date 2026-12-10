@@ -262,6 +262,8 @@ type Querier interface {
 	EnqueueUnresolvedCheckoutRecovery(ctx context.Context) error
 	EnsureBillingCollectionBalance(ctx context.Context, arg EnsureBillingCollectionBalanceParams) error
 	EnsureBootstrapPrepaidBalance(ctx context.Context, arg EnsureBootstrapPrepaidBalanceParams) error
+	// Registers a newly issued deposit address for native balance checks.
+	EnsureCryptoNativeBalanceCheck(ctx context.Context, arg EnsureCryptoNativeBalanceCheckParams) error
 	EnsureCryptoScanCursor(ctx context.Context, arg EnsureCryptoScanCursorParams) error
 	EnsureCryptoSweepRelayerNonce(ctx context.Context, arg EnsureCryptoSweepRelayerNonceParams) error
 	// A new account's billing interval starts when it exists, not at the month's
@@ -649,6 +651,7 @@ type Querier interface {
 	// prepaid closed the postpaid phase, charged to the prepaid balance; the
 	// closing invoice is the reference, so the charge is written once.
 	InsertCollectionCarryBalanceTransaction(ctx context.Context, arg InsertCollectionCarryBalanceTransactionParams) error
+	InsertCryptoNativeBalanceReview(ctx context.Context, arg InsertCryptoNativeBalanceReviewParams) error
 	// A reorg reverses the whole payment, so the reversal carries the payment's FX
 	// fields unchanged.
 	InsertCryptoReorgPaymentReversal(ctx context.Context, arg InsertCryptoReorgPaymentReversalParams) (string, error)
@@ -756,6 +759,9 @@ type Querier interface {
 	ListCryptoAccountingAnomalyMetrics(ctx context.Context) ([]ListCryptoAccountingAnomalyMetricsRow, error)
 	ListCryptoFailedSweepMetrics(ctx context.Context) ([]ListCryptoFailedSweepMetricsRow, error)
 	ListCryptoLedgerReversalMetrics(ctx context.Context) ([]ListCryptoLedgerReversalMetricsRow, error)
+	// The deposit addresses whose native balance is due for a check: never-checked
+	// addresses first, then the longest unchecked.
+	ListCryptoNativeBalanceTargets(ctx context.Context, arg ListCryptoNativeBalanceTargetsParams) ([]ListCryptoNativeBalanceTargetsRow, error)
 	ListCryptoPendingDepositMetrics(ctx context.Context) ([]ListCryptoPendingDepositMetricsRow, error)
 	ListCryptoSweepCandidates(ctx context.Context, arg ListCryptoSweepCandidatesParams) ([]ListCryptoSweepCandidatesRow, error)
 	ListCryptoSweepReconcileItems(ctx context.Context, batchID string) ([]ListCryptoSweepReconcileItemsRow, error)
@@ -1067,6 +1073,9 @@ type Querier interface {
 	RequeueTenantBillingClosure(ctx context.Context, tenantID string) error
 	ReserveCryptoSweepRelayerNonce(ctx context.Context, arg ReserveCryptoSweepRelayerNonceParams) (int32, error)
 	ResetClaimingX402Quote(ctx context.Context, quoteID string) error
+	// A rewound scan cursor invalidates balance checks at or after the rewind
+	// block; the next check reconciles those addresses from their full history.
+	ResetCryptoNativeBalanceChecksFromBlock(ctx context.Context, arg ResetCryptoNativeBalanceChecksFromBlockParams) error
 	ResetTenantDunningAttempts(ctx context.Context, tenantID string) error
 	ResolveActiveStripeCustomer(ctx context.Context, tenantID uuid.UUID) (sql.NullString, error)
 	ResolveBillingPhaseTaxReview(ctx context.Context, arg ResolveBillingPhaseTaxReviewParams) (int64, error)
@@ -1157,6 +1166,13 @@ type Querier interface {
 	// entries numbers the period's ledger rows so each later movement gets its
 	// own idempotency reference.
 	SumAppliedInvoiceCredit(ctx context.Context, arg SumAppliedInvoiceCreditParams) (SumAppliedInvoiceCreditRow, error)
+	// Native value recorded as arriving at an address after one block up to and
+	// including another: observed top-level transfers and earlier balance-check
+	// review records.
+	SumCryptoNativeDepositsToAddress(ctx context.Context, arg SumCryptoNativeDepositsToAddressParams) (string, error)
+	// Native value an address sent in its own sweep transactions with nonces in
+	// [from_nonce, to_nonce).
+	SumCryptoNativeSweepsFromAddress(ctx context.Context, arg SumCryptoNativeSweepsFromAddressParams) (string, error)
 	SumPrepaidUsageSettlements(ctx context.Context, arg SumPrepaidUsageSettlementsParams) (int64, error)
 	// What prepaid usage settlements took from the balance for usage of billing
 	// periods starting inside [period_start, period_end).
@@ -1216,6 +1232,7 @@ type Querier interface {
 	// transaction began.
 	UpsertCanonicalUsageRecord(ctx context.Context, arg UpsertCanonicalUsageRecordParams) error
 	UpsertCompletedMeteringWindow(ctx context.Context, arg UpsertCompletedMeteringWindowParams) error
+	UpsertCryptoNativeBalanceCheck(ctx context.Context, arg UpsertCryptoNativeBalanceCheckParams) error
 	UpsertFXRate(ctx context.Context, arg UpsertFXRateParams) error
 	UpsertHDWalletState(ctx context.Context, arg UpsertHDWalletStateParams) error
 	UpsertInvoiceDraft(ctx context.Context, arg UpsertInvoiceDraftParams) (string, error)
