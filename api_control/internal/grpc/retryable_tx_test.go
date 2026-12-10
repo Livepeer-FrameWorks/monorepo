@@ -43,6 +43,7 @@ func TestUnlinkWalletReplaysSerializationFailure(t *testing.T) {
 		mock.ExpectQuery("DELETE FROM commodore.wallet_identities").
 			WithArgs("wallet-1", "user-1", "tenant-1").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("wallet-1"))
+		expectWalletUnlinkEndsSessions(mock)
 		expectLegacyEventInsert(mock, eventWalletUnlinked)
 	}
 
@@ -85,6 +86,7 @@ func TestUnlinkWalletReplaysStatementSerializationFailure(t *testing.T) {
 	mock.ExpectQuery("DELETE FROM commodore.wallet_identities").
 		WithArgs("wallet-1", "user-1", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("wallet-1"))
+	expectWalletUnlinkEndsSessions(mock)
 	expectLegacyEventInsert(mock, eventWalletUnlinked)
 	mock.ExpectCommit()
 

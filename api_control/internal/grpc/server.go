@@ -6665,6 +6665,9 @@ func (s *CommodoreServer) UnlinkWallet(ctx context.Context, req *commodorepb.Unl
 				}
 				return txStatus(status.Error(codes.Internal, "failed to unlink wallet"), deleteErr)
 			}
+			if revokeErr := s.endSessionsAfterWalletUnlinkTx(ctx, tx, userID, tenantID); revokeErr != nil {
+				return txStatus(status.Error(codes.Internal, "failed to end sessions of the unlinked wallet"), revokeErr)
+			}
 			if eventErr := s.enqueueAuthEventTx(ctx, tx, eventWalletUnlinked, userID, tenantID, "wallet", walletID); eventErr != nil {
 				return txStatus(status.Error(codes.Internal, "failed to record wallet unlink"), eventErr)
 			}
@@ -6678,6 +6681,37 @@ func (s *CommodoreServer) UnlinkWallet(ctx context.Context, req *commodorepb.Unl
 		Success: true,
 		Message: "wallet unlinked",
 	}, nil
+}
+
+// endSessionsAfterWalletUnlinkTx ends every session of the user except the
+// interactive session performing the unlink. Sessions do not record which
+// wallet opened them, so a session the unlinked wallet's key opened can only
+// be ended by ending the others, as a password change does.
+func (s *CommodoreServer) endSessionsAfterWalletUnlinkTx(ctx context.Context, tx *sql.Tx, userID, tenantID string) error {
+	keepID := uuid.Nil.String()
+	if ctxkeys.GetAuthType(ctx) == "jwt" {
+		if current, err := uuid.Parse(ctxkeys.GetSessionID(ctx)); err == nil {
+			keepID = current.String()
+		}
+	}
+	queries := commodoredb.New(tx)
+	rows, err := queries.RevokeOtherAuthSessions(ctx, commodoredb.RevokeOtherAuthSessionsParams{
+		TenantID: tenantID, UserID: userID, ID: keepID, RevokeReason: sql.NullString{String: "password_change", Valid: true},
+	})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err = s.finishAuthSessionRevocationTx(ctx, tx, row, internalv1.SessionRevocationReason_SESSION_REVOCATION_REASON_PASSWORD_CHANGE); err != nil {
+			return err
+		}
+	}
+	if err = lockUserRefreshTokensTx(ctx, tx, userID, tenantID); err != nil {
+		return err
+	}
+	return queries.DeleteOtherLegacyRefreshTokens(ctx, commodoredb.DeleteOtherLegacyRefreshTokensParams{
+		TenantID: tenantID, UserID: userID, SessionID: sql.NullString{String: keepID, Valid: true},
+	})
 }
 
 // ListWallets returns all wallets linked to the authenticated user

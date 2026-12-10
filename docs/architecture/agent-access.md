@@ -183,7 +183,12 @@ signature = signed.signature.hex()
   authenticated GraphQL account controls and remain available at zero prepaid
   balance. Unlink locks the user row and refuses to remove a wallet-only
   account's final sign-in method unless a verified password sign-in is active,
-  including under concurrent requests.
+  including under concurrent requests. A completed unlink ends every other
+  session of the user (all of them when the caller has no interactive session),
+  because a session does not record which wallet opened it.
+- Each MCP HTTP request runs as the credential it carries. The
+  `Mcp-Session-Id` only continues protocol state; it never lends the identity
+  of the request that opened the session to a later request.
 - MCP `link_email` starts the same verification flow as GraphQL `linkEmail`.
   Once verified, `activate_free_tier` selects the canonical Free tier without
   a billing profile or collection provider and retains any prepaid credit.

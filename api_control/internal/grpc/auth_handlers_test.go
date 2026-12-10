@@ -437,6 +437,20 @@ func walletUserContext() context.Context {
 	return context.WithValue(ctx, ctxkeys.KeyTenantID, "tenant-1")
 }
 
+// expectWalletUnlinkEndsSessions expects an unlink by a caller without an
+// interactive session to end every named session and sid-less refresh token,
+// including sessions the unlinked wallet's key opened.
+func expectWalletUnlinkEndsSessions(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`UPDATE commodore.auth_sessions SET revoked_at = clock_timestamp\(\), revoke_reason = \$4`).
+		WithArgs("tenant-1", "user-1", "00000000-0000-0000-0000-000000000000", "password_change").
+		WillReturnRows(sqlmock.NewRows(authSessionColumns))
+	mock.ExpectQuery(`SELECT id FROM commodore.refresh_tokens\s+WHERE tenant_id = \$1 AND user_id = \$2 ORDER BY id FOR UPDATE`).
+		WithArgs("tenant-1", "user-1").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectExec(`WITH RECURSIVE current_family AS`).
+		WithArgs("tenant-1", "user-1", "00000000-0000-0000-0000-000000000000").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+}
+
 func TestUnlinkWalletPreservesSigninMethod(t *testing.T) {
 	t.Run("wallet-only account cannot remove final wallet", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
@@ -479,6 +493,7 @@ func TestUnlinkWalletPreservesSigninMethod(t *testing.T) {
 		mock.ExpectQuery("DELETE FROM commodore.wallet_identities").
 			WithArgs("wallet-1", "user-1", "tenant-1").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("wallet-1"))
+		expectWalletUnlinkEndsSessions(mock)
 		expectLegacyEventInsert(mock, eventWalletUnlinked)
 		mock.ExpectCommit()
 
@@ -504,6 +519,7 @@ func TestUnlinkWalletPreservesSigninMethod(t *testing.T) {
 		mock.ExpectQuery("DELETE FROM commodore.wallet_identities").
 			WithArgs("wallet-1", "user-1", "tenant-1").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("wallet-1"))
+		expectWalletUnlinkEndsSessions(mock)
 		expectLegacyEventInsert(mock, eventWalletUnlinked)
 		mock.ExpectCommit()
 
