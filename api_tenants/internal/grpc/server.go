@@ -7243,6 +7243,12 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 		if time.Now().After(tokenRow.ExpiresAt) {
 			return status.Error(codes.Unauthenticated, "token expired")
 		}
+		// A purpose-bound token, such as Privateer's cert_sync issuance token, is
+		// validated by its consumer without being spent, so it stays unused on
+		// every mesh host for its lifetime. It never enrolls a node.
+		if tokenHasPurpose(tokenRow.Metadata) {
+			return status.Error(codes.PermissionDenied, "token is bound to a purpose and cannot enroll a node")
+		}
 
 		clientIP := extractClientIP(ctx)
 		if !validateExpectedIP(tokenRow.ExpectedIP, clientIP) {
@@ -9794,6 +9800,21 @@ func generateSecureToken(n int) (string, error) {
 		return "", fmt.Errorf("crypto/rand: %w", err)
 	}
 	return hex.EncodeToString(b), nil
+}
+
+// tokenHasPurpose reports whether a bootstrap token's metadata names a purpose.
+// Unreadable metadata counts as bound, so it cannot enroll a node either.
+func tokenHasPurpose(metadata string) bool {
+	metadata = strings.TrimSpace(metadata)
+	if metadata == "" || metadata == "{}" {
+		return false
+	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(metadata), &fields); err != nil {
+		return true
+	}
+	purpose, ok := fields["purpose"].(string)
+	return !ok && fields["purpose"] != nil || strings.TrimSpace(purpose) != ""
 }
 
 func hashBootstrapToken(token string) string {

@@ -420,3 +420,36 @@ func TestCollectBootstrapSeedIncludesCrossClusterQuartermaster(t *testing.T) {
 		t.Fatalf("unmet sql expectations: %v", err)
 	}
 }
+
+// Privateer mints a cert_sync token on every mesh host so Navigator can issue
+// that node's internal service certificates. It is an infrastructure_node token
+// that issuance validates without consuming, so it stays unused for its whole
+// life. It must not also enroll a new mesh node.
+func TestBootstrapInfrastructureNode_RefusesCertSyncToken(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT id, tenant_id::text").
+		WithArgs(hashBootstrapToken("cert-sync-token")).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip", "metadata"}).
+			AddRow("tok-1", nil, "cluster-1", nil, int32(0), time.Now().Add(time.Hour), nil, `{"node_id": "node-a", "purpose": "cert_sync"}`))
+	mock.ExpectRollback()
+
+	_, err = server.BootstrapInfrastructureNode(context.Background(), &quartermasterpb.BootstrapInfrastructureNodeRequest{
+		Token:    "cert-sync-token",
+		NodeType: "core",
+		NodeId:   strPtr("node-rogue"),
+	})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("expected PermissionDenied for a cert_sync token, got %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet sql expectations: %v", err)
+	}
+}
