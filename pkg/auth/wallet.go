@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/ecdsa"
@@ -60,80 +59,8 @@ func NormalizeAddress(chain ChainType, address string) (string, error) {
 }
 
 // ============================================================================
-// WALLET AUTHENTICATION
+// WALLET SIGNATURES
 // ============================================================================
-
-// WalletMessage represents a signed message for authentication
-type WalletMessage struct {
-	// Wallet address (0x prefixed hex)
-	Address string
-	// Message that was signed
-	Message string
-	// Signature in hex format (0x prefixed, 65 bytes: R|S|V)
-	Signature string
-}
-
-// VerifyWalletAuth verifies an Ethereum wallet authentication attempt
-// Uses EIP-191 personal_sign format
-func VerifyWalletAuth(msg WalletMessage) (bool, error) {
-	// Normalize address
-	normalizedAddr, err := NormalizeEthAddress(msg.Address)
-	if err != nil {
-		return false, fmt.Errorf("invalid address format: %w", err)
-	}
-
-	// Verify the message hasn't expired (5 minute window)
-	if err := ValidateWalletMessageTimestamp(msg.Message); err != nil {
-		return false, err
-	}
-
-	// Verify signature
-	return VerifyEthSignature(normalizedAddr, msg.Message, msg.Signature)
-}
-
-// GenerateWalletAuthMessage creates a message for wallet signing
-// Format: "FrameWorks Login\nTimestamp: {iso}\nNonce: {random}"
-func GenerateWalletAuthMessage(nonce string) string {
-	timestamp := time.Now().UTC().Format(time.RFC3339)
-	return fmt.Sprintf("FrameWorks Login\nTimestamp: %s\nNonce: %s", timestamp, nonce)
-}
-
-// ValidateWalletMessageTimestamp checks if the message timestamp is within 5 minutes
-func ValidateWalletMessageTimestamp(message string) error {
-	return validateWalletMessageTimestampAt(message, time.Now().UTC())
-}
-
-func validateWalletMessageTimestampAt(message string, now time.Time) error {
-	lines := strings.Split(message, "\n")
-	if len(lines) != 3 || lines[0] != "FrameWorks Login" {
-		return fmt.Errorf("invalid wallet login message")
-	}
-	if !strings.HasPrefix(lines[1], "Timestamp: ") {
-		return fmt.Errorf("message missing timestamp")
-	}
-	if !strings.HasPrefix(lines[2], "Nonce: ") {
-		return fmt.Errorf("message missing nonce")
-	}
-	nonce := strings.TrimSpace(strings.TrimPrefix(lines[2], "Nonce: "))
-	if nonce == "" || len(nonce) > 128 {
-		return fmt.Errorf("invalid message nonce")
-	}
-
-	timestampStr := strings.TrimPrefix(lines[1], "Timestamp: ")
-	timestamp, err := time.Parse(time.RFC3339, timestampStr)
-	if err != nil {
-		return fmt.Errorf("invalid timestamp format: %w", err)
-	}
-
-	age := now.Sub(timestamp)
-	if age < -1*time.Minute {
-		return fmt.Errorf("message timestamp is in the future")
-	}
-	if age > 5*time.Minute {
-		return fmt.Errorf("message timestamp expired (older than 5 minutes)")
-	}
-	return nil
-}
 
 // VerifyEthSignature verifies an EIP-191 personal_sign signature
 func VerifyEthSignature(address, message, signature string) (bool, error) {
