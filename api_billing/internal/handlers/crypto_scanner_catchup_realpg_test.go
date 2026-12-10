@@ -41,6 +41,8 @@ func (c *fakeFinalityChain) result(method string, params []any) any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch method {
+	case "eth_chainId":
+		return fmt.Sprintf("0x%x", Networks["arbitrum"].ChainID)
 	case "eth_blockNumber":
 		return fmt.Sprintf("0x%x", c.latest)
 	case "eth_getBlockByNumber":

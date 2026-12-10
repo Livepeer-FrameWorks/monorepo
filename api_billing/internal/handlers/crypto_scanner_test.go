@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
 )
@@ -447,4 +449,134 @@ func TestCommitScanBatchDeduplicatesLogsAndFencesCursor(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func transferLogTopic(address string) string {
+	return "0x" + strings.Repeat("0", 24) + strings.TrimPrefix(address, "0x")
+}
+
+// Only Transfer logs emitted by the network's USDC contract become deposits,
+// whatever the provider returns for the address/topic filter.
+func TestScanUSDCLogsDropsLogsNotEmittedByUSDCTransfer(t *testing.T) {
+	usdc := "0xabcdef1111111111111111111111111111111111"
+	deposit := fmt.Sprintf("0x%040x", 1)
+	sender := fmt.Sprintf("0x%040x", 0xabc)
+	transfer := "0x" + hex.EncodeToString(crypto.Keccak256([]byte("Transfer(address,address,uint256)")))
+	approval := "0x" + hex.EncodeToString(crypto.Keccak256([]byte("Approval(address,address,uint256)")))
+	log := func(txHash, address string, topics ...string) map[string]any {
+		return map[string]any{
+			"address": address, "topics": topics, "data": "0xf4240",
+			"blockNumber": "0x10", "blockHash": "0xblock", "transactionHash": txHash, "logIndex": "0x0",
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		defer request.Body.Close()
+		var payload struct {
+			ID int `json:"id"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		_ = json.NewEncoder(writer).Encode(map[string]any{"jsonrpc": "2.0", "id": payload.ID, "result": []any{
+			log("0xgenuine", "0xABCDEF1111111111111111111111111111111111", transfer, transferLogTopic(sender), transferLogTopic(deposit)),
+			log("0xforeign-contract", "0x2222222222222222222222222222222222222222", transfer, transferLogTopic(sender), transferLogTopic(deposit)),
+			log("0xwrong-topic", usdc, approval, transferLogTopic(sender), transferLogTopic(deposit)),
+			log("0xextra-topic", usdc, transfer, transferLogTopic(sender), transferLogTopic(deposit), transferLogTopic(sender)),
+		}})
+	}))
+	defer server.Close()
+	appconfigtest.Set(t, "BASE_SEPOLIA_RPC_ENDPOINT", server.URL)
+	logger, _ := logtest.NewNullLogger()
+	monitor := &CryptoMonitor{rpc: NewRPCClient(), logger: logger}
+	network := NetworkConfig{Name: "test", RPCEndpointEnv: "BASE_SEPOLIA_RPC_ENDPOINT", USDCContract: usdc}
+	events, err := monitor.scanUSDCLogs(context.Background(), network, 1, 100, map[string]struct{}{deposit: {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hashes []string
+	for _, event := range events {
+		hashes = append(hashes, event.TxHash)
+	}
+	if len(hashes) != 1 || hashes[0] != "0xgenuine" {
+		t.Fatalf("deposit events = %v, want only the USDC contract's Transfer 0xgenuine", hashes)
+	}
+}
+
+// A scan refuses an endpoint that serves another chain before reading heads,
+// logs or the cursor, so nothing from that chain is observed or advanced.
+func TestScanRPCNetworkRefusesEndpointOnAnotherChain(t *testing.T) {
+	var methods []string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		defer request.Body.Close()
+		var payload struct {
+			ID     int    `json:"id"`
+			Method string `json:"method"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		methods = append(methods, payload.Method)
+		var result any
+		switch payload.Method {
+		case "eth_chainId":
+			result = fmt.Sprintf("0x%x", Networks["base-sepolia"].ChainID)
+		case "eth_blockNumber":
+			result = "0x100"
+		case "eth_getBlockByNumber":
+			result = map[string]any{"number": "0x100", "hash": fmt.Sprintf("0x%064x", 0x100), "parentHash": fmt.Sprintf("0x%064x", 0xff), "timestamp": "0x0", "transactions": []any{}}
+		default:
+			result = []any{}
+		}
+		_ = json.NewEncoder(writer).Encode(map[string]any{"jsonrpc": "2.0", "id": payload.ID, "result": result})
+	}))
+	defer server.Close()
+	appconfigtest.Set(t, "BASE_RPC_ENDPOINT", server.URL)
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	logger, _ := logtest.NewNullLogger()
+	monitor := &CryptoMonitor{db: db, rpc: NewRPCClient(), logger: logger}
+
+	err = monitor.scanRPCNetwork(context.Background(), Networks["base"])
+	if got := cryptoScannerErrorStage(err); got != "chain_id" {
+		t.Fatalf("scan error stage = %q (%v), want chain_id", got, err)
+	}
+	if got := cryptoScannerErrorReason(err); got != "configuration" {
+		t.Fatalf("scan error reason = %q, want configuration", got)
+	}
+	if len(methods) != 1 || methods[0] != "eth_chainId" {
+		t.Fatalf("RPC methods = %v, want only eth_chainId", methods)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A verified endpoint is not asked for its chain id again until it changes.
+func TestVerifyRPCChainIDRemembersMatchingEndpoint(t *testing.T) {
+	calls := 0
+	chainID := Networks["base"].ChainID
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		defer request.Body.Close()
+		calls++
+		_ = json.NewEncoder(writer).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": fmt.Sprintf("0x%x", chainID)})
+	}))
+	defer server.Close()
+	appconfigtest.Set(t, "BASE_RPC_ENDPOINT", server.URL)
+	monitor := &CryptoMonitor{rpc: NewRPCClient()}
+	for range 2 {
+		if err := monitor.verifyRPCChainID(context.Background(), Networks["base"]); err != nil {
+			t.Fatalf("matching chain refused: %v", err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("eth_chainId calls = %d, want 1", calls)
+	}
+	appconfigtest.Set(t, "BASE_RPC_ENDPOINT", server.URL+"/other")
+	chainID = Networks["base-sepolia"].ChainID
+	if err := monitor.verifyRPCChainID(context.Background(), Networks["base"]); err == nil {
+		t.Fatal("changed endpoint on another chain was not re-verified")
+	}
 }

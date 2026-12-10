@@ -159,6 +159,9 @@ func (cm *CryptoMonitor) noteNetworkScanResult(ctx context.Context, network stri
 }
 
 func (cm *CryptoMonitor) scanRPCNetwork(ctx context.Context, network NetworkConfig) error {
+	if err := cm.verifyRPCChainID(ctx, network); err != nil {
+		return newCryptoScannerError("chain_id", err)
+	}
 	latest, err := cm.rpcBlockNumber(ctx, network)
 	if err != nil {
 		return newCryptoScannerError("latest_head", err)
@@ -303,7 +306,7 @@ func cryptoScannerErrorReason(err error) string {
 		return "rpc_response"
 	case strings.Contains(message, "invalid character"), strings.Contains(message, "cannot unmarshal"), strings.Contains(message, "no usable"):
 		return "invalid_response"
-	case strings.Contains(message, "not configured"), strings.Contains(message, "is required in production"):
+	case strings.Contains(message, "not configured"), strings.Contains(message, "is required in production"), strings.Contains(message, "chain id mismatch"):
 		return "configuration"
 	}
 	var networkErr net.Error
@@ -417,7 +420,16 @@ func (cm *CryptoMonitor) scanUSDCLogs(ctx context.Context, network NetworkConfig
 	}
 	events := make([]observedDeposit, 0, len(logs))
 	for _, log := range logs {
-		if log.Removed || len(log.Topics) < 3 || len(log.Topics[1]) < 42 || len(log.Topics[2]) < 42 {
+		// The eth_getLogs filter is the provider's promise, not proof: a log
+		// another contract emitted, or one that is not an ERC-20 Transfer, would
+		// otherwise credit a fake token as USDC.
+		if !strings.EqualFold(log.Address, network.USDCContract) || len(log.Topics) != 3 || !strings.EqualFold(log.Topics[0], transferTopic) {
+			cm.logger.WithFields(logging.Fields{
+				"network": network.Name, "tx_hash": log.TxHash, "address": log.Address, "topics": len(log.Topics),
+			}).Warn("Dropping eth_getLogs result that is not a USDC Transfer")
+			continue
+		}
+		if log.Removed || len(log.Topics[1]) < 42 || len(log.Topics[2]) < 42 {
 			continue
 		}
 		toAddress := "0x" + log.Topics[2][len(log.Topics[2])-40:]
@@ -509,6 +521,34 @@ func (cm *CryptoMonitor) rewindScanCursor(ctx context.Context, network string, b
 		}
 		return queries.RewindCryptoScanCursor(ctx, purserdb.RewindCryptoScanCursorParams{BlockNumber: block, Network: network})
 	})
+}
+
+// verifyRPCChainID refuses an endpoint that serves another chain than the
+// network it is configured for. Deposit addresses derive from one HD key and
+// are identical on every chain, so a testnet endpoint behind a mainnet name
+// would credit testnet transfers. A matching endpoint is remembered until the
+// configured endpoint changes.
+func (cm *CryptoMonitor) verifyRPCChainID(ctx context.Context, network NetworkConfig) error {
+	endpoint := network.GetRPCEndpointWithDefault()
+	if endpoint != "" && cm.verifiedChainEndpoints[network.Name] == endpoint {
+		return nil
+	}
+	var value string
+	if err := cm.rpc.Call(ctx, network, "eth_chainId", []any{}, &value); err != nil {
+		return err
+	}
+	chainID, ok := new(big.Int).SetString(strings.TrimPrefix(strings.ToLower(value), "0x"), 16)
+	if !ok {
+		return fmt.Errorf("RPC returned no usable chain id %q", value)
+	}
+	if !chainID.IsInt64() || chainID.Int64() != network.ChainID {
+		return fmt.Errorf("RPC endpoint chain id mismatch: serves %s, %s is %d", chainID, network.Name, network.ChainID)
+	}
+	if cm.verifiedChainEndpoints == nil {
+		cm.verifiedChainEndpoints = map[string]string{}
+	}
+	cm.verifiedChainEndpoints[network.Name] = endpoint
+	return nil
 }
 
 func (cm *CryptoMonitor) rpcBlockNumber(ctx context.Context, network NetworkConfig) (int64, error) {
