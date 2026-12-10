@@ -544,8 +544,12 @@ func TestDoSetPreferredCluster_HappyAndUpdateError(t *testing.T) {
 			gotReq = req
 			return nil
 		},
-		// After the write, the resolver refetches the cluster (DoGetCluster:
+		// After the write, the resolver looks for the cluster among the
+		// tenant's subscriptions, then refetches an owned one (DoGetCluster:
 		// GetCluster + ownership check).
+		ListMySubscriptionsFn: func(context.Context, *quartermasterpb.ListMySubscriptionsRequest) (*quartermasterpb.ListClustersResponse, error) {
+			return &quartermasterpb.ListClustersResponse{}, nil
+		},
 		GetClusterFn: func(context.Context, string) (*quartermasterpb.ClusterResponse, error) {
 			return &quartermasterpb.ClusterResponse{Cluster: &quartermasterpb.InfrastructureCluster{ClusterId: "c1", ClusterName: "Edge"}}, nil
 		},
@@ -586,6 +590,37 @@ func TestDoSetPreferredCluster_HappyAndUpdateError(t *testing.T) {
 	}
 	if guard.Calls != 0 {
 		t.Fatalf("auth gate leaked a backend call: Calls=%d", guard.Calls)
+	}
+}
+
+// A tenant prefers a cluster it subscribes to but does not own. The
+// read-back must find it among the tenant's subscribed clusters rather than
+// refusing it as not owned.
+func TestDoSetPreferredCluster_ReturnsSubscribedClusterTheTenantDoesNotOwn(t *testing.T) {
+	qm := &clientstest.FakeQuartermaster{
+		UpdateTenantClusterFn: func(context.Context, *quartermasterpb.UpdateTenantClusterRequest) error { return nil },
+		ListMySubscriptionsFn: func(_ context.Context, req *quartermasterpb.ListMySubscriptionsRequest) (*quartermasterpb.ListClustersResponse, error) {
+			if req.GetTenantId() != "t1" {
+				t.Fatalf("subscriptions read for tenant %q, want t1", req.GetTenantId())
+			}
+			return &quartermasterpb.ListClustersResponse{Clusters: []*quartermasterpb.InfrastructureCluster{
+				{ClusterId: "other"}, {ClusterId: "c-sub", ClusterName: "Operator Edge"},
+			}}, nil
+		},
+		GetClusterFn: func(context.Context, string) (*quartermasterpb.ClusterResponse, error) {
+			return &quartermasterpb.ClusterResponse{Cluster: &quartermasterpb.InfrastructureCluster{ClusterId: "c-sub", ClusterName: "Operator Edge"}}, nil
+		},
+		ListClustersByOwnerFn: func(context.Context, string, *commonpb.CursorPaginationRequest) (*quartermasterpb.ListClustersResponse, error) {
+			return &quartermasterpb.ListClustersResponse{}, nil
+		},
+	}
+	res, err := qmR(qm).DoSetPreferredCluster(qmUserCtx("t1"), "c-sub")
+	if err != nil {
+		t.Fatalf("DoSetPreferredCluster: %v", err)
+	}
+	cluster, ok := res.(*quartermasterpb.InfrastructureCluster)
+	if !ok || cluster.GetClusterId() != "c-sub" || cluster.GetClusterName() != "Operator Edge" {
+		t.Fatalf("result = %T %+v, want the subscribed cluster c-sub", res, res)
 	}
 }
 

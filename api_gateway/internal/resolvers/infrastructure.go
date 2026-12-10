@@ -2620,6 +2620,26 @@ func buildClusterInvitesConnectionFromSlice(items []*quartermasterpb.ClusterInvi
 	}
 }
 
+// preferredClusterReadBack returns the cluster a tenant just made its preferred
+// cluster. A preferred cluster is usually one the tenant subscribes to rather
+// than owns, so it is looked up among the tenant's subscribed clusters (the
+// same redacted view the tenant's subscription list serves) before falling back
+// to the owner-only read for a cluster the tenant operates itself.
+func (r *Resolver) preferredClusterReadBack(ctx context.Context, tenantID, clusterID string) (*quartermasterpb.InfrastructureCluster, error) {
+	subscribed, err := r.Clients.Quartermaster.ListMySubscriptions(ctx, &quartermasterpb.ListMySubscriptionsRequest{
+		TenantId:   tenantID,
+		Pagination: &commonpb.CursorPaginationRequest{First: infraMaxLimit},
+	})
+	if err == nil {
+		for _, cluster := range subscribed.GetClusters() {
+			if cluster.GetClusterId() == clusterID {
+				return cluster, nil
+			}
+		}
+	}
+	return r.DoGetCluster(ctx, clusterID)
+}
+
 // DoSetPreferredCluster sets the tenant's preferred cluster for DNS steering.
 func (r *Resolver) DoSetPreferredCluster(ctx context.Context, clusterID string) (model.SetPreferredClusterResult, error) {
 	if middleware.IsDemoMode(ctx) {
@@ -2652,7 +2672,7 @@ func (r *Resolver) DoSetPreferredCluster(ctx context.Context, clusterID string) 
 		}, nil
 	}
 
-	cluster, err := r.DoGetCluster(ctx, clusterID)
+	cluster, err := r.preferredClusterReadBack(ctx, tenantID, clusterID)
 	if err != nil {
 		return &model.NotFoundError{ //nolint:nilerr // error encoded in typed response
 			Message:      "Cluster updated but failed to fetch details",

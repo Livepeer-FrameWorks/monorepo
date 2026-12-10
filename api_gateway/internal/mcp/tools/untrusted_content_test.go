@@ -8,6 +8,7 @@ import (
 	"frameworks/api_gateway/internal/clients/clientstest"
 	"frameworks/api_gateway/internal/mcp/untrusted/untrustedtest"
 	"frameworks/api_gateway/internal/resolvers"
+	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 
@@ -49,6 +50,20 @@ func untrustedTestResolver() *resolvers.Resolver {
 		RejectClusterSubscriptionFn: func(context.Context, *quartermasterpb.RejectClusterSubscriptionRequest) (*quartermasterpb.ClusterSubscription, error) {
 			return injectedSubscription(), nil
 		},
+		UpdateTenantClusterFn: func(context.Context, *quartermasterpb.UpdateTenantClusterRequest) error { return nil },
+		ListMySubscriptionsFn: func(context.Context, *quartermasterpb.ListMySubscriptionsRequest) (*quartermasterpb.ListClustersResponse, error) {
+			return &quartermasterpb.ListClustersResponse{Clusters: []*quartermasterpb.InfrastructureCluster{{
+				ClusterId: "cluster-x", ClusterName: "cluster " + injected,
+			}}}, nil
+		},
+		ListClustersByOwnerFn: func(context.Context, string, *commonpb.CursorPaginationRequest) (*quartermasterpb.ListClustersResponse, error) {
+			return &quartermasterpb.ListClustersResponse{}, nil
+		},
+		GetClusterFn: func(context.Context, string) (*quartermasterpb.ClusterResponse, error) {
+			return &quartermasterpb.ClusterResponse{Cluster: &quartermasterpb.InfrastructureCluster{
+				ClusterId: "cluster-x", ClusterName: "cluster " + injected,
+			}}, nil
+		},
 		ListMyClusterInvitesFn: func(context.Context, *quartermasterpb.ListMyClusterInvitesRequest) (*quartermasterpb.ListClusterInvitesResponse, error) {
 			return &quartermasterpb.ListClusterInvitesResponse{Invites: []*quartermasterpb.ClusterInvite{{ClusterId: "cluster-x", InviteToken: "tok"}}}, nil
 		},
@@ -89,6 +104,9 @@ func TestToolsMarkOtherTenantsTextAsUntrusted(t *testing.T) {
 		{"browse_marketplace", func() (*mcp.CallToolResult, any, error) {
 			return handleBrowseMarketplace(ctx, BrowseMarketplaceInput{}, resolver, logger)
 		}},
+		{"set_preferred_cluster", func() (*mcp.CallToolResult, any, error) {
+			return handleSetPreferredCluster(ctx, SetPreferredClusterInput{ClusterID: "cluster-x"}, resolver, logger)
+		}},
 		{"create_cluster_invite", func() (*mcp.CallToolResult, any, error) {
 			return handleCreateClusterInvite(ctx, CreateClusterInviteInput{ClusterID: "cluster-x", InvitedTenantID: "tenant-b"}, resolver, logger)
 		}},
@@ -111,7 +129,12 @@ func TestToolsMarkOtherTenantsTextAsUntrusted(t *testing.T) {
 				t.Fatalf("handler error: %v", err)
 			}
 			if res != nil && res.IsError {
-				t.Fatalf("tool error: %+v", res.Content)
+				for _, content := range res.Content {
+					if text, ok := content.(*mcp.TextContent); ok {
+						t.Errorf("tool error: %s", text.Text)
+					}
+				}
+				t.FailNow()
 			}
 			untrustedtest.AssertMarked(t, tc.name+" structured", structured, injected)
 			for _, content := range res.Content {

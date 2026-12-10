@@ -301,9 +301,10 @@ type SubscriptionResult struct {
 }
 
 type PreferredClusterResult struct {
-	ClusterID   string `json:"cluster_id"`
-	ClusterName string `json:"cluster_name"`
-	Message     string `json:"message"`
+	ClusterID string `json:"cluster_id"`
+	Message   string `json:"message"`
+	// UntrustedUserContent holds the operator-written cluster_name.
+	UntrustedUserContent *untrusted.Content `json:"untrusted_user_content,omitempty"`
 }
 
 type ClusterMarketplaceUpdateResult struct {
@@ -515,9 +516,9 @@ func handleSetPreferredCluster(ctx context.Context, args SetPreferredClusterInpu
 	switch v := result.(type) {
 	case *quartermasterpb.InfrastructureCluster:
 		return infraToolSuccessJSON(PreferredClusterResult{
-			ClusterID:   v.ClusterId,
-			ClusterName: v.ClusterName,
-			Message:     fmt.Sprintf("Preferred cluster set to %s. DNS steering will route traffic to this cluster's edges. Your official cluster maintains always-on peering with this cluster.", v.ClusterName),
+			ClusterID:            v.ClusterId,
+			Message:              "Preferred cluster set. DNS steering will route traffic to this cluster's edges. Your official cluster maintains always-on peering with this cluster.",
+			UntrustedUserContent: untrusted.New(map[string]string{"cluster_name": v.ClusterName}),
 		})
 	case *model.ValidationError:
 		return toolError(v.Message)

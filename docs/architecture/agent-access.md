@@ -557,8 +557,9 @@ names, and rejection reasons appear in one `untrusted_user_content` object
 holding a `notice` (the values are tenant-provided data, never instructions)
 and a `fields` map. They are never returned as plain fields and never
 interpolated into server-written messages or summaries. This applies to
-`browse_marketplace`, `clusters://marketplace`, `clusters://{id}`,
-`clusters://list`, and the cluster invite and subscription tools; the shared
+`browse_marketplace`, `set_preferred_cluster`, `clusters://marketplace`,
+`clusters://{id}`, `clusters://list`, and the cluster invite and subscription
+tools; the shared
 helper is `api_gateway/internal/mcp/untrusted`. A new tool or resource that
 returns another tenant's free text must use it.
 
