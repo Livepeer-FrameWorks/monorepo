@@ -736,6 +736,47 @@ message DiagnoseStreamRuntimeTotalsResponse {
   int64 runtime_seconds = 7;                         // sum over sessions
 }
 
+message ListTenantIngestSessionsRequest {
+  string tenant_id = 1;
+  google.protobuf.Timestamp since = 2;  // defaults to 7 days ago
+  int32 limit = 3;                      // max rows per list; 0 = server default (500), capped at 5000
+}
+
+// TenantIngestStart is one accepted publisher connection (stream_start).
+message TenantIngestStart {
+  google.protobuf.Timestamp started_at = 1;
+  string stream_id = 2;
+  string stream_name = 3;
+  string node_id = 4;
+  string cluster_id = 5;
+  string protocol = 6;        // empty when the edge reported none
+  string source_address = 7;  // publisher host the edge reported; empty when none
+  string country_code = 8;    // publisher GeoIP country; empty when unknown
+  string city = 9;
+}
+
+// TenantIngestEnd is one ingest session whose end was projected.
+message TenantIngestEnd {
+  string stream_id = 1;
+  string stream_name = 2;
+  string node_id = 3;
+  string cluster_id = 4;
+  google.protobuf.Timestamp started_at = 5;
+  google.protobuf.Timestamp ended_at = 6;
+  string closed_reason = 7;
+  int64 downloaded_bytes = 8;  // bytes the edge received for the stream
+  int64 uploaded_bytes = 9;    // bytes the edge sent for the stream
+}
+
+message ListTenantIngestSessionsResponse {
+  string tenant_id = 1;
+  google.protobuf.Timestamp since = 2;
+  repeated TenantIngestStart starts = 3;  // newest first
+  bool starts_truncated = 4;
+  repeated TenantIngestEnd ends = 5;      // newest end first
+  bool ends_truncated = 6;
+}
+
 // ============================================================================
 // Clip Analytics
 // ============================================================================
@@ -1115,6 +1156,10 @@ service PlatformAnalyticsService {
   // tenant identity in the response.
   rpc GetPublicLiveBroadcasters(GetPublicLiveBroadcastersRequest) returns (GetPublicLiveBroadcastersResponse);
   rpc DiagnoseStreamRuntimeTotals(DiagnoseStreamRuntimeTotalsRequest) returns (DiagnoseStreamRuntimeTotalsResponse);
+  // One tenant's ingest starts, with the publisher address and location the
+  // edge reported, and its ended ingest sessions. Service credentials or a
+  // platform-operator JWT.
+  rpc ListTenantIngestSessions(ListTenantIngestSessionsRequest) returns (ListTenantIngestSessionsResponse);
 }
 
 service ClipAnalyticsService {
