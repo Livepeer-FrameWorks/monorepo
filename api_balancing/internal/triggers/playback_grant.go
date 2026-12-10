@@ -146,6 +146,9 @@ func (p *Processor) PlaybackGrantForStream(ctx context.Context, nodeID string, i
 	if IsLocalAuthorityDenied(err) {
 		if local.object.Authority.GetLifecycle() == mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE &&
 			sharedauthority.PrepaidBalanceSpent(local.tenant.Authority) {
+			if !p.nodeMayHoldPlaybackGrant(ctx, nodeID, local.object.Authority.GetTenantId(), local.tenant.Authority) {
+				return nil, errPlaybackGrantNodeNotEntitled
+			}
 			local.target = localStreamTarget(local.object.Authority, local.tenant.Authority)
 			grant := playbackGrantFromLocal(local, "")
 			grant.NewSessionsBlocked = true
@@ -159,7 +162,31 @@ func (p *Processor) PlaybackGrantForStream(ctx context.Context, nodeID string, i
 	if !found || local.target == nil {
 		return nil, errNoPlaybackGrant
 	}
+	if !p.nodeMayHoldPlaybackGrant(ctx, nodeID, local.info.TenantID, local.tenant.Authority) {
+		return nil, errPlaybackGrantNodeNotEntitled
+	}
 	return bindPlaybackGrantRuntime(ctx, nodeID, local, playbackGrantFromLocal(local, ""))
+}
+
+// errPlaybackGrantNodeNotEntitled refuses a grant to an edge whose cluster may
+// not serve the stream's tenant.
+var errPlaybackGrantNodeNotEntitled = errors.New("node's cluster may not serve this stream's tenant")
+
+// nodeMayHoldPlaybackGrant decides whether a requesting edge may hold a stream's
+// grant. A grant carries the tenant's playback policy (JWT keys, audiences,
+// required claims, allowed origins) and subscribes the edge to its updates, and
+// any edge may ask for any internal name, so the edge's authenticated cluster
+// must be one the signed tenant authority lets serve playback. An empty node is
+// the authority-change push, which only reaches edges already holding a grant.
+// The predicate is the one USER_NEW admits viewers under, over the tenant's
+// signed cluster grants rather than their health-filtered routing view.
+func (p *Processor) nodeMayHoldPlaybackGrant(ctx context.Context, nodeID, tenantID string, tenant *mediaauthoritypb.TenantAuthority) bool {
+	if nodeID == "" {
+		return true
+	}
+	cluster := strings.TrimSpace(p.resolveNodeClusterIDWithContext(ctx, nodeID))
+	return cluster != "" && tenantID != "" && p.viewerClusterAccess != nil &&
+		p.viewerClusterAccess(cluster, tenantID, tenant.GetOfficialClusterId(), localClusterPeers(tenant))
 }
 
 // Authority grants and physical source bindings have separate lifetimes. A

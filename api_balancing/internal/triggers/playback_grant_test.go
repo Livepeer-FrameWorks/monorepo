@@ -23,6 +23,9 @@ func TestPlaybackGrantRenewalKeepsServingNodesPhysicalRuntime(t *testing.T) {
 		t.Run(string(role), func(t *testing.T) {
 			p, mock, closeDB, tenantBytes, objectBytes := localAuthorityFixture(t)
 			defer closeDB()
+			sm := state.ResetDefaultManagerForTests()
+			t.Cleanup(sm.Shutdown)
+			sm.SetNodeConnectionInfo(context.Background(), "edge", "edge:18090", "", "cluster-a", nil)
 			until := time.Now().Add(time.Hour)
 			expectLocalPair(mock, objectBytes, tenantBytes, until, until, true)
 			var object mediaauthoritypb.MediaObjectAuthority
