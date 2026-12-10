@@ -459,27 +459,35 @@ log "Bridge public history"
 # A public cohort is keyed by resource, IP and region; earlier scenarios leave
 # rows for the same IP under other resources (a never-identified orchestrator's
 # URL key), so the raw count names the cohort's resource too.
-raw_count() { # raw_count <kind> <resource> <ip> <region> <since epoch>
-  ch "SELECT count() FROM periscope.network_observations FINAL WHERE $NS AND kind = '$1' AND resource_id = '$2' AND resolved_ip = '$3' AND gateway_region = '$4' AND timestamp >= toDateTime($5)"
+raw_count() { # raw_count <kind> <resource> <ip> <region> <since epoch> [<until epoch>]
+  ch "SELECT count() FROM periscope.network_observations FINAL WHERE $NS AND kind = '$1' AND resource_id = '$2' AND resolved_ip = '$3' AND gateway_region = '$4'
+    AND timestamp >= toDateTime($5) ${6:+AND timestamp < toDateTime($6)}"
 }
-code=$(livepeer_public "$work_dir/public.json")
+# Bridge floors a public window's ends to 15 seconds, so a defaulted window
+# leaves out the rows of the last seconds before the request. The public read
+# and the raw counts therefore share one explicit window [day_ago, HISTORY_END),
+# already on 15-second boundaries. The gateway's rows have settled, so none
+# inside the window is still on its way.
+HISTORY_END=$(($(date -u +%s) / 15 * 15))
+day_ago=$((HISTORY_END - 86400))
+code=$(livepeer_public "$work_dir/public.json" "$(livepeer_window "$day_ago" "$HISTORY_END")")
 check "anonymous livepeerNetwork answers (HTTP $code)" [ "$code" = 200 ]
 P=$(cat "$work_dir/public.json")
 check "the history is available" json_has "$P" '.historyStatus == "AVAILABLE"'
-day_ago=$(($(date -u +%s) - 86400))
-samples_a=$(raw_count discovery "$ORCH_A" "$IP_A" "$REGION" "$day_ago")
+samples_a=$(raw_count discovery "$ORCH_A" "$IP_A" "$REGION" "$day_ago" "$HISTORY_END")
 check "summary for $IP_A from $REGION: $samples_a sample(s), all successes, p50 42 ms (the raw count, so the replay counted once)" json_has "$P" \
   "any(.history.summaries[]; .kind == \"discovery\" and .resourceId == \"$ORCH_A\" and .ip == \"$IP_A\" and .region == \"$REGION\" and .samples == $samples_a and .successes == $samples_a and .failures == 0 and .p50Ms == 42)"
 check "raw samples include the 42 ms check without its observer ID" json_has "$P" \
   "any(.history.observations[]; .eventId == \"$RESULT_A\" and .latencyMs == 42 and .observerId == null)"
-gw_discovery=$(raw_count discovery "$GW_ORCH" "$ORCH_IP" "$GATEWAY_REGION" "$day_ago")
+gw_discovery=$(raw_count discovery "$GW_ORCH" "$ORCH_IP" "$GATEWAY_REGION" "$day_ago" "$HISTORY_END")
 check "the gateway's discovery of $ORCH_IP is a $GATEWAY_REGION cohort of $gw_discovery sample(s)" json_has "$P" \
   "[.history.summaries[] | select(.kind == \"discovery\" and .resourceId == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\") | .samples] | add == $gw_discovery"
-gw_segments=$(raw_count segment "$GW_ORCH" "$ORCH_IP" "$GATEWAY_REGION" "$day_ago")
+gw_segments=$(raw_count segment "$GW_ORCH" "$ORCH_IP" "$GATEWAY_REGION" "$day_ago" "$HISTORY_END")
 check "the gateway's segment cohorts for $ORCH_IP hold $gw_segments sample(s)" json_has "$P" \
   "[.history.summaries[] | select(.kind == \"segment\" and .resourceId == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\") | .samples] | add == $gw_segments"
 read -r accepted_gw pixels_gw <<<"$(ch "SELECT count(), sum(accepted_pixels) FROM periscope.network_observations FINAL WHERE $NS AND kind='segment'
-  AND resource_id='$GW_ORCH' AND resolved_ip='$ORCH_IP' AND gateway_region='$GATEWAY_REGION' AND success=1 AND accounting_version=1 AND timestamp >= toDateTime($day_ago) FORMAT TSV")"
+  AND resource_id='$GW_ORCH' AND resolved_ip='$ORCH_IP' AND gateway_region='$GATEWAY_REGION' AND success=1 AND accounting_version=1
+  AND timestamp >= toDateTime($day_ago) AND timestamp < toDateTime($HISTORY_END) FORMAT TSV")"
 check "work for $ORCH_IP: $accepted_gw accepted segment(s) and $pixels_gw accepted pixels, all dispatched" json_has "$P" \
   "[.history.work.summaries[] | select(.resourceId == \"$GW_ORCH\" and .ip == \"$ORCH_IP\" and .region == \"$GATEWAY_REGION\")]
     | (map(.acceptedSegments) | add) == $accepted_gw and (map(.acceptedPixels | tonumber) | add) == $pixels_gw
