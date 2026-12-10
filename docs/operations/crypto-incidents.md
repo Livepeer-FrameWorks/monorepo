@@ -46,9 +46,15 @@ incident record.
    the scanner error count. A finalized head that jumps by thousands of blocks,
    as Arbitrum's does when L1 finalizes a batch, is normal and clears within a
    tick or two.
-2. Verify the configured endpoint can return the chain's `finalized` block and
-   the recorded block hash. Do not substitute `latest` or a guessed depth.
-3. Move to an approved RPC endpoint through configuration management.
+2. Verify each configured endpoint (`<NETWORK>_RPC_ENDPOINTS` plus
+   `<NETWORK>_RPC_ENDPOINT`) can return the chain's `finalized` block and the
+   recorded block hash. Do not substitute `latest` or a guessed depth. Errors
+   with reason `quorum` mean too few endpoints answered or agreed; the scanner
+   records nothing until a majority agrees again. Endpoints that disagree on a
+   finalized hash or a transfer are an incident in their own right: identify
+   the endpoint that differs before replacing it.
+3. Replace or add an approved, independent RPC endpoint through configuration
+   management.
 4. Deposits remain pending while finality is unavailable. Never credit them
    manually merely to clear customer support pressure.
 

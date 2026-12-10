@@ -279,9 +279,9 @@ func TestRPCBlockByNumberDecodesHashOnlyTransactions(t *testing.T) {
 	appconfigtest.Set(t, "BASE_RPC_ENDPOINT", server.URL)
 
 	monitor := &CryptoMonitor{rpc: NewRPCClient()}
-	block, err := monitor.rpcBlockByNumber(context.Background(), Networks["base"], 42, false)
+	block, err := monitor.endpointBlockByNumber(context.Background(), server.URL, 42, false)
 	if err != nil {
-		t.Fatalf("rpcBlockByNumber: %v", err)
+		t.Fatalf("endpointBlockByNumber: %v", err)
 	}
 	if block.Number != "0x2a" || block.Hash == "" || len(block.Transactions) != 0 {
 		t.Fatalf("header-only block = %+v", block)
@@ -319,7 +319,7 @@ func TestScanUSDCLogsShardsLargeDestinationSet(t *testing.T) {
 	appconfigtest.Set(t, "BASE_SEPOLIA_RPC_ENDPOINT", server.URL)
 	monitor := &CryptoMonitor{rpc: NewRPCClient()}
 	network := NetworkConfig{Name: "test", RPCEndpointEnv: "BASE_SEPOLIA_RPC_ENDPOINT", USDCContract: "0x1111111111111111111111111111111111111111"}
-	if _, err := monitor.scanUSDCLogs(context.Background(), network, 1, 100, scannerAddresses(2500)); err != nil {
+	if _, err := monitor.scanUSDCLogs(context.Background(), server.URL, network, 1, 100, scannerAddresses(2500)); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 25 {
@@ -354,7 +354,7 @@ func TestScanUSDCLogsRecursivelySplitsRejectedShard(t *testing.T) {
 	appconfigtest.Set(t, "BASE_SEPOLIA_RPC_ENDPOINT", server.URL)
 	monitor := &CryptoMonitor{rpc: NewRPCClient()}
 	network := NetworkConfig{Name: "test", RPCEndpointEnv: "BASE_SEPOLIA_RPC_ENDPOINT", USDCContract: "0x1111111111111111111111111111111111111111"}
-	if _, err := monitor.scanUSDCLogs(context.Background(), network, 1, 100, scannerAddresses(80)); err != nil {
+	if _, err := monitor.scanUSDCLogs(context.Background(), server.URL, network, 1, 100, scannerAddresses(80)); err != nil {
 		t.Fatal(err)
 	}
 	if accepted != 80 {
@@ -387,11 +387,11 @@ func TestScanUSDCLogsFailedShardCanReplayWholeRange(t *testing.T) {
 	monitor := &CryptoMonitor{rpc: NewRPCClient()}
 	network := NetworkConfig{Name: "test", RPCEndpointEnv: "BASE_SEPOLIA_RPC_ENDPOINT", USDCContract: "0x1111111111111111111111111111111111111111"}
 	addresses := scannerAddresses(1)
-	if _, err := monitor.scanUSDCLogs(context.Background(), network, 50, 60, addresses); err == nil {
+	if _, err := monitor.scanUSDCLogs(context.Background(), server.URL, network, 50, 60, addresses); err == nil {
 		t.Fatal("failed shard unexpectedly succeeded")
 	}
 	fail = false
-	if _, err := monitor.scanUSDCLogs(context.Background(), network, 50, 60, addresses); err != nil {
+	if _, err := monitor.scanUSDCLogs(context.Background(), server.URL, network, 50, 60, addresses); err != nil {
 		t.Fatalf("whole-range replay failed: %v", err)
 	}
 	if calls != 2 {
@@ -490,7 +490,7 @@ func TestScanUSDCLogsDropsLogsNotEmittedByUSDCTransfer(t *testing.T) {
 	logger, _ := logtest.NewNullLogger()
 	monitor := &CryptoMonitor{rpc: NewRPCClient(), logger: logger}
 	network := NetworkConfig{Name: "test", RPCEndpointEnv: "BASE_SEPOLIA_RPC_ENDPOINT", USDCContract: usdc}
-	events, err := monitor.scanUSDCLogs(context.Background(), network, 1, 100, map[string]struct{}{deposit: {}})
+	events, err := monitor.scanUSDCLogs(context.Background(), server.URL, network, 1, 100, map[string]struct{}{deposit: {}})
 	if err != nil {
 		t.Fatal(err)
 	}

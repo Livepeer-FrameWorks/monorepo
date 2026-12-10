@@ -38,6 +38,47 @@ transaction at the current bounded fee ceiling.
 An absent gate keeps the affected method hidden/fail-closed. It is not a warning
 that operators may ignore.
 
+## Chain RPC endpoints
+
+The deposit scanner checks every chain fact it credits against several
+independent JSON-RPC endpoints. Each network reads its endpoints from a
+comma-separated list, plus the single-endpoint setting when that is set:
+
+| Network          | Endpoint list                    | Single endpoint                 |
+| ---------------- | -------------------------------- | ------------------------------- |
+| Ethereum         | `ETH_RPC_ENDPOINTS`              | `ETH_RPC_ENDPOINT`              |
+| Base             | `BASE_RPC_ENDPOINTS`             | `BASE_RPC_ENDPOINT`             |
+| Arbitrum One     | `ARBITRUM_RPC_ENDPOINTS`         | `ARBITRUM_RPC_ENDPOINT`         |
+| Base Sepolia     | `BASE_SEPOLIA_RPC_ENDPOINTS`     | `BASE_SEPOLIA_RPC_ENDPOINT`     |
+| Arbitrum Sepolia | `ARBITRUM_SEPOLIA_RPC_ENDPOINTS` | `ARBITRUM_SEPOLIA_RPC_ENDPOINT` |
+
+```bash
+BASE_RPC_ENDPOINTS=https://base.publicnode.com,https://mainnet.base.org,https://base.drpc.org
+```
+
+A batch of blocks is recorded only when a majority of the endpoints (at least
+two once two or more are configured) report the same finalized block, the same
+block hashes, and the same transfers: asset, transaction, recipient, sender,
+amount and, for native ETH, a successful receipt. The finalized head used is
+the highest block a majority has finalized. Every endpoint's `eth_chainId` is
+checked against the network once; an endpoint serving another chain is
+excluded and logged, and still counts toward the majority size, so with too
+few matching endpoints nothing is recorded. When too few endpoints answer or
+agree, nothing is recorded, the cursor stays where it is, and the next tick
+retries. The scanner records the failure with reason `quorum` in
+`purser_crypto_scanner_errors_total` and in the cursor's last error, which
+readiness reports.
+
+With both settings empty, the scanner uses three public endpoints from
+different providers per network. Configuring only one endpoint keeps the
+scanner working against that endpoint alone, and Purser logs a warning at
+startup for every network where that is the case. Use endpoints from
+providers that do not share infrastructure; two URLs served by the same
+provider do not protect against that provider reporting a false transfer.
+
+x402 settlement, price feeds and sweeps read through the single endpoint
+setting only; when it is empty they use its built-in public default.
+
 ## Emergency controls
 
 - `CRYPTO_DEPOSITS_ENABLED=false` stops new direct-deposit addresses.

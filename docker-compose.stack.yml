@@ -546,6 +546,8 @@ services:
       X402_FACILITATOR_URL: https://facilitator.stack.test
       BASE_RPC_ENDPOINT: http://billing-provider:18778/rpc/base
       ARBITRUM_RPC_ENDPOINT: http://billing-provider:18778/rpc/arbitrum
+      BASE_RPC_ENDPOINTS: http://billing-provider:18778/rpc/base
+      ARBITRUM_RPC_ENDPOINTS: http://billing-provider:18778/rpc/arbitrum
       HD_WALLET_XPUB: xpub6DZ3xpo1ixWwwNDQ7KFTamRVM46FQtgcDxsmAyeBpTHEo79E1n1LuWiZSMSRhqMQmrHaqJpek2TbtTzbAdNWJm9AhGdv7iJUpDjA6oJD84b
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"

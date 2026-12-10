@@ -1611,6 +1611,41 @@
           "description": "Arbitrum Sepolia JSON-RPC endpoint. Empty uses https://sepolia-rollup.arbitrum.io/rpc. Re-read after an env-file reload."
         },
         {
+          "key": "ETH_RPC_ENDPOINTS",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Comma- or whitespace-separated Ethereum mainnet JSON-RPC endpoints the crypto deposit scanner checks against each other. A deposit is recorded only when a majority of the endpoints, and at least two when two or more are configured, agree on the finalized block and the transfer. ETH_RPC_ENDPOINT is added to the list when set. With both empty the scanner uses https://ethereum-rpc.publicnode.com, https://eth.drpc.org and https://1rpc.io/eth. Re-read after an env-file reload."
+        },
+        {
+          "key": "BASE_RPC_ENDPOINTS",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Comma- or whitespace-separated Base mainnet JSON-RPC endpoints the crypto deposit scanner checks against each other. A deposit is recorded only when a majority of the endpoints, and at least two when two or more are configured, agree on the finalized block and the transfer. BASE_RPC_ENDPOINT is added to the list when set. With both empty the scanner uses https://base.publicnode.com, https://mainnet.base.org and https://base.drpc.org. Re-read after an env-file reload."
+        },
+        {
+          "key": "ARBITRUM_RPC_ENDPOINTS",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Comma- or whitespace-separated Arbitrum One JSON-RPC endpoints the crypto deposit scanner checks against each other. A deposit is recorded only when a majority of the endpoints, and at least two when two or more are configured, agree on the finalized block and the transfer. ARBITRUM_RPC_ENDPOINT is added to the list when set. With both empty the scanner uses https://arb1.arbitrum.io/rpc, https://arbitrum-one-rpc.publicnode.com and https://arbitrum.drpc.org. Re-read after an env-file reload."
+        },
+        {
+          "key": "BASE_SEPOLIA_RPC_ENDPOINTS",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Comma- or whitespace-separated Base Sepolia JSON-RPC endpoints the crypto deposit scanner checks against each other. A deposit is recorded only when a majority of the endpoints, and at least two when two or more are configured, agree on the finalized block and the transfer. BASE_SEPOLIA_RPC_ENDPOINT is added to the list when set. With both empty the scanner uses https://base-sepolia.publicnode.com, https://sepolia.base.org and https://base-sepolia.drpc.org. Re-read after an env-file reload."
+        },
+        {
+          "key": "ARBITRUM_SEPOLIA_RPC_ENDPOINTS",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Comma- or whitespace-separated Arbitrum Sepolia JSON-RPC endpoints the crypto deposit scanner checks against each other. A deposit is recorded only when a majority of the endpoints, and at least two when two or more are configured, agree on the finalized block and the transfer. ARBITRUM_SEPOLIA_RPC_ENDPOINT is added to the list when set. With both empty the scanner uses https://sepolia-rollup.arbitrum.io/rpc, https://arbitrum-sepolia-rpc.publicnode.com and https://arbitrum-sepolia.drpc.org. Re-read after an env-file reload."
+        },
+        {
           "key": "ETHERSCAN_API_KEY",
           "type": "string",
           "secret": true,

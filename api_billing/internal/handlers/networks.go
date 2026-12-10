@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"strings"
+
 	"frameworks/api_billing/internal/appconfig"
 )
 
@@ -192,4 +194,54 @@ func (n NetworkConfig) GetRPCEndpointWithDefault() string {
 		return endpoint
 	}
 	return DefaultRPCEndpoints[n.RPCEndpointEnv]
+}
+
+// DefaultRPCEndpointPools lists, per endpoint-list setting, public endpoints
+// run by independent providers. The deposit scanner uses them when neither the
+// list nor the single-endpoint setting is configured, so no one provider can
+// report a deposit on its own.
+var DefaultRPCEndpointPools = map[string][]string{
+	"ETH_RPC_ENDPOINTS":              {"https://ethereum-rpc.publicnode.com", "https://eth.drpc.org", "https://1rpc.io/eth"},
+	"BASE_RPC_ENDPOINTS":             {"https://base.publicnode.com", "https://mainnet.base.org", "https://base.drpc.org"},
+	"ARBITRUM_RPC_ENDPOINTS":         {"https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com", "https://arbitrum.drpc.org"},
+	"BASE_SEPOLIA_RPC_ENDPOINTS":     {"https://base-sepolia.publicnode.com", "https://sepolia.base.org", "https://base-sepolia.drpc.org"},
+	"ARBITRUM_SEPOLIA_RPC_ENDPOINTS": {"https://sepolia-rollup.arbitrum.io/rpc", "https://arbitrum-sepolia-rpc.publicnode.com", "https://arbitrum-sepolia.drpc.org"},
+}
+
+// RPCEndpointsEnv is the name of the network's endpoint-list setting.
+func (n NetworkConfig) RPCEndpointsEnv() string {
+	return n.RPCEndpointEnv + "S"
+}
+
+// GetRPCEndpoints returns the endpoints the deposit scanner checks against each
+// other: the endpoint-list setting, then the single-endpoint setting when it is
+// not already listed. With neither set it returns the network's default pool,
+// or the single default endpoint for a network without one.
+func (n NetworkConfig) GetRPCEndpoints() []string {
+	rt := appconfig.Runtime()
+	listed := strings.FieldsFunc(rt.NetworkSetting(n.RPCEndpointsEnv()), func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\n' || r == '\r' || r == '\t'
+	})
+	if single := strings.TrimSpace(rt.NetworkSetting(n.RPCEndpointEnv)); single != "" {
+		listed = append(listed, single)
+	}
+	endpoints := make([]string, 0, len(listed))
+	seen := map[string]bool{}
+	for _, endpoint := range listed {
+		if seen[endpoint] {
+			continue
+		}
+		seen[endpoint] = true
+		endpoints = append(endpoints, endpoint)
+	}
+	if len(endpoints) > 0 {
+		return endpoints
+	}
+	if pool := DefaultRPCEndpointPools[n.RPCEndpointsEnv()]; len(pool) > 0 {
+		return append([]string(nil), pool...)
+	}
+	if endpoint := DefaultRPCEndpoints[n.RPCEndpointEnv]; endpoint != "" {
+		return []string{endpoint}
+	}
+	return nil
 }

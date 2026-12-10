@@ -40,7 +40,11 @@ func (c *RPCClient) Call(ctx context.Context, network NetworkConfig, method stri
 	if rpcEndpoint == "" {
 		return fmt.Errorf("no RPC endpoint configured for network %s", network.Name)
 	}
+	return c.CallEndpoint(ctx, rpcEndpoint, method, params, result)
+}
 
+// CallEndpoint performs a JSON-RPC call against one explicit endpoint.
+func (c *RPCClient) CallEndpoint(ctx context.Context, rpcEndpoint string, method string, params any, result any) error {
 	reqBody := map[string]any{
 		"jsonrpc": "2.0",
 		"method":  method,
@@ -100,12 +104,21 @@ func (c *RPCClient) BatchCall(ctx context.Context, network NetworkConfig, calls 
 	if len(calls) == 0 {
 		return nil
 	}
-	if len(calls) > 100 {
-		return fmt.Errorf("RPC batch exceeds 100 calls")
-	}
 	rpcEndpoint := network.GetRPCEndpointWithDefault()
 	if rpcEndpoint == "" {
 		return fmt.Errorf("no RPC endpoint configured for network %s", network.Name)
+	}
+	return c.BatchCallEndpoint(ctx, rpcEndpoint, calls)
+}
+
+// BatchCallEndpoint executes a bounded JSON-RPC batch against one explicit
+// endpoint, with the same response matching as BatchCall.
+func (c *RPCClient) BatchCallEndpoint(ctx context.Context, rpcEndpoint string, calls []RPCBatchCall) error {
+	if len(calls) == 0 {
+		return nil
+	}
+	if len(calls) > 100 {
+		return fmt.Errorf("RPC batch exceeds 100 calls")
 	}
 	requests := make([]map[string]any, len(calls))
 	for i, call := range calls {

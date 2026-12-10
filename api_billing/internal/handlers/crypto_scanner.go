@@ -93,7 +93,7 @@ func (cm *CryptoMonitor) scanRPCDeposits(ctx context.Context) {
 				cm.caughtUpStamped[network.Name] = true
 				cm.noteCaughtUp(network.Name, time.Now())
 			}
-			if network.GetRPCEndpointWithDefault() == "" {
+			if len(network.GetRPCEndpoints()) == 0 {
 				err = newCryptoScannerError("configuration", fmt.Errorf("%s is not configured", network.RPCEndpointEnv))
 			} else {
 				err = cm.scanRPCNetwork(ctx, network)
@@ -166,7 +166,7 @@ func (cm *CryptoMonitor) scanRPCNetwork(ctx context.Context, network NetworkConf
 	if err != nil {
 		return newCryptoScannerError("latest_head", err)
 	}
-	finality, err := GetFinalityHead(ctx, cm.rpc, network)
+	finality, err := cm.quorumFinalityHead(ctx, network)
 	if err != nil {
 		return newCryptoScannerError("finalized_head", err)
 	}
@@ -219,29 +219,57 @@ func (cm *CryptoMonitor) scanRPCNetwork(ctx context.Context, network NetworkConf
 	return nil
 }
 
+// scannedBatch is what one endpoint reports for a block range: the hash of
+// every block in it and the deposits to known addresses. key is its canonical
+// form, which endpoints must match for the batch to be committed.
+type scannedBatch struct {
+	lastHash string
+	events   []observedDeposit
+	key      string
+}
+
 // scanBatch scans one batch from next toward safeHead and commits it, returning
-// the last block it covered.
+// the last block it covered. Every configured endpoint scans the range; the
+// batch is committed only when a quorum of them reports the same block hashes
+// and the same deposits.
 func (cm *CryptoMonitor) scanBatch(ctx context.Context, network NetworkConfig, next, safeHead int64, addresses map[string]struct{}) (int64, error) {
 	end := next + cryptoScanBatchBlocks - 1
 	if end > safeHead {
 		end = safeHead
 	}
-	if len(addresses) == 0 {
-		block, err := cm.rpcBlockByNumber(ctx, network, end, false)
-		if err != nil {
-			return 0, newCryptoScannerError("empty_address_head", err)
+	batch, err := quorumRead(ctx, cm, network, fmt.Sprintf("blocks %d..%d", next, end),
+		func(ctx context.Context, endpoint string) (scannedBatch, error) {
+			return cm.scanEndpointBatch(ctx, endpoint, network, next, end, addresses)
+		},
+		func(batch scannedBatch) string { return batch.key })
+	if err != nil {
+		var scanErr *cryptoScannerError
+		if errors.As(err, &scanErr) {
+			return 0, err
 		}
-		return end, newCryptoScannerError("batch_commit", cm.commitScanBatch(ctx, network.Name, next, end, safeHead, block.Hash, nil))
+		return 0, newCryptoScannerError("deposit_quorum", err)
+	}
+	return end, newCryptoScannerError("batch_commit", cm.commitScanBatch(ctx, network.Name, next, end, safeHead, batch.lastHash, batch.events))
+}
+
+func (cm *CryptoMonitor) scanEndpointBatch(ctx context.Context, endpoint string, network NetworkConfig, next, end int64, addresses map[string]struct{}) (scannedBatch, error) {
+	if len(addresses) == 0 {
+		block, err := cm.endpointBlockByNumber(ctx, endpoint, end, false)
+		if err != nil {
+			return scannedBatch{}, newCryptoScannerError("empty_address_head", err)
+		}
+		return scannedBatch{lastHash: block.Hash, key: block.Hash}, nil
 	}
 
-	events, err := cm.scanUSDCLogs(ctx, network, next, end, addresses)
+	events, err := cm.scanUSDCLogs(ctx, endpoint, network, next, end, addresses)
 	if err != nil {
-		return 0, newCryptoScannerError("usdc_logs", err)
+		return scannedBatch{}, newCryptoScannerError("usdc_logs", err)
 	}
-	blocks, err := cm.rpcBlocksByNumber(ctx, network, next, end, true)
+	blocks, err := cm.endpointBlocksByNumber(ctx, endpoint, next, end, true)
 	if err != nil {
-		return 0, newCryptoScannerError("block_batch", err)
+		return scannedBatch{}, newCryptoScannerError("block_batch", err)
 	}
+	var native []observedDeposit
 	for index := range blocks {
 		blockNumber := next + int64(index)
 		block := &blocks[index]
@@ -254,14 +282,75 @@ func (cm *CryptoMonitor) scanBatch(ctx context.Context, network NetworkConfig, n
 			if err != nil || amount == "0" {
 				continue
 			}
-			events = append(events, observedDeposit{
+			native = append(native, observedDeposit{
 				Asset: "ETH", TxHash: transaction.Hash, LogIndex: -1,
 				BlockNumber: blockNumber, BlockHash: block.Hash,
 				From: strings.ToLower(transaction.From), To: to, Amount: amount,
 			})
 		}
 	}
-	return end, newCryptoScannerError("batch_commit", cm.commitScanBatch(ctx, network.Name, next, end, safeHead, blocks[len(blocks)-1].Hash, events))
+	succeeded, err := cm.endpointSucceededTransfers(ctx, endpoint, native)
+	if err != nil {
+		return scannedBatch{}, newCryptoScannerError("native_receipts", err)
+	}
+	events = append(events, succeeded...)
+	hashes := make([]string, len(blocks))
+	for index := range blocks {
+		hashes[index] = strings.ToLower(blocks[index].Hash)
+	}
+	facts := make([]string, len(events))
+	for index, event := range events {
+		facts[index] = strings.ToLower(fmt.Sprintf("%s|%s|%d|%d|%s|%s|%s|%s",
+			event.Asset, event.TxHash, event.LogIndex, event.BlockNumber, event.BlockHash, event.From, event.To, event.Amount))
+	}
+	sort.Strings(facts)
+	return scannedBatch{
+		lastHash: blocks[len(blocks)-1].Hash, events: events,
+		key: strings.Join(hashes, ",") + "#" + strings.Join(facts, ","),
+	}, nil
+}
+
+type rpcReceipt struct {
+	Status      string `json:"status"`
+	To          string `json:"to"`
+	BlockHash   string `json:"blockHash"`
+	BlockNumber string `json:"blockNumber"`
+}
+
+// endpointSucceededTransfers keeps the native transfers whose receipt shows
+// success in the block the transfer was observed in. A reverted transaction
+// moves no value even though its block lists it with one.
+func (cm *CryptoMonitor) endpointSucceededTransfers(ctx context.Context, endpoint string, transfers []observedDeposit) ([]observedDeposit, error) {
+	if len(transfers) == 0 {
+		return nil, nil
+	}
+	receipts := make([]*rpcReceipt, len(transfers))
+	for start := 0; start < len(transfers); start += int(cryptoScanBatchBlocks) {
+		stop := min(start+int(cryptoScanBatchBlocks), len(transfers))
+		calls := make([]RPCBatchCall, 0, stop-start)
+		for index := start; index < stop; index++ {
+			calls = append(calls, RPCBatchCall{
+				Method: "eth_getTransactionReceipt", Params: []any{transfers[index].TxHash}, Result: &receipts[index],
+			})
+		}
+		if err := cm.rpc.BatchCallEndpoint(ctx, endpoint, calls); err != nil {
+			return nil, err
+		}
+	}
+	succeeded := make([]observedDeposit, 0, len(transfers))
+	for index, transfer := range transfers {
+		receipt := receipts[index]
+		if receipt == nil || !strings.EqualFold(receipt.BlockHash, transfer.BlockHash) {
+			return nil, fmt.Errorf("receipt for %s is unavailable in block %s", transfer.TxHash, transfer.BlockHash)
+		}
+		if !strings.EqualFold(receipt.To, transfer.To) {
+			return nil, fmt.Errorf("receipt for %s names recipient %s, block lists %s", transfer.TxHash, receipt.To, transfer.To)
+		}
+		if parseHexInt64(receipt.Status) == 1 {
+			succeeded = append(succeeded, transfer)
+		}
+	}
+	return succeeded, nil
 }
 
 type cryptoScannerError struct {
@@ -289,6 +378,8 @@ func cryptoScannerErrorStage(err error) string {
 
 func cryptoScannerErrorReason(err error) string {
 	switch {
+	case errors.Is(err, errRPCQuorum):
+		return "quorum"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	case errors.Is(err, context.Canceled):
@@ -399,7 +490,7 @@ func (cm *CryptoMonitor) knownDepositAddresses(ctx context.Context, network stri
 	return addresses, nil
 }
 
-func (cm *CryptoMonitor) scanUSDCLogs(ctx context.Context, network NetworkConfig, from, to int64, addresses map[string]struct{}) ([]observedDeposit, error) {
+func (cm *CryptoMonitor) scanUSDCLogs(ctx context.Context, endpoint string, network NetworkConfig, from, to int64, addresses map[string]struct{}) ([]observedDeposit, error) {
 	transferTopic := "0x" + hex.EncodeToString(crypto.Keccak256([]byte("Transfer(address,address,uint256)")))
 	destinationTopics := make([]string, 0, len(addresses))
 	for address := range addresses {
@@ -412,7 +503,7 @@ func (cm *CryptoMonitor) scanUSDCLogs(ctx context.Context, network NetworkConfig
 		if end > len(destinationTopics) {
 			end = len(destinationTopics)
 		}
-		shardLogs, err := cm.scanUSDCLogShard(ctx, network, from, to, transferTopic, destinationTopics[start:end])
+		shardLogs, err := cm.scanUSDCLogShard(ctx, endpoint, network, from, to, transferTopic, destinationTopics[start:end])
 		if err != nil {
 			return nil, err
 		}
@@ -449,9 +540,9 @@ func (cm *CryptoMonitor) scanUSDCLogs(ctx context.Context, network NetworkConfig
 	return events, nil
 }
 
-func (cm *CryptoMonitor) scanUSDCLogShard(ctx context.Context, network NetworkConfig, from, to int64, transferTopic string, destinationTopics []string) ([]rpcLog, error) {
+func (cm *CryptoMonitor) scanUSDCLogShard(ctx context.Context, endpoint string, network NetworkConfig, from, to int64, transferTopic string, destinationTopics []string) ([]rpcLog, error) {
 	var logs []rpcLog
-	err := cm.rpc.Call(ctx, network, "eth_getLogs", []any{map[string]any{
+	err := cm.rpc.CallEndpoint(ctx, endpoint, "eth_getLogs", []any{map[string]any{
 		"fromBlock": fmt.Sprintf("0x%x", from), "toBlock": fmt.Sprintf("0x%x", to),
 		"address": network.USDCContract, "topics": []any{transferTopic, nil, destinationTopics},
 	}}, &logs)
@@ -462,11 +553,11 @@ func (cm *CryptoMonitor) scanUSDCLogShard(ctx context.Context, network NetworkCo
 		return nil, err
 	}
 	middle := len(destinationTopics) / 2
-	left, leftErr := cm.scanUSDCLogShard(ctx, network, from, to, transferTopic, destinationTopics[:middle])
+	left, leftErr := cm.scanUSDCLogShard(ctx, endpoint, network, from, to, transferTopic, destinationTopics[:middle])
 	if leftErr != nil {
 		return nil, leftErr
 	}
-	right, rightErr := cm.scanUSDCLogShard(ctx, network, from, to, transferTopic, destinationTopics[middle:])
+	right, rightErr := cm.scanUSDCLogShard(ctx, endpoint, network, from, to, transferTopic, destinationTopics[middle:])
 	if rightErr != nil {
 		return nil, rightErr
 	}
@@ -523,46 +614,37 @@ func (cm *CryptoMonitor) rewindScanCursor(ctx context.Context, network string, b
 	})
 }
 
-// verifyRPCChainID refuses an endpoint that serves another chain than the
-// network it is configured for. Deposit addresses derive from one HD key and
-// are identical on every chain, so a testnet endpoint behind a mainnet name
-// would credit testnet transfers. A matching endpoint is remembered until the
-// configured endpoint changes.
-func (cm *CryptoMonitor) verifyRPCChainID(ctx context.Context, network NetworkConfig) error {
-	endpoint := network.GetRPCEndpointWithDefault()
-	if endpoint != "" && cm.verifiedChainEndpoints[network.Name] == endpoint {
-		return nil
-	}
-	var value string
-	if err := cm.rpc.Call(ctx, network, "eth_chainId", []any{}, &value); err != nil {
-		return err
-	}
-	chainID, ok := new(big.Int).SetString(strings.TrimPrefix(strings.ToLower(value), "0x"), 16)
-	if !ok {
-		return fmt.Errorf("RPC returned no usable chain id %q", value)
-	}
-	if !chainID.IsInt64() || chainID.Int64() != network.ChainID {
-		return fmt.Errorf("RPC endpoint chain id mismatch: serves %s, %s is %d", chainID, network.Name, network.ChainID)
-	}
-	if cm.verifiedChainEndpoints == nil {
-		cm.verifiedChainEndpoints = map[string]string{}
-	}
-	cm.verifiedChainEndpoints[network.Name] = endpoint
-	return nil
-}
-
+// rpcBlockNumber reads the latest head, which is reported as a metric and
+// never acted on, from the first chain-verified endpoint that answers.
 func (cm *CryptoMonitor) rpcBlockNumber(ctx context.Context, network NetworkConfig) (int64, error) {
-	var value string
-	if err := cm.rpc.Call(ctx, network, "eth_blockNumber", []any{}, &value); err != nil {
+	endpoints, _, err := cm.chainEndpoints(ctx, network)
+	if err != nil {
 		return 0, err
 	}
-	return parseHexInt64(value), nil
+	var lastErr error
+	for _, endpoint := range endpoints {
+		var value string
+		if lastErr = cm.rpc.CallEndpoint(ctx, endpoint, "eth_blockNumber", []any{}, &value); lastErr == nil {
+			return parseHexInt64(value), nil
+		}
+	}
+	return 0, lastErr
 }
 
+// rpcBlockByNumber returns the block a quorum of endpoints agrees on, compared
+// by hash.
 func (cm *CryptoMonitor) rpcBlockByNumber(ctx context.Context, network NetworkConfig, number int64, transactions bool) (*rpcBlock, error) {
+	return quorumRead(ctx, cm, network, fmt.Sprintf("block %d", number),
+		func(ctx context.Context, endpoint string) (*rpcBlock, error) {
+			return cm.endpointBlockByNumber(ctx, endpoint, number, transactions)
+		},
+		func(block *rpcBlock) string { return strings.ToLower(block.Hash) })
+}
+
+func (cm *CryptoMonitor) endpointBlockByNumber(ctx context.Context, endpoint string, number int64, transactions bool) (*rpcBlock, error) {
 	if !transactions {
 		var header rpcBlockHeader
-		if err := cm.rpc.Call(ctx, network, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", number), false}, &header); err != nil {
+		if err := cm.rpc.CallEndpoint(ctx, endpoint, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", number), false}, &header); err != nil {
 			return nil, err
 		}
 		if header.Hash == "" {
@@ -571,7 +653,7 @@ func (cm *CryptoMonitor) rpcBlockByNumber(ctx context.Context, network NetworkCo
 		return &rpcBlock{Number: header.Number, Hash: header.Hash}, nil
 	}
 	var block rpcBlock
-	if err := cm.rpc.Call(ctx, network, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", number), transactions}, &block); err != nil {
+	if err := cm.rpc.CallEndpoint(ctx, endpoint, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", number), transactions}, &block); err != nil {
 		return nil, err
 	}
 	if block.Hash == "" {
@@ -580,12 +662,12 @@ func (cm *CryptoMonitor) rpcBlockByNumber(ctx context.Context, network NetworkCo
 	return &block, nil
 }
 
-func (cm *CryptoMonitor) rpcBlocksByNumber(ctx context.Context, network NetworkConfig, from, to int64, transactions bool) ([]rpcBlock, error) {
+func (cm *CryptoMonitor) endpointBlocksByNumber(ctx context.Context, endpoint string, from, to int64, transactions bool) ([]rpcBlock, error) {
 	if from < 0 || to < from || to-from+1 > cryptoScanBatchBlocks {
 		return nil, fmt.Errorf("invalid RPC block batch %d..%d", from, to)
 	}
 	if from == to {
-		block, err := cm.rpcBlockByNumber(ctx, network, from, transactions)
+		block, err := cm.endpointBlockByNumber(ctx, endpoint, from, transactions)
 		if err != nil {
 			return nil, err
 		}
@@ -600,7 +682,7 @@ func (cm *CryptoMonitor) rpcBlocksByNumber(ctx context.Context, network NetworkC
 			Result: &blocks[i],
 		}
 	}
-	if err := cm.rpc.BatchCall(ctx, network, calls); err != nil {
+	if err := cm.rpc.BatchCallEndpoint(ctx, endpoint, calls); err != nil {
 		return nil, err
 	}
 	for i := range blocks {
