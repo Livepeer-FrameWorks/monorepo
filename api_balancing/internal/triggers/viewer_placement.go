@@ -70,6 +70,18 @@ func (p *Processor) acceptedProcessingSourceRead(tenantID, internalName, nodeID,
 	return artifactHash, ok
 }
 
+// isMediaPreviewConnector reports whether a Mist connector serves images of a
+// stream's media: a JPG snapshot or ThumbVTT preview sprites. Mist opens no
+// viewer session for a JPG and USER_NEW admits ThumbVTT as a non-viewer asset,
+// so PLAY_REWRITE is where the stream's playback policy applies to them.
+func isMediaPreviewConnector(connector string) bool {
+	switch strings.ToLower(strings.TrimSpace(connector)) {
+	case "jpg", "thumbvtt":
+		return true
+	}
+	return false
+}
+
 // ViewerPlacementConnection contains server-resolved identity and Mist connection
 // evidence. A resolver must derive canonical protocol, signed object identity and
 // owner generation itself; URL query parameters and prefilled geo are not inputs.

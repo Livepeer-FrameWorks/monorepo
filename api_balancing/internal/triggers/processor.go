@@ -2980,6 +2980,17 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 			return "", isPlaybackRefusal(placementErr), placementErr
 		}
 		placementValidUntil = placementDecision.ExpiresAt
+		if isMediaPreviewConnector(playRewrite.GetOutputType()) {
+			preview := &ipcpb.ViewerConnectTrigger{StreamName: target.InternalName, Host: playRewrite.GetViewerHost(),
+				Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl()}
+			decision, policyErr := p.enforcePlaybackPolicy(WithPlaybackDenyNode(requestCtx, trigger.GetNodeId()), mist.ExtractInternalName(target.InternalName), streamInfo, preview)
+			if playbackUndecided(policyErr) {
+				return "", false, policyErr
+			}
+			if policyErr != nil || decision != "true" {
+				return "", true, &control.PlaybackRefusal{Reason: "policy_denied", Message: "media preview refused by the stream's playback policy", Cause: policyErr}
+			}
+		}
 	}
 	if localFound && local.target == nil {
 		p.promoteLocalPlaybackIfMatching(requestCtx, playbackID, target, streamInfo, billing)

@@ -1219,7 +1219,10 @@ executes the writer with expired authority and verifies both new and duplicate s
 all capacity structures unchanged. Media classification uses URL paths, not metadata-looking
 query text, hostname or stream-name substrings: adding `poster=.jpg` or `metaeverywhere=1` to an
 HLS request cannot skip viewer authentication/admission. Metadata and thumbnail enforcement
-remain independent surfaces, not proof supplied by the viewer classifier.
+remain independent surfaces, not proof supplied by the viewer classifier. Mist's own images of
+a stream's media, a JPG snapshot and ThumbVTT preview sprites, pass the stream's playback policy
+at `PLAY_REWRITE`: Mist opens no viewer session for a JPG and `USER_NEW` admits ThumbVTT as an
+asset, so a protected stream refuses them to a request whose token does not pass its policy.
 
 The hook is installed by production bootstrap together with the front-door resolvers, and the
 control-replica attestation chain (see "Activation barrier") gates schema-2 issuance on it.

@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,46 @@ func TestPlayRewriteMetadataRequiresPlacementWithoutStartingViewer(t *testing.T)
 			}
 			if stats := sm.GetVirtualViewerStats(); stats.Active != 0 {
 				t.Fatal("metadata request started a viewer")
+			}
+		})
+	}
+}
+
+// Mist opens no viewer session for a JPG snapshot and USER_NEW admits a
+// ThumbVTT preview as a non-viewer asset, so the stream's playback policy
+// reaches these images of its media only at PLAY_REWRITE. A protected stream
+// must not hand them to a request that does not pass its policy.
+func TestPlayRewriteMediaPreviewFollowsPlaybackPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		connector, requestURL string
+		requiresAuth, allowed bool
+	}{
+		{"JPG", "https://edge/live+stream.jpg", true, false},
+		{"ThumbVTT", "https://edge/live+stream.thumbvtt", true, false},
+		{"JPG", "https://edge/live+stream.jpg", false, true},
+		{"ThumbVTT", "https://edge/live+stream.thumbvtt", false, true},
+	} {
+		t.Run(fmt.Sprintf("%s requires_auth=%t", tc.connector, tc.requiresAuth), func(t *testing.T) {
+			sm := resetStateTrigHandlers(t)
+			p := newTestProcessor(t)
+			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", BillingModel: "postpaid", RequiresAuthKnown: true, RequiresAuth: tc.requiresAuth}, time.Minute)
+			p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+				decision := placementDecisionForTest("tenant", "stream", "cluster", "node", "mist_html", placement.Serve)
+				decision.SourceGeneration = "source"
+				return decision, nil
+			})
+			trigger := &ipcpb.MistTrigger{NodeId: "node", TenantId: ptrTrigHandlers("tenant"), ClusterId: ptrTrigHandlers("cluster"), TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{
+				PlayRewrite: &ipcpb.ViewerResolveTrigger{RequestedStream: "live+stream", OutputType: tc.connector, ViewerHost: "203.0.113.1", RequestUrl: tc.requestURL}}}
+			response, abort, err := p.handlePlayRewrite(trigger)
+			if tc.allowed {
+				if err != nil || response != "live+stream" {
+					t.Fatalf("preview of a public stream refused: %q %v", response, err)
+				}
+			} else if err == nil || !abort || response != "" {
+				t.Fatalf("preview of a protected stream without a passing token answered %q abort=%t err=%v, want a refusal", response, abort, err)
+			}
+			if stats := sm.GetVirtualViewerStats(); stats.Active != 0 {
+				t.Fatal("preview request started a viewer")
 			}
 		})
 	}
