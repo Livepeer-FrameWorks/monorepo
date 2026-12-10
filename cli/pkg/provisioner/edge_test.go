@@ -470,8 +470,8 @@ func TestWriteEdgeTemplates_NativeMode(t *testing.T) {
 	if !strings.Contains(content, "edge-1.example.com:443") {
 		t.Error("Bootstrap Caddyfile should bind HTTPS to EDGE_DOMAIN so Caddy can issue an SNI certificate")
 	}
-	if !strings.Contains(content, "localhost:18007") {
-		t.Error("Bootstrap Caddyfile should contain native upstream localhost:18007 for webhooks")
+	if strings.Contains(content, "/webhooks") || strings.Contains(content, "18007") {
+		t.Error("Bootstrap Caddyfile must not route public requests to Helmsman's unauthenticated Mist trigger handlers")
 	}
 	if !strings.Contains(content, "admin unix//run/caddy/admin.sock|0660") || strings.Contains(content, "admin localhost:2019") {
 		t.Error("Bootstrap Caddyfile should serve the native admin API on the unix socket, not on TCP")
