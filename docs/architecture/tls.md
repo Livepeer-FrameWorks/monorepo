@@ -18,7 +18,9 @@ that carries this traffic is documented in `privateer-mesh.md`.
 
 Navigator issues each node's service leaf with a URI SAN
 `spiffe://frameworks.internal/node/<node_id>/service/<service_type>` and both the
-server-auth and client-auth EKUs (`pkg/grpcutil/service_identity.go`). A stored
+server-auth and client-auth EKUs (`pkg/grpcutil/service_identity.go`). The
+bootstrap leaf `frameworks cluster provision` signs before Navigator runs carries
+the same identity, with the manifest host name as the node ID. A stored
 leaf without that identity is reissued at the next `IssueInternalCert`, so every
 node carries one within a Privateer sync after Navigator upgrades. The SAN names
 the node, not a cluster: services are registered under the host's

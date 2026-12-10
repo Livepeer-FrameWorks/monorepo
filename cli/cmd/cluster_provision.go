@@ -48,6 +48,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/countries"
 	pkgdatabase "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingress"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -2375,7 +2376,15 @@ func validateInternalCA(rootCert, intermediateCert *x509.Certificate, intermedia
 	return nil
 }
 
-func (p *internalPKIBootstrap) issueLeaf(serviceName, clusterID, rootDomain string, host inventory.Host) (string, string, error) {
+// issueLeaf signs the bootstrap leaf a service runs on until Navigator's cert
+// sync replaces it. Like a Navigator-issued leaf it names its node and service
+// in the identity URI SAN and may authenticate as a client, so peers that bind
+// callers to their identity accept it from first start.
+func (p *internalPKIBootstrap) issueLeaf(serviceName, clusterID, nodeID, rootDomain string, host inventory.Host) (string, string, error) {
+	identity, err := grpcutil.ServiceIdentityURI(nodeID, serviceName)
+	if err != nil {
+		return "", "", err
+	}
 	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), crand.Reader)
 	if err != nil {
 		return "", "", fmt.Errorf("generate key: %w", err)
@@ -2396,7 +2405,8 @@ func (p *internalPKIBootstrap) issueLeaf(serviceName, clusterID, rootDomain stri
 		DNSNames:              dnsNames,
 		IPAddresses:           ipAddresses,
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		URIs:                  []*url.URL{identity},
 		BasicConstraintsValid: true,
 	}
 	der, err := x509.CreateCertificate(crand.Reader, template, p.intermediateCert, &leafKey.PublicKey, p.intermediateKey)
@@ -3745,7 +3755,7 @@ func buildTaskConfig(task *orchestrator.Task, manifest *inventory.Manifest, runt
 		config.Metadata["internal_ca_bundle_pem"] = pki.CABundlePEM
 		if leafServiceName := internalGRPCLeafServiceName(task); leafServiceName != "" {
 			host, _ := manifest.GetHost(task.Host)
-			certPEM, keyPEM, certErr := pki.issueLeaf(leafServiceName, task.ClusterID, manifest.RootDomain, host)
+			certPEM, keyPEM, certErr := pki.issueLeaf(leafServiceName, task.ClusterID, task.Host, manifest.RootDomain, host)
 			if certErr != nil {
 				return config, fmt.Errorf("service %s: issue bootstrap internal gRPC certificate: %w", task.Name, certErr)
 			}

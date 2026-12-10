@@ -29,6 +29,7 @@ import (
 	"frameworks/cli/pkg/provisioner"
 	"frameworks/cli/pkg/remoteaccess"
 	"frameworks/cli/pkg/watchdog"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingress"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -651,6 +652,46 @@ func TestBootstrapInternalCertSANsIncludeHostInternalName(t *testing.T) {
 		if !slices.Contains(dnsNames, want) {
 			t.Fatalf("expected SAN %q in %v", want, dnsNames)
 		}
+	}
+}
+
+// A peer authenticates a caller by the node and service its leaf names, so the
+// bootstrap leaf the CLI issues before Navigator takes over must carry the same
+// identity URI and client-auth usage a Navigator-issued leaf does.
+func TestBuildTaskConfigBootstrapLeafCarriesServiceIdentity(t *testing.T) {
+	_, _, interCert, interKey := genTestInternalCA(t)
+	pki := &internalPKIBootstrap{CABundlePEM: "bundle", intermediateCert: interCert, intermediateKey: interKey}
+	manifest := &inventory.Manifest{
+		Profile:    "production",
+		RootDomain: "frameworks.network",
+		Hosts:      map[string]inventory.Host{"regional-eu-1": {}},
+		Services: map[string]inventory.ServiceConfig{
+			"navigator": {Enabled: true, Host: "central-eu-1"},
+			"foghorn":   {Enabled: true, Host: "regional-eu-1", Cluster: "media-eu-1"},
+		},
+	}
+	task := &orchestrator.Task{
+		Name: "foghorn@regional-eu-1", Type: "foghorn", ServiceID: "foghorn",
+		Host: "regional-eu-1", ClusterID: "media-eu-1", Phase: orchestrator.PhaseInfrastructure,
+	}
+	config, err := buildTaskConfig(task, manifest, map[string]any{"internal_pki_bootstrap": pki}, false, "", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("buildTaskConfig: %v", err)
+	}
+	certPEM, _ := config.Metadata["internal_tls_cert_pem"].(string)
+	leaf, err := parseCertificatePEM(certPEM)
+	if err != nil {
+		t.Fatalf("parse bootstrap leaf: %v", err)
+	}
+	identity, err := grpcutil.ParseServiceIdentity(leaf)
+	if err != nil {
+		t.Fatalf("bootstrap leaf service identity: %v (URIs %v)", err, leaf.URIs)
+	}
+	if identity.NodeID != "regional-eu-1" || identity.ServiceType != "foghorn" {
+		t.Fatalf("bootstrap leaf identity = %+v, want node regional-eu-1 service foghorn", identity)
+	}
+	if !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageClientAuth) || !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageServerAuth) {
+		t.Fatalf("bootstrap leaf ext key usage = %v, want server and client auth", leaf.ExtKeyUsage)
 	}
 }
 

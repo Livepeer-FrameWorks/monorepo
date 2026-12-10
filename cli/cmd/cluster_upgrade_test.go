@@ -64,7 +64,7 @@ func TestClusterRuntimeDataIncludesInternalPKI(t *testing.T) {
 	if !ok || pki == nil {
 		t.Fatalf("upgrade runtime data missing internal PKI: %#v", runtimeData)
 	}
-	if _, _, err := pki.issueLeaf("lookout", "", manifest.RootDomain, inventory.Host{Name: "central-eu-1"}); err != nil {
+	if _, _, err := pki.issueLeaf("lookout", "", "central-eu-1", manifest.RootDomain, inventory.Host{Name: "central-eu-1"}); err != nil {
 		t.Fatalf("issue Lookout leaf from upgrade runtime PKI: %v", err)
 	}
 }
