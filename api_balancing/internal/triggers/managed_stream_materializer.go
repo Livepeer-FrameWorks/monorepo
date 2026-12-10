@@ -79,7 +79,7 @@ func (m *ManagedStreamMaterializer) PopulateStreamContext(streamCtx *commodorepb
 		OriginClusterID:       streamCtx.GetOriginClusterId(),
 		ClusterPeers:          streamCtx.GetClusterPeers(),
 		AuthorityClusterPeers: streamCtx.GetAuthorityClusterPeers(),
-		ProcessesJSON:         streamCtx.GetProcessesJson(),
+		ProcessesJSON:         freeTierTranscodeProcesses(streamCtx.GetProcessesJson(), streamCtx.GetAllowances()),
 		DVRPolicy:             streamCtx.GetDvrPolicy(),
 		MaxStreams:            caps.GetMaxStreams(),
 		MaxViewers:            caps.GetMaxViewers(),
