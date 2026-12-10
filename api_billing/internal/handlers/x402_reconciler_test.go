@@ -225,6 +225,13 @@ func testX402Receipt(t *testing.T, auth *X402Authorization) *TransactionReceipt 
 				"0x" + hex.EncodeToString(from), "0x" + hex.EncodeToString(to),
 			},
 			Data: "0x" + hex.EncodeToString(amountWord),
+		}, {
+			Address: Networks["base"].USDCContract,
+			Topics: []string{
+				"0x" + hex.EncodeToString(keccak256([]byte("AuthorizationUsed(address,bytes32)"))),
+				"0x" + hex.EncodeToString(from), auth.Nonce,
+			},
+			Data: "0x",
 		}},
 	}
 }

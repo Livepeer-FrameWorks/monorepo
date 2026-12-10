@@ -231,6 +231,34 @@ func TestValidateX402TransferReceiptRequiresExactTransfer(t *testing.T) {
 	}
 }
 
+// A payer may fund the same tenant address twice with the same amount. A
+// receipt for the first authorization carries a Transfer identical to the one
+// the second would emit, so only the token's AuthorizationUsed(from, nonce)
+// event proves which authorization the transaction consumed.
+func TestValidateX402TransferReceiptRequiresThisAuthorizationNonce(t *testing.T) {
+	auth := testX402Authorization("25000000")
+	other := *auth
+	other.Nonce = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+	earlier := testX402Receipt(t, &other)
+	if err := validateX402TransferReceipt(earlier, Networks["base"], auth); err == nil {
+		t.Fatal("receipt that consumed a different authorization nonce must not confirm this authorization")
+	}
+
+	transferOnly := *testX402Receipt(t, auth)
+	transferOnly.Logs = transferOnly.Logs[:1]
+	if err := validateX402TransferReceipt(&transferOnly, Networks["base"], auth); err == nil {
+		t.Fatal("receipt without the token's AuthorizationUsed event must be rejected")
+	}
+
+	foreign := *testX402Receipt(t, auth)
+	foreign.Logs = append([]TransactionLog(nil), foreign.Logs...)
+	foreign.Logs[1].Address = "0x0000000000000000000000000000000000000001"
+	if err := validateX402TransferReceipt(&foreign, Networks["base"], auth); err == nil {
+		t.Fatal("AuthorizationUsed emitted by another contract must be rejected")
+	}
+}
+
 // TestHashTransferWithAuthorization ties the encoders together: the struct hash
 // must be deterministic for a fixed authorization and must change if any signed
 // field changes (otherwise a tampered transfer would produce the same hash).

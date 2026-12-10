@@ -408,7 +408,7 @@ class Provider:
                 tx_hash = "0x" + hashlib.sha256(body).hexdigest()
                 auth = payment["payload"]["authorization"]
                 req = data["paymentRequirements"]
-                self.receipts[tx_hash] = {"transactionHash": tx_hash, "status": "0x1", "blockNumber": "0x100", "blockHash": "0x" + "1" * 64, "gasUsed": "0x5208", "logs": [{"address": req["asset"], "topics": ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", "0x" + auth["from"][2:].lower().zfill(64), "0x" + auth["to"][2:].lower().zfill(64)], "data": "0x" + hex(int(auth["value"]))[2:].zfill(64)}]}
+                self.receipts[tx_hash] = {"transactionHash": tx_hash, "status": "0x1", "blockNumber": "0x100", "blockHash": "0x" + "1" * 64, "gasUsed": "0x5208", "logs": [{"address": req["asset"], "topics": ["0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5", "0x" + auth["from"][2:].lower().zfill(64), "0x" + auth["nonce"][2:].lower().zfill(64)], "data": "0x"}, {"address": req["asset"], "topics": ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", "0x" + auth["from"][2:].lower().zfill(64), "0x" + auth["to"][2:].lower().zfill(64)], "data": "0x" + hex(int(auth["value"]))[2:].zfill(64)}]}
                 return 200, {"success": True, "payer": payer, "network": req["network"], "transaction": tx_hash}
             if path == "/vies":
                 text = body.decode()

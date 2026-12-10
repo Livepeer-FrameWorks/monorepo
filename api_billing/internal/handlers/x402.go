@@ -1423,9 +1423,32 @@ func validateX402TransferReceipt(receipt *TransactionReceipt, network NetworkCon
 	if err != nil {
 		return fmt.Errorf("x402 receipt authorization to: %w", err)
 	}
+	nonce, err := padBytes32(auth.Nonce)
+	if err != nil {
+		return fmt.Errorf("x402 receipt authorization nonce: %w", err)
+	}
 	transferTopic := "0x" + hex.EncodeToString(keccak256([]byte("Transfer(address,address,uint256)")))
 	wantFrom := "0x" + hex.EncodeToString(from)
 	wantTo := "0x" + hex.EncodeToString(to)
+	// A Transfer with the same payer, payee and amount is emitted by every
+	// payment of that size to the tenant's stable payTo, so it cannot tell two
+	// authorizations apart. The token's AuthorizationUsed(authorizer, nonce)
+	// event is what binds a transaction hash (ours or a hosted facilitator's)
+	// to this exact authorization.
+	authorizationUsedTopic := "0x" + hex.EncodeToString(keccak256([]byte("AuthorizationUsed(address,bytes32)")))
+	wantNonce := "0x" + hex.EncodeToString(nonce)
+	consumed := false
+	for _, log := range receipt.Logs {
+		if strings.EqualFold(log.Address, network.USDCContract) && len(log.Topics) >= 3 &&
+			strings.EqualFold(log.Topics[0], authorizationUsedTopic) &&
+			strings.EqualFold(log.Topics[1], wantFrom) && strings.EqualFold(log.Topics[2], wantNonce) {
+			consumed = true
+			break
+		}
+	}
+	if !consumed {
+		return fmt.Errorf("confirmed transaction did not consume this x402 authorization")
+	}
 	for _, log := range receipt.Logs {
 		if !strings.EqualFold(log.Address, network.USDCContract) || len(log.Topics) < 3 ||
 			!strings.EqualFold(log.Topics[0], transferTopic) ||
