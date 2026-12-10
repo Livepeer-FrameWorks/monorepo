@@ -53,6 +53,7 @@ const NetworkObserverSecretKey = "NETWORK_OBSERVER_SECRET"
 // is validated by the feature that consumes them.
 var featureGeneratable = []secretSpec{
 	{NetworkObserverSecretKey, 32},
+	{KafkaSCRAMRootSecretKey, 32},
 }
 
 type MediaAuthoritySealPrivate struct {

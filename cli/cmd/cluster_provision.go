@@ -7497,6 +7497,7 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 			maps.Copy(env, clusterEnv)
 		}
 	}
+	removeInfraOnlyEnv(env)
 
 	// 4. Per-service env_file override
 	if perServiceEnvFile != "" {
@@ -9070,6 +9071,17 @@ func livepeerServiceHostIndex(task *orchestrator.Task, manifest *inventory.Manif
 func removeNavigatorInternalCAEnv(env map[string]string) {
 	for key := range env {
 		if strings.HasPrefix(key, "NAVIGATOR_INTERNAL_CA_") {
+			delete(env, key)
+		}
+	}
+}
+
+// removeInfraOnlyEnv drops the shared secrets that configure data-plane
+// infrastructure, so a service host never holds the material to authenticate
+// as another principal.
+func removeInfraOnlyEnv(env map[string]string) {
+	for key := range env {
+		if credentials.IsInfraOnlySecret(key) {
 			delete(env, key)
 		}
 	}

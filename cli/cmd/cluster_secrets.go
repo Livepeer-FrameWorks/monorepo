@@ -21,6 +21,33 @@ func newClusterSecretsCmd() *cobra.Command {
 	cmd.AddCommand(newClusterSecretsGenerateMediaAuthorityCmd())
 	cmd.AddCommand(newClusterSecretsGenerateCapacityConsentCmd())
 	cmd.AddCommand(newClusterSecretsGenerateNetworkObserverCmd())
+	cmd.AddCommand(newClusterSecretsGenerateKafkaAuthCmd())
+	return cmd
+}
+
+func newClusterSecretsGenerateKafkaAuthCmd() *cobra.Command {
+	var outputPath string
+	cmd := &cobra.Command{
+		Use:   "generate-kafka-auth",
+		Short: "Generate the root secret Kafka's SASL credentials derive from",
+		Long:  "Writes KAFKA_SCRAM_ROOT_SECRET to a new mode-0600 dotenv fragment and refuses to overwrite an existing file. Import it into the SOPS-managed shared env. Provisioning derives each service principal's, the brokers' and the controllers' SASL password from it; services receive only their own password. It never rotates other platform credentials.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(outputPath) == "" {
+				return fmt.Errorf("--out is required")
+			}
+			values, err := credentials.GenerateKafkaAuthMaterial()
+			if err != nil {
+				return err
+			}
+			if err := writeSecretFragment(outputPath, "Kafka SASL root secret; merge with the existing shared-secret set.", values); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Kafka SASL root secret written to %s (mode 0600).\n", outputPath)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&outputPath, "out", "", "new dotenv fragment path (required; never overwritten)")
 	return cmd
 }
 
