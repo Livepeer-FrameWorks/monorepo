@@ -4940,7 +4940,10 @@ func BuildInternalGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.S
 
 	var opts []grpc.ServerOption
 	if certFile != "" || keyFile != "" {
-		tlsCfg := grpcutil.ServerTLSConfig{CertFile: certFile, KeyFile: keyFile}
+		// Peer Foghorns present their own internal leaf so federation can bind
+		// a PeerChannel to the cell it claims; every other caller of this
+		// listener (Commodore, the HA relay, health) still connects without one.
+		tlsCfg := grpcutil.ServerTLSConfig{CertFile: certFile, KeyFile: keyFile, RequestClientCert: true}
 		waitCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		if err := grpcutil.WaitForServerTLSFiles(waitCtx, tlsCfg, cfg.Logger); err != nil {

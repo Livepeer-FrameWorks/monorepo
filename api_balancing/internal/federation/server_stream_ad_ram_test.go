@@ -20,7 +20,7 @@ func TestHandleStreamAdvertisement_MapsRAMIntoEdgeCandidates(t *testing.T) {
 		Logger:      testLogger(),
 		ClusterID:   "cluster-a",
 		Cache:       cache,
-		PeerManager: unknownPeers{},
+		PeerManager: &stubCellAuthority{cells: map[string]string{"cluster-b": "cell-b"}},
 	})
 
 	prev := control.StreamRegistryInstance
@@ -157,10 +157,12 @@ func TestHandleStreamAdvertisement_RefusesForeignControlCell(t *testing.T) {
 	}
 }
 
-// Without positive knowledge the cell is accepted — discovery has to work before
-// a membership exists — but it is pinned, so one channel cannot file under one
-// cell and then withdraw another's.
-func TestHandleStreamAdvertisement_PinsControlCellToChannel(t *testing.T) {
+// A peer whose cell no Quartermaster or membership record names may file
+// records only under its own cluster id, the identity its PeerChannel proved.
+// Naming any other cell would let one channel file under, or withdraw, a cell
+// it was never shown to belong to; the channel pin then holds it to that one
+// cell.
+func TestHandleStreamAdvertisement_UnknownPeerFilesOnlyUnderItsOwnCluster(t *testing.T) {
 	cache, _ := setupTestCache(t)
 	srv := NewFederationServer(FederationServerConfig{
 		Logger:      testLogger(),
@@ -174,29 +176,26 @@ func TestHandleStreamAdvertisement_PinsControlCellToChannel(t *testing.T) {
 	t.Cleanup(func() { control.StreamRegistryInstance = prev })
 
 	channelCell := ""
-	first := &foghornfederationpb.StreamAdvertisement{
-		InternalName: "s1", TenantId: "tenant-1", ControlCellId: "cell-b",
-		IsLive: true, Timestamp: time.Now().Unix(),
-	}
-	srv.handleStreamAdvertisement(context.Background(), "cluster-b", first, &channelCell)
-	if channelCell != "cell-b" {
-		t.Fatalf("first advertisement did not pin the channel cell: %q", channelCell)
-	}
-	if _, err := control.StreamRegistryInstance.ResolveSourceByInternalName(context.Background(), "s1"); err != nil {
-		t.Fatalf("unknown-peer advertisement was refused: %v", err)
-	}
-
-	// Same channel, different cell: a withdrawal aimed at another cell's records.
 	srv.handleStreamAdvertisement(context.Background(), "cluster-b", &foghornfederationpb.StreamAdvertisement{
-		InternalName: "s2", TenantId: "tenant-1", ControlCellId: "cell-other",
+		InternalName: "s1", TenantId: "tenant-1", ControlCellId: "cell-victim",
 		IsLive: true, Timestamp: time.Now().Unix(),
 	}, &channelCell)
-
-	if _, err := control.StreamRegistryInstance.ResolveSourceByInternalName(context.Background(), "s2"); err == nil {
-		t.Fatal("advertisement changing the control cell mid-channel reached the registry")
+	if _, err := control.StreamRegistryInstance.ResolveSourceByInternalName(context.Background(), "s1"); err == nil {
+		t.Fatal("unknown peer filed a record under a cell other than its own cluster")
 	}
-	if channelCell != "cell-b" {
-		t.Fatalf("channel cell moved to %q", channelCell)
+	if channelCell != "" {
+		t.Fatalf("a refused advertisement pinned the channel cell to %q", channelCell)
+	}
+
+	srv.handleStreamAdvertisement(context.Background(), "cluster-b", &foghornfederationpb.StreamAdvertisement{
+		InternalName: "s2", TenantId: "tenant-1", ControlCellId: "cluster-b",
+		IsLive: true, Timestamp: time.Now().Unix(),
+	}, &channelCell)
+	if _, err := control.StreamRegistryInstance.ResolveSourceByInternalName(context.Background(), "s2"); err != nil {
+		t.Fatalf("unknown peer's advertisement under its own cluster was refused: %v", err)
+	}
+	if channelCell != "cluster-b" {
+		t.Fatalf("channel cell = %q, want cluster-b", channelCell)
 	}
 }
 
@@ -215,7 +214,7 @@ func TestHandleStreamAdvertisement_RefusesOwnIdentity(t *testing.T) {
 		ClusterID:     "cluster-a",
 		ControlCellID: "cell-a",
 		Cache:         cache,
-		PeerManager:   unknownPeers{},
+		PeerManager:   &stubCellAuthority{cells: map[string]string{"cluster-b": "cell-b"}},
 	})
 
 	prev := control.StreamRegistryInstance

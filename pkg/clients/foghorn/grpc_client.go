@@ -63,6 +63,11 @@ type GRPCConfig struct {
 	CACertFile string
 	CACertPEM  string
 	ServerName string
+	// ClientCertFile and ClientKeyFile are the caller's internal-CA leaf,
+	// presented when the Foghorn asks for one. A peer Foghorn authenticates a
+	// federation PeerChannel by it.
+	ClientCertFile string
+	ClientKeyFile  string
 	// AllowInsecure disables TLS for operator-local/debug gRPC paths.
 	AllowInsecure bool
 	// Bootstrap uses the public replica pool without queueing an interactive RPC
@@ -236,6 +241,8 @@ func foghornClientTLSConfig(config GRPCConfig) grpcutil.ClientTLSConfig {
 		CACertPEM:         config.CACertPEM,
 		ServerName:        config.ServerName,
 		DefaultServerName: InternalServerName,
+		CertFile:          config.ClientCertFile,
+		KeyFile:           config.ClientKeyFile,
 	}
 	if config.AllowInsecure {
 		tlsCfg.AllowInsecure = true

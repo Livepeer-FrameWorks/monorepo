@@ -36,6 +36,9 @@ func applyRegistryStreamAdvertisement(ad *foghornfederationpb.StreamAdvertisemen
 	if controlCellID == registry.LocalLocationKey() {
 		return false
 	}
+	if control.ExceedsPublisherLeaseEpoch(ad.GetSourceLeaseEpoch()) {
+		return false
+	}
 	if ad.GetSourceLeaseEpoch() < 0 || (ad.GetSourceLeaseEpoch() > 0 &&
 		(ad.GetSourceNodeId() == "" || ad.GetSourceClusterId() == "" || ad.GetSourceGeneration() == "" ||
 			!validPullGeneration(ad.GetSourceGeneration(), ad.GetSourceRevision()))) {
@@ -43,7 +46,7 @@ func applyRegistryStreamAdvertisement(ad *foghornfederationpb.StreamAdvertisemen
 	}
 	edges := make([]control.EdgeCandidate, 0, len(ad.GetEdges()))
 	for _, edge := range ad.GetEdges() {
-		if edge == nil || edge.GetSourceLeaseEpoch() < 0 || (ad.GetSourceLeaseEpoch() > 0 && edge.GetIsOrigin() &&
+		if edge == nil || edge.GetSourceLeaseEpoch() < 0 || control.ExceedsPublisherLeaseEpoch(edge.GetSourceLeaseEpoch()) || (ad.GetSourceLeaseEpoch() > 0 && edge.GetIsOrigin() &&
 			(edge.GetSourceLeaseEpoch() != ad.GetSourceLeaseEpoch() || edge.GetSourceGeneration() != ad.GetSourceGeneration() ||
 				edge.GetSourceRevision() != ad.GetSourceRevision() || edge.GetNodeId() != ad.GetSourceNodeId() || edge.GetClusterId() != ad.GetSourceClusterId() || !ad.GetSourceActive())) || !validPullGeneration(edge.GetSourceGeneration(), edge.GetSourceRevision()) ||
 			(edge.GetSourceGeneration() != "" && !edge.GetIsOrigin()) {

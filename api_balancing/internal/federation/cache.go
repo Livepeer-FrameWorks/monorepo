@@ -127,6 +127,28 @@ func (c *RemoteEdgeCache) keyPeerConnectivity() string {
 	return fmt.Sprintf("{%s}:peer_connectivity:v1", c.clusterID)
 }
 
+func (c *RemoteEdgeCache) keyPeerIdentityAuthenticated(peerClusterID string) string {
+	return fmt.Sprintf("{%s}:peer_identity_authenticated:v1:%s", c.clusterID, peerClusterID)
+}
+
+// MarkPeerIdentityAuthenticated records, cell-wide, that a peer cluster's
+// Foghorn opened an authenticated PeerChannel. Any replica of this cell then
+// refuses an unauthenticated channel claiming that cluster until the mark
+// lapses, peerIdentityRatchetTTL after the last authenticated channel ended.
+func (c *RemoteEdgeCache) MarkPeerIdentityAuthenticated(ctx context.Context, peerClusterID string) error {
+	return c.client.Set(ctx, c.keyPeerIdentityAuthenticated(peerClusterID), "1", peerIdentityRatchetTTL).Err()
+}
+
+// PeerIdentityAuthenticated reports whether the peer cluster authenticated
+// within peerIdentityRatchetTTL.
+func (c *RemoteEdgeCache) PeerIdentityAuthenticated(ctx context.Context, peerClusterID string) (bool, error) {
+	n, err := c.client.Exists(ctx, c.keyPeerIdentityAuthenticated(peerClusterID)).Result()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // peerConnectivityTTL spans three leader advertisement ticks, so one missed
 // publish does not flip every peer to unreachable on the other replicas.
 const peerConnectivityTTL = 15 * time.Second

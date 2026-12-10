@@ -47,6 +47,11 @@ type PoolConfig struct {
 	CACertFile          string
 	ServerName          string
 	AllowInsecure       bool
+	// ClientCertFile and ClientKeyFile are this Foghorn's internal-CA leaf,
+	// presented to peers on the mesh so they can authenticate its PeerChannel.
+	// Never presented to a public Foghorn address.
+	ClientCertFile string
+	ClientKeyFile  string
 }
 
 func (c PoolConfig) withDefaults() PoolConfig {
@@ -107,6 +112,8 @@ func (p *FoghornPool) GetOrCreate(clusterID, addr string) (*GRPCClient, error) {
 		UseTLS:             p.config.UseTLS,
 		CACertFile:         p.caCertFile(addr),
 		ServerName:         p.serverName(addr),
+		ClientCertFile:     p.clientCertFile(addr),
+		ClientKeyFile:      p.clientKeyFile(addr),
 		AllowInsecure:      p.config.AllowInsecure,
 	})
 	if err != nil {
@@ -159,6 +166,22 @@ func (p *FoghornPool) caCertFile(addr string) string {
 		return ""
 	}
 	return p.config.CACertFile
+}
+
+// clientCertFile and clientKeyFile follow caCertFile: the leaf is presented
+// only where the internal CA verifies the server, which is the mesh listener.
+func (p *FoghornPool) clientCertFile(addr string) string {
+	if p.caCertFile(addr) == "" || p.config.ClientKeyFile == "" {
+		return ""
+	}
+	return p.config.ClientCertFile
+}
+
+func (p *FoghornPool) clientKeyFile(addr string) string {
+	if p.clientCertFile(addr) == "" {
+		return ""
+	}
+	return p.config.ClientKeyFile
 }
 
 func isInternalFoghornAddr(addr string) bool {

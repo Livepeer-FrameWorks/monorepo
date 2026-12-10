@@ -77,11 +77,13 @@ type FederationServer struct {
 	fedClient       *FederationClient
 	originPreparer  artifactPreparer
 	placement       PlacementRPC
+	peerIdentity    PeerIdentityConfig
 	// allowFederationMutations is the central gate for the entire inbound cross-cluster RPC surface. Production
 	// enables it only with FEDERATION_ENABLED, where the shared service token is restricted to provider-operated
-	// Foghorns. Self-hosted Helmsmans do not receive that credential or participate in federation. Cluster IDs are
-	// routing attribution inside this first-party trust boundary, not cryptographic caller identity; third-party
-	// Foghorns require the service-identity-and-cluster-binding RFC before joining it.
+	// Foghorns. Self-hosted Helmsmans do not receive that credential or participate in federation. PeerChannel binds
+	// its claimed cluster to the caller's certificate identity (peer_identity.go); the unary RPCs carry cluster IDs as
+	// attribution inside this first-party boundary, so third-party Foghorns still require the
+	// service-identity-and-cluster-binding RFC before joining it.
 	//
 	//   GATED (all inbound RPCs): QueryStream, PrepareArtifact, NotifyOriginPull, PeerChannel, MintStorageURLs,
 	//   CreateRemoteClip, CreateRemoteDVR, DeleteStorageObjects, ForwardArtifactCommand, MigrateArtifactMetadata,
@@ -167,6 +169,15 @@ type PeerCellAuthority interface {
 	PeerControlCell(clusterID string) (string, bool)
 }
 
+// PeerKnownAuthority reports whether Quartermaster or a stream membership names
+// a cluster as this cell's peer. A frame that changes what this cell does
+// (refusing a publisher, blocking a pull) is applied only from a known peer:
+// the shared service token proves nothing about which cell is calling, and a
+// cluster no record names has no business affecting this one.
+type PeerKnownAuthority interface {
+	PeerKnown(clusterID string) bool
+}
+
 // FederationServerConfig holds dependencies for the federation server.
 type FederationServerConfig struct {
 	Logger          logging.Logger
@@ -181,6 +192,9 @@ type FederationServerConfig struct {
 	PeerManager     PeerAddrResolver
 	FedClient       *FederationClient
 	Placement       PlacementRPC
+	// PeerIdentity authenticates PeerChannel callers. Without a CA file every
+	// channel is unauthenticated, which only the upgrade window admits.
+	PeerIdentity PeerIdentityConfig
 
 	// Storage ownership inputs (optional; when unset, canLocallyMintFor
 	// returns false and PrepareArtifact emits redirect for any non-empty
@@ -235,6 +249,12 @@ func (cfg FederationServerConfig) Validate() error {
 	if _, ok := cfg.PeerManager.(PeerCellAuthority); !ok {
 		return errors.New("federation server PeerManager must answer peer control cells")
 	}
+	if _, ok := cfg.PeerManager.(PeerKnownAuthority); !ok {
+		return errors.New("federation server PeerManager must answer which peers are known")
+	}
+	if strings.TrimSpace(cfg.PeerIdentity.CAFile) != "" && isNilDependency(cfg.PeerIdentity.Nodes) {
+		return errors.New("federation server requires PeerIdentity.Nodes to bind authenticated peers")
+	}
 	return nil
 }
 
@@ -278,6 +298,7 @@ func NewFederationServer(cfg FederationServerConfig) *FederationServer {
 		peerManager:       cfg.PeerManager,
 		fedClient:         cfg.FedClient,
 		placement:         cfg.Placement,
+		peerIdentity:      cfg.PeerIdentity,
 		localS3Backing:    cfg.LocalS3Backing,
 		advertisedBacking: cfg.AdvertisedBacking,
 		isServedCluster:   cfg.IsServedCluster,
@@ -1591,9 +1612,10 @@ func (s *FederationServer) CreateRemoteDVR(ctx context.Context, _ *foghornfedera
 // PeerChannel receives a peer's stream advertisements, lifecycle events,
 // replication events and artifact advertisements. Declared bidirectional, it is
 // used in one direction: this side never sends, and the dialing side's recvLoop
-// only drains. Peer identity is self-asserted here — the transport proves
-// service authentication and nothing about which cluster is calling — so each
-// handler binds what it stores to the channel rather than to the payload's claim.
+// only drains. The cluster id the first frame claims is bound to the caller's
+// internal-CA identity before any frame is applied (authenticatePeerChannel),
+// and each handler binds what it stores to the channel rather than to the
+// payload's claim.
 func (s *FederationServer) PeerChannel(stream foghornfederationpb.FoghornFederation_PeerChannelServer) error {
 	ctx := stream.Context()
 	if err := requireFederationServiceAuth(ctx); err != nil {
@@ -1606,6 +1628,7 @@ func (s *FederationServer) PeerChannel(stream foghornfederationpb.FoghornFederat
 
 	var peerClusterID string
 	var once sync.Once
+	authenticated := false
 	// Pinned by the first advertisement that names a cell; see advertisedCellIsPeers.
 	channelCell := ""
 
@@ -1637,6 +1660,18 @@ func (s *FederationServer) PeerChannel(stream foghornfederationpb.FoghornFederat
 		}
 		if msg.ClusterId != "" && msg.ClusterId != peerClusterID {
 			return status.Error(codes.PermissionDenied, "cluster_id mismatch on peer channel")
+		}
+		if !authenticated {
+			identity, err := s.authenticatePeerChannel(ctx, peerClusterID)
+			if err != nil {
+				return err
+			}
+			authenticated = true
+			log = log.WithField("peer_identity", identity.String())
+			log.Info("PeerChannel identity established")
+			if identity == peerChannelAuthenticated {
+				go s.keepPeerIdentityRatchet(ctx, peerClusterID)
+			}
 		}
 
 		switch payload := msg.Payload.(type) {
@@ -1673,6 +1708,16 @@ func (s *FederationServer) handleReplicationEvent(ctx context.Context, peerClust
 	if r == nil {
 		return
 	}
+	if reason := s.replicationEventRefusal(peerClusterID, r); reason != "" {
+		s.logger.WithFields(logging.Fields{
+			"peer_cluster":  peerClusterID,
+			"stream":        r.GetStreamName(),
+			"media_cluster": r.GetClusterId(),
+			"control_cell":  r.GetControlCellId(),
+			"reason":        reason,
+		}).Warn("Rejected replication event")
+		return
+	}
 	entry := &RemoteReplicationEntry{
 		StreamName:     r.StreamName,
 		NodeID:         r.NodeId,
@@ -1691,6 +1736,58 @@ func (s *FederationServer) handleReplicationEvent(ctx context.Context, peerClust
 			"available":    r.Available,
 		}).Warn("Failed to cache remote replication event")
 	}
+}
+
+// replicationEventRefusal explains why a peer's replication event is not
+// cached, or returns "" to cache it. Loop prevention refuses a pull from any
+// cluster or cell a cached event names, so every name in the event must be the
+// sending peer's own: its control cell, and a media cluster that is the peer
+// itself or one Quartermaster places in the peer's cell. The stream must be one
+// this cell knows, for a tenant the peer is not known to lack.
+func (s *FederationServer) replicationEventRefusal(peerClusterID string, r *foghornfederationpb.ReplicationEvent) string {
+	if strings.TrimSpace(r.GetStreamName()) == "" {
+		return "no stream"
+	}
+	if !s.peerKnown(peerClusterID) {
+		return "sender is not a known peer"
+	}
+	peerCell := peerClusterID
+	if authority, ok := s.peerCellAuthority(); ok {
+		if known, found := authority.PeerControlCell(peerClusterID); found {
+			peerCell = known
+		}
+	}
+	if cell := strings.TrimSpace(r.GetControlCellId()); cell != "" && !s.peerOwnsCell(peerClusterID, cell) {
+		return "control cell is not the sender's"
+	}
+	if media := strings.TrimSpace(r.GetClusterId()); media != "" && media != peerClusterID {
+		if media == s.clusterID || (s.isServedCluster != nil && s.isServedCluster(media)) {
+			return "media cluster is this cell's own"
+		}
+		authority, ok := s.peerCellAuthority()
+		if !ok {
+			return "no peer control-cell authority"
+		}
+		if cell, found := authority.PeerControlCell(media); !found || cell != peerCell {
+			return "media cluster is not in the sender's cell"
+		}
+	}
+	registry := control.StreamRegistryInstance
+	if registry == nil {
+		return "no stream registry"
+	}
+	entry, found := registry.CachedSource(r.GetStreamName())
+	if !found || strings.TrimSpace(entry.TenantID) == "" {
+		return "stream is not known to this cell"
+	}
+	authority, ok := s.peerTenantAuthority()
+	if !ok {
+		return "no peer tenant authority"
+	}
+	if authority.PeerExcludesTenant(peerClusterID, entry.TenantID) {
+		return "sender does not carry the stream's tenant"
+	}
+	return ""
 }
 
 func (s *FederationServer) handleStreamLifecycle(ctx context.Context, peerClusterID string, ev *foghornfederationpb.StreamLifecycleEvent) {
@@ -1714,11 +1811,22 @@ func (s *FederationServer) handleStreamLifecycle(ctx context.Context, peerCluste
 		}).Warn("Rejected stream lifecycle with no tenant attribution")
 		return
 	}
+	// A cluster neither Quartermaster nor a stream membership names as a peer is
+	// refused outright: a live record here refuses a publisher, and a caller
+	// that is nobody's peer has no stream it could legitimately be carrying.
+	if !s.peerKnown(peerClusterID) {
+		s.logger.WithFields(logging.Fields{
+			"peer_cluster":  peerClusterID,
+			"tenant_id":     tenantID,
+			"internal_name": ev.GetInternalName(),
+		}).Warn("Rejected stream lifecycle from a cluster that is not a known peer")
+		return
+	}
 	// Refuse on positive knowledge that the peer does not carry the tenant. Not
-	// knowing one peer's scope is our own gap, and denying ingest over it would be
-	// worse than accepting an event we cannot corroborate. Having no source of
-	// peer scope at all is different: every claim would go unchecked, so every
-	// event is refused, which leaves ingest admitted.
+	// knowing a known peer's scope is our own gap, and denying ingest over it
+	// would be worse than accepting an event we cannot corroborate. Having no
+	// source of peer scope at all is different: every claim would go unchecked,
+	// so every event is refused, which leaves ingest admitted.
 	authority, ok := s.peerTenantAuthority()
 	if !ok {
 		s.logger.WithFields(logging.Fields{
@@ -1852,43 +1960,11 @@ func (s *FederationServer) peerMayAdvertiseTenant(peerClusterID string, ad *fogh
 //
 // The registry keys a federated Location on this cell, and withdrawing the last
 // location for a stream tombstones the whole registry entry, so the cell is an
-// authority claim and not a label. PeerChannel identity is self-asserted — the
-// transport only proves service authentication — which leaves two checks worth
-// making. Positive knowledge wins where it exists: a peer whose cluster maps to a
-// known cell may not name a different one. Where it does not exist the cell is
-// still pinned to the channel, so a single connection cannot file records under
-// one cell and then withdraw another's.
-//
-// Absence of knowledge about one peer is not refusal. Self-hosted Foghorns are
-// not a day-one deployment, and a peer with no active membership yet is the
-// normal case during discovery; refusing it would drop legitimate
-// advertisements. A server with no cell authority at all refuses every
-// advertisement that names a cell.
+// authority claim and not a label: a peer may file records only under its own
+// cell (peerOwnsCell). The cell is also pinned to the channel, so a single
+// connection cannot file records under one cell and then withdraw another's.
 func (s *FederationServer) advertisedCellIsPeers(peerClusterID, cellID string, channelCell *string) bool {
-	// Our own identity is never something a peer tells us. PeerChannel already
-	// refuses a caller claiming our cluster id; this is the same refusal for the
-	// cell an advertisement names, in both of the namespaces that identify us.
-	if cellID == s.clusterID || (s.controlCellID != "" && cellID == s.controlCellID) {
-		s.logger.WithFields(logging.Fields{
-			"peer_cluster": peerClusterID,
-			"claimed_cell": cellID,
-		}).Warn("Refusing stream advertisement naming this Foghorn's own identity")
-		return false
-	}
-	authority, ok := s.peerCellAuthority()
-	if !ok {
-		s.logger.WithFields(logging.Fields{
-			"peer_cluster": peerClusterID,
-			"claimed_cell": cellID,
-		}).Error("Refusing stream advertisement: no peer control-cell authority is wired")
-		return false
-	}
-	if known, ok := authority.PeerControlCell(peerClusterID); ok && known != cellID {
-		s.logger.WithFields(logging.Fields{
-			"peer_cluster": peerClusterID,
-			"claimed_cell": cellID,
-			"known_cell":   known,
-		}).Warn("Refusing stream advertisement naming a control cell the peer does not belong to")
+	if !s.peerOwnsCell(peerClusterID, cellID) {
 		return false
 	}
 	if channelCell == nil {
@@ -1915,6 +1991,50 @@ func (s *FederationServer) peerTenantAuthority() (PeerTenantAuthority, bool) {
 		return nil, false
 	}
 	return authority, true
+}
+
+// peerOwnsCell reports whether a peer cluster may speak for a control cell.
+// Positive knowledge decides where it exists: Quartermaster's peer census and
+// stream memberships place a peer cluster in its cell, and it may not name
+// another. Without that knowledge the only cell a peer can name is its own
+// cluster id, the cell every cluster is until it is assigned to another; that
+// is the authenticated PeerChannel identity, so naming it claims nothing the
+// channel has not proven. A server with no cell authority refuses every cell.
+func (s *FederationServer) peerOwnsCell(peerClusterID, cellID string) bool {
+	log := s.logger.WithFields(logging.Fields{"peer_cluster": peerClusterID, "claimed_cell": cellID})
+	// Our own identity is never something a peer tells us. PeerChannel already
+	// refuses a caller claiming our cluster id; this is the same refusal for the
+	// cell a frame names, in both of the namespaces that identify us.
+	if cellID == s.clusterID || (s.controlCellID != "" && cellID == s.controlCellID) {
+		log.Warn("Refusing a peer frame naming this Foghorn's own identity")
+		return false
+	}
+	authority, ok := s.peerCellAuthority()
+	if !ok {
+		log.Error("Refusing a peer frame naming a cell: no peer control-cell authority is wired")
+		return false
+	}
+	if known, ok := authority.PeerControlCell(peerClusterID); ok {
+		if known != cellID {
+			log.WithField("known_cell", known).Warn("Refusing a peer frame naming a control cell the peer does not belong to")
+			return false
+		}
+		return true
+	}
+	if cellID != peerClusterID {
+		log.Warn("Refusing a peer frame naming another cell for a peer whose cell is unknown")
+		return false
+	}
+	return true
+}
+
+// peerKnown fails closed: with no peer authority wired, no cluster is known.
+func (s *FederationServer) peerKnown(peerClusterID string) bool {
+	authority, ok := s.peerManager.(PeerKnownAuthority)
+	if !ok || isNilDependency(authority) {
+		return false
+	}
+	return authority.PeerKnown(peerClusterID)
 }
 
 func (s *FederationServer) peerCellAuthority() (PeerCellAuthority, bool) {

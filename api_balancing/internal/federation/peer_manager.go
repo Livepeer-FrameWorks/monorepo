@@ -371,22 +371,39 @@ func (pm *PeerManager) GetControlCellAddrs(cellID string) []string {
 }
 
 // PeerControlCell reports the control cell a peer cluster is known to belong to,
-// and whether that is known at all. Knowledge comes from stream memberships,
-// whose peer records are supplied by Quartermaster and Commodore, never by the
-// peer itself — so unlike a cell id read off the wire it can be used to refuse
-// an impersonated one. Conflicting cells across active memberships read as
-// unknown, matching how conflicting addresses are treated.
+// and whether that is known at all. Knowledge comes from stream memberships and
+// from the peer set, whose records are supplied by Quartermaster and Commodore,
+// never by the peer itself — so unlike a cell id read off the wire it can be
+// used to refuse an impersonated one. Conflicting cells across active
+// memberships read as unknown, matching how conflicting addresses are treated.
 func (pm *PeerManager) PeerControlCell(clusterID string) (string, bool) {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
 	cells := pm.trackedCellRefs[clusterID]
-	if len(cells) != 1 {
+	if len(cells) > 1 {
 		return "", false
 	}
 	for cellID := range cells {
 		return cellID, true
 	}
+	if ps := pm.peers[clusterID]; ps != nil && ps.controlCellID != "" {
+		return ps.controlCellID, true
+	}
 	return "", false
+}
+
+// PeerKnown reports whether the cluster is in this cell's peer set, from
+// Quartermaster's census or a stream membership.
+func (pm *PeerManager) PeerKnown(clusterID string) bool {
+	if pm == nil || clusterID == "" {
+		return false
+	}
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	if _, ok := pm.peers[clusterID]; ok {
+		return true
+	}
+	return len(pm.trackedCellRefs[clusterID]) > 0
 }
 
 // IsPeerConnected returns whether the cell's PeerChannel to a given cluster is

@@ -157,7 +157,7 @@ func TestFederationServerWiredFromPeers(t *testing.T) {
 		Discovery: quartermasterCensus{peers: []*quartermasterpb.PeerCluster{{
 			ClusterId: "cluster-b", FoghornAddr: originAddr, ControlCellId: "cell-b", SharedTenantIds: []string{"tenant-b"},
 		}}},
-		Pool:   federationFoghornPoolConfig("service-token", logger, true, "", ""),
+		Pool:   federationFoghornPoolConfig("service-token", logger, true, "", "", "", ""),
 		Logger: logger,
 	})
 	t.Cleanup(peers.Close)
@@ -272,7 +272,7 @@ func TestFederationServerRefusesMissingDependency(t *testing.T) {
 		ClusterID: "cluster-a", InstanceID: "foghorn-a-1",
 		Redis:     goredis.NewClient(&goredis.Options{Addr: redis.Addr()}),
 		Discovery: quartermasterCensus{},
-		Pool:      federationFoghornPoolConfig("service-token", logger, true, "", ""),
+		Pool:      federationFoghornPoolConfig("service-token", logger, true, "", "", "", ""),
 		Logger:    logger,
 	})
 	t.Cleanup(peers.Close)

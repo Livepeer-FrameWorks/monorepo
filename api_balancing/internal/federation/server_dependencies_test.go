@@ -14,6 +14,14 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// peersWithoutKnownSet answers tenant scope and control cells but cannot say
+// which clusters are peers at all.
+type peersWithoutKnownSet struct{}
+
+func (peersWithoutKnownSet) GetPeerAddr(string) string              { return "" }
+func (peersWithoutKnownSet) PeerExcludesTenant(string, string) bool { return false }
+func (peersWithoutKnownSet) PeerControlCell(string) (string, bool)  { return "", false }
+
 func servingFederationConfig(t *testing.T) FederationServerConfig {
 	t.Helper()
 	cache, _ := setupTestCache(t)
@@ -29,6 +37,7 @@ func servingFederationConfig(t *testing.T) FederationServerConfig {
 		Cache:                    cache,
 		DB:                       db,
 		PeerManager:              unknownPeers{},
+		PeerIdentity:             PeerIdentityConfig{CAFile: "/etc/frameworks/pki/ca.crt", Nodes: staticPeerNodes{}},
 		FedClient:                &FederationClient{},
 		Placement:                &PlacementDestination{},
 		ClipCreator:              noopClipCreator{},
@@ -64,6 +73,12 @@ func TestFederationServerConfigValidateRequiresServingDependencies(t *testing.T)
 		"ClusterID":         func(c *FederationServerConfig) { c.ClusterID = " " },
 		"address-only peer resolver": func(c *FederationServerConfig) {
 			c.PeerManager = staticPeerAddrs{}
+		},
+		"peer resolver without known peers": func(c *FederationServerConfig) {
+			c.PeerManager = peersWithoutKnownSet{}
+		},
+		"peer identity without node binding": func(c *FederationServerConfig) {
+			c.PeerIdentity.Nodes = nil
 		},
 	}
 	for name, mutate := range cases {

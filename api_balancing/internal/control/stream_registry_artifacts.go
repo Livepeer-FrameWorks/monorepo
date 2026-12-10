@@ -405,14 +405,21 @@ func (r *StreamRegistry) UpsertFederatedSource(peerClusterID string, entry Strea
 	if location.SourceLeaseEpoch < 0 {
 		return
 	}
-	// Legacy withdrawals have no ownership identity. Once a peer published a
-	// fenced owner, an unversioned frame cannot erase it.
+	// Legacy withdrawals have no ownership epoch. Once a peer published a
+	// fenced owner, an unversioned frame cannot erase it; and a legacy owner
+	// (an outage admission) is ordered by its revision, so a withdrawal older
+	// than the owner it would erase — a replayed or reordered frame — is stale.
 	if !location.IsLiveNow && location.SourceLeaseEpoch == 0 {
 		r.mu.RLock()
 		ce := r.byInt[entry.InternalName]
-		fenced := ce != nil && ce.entry.Locations[peerClusterID].SourceLeaseEpoch > 0
+		var held Location
+		if ce != nil {
+			held = ce.entry.Locations[peerClusterID]
+		}
 		r.mu.RUnlock()
-		if !fenced {
+		fenced := held.SourceLeaseEpoch > 0
+		stale := held.SourceRevision > 0 && location.SourceRevision < held.SourceRevision
+		if !fenced && !stale {
 			r.withdrawFederatedSource(peerClusterID, entry.InternalName)
 		}
 		return

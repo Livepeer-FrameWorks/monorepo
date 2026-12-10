@@ -85,14 +85,19 @@ type cacheMetricVectors struct {
 	errors *prometheus.CounterVec
 }
 
-func federationFoghornPoolConfig(serviceToken string, logger logging.Logger, allowInsecure bool, caCertFile, serverName string) foghornpool.PoolConfig {
+// federationFoghornPoolConfig dials peer cells with this Foghorn's own
+// internal leaf as its client certificate, which is how a peer authenticates
+// the cluster id this cell's PeerChannel claims.
+func federationFoghornPoolConfig(serviceToken string, logger logging.Logger, allowInsecure bool, caCertFile, serverName, certFile, keyFile string) foghornpool.PoolConfig {
 	return foghornpool.PoolConfig{
-		ServiceToken:  serviceToken,
-		Timeout:       federation.BulkListTimeout,
-		Logger:        logger,
-		AllowInsecure: allowInsecure,
-		CACertFile:    caCertFile,
-		ServerName:    serverName,
+		ServiceToken:   serviceToken,
+		Timeout:        federation.BulkListTimeout,
+		Logger:         logger,
+		AllowInsecure:  allowInsecure,
+		CACertFile:     caCertFile,
+		ServerName:     serverName,
+		ClientCertFile: certFile,
+		ClientKeyFile:  keyFile,
 	}
 }
 
@@ -1186,6 +1191,8 @@ func main() {
 				cfg.AllowInsecure,
 				cfg.CAPath,
 				cfg.FoghornGRPCTLSServerName,
+				cfg.CertPath,
+				cfg.KeyPath,
 			),
 			Decklog:             decklogClient,
 			Logger:              logger,
@@ -1850,6 +1857,10 @@ func main() {
 			AdvertisedBacking:  advertisedBackingForTenant,
 			IsServedCluster:    control.IsServedCluster,
 			StorageMintCounter: metrics.StorageMint,
+			PeerIdentity: federation.PeerIdentityConfig{
+				CAFile: cfg.CAPath,
+				Nodes:  federation.NewQuartermasterPeerNodes(qmClient),
+			},
 		}, fedPeers, s3ForFederation)
 		if fedErr != nil {
 			logger.WithError(fedErr).Fatal("Invalid federation server configuration")

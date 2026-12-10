@@ -26,10 +26,23 @@ type unknownPeers struct{}
 func (unknownPeers) GetPeerAddr(string) string              { return "" }
 func (unknownPeers) PeerExcludesTenant(string, string) bool { return false }
 func (unknownPeers) PeerControlCell(string) (string, bool)  { return "", false }
+func (unknownPeers) PeerKnown(string) bool                  { return false }
+
+// knownPeers is a peer authority after discovery: the listed clusters are
+// peers, in the given control cells, with tenant scope not yet populated.
+type knownPeers map[string]string
+
+func (knownPeers) GetPeerAddr(string) string              { return "" }
+func (knownPeers) PeerExcludesTenant(string, string) bool { return false }
+func (k knownPeers) PeerControlCell(clusterID string) (string, bool) {
+	cell, ok := k[clusterID]
+	return cell, ok && cell != ""
+}
+func (k knownPeers) PeerKnown(clusterID string) bool { _, ok := k[clusterID]; return ok }
 
 func TestHandleStreamLifecycle_RevisionFencesChannelReordering(t *testing.T) {
 	cache, _ := setupTestCache(t)
-	srv := NewFederationServer(FederationServerConfig{Logger: testLogger(), ClusterID: "cluster-a", Cache: cache, PeerManager: unknownPeers{}})
+	srv := NewFederationServer(FederationServerConfig{Logger: testLogger(), ClusterID: "cluster-a", Cache: cache, PeerManager: knownPeers{"authenticated-peer": ""}})
 	event := func(stream string, revision int64, live bool) *foghornfederationpb.StreamLifecycleEvent {
 		return &foghornfederationpb.StreamLifecycleEvent{
 			InternalName: stream, TenantId: "tenant-a", ClusterId: "authenticated-peer",
@@ -63,11 +76,13 @@ func TestPeerChannel_StoresIncomingPayloadsInCache(t *testing.T) {
 	registry := control.NewStreamRegistry(nil, "cluster-a", time.Minute)
 	control.SetStreamRegistry(registry)
 	t.Cleanup(func() { control.SetStreamRegistry(prior) })
+	// Loop prevention is scoped to streams this cell knows.
+	registry.UpsertLocalSource(control.StreamEntry{TenantID: "tenant-a", InternalName: "stream-rep"})
 	srv := NewFederationServer(FederationServerConfig{
 		Logger:                   testLogger(),
 		ClusterID:                "cluster-a",
 		Cache:                    cache,
-		PeerManager:              unknownPeers{},
+		PeerManager:              knownPeers{"cluster-b": ""},
 		AllowFederationMutations: true,
 	})
 
