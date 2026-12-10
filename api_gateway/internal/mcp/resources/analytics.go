@@ -7,6 +7,7 @@ import (
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
+	"frameworks/api_gateway/internal/mcp/untrusted"
 	"frameworks/api_gateway/internal/resolvers"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/periscope"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
@@ -71,10 +72,10 @@ func RegisterAnalyticsResources(server *mcp.Server, clients *clients.ServiceClie
 	server.AddResource(&mcp.Resource{
 		URI:         "analytics://network-topology",
 		Name:        "Network Topology",
-		Description: "Cluster topology, node locations, and peer connections.",
+		Description: "Topology of the clusters you can see (public, subscribed, and owned): location, health, node counts, and peer connections. Operator-written cluster names and descriptions are under untrusted_user_content.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return handleNetworkTopology(ctx, clients, logger)
+		return handleNetworkTopology(ctx, resolver, logger)
 	})
 }
 
@@ -383,7 +384,6 @@ type NetworkTopology struct {
 
 type TopologyCluster struct {
 	ID               string  `json:"cluster_id"`
-	Name             string  `json:"name"`
 	Region           string  `json:"region"`
 	Latitude         float64 `json:"latitude"`
 	Longitude        float64 `json:"longitude"`
@@ -391,34 +391,72 @@ type TopologyCluster struct {
 	HealthyNodeCount int     `json:"healthy_node_count"`
 	PeerCount        int     `json:"peer_count"`
 	Status           string  `json:"status"`
+	ClusterType      string  `json:"cluster_type,omitempty"`
+	// UntrustedUserContent holds the operator-written cluster name and
+	// short description.
+	UntrustedUserContent *untrusted.Content `json:"untrusted_user_content,omitempty"`
 }
 
 type TopologyConnection struct {
-	Source    string `json:"source_cluster"`
-	Target    string `json:"target_cluster"`
-	Connected bool   `json:"connected"`
+	Source         string `json:"source_cluster"`
+	Target         string `json:"target_cluster"`
+	Connected      bool   `json:"connected"`
+	ConnectionType string `json:"connection_type,omitempty"`
 }
 
-func handleNetworkTopology(ctx context.Context, _ *clients.ServiceClients, _ logging.Logger) (*mcp.ReadResourceResult, error) {
-	tenantID := ctxkeys.GetTenantID(ctx)
-	if tenantID == "" {
+// handleNetworkTopology serves the networkStatus topology the caller may see:
+// public-topology clusters, clusters it subscribes to, and clusters it owns.
+func handleNetworkTopology(ctx context.Context, resolver *resolvers.Resolver, logger logging.Logger) (*mcp.ReadResourceResult, error) {
+	if ctxkeys.GetTenantID(ctx) == "" {
 		return nil, mcperrors.AuthRequired()
 	}
 
-	// For now, return static topology from demo data.
-	// In production, this would query PeerManager state or a topology table.
+	status, err := resolver.DoGetNetworkStatus(ctx)
+	if err != nil {
+		logger.WithError(err).Debug("Failed to load network topology")
+		return nil, fmt.Errorf("failed to load network topology: %w", err)
+	}
+
 	topology := NetworkTopology{
-		Clusters: []TopologyCluster{
-			{ID: "central-primary", Name: "Central Primary", Region: "US-Central", Latitude: 41.8781, Longitude: -87.6298, NodeCount: 4, HealthyNodeCount: 4, PeerCount: 2, Status: "operational"},
-			{ID: "us-east-edge", Name: "US East Edge", Region: "US-East", Latitude: 40.7128, Longitude: -74.0060, NodeCount: 3, HealthyNodeCount: 3, PeerCount: 1, Status: "operational"},
-			{ID: "apac-edge", Name: "APAC Edge", Region: "AP-Northeast", Latitude: 35.6762, Longitude: 139.6503, NodeCount: 2, HealthyNodeCount: 2, PeerCount: 1, Status: "operational"},
-		},
-		PeerConnections: []TopologyConnection{
-			{Source: "central-primary", Target: "us-east-edge", Connected: true},
-			{Source: "central-primary", Target: "apac-edge", Connected: true},
-		},
-		TotalNodes:   9,
-		HealthyNodes: 9,
+		Clusters:        make([]TopologyCluster, 0, len(status.Clusters)),
+		PeerConnections: make([]TopologyConnection, 0, len(status.PeerConnections)),
+		TotalNodes:      status.TotalNodes,
+		HealthyNodes:    status.HealthyNodes,
+	}
+	for _, c := range status.Clusters {
+		if c == nil {
+			continue
+		}
+		description := ""
+		if c.ShortDescription != nil {
+			description = *c.ShortDescription
+		}
+		topology.Clusters = append(topology.Clusters, TopologyCluster{
+			ID:               c.ClusterID,
+			Region:           c.Region,
+			Latitude:         c.Latitude,
+			Longitude:        c.Longitude,
+			NodeCount:        c.NodeCount,
+			HealthyNodeCount: c.HealthyNodeCount,
+			PeerCount:        c.PeerCount,
+			Status:           c.Status,
+			ClusterType:      c.ClusterType,
+			UntrustedUserContent: untrusted.New(map[string]string{
+				"name":              c.Name,
+				"short_description": description,
+			}),
+		})
+	}
+	for _, p := range status.PeerConnections {
+		if p == nil {
+			continue
+		}
+		topology.PeerConnections = append(topology.PeerConnections, TopologyConnection{
+			Source:         p.SourceCluster,
+			Target:         p.TargetCluster,
+			Connected:      p.Connected,
+			ConnectionType: p.ConnectionType,
+		})
 	}
 
 	return marshalResourceResult("analytics://network-topology", topology)
