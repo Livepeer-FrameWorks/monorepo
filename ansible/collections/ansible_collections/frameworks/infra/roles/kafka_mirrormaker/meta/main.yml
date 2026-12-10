@@ -70,6 +70,13 @@ argument_specs:
           bootstrap_servers:
             type: str
             required: true
+          sasl_username:
+            type: str
+            required: false
+          sasl_password:
+            type: str
+            required: false
+            no_log: true
           replicas:
             type: int
             required: false
@@ -88,6 +95,13 @@ argument_specs:
           bootstrap_servers:
             type: str
             required: true
+          sasl_username:
+            type: str
+            required: false
+          sasl_password:
+            type: str
+            required: false
+            no_log: true
           topics:
             type: str
             required: true

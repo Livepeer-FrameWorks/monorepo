@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"frameworks/cli/pkg/inventory"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestKafkaMirrorMakerRoleVarsPinJMXExporter(t *testing.T) {
@@ -113,6 +115,36 @@ func TestKafkaMirrorMakerArgumentSpecAcceptsRenderedSourceFields(t *testing.T) {
 	for _, field := range []string{"emit_checkpoints:", "tasks_max:"} {
 		if !strings.Contains(meta, field) {
 			t.Errorf("MirrorMaker argument spec rejects rendered source field %q", field)
+		}
+	}
+}
+
+func TestKafkaMirrorMakerArgumentSpecAcceptsSASLCredentials(t *testing.T) {
+	const file = "ansible/collections/ansible_collections/frameworks/infra/roles/kafka_mirrormaker/meta/main.yml"
+	var meta struct {
+		ArgumentSpecs map[string]struct {
+			Options map[string]struct {
+				Options map[string]struct {
+					Type     string `yaml:"type"`
+					Required bool   `yaml:"required"`
+					NoLog    bool   `yaml:"no_log"`
+				} `yaml:"options"`
+			} `yaml:"options"`
+		} `yaml:"argument_specs"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, file)), &meta); err != nil {
+		t.Fatal(err)
+	}
+	for _, cluster := range []string{"kafka_mm_sources", "kafka_mm_target"} {
+		options := meta.ArgumentSpecs["main"].Options[cluster].Options
+		for _, field := range []string{"sasl_username", "sasl_password"} {
+			option := options[field]
+			if option.Type != "str" || option.Required {
+				t.Errorf("%s.%s must accept an optional string", cluster, field)
+			}
+		}
+		if !options["sasl_password"].NoLog {
+			t.Errorf("%s.sasl_password must be redacted", cluster)
 		}
 	}
 }
