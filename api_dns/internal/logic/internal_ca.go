@@ -400,7 +400,9 @@ func (m *InternalCAManager) authorizeIssue(ctx context.Context, nodeID, serviceT
 	if !resp.GetValid() {
 		return "", fmt.Errorf("issue token rejected: %s", resp.GetReason())
 	}
-	if kind := resp.GetKind(); kind != "infrastructure_node" && kind != "edge_node" {
+	// Privateer mints these as infrastructure_node. Tenants mint edge_node
+	// tokens for their own edges, which hold no mesh identity.
+	if kind := resp.GetKind(); kind != "infrastructure_node" {
 		return "", fmt.Errorf("issue token kind %q is not allowed for internal certificate issuance", kind)
 	}
 
