@@ -342,7 +342,7 @@ func renderHostInventoryHost(w io.Writer, host hostInventory) {
 			active++
 		}
 		if u.Active == "failed" || u.Restarts > 0 {
-			units = append(units, fmt.Sprintf("%s %s/%s restarts=%d since %s", u.Name, u.Active, u.Sub, u.Restarts, u.Since))
+			units = append(units, fmt.Sprintf("%s %s/%s restarts=%d %s", u.Name, u.Active, u.Sub, u.Restarts, u.sinceText()))
 		}
 	}
 	fmt.Fprintf(w, "  Service units: %d (%d active)\n", len(host.Units), active)

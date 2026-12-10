@@ -390,7 +390,7 @@ func ruleFailedUnits(host hostInventory, _ hostRuleEnv) (string, string, []strin
 	var findings []string
 	for _, u := range host.Units {
 		if u.Active == "failed" {
-			findings = append(findings, fmt.Sprintf("%s failed since %s", u.Name, u.Since))
+			findings = append(findings, fmt.Sprintf("%s failed %s", u.Name, u.sinceText()))
 		}
 	}
 	for unit, results := range host.Kernel.UnitFailures {

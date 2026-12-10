@@ -122,6 +122,14 @@ type hostInventoryUnit struct {
 	Fragment string `json:"fragment,omitempty"`
 }
 
+// sinceText renders when the unit entered its current state.
+func (u hostInventoryUnit) sinceText() string {
+	if u.Since == "" {
+		return "(time unknown)"
+	}
+	return "since " + u.Since
+}
+
 const (
 	hostFilePersistence = "persistence"
 	hostFileTmpExec     = "tmp-exec"
@@ -357,7 +365,7 @@ echo "@@established"
 command -v ss >/dev/null 2>&1 && ss -Htnp state established 2>/dev/null
 echo "@@units"
 UNITS=$(systemctl list-units --type=service --all --no-legend --plain 2>/dev/null | awk '$1 ~ /\.service$/ {print $1}')
-[ -n "$UNITS" ] && systemctl show -p Id,ActiveState,SubState,ActiveEnterTimestamp,NRestarts,FragmentPath $UNITS 2>/dev/null
+[ -n "$UNITS" ] && systemctl show -p Id,ActiveState,SubState,ActiveEnterTimestamp,StateChangeTimestamp,NRestarts,FragmentPath $UNITS 2>/dev/null
 echo "@@files"
 {
   find ` + persistence + ` -xdev \( -type f -o -type l \) -newermt "@$SINCE_UNIX" -printf 'persistence\t%u\t%T@\t%s\t%p\n' 2>/dev/null
@@ -760,8 +768,16 @@ func parseInventoryUnits(lines []string) []hostInventoryUnit {
 			cur.Active = value
 		case "SubState":
 			cur.Sub = value
+		// Since is when the unit entered its current state: a unit that
+		// failed without ever becoming active has no ActiveEnterTimestamp.
+		case "StateChangeTimestamp":
+			if value != "" {
+				cur.Since = value
+			}
 		case "ActiveEnterTimestamp":
-			cur.Since = value
+			if cur.Since == "" {
+				cur.Since = value
+			}
 		case "NRestarts":
 			cur.Restarts = int(int64Or(value))
 		case "FragmentPath":
@@ -1234,13 +1250,25 @@ var (
 	secretFlag     = regexp.MustCompile(`(?i)(--?[A-Za-z0-9-]*(?:pass|secret|token|key|auth|cred)[A-Za-z0-9-]*)(\s+|=)([^\s-][^\s]*)`)
 	secretQuery    = regexp.MustCompile(`(\S)\?[^\s"']+`)
 	secretToken    = regexp.MustCompile(`[A-Za-z0-9_+-]{32,}={0,2}`)
+	// xmlErrorBody is an S3-style XML error document, possibly cut short by
+	// the logger; xmlErrorCode is its Code element.
+	xmlErrorBody = regexp.MustCompile(`(?s)(?:<\?xml[^>]*\?>\s*)?<Error>.*?(?:</Error>|$)`)
+	xmlErrorCode = regexp.MustCompile(`<Code>([A-Za-z0-9.]{1,64})</Code>`)
 )
 
-// redactSecrets reduces URLs to scheme://host, drops query strings, and
-// replaces credential-like key=value pairs and flags and long tokens (32
-// characters or more, which covers stream keys, hashes and base64 secrets)
-// with <redacted>.
+// redactSecrets reduces an XML error document to its Code element, URLs to
+// scheme://host, drops query strings, and replaces credential-like key=value
+// pairs and flags and long tokens (32 characters or more, which covers stream
+// keys, hashes and base64 secrets) with <redacted>. An error code such as
+// RequestTimeTooSkewed is the diagnostic; the rest of the document can carry
+// the access key id and the string that was signed.
 func redactSecrets(text string) string {
+	text = xmlErrorBody.ReplaceAllStringFunc(text, func(body string) string {
+		if m := xmlErrorCode.FindStringSubmatch(body); m != nil {
+			return "<Error><Code>" + m[1] + "</Code></Error>"
+		}
+		return "<Error></Error>"
+	})
 	text = secretURL.ReplaceAllStringFunc(text, func(match string) string {
 		m := secretURL.FindStringSubmatch(match)
 		return strings.ToLower(m[1]) + "://" + urlAuthorityHost(m[2])
