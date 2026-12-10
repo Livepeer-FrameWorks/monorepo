@@ -30,7 +30,6 @@ func RegisterPlaybackTools(server *mcp.Server, clients *clients.ServiceClients, 
 // ResolvePlaybackInput represents input for resolve_playback_endpoint tool.
 type ResolvePlaybackInput struct {
 	ContentID string `json:"content_id" jsonschema:"Public playback_id (live, VOD, clip, or DVR), or a FrameWorks global ID (Stream/Clip/VodAsset). A raw internal stream UUID / stream_id / internal_name is not accepted — use the playback_id."`
-	ViewerIP  string `json:"viewer_ip,omitempty" jsonschema:"Viewer IP for geo-routing (optional)"`
 }
 
 // PlaybackEndpoint represents a resolved playback endpoint.
@@ -73,8 +72,9 @@ func handleResolvePlayback(ctx context.Context, args ResolvePlaybackInput, clien
 		contentID = normalized
 	}
 
-	// Call Commodore to resolve viewer endpoint
-	resp, err := clients.Commodore.ResolveViewerEndpoint(ctx, contentID, args.ViewerIP, "")
+	// Routing and the owner's playback-auth webhook see the address of the
+	// request, as for GraphQL; a caller cannot name another viewer's address.
+	resp, err := clients.Commodore.ResolveViewerEndpoint(ctx, contentID, ctxkeys.GetClientIP(ctx), "")
 	if err != nil {
 		logger.WithError(err).Warn("Failed to resolve playback endpoint")
 		return toolError(fmt.Sprintf("Failed to resolve playback endpoint: %v", err))

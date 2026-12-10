@@ -510,7 +510,7 @@ fetches and validates the tenant's mandate before creating the subscription.
 **resolve_playback_endpoint**
 
 - `content_id` (required): Public playback_id (live, VOD, clip, or DVR) or a Relay/global ID (Stream, Clip, VodAsset). An internal stream_id is not accepted.
-- `viewer_ip`: Optional geo-routing hint
+- Routing uses the address of the calling request, as GraphQL `resolveViewerEndpoint` does.
 - Returns thumbnail preview URLs in `thumbnail_assets` when poster and sprite assets are available.
 
 **create_vod_upload**
