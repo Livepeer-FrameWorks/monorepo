@@ -157,6 +157,8 @@ case "$action" in
     [[ $# -gt 0 ]] || die "run requires a command"
     minimum_free_gb=${REMOTE_DEV_MIN_FREE_GB:-48}
     [[ $minimum_free_gb =~ ^[1-9][0-9]{0,3}$ ]] || die "REMOTE_DEV_MIN_FREE_GB must be a positive integer below 10000"
+    # Memory each occupied heavy-job slot keeps available on the 62 GB host.
+    minimum_free_memory_gb=16
     printf -v quoted_command '%q ' "$@"
     remote_script=$(cat <<EOF
 set -e
@@ -165,6 +167,18 @@ cd $(printf '%q' "$remote_repo")
 $(remote_environment)
 exec {admission_fd}>/srv/frameworks-dev/cache/.admission.lock
 flock "\$admission_fd"
+# Containers of a job runner that no longer exists keep their memory until
+# removed (scripts/remote-dev-job.sh labels them with boot, pid and start time).
+if command -v docker >/dev/null 2>&1 && read -r boot_id </proc/sys/kernel/random/boot_id; then
+  while read -r container owner; do
+    IFS=/ read -r owner_boot owner_pid owner_start <<<"\$owner"
+    if [[ \$owner_boot == "\$boot_id" && \$owner_pid =~ ^[0-9]+$ && -r /proc/\$owner_pid/stat ]] &&
+      [[ \$(awk '{print \$22}' "/proc/\$owner_pid/stat" 2>/dev/null) == "\$owner_start" ]]; then
+      continue
+    fi
+    docker rm -fv "\$container" >/dev/null 2>&1 || true
+  done < <(docker ps -a --filter label=frameworks.remote-dev.runner --format '{{.ID}} {{.Label "frameworks.remote-dev.runner"}}' 2>/dev/null || true)
+fi
 for lock in /srv/frameworks-dev/cache/.heavy-1.lock /srv/frameworks-dev/cache/.heavy-2.lock /srv/frameworks-dev/cache/.heavy-3.lock; do
   exec {lock_fd}>"\$lock"
   if flock -n "\$lock_fd"; then
@@ -179,6 +193,14 @@ for lock in /srv/frameworks-dev/cache/.heavy-1.lock /srv/frameworks-dev/cache/.h
     available_kb=\$(df -Pk . | awk 'NR == 2 {print \$4}')
     if [[ ! \$available_kb =~ ^[0-9]+$ ]] || (( available_kb * 1024 < required_gb * 1000000000 )); then
       printf 'remote-dev: workspace disk is below %s GB free for %s occupied heavy-job slots; run scripts/remote-dev.sh storage %s --apply before retrying\\n' "\$required_gb" "\$occupied_slots" $(printf '%q' "$slot") >&2
+      exit 75
+    fi
+    # A job's database engines (tmpfs data) and compilers keep growing after
+    # admission, so every occupied slot keeps its own memory budget available.
+    required_memory_gb=\$(( $minimum_free_memory_gb * occupied_slots ))
+    available_memory_kb=\$(awk '\$1 == "MemAvailable:" {print \$2}' /proc/meminfo)
+    if [[ ! \$available_memory_kb =~ ^[0-9]+$ ]] || (( available_memory_kb * 1024 < required_memory_gb * 1000000000 )); then
+      printf 'remote-dev: host memory is below %s GB available for %s occupied heavy-job slots; retry after a heavy job finishes\\n' "\$required_memory_gb" "\$occupied_slots" >&2
       exit 75
     fi
     flock -u "\$admission_fd"

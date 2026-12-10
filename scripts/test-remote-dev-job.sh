@@ -125,6 +125,8 @@ cat > "$fixture/bin/ssh" <<'SSH'
 #!/usr/bin/env bash
 command=${!#}
 command=${command//\/srv\/frameworks-dev/$REMOTE_DEV_TEST_ROOT}
+# Admission reads host memory; the test host's own memory must not decide the result.
+command=${command//\/proc\/meminfo/${REMOTE_DEV_TEST_MEMINFO:-$REMOTE_DEV_TEST_ROOT/meminfo}}
 # Host login profiles must not replace the simulated remote filesystem's tools.
 if [[ $command == "bash -lc "* ]]; then
   command="bash -c ${command#"bash -lc "}"
@@ -132,6 +134,7 @@ fi
 exec bash -c "$command"
 SSH
 chmod +x "$fixture/bin/ssh"
+printf 'MemTotal: 400000000 kB\nMemAvailable: 200000000 kB\n' > "$fixture/remote/meminfo"
 cat > "$fixture/bin/df" <<'DF'
 #!/usr/bin/env bash
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 100000000 1000 %s 1%% /\n' "${REMOTE_DEV_TEST_AVAILABLE_KB:-99000000}"
@@ -232,6 +235,182 @@ for available_kb in 80000000 200000000; do
     REMOTE_DEV_TEST_AVAILABLE_KB="$available_kb" REMOTE_DEV_TEST_CASE_DIR="$capacity" \
     bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_CASE_DIR/after-release"'
 done
+
+# Memory admission: every occupied heavy-job slot needs 16 decimal GB of
+# MemAvailable. Jobs keep growing after admission (database engines on tmpfs,
+# compilers), and three jobs that each fit when admitted exhausted the 62 GB
+# host together, so the kernel OOM-killed another job's Yugabyte backends.
+for available_kb in 15624999 15625000; do
+  printf 'MemTotal: 65760456 kB\nMemAvailable: %s kB\n' "$available_kb" > "$fixture/meminfo-$available_kb"
+  set +e
+  PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
+    REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
+    REMOTE_DEV_TEST_MEMINFO="$fixture/meminfo-$available_kb" REMOTE_DEV_TEST_MARK="$fixture/memory-$available_kb" \
+    bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_MARK"' 2>"$fixture/memory.err"
+  status=$?
+  set -e
+  if [[ "$available_kb" = 15624999 ]]; then
+    [[ "$status" = 75 && ! -e "$fixture/memory-$available_kb" ]] || {
+      echo "FAIL: remote job started with less than 16 decimal GB of available memory (status $status)" >&2
+      exit 1
+    }
+    grep -qF 'memory is below 16 GB available for 1 occupied heavy-job slots' "$fixture/memory.err" || {
+      echo 'FAIL: memory refusal did not name the budget' >&2
+      cat "$fixture/memory.err" >&2
+      exit 1
+    }
+  else
+    [[ "$status" = 0 && -e "$fixture/memory-$available_kb" ]] || {
+      echo "FAIL: remote job was refused with exactly 16 decimal GB of available memory (status $status)" >&2
+      exit 1
+    }
+  fi
+done
+
+for available_kb in 31249999 31250000; do
+  capacity="$fixture/memory-capacity-$available_kb"
+  mkdir -p "$capacity"
+  printf 'MemTotal: 65760456 kB\nMemAvailable: %s kB\n' "$available_kb" > "$capacity/meminfo"
+  PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
+    REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
+    REMOTE_DEV_TEST_MEMINFO="$capacity/meminfo" REMOTE_DEV_TEST_CASE_DIR="$capacity" \
+    bash "$repo/scripts/remote-dev.sh" run job-test bash -c '
+      touch "$REMOTE_DEV_TEST_CASE_DIR/first-ready"
+      while [[ ! -e "$REMOTE_DEV_TEST_CASE_DIR/release" ]]; do sleep 0.05; done
+    ' &
+  first_job=$!
+  for _ in $(seq 1 100); do
+    [[ ! -f "$capacity/first-ready" ]] || break
+    sleep 0.05
+  done
+  if [[ ! -f "$capacity/first-ready" ]]; then
+    kill -TERM "$first_job" || true
+    wait "$first_job" || true
+    echo 'FAIL: first memory capacity fixture did not start' >&2
+    exit 1
+  fi
+  set +e
+  # shellcheck disable=SC2016
+  PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
+    REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
+    REMOTE_DEV_TEST_MEMINFO="$capacity/meminfo" REMOTE_DEV_TEST_CASE_DIR="$capacity" \
+    timeout 5s bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_CASE_DIR/second-started"' 2>/dev/null
+  status=$?
+  set -e
+  touch "$capacity/release"
+  wait "$first_job"
+  if [[ "$available_kb" = 31249999 ]]; then
+    [[ "$status" = 75 && ! -e "$capacity/second-started" ]] || {
+      echo "FAIL: concurrent remote jobs shared one memory budget (status $status)" >&2
+      exit 1
+    }
+  else
+    [[ "$status" = 0 && -e "$capacity/second-started" ]] || {
+      echo "FAIL: memory for two budgets did not admit a second remote job (status $status)" >&2
+      exit 1
+    }
+  fi
+done
+
+# A container outlives the command that started it whenever that command dies
+# before its own cleanup (a SIGKILL, an OOM kill, a go test timeout panic), and
+# leaked database containers kept half of the remote host's memory. The fake
+# Docker keeps one file per container listing its labels.
+docker_dir="$fixture/containers"
+mkdir -p "$docker_dir" "$fixture/container-jobs"
+cat > "$fixture/bin/docker" <<'DOCKER'
+#!/usr/bin/env bash
+dir=$REMOTE_DEV_TEST_DOCKER_DIR
+while [[ ${1:-} == --log-level ]]; do shift 2; done
+[[ ${1:-} != container ]] || shift
+case ${1:-} in
+  run|create)
+    shift
+    name='' labels=()
+    while (( $# )); do
+      case $1 in
+        --label) labels+=("$2"); shift 2 ;;
+        --name) name=$2; shift 2 ;;
+        -*) shift ;;
+        *) break ;;
+      esac
+    done
+    printf '%s\n' "${labels[@]}" > "$dir/$name"
+    printf '%s\n' "$name"
+    ;;
+  ps)
+    shift
+    filter='' format=''
+    while (( $# )); do
+      case $1 in
+        --filter) filter=${2#label=}; shift 2 ;;
+        --format) format=$2; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    for container in "$dir"/*; do
+      [[ -f $container ]] || continue
+      while IFS= read -r label; do
+        [[ -n $label ]] || continue
+        [[ $label == "$filter" || ( $filter != *=* && ${label%%=*} == "$filter" ) ]] || continue
+        if [[ -n $format ]]; then printf '%s %s\n' "${container##*/}" "${label#*=}"; else printf '%s\n' "${container##*/}"; fi
+      done < "$container"
+    done
+    ;;
+  rm)
+    shift
+    for argument in "$@"; do [[ $argument == -* ]] || rm -f -- "$dir/$argument"; done
+    ;;
+  *) exit 1 ;;
+esac
+DOCKER
+chmod +x "$fixture/bin/docker"
+
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_DOCKER_DIR="$docker_dir" \
+  bash "$runner" "$fixture/container-jobs" bash -c '
+    docker --log-level error run -d --name finished-job image >/dev/null
+    grep -q "^frameworks.remote-dev.runner=" "$REMOTE_DEV_TEST_DOCKER_DIR/finished-job"
+  ' || { echo 'FAIL: a container started by a remote job did not carry the job runner label' >&2; exit 1; }
+[[ ! -e "$docker_dir/finished-job" ]] || { echo 'FAIL: a container started by a remote job outlived the job' >&2; exit 1; }
+
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_DOCKER_DIR="$docker_dir" \
+  bash "$runner" "$fixture/container-jobs" bash -c '
+    docker container create --name cancelled-job image >/dev/null
+    touch "$1/container-ready"
+    sleep 60 &
+    wait
+  ' bash "$fixture" &
+job=$!
+for _ in $(seq 1 100); do
+  [[ ! -f "$fixture/container-ready" ]] || break
+  sleep 0.05
+done
+[[ -f "$fixture/container-ready" ]] || { kill -TERM "$job"; echo 'FAIL: container job did not start' >&2; exit 1; }
+kill -TERM "$job"
+wait "$job" || true
+[[ ! -e "$docker_dir/cancelled-job" ]] || { echo 'FAIL: a container started by a cancelled remote job outlived the job' >&2; exit 1; }
+assert_empty "$fixture/container-jobs"
+
+# Admission removes the containers of a runner that no longer exists (a runner
+# killed outright never reaches its own cleanup) and keeps those of a live
+# runner and every container no remote job started.
+read -r boot_id < /proc/sys/kernel/random/boot_id
+own_start=$(awk '{print $22}' "/proc/$$/stat")
+printf 'frameworks.remote-dev.runner=%s/%s/%s\n' "$boot_id" 999999999 1 > "$docker_dir/dead-runner"
+printf 'frameworks.remote-dev.runner=%s/%s/%s\n' "$boot_id" "$$" "$((own_start + 1))" > "$docker_dir/reused-pid"
+printf 'frameworks.remote-dev.runner=%s/%s/%s\n' previous-boot "$$" "$own_start" > "$docker_dir/previous-boot"
+printf 'frameworks.remote-dev.runner=%s/%s/%s\n' "$boot_id" "$$" "$own_start" > "$docker_dir/live-runner"
+printf 'com.docker.compose.project=fw-stack-1\n' > "$docker_dir/unowned"
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
+  REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture REMOTE_DEV_TEST_DOCKER_DIR="$docker_dir" \
+  bash "$repo/scripts/remote-dev.sh" run job-test true
+for container in dead-runner reused-pid previous-boot; do
+  [[ ! -e "$docker_dir/$container" ]] || { echo "FAIL: admission kept the container of a runner that no longer exists ($container)" >&2; exit 1; }
+done
+for container in live-runner unowned; do
+  [[ -e "$docker_dir/$container" ]] || { echo "FAIL: admission removed a container whose owner still exists ($container)" >&2; exit 1; }
+done
+rm -f "$fixture/bin/docker"
 
 cat > "$fixture/bin/python3" <<'PYTHON'
 #!/usr/bin/env bash

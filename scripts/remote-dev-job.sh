@@ -38,10 +38,55 @@ command_umask=$(umask)
 umask 0077
 mkdir -p "$temporary_root" || exit 1
 job_tmp=$(mktemp -d "$temporary_root/job.XXXXXXXX") || exit 1
+mkdir "$job_tmp/tmp" "$job_tmp/bin" || exit 1
 umask "$command_umask"
-export TMPDIR="$job_tmp" GOTMPDIR="$job_tmp"
+export TMPDIR="$job_tmp/tmp" GOTMPDIR="$job_tmp/tmp"
 runner_pid=''
 signal_status=0
+
+# A command killed before its own teardown (SIGKILL, a kernel OOM kill, a go
+# test timeout panic) leaves its database containers running with their tmpfs
+# data, holding host memory no admission accounts for. Every container the
+# command creates through docker run/create therefore carries this runner's
+# identity (boot, pid, process start time): the runner removes its containers
+# when it exits, and scripts/remote-dev.sh run removes those of a runner that
+# no longer exists before it measures free memory.
+docker_bin=$(command -v docker || true)
+container_owner=''
+if [[ -n $docker_bin && -r /proc/sys/kernel/random/boot_id ]]; then
+  read -r boot_id </proc/sys/kernel/random/boot_id
+  runner_stat=$(<"/proc/$$/stat")
+  read -ra runner_fields <<<"${runner_stat##*) }"
+  container_owner="$boot_id/$$/${runner_fields[19]}"
+  {
+    printf '#!/usr/bin/env bash\ndocker=%q\nowner_label=%q\n' "$docker_bin" "frameworks.remote-dev.runner=$container_owner"
+    cat <<'SHIM'
+arguments=("$@")
+index=0
+while (( index < ${#arguments[@]} )); do
+  case ${arguments[index]} in
+    --config|--context|-c|--host|-H|--log-level|-l|--tlscacert|--tlscert|--tlskey) index=$((index + 2)) ;;
+    -*) index=$((index + 1)) ;;
+    *) break ;;
+  esac
+done
+[[ ${arguments[index]:-} != container ]] || index=$((index + 1))
+case ${arguments[index]:-} in
+  run|create) arguments=("${arguments[@]:0:index+1}" --label "$owner_label" "${arguments[@]:index+1}") ;;
+esac
+exec "$docker" "${arguments[@]}"
+SHIM
+  } >"$job_tmp/bin/docker"
+  chmod +x "$job_tmp/bin/docker"
+  export PATH="$job_tmp/bin:$PATH"
+fi
+
+remove_job_containers() {
+  [[ -n $container_owner ]] || return 0
+  local containers
+  mapfile -t containers < <("$docker_bin" ps -aq --filter "label=frameworks.remote-dev.runner=$container_owner" 2>/dev/null)
+  (( ${#containers[@]} == 0 )) || "$docker_bin" rm -fv "${containers[@]}" >/dev/null 2>&1 || true
+}
 
 stop_group() {
   [[ -n "$runner_pid" ]] || return 0
@@ -63,6 +108,7 @@ cleanup() {
   # A background compiler must stop before its temporary objects disappear.
   stop_group
   [[ -z "$runner_pid" ]] || wait "$runner_pid" 2>/dev/null || true
+  remove_job_containers
   rm -rf -- "$job_tmp"
   exit "$status"
 }
