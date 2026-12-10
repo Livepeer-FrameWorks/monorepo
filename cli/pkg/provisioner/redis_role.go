@@ -35,7 +35,7 @@ func redisRoleVars(ctx context.Context, host inventory.Host, config ServiceConfi
 	instance := firstNonEmpty(metaString(config.Metadata, "instance"), metaString(config.Metadata, "instance_name"))
 	// The role turns protected-mode off, so a server or Sentinel reachable from
 	// other hosts without a password would let any mesh peer read and rewrite it.
-	if strings.TrimSpace(pwd) == "" && !metaBool(config.Metadata, "_cleanup_only", false) && redisBindsNonLoopback(bind) {
+	if strings.TrimSpace(pwd) == "" && !metaBool(config.Metadata, "_cleanup_only", false) && listensBeyondLoopback(strings.Fields(bind)) {
 		return nil, fmt.Errorf("redis %s: binds %q beyond loopback without a password; set the instance password", firstNonEmpty(instance, "default"), bind)
 	}
 	engine := metaString(config.Metadata, "engine")
@@ -94,11 +94,15 @@ func redisRoleVars(ctx context.Context, host inventory.Host, config ServiceConfi
 	return vars, nil
 }
 
-// redisBindsNonLoopback reports whether a Redis bind list names any address a
-// remote host could reach.
-func redisBindsNonLoopback(bind string) bool {
-	for _, addr := range strings.Fields(bind) {
-		addr = strings.TrimPrefix(addr, "-")
+// listensBeyondLoopback reports whether a listen or bind list names any
+// address a remote host could reach. A leading "-" is Redis's optional-bind
+// marker.
+func listensBeyondLoopback(addrs []string) bool {
+	for _, addr := range addrs {
+		addr = strings.TrimPrefix(strings.TrimSpace(addr), "-")
+		if addr == "" {
+			continue
+		}
 		if ip := net.ParseIP(addr); ip != nil && ip.IsLoopback() || addr == "localhost" {
 			continue
 		}

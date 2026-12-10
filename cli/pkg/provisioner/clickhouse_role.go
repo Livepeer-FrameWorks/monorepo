@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"frameworks/cli/pkg/detect"
@@ -45,6 +46,15 @@ func clickhouseRoleVars(ctx context.Context, host inventory.Host, config Service
 		// services at <host>.internal, replicas and Keeper peers. A host
 		// without one is a single-host cluster and listens on loopback only.
 		vars["clickhouse_listen_hosts"] = loopbackAndMeshAddrs(host)
+	}
+	// The role's frameworks user admits every network and is password-protected
+	// only when a password is set.
+	listen, _ := vars["clickhouse_listen_hosts"].([]string) //nolint:errcheck // absent when a single listen_host is set
+	if single, ok := vars["clickhouse_listen_host"].(string); ok {
+		listen = append(listen, single)
+	}
+	if strings.TrimSpace(pwd) == "" && listensBeyondLoopback(listen) {
+		return nil, fmt.Errorf("clickhouse: listens on %v beyond loopback without a password; set clickhouse_password", listen)
 	}
 	if httpPort, ok := config.Metadata["http_port"].(int); ok && httpPort > 0 {
 		vars["clickhouse_port_http"] = httpPort

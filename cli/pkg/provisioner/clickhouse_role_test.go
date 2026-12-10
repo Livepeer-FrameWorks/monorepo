@@ -188,7 +188,8 @@ func TestClickHouseRoleVarsDefaultsListenHostsToLocalAndMesh(t *testing.T) {
 	config := ServiceConfig{
 		Version: "26.3.10.62",
 		Metadata: map[string]any{
-			"advertised_host": "10.66.0.12",
+			"advertised_host":     "10.66.0.12",
+			"clickhouse_password": "pw",
 		},
 	}
 
@@ -224,8 +225,9 @@ func TestClickHouseRoleVarsRespectsExplicitListenHost(t *testing.T) {
 	config := ServiceConfig{
 		Version: "26.3.10.62",
 		Metadata: map[string]any{
-			"advertised_host": "10.66.0.12",
-			"listen_host":     "::",
+			"advertised_host":     "10.66.0.12",
+			"listen_host":         "::",
+			"clickhouse_password": "pw",
 		},
 	}
 
