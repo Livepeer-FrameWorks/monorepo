@@ -17,7 +17,7 @@ func TestWaitForStreamSourceWithHintUsesHealthyTriggerNode(t *testing.T) {
 	sm.SetNodeInfo("edge-node-1", "http://edge.example/view", true, nil, nil, "", "", nil)
 	sm.TouchNode("edge-node-1", true)
 
-	nodeID, baseURL, ok := waitForStreamSourceWithHint(context.Background(), "stream-not-yet-in-lifecycle", "edge-node-1", time.Millisecond)
+	nodeID, baseURL, ok := waitForStreamSourceWithHint(context.Background(), "tenant", "stream-not-yet-in-lifecycle", "edge-node-1", time.Millisecond)
 	if !ok {
 		t.Fatal("expected source-node hint to be accepted")
 	}
@@ -36,8 +36,11 @@ func TestWaitForStreamSourceWithHintFallsBackToObservedSource(t *testing.T) {
 	sm.SetNodeInfo("edge-node-2", "http://edge2.example/view", true, nil, nil, "", "", nil)
 	sm.TouchNode("edge-node-2", true)
 	sm.UpdateNodeStats("demo_stream", "edge-node-2", 1, 1, 0, 0, false)
+	previous := streamSourceForTenant
+	streamSourceForTenant = func(_, internalName string) (string, string, bool) { return control.GetStreamSource(internalName) }
+	t.Cleanup(func() { streamSourceForTenant = previous })
 
-	nodeID, baseURL, ok := waitForStreamSourceWithHint(context.Background(), "demo_stream", "missing-node", time.Millisecond)
+	nodeID, baseURL, ok := waitForStreamSourceWithHint(context.Background(), "tenant", "demo_stream", "missing-node", time.Millisecond)
 	if !ok {
 		t.Fatal("expected observed stream source fallback")
 	}

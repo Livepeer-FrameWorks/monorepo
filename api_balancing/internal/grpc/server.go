@@ -727,8 +727,12 @@ func (s *FoghornGRPCServer) resolveEffectiveDVRConfig(req *sharedpb.StartDVRRequ
 	return effective
 }
 
-func waitForStreamSource(ctx context.Context, internalName string, timeout time.Duration) (nodeID string, baseURL string, ok bool) {
-	if nodeID, baseURL, ok = control.GetStreamSource(internalName); ok {
+// streamSourceForTenant selects a stream's source among the nodes the tenant's
+// media may run on. A variable so tests need no Quartermaster entitlement.
+var streamSourceForTenant = control.GetStreamSourceForTenant
+
+func waitForStreamSource(ctx context.Context, tenantID, internalName string, timeout time.Duration) (nodeID string, baseURL string, ok bool) {
+	if nodeID, baseURL, ok = streamSourceForTenant(tenantID, internalName); ok {
 		return nodeID, baseURL, true
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -740,18 +744,18 @@ func waitForStreamSource(ctx context.Context, internalName string, timeout time.
 		case <-waitCtx.Done():
 			return "", "", false
 		case <-ticker.C:
-			if nodeID, baseURL, ok = control.GetStreamSource(internalName); ok {
+			if nodeID, baseURL, ok = streamSourceForTenant(tenantID, internalName); ok {
 				return nodeID, baseURL, true
 			}
 		}
 	}
 }
 
-func waitForStreamSourceWithHint(ctx context.Context, internalName, sourceNodeHint string, timeout time.Duration) (nodeID string, baseURL string, ok bool) {
+func waitForStreamSourceWithHint(ctx context.Context, tenantID, internalName, sourceNodeHint string, timeout time.Duration) (nodeID string, baseURL string, ok bool) {
 	if nodeID, baseURL, ok = sourceNodeFromHint(sourceNodeHint); ok {
 		return nodeID, baseURL, true
 	}
-	return waitForStreamSource(ctx, internalName, timeout)
+	return waitForStreamSource(ctx, tenantID, internalName, timeout)
 }
 
 func sourceNodeFromHint(sourceNodeHint string) (nodeID string, baseURL string, ok bool) {
@@ -1936,7 +1940,7 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 	// but manual DVR starts can race the stream lifecycle write. Wait
 	// briefly so the command can still route through the HA control relay
 	// once we know the node ID.
-	sourceNodeID, baseURL, ok := waitForStreamSourceWithHint(ctx, req.InternalName, sourceNodeHint, 6*time.Second)
+	sourceNodeID, baseURL, ok := waitForStreamSourceWithHint(ctx, req.TenantId, req.InternalName, sourceNodeHint, 6*time.Second)
 	if !ok {
 		s.emitDVRStartFailure(req, "no source node available")
 		return nil, status.Error(codes.Unavailable, "no source node available")

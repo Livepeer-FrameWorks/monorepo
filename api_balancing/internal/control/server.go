@@ -846,12 +846,30 @@ var geoipCache *cache.Cache
 
 // GetStreamSource returns the source node and base URL for a given internal_name if known
 func GetStreamSource(internalName string) (nodeID string, baseURL string, ok bool) {
+	return getStreamSource(internalName, func(string) bool { return true })
+}
+
+// GetStreamSourceForTenant is GetStreamSource restricted to nodes whose
+// authenticated cluster may run the tenant's media. Every node reports the
+// streams it holds by bare internal name, so any node, including one in another
+// tenant's self-hosted cluster, can claim to hold an input for a stream it
+// names; only a node the tenant's media may run on is a source for it.
+func GetStreamSourceForTenant(tenantID, internalName string) (nodeID string, baseURL string, ok bool) {
+	return getStreamSource(internalName, func(nodeID string) bool { return nodeMayRunTenant(nodeID, tenantID) })
+}
+
+func nodeMayRunTenant(nodeID, tenantID string) bool {
+	ns := state.DefaultManager().GetNodeState(nodeID)
+	return ns != nil && ClusterAccessibleForTenant(ns.ClusterID, tenantID)
+}
+
+func getStreamSource(internalName string, eligible func(nodeID string) bool) (nodeID string, baseURL string, ok bool) {
 	// Prefer a node that reports inputs and is not replicated.
 	instances := state.DefaultManager().GetStreamInstances(internalName)
 	var bestID string
 	var bestAt time.Time
 	for id, inst := range instances {
-		if inst.Inputs > 0 && !inst.Replicated && inst.Status != "offline" {
+		if inst.Inputs > 0 && !inst.Replicated && inst.Status != "offline" && eligible(id) {
 			if bestID == "" || inst.LastUpdate.After(bestAt) {
 				bestID = id
 				bestAt = inst.LastUpdate
@@ -867,20 +885,20 @@ func GetStreamSource(internalName string) (nodeID string, baseURL string, ok boo
 
 	// Fallback: early-start flows can see STREAM_BUFFER before node stats populate Inputs.
 	// In that case, use the stream union state's NodeID.
-	if st := state.DefaultManager().GetStreamState(internalName); st != nil && st.NodeID != "" && !instances[st.NodeID].Replicated && instances[st.NodeID].Status != "offline" {
+	if st := state.DefaultManager().GetStreamState(internalName); st != nil && st.NodeID != "" && !instances[st.NodeID].Replicated && instances[st.NodeID].Status != "offline" && eligible(st.NodeID) {
 		if ns := state.DefaultManager().GetNodeState(st.NodeID); ns != nil {
 			return st.NodeID, ns.BaseURL, true
 		}
 		return st.NodeID, "", true
 	}
-	if nodeID, baseURL, ok := getStreamSourceFromLifecycleDB(internalName); ok {
+	if nodeID, baseURL, ok := getStreamSourceFromLifecycleDB(internalName, eligible); ok {
 		return nodeID, baseURL, true
 	}
 
 	return "", "", false
 }
 
-func getStreamSourceFromLifecycleDB(internalName string) (nodeID string, baseURL string, ok bool) {
+func getStreamSourceFromLifecycleDB(internalName string, eligible func(nodeID string) bool) (nodeID string, baseURL string, ok bool) {
 	if db == nil || internalName == "" {
 		return "", "", false
 	}
@@ -894,7 +912,7 @@ func getStreamSourceFromLifecycleDB(internalName string) (nodeID string, baseURL
 			continue
 		}
 		stream := update.GetStreams()[internalName]
-		if stream == nil || stream.GetInputs() <= 0 || stream.GetReplicated() {
+		if stream == nil || stream.GetInputs() <= 0 || stream.GetReplicated() || !eligible(row.NodeID) {
 			continue
 		}
 		return row.NodeID, update.GetBaseUrl(), true
