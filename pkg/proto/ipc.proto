@@ -2129,6 +2129,21 @@ message ViewerResolveTrigger {
 
   // Public stream ID (UUID) for external correlation
   optional string stream_id = 15;
+
+  // origin / referer are the viewer request's Origin and Referer headers.
+  // Presence means Mist reported the request headers (possibly empty);
+  // absence means a MistServer build that sends only the first four
+  // PLAY_REWRITE lines.
+  optional string origin = 16;
+  optional string referer = 17;
+  // viewer_token is the session token Mist read from the request, the same
+  // value USER_NEW reports: a bearer token, a jwt query or cookie value, or
+  // tkn. Used by Foghorn's playback-policy enforcer; never sent to analytics.
+  string viewer_token = 18;
+  // sidecar_read marks a request Helmsman made of its own Mist (a stream
+  // boot or header generation). Helmsman sets it only when the request URL
+  // carries its per-process read marker, which it removes from request_url.
+  bool sidecar_read = 19;
 }
 
 message StreamSourceTrigger {

@@ -13256,7 +13256,21 @@ type ViewerResolveTrigger struct {
 	// Node location name (e.g., "us-east-1", "Frankfurt") - enriched by Foghorn
 	NodeLocation *string `protobuf:"bytes,14,opt,name=node_location,json=nodeLocation,proto3,oneof" json:"node_location,omitempty"`
 	// Public stream ID (UUID) for external correlation
-	StreamId      *string `protobuf:"bytes,15,opt,name=stream_id,json=streamId,proto3,oneof" json:"stream_id,omitempty"`
+	StreamId *string `protobuf:"bytes,15,opt,name=stream_id,json=streamId,proto3,oneof" json:"stream_id,omitempty"`
+	// origin / referer are the viewer request's Origin and Referer headers.
+	// Presence means Mist reported the request headers (possibly empty);
+	// absence means a MistServer build that sends only the first four
+	// PLAY_REWRITE lines.
+	Origin  *string `protobuf:"bytes,16,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
+	Referer *string `protobuf:"bytes,17,opt,name=referer,proto3,oneof" json:"referer,omitempty"`
+	// viewer_token is the session token Mist read from the request, the same
+	// value USER_NEW reports: a bearer token, a jwt query or cookie value, or
+	// tkn. Used by Foghorn's playback-policy enforcer; never sent to analytics.
+	ViewerToken string `protobuf:"bytes,18,opt,name=viewer_token,json=viewerToken,proto3" json:"viewer_token,omitempty"`
+	// sidecar_read marks a request Helmsman made of its own Mist (a stream
+	// boot or header generation). Helmsman sets it only when the request URL
+	// carries its per-process read marker, which it removes from request_url.
+	SidecarRead   bool `protobuf:"varint,19,opt,name=sidecar_read,json=sidecarRead,proto3" json:"sidecar_read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13387,6 +13401,34 @@ func (x *ViewerResolveTrigger) GetStreamId() string {
 		return *x.StreamId
 	}
 	return ""
+}
+
+func (x *ViewerResolveTrigger) GetOrigin() string {
+	if x != nil && x.Origin != nil {
+		return *x.Origin
+	}
+	return ""
+}
+
+func (x *ViewerResolveTrigger) GetReferer() string {
+	if x != nil && x.Referer != nil {
+		return *x.Referer
+	}
+	return ""
+}
+
+func (x *ViewerResolveTrigger) GetViewerToken() string {
+	if x != nil {
+		return x.ViewerToken
+	}
+	return ""
+}
+
+func (x *ViewerResolveTrigger) GetSidecarRead() bool {
+	if x != nil {
+		return x.SidecarRead
+	}
+	return false
 }
 
 type StreamSourceTrigger struct {
@@ -26508,7 +26550,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x11_publisher_bucketB\x0e\n" +
 	"\f_node_bucketB\f\n" +
 	"\n" +
-	"_stream_id\"\xf4\x05\n" +
+	"_stream_id\"\x8d\a\n" +
 	"\x14ViewerResolveTrigger\x12)\n" +
 	"\x10requested_stream\x18\x02 \x01(\tR\x0frequestedStream\x12\x1f\n" +
 	"\vviewer_host\x18\x03 \x01(\tR\n" +
@@ -26528,7 +26570,12 @@ const file_ipc_proto_rawDesc = "" +
 	"nodeBucket\x88\x01\x01\x129\n" +
 	"\x16resolved_internal_name\x18\r \x01(\tH\aR\x14resolvedInternalName\x88\x01\x01\x12(\n" +
 	"\rnode_location\x18\x0e \x01(\tH\bR\fnodeLocation\x88\x01\x01\x12 \n" +
-	"\tstream_id\x18\x0f \x01(\tH\tR\bstreamId\x88\x01\x01B\n" +
+	"\tstream_id\x18\x0f \x01(\tH\tR\bstreamId\x88\x01\x01\x12\x1b\n" +
+	"\x06origin\x18\x10 \x01(\tH\n" +
+	"R\x06origin\x88\x01\x01\x12\x1d\n" +
+	"\areferer\x18\x11 \x01(\tH\vR\areferer\x88\x01\x01\x12!\n" +
+	"\fviewer_token\x18\x12 \x01(\tR\vviewerToken\x12!\n" +
+	"\fsidecar_read\x18\x13 \x01(\bR\vsidecarReadB\n" +
 	"\n" +
 	"\b_node_idB\x0f\n" +
 	"\r_country_codeB\a\n" +
@@ -26541,7 +26588,10 @@ const file_ipc_proto_rawDesc = "" +
 	"\x17_resolved_internal_nameB\x10\n" +
 	"\x0e_node_locationB\f\n" +
 	"\n" +
-	"_stream_id\"f\n" +
+	"_stream_idB\t\n" +
+	"\a_originB\n" +
+	"\n" +
+	"\b_referer\"f\n" +
 	"\x13StreamSourceTrigger\x12\x1f\n" +
 	"\vstream_name\x18\x01 \x01(\tR\n" +
 	"streamName\x12 \n" +

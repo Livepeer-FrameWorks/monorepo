@@ -82,6 +82,41 @@ func isMediaPreviewConnector(connector string) bool {
 	return false
 }
 
+// isStreamInfoRequest reports whether a Mist HTTP request asks for stream
+// info, json_<stream>.js or info_<stream>.js: the stream's tracks, sources and
+// state, served without a viewer session, so USER_NEW never runs for it. The
+// path is read without URL parsing so no spelling of it escapes the check.
+func isStreamInfoRequest(connector, requestURL string) bool {
+	if !strings.EqualFold(strings.TrimSpace(connector), "HTTP") {
+		return false
+	}
+	requestPath, _, _ := strings.Cut(strings.TrimSpace(requestURL), "?")
+	requestPath, _, _ = strings.Cut(requestPath, "#")
+	base := strings.ToLower(requestPath[strings.LastIndex(requestPath, "/")+1:])
+	return strings.HasSuffix(base, ".js") && (strings.HasPrefix(base, "json_") || strings.HasPrefix(base, "info_"))
+}
+
+// playRewritePolicyRequest returns the kind of a PLAY_REWRITE request whose
+// playback policy is applied at PLAY_REWRITE, or "" for one checked later or
+// not at all: media previews (no viewer session) and stream info (no viewer
+// session, and it discloses the stream's sources). Helmsman's own reads carry
+// no viewer credential and are not checked. Stream info from a Mist build that
+// does not report the request's headers is not checked either: that build
+// cannot report the origin or the bearer token a viewer sends, so the check
+// would refuse viewers whose media session USER_NEW admits.
+func playRewritePolicyRequest(play *ipcpb.ViewerResolveTrigger) string {
+	if play.GetSidecarRead() {
+		return ""
+	}
+	if isMediaPreviewConnector(play.GetOutputType()) {
+		return "media preview"
+	}
+	if isStreamInfoRequest(play.GetOutputType(), play.GetRequestUrl()) && play.Origin != nil {
+		return "stream info"
+	}
+	return ""
+}
+
 // ViewerPlacementConnection contains server-resolved identity and Mist connection
 // evidence. A resolver must derive canonical protocol, signed object identity and
 // owner generation itself; URL query parameters and prefilled geo are not inputs.

@@ -3028,15 +3028,16 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 			return "", isPlaybackRefusal(placementErr), placementErr
 		}
 		placementValidUntil = placementDecision.ExpiresAt
-		if isMediaPreviewConnector(playRewrite.GetOutputType()) {
-			preview := &ipcpb.ViewerConnectTrigger{StreamName: target.InternalName, Host: playRewrite.GetViewerHost(),
-				Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl()}
-			decision, policyErr := p.enforcePlaybackPolicy(WithPlaybackDenyNode(requestCtx, trigger.GetNodeId()), mist.ExtractInternalName(target.InternalName), streamInfo, preview)
+		if kind := playRewritePolicyRequest(playRewrite); kind != "" {
+			viewer := &ipcpb.ViewerConnectTrigger{StreamName: target.InternalName, Host: playRewrite.GetViewerHost(),
+				Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl(),
+				ViewerToken: playRewrite.GetViewerToken(), Origin: playRewrite.Origin, Referer: playRewrite.Referer}
+			decision, policyErr := p.enforcePlaybackPolicy(WithPlaybackDenyNode(requestCtx, trigger.GetNodeId()), mist.ExtractInternalName(target.InternalName), streamInfo, viewer)
 			if playbackUndecided(policyErr) {
 				return "", false, policyErr
 			}
 			if policyErr != nil || decision != "true" {
-				return "", true, &control.PlaybackRefusal{Reason: "policy_denied", Message: "media preview refused by the stream's playback policy", Cause: policyErr}
+				return "", true, &control.PlaybackRefusal{Reason: "policy_denied", Message: kind + " refused by the stream's playback policy", Cause: policyErr}
 			}
 		}
 	}

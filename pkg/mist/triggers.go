@@ -252,6 +252,10 @@ func ParseTriggerToProtobuf(triggerType TriggerType, rawPayload []byte, nodeID s
 // the viewer's Origin and Referer (lines 8 and 9).
 const userNewOriginFields = 9
 
+// playRewriteViewerFields is the PLAY_REWRITE line count of a Mist build that
+// reports the viewer's Origin, Referer (lines 5 and 6) and session token (line 7).
+const playRewriteViewerFields = 7
+
 // TriggerFields splits a trigger payload into its newline-separated fields,
 // keeping empty ones. Mist joins fields with newlines, so a payload ending in
 // a newline has an empty last field (PUSH_END with no push status); trimming
@@ -313,12 +317,20 @@ func ParseTriggerToProtobufWithHeaders(triggerType TriggerType, rawPayload []byt
 			return nil, fmt.Errorf("PLAY_REWRITE requires at least 4 parameters, got %d", len(params))
 		}
 		// Map to ViewerResolveTrigger (viewer-side resolve)
-		// PLAY_REWRITE params: stream_name, ip, connector, request_url
+		// PLAY_REWRITE params: stream_name, ip, connector, request_url, and
+		// from builds that report them origin, referer, session token.
 		trigger := &ipcpb.ViewerResolveTrigger{
 			RequestedStream: params[0],
 			ViewerHost:      canonicalViewerHost(params[1]),
 			OutputType:      params[2],
 			RequestUrl:      params[3],
+		}
+		// Mist writes all three lines, often empty, so a request without
+		// headers still reports them; a four-line payload reports none.
+		if len(params) >= playRewriteViewerFields {
+			origin, referer := params[4], params[5]
+			trigger.Origin, trigger.Referer = &origin, &referer
+			trigger.ViewerToken = params[6]
 		}
 		mistTrigger.TriggerPayload = &ipcpb.MistTrigger_PlayRewrite{
 			PlayRewrite: trigger,

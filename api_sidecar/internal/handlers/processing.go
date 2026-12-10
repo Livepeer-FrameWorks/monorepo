@@ -2055,12 +2055,10 @@ func (h *ProcessingJobHandler) bootMistStream(streamName string) error {
 	return nil
 }
 
+// mistJSONURL is Helmsman's own stream info request of its Mist. It carries
+// the read marker, so Foghorn admits it without a viewer's credential.
 func mistJSONURL(mistServerURL, streamName, rawQuery string) string {
-	url := strings.TrimRight(deriveProcessingMistHTTPBase(mistServerURL), "/") + "/json_" + streamName + ".js"
-	if rawQuery != "" {
-		url += "?" + rawQuery
-	}
-	return url
+	return strings.TrimRight(deriveProcessingMistHTTPBase(mistServerURL), "/") + "/json_" + streamName + ".js?" + withSidecarReadMarker(rawQuery)
 }
 
 func processingMuxTargetURI(outputPath string) string {

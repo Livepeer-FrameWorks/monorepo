@@ -1203,6 +1203,18 @@ remain independent surfaces, not proof supplied by the viewer classifier. Mist's
 a stream's media, a JPG snapshot and ThumbVTT preview sprites, pass the stream's playback policy
 at `PLAY_REWRITE`: Mist opens no viewer session for a JPG and `USER_NEW` admits ThumbVTT as an
 asset, so a protected stream refuses them to a request whose token does not pass its policy.
+Stream info (`json_<stream>.js` and `info_<stream>.js` on Mist's HTTP connector, over HTTP or
+WebSocket) passes the same check: it opens no session either and lists the stream's source URLs.
+Mist reports the request's `Origin`, `Referer` and session token (the token `USER_NEW` reports:
+bearer, `jwt` query or cookie, `tkn`) as `PLAY_REWRITE` lines 5 to 7; Helmsman forwards them,
+Foghorn evaluates `fwjwt` from the URL or that token and the origin rule, and the token is
+cleared from the telemetry copy. Helmsman's own stream info reads (stream boots and `.dtsh`
+generation) carry a per-process `fwsidecar` marker that Helmsman verifies, strips and reports as
+`sidecar_read`; they skip the policy. Mixed versions: a Mist build that sends only the first four
+lines reports no headers, so its stream info stays unchecked (it cannot report the bearer token
+or origin the viewer's media session presents at `USER_NEW`), while its JPG and ThumbVTT previews
+keep the earlier behaviour: checked, and refused as `origin-unobservable` when the policy
+restricts origins.
 
 The hook is installed by production bootstrap together with the front-door resolvers, and the
 control-replica attestation chain (see "Activation barrier") gates schema-2 issuance on it.

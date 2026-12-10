@@ -44,6 +44,7 @@ func TestSanitizeViewerTelemetryPreservesAdmissionAndIdentity(t *testing.T) {
 	triggers := []*ipcpb.MistTrigger{
 		{TriggerPayload: &ipcpb.MistTrigger_ViewerConnect{ViewerConnect: &ipcpb.ViewerConnectTrigger{StreamName: "live+stream", ViewerToken: "secret", RequestUrl: raw, SessionId: "session", Connector: "HLS"}}},
 		{TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{PlayRewrite: &ipcpb.ViewerResolveTrigger{RequestedStream: "public", RequestUrl: raw, OutputType: "HLS"}}},
+		{TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{PlayRewrite: &ipcpb.ViewerResolveTrigger{RequestedStream: "public", RequestUrl: "https://edge/json_public.js?fwsid=attach_01", OutputType: "HTTP", ViewerToken: "secret"}}},
 	}
 	for _, original := range triggers {
 		original.TriggerType = "UNTRUSTED_LABEL"

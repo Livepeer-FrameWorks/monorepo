@@ -728,7 +728,7 @@ func TestRenditionsCompleteFromTracks(t *testing.T) {
 
 func TestMistJSONURLUsesHTTPPortForAPIURL(t *testing.T) {
 	got := mistJSONURL("http://mistserver:4242", "processing+abc", "metaeverywhere=1")
-	want := "http://mistserver:8080/json_processing+abc.js?metaeverywhere=1"
+	want := "http://mistserver:8080/json_processing+abc.js?metaeverywhere=1&" + sidecarReadParam + "=" + sidecarReadMarker
 	if got != want {
 		t.Fatalf("mistJSONURL = %q, want %q", got, want)
 	}
@@ -751,8 +751,8 @@ func TestBootMistStreamRequestsJSONEndpoint(t *testing.T) {
 	if gotPath != "/json_processing+artifact123.js" {
 		t.Fatalf("path = %q, want json endpoint", gotPath)
 	}
-	if gotQuery != "metaeverywhere=1&inclzero=1" {
-		t.Fatalf("query = %q, want meta query", gotQuery)
+	if gotQuery != "metaeverywhere=1&inclzero=1&"+sidecarReadParam+"="+sidecarReadMarker {
+		t.Fatalf("query = %q, want meta query with Helmsman's read marker", gotQuery)
 	}
 }
 

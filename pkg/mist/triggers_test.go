@@ -406,6 +406,39 @@ func TestParseTriggerToProtobufParamMappings(t *testing.T) {
 				if got.GetRequestUrl() != "http://edge/view/hls/live+stream_id/index.m3u8" {
 					t.Fatalf("play rewrite request_url=%q", got.GetRequestUrl())
 				}
+				if got.Origin != nil || got.Referer != nil || got.GetViewerToken() != "" {
+					t.Fatalf("a four-line PLAY_REWRITE must report no request headers: %+v", got)
+				}
+			},
+		},
+		{
+			name:        "play rewrite with viewer headers",
+			triggerType: TriggerPlayRewrite,
+			payload:     []byte("pb\n203.0.113.9\nHTTP\nhttp://edge/json_pb.js\nhttps://embed.example\nhttps://embed.example/watch\nheader.token.sig\n"),
+			wantBlock:   true,
+			validate: func(t *testing.T, trig *ipcpb.MistTrigger) {
+				got := trig.GetPlayRewrite()
+				if got == nil || got.GetRequestUrl() != "http://edge/json_pb.js" {
+					t.Fatalf("play rewrite mismatch: %+v", got)
+				}
+				if got.Origin == nil || got.GetOrigin() != "https://embed.example" || got.Referer == nil || got.GetReferer() != "https://embed.example/watch" {
+					t.Fatalf("origin/referer not reported: %+v", got)
+				}
+				if got.GetViewerToken() != "header.token.sig" {
+					t.Fatalf("viewer token=%q", got.GetViewerToken())
+				}
+			},
+		},
+		{
+			name:        "play rewrite with empty viewer headers",
+			triggerType: TriggerPlayRewrite,
+			payload:     []byte("pb\n203.0.113.9\nHTTP\nhttp://edge/json_pb.js\n\n\n\n"),
+			wantBlock:   true,
+			validate: func(t *testing.T, trig *ipcpb.MistTrigger) {
+				got := trig.GetPlayRewrite()
+				if got.Origin == nil || got.Referer == nil || got.GetOrigin() != "" || got.GetReferer() != "" || got.GetViewerToken() != "" {
+					t.Fatalf("observed-but-empty headers must be present and empty: %+v", got)
+				}
 			},
 		},
 		{

@@ -106,8 +106,7 @@ type session struct {
 	key       sessionKey
 	sessionID string
 	// origin is the canonical request origin USER_NEW reported; observed is
-	// false while only PLAY_REWRITE, which carries no request headers, has
-	// been seen for the session.
+	// false while only PLAY_REWRITE has been seen for the session.
 	origin   string
 	observed bool
 	// credential is the playback credential the session was admitted with (fwjwt, or a direct
@@ -224,8 +223,8 @@ func (s *Store) Run(ctx context.Context) {
 }
 
 // SessionToken returns the Mist session token a request URL carries, read the
-// way Mist reads it (jwt overrides tkn, then sid, then sessId). Cookie and
-// bearer tokens are not visible to PLAY_REWRITE, so such requests are always
+// way Mist reads it (jwt overrides tkn, then sid, then sessId). Sessions are
+// keyed on the URL alone, so requests with a cookie or bearer token are always
 // decided by Foghorn.
 func SessionToken(requestURL string) string {
 	values := requestQuery(requestURL)

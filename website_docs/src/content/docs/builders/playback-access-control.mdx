@@ -217,6 +217,15 @@ forwards the viewer JWT on the GraphQL resolve request. Protected objects are
 checked before endpoint URLs and metadata are returned, then checked again by
 MistServer's `USER_NEW` path before media delivery.
 
+The edge's stream info (`json_<stream>.js` and `info_<stream>.js`, over HTTP
+or WebSocket) lists a stream's tracks and source URLs, so a protected stream
+answers it only to a request that passes its policy, including its allowed
+origins. The player sends the token on these requests as `fwjwt` (query
+transport) or `Authorization: Bearer` (header transport, HTTP only). A
+request that fails gets `{"error": "Playback rejected by PLAY_REWRITE trigger"}`.
+Player versions before this check sent no token on stream info requests;
+update the player before you protect a stream with query transport.
+
 If you're not using a FrameWorks player, append `?fwjwt=<token>` to the
 playback URL yourself (a `?jwt=<token>` parameter is also accepted, but then the
 edge groups connections by the token instead of by playback), and include `X-Frameworks-Playback-JWT: <token>` on
@@ -461,9 +470,10 @@ play without a token (subject to a brief reconnect blip).
   [Testing a policy](#testing-a-policy).
 - **Derived asset boundary.** Authorized endpoint resolution may return
   thumbnail metadata and Chandler thumbnail URLs. Media playback is enforced
-  at resolve time and `USER_NEW`; Chandler thumbnail URLs and already-shared
-  Mist metadata/preview URLs do not independently recheck viewer auth in v1.
-  Treat thumbnails as preview assets, not a DRM boundary.
+  at resolve time and `USER_NEW`; the edge's stream info and its JPG and
+  ThumbVTT previews are enforced when the edge receives the request. Chandler
+  thumbnail URLs do not independently recheck viewer auth in v1. Treat
+  thumbnails as preview assets, not a DRM boundary.
 
 ## Current Boundaries
 

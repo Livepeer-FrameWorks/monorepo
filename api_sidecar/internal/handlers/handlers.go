@@ -869,6 +869,7 @@ func HandlePlayRewrite(c *gin.Context) {
 	}
 
 	play := mistTrigger.GetPlayRewrite()
+	claimSidecarRead(play)
 	viewerRequest := false
 	if play != nil {
 		requested := play.GetRequestedStream()

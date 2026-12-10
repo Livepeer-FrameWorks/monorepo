@@ -165,7 +165,7 @@ accounting applies. `USER_NEW` rechecks admission without preparing media again.
   with Foghorn up or down. Anything else asks Foghorn: the first request (Mist
   hands out the token in its answer), another address or token, a new playback,
   which carries its own playback session that the edge has not admitted, and a
-  cookie or bearer token, which `PLAY_REWRITE` cannot see. A
+  cookie or bearer token, which the session table does not key on. A
   session ends at `USER_END`, after three idle minutes, or when its grant
   expires. On the dev stack (scenario 17) one HLS viewer's 21 requests reach
   Foghorn with one `PLAY_REWRITE`, plus the session's `USER_NEW`, instead of one

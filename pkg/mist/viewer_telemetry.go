@@ -66,6 +66,7 @@ func SanitizeViewerTelemetry(trigger *ipcpb.MistTrigger) *ipcpb.MistTrigger {
 		_, viewer.RequestUrl = ViewerTelemetryRequestURL(viewer.RequestUrl)
 	}
 	if rewrite := clean.GetPlayRewrite(); rewrite != nil {
+		rewrite.ViewerToken = ""
 		_, rewrite.RequestUrl = ViewerTelemetryRequestURL(rewrite.RequestUrl)
 	}
 	return clean
