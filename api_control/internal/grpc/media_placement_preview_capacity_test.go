@@ -11,6 +11,8 @@ import (
 	clusterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -137,6 +139,36 @@ func TestMediaPlacementPreviewCapacityRejectsUnboundCellEvidence(t *testing.T) {
 				t.Fatalf("unknown own cell permitted spill: %+v", decision)
 			}
 		})
+	}
+}
+
+// An unread cell turns the preview incomplete without an error to the caller,
+// so the cell and its refusal must be logged where an operator can find them.
+func TestMediaPlacementPreviewCapacityLogsEachUnreadCell(t *testing.T) {
+	preview, _, inventory := previewCapacityFixture(t)
+	logger, logs := logtest.NewNullLogger()
+	server := &CommodoreServer{logger: logger, placementCapacitySource: func(_ context.Context, cluster string, query *placementpb.CapacityPreviewQuery) (*placementpb.CapacityPreviewObservation, error) {
+		if cluster == "official-us" {
+			return nil, status.Error(codes.PermissionDenied, "capacity clusters are not authorized")
+		}
+		return previewCapacityResponse(t, query, inventory), nil
+	}}
+	out, err := server.collectPreviewCapacity(context.Background(), preview, inventory, placementpb.Verb_VERB_INGEST)
+	if err != nil || out.Complete {
+		t.Fatalf("unread cell left the preview complete: %+v %v", out, err)
+	}
+	var found int
+	for _, entry := range logs.AllEntries() {
+		if entry.Message != "Placement preview could not read a cell; the preview is incomplete" {
+			continue
+		}
+		found++
+		if entry.Level != logrus.WarnLevel || entry.Data["control_cell_id"] != "us-cell" || entry.Data["tenant_id"] != preview.snapshot.Scope.TenantID || entry.Data["code"] != codes.PermissionDenied.String() || entry.Data["protocol"] != preview.protocol {
+			t.Fatalf("cell refusal logged without its cell, tenant, protocol or code: %v %+v", entry.Level, entry.Data)
+		}
+	}
+	if found != 1 {
+		t.Fatalf("logged %d cell refusals, want 1", found)
 	}
 }
 

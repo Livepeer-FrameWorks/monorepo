@@ -80,21 +80,12 @@ func (s *CommodoreServer) prepareMediaPlacementPreview(ctx context.Context, scop
 		if metadata.IngestMode != "push" {
 			return nil, status.Error(codes.Unimplemented, "managed source preview requires source-placement observations")
 		}
-		claimed := metadata.ActiveIngestClusterID.Valid && metadata.ActiveIngestClusterID.String != ""
-		if claimed != metadata.ActiveIngestClusterUpdatedAt.Valid {
-			return nil, status.Error(codes.Unavailable, "ingest ownership observation is incomplete")
+		out.sourceCluster, out.activeUntil, err = previewIngestClaim(metadata)
+		if err != nil {
+			return nil, err
 		}
-		if claimed {
-			until := metadata.ActiveIngestClusterUpdatedAt.Time.Add(activeIngestLease)
-			if metadata.ActiveIngestClusterUpdatedAt.Time.After(metadata.ObservedAt) {
-				return nil, status.Error(codes.Unavailable, "ingest ownership observation is inconsistent")
-			}
-			if metadata.ObservedAt.Before(until) {
-				out.sourceCluster, out.activeUntil = metadata.ActiveIngestClusterID.String, until
-				if out.verb == placement.Ingest {
-					out.activeCluster = out.sourceCluster
-				}
-			}
+		if out.verb == placement.Ingest {
+			out.activeCluster = out.sourceCluster
 		}
 	}
 	out.policy, err = placement.CompilePolicySets(tenant, stream, out.verb)
@@ -106,4 +97,25 @@ func (s *CommodoreServer) prepareMediaPlacementPreview(ctx context.Context, scop
 		return nil, status.Error(codes.Unavailable, "preview policy cannot be bound")
 	}
 	return out, nil
+}
+
+// previewIngestClaim returns the stream's live publisher claim, or an empty
+// cluster when no claim is held or its lease has lapsed. A stamp without a
+// cluster is a released claim: every release path clears the cluster and stamps
+// the release time. Only a cluster without a stamp has an unknowable lease.
+func previewIngestClaim(metadata commodoredb.GetPlacementPreviewStreamRow) (string, time.Time, error) {
+	if !metadata.ActiveIngestClusterID.Valid || metadata.ActiveIngestClusterID.String == "" {
+		return "", time.Time{}, nil
+	}
+	if !metadata.ActiveIngestClusterUpdatedAt.Valid {
+		return "", time.Time{}, status.Error(codes.Unavailable, "ingest ownership observation is incomplete")
+	}
+	if metadata.ActiveIngestClusterUpdatedAt.Time.After(metadata.ObservedAt) {
+		return "", time.Time{}, status.Error(codes.Unavailable, "ingest ownership observation is inconsistent")
+	}
+	until := metadata.ActiveIngestClusterUpdatedAt.Time.Add(activeIngestLease)
+	if !metadata.ObservedAt.Before(until) {
+		return "", time.Time{}, nil
+	}
+	return metadata.ActiveIngestClusterID.String, until, nil
 }

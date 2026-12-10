@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	clusterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
@@ -120,34 +121,15 @@ func (s *CommodoreServer) collectPreviewCapacity(ctx context.Context, preview *m
 	group.SetLimit(4)
 	for index, cell := range inventory.cells {
 		group.Go(func() error {
-			if contextErr := ctx.Err(); contextErr != nil {
-				return contextErr
-			}
-			query := &placementpb.CapacityPreviewQuery{TenantId: preview.snapshot.Scope.TenantID, ControlCellId: cell.id, ClusterIds: slices.Clone(cell.clusters), Verb: verb, Protocol: preview.protocol, InternalName: preview.internalName}
-			response, err := s.readPreviewCapacity(ctx, cell.clusters[0], query)
+			row, err := s.readPreviewCell(ctx, preview, inventory, verb, cell)
 			if err != nil {
-				return err
-			}
-			if contextErr := ctx.Err(); contextErr != nil {
-				return contextErr
-			}
-			row, err := placement.DecodeCapacityPreviewObservation(query, response, time.Now().UTC())
-			if err != nil {
-				return err
-			}
-			for _, id := range cell.clusters {
-				if !proto.Equal(row.Consents[id], inventory.peers[id].GetMediaConsent()) {
-					return status.Error(codes.Unavailable, "preview cell consent changed")
+				if s.logger != nil {
+					s.logger.WithError(err).WithFields(logging.Fields{
+						"tenant_id": preview.snapshot.Scope.TenantID, "control_cell_id": cell.id, "cluster_ids": cell.clusters,
+						"verb": verb.String(), "protocol": preview.protocol, "code": status.Code(err).String(),
+					}).Warn("Placement preview could not read a cell; the preview is incomplete")
 				}
-			}
-			for _, candidate := range row.Candidates {
-				peer := inventory.peers[candidate.ClusterID]
-				verbs := placement.ConsentVerbs(peer.GetMediaConsent())
-				allowed := slices.Clone(candidate.AllowedVerbs)
-				slices.Sort(allowed)
-				if candidate.OwnerTenantID != peer.GetOwnerTenantId() || candidate.Official != (peer.GetClusterClass() == "platform_official") || candidate.Region != peer.GetRegionId() || !slices.Equal(allowed, verbs) {
-					return status.Error(codes.Unavailable, "preview cell permission differs from current entitlement")
-				}
+				return err
 			}
 			rows[index], ok[index] = row, true
 			return nil
@@ -180,4 +162,39 @@ func (s *CommodoreServer) collectPreviewCapacity(ctx context.Context, preview *m
 		}
 	}
 	return out, nil
+}
+
+// readPreviewCell observes one cell and binds its answer to the entitlement
+// the preview read; any refusal leaves that cell's pool unobserved.
+func (s *CommodoreServer) readPreviewCell(ctx context.Context, preview *mediaPlacementPreviewContext, inventory *mediaPreviewInventory, verb placementpb.Verb, cell mediaPreviewCell) (placement.CapacitySnapshot, error) {
+	if contextErr := ctx.Err(); contextErr != nil {
+		return placement.CapacitySnapshot{}, contextErr
+	}
+	query := &placementpb.CapacityPreviewQuery{TenantId: preview.snapshot.Scope.TenantID, ControlCellId: cell.id, ClusterIds: slices.Clone(cell.clusters), Verb: verb, Protocol: preview.protocol, InternalName: preview.internalName}
+	response, err := s.readPreviewCapacity(ctx, cell.clusters[0], query)
+	if err != nil {
+		return placement.CapacitySnapshot{}, err
+	}
+	if contextErr := ctx.Err(); contextErr != nil {
+		return placement.CapacitySnapshot{}, contextErr
+	}
+	row, err := placement.DecodeCapacityPreviewObservation(query, response, time.Now().UTC())
+	if err != nil {
+		return placement.CapacitySnapshot{}, status.Errorf(codes.Unavailable, "decode cell observation: %v", err)
+	}
+	for _, id := range cell.clusters {
+		if !proto.Equal(row.Consents[id], inventory.peers[id].GetMediaConsent()) {
+			return placement.CapacitySnapshot{}, status.Error(codes.Unavailable, "preview cell consent changed")
+		}
+	}
+	for _, candidate := range row.Candidates {
+		peer := inventory.peers[candidate.ClusterID]
+		verbs := placement.ConsentVerbs(peer.GetMediaConsent())
+		allowed := slices.Clone(candidate.AllowedVerbs)
+		slices.Sort(allowed)
+		if candidate.OwnerTenantID != peer.GetOwnerTenantId() || candidate.Official != (peer.GetClusterClass() == "platform_official") || candidate.Region != peer.GetRegionId() || !slices.Equal(allowed, verbs) {
+			return placement.CapacitySnapshot{}, status.Error(codes.Unavailable, "preview cell permission differs from current entitlement")
+		}
+	}
+	return row, nil
 }

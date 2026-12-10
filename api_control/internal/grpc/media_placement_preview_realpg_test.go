@@ -184,6 +184,14 @@ func testMediaPlacementPreviewDatabase(t *testing.T, db *sql.DB) {
 			t.Fatalf("ambiguous publisher ownership became a new destination: %v", err)
 		}
 	}
+	// Every release path clears the cluster and stamps the release time.
+	if _, err := db.ExecContext(ctx, `UPDATE commodore.streams SET active_ingest_cluster_id=NULL,active_ingest_cluster_updated_at=NOW() WHERE id=$1 AND tenant_id=$2`, stream, tenant); err != nil {
+		t.Fatal(err)
+	}
+	result, err = server.PreviewMediaPlacement(ctx, req)
+	if err != nil || result.GetActiveIngestClusterId() != "" || result.GetSelected().GetClusterId() != "official-us" {
+		t.Fatalf("released publisher claim blocked the preview: %+v %v", result, err)
+	}
 	if _, err := db.ExecContext(ctx, `UPDATE commodore.streams SET active_ingest_cluster_id=NULL,active_ingest_cluster_updated_at=NULL WHERE id=$1 AND tenant_id=$2`, stream, tenant); err != nil {
 		t.Fatal(err)
 	}
