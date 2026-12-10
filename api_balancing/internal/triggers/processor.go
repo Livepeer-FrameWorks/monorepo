@@ -2210,7 +2210,7 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 			}
 		}
 	}()
-	liveProcessesJSON := freeTierTranscodeProcesses(streamValidation.GetProcessesJson(), streamValidation.GetAllowances())
+	liveProcessesJSON := streamValidation.GetProcessesJson()
 	if liveProcessesJSON != "" {
 		// Gateway discovery never takes the budget the session mint and
 		// projection below need; without an answer in time the last known
@@ -8762,18 +8762,6 @@ func freeTierAllowanceState(allowances []*meteringpb.MeterAllowance) (isFreeTier
 		}
 	}
 	return
-}
-
-// freeTierTranscodeProcesses moves a Free tenant past any metered allowance
-// from Livepeer to local transcoding. Livepeer work is paid per segment from
-// the platform's TicketBroker deposit whatever the cluster load, so the
-// load-aware admission gate cannot bound it; local transcoding stays governed
-// by that gate's capacity policy.
-func freeTierTranscodeProcesses(processesJSON string, allowances []*meteringpb.MeterAllowance) string {
-	if isFree, exhausted := freeTierAllowanceState(allowances); isFree && exhausted {
-		return mist.ReplaceLivepeerWithLocal(processesJSON)
-	}
-	return processesJSON
 }
 
 // floatInRange parses raw as a number strictly between min and max, returning

@@ -8,18 +8,17 @@ import (
 	meteringpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/metering_contract"
 )
 
-// Livepeer transcoding is paid from the platform's TicketBroker deposit at any
-// cluster load, so a Free tenant past its allowance must not keep it, while a
-// Free tenant within allowance and a paying tenant keep Livepeer.
-func TestFreeTierPastAllowanceTranscodesLocallyInsteadOfOnLivepeer(t *testing.T) {
+// Transcoding is included on every tier without an allowance, so the allowance
+// state never moves a stream off Livepeer.
+func TestEveryTierKeepsLivepeerTranscodingWhateverItsAllowance(t *testing.T) {
 	for _, tc := range []struct {
-		name         string
-		allowances   []*meteringpb.MeterAllowance
-		wantLivepeer bool
+		name       string
+		allowances []*meteringpb.MeterAllowance
 	}{
-		{"free within allowance", []*meteringpb.MeterAllowance{{Meter: "delivered_minutes", IsFreeTier: true}}, true},
-		{"free past allowance", []*meteringpb.MeterAllowance{{Meter: "delivered_minutes", IsFreeTier: true, Exhausted: true}}, false},
-		{"paid past included quantity", []*meteringpb.MeterAllowance{{Meter: "delivered_minutes", Exhausted: true}}, true},
+		{"free within allowance", []*meteringpb.MeterAllowance{{Meter: "delivered_minutes", IsFreeTier: true}}},
+		{"free past allowance", []*meteringpb.MeterAllowance{{Meter: "delivered_minutes", IsFreeTier: true, Exhausted: true}}},
+		{"free past a processing allowance", []*meteringpb.MeterAllowance{{Meter: "media_seconds", IsFreeTier: true, Exhausted: true}}},
+		{"paid past included quantity", []*meteringpb.MeterAllowance{{Meter: "delivered_minutes", Exhausted: true}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			disc := newFakeGatewayDiscoverer(map[string][]string{"platform-cluster": {"gw.platform.example.com"}})
@@ -38,11 +37,8 @@ func TestFreeTierPastAllowanceTranscodesLocallyInsteadOfOnLivepeer(t *testing.T)
 				t.Fatal("managed stream process config was not cached")
 			}
 			processes, _ := cached.(string)
-			if got := mist.HasLivepeerProcesses(processes); got != tc.wantLivepeer {
-				t.Fatalf("Livepeer in process config = %v, want %v: %s", got, tc.wantLivepeer, processes)
-			}
-			if !tc.wantLivepeer && processes == "[]" {
-				t.Fatalf("transcoding was dropped instead of moved to local AV: %s", processes)
+			if !mist.HasLivepeerProcesses(processes) {
+				t.Fatalf("Livepeer transcoding was removed from the process config: %s", processes)
 			}
 		})
 	}

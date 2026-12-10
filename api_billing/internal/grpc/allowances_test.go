@@ -309,10 +309,9 @@ func TestComputeAllowancesFreeReturnDoesNotResetMonth(t *testing.T) {
 	}
 }
 
-// Free transcoding is paid from the platform's Livepeer deposit, so a tier
-// that prices processing media seconds must surface that allowance alongside
-// delivered minutes for Foghorn's Free-tier transcode gate.
-func TestComputeAllowancesReportsProcessingMediaSecondsAllowance(t *testing.T) {
+// Transcoding is included on every tier, so processing usage never becomes an
+// admission allowance: only delivered minutes is reported.
+func TestComputeAllowancesReportsOnlyDeliveredMinutes(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -324,15 +323,9 @@ func TestComputeAllowancesReportsProcessingMediaSecondsAllowance(t *testing.T) {
 	mock.ExpectQuery(`FROM purser.tier_pricing_rules`).WithArgs("free", "delivered_minutes").WillReturnRows(sqlmock.NewRows([]string{"included_quantity", "unit_price", "tier_name"}).AddRow(10000, 0, "free"))
 	mock.ExpectQuery(`-- name: GetSplitPeriodStart`).WithArgs("tenant", start).WillReturnRows(sqlmock.NewRows([]string{"phase_start"}))
 	mock.ExpectQuery(`FROM purser.usage_records`).WithArgs("tenant", "delivered_minutes", end, start).WillReturnRows(sqlmock.NewRows([]string{"used"}).AddRow(0))
-	mock.ExpectQuery(`FROM purser.tier_pricing_rules`).WithArgs("free", "media_seconds").WillReturnRows(sqlmock.NewRows([]string{"included_quantity", "unit_price", "tier_name"}).AddRow(36000, 0, "free"))
-	mock.ExpectQuery(`-- name: GetSplitPeriodStart`).WithArgs("tenant", start).WillReturnRows(sqlmock.NewRows([]string{"phase_start"}))
-	mock.ExpectQuery(`FROM purser.usage_records`).WithArgs("tenant", "media_seconds", end, start).WillReturnRows(sqlmock.NewRows([]string{"used"}).AddRow(40000))
 	got := server.computeAllowances(context.Background(), "tenant", "free", start, end)
-	if len(got) != 2 || got[0].GetMeter() != "delivered_minutes" || got[0].GetExhausted() {
-		t.Fatalf("delivered minutes allowance changed: %+v", got)
-	}
-	if got[1].GetMeter() != "media_seconds" || !got[1].GetExhausted() || !got[1].GetIsFreeTier() || got[1].GetUsed() != 40000 {
-		t.Fatalf("processing media seconds allowance missing or not exhausted: %+v", got)
+	if len(got) != 1 || got[0].GetMeter() != "delivered_minutes" || got[0].GetExhausted() {
+		t.Fatalf("allowances = %+v, want only an unexhausted delivered_minutes allowance", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

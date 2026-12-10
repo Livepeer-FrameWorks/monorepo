@@ -82,7 +82,7 @@ Free closes on the normal monthly accounting cadence and produces an itemized �
 - **50–95% load.** Free streams past their 10,000-minute allowance are rejected at new-ingest. Within-allowance free and all paying streams continue to be admitted.
 - **At redline (≥ 95%).** All new free-tier ingest is rejected to preserve capacity for paying tenants. Existing live sessions are never killed mid-stream.
 - **Viewer-side gate.** Below 80% load, all viewers admitted. 80–95%, new viewers of over-allowance free streams are rejected. At redline, all new free-stream viewers are rejected. Paying broadcasters' viewers are always admitted.
-- **Transcoding past the allowance.** A Free stream that starts after any Free allowance is used up is transcoded on the edge instead of on the Livepeer network, at any cluster load. Streams already live keep their transcoding until they reconnect.
+- **Transcoding.** Standard live transcoding is included on every tier, Free included, with no separate allowance. A Free stream past its delivered-minute allowance that is admitted keeps the same transcoding as any other stream.
 - **Fair-use caps.** Free tenants are capped at 3 concurrent live streams and 200 concurrent viewers.
 - **Storage cap.** At the 10 GB durable limit, new recordings, VOD uploads, and clip exports are rejected. Existing artifacts remain available until their effective retention deadline; the Free tier caps retention at 30 days.
 - Load is computed per media cluster as `max(avg(CPU%), uplink utilization %)` across healthy edge nodes.
