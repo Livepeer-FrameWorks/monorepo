@@ -27,7 +27,10 @@
   changed_when: false
   failed_when: false
 
-- name: Log in as the frameworks user from the host's own non-loopback address
+# ClickHouse matches a loopback network entry against every address of its own
+# host, so the remote login runs from the other instance, whose address is in
+# no network the role grants.
+- name: Log in as the frameworks user from the other instance
   ansible.builtin.command:
     argv:
       - clickhouse-client
@@ -37,6 +40,7 @@
       - --password=molecule-test-password
       - -q
       - SELECT 1
+  delegate_to: "{{ ansible_play_hosts_all | difference([inventory_hostname]) | first }}"
   register: clickhouse_auth_frameworks_remote
   changed_when: false
   failed_when: false
@@ -149,9 +153,11 @@
       - clickhouse_auth_readonly.rc != 0
       - clickhouse_auth_default_nopass.rc != 0
       - clickhouse_auth_frameworks_remote.rc != 0
+      - "'AUTHENTICATION_FAILED' in clickhouse_auth_frameworks_remote.stderr"
       - clickhouse_auth_frameworks_local.stdout | trim == '1'
     fail_msg: >-
       readonly/readonly rc={{ clickhouse_auth_readonly.rc }},
       default without password rc={{ clickhouse_auth_default_nopass.rc }},
-      frameworks from {{ ansible_facts.default_ipv4.address }} rc={{ clickhouse_auth_frameworks_remote.rc }};
+      frameworks from the other instance to {{ ansible_facts.default_ipv4.address }}
+      rc={{ clickhouse_auth_frameworks_remote.rc }} err={{ clickhouse_auth_frameworks_remote.stderr | truncate(200) }};
       each must be refused

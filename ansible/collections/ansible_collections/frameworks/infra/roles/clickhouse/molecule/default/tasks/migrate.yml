@@ -1,7 +1,8 @@
 ---
 # Drives the role's migrate tasks with items shaped like the ones `cluster migrate` sends for
 # ClickHouse (cli/pkg/provisioner): two items, a rerun that applies nothing, an edited applied item
-# and a failing item.
+# and a failing item. A clustered host gets the Replicated database engine, as init.yml creates it
+# in production, so the ledger's bare Replicated table resolves its {uuid} path.
 - name: Create the fixture database
   ansible.builtin.command:
     argv:
@@ -9,7 +10,10 @@
       - --host=127.0.0.1
       - --port=9000
       - -q
-      - CREATE DATABASE IF NOT EXISTS migrate_fixture
+      - >-
+        CREATE DATABASE IF NOT EXISTS migrate_fixture{{
+        " ENGINE = Replicated('/clickhouse/databases/migrate_fixture/{shard}', '{shard}', '{replica}')"
+        if (clickhouse_keeper_nodes | default([]) | length > 0) else "" }}
   environment:
     CLICKHOUSE_PASSWORD: "{{ clickhouse_default_password }}"
   changed_when: false
