@@ -22,8 +22,11 @@
     <server_id>{{ clickhouse_keeper_id }}</server_id>
     <log_storage_path>/var/lib/clickhouse-keeper/coordination/log</log_storage_path>
     <snapshot_storage_path>/var/lib/clickhouse-keeper/coordination/snapshots</snapshot_storage_path>
-    <!-- Keep online 1->3 quorum growth available without recreating the ensemble. -->
-    <enable_reconfiguration>true</enable_reconfiguration>
+    <!-- Membership changes come from raft_configuration on every node; the
+         reconfig request would let any client that reaches the port rewrite
+         the ensemble. -->
+    <enable_reconfiguration>false</enable_reconfiguration>
+    <four_letter_word_white_list>{{ clickhouse_keeper_four_letter_words }}</four_letter_word_white_list>
     <coordination_settings>
       <operation_timeout_ms>10000</operation_timeout_ms>
       <session_timeout_ms>30000</session_timeout_ms>

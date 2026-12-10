@@ -1,0 +1,57 @@
+---
+# A replicated server's Keeper identity and interserver credentials. Both are
+# config.d drop-ins the server reloads without a restart, so the CLI can turn
+# them on across the cluster at once (ActivateClickHouseClusterAuth) instead of
+# one restart at a time: a server holding the identity creates Keeper nodes a
+# server without it cannot read, and a replica presenting credentials is
+# refused by one that has none configured. The staged copies are what that
+# activation installs; outside config.d the server never loads them.
+- name: Assert the cluster credentials are set
+  ansible.builtin.assert:
+    that:
+      - clickhouse_interserver_password | length > 0
+      - clickhouse_keeper_password | length > 0
+      - clickhouse_cluster_auth_stage in ['staged', 'enforced']
+    fail_msg: >-
+      A replicated ClickHouse needs clickhouse_interserver_password and
+      clickhouse_keeper_password (the CLI derives them from CLICKHOUSE_CLUSTER_SECRET)
+      and a cluster auth stage of staged or enforced.
+    quiet: true
+
+- name: Ensure the staged cluster credentials directory exists
+  ansible.builtin.file:
+    path: "{{ clickhouse_auth_staged_dir }}"
+    state: directory
+    owner: clickhouse
+    group: clickhouse
+    mode: "0750"
+
+- name: Stage the cluster credentials
+  ansible.builtin.copy:
+    dest: "{{ clickhouse_auth_staged_dir }}/{{ item.name }}"
+    owner: clickhouse
+    group: clickhouse
+    mode: "0640"
+    content: "{{ item.content }}"
+  loop: "{{ clickhouse_auth_documents }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+# Enforced: the identity and the interserver credentials that refuse a request
+# without them. Written before the server's first start on a fresh node; a
+# running server reloads them.
+- name: Activate the Keeper identity and interserver credentials
+  when: clickhouse_cluster_auth_stage == 'enforced'
+  ansible.builtin.copy:
+    dest: "/etc/clickhouse-server/config.d/{{ item.dest }}"
+    owner: clickhouse
+    group: clickhouse
+    mode: "0640"
+    content: "{{ (clickhouse_auth_documents | selectattr('name', 'equalto', item.src) | first).content }}"
+  loop:
+    - { src: keeper-identity.xml, dest: keeper-identity.xml }
+    - { src: interserver-enforce.xml, dest: interserver-credentials.xml }
+  loop_control:
+    label: "{{ item.dest }}"
+  no_log: true

@@ -54,6 +54,7 @@ const NetworkObserverSecretKey = "NETWORK_OBSERVER_SECRET"
 var featureGeneratable = []secretSpec{
 	{NetworkObserverSecretKey, 32},
 	{KafkaSCRAMRootSecretKey, 32},
+	{ClickHouseClusterSecretKey, 32},
 }
 
 type MediaAuthoritySealPrivate struct {

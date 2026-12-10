@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"frameworks/cli/pkg/orchestrator"
+	"frameworks/cli/pkg/provisioner"
 	"frameworks/cli/pkg/ssh"
 )
 
@@ -54,13 +55,39 @@ func runClickHouseConvergence(ctx context.Context, c *releaseHostConvergence, ta
 		}
 		return problems
 	}
-	for _, task := range tasks {
+	authRunner := c.clickhouseAuthRunner()
+	stage, err := surveyClickHouseClusterAuth(ctx, authRunner, c.manifest)
+	if err != nil {
+		return fmt.Errorf("clickhouse credential survey: %w", err)
+	}
+	c.runtimeData[clickhouseAuthStageKey] = stage
+	converge := func(task *orchestrator.Task) error {
 		fmt.Fprintf(out, "  node on %s\n", task.Host)
 		if err := c.convergeGated(ctx, task, dryRun, out, timing, "ClickHouse", gate); err != nil {
 			return fmt.Errorf("node on %s: %w", task.Host, err)
 		}
+		return nil
 	}
-	return nil
+	for _, task := range tasks {
+		if err := converge(task); err != nil {
+			return err
+		}
+	}
+	if stage != provisioner.ClickHouseAuthStaged {
+		return nil
+	}
+	if dryRun {
+		fmt.Fprintln(out, "  [DRY-RUN] would activate the staged Keeper identity and interserver credentials on every node at once, then converge each node again to enforce them")
+		return nil
+	}
+	return enforceStagedClickHouseAuth(ctx, out, tasks, converge, authRunner, c.manifest, c.runtimeData)
+}
+
+func (c *releaseHostConvergence) clickhouseAuthRunner() clickhouseAuthRunner {
+	if c.serviceOps != nil && c.serviceOps.clickhouseAuth != nil {
+		return c.serviceOps.clickhouseAuth
+	}
+	return c.pool
 }
 
 func (c *releaseHostConvergence) clickhouseOps() clickhouseReleaseOps {

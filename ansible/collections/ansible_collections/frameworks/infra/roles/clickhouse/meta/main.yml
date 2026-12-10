@@ -47,6 +47,23 @@ argument_specs:
         type: str
         required: false
         no_log: true
+      clickhouse_client_networks:
+        type: list
+        elements: str
+        required: false
+      clickhouse_interserver_password:
+        type: str
+        required: false
+        no_log: true
+      clickhouse_keeper_password:
+        type: str
+        required: false
+        no_log: true
+      clickhouse_cluster_auth_stage:
+        type: str
+        required: false
+        choices: [staged, enforced]
+        default: enforced
       clickhouse_databases:
         type: list
         elements: str

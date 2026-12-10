@@ -58,7 +58,7 @@ func (f *fakeClickHouse) Problems(_ context.Context, node *orchestrator.Task) ([
 func runClickHouseReleaseConvergence(t *testing.T, ch *fakeClickHouse, converged map[string]bool, dryRun bool) serviceConvergenceRun {
 	t.Helper()
 	fake := &serviceReleaseProvisioner{log: ch.log, converged: converged, afterProvision: ch.afterProvision}
-	return runServiceConvergence(t, clickhouseReleaseManifest(), fake, &releaseServiceOps{clickhouse: ch}, dryRun)
+	return runServiceConvergence(t, clickhouseReleaseManifest(), fake, &releaseServiceOps{clickhouse: ch, clickhouseAuth: &fakeClickHouseHosts{states: map[string]string{}}}, dryRun)
 }
 
 func TestReleaseClickHouseConvergenceGatesTheChangedNode(t *testing.T) {

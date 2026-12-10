@@ -1,2 +1,32 @@
 ---
 clickhouse_service_name: clickhouse-server
+
+# The cluster credential drop-ins, staged and activated by tasks/cluster_auth.yml.
+# interserver-introduce still accepts a request without credentials; the CLI
+# activates it first, so a replica that has not reloaded yet is still served.
+clickhouse_auth_documents:
+  - name: keeper-identity.xml
+    content: |
+      <clickhouse>
+        <zookeeper>
+          <identity>{{ clickhouse_keeper_user }}:{{ clickhouse_keeper_password }}</identity>
+        </zookeeper>
+      </clickhouse>
+  - name: interserver-introduce.xml
+    content: |
+      <clickhouse>
+        <interserver_http_credentials>
+          <user>{{ clickhouse_interserver_user }}</user>
+          <password>{{ clickhouse_interserver_password }}</password>
+          <allow_empty>true</allow_empty>
+        </interserver_http_credentials>
+      </clickhouse>
+  - name: interserver-enforce.xml
+    content: |
+      <clickhouse>
+        <interserver_http_credentials>
+          <user>{{ clickhouse_interserver_user }}</user>
+          <password>{{ clickhouse_interserver_password }}</password>
+          <allow_empty>false</allow_empty>
+        </interserver_http_credentials>
+      </clickhouse>

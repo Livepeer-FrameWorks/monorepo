@@ -23,6 +23,33 @@ func newClusterSecretsCmd() *cobra.Command {
 	cmd.AddCommand(newClusterSecretsGenerateNetworkObserverCmd())
 	cmd.AddCommand(newClusterSecretsGenerateKafkaAuthCmd())
 	cmd.AddCommand(newClusterSecretsRotateServiceTokenCmd())
+	cmd.AddCommand(newClusterSecretsGenerateClickHouseAuthCmd())
+	return cmd
+}
+
+func newClusterSecretsGenerateClickHouseAuthCmd() *cobra.Command {
+	var outputPath string
+	cmd := &cobra.Command{
+		Use:   "generate-clickhouse-auth",
+		Short: "Generate the secret a replicated ClickHouse cluster's interserver and Keeper credentials derive from",
+		Long:  "Writes CLICKHOUSE_CLUSTER_SECRET to a new mode-0600 dotenv fragment and refuses to overwrite an existing file. Import it into the SOPS-managed shared env. Provisioning derives the replicas' interserver password and the servers' Keeper identity from it; no service receives it. It never rotates other platform credentials.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(outputPath) == "" {
+				return fmt.Errorf("--out is required")
+			}
+			values, err := credentials.GenerateClickHouseAuthMaterial()
+			if err != nil {
+				return err
+			}
+			if err := writeSecretFragment(outputPath, "ClickHouse cluster secret; merge with the existing shared-secret set.", values); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "ClickHouse cluster secret written to %s (mode 0600).\n", outputPath)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&outputPath, "out", "", "new dotenv fragment path (required; never overwritten)")
 	return cmd
 }
 

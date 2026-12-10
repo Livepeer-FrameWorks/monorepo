@@ -1,0 +1,39 @@
+---
+- name: Ensure the FrameWorks helper directory exists
+  ansible.builtin.file:
+    path: /usr/local/lib/frameworks
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the Keeper ACL walker
+  ansible.builtin.copy:
+    src: clickhouse-keeper-reacl.py
+    dest: /usr/local/lib/frameworks/clickhouse-keeper-reacl.py
+    owner: root
+    group: root
+    mode: "0755"
+
+# The identity password travels on stdin. Keeper may still be electing a
+# leader right after a restart, so the walker waits for it to answer.
+- name: Give every world-open Keeper node the server identity's ACL
+  ansible.builtin.command:
+    argv:
+      - python3
+      - /usr/local/lib/frameworks/clickhouse-keeper-reacl.py
+      - --host={{ frameworks_clickhouse_probe_host }}
+      - --port={{ clickhouse_keeper_client_port | default(9181) }}
+      - --user={{ clickhouse_keeper_user }}
+    stdin: "{{ clickhouse_keeper_password }}"
+  register: clickhouse_keeper_reacl
+  changed_when: clickhouse_keeper_reacl.stdout is not search('changed=0 ')
+  failed_when: false
+  no_log: true
+
+- name: Assert the Keeper ACL walk finished
+  ansible.builtin.assert:
+    that:
+      - clickhouse_keeper_reacl.rc == 0
+    fail_msg: "Keeper ACL walk failed: {{ clickhouse_keeper_reacl.stderr | default('') }}"
+    success_msg: "{{ clickhouse_keeper_reacl.stdout | default('') }}"

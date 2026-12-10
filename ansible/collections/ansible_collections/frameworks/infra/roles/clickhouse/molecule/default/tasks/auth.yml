@@ -31,7 +31,7 @@
   ansible.builtin.command:
     argv:
       - clickhouse-client
-      - --host={{ ansible_default_ipv4.address }}
+      - --host={{ ansible_facts.default_ipv4.address }}
       - --port=9000
       - --user=frameworks
       - --password=molecule-test-password
@@ -153,5 +153,5 @@
     fail_msg: >-
       readonly/readonly rc={{ clickhouse_auth_readonly.rc }},
       default without password rc={{ clickhouse_auth_default_nopass.rc }},
-      frameworks from {{ ansible_default_ipv4.address }} rc={{ clickhouse_auth_frameworks_remote.rc }};
+      frameworks from {{ ansible_facts.default_ipv4.address }} rc={{ clickhouse_auth_frameworks_remote.rc }};
       each must be refused

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/cli/pkg/credentials"
 	"frameworks/cli/pkg/detect"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/ssh"
@@ -91,7 +92,11 @@ func clickhouseRoleVars(ctx context.Context, host inventory.Host, config Service
 	if nodes, ok := config.Metadata["cluster_nodes"].([]map[string]any); ok && len(nodes) > 0 {
 		vars["clickhouse_cluster_nodes"] = nodes
 	}
+	vars["clickhouse_client_networks"] = clickhouseClientNetworks(host, metaString(config.Metadata, "mesh_cidr"))
 	if keeper, ok := config.Metadata["keeper_nodes"].([]map[string]any); ok && len(keeper) > 0 {
+		if err := clickhouseClusterAuthVars(vars, config.Metadata); err != nil {
+			return nil, err
+		}
 		vars["clickhouse_keeper_nodes"] = keeper
 		// Keeper ports sourced from the single servicedefs catalog so the
 		// templates never hardcode them and accounting (ports.go) stays in sync.
@@ -102,6 +107,66 @@ func clickhouseRoleVars(ctx context.Context, host inventory.Host, config Service
 		vars["clickhouse_keeper_id"] = id
 	}
 	return vars, nil
+}
+
+// ClickHouse cluster auth stages. A replicated cluster's servers switch to the
+// Keeper identity and interserver credentials together, by a coordinated
+// reload (ActivateClickHouseClusterAuth): a server holding the identity creates
+// Keeper nodes only identity holders can read, and a replica presenting
+// interserver credentials is refused by one that has none configured.
+const (
+	// ClickHouseAuthStaged renders the credentials next to the server config
+	// without activating them; a server keeps its current Keeper session and
+	// interserver settings.
+	ClickHouseAuthStaged = "staged"
+	// ClickHouseAuthEnforced activates the credentials, refuses interserver
+	// requests without them and restricts every pre-existing open Keeper node
+	// to the identity.
+	ClickHouseAuthEnforced = "enforced"
+)
+
+// clickhouseClusterAuthVars derives a replicated cluster's interserver
+// password and Keeper identity password from the cluster secret.
+func clickhouseClusterAuthVars(vars, metadata map[string]any) error {
+	secret := metaString(metadata, "cluster_secret")
+	if err := credentials.ValidateClickHouseClusterSecret(secret); err != nil {
+		return fmt.Errorf("clickhouse: %w", err)
+	}
+	interserver, err := credentials.DeriveClickHouseClusterCredential(secret, credentials.ClickHouseInterserverCredential)
+	if err != nil {
+		return err
+	}
+	keeper, err := credentials.DeriveClickHouseClusterCredential(secret, credentials.ClickHouseKeeperCredential)
+	if err != nil {
+		return err
+	}
+	stage := metaString(metadata, "cluster_auth_stage")
+	switch stage {
+	case "":
+		stage = ClickHouseAuthEnforced
+	case ClickHouseAuthStaged, ClickHouseAuthEnforced:
+	default:
+		return fmt.Errorf("clickhouse: unknown cluster auth stage %q", stage)
+	}
+	vars["clickhouse_interserver_password"] = interserver
+	vars["clickhouse_keeper_password"] = keeper
+	vars["clickhouse_cluster_auth_stage"] = stage
+	return nil
+}
+
+// clickhouseClientNetworks lists the networks the frameworks and analytics
+// users log in from: loopback, the mesh (services and Metabase on peers dial
+// <host>.internal) and this host's Docker bridges (a container reaches the
+// host's ClickHouse on the WireGuard address from its bridge address). A host
+// without a mesh is a single-host cluster.
+func clickhouseClientNetworks(host inventory.Host, meshCIDR string) []string {
+	networks := []string{"::1", "127.0.0.1", "172.16.0.0/12"}
+	if cidr := strings.TrimSpace(meshCIDR); cidr != "" {
+		networks = append(networks, cidr)
+	} else if ip := strings.TrimSpace(host.WireguardIP); ip != "" {
+		networks = append(networks, ip+"/32")
+	}
+	return networks
 }
 
 func clickhouseRoleDetect(ctx context.Context, host inventory.Host, _ ServiceConfig, helpers RoleBuildHelpers) (*detect.ServiceState, error) {

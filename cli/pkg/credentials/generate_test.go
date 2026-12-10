@@ -47,6 +47,7 @@ func TestKeys(t *testing.T) {
 		"MEDIA_AUTHORITY_TRUST_SET":                   true,
 		"NETWORK_OBSERVER_SECRET":                     true,
 		"KAFKA_SCRAM_ROOT_SECRET":                     true,
+		"CLICKHOUSE_CLUSTER_SECRET":                   true,
 	}
 	for _, k := range keys {
 		if !want[k] {

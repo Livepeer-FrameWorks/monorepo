@@ -148,7 +148,7 @@ Desktop publishes only the public set.
 | PostgreSQL                                                                | loopback + WireGuard; HBA admits password logins from the mesh CIDR                                                                                                                                     | `postgres_listen_addresses`, `postgres_hba_mesh_cidr`                                      |
 | YugabyteDB master/tserver RPC, web UIs and YSQL                           | WireGuard (YSQL takes one address; node-local admin clients connect there, `fw_ysql_host`); HBA admits password logins from the mesh CIDR, and the built-in superusers only from the node's own address | `yugabyte_node_address`, `yugabyte_hba_client_cidr`                                        |
 | YugabyteDB YCQL                                                           | loopback                                                                                                                                                                                                | `tserver.conf.j2`                                                                          |
-| ClickHouse server ports, Keeper client and Raft ports                     | loopback + WireGuard                                                                                                                                                                                    | `clickhouse_listen_hosts` (`listen_host`, `interserver_listen_host`)                       |
+| ClickHouse server ports, Keeper client and Raft ports                     | loopback + WireGuard (authentication: see ClickHouse authentication below)                                                                                                                              | `clickhouse_listen_hosts` (`listen_host`, `interserver_listen_host`)                       |
 | Redis / Valkey and Sentinel                                               | loopback + WireGuard                                                                                                                                                                                    | `bind`                                                                                     |
 | Kafka broker and controller listeners                                     | WireGuard (Kafka needs a distinct port per listener; local tools dial the WireGuard address); SASL only, see Kafka Authentication                                                                       | `kafka_bind_host`                                                                          |
 | Kafka and MirrorMaker JMX                                                 | none (remote JMX agent off; MirrorMaker's in-process exporter on loopback)                                                                                                                              | `KAFKA_JMX_OPTS` in the units                                                              |
@@ -162,6 +162,37 @@ address answers on every interface; Compose-deployed services therefore publish 
 listener on explicit addresses while the container itself binds every interface of its
 own network namespace (it gets no `BIND_ADDRS`). A container reaches the host's PostgreSQL
 and Redis on the WireGuard address, since neither listens on the Docker gateway.
+
+### ClickHouse authentication
+
+A mesh peer reaching ClickHouse's ports gets nothing without credentials:
+
+- **Users.** `frameworks` and `frameworks_analytics` carry `CLICKHOUSE_PASSWORD` and
+  `CLICKHOUSE_ANALYTICS_PASSWORD` and log in only from loopback, the mesh CIDR and
+  `172.16.0.0/12` (the host's own Docker bridges; WireGuard admits a peer only from its
+  mesh address, so a peer cannot present a bridge address). `default` is loopback-only
+  with `CLICKHOUSE_PASSWORD`; `readonly` exists only when `CLICKHOUSE_READONLY_PASSWORD`
+  is set.
+- **Keeper.** Servers authenticate with a digest identity, and ClickHouse creates every
+  Keeper node with that identity's ACL. After every server holds the identity, the role
+  walks the tree and gives each node still open to `world:anyone` (nodes created before
+  the identity, and Keeper's root) the identity's ACL; Keeper's own `/keeper` subtree is
+  left as Keeper keeps it. `reconfig` is off (membership comes from
+  `raft_configuration`), and the four-letter words are limited to status reads
+  (`clickhouse_keeper_four_letter_words`).
+- **Interserver.** Replicas fetch parts with `interserver_http_credentials` and refuse a
+  request without them.
+
+The interserver password and the Keeper identity derive from `CLICKHOUSE_CLUSTER_SECRET`
+(`frameworks cluster secrets generate-clickhouse-auth`), which only the CLI holds; it is
+never rendered into a service env. Both are config.d drop-ins the server reloads without
+a restart. An existing cluster that has not activated them converges with them staged
+under `/etc/clickhouse-server/frameworks-auth/`, then the CLI installs them on every
+server at once (accepting requests without interserver credentials for that moment) and
+converges each node again to enforce them. Turning them on one server at a time would
+let a server with the identity create Keeper nodes the others cannot read. A fresh cluster
+starts enforced. Rotating `CLICKHOUSE_CLUSTER_SECRET` on a running cluster is not
+supported: the nodes it already protects keep the old identity's ACL.
 
 The WireGuard address exists only once Privateer brings `wg0` up. Go services bind it with
 FreeBind, and the Privateer role sets `net.ipv4.ip_nonlocal_bind` and

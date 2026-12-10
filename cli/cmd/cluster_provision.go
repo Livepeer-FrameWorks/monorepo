@@ -902,6 +902,13 @@ func executeProvision(ctx context.Context, cmd *cobra.Command, rc *resolvedClust
 				}
 			}
 		}
+		if batchContainsService(batch, "clickhouse") {
+			stage, err := surveyClickHouseClusterAuth(ctx, sshPool, manifest)
+			if err != nil {
+				return fmt.Errorf("[provision] clickhouse credential survey: %w", err)
+			}
+			runtimeData[clickhouseAuthStageKey] = stage
+		}
 		ux.Subheading(cmd.OutOrStdout(), fmt.Sprintf("Executing Batch %d/%d (%d task(s))", batchNum+1, len(plan.Batches), len(batch)))
 
 		type batchResult struct {
@@ -1127,6 +1134,16 @@ func executeProvision(ctx context.Context, cmd *cobra.Command, rc *resolvedClust
 			ux.Fail(cmd.OutOrStdout(), fmt.Sprintf("Service-cluster reconciliation failed: %v", err))
 			fmt.Fprintln(cmd.OutOrStdout(), "  Provisioned services were left running; fix the control-plane issue and run `frameworks cluster control-plane reconcile --domain assignments`.")
 			return fmt.Errorf("service-cluster reconciliation failed: %w", err)
+		}
+
+		if batchContainsService(batch, "clickhouse") && runtimeData[clickhouseAuthStageKey] == provisioner.ClickHouseAuthStaged {
+			if err := enforceStagedClickHouseAuth(ctx, cmd.OutOrStdout(), batch, func(task *orchestrator.Task) error {
+				host, _ := manifest.GetHost(task.Host)
+				_, err := provisionTask(ctx, task, host, sshPool, manifest, force, ignoreValidation, maps.Clone(runtimeData), manifestDir, sharedEnv, clusterEnvs, releaseRepos, nil)
+				return err
+			}, sshPool, manifest, runtimeData); err != nil {
+				return fmt.Errorf("[provision] %w", err)
+			}
 		}
 
 		if batchContainsService(batch, "yugabyte") && !remainingBatchesContainService(plan.Batches[batchNum+1:], "yugabyte") {
@@ -3393,6 +3410,13 @@ func buildTaskConfig(task *orchestrator.Task, manifest *inventory.Manifest, runt
 						}
 					}
 					maps.Copy(config.Metadata, clickhouseClusterMetadata(manifest, ch, task.Host, nodeID))
+					config.Metadata["cluster_secret"] = sharedEnv[credentials.ClickHouseClusterSecretKey]
+					if stage, ok := runtimeData[clickhouseAuthStageKey].(string); ok && stage != "" {
+						config.Metadata["cluster_auth_stage"] = stage
+					}
+				}
+				if manifest.WireGuard != nil && manifest.WireGuard.Enabled {
+					config.Metadata["mesh_cidr"] = strings.TrimSpace(manifest.WireGuard.MeshCIDR)
 				}
 			}
 		case "kafka":

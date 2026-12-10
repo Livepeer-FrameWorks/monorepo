@@ -10,6 +10,7 @@ import "slices"
 // yield them.
 var infraOnlySecretKeys = []string{
 	KafkaSCRAMRootSecretKey,
+	ClickHouseClusterSecretKey,
 }
 
 // IsInfraOnlySecret reports whether key is a shared secret that never renders

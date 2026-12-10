@@ -226,7 +226,9 @@ type releaseServiceOps struct {
 	yugabyte   yugabyteReleaseOps
 	kafka      kafkaReleaseOps
 	clickhouse clickhouseReleaseOps
-	timing     *serviceGateTiming
+	// clickhouseAuth surveys and activates ClickHouse cluster credentials.
+	clickhouseAuth clickhouseAuthRunner
+	timing         *serviceGateTiming
 }
 
 func (c *releaseHostConvergence) serviceTiming(defaults serviceGateTiming) serviceGateTiming {

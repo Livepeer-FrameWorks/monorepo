@@ -164,6 +164,9 @@
         mode: "0644"
       notify: clickhouse restart
 
+    - name: Stage or activate the cluster credentials
+      ansible.builtin.import_tasks: cluster_auth.yml
+
     # Encode the Keeper->server dependency in systemd so ordering holds on reboot
     # and manual `systemctl restart`, not only during an Ansible run (where it
     # would depend on handler definition order).
@@ -204,6 +207,16 @@
     path: /etc/clickhouse-server/config.d/cluster.xml
     state: absent
   notify: clickhouse restart
+
+- name: Remove the cluster credentials when unclustered
+  when: clickhouse_keeper_nodes | default([]) | length == 0
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/clickhouse-server/config.d/keeper-identity.xml
+    - /etc/clickhouse-server/config.d/interserver-credentials.xml
+    - "{{ clickhouse_auth_staged_dir }}"
 
 - name: Write managed ClickHouse named collections
   when: clickhouse_named_collections | length > 0
@@ -257,7 +270,9 @@
             <profile>default</profile>
             <quota>default</quota>
             <networks>
-              <ip>::/0</ip>
+      {% for network in clickhouse_client_networks %}
+              <ip>{{ network }}</ip>
+      {% endfor %}
             </networks>
             <grants>
               <query>GRANT SELECT ON periscope.*</query>
@@ -367,3 +382,13 @@
           clickhouse-server.err.log:
           {{ clickhouse_err_log.stdout | default('') }}
           {{ clickhouse_err_log.stderr | default('') }}
+
+# After the server's own Keeper nodes exist, so the walk also covers anything a
+# server created before it held the identity.
+- name: Restrict world-open Keeper nodes to the server identity
+  ansible.builtin.include_tasks: _keeper_reacl.yml
+  tags: [service]
+  when:
+    - not ansible_check_mode
+    - clickhouse_keeper_nodes | default([]) | length > 0
+    - clickhouse_cluster_auth_stage == 'enforced'

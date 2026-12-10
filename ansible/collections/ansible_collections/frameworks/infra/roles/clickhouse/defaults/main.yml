@@ -30,6 +30,31 @@ clickhouse_databases: []
 clickhouse_users: []
 clickhouse_enable_ssl: false
 
+# Networks the frameworks and analytics users log in from. Direct role use
+# admits loopback only; cluster provisioning adds the mesh CIDR and the host's
+# Docker bridges. The default and readonly users are loopback-only, and the
+# readonly user exists only with its own password.
+clickhouse_client_networks: ["::1", "127.0.0.1"]
+
+# Replicated-cluster credentials, derived by the CLI from CLICKHOUSE_CLUSTER_SECRET.
+# Replicas present the interserver user when fetching parts from each other;
+# servers authenticate to Keeper with the identity and create every Keeper node
+# readable and writable by it alone.
+clickhouse_interserver_user: interserver
+clickhouse_interserver_password: ""
+clickhouse_keeper_user: clickhouse
+clickhouse_keeper_password: ""
+# "enforced" activates both credentials, refuses interserver requests without
+# them and restricts every still world-open Keeper node to the identity.
+# "staged" only writes them to clickhouse_auth_staged_dir; the CLI then
+# activates them on every server at once (a server with the identity creates
+# Keeper nodes a server without it cannot read). Fresh clusters start enforced.
+clickhouse_cluster_auth_stage: enforced
+clickhouse_auth_staged_dir: /etc/clickhouse-server/frameworks-auth
+# Keeper four-letter words a client may send: status reads only. The stock
+# list also admits recovery, snapshot, leadership and reset commands.
+clickhouse_keeper_four_letter_words: conf,cons,envi,ruok,srvr,stat,wchs,dirs,mntr,isro,apiv,lgif
+
 # Replicated-cluster topology, populated by the CLI from clickhouse.nodes. Empty
 # lists mean "singleton" — the role skips Keeper + cluster.xml entirely.
 # clickhouse_cluster_nodes: [{host, port}] (remote_servers replicas)
@@ -81,23 +106,21 @@ frameworks_clickhouse_default_users: >-
       ),
       {
         'name': 'frameworks',
-        'networks': ['::/0', '0.0.0.0/0'],
+        'networks': clickhouse_client_networks,
         'profile': 'default',
         'quota': 'default',
       } | combine(
         {'password_sha256_hex': (clickhouse_default_password | hash('sha256'))}
         if clickhouse_default_password | length > 0 else {}
       ),
-      {
+    ]
+    + ([{
         'name': 'readonly',
         'networks': ['::1', '127.0.0.1'],
         'profile': 'readonly',
         'quota': 'default',
-      } | combine(
-        {'password_sha256_hex': (clickhouse_readonly_password | hash('sha256'))}
-        if clickhouse_readonly_password | length > 0 else {'password': 'readonly'}
-      ),
-    ]
+        'password_sha256_hex': (clickhouse_readonly_password | hash('sha256')),
+      }] if clickhouse_readonly_password | length > 0 else [])
   }}
 
 # Probe the local listener addresses we expect to work for the configured
