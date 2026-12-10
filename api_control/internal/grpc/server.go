@@ -10283,6 +10283,7 @@ func NewGRPCServer(ctx context.Context, cfg CommodoreServerConfig) (*grpc.Server
 	// attempted once and lost.
 	go commodoreServer.runAccountEmailOutboxWorker(context.Background())
 	go commodoreServer.runAuthCodeRetention(context.Background())
+	go commodoreServer.runWalletChallengeRetention(context.Background())
 	go commodoreServer.runSessionSecurityRetention(context.Background())
 	go commodoreServer.runSessionRetention(context.Background())
 

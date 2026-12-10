@@ -311,6 +311,8 @@ CREATE INDEX IF NOT EXISTS idx_commodore_wallet_auth_challenges_lookup
 CREATE INDEX IF NOT EXISTS idx_commodore_wallet_auth_challenges_expiry_range
     ON commodore.wallet_auth_challenges(expires_at ASC)
     WHERE consumed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_commodore_wallet_auth_challenges_consumed_range
+    ON commodore.wallet_auth_challenges (consumed_at ASC) WHERE consumed_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS commodore.wallet_identities (
     -- ===== IDENTITY =====

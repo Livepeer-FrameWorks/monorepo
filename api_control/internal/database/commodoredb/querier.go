@@ -145,6 +145,7 @@ type Querier interface {
 	DeleteRetainedDeviceCode(ctx context.Context, arg DeleteRetainedDeviceCodeParams) (int64, error)
 	DeleteRetainedSessionToken(ctx context.Context, arg DeleteRetainedSessionTokenParams) (int64, error)
 	DeleteRetainedUnassignedToken(ctx context.Context, arg DeleteRetainedUnassignedTokenParams) (int64, error)
+	DeleteRetainedWalletChallenge(ctx context.Context, id string) (int64, error)
 	DeleteRetiredMediaAuthorityTargets(ctx context.Context, arg DeleteRetiredMediaAuthorityTargetsParams) (int64, error)
 	DeleteTenantWalletIdentities(ctx context.Context, tenantID string) error
 	DeleteTerminalAccountEmail(ctx context.Context, arg DeleteTerminalAccountEmailParams) (int64, error)
@@ -426,6 +427,7 @@ type Querier interface {
 	ListChapterParentRecordings(ctx context.Context, arg ListChapterParentRecordingsParams) ([]ListChapterParentRecordingsRow, error)
 	// A consumed code is terminal even if its original expiry has not passed.
 	ListConsumedAuthorizationCodeKeys(ctx context.Context, batchSize int32) ([]ListConsumedAuthorizationCodeKeysRow, error)
+	ListConsumedWalletChallengeKeys(ctx context.Context, batchSize int32) ([]string, error)
 	// Current live authorities with no live renewal obligation. A settled row does
 	// not count: only a tombstone may rest on one. Versions published before the
 	// tombstone column existed all read as live, so the caller still decodes the
@@ -447,6 +449,8 @@ type Querier interface {
 	ListExpiredSessionDeviceKeys(ctx context.Context, limit int32) ([]ListExpiredSessionDeviceKeysRow, error)
 	// Global indexed metadata discovery; mutations use the returned full owner.
 	ListExpiredSessionRetentionKeys(ctx context.Context, arg ListExpiredSessionRetentionKeysParams) ([]ListExpiredSessionRetentionKeysRow, error)
+	// Challenges are issued before sign-in and carry no tenant; discovery is platform-wide.
+	ListExpiredWalletChallengeKeys(ctx context.Context, batchSize int32) ([]string, error)
 	// Authorities still being renewed whose bound version has run out: renewal did
 	// not reach them in time, and cells are refusing them or asking for them on
 	// every decision. A dormant renewal is an authority nobody uses and is expected

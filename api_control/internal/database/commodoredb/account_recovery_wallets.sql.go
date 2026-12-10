@@ -51,6 +51,21 @@ func (q *Queries) CountUserWallets(ctx context.Context, arg CountUserWalletsPara
 	return column_1, err
 }
 
+const deleteRetainedWalletChallenge = `-- name: DeleteRetainedWalletChallenge :execrows
+DELETE FROM commodore.wallet_auth_challenges
+WHERE id = $1::uuid
+  AND (expires_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours')
+       OR consumed_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours'))
+`
+
+func (q *Queries) DeleteRetainedWalletChallenge(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRetainedWalletChallenge, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteUserWallet = `-- name: DeleteUserWallet :one
 DELETE FROM commodore.wallet_identities
 WHERE id = $1 AND user_id = $2 AND tenant_id = $3
@@ -267,6 +282,66 @@ func (q *Queries) LinkUserEmail(ctx context.Context, arg LinkUserEmailParams) er
 		arg.TenantID,
 	)
 	return err
+}
+
+const listConsumedWalletChallengeKeys = `-- name: ListConsumedWalletChallengeKeys :many
+SELECT id FROM commodore.wallet_auth_challenges
+WHERE consumed_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours')
+ORDER BY consumed_at LIMIT $1
+`
+
+func (q *Queries) ListConsumedWalletChallengeKeys(ctx context.Context, batchSize int32) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listConsumedWalletChallengeKeys, batchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExpiredWalletChallengeKeys = `-- name: ListExpiredWalletChallengeKeys :many
+SELECT id FROM commodore.wallet_auth_challenges
+WHERE consumed_at IS NULL
+  AND expires_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours')
+ORDER BY expires_at LIMIT $1
+`
+
+// Challenges are issued before sign-in and carry no tenant; discovery is platform-wide.
+func (q *Queries) ListExpiredWalletChallengeKeys(ctx context.Context, batchSize int32) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredWalletChallengeKeys, batchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockUserAuthenticationMethods = `-- name: LockUserAuthenticationMethods :one

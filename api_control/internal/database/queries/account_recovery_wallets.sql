@@ -107,6 +107,24 @@ WHERE wallet_address = $1
   AND expires_at > NOW()
 RETURNING id;
 
+-- name: ListExpiredWalletChallengeKeys :many
+-- Challenges are issued before sign-in and carry no tenant; discovery is platform-wide.
+SELECT id FROM commodore.wallet_auth_challenges
+WHERE consumed_at IS NULL
+  AND expires_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours')
+ORDER BY expires_at LIMIT sqlc.arg(batch_size);
+
+-- name: ListConsumedWalletChallengeKeys :many
+SELECT id FROM commodore.wallet_auth_challenges
+WHERE consumed_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours')
+ORDER BY consumed_at LIMIT sqlc.arg(batch_size);
+
+-- name: DeleteRetainedWalletChallenge :execrows
+DELETE FROM commodore.wallet_auth_challenges
+WHERE id = sqlc.arg(id)::uuid
+  AND (expires_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours')
+       OR consumed_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours'));
+
 -- name: InsertLinkedWallet :one
 INSERT INTO commodore.wallet_identities (tenant_id, user_id, chain_type, wallet_address)
 VALUES ($1, $2, 'ethereum', $3)
