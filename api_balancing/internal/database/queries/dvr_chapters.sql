@@ -40,7 +40,9 @@ RETURNING finalize_attempts;
 UPDATE foghorn.dvr_chapters
 SET state = 'finalized', segment_count = sqlc.arg(segment_count), has_gaps = sqlc.arg(has_gaps),
     actual_media_start_ms = sqlc.narg(media_start_ms),
-    actual_media_end_ms = sqlc.narg(media_end_ms), finalize_node_id = NULL
+    actual_media_end_ms = sqlc.narg(media_end_ms), finalize_node_id = NULL,
+    last_finalize_node_id = COALESCE(finalize_node_id, last_finalize_node_id),
+    last_finalize_ended_at = CASE WHEN finalize_node_id IS NULL THEN last_finalize_ended_at ELSE NOW() END
 WHERE chapter_id = sqlc.arg(chapter_id)
   AND state = 'finalizing'
   AND finalize_attempts = sqlc.arg(expected_attempt);
@@ -60,7 +62,9 @@ WHERE chapter_id = $1 AND state = 'frozen';
 
 -- name: FailDVRChapter :one
 UPDATE foghorn.dvr_chapters
-SET state = sqlc.arg(state), last_failure_reason = sqlc.narg(last_failure_reason), finalize_node_id = NULL
+SET state = sqlc.arg(state), last_failure_reason = sqlc.narg(last_failure_reason), finalize_node_id = NULL,
+    last_finalize_node_id = COALESCE(finalize_node_id, last_finalize_node_id),
+    last_finalize_ended_at = CASE WHEN finalize_node_id IS NULL THEN last_finalize_ended_at ELSE NOW() END
 WHERE chapter_id = sqlc.arg(chapter_id)
   AND finalize_attempts = sqlc.arg(expected_attempt)
   AND ((sqlc.arg(expected_node)::text = '' AND state IN ('closed', 'finalizing'))
@@ -77,7 +81,9 @@ RETURNING tenant_id::text;
 
 -- name: RetryDVRChapterFinalize :execrows
 UPDATE foghorn.dvr_chapters
-SET state = 'closed', last_failure_reason = sqlc.narg(last_failure_reason), finalize_node_id = NULL
+SET state = 'closed', last_failure_reason = sqlc.narg(last_failure_reason), finalize_node_id = NULL,
+    last_finalize_node_id = COALESCE(finalize_node_id, last_finalize_node_id),
+    last_finalize_ended_at = CASE WHEN finalize_node_id IS NULL THEN last_finalize_ended_at ELSE NOW() END
 WHERE chapter_id = sqlc.arg(chapter_id) AND state = 'finalizing'
   AND finalize_attempts = sqlc.arg(expected_attempt)
   AND (sqlc.arg(expected_node)::text = '' OR finalize_node_id = sqlc.arg(expected_node)::text);

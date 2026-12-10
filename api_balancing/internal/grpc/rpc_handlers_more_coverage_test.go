@@ -135,6 +135,7 @@ func chapterRowColsRpcMore() []string {
 		"segment_count", "has_gaps",
 		"actual_media_start_ms", "actual_media_end_ms",
 		"created_at", "finalize_attempts_at_reset",
+		"last_finalize_node_id", "last_finalize_ended_at",
 	}
 }
 
@@ -185,7 +186,7 @@ func TestRetrieveDVRChapter_HappyPathReturnsRow(t *testing.T) {
 			sql.NullString{}, sql.NullString{}, sql.NullString{}, sql.NullTime{},
 			int32(7), false,
 			sql.NullInt64{Int64: 10, Valid: true}, sql.NullInt64{Int64: 3590000, Valid: true},
-			time.Unix(0, 0), int32(0),
+			time.Unix(0, 0), int32(0), sql.NullString{}, sql.NullTime{},
 		))
 
 	resp, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{

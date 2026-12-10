@@ -869,7 +869,7 @@ type Querier interface {
 	ProbeCurrentSourceProjection(ctx context.Context, arg ProbeCurrentSourceProjectionParams) (ProbeCurrentSourceProjectionRow, error)
 	// A processing+<hash> stream runs a processing job or a DVR chapter
 	// finalization. The job keeps its node after it completes or fails; a chapter
-	// clears its finalize node when it leaves 'finalizing'.
+	// moves its finalize node to last_finalize_node_id when the attempt ends.
 	ProcessingJobHeldOnNode(ctx context.Context, arg ProcessingJobHeldOnNodeParams) (bool, error)
 	ProjectProcessingArtifactStatus(ctx context.Context, arg ProjectProcessingArtifactStatusParams) error
 	PropagateDVRChapterRetention(ctx context.Context, arg PropagateDVRChapterRetentionParams) (int64, error)

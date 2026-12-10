@@ -91,7 +91,7 @@ SELECT (EXISTS (
 -- name: ProcessingJobHeldOnNode :one
 -- A processing+<hash> stream runs a processing job or a DVR chapter
 -- finalization. The job keeps its node after it completes or fails; a chapter
--- clears its finalize node when it leaves 'finalizing'.
+-- moves its finalize node to last_finalize_node_id when the attempt ends.
 SELECT (EXISTS (
   SELECT 1 FROM foghorn.processing_jobs j
   WHERE j.tenant_id = sqlc.arg(tenant_id)::uuid AND j.artifact_hash = sqlc.arg(artifact_hash)::text
@@ -102,7 +102,8 @@ SELECT (EXISTS (
   SELECT 1 FROM foghorn.dvr_chapters c
   JOIN foghorn.artifacts a ON a.artifact_hash = c.playback_artifact_hash
   WHERE c.playback_artifact_hash = sqlc.arg(artifact_hash)::text AND a.tenant_id = sqlc.arg(tenant_id)::uuid
-    AND c.finalize_node_id = sqlc.arg(node_id)::text AND c.state = 'finalizing'
+    AND ((c.finalize_node_id = sqlc.arg(node_id)::text AND c.state = 'finalizing')
+      OR (c.last_finalize_node_id = sqlc.arg(node_id)::text AND c.last_finalize_ended_at > NOW() - INTERVAL '24 hours'))
 ))::boolean AS held;
 
 -- name: DVRRecordingHeldOnNode :one

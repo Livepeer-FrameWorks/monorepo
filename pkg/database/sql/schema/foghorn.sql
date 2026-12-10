@@ -734,6 +734,12 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_chapters (
         -- finalize_attempts when an operator last reset the failed chapter
         -- to 'closed'. The finalize retry budget counts only the attempts
         -- above it, so finalize_attempts stays monotonic across resets.
+    last_finalize_node_id  VARCHAR(100),
+    last_finalize_ended_at TIMESTAMPTZ,
+        -- Node of the finalize attempt that ended last (finalized, failed or
+        -- returned to 'closed') and when it ended. finalize_node_id is cleared
+        -- at that point; these keep the node's late process reports about the
+        -- chapter's processing+ stream attributable to the tenant for a day.
     CONSTRAINT chk_foghorn_dvr_chapters_mode CHECK (mode IN (
         'window_sized_chapters', 'fixed_interval'
     )),
@@ -744,7 +750,8 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_chapters (
     CONSTRAINT chk_foghorn_dvr_chapters_range CHECK (end_ms > start_ms),
     -- A finalize-node assignment is valid ONLY while the chapter is actively finalizing. Every transition out
     -- of 'finalizing' (finalized/closed/failed) clears finalize_node_id, so a retired node can never authorize
-    -- a later transition. Encoded as an invariant, not just enforced procedurally.
+    -- a later transition. Encoded as an invariant, not just enforced procedurally. last_finalize_node_id
+    -- authorizes no transition; it only attributes the ended attempt's late reports.
     CONSTRAINT chk_foghorn_dvr_chapters_finalize_node CHECK (finalize_node_id IS NULL OR state = 'finalizing')
 );
 

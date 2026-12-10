@@ -279,7 +279,8 @@ SELECT (EXISTS (
   SELECT 1 FROM foghorn.dvr_chapters c
   JOIN foghorn.artifacts a ON a.artifact_hash = c.playback_artifact_hash
   WHERE c.playback_artifact_hash = $2::text AND a.tenant_id = $1::uuid
-    AND c.finalize_node_id = $3::text AND c.state = 'finalizing'
+    AND ((c.finalize_node_id = $3::text AND c.state = 'finalizing')
+      OR (c.last_finalize_node_id = $3::text AND c.last_finalize_ended_at > NOW() - INTERVAL '24 hours'))
 ))::boolean AS held
 `
 
@@ -291,7 +292,7 @@ type ProcessingJobHeldOnNodeParams struct {
 
 // A processing+<hash> stream runs a processing job or a DVR chapter
 // finalization. The job keeps its node after it completes or fails; a chapter
-// clears its finalize node when it leaves 'finalizing'.
+// moves its finalize node to last_finalize_node_id when the attempt ends.
 func (q *Queries) ProcessingJobHeldOnNode(ctx context.Context, arg ProcessingJobHeldOnNodeParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, processingJobHeldOnNode, arg.TenantID, arg.ArtifactHash, arg.NodeID)
 	var held bool
