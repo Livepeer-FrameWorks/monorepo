@@ -18,7 +18,7 @@ func clickhouseClusterTestConfig(metadata map[string]any) ServiceConfig {
 	for k, v := range metadata {
 		md[k] = v
 	}
-	return ServiceConfig{Version: "26.3.10.62", Metadata: md}
+	return ServiceConfig{Version: "26.8.60.11", Metadata: md}
 }
 
 // A replicated ClickHouse without the cluster secret would run its Keeper

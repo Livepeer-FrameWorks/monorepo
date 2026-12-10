@@ -128,7 +128,7 @@ func TestClickHouseRoleVarsPassesNamedCollections(t *testing.T) {
 		},
 	}
 	config := ServiceConfig{
-		Version: "26.3.10.62",
+		Version: "26.8.60.11",
 		Metadata: map[string]any{
 			"named_collections":             collections,
 			"clickhouse_analytics_password": "metabase-secret",
@@ -149,7 +149,7 @@ func TestClickHouseRoleVarsPassesNamedCollections(t *testing.T) {
 
 	// Absent metadata must leave the var unset so the ansible default ([])
 	// removes a previously managed drop-in.
-	vars, err = clickhouseRoleVars(context.Background(), inventory.Host{}, ServiceConfig{Version: "26.3.10.62", Metadata: map[string]any{}}, RoleBuildHelpers{})
+	vars, err = clickhouseRoleVars(context.Background(), inventory.Host{}, ServiceConfig{Version: "26.8.60.11", Metadata: map[string]any{}}, RoleBuildHelpers{})
 	if err != nil {
 		t.Fatalf("clickhouseRoleVars: %v", err)
 	}
@@ -163,8 +163,8 @@ func TestClickHouseRoleVarsResolvesVersionFromReleaseManifest(t *testing.T) {
 platform_version: v9.9.9
 infrastructure:
   - name: clickhouse
-    version: "26.3.10.62"
-    image: clickhouse/clickhouse-server:26.3.10.62
+    version: "26.8.60.11"
+    image: clickhouse/clickhouse-server:26.8.60.11
     digest: sha256:clickhousedigest
 `)
 
@@ -178,14 +178,14 @@ infrastructure:
 	if err != nil {
 		t.Fatalf("clickhouseRoleVars: %v", err)
 	}
-	if got := vars["clickhouse_version"]; got != "26.3.10.62" {
-		t.Fatalf("clickhouse_version = %v, want 26.3.10.62", got)
+	if got := vars["clickhouse_version"]; got != "26.8.60.11" {
+		t.Fatalf("clickhouse_version = %v, want 26.8.60.11", got)
 	}
 }
 
 func TestClickHouseRoleVarsDefaultsListenHostsToLocalAndMesh(t *testing.T) {
 	config := ServiceConfig{
-		Version: "26.3.10.62",
+		Version: "26.8.60.11",
 		Metadata: map[string]any{
 			"advertised_host":     "10.66.0.12",
 			"clickhouse_password": "pw",
@@ -198,7 +198,7 @@ func TestClickHouseRoleVarsDefaultsListenHostsToLocalAndMesh(t *testing.T) {
 	}
 	// A host without a WireGuard address must not bind its advertised name,
 	// which resolves to a LAN or public address.
-	single, err := clickhouseRoleVars(context.Background(), inventory.Host{Name: "ch-1"}, ServiceConfig{Version: "26.3.10.62", Metadata: map[string]any{"advertised_host": "ch-1"}}, RoleBuildHelpers{})
+	single, err := clickhouseRoleVars(context.Background(), inventory.Host{Name: "ch-1"}, ServiceConfig{Version: "26.8.60.11", Metadata: map[string]any{"advertised_host": "ch-1"}}, RoleBuildHelpers{})
 	if err != nil {
 		t.Fatalf("clickhouseRoleVars without mesh: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestClickHouseRoleVarsDefaultsListenHostsToLocalAndMesh(t *testing.T) {
 
 func TestClickHouseRoleVarsRespectsExplicitListenHost(t *testing.T) {
 	config := ServiceConfig{
-		Version: "26.3.10.62",
+		Version: "26.8.60.11",
 		Metadata: map[string]any{
 			"advertised_host":     "10.66.0.12",
 			"listen_host":         "::",

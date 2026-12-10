@@ -111,6 +111,34 @@
       </clickhouse>
   notify: clickhouse restart
 
+# From 26.7 on, CREATE TABLE refuses an AggregatingMergeTree column that is
+# neither in the sorting key nor an aggregate state. The periscope rollups keep
+# such columns where they depend on the sorting key (a gateway's region and
+# cluster owner, a stream's internal name), and the backup and migration steps
+# copy those tables with CREATE TABLE AS. Older lines do not know the setting
+# and refuse to start with it.
+- name: Write managed ClickHouse MergeTree defaults
+  when: ((clickhouse_version | string).split('.')[:2] | join('.')) is version('26.7', '>=')
+  ansible.builtin.copy:
+    dest: /etc/clickhouse-server/config.d/merge-tree.xml
+    owner: clickhouse
+    group: clickhouse
+    mode: "0644"
+    content: |
+      <clickhouse>
+        <merge_tree>
+          <allow_dimensions_outside_sorting_key>1</allow_dimensions_outside_sorting_key>
+        </merge_tree>
+      </clickhouse>
+  notify: clickhouse restart
+
+- name: Remove managed ClickHouse MergeTree defaults on older lines
+  when: ((clickhouse_version | string).split('.')[:2] | join('.')) is version('26.7', '<')
+  ansible.builtin.file:
+    path: /etc/clickhouse-server/config.d/merge-tree.xml
+    state: absent
+  notify: clickhouse restart
+
 # Replicated cluster + coordination. Only when the manifest declares a clustered
 # ClickHouse (clickhouse_keeper_nodes non-empty). A bare singleton skips all of
 # this and the drop-ins are removed, so non-clustered deployments are unaffected.

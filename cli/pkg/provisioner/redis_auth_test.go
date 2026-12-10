@@ -48,7 +48,7 @@ func TestClickHouseRoleRefusesMeshListenWithoutPassword(t *testing.T) {
 		{"loopback listener without password", inventory.Host{}, map[string]any{}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := clickhouseRoleVars(context.Background(), c.host, ServiceConfig{Version: "26.3.10.62", Metadata: c.metadata}, RoleBuildHelpers{})
+			_, err := clickhouseRoleVars(context.Background(), c.host, ServiceConfig{Version: "26.8.60.11", Metadata: c.metadata}, RoleBuildHelpers{})
 			if (err == nil) != c.allowed {
 				t.Fatalf("allowed=%v, want %v (err=%v)", err == nil, c.allowed, err)
 			}

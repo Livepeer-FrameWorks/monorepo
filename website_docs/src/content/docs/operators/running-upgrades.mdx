@@ -810,6 +810,26 @@ older service/operator/provider-issued edge tokens for tenants that do not own t
 already enrolled edges keep their saved identities. See [private pull sources](/builders/pull-streams/)
 and [self-hosted edge rollout](/operators/selfhosted-edge-rollout/) before changing those settings.
 
+## v0.3.18 ClickHouse 26.8
+
+v0.3.18 moves ClickHouse from 26.3.10.62 to the 26.8 LTS release 26.8.60.11. The data-service
+stage of `release apply` installs it node by node; on each node it restarts Keeper, then the
+server, and checks that both run the new binary.
+
+- **CPU.** ClickHouse x86 builds from 26.6 on require x86-64-v3 (AVX2, BMI1, BMI2, F16C, FMA,
+  LZCNT, MOVBE). The role refuses a host whose CPU lacks them before it installs anything. A
+  virtual machine must expose the host CPU model or x86-64-v3.
+- **No rollback below 26.8.** Keeper 26.8 writes snapshots in format v8, which Keeper 26.3
+  cannot load. The role refuses to install an older ClickHouse release line than the one a host
+  runs, so a rollback to an earlier platform release stops at ClickHouse. Recover by deploying a
+  release that pins 26.8 or later. Before the upgrade, back up
+  `/var/lib/clickhouse-keeper/coordination/snapshots` on each ClickHouse node if you want a
+  manual return path.
+- **Pinned packages are held.** The role holds `clickhouse-client`, `clickhouse-common-static`
+  and `clickhouse-server` at the release's version. `cluster os update --apply` refuses an
+  upgrade that would change them, including on a host that has not been converged to v0.3.18
+  yet: run `release apply` first.
+
 ## Rollback behavior
 
 When a service fails its readiness check after an upgrade, `cluster upgrade` and `release apply`

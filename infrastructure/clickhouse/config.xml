@@ -74,6 +74,9 @@
         <max_suspicious_broken_parts>5</max_suspicious_broken_parts>
         <max_bytes_to_merge_at_min_space_in_pool>1048576</max_bytes_to_merge_at_min_space_in_pool>
         <max_bytes_to_merge_at_max_space_in_pool>161061273600</max_bytes_to_merge_at_max_space_in_pool>
+        <!-- The periscope rollups keep AggregatingMergeTree columns that depend on the sorting key;
+             the clickhouse role renders the same setting into config.d/merge-tree.xml. -->
+        <allow_dimensions_outside_sorting_key>1</allow_dimensions_outside_sorting_key>
     </merge_tree>
     
     <!-- Compression for analytics data -->

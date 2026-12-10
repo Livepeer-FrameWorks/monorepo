@@ -1689,7 +1689,7 @@ services:
 
   # ClickHouse for time-series analytics
   clickhouse:
-    image: clickhouse/clickhouse-server:26.3.10.62@sha256:0a2995f39a2b7918e0870567ca84322d4cd4f6f8efbc80ff0ae0e5458ffdc721
+    image: clickhouse/clickhouse-server:26.8.60.11@sha256:aaa47f90455292d14ce649d8ede85b449270098fbfbdb718c1d431a488cbcb00
     container_name: frameworks-clickhouse
     hostname: clickhouse
     ports:

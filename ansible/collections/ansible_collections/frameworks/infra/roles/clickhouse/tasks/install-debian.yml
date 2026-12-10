@@ -57,6 +57,31 @@
     signed_by: "{{ clickhouse_repository_key_url }}"
     state: present
 
+# The x86 packages target x86-64-v3 from 26.6 on; on a CPU without AVX2 the
+# server and Keeper die with SIGILL. Virtual machines must expose the host CPU
+# (or x86-64-v3).
+- name: ClickHouse | read CPU feature flags
+  ansible.builtin.command: grep -m1 -E '^flags' /proc/cpuinfo
+  register: frameworks_clickhouse_cpu_flags
+  changed_when: false
+  check_mode: false
+  when: ansible_facts.architecture == "x86_64"
+
+- name: ClickHouse | refuse a CPU without the x86-64-v3 instructions
+  ansible.builtin.fail:
+    msg: >-
+      ClickHouse {{ clickhouse_version }}: {{ inventory_hostname }} CPU lacks
+      {{ frameworks_clickhouse_cpu_missing | join(', ') }}. ClickHouse x86 builds from 26.6 on
+      require x86-64-v3 (AVX2, BMI1, BMI2, F16C, FMA, LZCNT, MOVBE). Give the VM the host CPU
+      model or x86-64-v3.
+  vars:
+    frameworks_clickhouse_cpu_have: "{{ (frameworks_clickhouse_cpu_flags.stdout | default('')).split(':')[-1].split() }}"
+    frameworks_clickhouse_cpu_missing: "{{ ['avx2', 'bmi1', 'bmi2', 'f16c', 'fma', 'abm', 'movbe'] | difference(frameworks_clickhouse_cpu_have) }}"
+  when:
+    - ansible_facts.architecture == "x86_64"
+    - ((clickhouse_version | string).split('.')[:2] | join('.')) is version('26.6', '>=')
+    - frameworks_clickhouse_cpu_missing | length > 0
+
 - name: ClickHouse | read installed package versions
   ansible.builtin.package_facts:
     manager: apt

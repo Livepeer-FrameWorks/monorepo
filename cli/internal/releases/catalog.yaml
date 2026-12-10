@@ -208,3 +208,8 @@ releases:
       - helmsman
   - version: v0.3.18
     min_cli_version: v0.3.18-rc8
+    # ClickHouse moves from 26.3 to 26.8. Keeper 26.8 writes snapshot format v8,
+    # which 26.3 Keeper cannot load, and the clickhouse role refuses to install an
+    # older release line than the one a host runs.
+    rollback_disabled:
+      - clickhouse

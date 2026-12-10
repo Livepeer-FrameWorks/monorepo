@@ -60,7 +60,7 @@ provisioner:
   inventory:
     group_vars:
       all:
-        clickhouse_version: "26.3.10.62"
+        clickhouse_version: "26.8.60.11"
         clickhouse_listen_host: "0.0.0.0"
         clickhouse_default_password: "molecule-test-password"
         clickhouse_databases:

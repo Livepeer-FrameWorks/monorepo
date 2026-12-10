@@ -790,7 +790,7 @@ from `default_replica_path = /clickhouse/tables/{uuid}/{shard}` + `{replica}`). 
 The same DDL runs in dev (single node + embedded Keeper in `infrastructure/clickhouse/config.xml`)
 and prod (standalone Keeper). ClickHouse must be **≥24.10** (refreshable MVs only
 coordinate across replicas inside a Replicated database from 24.10) — the version
-is release-managed (currently `26.3.10.62`), never pinned per-manifest.
+is release-managed (currently `26.8.60.11`), never pinned per-manifest.
 
 ## ClickHouse Keeper (not ZooKeeper)
 
