@@ -31,6 +31,17 @@ provisioner:
         # loopback and at nothing outside the host. The pins mirror
         # config/infrastructure.yaml.
         prometheus_stack_components: [prometheus, node_exporter]
+        # The container's own address stands in for the WireGuard address
+        # cluster provisioning adds, where other mesh hosts dial the stack.
+        prometheus_stack_listen_addrs:
+          - 127.0.0.1
+          - "{{ ansible_facts['default_ipv4']['address'] }}"
+        victoriametrics_auth_username: frameworks
+        victoriametrics_auth_password: molecule-vm-test-only-password
+        alertmanager_auth_username: vmalert
+        # bcrypt of alertmanager_test_password below.
+        alertmanager_auth_password_bcrypt: "$2a$10$KU7cUdljrfGKoByyDAjum.gzyZU4joFonL1YfnjfcnCqpJrL3S6gi"
+        alertmanager_test_password: molecule-am-password
         prometheus_version: "2.54.1"
         node_exporter_version: "1.12.1"
         node_exporter_artifact_url: "https://github.com/prometheus/node_exporter/releases/download/v1.12.1/node_exporter-1.12.1.linux-amd64.tar.gz"
@@ -46,7 +57,9 @@ provisioner:
         vmagent_version: "v1.143.0"
         vmagent_artifact_url: "{{ prometheus_stack_vmutils_url }}"
         vmagent_artifact_checksum: "{{ prometheus_stack_vmutils_checksum }}"
-        vmagent_remote_write_url: http://127.0.0.1:8428/api/v1/write
+        vmagent_remote_write_url: http://127.0.0.1:8427/api/v1/write
+        vmagent_remote_write_basic_auth_username: molecule
+        vmagent_remote_write_basic_auth_password: molecule-test-only-password
         vmagent_scrape_targets:
           - job_name: node
             targets: ["127.0.0.1:9110"]
@@ -56,16 +69,24 @@ provisioner:
         vmauth_username: molecule
         vmauth_password: molecule-test-only-password
         vmauth_upstream_url: http://127.0.0.1:8428
+        vmauth_upstream_auth_username: frameworks
+        vmauth_upstream_auth_password: molecule-vm-test-only-password
         vmalert_version: "v1.143.0"
         vmalert_artifact_url: "{{ prometheus_stack_vmutils_url }}"
         vmalert_artifact_checksum: "{{ prometheus_stack_vmutils_checksum }}"
         vmalert_datasource_url: http://127.0.0.1:8428
         vmalert_notifier_urls: ["http://127.0.0.1:9093"]
-        # groups: [{name: molecule, rules: [{alert: MoleculeNever, expr: "vector(0) > 1"}]}]
+        vmalert_datasource_auth_username: frameworks
+        vmalert_datasource_auth_password: molecule-vm-test-only-password
+        vmalert_notifier_auth_username: vmalert
+        vmalert_notifier_auth_password: "{{ alertmanager_test_password }}"
+        # groups: [{name: molecule, interval: 10s, rules: [{alert: MoleculeNever, expr: "vector(0) > 1"},
+        #   {alert: MoleculeFiring, expr: "vector(1)"}]}]; the firing alert proves vmalert reaches
+        #   VictoriaMetrics and Alertmanager with its credentials.
         vmalert_rule_files:
           - name: molecule.yml
             content_b64: >-
-              Z3JvdXBzOgogIC0gbmFtZTogbW9sZWN1bGUKICAgIHJ1bGVzOgogICAgICAtIGFsZXJ0OiBNb2xlY3VsZU5ldmVyCiAgICAgICAgZXhwcjogdmVjdG9yKDApID4gMQo=
+              Z3JvdXBzOgogIC0gbmFtZTogbW9sZWN1bGUKICAgIGludGVydmFsOiAxMHMKICAgIHJ1bGVzOgogICAgICAtIGFsZXJ0OiBNb2xlY3VsZU5ldmVyCiAgICAgICAgZXhwcjogdmVjdG9yKDApID4gMQogICAgICAtIGFsZXJ0OiBNb2xlY3VsZUZpcmluZwogICAgICAgIGV4cHI6IHZlY3RvcigxKQo=
         alertmanager_version: "0.34.0"
         alertmanager_artifact_url: "https://github.com/prometheus/alertmanager/releases/download/v0.34.0/alertmanager-0.34.0.linux-amd64.tar.gz"
         alertmanager_artifact_checksum: "sha256:19c75a11d8c03dc4ade7abdbddfb3a8f28c9e7b000d0849cda0cd71dffd74a03"

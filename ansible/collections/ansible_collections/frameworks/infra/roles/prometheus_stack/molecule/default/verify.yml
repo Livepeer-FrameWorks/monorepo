@@ -121,3 +121,109 @@
       ansible.builtin.assert:
         that: sentinel_case_failed | length == 0
         fail_msg: "install sentinel checks failed for {{ sentinel_case_failed }}; each failed check above prints what it found"
+
+    # The non-loopback listener stands in for the WireGuard address: any mesh
+    # host reaches it, so VictoriaMetrics and Alertmanager must refuse a caller
+    # without credentials there, and vmauth's remote-write credential, which
+    # every vmagent host holds, must reach nothing but remote write.
+    - name: Name the mesh-facing address
+      ansible.builtin.set_fact:
+        prometheus_stack_mesh_addr: "{{ ansible_facts['default_ipv4']['address'] }}"
+
+    - name: Query VictoriaMetrics on the mesh address without credentials
+      ansible.builtin.uri:
+        url: "http://{{ prometheus_stack_mesh_addr }}:8428/api/v1/query?query=up"
+        status_code: [-1, 200, 401, 403]
+      register: vm_anonymous_query
+
+    - name: Assert VictoriaMetrics refuses an anonymous query on the mesh address
+      ansible.builtin.assert:
+        that: vm_anonymous_query.status == 401
+        fail_msg: "anonymous VictoriaMetrics query on {{ prometheus_stack_mesh_addr }}:8428 returned {{ vm_anonymous_query.status }}"
+
+    - name: Delete series on the mesh address without credentials
+      ansible.builtin.uri:
+        url: "http://{{ prometheus_stack_mesh_addr }}:8428/api/v1/admin/tsdb/delete_series?match[]=molecule_absent"
+        method: POST
+        status_code: [-1, 200, 204, 401, 403]
+      register: vm_anonymous_delete
+
+    - name: Assert VictoriaMetrics refuses an anonymous delete on the mesh address
+      ansible.builtin.assert:
+        that: vm_anonymous_delete.status == 401
+        fail_msg: "anonymous VictoriaMetrics series delete returned {{ vm_anonymous_delete.status }}"
+
+    # Quartermaster's health poller reads /health without credentials.
+    - name: Read VictoriaMetrics health on the mesh address without credentials
+      ansible.builtin.uri:
+        url: "http://{{ prometheus_stack_mesh_addr }}:8428/health"
+
+    - name: Query Alertmanager on the mesh address without credentials
+      ansible.builtin.uri:
+        url: "http://{{ prometheus_stack_mesh_addr }}:9093/api/v2/status"
+        status_code: [-1, 200, 401, 403]
+      register: am_anonymous_status
+
+    - name: Assert Alertmanager refuses an anonymous caller on the mesh address
+      ansible.builtin.assert:
+        that: am_anonymous_status.status == 401
+        fail_msg: "anonymous Alertmanager status on {{ prometheus_stack_mesh_addr }}:9093 returned {{ am_anonymous_status.status }}"
+
+    - name: Post a silence to Alertmanager without credentials
+      ansible.builtin.uri:
+        url: "http://{{ prometheus_stack_mesh_addr }}:9093/api/v2/silences"
+        method: POST
+        body_format: json
+        body:
+          matchers: [{ name: alertname, value: ".*", isRegex: true }]
+          startsAt: "2026-01-01T00:00:00Z"
+          endsAt: "2099-01-01T00:00:00Z"
+          createdBy: molecule
+          comment: anonymous silence
+        status_code: [-1, 200, 401, 403]
+      register: am_anonymous_silence
+
+    - name: Assert Alertmanager refuses an anonymous silence
+      ansible.builtin.assert:
+        that: am_anonymous_silence.status == 401
+        fail_msg: "anonymous Alertmanager silence returned {{ am_anonymous_silence.status }}"
+
+    - name: Read through vmauth with the remote-write credential
+      ansible.builtin.uri:
+        url: "http://{{ prometheus_stack_mesh_addr }}:8427/api/v1/query?query=up"
+        url_username: molecule
+        url_password: molecule-test-only-password
+        force_basic_auth: true
+        status_code: [-1, 200, 400, 401, 403, 404]
+      register: vmauth_writer_query
+
+    - name: Assert the remote-write credential cannot read through vmauth
+      ansible.builtin.assert:
+        that: vmauth_writer_query.status != 200
+        fail_msg: "the vmagent remote-write credential read VictoriaMetrics through vmauth"
+
+    - name: Wait for vmagent's remote write through vmauth to land in VictoriaMetrics
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8428/api/v1/series/count"
+        url_username: frameworks
+        url_password: molecule-vm-test-only-password
+        force_basic_auth: true
+        return_content: true
+      register: vm_series_count
+      until: (vm_series_count.json.data | default([0]) | first | int) > 0
+      retries: 30
+      delay: 5
+
+    # MoleculeFiring reaches Alertmanager only when vmalert queried
+    # VictoriaMetrics and notified Alertmanager with its credentials.
+    - name: Wait for vmalert's alert to reach Alertmanager
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:9093/api/v2/alerts"
+        url_username: vmalert
+        url_password: "{{ alertmanager_test_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: am_alerts
+      until: am_alerts.json | default([]) | map(attribute='labels.alertname') | select('eq', 'MoleculeFiring') | list | length > 0
+      retries: 30
+      delay: 5
