@@ -1574,7 +1574,7 @@ verify-commodore-placement-test-selection:
 
 verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-purser-free-fallback-test-selection verify-purser-tier-downgrade-test-selection
 	@./scripts/check-go-test-selection.sh cli ./pkg/provisioner '$(CLI_PROVISIONER_REAL_ENGINE_TESTS)' '^Test' schema_verify
-	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' '^(TestEveryPushTargetReasonIsStored_|TestValidateStreamKey_|TestSyncActiveIngestPlacement_|TestClearStreamActiveCluster_|TestPublisherLease_).*RealPG$$'
+	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' '^(TestEveryPushTargetReasonIsStored_|TestValidateStreamKey_|TestSyncActiveIngestPlacement_|TestClearStreamActiveCluster_|TestPublisherLease_|TestCanonicalEmail_|TestRegisterRefusesMailboxAlias_).*RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_TENANT_SUSPENSION_REALPG_TESTS)' '^TestTenantSuspension.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_PLACEMENT_ACTIVATION_REALPG_TESTS)' '^TestPlacementActivation.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_CELL_CAPABILITY_REALPG_TESTS)' '^(TestRecordCapability_|TestCapabilityAck_|TestReportCapability_|TestObligationLease).*_RealPG$$'
