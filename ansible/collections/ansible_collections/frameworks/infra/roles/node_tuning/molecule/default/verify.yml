@@ -21,15 +21,21 @@
         that: reserved_ports.stdout | trim == "51820"
         fail_msg: "net.ipv4.ip_local_reserved_ports is {{ reserved_ports.stdout | trim }}, want 51820"
 
-    - name: Read the chronyd command line
-      ansible.builtin.command: pgrep -a chronyd
+    - name: Read the chrony service's main PID
+      ansible.builtin.command: systemctl show -p MainPID --value chrony.service
+      register: chrony_main_pid
+      changed_when: false
+
+    - name: Read the main process of the chrony service
+      ansible.builtin.command:
+        argv: [ps, -p, "{{ chrony_main_pid.stdout }}", -o, "comm=,args="]
       register: chronyd_cmdline
       changed_when: false
 
-    - name: Assert chronyd leaves the test host's clock alone
+    - name: Assert systemd tracks chronyd and the test host's clock is untouched
       ansible.builtin.assert:
-        that: chronyd_cmdline.stdout is search('\s-x(\s|$)')
-        fail_msg: "chronyd runs without -x and disciplines the host clock: {{ chronyd_cmdline.stdout }}"
+        that: chronyd_cmdline.stdout is match('^chronyd\s+.*\s-x(\s|$)')
+        fail_msg: "expected chrony.service to track chronyd running with -x: {{ chronyd_cmdline.stdout }}"
 
     - name: Read actual UDP and TCP listeners
       ansible.builtin.command: ss -H -lntu

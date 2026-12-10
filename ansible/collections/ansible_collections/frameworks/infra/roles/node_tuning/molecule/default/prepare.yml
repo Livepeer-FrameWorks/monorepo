@@ -39,21 +39,29 @@
         content: |
           DAEMON_OPTS="-F 1 -x"
 
-    # Ubuntu 26.04's unit carries ConditionVirtualization=|!container, so
-    # systemd would skip chronyd here; an empty condition resets the list.
     - name: Create the chrony unit drop-in directory
       ansible.builtin.file:
         path: /etc/systemd/system/chrony.service.d
         state: directory
         mode: "0755"
 
-    - name: Let chronyd start in the test container
+    # Ubuntu 26.04 skips its notify unit in containers. Use chronyd's
+    # forking startup here so readiness does not depend on access to PID 1's
+    # notification socket from the daemon's sandbox.
+    - name: Configure chrony startup in the test container
       ansible.builtin.copy:
         dest: /etc/systemd/system/chrony.service.d/10-molecule-container.conf
         mode: "0644"
         content: |
           [Unit]
           ConditionVirtualization=
+          {% if ansible_facts.distribution == 'Ubuntu' and ansible_facts.distribution_major_version | int == 26 %}
+          [Service]
+          Type=forking
+          NotifyAccess=none
+          ExecStart=
+          ExecStart=!/usr/lib/systemd/scripts/chronyd-starter.sh $DAEMON_OPTS
+          {% endif %}
 
     - name: Start the unconverged resolver
       ansible.builtin.systemd_service:
