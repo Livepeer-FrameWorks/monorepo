@@ -1598,7 +1598,7 @@ func (p *Processor) handleProcessBilling(trigger *ipcpb.MistTrigger) (string, bo
 		}
 		return "", false, fmt.Errorf("resolve processing billing owner: %w", resolveErr)
 	}
-	if err := attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, sourceName, reportRun, ""); err != nil {
+	if err := attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, sourceName, processReportScope(sourceName), ""); err != nil {
 		if errors.Is(err, errReportRefused) {
 			return "", false, nil
 		}
@@ -6191,7 +6191,7 @@ func (p *Processor) handleRecordingEnd(trigger *ipcpb.MistTrigger) (string, bool
 
 	// Control-plane recording lifecycle is derived from Decklog events.
 
-	_, reportable, resolveErr := p.finalReportContext(trigger, recordingEnd.GetStreamName(), reportRun, "")
+	_, reportable, resolveErr := p.finalReportContext(trigger, recordingEnd.GetStreamName(), reportServe, "")
 	if resolveErr != nil || !reportable {
 		return "", false, resolveErr
 	}
@@ -6232,7 +6232,7 @@ func (p *Processor) handleRecordingSegment(trigger *ipcpb.MistTrigger) (string, 
 	internalName := mist.ExtractInternalName(seg.GetStreamName())
 
 	// Enrich tenant context before forwarding
-	info, reportable, resolveErr := p.finalReportContext(trigger, seg.GetStreamName(), reportRun, "")
+	info, reportable, resolveErr := p.finalReportContext(trigger, seg.GetStreamName(), reportServe, "")
 	if resolveErr != nil || !reportable {
 		return "", false, resolveErr
 	}

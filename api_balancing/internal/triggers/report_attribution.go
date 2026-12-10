@@ -22,13 +22,27 @@ import (
 type reportScope string
 
 const (
-	// reportServe covers delivery reports: viewer sessions, buffer ends and
-	// output pushes. The predicate is the one USER_NEW admits viewers under.
+	// reportServe covers delivery reports (viewer sessions, buffer ends, output
+	// pushes) and reports from storage nodes (recordings, processes of stored
+	// DVR and VOD), which storage placement picks under the serve predicate.
+	// The predicate is the one USER_NEW admits viewers under.
 	reportServe reportScope = "serve"
-	// reportRun covers ingest, processing and recording reports: the cluster
-	// must be one the tenant's media may run on.
+	// reportRun covers ingest and transcode reports: the cluster must be the
+	// tenant's official cluster or a granted one, where its publishers are
+	// admitted and its processing jobs routed.
 	reportRun reportScope = "run"
 )
+
+// processReportScope picks the scope of a process billing sample: processes of
+// a stored DVR or VOD run on its storage node, any other on the publisher or
+// the processing job's node.
+func processReportScope(sourceName string) reportScope {
+	switch streamident.Parse(sourceName).Kind {
+	case streamident.KindArtifactDVR, streamident.KindArtifactVOD:
+		return reportServe
+	}
+	return reportRun
+}
 
 // errReportRefused marks a report from a node whose cluster may not serve or
 // run the claimed tenant's media and that holds no session admitted for it.

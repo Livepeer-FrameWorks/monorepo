@@ -279,3 +279,17 @@ func TestUnverifiableEntitlementDefersDurableReports(t *testing.T) {
 		t.Fatal("retried USER_END was not billed once entitlement answered")
 	}
 }
+
+// Storage placement picks DVR and VOD storage nodes under the serve predicate,
+// so their process samples are judged by it; publisher and processing-job
+// samples need a cluster the tenant's media may run on.
+func TestProcessReportScopeFollowsWhereTheProcessRuns(t *testing.T) {
+	for name, want := range map[string]reportScope{
+		"live+stream": reportRun, "pull+stream": reportRun, "stream": reportRun, "processing+hash": reportRun,
+		"dvr+hash": reportServe, "vod+hash": reportServe,
+	} {
+		if got := processReportScope(name); got != want {
+			t.Fatalf("%s: got %s want %s", name, got, want)
+		}
+	}
+}
