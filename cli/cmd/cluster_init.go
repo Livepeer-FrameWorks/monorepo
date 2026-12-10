@@ -496,7 +496,7 @@ func initClickHouse(ctx context.Context, cmd *cobra.Command, rc *resolvedCluster
 			"databases":           ch.Databases,
 			"clickhouse_password": chPassword,
 		}
-		maps.Copy(md, clickhouseClusterMetadata(manifest, ch, replica, nodeID))
+		maps.Copy(md, clickhouseClusterMetadata(manifest, ch, replica, nodeID, chEnv))
 		rc.applyReleaseMetadata(md)
 		return md
 	}

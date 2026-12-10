@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"frameworks/cli/pkg/credentials"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/provisioner"
 	"frameworks/cli/pkg/ssh"
@@ -18,10 +21,14 @@ type recordingMigrator struct {
 	engine   string
 	calls    *[]string
 	failWith map[string]error
+	configs  *[]provisioner.ServiceConfig
 }
 
-func (m recordingMigrator) ApplyMigrations(_ context.Context, _ inventory.Host, _ provisioner.ServiceConfig, dryRun bool) error {
+func (m recordingMigrator) ApplyMigrations(_ context.Context, _ inventory.Host, config provisioner.ServiceConfig, dryRun bool) error {
 	*m.calls = append(*m.calls, fmt.Sprintf("%s dry-run=%t", m.engine, dryRun))
+	if m.configs != nil {
+		*m.configs = append(*m.configs, config)
+	}
 	return m.failWith[m.engine]
 }
 
@@ -34,6 +41,32 @@ func installRecordingMigrator(t *testing.T, failWith map[string]error) *[]string
 		return recordingMigrator{engine: serviceName, calls: &calls, failWith: failWith}, nil
 	}
 	return &calls
+}
+
+func TestClickHouseMigratePassesSharedClusterSecret(t *testing.T) {
+	dir := t.TempDir()
+	const secret = "fixture-clickhouse-cluster-secret"
+	if err := os.WriteFile(filepath.Join(dir, "shared.env"), []byte(credentials.ClickHouseClusterSecretKey+"="+secret+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := newDatabaseReleaseManifest()
+	manifest.EnvFiles = []string{"shared.env"}
+	rc := &resolvedCluster{Manifest: manifest, ManifestPath: filepath.Join(dir, "cluster.yaml")}
+	original := migratorForFn
+	t.Cleanup(func() { migratorForFn = original })
+	var calls []string
+	var configs []provisioner.ServiceConfig
+	migratorForFn = func(engine string, _ *ssh.Pool) (provisioner.Migrator, error) {
+		return recordingMigrator{engine: engine, calls: &calls, configs: &configs}, nil
+	}
+	cmd, _ := commandWithOutput()
+	var branches, pending []string
+	if err := runMigrateClickHouseBranch(t.Context(), cmd, rc, nil, false, "expand", newDatabaseReleaseTarget, &branches, &pending); err != nil {
+		t.Fatal(err)
+	}
+	if len(configs) != 1 || configs[0].Metadata["cluster_secret"] != secret {
+		t.Fatal("replicated ClickHouse migrations did not receive the shared cluster secret")
+	}
 }
 
 // pendingTargetExpandLedger makes every ledger read report the target release's own expand migrations as absent

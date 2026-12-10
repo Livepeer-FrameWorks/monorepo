@@ -578,7 +578,7 @@ func runMigrateClickHouseBranch(ctx context.Context, cmd *cobra.Command, rc *res
 	// Same Replicated-cluster metadata as provision/init so migrate.yml's
 	// _migrations ledger uses ReplicatedReplacingMergeTree (keeper_nodes present),
 	// not a plain per-node ledger. Migrations run on the coordinator.
-	maps.Copy(cfg.Metadata, clickhouseClusterMetadata(manifest, ch, ch.CoordinatorHost(), 0))
+	maps.Copy(cfg.Metadata, clickhouseClusterMetadata(manifest, ch, ch.CoordinatorHost(), 0, chEnv))
 
 	if dryRun {
 		fmt.Fprintf(out, "ClickHouse: running %s migrations in --check --diff mode (no writes)\n", phase)

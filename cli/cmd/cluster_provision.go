@@ -3409,8 +3409,7 @@ func buildTaskConfig(task *orchestrator.Task, manifest *inventory.Manifest, runt
 							nodeID = id
 						}
 					}
-					maps.Copy(config.Metadata, clickhouseClusterMetadata(manifest, ch, task.Host, nodeID))
-					config.Metadata["cluster_secret"] = sharedEnv[credentials.ClickHouseClusterSecretKey]
+					maps.Copy(config.Metadata, clickhouseClusterMetadata(manifest, ch, task.Host, nodeID, sharedEnv))
 					if stage, ok := runtimeData[clickhouseAuthStageKey].(string); ok && stage != "" {
 						config.Metadata["cluster_auth_stage"] = stage
 					}
@@ -8287,12 +8286,15 @@ func clickhouseKeeperNodes(manifest *inventory.Manifest, ch *inventory.ClickHous
 // ReplicatedReplacingMergeTree _migrations ledger. Shared by provision, init, and
 // migrate so those paths cannot drift. replica/nodeID identify this node; pass
 // nodeID 0 for coordinator-only ops (no server_id needed).
-func clickhouseClusterMetadata(manifest *inventory.Manifest, ch *inventory.ClickHouseConfig, replica string, nodeID int) map[string]any {
+func clickhouseClusterMetadata(manifest *inventory.Manifest, ch *inventory.ClickHouseConfig, replica string, nodeID int, sharedEnv map[string]string) map[string]any {
 	md := map[string]any{
 		"cluster_name":  "periscope",
 		"cluster_nodes": clickhouseClusterNodes(manifest, ch),
 		"keeper_nodes":  clickhouseKeeperNodes(manifest, ch),
 		"shard":         "1",
+	}
+	if len(ch.Nodes) > 0 {
+		md["cluster_secret"] = sharedEnv[credentials.ClickHouseClusterSecretKey]
 	}
 	if replica != "" {
 		md["replica"] = replica
