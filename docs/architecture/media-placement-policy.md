@@ -222,21 +222,10 @@ of the routing/preparation chain, not proof of startup wiring, signed rollout or
 
 ### Source-connection admission integration
 
-Mist's existing `CONN_PLAY` hook has a typed Helmsman-to-Foghorn path, separate from
-`USER_NEW`. Helmsman bounds requests to 16 KiB and three seconds, forwards DTSC
-connections without assigning the infrastructure owner's tenant to the stream, and
-accepts only an explicit boolean allow. Empty replies, rewrite URLs, KEEP, errors,
-cancellation and missing replies cannot admit a source connection. Ordinary output
-connections do not acquire another viewer slot through this hook.
+Foghorn does not run a per-connection source gate: Helmsman does not configure Mist's
+`CONN_PLAY` hook and has no route for it.
 
-Foghorn uses the emitting node and cluster from the authenticated control connection.
-The hook's remote address remains an observation, not a verified pulling-node identity.
-The source gate checks the runtime/URL binding and bounded decision validity; an absent
-authorizer denies. Retries re-evaluate authorization instead of using the ten-minute
-blocking-trigger replay cache. The hook is neither a durable accounting event nor a
-first-media acknowledgement, and its request URL is not forwarded to analytics.
-
-The origin admits its own arranged pull without this hook. A peer's replica opens a DTSC
+The origin admits its own arranged pull without a separate hook. A peer's replica opens a DTSC
 connection at the owning node, which Mist reports through `PLAY_REWRITE` and `USER_NEW` like
 any output. Final viewer admission would evaluate the origin node against the viewer policy
 and refuse the replica whenever the origin is not the selected viewer destination. Instead,
@@ -255,12 +244,10 @@ destination control plane that must dial with it: routing events, federation eve
 diagnostics and the tenant playback webhook all carry the base URL, and a refused source pull
 that falls through to viewer evaluation has its credential stripped before the webhook sees it.
 
-Foghorn startup connects this gate to the destination's receipt-backed push preparation
-(`ConfigureLivePreparedSourceAdmission`), which is why an absent authorizer denies rather
-than admits. `CONN_PLAY` itself is not part of Helmsman's default Mist trigger configuration:
-an origin admits its own arranged pull through the accepted-pull exemption above, and this
-hook remains available where a deployment needs a separate source-connection decision. The
-design does not require Mist to understand tenant placement, pricing or capacity-owner policy.
+Foghorn startup connects the destination's receipt-backed push preparation to source
+pulls through `ConfigureLivePreparedSourceAdmission`; an absent adapter denies rather than
+admits. The design does not require Mist to understand tenant placement, pricing or
+capacity-owner policy.
 
 The online callback path is an integration primitive, not the selected production
 latency model. Source authorization should be established during destination
@@ -274,13 +261,6 @@ control-plane outages. First-frame benchmarking is not an architectural prerequi
 use it to investigate latency or compare otherwise viable integrations. Timeout ceilings
 are not latency targets, and separate hook timeouts must not silently extend the
 end-to-end connection budget.
-
-`make verify-mist-source-admission MIST_CONTRACT_IMAGE=<exact-image>` exercises the
-existing hook using real DTSC and replica HLS playback. The image must include Mist
-and ffmpeg. A fixed allow must deliver MPEG-TS packets; a fixed deny must reach the
-connection gate and expose no media segments. This tests the Mist primitive, not
-tenant authorization, authenticated peer identity, cross-cell routing, or HA. A local
-cached-image pass is not verification of the release image or handler-failure semantics.
 
 Storage and processing placement, proactive replication, and durable-copy tiering remain
 separate future work in the [placement RFC](../rfcs/placement-policy-engine.md) and

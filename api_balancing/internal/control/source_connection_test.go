@@ -8,34 +8,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestSourceConnectionRetryRechecksAdmission(t *testing.T) {
-	previous := mistTriggerProcessor
-	t.Cleanup(func() { mistTriggerProcessor = previous })
-	resetBlockingTriggerReplayForTest(t)
-	capture := &captureMistTriggerProcessor{response: "true"}
-	mistTriggerProcessor = capture
-	session := NodeSession{CanonicalNodeID: "real-source", ClusterID: "real-cluster"}
-	trigger := &ipcpb.MistTrigger{TriggerType: "CONN_PLAY", Blocking: true, TriggerUuid: "same-connection", RequestId: "first",
-		NodeId: "forged-source", ClusterId: proto.String("forged-cluster"),
-		TriggerPayload: &ipcpb.MistTrigger_ConnectionPlay{ConnectionPlay: &ipcpb.ConnectionPlayTrigger{StreamName: "live+stream", Host: "192.0.2.1", Connector: "DTSC", RequestUrl: "dtsc://source/live+stream"}}}
-	first := &captureStream{}
-	t.Cleanup(SetupTestRegistry("real-source", first))
-	registry.conns["real-source"].canonicalID = "real-source"
-	registry.conns["real-source"].clusterID = "real-cluster"
-	processMistTrigger(trigger, session, first, logging.NewLogger())
-	if first.lastSent().GetMistTriggerResponse().GetResponse() != "true" || capture.last.GetNodeId() != "real-source" || capture.last.GetClusterId() != "real-cluster" {
-		t.Fatal("source admission did not use authenticated connection identity")
-	}
-	capture.response = ""
-	trigger.RequestId = "retry"
-	second := &captureStream{}
-	registry.conns["real-source"].stream = second
-	processMistTrigger(trigger, session, second, logging.NewLogger())
-	if capture.calls != 2 || second.lastSent().GetMistTriggerResponse().GetAction() != ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY {
-		t.Fatal("source admission retry reused a prior allow or allowed an empty result")
-	}
-}
-
 type sourceAdmissionProcessorFunc func(*ipcpb.MistTrigger) (string, bool, error)
 
 func (f sourceAdmissionProcessorFunc) ProcessTypedTrigger(trigger *ipcpb.MistTrigger) (string, bool, error) {
@@ -45,7 +17,7 @@ func (f sourceAdmissionProcessorFunc) ProcessTrigger(string, []byte, string) (st
 	panic("typed source hook required")
 }
 
-func TestSourceConnectionRejectsRetiredRegistration(t *testing.T) {
+func TestCurrentAdmissionRejectsRetiredRegistration(t *testing.T) {
 	previous := mistTriggerProcessor
 	t.Cleanup(func() { mistTriggerProcessor = previous })
 	stream := &captureStream{}
@@ -62,7 +34,7 @@ func TestSourceConnectionRejectsRetiredRegistration(t *testing.T) {
 		registry.mu.Unlock()
 		return "true", false, nil
 	})
-	processMistTrigger(&ipcpb.MistTrigger{TriggerType: "CONN_PLAY", Blocking: true, RequestId: "retired"}, session, stream, logging.NewLogger())
+	processMistTrigger(&ipcpb.MistTrigger{TriggerType: "USER_NEW", Blocking: true, RequestId: "retired"}, session, stream, logging.NewLogger())
 	if !stream.lastSent().GetMistTriggerResponse().GetAbort() {
 		t.Fatal("registration disappeared during authorization but admission succeeded")
 	}

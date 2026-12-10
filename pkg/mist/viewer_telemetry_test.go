@@ -44,7 +44,6 @@ func TestSanitizeViewerTelemetryPreservesAdmissionAndIdentity(t *testing.T) {
 	triggers := []*ipcpb.MistTrigger{
 		{TriggerPayload: &ipcpb.MistTrigger_ViewerConnect{ViewerConnect: &ipcpb.ViewerConnectTrigger{StreamName: "live+stream", ViewerToken: "secret", RequestUrl: raw, SessionId: "session", Connector: "HLS"}}},
 		{TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{PlayRewrite: &ipcpb.ViewerResolveTrigger{RequestedStream: "public", RequestUrl: raw, OutputType: "HLS"}}},
-		{TriggerPayload: &ipcpb.MistTrigger_ConnectionPlay{ConnectionPlay: &ipcpb.ConnectionPlayTrigger{StreamName: "live+stream", RequestUrl: raw, Connector: "DTSC"}}},
 	}
 	for _, original := range triggers {
 		original.TriggerType = "UNTRUSTED_LABEL"

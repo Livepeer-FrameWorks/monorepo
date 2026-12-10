@@ -133,39 +133,38 @@ const (
 
 // Processor implements the MistTriggerProcessor interface for handling MistServer triggers
 type Processor struct {
-	logger                    logging.Logger
-	commodoreClient           *commodore.GRPCClient
-	commodoreOutage           atomic.Pointer[federation.CentralOutageBackoff]
-	quartermasterClient       *qmclient.GRPCClient
-	quartermasterOutage       atomic.Pointer[federation.CentralOutageBackoff]
-	tenantAdmission           tenantAdmissionClient
-	decklogClient             *decklog.BatchedClient
-	lostEndsApplied           sync.Map // ingest session ids endStreamsLostAcrossReconnect ended, with when
-	nodeConnectedSince        func(nodeID string) (time.Time, bool)
-	loadBalancer              *balancer.LoadBalancer
-	geoipClient               *geoip.Reader
-	geoipCache                *cache.Cache
-	dvrService                DVRStarter // Internal DVR orchestration (FoghornGRPCServer)
-	metrics                   *ProcessorMetrics
-	nodeID                    string
-	clusterID                 string
-	systemTenantID            uuid.UUID
-	ownerTenantID             string
-	viewerClusterAccess       func(clusterID, tenantID, officialClusterID string, peers []*clusterpeerpb.TenantClusterPeer) bool
-	reportEntitled            sync.Map // scope/cluster/tenant -> time.Time a positive report entitlement is held until
-	mediaAuthorityStore       *localauthority.Store
-	publisherAdmissions       *control.PublisherAdmissionRepository
-	viewerPlacementRequired   bool
-	viewerPlacementAdmission  ViewerPlacementAdmission
-	ingestPlacementRequired   bool
-	ingestPlacementAdmission  IngestPlacementAdmission
-	sourceConnectionAdmission SourceConnectionAdmission
-	preparedSourceRequired    bool
-	preparedSourceRegistry    *control.StreamRegistry
-	preparedSourceAdmission   PreparedSourceAdmission
-	signingKeyUse             SigningKeyUseRecorder
-	playbackGrants            PlaybackGrantDelivery
-	playbackAuthorityBus      PlaybackAuthorityBus
+	logger                   logging.Logger
+	commodoreClient          *commodore.GRPCClient
+	commodoreOutage          atomic.Pointer[federation.CentralOutageBackoff]
+	quartermasterClient      *qmclient.GRPCClient
+	quartermasterOutage      atomic.Pointer[federation.CentralOutageBackoff]
+	tenantAdmission          tenantAdmissionClient
+	decklogClient            *decklog.BatchedClient
+	lostEndsApplied          sync.Map // ingest session ids endStreamsLostAcrossReconnect ended, with when
+	nodeConnectedSince       func(nodeID string) (time.Time, bool)
+	loadBalancer             *balancer.LoadBalancer
+	geoipClient              *geoip.Reader
+	geoipCache               *cache.Cache
+	dvrService               DVRStarter // Internal DVR orchestration (FoghornGRPCServer)
+	metrics                  *ProcessorMetrics
+	nodeID                   string
+	clusterID                string
+	systemTenantID           uuid.UUID
+	ownerTenantID            string
+	viewerClusterAccess      func(clusterID, tenantID, officialClusterID string, peers []*clusterpeerpb.TenantClusterPeer) bool
+	reportEntitled           sync.Map // scope/cluster/tenant -> time.Time a positive report entitlement is held until
+	mediaAuthorityStore      *localauthority.Store
+	publisherAdmissions      *control.PublisherAdmissionRepository
+	viewerPlacementRequired  bool
+	viewerPlacementAdmission ViewerPlacementAdmission
+	ingestPlacementRequired  bool
+	ingestPlacementAdmission IngestPlacementAdmission
+	preparedSourceRequired   bool
+	preparedSourceRegistry   *control.StreamRegistry
+	preparedSourceAdmission  PreparedSourceAdmission
+	signingKeyUse            SigningKeyUseRecorder
+	playbackGrants           PlaybackGrantDelivery
+	playbackAuthorityBus     PlaybackAuthorityBus
 
 	streamCache        *cache.Cache // Cache stream context (tenant + user)
 	billingCache       *cache.Cache // Cache tenant billing authority independently of stream identity.
@@ -1383,8 +1382,6 @@ func (p *Processor) ProcessTypedTrigger(trigger *ipcpb.MistTrigger) (string, boo
 		return p.handlePushInputClose(trigger)
 	case *ipcpb.MistTrigger_ViewerConnect:
 		return p.handleUserNew(trigger)
-	case *ipcpb.MistTrigger_ConnectionPlay:
-		return p.handleConnPlay(trigger)
 	case *ipcpb.MistTrigger_ViewerDisconnect:
 		return p.handleUserEnd(trigger)
 	case *ipcpb.MistTrigger_StreamBuffer:

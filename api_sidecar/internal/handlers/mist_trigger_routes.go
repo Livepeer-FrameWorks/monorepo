@@ -27,7 +27,6 @@ func RegisterMistTriggerRoutes(r gin.IRouter) {
 	webhooks.POST("/mist/stream_buffer", HandleStreamBuffer)
 	webhooks.POST("/mist/stream_end", HandleStreamEnd)
 	webhooks.POST("/mist/user_new", HandleUserNew)
-	webhooks.POST("/mist/conn_play", HandleConnPlay)
 	webhooks.POST("/mist/user_end", HandleUserEnd)
 	webhooks.POST("/mist/live_track_list", HandleLiveTrackList)
 	webhooks.POST("/mist/recording_segment", HandleRecordingSegment)

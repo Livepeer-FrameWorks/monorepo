@@ -82,7 +82,6 @@ func TriggerEventType(trigger *ipcpb.MistTrigger) (string, bool) {
 var UnroutedTriggerPayloads = map[string]string{
 	"client_lifecycle_update":    "Foghorn folds per-viewer updates into client_lifecycle_batch",
 	"stream_process":             "Foghorn answers STREAM_PROCESS inline; it records no analytics fact",
-	"connection_play":            "Foghorn answers CONN_PLAY inline; viewer_connect records the session",
 	"ingest_runtime_absent":      "Foghorn forwards it as the stream_lifecycle_update it carries",
 	"ingest_admission_abandoned": "Foghorn ends the minted ingest session; stream state comes from stream_lifecycle_update",
 	"push_input_close":           "source presence owned by Foghorn's ingest admission; stream_end and stream_lifecycle_update record the stream going offline",

@@ -1287,9 +1287,10 @@ message MistTrigger {
     // this carries stable target identity and never carries a destination URI
     // or Mist log text, so it is safe for the durable trigger WAL and analytics.
     PushTargetStatusReport restream_status = 45;
-    ConnectionPlayTrigger connection_play = 46;
     IngestAdmissionAbandoned ingest_admission_abandoned = 47;
   }
+  reserved 46;
+  reserved "connection_play";
 
   optional string cluster_id = 33; // Emitting cluster identifier (source_cluster_id in envelope v2 terms)
   optional string origin_cluster_id = 37; // Cluster where stream was originally ingested (stream_origin_cluster_id in envelope v2 terms)
@@ -2098,15 +2099,6 @@ message PushRewriteTrigger {
   // choose it; placement ingest admission derives the protocol from this and
   // never from the URL scheme. Empty when an older Mist sent three lines.
   string observed_connector = 21;
-}
-
-// ConnectionPlayTrigger is Mist's per-connection CONN_PLAY admission hook.
-// It carries observations, not an authenticated identity for the remote peer.
-message ConnectionPlayTrigger {
-  string stream_name = 1;
-  string host = 2;
-  string connector = 3;
-  string request_url = 4;
 }
 
 // ViewerResolveTrigger represents a viewer-side resolve of a playback request.

@@ -5897,7 +5897,7 @@ func blockingTriggerResponse(requestID, triggerType, responseText string, should
 			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_CONFIGURED
 		case string(mist.TriggerPushOutStart):
 			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_KEEP
-		case string(mist.TriggerPlayRewrite), string(mist.TriggerPushRewrite), string(mist.TriggerUserNew), string(mist.TriggerConnPlay):
+		case string(mist.TriggerPlayRewrite), string(mist.TriggerPushRewrite), string(mist.TriggerUserNew):
 			response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_DENY
 		}
 	}
@@ -6024,7 +6024,7 @@ func processMistTrigger(trigger *ipcpb.MistTrigger, session NodeSession, stream 
 	requestID := trigger.GetRequestId()
 	blocking := trigger.GetBlocking()
 	needsDurableAck := mist.IsDurableTriggerType(triggerType)
-	currentAdmissionRead := triggerType == string(mist.TriggerConnPlay) || triggerType == string(mist.TriggerStreamSource) ||
+	currentAdmissionRead := triggerType == string(mist.TriggerStreamSource) ||
 		triggerType == string(mist.TriggerPlayRewrite) || triggerType == string(mist.TriggerUserNew)
 
 	if !controlStreamIsCurrentOrUntracked(nodeID, stream) ||

@@ -864,7 +864,6 @@ test-pkg:
 	$(call run-go-tests,pkg,$(SERVICE_DIR_pkg))
 
 .PHONY: verify-mist-protocols
-.PHONY: verify-mist-source-admission
 .PHONY: verify-mist-source-credential
 .PHONY: verify-mist-viewer-credentials
 .PHONY: verify-mist-current-source
@@ -877,9 +876,6 @@ verify-mist-audience:
 
 verify-mist-viewer-credentials:
 	@$(MAKE) --no-print-directory test-pkg GO_TAG_FLAGS=-tags=media_verify GO_TEST_PACKAGES=./mist GO_TEST_FLAGS='-run TestViewerCredentials_RealMist -v -timeout 150s'
-
-verify-mist-source-admission:
-	@$(MAKE) --no-print-directory test-pkg GO_TAG_FLAGS=-tags=media_verify GO_TEST_PACKAGES=./mist GO_TEST_FLAGS='-run TestSourceAdmission_RealMist -v -timeout 150s'
 
 # An accepted source pull is authorized by a per-attempt credential carried on
 # the DTSC source URL. The origin only sees it if Mist forwards that query

@@ -57,7 +57,7 @@ func ViewerTelemetryRequestURL(raw string) (clientSessionID, sanitized string) {
 // caller's original trigger remains available for admission and transport retry.
 // Payload identity, not the claimed trigger_type string, selects redaction.
 func SanitizeViewerTelemetry(trigger *ipcpb.MistTrigger) *ipcpb.MistTrigger {
-	if trigger == nil || (trigger.GetViewerConnect() == nil && trigger.GetPlayRewrite() == nil && trigger.GetConnectionPlay() == nil) {
+	if trigger == nil || (trigger.GetViewerConnect() == nil && trigger.GetPlayRewrite() == nil) {
 		return trigger
 	}
 	clean := proto.CloneOf(trigger)
@@ -67,9 +67,6 @@ func SanitizeViewerTelemetry(trigger *ipcpb.MistTrigger) *ipcpb.MistTrigger {
 	}
 	if rewrite := clean.GetPlayRewrite(); rewrite != nil {
 		_, rewrite.RequestUrl = ViewerTelemetryRequestURL(rewrite.RequestUrl)
-	}
-	if connection := clean.GetConnectionPlay(); connection != nil {
-		_, connection.RequestUrl = ViewerTelemetryRequestURL(connection.RequestUrl)
 	}
 	return clean
 }

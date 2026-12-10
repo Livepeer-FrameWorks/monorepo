@@ -36,7 +36,6 @@ const (
 	TriggerStreamBuffer     TriggerType = "STREAM_BUFFER"
 	TriggerStreamEnd        TriggerType = "STREAM_END"
 	TriggerUserNew          TriggerType = "USER_NEW"
-	TriggerConnPlay         TriggerType = "CONN_PLAY"
 	TriggerUserEnd          TriggerType = "USER_END"
 	TriggerLiveTrackList    TriggerType = "LIVE_TRACK_LIST"
 	TriggerRecordingEnd     TriggerType = "RECORDING_END"
@@ -396,19 +395,6 @@ func ParseTriggerToProtobufWithHeaders(triggerType TriggerType, rawPayload []byt
 		mistTrigger.TriggerPayload = &ipcpb.MistTrigger_PushInputClose{
 			PushInputClose: trigger,
 		}
-
-	case TriggerConnPlay:
-		if len(params) != 4 || len(rawPayload) > 16<<10 {
-			return nil, fmt.Errorf("CONN_PLAY requires four bounded parameters")
-		}
-		for _, param := range params {
-			if param == "" || strings.ContainsAny(param, "\x00\r") {
-				return nil, fmt.Errorf("CONN_PLAY contains an invalid parameter")
-			}
-		}
-		mistTrigger.TriggerPayload = &ipcpb.MistTrigger_ConnectionPlay{ConnectionPlay: &ipcpb.ConnectionPlayTrigger{
-			StreamName: params[0], Host: params[1], Connector: params[2], RequestUrl: params[3],
-		}}
 
 	case TriggerUserNew:
 		if len(params) < 6 {
@@ -796,7 +782,7 @@ func pairSessionShares(namesCSV, secondsCSV string) []*ipcpb.SessionTimeShare {
 // IsBlocking returns whether the trigger type requires a blocking response
 func (t TriggerType) IsBlocking() bool {
 	switch t {
-	case TriggerPushRewrite, TriggerPlayRewrite, TriggerStreamSource, TriggerStreamProcess, TriggerPushOutStart, TriggerUserNew, TriggerConnPlay:
+	case TriggerPushRewrite, TriggerPlayRewrite, TriggerStreamSource, TriggerStreamProcess, TriggerPushOutStart, TriggerUserNew:
 		return true
 	default:
 		return false
