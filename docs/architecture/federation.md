@@ -106,24 +106,58 @@ PeerChannel identity the frame arrived under) because callers name the remote in
 different namespaces: placement and DVR name a cell, the legacy `/source` path
 names the origin media cluster it got from Commodore.
 
-#### Peer identity is self-asserted
+#### Peer identity is bound to the channel's certificate
 
-The transport proves service authentication and nothing about which cluster is
-calling — `cluster_id` on the first frame is simply a claim. Each handler therefore
-binds what it stores to the channel rather than to the payload's claim:
+`cluster_id` on the first frame is a claim; the channel's TLS client certificate
+proves it. Foghorn's internal listener requests (does not require) a client
+certificate, and the federation pool presents the node's internal-CA leaf from
+`GRPC_TLS_CERT_PATH`/`GRPC_TLS_KEY_PATH`. Navigator issues every internal leaf
+with a URI SAN `spiffe://frameworks.internal/node/<node_id>/service/<service>`
+and the client-auth EKU, and reissues a stored leaf that lacks it, so Privateer's
+next sync gives every node one. On PeerChannel the receiver:
 
-- a lifecycle event must name the channel's cluster, or it is refused;
-- a replication event is recorded under the channel's identity;
+1. verifies the chain against the internal CA alone (`GRPC_TLS_CA_PATH`, no
+   system roots) with the client-auth EKU, and requires service `foghorn`;
+2. asks Quartermaster which media clusters the node serves — the running
+   `foghorn` instances on that node and their `service_cluster_assignments`
+   (the instance itself is registered under the host's infrastructure cluster,
+   so the SAN's cluster is never the cell identity) — cached for a minute and
+   served up to a day stale while Quartermaster is unreachable;
+3. refuses the channel (`PermissionDenied`) unless the claimed `cluster_id` is
+   one of them. A presented identity that fails any step is refused; it never
+   falls back to the unauthenticated path below.
+
+An authenticated channel records the cluster in the cell-wide Redis key
+`{cluster}:peer_identity_authenticated:v1:<peer>` (one-hour TTL, refreshed every
+ten minutes while the channel lives). For one release (`v0.3.18`, the constant
+`unauthenticatedPeerChannelsAcceptedThrough`) a channel without an identity is
+still accepted — a Foghorn not yet upgraded, or a leaf from before identities —
+unless its claimed cluster has that key; then it is refused
+(`Unauthenticated`). A test fails once the release catalog passes `v0.3.18`, and
+the unauthenticated path is removed with it.
+
+Each handler then binds what it stores to the channel, not the payload's claim:
+
+- a lifecycle event must name the channel's cluster, and the channel's cluster
+  must be a known peer (Quartermaster or Commodore peer records) before any
+  tenant check, so an unknown cluster cannot mark a tenant's stream live
+  elsewhere and refuse its publisher;
+- a replication event is cached only from a known peer, naming only that
+  peer's own control cell and its own media cluster or one Quartermaster places
+  in its cell (never this cell's own or served clusters), for a stream this cell
+  knows, of a tenant the peer is not known to exclude;
 - a stream advertisement may not name this Foghorn's own identity (checked in
-  both namespaces: `CLUSTER_ID` and `MEDIA_AUTHORITY_CELL_ID`), a cell the peer is
-  known not to belong to, or a second cell mid-channel — the first cell a channel
-  names is pinned for its lifetime.
+  both namespaces: `CLUSTER_ID` and `MEDIA_AUTHORITY_CELL_ID`), a cell other than
+  the one the peer is known to belong to, or a second cell mid-channel — the first
+  cell a channel names is pinned for its lifetime. A peer with no known cell may
+  name only its own cluster id as its cell.
 
-"Known not to belong to" means positive knowledge only, from Quartermaster and
-Commodore peer records rather than from the wire. A peer we have no membership for
-is not refused: discovery has to work before a membership exists, and self-hosted
-Foghorns are not a day-one deployment. The pinning and the own-identity refusal are
-the guards that always apply.
+Advertised lease epochs above 2^40 are refused (Commodore mints them from 1 per
+stream), and an epoch or source revision more than 2^32 past the held view is
+refused as not drawn from the counter; a held view that far ahead of the owner's
+yields to it, which heals a record poisoned by a forged value. A legacy
+(epoch-0, outage-admitted) withdrawal older than the held legacy owner's
+revision is stale and does not erase it.
 
 Lifecycle frames carry the publisher source revision. A cell's global PostgreSQL source-revision
 allocator is a PostgreSQL sequence shared by old and new replicas. The v0.3 expand migration locks
@@ -139,9 +173,8 @@ are ignored, and offline wins an equal-revision tie. Per-cell PostgreSQL sequenc
 across origins. Lookup returns any origin whose live record remains current. This ordering applies
 across PeerChannel reconnects, not only within one gRPC stream; periodic live heartbeats reuse the
 active tracked generation's revision. Outbound channels bind lifecycle payloads to the configured
-peer cluster. Inbound channels use the first frame's cluster as a channel label and require every
-later frame and lifecycle payload to repeat it; this is attribution inside the provider-operated
-service-token trust boundary, not cryptographic cluster identity.
+peer cluster. Inbound channels take the first frame's cluster, bound to the channel's certificate
+as above, and require every later frame and lifecycle payload to repeat it.
 
 ### Peer Discovery
 
@@ -386,12 +419,14 @@ registers the federation server and enables `QueryStream`, `PrepareArtifact`,
 `MigrateArtifactMetadata`, and `ListTenantArtifacts`. With federation disabled,
 the server is not registered and its zero-value gate still fails every RPC closed.
 
-This release's trust boundary is the shared internal service credential held only
-by provider-operated physical Foghorns. Cluster IDs are routing attribution among
-those trusted services. Self-hosted Helmsmans neither receive that credential nor
+The trust boundary is the shared internal service credential held only by
+provider-operated physical Foghorns. On PeerChannel the claimed cluster is bound
+to the caller's internal-CA node identity (see "Peer identity is bound to the
+channel's certificate"); the unary RPCs still carry the cluster as attribution
+inside that boundary. Self-hosted Helmsmans neither receive that credential nor
 participate in Foghorn federation. Third-party or sovereign Foghorns are not
-admitted to this boundary; non-forgeable cluster identity and caller-bound tenant
-authorization remain prerequisites for that future model in
+admitted; caller-bound identity on every RPC and caller-bound tenant
+authorization remain prerequisites in
 `docs/rfcs/service-identity-and-cluster-binding.md`.
 
 When enabled, the delete flow is: the caller resolves the target key/prefix

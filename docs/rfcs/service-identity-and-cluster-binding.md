@@ -2,10 +2,13 @@
 
 ## Status
 
-Draft (not implemented) — service JWTs with non-forgeable `cluster_id` claims are
-not built. Current model uses static `SERVICE_TOKEN` for S2S, bootstrap tokens for
-service/node provisioning, and enrollment tokens for edge auth. See
-`docs/architecture/edge-auth.md` for the implemented model.
+Draft (partly implemented). Foghorn federation's PeerChannel binds the claimed
+`cluster_id` to the caller's internal-CA node identity (URI SAN plus
+Quartermaster service-cluster assignments); see `docs/architecture/tls.md` and
+`docs/architecture/federation.md`. Every other S2S call still uses the static
+`SERVICE_TOKEN`, with `cluster_id` as attribution; service JWTs are not built.
+Bootstrap tokens cover service/node provisioning and enrollment tokens edge auth
+(`docs/architecture/edge-auth.md`).
 
 ## TL;DR
 

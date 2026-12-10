@@ -9,8 +9,24 @@ FrameWorks uses two certificate systems:
 
 There is no separate "mesh TLS" tier. Mesh traffic uses the internal CA. Public
 traffic uses ACME. Authentication is token-over-TLS (`SERVICE_TOKEN`, JWT, or
-enrollment tokens), not transport mTLS. The WireGuard substrate that carries this
-traffic is documented in `privateer-mesh.md`.
+enrollment tokens). The one transport client-certificate check is Foghorn
+federation's PeerChannel, which binds a peer's claimed cluster to its node
+identity (see "Service identity in internal leaves"). The WireGuard substrate
+that carries this traffic is documented in `privateer-mesh.md`.
+
+## Service identity in internal leaves
+
+Navigator issues each node's service leaf with a URI SAN
+`spiffe://frameworks.internal/node/<node_id>/service/<service_type>` and both the
+server-auth and client-auth EKUs (`pkg/grpcutil/service_identity.go`). A stored
+leaf without that identity is reissued at the next `IssueInternalCert`, so every
+node carries one within a Privateer sync after Navigator upgrades. The SAN names
+the node, not a cluster: services are registered under the host's
+infrastructure cluster, and which media clusters a node's Foghorn serves comes
+from Quartermaster's service-cluster assignments. Foghorn's internal listener
+requests but does not require a client certificate, so callers without one
+(Commodore, relay) are unaffected; Foghorn's federation pool presents its own
+leaf. See `federation.md` for how PeerChannel verifies it.
 
 ## Internal Certificate Distribution
 
@@ -227,8 +243,9 @@ Foghorn through Quartermaster routing.
 ## Open Items
 
 - Intermediate CA rotation is tracked in `docs/rfcs/internal-ca-intermediate-rotation.md`.
-- SPIFFE-style workload identity is not implemented. It is a larger security
-  model change, not required for the current token-over-TLS deployment.
+- Internal leaves carry a SPIFFE-style node/service identity, verified only on
+  Foghorn PeerChannel. Every other internal RPC still authenticates by the shared
+  service token; see `docs/rfcs/service-identity-and-cluster-binding.md`.
 
 ## Restart-safe edge configuration
 
