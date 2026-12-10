@@ -12,6 +12,8 @@ import (
 	"frameworks/cli/pkg/orchestrator"
 )
 
+// clickhouseReleaseManifest declares the one ClickHouse node the planner
+// bootstraps.
 func clickhouseReleaseManifest() *inventory.Manifest {
 	return &inventory.Manifest{
 		Profile: "dev",
@@ -23,7 +25,8 @@ func clickhouseReleaseManifest() *inventory.Manifest {
 }
 
 // fakeClickHouse reports problems for the next lagReads reads after a node
-// changes, forever when broken, and always when unhealthy is set.
+// changes, forever when broken, and always when unhealthy is set. A host in
+// down reports its problems until its role changed it.
 type fakeClickHouse struct {
 	log       *serviceEventLog
 	mu        sync.Mutex
@@ -32,13 +35,19 @@ type fakeClickHouse struct {
 	broken    bool
 	changed   bool
 	unhealthy []string
+	down      map[string][]string
+	repaired  map[string]bool
 }
 
-func (f *fakeClickHouse) afterProvision(string) {
+func (f *fakeClickHouse) afterProvision(key string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pending = f.lagReads
 	f.changed = true
+	if f.repaired == nil {
+		f.repaired = map[string]bool{}
+	}
+	f.repaired[key[strings.LastIndex(key, ":")+1:]] = true
 }
 
 func (f *fakeClickHouse) Problems(_ context.Context, node *orchestrator.Task) ([]string, error) {
@@ -46,6 +55,9 @@ func (f *fakeClickHouse) Problems(_ context.Context, node *orchestrator.Task) ([
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	problems := slices.Clone(f.unhealthy)
+	if !f.repaired[node.Host] {
+		problems = append(problems, f.down[node.Host]...)
+	}
 	if f.pending > 0 || (f.broken && f.changed) {
 		problems = append(problems, "replica periscope.viewer_sessions read_only=1 session_expired=1 delay=0s parts_to_fetch=0 is not caught up")
 	}
@@ -100,14 +112,32 @@ func TestReleaseClickHouseConvergenceStopsWhenTheNodeDoesNotRecover(t *testing.T
 	}
 }
 
-func TestReleaseClickHouseConvergenceRefusesWithoutKeeper(t *testing.T) {
+// The only node of a single-node ClickHouse is down (its Keeper cannot read
+// its own snapshot) and the change is what repairs it: the pre-change gate
+// lets it through, and the post-change gate holds it to recovering.
+func TestReleaseClickHouseConvergenceRepairsTheOnlyNodeWhileItIsDown(t *testing.T) {
+	ch := &fakeClickHouse{log: &serviceEventLog{}, down: map[string][]string{"ch-1": {"Keeper unreachable: connection refused"}}}
+	run := runClickHouseReleaseConvergence(t, ch, nil, false)
+	if run.err != nil {
+		t.Fatalf("run: %v\n%s", run.err, run.out)
+	}
+	want := []string{"health:ch-1", "provision:clickhouse:ch-1", "health:ch-1"}
+	if !slices.Equal(run.events, want) {
+		t.Fatalf("events = %v, want %v", run.events, want)
+	}
+	if !strings.Contains(run.out, "changing ch-1 while it is unhealthy") || !strings.Contains(run.out, "ch-1: Keeper unreachable: connection refused") {
+		t.Fatalf("output does not name the unhealthy node and its problems:\n%s", run.out)
+	}
+	if !strings.Contains(run.out, "ClickHouse healthy after changing ch-1") {
+		t.Fatalf("output:\n%s", run.out)
+	}
+}
+
+func TestReleaseClickHouseConvergenceStopsWhenADownNodeStaysDown(t *testing.T) {
 	ch := &fakeClickHouse{log: &serviceEventLog{}, unhealthy: []string{"Keeper unreachable: connection refused"}}
 	run := runClickHouseReleaseConvergence(t, ch, nil, false)
-	if run.err == nil || !strings.Contains(run.err.Error(), "before changing ch-1") || !strings.Contains(run.err.Error(), "ch-1: Keeper unreachable") {
-		t.Fatalf("err = %v, want the pre-change gate to refuse", run.err)
-	}
-	if slices.Contains(run.events, "provision:clickhouse:ch-1") {
-		t.Fatalf("node changed without Keeper: %v", run.events)
+	if run.err == nil || !strings.Contains(run.err.Error(), "recover after changing ch-1") || !strings.Contains(run.err.Error(), "ch-1: Keeper unreachable") {
+		t.Fatalf("err = %v, want the post-change gate to fail", run.err)
 	}
 }
 

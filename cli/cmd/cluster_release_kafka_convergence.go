@@ -2,9 +2,9 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +19,8 @@ import (
 // brokers. Before a host changes and again before the next one starts, the
 // cluster must have a quorum leader with every controller caught up and no
 // under-replicated or unavailable partition, read through a broker of the
-// same cluster.
+// same cluster. Before the change, problems the changing host alone accounts
+// for do not hold it back (convergeGated).
 
 // kafkaQuorumMaxLag is how many metadata records a controller may trail the
 // quorum leader and still count as caught up; an idle quorum appends a few
@@ -36,35 +37,125 @@ type kafkaQuorumVoter struct {
 	Status string
 }
 
+// kafkaPartition is one partition line of kafka-topics --describe: its
+// "topic/partition" label and the broker ids of its replicas and of its
+// in-sync replicas. Replicas or ISR stay empty when the line did not carry
+// them.
+type kafkaPartition struct {
+	Label    string
+	Replicas []int
+	ISR      []int
+}
+
 // kafkaReleaseHealth is what a broker reports about its cluster.
 type kafkaReleaseHealth struct {
 	Voters          []kafkaQuorumVoter
-	UnderReplicated []string
-	Unavailable     []string
+	UnderReplicated []kafkaPartition
+	Unavailable     []kafkaPartition
 }
 
-func (h kafkaReleaseHealth) problems(controllers int) []string {
-	var problems []string
+// kafkaNodeHosts maps the node ids of one Kafka cluster to the hosts that run
+// them, from the manifest.
+type kafkaNodeHosts struct {
+	Controllers map[int]string
+	Brokers     map[int]string
+}
+
+func kafkaNodeHostsFor(view *kafkaClusterView) kafkaNodeHosts {
+	nodes := kafkaNodeHosts{Controllers: map[int]string{}, Brokers: map[int]string{}}
+	for _, controller := range view.Controllers {
+		nodes.Controllers[controller.ID] = controller.Host
+	}
+	for _, broker := range view.Brokers {
+		nodes.Brokers[broker.ID] = broker.Host
+	}
+	return nodes
+}
+
+// soleKafkaHost returns the one host every id runs on, or "" when ids is
+// empty, spans hosts, or names an id hosts does not map.
+func soleKafkaHost(ids []int, hosts map[int]string) string {
+	sole := ""
+	for _, id := range ids {
+		host, ok := hosts[id]
+		if !ok || (sole != "" && host != sole) {
+			return ""
+		}
+		sole = host
+	}
+	return sole
+}
+
+// problems names what keeps the cluster from being healthy. A problem is
+// attributed to a host when that host alone accounts for it: a lagging or
+// absent controller, a quorum without a leader whose controllers all run on
+// one host, a partition whose only out-of-sync replicas run on one host, and an
+// unavailable partition whose every replica runs on one host.
+func (h kafkaReleaseHealth) problems(nodes kafkaNodeHosts) []serviceProblem {
+	var problems []serviceProblem
 	leaders := 0
+	voting := map[int]bool{}
 	for _, voter := range h.Voters {
+		voting[voter.NodeID] = true
 		if voter.Status == "Leader" {
 			leaders++
 		}
 		if voter.Lag > kafkaQuorumMaxLag {
-			problems = append(problems, fmt.Sprintf("controller %d trails the quorum leader by %d records", voter.NodeID, voter.Lag))
+			problems = append(problems, serviceProblem{
+				Host:   nodes.Controllers[voter.NodeID],
+				Detail: fmt.Sprintf("controller %d trails the quorum leader by %d records", voter.NodeID, voter.Lag),
+			})
 		}
 	}
 	if leaders != 1 {
-		problems = append(problems, fmt.Sprintf("%d controller quorum leader(s)", leaders))
+		problems = append(problems, serviceProblem{
+			Host:   soleKafkaHost(slices.Collect(maps.Keys(nodes.Controllers)), nodes.Controllers),
+			Detail: fmt.Sprintf("%d controller quorum leader(s)", leaders),
+		})
 	}
-	if len(h.Voters) < controllers {
-		problems = append(problems, fmt.Sprintf("%d of %d controllers in the quorum", len(h.Voters), controllers))
+	for _, id := range slices.Sorted(maps.Keys(nodes.Controllers)) {
+		if !voting[id] {
+			problems = append(problems, serviceProblem{
+				Host:   nodes.Controllers[id],
+				Detail: fmt.Sprintf("controller %d on %s is not in the quorum (%d of %d controllers are)", id, nodes.Controllers[id], len(h.Voters), len(nodes.Controllers)),
+			})
+		}
 	}
-	if len(h.UnderReplicated) > 0 {
-		problems = append(problems, fmt.Sprintf("%d under-replicated partition(s) (%s)", len(h.UnderReplicated), firstFew(h.UnderReplicated)))
+	problems = append(problems, kafkaPartitionProblems("under-replicated", "out of sync only on", h.UnderReplicated, nodes.Brokers, func(p kafkaPartition) []int {
+		var missing []int
+		for _, id := range p.Replicas {
+			if !slices.Contains(p.ISR, id) {
+				missing = append(missing, id)
+			}
+		}
+		return missing
+	})...)
+	problems = append(problems, kafkaPartitionProblems("unavailable", "replicated only on", h.Unavailable, nodes.Brokers, func(p kafkaPartition) []int {
+		return p.Replicas
+	})...)
+	return problems
+}
+
+// kafkaPartitionProblems reports partitions as one problem per host that alone
+// accounts for them, through the broker ids culprits returns, and one for the
+// rest.
+func kafkaPartitionProblems(kind, onHost string, partitions []kafkaPartition, brokers map[int]string, culprits func(kafkaPartition) []int) []serviceProblem {
+	var hosts []string
+	labels := map[string][]string{}
+	for _, partition := range partitions {
+		host := soleKafkaHost(culprits(partition), brokers)
+		if _, ok := labels[host]; !ok {
+			hosts = append(hosts, host)
+		}
+		labels[host] = append(labels[host], partition.Label)
 	}
-	if len(h.Unavailable) > 0 {
-		problems = append(problems, fmt.Sprintf("%d unavailable partition(s) (%s)", len(h.Unavailable), firstFew(h.Unavailable)))
+	problems := make([]serviceProblem, 0, len(hosts))
+	for _, host := range hosts {
+		detail := fmt.Sprintf("%d %s partition(s) (%s)", len(labels[host]), kind, firstFew(labels[host]))
+		if host != "" {
+			detail += fmt.Sprintf(", %s %s", onHost, host)
+		}
+		problems = append(problems, serviceProblem{Host: host, Detail: detail})
 	}
 	return problems
 }
@@ -166,6 +257,11 @@ func (c *releaseHostConvergence) rollKafkaCluster(ctx context.Context, cluster k
 	out := c.cmd.OutOrStdout()
 	ops := c.kafkaOps()
 	timing := c.serviceTiming(defaultKafkaGateTiming)
+	view := kafkaClusterViewForTasks(c.manifest, cluster.Brokers)
+	if view == nil {
+		return fmt.Errorf("kafka %s: no manifest cluster runs its brokers", cluster.Label)
+	}
+	nodes := kafkaNodeHostsFor(view)
 	if err := c.refreshSurvey(ctx, nil, append(slices.Clone(cluster.Controllers), cluster.Brokers...), dryRun); err != nil {
 		return err
 	}
@@ -175,7 +271,7 @@ func (c *releaseHostConvergence) rollKafkaCluster(ctx context.Context, cluster k
 			role = "controller"
 		}
 		fmt.Fprintf(out, "  %s on %s\n", role, task.Host)
-		gate := func() []string { return kafkaClusterProblems(ctx, ops, cluster, task) }
+		gate := func() []serviceProblem { return kafkaClusterProblems(ctx, ops, cluster, nodes, task) }
 		if err := c.convergeGated(ctx, task, dryRun, out, timing, "Kafka "+cluster.Label, gate); err != nil {
 			return fmt.Errorf("%s on %s: %w", role, task.Host, err)
 		}
@@ -224,8 +320,9 @@ func (c *releaseHostConvergence) retireKafkaPlaintext(ctx context.Context, dryRu
 }
 
 // kafkaClusterProblems reads the cluster's health through its first broker
-// that answers, preferring brokers other than target, which may be down.
-func kafkaClusterProblems(ctx context.Context, ops kafkaReleaseOps, cluster kafkaConvergenceCluster, target *orchestrator.Task) []string {
+// that answers, preferring brokers other than target, which may be down. When
+// no broker answers, each broker's failure is attributed to its host.
+func kafkaClusterProblems(ctx context.Context, ops kafkaReleaseOps, cluster kafkaConvergenceCluster, nodes kafkaNodeHosts, target *orchestrator.Task) []serviceProblem {
 	observers := make([]*orchestrator.Task, 0, len(cluster.Brokers))
 	for _, broker := range cluster.Brokers {
 		if broker.Host != target.Host {
@@ -237,16 +334,16 @@ func kafkaClusterProblems(ctx context.Context, ops kafkaReleaseOps, cluster kafk
 			observers = append(observers, broker)
 		}
 	}
-	var errs []error
+	problems := make([]serviceProblem, 0, len(observers))
 	for _, broker := range observers {
 		health, err := ops.Health(ctx, broker)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", broker.Host, err))
+			problems = append(problems, serviceProblem{Host: broker.Host, Detail: fmt.Sprintf("no broker answered (%s: %v)", broker.Host, err)})
 			continue
 		}
-		return health.problems(len(cluster.Controllers))
+		return health.problems(nodes)
 	}
-	return []string{"no broker answered: " + errors.Join(errs...).Error()}
+	return problems
 }
 
 func (c *releaseHostConvergence) kafkaOps() kafkaReleaseOps {
@@ -345,7 +442,7 @@ func parseKafkaReleaseHealth(out string) (kafkaReleaseHealth, error) {
 			}
 			health.Voters = append(health.Voters, kafkaQuorumVoter{NodeID: nodeID, Lag: lag, Status: row["Status"]})
 		case "under-replicated", "unavailable":
-			partition, ok := kafkaPartitionLabel(trimmed)
+			partition, ok := parseKafkaPartition(trimmed)
 			if !ok {
 				continue
 			}
@@ -362,21 +459,41 @@ func parseKafkaReleaseHealth(out string) (kafkaReleaseHealth, error) {
 	return health, nil
 }
 
-// kafkaPartitionLabel reads "topic/partition" from a kafka-topics --describe
-// partition line.
-func kafkaPartitionLabel(line string) (string, bool) {
+// parseKafkaPartition reads a kafka-topics --describe partition line. A
+// replica list that does not parse is left empty, so the partition is
+// attributed to no host.
+func parseKafkaPartition(line string) (kafkaPartition, bool) {
 	fields := strings.Fields(line)
 	topic, partition := "", ""
+	var replicas, isr []int
 	for i := 0; i+1 < len(fields); i++ {
 		switch fields[i] {
 		case "Topic:":
 			topic = fields[i+1]
 		case "Partition:":
 			partition = fields[i+1]
+		case "Replicas:":
+			replicas = parseKafkaBrokerIDs(fields[i+1])
+		case "Isr:":
+			isr = parseKafkaBrokerIDs(fields[i+1])
 		}
 	}
 	if topic == "" || partition == "" {
-		return "", false
+		return kafkaPartition{}, false
 	}
-	return topic + "/" + partition, true
+	return kafkaPartition{Label: topic + "/" + partition, Replicas: replicas, ISR: isr}, true
+}
+
+// parseKafkaBrokerIDs reads a comma-separated broker id list, or nil when
+// value is not one (an empty list is followed directly by the next label).
+func parseKafkaBrokerIDs(value string) []int {
+	var ids []int
+	for part := range strings.SplitSeq(value, ",") {
+		id, err := strconv.Atoi(part)
+		if err != nil {
+			return nil
+		}
+		ids = append(ids, id)
+	}
+	return ids
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/cli/internal/ux"
 	"frameworks/cli/pkg/orchestrator"
 )
 
@@ -16,8 +17,9 @@ import (
 // (log rotation, retention, flags, reload handling) reaches running clusters
 // without `cluster provision --force`. Each host runs its role's check-mode
 // precheck first and is skipped when converged. A host whose role reports a
-// change converges alone: the service must pass its health gate before the
-// role touches the host and again before the next host starts, and the first
+// change converges alone: the rest of the service must pass its health gate
+// before the role touches the host, the whole service must pass it again
+// before the next host starts (convergeGated), and the first
 // gate that does not pass stops the stage with every later host untouched. A
 // rerun resumes where the cluster still diverges, because converged hosts are
 // skipped and each remaining change is gated on a healthy service first.
@@ -174,41 +176,77 @@ type serviceGateTiming struct {
 	Interval time.Duration
 }
 
-// pollServiceGate re-evaluates check until it reports no problems, timing
-// passes, or ctx ends, and reports the last problems on timeout.
-func pollServiceGate(ctx context.Context, timing serviceGateTiming, what string, check func() []string) error {
+// serviceProblem is one finding of a service gate. Host names the host whose
+// own state the finding describes; an empty Host is a finding about the
+// service as a whole, which no single host accounts for.
+type serviceProblem struct {
+	Host   string
+	Detail string
+}
+
+func joinServiceProblems(problems []serviceProblem) string {
+	details := make([]string, 0, len(problems))
+	for _, problem := range problems {
+		details = append(details, problem.Detail)
+	}
+	return strings.Join(details, "; ")
+}
+
+// pollServiceGate re-evaluates check until it reports no problem other than
+// those of host tolerated, timing passes, or ctx ends, and reports the last
+// problems on timeout. It returns the tolerated host's problems of the read
+// that passed. An empty tolerated tolerates nothing.
+func pollServiceGate(ctx context.Context, timing serviceGateTiming, what string, tolerated string, check func() []serviceProblem) ([]serviceProblem, error) {
 	deadline := time.Now().Add(timing.Timeout)
 	for {
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("stopped while %s: %w", what, err)
+			return nil, fmt.Errorf("stopped while %s: %w", what, err)
 		}
-		problems := check()
-		if len(problems) == 0 {
-			return nil
+		var blocking, own []serviceProblem
+		for _, problem := range check() {
+			if tolerated != "" && problem.Host == tolerated {
+				own = append(own, problem)
+			} else {
+				blocking = append(blocking, problem)
+			}
+		}
+		if len(blocking) == 0 {
+			return own, nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s: not healthy within %s: %s", what, timing.Timeout, strings.Join(problems, "; "))
+			return nil, fmt.Errorf("%s: not healthy within %s: %s", what, timing.Timeout, joinServiceProblems(blocking))
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("stopped while %s (%s): %w", what, strings.Join(problems, "; "), ctx.Err())
+			return nil, fmt.Errorf("stopped while %s (%s): %w", what, joinServiceProblems(blocking), ctx.Err())
 		case <-time.After(timing.Interval):
 		}
 	}
 }
 
 // convergeGated converges one host through its role. When the precheck finds
-// a change, gate must report no problems before the role changes the host and
-// again after it, so the next host starts only once the service recovered. A
+// a change, the gate must report no problems on any other host and none about
+// the service as a whole before the role changes the host, and no problems at
+// all after it, so the next host starts only once the service recovered. The
+// changed host's own problems do not hold its change back: a host that is
+// already down loses the service nothing more when it changes, and the change
+// may be what repairs it, as for the only node of a single-node service. A
 // converged host passes neither gate, and a dry run evaluates neither.
-func (c *releaseHostConvergence) convergeGated(ctx context.Context, task *orchestrator.Task, dryRun bool, out io.Writer, timing serviceGateTiming, service string, gate func() []string) error {
+func (c *releaseHostConvergence) convergeGated(ctx context.Context, task *orchestrator.Task, dryRun bool, out io.Writer, timing serviceGateTiming, service string, gate func() []serviceProblem) error {
 	changed := false
 	beforeChange := func() error {
 		changed = true
 		if dryRun {
 			return nil
 		}
-		return pollServiceGate(ctx, timing, fmt.Sprintf("waiting for %s to be healthy before changing %s", service, task.Host), gate)
+		own, err := pollServiceGate(ctx, timing, fmt.Sprintf("waiting for %s to be healthy before changing %s", service, task.Host), task.Host, gate)
+		if err != nil {
+			return err
+		}
+		if len(own) > 0 {
+			ux.Warn(out, fmt.Sprintf("changing %s while it is unhealthy; the rest of %s is healthy, so the change takes nothing more down: %s", task.Host, service, joinServiceProblems(own)))
+		}
+		return nil
 	}
 	if err := c.convergeTaskBefore(ctx, task, dryRun, out, beforeChange); err != nil {
 		return err
@@ -216,7 +254,7 @@ func (c *releaseHostConvergence) convergeGated(ctx context.Context, task *orches
 	if !changed || dryRun {
 		return nil
 	}
-	if err := pollServiceGate(ctx, timing, fmt.Sprintf("waiting for %s to recover after changing %s", service, task.Host), gate); err != nil {
+	if _, err := pollServiceGate(ctx, timing, fmt.Sprintf("waiting for %s to recover after changing %s", service, task.Host), "", gate); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "    %s healthy after changing %s\n", service, task.Host)

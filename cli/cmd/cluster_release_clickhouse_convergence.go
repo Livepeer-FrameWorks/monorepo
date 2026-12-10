@@ -15,10 +15,11 @@ import (
 )
 
 // Release ClickHouse convergence applies the clickhouse role to every node,
-// one at a time. Before a node changes and again before the next one starts,
-// every node must reach Keeper and have no replicated table that is read-only,
-// lost its Keeper session, lags by more than clickhouseMaxReplicaDelay, or
-// still has parts to fetch.
+// one at a time. Before a node changes, every other node, and after it changes
+// every node, must reach Keeper and have no replicated table that is
+// read-only, lost its Keeper session, lags by more than
+// clickhouseMaxReplicaDelay, or still has parts to fetch. The changing node's
+// own problems do not hold its change back (convergeGated).
 
 // clickhouseMaxReplicaDelay is the replication delay in seconds a replica may
 // report and still count as caught up.
@@ -41,16 +42,18 @@ func runClickHouseConvergence(ctx context.Context, c *releaseHostConvergence, ta
 	ops := c.clickhouseOps()
 	timing := c.serviceTiming(defaultClickHouseGateTiming)
 	fmt.Fprintf(out, "\nClickHouse (%d node(s))\n", len(tasks))
-	gate := func() []string {
-		var problems []string
+	// Each node reports its own view of Keeper and of its own replicas, so its
+	// problems are its own.
+	gate := func() []serviceProblem {
+		var problems []serviceProblem
 		for _, node := range tasks {
 			nodeProblems, err := ops.Problems(ctx, node)
 			if err != nil {
-				problems = append(problems, fmt.Sprintf("%s: %v", node.Host, err))
+				problems = append(problems, serviceProblem{Host: node.Host, Detail: fmt.Sprintf("%s: %v", node.Host, err)})
 				continue
 			}
 			for _, problem := range nodeProblems {
-				problems = append(problems, node.Host+": "+problem)
+				problems = append(problems, serviceProblem{Host: node.Host, Detail: node.Host + ": " + problem})
 			}
 		}
 		return problems
