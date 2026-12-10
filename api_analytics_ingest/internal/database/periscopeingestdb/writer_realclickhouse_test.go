@@ -32,6 +32,7 @@ type writerContract struct {
 }
 
 var writerContracts = []writerContract{
+	{"PrepareAPIAuthFailure", PrepareAPIAuthFailure},
 	{"PrepareAPIEvent", PrepareAPIEvent},
 	{"PrepareAPIRequest", PrepareAPIRequest},
 	{"PrepareArtifactNodeCopyCurrent", PrepareArtifactNodeCopyCurrent},

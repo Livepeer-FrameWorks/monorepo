@@ -207,4 +207,4 @@ releases:
     rollback_disabled:
       - helmsman
   - version: v0.3.18
-    min_cli_version: v0.3.18-rc6
+    min_cli_version: v0.3.18-rc7

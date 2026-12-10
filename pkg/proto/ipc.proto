@@ -96,6 +96,7 @@ message ServiceEvent {
     ArtifactEvent artifact_event = 28;
     ArtifactNodeCopyEvent artifact_node_copy_event = 29;
     IncidentEvent incident_event = 30;
+    APIAuthFailureBatch api_auth_failure_batch = 31;
   }
 
   // ===== Envelope v2 =====
@@ -3748,6 +3749,26 @@ message APIRequestBatch {
   int64 timestamp = 1;                         // Flush timestamp (Unix seconds)
   string source_node = 2;                      // Gateway instance ID
   repeated APIRequestAggregate aggregates = 3;
+}
+
+// Bridge's per-window count of rejected public API calls: credentials that
+// did not authenticate, callers stopped by the auth-failure throttle, and
+// rate-limit refusals. It is platform-scoped (event type
+// api_auth_failure_batch, no envelope tenant) and names callers only by a
+// coarse network (IPv4 /24, IPv6 /48), never by address, account or token.
+message APIAuthFailureBatch {
+  int64 timestamp = 1;    // Flush time (Unix seconds)
+  string source_node = 2; // Bridge instance
+  repeated APIAuthFailureAggregate aggregates = 3;
+}
+
+message APIAuthFailureAggregate {
+  string ip_prefix = 1;     // 203.0.113.0/24 or 2001:db8:1::/48; empty when unknown
+  string surface = 2;       // Bridge route, e.g. /auth/login, /graphql
+  string reason = 3;        // invalid_credential, account_throttled, ip_throttled, rate_limited, bot_check_failed, invalid_token
+  uint32 count = 4;
+  int64 first_seen = 5;     // Unix seconds of the first rejection in the window
+  int64 last_seen = 6;      // Unix seconds of the last rejection in the window
 }
 
 message APIRequestAggregate {

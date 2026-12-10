@@ -57,6 +57,9 @@ var identifiedStatements = map[string]*statementIdentity{
 	// projection_divergences has no tenant column and records its observation
 	// time; the ingest_id skip index alone bounds the lookup.
 	insertProjectionDivergence: {scope: rowScopeOf},
+
+	// api_auth_failures has no tenant; its window start bounds the lookup.
+	insertAPIAuthFailure: {timeColumn: "timestamp", timeField: "Timestamp", scope: rowScopeOf},
 }
 
 var (

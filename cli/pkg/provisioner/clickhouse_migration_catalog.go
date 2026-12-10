@@ -43,7 +43,7 @@ type ClickHouseMigrationCatalog struct {
 // in lockstep with periscope.sql — the coverage test enforces it.
 var PeriscopeMigrationCatalog = ClickHouseMigrationCatalog{
 	Tables: []string{
-		"api_events", "api_requests", "api_usage_5m", "api_usage_daily_store",
+		"api_auth_failures", "api_events", "api_requests", "api_usage_5m", "api_usage_daily_store",
 		"api_usage_hourly_store", "artifact_events", "artifact_node_copy_current",
 		"artifact_node_copy_events", "artifact_state_current", "artifact_state_current_v2",
 		"client_qoe_5m", "client_qoe_samples", "client_qoe_session_deltas",

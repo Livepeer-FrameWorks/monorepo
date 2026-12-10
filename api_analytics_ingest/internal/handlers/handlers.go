@@ -390,6 +390,8 @@ func (h *AnalyticsHandler) HandleServiceEventContext(ctx context.Context, event 
 	switch event.EventType {
 	case "api_request_batch":
 		err = h.processServiceAPIRequestBatch(ctx, event)
+	case serviceevents.APIAuthFailureBatch:
+		err = h.processAPIAuthFailureBatch(ctx, event)
 	case "artifact_node_copy":
 		err = h.processArtifactNodeCopy(ctx, event)
 	case "tenant_created":
@@ -4066,6 +4068,84 @@ func (h *AnalyticsHandler) processArtifactNodeCopy(ctx context.Context, event ka
 
 	if h.metrics != nil {
 		h.metrics.HandlerWrites.WithLabelValues("artifact_node_copy", "success").Inc()
+	}
+	return nil
+}
+
+// processAPIAuthFailureBatch writes Bridge's rejected public API calls to
+// api_auth_failures, one row per network, route and reason. The batch is
+// platform telemetry and never reaches a tenant's audit log.
+func (h *AnalyticsHandler) processAPIAuthFailureBatch(ctx context.Context, event kafka.ServiceEvent) error {
+	const handler = "api_auth_failure_batch"
+	if strings.TrimSpace(event.EventID) == "" {
+		return fmt.Errorf("%s service event missing stable event_id", handler)
+	}
+	if h.metrics != nil {
+		h.metrics.HandlerWrites.WithLabelValues(handler, "attempt").Inc()
+	}
+	aggregates, ok := event.Data["aggregates"].([]interface{})
+	if !ok {
+		return fmt.Errorf("%s service event has no aggregates", handler)
+	}
+	sourceNode := getStringFromMap(event.Data, "source_node")
+	env := serviceEnvelopeColumns(event)
+
+	chBatch, err := periscopeingestdb.PrepareAPIAuthFailure(ctx, h.clickhouse)
+	if err != nil {
+		if h.metrics != nil {
+			h.metrics.HandlerWrites.WithLabelValues(handler, "error").Inc()
+		}
+		return err
+	}
+	defer chBatch.Close()
+
+	rows := 0
+	for index, raw := range aggregates {
+		agg, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		count := uint32(getUint64FromMap(agg, "count"))
+		reason := getStringFromMap(agg, "reason")
+		if count == 0 || reason == "" {
+			continue
+		}
+		firstSeen := event.Timestamp
+		if ts, ok := getInt64FromMap(agg, "first_seen"); ok && ts > 0 {
+			firstSeen = time.Unix(ts, 0)
+		}
+		lastSeen := firstSeen
+		if ts, ok := getInt64FromMap(agg, "last_seen"); ok && ts > 0 {
+			lastSeen = time.Unix(ts, 0)
+		}
+		if err := chBatch.Append(periscopeingestdb.APIAuthFailureRow{
+			Timestamp: firstSeen, LastSeen: lastSeen,
+			IPPrefix: getStringFromMap(agg, "ip_prefix"), Surface: getStringFromMap(agg, "surface"),
+			Reason: reason, FailureCount: count,
+			SourceNode: sourceNode, SourceRegion: env.sourceRegion,
+			SourceEventID: fmt.Sprintf("%s:%d", event.EventID, index),
+		}); err != nil {
+			if h.metrics != nil {
+				h.metrics.HandlerWrites.WithLabelValues(handler, "error").Inc()
+			}
+			return fmt.Errorf("%s append: %w", handler, err)
+		}
+		rows++
+	}
+	if rows == 0 {
+		if h.metrics != nil {
+			h.metrics.HandlerWrites.WithLabelValues(handler, "skip").Inc()
+		}
+		return nil
+	}
+	if err := chBatch.Send(); err != nil {
+		if h.metrics != nil {
+			h.metrics.HandlerWrites.WithLabelValues(handler, "error").Inc()
+		}
+		return err
+	}
+	if h.metrics != nil {
+		h.metrics.HandlerWrites.WithLabelValues(handler, "success").Inc()
 	}
 	return nil
 }

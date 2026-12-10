@@ -29,6 +29,26 @@ func TestSendServiceEventAcceptsPlatformScopedClusterEventWithoutTenant(t *testi
 	}
 }
 
+// Bridge's auth failure batch names no tenant and must reach Kafka with its
+// aggregates.
+func TestSendServiceEventPublishesTenantlessAuthFailureBatch(t *testing.T) {
+	producer := &fakeProducer{}
+	server := newTestServer(producer)
+	event := &ipcpb.ServiceEvent{
+		EventId: "0193a6b4-8f00-7000-8000-000000000002", EventType: serviceevents.APIAuthFailureBatch, Source: "bridge",
+		Payload: &ipcpb.ServiceEvent_ApiAuthFailureBatch{ApiAuthFailureBatch: &ipcpb.APIAuthFailureBatch{
+			SourceNode: "bridge-1",
+			Aggregates: []*ipcpb.APIAuthFailureAggregate{{IpPrefix: "203.0.113.0/24", Surface: "/auth/login", Reason: "invalid_credential", Count: 3}},
+		}},
+	}
+	if _, err := server.SendServiceEvent(context.Background(), event); err != nil {
+		t.Fatalf("auth failure batch rejected: %v", err)
+	}
+	if len(producer.produceCalls) != 1 || !strings.Contains(string(producer.produceCalls[0].value), `"ip_prefix":"203.0.113.0/24"`) {
+		t.Fatalf("published %d records without the aggregate payload", len(producer.produceCalls))
+	}
+}
+
 func TestSendServiceEventAcceptsPayloadFreeStewardActivity(t *testing.T) {
 	producer := &fakeProducer{}
 	server := newTestServer(producer)

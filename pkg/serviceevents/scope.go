@@ -27,6 +27,11 @@ const NodeFingerprintUnbound = "node.fingerprint_unbound"
 // NodeCapacityUpdated is the operator audit of a node's bandwidth budgets.
 const NodeCapacityUpdated = "node.capacity_updated"
 
+// APIAuthFailureBatch is Bridge's aggregate of rejected public API calls per
+// coarse client network, route and reason. A rejected caller has no
+// authenticated tenant, so it is platform telemetry for the operator.
+const APIAuthFailureBatch = "api_auth_failure_batch"
+
 // domainCounterparts maps service_events types that Quartermaster still writes
 // alongside their domain event to that domain event type, whose registry spec
 // decides the scope.
@@ -43,7 +48,7 @@ var domainCounterparts = map[string]string{
 // a tenant.
 func PlatformScoped(eventType string) bool {
 	switch eventType {
-	case PlatformIncidentUpdated, MarketingContactDelivered, MarketingSubscriberCreated, NodeFingerprintUnbound, NodeCapacityUpdated:
+	case PlatformIncidentUpdated, MarketingContactDelivered, MarketingSubscriberCreated, NodeFingerprintUnbound, NodeCapacityUpdated, APIAuthFailureBatch:
 		return true
 	}
 	domainType, ok := domainCounterparts[eventType]

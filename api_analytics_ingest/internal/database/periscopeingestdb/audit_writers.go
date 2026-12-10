@@ -49,6 +49,28 @@ func PrepareAPIRequest(ctx context.Context, db BatchPreparer) (*Writer[APIReques
 	})
 }
 
+const insertAPIAuthFailure = `INSERT INTO api_auth_failures (
+	timestamp, last_seen, ip_prefix, surface, reason, failure_count,
+	source_node, source_event_id, source_region
+)`
+
+// APIAuthFailureRow is one api_auth_failure_batch aggregate: rejected public
+// API calls from one coarse client network on one Bridge route for one reason.
+type APIAuthFailureRow struct {
+	Timestamp, LastSeen      time.Time
+	IPPrefix, Surface        string
+	Reason                   string
+	FailureCount             uint32
+	SourceNode, SourceRegion string
+	SourceEventID            string
+}
+
+func PrepareAPIAuthFailure(ctx context.Context, db BatchPreparer) (*Writer[APIAuthFailureRow], error) {
+	return prepare(ctx, db, insertAPIAuthFailure, func(row APIAuthFailureRow) []interface{} {
+		return []interface{}{row.Timestamp, row.LastSeen, row.IPPrefix, row.Surface, row.Reason, row.FailureCount, row.SourceNode, row.SourceEventID, row.SourceRegion}
+	})
+}
+
 const insertArtifactNodeCopyEvent = `INSERT INTO artifact_node_copy_events (
 	event_id, timestamp, tenant_id, artifact_hash, node_id, role,
 	transition, is_complete, size_bytes, version, source_region, schema_version

@@ -352,6 +352,8 @@ func serviceEventPayloadToMap(event *ipcpb.ServiceEvent) (map[string]any, error)
 		return protoMessageToMap(payload.ArtifactNodeCopyEvent)
 	case *ipcpb.ServiceEvent_IncidentEvent:
 		return protoMessageToMap(payload.IncidentEvent)
+	case *ipcpb.ServiceEvent_ApiAuthFailureBatch:
+		return protoMessageToMap(payload.ApiAuthFailureBatch)
 	default:
 		return map[string]any{}, nil
 	}

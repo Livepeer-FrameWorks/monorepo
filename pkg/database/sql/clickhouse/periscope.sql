@@ -1764,6 +1764,33 @@ TTL timestamp + INTERVAL 90 DAY;
 
 
 -- ============================================================================
+-- API AUTH FAILURES (Bridge, platform-scoped)
+-- ============================================================================
+-- One row per api_auth_failure_batch aggregate: public API calls Bridge
+-- rejected (credentials that did not authenticate, auth-failure and per-account
+-- throttles, rate-limit refusals) from one coarse client network (IPv4 /24,
+-- IPv6 /48) on one route for one reason. Rejected callers have no tenant, so
+-- the table has none; it never holds a full address, account or token.
+
+CREATE TABLE IF NOT EXISTS api_auth_failures (
+    timestamp DateTime,                               -- first rejection in the Bridge flush window
+    last_seen DateTime,
+    ip_prefix String,                                 -- '' when the address was unknown or the window overflowed
+    surface LowCardinality(String),                   -- Bridge route, e.g. /auth/login, /graphql
+    reason LowCardinality(String),                    -- invalid_credential, invalid_token, bot_check_failed, ip_throttled, account_throttled, rate_limited
+    failure_count UInt32,
+    source_node LowCardinality(String),
+    source_event_id String,
+    source_region LowCardinality(String) DEFAULT '',
+    -- Kafka record identity; Periscope Ingest drops redelivered rows by it.
+    ingest_id UUID,
+    INDEX idx_ingest_id ingest_id TYPE bloom_filter(0.01) GRANULARITY 1
+) ENGINE = ReplicatedMergeTree()
+PARTITION BY toYYYYMM(timestamp)
+ORDER BY (timestamp, ip_prefix, surface, reason)
+TTL timestamp + INTERVAL 90 DAY;
+
+-- ============================================================================
 -- TENANT ACQUISITION EVENTS (signup attribution)
 -- ============================================================================
 

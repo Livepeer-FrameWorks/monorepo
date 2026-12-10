@@ -90,6 +90,21 @@ Event types are string constants emitted by services. The list below reflects cu
   and `api_usage_5m.root_fields`; `api_usage_5m_v` keys on the signature, and a source event keeps the signature of
   its first stored copy.
 
+- `api_auth_failure_batch`: per flush window, the public API calls Bridge rejected, counted per coarse client
+  network, route and reason. It is platform-scoped: no envelope `tenant_id`, since a rejected caller has no
+  authenticated tenant, and it never reaches a tenant's `api_events`. Payload `APIAuthFailureBatch`
+  (`pkg/proto/ipc.proto`): `timestamp`, `source_node`, and `aggregates[]` of `ip_prefix` (IPv4 `/24` or IPv6 `/48`,
+  never a full address; empty when the address was unknown or the window already held 4096 networks), `surface`
+  (the Bridge route, e.g. `/auth/login`, `/graphql`), `reason`, `count`, `first_seen`, `last_seen` (Unix seconds).
+  Reasons: `invalid_credential` (a 401: wrong password, unknown or revoked API token, bad wallet signature,
+  invalid refresh or authorization code), `invalid_token` (an email-verification, password-reset, refresh-grant or
+  device user code that matched nothing), `bot_check_failed`, `ip_throttled` (refused by the per-network failure
+  budget before the credential was checked), `account_throttled` (refused by the per-account password budget), and
+  `rate_limited` (any 429 from a public or tenant rate limit on those routes). An expired or signed-out session and a
+  request without a credential are not failures. Periscope Ingest writes one `api_auth_failures` row per aggregate
+  (`ip_prefix`, `surface`, `reason`, `failure_count`, `timestamp` = first seen, `last_seen`, `source_node`,
+  `source_region`; 90-day TTL).
+
 ### 4.2 Mutation Audit (owning services)
 
 Bridge records no audit event of its own. Every mutation is audited by the service that owns the state, in the
