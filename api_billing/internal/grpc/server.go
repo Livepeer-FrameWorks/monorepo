@@ -653,11 +653,15 @@ func (s *PurserServer) GetTenantAdmissionStatus(ctx context.Context, req *purser
 			return queryErr
 		})
 	}
+	readAt := timestamppb.Now()
 	if errors.Is(err, sql.ErrNoRows) {
 		s.admissionLastGood.forget(tenantID)
-		return defaultTenantAdmissionStatus(), nil
+		response := defaultTenantAdmissionStatus()
+		response.ReadAt = readAt
+		return response, nil
 	}
 	if err != nil {
+		// The last-good answer keeps the read_at of its database read.
 		if lastGood, age, ok := s.admissionLastGood.load(tenantID); ok {
 			s.logger.WithFields(logging.Fields{
 				"tenant_id": tenantID, "error": err, "decision_age": age.String(),
@@ -679,6 +683,7 @@ func (s *PurserServer) GetTenantAdmissionStatus(ctx context.Context, req *purser
 		},
 		TierName: row.TierName, TierLevel: row.TierLevel,
 	})
+	response.ReadAt = readAt
 	if row.GrantExpiresAt.Valid {
 		response.ValidUntil = timestamppb.New(row.GrantExpiresAt.Time)
 	}

@@ -214,6 +214,10 @@ message GetTenantAdmissionStatusResponse {
   PaymentGrace payment_grace = 12;
   // True when valid_until bounds a prepaid grace snapshot, rather than an operator grant.
   bool prepaid_grace_validity = 13;
+  // When Purser read this answer from its database. A last-good answer served
+  // across a database fault keeps its original read time, so every cache
+  // downstream ages it from the source read, not from its own fetch.
+  google.protobuf.Timestamp read_at = 14;
 }
 
 // Full billing status check for entitlement- and pricing-aware calls.

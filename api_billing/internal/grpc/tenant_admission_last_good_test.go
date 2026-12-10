@@ -100,6 +100,26 @@ func TestGetTenantAdmissionStatusExpiredLastGoodFailsClosed(t *testing.T) {
 	}
 }
 
+// A last-good answer carries the time of its own database read, so callers
+// age it from that read rather than from when they received it.
+func TestGetTenantAdmissionStatusLastGoodKeepsSourceReadTime(t *testing.T) {
+	server, mock, _ := newAdmissionServer(t)
+	expectAdmissionRead(mock).WillReturnRows(admissionRows())
+	fresh, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest())
+	if err != nil || fresh.GetReadAt() == nil {
+		t.Fatalf("fresh admission read = %v, %v; want a read time", fresh, err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	expectAdmissionRead(mock).WillDelayFor(slowAdmissionRead).WillReturnRows(admissionRows())
+	served, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest())
+	if err != nil {
+		t.Fatalf("slow admission read: %v", err)
+	}
+	if !served.GetReadAt().AsTime().Equal(fresh.GetReadAt().AsTime()) {
+		t.Fatalf("last-good read_at = %v, want the original read %v", served.GetReadAt().AsTime(), fresh.GetReadAt().AsTime())
+	}
+}
+
 // A missing subscription is an authoritative answer: it replaces the last
 // decision, so a later database fault cannot re-admit the tenant.
 func TestGetTenantAdmissionStatusMissingSubscriptionDropsLastGood(t *testing.T) {

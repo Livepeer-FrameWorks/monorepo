@@ -436,6 +436,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 	var billingModel, collectionProvider, tierName string
 	var isSuspended, isBalanceNegative, billingStatusUnavailable bool
 	var collectionReady bool
+	var billingReadAt *timestamppb.Timestamp
 
 	if s.tenantAdmission != nil {
 		billingStatus, err := s.tenantAdmission.status(ctx, tenantID)
@@ -452,6 +453,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 			collectionReady = billingStatus.CollectionReady
 			collectionProvider = billingStatus.CollectionProvider
 			tierName = billingStatus.TierName
+			billingReadAt = billingStatus.GetReadAt()
 		}
 	} else {
 		billingStatusUnavailable = true
@@ -471,6 +473,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 		CollectionReady:          collectionReady,
 		CollectionProvider:       collectionProvider,
 		TierName:                 tierName,
+		BillingReadAt:            billingReadAt,
 	}, nil
 }
 

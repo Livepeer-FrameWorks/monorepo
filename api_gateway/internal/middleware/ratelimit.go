@@ -1435,8 +1435,11 @@ type TenantRateLimits struct {
 	BillingStatusUnavailable bool
 	IsSuspended              bool // true if tenant suspended (balance < -$10)
 	IsBalanceNegative        bool // true if balance <= 0 (should return 402)
-	// FetchedAt is when Quartermaster produced the billing fields. A
-	// last-known state served across a failed lookup keeps its original time.
+	// FetchedAt is when Purser read the billing fields from its database,
+	// as carried through Quartermaster, or the gateway's fetch time when the
+	// answer carries no read time. A last-known state served across a failed
+	// lookup keeps its original time, so its age is bounded by lastGoodMaxAge
+	// from the source read however many caches it passed through.
 	FetchedAt time.Time
 
 	// freshFor is how long this answer is served before a background
@@ -1618,7 +1621,7 @@ func (tc *TenantCache) fetchTenantInfo(ctx context.Context, tenantID string) (*T
 		BillingStatusUnavailable: resp.BillingStatusUnavailable,
 		IsSuspended:              resp.IsSuspended,
 		IsBalanceNegative:        resp.IsBalanceNegative,
-		FetchedAt:                now,
+		FetchedAt:                billingReadTime(resp, now),
 	}
 	if !limits.BillingStatusUnavailable {
 		limits.freshFor = tc.jitteredTTL()
@@ -1649,6 +1652,20 @@ func (tc *TenantCache) fetchTenantInfo(ctx context.Context, tenantID string) (*T
 		}).Warn("Billing status unavailable from Quartermaster")
 	}
 	return limits, nil
+}
+
+// billingReadTime is when Purser read the answer's billing fields. A read time
+// ahead of this host's clock is clamped to now, so clock skew cannot extend
+// how long the answer may stand in for an unreachable Quartermaster.
+func billingReadTime(resp *quartermasterpb.ValidateTenantResponse, now time.Time) time.Time {
+	if resp.GetBillingReadAt() == nil {
+		return now
+	}
+	readAt := resp.GetBillingReadAt().AsTime()
+	if readAt.After(now) {
+		return now
+	}
+	return readAt
 }
 
 // billingUnavailableRetryAfter is how soon a tenant whose billing status

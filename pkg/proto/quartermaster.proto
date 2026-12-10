@@ -467,6 +467,11 @@ message ValidateTenantResponse {
   bool collection_ready = 16;
   string collection_provider = 17;
   string tier_name = 18;
+  // When Purser read the billing fields above from its database (Purser's
+  // read_at), carried through every cache so a consumer bounds the total age
+  // of a last-known answer by one TTL. Unset when billing is unavailable or
+  // the billing source predates read_at.
+  google.protobuf.Timestamp billing_read_at = 19;
 }
 
 // Matches pkg/api/quartermaster/types.go:TenantInfo (lines 29-35)

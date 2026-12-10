@@ -75,11 +75,21 @@ func (c *tenantAdmissionCache) status(ctx context.Context, tenantID string) (*pu
 		return nil, err
 	}
 	if previous, found := c.lastGood.Peek(tenantID); found {
-		if resp, typed := previous.(*purserpb.GetTenantAdmissionStatusResponse); typed {
+		if resp, typed := previous.(*purserpb.GetTenantAdmissionStatusResponse); typed && c.withinLastGood(resp, time.Now()) {
 			return resp, nil
 		}
 	}
 	return nil, err
+}
+
+// withinLastGood ages an answer from Purser's database read, not from when this
+// cache received it: an answer Purser itself served as last-good arrives
+// already old, and the ages of the two caches must not add up.
+func (c *tenantAdmissionCache) withinLastGood(resp *purserpb.GetTenantAdmissionStatusResponse, now time.Time) bool {
+	if resp.GetReadAt() == nil {
+		return true
+	}
+	return now.Sub(resp.GetReadAt().AsTime()) <= c.lastGoodFor
 }
 
 // transientPurserError reports whether err says Purser could not answer, as
