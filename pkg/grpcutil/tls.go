@@ -21,6 +21,11 @@ type ServerTLSConfig struct {
 	CertFile      string
 	KeyFile       string
 	AllowInsecure bool
+	// RequestClientCert asks callers for a certificate without requiring or
+	// verifying one at the handshake. Callers without one still connect; a
+	// handler that needs the caller's identity verifies the presented chain
+	// itself (VerifyServiceIdentity), so one listener serves both.
+	RequestClientCert bool
 }
 
 type ClientTLSConfig struct {
@@ -29,6 +34,11 @@ type ClientTLSConfig struct {
 	ServerName        string
 	DefaultServerName string
 	AllowInsecure     bool
+	// CertFile and KeyFile, when set, are this client's own internal-CA leaf,
+	// presented to a server that requests one. They are re-read when the files
+	// change, as a server's leaf is.
+	CertFile string
+	KeyFile  string
 }
 
 func ServerTLS(cfg ServerTLSConfig, logger logging.Logger) (grpc.ServerOption, error) {
@@ -113,10 +123,14 @@ func buildServerTLSConfig(cfg ServerTLSConfig) (*tls.Config, error) {
 	if _, err := reloader.current(); err != nil {
 		return nil, err
 	}
-	return &tls.Config{
+	tlsConfig := &tls.Config{
 		MinVersion:     tls.VersionTLS12,
 		GetCertificate: reloader.getCertificate,
-	}, nil
+	}
+	if cfg.RequestClientCert {
+		tlsConfig.ClientAuth = tls.RequestClientCert
+	}
+	return tlsConfig, nil
 }
 
 type serverCertificateReloader struct {
@@ -136,6 +150,16 @@ type fileStamp struct {
 
 func (r *serverCertificateReloader) getCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return r.current()
+}
+
+// getClientCertificate presents the current leaf. A leaf that cannot be read
+// does not fail the dial: the caller is then anonymous, which a server that
+// only requests certificates still serves.
+func (r *serverCertificateReloader) getClientCertificate(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+	if cert, err := r.current(); err == nil {
+		return cert, nil
+	}
+	return &tls.Certificate{}, nil
 }
 
 func (r *serverCertificateReloader) current() (*tls.Certificate, error) {
@@ -195,8 +219,13 @@ func buildClientTLSConfig(cfg ClientTLSConfig) (*tls.Config, bool, error) {
 	cfg.CACertPEM = strings.TrimSpace(cfg.CACertPEM)
 	cfg.ServerName = strings.TrimSpace(cfg.ServerName)
 	cfg.DefaultServerName = strings.TrimSpace(cfg.DefaultServerName)
+	cfg.CertFile = strings.TrimSpace(cfg.CertFile)
+	cfg.KeyFile = strings.TrimSpace(cfg.KeyFile)
 	if cfg.AllowInsecure && config.IsProduction() {
 		return nil, false, fmt.Errorf("client TLS cannot use AllowInsecure in production")
+	}
+	if (cfg.CertFile == "") != (cfg.KeyFile == "") {
+		return nil, false, fmt.Errorf("client TLS CertFile and KeyFile are required together")
 	}
 
 	if cfg.AllowInsecure && cfg.CACertFile == "" && cfg.CACertPEM == "" && cfg.ServerName == "" {
@@ -246,11 +275,16 @@ func buildClientTLSConfig(cfg ClientTLSConfig) (*tls.Config, bool, error) {
 		}
 	}
 
-	return &tls.Config{
+	tlsConfig := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		RootCAs:    rootCAs,
 		ServerName: cfg.ServerName,
-	}, false, nil
+	}
+	if cfg.CertFile != "" {
+		reloader := &serverCertificateReloader{certFile: cfg.CertFile, keyFile: cfg.KeyFile}
+		tlsConfig.GetClientCertificate = reloader.getClientCertificate
+	}
+	return tlsConfig, false, nil
 }
 
 func logInsecureAllowed(logger logging.Logger, component string) {

@@ -13,12 +13,15 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"frameworks/api_dns/internal/store"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -150,14 +153,15 @@ func (m *InternalCAManager) IssueInternalCert(ctx context.Context, nodeID, servi
 	}
 
 	if existing, lookupErr := m.store.GetInternalCertificate(ctx, nodeID, serviceType); lookupErr == nil {
-		if existing.ClusterID == clusterID && time.Until(existing.ExpiresAt) > internalLeafRenewWindow {
+		if existing.ClusterID == clusterID && time.Until(existing.ExpiresAt) > internalLeafRenewWindow &&
+			leafCarriesServiceIdentity(existing.CertPEM, nodeID, serviceType) {
 			return existing, nil
 		}
 	} else if !errors.Is(lookupErr, store.ErrNotFound) {
 		return nil, fmt.Errorf("load internal certificate: %w", lookupErr)
 	}
 
-	certPEM, keyPEM, notAfter, err := m.signInternalLeaf(ctx, serviceType, clusterID)
+	certPEM, keyPEM, notAfter, err := m.signInternalLeaf(ctx, serviceType, clusterID, nodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +191,7 @@ func (m *InternalCAManager) EnsureLocalServerCertificate(ctx context.Context, se
 		return nil
 	}
 
-	certPEM, keyPEM, _, err := m.signInternalLeaf(ctx, serviceType, "", "")
+	certPEM, keyPEM, _, err := m.signInternalLeaf(ctx, serviceType, "", "", "")
 	if err != nil {
 		return err
 	}
@@ -457,7 +461,10 @@ func (m *InternalCAManager) ensureServiceAllowedOnNode(ctx context.Context, clus
 	return fmt.Errorf("service %q is not registered on node %q", serviceType, nodeID)
 }
 
-func (m *InternalCAManager) signInternalLeaf(ctx context.Context, serviceType, clusterID string, extraSANs ...string) (string, string, time.Time, error) {
+// signInternalLeaf signs a leaf for serviceType. With a nodeID the leaf also
+// names its node and service in a URI SAN and may authenticate as a client, so
+// a peer can verify which node a caller runs on (grpcutil.VerifyServiceIdentity).
+func (m *InternalCAManager) signInternalLeaf(ctx context.Context, serviceType, clusterID, nodeID string, extraSANs ...string) (string, string, time.Time, error) {
 	intermediate, err := m.store.GetInternalCA(ctx, internalIntermediateRole)
 	if err != nil {
 		return "", "", time.Time{}, fmt.Errorf("load intermediate ca: %w", err)
@@ -497,12 +504,37 @@ func (m *InternalCAManager) signInternalLeaf(ctx context.Context, serviceType, c
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 	}
+	if nodeID != "" {
+		identity, identityErr := grpcutil.ServiceIdentityURI(nodeID, serviceType)
+		if identityErr != nil {
+			return "", "", time.Time{}, identityErr
+		}
+		template.URIs = []*url.URL{identity}
+		template.ExtKeyUsage = append(template.ExtKeyUsage, x509.ExtKeyUsageClientAuth)
+	}
 
 	derBytes, err := x509.CreateCertificate(rand.Reader, template, parentCert, &leafKey.PublicKey, parentKey)
 	if err != nil {
 		return "", "", time.Time{}, fmt.Errorf("sign internal certificate: %w", err)
 	}
 	return encodeCertificatePEM(derBytes), encodeECPrivateKeyPEM(leafKey), notAfter, nil
+}
+
+// leafCarriesServiceIdentity reports whether a stored leaf already names the
+// node and service it was issued to and may authenticate as a client. A leaf
+// signed before identities were added is replaced at the node's next sync
+// rather than at its renewal, so peers can authenticate each other within one
+// sync interval of this Navigator being deployed.
+func leafCarriesServiceIdentity(certPEM, nodeID, serviceType string) bool {
+	cert, err := parseCertificatePEM(certPEM)
+	if err != nil {
+		return false
+	}
+	identity, err := grpcutil.ParseServiceIdentity(cert)
+	if err != nil || identity.NodeID != nodeID || identity.ServiceType != serviceType {
+		return false
+	}
+	return slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageClientAuth)
 }
 
 func fileExistsAndNonEmpty(path string) bool {
