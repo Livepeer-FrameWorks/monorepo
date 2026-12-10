@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +33,11 @@ func redisRoleVars(ctx context.Context, host inventory.Host, config ServiceConfi
 	}
 	pwd := metaString(config.Metadata, "password")
 	instance := firstNonEmpty(metaString(config.Metadata, "instance"), metaString(config.Metadata, "instance_name"))
+	// The role turns protected-mode off, so a server or Sentinel reachable from
+	// other hosts without a password would let any mesh peer read and rewrite it.
+	if strings.TrimSpace(pwd) == "" && !metaBool(config.Metadata, "_cleanup_only", false) && redisBindsNonLoopback(bind) {
+		return nil, fmt.Errorf("redis %s: binds %q beyond loopback without a password; set the instance password", firstNonEmpty(instance, "default"), bind)
+	}
 	engine := metaString(config.Metadata, "engine")
 	if engine == "" {
 		engine = "valkey"
@@ -86,6 +92,19 @@ func redisRoleVars(ctx context.Context, host inventory.Host, config ServiceConfi
 		vars["redis_exporter_artifact_checksum"] = exporter.Checksum
 	}
 	return vars, nil
+}
+
+// redisBindsNonLoopback reports whether a Redis bind list names any address a
+// remote host could reach.
+func redisBindsNonLoopback(bind string) bool {
+	for _, addr := range strings.Fields(bind) {
+		addr = strings.TrimPrefix(addr, "-")
+		if ip := net.ParseIP(addr); ip != nil && ip.IsLoopback() || addr == "localhost" {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // redisExporterArtifact is the release-manifest infrastructure entry pinning
