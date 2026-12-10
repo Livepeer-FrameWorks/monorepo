@@ -36,7 +36,7 @@ func TestTenantInventoryStaysOnOneTenant_RealPG(t *testing.T) {
 		}
 	}
 	for _, id := range []string{streams[0].id, streams[1].id, streams[3].id} {
-		if _, err := db.Exec(`INSERT INTO commodore.stream_pull_sources(stream_id,source_uri_enc) VALUES($1,'enc-'||$1::text)`, id); err != nil {
+		if _, err := db.Exec(`INSERT INTO commodore.stream_pull_sources(stream_id,source_uri_enc) VALUES($1,$2)`, id, "enc-"+id); err != nil {
 			t.Fatal(err)
 		}
 	}
