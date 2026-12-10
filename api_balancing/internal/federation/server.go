@@ -1798,6 +1798,13 @@ func (s *FederationServer) handleStreamAdvertisement(_ context.Context, peerClus
 	if cellID != "" && !s.advertisedCellIsPeers(peerClusterID, cellID, channelCell) {
 		return
 	}
+	// An advertisement files a routable location and, for a stream this cell
+	// does not know, creates the registry entry with its playback-ID index. The
+	// tenant rules are those of handleStreamLifecycle: no unattributed stream,
+	// and none for a tenant the peer is positively known not to carry.
+	if !s.peerMayAdvertiseTenant(peerClusterID, ad) {
+		return
+	}
 	if applyRegistryStreamAdvertisement(ad) {
 		return
 	}
@@ -1819,6 +1826,25 @@ func (s *FederationServer) handleStreamAdvertisement(_ context.Context, peerClus
 			"internal_name": ad.GetInternalName(),
 		}).Warn("Dropping stream advertisements from a peer that does not name its control cell")
 	}
+}
+
+func (s *FederationServer) peerMayAdvertiseTenant(peerClusterID string, ad *foghornfederationpb.StreamAdvertisement) bool {
+	tenantID := strings.TrimSpace(ad.GetTenantId())
+	fields := logging.Fields{"peer_cluster": peerClusterID, "tenant_id": tenantID, "internal_name": ad.GetInternalName()}
+	if tenantID == "" {
+		s.logger.WithFields(fields).Warn("Rejected stream advertisement with no tenant attribution")
+		return false
+	}
+	authority, ok := s.peerTenantAuthority()
+	if !ok {
+		s.logger.WithFields(fields).Error("Rejected stream advertisement: no peer tenant authority is wired")
+		return false
+	}
+	if authority.PeerExcludesTenant(peerClusterID, tenantID) {
+		s.logger.WithFields(fields).Warn("Rejected stream advertisement for a tenant the peer does not carry")
+		return false
+	}
+	return true
 }
 
 // advertisedCellIsPeers reports whether a peer may file records under the control
