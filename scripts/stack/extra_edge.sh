@@ -36,59 +36,13 @@ retire_extra_edge() {
 }
 
 # stack_cli_cell_a_context <work dir>: points the stack CLI's platform context
-# at a cluster manifest for cell A with the service token in its env files,
-# as an operator's is, reaching Quartermaster and cell A's first Foghorn
-# replica directly. A tenant-private cluster that cell A controls resolves to
-# that Foghorn through Quartermaster.
+# at a cluster manifest for cell A's control cluster. A tenant-private cluster
+# that cell A controls resolves to its Foghorn through Quartermaster.
 stack_cli_cell_a_context() {
   local work=$1 control
   # shellcheck source=scripts/stack/cli-context.sh
   . "$STACK_LIB_DIR/cli-context.sh" || return 1
   control=$(pg quartermaster "SELECT COALESCE(NULLIF(control_cell_id,''),NULLIF(cell_id,''),cluster_id) FROM quartermaster.infrastructure_clusters WHERE cluster_id='$CELL_A_CLUSTER'")
   [ -n "$control" ] || return 1
-  cp "$STACK_STATE_DIR/cli-auth.env" "$work/cli-auth.env" || return 1
-  cat >"$work/cli-manifest.yaml" <<YAML
-version: v1
-type: cluster
-profile: dev
-root_domain: frameworks.test
-env_files:
-  - cli-auth.env
-hosts:
-  stack-a:
-    external_ip: 127.0.0.1
-    cluster: $control
-clusters:
-  $control:
-    name: Stack Media A
-    type: edge
-    cell: cell-a
-    control_cell: cell-a
-services:
-  foghorn-a:
-    enabled: true
-    mode: native
-    deploy: foghorn
-    host: stack-a
-    cluster: $control
-YAML
-  cat >"$XDG_CONFIG_HOME/frameworks/config.yaml" <<EOF
-current: stack
-contexts:
-  stack:
-    name: stack
-    persona: platform
-    access_mode: local
-    cluster_id: $control
-    endpoints:
-      bridge_url: http://bridge:18000
-      quartermaster_grpc_addr: quartermaster:19002
-      purser_grpc_addr: purser:19003
-      commodore_grpc_addr: commodore:19001
-      foghorn_grpc_addr: foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}
-      allow_insecure: true
-    gitops:
-      source: manifest
-      manifest_path: "$work/cli-manifest.yaml"
-EOF
+  stack_cli_cluster_context "$work" "$control"
 }

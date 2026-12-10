@@ -174,51 +174,7 @@ OPERATOR_TOKEN=$(awk '$6=="access_token"{print $7}' "$WORK/operator.cookies" | t
 [ -n "$OPERATOR_TOKEN" ] || { fail 'operator login returned no access token'; finish; }
 # shellcheck source=scripts/stack/cli-context.sh
 . "$STACK_LIB_DIR/cli-context.sh"
-cp "$STACK_STATE_DIR/cli-auth.env" "$WORK/cli-auth.env" || { fail 'copy the stack CLI service token'; finish; }
-cat >"$WORK/cli-manifest.yaml" <<YAML
-version: v1
-type: cluster
-profile: dev
-root_domain: frameworks.test
-env_files:
-  - cli-auth.env
-hosts:
-  stack-a:
-    external_ip: 127.0.0.1
-    cluster: $control_cluster
-clusters:
-  $control_cluster:
-    name: Stack Media A
-    type: edge
-    cell: cell-a
-    control_cell: cell-a
-services:
-  foghorn-a:
-    enabled: true
-    mode: native
-    deploy: foghorn
-    host: stack-a
-    cluster: $control_cluster
-YAML
-cat >"$XDG_CONFIG_HOME/frameworks/config.yaml" <<EOF
-current: stack
-contexts:
-  stack:
-    name: stack
-    persona: platform
-    access_mode: local
-    cluster_id: $control_cluster
-    endpoints:
-      bridge_url: http://bridge:18000
-      quartermaster_grpc_addr: quartermaster:19002
-      purser_grpc_addr: purser:19003
-      commodore_grpc_addr: commodore:19001
-      foghorn_grpc_addr: foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}
-      allow_insecure: true
-    gitops:
-      source: manifest
-      manifest_path: "$WORK/cli-manifest.yaml"
-EOF
+stack_cli_cluster_context "$WORK" "$control_cluster" || { fail 'write the stack CLI cluster context'; finish; }
 move_out="$WORK/move.txt"
 FW_USER_TOKEN="$OPERATOR_TOKEN" "$STACK_REPO/bin/cli" admin clusters reassign-control-cell "$cluster" --to "${CELL_B_CLUSTER:-other-cell}" >"$move_out" 2>&1
 sed 's/^/    /' "$move_out"

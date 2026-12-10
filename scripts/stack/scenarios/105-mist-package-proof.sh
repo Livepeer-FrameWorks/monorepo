@@ -21,7 +21,13 @@
 need jq curl python3 sha256sum tar awk || finish
 [ "${STACK_TARGET:-stack}" = stack ] || { blocked 'stages Quartermaster release fixtures, so it runs on the stack only'; finish; }
 release_has_target && { blocked "$RELEASE_CLUSTER already has a release target"; finish; }
+[ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
+# shellcheck source=scripts/stack/cli-context.sh
 . "$STACK_LIB_DIR/cli-context.sh"
+# rollout status reads the cluster's target and edges from the cluster
+# manifest the context names, as an operator's run does.
+stack_cli_cluster_context "$STACK_STATE_DIR/mist-proof-$(date +%s)" "$RELEASE_CLUSTER" ||
+  { fail 'write the stack CLI cluster context'; finish; }
 
 LIST=share/mistserver/SHA256SUMS
 cleanup() {

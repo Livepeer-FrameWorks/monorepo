@@ -22,59 +22,10 @@ release_has_target && { blocked "$RELEASE_CLUSTER already has a release target";
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
 # shellcheck source=scripts/stack/cli-context.sh
 . "$STACK_LIB_DIR/cli-context.sh"
-# rollout status reads the cluster's target and edges from the manifest the
-# context names, as an operator's run does: a cluster manifest with a host,
-# the release cluster, and the service token in its env files, which
-# cli-context.sh wrote beside the stack manifest. The context names that
-# cluster and reaches Quartermaster and cell A's first Foghorn replica
-# directly, on its plaintext internal gRPC port.
+# rollout status reads the cluster's target and edges from the cluster
+# manifest the context names, as an operator's run does.
 WORK="$STACK_STATE_DIR/rollout-done-proof-$(date +%s)"
-mkdir -p "$WORK"
-cp "$STACK_STATE_DIR/cli-auth.env" "$WORK/cli-auth.env" || { fail 'copy the stack CLI service token'; finish; }
-cat >"$WORK/cli-manifest.yaml" <<YAML
-version: v1
-type: cluster
-profile: dev
-root_domain: frameworks.test
-env_files:
-  - cli-auth.env
-hosts:
-  stack-a:
-    external_ip: 127.0.0.1
-    cluster: $RELEASE_CLUSTER
-clusters:
-  $RELEASE_CLUSTER:
-    name: Stack Media A
-    type: edge
-    cell: cell-a
-    control_cell: cell-a
-services:
-  foghorn-a:
-    enabled: true
-    mode: native
-    deploy: foghorn
-    host: stack-a
-    cluster: $RELEASE_CLUSTER
-YAML
-cat >"$XDG_CONFIG_HOME/frameworks/config.yaml" <<EOF
-current: stack
-contexts:
-  stack:
-    name: stack
-    persona: platform
-    access_mode: local
-    cluster_id: $RELEASE_CLUSTER
-    endpoints:
-      bridge_url: http://bridge:18000
-      quartermaster_grpc_addr: quartermaster:19002
-      purser_grpc_addr: purser:19003
-      commodore_grpc_addr: commodore:19001
-      foghorn_grpc_addr: foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}
-      allow_insecure: true
-    gitops:
-      source: manifest
-      manifest_path: "$WORK/cli-manifest.yaml"
-EOF
+stack_cli_cluster_context "$WORK" "$RELEASE_CLUSTER" || { fail 'write the stack CLI cluster context'; finish; }
 
 restore_row() {
   pg_fixture "$FOGHORN_A_DB" "UPDATE foghorn.node_update_state SET phase = 'idle' WHERE node_id = '$RELEASE_NODE' AND phase = 'cordoning'" >/dev/null
