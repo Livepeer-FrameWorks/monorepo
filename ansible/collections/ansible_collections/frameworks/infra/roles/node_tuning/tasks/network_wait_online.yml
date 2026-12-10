@@ -1,0 +1,53 @@
+---
+# networkd's wait-online waits for every link it manages. A host with a
+# managed link that has no carrier (an unplugged second NIC) never gets there:
+# the unit times out at every boot, stays failed, and holds back everything
+# ordered after network-online.target for its whole timeout. Platform services
+# need one routable link. On netplan hosts the generated 10-netplan.conf
+# drop-in already names the links that must come up, so it stays in charge.
+- name: Node_tuning | discover network wait-online state
+  ansible.builtin.service_facts:
+
+- name: Node_tuning | detect netplan wait-online selection
+  ansible.builtin.stat:
+    path: /run/systemd/system/systemd-networkd-wait-online.service.d/10-netplan.conf
+  register: node_tuning_netplan_wait_online
+
+- name: Node_tuning | decide network wait-online policy
+  ansible.builtin.set_fact:
+    node_tuning_wait_online_any: >-
+      {{
+        'systemd-networkd.service' in ansible_facts.services
+        and ansible_facts.services['systemd-networkd.service'].state == 'running'
+        and 'systemd-networkd-wait-online.service' in ansible_facts.services
+        and not node_tuning_netplan_wait_online.stat.exists
+      }}
+
+- name: Node_tuning | ensure network wait-online drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/systemd-networkd-wait-online.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: node_tuning_wait_online_any | bool
+
+- name: Node_tuning | wait for any routable link at boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/systemd-networkd-wait-online.service.d/70-frameworks-any.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=/usr/lib/systemd/systemd-networkd-wait-online --any
+  when: node_tuning_wait_online_any | bool
+  notify: Node_tuning | network wait-online policy changed
+
+- name: Node_tuning | release network wait-online drop-in
+  ansible.builtin.file:
+    path: /etc/systemd/system/systemd-networkd-wait-online.service.d/70-frameworks-any.conf
+    state: absent
+  when: not (node_tuning_wait_online_any | bool)
+  notify: Node_tuning | network wait-online policy changed

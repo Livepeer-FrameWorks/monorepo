@@ -32,3 +32,40 @@
         name: systemd-resolved
         masked: false
         state: restarted
+
+    - name: Create the cloud-init configuration directory
+      ansible.builtin.file:
+        path: /etc/cloud/cloud.cfg.d
+        state: directory
+        mode: "0755"
+
+    - name: Install a cloud-init network hotplug udev rule
+      ansible.builtin.copy:
+        dest: /etc/udev/rules.d/90-cloud-init-hook-hotplug.rules
+        mode: "0644"
+        content: |
+          ACTION!="add", GOTO="cloudinit_end"
+          SUBSYSTEM=="net", ATTR{address}=="86:*", RUN+="/usr/lib/cloud-init/hook-hotplug"
+          LABEL="cloudinit_end"
+
+    - name: Install a hotplug unit whose run fails like a hook without metadata
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/cloud-init-hotplugd.service
+        mode: "0644"
+        content: |
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/false
+
+    - name: Fail the hotplug unit before convergence
+      ansible.builtin.systemd_service:
+        name: cloud-init-hotplugd.service
+        daemon_reload: true
+        state: started
+      failed_when: false
+
+    - name: Start networkd so the wait-online policy applies
+      ansible.builtin.systemd_service:
+        name: systemd-networkd
+        state: started
+      failed_when: false

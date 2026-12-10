@@ -44,6 +44,16 @@
       when: (ansible_facts['service_mgr'] | default('')) == "systemd"
       tags: [configure, resolved]
 
+    - name: Node_tuning | network wait-online policy
+      ansible.builtin.import_tasks: network_wait_online.yml
+      when: (ansible_facts['service_mgr'] | default('')) == "systemd"
+      tags: [configure, boot_units]
+
+    - name: Node_tuning | cloud-init network hotplug policy
+      ansible.builtin.import_tasks: cloud_init_hotplug.yml
+      when: (ansible_facts['service_mgr'] | default('')) == "systemd"
+      tags: [configure, boot_units]
+
     - name: Node_tuning | verify convergence
       ansible.builtin.import_tasks: verify.yml
       # Check mode predicts file/unit changes without applying them, so runtime

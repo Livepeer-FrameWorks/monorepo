@@ -6,3 +6,26 @@
   when:
     - "'systemd-resolved.service' in ansible_facts.services"
     - ansible_facts.services['systemd-resolved.service'].state == "running"
+
+- name: Node_tuning | reload units for the network wait-online policy
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  listen: Node_tuning | network wait-online policy changed
+
+# The unit is a oneshot that already ran at boot; only a failed run is
+# repeated so its state reflects the new policy.
+- name: Node_tuning | rerun a failed network wait-online
+  ansible.builtin.systemd_service:
+    name: systemd-networkd-wait-online.service
+    state: restarted
+  when:
+    - "'systemd-networkd-wait-online.service' in ansible_facts.services"
+    - ansible_facts.services['systemd-networkd-wait-online.service'].status == 'failed'
+  listen: Node_tuning | network wait-online policy changed
+
+- name: Node_tuning | reload udev rules
+  ansible.builtin.command: udevadm control --reload
+  changed_when: true
+  when:
+    - "'systemd-udevd.service' in ansible_facts.services"
+    - ansible_facts.services['systemd-udevd.service'].state == "running"

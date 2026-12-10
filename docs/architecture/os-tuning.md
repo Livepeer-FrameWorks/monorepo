@@ -231,6 +231,27 @@ and `MulticastDNS=no`. A policy change restarts an already running
 the option false removes only this managed drop-in. Normal unicast DNS remains
 configured through the host's existing resolver inputs.
 
+Edges converge through the edge role's drift check, which does not cover a
+separate node_tuning run, so the edge role includes this policy (and the boot
+unit policies below) from node_tuning itself.
+
+## Boot units
+
+On a networkd host without netplan, the role adds a
+`systemd-networkd-wait-online.service` drop-in that waits for any routable
+link (`--any`). A managed link without carrier, such as an unplugged second
+NIC, otherwise makes the unit time out at every boot and stay failed while
+everything ordered after `network-online.target` waits for it. Netplan hosts
+keep the generated `10-netplan.conf`, which names the required links. A failed
+run is repeated once the drop-in is installed.
+
+On cloud-init hosts the role limits network updates to a new instance's first
+boot (`/etc/cloud/cloud.cfg.d/99-frameworks-network-updates.cfg`) and removes
+the hotplug udev rule. That rule matches the provider's MAC prefix, so a Docker
+veth with a random MAC under it ran the hook, which found no such NIC in the
+metadata and left `cloud-init-hotplugd.service` failed. A failed hotplug run is
+cleared.
+
 Molecule starts a real resolver with multicast enabled before convergence and
 checks the actual TCP/UDP listeners for ports 5353/5355 afterwards. Host
 rollouts still use the supported provision/update flow and a subsequent runtime

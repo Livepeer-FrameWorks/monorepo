@@ -32,6 +32,55 @@
           - resolved_listeners.stdout is not regex(':(5353|5355)(\s|$)')
         fail_msg: "systemd-resolved still exposes multicast name-resolution listeners"
 
+    - name: Read the cloud-init network update policy
+      ansible.builtin.slurp:
+        src: /etc/cloud/cloud.cfg.d/99-frameworks-network-updates.cfg
+      register: cloud_init_updates
+
+    - name: Read the cloud-init hotplug hook rule
+      ansible.builtin.stat:
+        path: /etc/udev/rules.d/90-cloud-init-hook-hotplug.rules
+      register: hotplug_rule
+
+    - name: Read whether the hotplug unit is still failed
+      ansible.builtin.command: systemctl is-failed cloud-init-hotplugd.service
+      register: hotplug_failed
+      changed_when: false
+      failed_when: false
+
+    - name: Assert cloud-init network hotplug is off and its failure cleared
+      ansible.builtin.assert:
+        that:
+          - (cloud_init_updates.content | b64decode | from_yaml).updates.network.when == ['boot-new-instance']
+          - not hotplug_rule.stat.exists
+          - hotplug_failed.stdout | trim != 'failed'
+        fail_msg: "cloud-init hotplug policy not applied (is-failed: {{ hotplug_failed.stdout | trim }})"
+
+    - name: Read networkd state
+      ansible.builtin.command: systemctl is-active systemd-networkd
+      register: networkd_active
+      changed_when: false
+      failed_when: false
+
+    - name: Read the netplan wait-online selection
+      ansible.builtin.stat:
+        path: /run/systemd/system/systemd-networkd-wait-online.service.d/10-netplan.conf
+      register: netplan_wait_online
+
+    - name: Read the effective wait-online command
+      ansible.builtin.command: systemctl show -p ExecStart systemd-networkd-wait-online.service
+      register: wait_online_exec
+      changed_when: false
+
+    - name: Assert wait-online waits for any link on a networkd host without netplan
+      ansible.builtin.assert:
+        that:
+          - wait_online_exec.stdout is search('--any')
+        fail_msg: "systemd-networkd-wait-online still waits for every link: {{ wait_online_exec.stdout }}"
+      when:
+        - networkd_active.stdout | trim == 'active'
+        - not netplan_wait_online.stat.exists
+
     - name: Rerun for idempotence
       ansible.builtin.include_role:
         name: frameworks.infra.node_tuning

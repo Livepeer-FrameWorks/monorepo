@@ -1,0 +1,39 @@
+---
+# Provisioning owns a platform host's network configuration after first boot.
+# Cloud images (Hetzner's among them) enable cloud-init's network hotplug,
+# whose udev rule matches interfaces by the provider's MAC prefix; Docker
+# veths with a random MAC under that prefix trigger it, the hook finds no such
+# NIC in the metadata and cloud-init-hotplugd.service fails. Network updates
+# are kept to a new instance's first boot and the installed hook is removed.
+- name: Node_tuning | detect cloud-init configuration
+  ansible.builtin.stat:
+    path: /etc/cloud/cloud.cfg.d
+  register: node_tuning_cloud_cfg_dir
+
+- name: Node_tuning | limit cloud-init network updates to first boot
+  ansible.builtin.copy:
+    dest: /etc/cloud/cloud.cfg.d/99-frameworks-network-updates.cfg
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      updates:
+        network:
+          when: [boot-new-instance]
+  when: node_tuning_cloud_cfg_dir.stat.isdir | default(false)
+
+- name: Node_tuning | remove the cloud-init network hotplug hook
+  ansible.builtin.file:
+    path: /etc/udev/rules.d/90-cloud-init-hook-hotplug.rules
+    state: absent
+  notify: Node_tuning | reload udev rules
+
+- name: Node_tuning | discover cloud-init hotplug state
+  ansible.builtin.service_facts:
+
+- name: Node_tuning | clear a failed cloud-init hotplug run
+  ansible.builtin.command: systemctl reset-failed cloud-init-hotplugd.service
+  changed_when: true
+  when:
+    - "'cloud-init-hotplugd.service' in ansible_facts.services"
+    - ansible_facts.services['cloud-init-hotplugd.service'].status == 'failed'

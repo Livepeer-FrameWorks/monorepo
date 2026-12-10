@@ -39,6 +39,43 @@
     - ansible_facts.service_mgr == 'systemd'
   tags: [install, configure]
 
+# Enrolled edges converge through this role's drift check, which does not
+# cover the separate node_tuning run, so the edge applies node_tuning's host
+# listener and boot-unit policies itself: no LLMNR/mDNS listeners on the
+# public interface, and a boot that does not wait on an unplugged NIC.
+- name: Edge | disable multicast name resolution
+  ansible.builtin.include_role:
+    name: frameworks.infra.node_tuning
+    tasks_from: resolved.yml
+    apply:
+      tags: [install, configure]
+  when:
+    - ansible_facts.os_family != 'Darwin'
+    - ansible_facts.service_mgr == 'systemd'
+  tags: [install, configure]
+
+- name: Edge | network wait-online policy
+  ansible.builtin.include_role:
+    name: frameworks.infra.node_tuning
+    tasks_from: network_wait_online.yml
+    apply:
+      tags: [install, configure]
+  when:
+    - ansible_facts.os_family != 'Darwin'
+    - ansible_facts.service_mgr == 'systemd'
+  tags: [install, configure]
+
+- name: Edge | cloud-init network hotplug policy
+  ansible.builtin.include_role:
+    name: frameworks.infra.node_tuning
+    tasks_from: cloud_init_hotplug.yml
+    apply:
+      tags: [install, configure]
+  when:
+    - ansible_facts.os_family != 'Darwin'
+    - ansible_facts.service_mgr == 'systemd'
+  tags: [install, configure]
+
 - name: Edge | install (container)
   ansible.builtin.import_tasks: install-container.yml
   when: edge_mode != 'native'
