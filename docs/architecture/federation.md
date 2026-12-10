@@ -136,7 +136,28 @@ unless its claimed cluster has that key; then it is refused
 (`Unauthenticated`). A test fails once the release catalog passes `v0.3.18`, and
 the unauthenticated path is removed with it.
 
-Each handler then binds what it stores to the channel, not the payload's claim:
+The unary federation RPCs go through the same check
+(`authenticatePeerCaller`) before their handler acts, with the cluster the
+request claims for its caller in place of the first frame's `cluster_id`:
+`requesting_cluster` on `QueryStream`, `PrepareArtifact`, `CreateRemoteClip`,
+`CreateRemoteDVR`, `ListTenantArtifacts`, `MintStorageURLs` and
+`DeleteStorageObjects`, and `dest_cluster_id` on `NotifyOriginPull`. The
+claimed cluster may be one of the media clusters the caller's Foghorn serves,
+not only its `CLUSTER_ID`, which the Quartermaster assignments above cover.
+Refusals carry the same codes as on PeerChannel, an authenticated call records
+the same Redis key (written at most once per ten minutes per Foghorn process),
+and an unauthenticated call is admitted during the same window unless its
+claimed cluster has that key. A cluster that authenticated on either path
+therefore loses unauthenticated access on both. `QueryPlacementCandidates`,
+`PreparePlacement`, `MigrateArtifactMetadata` and `ForwardArtifactCommand` name
+no caller cluster (their cluster ids name the cells or clusters the call is
+about), so only a presented identity is checked there: one that does not verify
+is refused, and a call without one is admitted. An empty claim is treated the
+same way. The method-to-field table is `federationUnaryCallerClaims`; a test
+walks the service descriptor and fails for a unary method missing from it, and
+a method missing at runtime is refused (`Internal`).
+
+Each PeerChannel handler then binds what it stores to the channel, not the payload's claim:
 
 - a lifecycle event must name the channel's cluster, and the channel's cluster
   must be a known peer (Quartermaster or Commodore peer records) before any
@@ -420,13 +441,14 @@ registers the federation server and enables `QueryStream`, `PrepareArtifact`,
 the server is not registered and its zero-value gate still fails every RPC closed.
 
 The trust boundary is the shared internal service credential held only by
-provider-operated physical Foghorns. On PeerChannel the claimed cluster is bound
-to the caller's internal-CA node identity (see "Peer identity is bound to the
-channel's certificate"); the unary RPCs still carry the cluster as attribution
-inside that boundary. Self-hosted Helmsmans neither receive that credential nor
-participate in Foghorn federation. Third-party or sovereign Foghorns are not
-admitted; caller-bound identity on every RPC and caller-bound tenant
-authorization remain prerequisites in
+provider-operated physical Foghorns. On PeerChannel and on every unary RPC the
+caller cluster the call claims is bound to the caller's internal-CA node
+identity (see "Peer identity is bound to the channel's certificate"), with
+unauthenticated callers still admitted during the `v0.3.18` upgrade window.
+Self-hosted Helmsmans neither receive that credential nor participate in
+Foghorn federation. Third-party or sovereign Foghorns are not admitted; an
+identity required on every call and caller-bound tenant authorization remain
+prerequisites in
 `docs/rfcs/service-identity-and-cluster-binding.md`.
 
 When enabled, the delete flow is: the caller resolves the target key/prefix

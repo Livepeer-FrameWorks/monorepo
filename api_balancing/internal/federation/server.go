@@ -78,12 +78,13 @@ type FederationServer struct {
 	originPreparer  artifactPreparer
 	placement       PlacementRPC
 	peerIdentity    PeerIdentityConfig
+	peerAuth        peerAuthState
 	// allowFederationMutations is the central gate for the entire inbound cross-cluster RPC surface. Production
 	// enables it only with FEDERATION_ENABLED, where the shared service token is restricted to provider-operated
-	// Foghorns. Self-hosted Helmsmans do not receive that credential or participate in federation. PeerChannel binds
-	// its claimed cluster to the caller's certificate identity (peer_identity.go); the unary RPCs carry cluster IDs as
-	// attribution inside this first-party boundary, so third-party Foghorns still require the
-	// service-identity-and-cluster-binding RFC before joining it.
+	// Foghorns. Self-hosted Helmsmans do not receive that credential or participate in federation. PeerChannel and
+	// every unary RPC bind the caller cluster they claim to the caller's certificate identity (peer_identity.go,
+	// unary_peer_identity.go); tenant authorization is not caller-bound, so third-party Foghorns still require the
+	// service-identity-and-cluster-binding RFC before joining this boundary.
 	//
 	//   GATED (all inbound RPCs): QueryStream, PrepareArtifact, NotifyOriginPull, PeerChannel, MintStorageURLs,
 	//   CreateRemoteClip, CreateRemoteDVR, DeleteStorageObjects, ForwardArtifactCommand, MigrateArtifactMetadata,
@@ -352,7 +353,7 @@ func (s *FederationServer) RegisterServices(srv *grpc.Server) {
 // returns scored local edge candidates. Reuses the existing load balancer
 // scoring algorithm and enriches results with DTSC URLs for origin-pull.
 func (s *FederationServer) QueryStream(ctx context.Context, req *foghornfederationpb.QueryStreamRequest) (*foghornfederationpb.QueryStreamResponse, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "QueryStream", req); err != nil {
 		return nil, err
 	}
 	// Keep the entire surface fail-closed when federation is disabled, including read-side routing data.
@@ -491,7 +492,7 @@ func (s *FederationServer) QueryStream(ctx context.Context, req *foghornfederati
 // We validate the stream exists locally, select the best source node,
 // build a DTSC URL, and store an active replication record.
 func (s *FederationServer) NotifyOriginPull(ctx context.Context, req *foghornfederationpb.OriginPullNotification) (*foghornfederationpb.OriginPullAck, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "NotifyOriginPull", req); err != nil {
 		return nil, err
 	}
 	// Origin-pull routing changes are governed by the same all-or-nothing federation gate.
@@ -747,7 +748,7 @@ const federatedPresignTTL = 15 * time.Minute
 // surfaces 503 (no polling).
 // S3 credentials never leave the origin cluster in either case.
 func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfederationpb.PrepareArtifactRequest) (resp *foghornfederationpb.PrepareArtifactResponse, err error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err = s.authorizeFederationUnary(ctx, "PrepareArtifact", req); err != nil {
 		return nil, err
 	}
 	// Keep presigned URLs and relay capabilities behind the same federation gate as mutation RPCs.
@@ -1072,7 +1073,7 @@ func peerRelayArtifactPath(artifactType, artifactHash, format, streamInternalNam
 // MUST belong to the requesting tenant. VOD multipart create/complete/abort
 // is not exposed via this RPC; callers requesting that flow are rejected.
 func (s *FederationServer) MintStorageURLs(ctx context.Context, req *foghornfederationpb.MintStorageURLsRequest) (*foghornfederationpb.MintStorageURLsResponse, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "MintStorageURLs", req); err != nil {
 		return nil, err
 	}
 	// Storage writes are governed by the same all-or-nothing federation gate.
@@ -1176,7 +1177,7 @@ func (s *FederationServer) MintStorageURLs(ctx context.Context, req *foghornfede
 // Auth, ownership, and shape failures are NEVER collapsed into not-found
 // success.
 func (s *FederationServer) DeleteStorageObjects(ctx context.Context, req *foghornfederationpb.DeleteStorageObjectsRequest) (*foghornfederationpb.DeleteStorageObjectsResponse, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "DeleteStorageObjects", req); err != nil {
 		return nil, err
 	}
 	// Cross-cluster deletion is available only inside the enabled provider-operated federation trust boundary.
@@ -1522,7 +1523,7 @@ func (s *FederationServer) healMintArtifactRow(ctx context.Context, artifactHash
 // CreateRemoteClip handles a peer cluster requesting clip creation on the origin.
 // The origin has the live stream locally and can create the clip directly.
 func (s *FederationServer) CreateRemoteClip(ctx context.Context, req *foghornfederationpb.RemoteClipRequest) (*foghornfederationpb.RemoteClipResponse, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "CreateRemoteClip", req); err != nil {
 		return nil, err
 	}
 	// FAIL CLOSED with the mutation surface: this CREATES a clip artifact on behalf of a peer.
@@ -1599,8 +1600,8 @@ func (s *FederationServer) CreateRemoteClip(ctx context.Context, req *foghornfed
 
 // CreateRemoteDVR retains the federation wire method, but its request cannot
 // carry the complete owner-authorized recording policy required for a start.
-func (s *FederationServer) CreateRemoteDVR(ctx context.Context, _ *foghornfederationpb.RemoteDVRRequest) (*foghornfederationpb.RemoteDVRResponse, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+func (s *FederationServer) CreateRemoteDVR(ctx context.Context, req *foghornfederationpb.RemoteDVRRequest) (*foghornfederationpb.RemoteDVRResponse, error) {
+	if err := s.authorizeFederationUnary(ctx, "CreateRemoteDVR", req); err != nil {
 		return nil, err
 	}
 	if s.federationMutationsDisabled() {
@@ -2081,7 +2082,7 @@ func (s *FederationServer) reportDroppedAdvertisement(peerClusterID string) bool
 
 // ListTenantArtifacts returns all artifact metadata for a tenant on this cluster.
 func (s *FederationServer) ListTenantArtifacts(ctx context.Context, req *foghornfederationpb.ListTenantArtifactsRequest) (*foghornfederationpb.ListTenantArtifactsResponse, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "ListTenantArtifacts", req); err != nil {
 		return nil, err
 	}
 	// Tenant inventory is governed by the same all-or-nothing federation gate as mutation RPCs.
@@ -2125,7 +2126,7 @@ func (s *FederationServer) ListTenantArtifacts(ctx context.Context, req *foghorn
 
 // MigrateArtifactMetadata fetches artifact records from a source cluster and inserts them locally.
 func (s *FederationServer) MigrateArtifactMetadata(ctx context.Context, req *foghornfederationpb.MigrateArtifactMetadataRequest) (*foghornfederationpb.MigrateArtifactMetadataResponse, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "MigrateArtifactMetadata", req); err != nil {
 		return nil, err
 	}
 	// Metadata migration is governed by the same all-or-nothing federation gate as the other inbound RPCs.
@@ -2226,7 +2227,7 @@ func upsertMigratedArtifactMetadata(ctx context.Context, db *sql.DB, tenantID, s
 // ForwardArtifactCommand handles a peer forwarding an artifact command it couldn't
 // handle locally. Dispatches to the local handler based on the command field.
 func (s *FederationServer) ForwardArtifactCommand(ctx context.Context, req *foghornfederationpb.ForwardArtifactCommandRequest) (*foghornfederationpb.ForwardArtifactCommandResponse, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "ForwardArtifactCommand", req); err != nil {
 		return nil, err
 	}
 	// Forwarded commands are governed by the same all-or-nothing federation gate as direct storage deletion.

@@ -56,10 +56,14 @@ func testFederationServerWithCache(t *testing.T) (*FederationServer, *RemoteEdge
 
 func TestNotifyOriginPullRejectsOutboundPersistenceFailure(t *testing.T) {
 	server, _, engine := testFederationServerWithCache(t)
+	// An authenticated caller binds its claim without reading Redis, so the
+	// failing store is first met by the outbound-pull record under test.
+	pki := newPeerTestPKI(t)
+	server.peerIdentity = PeerIdentityConfig{CAFile: pki.caFile, Nodes: staticPeerNodes{"node-b": {"cluster-b"}}}
 	setLiveStreamState(t, "stream", "source-1", "tenant-a", "https://edge-a.example.com")
 	engine.SetError("registry writes unavailable")
 	t.Cleanup(func() { engine.SetError("") })
-	ctx, cancel := context.WithTimeout(svcAuthCtx(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(peerContext(pki.leaf(t, "node-b", "foghorn")), 100*time.Millisecond)
 	defer cancel()
 	ack, err := server.NotifyOriginPull(ctx, &foghornfederationpb.OriginPullNotification{
 		StreamName: "stream", SourceNodeId: "source-1", DestClusterId: "cluster-b", DestNodeId: "dest-1", TenantId: "tenant-a",

@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -20,10 +21,11 @@ import (
 )
 
 // unauthenticatedPeerChannelsAcceptedThrough is the last release that accepts
-// a PeerChannel whose caller presents no service identity. Foghorns before
-// v0.3.18 dial without a client certificate, and cells upgrade one at a time,
-// so this release still has to federate with them. The release after it
-// refuses every unauthenticated channel; TestUnauthenticatedPeerChannelWindow
+// a PeerChannel or a cluster-claiming unary federation call whose caller
+// presents no service identity. Foghorns before v0.3.18 dial without a client
+// certificate, and cells upgrade one at a time, so this release still has to
+// federate with them. The release after it refuses every unauthenticated
+// claim; TestUnauthenticatedPeerChannelWindow
 // fails once the release catalog moves past this version, so the acceptance
 // below cannot outlive its window unnoticed.
 const unauthenticatedPeerChannelsAcceptedThrough = "v0.3.18"
@@ -77,85 +79,153 @@ func (i peerChannelIdentity) String() string {
 }
 
 // authenticatePeerChannel binds the cluster id a PeerChannel claims to the
-// caller's transport identity. A presented identity that fails verification,
-// names another service, or belongs to a node that does not serve the claimed
-// cluster ends the channel. A caller with no identity is a Foghorn from before
+// caller's transport identity; see authenticatePeerCaller.
+func (s *FederationServer) authenticatePeerChannel(ctx context.Context, claimed string) (peerChannelIdentity, error) {
+	return s.authenticatePeerCaller(ctx, "PeerChannel", claimed)
+}
+
+// authenticatePeerCaller binds the cluster a federation caller claims to its
+// transport identity. PeerChannel and every unary federation method go through
+// it. A presented identity that fails verification is refused; when the call
+// claims a cluster, the identity must also name a Foghorn whose node serves
+// that cluster. A caller with no identity is a Foghorn from before
 // identities, or one whose leaf predates them; it is admitted only inside the
 // upgrade window and only for a cluster that has not authenticated recently.
-func (s *FederationServer) authenticatePeerChannel(ctx context.Context, claimed string) (peerChannelIdentity, error) {
+// An empty claim is a call that names no caller cluster, so only a presented
+// identity is checked.
+func (s *FederationServer) authenticatePeerCaller(ctx context.Context, rpc, claimed string) (peerChannelIdentity, error) {
 	chain := grpcutil.PeerCertificates(ctx)
 	if len(chain) > 0 && s.peerIdentity.CAFile != "" {
 		identity, err := s.verifyPeerCertificate(chain)
 		switch {
 		case err == nil:
-			if bindErr := s.bindPeerNode(ctx, identity, claimed); bindErr != nil {
+			if claimed == "" {
+				return peerChannelAuthenticated, nil
+			}
+			if bindErr := s.bindPeerNode(ctx, rpc, identity, claimed); bindErr != nil {
 				return peerChannelUnauthenticated, bindErr
 			}
 			return peerChannelAuthenticated, nil
 		case !errors.Is(err, grpcutil.ErrNoServiceIdentity):
-			s.logger.WithError(err).WithField("claimed_cluster", claimed).Warn("Refusing PeerChannel whose service identity does not verify")
+			s.logger.WithError(err).WithFields(logging.Fields{"rpc": rpc, "claimed_cluster": claimed}).Warn("Refusing federation caller whose service identity does not verify")
 			return peerChannelUnauthenticated, status.Error(codes.PermissionDenied, "peer service identity does not verify")
 		}
 	}
-	return peerChannelUnauthenticated, s.admitUnauthenticatedPeer(ctx, claimed)
+	if claimed == "" {
+		return peerChannelUnauthenticated, nil
+	}
+	return peerChannelUnauthenticated, s.admitUnauthenticatedPeer(ctx, rpc, claimed)
 }
 
 func (s *FederationServer) verifyPeerCertificate(chain []*x509.Certificate) (grpcutil.ServiceIdentity, error) {
-	// Re-read per channel: Privateer rewrites the bundle when the CA rotates,
-	// and channels open rarely.
-	roots, err := grpcutil.LoadInternalCAPool(s.peerIdentity.CAFile)
+	roots, err := s.peerAuth.internalCAPool(s.peerIdentity.CAFile)
 	if err != nil {
 		return grpcutil.ServiceIdentity{}, fmt.Errorf("load internal CA: %w", err)
 	}
 	return grpcutil.VerifyServiceIdentity(chain, roots, time.Now())
 }
 
-func (s *FederationServer) bindPeerNode(ctx context.Context, identity grpcutil.ServiceIdentity, claimed string) error {
-	log := s.logger.WithFields(logging.Fields{"claimed_cluster": claimed, "peer_node": identity.NodeID, "peer_service": identity.ServiceType})
+func (s *FederationServer) bindPeerNode(ctx context.Context, rpc string, identity grpcutil.ServiceIdentity, claimed string) error {
+	log := s.logger.WithFields(logging.Fields{"rpc": rpc, "claimed_cluster": claimed, "peer_node": identity.NodeID, "peer_service": identity.ServiceType})
 	if identity.ServiceType != "foghorn" {
-		log.Warn("Refusing PeerChannel from a service that is not Foghorn")
-		return status.Error(codes.PermissionDenied, "peer channel caller is not a Foghorn")
+		log.Warn("Refusing federation caller that is not Foghorn")
+		return status.Error(codes.PermissionDenied, "federation caller is not a Foghorn")
 	}
 	if s.peerIdentity.Nodes == nil {
-		log.Error("Refusing PeerChannel: no node-to-cluster authority is wired")
+		log.Error("Refusing federation caller: no node-to-cluster authority is wired")
 		return status.Error(codes.Unavailable, "peer identity authority unavailable")
 	}
 	clusters, err := s.peerIdentity.Nodes.ClustersServedByNode(ctx, identity.NodeID)
 	if err != nil {
-		log.WithError(err).Warn("Cannot bind PeerChannel to its node; the peer will retry")
+		log.WithError(err).Warn("Cannot bind federation caller to its node; the peer will retry")
 		return status.Error(codes.Unavailable, "peer identity authority unavailable")
 	}
 	if !slices.Contains(clusters, claimed) {
-		log.WithField("served_clusters", clusters).Warn("Refusing PeerChannel claiming a cluster its authenticated node does not serve")
+		log.WithField("served_clusters", clusters).Warn("Refusing federation caller claiming a cluster its authenticated node does not serve")
 		return status.Error(codes.PermissionDenied, "cluster_id is not served by the authenticated peer")
 	}
-	if s.cache != nil {
+	if s.cache != nil && s.peerAuth.markDue(claimed, time.Now()) {
 		if err := s.cache.MarkPeerIdentityAuthenticated(ctx, claimed); err != nil {
+			s.peerAuth.forgetMark(claimed)
 			log.WithError(err).Warn("Failed to record that the peer cluster authenticates")
 		}
 	}
 	return nil
 }
 
-func (s *FederationServer) admitUnauthenticatedPeer(ctx context.Context, claimed string) error {
-	log := s.logger.WithField("claimed_cluster", claimed)
+func (s *FederationServer) admitUnauthenticatedPeer(ctx context.Context, rpc, claimed string) error {
+	log := s.logger.WithFields(logging.Fields{"rpc": rpc, "claimed_cluster": claimed})
 	if !unauthenticatedPeerChannelsAccepted() {
-		log.Warn("Refusing PeerChannel without a service identity")
-		return status.Error(codes.Unauthenticated, "peer channel requires a service identity")
+		log.Warn("Refusing federation caller without a service identity")
+		return status.Error(codes.Unauthenticated, "federation caller requires a service identity")
 	}
 	if s.cache == nil {
 		return nil
 	}
 	authenticated, err := s.cache.PeerIdentityAuthenticated(ctx, claimed)
 	if err != nil {
-		log.WithError(err).Warn("Cannot tell whether the peer cluster authenticates; refusing its unauthenticated PeerChannel")
+		log.WithError(err).Warn("Cannot tell whether the peer cluster authenticates; refusing its unauthenticated call")
 		return status.Error(codes.Unavailable, "peer identity state unavailable")
 	}
 	if authenticated {
-		log.Warn("Refusing unauthenticated PeerChannel for a cluster whose Foghorns authenticate")
-		return status.Error(codes.Unauthenticated, "peer cluster authenticates; unauthenticated channel refused")
+		log.Warn("Refusing unauthenticated federation caller for a cluster whose Foghorns authenticate")
+		return status.Error(codes.Unauthenticated, "peer cluster authenticates; unauthenticated caller refused")
 	}
 	return nil
+}
+
+// peerAuthState is what caller authentication keeps per process so that a
+// unary call costs neither a CA file read nor a Redis write each time. The
+// zero value is ready to use.
+type peerAuthState struct {
+	mu        sync.Mutex
+	caFile    string
+	caModTime time.Time
+	caSize    int64
+	caPool    *x509.CertPool
+	marked    map[string]time.Time
+}
+
+// internalCAPool returns the internal CA bundle, re-read whenever the file
+// changes: Privateer rewrites it when the CA rotates.
+func (a *peerAuthState) internalCAPool(caFile string) (*x509.CertPool, error) {
+	info, err := os.Stat(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("stat internal CA %q: %w", caFile, err)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.caPool != nil && a.caFile == caFile && a.caModTime.Equal(info.ModTime()) && a.caSize == info.Size() {
+		return a.caPool, nil
+	}
+	pool, err := grpcutil.LoadInternalCAPool(caFile)
+	if err != nil {
+		return nil, err
+	}
+	a.caFile, a.caModTime, a.caSize, a.caPool = caFile, info.ModTime(), info.Size(), pool
+	return pool, nil
+}
+
+// markDue reports whether this process should write the cluster's
+// authenticated mark now; it writes it at most once per refresh interval,
+// which keeps the mark well inside its TTL.
+func (a *peerAuthState) markDue(clusterID string, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if last, ok := a.marked[clusterID]; ok && now.Sub(last) < peerIdentityRatchetRefresh {
+		return false
+	}
+	if a.marked == nil {
+		a.marked = make(map[string]time.Time)
+	}
+	a.marked[clusterID] = now
+	return true
+}
+
+func (a *peerAuthState) forgetMark(clusterID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.marked, clusterID)
 }
 
 // keepPeerIdentityRatchet refreshes the authenticated mark for the life of an

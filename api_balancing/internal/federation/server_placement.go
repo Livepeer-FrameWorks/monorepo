@@ -12,7 +12,7 @@ import (
 )
 
 func (s *FederationServer) QueryPlacementCandidates(ctx context.Context, req *placementpb.CandidateQuery) (*placementpb.CandidateObservation, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "QueryPlacementCandidates", req); err != nil {
 		return nil, err
 	}
 	if s.federationMutationsDisabled() {
@@ -34,7 +34,7 @@ func (s *FederationServer) QueryPlacementCandidates(ctx context.Context, req *pl
 }
 
 func (s *FederationServer) PreparePlacement(ctx context.Context, req *placementpb.PreparePlacementRequest) (*placementpb.Preparation, error) {
-	if err := requireFederationServiceAuth(ctx); err != nil {
+	if err := s.authorizeFederationUnary(ctx, "PreparePlacement", req); err != nil {
 		return nil, err
 	}
 	if s.federationMutationsDisabled() {
