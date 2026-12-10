@@ -91,6 +91,7 @@ func main() {
 	}
 	jwtSecret := appCfg.JWTSecret
 	serviceToken := appCfg.ServiceToken
+	serviceTokens := auth.ServiceTokens{Current: serviceToken, Accepted: appCfg.ServiceTokenAccepted}
 
 	// Connect to database
 	dbConfig := database.DefaultConfig()
@@ -638,12 +639,13 @@ func main() {
 		Reports:            &reportStoreAdapter{store: reportStore},
 	})
 	grpcAuthCfg := middleware.GRPCAuthConfig{
-		ServiceToken:    serviceToken,
-		JWTSecret:       []byte(jwtSecret),
-		ValidateSession: sessionFeed.CheckSession,
-		MetadataPolicy:  metadataPolicy,
-		Logger:          logger,
-		SkipMethods:     []string{"/grpc.health.v1.Health/Check", "/grpc.health.v1.Health/Watch"},
+		ServiceToken:         serviceToken,
+		ServiceTokenAccepted: appCfg.ServiceTokenAccepted,
+		JWTSecret:            []byte(jwtSecret),
+		ValidateSession:      sessionFeed.CheckSession,
+		MetadataPolicy:       metadataPolicy,
+		Logger:               logger,
+		SkipMethods:          []string{"/grpc.health.v1.Health/Check", "/grpc.health.v1.Health/Watch"},
 	}
 	serverOpts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(
@@ -690,12 +692,13 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            appCfg.HTTPRuntime,
 		DebugToken:         serviceToken,
+		DebugTokenAccepted: appCfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return liveConfig.Get() },
 		DebugConfigOptions: configOptions,
 	})
 	apiGroup := router.Group("/api/skipper")
 	jwtOpts := []auth.JWTOption{
-		auth.WithServiceIdentity(serviceToken, systemTenantID),
+		auth.WithServiceTokenIdentity(serviceTokens, systemTenantID),
 		auth.WithSessionValidation(sessionFeed.CheckSession),
 	}
 	apiGroup.Use(auth.JWTAuthMiddleware([]byte(jwtSecret), jwtOpts...))
@@ -824,7 +827,7 @@ func main() {
 	spokeHandler := mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {
 			token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !auth.ServiceTokenMatches(token, serviceToken) {
+			if !serviceTokens.Matches(token) {
 				return nil
 			}
 			return spokeMCPServer

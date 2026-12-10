@@ -4560,24 +4560,25 @@ const (
 
 // GRPCServerConfig contains configuration for creating a Purser gRPC server
 type GRPCServerConfig struct {
-	DB                  *sql.DB
-	Logger              logging.Logger
-	ServiceToken        string
-	JWTSecret           []byte
-	ValidateSession     func(context.Context, string) error
-	MetadataPolicy      middleware.ServiceTokenMetadataPolicy
-	GeoIPReader         *geoip.Reader
-	Metrics             *ServerMetrics
-	StripeClient        *stripe.Client
-	MollieClient        *mollie.Client
-	QuartermasterClient *qmclient.GRPCClient
-	CommodoreClient     handlers.CommodoreClient
-	DecklogClient       *decklogclient.BatchedClient
-	Billing             *handlers.Service
-	TokenHasher         *events.TokenHasher
-	CertFile            string
-	KeyFile             string
-	AllowInsecure       bool
+	DB                   *sql.DB
+	Logger               logging.Logger
+	ServiceToken         string
+	ServiceTokenAccepted string
+	JWTSecret            []byte
+	ValidateSession      func(context.Context, string) error
+	MetadataPolicy       middleware.ServiceTokenMetadataPolicy
+	GeoIPReader          *geoip.Reader
+	Metrics              *ServerMetrics
+	StripeClient         *stripe.Client
+	MollieClient         *mollie.Client
+	QuartermasterClient  *qmclient.GRPCClient
+	CommodoreClient      handlers.CommodoreClient
+	DecklogClient        *decklogclient.BatchedClient
+	Billing              *handlers.Service
+	TokenHasher          *events.TokenHasher
+	CertFile             string
+	KeyFile              string
+	AllowInsecure        bool
 }
 
 func purserServiceOnlyMethods() []string {
@@ -4596,6 +4597,7 @@ func purserServiceOnlyMethods() []string {
 func purserAuthConfig(cfg GRPCServerConfig) middleware.GRPCAuthConfig {
 	return middleware.GRPCAuthConfig{
 		ServiceToken:             cfg.ServiceToken,
+		ServiceTokenAccepted:     cfg.ServiceTokenAccepted,
 		JWTSecret:                cfg.JWTSecret,
 		ValidateSession:          cfg.ValidateSession,
 		RequireSessionValidation: true,

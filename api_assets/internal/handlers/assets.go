@@ -57,13 +57,14 @@ var allowedFiles = map[string]assetPolicy{
 }
 
 type S3Config struct {
-	Bucket       string
-	Prefix       string
-	Region       string
-	Endpoint     string
-	AccessKey    string
-	SecretKey    string
-	ServiceToken string
+	Bucket               string
+	Prefix               string
+	Region               string
+	Endpoint             string
+	AccessKey            string
+	SecretKey            string
+	ServiceToken         string
+	ServiceTokenAccepted string
 }
 
 // S3Getter abstracts the S3 GetObject call for testability.
@@ -75,12 +76,13 @@ type S3Getter interface {
 // an object key, which it streams and caches. It performs no version resolution, no Foghorn call, and knows nothing
 // about tenants, catalogs, or publication — see docs/architecture/thumbnails.md.
 type AssetHandler struct {
-	s3           S3Getter
-	bucket       string
-	prefix       string
-	serviceToken string // gates the internal cache-invalidation endpoint only
-	cache        *cache.LRU
-	logger       logging.Logger
+	s3                   S3Getter
+	bucket               string
+	prefix               string
+	serviceToken         string // gates the internal cache-invalidation endpoint only
+	serviceTokenAccepted string
+	cache                *cache.LRU
+	logger               logging.Logger
 
 	cacheHits   prometheus.Counter
 	cacheMisses prometheus.Counter
@@ -133,15 +135,16 @@ func NewAssetHandler(cfg S3Config, lru *cache.LRU, logger logging.Logger, cacheH
 	}
 
 	return &AssetHandler{
-		s3:           client,
-		bucket:       cfg.Bucket,
-		prefix:       cfg.Prefix,
-		serviceToken: cfg.ServiceToken,
-		cache:        lru,
-		logger:       logger,
-		cacheHits:    cacheHits,
-		cacheMisses:  cacheMisses,
-		s3Errors:     s3Errors,
+		s3:                   client,
+		bucket:               cfg.Bucket,
+		prefix:               cfg.Prefix,
+		serviceToken:         cfg.ServiceToken,
+		serviceTokenAccepted: cfg.ServiceTokenAccepted,
+		cache:                lru,
+		logger:               logger,
+		cacheHits:            cacheHits,
+		cacheMisses:          cacheMisses,
+		s3Errors:             s3Errors,
 	}, nil
 }
 
@@ -154,7 +157,8 @@ func (h *AssetHandler) RegisterRoutes(router *gin.Engine) {
 	router.GET("/assets/:assetKey/:file", h.handleGetAsset)
 	router.HEAD("/assets/:assetKey/:file", h.handleGetAsset)
 	if h.serviceToken != "" {
-		router.POST("/internal/assets/cache/invalidate", auth.ServiceAuthMiddleware(h.serviceToken), h.handleInvalidateCache)
+		tokens := auth.ServiceTokens{Current: h.serviceToken, Accepted: h.serviceTokenAccepted}
+		router.POST("/internal/assets/cache/invalidate", tokens.Middleware(), h.handleInvalidateCache)
 	}
 }
 

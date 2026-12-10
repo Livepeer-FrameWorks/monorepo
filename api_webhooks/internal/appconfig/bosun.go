@@ -37,6 +37,7 @@ type Bosun struct {
 	AdvertiseHost    string `env:"BOSUN_HOST" default:"bosun" desc:"Host name this instance advertises when it registers with Quartermaster." introduced:"v0.3.11"`
 	Region           string `env:"REGION" desc:"Region label attached to the audit events Bosun sends to Decklog. Empty lets Decklog stamp its own region." introduced:"v0.3.11"`
 
+	config.ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Service token accepted on incoming gRPC calls and sent to Quartermaster, Purser, and Decklog." introduced:"v0.3.11"`
 	JWTSecret    string `env:"JWT_SECRET" required:"true" secret:"true" desc:"HMAC secret that verifies the user JWTs Bridge forwards on incoming gRPC calls." introduced:"v0.3.11"`
 

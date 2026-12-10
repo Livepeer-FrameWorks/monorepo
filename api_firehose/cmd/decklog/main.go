@@ -80,16 +80,17 @@ func main() {
 	// gRPC server settings; Run builds the server after the port is bound, so
 	// HTTP health serves while the TLS files are still being synced.
 	grpcConfig := grpc.GRPCServerConfig{
-		Producer:           producer,
-		Logger:             logger,
-		Metrics:            metrics,
-		CertFile:           cfg.CertPath,
-		KeyFile:            cfg.KeyPath,
-		AllowInsecure:      cfg.AllowInsecure,
-		ServiceToken:       cfg.ServiceToken,
-		MetadataPolicy:     metadataPolicy,
-		ServiceEventsTopic: cfg.ServiceEventsTopic,
-		RawTriggersTopic:   cfg.RawTriggersTopic,
+		Producer:             producer,
+		Logger:               logger,
+		Metrics:              metrics,
+		CertFile:             cfg.CertPath,
+		KeyFile:              cfg.KeyPath,
+		AllowInsecure:        cfg.AllowInsecure,
+		ServiceToken:         cfg.ServiceToken,
+		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+		MetadataPolicy:       metadataPolicy,
+		ServiceEventsTopic:   cfg.ServiceEventsTopic,
+		RawTriggersTopic:     cfg.RawTriggersTopic,
 		// Envelope identity for this Decklog instance — backfills onto
 		// events that arrive without source_region / source_cluster_id
 		// already set. Empty when running outside a regional deployment.
@@ -107,6 +108,7 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            cfg.HTTPRuntime,
 		DebugToken:         cfg.ServiceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return cfg },
 		DebugConfigOptions: configOptions,
 	})

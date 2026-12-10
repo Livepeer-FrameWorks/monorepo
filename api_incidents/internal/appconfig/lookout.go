@@ -33,6 +33,7 @@ type Lookout struct {
 	AdvertiseHost    string `env:"LOOKOUT_HOST" default:"lookout" desc:"Host name this instance advertises when it registers with Quartermaster." introduced:"v0.3.8"`
 	Region           string `env:"REGION" desc:"Region label attached to incident events sent to Decklog." introduced:"v0.3.8"`
 
+	config.ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Service token accepted on incoming gRPC calls and sent to Quartermaster and Decklog." introduced:"v0.3.8"`
 	JWTSecret    string `env:"JWT_SECRET" secret:"true" desc:"HMAC secret that verifies user JWTs on incoming gRPC calls. Empty accepts only the service token." introduced:"v0.3.8"`
 

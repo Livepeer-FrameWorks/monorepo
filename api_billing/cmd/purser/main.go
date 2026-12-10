@@ -386,13 +386,14 @@ func main() {
 
 	// Expose health, readiness, and metrics over HTTP; billing APIs are served over gRPC.
 	router := server.NewServiceRouter(server.RouterSpec{
-		Service:    "purser",
-		Logger:     logger,
-		Health:     healthChecker,
-		Ready:      readiness,
-		Metrics:    metricsCollector,
-		Runtime:    cfg.HTTPRuntime,
-		DebugToken: cfg.ServiceToken,
+		Service:            "purser",
+		Logger:             logger,
+		Health:             healthChecker,
+		Ready:              readiness,
+		Metrics:            metricsCollector,
+		Runtime:            cfg.HTTPRuntime,
+		DebugToken:         cfg.ServiceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig: func() any {
 			return config.Overlay{Base: cfg, Overrides: []any{runtimeConfig.Get()}}
 		},
@@ -408,24 +409,25 @@ func main() {
 	router.GET("/health/billing-webhooks", billingWebhookHealth(webhookCheck, logger))
 
 	grpcServerConfig := pursergrpc.GRPCServerConfig{
-		DB:                  db,
-		Logger:              logger,
-		ServiceToken:        cfg.ServiceToken,
-		JWTSecret:           []byte(cfg.JWTSecret),
-		MetadataPolicy:      metadataPolicy,
-		GeoIPReader:         geoipReader,
-		Metrics:             serverMetrics,
-		StripeClient:        stripeClient,
-		MollieClient:        mollieClient,
-		QuartermasterClient: qmGRPCClient,
-		CommodoreClient:     commodoreClient,
-		ValidateSession:     sessionFeed.CheckSession,
-		DecklogClient:       decklogClient,
-		Billing:             billingSvc,
-		TokenHasher:         tokenHasher,
-		CertFile:            cfg.CertPath,
-		KeyFile:             cfg.KeyPath,
-		AllowInsecure:       cfg.AllowInsecure,
+		DB:                   db,
+		Logger:               logger,
+		ServiceToken:         cfg.ServiceToken,
+		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+		JWTSecret:            []byte(cfg.JWTSecret),
+		MetadataPolicy:       metadataPolicy,
+		GeoIPReader:          geoipReader,
+		Metrics:              serverMetrics,
+		StripeClient:         stripeClient,
+		MollieClient:         mollieClient,
+		QuartermasterClient:  qmGRPCClient,
+		CommodoreClient:      commodoreClient,
+		ValidateSession:      sessionFeed.CheckSession,
+		DecklogClient:        decklogClient,
+		Billing:              billingSvc,
+		TokenHasher:          tokenHasher,
+		CertFile:             cfg.CertPath,
+		KeyFile:              cfg.KeyPath,
+		AllowInsecure:        cfg.AllowInsecure,
 	}
 	// NewGRPCServer waits up to two minutes for gRPC TLS files. Building it in
 	// the background keeps HTTP /health serving during that wait; readiness

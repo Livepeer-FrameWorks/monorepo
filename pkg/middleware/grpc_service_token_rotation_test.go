@@ -4,16 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
-
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
 
 func TestGRPCAuthInterceptorsAcceptTheServiceTokenRotationPeer(t *testing.T) {
-	t.Setenv(auth.ServiceTokenEnv, "service-token")
-	t.Setenv(auth.ServiceTokenAcceptedEnv, "rotation-peer")
-	cfg := GRPCAuthConfig{ServiceToken: "service-token", MetadataPolicy: MetadataPolicyAllow}
+	cfg := GRPCAuthConfig{ServiceToken: "service-token", ServiceTokenAccepted: "rotation-peer", MetadataPolicy: MetadataPolicyAllow}
 	unary := GRPCAuthInterceptor(cfg)
 	stream := GRPCStreamAuthInterceptor(cfg)
 	for _, tc := range []struct {

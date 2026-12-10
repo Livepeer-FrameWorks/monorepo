@@ -54,7 +54,10 @@
     # SecurityDisabledException; the last node's run creates them.
     - name: Run the auth sync
       ansible.builtin.command:
-        argv: ["/usr/bin/python3", "{{ kafka_auth_sync_script }}", "{{ kafka_auth_sync_spec_file.path }}"]
+        argv:
+          - "/usr/bin/python3"
+          - "{{ kafka_auth_sync_script }}"
+          - "{{ kafka_auth_sync_spec_file.path }}"
       register: kafka_auth_sync_run
       # A broker that just restarted answers admin requests once it has
       # caught up on the cluster metadata.

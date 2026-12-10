@@ -245,6 +245,7 @@ func TestJWTAuthMiddleware_CookieFallback(t *testing.T) {
 func TestJWTAuthMiddleware_ServiceTokenFallback(t *testing.T) {
 	secret := []byte("secret")
 	serviceToken := "test-service-token-xyz"
+	acceptedToken := "rotation-token"
 	systemTenantID := "11111111-2222-3333-4444-555555555555"
 
 	newRouter := func(opts ...JWTOption) *gin.Engine {
@@ -254,7 +255,8 @@ func TestJWTAuthMiddleware_ServiceTokenFallback(t *testing.T) {
 		return r
 	}
 	r := gin.New()
-	r.Use(JWTAuthMiddleware(secret, WithServiceIdentity(serviceToken, uuid.MustParse(systemTenantID))))
+	tokens := ServiceTokens{Current: serviceToken, Accepted: acceptedToken}
+	r.Use(JWTAuthMiddleware(secret, WithServiceTokenIdentity(tokens, uuid.MustParse(systemTenantID))))
 	r.GET("/ok", func(c *gin.Context) {
 		if c.GetString(string(ctxkeys.KeyUserID)) != "00000000-0000-0000-0000-000000000000" {
 			t.Fatalf("expected service user ID")
@@ -274,15 +276,17 @@ func TestJWTAuthMiddleware_ServiceTokenFallback(t *testing.T) {
 		c.String(200, "ok")
 	})
 
-	t.Run("invalid JWT with valid service token succeeds", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		req, _ := http.NewRequestWithContext(context.Background(), "GET", "/ok", nil)
-		req.Header.Set("Authorization", "Bearer "+serviceToken)
-		r.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("expected 200 with service token, got %d", w.Code)
-		}
-	})
+	for _, token := range []string{serviceToken, acceptedToken} {
+		t.Run(token, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequestWithContext(t.Context(), "GET", "/ok", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			r.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200 with service token, got %d", w.Code)
+			}
+		})
+	}
 
 	t.Run("service token without the option returns 401 even when SERVICE_TOKEN is set", func(t *testing.T) {
 		t.Setenv("SERVICE_TOKEN", serviceToken)

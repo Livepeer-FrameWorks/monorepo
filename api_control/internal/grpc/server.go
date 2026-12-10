@@ -882,9 +882,10 @@ type CommodoreServerConfig struct {
 	DefaultMailingListID  int
 	Metrics               *ServerMetrics
 	// Auth config for gRPC interceptor
-	ServiceToken   string
-	JWTSecret      []byte
-	MetadataPolicy middleware.ServiceTokenMetadataPolicy
+	ServiceToken         string
+	ServiceTokenAccepted string
+	JWTSecret            []byte
+	MetadataPolicy       middleware.ServiceTokenMetadataPolicy
 	// FieldEncryptionKey is independent from JWT signing and is the only key
 	// used for new encrypted application fields. Previous keys and JWTSecret are
 	// read-only migration inputs.
@@ -10209,6 +10210,7 @@ func commodoreServiceOnlyMethods() []string {
 func commodoreAuthConfig(cfg CommodoreServerConfig, server *CommodoreServer) middleware.GRPCAuthConfig {
 	return middleware.GRPCAuthConfig{
 		ServiceToken:         cfg.ServiceToken,
+		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
 		JWTSecret:            cfg.JWTSecret,
 		ValidateSession:      server.checkSession,
 		DelegatedJWTAudience: "commodore",

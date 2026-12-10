@@ -883,14 +883,15 @@ func (s *DecklogServer) SendGatewayTelemetry(ctx context.Context, event *ipcpb.G
 
 // GRPCServerConfig contains configuration for creating a Decklog gRPC server
 type GRPCServerConfig struct {
-	Producer       kafka.ProducerInterface
-	Logger         logging.Logger
-	Metrics        *DecklogMetrics
-	CertFile       string
-	KeyFile        string
-	AllowInsecure  bool
-	ServiceToken   string
-	MetadataPolicy middleware.ServiceTokenMetadataPolicy
+	Producer             kafka.ProducerInterface
+	Logger               logging.Logger
+	Metrics              *DecklogMetrics
+	CertFile             string
+	KeyFile              string
+	AllowInsecure        bool
+	ServiceToken         string
+	ServiceTokenAccepted string
+	MetadataPolicy       middleware.ServiceTokenMetadataPolicy
 	// ServiceEventsTopic overrides the topic for ServiceEvent publishing.
 	ServiceEventsTopic string
 	// RawTriggersTopic overrides the topic Decklog uses to republish the
@@ -930,9 +931,10 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 
 	// Chain auth interceptor with logging interceptor
 	authInterceptor := middleware.GRPCAuthInterceptor(middleware.GRPCAuthConfig{
-		ServiceToken:   cfg.ServiceToken,
-		MetadataPolicy: cfg.MetadataPolicy,
-		Logger:         cfg.Logger,
+		ServiceToken:         cfg.ServiceToken,
+		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+		MetadataPolicy:       cfg.MetadataPolicy,
+		Logger:               cfg.Logger,
 		SkipMethods: []string{
 			"/grpc.health.v1.Health/Check",
 			"/grpc.health.v1.Health/Watch",

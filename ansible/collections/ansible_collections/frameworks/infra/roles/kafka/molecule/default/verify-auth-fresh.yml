@@ -112,7 +112,17 @@
         kafka_client_bootstrap: 127.0.0.1:9094
         kafka_client_user: svc
         kafka_client_password: svc-secret
-        kafka_client_command: [kafka-console-consumer.sh, --topic, granted, --group, svc-1, --from-beginning, --max-messages, "1", --timeout-ms, "30000"]
+        kafka_client_command:
+          - kafka-console-consumer.sh
+          - --topic
+          - granted
+          - --group
+          - svc-1
+          - --from-beginning
+          - --max-messages
+          - "1"
+          - --timeout-ms
+          - "30000"
 
     - name: Assert the granted read succeeded
       ansible.builtin.assert:

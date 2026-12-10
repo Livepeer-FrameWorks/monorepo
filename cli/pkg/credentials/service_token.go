@@ -7,7 +7,7 @@ import (
 
 // ServiceTokenKey is the internal bearer every platform service sends and
 // accepts. ServiceTokenAcceptedKey is the one other token receivers accept
-// while it rotates (pkg/auth.ServiceTokenMatches); nothing sends it.
+// while it rotates (pkg/auth.ServiceTokens); nothing sends it.
 const (
 	ServiceTokenKey         = "SERVICE_TOKEN"
 	ServiceTokenAcceptedKey = "SERVICE_TOKEN_ACCEPTED"

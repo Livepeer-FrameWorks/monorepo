@@ -25,7 +25,8 @@ import (
 // GRPCAuthConfig configures the gRPC authentication interceptor
 type GRPCAuthConfig struct {
 	// ServiceToken is the expected SERVICE_TOKEN for service-to-service calls
-	ServiceToken string
+	ServiceToken         string
+	ServiceTokenAccepted string
 	// JWTSecret is the secret for validating user JWTs (as bytes)
 	JWTSecret []byte
 	// ValidateSession checks interactive state locally or at the owning service.
@@ -107,7 +108,7 @@ func GRPCAuthInterceptor(cfg GRPCAuthConfig) grpc.UnaryServerInterceptor {
 		token := strings.TrimPrefix(authHeader, "Bearer ")
 
 		// Try SERVICE_TOKEN first (constant-time comparison for security)
-		if auth.ServiceTokenMatches(token, cfg.ServiceToken) {
+		if (auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted}).Matches(token) {
 			// Service token is valid - extract tenant/user from metadata if present
 			ctx = extractMetadataToContext(ctx, md, policy, cfg.Logger, info.FullMethod)
 			ctx = context.WithValue(ctx, ctxkeys.KeyAuthType, "service")
@@ -232,7 +233,7 @@ func GRPCStreamAuthInterceptor(cfg GRPCAuthConfig) grpc.StreamServerInterceptor 
 
 		token := strings.TrimPrefix(authHeader, "Bearer ")
 
-		if auth.ServiceTokenMatches(token, cfg.ServiceToken) {
+		if (auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted}).Matches(token) {
 			ctx = extractMetadataToContext(ctx, md, policy, cfg.Logger, info.FullMethod)
 			ctx = context.WithValue(ctx, ctxkeys.KeyAuthType, "service")
 			if cfg.Logger != nil {

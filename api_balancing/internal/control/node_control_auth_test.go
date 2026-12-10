@@ -19,7 +19,7 @@ func TestNodeControlAuthInterceptorAcceptsTenantJWT(t *testing.T) {
 		t.Fatalf("GenerateJWT: %v", err)
 	}
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+token))
-	interceptor := nodeControlAuthInterceptor("service-token", string(secret), middleware.MetadataPolicyDeny, nil)
+	interceptor := nodeControlAuthInterceptor("service-token", "", string(secret), middleware.MetadataPolicyDeny, nil)
 	info := &grpc.UnaryServerInfo{FullMethod: foghornpb.NodeControlService_GetNodeHealth_FullMethodName}
 
 	called := false

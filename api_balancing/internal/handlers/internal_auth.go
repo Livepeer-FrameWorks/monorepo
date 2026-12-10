@@ -57,8 +57,8 @@ func requireInternalIdentity(mutation bool) gin.HandlerFunc {
 		}
 		token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
 		if !mutation {
-			serviceToken := appconfig.Current().ServiceToken
-			if auth.ServiceTokenMatches(token, serviceToken) {
+			cfg := appconfig.Current()
+			if (auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted}).Matches(token) {
 				ctx := context.WithValue(c.Request.Context(), ctxkeys.KeyAuthType, "service")
 				c.Request = c.Request.WithContext(ctx)
 				c.Next()

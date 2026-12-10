@@ -2088,13 +2088,14 @@ func main() {
 	// background, so waiting for TLS files or Navigator bundles never delays
 	// the HTTP listeners.
 	grpcServerConfig := control.GRPCServerConfig{
-		InternalBindAddr:   internalGRPCBindAddr,
-		ExternalBindAddr:   externalGRPCBindAddr,
-		Logger:             logger,
-		ServiceToken:       serviceToken,
-		JWTSecret:          cfg.JWTSecret,
-		MetadataPolicy:     metadataPolicy,
-		InternalRegistrars: internalRegistrars,
+		InternalBindAddr:     internalGRPCBindAddr,
+		ExternalBindAddr:     externalGRPCBindAddr,
+		Logger:               logger,
+		ServiceToken:         serviceToken,
+		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+		JWTSecret:            cfg.JWTSecret,
+		MetadataPolicy:       metadataPolicy,
+		InternalRegistrars:   internalRegistrars,
 	}
 	controlDrain := newControlGRPCDrain(10*time.Second, func(ctx context.Context) {
 		control.CleanupLocalConnOwners(ctx)
@@ -2552,6 +2553,7 @@ func main() {
 			Metrics:            metricsCollector,
 			Runtime:            cfg.HTTPRuntime,
 			DebugToken:         cfg.ServiceToken,
+			DebugTokenAccepted: cfg.ServiceTokenAccepted,
 			DebugConfig:        func() any { return liveConfig.Get() },
 			DebugConfigOptions: configOptions,
 		},

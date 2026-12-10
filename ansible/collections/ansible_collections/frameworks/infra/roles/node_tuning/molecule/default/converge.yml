@@ -5,7 +5,21 @@
   gather_facts: true
   tasks:
     - name: Apply frameworks.infra.node_tuning
-      ansible.builtin.include_role:
-        name: frameworks.infra.node_tuning
-      vars:
-        node_tuning_reserved_ports: "51820"
+      block:
+        - name: Converge node tuning
+          ansible.builtin.include_role:
+            name: frameworks.infra.node_tuning
+          vars:
+            node_tuning_reserved_ports: "51820"
+      rescue:
+        - name: Collect chrony service journal before container cleanup
+          ansible.builtin.command: journalctl -b -u chrony.service --no-pager -n 100
+          register: node_tuning_chrony_journal
+          changed_when: false
+          failed_when: false
+
+        - name: Report failed convergence
+          ansible.builtin.fail:
+            msg: |
+              {{ ansible_failed_task.name }}: {{ ansible_failed_result.msg | default('Task failed') }}
+              {{ node_tuning_chrony_journal.stdout }}

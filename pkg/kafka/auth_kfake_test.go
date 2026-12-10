@@ -15,7 +15,7 @@ import (
 // broadcast reader only when they carry the principal's credentials, and the
 // principal reaches only what its ACLs grant.
 func TestClientsAuthenticateWithSCRAMAndStayWithinTheirACLs(t *testing.T) {
-	cluster, err := kfake.NewCluster(
+	cluster, clusterErr := kfake.NewCluster(
 		kfake.NumBrokers(1),
 		kfake.SeedTopics(1, "granted", "other"),
 		kfake.EnableSASL(),
@@ -26,8 +26,8 @@ func TestClientsAuthenticateWithSCRAMAndStayWithinTheirACLs(t *testing.T) {
 			kfake.ACL{Allow: true, Resource: kmsg.ACLResourceTypeGroup, Name: "svc-group", Pattern: kmsg.ACLResourcePatternTypeLiteral, Operation: kmsg.ACLOperationAll},
 		),
 	)
-	if err != nil {
-		t.Fatal(err)
+	if clusterErr != nil {
+		t.Fatal(clusterErr)
 	}
 	t.Cleanup(cluster.Close)
 	logger := logrus.New()
@@ -59,9 +59,9 @@ func TestClientsAuthenticateWithSCRAMAndStayWithinTheirACLs(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	reader, err := kafka.OpenBroadcast(ctx, brokers, []string{"granted"}, "svc", svc)
-	if err != nil {
-		t.Fatalf("the principal could not open a broadcast reader on its granted topic: %v", err)
+	reader, broadcastErr := kafka.OpenBroadcast(ctx, brokers, []string{"granted"}, "svc", svc)
+	if broadcastErr != nil {
+		t.Fatalf("the principal could not open a broadcast reader on its granted topic: %v", broadcastErr)
 	}
 	reader.Close()
 	unauthCtx, unauthCancel := context.WithTimeout(context.Background(), 3*time.Second)

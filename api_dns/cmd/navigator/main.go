@@ -283,9 +283,10 @@ func main() {
 	// up to 2 minutes, so the server builds in the background while HTTP health
 	// already serves.
 	authInterceptor := middleware.GRPCAuthInterceptor(middleware.GRPCAuthConfig{
-		ServiceToken:   cfg.ServiceToken,
-		MetadataPolicy: metadataPolicy,
-		Logger:         logger,
+		ServiceToken:         cfg.ServiceToken,
+		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+		MetadataPolicy:       metadataPolicy,
+		Logger:               logger,
 		SkipMethods: []string{
 			"/grpc.health.v1.Health/Check",
 			"/grpc.health.v1.Health/Watch",
@@ -349,6 +350,7 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            cfg.HTTPRuntime,
 		DebugToken:         cfg.ServiceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return liveConfig.Get() },
 		DebugConfigOptions: configOptions,
 	})
@@ -360,7 +362,7 @@ func main() {
 			return
 		}
 		presented, hasBearer := strings.CutPrefix(strings.TrimSpace(c.GetHeader("Authorization")), "Bearer ")
-		if !hasBearer || !auth.ServiceTokenMatches(presented, cfg.ServiceToken) {
+		if !hasBearer || !(auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted}).Matches(presented) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 			return
 		}

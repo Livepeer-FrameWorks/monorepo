@@ -22,6 +22,7 @@ type Chandler struct {
 	config.Registration
 	config.GRPCClientTLS
 
+	config.ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" secret:"true" desc:"Service token for Quartermaster calls and the bearer required by the internal cache-invalidation endpoint. Empty leaves that endpoint unregistered and disables /debug." introduced:"v0.3.0"`
 
 	QuartermasterGRPCAddr          string `env:"QUARTERMASTER_GRPC_ADDR" desc:"Quartermaster gRPC address for the cluster storage lookup and registration. Empty joins QUARTERMASTER_HOST and QUARTERMASTER_GRPC_PORT." introduced:"v0.3.0"`

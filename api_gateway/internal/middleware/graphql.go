@@ -28,7 +28,7 @@ type UserContext struct {
 
 // GraphQLContextMiddleware transfers user info from Gin context to request context
 // for GraphQL resolvers. Auth is already handled by PublicOrJWTAuth middleware.
-func GraphQLContextMiddleware(expectedServiceToken string) gin.HandlerFunc {
+func GraphQLContextMiddleware(serviceTokens auth.ServiceTokens) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 
@@ -41,8 +41,8 @@ func GraphQLContextMiddleware(expectedServiceToken string) gin.HandlerFunc {
 			if authHeader != "" {
 				parts := strings.Split(authHeader, " ")
 				if len(parts) == 2 && parts[0] == "Service" {
-					if auth.ValidateServiceToken(parts[1], expectedServiceToken) == nil {
-						ctx = context.WithValue(ctx, ctxkeys.KeyServiceToken, parts[1])
+					if serviceTokens.Matches(parts[1]) {
+						ctx = context.WithValue(ctx, ctxkeys.KeyServiceToken, serviceTokens.Current)
 					}
 				}
 			}

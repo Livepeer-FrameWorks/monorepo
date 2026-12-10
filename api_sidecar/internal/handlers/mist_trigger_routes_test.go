@@ -26,7 +26,7 @@ func TestMistTriggerRoutesRefuseProxiedRequests(t *testing.T) {
 	const body = "live+stream-1\n192.0.2.20\nconn-1\nHLS\nhttp://example.com/view\nsess-1"
 
 	send := func(header, value string) int {
-		req := httptest.NewRequest(http.MethodPost, "/webhooks/mist/user_new", bytes.NewBufferString(body))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/webhooks/mist/user_new", bytes.NewBufferString(body))
 		req.Header.Set("X-Trigger-UUID", "test-trigger-uuid")
 		if header != "" {
 			req.Header.Set(header, value)

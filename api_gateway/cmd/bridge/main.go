@@ -26,6 +26,7 @@ import (
 	"frameworks/api_gateway/internal/publicnetwork"
 	"frameworks/api_gateway/internal/resolvers"
 	"frameworks/api_gateway/internal/webhooks"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/networkobserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
@@ -69,6 +70,7 @@ func main() {
 	cfg.ApplyLogLevel(logger)
 	liveConfig := config.NewLive(cfg, configOptions)
 	serviceToken := cfg.ServiceToken
+	serviceTokens := auth.ServiceTokens{Current: serviceToken, Accepted: cfg.ServiceTokenAccepted}
 	jwtSecret := cfg.JWTSecret
 
 	skills := loadSkillFiles(logger, cfg.SkillFilesDir, cfg.X402GasWalletAddress)
@@ -303,6 +305,7 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            cfg.HTTPRuntime,
 		DebugToken:         serviceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return liveConfig.Get() },
 		DebugConfigOptions: configOptions,
 	})
@@ -546,7 +549,7 @@ func main() {
 	graphqlHTTPMiddleware := []gin.HandlerFunc{
 		middleware.RateLimitMiddlewareWithX402(rateLimiter, tenantCache.GetLimitsFunc(), tenantCache, serviceClients.Purser, serviceClients.Purser, serviceClients.Commodore, trustedProxies),
 		middleware.ViewerX402Middleware(serviceClients, logger), // Resolve and settle viewer x402 only after abuse throttling.
-		middleware.GraphQLContextMiddleware(serviceToken),
+		middleware.GraphQLContextMiddleware(serviceTokens),
 		middleware.GraphQLAttachLoaders(serviceClients),
 		middleware.UsageTrackerMiddleware(usageTracker),
 	}

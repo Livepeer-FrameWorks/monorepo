@@ -12,8 +12,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// ServiceAuthMiddleware validates service-to-service auth tokens
+// ServiceAuthMiddleware validates a bearer against one service token.
 func ServiceAuthMiddleware(expectedToken string) gin.HandlerFunc {
+	return ServiceTokens{Current: expectedToken}.Middleware()
+}
+
+// Middleware validates a bearer against the configured service tokens.
+func (tokens ServiceTokens) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		auth := c.GetHeader("Authorization")
 		if auth == "" {
@@ -31,7 +36,7 @@ func ServiceAuthMiddleware(expectedToken string) gin.HandlerFunc {
 		}
 
 		// Validate token
-		if err := ValidateServiceToken(parts[1], expectedToken); err != nil {
+		if err := tokens.Validate(parts[1]); err != nil {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 			c.Abort()
 			return
@@ -50,7 +55,7 @@ type APIKeyIdentity struct {
 
 type jwtMiddlewareConfig struct {
 	apiKeys         map[string]APIKeyIdentity
-	serviceToken    string
+	serviceTokens   ServiceTokens
 	systemTenantID  uuid.UUID
 	validateSession func(context.Context, string) error
 }
@@ -92,8 +97,14 @@ func WithAPIKeys(keys map[string]APIKeyIdentity) JWTOption {
 // authenticates it as the service account acting for systemTenantID. Without
 // this option, or with an empty token, service tokens are rejected.
 func WithServiceIdentity(token string, systemTenantID uuid.UUID) JWTOption {
+	return WithServiceTokenIdentity(ServiceTokens{Current: token}, systemTenantID)
+}
+
+// WithServiceTokenIdentity authenticates either configured service token as
+// the same service account.
+func WithServiceTokenIdentity(tokens ServiceTokens, systemTenantID uuid.UUID) JWTOption {
 	return func(cfg *jwtMiddlewareConfig) {
-		cfg.serviceToken = token
+		cfg.serviceTokens = tokens
 		cfg.systemTenantID = systemTenantID
 	}
 }
@@ -169,7 +180,7 @@ func JWTAuthMiddleware(secret []byte, opts ...JWTOption) gin.HandlerFunc {
 			return
 		}
 
-		if cfg.serviceToken != "" && ValidateServiceToken(token, cfg.serviceToken) == nil {
+		if cfg.serviceTokens.Matches(token) {
 			c.Set(string(ctxkeys.KeyUserID), tenants.ServiceAccountUserID.String())
 			c.Set(string(ctxkeys.KeyTenantID), cfg.systemTenantID.String())
 			c.Set(string(ctxkeys.KeyEmail), "service@internal")

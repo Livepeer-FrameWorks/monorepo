@@ -35,6 +35,7 @@ type Navigator struct {
 	HTTPTLSKeyFile   string `env:"NAVIGATOR_HTTP_TLS_KEY_FILE" desc:"Private key for NAVIGATOR_HTTP_TLS_CERT_FILE." introduced:"v0.3.0"`
 	AdvertiseHost    string `env:"NAVIGATOR_HOST" default:"navigator" desc:"Host name this instance advertises when it registers with Quartermaster." introduced:"v0.3.0"`
 
+	config.ServiceTokenRotation
 	ServiceToken       string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Shared service-to-service bearer token. Authenticates gRPC callers, the internal TLS bundle endpoint, and Navigator calls to Quartermaster." introduced:"v0.3.0"`
 	FieldEncryptionKey string `env:"FIELD_ENCRYPTION_KEY" required:"true" secret:"true" desc:"Key material from which Navigator derives the encryption key for stored certificate and CA private keys." introduced:"v0.3.0"`
 

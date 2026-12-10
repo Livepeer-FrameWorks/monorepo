@@ -21,6 +21,7 @@ type PeriscopeIngest struct {
 	config.Registration
 	config.GRPCClientTLS
 
+	config.ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Service token sent on Quartermaster calls and required by the /debug endpoints." introduced:"v0.3.0"`
 
 	KafkaBrokers         []string `env:"KAFKA_BROKERS" required:"true" desc:"Comma-separated Kafka bootstrap brokers for the event consumer and the DLQ producer." introduced:"v0.3.0"`

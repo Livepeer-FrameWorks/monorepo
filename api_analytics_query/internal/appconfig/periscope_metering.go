@@ -16,6 +16,7 @@ type PeriscopeMetering struct {
 	config.Postgres
 	config.ClickHouse
 
+	config.ServiceTokenRotation
 	ServiceToken string   `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Shared service token for Quartermaster tenant lookups. Also guards the /debug endpoints." introduced:"v0.3.0"`
 	KafkaBrokers []string `env:"KAFKA_BROKERS" required:"true" desc:"Comma-separated Kafka bootstrap brokers that receive billing usage reports." introduced:"v0.3.0"`
 

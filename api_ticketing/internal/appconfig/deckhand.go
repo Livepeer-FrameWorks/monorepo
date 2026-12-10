@@ -25,6 +25,7 @@ type Deckhand struct {
 	LegacyPort string `env:"PORT" deprecated:"v0.3.0" replacement:"DECKHAND_PORT" desc:"Overrides DECKHAND_PORT for the HTTP listener and the registered port when set." introduced:"v0.3.0"`
 	GRPCPort   string `env:"DECKHAND_GRPC_PORT" default:"@servicedefs.grpc_port" desc:"TCP port for the gRPC listener that serves the support messaging API." introduced:"v0.3.0"`
 
+	config.ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Service token accepted on incoming gRPC calls and sent to Quartermaster, Purser, and Decklog." introduced:"v0.3.0"`
 	JWTSecret    string `env:"JWT_SECRET" secret:"true" desc:"HMAC secret that verifies user JWTs on incoming gRPC calls. Empty accepts only the service token." introduced:"v0.3.0"`
 

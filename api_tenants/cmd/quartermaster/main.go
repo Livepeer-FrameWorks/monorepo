@@ -281,6 +281,7 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            cfg.HTTPRuntime,
 		DebugToken:         cfg.ServiceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return liveConfig.Get() },
 		DebugConfigOptions: configOptions,
 	})
@@ -289,7 +290,7 @@ func main() {
 			return
 		}
 		presented, hasBearer := strings.CutPrefix(strings.TrimSpace(c.GetHeader("Authorization")), "Bearer ")
-		if !hasBearer || !auth.ServiceTokenMatches(presented, cfg.ServiceToken) {
+		if !hasBearer || !(auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted}).Matches(presented) {
 			c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -407,6 +408,7 @@ func main() {
 			DB:                          db,
 			Logger:                      logger,
 			ServiceToken:                cfg.ServiceToken,
+			ServiceTokenAccepted:        cfg.ServiceTokenAccepted,
 			JWTSecret:                   []byte(cfg.JWTSecret),
 			MetadataPolicy:              metadataPolicy,
 			NavigatorClient:             navigatorClient,

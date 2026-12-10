@@ -43,8 +43,14 @@ func (r HTTPRuntime) Release() bool {
 
 // ServiceAuth holds the shared internal credentials.
 type ServiceAuth struct {
+	ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Shared service-to-service bearer token for internal gRPC and HTTP calls." introduced:"v0.3.0"`
 	JWTSecret    string `env:"JWT_SECRET" required:"true" secret:"true" desc:"HMAC secret that signs and verifies user session JWTs." introduced:"v0.3.0"`
+}
+
+// ServiceTokenRotation is used by receivers of the shared service token.
+type ServiceTokenRotation struct {
+	ServiceTokenAccepted string `env:"SERVICE_TOKEN_ACCEPTED" secret:"true" desc:"Additional bearer token accepted on incoming service calls during rotation." introduced:"v0.3.18"`
 }
 
 // GRPCClientTLS configures TLS for a service's internal gRPC clients. Services

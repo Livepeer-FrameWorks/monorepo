@@ -37,13 +37,14 @@ func main() {
 	qmConfig := quartermasterClientConfig(cfg, logger)
 
 	s3Cfg := handlers.S3Config{
-		Bucket:       cfg.S3Bucket,
-		Prefix:       cfg.S3Prefix,
-		Region:       cfg.S3Region,
-		Endpoint:     cfg.S3Endpoint,
-		AccessKey:    cfg.S3AccessKey,
-		SecretKey:    cfg.S3SecretKey,
-		ServiceToken: cfg.ServiceToken,
+		Bucket:               cfg.S3Bucket,
+		Prefix:               cfg.S3Prefix,
+		Region:               cfg.S3Region,
+		Endpoint:             cfg.S3Endpoint,
+		AccessKey:            cfg.S3AccessKey,
+		SecretKey:            cfg.S3SecretKey,
+		ServiceToken:         cfg.ServiceToken,
+		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
 	}
 
 	loadAuthority := func() error { return applyClusterS3FromQuartermaster(qmConfig, cfg.ClusterID, &s3Cfg) }
@@ -84,6 +85,7 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            cfg.HTTPRuntime,
 		DebugToken:         cfg.ServiceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return cfg },
 		DebugConfigOptions: configOptions,
 	}, assetHandler)

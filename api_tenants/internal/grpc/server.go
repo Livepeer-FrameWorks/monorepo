@@ -11415,6 +11415,7 @@ type GRPCServerConfig struct {
 	DB                          *sql.DB
 	Logger                      logging.Logger
 	ServiceToken                string
+	ServiceTokenAccepted        string
 	JWTSecret                   []byte
 	ValidateSession             func(context.Context, string) error
 	MetadataPolicy              middleware.ServiceTokenMetadataPolicy
@@ -11474,6 +11475,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	// Chain auth interceptor with logging interceptor
 	grpcAuthCfg := middleware.GRPCAuthConfig{
 		ServiceToken:             cfg.ServiceToken,
+		ServiceTokenAccepted:     cfg.ServiceTokenAccepted,
 		JWTSecret:                cfg.JWTSecret,
 		ValidateSession:          cfg.ValidateSession,
 		RequireSessionValidation: true,

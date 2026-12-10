@@ -1,31 +1,40 @@
 ---
-- name: Render env file for reload-capable service
-  ansible.builtin.copy:
-    dest: "{{ go_service_env_file }}"
-    content: |
-      {% for k, v in (go_service_env | dictsort) %}
-      {{ k }}={{ (v | string | replace('\r', '') | replace('\n', '\\n')) | quote }}
-      {% endfor %}
-    owner: "{{ omit if ansible_check_mode else go_service_user }}"
-    group: "{{ omit if ansible_check_mode else go_service_group }}"
-    mode: "0600"
-  no_log: true
-  notify: go_service reload
+- name: Inspect existing service environment
+  ansible.builtin.stat:
+    path: "{{ go_service_env_file }}"
+    get_checksum: false
+  register: go_service_env_stat
   when: go_service_supports_sighup_reload | bool
 
-- name: Render env file for restart-only service
-  ansible.builtin.copy:
-    dest: "{{ go_service_env_file }}"
-    content: |
+- name: Read existing service environment
+  ansible.builtin.slurp:
+    src: "{{ go_service_env_file }}"
+  register: go_service_previous_env
+  no_log: true
+  when:
+    - go_service_supports_sighup_reload | bool
+    - go_service_env_stat.stat.exists
+
+- name: Render env file
+  vars:
+    go_service_token_line: "(?m)^SERVICE_TOKEN(?:_ACCEPTED)?=.*$"
+    go_service_rendered_env: |
       {% for k, v in (go_service_env | dictsort) %}
       {{ k }}={{ (v | string | replace('\r', '') | replace('\n', '\\n')) | quote }}
       {% endfor %}
+    # Services read both incoming and outgoing tokens at process startup.
+    go_service_reload_environment: >-
+      {{ (go_service_supports_sighup_reload | bool)
+         and ((go_service_previous_env.content | default('') | b64decode | regex_findall(go_service_token_line) | sort)
+              == (go_service_rendered_env | regex_findall(go_service_token_line) | sort)) }}
+  ansible.builtin.copy:
+    dest: "{{ go_service_env_file }}"
+    content: "{{ go_service_rendered_env }}"
     owner: "{{ omit if ansible_check_mode else go_service_user }}"
     group: "{{ omit if ansible_check_mode else go_service_group }}"
     mode: "0600"
   no_log: true
-  notify: go_service restart
-  when: not (go_service_supports_sighup_reload | bool)
+  notify: "{{ 'go_service reload' if go_service_reload_environment | bool else 'go_service restart' }}"
 
 - name: Render systemd unit
   ansible.builtin.template:

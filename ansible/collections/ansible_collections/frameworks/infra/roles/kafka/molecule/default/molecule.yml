@@ -69,10 +69,26 @@ provisioner:
         kafka_scram_users:
           - { name: svc, password: svc-secret }
         kafka_acls:
-          - { principal: "User:svc", resource_type: TOPIC, name: granted, pattern: LITERAL, operation: WRITE }
-          - { principal: "User:svc", resource_type: TOPIC, name: granted, pattern: LITERAL, operation: READ }
-          - { principal: "User:svc", resource_type: TOPIC, name: granted, pattern: LITERAL, operation: DESCRIBE }
-          - { principal: "User:svc", resource_type: GROUP, name: svc-, pattern: PREFIXED, operation: READ }
+          - principal: "User:svc"
+            resource_type: TOPIC
+            name: granted
+            pattern: LITERAL
+            operation: WRITE
+          - principal: "User:svc"
+            resource_type: TOPIC
+            name: granted
+            pattern: LITERAL
+            operation: READ
+          - principal: "User:svc"
+            resource_type: TOPIC
+            name: granted
+            pattern: LITERAL
+            operation: DESCRIBE
+          - principal: "User:svc"
+            resource_type: GROUP
+            name: svc-
+            pattern: PREFIXED
+            operation: READ
     host_vars:
       kafka-split-instance:
         kafka_heap_opts: "-Xmx512m -Xms512m"

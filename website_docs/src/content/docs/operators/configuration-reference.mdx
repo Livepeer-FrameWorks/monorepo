@@ -45,6 +45,7 @@ Read by `api_webhooks/cmd/bosun`.
 | `BOSUN_GRPC_PORT` | string | `19009` |  | v0.3.11 | TCP port for the gRPC listener that serves the webhook API. Also the port registered with Quartermaster. |
 | `BOSUN_HOST` | string | `bosun` |  | v0.3.11 | Host name this instance advertises when it registers with Quartermaster. |
 | `REGION` | string |  |  | v0.3.11 | Region label attached to the audit events Bosun sends to Decklog. Empty lets Decklog stamp its own region. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.11 | Service token accepted on incoming gRPC calls and sent to Quartermaster, Purser, and Decklog. |
 | `JWT_SECRET` | string |  | required, secret | v0.3.11 | HMAC secret that verifies the user JWTs Bridge forwards on incoming gRPC calls. |
 | `BOSUN_FIELD_ENCRYPTION_KEY` | string |  | required, secret | v0.3.11 | Active master secret, at least 16 bytes, that encrypts webhook signing secrets at rest. Bosun's own key: no other service holds it. |
@@ -86,6 +87,7 @@ Read by `api_gateway/cmd/bridge`.
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
 | `GEOIP_MMDB_PATH` | string |  |  | v0.3.0 | Path to an MMDB city database used for IP geolocation. Empty disables GeoIP lookups; a set path that cannot be opened logs a warning and disables lookups. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for internal gRPC and HTTP calls. |
 | `JWT_SECRET` | string |  | required, secret | v0.3.0 | HMAC secret that signs and verifies user session JWTs. |
 | `CLUSTER_ID` | string |  |  | v0.3.0 | Cluster the instance registers under in Quartermaster. Empty lets Quartermaster resolve it. |
@@ -162,6 +164,7 @@ Read by `api_control/cmd/commodore`.
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
 | `GRPC_METADATA_POLICY` | string | `allow` |  | v0.3.0 | Handling of x-user-id and x-tenant-id metadata on gRPC calls authenticated with the service token: allow applies them to the request, audit applies and logs them, deny ignores them and logs a warning. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for internal gRPC and HTTP calls. |
 | `JWT_SECRET` | string |  | required, secret | v0.3.0 | HMAC secret that signs and verifies user session JWTs. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that internal gRPC clients use to verify servers. |
@@ -271,6 +274,7 @@ Read by `api_billing/cmd/purser`.
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
 | `GRPC_METADATA_POLICY` | string | `allow` |  | v0.3.0 | Handling of x-user-id and x-tenant-id metadata on gRPC calls authenticated with the service token: allow applies them to the request, audit applies and logs them, deny ignores them and logs a warning. |
 | `GEOIP_MMDB_PATH` | string |  |  | v0.3.0 | Path to an MMDB city database used for IP geolocation. Empty disables GeoIP lookups; a set path that cannot be opened logs a warning and disables lookups. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for internal gRPC and HTTP calls. |
 | `JWT_SECRET` | string |  | required, secret | v0.3.0 | HMAC secret that signs and verifies user session JWTs. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that internal gRPC clients use to verify servers. |
@@ -429,6 +433,7 @@ Read by `api_tenants/cmd/quartermaster`.
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
 | `GRPC_METADATA_POLICY` | string | `allow` |  | v0.3.0 | Handling of x-user-id and x-tenant-id metadata on gRPC calls authenticated with the service token: allow applies them to the request, audit applies and logs them, deny ignores them and logs a warning. |
 | `GEOIP_MMDB_PATH` | string |  |  | v0.3.0 | Path to an MMDB city database used for IP geolocation. Empty disables GeoIP lookups; a set path that cannot be opened logs a warning and disables lookups. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for internal gRPC and HTTP calls. |
 | `JWT_SECRET` | string |  | required, secret | v0.3.0 | HMAC secret that signs and verifies user session JWTs. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that internal gRPC clients use to verify servers. |
@@ -510,6 +515,7 @@ Read by `api_firehose/cmd/decklog`.
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
 | `PORT` | string | `18006` |  | v0.3.0 | TCP port for the gRPC listener that receives events. Also the port registered with Quartermaster. |
 | `DECKLOG_METRICS_PORT` | string | `18026` |  | v0.3.0 | TCP port for the HTTP listener that serves health, readiness, and metrics. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Service token required on incoming gRPC calls and sent on Quartermaster calls. |
 | `KAFKA_BROKERS` | list |  | required | v0.3.0 | Comma-separated Kafka bootstrap brokers that receive published events. |
 | `KAFKA_CLUSTER_ID` | string |  | required | v0.3.0 | Kafka cluster identifier attached to the producer client. |
@@ -538,6 +544,7 @@ Read by `api_realtime/cmd/signalman`.
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
 | `GRPC_METADATA_POLICY` | string | `allow` |  | v0.3.0 | Handling of x-user-id and x-tenant-id metadata on gRPC calls authenticated with the service token: allow applies them to the request, audit applies and logs them, deny ignores them and logs a warning. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for internal gRPC and HTTP calls. |
 | `JWT_SECRET` | string |  | required, secret | v0.3.0 | HMAC secret that signs and verifies user session JWTs. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that internal gRPC clients use to verify servers. |
@@ -649,6 +656,7 @@ Read by `api_analytics_ingest/cmd/periscope`.
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that internal gRPC clients use to verify servers. |
 | `GRPC_ALLOW_INSECURE` | boolean | `false` |  | v0.3.0 | Allows plaintext internal gRPC when no TLS material is configured. Development only. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Service token sent on Quartermaster calls and required by the /debug endpoints. |
 | `KAFKA_BROKERS` | list |  | required | v0.3.0 | Comma-separated Kafka bootstrap brokers for the event consumer and the DLQ producer. |
 | `KAFKA_CLUSTER_ID` | string |  | required | v0.3.0 | Kafka cluster identifier attached to the consumer and DLQ producer clients. |
@@ -683,6 +691,7 @@ Read by `api_analytics_query/cmd/periscope-metering`.
 | `CLICKHOUSE_DB` | string |  | required | v0.3.0 | ClickHouse database that holds the analytics tables. |
 | `CLICKHOUSE_USER` | string |  | required | v0.3.0 | ClickHouse user for this service. |
 | `CLICKHOUSE_PASSWORD` | string |  | required, secret | v0.3.0 | Password for CLICKHOUSE_USER. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service token for Quartermaster tenant lookups. Also guards the /debug endpoints. |
 | `KAFKA_BROKERS` | list |  | required | v0.3.0 | Comma-separated Kafka bootstrap brokers that receive billing usage reports. |
 | `METERING_SOURCE_ID` | string |  | required | v0.3.0 | Durable identity of the metered dataset, recorded on leases, cursors, and usage reports. Lowercase letters, digits, dot, underscore, and dash, at most 128 characters. |
@@ -706,6 +715,7 @@ Read by `api_analytics_query/cmd/periscope`.
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for internal gRPC and HTTP calls. |
 | `JWT_SECRET` | string |  | required, secret | v0.3.0 | HMAC secret that signs and verifies user session JWTs. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that internal gRPC clients use to verify servers. |
@@ -744,6 +754,7 @@ Read by `api_assets/cmd/chandler`.
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that internal gRPC clients use to verify servers. |
 | `GRPC_ALLOW_INSECURE` | boolean | `false` |  | v0.3.0 | Allows plaintext internal gRPC when no TLS material is configured. Development only. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | secret | v0.3.0 | Service token for Quartermaster calls and the bearer required by the internal cache-invalidation endpoint. Empty leaves that endpoint unregistered and disables /debug. |
 | `QUARTERMASTER_GRPC_ADDR` | string |  |  | v0.3.0 | Quartermaster gRPC address for the cluster storage lookup and registration. Empty joins QUARTERMASTER_HOST and QUARTERMASTER_GRPC_PORT. |
 | `QUARTERMASTER_HOST` | string | `quartermaster` |  | v0.3.0 | Quartermaster host used when QUARTERMASTER_GRPC_ADDR is empty. |
@@ -853,6 +864,7 @@ Read by `api_balancing/cmd/foghorn`.
 | `CHANDLER_INTERNAL_URL` | string |  |  | v0.3.0 | Comma-separated in-cell Chandler base URLs that receive thumbnail cache invalidations. Empty uses the Chandler base URL. |
 | `CHANDLER_HOST` | string | `chandler` |  | v0.3.0 | Chandler host for the http fallback origin when no base URL is configured or derived. |
 | `CHANDLER_PORT` | string | `18020` |  | v0.3.0 | Chandler port for the http fallback origin. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for control-plane clients, internal gRPC, internal HTTP reads, the debug surface, and Chandler invalidations. |
 | `JWT_SECRET` | string |  | secret | v0.3.0 | HMAC secret that verifies platform operator JWTs on internal HTTP routes and node lifecycle gRPC methods. Empty leaves those routes to the service token only. |
 | `GRPC_METADATA_POLICY` | string | `deny` |  | v0.3.0 | Handling of x-user-id and x-tenant-id metadata on gRPC calls authenticated with the service token: allow applies them to the request, audit applies and logs them, deny ignores them and logs a warning. |
@@ -998,6 +1010,7 @@ Read by `api_incidents/cmd/lookout`.
 | `LOOKOUT_GRPC_PORT` | string | `19008` |  | v0.3.8 | TCP port for the gRPC listener that serves the incident API. Also the port registered with Quartermaster. |
 | `LOOKOUT_HOST` | string | `lookout` |  | v0.3.8 | Host name this instance advertises when it registers with Quartermaster. |
 | `REGION` | string |  |  | v0.3.8 | Region label attached to incident events sent to Decklog. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.8 | Service token accepted on incoming gRPC calls and sent to Quartermaster and Decklog. |
 | `JWT_SECRET` | string |  | secret | v0.3.8 | HMAC secret that verifies user JWTs on incoming gRPC calls. Empty accepts only the service token. |
 | `LOOKOUT_ALERTMANAGER_TOKEN` | string |  | required, secret | v0.3.8 | Bearer token Alertmanager presents on the /v1/alertmanager webhook. Re-read after an env-file reload. |
@@ -1050,6 +1063,7 @@ Read by `api_dns/cmd/navigator`.
 | `NAVIGATOR_HTTP_TLS_CERT_FILE` | string |  |  | v0.3.0 | Certificate for serving the HTTP listener over TLS. Set together with NAVIGATOR_HTTP_TLS_KEY_FILE. |
 | `NAVIGATOR_HTTP_TLS_KEY_FILE` | string |  |  | v0.3.0 | Private key for NAVIGATOR_HTTP_TLS_CERT_FILE. |
 | `NAVIGATOR_HOST` | string | `navigator` |  | v0.3.0 | Host name this instance advertises when it registers with Quartermaster. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token. Authenticates gRPC callers, the internal TLS bundle endpoint, and Navigator calls to Quartermaster. |
 | `FIELD_ENCRYPTION_KEY` | string |  | required, secret | v0.3.0 | Key material from which Navigator derives the encryption key for stored certificate and CA private keys. |
 | `QUARTERMASTER_GRPC_ADDR` | string | `quartermaster:19002` |  | v0.3.0 | Quartermaster gRPC address for cluster, node, and bootstrap token lookups and self-registration. |
@@ -1100,6 +1114,7 @@ Read by `api_mesh/cmd/privateer`.
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
 | `PORT` | string |  |  | v0.3.0 | TCP port for the HTTP health and metrics listener. Takes precedence over PRIVATEER_PORT when set. |
 | `PRIVATEER_PORT` | string | `18012` |  | v0.3.0 | TCP port for the HTTP listener that serves health, readiness, and metrics. PORT overrides it. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for mesh sync with Quartermaster and certificate calls to Navigator. |
 | `MESH_PRIVATE_KEY_FILE` | string |  | required | v0.3.0 | Path of the WireGuard private key. When the file is missing and MESH_JOIN_TOKEN is set, enrollment generates and writes it. |
 | `PRIVATEER_DATA_DIR` | string |  |  | v0.3.0 | Directory for enrollment state and the last known mesh. Empty uses /var/lib/privateer. |
@@ -1153,6 +1168,7 @@ Read by `api_ticketing/cmd/deckhand`.
 | `DECKHAND_PORT` | string | `18015` |  | v0.3.0 | TCP port for the HTTP listener that serves the Chatwoot webhook, health, readiness, and metrics. Also the port registered with Quartermaster. |
 | `PORT` | string |  | deprecated in v0.3.0, use `DECKHAND_PORT` | v0.3.0 | Overrides DECKHAND_PORT for the HTTP listener and the registered port when set. |
 | `DECKHAND_GRPC_PORT` | string | `19006` |  | v0.3.0 | TCP port for the gRPC listener that serves the support messaging API. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Service token accepted on incoming gRPC calls and sent to Quartermaster, Purser, and Decklog. |
 | `JWT_SECRET` | string |  | secret | v0.3.0 | HMAC secret that verifies user JWTs on incoming gRPC calls. Empty accepts only the service token. |
 | `CHATWOOT_API_TOKEN` | string |  | required, secret | v0.3.0 | Chatwoot API access token used for conversation and message calls. |
@@ -1187,6 +1203,7 @@ Read by `api_consultant/cmd/skipper`.
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
 | `GRPC_METADATA_POLICY` | string | `allow` |  | v0.3.0 | Handling of x-user-id and x-tenant-id metadata on gRPC calls authenticated with the service token: allow applies them to the request, audit applies and logs them, deny ignores them and logs a warning. |
 | `SYSTEM_TENANT_ID` | string |  |  | v0.3.0 | UUID of the Quartermaster-owned system tenant. Empty uses the reserved ID 00000000-0000-0000-0000-000000000001; a value that is not a UUID fails startup. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for internal gRPC and HTTP calls. |
 | `JWT_SECRET` | string |  | required, secret | v0.3.0 | HMAC secret that signs and verifies user session JWTs. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that internal gRPC clients use to verify servers. |

@@ -174,6 +174,13 @@
           "description": "Region label attached to the audit events Bosun sends to Decklog. Empty lets Decklog stamp its own region."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "SERVICE_TOKEN",
           "type": "string",
           "required": true,
@@ -408,6 +415,13 @@
           "type": "string",
           "introduced": "v0.3.0",
           "description": "Path to an MMDB city database used for IP geolocation. Empty disables GeoIP lookups; a set path that cannot be opened logs a warning and disables lookups."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",
@@ -867,6 +881,13 @@
           "default": "allow",
           "introduced": "v0.3.0",
           "description": "Handling of x-user-id and x-tenant-id metadata on gRPC calls authenticated with the service token: allow applies them to the request, audit applies and logs them, deny ignores them and logs a warning."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",
@@ -1468,6 +1489,13 @@
           "type": "string",
           "introduced": "v0.3.0",
           "description": "Path to an MMDB city database used for IP geolocation. Empty disables GeoIP lookups; a set path that cannot be opened logs a warning and disables lookups."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",
@@ -2324,6 +2352,13 @@
           "description": "Path to an MMDB city database used for IP geolocation. Empty disables GeoIP lookups; a set path that cannot be opened logs a warning and disables lookups."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "SERVICE_TOKEN",
           "type": "string",
           "required": true,
@@ -2778,6 +2813,13 @@
           "description": "TCP port for the HTTP listener that serves health, readiness, and metrics."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "SERVICE_TOKEN",
           "type": "string",
           "required": true,
@@ -2922,6 +2964,13 @@
           "default": "allow",
           "introduced": "v0.3.0",
           "description": "Handling of x-user-id and x-tenant-id metadata on gRPC calls authenticated with the service token: allow applies them to the request, audit applies and logs them, deny ignores them and logs a warning."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",
@@ -3553,6 +3602,13 @@
           "description": "Allows plaintext internal gRPC when no TLS material is configured. Development only."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "SERVICE_TOKEN",
           "type": "string",
           "required": true,
@@ -3746,6 +3802,13 @@
           "description": "Password for CLICKHOUSE_USER."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "SERVICE_TOKEN",
           "type": "string",
           "required": true,
@@ -3858,6 +3921,13 @@
           "default": "info",
           "introduced": "v0.3.0",
           "description": "Log level: debug, info, warn, or error. Any other value fails startup."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",
@@ -4071,6 +4141,13 @@
           "default": "false",
           "introduced": "v0.3.0",
           "description": "Allows plaintext internal gRPC when no TLS material is configured. Development only."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",
@@ -4746,6 +4823,13 @@
           "default": "18020",
           "introduced": "v0.3.0",
           "description": "Chandler port for the http fallback origin."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",
@@ -5546,6 +5630,13 @@
           "description": "Region label attached to incident events sent to Decklog."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "SERVICE_TOKEN",
           "type": "string",
           "required": true,
@@ -5854,6 +5945,13 @@
           "description": "Host name this instance advertises when it registers with Quartermaster."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "SERVICE_TOKEN",
           "type": "string",
           "required": true,
@@ -6144,6 +6242,13 @@
           "default": "18012",
           "introduced": "v0.3.0",
           "description": "TCP port for the HTTP listener that serves health, readiness, and metrics. PORT overrides it."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",
@@ -6448,6 +6553,13 @@
           "description": "TCP port for the gRPC listener that serves the support messaging API."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "SERVICE_TOKEN",
           "type": "string",
           "required": true,
@@ -6634,6 +6746,13 @@
           "type": "string",
           "introduced": "v0.3.0",
           "description": "UUID of the Quartermaster-owned system tenant. Empty uses the reserved ID 00000000-0000-0000-0000-000000000001; a value that is not a UUID fails startup."
+        },
+        {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
         },
         {
           "key": "SERVICE_TOKEN",

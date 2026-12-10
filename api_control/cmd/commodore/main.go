@@ -388,6 +388,7 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            cfg.HTTPRuntime,
 		DebugToken:         cfg.ServiceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return liveConfig.Get() },
 		DebugConfigOptions: configOptions,
 	})
@@ -429,6 +430,7 @@ func main() {
 			DefaultMailingListID:            cfg.DefaultMailingListID,
 			Metrics:                         serverMetrics,
 			ServiceToken:                    cfg.ServiceToken,
+			ServiceTokenAccepted:            cfg.ServiceTokenAccepted,
 			JWTSecret:                       []byte(cfg.JWTSecret),
 			MetadataPolicy:                  metadataPolicy,
 			FieldEncryptionKeyID:            cfg.FieldEncryptionKeyID,

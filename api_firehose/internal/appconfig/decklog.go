@@ -22,6 +22,7 @@ type Decklog struct {
 	GRPCPort    string `env:"PORT" default:"@servicedefs.grpc_port" desc:"TCP port for the gRPC listener that receives events. Also the port registered with Quartermaster." introduced:"v0.3.0"`
 	MetricsPort string `env:"DECKLOG_METRICS_PORT" default:"@port(decklog.metrics)" desc:"TCP port for the HTTP listener that serves health, readiness, and metrics." introduced:"v0.3.0"`
 
+	config.ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Service token required on incoming gRPC calls and sent on Quartermaster calls." introduced:"v0.3.0"`
 
 	KafkaBrokers       []string `env:"KAFKA_BROKERS" required:"true" desc:"Comma-separated Kafka bootstrap brokers that receive published events." introduced:"v0.3.0"`

@@ -64,7 +64,7 @@ func TestGraphQLContextMiddleware_GinToGoContextBridge(t *testing.T) {
 				c.Next()
 			})
 			// GraphQL middleware bridges to Go context
-			r.Use(GraphQLContextMiddleware("test-service-token"))
+			r.Use(GraphQLContextMiddleware(auth.ServiceTokens{Current: "test-service-token"}))
 			// Handler verifies Go context has the values
 			r.GET("/test", func(c *gin.Context) {
 				ctx := c.Request.Context()
@@ -126,7 +126,7 @@ func TestGraphQLContextMiddleware_CarriesPlatformOperator(t *testing.T) {
 				c.Set(string(ctxkeys.KeyPlatformOperator), op)
 				c.Next()
 			})
-			r.Use(GraphQLContextMiddleware("test-service-token"))
+			r.Use(GraphQLContextMiddleware(auth.ServiceTokens{Current: "test-service-token"}))
 			r.GET("/test", func(c *gin.Context) {
 				ctx := c.Request.Context()
 				if u := GetUserFromContext(ctx); u != nil {
@@ -177,7 +177,7 @@ func TestPlatformOperatorSurvivesFullAuthChain(t *testing.T) {
 			var seen bool
 			r := gin.New()
 			r.Use(PublicOrJWTAuth(secret, &clients.ServiceClients{}))
-			r.Use(GraphQLContextMiddleware("svc-token"))
+			r.Use(GraphQLContextMiddleware(auth.ServiceTokens{Current: "svc-token"}))
 			r.POST("/graphql", func(c *gin.Context) {
 				u := GetUserFromContext(c.Request.Context())
 				if u == nil {
@@ -292,7 +292,7 @@ func TestGraphQLContextMiddlewareMissingTenantSkipsUserContext(t *testing.T) {
 		c.Set(string(ctxkeys.KeyUserID), "user-123")
 		c.Next()
 	})
-	r.Use(GraphQLContextMiddleware("test-service-token"))
+	r.Use(GraphQLContextMiddleware(auth.ServiceTokens{Current: "test-service-token"}))
 	r.GET("/test", func(c *gin.Context) {
 		ctx := c.Request.Context()
 		if ctx.Value(ctxkeys.KeyUser) != nil {
@@ -314,46 +314,45 @@ func TestGraphQLContextMiddleware_ServiceTokenValidation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	tests := []struct {
-		name           string
-		authHeader     string
-		wantHasService bool
+		name        string
+		authHeader  string
+		wantService string
 	}{
 		{
-			name:           "valid service token is accepted",
-			authHeader:     "Service test-service-token",
-			wantHasService: true,
+			name:        "valid service token is accepted",
+			authHeader:  "Service test-service-token",
+			wantService: "test-service-token",
 		},
 		{
-			name:           "invalid service token is rejected",
-			authHeader:     "Service wrong-token",
-			wantHasService: false,
+			name:        "rotation token authenticates and uses the current token downstream",
+			authHeader:  "Service rotation-peer",
+			wantService: "test-service-token",
 		},
 		{
-			name:           "empty service token value is rejected",
-			authHeader:     "Service ",
-			wantHasService: false,
+			name:       "invalid service token is rejected",
+			authHeader: "Service wrong-token",
 		},
 		{
-			name:           "bearer token does not set service token",
-			authHeader:     "Bearer some-jwt",
-			wantHasService: false,
+			name:       "empty service token value is rejected",
+			authHeader: "Service ",
 		},
 		{
-			name:           "no auth header",
-			authHeader:     "",
-			wantHasService: false,
+			name:       "bearer token does not set service token",
+			authHeader: "Bearer some-jwt",
+		},
+		{
+			name: "no auth header",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var gotHasService bool
+			var gotService string
 
 			r := gin.New()
-			r.Use(GraphQLContextMiddleware("test-service-token"))
+			r.Use(GraphQLContextMiddleware(auth.ServiceTokens{Current: "test-service-token", Accepted: "rotation-peer"}))
 			r.GET("/test", func(c *gin.Context) {
-				ctx := c.Request.Context()
-				gotHasService = HasServiceToken(ctx)
+				gotService = ctxkeys.GetServiceToken(c.Request.Context())
 				c.String(200, "ok")
 			})
 
@@ -364,8 +363,8 @@ func TestGraphQLContextMiddleware_ServiceTokenValidation(t *testing.T) {
 			}
 			r.ServeHTTP(w, req)
 
-			if gotHasService != tt.wantHasService {
-				t.Errorf("HasServiceToken() = %v, want %v", gotHasService, tt.wantHasService)
+			if gotService != tt.wantService {
+				t.Errorf("downstream service token = %q, want %q", gotService, tt.wantService)
 			}
 		})
 	}

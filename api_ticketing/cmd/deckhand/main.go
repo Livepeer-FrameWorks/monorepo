@@ -182,6 +182,7 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            cfg.HTTPRuntime,
 		DebugToken:         cfg.ServiceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return cfg },
 		DebugConfigOptions: configOptions,
 	})
@@ -238,10 +239,11 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Deckhand, logger logging.
 		return nil, policyErr
 	}
 	authInterceptor := middleware.GRPCAuthInterceptor(middleware.GRPCAuthConfig{
-		ServiceToken:   cfg.ServiceToken,
-		JWTSecret:      []byte(cfg.JWTSecret),
-		MetadataPolicy: metadataPolicy,
-		Logger:         logger,
+		ServiceToken:         cfg.ServiceToken,
+		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+		JWTSecret:            []byte(cfg.JWTSecret),
+		MetadataPolicy:       metadataPolicy,
+		Logger:               logger,
 		SkipMethods: []string{
 			"/grpc.health.v1.Health/Check",
 			"/grpc.health.v1.Health/Watch",

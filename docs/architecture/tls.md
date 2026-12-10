@@ -311,17 +311,16 @@ with the `kafka-broker` SCRAM credential written at format time.
 
 `SERVICE_TOKEN` is one bearer shared by every platform service, Privateer on
 every mesh host, the network observer, the Livepeer gateway and the CLI. Every
-receiver checks it through `pkg/auth.ServiceTokenMatches` (gRPC interceptors,
-the internal HTTP endpoints, the debug surface), which also accepts
-`SERVICE_TOKEN_ACCEPTED` when that is set. Nothing sends
-`SERVICE_TOKEN_ACCEPTED`; it exists only while the token rotates, and the
-matcher honours it only for the process's own `SERVICE_TOKEN`, never for a
-verifier of another secret. Provisioning renders it to exactly the processes
-that receive `SERVICE_TOKEN`.
+receiver checks it through `pkg/auth.ServiceTokens` (gRPC interceptors,
+internal HTTP endpoints, and the debug surface). A receiver's typed config
+also loads `SERVICE_TOKEN_ACCEPTED` during rotation. Senders use
+`SERVICE_TOKEN` for outgoing calls, and provisioning supplies the additional
+token only to processes that verify it.
 
 `frameworks cluster secrets rotate-service-token --stage <begin|promote|finish>`
 computes each step from the shared env; every step is one shared-env change
-followed by one rollout of every service:
+followed by one rollout of every service. Native services restart when either
+token changes, including services that normally reload other env settings.
 
 | Stage   | Shared env after the step                         | During the rollout                                                 |
 | ------- | ------------------------------------------------- | ------------------------------------------------------------------ |

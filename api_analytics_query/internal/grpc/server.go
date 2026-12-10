@@ -8324,16 +8324,17 @@ func (s *PeriscopeServer) GetAPIUsage(ctx context.Context, req *periscopepb.GetA
 // Analytics queries use ClickHouse; ReplayDB durably consumes delegated API-token
 // assertions before they reach a query handler.
 type GRPCServerConfig struct {
-	ClickHouse      database.ClickHouseConn
-	ReplayDB        *sql.DB
-	Logger          logging.Logger
-	ServiceToken    string
-	JWTSecret       []byte
-	ValidateSession func(context.Context, string) error
-	Metrics         *metrics.Metrics
-	CertFile        string
-	KeyFile         string
-	AllowInsecure   bool
+	ClickHouse           database.ClickHouseConn
+	ReplayDB             *sql.DB
+	Logger               logging.Logger
+	ServiceToken         string
+	ServiceTokenAccepted string
+	JWTSecret            []byte
+	ValidateSession      func(context.Context, string) error
+	Metrics              *metrics.Metrics
+	CertFile             string
+	KeyFile              string
+	AllowInsecure        bool
 }
 
 // NewGRPCServer creates the Periscope gRPC server. It waits up to two minutes
@@ -8343,6 +8344,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	// Chain auth interceptor with logging interceptor
 	grpcAuthCfg := middleware.GRPCAuthConfig{
 		ServiceToken:             cfg.ServiceToken,
+		ServiceTokenAccepted:     cfg.ServiceTokenAccepted,
 		JWTSecret:                cfg.JWTSecret,
 		ValidateSession:          cfg.ValidateSession,
 		RequireSessionValidation: true,

@@ -4918,13 +4918,14 @@ type ServiceRegistrar func(srv *grpc.Server)
 //     traffic: Helmsman control and edge bootstrap. Do not register service
 //     control APIs here.
 type GRPCServerConfig struct {
-	InternalBindAddr   string
-	ExternalBindAddr   string
-	Logger             logging.Logger
-	ServiceToken       string
-	JWTSecret          string
-	MetadataPolicy     middleware.ServiceTokenMetadataPolicy
-	InternalRegistrars []ServiceRegistrar
+	InternalBindAddr     string
+	ExternalBindAddr     string
+	Logger               logging.Logger
+	ServiceToken         string
+	ServiceTokenAccepted string
+	JWTSecret            string
+	MetadataPolicy       middleware.ServiceTokenMetadataPolicy
+	InternalRegistrars   []ServiceRegistrar
 }
 
 // BuildInternalGRPCServer constructs the internal-CA control gRPC server
@@ -5064,15 +5065,16 @@ func appendCommonInterceptors(opts []grpc.ServerOption, cfg GRPCServerConfig) []
 			skipMethods = append(skipMethods, nodeControlMethods...)
 		}
 		authInterceptor := middleware.GRPCAuthInterceptor(middleware.GRPCAuthConfig{
-			ServiceToken:   cfg.ServiceToken,
-			MetadataPolicy: cfg.MetadataPolicy,
-			Logger:         cfg.Logger,
-			SkipMethods:    skipMethods,
+			ServiceToken:         cfg.ServiceToken,
+			ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+			MetadataPolicy:       cfg.MetadataPolicy,
+			Logger:               cfg.Logger,
+			SkipMethods:          skipMethods,
 		})
 		unaryInterceptors = append([]grpc.UnaryServerInterceptor{authInterceptor}, unaryInterceptors...)
 	}
 	if cfg.ServiceToken != "" || strings.TrimSpace(cfg.JWTSecret) != "" {
-		nodeAuth := nodeControlAuthInterceptor(cfg.ServiceToken, cfg.JWTSecret, cfg.MetadataPolicy, cfg.Logger)
+		nodeAuth := nodeControlAuthInterceptor(cfg.ServiceToken, cfg.ServiceTokenAccepted, cfg.JWTSecret, cfg.MetadataPolicy, cfg.Logger)
 		unaryInterceptors = append([]grpc.UnaryServerInterceptor{nodeAuth}, unaryInterceptors...)
 	}
 
@@ -5080,9 +5082,10 @@ func appendCommonInterceptors(opts []grpc.ServerOption, cfg GRPCServerConfig) []
 
 	if cfg.ServiceToken != "" {
 		streamAuth := middleware.GRPCStreamAuthInterceptor(middleware.GRPCAuthConfig{
-			ServiceToken:   cfg.ServiceToken,
-			MetadataPolicy: cfg.MetadataPolicy,
-			Logger:         cfg.Logger,
+			ServiceToken:         cfg.ServiceToken,
+			ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+			MetadataPolicy:       cfg.MetadataPolicy,
+			Logger:               cfg.Logger,
 			SkipMethods: []string{
 				"/grpc.health.v1.Health/Watch",
 				ipcpb.HelmsmanControl_Connect_FullMethodName,
@@ -5111,7 +5114,7 @@ func jwtCapableMethods() []string {
 	}
 }
 
-func nodeControlAuthInterceptor(serviceToken, jwtSecret string, metadataPolicy middleware.ServiceTokenMetadataPolicy, logger logging.Logger) grpc.UnaryServerInterceptor {
+func nodeControlAuthInterceptor(serviceToken, serviceTokenAccepted, jwtSecret string, metadataPolicy middleware.ServiceTokenMetadataPolicy, logger logging.Logger) grpc.UnaryServerInterceptor {
 	protected := map[string]bool{}
 	for _, method := range jwtCapableMethods() {
 		protected[method] = true
@@ -5119,10 +5122,11 @@ func nodeControlAuthInterceptor(serviceToken, jwtSecret string, metadataPolicy m
 	serviceToken = strings.TrimSpace(serviceToken)
 	jwtSecret = strings.TrimSpace(jwtSecret)
 	authInterceptor := middleware.GRPCAuthInterceptor(middleware.GRPCAuthConfig{
-		ServiceToken:   serviceToken,
-		JWTSecret:      []byte(jwtSecret),
-		MetadataPolicy: metadataPolicy,
-		Logger:         logger,
+		ServiceToken:         serviceToken,
+		ServiceTokenAccepted: serviceTokenAccepted,
+		JWTSecret:            []byte(jwtSecret),
+		MetadataPolicy:       metadataPolicy,
+		Logger:               logger,
 	})
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		if !protected[info.FullMethod] {

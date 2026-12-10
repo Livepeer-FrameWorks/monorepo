@@ -2,20 +2,19 @@ package auth
 
 import "testing"
 
-func TestServiceTokenMatchesAcceptsTheRotationPeerOfTheProcessToken(t *testing.T) {
-	t.Setenv(ServiceTokenEnv, "current-token")
-	t.Setenv(ServiceTokenAcceptedEnv, "rotation-peer")
+func TestServiceTokenMatchesAcceptsBothConfiguredTokens(t *testing.T) {
+	tokens := ServiceTokens{Current: "current-token", Accepted: "rotation-peer"}
 
-	if err := ValidateServiceToken("current-token", "current-token"); err != nil {
+	if err := tokens.Validate("current-token"); err != nil {
 		t.Fatalf("current token rejected: %v", err)
 	}
-	if err := ValidateServiceToken("rotation-peer", "current-token"); err != nil {
+	if err := tokens.Validate("rotation-peer"); err != nil {
 		t.Fatalf("rotation peer rejected while SERVICE_TOKEN_ACCEPTED is set: %v", err)
 	}
-	if err := ValidateServiceToken("other-token", "current-token"); err == nil {
+	if err := tokens.Validate("other-token"); err == nil {
 		t.Fatal("a token outside the accepted set was accepted")
 	}
-	if err := ValidateServiceToken("", "current-token"); err == nil {
+	if err := tokens.Validate(""); err == nil {
 		t.Fatal("an empty token was accepted")
 	}
 }
@@ -23,19 +22,17 @@ func TestServiceTokenMatchesAcceptsTheRotationPeerOfTheProcessToken(t *testing.T
 // The peer belongs to SERVICE_TOKEN alone: a verifier checking any other
 // secret never accepts it.
 func TestServiceTokenMatchesIgnoresThePeerForOtherSecrets(t *testing.T) {
-	t.Setenv(ServiceTokenEnv, "current-token")
-	t.Setenv(ServiceTokenAcceptedEnv, "rotation-peer")
+	t.Setenv("SERVICE_TOKEN", "some-other-secret")
+	t.Setenv("SERVICE_TOKEN_ACCEPTED", "rotation-peer")
 	if ServiceTokenMatches("rotation-peer", "some-other-secret") {
 		t.Fatal("the service token rotation peer was accepted for another secret")
 	}
-	if ServiceTokenMatches("anything", "") {
+	if (ServiceTokens{Accepted: "rotation-peer"}).Matches("rotation-peer") {
 		t.Fatal("an empty expected token accepted a caller")
 	}
 }
 
 func TestServiceTokenMatchesWithoutPeerAcceptsOnlyTheCurrentToken(t *testing.T) {
-	t.Setenv(ServiceTokenEnv, "current-token")
-	t.Setenv(ServiceTokenAcceptedEnv, "")
 	if !ServiceTokenMatches("current-token", "current-token") {
 		t.Fatal("current token rejected")
 	}
@@ -49,31 +46,25 @@ func TestServiceTokenMatchesWithoutPeerAcceptsOnlyTheCurrentToken(t *testing.T) 
 // each other's calls: each sends its SERVICE_TOKEN, and the receiver checks it
 // against its own SERVICE_TOKEN and SERVICE_TOKEN_ACCEPTED.
 func TestServiceTokenRotationStepsNeverRejectAPeerMidRollout(t *testing.T) {
-	type replicaEnv struct{ token, accepted string }
 	steps := []struct {
-		name string
-		env  replicaEnv
+		name   string
+		tokens ServiceTokens
 	}{
-		{"before", replicaEnv{"old", ""}},
-		{"begin", replicaEnv{"old", "new"}},
-		{"promote", replicaEnv{"new", "old"}},
-		{"finish", replicaEnv{"new", ""}},
-	}
-	accepts := func(receiver replicaEnv, presented string) bool {
-		t.Setenv(ServiceTokenEnv, receiver.token)
-		t.Setenv(ServiceTokenAcceptedEnv, receiver.accepted)
-		return ServiceTokenMatches(presented, receiver.token)
+		{"before", ServiceTokens{"old", ""}},
+		{"begin", ServiceTokens{"old", "new"}},
+		{"promote", ServiceTokens{"new", "old"}},
+		{"finish", ServiceTokens{"new", ""}},
 	}
 	for i := 1; i < len(steps); i++ {
-		previous, next := steps[i-1].env, steps[i].env
-		if !accepts(previous, next.token) {
+		previous, next := steps[i-1].tokens, steps[i].tokens
+		if !previous.Matches(next.Current) {
 			t.Fatalf("%s: an un-rolled replica rejects a rolled replica's token", steps[i].name)
 		}
-		if !accepts(next, previous.token) {
+		if !next.Matches(previous.Current) {
 			t.Fatalf("%s: a rolled replica rejects an un-rolled replica's token", steps[i].name)
 		}
 	}
-	if accepts(steps[len(steps)-1].env, "old") {
+	if steps[len(steps)-1].tokens.Matches("old") {
 		t.Fatal("the outgoing token is still accepted after finish")
 	}
 }

@@ -23,6 +23,7 @@ type Privateer struct {
 	HTTPPortOverride string `env:"PORT" desc:"TCP port for the HTTP health and metrics listener. Takes precedence over PRIVATEER_PORT when set." introduced:"v0.3.0"`
 	HTTPPort         string `env:"PRIVATEER_PORT" default:"@servicedefs.http_port" desc:"TCP port for the HTTP listener that serves health, readiness, and metrics. PORT overrides it." introduced:"v0.3.0"`
 
+	config.ServiceTokenRotation
 	ServiceToken   string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Shared service-to-service bearer token for mesh sync with Quartermaster and certificate calls to Navigator." introduced:"v0.3.0"`
 	PrivateKeyFile string `env:"MESH_PRIVATE_KEY_FILE" required:"true" desc:"Path of the WireGuard private key. When the file is missing and MESH_JOIN_TOKEN is set, enrollment generates and writes it." introduced:"v0.3.0"`
 	DataDir        string `env:"PRIVATEER_DATA_DIR" desc:"Directory for enrollment state and the last known mesh. Empty uses /var/lib/privateer." introduced:"v0.3.0"`

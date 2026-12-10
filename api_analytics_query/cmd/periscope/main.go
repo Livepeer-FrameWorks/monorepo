@@ -116,6 +116,7 @@ func main() {
 		Metrics:            metricsCollector,
 		Runtime:            cfg.HTTPRuntime,
 		DebugToken:         cfg.ServiceToken,
+		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return cfg },
 		DebugConfigOptions: configOptions,
 	})
@@ -124,16 +125,17 @@ func main() {
 	// background while HTTP health already serves.
 	buildGRPCServer := func(buildCtx context.Context) (*grpc.Server, error) {
 		return periscopegrpc.NewGRPCServer(buildCtx, periscopegrpc.GRPCServerConfig{
-			ClickHouse:      clickhouse,
-			ReplayDB:        replayDB,
-			Logger:          logger,
-			ServiceToken:    cfg.ServiceToken,
-			JWTSecret:       []byte(cfg.JWTSecret),
-			ValidateSession: sessionFeed.CheckSession,
-			Metrics:         serviceMetrics,
-			CertFile:        cfg.CertPath,
-			KeyFile:         cfg.KeyPath,
-			AllowInsecure:   cfg.AllowInsecure,
+			ClickHouse:           clickhouse,
+			ReplayDB:             replayDB,
+			Logger:               logger,
+			ServiceToken:         cfg.ServiceToken,
+			ServiceTokenAccepted: cfg.ServiceTokenAccepted,
+			JWTSecret:            []byte(cfg.JWTSecret),
+			ValidateSession:      sessionFeed.CheckSession,
+			Metrics:              serviceMetrics,
+			CertFile:             cfg.CertPath,
+			KeyFile:              cfg.KeyPath,
+			AllowInsecure:        cfg.AllowInsecure,
 		})
 	}
 

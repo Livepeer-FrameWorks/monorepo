@@ -29,7 +29,8 @@ type RouterSpec struct {
 	// DebugToken enables /debug/pprof and /debug/config when non-empty. A
 	// debug request must arrive directly from a private address, carry no
 	// reverse-proxy forwarding headers, and present the token as a bearer.
-	DebugToken string
+	DebugToken         string
+	DebugTokenAccepted string
 	// DebugConfig returns the current typed configuration for /debug/config.
 	DebugConfig        func() any
 	DebugConfigOptions config.Options
@@ -82,7 +83,7 @@ func registerDebugRoutes(router *gin.Engine, spec RouterSpec) {
 	if strings.TrimSpace(spec.DebugToken) == "" {
 		return
 	}
-	debug := router.Group("/debug", debugAccessGuard(spec.DebugToken))
+	debug := router.Group("/debug", debugAccessGuard(auth.ServiceTokens{Current: spec.DebugToken, Accepted: spec.DebugTokenAccepted}))
 	debug.Any("/pprof/*profile", func(c *gin.Context) {
 		switch name := strings.TrimPrefix(c.Param("profile"), "/"); name {
 		case "":
@@ -115,7 +116,7 @@ func registerDebugRoutes(router *gin.Engine, spec RouterSpec) {
 	}
 }
 
-func debugAccessGuard(token string) gin.HandlerFunc {
+func debugAccessGuard(tokens auth.ServiceTokens) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		for _, header := range proxyForwardingHeaders {
 			if c.GetHeader(header) != "" {
@@ -128,7 +129,7 @@ func debugAccessGuard(token string) gin.HandlerFunc {
 			return
 		}
 		presented, hasBearer := strings.CutPrefix(strings.TrimSpace(c.GetHeader("Authorization")), "Bearer ")
-		if !hasBearer || !auth.ServiceTokenMatches(presented, token) {
+		if !hasBearer || !tokens.Matches(presented) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 			return
 		}

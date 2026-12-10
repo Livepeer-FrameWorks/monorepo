@@ -155,6 +155,7 @@ type Foghorn struct {
 	FoghornAdmission
 	FoghornChandler
 
+	config.ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Shared service-to-service bearer token for control-plane clients, internal gRPC, internal HTTP reads, the debug surface, and Chandler invalidations." introduced:"v0.3.0"`
 	JWTSecret    string `env:"JWT_SECRET" secret:"true" desc:"HMAC secret that verifies platform operator JWTs on internal HTTP routes and node lifecycle gRPC methods. Empty leaves those routes to the service token only." introduced:"v0.3.0"`
 	// MetadataPolicy defaults to deny: Foghorn methods that act for a tenant or
