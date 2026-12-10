@@ -31,6 +31,7 @@ import (
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -125,6 +126,19 @@ func InitManager(logger logging.Logger) {
 		manager.startDriftRepairLoop()
 		go manager.reconcile()
 	}
+}
+
+// RepairMistConfigAfterReload is the SIGHUP callback that writes Mist stream
+// templates built from the reloaded configuration, such as a changed
+// multistream destination policy, without waiting for the periodic drift
+// repair. It runs the repair in the background so the reload does not wait
+// on Mist's API.
+func RepairMistConfigAfterReload() error {
+	if manager == nil {
+		return nil
+	}
+	go manager.repairConfigDrift()
+	return nil
 }
 
 // ApplySeed stores the latest ConfigSeed and triggers reconcile. The
@@ -2073,6 +2087,9 @@ func streamConfigsFromSeed(seed *ipcpb.ConfigSeed, base, nodeID string) map[stri
 	// shape is identical. The per-type terminal answer is decided by
 	// Foghorn's /source dispatch, not by template query params.
 	sourceBase := sourceBalancerBase(base, nodeID)
+	// Read on every call, so the drift repair after a SIGHUP env-file reload
+	// writes the reloaded destination policy.
+	push := appconfig.Runtime()
 	pushSource := "balance:" + sourceBase
 	pullSource := "balance:" + sourceBase
 
@@ -2130,6 +2147,18 @@ func streamConfigsFromSeed(seed *ipcpb.ConfigSeed, base, nodeID string) map[stri
 			entry["DVR"] = 120000
 			entry["resume"] = 1
 			entry["inputtimeout"] = int(mist.LiveInputTimeout / time.Second)
+		}
+		// Tenant multistream targets are pushed from live+ and pull+ streams.
+		// Helmsman checks a target's resolution before it starts the push, but
+		// only Mist sees the address it connects to, so Mist applies the same
+		// destination policy at connect time. The other families push only to
+		// local files. The keys are always written, so that clearing an
+		// exception counts as drift and reaches Mist.
+		if def.GetName() == "live" || def.GetName() == "pull" {
+			entry["public_push_targets"] = true
+			entry["push_allow_private"] = restream.AllowPrivateValue(push.RestreamAllowPrivateDestinations)
+			entry["push_allowed_cidrs"] = strings.TrimSpace(push.RestreamAllowedPrivateCIDRs)
+			entry["push_denied_cidrs"] = strings.TrimSpace(push.RestreamDeniedCIDRs)
 		}
 		if def.GetName() == "dvr" {
 			entry["DVR"] = 120000

@@ -655,6 +655,93 @@ func TestPullTemplateRequiresPublicSourceNames(t *testing.T) {
 	}
 }
 
+// Multistream targets are pushed from live+ and pull+ streams. Mist applies the
+// Helmsman destination policy to the address each push connects to, so those
+// two templates carry it; the other families push only to local files.
+func TestTenantPushTemplatesCarryDestinationPolicy(t *testing.T) {
+	appconfigtest.Setenv(t, "RESTREAM_ALLOW_PRIVATE_DESTINATIONS", "TRUE")
+	appconfigtest.Setenv(t, "RESTREAM_ALLOWED_PRIVATE_CIDRS", " 100.64.0.0/10,fd00:1::/64 ")
+	appconfigtest.Setenv(t, "RESTREAM_DENIED_CIDRS", "10.9.0.0/16")
+	seed := &ipcpb.ConfigSeed{}
+	for _, name := range []string{"live", "vod", "dvr", "processing", "pull"} {
+		seed.Templates = append(seed.Templates, &ipcpb.StreamTemplate{Def: &ipcpb.StreamDef{Name: name}})
+	}
+	streams := streamConfigsFromSeed(seed, "http://foghorn:18008", "edge-node-1")
+	want := map[string]any{
+		"public_push_targets": true,
+		"push_allow_private":  true,
+		"push_allowed_cidrs":  "100.64.0.0/10,fd00:1::/64",
+		"push_denied_cidrs":   "10.9.0.0/16",
+	}
+	for name, entry := range streams {
+		for key, value := range want {
+			got, present := entry[key]
+			if name == "live" || name == "pull" {
+				if got != value {
+					t.Errorf("%s %s = %#v, want %#v", name, key, got, value)
+				}
+			} else if present {
+				t.Errorf("%s has %s = %#v, want none", name, key, got)
+			}
+		}
+	}
+
+	appconfigtest.Setenv(t, "RESTREAM_ALLOW_PRIVATE_DESTINATIONS", "yes")
+	streams = streamConfigsFromSeed(seed, "http://foghorn:18008", "edge-node-1")
+	if got := streams["live"]["push_allow_private"]; got != false {
+		t.Errorf("push_allow_private for %q = %#v, want false like Helmsman's own policy", "yes", got)
+	}
+}
+
+// A SIGHUP env-file reload that changes the destination policy reaches Mist's
+// templates, also when an exception is removed.
+func TestRepairConfigDriftWritesReloadedPushPolicy(t *testing.T) {
+	appconfigtest.Setenv(t, "RESTREAM_ALLOWED_PRIVATE_CIDRS", "192.168.50.0/24")
+	appconfigtest.Setenv(t, "RESTREAM_DENIED_CIDRS", "")
+	seed := &ipcpb.ConfigSeed{
+		FoghornBalancerBase: "http://foghorn:18008",
+		Templates: []*ipcpb.StreamTemplate{
+			{Def: &ipcpb.StreamDef{Name: "live"}},
+			{Def: &ipcpb.StreamDef{Name: "pull"}},
+		},
+	}
+	fake := &recordingMistAPI{backupResult: map[string]interface{}{
+		"config": map[string]interface{}{"device_discovery": false, "triggers": desiredTriggers()},
+	}}
+	m := &Manager{mistClient: fake, logger: logging.NewLogger(), lastSeed: seed}
+
+	m.repairConfigDrift()
+	if len(fake.addedStreams) != 1 {
+		t.Fatalf("AddStreams calls = %d, want 1 for the missing templates", len(fake.addedStreams))
+	}
+	m.repairConfigDrift()
+	if len(fake.addedStreams) != 1 {
+		t.Fatalf("converged templates were re-applied: %d AddStreams calls", len(fake.addedStreams))
+	}
+
+	for _, step := range []struct {
+		key, value, field string
+		want              any
+	}{
+		{"RESTREAM_DENIED_CIDRS", "192.168.50.7", "push_denied_cidrs", "192.168.50.7"},
+		{"RESTREAM_ALLOWED_PRIVATE_CIDRS", "", "push_allowed_cidrs", ""},
+		{"RESTREAM_ALLOW_PRIVATE_DESTINATIONS", "1", "push_allow_private", true},
+	} {
+		appconfigtest.Setenv(t, step.key, step.value)
+		before := len(fake.addedStreams)
+		m.repairConfigDrift()
+		if len(fake.addedStreams) != before+1 {
+			t.Fatalf("%s=%q: AddStreams calls = %d, want the reloaded policy written", step.key, step.value, len(fake.addedStreams)-before)
+		}
+		written := fake.addedStreams[len(fake.addedStreams)-1]
+		for _, name := range []string{"live", "pull"} {
+			if got := written[name][step.field]; got != step.want {
+				t.Errorf("%s=%q: %s %s = %#v, want %#v", step.key, step.value, name, step.field, got, step.want)
+			}
+		}
+	}
+}
+
 func TestMissingManagedStreamsDetectsDefinitionDrift(t *testing.T) {
 	expected := map[string]map[string]any{
 		"live": {"name": "live", "source": "balance:https://new.example/source", "realtime": true},

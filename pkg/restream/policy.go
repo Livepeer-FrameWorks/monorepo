@@ -48,10 +48,7 @@ type DestinationPolicy struct {
 // RESTREAM_ALLOW_PRIVATE_DESTINATIONS, RESTREAM_ALLOWED_PRIVATE_CIDRS, and
 // RESTREAM_DENIED_CIDRS. allowPrivate is true only for "true" (any case) or "1".
 func DestinationPolicyFromValues(allowPrivate, allowedCIDRs, deniedCIDRs string) (DestinationPolicy, error) {
-	allowPrivate = strings.TrimSpace(allowPrivate)
-	policy := DestinationPolicy{
-		AllowPrivate: strings.EqualFold(allowPrivate, "true") || allowPrivate == "1",
-	}
+	policy := DestinationPolicy{AllowPrivate: AllowPrivateValue(allowPrivate)}
 	var err error
 	policy.AllowedCIDRs, err = parseCIDRs(allowedCIDRs, allowedCIDRsEnv)
 	if err != nil {
@@ -63,6 +60,13 @@ func DestinationPolicyFromValues(allowPrivate, allowedCIDRs, deniedCIDRs string)
 	}
 	policy.LookupIP = systemLookupIP
 	return policy, nil
+}
+
+// AllowPrivateValue reads RESTREAM_ALLOW_PRIVATE_DESTINATIONS: true only for
+// "true" (any case) or "1".
+func AllowPrivateValue(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	return strings.EqualFold(raw, "true") || raw == "1"
 }
 
 // PublicDestinationPolicy is the policy for tenant-supplied webhook endpoints:

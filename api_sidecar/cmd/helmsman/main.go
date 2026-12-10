@@ -293,7 +293,7 @@ func main() {
 			{Name: "helmsman", BindAddr: listenHost(appCfg.PublicBindAddr), Port: appCfg.Port, Handler: r},
 			{Name: "helmsman-management", BindAddr: listenHost(appCfg.ManagementBindAddr), Port: appCfg.ManagementPort, Handler: managementRouter},
 		},
-		OnReload:        []server.ReloadCallback{liveConfig.Reload},
+		OnReload:        []server.ReloadCallback{liveConfig.Reload, sidecarconfig.RepairMistConfigAfterReload},
 		OnSignalStop:    []func(context.Context, os.Signal){signalStopHook},
 		OnShutdown:      []func(context.Context){shutdownHook},
 		ShutdownTimeout: shutdownDrainTimeout,
