@@ -3815,6 +3815,15 @@ func (s *CommodoreServer) StartDVR(ctx context.Context, req *sharedpb.StartDVRRe
 	if billingStatus.IsSuspended {
 		return nil, status.Error(codes.PermissionDenied, "account suspended - please top up your balance to start recordings")
 	}
+	// Recording is rated work. UpdateStream(record=true) is a control mutation
+	// the gateway allows without funds and reaches this method, so the same
+	// unfunded gates that refuse a new publisher refuse a new recording here.
+	if billingStatus.GetGrantExpired() {
+		return nil, status.Error(codes.FailedPrecondition, "billing arrangement has expired - choose a plan to start recordings")
+	}
+	if billingStatus.GetIsBalanceNegative() {
+		return nil, status.Error(codes.FailedPrecondition, "payment required - please top up your balance to start recordings")
+	}
 	policy := billingStatus.GetDvrPolicy()
 	if policy == nil || policy.GetDefaultWindowSeconds() <= 0 || policy.GetMaxWindowSeconds() <= 0 ||
 		policy.GetDefaultSegmentDurationSeconds() <= 0 || policy.GetMaxEntries() <= 0 {
