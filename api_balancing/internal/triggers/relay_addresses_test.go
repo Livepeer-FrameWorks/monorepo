@@ -11,6 +11,7 @@ import (
 	"frameworks/api_balancing/internal/state"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 )
@@ -132,7 +133,8 @@ func TestLocalDVRSourcePullChecksAddress(t *testing.T) {
 			mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 			t.Cleanup(control.SetupTestRelayAddresses(relayTestAuthority(owner, "owner"), relayTestLookup()))
 			got := newTestProcessor(t).localDVRSourcePull(t.Context(), "dvr+recording",
-				&control.DVRArtifactDispatch{TenantID: "tenant", InternalName: "recording", RecordingNode: "origin"}, "viewer-edge")
+				&control.DVRArtifactDispatch{TenantID: "tenant", InternalName: "recording", RecordingNode: "origin",
+					ClusterPeers: []*clusterpeerpb.TenantClusterPeer{{ClusterId: "cluster-local"}}}, "viewer-edge")
 			if (got != "") != allowed {
 				t.Errorf("source = %q, want one: %v", control.SourcePullBaseURL(got), allowed)
 			}

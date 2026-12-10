@@ -20,6 +20,12 @@ func (p *Processor) localDVRSourcePull(ctx context.Context, runtimeName string, 
 	if destinationCluster == "" || sourceCluster == "" || base == "" {
 		return ""
 	}
+	// Any node's Mist can raise STREAM_SOURCE for a dvr+ name with no viewer
+	// behind it, so the puller's own cluster must be one the tenant may be
+	// served from, under the same policy as a cross-cell DVR pull.
+	if !control.AuthoritativeClusterServableWithPolicy(destinationCluster, recording.TenantID, recording.ClusterPeers, recording.AllowPlatformSharedPlayback) {
+		return ""
+	}
 	pull, err := registry.RecordOutboundPull(ctx, runtimeName, control.OutboundPull{
 		TenantID: recording.TenantID, SourceMediaClusterID: sourceCluster, SourceNodeID: recording.RecordingNode,
 		DestClusterID: destinationCluster, DestNodeID: destinationNode, DTSCURL: base,
