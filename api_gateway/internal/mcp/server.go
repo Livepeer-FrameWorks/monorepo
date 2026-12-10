@@ -63,6 +63,9 @@ type Server struct {
 
 	requestIdentities   sync.Map
 	requestIdentityOnce sync.Once
+
+	// maxSessions overrides mcpMaxSessions; zero uses the constant.
+	maxSessions int
 }
 
 type skipperToolAvailability interface {
@@ -268,6 +271,7 @@ func (s *Server) HTTPHandler() http.Handler {
 	s.requestIdentityOnce.Do(func() {
 		s.mcpServer.AddReceivingMiddleware(s.requestIdentityMiddleware)
 	})
+	sessionGuard := newMCPSessionGuard(baseHandler, s.maxSessions, mcpSessionTimeout)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !validMCPOrigin(r, s.originAllowed) {
@@ -299,7 +303,7 @@ func (s *Server) HTTPHandler() http.Handler {
 			}
 		}
 
-		baseHandler.ServeHTTP(w, r)
+		sessionGuard.ServeHTTP(w, r)
 	})
 }
 

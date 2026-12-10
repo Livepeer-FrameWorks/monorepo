@@ -542,6 +542,20 @@ allowlist, and rejects tool results and resource reads above 64 KiB with a
 structured `RESULT_TOO_LARGE` error. Collection tools retain their tighter
 per-tool limits.
 
+Every POST without an `Mcp-Session-Id` opens a stateful session, so session
+creation is budgeted: an anonymous caller (one IPv4 address or one IPv6 /64)
+may open 20 sessions per 10 minutes and an authenticated tenant 200; further
+attempts get `429` with `Retry-After`. Bridge holds at most 10,000 sessions. At
+that cap a new session evicts the least recently used anonymous session,
+preferring one with no request in flight. Authenticated sessions are never
+evicted; when only authenticated sessions remain at the cap, the new session is
+refused with `503`.
+
+A playback resolve bills the content owner's tenant and throttles the caller.
+The tool handler and every service call it makes still run as the caller's own
+tenant, user, and permissions; the owner's tenant is used only for the access
+decision and usage attribution.
+
 ### Preflight Checks
 
 Before an MCP operation, preflight applies the shared operation class:
