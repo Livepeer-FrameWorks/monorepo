@@ -329,6 +329,12 @@ func (cm *CryptoMonitor) checkWalletForPayments(ctx context.Context, wallet Pend
 // deposit quote expired; it is retained for operator review without credit.
 const cryptoQuoteExpiredReviewReason = "quote_expired"
 
+// cryptoSharedTransactionReviewReason marks a deposit event whose transaction
+// already completed another deposit wallet. A wallet records one transaction
+// hash per network, so a transaction paying two deposit addresses can settle
+// only the first automatically.
+const cryptoSharedTransactionReviewReason = "transaction_already_recorded_on_another_wallet"
+
 func (cm *CryptoMonitor) markDepositForReview(wallet PendingWallet, tx CryptoTransaction, baseUnits *big.Int, reason string) {
 	if baseUnits == nil {
 		return
@@ -472,8 +478,18 @@ func (cm *CryptoMonitor) confirmPayment(wallet PendingWallet, tx CryptoTransacti
 		if exists {
 			cm.logger.WithFields(logging.Fields{
 				"wallet_id": wallet.ID,
+				"event_id":  tx.EventID,
 				"tx_hash":   tx.Hash,
 			}).Warn("Duplicate crypto transaction detected")
+			if tx.EventID != "" {
+				// A confirmed event would be offered for allocation again every
+				// tick; review_required leaves it for an operator to settle.
+				if err := purserdb.New(cm.db).MarkCryptoDepositAllocationReview(ctx, purserdb.MarkCryptoDepositAllocationReviewParams{
+					WalletID: wallet.ID, AllocationError: sql.NullString{String: cryptoSharedTransactionReviewReason, Valid: true}, EventID: tx.EventID,
+				}); err != nil {
+					cm.logger.WithError(err).WithField("event_id", tx.EventID).Error("Failed to retain shared-transaction crypto deposit for review")
+				}
+			}
 			return
 		}
 	}

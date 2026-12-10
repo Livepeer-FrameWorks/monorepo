@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -549,6 +550,31 @@ func TestScanRPCNetworkRefusesEndpointOnAnotherChain(t *testing.T) {
 	if len(methods) != 1 || methods[0] != "eth_chainId" {
 		t.Fatalf("RPC methods = %v, want only eth_chainId", methods)
 	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One transaction paying two deposit wallets yields two deposit events; the
+// wallet unique index lets only the first record the hash, so the second event
+// is retained for review instead of being retried as confirmed forever.
+func TestConfirmPaymentRetainsSharedTransactionEventForReview(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	mock.ExpectQuery("FROM purser.crypto_wallets").
+		WithArgs("base", "0xshared", "wallet-2").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectExec("UPDATE purser.crypto_deposit_events").
+		WithArgs("wallet-2", cryptoSharedTransactionReviewReason, "event-2").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	logger, _ := logtest.NewNullLogger()
+	monitor := &CryptoMonitor{db: db, logger: logger}
+	wallet := PendingWallet{ID: "wallet-2", TenantID: "tenant-1", Purpose: "prepaid", Asset: "USDC", Network: "base"}
+	tx := CryptoTransaction{EventID: "event-2", Hash: "0xshared", Value: "5000000", BlockNumber: 100}
+	monitor.confirmPayment(wallet, tx, big.NewInt(5_000_000), 5)
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
