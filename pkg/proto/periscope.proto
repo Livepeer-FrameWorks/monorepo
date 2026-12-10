@@ -777,6 +777,94 @@ message ListTenantIngestSessionsResponse {
   bool ends_truncated = 6;
 }
 
+// Cross-tenant abuse signals over one window for `frameworks admin signals`.
+// Service credentials or a platform-operator JWT.
+message GetPlatformSignalsRequest {
+  google.protobuf.Timestamp since = 1;  // defaults to 24 hours before until
+  google.protobuf.Timestamp until = 2;  // defaults to now
+  // Tenants whose signup address and first ingest are read; at most 2000.
+  repeated string signup_tenant_ids = 3;
+  int32 limit = 4;  // max rows per list; 0 = server default (5000), capped at 20000
+}
+
+// PlatformTenantSignal is one tenant's usage and failures in the window.
+// Ingest and egress come from the hourly rollups, so the window is widened to
+// whole hours.
+message PlatformTenantSignal {
+  string tenant_id = 1;
+  uint64 ingest_seconds = 2;              // stream_runtime_hourly
+  uint64 egress_bytes = 3;                // tenant_usage_hourly down_bytes
+  double livepeer_seconds = 4;            // processing_hourly, process_type Livepeer
+  double local_transcode_seconds = 5;     // processing_hourly, every other process type
+  uint64 api_requests = 6;                // api_usage_hourly
+  uint64 api_errors = 7;
+  uint64 api_duration_ms = 8;             // summed request durations
+  uint64 api_complexity = 9;              // summed GraphQL complexity
+  uint64 dvr_failures = 10;               // failed DVR lifecycle events
+  uint64 anomalous_ingest_sessions = 11;  // ingest sessions closed without a final stream end
+}
+
+// PlatformSharedPublisher is one publisher address that ingested for more
+// than one tenant in the window.
+message PlatformSharedPublisher {
+  string source_address = 1;
+  uint64 tenant_count = 2;
+  repeated string tenant_ids = 3;      // at most 20
+  uint64 starts = 4;
+  repeated string country_codes = 5;   // at most 10
+}
+
+// PlatformSignupActivity is one asked tenant's first recorded sign-in
+// address prefix and its ingest in the window.
+message PlatformSignupActivity {
+  string tenant_id = 1;
+  // IPv4 /24 or IPv6 /48 of the earliest auth_registered, wallet_linked or
+  // auth_login_succeeded event; empty when none recorded one.
+  string ip_bucket = 2;
+  google.protobuf.Timestamp ip_bucket_at = 3;
+  google.protobuf.Timestamp first_ingest_at = 4;
+  uint64 ingest_starts = 5;
+  repeated string source_addresses = 6;  // at most 10
+  repeated string country_codes = 7;     // at most 10
+}
+
+// PlatformAuthFailureBucket counts rejected sign-ins to existing accounts from
+// one address prefix.
+message PlatformAuthFailureBucket {
+  string ip_bucket = 1;  // empty when the request carried no client address
+  uint64 failures = 2;
+  uint64 accounts = 3;
+  uint64 tenants = 4;
+  repeated string reasons = 5;  // at most 5
+  google.protobuf.Timestamp last_at = 6;
+}
+
+// PlatformAnonymousRejectionBucket counts requests Bridge refused without an
+// account (failed authentication, rate limits) from one address prefix.
+message PlatformAnonymousRejectionBucket {
+  string ip_bucket = 1;
+  string reason = 2;
+  uint64 rejections = 3;
+  google.protobuf.Timestamp last_at = 4;
+}
+
+message GetPlatformSignalsResponse {
+  google.protobuf.Timestamp since = 1;
+  google.protobuf.Timestamp until = 2;
+  repeated PlatformTenantSignal tenants = 3;  // ordered by tenant_id
+  bool tenants_truncated = 4;
+  repeated PlatformSharedPublisher shared_publishers = 5;  // most tenants first
+  bool shared_publishers_truncated = 6;
+  repeated PlatformSignupActivity signups = 7;  // one per asked tenant, in asked order
+  repeated PlatformAuthFailureBucket auth_failures = 8;  // most failures first
+  bool auth_failures_truncated = 9;
+  // False while no anonymous rejection event has ever been recorded, so an
+  // empty list is not read as a quiet platform.
+  bool anonymous_rejections_recorded = 10;
+  repeated PlatformAnonymousRejectionBucket anonymous_rejections = 11;  // most rejections first
+  bool anonymous_rejections_truncated = 12;
+}
+
 // ============================================================================
 // Clip Analytics
 // ============================================================================
@@ -1160,6 +1248,10 @@ service PlatformAnalyticsService {
   // edge reported, and its ended ingest sessions. Service credentials or a
   // platform-operator JWT.
   rpc ListTenantIngestSessions(ListTenantIngestSessionsRequest) returns (ListTenantIngestSessionsResponse);
+  // Cross-tenant usage, failures, shared publisher addresses, sign-in
+  // failures and anonymous rejections over one window. Service credentials or
+  // a platform-operator JWT.
+  rpc GetPlatformSignals(GetPlatformSignalsRequest) returns (GetPlatformSignalsResponse);
 }
 
 service ClipAnalyticsService {

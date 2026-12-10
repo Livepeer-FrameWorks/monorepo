@@ -1246,6 +1246,7 @@ const (
 	PlatformAnalyticsService_GetPublicLiveBroadcasters_FullMethodName   = "/periscope.PlatformAnalyticsService/GetPublicLiveBroadcasters"
 	PlatformAnalyticsService_DiagnoseStreamRuntimeTotals_FullMethodName = "/periscope.PlatformAnalyticsService/DiagnoseStreamRuntimeTotals"
 	PlatformAnalyticsService_ListTenantIngestSessions_FullMethodName    = "/periscope.PlatformAnalyticsService/ListTenantIngestSessions"
+	PlatformAnalyticsService_GetPlatformSignals_FullMethodName          = "/periscope.PlatformAnalyticsService/GetPlatformSignals"
 )
 
 // PlatformAnalyticsServiceClient is the client API for PlatformAnalyticsService service.
@@ -1267,6 +1268,10 @@ type PlatformAnalyticsServiceClient interface {
 	// edge reported, and its ended ingest sessions. Service credentials or a
 	// platform-operator JWT.
 	ListTenantIngestSessions(ctx context.Context, in *ListTenantIngestSessionsRequest, opts ...grpc.CallOption) (*ListTenantIngestSessionsResponse, error)
+	// Cross-tenant usage, failures, shared publisher addresses, sign-in
+	// failures and anonymous rejections over one window. Service credentials or
+	// a platform-operator JWT.
+	GetPlatformSignals(ctx context.Context, in *GetPlatformSignalsRequest, opts ...grpc.CallOption) (*GetPlatformSignalsResponse, error)
 }
 
 type platformAnalyticsServiceClient struct {
@@ -1357,6 +1362,16 @@ func (c *platformAnalyticsServiceClient) ListTenantIngestSessions(ctx context.Co
 	return out, nil
 }
 
+func (c *platformAnalyticsServiceClient) GetPlatformSignals(ctx context.Context, in *GetPlatformSignalsRequest, opts ...grpc.CallOption) (*GetPlatformSignalsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetPlatformSignalsResponse)
+	err := c.cc.Invoke(ctx, PlatformAnalyticsService_GetPlatformSignals_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PlatformAnalyticsServiceServer is the server API for PlatformAnalyticsService service.
 // All implementations must embed UnimplementedPlatformAnalyticsServiceServer
 // for forward compatibility.
@@ -1376,6 +1391,10 @@ type PlatformAnalyticsServiceServer interface {
 	// edge reported, and its ended ingest sessions. Service credentials or a
 	// platform-operator JWT.
 	ListTenantIngestSessions(context.Context, *ListTenantIngestSessionsRequest) (*ListTenantIngestSessionsResponse, error)
+	// Cross-tenant usage, failures, shared publisher addresses, sign-in
+	// failures and anonymous rejections over one window. Service credentials or
+	// a platform-operator JWT.
+	GetPlatformSignals(context.Context, *GetPlatformSignalsRequest) (*GetPlatformSignalsResponse, error)
 	mustEmbedUnimplementedPlatformAnalyticsServiceServer()
 }
 
@@ -1409,6 +1428,9 @@ func (UnimplementedPlatformAnalyticsServiceServer) DiagnoseStreamRuntimeTotals(c
 }
 func (UnimplementedPlatformAnalyticsServiceServer) ListTenantIngestSessions(context.Context, *ListTenantIngestSessionsRequest) (*ListTenantIngestSessionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListTenantIngestSessions not implemented")
+}
+func (UnimplementedPlatformAnalyticsServiceServer) GetPlatformSignals(context.Context, *GetPlatformSignalsRequest) (*GetPlatformSignalsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlatformSignals not implemented")
 }
 func (UnimplementedPlatformAnalyticsServiceServer) mustEmbedUnimplementedPlatformAnalyticsServiceServer() {
 }
@@ -1576,6 +1598,24 @@ func _PlatformAnalyticsService_ListTenantIngestSessions_Handler(srv interface{},
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PlatformAnalyticsService_GetPlatformSignals_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlatformSignalsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlatformAnalyticsServiceServer).GetPlatformSignals(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlatformAnalyticsService_GetPlatformSignals_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlatformAnalyticsServiceServer).GetPlatformSignals(ctx, req.(*GetPlatformSignalsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PlatformAnalyticsService_ServiceDesc is the grpc.ServiceDesc for PlatformAnalyticsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1614,6 +1654,10 @@ var PlatformAnalyticsService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListTenantIngestSessions",
 			Handler:    _PlatformAnalyticsService_ListTenantIngestSessions_Handler,
+		},
+		{
+			MethodName: "GetPlatformSignals",
+			Handler:    _PlatformAnalyticsService_GetPlatformSignals_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

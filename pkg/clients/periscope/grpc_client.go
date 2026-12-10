@@ -668,6 +668,13 @@ func (c *GRPCClient) ListTenantIngestSessions(ctx context.Context, req *periscop
 	return c.platform.ListTenantIngestSessions(ctx, req)
 }
 
+// GetPlatformSignals returns cross-tenant usage, failures and access patterns
+// over one window. The server answers service calls and platform-operator
+// sessions only.
+func (c *GRPCClient) GetPlatformSignals(ctx context.Context, req *periscopepb.GetPlatformSignalsRequest) (*periscopepb.GetPlatformSignalsResponse, error) {
+	return c.platform.GetPlatformSignals(ctx, req)
+}
+
 // GetNetworkLiveStats returns platform-wide per-cluster live stats (no tenant filter).
 func (c *GRPCClient) GetNetworkLiveStats(ctx context.Context) (*periscopepb.GetNetworkLiveStatsResponse, error) {
 	return c.platform.GetNetworkLiveStats(withServiceAuth(ctx), &periscopepb.GetNetworkLiveStatsRequest{})

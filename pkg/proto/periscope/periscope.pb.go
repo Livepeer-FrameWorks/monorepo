@@ -6380,6 +6380,668 @@ func (x *ListTenantIngestSessionsResponse) GetEndsTruncated() bool {
 	return false
 }
 
+// Cross-tenant abuse signals over one window for `frameworks admin signals`.
+// Service credentials or a platform-operator JWT.
+type GetPlatformSignalsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Since *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=since,proto3" json:"since,omitempty"` // defaults to 24 hours before until
+	Until *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=until,proto3" json:"until,omitempty"` // defaults to now
+	// Tenants whose signup address and first ingest are read; at most 2000.
+	SignupTenantIds []string `protobuf:"bytes,3,rep,name=signup_tenant_ids,json=signupTenantIds,proto3" json:"signup_tenant_ids,omitempty"`
+	Limit           int32    `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"` // max rows per list; 0 = server default (5000), capped at 20000
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GetPlatformSignalsRequest) Reset() {
+	*x = GetPlatformSignalsRequest{}
+	mi := &file_periscope_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPlatformSignalsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPlatformSignalsRequest) ProtoMessage() {}
+
+func (x *GetPlatformSignalsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_periscope_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPlatformSignalsRequest.ProtoReflect.Descriptor instead.
+func (*GetPlatformSignalsRequest) Descriptor() ([]byte, []int) {
+	return file_periscope_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *GetPlatformSignalsRequest) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsRequest) GetUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Until
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsRequest) GetSignupTenantIds() []string {
+	if x != nil {
+		return x.SignupTenantIds
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+// PlatformTenantSignal is one tenant's usage and failures in the window.
+// Ingest and egress come from the hourly rollups, so the window is widened to
+// whole hours.
+type PlatformTenantSignal struct {
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	TenantId                string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	IngestSeconds           uint64                 `protobuf:"varint,2,opt,name=ingest_seconds,json=ingestSeconds,proto3" json:"ingest_seconds,omitempty"`                            // stream_runtime_hourly
+	EgressBytes             uint64                 `protobuf:"varint,3,opt,name=egress_bytes,json=egressBytes,proto3" json:"egress_bytes,omitempty"`                                  // tenant_usage_hourly down_bytes
+	LivepeerSeconds         float64                `protobuf:"fixed64,4,opt,name=livepeer_seconds,json=livepeerSeconds,proto3" json:"livepeer_seconds,omitempty"`                     // processing_hourly, process_type Livepeer
+	LocalTranscodeSeconds   float64                `protobuf:"fixed64,5,opt,name=local_transcode_seconds,json=localTranscodeSeconds,proto3" json:"local_transcode_seconds,omitempty"` // processing_hourly, every other process type
+	ApiRequests             uint64                 `protobuf:"varint,6,opt,name=api_requests,json=apiRequests,proto3" json:"api_requests,omitempty"`                                  // api_usage_hourly
+	ApiErrors               uint64                 `protobuf:"varint,7,opt,name=api_errors,json=apiErrors,proto3" json:"api_errors,omitempty"`
+	ApiDurationMs           uint64                 `protobuf:"varint,8,opt,name=api_duration_ms,json=apiDurationMs,proto3" json:"api_duration_ms,omitempty"`                                // summed request durations
+	ApiComplexity           uint64                 `protobuf:"varint,9,opt,name=api_complexity,json=apiComplexity,proto3" json:"api_complexity,omitempty"`                                  // summed GraphQL complexity
+	DvrFailures             uint64                 `protobuf:"varint,10,opt,name=dvr_failures,json=dvrFailures,proto3" json:"dvr_failures,omitempty"`                                       // failed DVR lifecycle events
+	AnomalousIngestSessions uint64                 `protobuf:"varint,11,opt,name=anomalous_ingest_sessions,json=anomalousIngestSessions,proto3" json:"anomalous_ingest_sessions,omitempty"` // ingest sessions closed without a final stream end
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *PlatformTenantSignal) Reset() {
+	*x = PlatformTenantSignal{}
+	mi := &file_periscope_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlatformTenantSignal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlatformTenantSignal) ProtoMessage() {}
+
+func (x *PlatformTenantSignal) ProtoReflect() protoreflect.Message {
+	mi := &file_periscope_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlatformTenantSignal.ProtoReflect.Descriptor instead.
+func (*PlatformTenantSignal) Descriptor() ([]byte, []int) {
+	return file_periscope_proto_rawDescGZIP(), []int{69}
+}
+
+func (x *PlatformTenantSignal) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *PlatformTenantSignal) GetIngestSeconds() uint64 {
+	if x != nil {
+		return x.IngestSeconds
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetEgressBytes() uint64 {
+	if x != nil {
+		return x.EgressBytes
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetLivepeerSeconds() float64 {
+	if x != nil {
+		return x.LivepeerSeconds
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetLocalTranscodeSeconds() float64 {
+	if x != nil {
+		return x.LocalTranscodeSeconds
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetApiRequests() uint64 {
+	if x != nil {
+		return x.ApiRequests
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetApiErrors() uint64 {
+	if x != nil {
+		return x.ApiErrors
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetApiDurationMs() uint64 {
+	if x != nil {
+		return x.ApiDurationMs
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetApiComplexity() uint64 {
+	if x != nil {
+		return x.ApiComplexity
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetDvrFailures() uint64 {
+	if x != nil {
+		return x.DvrFailures
+	}
+	return 0
+}
+
+func (x *PlatformTenantSignal) GetAnomalousIngestSessions() uint64 {
+	if x != nil {
+		return x.AnomalousIngestSessions
+	}
+	return 0
+}
+
+// PlatformSharedPublisher is one publisher address that ingested for more
+// than one tenant in the window.
+type PlatformSharedPublisher struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SourceAddress string                 `protobuf:"bytes,1,opt,name=source_address,json=sourceAddress,proto3" json:"source_address,omitempty"`
+	TenantCount   uint64                 `protobuf:"varint,2,opt,name=tenant_count,json=tenantCount,proto3" json:"tenant_count,omitempty"`
+	TenantIds     []string               `protobuf:"bytes,3,rep,name=tenant_ids,json=tenantIds,proto3" json:"tenant_ids,omitempty"` // at most 20
+	Starts        uint64                 `protobuf:"varint,4,opt,name=starts,proto3" json:"starts,omitempty"`
+	CountryCodes  []string               `protobuf:"bytes,5,rep,name=country_codes,json=countryCodes,proto3" json:"country_codes,omitempty"` // at most 10
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlatformSharedPublisher) Reset() {
+	*x = PlatformSharedPublisher{}
+	mi := &file_periscope_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlatformSharedPublisher) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlatformSharedPublisher) ProtoMessage() {}
+
+func (x *PlatformSharedPublisher) ProtoReflect() protoreflect.Message {
+	mi := &file_periscope_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlatformSharedPublisher.ProtoReflect.Descriptor instead.
+func (*PlatformSharedPublisher) Descriptor() ([]byte, []int) {
+	return file_periscope_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *PlatformSharedPublisher) GetSourceAddress() string {
+	if x != nil {
+		return x.SourceAddress
+	}
+	return ""
+}
+
+func (x *PlatformSharedPublisher) GetTenantCount() uint64 {
+	if x != nil {
+		return x.TenantCount
+	}
+	return 0
+}
+
+func (x *PlatformSharedPublisher) GetTenantIds() []string {
+	if x != nil {
+		return x.TenantIds
+	}
+	return nil
+}
+
+func (x *PlatformSharedPublisher) GetStarts() uint64 {
+	if x != nil {
+		return x.Starts
+	}
+	return 0
+}
+
+func (x *PlatformSharedPublisher) GetCountryCodes() []string {
+	if x != nil {
+		return x.CountryCodes
+	}
+	return nil
+}
+
+// PlatformSignupActivity is one asked tenant's first recorded sign-in
+// address prefix and its ingest in the window.
+type PlatformSignupActivity struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TenantId string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	// IPv4 /24 or IPv6 /48 of the earliest auth_registered, wallet_linked or
+	// auth_login_succeeded event; empty when none recorded one.
+	IpBucket        string                 `protobuf:"bytes,2,opt,name=ip_bucket,json=ipBucket,proto3" json:"ip_bucket,omitempty"`
+	IpBucketAt      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=ip_bucket_at,json=ipBucketAt,proto3" json:"ip_bucket_at,omitempty"`
+	FirstIngestAt   *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=first_ingest_at,json=firstIngestAt,proto3" json:"first_ingest_at,omitempty"`
+	IngestStarts    uint64                 `protobuf:"varint,5,opt,name=ingest_starts,json=ingestStarts,proto3" json:"ingest_starts,omitempty"`
+	SourceAddresses []string               `protobuf:"bytes,6,rep,name=source_addresses,json=sourceAddresses,proto3" json:"source_addresses,omitempty"` // at most 10
+	CountryCodes    []string               `protobuf:"bytes,7,rep,name=country_codes,json=countryCodes,proto3" json:"country_codes,omitempty"`          // at most 10
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *PlatformSignupActivity) Reset() {
+	*x = PlatformSignupActivity{}
+	mi := &file_periscope_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlatformSignupActivity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlatformSignupActivity) ProtoMessage() {}
+
+func (x *PlatformSignupActivity) ProtoReflect() protoreflect.Message {
+	mi := &file_periscope_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlatformSignupActivity.ProtoReflect.Descriptor instead.
+func (*PlatformSignupActivity) Descriptor() ([]byte, []int) {
+	return file_periscope_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *PlatformSignupActivity) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *PlatformSignupActivity) GetIpBucket() string {
+	if x != nil {
+		return x.IpBucket
+	}
+	return ""
+}
+
+func (x *PlatformSignupActivity) GetIpBucketAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.IpBucketAt
+	}
+	return nil
+}
+
+func (x *PlatformSignupActivity) GetFirstIngestAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstIngestAt
+	}
+	return nil
+}
+
+func (x *PlatformSignupActivity) GetIngestStarts() uint64 {
+	if x != nil {
+		return x.IngestStarts
+	}
+	return 0
+}
+
+func (x *PlatformSignupActivity) GetSourceAddresses() []string {
+	if x != nil {
+		return x.SourceAddresses
+	}
+	return nil
+}
+
+func (x *PlatformSignupActivity) GetCountryCodes() []string {
+	if x != nil {
+		return x.CountryCodes
+	}
+	return nil
+}
+
+// PlatformAuthFailureBucket counts rejected sign-ins to existing accounts from
+// one address prefix.
+type PlatformAuthFailureBucket struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IpBucket      string                 `protobuf:"bytes,1,opt,name=ip_bucket,json=ipBucket,proto3" json:"ip_bucket,omitempty"` // empty when the request carried no client address
+	Failures      uint64                 `protobuf:"varint,2,opt,name=failures,proto3" json:"failures,omitempty"`
+	Accounts      uint64                 `protobuf:"varint,3,opt,name=accounts,proto3" json:"accounts,omitempty"`
+	Tenants       uint64                 `protobuf:"varint,4,opt,name=tenants,proto3" json:"tenants,omitempty"`
+	Reasons       []string               `protobuf:"bytes,5,rep,name=reasons,proto3" json:"reasons,omitempty"` // at most 5
+	LastAt        *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_at,json=lastAt,proto3" json:"last_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlatformAuthFailureBucket) Reset() {
+	*x = PlatformAuthFailureBucket{}
+	mi := &file_periscope_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlatformAuthFailureBucket) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlatformAuthFailureBucket) ProtoMessage() {}
+
+func (x *PlatformAuthFailureBucket) ProtoReflect() protoreflect.Message {
+	mi := &file_periscope_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlatformAuthFailureBucket.ProtoReflect.Descriptor instead.
+func (*PlatformAuthFailureBucket) Descriptor() ([]byte, []int) {
+	return file_periscope_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *PlatformAuthFailureBucket) GetIpBucket() string {
+	if x != nil {
+		return x.IpBucket
+	}
+	return ""
+}
+
+func (x *PlatformAuthFailureBucket) GetFailures() uint64 {
+	if x != nil {
+		return x.Failures
+	}
+	return 0
+}
+
+func (x *PlatformAuthFailureBucket) GetAccounts() uint64 {
+	if x != nil {
+		return x.Accounts
+	}
+	return 0
+}
+
+func (x *PlatformAuthFailureBucket) GetTenants() uint64 {
+	if x != nil {
+		return x.Tenants
+	}
+	return 0
+}
+
+func (x *PlatformAuthFailureBucket) GetReasons() []string {
+	if x != nil {
+		return x.Reasons
+	}
+	return nil
+}
+
+func (x *PlatformAuthFailureBucket) GetLastAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastAt
+	}
+	return nil
+}
+
+// PlatformAnonymousRejectionBucket counts requests Bridge refused without an
+// account (failed authentication, rate limits) from one address prefix.
+type PlatformAnonymousRejectionBucket struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IpBucket      string                 `protobuf:"bytes,1,opt,name=ip_bucket,json=ipBucket,proto3" json:"ip_bucket,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Rejections    uint64                 `protobuf:"varint,3,opt,name=rejections,proto3" json:"rejections,omitempty"`
+	LastAt        *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=last_at,json=lastAt,proto3" json:"last_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlatformAnonymousRejectionBucket) Reset() {
+	*x = PlatformAnonymousRejectionBucket{}
+	mi := &file_periscope_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlatformAnonymousRejectionBucket) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlatformAnonymousRejectionBucket) ProtoMessage() {}
+
+func (x *PlatformAnonymousRejectionBucket) ProtoReflect() protoreflect.Message {
+	mi := &file_periscope_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlatformAnonymousRejectionBucket.ProtoReflect.Descriptor instead.
+func (*PlatformAnonymousRejectionBucket) Descriptor() ([]byte, []int) {
+	return file_periscope_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *PlatformAnonymousRejectionBucket) GetIpBucket() string {
+	if x != nil {
+		return x.IpBucket
+	}
+	return ""
+}
+
+func (x *PlatformAnonymousRejectionBucket) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *PlatformAnonymousRejectionBucket) GetRejections() uint64 {
+	if x != nil {
+		return x.Rejections
+	}
+	return 0
+}
+
+func (x *PlatformAnonymousRejectionBucket) GetLastAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastAt
+	}
+	return nil
+}
+
+type GetPlatformSignalsResponse struct {
+	state                     protoimpl.MessageState       `protogen:"open.v1"`
+	Since                     *timestamppb.Timestamp       `protobuf:"bytes,1,opt,name=since,proto3" json:"since,omitempty"`
+	Until                     *timestamppb.Timestamp       `protobuf:"bytes,2,opt,name=until,proto3" json:"until,omitempty"`
+	Tenants                   []*PlatformTenantSignal      `protobuf:"bytes,3,rep,name=tenants,proto3" json:"tenants,omitempty"` // ordered by tenant_id
+	TenantsTruncated          bool                         `protobuf:"varint,4,opt,name=tenants_truncated,json=tenantsTruncated,proto3" json:"tenants_truncated,omitempty"`
+	SharedPublishers          []*PlatformSharedPublisher   `protobuf:"bytes,5,rep,name=shared_publishers,json=sharedPublishers,proto3" json:"shared_publishers,omitempty"` // most tenants first
+	SharedPublishersTruncated bool                         `protobuf:"varint,6,opt,name=shared_publishers_truncated,json=sharedPublishersTruncated,proto3" json:"shared_publishers_truncated,omitempty"`
+	Signups                   []*PlatformSignupActivity    `protobuf:"bytes,7,rep,name=signups,proto3" json:"signups,omitempty"`                               // one per asked tenant, in asked order
+	AuthFailures              []*PlatformAuthFailureBucket `protobuf:"bytes,8,rep,name=auth_failures,json=authFailures,proto3" json:"auth_failures,omitempty"` // most failures first
+	AuthFailuresTruncated     bool                         `protobuf:"varint,9,opt,name=auth_failures_truncated,json=authFailuresTruncated,proto3" json:"auth_failures_truncated,omitempty"`
+	// False while no anonymous rejection event has ever been recorded, so an
+	// empty list is not read as a quiet platform.
+	AnonymousRejectionsRecorded  bool                                `protobuf:"varint,10,opt,name=anonymous_rejections_recorded,json=anonymousRejectionsRecorded,proto3" json:"anonymous_rejections_recorded,omitempty"`
+	AnonymousRejections          []*PlatformAnonymousRejectionBucket `protobuf:"bytes,11,rep,name=anonymous_rejections,json=anonymousRejections,proto3" json:"anonymous_rejections,omitempty"` // most rejections first
+	AnonymousRejectionsTruncated bool                                `protobuf:"varint,12,opt,name=anonymous_rejections_truncated,json=anonymousRejectionsTruncated,proto3" json:"anonymous_rejections_truncated,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
+}
+
+func (x *GetPlatformSignalsResponse) Reset() {
+	*x = GetPlatformSignalsResponse{}
+	mi := &file_periscope_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPlatformSignalsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPlatformSignalsResponse) ProtoMessage() {}
+
+func (x *GetPlatformSignalsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_periscope_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPlatformSignalsResponse.ProtoReflect.Descriptor instead.
+func (*GetPlatformSignalsResponse) Descriptor() ([]byte, []int) {
+	return file_periscope_proto_rawDescGZIP(), []int{74}
+}
+
+func (x *GetPlatformSignalsResponse) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsResponse) GetUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Until
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsResponse) GetTenants() []*PlatformTenantSignal {
+	if x != nil {
+		return x.Tenants
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsResponse) GetTenantsTruncated() bool {
+	if x != nil {
+		return x.TenantsTruncated
+	}
+	return false
+}
+
+func (x *GetPlatformSignalsResponse) GetSharedPublishers() []*PlatformSharedPublisher {
+	if x != nil {
+		return x.SharedPublishers
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsResponse) GetSharedPublishersTruncated() bool {
+	if x != nil {
+		return x.SharedPublishersTruncated
+	}
+	return false
+}
+
+func (x *GetPlatformSignalsResponse) GetSignups() []*PlatformSignupActivity {
+	if x != nil {
+		return x.Signups
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsResponse) GetAuthFailures() []*PlatformAuthFailureBucket {
+	if x != nil {
+		return x.AuthFailures
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsResponse) GetAuthFailuresTruncated() bool {
+	if x != nil {
+		return x.AuthFailuresTruncated
+	}
+	return false
+}
+
+func (x *GetPlatformSignalsResponse) GetAnonymousRejectionsRecorded() bool {
+	if x != nil {
+		return x.AnonymousRejectionsRecorded
+	}
+	return false
+}
+
+func (x *GetPlatformSignalsResponse) GetAnonymousRejections() []*PlatformAnonymousRejectionBucket {
+	if x != nil {
+		return x.AnonymousRejections
+	}
+	return nil
+}
+
+func (x *GetPlatformSignalsResponse) GetAnonymousRejectionsTruncated() bool {
+	if x != nil {
+		return x.AnonymousRejectionsTruncated
+	}
+	return false
+}
+
 type ClipEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Used as cursor ID
@@ -6402,7 +7064,7 @@ type ClipEvent struct {
 
 func (x *ClipEvent) Reset() {
 	*x = ClipEvent{}
-	mi := &file_periscope_proto_msgTypes[68]
+	mi := &file_periscope_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6414,7 +7076,7 @@ func (x *ClipEvent) String() string {
 func (*ClipEvent) ProtoMessage() {}
 
 func (x *ClipEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[68]
+	mi := &file_periscope_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6427,7 +7089,7 @@ func (x *ClipEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClipEvent.ProtoReflect.Descriptor instead.
 func (*ClipEvent) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{68}
+	return file_periscope_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ClipEvent) GetRequestId() string {
@@ -6542,7 +7204,7 @@ type GetClipEventsRequest struct {
 
 func (x *GetClipEventsRequest) Reset() {
 	*x = GetClipEventsRequest{}
-	mi := &file_periscope_proto_msgTypes[69]
+	mi := &file_periscope_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6554,7 +7216,7 @@ func (x *GetClipEventsRequest) String() string {
 func (*GetClipEventsRequest) ProtoMessage() {}
 
 func (x *GetClipEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[69]
+	mi := &file_periscope_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6567,7 +7229,7 @@ func (x *GetClipEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClipEventsRequest.ProtoReflect.Descriptor instead.
 func (*GetClipEventsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{69}
+	return file_periscope_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *GetClipEventsRequest) GetTenantId() string {
@@ -6622,7 +7284,7 @@ type GetClipEventsResponse struct {
 
 func (x *GetClipEventsResponse) Reset() {
 	*x = GetClipEventsResponse{}
-	mi := &file_periscope_proto_msgTypes[70]
+	mi := &file_periscope_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6634,7 +7296,7 @@ func (x *GetClipEventsResponse) String() string {
 func (*GetClipEventsResponse) ProtoMessage() {}
 
 func (x *GetClipEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[70]
+	mi := &file_periscope_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6647,7 +7309,7 @@ func (x *GetClipEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClipEventsResponse.ProtoReflect.Descriptor instead.
 func (*GetClipEventsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{70}
+	return file_periscope_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *GetClipEventsResponse) GetPagination() *common.CursorPaginationResponse {
@@ -6698,7 +7360,7 @@ type ArtifactState struct {
 
 func (x *ArtifactState) Reset() {
 	*x = ArtifactState{}
-	mi := &file_periscope_proto_msgTypes[71]
+	mi := &file_periscope_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6710,7 +7372,7 @@ func (x *ArtifactState) String() string {
 func (*ArtifactState) ProtoMessage() {}
 
 func (x *ArtifactState) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[71]
+	mi := &file_periscope_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6723,7 +7385,7 @@ func (x *ArtifactState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactState.ProtoReflect.Descriptor instead.
 func (*ArtifactState) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{71}
+	return file_periscope_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ArtifactState) GetTenantId() string {
@@ -6911,7 +7573,7 @@ type GetArtifactStateRequest struct {
 
 func (x *GetArtifactStateRequest) Reset() {
 	*x = GetArtifactStateRequest{}
-	mi := &file_periscope_proto_msgTypes[72]
+	mi := &file_periscope_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6923,7 +7585,7 @@ func (x *GetArtifactStateRequest) String() string {
 func (*GetArtifactStateRequest) ProtoMessage() {}
 
 func (x *GetArtifactStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[72]
+	mi := &file_periscope_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6936,7 +7598,7 @@ func (x *GetArtifactStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactStateRequest.ProtoReflect.Descriptor instead.
 func (*GetArtifactStateRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{72}
+	return file_periscope_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *GetArtifactStateRequest) GetTenantId() string {
@@ -6962,7 +7624,7 @@ type GetArtifactStateResponse struct {
 
 func (x *GetArtifactStateResponse) Reset() {
 	*x = GetArtifactStateResponse{}
-	mi := &file_periscope_proto_msgTypes[73]
+	mi := &file_periscope_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6974,7 +7636,7 @@ func (x *GetArtifactStateResponse) String() string {
 func (*GetArtifactStateResponse) ProtoMessage() {}
 
 func (x *GetArtifactStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[73]
+	mi := &file_periscope_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6987,7 +7649,7 @@ func (x *GetArtifactStateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactStateResponse.ProtoReflect.Descriptor instead.
 func (*GetArtifactStateResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{73}
+	return file_periscope_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *GetArtifactStateResponse) GetArtifact() *ArtifactState {
@@ -7011,7 +7673,7 @@ type GetArtifactStatesRequest struct {
 
 func (x *GetArtifactStatesRequest) Reset() {
 	*x = GetArtifactStatesRequest{}
-	mi := &file_periscope_proto_msgTypes[74]
+	mi := &file_periscope_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7023,7 +7685,7 @@ func (x *GetArtifactStatesRequest) String() string {
 func (*GetArtifactStatesRequest) ProtoMessage() {}
 
 func (x *GetArtifactStatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[74]
+	mi := &file_periscope_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7036,7 +7698,7 @@ func (x *GetArtifactStatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactStatesRequest.ProtoReflect.Descriptor instead.
 func (*GetArtifactStatesRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{74}
+	return file_periscope_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *GetArtifactStatesRequest) GetTenantId() string {
@@ -7091,7 +7753,7 @@ type GetArtifactStatesResponse struct {
 
 func (x *GetArtifactStatesResponse) Reset() {
 	*x = GetArtifactStatesResponse{}
-	mi := &file_periscope_proto_msgTypes[75]
+	mi := &file_periscope_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7103,7 +7765,7 @@ func (x *GetArtifactStatesResponse) String() string {
 func (*GetArtifactStatesResponse) ProtoMessage() {}
 
 func (x *GetArtifactStatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[75]
+	mi := &file_periscope_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7116,7 +7778,7 @@ func (x *GetArtifactStatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactStatesResponse.ProtoReflect.Descriptor instead.
 func (*GetArtifactStatesResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{75}
+	return file_periscope_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *GetArtifactStatesResponse) GetPagination() *common.CursorPaginationResponse {
@@ -7147,7 +7809,7 @@ type ArtifactNodeCopy struct {
 
 func (x *ArtifactNodeCopy) Reset() {
 	*x = ArtifactNodeCopy{}
-	mi := &file_periscope_proto_msgTypes[76]
+	mi := &file_periscope_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7159,7 +7821,7 @@ func (x *ArtifactNodeCopy) String() string {
 func (*ArtifactNodeCopy) ProtoMessage() {}
 
 func (x *ArtifactNodeCopy) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[76]
+	mi := &file_periscope_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7172,7 +7834,7 @@ func (x *ArtifactNodeCopy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactNodeCopy.ProtoReflect.Descriptor instead.
 func (*ArtifactNodeCopy) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{76}
+	return file_periscope_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ArtifactNodeCopy) GetNodeId() string {
@@ -7220,7 +7882,7 @@ type GetArtifactNodeCopiesRequest struct {
 
 func (x *GetArtifactNodeCopiesRequest) Reset() {
 	*x = GetArtifactNodeCopiesRequest{}
-	mi := &file_periscope_proto_msgTypes[77]
+	mi := &file_periscope_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7232,7 +7894,7 @@ func (x *GetArtifactNodeCopiesRequest) String() string {
 func (*GetArtifactNodeCopiesRequest) ProtoMessage() {}
 
 func (x *GetArtifactNodeCopiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[77]
+	mi := &file_periscope_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7245,7 +7907,7 @@ func (x *GetArtifactNodeCopiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactNodeCopiesRequest.ProtoReflect.Descriptor instead.
 func (*GetArtifactNodeCopiesRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{77}
+	return file_periscope_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *GetArtifactNodeCopiesRequest) GetTenantId() string {
@@ -7272,7 +7934,7 @@ type GetArtifactNodeCopiesResponse struct {
 
 func (x *GetArtifactNodeCopiesResponse) Reset() {
 	*x = GetArtifactNodeCopiesResponse{}
-	mi := &file_periscope_proto_msgTypes[78]
+	mi := &file_periscope_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7284,7 +7946,7 @@ func (x *GetArtifactNodeCopiesResponse) String() string {
 func (*GetArtifactNodeCopiesResponse) ProtoMessage() {}
 
 func (x *GetArtifactNodeCopiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[78]
+	mi := &file_periscope_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7297,7 +7959,7 @@ func (x *GetArtifactNodeCopiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactNodeCopiesResponse.ProtoReflect.Descriptor instead.
 func (*GetArtifactNodeCopiesResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{78}
+	return file_periscope_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *GetArtifactNodeCopiesResponse) GetCopies() []*ArtifactNodeCopy {
@@ -7324,7 +7986,7 @@ type GetStreamStatusRequest struct {
 
 func (x *GetStreamStatusRequest) Reset() {
 	*x = GetStreamStatusRequest{}
-	mi := &file_periscope_proto_msgTypes[79]
+	mi := &file_periscope_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7336,7 +7998,7 @@ func (x *GetStreamStatusRequest) String() string {
 func (*GetStreamStatusRequest) ProtoMessage() {}
 
 func (x *GetStreamStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[79]
+	mi := &file_periscope_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7349,7 +8011,7 @@ func (x *GetStreamStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamStatusRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{79}
+	return file_periscope_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *GetStreamStatusRequest) GetTenantId() string {
@@ -7405,7 +8067,7 @@ type StreamStatusResponse struct {
 
 func (x *StreamStatusResponse) Reset() {
 	*x = StreamStatusResponse{}
-	mi := &file_periscope_proto_msgTypes[80]
+	mi := &file_periscope_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7417,7 +8079,7 @@ func (x *StreamStatusResponse) String() string {
 func (*StreamStatusResponse) ProtoMessage() {}
 
 func (x *StreamStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[80]
+	mi := &file_periscope_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7430,7 +8092,7 @@ func (x *StreamStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamStatusResponse.ProtoReflect.Descriptor instead.
 func (*StreamStatusResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{80}
+	return file_periscope_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *StreamStatusResponse) GetStreamId() string {
@@ -7646,7 +8308,7 @@ type GetStreamsStatusRequest struct {
 
 func (x *GetStreamsStatusRequest) Reset() {
 	*x = GetStreamsStatusRequest{}
-	mi := &file_periscope_proto_msgTypes[81]
+	mi := &file_periscope_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7658,7 +8320,7 @@ func (x *GetStreamsStatusRequest) String() string {
 func (*GetStreamsStatusRequest) ProtoMessage() {}
 
 func (x *GetStreamsStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[81]
+	mi := &file_periscope_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7671,7 +8333,7 @@ func (x *GetStreamsStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamsStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamsStatusRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{81}
+	return file_periscope_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *GetStreamsStatusRequest) GetTenantId() string {
@@ -7697,7 +8359,7 @@ type StreamsStatusResponse struct {
 
 func (x *StreamsStatusResponse) Reset() {
 	*x = StreamsStatusResponse{}
-	mi := &file_periscope_proto_msgTypes[82]
+	mi := &file_periscope_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7709,7 +8371,7 @@ func (x *StreamsStatusResponse) String() string {
 func (*StreamsStatusResponse) ProtoMessage() {}
 
 func (x *StreamsStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[82]
+	mi := &file_periscope_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7722,7 +8384,7 @@ func (x *StreamsStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamsStatusResponse.ProtoReflect.Descriptor instead.
 func (*StreamsStatusResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{82}
+	return file_periscope_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *StreamsStatusResponse) GetStatuses() map[string]*StreamStatusResponse {
@@ -7750,7 +8412,7 @@ type NetworkClusterLiveStats struct {
 
 func (x *NetworkClusterLiveStats) Reset() {
 	*x = NetworkClusterLiveStats{}
-	mi := &file_periscope_proto_msgTypes[83]
+	mi := &file_periscope_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7762,7 +8424,7 @@ func (x *NetworkClusterLiveStats) String() string {
 func (*NetworkClusterLiveStats) ProtoMessage() {}
 
 func (x *NetworkClusterLiveStats) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[83]
+	mi := &file_periscope_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7775,7 +8437,7 @@ func (x *NetworkClusterLiveStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkClusterLiveStats.ProtoReflect.Descriptor instead.
 func (*NetworkClusterLiveStats) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{83}
+	return file_periscope_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *NetworkClusterLiveStats) GetClusterId() string {
@@ -7856,7 +8518,7 @@ type GetNetworkLiveStatsRequest struct {
 
 func (x *GetNetworkLiveStatsRequest) Reset() {
 	*x = GetNetworkLiveStatsRequest{}
-	mi := &file_periscope_proto_msgTypes[84]
+	mi := &file_periscope_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7868,7 +8530,7 @@ func (x *GetNetworkLiveStatsRequest) String() string {
 func (*GetNetworkLiveStatsRequest) ProtoMessage() {}
 
 func (x *GetNetworkLiveStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[84]
+	mi := &file_periscope_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7881,7 +8543,7 @@ func (x *GetNetworkLiveStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNetworkLiveStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetNetworkLiveStatsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{84}
+	return file_periscope_proto_rawDescGZIP(), []int{91}
 }
 
 type GetNetworkLiveStatsResponse struct {
@@ -7893,7 +8555,7 @@ type GetNetworkLiveStatsResponse struct {
 
 func (x *GetNetworkLiveStatsResponse) Reset() {
 	*x = GetNetworkLiveStatsResponse{}
-	mi := &file_periscope_proto_msgTypes[85]
+	mi := &file_periscope_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7905,7 +8567,7 @@ func (x *GetNetworkLiveStatsResponse) String() string {
 func (*GetNetworkLiveStatsResponse) ProtoMessage() {}
 
 func (x *GetNetworkLiveStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[85]
+	mi := &file_periscope_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7918,7 +8580,7 @@ func (x *GetNetworkLiveStatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNetworkLiveStatsResponse.ProtoReflect.Descriptor instead.
 func (*GetNetworkLiveStatsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{85}
+	return file_periscope_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *GetNetworkLiveStatsResponse) GetClusters() []*NetworkClusterLiveStats {
@@ -7945,7 +8607,7 @@ type GetPublicNetworkSummaryRequest struct {
 
 func (x *GetPublicNetworkSummaryRequest) Reset() {
 	*x = GetPublicNetworkSummaryRequest{}
-	mi := &file_periscope_proto_msgTypes[86]
+	mi := &file_periscope_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7957,7 +8619,7 @@ func (x *GetPublicNetworkSummaryRequest) String() string {
 func (*GetPublicNetworkSummaryRequest) ProtoMessage() {}
 
 func (x *GetPublicNetworkSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[86]
+	mi := &file_periscope_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7970,7 +8632,7 @@ func (x *GetPublicNetworkSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPublicNetworkSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetPublicNetworkSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{86}
+	return file_periscope_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *GetPublicNetworkSummaryRequest) GetClusterIds() []string {
@@ -8013,7 +8675,7 @@ type PublicNetworkClusterTotals struct {
 
 func (x *PublicNetworkClusterTotals) Reset() {
 	*x = PublicNetworkClusterTotals{}
-	mi := &file_periscope_proto_msgTypes[87]
+	mi := &file_periscope_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8025,7 +8687,7 @@ func (x *PublicNetworkClusterTotals) String() string {
 func (*PublicNetworkClusterTotals) ProtoMessage() {}
 
 func (x *PublicNetworkClusterTotals) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[87]
+	mi := &file_periscope_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8038,7 +8700,7 @@ func (x *PublicNetworkClusterTotals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicNetworkClusterTotals.ProtoReflect.Descriptor instead.
 func (*PublicNetworkClusterTotals) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{87}
+	return file_periscope_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *PublicNetworkClusterTotals) GetClusterId() string {
@@ -8111,7 +8773,7 @@ type PublicNetworkSeriesPoint struct {
 
 func (x *PublicNetworkSeriesPoint) Reset() {
 	*x = PublicNetworkSeriesPoint{}
-	mi := &file_periscope_proto_msgTypes[88]
+	mi := &file_periscope_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8123,7 +8785,7 @@ func (x *PublicNetworkSeriesPoint) String() string {
 func (*PublicNetworkSeriesPoint) ProtoMessage() {}
 
 func (x *PublicNetworkSeriesPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[88]
+	mi := &file_periscope_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8136,7 +8798,7 @@ func (x *PublicNetworkSeriesPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicNetworkSeriesPoint.ProtoReflect.Descriptor instead.
 func (*PublicNetworkSeriesPoint) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{88}
+	return file_periscope_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *PublicNetworkSeriesPoint) GetTs() *timestamppb.Timestamp {
@@ -8224,7 +8886,7 @@ type PublicNetworkCountry struct {
 
 func (x *PublicNetworkCountry) Reset() {
 	*x = PublicNetworkCountry{}
-	mi := &file_periscope_proto_msgTypes[89]
+	mi := &file_periscope_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8236,7 +8898,7 @@ func (x *PublicNetworkCountry) String() string {
 func (*PublicNetworkCountry) ProtoMessage() {}
 
 func (x *PublicNetworkCountry) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[89]
+	mi := &file_periscope_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8249,7 +8911,7 @@ func (x *PublicNetworkCountry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicNetworkCountry.ProtoReflect.Descriptor instead.
 func (*PublicNetworkCountry) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{89}
+	return file_periscope_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *PublicNetworkCountry) GetCountryCode() string {
@@ -8287,7 +8949,7 @@ type PublicNetworkStorage struct {
 
 func (x *PublicNetworkStorage) Reset() {
 	*x = PublicNetworkStorage{}
-	mi := &file_periscope_proto_msgTypes[90]
+	mi := &file_periscope_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8299,7 +8961,7 @@ func (x *PublicNetworkStorage) String() string {
 func (*PublicNetworkStorage) ProtoMessage() {}
 
 func (x *PublicNetworkStorage) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[90]
+	mi := &file_periscope_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8312,7 +8974,7 @@ func (x *PublicNetworkStorage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicNetworkStorage.ProtoReflect.Descriptor instead.
 func (*PublicNetworkStorage) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{90}
+	return file_periscope_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *PublicNetworkStorage) GetHotBytes() uint64 {
@@ -8364,7 +9026,7 @@ type GetPublicNetworkSummaryResponse struct {
 
 func (x *GetPublicNetworkSummaryResponse) Reset() {
 	*x = GetPublicNetworkSummaryResponse{}
-	mi := &file_periscope_proto_msgTypes[91]
+	mi := &file_periscope_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8376,7 +9038,7 @@ func (x *GetPublicNetworkSummaryResponse) String() string {
 func (*GetPublicNetworkSummaryResponse) ProtoMessage() {}
 
 func (x *GetPublicNetworkSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[91]
+	mi := &file_periscope_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8389,7 +9051,7 @@ func (x *GetPublicNetworkSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPublicNetworkSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetPublicNetworkSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{91}
+	return file_periscope_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *GetPublicNetworkSummaryResponse) GetWindow() string {
@@ -8524,7 +9186,7 @@ type GetPublicLiveBroadcastersRequest struct {
 
 func (x *GetPublicLiveBroadcastersRequest) Reset() {
 	*x = GetPublicLiveBroadcastersRequest{}
-	mi := &file_periscope_proto_msgTypes[92]
+	mi := &file_periscope_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8536,7 +9198,7 @@ func (x *GetPublicLiveBroadcastersRequest) String() string {
 func (*GetPublicLiveBroadcastersRequest) ProtoMessage() {}
 
 func (x *GetPublicLiveBroadcastersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[92]
+	mi := &file_periscope_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8549,7 +9211,7 @@ func (x *GetPublicLiveBroadcastersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPublicLiveBroadcastersRequest.ProtoReflect.Descriptor instead.
 func (*GetPublicLiveBroadcastersRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{92}
+	return file_periscope_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *GetPublicLiveBroadcastersRequest) GetClusterIds() []string {
@@ -8577,7 +9239,7 @@ type GetPublicLiveBroadcastersResponse struct {
 
 func (x *GetPublicLiveBroadcastersResponse) Reset() {
 	*x = GetPublicLiveBroadcastersResponse{}
-	mi := &file_periscope_proto_msgTypes[93]
+	mi := &file_periscope_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8589,7 +9251,7 @@ func (x *GetPublicLiveBroadcastersResponse) String() string {
 func (*GetPublicLiveBroadcastersResponse) ProtoMessage() {}
 
 func (x *GetPublicLiveBroadcastersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[93]
+	mi := &file_periscope_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8602,7 +9264,7 @@ func (x *GetPublicLiveBroadcastersResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetPublicLiveBroadcastersResponse.ProtoReflect.Descriptor instead.
 func (*GetPublicLiveBroadcastersResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{93}
+	return file_periscope_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *GetPublicLiveBroadcastersResponse) GetActiveBroadcasters() uint64 {
@@ -8626,7 +9288,7 @@ type SecurityActivityEvent struct {
 
 func (x *SecurityActivityEvent) Reset() {
 	*x = SecurityActivityEvent{}
-	mi := &file_periscope_proto_msgTypes[94]
+	mi := &file_periscope_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8638,7 +9300,7 @@ func (x *SecurityActivityEvent) String() string {
 func (*SecurityActivityEvent) ProtoMessage() {}
 
 func (x *SecurityActivityEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[94]
+	mi := &file_periscope_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8651,7 +9313,7 @@ func (x *SecurityActivityEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecurityActivityEvent.ProtoReflect.Descriptor instead.
 func (*SecurityActivityEvent) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{94}
+	return file_periscope_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *SecurityActivityEvent) GetId() string {
@@ -8706,7 +9368,7 @@ type GetSecurityActivityRequest struct {
 
 func (x *GetSecurityActivityRequest) Reset() {
 	*x = GetSecurityActivityRequest{}
-	mi := &file_periscope_proto_msgTypes[95]
+	mi := &file_periscope_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8718,7 +9380,7 @@ func (x *GetSecurityActivityRequest) String() string {
 func (*GetSecurityActivityRequest) ProtoMessage() {}
 
 func (x *GetSecurityActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[95]
+	mi := &file_periscope_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8731,7 +9393,7 @@ func (x *GetSecurityActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSecurityActivityRequest.ProtoReflect.Descriptor instead.
 func (*GetSecurityActivityRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{95}
+	return file_periscope_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *GetSecurityActivityRequest) GetPagination() *common.CursorPaginationRequest {
@@ -8751,7 +9413,7 @@ type GetSecurityActivityResponse struct {
 
 func (x *GetSecurityActivityResponse) Reset() {
 	*x = GetSecurityActivityResponse{}
-	mi := &file_periscope_proto_msgTypes[96]
+	mi := &file_periscope_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8763,7 +9425,7 @@ func (x *GetSecurityActivityResponse) String() string {
 func (*GetSecurityActivityResponse) ProtoMessage() {}
 
 func (x *GetSecurityActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[96]
+	mi := &file_periscope_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8776,7 +9438,7 @@ func (x *GetSecurityActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSecurityActivityResponse.ProtoReflect.Descriptor instead.
 func (*GetSecurityActivityResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{96}
+	return file_periscope_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *GetSecurityActivityResponse) GetEvents() []*SecurityActivityEvent {
@@ -8809,7 +9471,7 @@ type StreamConnectionHourly struct {
 
 func (x *StreamConnectionHourly) Reset() {
 	*x = StreamConnectionHourly{}
-	mi := &file_periscope_proto_msgTypes[97]
+	mi := &file_periscope_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8821,7 +9483,7 @@ func (x *StreamConnectionHourly) String() string {
 func (*StreamConnectionHourly) ProtoMessage() {}
 
 func (x *StreamConnectionHourly) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[97]
+	mi := &file_periscope_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8834,7 +9496,7 @@ func (x *StreamConnectionHourly) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamConnectionHourly.ProtoReflect.Descriptor instead.
 func (*StreamConnectionHourly) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{97}
+	return file_periscope_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *StreamConnectionHourly) GetId() string {
@@ -8898,7 +9560,7 @@ type GetStreamConnectionHourlyRequest struct {
 
 func (x *GetStreamConnectionHourlyRequest) Reset() {
 	*x = GetStreamConnectionHourlyRequest{}
-	mi := &file_periscope_proto_msgTypes[98]
+	mi := &file_periscope_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8910,7 +9572,7 @@ func (x *GetStreamConnectionHourlyRequest) String() string {
 func (*GetStreamConnectionHourlyRequest) ProtoMessage() {}
 
 func (x *GetStreamConnectionHourlyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[98]
+	mi := &file_periscope_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8923,7 +9585,7 @@ func (x *GetStreamConnectionHourlyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamConnectionHourlyRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamConnectionHourlyRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{98}
+	return file_periscope_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *GetStreamConnectionHourlyRequest) GetTenantId() string {
@@ -8964,7 +9626,7 @@ type GetStreamConnectionHourlyResponse struct {
 
 func (x *GetStreamConnectionHourlyResponse) Reset() {
 	*x = GetStreamConnectionHourlyResponse{}
-	mi := &file_periscope_proto_msgTypes[99]
+	mi := &file_periscope_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8976,7 +9638,7 @@ func (x *GetStreamConnectionHourlyResponse) String() string {
 func (*GetStreamConnectionHourlyResponse) ProtoMessage() {}
 
 func (x *GetStreamConnectionHourlyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[99]
+	mi := &file_periscope_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8989,7 +9651,7 @@ func (x *GetStreamConnectionHourlyResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetStreamConnectionHourlyResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamConnectionHourlyResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{99}
+	return file_periscope_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *GetStreamConnectionHourlyResponse) GetPagination() *common.CursorPaginationResponse {
@@ -9025,7 +9687,7 @@ type ClientMetrics5M struct {
 
 func (x *ClientMetrics5M) Reset() {
 	*x = ClientMetrics5M{}
-	mi := &file_periscope_proto_msgTypes[100]
+	mi := &file_periscope_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9037,7 +9699,7 @@ func (x *ClientMetrics5M) String() string {
 func (*ClientMetrics5M) ProtoMessage() {}
 
 func (x *ClientMetrics5M) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[100]
+	mi := &file_periscope_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9050,7 +9712,7 @@ func (x *ClientMetrics5M) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientMetrics5M.ProtoReflect.Descriptor instead.
 func (*ClientMetrics5M) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{100}
+	return file_periscope_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *ClientMetrics5M) GetId() string {
@@ -9136,7 +9798,7 @@ type GetClientMetrics5MRequest struct {
 
 func (x *GetClientMetrics5MRequest) Reset() {
 	*x = GetClientMetrics5MRequest{}
-	mi := &file_periscope_proto_msgTypes[101]
+	mi := &file_periscope_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9148,7 +9810,7 @@ func (x *GetClientMetrics5MRequest) String() string {
 func (*GetClientMetrics5MRequest) ProtoMessage() {}
 
 func (x *GetClientMetrics5MRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[101]
+	mi := &file_periscope_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9161,7 +9823,7 @@ func (x *GetClientMetrics5MRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClientMetrics5MRequest.ProtoReflect.Descriptor instead.
 func (*GetClientMetrics5MRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{101}
+	return file_periscope_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *GetClientMetrics5MRequest) GetTenantId() string {
@@ -9209,7 +9871,7 @@ type GetClientMetrics5MResponse struct {
 
 func (x *GetClientMetrics5MResponse) Reset() {
 	*x = GetClientMetrics5MResponse{}
-	mi := &file_periscope_proto_msgTypes[102]
+	mi := &file_periscope_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9221,7 +9883,7 @@ func (x *GetClientMetrics5MResponse) String() string {
 func (*GetClientMetrics5MResponse) ProtoMessage() {}
 
 func (x *GetClientMetrics5MResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[102]
+	mi := &file_periscope_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9234,7 +9896,7 @@ func (x *GetClientMetrics5MResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClientMetrics5MResponse.ProtoReflect.Descriptor instead.
 func (*GetClientMetrics5MResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{102}
+	return file_periscope_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *GetClientMetrics5MResponse) GetPagination() *common.CursorPaginationResponse {
@@ -9277,7 +9939,7 @@ type QualityTierDaily struct {
 
 func (x *QualityTierDaily) Reset() {
 	*x = QualityTierDaily{}
-	mi := &file_periscope_proto_msgTypes[103]
+	mi := &file_periscope_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9289,7 +9951,7 @@ func (x *QualityTierDaily) String() string {
 func (*QualityTierDaily) ProtoMessage() {}
 
 func (x *QualityTierDaily) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[103]
+	mi := &file_periscope_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9302,7 +9964,7 @@ func (x *QualityTierDaily) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityTierDaily.ProtoReflect.Descriptor instead.
 func (*QualityTierDaily) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{103}
+	return file_periscope_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *QualityTierDaily) GetId() string {
@@ -9436,7 +10098,7 @@ type GetQualityTierDailyRequest struct {
 
 func (x *GetQualityTierDailyRequest) Reset() {
 	*x = GetQualityTierDailyRequest{}
-	mi := &file_periscope_proto_msgTypes[104]
+	mi := &file_periscope_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9448,7 +10110,7 @@ func (x *GetQualityTierDailyRequest) String() string {
 func (*GetQualityTierDailyRequest) ProtoMessage() {}
 
 func (x *GetQualityTierDailyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[104]
+	mi := &file_periscope_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9461,7 +10123,7 @@ func (x *GetQualityTierDailyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetQualityTierDailyRequest.ProtoReflect.Descriptor instead.
 func (*GetQualityTierDailyRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{104}
+	return file_periscope_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *GetQualityTierDailyRequest) GetTenantId() string {
@@ -9502,7 +10164,7 @@ type GetQualityTierDailyResponse struct {
 
 func (x *GetQualityTierDailyResponse) Reset() {
 	*x = GetQualityTierDailyResponse{}
-	mi := &file_periscope_proto_msgTypes[105]
+	mi := &file_periscope_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9514,7 +10176,7 @@ func (x *GetQualityTierDailyResponse) String() string {
 func (*GetQualityTierDailyResponse) ProtoMessage() {}
 
 func (x *GetQualityTierDailyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[105]
+	mi := &file_periscope_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9527,7 +10189,7 @@ func (x *GetQualityTierDailyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetQualityTierDailyResponse.ProtoReflect.Descriptor instead.
 func (*GetQualityTierDailyResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{105}
+	return file_periscope_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *GetQualityTierDailyResponse) GetPagination() *common.CursorPaginationResponse {
@@ -9568,7 +10230,7 @@ type StorageUsageRecord struct {
 
 func (x *StorageUsageRecord) Reset() {
 	*x = StorageUsageRecord{}
-	mi := &file_periscope_proto_msgTypes[106]
+	mi := &file_periscope_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9580,7 +10242,7 @@ func (x *StorageUsageRecord) String() string {
 func (*StorageUsageRecord) ProtoMessage() {}
 
 func (x *StorageUsageRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[106]
+	mi := &file_periscope_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9593,7 +10255,7 @@ func (x *StorageUsageRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageUsageRecord.ProtoReflect.Descriptor instead.
 func (*StorageUsageRecord) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{106}
+	return file_periscope_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *StorageUsageRecord) GetId() string {
@@ -9713,7 +10375,7 @@ type StorageEvent struct {
 
 func (x *StorageEvent) Reset() {
 	*x = StorageEvent{}
-	mi := &file_periscope_proto_msgTypes[107]
+	mi := &file_periscope_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9725,7 +10387,7 @@ func (x *StorageEvent) String() string {
 func (*StorageEvent) ProtoMessage() {}
 
 func (x *StorageEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[107]
+	mi := &file_periscope_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9738,7 +10400,7 @@ func (x *StorageEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageEvent.ProtoReflect.Descriptor instead.
 func (*StorageEvent) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{107}
+	return file_periscope_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *StorageEvent) GetId() string {
@@ -9873,7 +10535,7 @@ type GetStorageEventsRequest struct {
 
 func (x *GetStorageEventsRequest) Reset() {
 	*x = GetStorageEventsRequest{}
-	mi := &file_periscope_proto_msgTypes[108]
+	mi := &file_periscope_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9885,7 +10547,7 @@ func (x *GetStorageEventsRequest) String() string {
 func (*GetStorageEventsRequest) ProtoMessage() {}
 
 func (x *GetStorageEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[108]
+	mi := &file_periscope_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9898,7 +10560,7 @@ func (x *GetStorageEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStorageEventsRequest.ProtoReflect.Descriptor instead.
 func (*GetStorageEventsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{108}
+	return file_periscope_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *GetStorageEventsRequest) GetTenantId() string {
@@ -9946,7 +10608,7 @@ type GetStorageEventsResponse struct {
 
 func (x *GetStorageEventsResponse) Reset() {
 	*x = GetStorageEventsResponse{}
-	mi := &file_periscope_proto_msgTypes[109]
+	mi := &file_periscope_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9958,7 +10620,7 @@ func (x *GetStorageEventsResponse) String() string {
 func (*GetStorageEventsResponse) ProtoMessage() {}
 
 func (x *GetStorageEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[109]
+	mi := &file_periscope_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9971,7 +10633,7 @@ func (x *GetStorageEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStorageEventsResponse.ProtoReflect.Descriptor instead.
 func (*GetStorageEventsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{109}
+	return file_periscope_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *GetStorageEventsResponse) GetPagination() *common.CursorPaginationResponse {
@@ -10001,7 +10663,7 @@ type GetStorageUsageRequest struct {
 
 func (x *GetStorageUsageRequest) Reset() {
 	*x = GetStorageUsageRequest{}
-	mi := &file_periscope_proto_msgTypes[110]
+	mi := &file_periscope_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10013,7 +10675,7 @@ func (x *GetStorageUsageRequest) String() string {
 func (*GetStorageUsageRequest) ProtoMessage() {}
 
 func (x *GetStorageUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[110]
+	mi := &file_periscope_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10026,7 +10688,7 @@ func (x *GetStorageUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStorageUsageRequest.ProtoReflect.Descriptor instead.
 func (*GetStorageUsageRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{110}
+	return file_periscope_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *GetStorageUsageRequest) GetTenantId() string {
@@ -10074,7 +10736,7 @@ type GetStorageUsageResponse struct {
 
 func (x *GetStorageUsageResponse) Reset() {
 	*x = GetStorageUsageResponse{}
-	mi := &file_periscope_proto_msgTypes[111]
+	mi := &file_periscope_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10086,7 +10748,7 @@ func (x *GetStorageUsageResponse) String() string {
 func (*GetStorageUsageResponse) ProtoMessage() {}
 
 func (x *GetStorageUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[111]
+	mi := &file_periscope_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10099,7 +10761,7 @@ func (x *GetStorageUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStorageUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetStorageUsageResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{111}
+	return file_periscope_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *GetStorageUsageResponse) GetPagination() *common.CursorPaginationResponse {
@@ -10127,7 +10789,7 @@ type GetLiveUsageSummaryRequest struct {
 
 func (x *GetLiveUsageSummaryRequest) Reset() {
 	*x = GetLiveUsageSummaryRequest{}
-	mi := &file_periscope_proto_msgTypes[112]
+	mi := &file_periscope_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10139,7 +10801,7 @@ func (x *GetLiveUsageSummaryRequest) String() string {
 func (*GetLiveUsageSummaryRequest) ProtoMessage() {}
 
 func (x *GetLiveUsageSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[112]
+	mi := &file_periscope_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10152,7 +10814,7 @@ func (x *GetLiveUsageSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLiveUsageSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetLiveUsageSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{112}
+	return file_periscope_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *GetLiveUsageSummaryRequest) GetTenantId() string {
@@ -10231,7 +10893,7 @@ type LiveUsageSummary struct {
 
 func (x *LiveUsageSummary) Reset() {
 	*x = LiveUsageSummary{}
-	mi := &file_periscope_proto_msgTypes[113]
+	mi := &file_periscope_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10243,7 +10905,7 @@ func (x *LiveUsageSummary) String() string {
 func (*LiveUsageSummary) ProtoMessage() {}
 
 func (x *LiveUsageSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[113]
+	mi := &file_periscope_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10256,7 +10918,7 @@ func (x *LiveUsageSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiveUsageSummary.ProtoReflect.Descriptor instead.
 func (*LiveUsageSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{113}
+	return file_periscope_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *LiveUsageSummary) GetTenantId() string {
@@ -10569,7 +11231,7 @@ type GetLiveUsageSummaryResponse struct {
 
 func (x *GetLiveUsageSummaryResponse) Reset() {
 	*x = GetLiveUsageSummaryResponse{}
-	mi := &file_periscope_proto_msgTypes[114]
+	mi := &file_periscope_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10581,7 +11243,7 @@ func (x *GetLiveUsageSummaryResponse) String() string {
 func (*GetLiveUsageSummaryResponse) ProtoMessage() {}
 
 func (x *GetLiveUsageSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[114]
+	mi := &file_periscope_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10594,7 +11256,7 @@ func (x *GetLiveUsageSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLiveUsageSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetLiveUsageSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{114}
+	return file_periscope_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *GetLiveUsageSummaryResponse) GetSummary() *LiveUsageSummary {
@@ -10614,7 +11276,7 @@ type GetNetworkUsageRequest struct {
 
 func (x *GetNetworkUsageRequest) Reset() {
 	*x = GetNetworkUsageRequest{}
-	mi := &file_periscope_proto_msgTypes[115]
+	mi := &file_periscope_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10626,7 +11288,7 @@ func (x *GetNetworkUsageRequest) String() string {
 func (*GetNetworkUsageRequest) ProtoMessage() {}
 
 func (x *GetNetworkUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[115]
+	mi := &file_periscope_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10639,7 +11301,7 @@ func (x *GetNetworkUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNetworkUsageRequest.ProtoReflect.Descriptor instead.
 func (*GetNetworkUsageRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{115}
+	return file_periscope_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *GetNetworkUsageRequest) GetTimeRange() *common.TimeRange {
@@ -10673,7 +11335,7 @@ type NetworkUsageRecord struct {
 
 func (x *NetworkUsageRecord) Reset() {
 	*x = NetworkUsageRecord{}
-	mi := &file_periscope_proto_msgTypes[116]
+	mi := &file_periscope_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10685,7 +11347,7 @@ func (x *NetworkUsageRecord) String() string {
 func (*NetworkUsageRecord) ProtoMessage() {}
 
 func (x *NetworkUsageRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[116]
+	mi := &file_periscope_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10698,7 +11360,7 @@ func (x *NetworkUsageRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkUsageRecord.ProtoReflect.Descriptor instead.
 func (*NetworkUsageRecord) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{116}
+	return file_periscope_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *NetworkUsageRecord) GetPeriodStart() *timestamppb.Timestamp {
@@ -10773,7 +11435,7 @@ type GetNetworkUsageResponse struct {
 
 func (x *GetNetworkUsageResponse) Reset() {
 	*x = GetNetworkUsageResponse{}
-	mi := &file_periscope_proto_msgTypes[117]
+	mi := &file_periscope_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10785,7 +11447,7 @@ func (x *GetNetworkUsageResponse) String() string {
 func (*GetNetworkUsageResponse) ProtoMessage() {}
 
 func (x *GetNetworkUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[117]
+	mi := &file_periscope_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10798,7 +11460,7 @@ func (x *GetNetworkUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNetworkUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetNetworkUsageResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{117}
+	return file_periscope_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *GetNetworkUsageResponse) GetRecords() []*NetworkUsageRecord {
@@ -10817,7 +11479,7 @@ type GetAcquisitionFunnelRequest struct {
 
 func (x *GetAcquisitionFunnelRequest) Reset() {
 	*x = GetAcquisitionFunnelRequest{}
-	mi := &file_periscope_proto_msgTypes[118]
+	mi := &file_periscope_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10829,7 +11491,7 @@ func (x *GetAcquisitionFunnelRequest) String() string {
 func (*GetAcquisitionFunnelRequest) ProtoMessage() {}
 
 func (x *GetAcquisitionFunnelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[118]
+	mi := &file_periscope_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10842,7 +11504,7 @@ func (x *GetAcquisitionFunnelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAcquisitionFunnelRequest.ProtoReflect.Descriptor instead.
 func (*GetAcquisitionFunnelRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{118}
+	return file_periscope_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *GetAcquisitionFunnelRequest) GetTimeRange() *common.TimeRange {
@@ -10868,7 +11530,7 @@ type AcquisitionFunnelEntry struct {
 
 func (x *AcquisitionFunnelEntry) Reset() {
 	*x = AcquisitionFunnelEntry{}
-	mi := &file_periscope_proto_msgTypes[119]
+	mi := &file_periscope_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10880,7 +11542,7 @@ func (x *AcquisitionFunnelEntry) String() string {
 func (*AcquisitionFunnelEntry) ProtoMessage() {}
 
 func (x *AcquisitionFunnelEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[119]
+	mi := &file_periscope_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10893,7 +11555,7 @@ func (x *AcquisitionFunnelEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcquisitionFunnelEntry.ProtoReflect.Descriptor instead.
 func (*AcquisitionFunnelEntry) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{119}
+	return file_periscope_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *AcquisitionFunnelEntry) GetSignupChannel() string {
@@ -10961,7 +11623,7 @@ type GetAcquisitionFunnelResponse struct {
 
 func (x *GetAcquisitionFunnelResponse) Reset() {
 	*x = GetAcquisitionFunnelResponse{}
-	mi := &file_periscope_proto_msgTypes[120]
+	mi := &file_periscope_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10973,7 +11635,7 @@ func (x *GetAcquisitionFunnelResponse) String() string {
 func (*GetAcquisitionFunnelResponse) ProtoMessage() {}
 
 func (x *GetAcquisitionFunnelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[120]
+	mi := &file_periscope_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10986,7 +11648,7 @@ func (x *GetAcquisitionFunnelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAcquisitionFunnelResponse.ProtoReflect.Descriptor instead.
 func (*GetAcquisitionFunnelResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{120}
+	return file_periscope_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *GetAcquisitionFunnelResponse) GetEntries() []*AcquisitionFunnelEntry {
@@ -11007,7 +11669,7 @@ type GetAcquisitionCohortUsageRequest struct {
 
 func (x *GetAcquisitionCohortUsageRequest) Reset() {
 	*x = GetAcquisitionCohortUsageRequest{}
-	mi := &file_periscope_proto_msgTypes[121]
+	mi := &file_periscope_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11019,7 +11681,7 @@ func (x *GetAcquisitionCohortUsageRequest) String() string {
 func (*GetAcquisitionCohortUsageRequest) ProtoMessage() {}
 
 func (x *GetAcquisitionCohortUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[121]
+	mi := &file_periscope_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11032,7 +11694,7 @@ func (x *GetAcquisitionCohortUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAcquisitionCohortUsageRequest.ProtoReflect.Descriptor instead.
 func (*GetAcquisitionCohortUsageRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{121}
+	return file_periscope_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *GetAcquisitionCohortUsageRequest) GetTimeRange() *common.TimeRange {
@@ -11070,7 +11732,7 @@ type AcquisitionCohortUsageRecord struct {
 
 func (x *AcquisitionCohortUsageRecord) Reset() {
 	*x = AcquisitionCohortUsageRecord{}
-	mi := &file_periscope_proto_msgTypes[122]
+	mi := &file_periscope_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11082,7 +11744,7 @@ func (x *AcquisitionCohortUsageRecord) String() string {
 func (*AcquisitionCohortUsageRecord) ProtoMessage() {}
 
 func (x *AcquisitionCohortUsageRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[122]
+	mi := &file_periscope_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11095,7 +11757,7 @@ func (x *AcquisitionCohortUsageRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcquisitionCohortUsageRecord.ProtoReflect.Descriptor instead.
 func (*AcquisitionCohortUsageRecord) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{122}
+	return file_periscope_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *AcquisitionCohortUsageRecord) GetDay() *timestamppb.Timestamp {
@@ -11149,7 +11811,7 @@ type GetAcquisitionCohortUsageResponse struct {
 
 func (x *GetAcquisitionCohortUsageResponse) Reset() {
 	*x = GetAcquisitionCohortUsageResponse{}
-	mi := &file_periscope_proto_msgTypes[123]
+	mi := &file_periscope_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11161,7 +11823,7 @@ func (x *GetAcquisitionCohortUsageResponse) String() string {
 func (*GetAcquisitionCohortUsageResponse) ProtoMessage() {}
 
 func (x *GetAcquisitionCohortUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[123]
+	mi := &file_periscope_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11174,7 +11836,7 @@ func (x *GetAcquisitionCohortUsageResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetAcquisitionCohortUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetAcquisitionCohortUsageResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{123}
+	return file_periscope_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *GetAcquisitionCohortUsageResponse) GetRecords() []*AcquisitionCohortUsageRecord {
@@ -11207,7 +11869,7 @@ type StreamHealth5M struct {
 
 func (x *StreamHealth5M) Reset() {
 	*x = StreamHealth5M{}
-	mi := &file_periscope_proto_msgTypes[124]
+	mi := &file_periscope_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11219,7 +11881,7 @@ func (x *StreamHealth5M) String() string {
 func (*StreamHealth5M) ProtoMessage() {}
 
 func (x *StreamHealth5M) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[124]
+	mi := &file_periscope_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11232,7 +11894,7 @@ func (x *StreamHealth5M) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamHealth5M.ProtoReflect.Descriptor instead.
 func (*StreamHealth5M) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{124}
+	return file_periscope_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *StreamHealth5M) GetId() string {
@@ -11352,7 +12014,7 @@ type GetStreamHealth5MRequest struct {
 
 func (x *GetStreamHealth5MRequest) Reset() {
 	*x = GetStreamHealth5MRequest{}
-	mi := &file_periscope_proto_msgTypes[125]
+	mi := &file_periscope_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11364,7 +12026,7 @@ func (x *GetStreamHealth5MRequest) String() string {
 func (*GetStreamHealth5MRequest) ProtoMessage() {}
 
 func (x *GetStreamHealth5MRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[125]
+	mi := &file_periscope_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11377,7 +12039,7 @@ func (x *GetStreamHealth5MRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamHealth5MRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamHealth5MRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{125}
+	return file_periscope_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *GetStreamHealth5MRequest) GetTenantId() string {
@@ -11418,7 +12080,7 @@ type GetStreamHealth5MResponse struct {
 
 func (x *GetStreamHealth5MResponse) Reset() {
 	*x = GetStreamHealth5MResponse{}
-	mi := &file_periscope_proto_msgTypes[126]
+	mi := &file_periscope_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11430,7 +12092,7 @@ func (x *GetStreamHealth5MResponse) String() string {
 func (*GetStreamHealth5MResponse) ProtoMessage() {}
 
 func (x *GetStreamHealth5MResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[126]
+	mi := &file_periscope_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11443,7 +12105,7 @@ func (x *GetStreamHealth5MResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamHealth5MResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamHealth5MResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{126}
+	return file_periscope_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *GetStreamHealth5MResponse) GetPagination() *common.CursorPaginationResponse {
@@ -11478,7 +12140,7 @@ type NodePerformance5M struct {
 
 func (x *NodePerformance5M) Reset() {
 	*x = NodePerformance5M{}
-	mi := &file_periscope_proto_msgTypes[127]
+	mi := &file_periscope_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11490,7 +12152,7 @@ func (x *NodePerformance5M) String() string {
 func (*NodePerformance5M) ProtoMessage() {}
 
 func (x *NodePerformance5M) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[127]
+	mi := &file_periscope_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11503,7 +12165,7 @@ func (x *NodePerformance5M) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodePerformance5M.ProtoReflect.Descriptor instead.
 func (*NodePerformance5M) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{127}
+	return file_periscope_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *NodePerformance5M) GetId() string {
@@ -11588,7 +12250,7 @@ type GetNodePerformance5MRequest struct {
 
 func (x *GetNodePerformance5MRequest) Reset() {
 	*x = GetNodePerformance5MRequest{}
-	mi := &file_periscope_proto_msgTypes[128]
+	mi := &file_periscope_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11600,7 +12262,7 @@ func (x *GetNodePerformance5MRequest) String() string {
 func (*GetNodePerformance5MRequest) ProtoMessage() {}
 
 func (x *GetNodePerformance5MRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[128]
+	mi := &file_periscope_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11613,7 +12275,7 @@ func (x *GetNodePerformance5MRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodePerformance5MRequest.ProtoReflect.Descriptor instead.
 func (*GetNodePerformance5MRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{128}
+	return file_periscope_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *GetNodePerformance5MRequest) GetTenantId() string {
@@ -11654,7 +12316,7 @@ type GetNodePerformance5MResponse struct {
 
 func (x *GetNodePerformance5MResponse) Reset() {
 	*x = GetNodePerformance5MResponse{}
-	mi := &file_periscope_proto_msgTypes[129]
+	mi := &file_periscope_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11666,7 +12328,7 @@ func (x *GetNodePerformance5MResponse) String() string {
 func (*GetNodePerformance5MResponse) ProtoMessage() {}
 
 func (x *GetNodePerformance5MResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[129]
+	mi := &file_periscope_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11679,7 +12341,7 @@ func (x *GetNodePerformance5MResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodePerformance5MResponse.ProtoReflect.Descriptor instead.
 func (*GetNodePerformance5MResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{129}
+	return file_periscope_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *GetNodePerformance5MResponse) GetPagination() *common.CursorPaginationResponse {
@@ -11713,7 +12375,7 @@ type ViewerHoursHourly struct {
 
 func (x *ViewerHoursHourly) Reset() {
 	*x = ViewerHoursHourly{}
-	mi := &file_periscope_proto_msgTypes[130]
+	mi := &file_periscope_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11725,7 +12387,7 @@ func (x *ViewerHoursHourly) String() string {
 func (*ViewerHoursHourly) ProtoMessage() {}
 
 func (x *ViewerHoursHourly) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[130]
+	mi := &file_periscope_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11738,7 +12400,7 @@ func (x *ViewerHoursHourly) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewerHoursHourly.ProtoReflect.Descriptor instead.
 func (*ViewerHoursHourly) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{130}
+	return file_periscope_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *ViewerHoursHourly) GetId() string {
@@ -11816,7 +12478,7 @@ type GetViewerHoursHourlyRequest struct {
 
 func (x *GetViewerHoursHourlyRequest) Reset() {
 	*x = GetViewerHoursHourlyRequest{}
-	mi := &file_periscope_proto_msgTypes[131]
+	mi := &file_periscope_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11828,7 +12490,7 @@ func (x *GetViewerHoursHourlyRequest) String() string {
 func (*GetViewerHoursHourlyRequest) ProtoMessage() {}
 
 func (x *GetViewerHoursHourlyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[131]
+	mi := &file_periscope_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11841,7 +12503,7 @@ func (x *GetViewerHoursHourlyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetViewerHoursHourlyRequest.ProtoReflect.Descriptor instead.
 func (*GetViewerHoursHourlyRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{131}
+	return file_periscope_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *GetViewerHoursHourlyRequest) GetTenantId() string {
@@ -11882,7 +12544,7 @@ type GetViewerHoursHourlyResponse struct {
 
 func (x *GetViewerHoursHourlyResponse) Reset() {
 	*x = GetViewerHoursHourlyResponse{}
-	mi := &file_periscope_proto_msgTypes[132]
+	mi := &file_periscope_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11894,7 +12556,7 @@ func (x *GetViewerHoursHourlyResponse) String() string {
 func (*GetViewerHoursHourlyResponse) ProtoMessage() {}
 
 func (x *GetViewerHoursHourlyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[132]
+	mi := &file_periscope_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11907,7 +12569,7 @@ func (x *GetViewerHoursHourlyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetViewerHoursHourlyResponse.ProtoReflect.Descriptor instead.
 func (*GetViewerHoursHourlyResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{132}
+	return file_periscope_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *GetViewerHoursHourlyResponse) GetPagination() *common.CursorPaginationResponse {
@@ -11939,7 +12601,7 @@ type ViewerGeoHourly struct {
 
 func (x *ViewerGeoHourly) Reset() {
 	*x = ViewerGeoHourly{}
-	mi := &file_periscope_proto_msgTypes[133]
+	mi := &file_periscope_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11951,7 +12613,7 @@ func (x *ViewerGeoHourly) String() string {
 func (*ViewerGeoHourly) ProtoMessage() {}
 
 func (x *ViewerGeoHourly) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[133]
+	mi := &file_periscope_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11964,7 +12626,7 @@ func (x *ViewerGeoHourly) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewerGeoHourly.ProtoReflect.Descriptor instead.
 func (*ViewerGeoHourly) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{133}
+	return file_periscope_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *ViewerGeoHourly) GetId() string {
@@ -12028,7 +12690,7 @@ type GetViewerGeoHourlyRequest struct {
 
 func (x *GetViewerGeoHourlyRequest) Reset() {
 	*x = GetViewerGeoHourlyRequest{}
-	mi := &file_periscope_proto_msgTypes[134]
+	mi := &file_periscope_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12040,7 +12702,7 @@ func (x *GetViewerGeoHourlyRequest) String() string {
 func (*GetViewerGeoHourlyRequest) ProtoMessage() {}
 
 func (x *GetViewerGeoHourlyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[134]
+	mi := &file_periscope_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12053,7 +12715,7 @@ func (x *GetViewerGeoHourlyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetViewerGeoHourlyRequest.ProtoReflect.Descriptor instead.
 func (*GetViewerGeoHourlyRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{134}
+	return file_periscope_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *GetViewerGeoHourlyRequest) GetTenantId() string {
@@ -12094,7 +12756,7 @@ type GetViewerGeoHourlyResponse struct {
 
 func (x *GetViewerGeoHourlyResponse) Reset() {
 	*x = GetViewerGeoHourlyResponse{}
-	mi := &file_periscope_proto_msgTypes[135]
+	mi := &file_periscope_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12106,7 +12768,7 @@ func (x *GetViewerGeoHourlyResponse) String() string {
 func (*GetViewerGeoHourlyResponse) ProtoMessage() {}
 
 func (x *GetViewerGeoHourlyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[135]
+	mi := &file_periscope_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12119,7 +12781,7 @@ func (x *GetViewerGeoHourlyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetViewerGeoHourlyResponse.ProtoReflect.Descriptor instead.
 func (*GetViewerGeoHourlyResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{135}
+	return file_periscope_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *GetViewerGeoHourlyResponse) GetPagination() *common.CursorPaginationResponse {
@@ -12152,7 +12814,7 @@ type TenantDailyStat struct {
 
 func (x *TenantDailyStat) Reset() {
 	*x = TenantDailyStat{}
-	mi := &file_periscope_proto_msgTypes[136]
+	mi := &file_periscope_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12164,7 +12826,7 @@ func (x *TenantDailyStat) String() string {
 func (*TenantDailyStat) ProtoMessage() {}
 
 func (x *TenantDailyStat) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[136]
+	mi := &file_periscope_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12177,7 +12839,7 @@ func (x *TenantDailyStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantDailyStat.ProtoReflect.Descriptor instead.
 func (*TenantDailyStat) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{136}
+	return file_periscope_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *TenantDailyStat) GetId() string {
@@ -12246,7 +12908,7 @@ type GetTenantDailyStatsRequest struct {
 
 func (x *GetTenantDailyStatsRequest) Reset() {
 	*x = GetTenantDailyStatsRequest{}
-	mi := &file_periscope_proto_msgTypes[137]
+	mi := &file_periscope_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12258,7 +12920,7 @@ func (x *GetTenantDailyStatsRequest) String() string {
 func (*GetTenantDailyStatsRequest) ProtoMessage() {}
 
 func (x *GetTenantDailyStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[137]
+	mi := &file_periscope_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12271,7 +12933,7 @@ func (x *GetTenantDailyStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantDailyStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantDailyStatsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{137}
+	return file_periscope_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *GetTenantDailyStatsRequest) GetTenantId() string {
@@ -12297,7 +12959,7 @@ type GetTenantDailyStatsResponse struct {
 
 func (x *GetTenantDailyStatsResponse) Reset() {
 	*x = GetTenantDailyStatsResponse{}
-	mi := &file_periscope_proto_msgTypes[138]
+	mi := &file_periscope_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12309,7 +12971,7 @@ func (x *GetTenantDailyStatsResponse) String() string {
 func (*GetTenantDailyStatsResponse) ProtoMessage() {}
 
 func (x *GetTenantDailyStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[138]
+	mi := &file_periscope_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12322,7 +12984,7 @@ func (x *GetTenantDailyStatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantDailyStatsResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantDailyStatsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{138}
+	return file_periscope_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *GetTenantDailyStatsResponse) GetStats() []*TenantDailyStat {
@@ -12401,7 +13063,7 @@ type ProcessingUsageRecord struct {
 
 func (x *ProcessingUsageRecord) Reset() {
 	*x = ProcessingUsageRecord{}
-	mi := &file_periscope_proto_msgTypes[139]
+	mi := &file_periscope_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12413,7 +13075,7 @@ func (x *ProcessingUsageRecord) String() string {
 func (*ProcessingUsageRecord) ProtoMessage() {}
 
 func (x *ProcessingUsageRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[139]
+	mi := &file_periscope_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12426,7 +13088,7 @@ func (x *ProcessingUsageRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingUsageRecord.ProtoReflect.Descriptor instead.
 func (*ProcessingUsageRecord) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{139}
+	return file_periscope_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *ProcessingUsageRecord) GetId() string {
@@ -12834,7 +13496,7 @@ type ProcessingUsageSummary struct {
 
 func (x *ProcessingUsageSummary) Reset() {
 	*x = ProcessingUsageSummary{}
-	mi := &file_periscope_proto_msgTypes[140]
+	mi := &file_periscope_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12846,7 +13508,7 @@ func (x *ProcessingUsageSummary) String() string {
 func (*ProcessingUsageSummary) ProtoMessage() {}
 
 func (x *ProcessingUsageSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[140]
+	mi := &file_periscope_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12859,7 +13521,7 @@ func (x *ProcessingUsageSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingUsageSummary.ProtoReflect.Descriptor instead.
 func (*ProcessingUsageSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{140}
+	return file_periscope_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *ProcessingUsageSummary) GetDate() *timestamppb.Timestamp {
@@ -13016,7 +13678,7 @@ type GetProcessingUsageRequest struct {
 
 func (x *GetProcessingUsageRequest) Reset() {
 	*x = GetProcessingUsageRequest{}
-	mi := &file_periscope_proto_msgTypes[141]
+	mi := &file_periscope_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13028,7 +13690,7 @@ func (x *GetProcessingUsageRequest) String() string {
 func (*GetProcessingUsageRequest) ProtoMessage() {}
 
 func (x *GetProcessingUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[141]
+	mi := &file_periscope_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13041,7 +13703,7 @@ func (x *GetProcessingUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProcessingUsageRequest.ProtoReflect.Descriptor instead.
 func (*GetProcessingUsageRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{141}
+	return file_periscope_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *GetProcessingUsageRequest) GetTenantId() string {
@@ -13097,7 +13759,7 @@ type GetProcessingUsageResponse struct {
 
 func (x *GetProcessingUsageResponse) Reset() {
 	*x = GetProcessingUsageResponse{}
-	mi := &file_periscope_proto_msgTypes[142]
+	mi := &file_periscope_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13109,7 +13771,7 @@ func (x *GetProcessingUsageResponse) String() string {
 func (*GetProcessingUsageResponse) ProtoMessage() {}
 
 func (x *GetProcessingUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[142]
+	mi := &file_periscope_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13122,7 +13784,7 @@ func (x *GetProcessingUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProcessingUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetProcessingUsageResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{142}
+	return file_periscope_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *GetProcessingUsageResponse) GetPagination() *common.CursorPaginationResponse {
@@ -13164,7 +13826,7 @@ type RebufferingEvent struct {
 
 func (x *RebufferingEvent) Reset() {
 	*x = RebufferingEvent{}
-	mi := &file_periscope_proto_msgTypes[143]
+	mi := &file_periscope_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13176,7 +13838,7 @@ func (x *RebufferingEvent) String() string {
 func (*RebufferingEvent) ProtoMessage() {}
 
 func (x *RebufferingEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[143]
+	mi := &file_periscope_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13189,7 +13851,7 @@ func (x *RebufferingEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RebufferingEvent.ProtoReflect.Descriptor instead.
 func (*RebufferingEvent) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{143}
+	return file_periscope_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *RebufferingEvent) GetId() string {
@@ -13268,7 +13930,7 @@ type GetRebufferingEventsRequest struct {
 
 func (x *GetRebufferingEventsRequest) Reset() {
 	*x = GetRebufferingEventsRequest{}
-	mi := &file_periscope_proto_msgTypes[144]
+	mi := &file_periscope_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13280,7 +13942,7 @@ func (x *GetRebufferingEventsRequest) String() string {
 func (*GetRebufferingEventsRequest) ProtoMessage() {}
 
 func (x *GetRebufferingEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[144]
+	mi := &file_periscope_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13293,7 +13955,7 @@ func (x *GetRebufferingEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRebufferingEventsRequest.ProtoReflect.Descriptor instead.
 func (*GetRebufferingEventsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{144}
+	return file_periscope_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *GetRebufferingEventsRequest) GetTenantId() string {
@@ -13341,7 +14003,7 @@ type GetRebufferingEventsResponse struct {
 
 func (x *GetRebufferingEventsResponse) Reset() {
 	*x = GetRebufferingEventsResponse{}
-	mi := &file_periscope_proto_msgTypes[145]
+	mi := &file_periscope_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13353,7 +14015,7 @@ func (x *GetRebufferingEventsResponse) String() string {
 func (*GetRebufferingEventsResponse) ProtoMessage() {}
 
 func (x *GetRebufferingEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[145]
+	mi := &file_periscope_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13366,7 +14028,7 @@ func (x *GetRebufferingEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRebufferingEventsResponse.ProtoReflect.Descriptor instead.
 func (*GetRebufferingEventsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{145}
+	return file_periscope_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *GetRebufferingEventsResponse) GetPagination() *common.CursorPaginationResponse {
@@ -13399,7 +14061,7 @@ type TenantAnalyticsDaily struct {
 
 func (x *TenantAnalyticsDaily) Reset() {
 	*x = TenantAnalyticsDaily{}
-	mi := &file_periscope_proto_msgTypes[146]
+	mi := &file_periscope_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13411,7 +14073,7 @@ func (x *TenantAnalyticsDaily) String() string {
 func (*TenantAnalyticsDaily) ProtoMessage() {}
 
 func (x *TenantAnalyticsDaily) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[146]
+	mi := &file_periscope_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13424,7 +14086,7 @@ func (x *TenantAnalyticsDaily) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantAnalyticsDaily.ProtoReflect.Descriptor instead.
 func (*TenantAnalyticsDaily) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{146}
+	return file_periscope_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *TenantAnalyticsDaily) GetId() string {
@@ -13487,7 +14149,7 @@ type GetTenantAnalyticsDailyRequest struct {
 
 func (x *GetTenantAnalyticsDailyRequest) Reset() {
 	*x = GetTenantAnalyticsDailyRequest{}
-	mi := &file_periscope_proto_msgTypes[147]
+	mi := &file_periscope_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13499,7 +14161,7 @@ func (x *GetTenantAnalyticsDailyRequest) String() string {
 func (*GetTenantAnalyticsDailyRequest) ProtoMessage() {}
 
 func (x *GetTenantAnalyticsDailyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[147]
+	mi := &file_periscope_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13512,7 +14174,7 @@ func (x *GetTenantAnalyticsDailyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantAnalyticsDailyRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantAnalyticsDailyRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{147}
+	return file_periscope_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *GetTenantAnalyticsDailyRequest) GetTenantId() string {
@@ -13546,7 +14208,7 @@ type GetTenantAnalyticsDailyResponse struct {
 
 func (x *GetTenantAnalyticsDailyResponse) Reset() {
 	*x = GetTenantAnalyticsDailyResponse{}
-	mi := &file_periscope_proto_msgTypes[148]
+	mi := &file_periscope_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13558,7 +14220,7 @@ func (x *GetTenantAnalyticsDailyResponse) String() string {
 func (*GetTenantAnalyticsDailyResponse) ProtoMessage() {}
 
 func (x *GetTenantAnalyticsDailyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[148]
+	mi := &file_periscope_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13571,7 +14233,7 @@ func (x *GetTenantAnalyticsDailyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantAnalyticsDailyResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantAnalyticsDailyResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{148}
+	return file_periscope_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *GetTenantAnalyticsDailyResponse) GetPagination() *common.CursorPaginationResponse {
@@ -13606,7 +14268,7 @@ type StreamAnalyticsDaily struct {
 
 func (x *StreamAnalyticsDaily) Reset() {
 	*x = StreamAnalyticsDaily{}
-	mi := &file_periscope_proto_msgTypes[149]
+	mi := &file_periscope_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13618,7 +14280,7 @@ func (x *StreamAnalyticsDaily) String() string {
 func (*StreamAnalyticsDaily) ProtoMessage() {}
 
 func (x *StreamAnalyticsDaily) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[149]
+	mi := &file_periscope_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13631,7 +14293,7 @@ func (x *StreamAnalyticsDaily) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamAnalyticsDaily.ProtoReflect.Descriptor instead.
 func (*StreamAnalyticsDaily) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{149}
+	return file_periscope_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *StreamAnalyticsDaily) GetId() string {
@@ -13709,7 +14371,7 @@ type GetStreamAnalyticsDailyRequest struct {
 
 func (x *GetStreamAnalyticsDailyRequest) Reset() {
 	*x = GetStreamAnalyticsDailyRequest{}
-	mi := &file_periscope_proto_msgTypes[150]
+	mi := &file_periscope_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13721,7 +14383,7 @@ func (x *GetStreamAnalyticsDailyRequest) String() string {
 func (*GetStreamAnalyticsDailyRequest) ProtoMessage() {}
 
 func (x *GetStreamAnalyticsDailyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[150]
+	mi := &file_periscope_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13734,7 +14396,7 @@ func (x *GetStreamAnalyticsDailyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamAnalyticsDailyRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamAnalyticsDailyRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{150}
+	return file_periscope_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *GetStreamAnalyticsDailyRequest) GetTenantId() string {
@@ -13775,7 +14437,7 @@ type GetStreamAnalyticsDailyResponse struct {
 
 func (x *GetStreamAnalyticsDailyResponse) Reset() {
 	*x = GetStreamAnalyticsDailyResponse{}
-	mi := &file_periscope_proto_msgTypes[151]
+	mi := &file_periscope_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13787,7 +14449,7 @@ func (x *GetStreamAnalyticsDailyResponse) String() string {
 func (*GetStreamAnalyticsDailyResponse) ProtoMessage() {}
 
 func (x *GetStreamAnalyticsDailyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[151]
+	mi := &file_periscope_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13800,7 +14462,7 @@ func (x *GetStreamAnalyticsDailyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamAnalyticsDailyResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamAnalyticsDailyResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{151}
+	return file_periscope_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *GetStreamAnalyticsDailyResponse) GetPagination() *common.CursorPaginationResponse {
@@ -13835,7 +14497,7 @@ type QualityTierSummary struct {
 
 func (x *QualityTierSummary) Reset() {
 	*x = QualityTierSummary{}
-	mi := &file_periscope_proto_msgTypes[152]
+	mi := &file_periscope_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13847,7 +14509,7 @@ func (x *QualityTierSummary) String() string {
 func (*QualityTierSummary) ProtoMessage() {}
 
 func (x *QualityTierSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[152]
+	mi := &file_periscope_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13860,7 +14522,7 @@ func (x *QualityTierSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityTierSummary.ProtoReflect.Descriptor instead.
 func (*QualityTierSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{152}
+	return file_periscope_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *QualityTierSummary) GetTier_2160PMinutes() uint32 {
@@ -13970,7 +14632,7 @@ type StreamAnalyticsSummary struct {
 
 func (x *StreamAnalyticsSummary) Reset() {
 	*x = StreamAnalyticsSummary{}
-	mi := &file_periscope_proto_msgTypes[153]
+	mi := &file_periscope_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13982,7 +14644,7 @@ func (x *StreamAnalyticsSummary) String() string {
 func (*StreamAnalyticsSummary) ProtoMessage() {}
 
 func (x *StreamAnalyticsSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[153]
+	mi := &file_periscope_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13995,7 +14657,7 @@ func (x *StreamAnalyticsSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamAnalyticsSummary.ProtoReflect.Descriptor instead.
 func (*StreamAnalyticsSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{153}
+	return file_periscope_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *StreamAnalyticsSummary) GetTenantId() string {
@@ -14198,7 +14860,7 @@ type GetStreamAnalyticsSummaryRequest struct {
 
 func (x *GetStreamAnalyticsSummaryRequest) Reset() {
 	*x = GetStreamAnalyticsSummaryRequest{}
-	mi := &file_periscope_proto_msgTypes[154]
+	mi := &file_periscope_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14210,7 +14872,7 @@ func (x *GetStreamAnalyticsSummaryRequest) String() string {
 func (*GetStreamAnalyticsSummaryRequest) ProtoMessage() {}
 
 func (x *GetStreamAnalyticsSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[154]
+	mi := &file_periscope_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14223,7 +14885,7 @@ func (x *GetStreamAnalyticsSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamAnalyticsSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamAnalyticsSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{154}
+	return file_periscope_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *GetStreamAnalyticsSummaryRequest) GetTenantId() string {
@@ -14256,7 +14918,7 @@ type GetStreamAnalyticsSummaryResponse struct {
 
 func (x *GetStreamAnalyticsSummaryResponse) Reset() {
 	*x = GetStreamAnalyticsSummaryResponse{}
-	mi := &file_periscope_proto_msgTypes[155]
+	mi := &file_periscope_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14268,7 +14930,7 @@ func (x *GetStreamAnalyticsSummaryResponse) String() string {
 func (*GetStreamAnalyticsSummaryResponse) ProtoMessage() {}
 
 func (x *GetStreamAnalyticsSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[155]
+	mi := &file_periscope_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14281,7 +14943,7 @@ func (x *GetStreamAnalyticsSummaryResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetStreamAnalyticsSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamAnalyticsSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{155}
+	return file_periscope_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *GetStreamAnalyticsSummaryResponse) GetSummary() *StreamAnalyticsSummary {
@@ -14305,7 +14967,7 @@ type GetStreamAnalyticsSummariesRequest struct {
 
 func (x *GetStreamAnalyticsSummariesRequest) Reset() {
 	*x = GetStreamAnalyticsSummariesRequest{}
-	mi := &file_periscope_proto_msgTypes[156]
+	mi := &file_periscope_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14317,7 +14979,7 @@ func (x *GetStreamAnalyticsSummariesRequest) String() string {
 func (*GetStreamAnalyticsSummariesRequest) ProtoMessage() {}
 
 func (x *GetStreamAnalyticsSummariesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[156]
+	mi := &file_periscope_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14330,7 +14992,7 @@ func (x *GetStreamAnalyticsSummariesRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetStreamAnalyticsSummariesRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamAnalyticsSummariesRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{156}
+	return file_periscope_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *GetStreamAnalyticsSummariesRequest) GetTenantId() string {
@@ -14380,7 +15042,7 @@ type GetStreamAnalyticsSummariesResponse struct {
 
 func (x *GetStreamAnalyticsSummariesResponse) Reset() {
 	*x = GetStreamAnalyticsSummariesResponse{}
-	mi := &file_periscope_proto_msgTypes[157]
+	mi := &file_periscope_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14392,7 +15054,7 @@ func (x *GetStreamAnalyticsSummariesResponse) String() string {
 func (*GetStreamAnalyticsSummariesResponse) ProtoMessage() {}
 
 func (x *GetStreamAnalyticsSummariesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[157]
+	mi := &file_periscope_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14405,7 +15067,7 @@ func (x *GetStreamAnalyticsSummariesResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetStreamAnalyticsSummariesResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamAnalyticsSummariesResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{157}
+	return file_periscope_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *GetStreamAnalyticsSummariesResponse) GetPagination() *common.CursorPaginationResponse {
@@ -14450,7 +15112,7 @@ type APIUsageRecord struct {
 
 func (x *APIUsageRecord) Reset() {
 	*x = APIUsageRecord{}
-	mi := &file_periscope_proto_msgTypes[158]
+	mi := &file_periscope_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14462,7 +15124,7 @@ func (x *APIUsageRecord) String() string {
 func (*APIUsageRecord) ProtoMessage() {}
 
 func (x *APIUsageRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[158]
+	mi := &file_periscope_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14475,7 +15137,7 @@ func (x *APIUsageRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIUsageRecord.ProtoReflect.Descriptor instead.
 func (*APIUsageRecord) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{158}
+	return file_periscope_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *APIUsageRecord) GetId() string {
@@ -14580,7 +15242,7 @@ type APIUsageSummary struct {
 
 func (x *APIUsageSummary) Reset() {
 	*x = APIUsageSummary{}
-	mi := &file_periscope_proto_msgTypes[159]
+	mi := &file_periscope_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14592,7 +15254,7 @@ func (x *APIUsageSummary) String() string {
 func (*APIUsageSummary) ProtoMessage() {}
 
 func (x *APIUsageSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[159]
+	mi := &file_periscope_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14605,7 +15267,7 @@ func (x *APIUsageSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIUsageSummary.ProtoReflect.Descriptor instead.
 func (*APIUsageSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{159}
+	return file_periscope_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *APIUsageSummary) GetDate() *timestamppb.Timestamp {
@@ -14686,7 +15348,7 @@ type APIUsageOperationSummary struct {
 
 func (x *APIUsageOperationSummary) Reset() {
 	*x = APIUsageOperationSummary{}
-	mi := &file_periscope_proto_msgTypes[160]
+	mi := &file_periscope_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14698,7 +15360,7 @@ func (x *APIUsageOperationSummary) String() string {
 func (*APIUsageOperationSummary) ProtoMessage() {}
 
 func (x *APIUsageOperationSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[160]
+	mi := &file_periscope_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14711,7 +15373,7 @@ func (x *APIUsageOperationSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIUsageOperationSummary.ProtoReflect.Descriptor instead.
 func (*APIUsageOperationSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{160}
+	return file_periscope_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *APIUsageOperationSummary) GetOperationType() string {
@@ -14771,7 +15433,7 @@ type GetAPIUsageRequest struct {
 
 func (x *GetAPIUsageRequest) Reset() {
 	*x = GetAPIUsageRequest{}
-	mi := &file_periscope_proto_msgTypes[161]
+	mi := &file_periscope_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14783,7 +15445,7 @@ func (x *GetAPIUsageRequest) String() string {
 func (*GetAPIUsageRequest) ProtoMessage() {}
 
 func (x *GetAPIUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[161]
+	mi := &file_periscope_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14796,7 +15458,7 @@ func (x *GetAPIUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAPIUsageRequest.ProtoReflect.Descriptor instead.
 func (*GetAPIUsageRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{161}
+	return file_periscope_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *GetAPIUsageRequest) GetTenantId() string {
@@ -14860,7 +15522,7 @@ type GetAPIUsageResponse struct {
 
 func (x *GetAPIUsageResponse) Reset() {
 	*x = GetAPIUsageResponse{}
-	mi := &file_periscope_proto_msgTypes[162]
+	mi := &file_periscope_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14872,7 +15534,7 @@ func (x *GetAPIUsageResponse) String() string {
 func (*GetAPIUsageResponse) ProtoMessage() {}
 
 func (x *GetAPIUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[162]
+	mi := &file_periscope_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14885,7 +15547,7 @@ func (x *GetAPIUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAPIUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetAPIUsageResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{162}
+	return file_periscope_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *GetAPIUsageResponse) GetPagination() *common.CursorPaginationResponse {
@@ -14931,7 +15593,7 @@ type RoutingEfficiencySummary struct {
 
 func (x *RoutingEfficiencySummary) Reset() {
 	*x = RoutingEfficiencySummary{}
-	mi := &file_periscope_proto_msgTypes[163]
+	mi := &file_periscope_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14943,7 +15605,7 @@ func (x *RoutingEfficiencySummary) String() string {
 func (*RoutingEfficiencySummary) ProtoMessage() {}
 
 func (x *RoutingEfficiencySummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[163]
+	mi := &file_periscope_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14956,7 +15618,7 @@ func (x *RoutingEfficiencySummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingEfficiencySummary.ProtoReflect.Descriptor instead.
 func (*RoutingEfficiencySummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{163}
+	return file_periscope_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *RoutingEfficiencySummary) GetTotalDecisions() int64 {
@@ -15011,7 +15673,7 @@ type RoutingCountryStat struct {
 
 func (x *RoutingCountryStat) Reset() {
 	*x = RoutingCountryStat{}
-	mi := &file_periscope_proto_msgTypes[164]
+	mi := &file_periscope_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15023,7 +15685,7 @@ func (x *RoutingCountryStat) String() string {
 func (*RoutingCountryStat) ProtoMessage() {}
 
 func (x *RoutingCountryStat) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[164]
+	mi := &file_periscope_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15036,7 +15698,7 @@ func (x *RoutingCountryStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingCountryStat.ProtoReflect.Descriptor instead.
 func (*RoutingCountryStat) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{164}
+	return file_periscope_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *RoutingCountryStat) GetCountryCode() string {
@@ -15064,7 +15726,7 @@ type GetRoutingEfficiencyRequest struct {
 
 func (x *GetRoutingEfficiencyRequest) Reset() {
 	*x = GetRoutingEfficiencyRequest{}
-	mi := &file_periscope_proto_msgTypes[165]
+	mi := &file_periscope_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15076,7 +15738,7 @@ func (x *GetRoutingEfficiencyRequest) String() string {
 func (*GetRoutingEfficiencyRequest) ProtoMessage() {}
 
 func (x *GetRoutingEfficiencyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[165]
+	mi := &file_periscope_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15089,7 +15751,7 @@ func (x *GetRoutingEfficiencyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoutingEfficiencyRequest.ProtoReflect.Descriptor instead.
 func (*GetRoutingEfficiencyRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{165}
+	return file_periscope_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *GetRoutingEfficiencyRequest) GetTenantId() string {
@@ -15122,7 +15784,7 @@ type GetRoutingEfficiencyResponse struct {
 
 func (x *GetRoutingEfficiencyResponse) Reset() {
 	*x = GetRoutingEfficiencyResponse{}
-	mi := &file_periscope_proto_msgTypes[166]
+	mi := &file_periscope_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15134,7 +15796,7 @@ func (x *GetRoutingEfficiencyResponse) String() string {
 func (*GetRoutingEfficiencyResponse) ProtoMessage() {}
 
 func (x *GetRoutingEfficiencyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[166]
+	mi := &file_periscope_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15147,7 +15809,7 @@ func (x *GetRoutingEfficiencyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoutingEfficiencyResponse.ProtoReflect.Descriptor instead.
 func (*GetRoutingEfficiencyResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{166}
+	return file_periscope_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *GetRoutingEfficiencyResponse) GetSummary() *RoutingEfficiencySummary {
@@ -15179,7 +15841,7 @@ type ClusterPairTraffic struct {
 
 func (x *ClusterPairTraffic) Reset() {
 	*x = ClusterPairTraffic{}
-	mi := &file_periscope_proto_msgTypes[167]
+	mi := &file_periscope_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15191,7 +15853,7 @@ func (x *ClusterPairTraffic) String() string {
 func (*ClusterPairTraffic) ProtoMessage() {}
 
 func (x *ClusterPairTraffic) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[167]
+	mi := &file_periscope_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15204,7 +15866,7 @@ func (x *ClusterPairTraffic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterPairTraffic.ProtoReflect.Descriptor instead.
 func (*ClusterPairTraffic) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{167}
+	return file_periscope_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *ClusterPairTraffic) GetClusterId() string {
@@ -15308,7 +15970,7 @@ type GetClusterTrafficMatrixRequest struct {
 
 func (x *GetClusterTrafficMatrixRequest) Reset() {
 	*x = GetClusterTrafficMatrixRequest{}
-	mi := &file_periscope_proto_msgTypes[168]
+	mi := &file_periscope_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15320,7 +15982,7 @@ func (x *GetClusterTrafficMatrixRequest) String() string {
 func (*GetClusterTrafficMatrixRequest) ProtoMessage() {}
 
 func (x *GetClusterTrafficMatrixRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[168]
+	mi := &file_periscope_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15333,7 +15995,7 @@ func (x *GetClusterTrafficMatrixRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterTrafficMatrixRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterTrafficMatrixRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{168}
+	return file_periscope_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *GetClusterTrafficMatrixRequest) GetTenantId() string {
@@ -15359,7 +16021,7 @@ type GetClusterTrafficMatrixResponse struct {
 
 func (x *GetClusterTrafficMatrixResponse) Reset() {
 	*x = GetClusterTrafficMatrixResponse{}
-	mi := &file_periscope_proto_msgTypes[169]
+	mi := &file_periscope_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15371,7 +16033,7 @@ func (x *GetClusterTrafficMatrixResponse) String() string {
 func (*GetClusterTrafficMatrixResponse) ProtoMessage() {}
 
 func (x *GetClusterTrafficMatrixResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[169]
+	mi := &file_periscope_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15384,7 +16046,7 @@ func (x *GetClusterTrafficMatrixResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterTrafficMatrixResponse.ProtoReflect.Descriptor instead.
 func (*GetClusterTrafficMatrixResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{169}
+	return file_periscope_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *GetClusterTrafficMatrixResponse) GetPairs() []*ClusterPairTraffic {
@@ -15429,7 +16091,7 @@ type FederationEvent struct {
 
 func (x *FederationEvent) Reset() {
 	*x = FederationEvent{}
-	mi := &file_periscope_proto_msgTypes[170]
+	mi := &file_periscope_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15441,7 +16103,7 @@ func (x *FederationEvent) String() string {
 func (*FederationEvent) ProtoMessage() {}
 
 func (x *FederationEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[170]
+	mi := &file_periscope_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15454,7 +16116,7 @@ func (x *FederationEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FederationEvent.ProtoReflect.Descriptor instead.
 func (*FederationEvent) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{170}
+	return file_periscope_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *FederationEvent) GetTimestamp() *timestamppb.Timestamp {
@@ -15651,7 +16313,7 @@ type GetFederationEventsRequest struct {
 
 func (x *GetFederationEventsRequest) Reset() {
 	*x = GetFederationEventsRequest{}
-	mi := &file_periscope_proto_msgTypes[171]
+	mi := &file_periscope_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15663,7 +16325,7 @@ func (x *GetFederationEventsRequest) String() string {
 func (*GetFederationEventsRequest) ProtoMessage() {}
 
 func (x *GetFederationEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[171]
+	mi := &file_periscope_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15676,7 +16338,7 @@ func (x *GetFederationEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFederationEventsRequest.ProtoReflect.Descriptor instead.
 func (*GetFederationEventsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{171}
+	return file_periscope_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *GetFederationEventsRequest) GetTenantId() string {
@@ -15717,7 +16379,7 @@ type GetFederationEventsResponse struct {
 
 func (x *GetFederationEventsResponse) Reset() {
 	*x = GetFederationEventsResponse{}
-	mi := &file_periscope_proto_msgTypes[172]
+	mi := &file_periscope_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15729,7 +16391,7 @@ func (x *GetFederationEventsResponse) String() string {
 func (*GetFederationEventsResponse) ProtoMessage() {}
 
 func (x *GetFederationEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[172]
+	mi := &file_periscope_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15742,7 +16404,7 @@ func (x *GetFederationEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFederationEventsResponse.ProtoReflect.Descriptor instead.
 func (*GetFederationEventsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{172}
+	return file_periscope_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *GetFederationEventsResponse) GetEvents() []*FederationEvent {
@@ -15772,7 +16434,7 @@ type FederationEventCount struct {
 
 func (x *FederationEventCount) Reset() {
 	*x = FederationEventCount{}
-	mi := &file_periscope_proto_msgTypes[173]
+	mi := &file_periscope_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15784,7 +16446,7 @@ func (x *FederationEventCount) String() string {
 func (*FederationEventCount) ProtoMessage() {}
 
 func (x *FederationEventCount) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[173]
+	mi := &file_periscope_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15797,7 +16459,7 @@ func (x *FederationEventCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FederationEventCount.ProtoReflect.Descriptor instead.
 func (*FederationEventCount) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{173}
+	return file_periscope_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *FederationEventCount) GetEventType() string {
@@ -15840,7 +16502,7 @@ type FederationSummary struct {
 
 func (x *FederationSummary) Reset() {
 	*x = FederationSummary{}
-	mi := &file_periscope_proto_msgTypes[174]
+	mi := &file_periscope_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15852,7 +16514,7 @@ func (x *FederationSummary) String() string {
 func (*FederationSummary) ProtoMessage() {}
 
 func (x *FederationSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[174]
+	mi := &file_periscope_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15865,7 +16527,7 @@ func (x *FederationSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FederationSummary.ProtoReflect.Descriptor instead.
 func (*FederationSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{174}
+	return file_periscope_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *FederationSummary) GetEventCounts() []*FederationEventCount {
@@ -15906,7 +16568,7 @@ type GetFederationSummaryRequest struct {
 
 func (x *GetFederationSummaryRequest) Reset() {
 	*x = GetFederationSummaryRequest{}
-	mi := &file_periscope_proto_msgTypes[175]
+	mi := &file_periscope_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15918,7 +16580,7 @@ func (x *GetFederationSummaryRequest) String() string {
 func (*GetFederationSummaryRequest) ProtoMessage() {}
 
 func (x *GetFederationSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[175]
+	mi := &file_periscope_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15931,7 +16593,7 @@ func (x *GetFederationSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFederationSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetFederationSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{175}
+	return file_periscope_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *GetFederationSummaryRequest) GetTenantId() string {
@@ -15957,7 +16619,7 @@ type GetFederationSummaryResponse struct {
 
 func (x *GetFederationSummaryResponse) Reset() {
 	*x = GetFederationSummaryResponse{}
-	mi := &file_periscope_proto_msgTypes[176]
+	mi := &file_periscope_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15969,7 +16631,7 @@ func (x *GetFederationSummaryResponse) String() string {
 func (*GetFederationSummaryResponse) ProtoMessage() {}
 
 func (x *GetFederationSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[176]
+	mi := &file_periscope_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15982,7 +16644,7 @@ func (x *GetFederationSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFederationSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetFederationSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{176}
+	return file_periscope_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *GetFederationSummaryResponse) GetSummary() *FederationSummary {
@@ -16009,7 +16671,7 @@ type StreamHealthSummary struct {
 
 func (x *StreamHealthSummary) Reset() {
 	*x = StreamHealthSummary{}
-	mi := &file_periscope_proto_msgTypes[177]
+	mi := &file_periscope_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16021,7 +16683,7 @@ func (x *StreamHealthSummary) String() string {
 func (*StreamHealthSummary) ProtoMessage() {}
 
 func (x *StreamHealthSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[177]
+	mi := &file_periscope_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16034,7 +16696,7 @@ func (x *StreamHealthSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamHealthSummary.ProtoReflect.Descriptor instead.
 func (*StreamHealthSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{177}
+	return file_periscope_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *StreamHealthSummary) GetAvgBitrate() float64 {
@@ -16104,7 +16766,7 @@ type GetStreamHealthSummaryRequest struct {
 
 func (x *GetStreamHealthSummaryRequest) Reset() {
 	*x = GetStreamHealthSummaryRequest{}
-	mi := &file_periscope_proto_msgTypes[178]
+	mi := &file_periscope_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16116,7 +16778,7 @@ func (x *GetStreamHealthSummaryRequest) String() string {
 func (*GetStreamHealthSummaryRequest) ProtoMessage() {}
 
 func (x *GetStreamHealthSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[178]
+	mi := &file_periscope_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16129,7 +16791,7 @@ func (x *GetStreamHealthSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamHealthSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamHealthSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{178}
+	return file_periscope_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *GetStreamHealthSummaryRequest) GetTenantId() string {
@@ -16162,7 +16824,7 @@ type GetStreamHealthSummaryResponse struct {
 
 func (x *GetStreamHealthSummaryResponse) Reset() {
 	*x = GetStreamHealthSummaryResponse{}
-	mi := &file_periscope_proto_msgTypes[179]
+	mi := &file_periscope_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16174,7 +16836,7 @@ func (x *GetStreamHealthSummaryResponse) String() string {
 func (*GetStreamHealthSummaryResponse) ProtoMessage() {}
 
 func (x *GetStreamHealthSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[179]
+	mi := &file_periscope_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16187,7 +16849,7 @@ func (x *GetStreamHealthSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamHealthSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamHealthSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{179}
+	return file_periscope_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *GetStreamHealthSummaryResponse) GetSummary() *StreamHealthSummary {
@@ -16212,7 +16874,7 @@ type ClientQoeSummary struct {
 
 func (x *ClientQoeSummary) Reset() {
 	*x = ClientQoeSummary{}
-	mi := &file_periscope_proto_msgTypes[180]
+	mi := &file_periscope_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16224,7 +16886,7 @@ func (x *ClientQoeSummary) String() string {
 func (*ClientQoeSummary) ProtoMessage() {}
 
 func (x *ClientQoeSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[180]
+	mi := &file_periscope_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16237,7 +16899,7 @@ func (x *ClientQoeSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientQoeSummary.ProtoReflect.Descriptor instead.
 func (*ClientQoeSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{180}
+	return file_periscope_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *ClientQoeSummary) GetAvgPacketLossRate() float64 {
@@ -16293,7 +16955,7 @@ type GetClientQoeSummaryRequest struct {
 
 func (x *GetClientQoeSummaryRequest) Reset() {
 	*x = GetClientQoeSummaryRequest{}
-	mi := &file_periscope_proto_msgTypes[181]
+	mi := &file_periscope_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16305,7 +16967,7 @@ func (x *GetClientQoeSummaryRequest) String() string {
 func (*GetClientQoeSummaryRequest) ProtoMessage() {}
 
 func (x *GetClientQoeSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[181]
+	mi := &file_periscope_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16318,7 +16980,7 @@ func (x *GetClientQoeSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClientQoeSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetClientQoeSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{181}
+	return file_periscope_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *GetClientQoeSummaryRequest) GetTenantId() string {
@@ -16351,7 +17013,7 @@ type GetClientQoeSummaryResponse struct {
 
 func (x *GetClientQoeSummaryResponse) Reset() {
 	*x = GetClientQoeSummaryResponse{}
-	mi := &file_periscope_proto_msgTypes[182]
+	mi := &file_periscope_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16363,7 +17025,7 @@ func (x *GetClientQoeSummaryResponse) String() string {
 func (*GetClientQoeSummaryResponse) ProtoMessage() {}
 
 func (x *GetClientQoeSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[182]
+	mi := &file_periscope_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16376,7 +17038,7 @@ func (x *GetClientQoeSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClientQoeSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetClientQoeSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{182}
+	return file_periscope_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *GetClientQoeSummaryResponse) GetSummary() *ClientQoeSummary {
@@ -16410,7 +17072,7 @@ type PlayerBootSummary struct {
 
 func (x *PlayerBootSummary) Reset() {
 	*x = PlayerBootSummary{}
-	mi := &file_periscope_proto_msgTypes[183]
+	mi := &file_periscope_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16422,7 +17084,7 @@ func (x *PlayerBootSummary) String() string {
 func (*PlayerBootSummary) ProtoMessage() {}
 
 func (x *PlayerBootSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[183]
+	mi := &file_periscope_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16435,7 +17097,7 @@ func (x *PlayerBootSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerBootSummary.ProtoReflect.Descriptor instead.
 func (*PlayerBootSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{183}
+	return file_periscope_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *PlayerBootSummary) GetBootCount() int64 {
@@ -16527,7 +17189,7 @@ type GetPlayerBootSummaryRequest struct {
 
 func (x *GetPlayerBootSummaryRequest) Reset() {
 	*x = GetPlayerBootSummaryRequest{}
-	mi := &file_periscope_proto_msgTypes[184]
+	mi := &file_periscope_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16539,7 +17201,7 @@ func (x *GetPlayerBootSummaryRequest) String() string {
 func (*GetPlayerBootSummaryRequest) ProtoMessage() {}
 
 func (x *GetPlayerBootSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[184]
+	mi := &file_periscope_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16552,7 +17214,7 @@ func (x *GetPlayerBootSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlayerBootSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetPlayerBootSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{184}
+	return file_periscope_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *GetPlayerBootSummaryRequest) GetTenantId() string {
@@ -16592,7 +17254,7 @@ type GetPlayerBootSummaryResponse struct {
 
 func (x *GetPlayerBootSummaryResponse) Reset() {
 	*x = GetPlayerBootSummaryResponse{}
-	mi := &file_periscope_proto_msgTypes[185]
+	mi := &file_periscope_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16604,7 +17266,7 @@ func (x *GetPlayerBootSummaryResponse) String() string {
 func (*GetPlayerBootSummaryResponse) ProtoMessage() {}
 
 func (x *GetPlayerBootSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[185]
+	mi := &file_periscope_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16617,7 +17279,7 @@ func (x *GetPlayerBootSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlayerBootSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetPlayerBootSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{185}
+	return file_periscope_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *GetPlayerBootSummaryResponse) GetSummary() *PlayerBootSummary {
@@ -16644,7 +17306,7 @@ type PlayerBootTimeSeriesBucket struct {
 
 func (x *PlayerBootTimeSeriesBucket) Reset() {
 	*x = PlayerBootTimeSeriesBucket{}
-	mi := &file_periscope_proto_msgTypes[186]
+	mi := &file_periscope_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16656,7 +17318,7 @@ func (x *PlayerBootTimeSeriesBucket) String() string {
 func (*PlayerBootTimeSeriesBucket) ProtoMessage() {}
 
 func (x *PlayerBootTimeSeriesBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[186]
+	mi := &file_periscope_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16669,7 +17331,7 @@ func (x *PlayerBootTimeSeriesBucket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerBootTimeSeriesBucket.ProtoReflect.Descriptor instead.
 func (*PlayerBootTimeSeriesBucket) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{186}
+	return file_periscope_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *PlayerBootTimeSeriesBucket) GetTimestamp() *timestamppb.Timestamp {
@@ -16720,7 +17382,7 @@ type GetPlayerBootTimeSeriesRequest struct {
 
 func (x *GetPlayerBootTimeSeriesRequest) Reset() {
 	*x = GetPlayerBootTimeSeriesRequest{}
-	mi := &file_periscope_proto_msgTypes[187]
+	mi := &file_periscope_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16732,7 +17394,7 @@ func (x *GetPlayerBootTimeSeriesRequest) String() string {
 func (*GetPlayerBootTimeSeriesRequest) ProtoMessage() {}
 
 func (x *GetPlayerBootTimeSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[187]
+	mi := &file_periscope_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16745,7 +17407,7 @@ func (x *GetPlayerBootTimeSeriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlayerBootTimeSeriesRequest.ProtoReflect.Descriptor instead.
 func (*GetPlayerBootTimeSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{187}
+	return file_periscope_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *GetPlayerBootTimeSeriesRequest) GetTenantId() string {
@@ -16792,7 +17454,7 @@ type GetPlayerBootTimeSeriesResponse struct {
 
 func (x *GetPlayerBootTimeSeriesResponse) Reset() {
 	*x = GetPlayerBootTimeSeriesResponse{}
-	mi := &file_periscope_proto_msgTypes[188]
+	mi := &file_periscope_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16804,7 +17466,7 @@ func (x *GetPlayerBootTimeSeriesResponse) String() string {
 func (*GetPlayerBootTimeSeriesResponse) ProtoMessage() {}
 
 func (x *GetPlayerBootTimeSeriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[188]
+	mi := &file_periscope_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16817,7 +17479,7 @@ func (x *GetPlayerBootTimeSeriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlayerBootTimeSeriesResponse.ProtoReflect.Descriptor instead.
 func (*GetPlayerBootTimeSeriesResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{188}
+	return file_periscope_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *GetPlayerBootTimeSeriesResponse) GetBuckets() []*PlayerBootTimeSeriesBucket {
@@ -16845,7 +17507,7 @@ type ClusterBootOps struct {
 
 func (x *ClusterBootOps) Reset() {
 	*x = ClusterBootOps{}
-	mi := &file_periscope_proto_msgTypes[189]
+	mi := &file_periscope_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16857,7 +17519,7 @@ func (x *ClusterBootOps) String() string {
 func (*ClusterBootOps) ProtoMessage() {}
 
 func (x *ClusterBootOps) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[189]
+	mi := &file_periscope_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16870,7 +17532,7 @@ func (x *ClusterBootOps) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterBootOps.ProtoReflect.Descriptor instead.
 func (*ClusterBootOps) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{189}
+	return file_periscope_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *ClusterBootOps) GetServingClusterId() string {
@@ -16933,7 +17595,7 @@ type GetClusterBootOpsRequest struct {
 
 func (x *GetClusterBootOpsRequest) Reset() {
 	*x = GetClusterBootOpsRequest{}
-	mi := &file_periscope_proto_msgTypes[190]
+	mi := &file_periscope_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16945,7 +17607,7 @@ func (x *GetClusterBootOpsRequest) String() string {
 func (*GetClusterBootOpsRequest) ProtoMessage() {}
 
 func (x *GetClusterBootOpsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[190]
+	mi := &file_periscope_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16958,7 +17620,7 @@ func (x *GetClusterBootOpsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterBootOpsRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterBootOpsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{190}
+	return file_periscope_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *GetClusterBootOpsRequest) GetTenantId() string {
@@ -16991,7 +17653,7 @@ type GetClusterBootOpsResponse struct {
 
 func (x *GetClusterBootOpsResponse) Reset() {
 	*x = GetClusterBootOpsResponse{}
-	mi := &file_periscope_proto_msgTypes[191]
+	mi := &file_periscope_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17003,7 +17665,7 @@ func (x *GetClusterBootOpsResponse) String() string {
 func (*GetClusterBootOpsResponse) ProtoMessage() {}
 
 func (x *GetClusterBootOpsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[191]
+	mi := &file_periscope_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17016,7 +17678,7 @@ func (x *GetClusterBootOpsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterBootOpsResponse.ProtoReflect.Descriptor instead.
 func (*GetClusterBootOpsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{191}
+	return file_periscope_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *GetClusterBootOpsResponse) GetRows() []*ClusterBootOps {
@@ -17049,7 +17711,7 @@ type SessionQoeSummary struct {
 
 func (x *SessionQoeSummary) Reset() {
 	*x = SessionQoeSummary{}
-	mi := &file_periscope_proto_msgTypes[192]
+	mi := &file_periscope_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17061,7 +17723,7 @@ func (x *SessionQoeSummary) String() string {
 func (*SessionQoeSummary) ProtoMessage() {}
 
 func (x *SessionQoeSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[192]
+	mi := &file_periscope_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17074,7 +17736,7 @@ func (x *SessionQoeSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionQoeSummary.ProtoReflect.Descriptor instead.
 func (*SessionQoeSummary) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{192}
+	return file_periscope_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *SessionQoeSummary) GetSessionCount() int64 {
@@ -17166,7 +17828,7 @@ type GetSessionQoeSummaryRequest struct {
 
 func (x *GetSessionQoeSummaryRequest) Reset() {
 	*x = GetSessionQoeSummaryRequest{}
-	mi := &file_periscope_proto_msgTypes[193]
+	mi := &file_periscope_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17178,7 +17840,7 @@ func (x *GetSessionQoeSummaryRequest) String() string {
 func (*GetSessionQoeSummaryRequest) ProtoMessage() {}
 
 func (x *GetSessionQoeSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[193]
+	mi := &file_periscope_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17191,7 +17853,7 @@ func (x *GetSessionQoeSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionQoeSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionQoeSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{193}
+	return file_periscope_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *GetSessionQoeSummaryRequest) GetTenantId() string {
@@ -17231,7 +17893,7 @@ type GetSessionQoeSummaryResponse struct {
 
 func (x *GetSessionQoeSummaryResponse) Reset() {
 	*x = GetSessionQoeSummaryResponse{}
-	mi := &file_periscope_proto_msgTypes[194]
+	mi := &file_periscope_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17243,7 +17905,7 @@ func (x *GetSessionQoeSummaryResponse) String() string {
 func (*GetSessionQoeSummaryResponse) ProtoMessage() {}
 
 func (x *GetSessionQoeSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[194]
+	mi := &file_periscope_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17256,7 +17918,7 @@ func (x *GetSessionQoeSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionQoeSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionQoeSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{194}
+	return file_periscope_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *GetSessionQoeSummaryResponse) GetSummary() *SessionQoeSummary {
@@ -17312,7 +17974,7 @@ type SessionQoeDetail struct {
 
 func (x *SessionQoeDetail) Reset() {
 	*x = SessionQoeDetail{}
-	mi := &file_periscope_proto_msgTypes[195]
+	mi := &file_periscope_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17324,7 +17986,7 @@ func (x *SessionQoeDetail) String() string {
 func (*SessionQoeDetail) ProtoMessage() {}
 
 func (x *SessionQoeDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[195]
+	mi := &file_periscope_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17337,7 +17999,7 @@ func (x *SessionQoeDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionQoeDetail.ProtoReflect.Descriptor instead.
 func (*SessionQoeDetail) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{195}
+	return file_periscope_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *SessionQoeDetail) GetClientSessionId() string {
@@ -17597,7 +18259,7 @@ type GetSessionQoeDetailRequest struct {
 
 func (x *GetSessionQoeDetailRequest) Reset() {
 	*x = GetSessionQoeDetailRequest{}
-	mi := &file_periscope_proto_msgTypes[196]
+	mi := &file_periscope_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17609,7 +18271,7 @@ func (x *GetSessionQoeDetailRequest) String() string {
 func (*GetSessionQoeDetailRequest) ProtoMessage() {}
 
 func (x *GetSessionQoeDetailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[196]
+	mi := &file_periscope_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17622,7 +18284,7 @@ func (x *GetSessionQoeDetailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionQoeDetailRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionQoeDetailRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{196}
+	return file_periscope_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *GetSessionQoeDetailRequest) GetTenantId() string {
@@ -17663,7 +18325,7 @@ type GetSessionQoeDetailResponse struct {
 
 func (x *GetSessionQoeDetailResponse) Reset() {
 	*x = GetSessionQoeDetailResponse{}
-	mi := &file_periscope_proto_msgTypes[197]
+	mi := &file_periscope_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17675,7 +18337,7 @@ func (x *GetSessionQoeDetailResponse) String() string {
 func (*GetSessionQoeDetailResponse) ProtoMessage() {}
 
 func (x *GetSessionQoeDetailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[197]
+	mi := &file_periscope_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17688,7 +18350,7 @@ func (x *GetSessionQoeDetailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionQoeDetailResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionQoeDetailResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{197}
+	return file_periscope_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *GetSessionQoeDetailResponse) GetSessions() []*SessionQoeDetail {
@@ -17724,7 +18386,7 @@ type SessionQoeTimeSeriesBucket struct {
 
 func (x *SessionQoeTimeSeriesBucket) Reset() {
 	*x = SessionQoeTimeSeriesBucket{}
-	mi := &file_periscope_proto_msgTypes[198]
+	mi := &file_periscope_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17736,7 +18398,7 @@ func (x *SessionQoeTimeSeriesBucket) String() string {
 func (*SessionQoeTimeSeriesBucket) ProtoMessage() {}
 
 func (x *SessionQoeTimeSeriesBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[198]
+	mi := &file_periscope_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17749,7 +18411,7 @@ func (x *SessionQoeTimeSeriesBucket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionQoeTimeSeriesBucket.ProtoReflect.Descriptor instead.
 func (*SessionQoeTimeSeriesBucket) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{198}
+	return file_periscope_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *SessionQoeTimeSeriesBucket) GetTimestamp() *timestamppb.Timestamp {
@@ -17807,7 +18469,7 @@ type GetSessionQoeTimeSeriesRequest struct {
 
 func (x *GetSessionQoeTimeSeriesRequest) Reset() {
 	*x = GetSessionQoeTimeSeriesRequest{}
-	mi := &file_periscope_proto_msgTypes[199]
+	mi := &file_periscope_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17819,7 +18481,7 @@ func (x *GetSessionQoeTimeSeriesRequest) String() string {
 func (*GetSessionQoeTimeSeriesRequest) ProtoMessage() {}
 
 func (x *GetSessionQoeTimeSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[199]
+	mi := &file_periscope_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17832,7 +18494,7 @@ func (x *GetSessionQoeTimeSeriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionQoeTimeSeriesRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionQoeTimeSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{199}
+	return file_periscope_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *GetSessionQoeTimeSeriesRequest) GetTenantId() string {
@@ -17879,7 +18541,7 @@ type GetSessionQoeTimeSeriesResponse struct {
 
 func (x *GetSessionQoeTimeSeriesResponse) Reset() {
 	*x = GetSessionQoeTimeSeriesResponse{}
-	mi := &file_periscope_proto_msgTypes[200]
+	mi := &file_periscope_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17891,7 +18553,7 @@ func (x *GetSessionQoeTimeSeriesResponse) String() string {
 func (*GetSessionQoeTimeSeriesResponse) ProtoMessage() {}
 
 func (x *GetSessionQoeTimeSeriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[200]
+	mi := &file_periscope_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17904,7 +18566,7 @@ func (x *GetSessionQoeTimeSeriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionQoeTimeSeriesResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionQoeTimeSeriesResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{200}
+	return file_periscope_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *GetSessionQoeTimeSeriesResponse) GetBuckets() []*SessionQoeTimeSeriesBucket {
@@ -17931,7 +18593,7 @@ type ClusterQoeOps struct {
 
 func (x *ClusterQoeOps) Reset() {
 	*x = ClusterQoeOps{}
-	mi := &file_periscope_proto_msgTypes[201]
+	mi := &file_periscope_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17943,7 +18605,7 @@ func (x *ClusterQoeOps) String() string {
 func (*ClusterQoeOps) ProtoMessage() {}
 
 func (x *ClusterQoeOps) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[201]
+	mi := &file_periscope_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17956,7 +18618,7 @@ func (x *ClusterQoeOps) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterQoeOps.ProtoReflect.Descriptor instead.
 func (*ClusterQoeOps) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{201}
+	return file_periscope_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *ClusterQoeOps) GetServingClusterId() string {
@@ -18019,7 +18681,7 @@ type GetClusterQoeOpsRequest struct {
 
 func (x *GetClusterQoeOpsRequest) Reset() {
 	*x = GetClusterQoeOpsRequest{}
-	mi := &file_periscope_proto_msgTypes[202]
+	mi := &file_periscope_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18031,7 +18693,7 @@ func (x *GetClusterQoeOpsRequest) String() string {
 func (*GetClusterQoeOpsRequest) ProtoMessage() {}
 
 func (x *GetClusterQoeOpsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[202]
+	mi := &file_periscope_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18044,7 +18706,7 @@ func (x *GetClusterQoeOpsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterQoeOpsRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterQoeOpsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{202}
+	return file_periscope_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *GetClusterQoeOpsRequest) GetTenantId() string {
@@ -18077,7 +18739,7 @@ type GetClusterQoeOpsResponse struct {
 
 func (x *GetClusterQoeOpsResponse) Reset() {
 	*x = GetClusterQoeOpsResponse{}
-	mi := &file_periscope_proto_msgTypes[203]
+	mi := &file_periscope_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18089,7 +18751,7 @@ func (x *GetClusterQoeOpsResponse) String() string {
 func (*GetClusterQoeOpsResponse) ProtoMessage() {}
 
 func (x *GetClusterQoeOpsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[203]
+	mi := &file_periscope_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18102,7 +18764,7 @@ func (x *GetClusterQoeOpsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterQoeOpsResponse.ProtoReflect.Descriptor instead.
 func (*GetClusterQoeOpsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{203}
+	return file_periscope_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *GetClusterQoeOpsResponse) GetRows() []*ClusterQoeOps {
@@ -18133,7 +18795,7 @@ type ClusterWorkload struct {
 
 func (x *ClusterWorkload) Reset() {
 	*x = ClusterWorkload{}
-	mi := &file_periscope_proto_msgTypes[204]
+	mi := &file_periscope_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18145,7 +18807,7 @@ func (x *ClusterWorkload) String() string {
 func (*ClusterWorkload) ProtoMessage() {}
 
 func (x *ClusterWorkload) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[204]
+	mi := &file_periscope_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18158,7 +18820,7 @@ func (x *ClusterWorkload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterWorkload.ProtoReflect.Descriptor instead.
 func (*ClusterWorkload) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{204}
+	return file_periscope_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *ClusterWorkload) GetClusterId() string {
@@ -18249,7 +18911,7 @@ type GetClusterWorkloadRequest struct {
 
 func (x *GetClusterWorkloadRequest) Reset() {
 	*x = GetClusterWorkloadRequest{}
-	mi := &file_periscope_proto_msgTypes[205]
+	mi := &file_periscope_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18261,7 +18923,7 @@ func (x *GetClusterWorkloadRequest) String() string {
 func (*GetClusterWorkloadRequest) ProtoMessage() {}
 
 func (x *GetClusterWorkloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[205]
+	mi := &file_periscope_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18274,7 +18936,7 @@ func (x *GetClusterWorkloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterWorkloadRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterWorkloadRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{205}
+	return file_periscope_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *GetClusterWorkloadRequest) GetTenantId() string {
@@ -18307,7 +18969,7 @@ type GetClusterWorkloadResponse struct {
 
 func (x *GetClusterWorkloadResponse) Reset() {
 	*x = GetClusterWorkloadResponse{}
-	mi := &file_periscope_proto_msgTypes[206]
+	mi := &file_periscope_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18319,7 +18981,7 @@ func (x *GetClusterWorkloadResponse) String() string {
 func (*GetClusterWorkloadResponse) ProtoMessage() {}
 
 func (x *GetClusterWorkloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[206]
+	mi := &file_periscope_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18332,7 +18994,7 @@ func (x *GetClusterWorkloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterWorkloadResponse.ProtoReflect.Descriptor instead.
 func (*GetClusterWorkloadResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{206}
+	return file_periscope_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *GetClusterWorkloadResponse) GetRows() []*ClusterWorkload {
@@ -18359,7 +19021,7 @@ type VodRetentionPoint struct {
 
 func (x *VodRetentionPoint) Reset() {
 	*x = VodRetentionPoint{}
-	mi := &file_periscope_proto_msgTypes[207]
+	mi := &file_periscope_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18371,7 +19033,7 @@ func (x *VodRetentionPoint) String() string {
 func (*VodRetentionPoint) ProtoMessage() {}
 
 func (x *VodRetentionPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[207]
+	mi := &file_periscope_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18384,7 +19046,7 @@ func (x *VodRetentionPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VodRetentionPoint.ProtoReflect.Descriptor instead.
 func (*VodRetentionPoint) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{207}
+	return file_periscope_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *VodRetentionPoint) GetBucketIndex() int64 {
@@ -18420,7 +19082,7 @@ type VodRetention struct {
 
 func (x *VodRetention) Reset() {
 	*x = VodRetention{}
-	mi := &file_periscope_proto_msgTypes[208]
+	mi := &file_periscope_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18432,7 +19094,7 @@ func (x *VodRetention) String() string {
 func (*VodRetention) ProtoMessage() {}
 
 func (x *VodRetention) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[208]
+	mi := &file_periscope_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18445,7 +19107,7 @@ func (x *VodRetention) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VodRetention.ProtoReflect.Descriptor instead.
 func (*VodRetention) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{208}
+	return file_periscope_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *VodRetention) GetBucketWidthS() int64 {
@@ -18487,7 +19149,7 @@ type GetVodRetentionRequest struct {
 
 func (x *GetVodRetentionRequest) Reset() {
 	*x = GetVodRetentionRequest{}
-	mi := &file_periscope_proto_msgTypes[209]
+	mi := &file_periscope_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18499,7 +19161,7 @@ func (x *GetVodRetentionRequest) String() string {
 func (*GetVodRetentionRequest) ProtoMessage() {}
 
 func (x *GetVodRetentionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[209]
+	mi := &file_periscope_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18512,7 +19174,7 @@ func (x *GetVodRetentionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVodRetentionRequest.ProtoReflect.Descriptor instead.
 func (*GetVodRetentionRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{209}
+	return file_periscope_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *GetVodRetentionRequest) GetTenantId() string {
@@ -18545,7 +19207,7 @@ type GetVodRetentionResponse struct {
 
 func (x *GetVodRetentionResponse) Reset() {
 	*x = GetVodRetentionResponse{}
-	mi := &file_periscope_proto_msgTypes[210]
+	mi := &file_periscope_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18557,7 +19219,7 @@ func (x *GetVodRetentionResponse) String() string {
 func (*GetVodRetentionResponse) ProtoMessage() {}
 
 func (x *GetVodRetentionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[210]
+	mi := &file_periscope_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18570,7 +19232,7 @@ func (x *GetVodRetentionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVodRetentionResponse.ProtoReflect.Descriptor instead.
 func (*GetVodRetentionResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{210}
+	return file_periscope_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *GetVodRetentionResponse) GetRetention() *VodRetention {
@@ -18596,7 +19258,7 @@ type VodRetentionAsset struct {
 
 func (x *VodRetentionAsset) Reset() {
 	*x = VodRetentionAsset{}
-	mi := &file_periscope_proto_msgTypes[211]
+	mi := &file_periscope_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18608,7 +19270,7 @@ func (x *VodRetentionAsset) String() string {
 func (*VodRetentionAsset) ProtoMessage() {}
 
 func (x *VodRetentionAsset) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[211]
+	mi := &file_periscope_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18621,7 +19283,7 @@ func (x *VodRetentionAsset) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VodRetentionAsset.ProtoReflect.Descriptor instead.
 func (*VodRetentionAsset) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{211}
+	return file_periscope_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *VodRetentionAsset) GetArtifactHash() string {
@@ -18663,7 +19325,7 @@ type ListVodRetentionAssetsRequest struct {
 
 func (x *ListVodRetentionAssetsRequest) Reset() {
 	*x = ListVodRetentionAssetsRequest{}
-	mi := &file_periscope_proto_msgTypes[212]
+	mi := &file_periscope_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18675,7 +19337,7 @@ func (x *ListVodRetentionAssetsRequest) String() string {
 func (*ListVodRetentionAssetsRequest) ProtoMessage() {}
 
 func (x *ListVodRetentionAssetsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[212]
+	mi := &file_periscope_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18688,7 +19350,7 @@ func (x *ListVodRetentionAssetsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVodRetentionAssetsRequest.ProtoReflect.Descriptor instead.
 func (*ListVodRetentionAssetsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{212}
+	return file_periscope_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *ListVodRetentionAssetsRequest) GetTenantId() string {
@@ -18722,7 +19384,7 @@ type ListVodRetentionAssetsResponse struct {
 
 func (x *ListVodRetentionAssetsResponse) Reset() {
 	*x = ListVodRetentionAssetsResponse{}
-	mi := &file_periscope_proto_msgTypes[213]
+	mi := &file_periscope_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18734,7 +19396,7 @@ func (x *ListVodRetentionAssetsResponse) String() string {
 func (*ListVodRetentionAssetsResponse) ProtoMessage() {}
 
 func (x *ListVodRetentionAssetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[213]
+	mi := &file_periscope_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18747,7 +19409,7 @@ func (x *ListVodRetentionAssetsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVodRetentionAssetsResponse.ProtoReflect.Descriptor instead.
 func (*ListVodRetentionAssetsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{213}
+	return file_periscope_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *ListVodRetentionAssetsResponse) GetPagination() *common.CursorPaginationResponse {
@@ -18779,7 +19441,7 @@ type TopAsset struct {
 
 func (x *TopAsset) Reset() {
 	*x = TopAsset{}
-	mi := &file_periscope_proto_msgTypes[214]
+	mi := &file_periscope_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18791,7 +19453,7 @@ func (x *TopAsset) String() string {
 func (*TopAsset) ProtoMessage() {}
 
 func (x *TopAsset) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[214]
+	mi := &file_periscope_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18804,7 +19466,7 @@ func (x *TopAsset) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TopAsset.ProtoReflect.Descriptor instead.
 func (*TopAsset) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{214}
+	return file_periscope_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *TopAsset) GetArtifactHash() string {
@@ -18853,7 +19515,7 @@ type ListTopAssetsRequest struct {
 
 func (x *ListTopAssetsRequest) Reset() {
 	*x = ListTopAssetsRequest{}
-	mi := &file_periscope_proto_msgTypes[215]
+	mi := &file_periscope_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18865,7 +19527,7 @@ func (x *ListTopAssetsRequest) String() string {
 func (*ListTopAssetsRequest) ProtoMessage() {}
 
 func (x *ListTopAssetsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[215]
+	mi := &file_periscope_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18878,7 +19540,7 @@ func (x *ListTopAssetsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTopAssetsRequest.ProtoReflect.Descriptor instead.
 func (*ListTopAssetsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{215}
+	return file_periscope_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *ListTopAssetsRequest) GetTenantId() string {
@@ -18911,7 +19573,7 @@ type ListTopAssetsResponse struct {
 
 func (x *ListTopAssetsResponse) Reset() {
 	*x = ListTopAssetsResponse{}
-	mi := &file_periscope_proto_msgTypes[216]
+	mi := &file_periscope_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18923,7 +19585,7 @@ func (x *ListTopAssetsResponse) String() string {
 func (*ListTopAssetsResponse) ProtoMessage() {}
 
 func (x *ListTopAssetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[216]
+	mi := &file_periscope_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18936,7 +19598,7 @@ func (x *ListTopAssetsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTopAssetsResponse.ProtoReflect.Descriptor instead.
 func (*ListTopAssetsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{216}
+	return file_periscope_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *ListTopAssetsResponse) GetAssets() []*TopAsset {
@@ -18962,7 +19624,7 @@ type Orchestrator struct {
 
 func (x *Orchestrator) Reset() {
 	*x = Orchestrator{}
-	mi := &file_periscope_proto_msgTypes[217]
+	mi := &file_periscope_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18974,7 +19636,7 @@ func (x *Orchestrator) String() string {
 func (*Orchestrator) ProtoMessage() {}
 
 func (x *Orchestrator) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[217]
+	mi := &file_periscope_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18987,7 +19649,7 @@ func (x *Orchestrator) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Orchestrator.ProtoReflect.Descriptor instead.
 func (*Orchestrator) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{217}
+	return file_periscope_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *Orchestrator) GetTenantId() string {
@@ -19042,7 +19704,7 @@ type OrchestratorInstance struct {
 
 func (x *OrchestratorInstance) Reset() {
 	*x = OrchestratorInstance{}
-	mi := &file_periscope_proto_msgTypes[218]
+	mi := &file_periscope_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19054,7 +19716,7 @@ func (x *OrchestratorInstance) String() string {
 func (*OrchestratorInstance) ProtoMessage() {}
 
 func (x *OrchestratorInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[218]
+	mi := &file_periscope_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19067,7 +19729,7 @@ func (x *OrchestratorInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorInstance.ProtoReflect.Descriptor instead.
 func (*OrchestratorInstance) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{218}
+	return file_periscope_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *OrchestratorInstance) GetTenantId() string {
@@ -19173,7 +19835,7 @@ type OrchestratorCapabilityPrice struct {
 
 func (x *OrchestratorCapabilityPrice) Reset() {
 	*x = OrchestratorCapabilityPrice{}
-	mi := &file_periscope_proto_msgTypes[219]
+	mi := &file_periscope_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19185,7 +19847,7 @@ func (x *OrchestratorCapabilityPrice) String() string {
 func (*OrchestratorCapabilityPrice) ProtoMessage() {}
 
 func (x *OrchestratorCapabilityPrice) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[219]
+	mi := &file_periscope_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19198,7 +19860,7 @@ func (x *OrchestratorCapabilityPrice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorCapabilityPrice.ProtoReflect.Descriptor instead.
 func (*OrchestratorCapabilityPrice) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{219}
+	return file_periscope_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *OrchestratorCapabilityPrice) GetCapability() string {
@@ -19252,7 +19914,7 @@ type OrchestratorVantage struct {
 
 func (x *OrchestratorVantage) Reset() {
 	*x = OrchestratorVantage{}
-	mi := &file_periscope_proto_msgTypes[220]
+	mi := &file_periscope_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19264,7 +19926,7 @@ func (x *OrchestratorVantage) String() string {
 func (*OrchestratorVantage) ProtoMessage() {}
 
 func (x *OrchestratorVantage) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[220]
+	mi := &file_periscope_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19277,7 +19939,7 @@ func (x *OrchestratorVantage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorVantage.ProtoReflect.Descriptor instead.
 func (*OrchestratorVantage) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{220}
+	return file_periscope_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *OrchestratorVantage) GetTenantId() string {
@@ -19415,7 +20077,7 @@ type OrchestratorPerformancePoint struct {
 
 func (x *OrchestratorPerformancePoint) Reset() {
 	*x = OrchestratorPerformancePoint{}
-	mi := &file_periscope_proto_msgTypes[221]
+	mi := &file_periscope_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19427,7 +20089,7 @@ func (x *OrchestratorPerformancePoint) String() string {
 func (*OrchestratorPerformancePoint) ProtoMessage() {}
 
 func (x *OrchestratorPerformancePoint) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[221]
+	mi := &file_periscope_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19440,7 +20102,7 @@ func (x *OrchestratorPerformancePoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorPerformancePoint.ProtoReflect.Descriptor instead.
 func (*OrchestratorPerformancePoint) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{221}
+	return file_periscope_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *OrchestratorPerformancePoint) GetTimestamp() *timestamppb.Timestamp {
@@ -19596,7 +20258,7 @@ type ListOrchestratorsRequest struct {
 
 func (x *ListOrchestratorsRequest) Reset() {
 	*x = ListOrchestratorsRequest{}
-	mi := &file_periscope_proto_msgTypes[222]
+	mi := &file_periscope_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19608,7 +20270,7 @@ func (x *ListOrchestratorsRequest) String() string {
 func (*ListOrchestratorsRequest) ProtoMessage() {}
 
 func (x *ListOrchestratorsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[222]
+	mi := &file_periscope_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19621,7 +20283,7 @@ func (x *ListOrchestratorsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrchestratorsRequest.ProtoReflect.Descriptor instead.
 func (*ListOrchestratorsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{222}
+	return file_periscope_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *ListOrchestratorsRequest) GetTenantId() string {
@@ -19655,7 +20317,7 @@ type ListOrchestratorsResponse struct {
 
 func (x *ListOrchestratorsResponse) Reset() {
 	*x = ListOrchestratorsResponse{}
-	mi := &file_periscope_proto_msgTypes[223]
+	mi := &file_periscope_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19667,7 +20329,7 @@ func (x *ListOrchestratorsResponse) String() string {
 func (*ListOrchestratorsResponse) ProtoMessage() {}
 
 func (x *ListOrchestratorsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[223]
+	mi := &file_periscope_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19680,7 +20342,7 @@ func (x *ListOrchestratorsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrchestratorsResponse.ProtoReflect.Descriptor instead.
 func (*ListOrchestratorsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{223}
+	return file_periscope_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *ListOrchestratorsResponse) GetPagination() *common.CursorPaginationResponse {
@@ -19707,7 +20369,7 @@ type GetOrchestratorRequest struct {
 
 func (x *GetOrchestratorRequest) Reset() {
 	*x = GetOrchestratorRequest{}
-	mi := &file_periscope_proto_msgTypes[224]
+	mi := &file_periscope_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19719,7 +20381,7 @@ func (x *GetOrchestratorRequest) String() string {
 func (*GetOrchestratorRequest) ProtoMessage() {}
 
 func (x *GetOrchestratorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[224]
+	mi := &file_periscope_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19732,7 +20394,7 @@ func (x *GetOrchestratorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOrchestratorRequest.ProtoReflect.Descriptor instead.
 func (*GetOrchestratorRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{224}
+	return file_periscope_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *GetOrchestratorRequest) GetTenantId() string {
@@ -19766,7 +20428,7 @@ type GetOrchestratorResponse struct {
 
 func (x *GetOrchestratorResponse) Reset() {
 	*x = GetOrchestratorResponse{}
-	mi := &file_periscope_proto_msgTypes[225]
+	mi := &file_periscope_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19778,7 +20440,7 @@ func (x *GetOrchestratorResponse) String() string {
 func (*GetOrchestratorResponse) ProtoMessage() {}
 
 func (x *GetOrchestratorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[225]
+	mi := &file_periscope_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19791,7 +20453,7 @@ func (x *GetOrchestratorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOrchestratorResponse.ProtoReflect.Descriptor instead.
 func (*GetOrchestratorResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{225}
+	return file_periscope_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *GetOrchestratorResponse) GetOrchestrator() *Orchestrator {
@@ -19826,7 +20488,7 @@ type ListOrchestratorInstancesRequest struct {
 
 func (x *ListOrchestratorInstancesRequest) Reset() {
 	*x = ListOrchestratorInstancesRequest{}
-	mi := &file_periscope_proto_msgTypes[226]
+	mi := &file_periscope_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19838,7 +20500,7 @@ func (x *ListOrchestratorInstancesRequest) String() string {
 func (*ListOrchestratorInstancesRequest) ProtoMessage() {}
 
 func (x *ListOrchestratorInstancesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[226]
+	mi := &file_periscope_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19851,7 +20513,7 @@ func (x *ListOrchestratorInstancesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrchestratorInstancesRequest.ProtoReflect.Descriptor instead.
 func (*ListOrchestratorInstancesRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{226}
+	return file_periscope_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *ListOrchestratorInstancesRequest) GetTenantId() string {
@@ -19877,7 +20539,7 @@ type ListOrchestratorInstancesResponse struct {
 
 func (x *ListOrchestratorInstancesResponse) Reset() {
 	*x = ListOrchestratorInstancesResponse{}
-	mi := &file_periscope_proto_msgTypes[227]
+	mi := &file_periscope_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19889,7 +20551,7 @@ func (x *ListOrchestratorInstancesResponse) String() string {
 func (*ListOrchestratorInstancesResponse) ProtoMessage() {}
 
 func (x *ListOrchestratorInstancesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[227]
+	mi := &file_periscope_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19902,7 +20564,7 @@ func (x *ListOrchestratorInstancesResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListOrchestratorInstancesResponse.ProtoReflect.Descriptor instead.
 func (*ListOrchestratorInstancesResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{227}
+	return file_periscope_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *ListOrchestratorInstancesResponse) GetInstances() []*OrchestratorInstance {
@@ -19925,7 +20587,7 @@ type ListOrchestratorVantagesRequest struct {
 
 func (x *ListOrchestratorVantagesRequest) Reset() {
 	*x = ListOrchestratorVantagesRequest{}
-	mi := &file_periscope_proto_msgTypes[228]
+	mi := &file_periscope_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19937,7 +20599,7 @@ func (x *ListOrchestratorVantagesRequest) String() string {
 func (*ListOrchestratorVantagesRequest) ProtoMessage() {}
 
 func (x *ListOrchestratorVantagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[228]
+	mi := &file_periscope_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19950,7 +20612,7 @@ func (x *ListOrchestratorVantagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrchestratorVantagesRequest.ProtoReflect.Descriptor instead.
 func (*ListOrchestratorVantagesRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{228}
+	return file_periscope_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *ListOrchestratorVantagesRequest) GetTenantId() string {
@@ -19976,7 +20638,7 @@ type ListOrchestratorVantagesResponse struct {
 
 func (x *ListOrchestratorVantagesResponse) Reset() {
 	*x = ListOrchestratorVantagesResponse{}
-	mi := &file_periscope_proto_msgTypes[229]
+	mi := &file_periscope_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19988,7 +20650,7 @@ func (x *ListOrchestratorVantagesResponse) String() string {
 func (*ListOrchestratorVantagesResponse) ProtoMessage() {}
 
 func (x *ListOrchestratorVantagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[229]
+	mi := &file_periscope_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20001,7 +20663,7 @@ func (x *ListOrchestratorVantagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrchestratorVantagesResponse.ProtoReflect.Descriptor instead.
 func (*ListOrchestratorVantagesResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{229}
+	return file_periscope_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *ListOrchestratorVantagesResponse) GetVantages() []*OrchestratorVantage {
@@ -20027,7 +20689,7 @@ type GetOrchestratorPerformanceSeriesRequest struct {
 
 func (x *GetOrchestratorPerformanceSeriesRequest) Reset() {
 	*x = GetOrchestratorPerformanceSeriesRequest{}
-	mi := &file_periscope_proto_msgTypes[230]
+	mi := &file_periscope_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20039,7 +20701,7 @@ func (x *GetOrchestratorPerformanceSeriesRequest) String() string {
 func (*GetOrchestratorPerformanceSeriesRequest) ProtoMessage() {}
 
 func (x *GetOrchestratorPerformanceSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[230]
+	mi := &file_periscope_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20052,7 +20714,7 @@ func (x *GetOrchestratorPerformanceSeriesRequest) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use GetOrchestratorPerformanceSeriesRequest.ProtoReflect.Descriptor instead.
 func (*GetOrchestratorPerformanceSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{230}
+	return file_periscope_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *GetOrchestratorPerformanceSeriesRequest) GetTenantId() string {
@@ -20106,7 +20768,7 @@ type GetOrchestratorPerformanceSeriesResponse struct {
 
 func (x *GetOrchestratorPerformanceSeriesResponse) Reset() {
 	*x = GetOrchestratorPerformanceSeriesResponse{}
-	mi := &file_periscope_proto_msgTypes[231]
+	mi := &file_periscope_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20118,7 +20780,7 @@ func (x *GetOrchestratorPerformanceSeriesResponse) String() string {
 func (*GetOrchestratorPerformanceSeriesResponse) ProtoMessage() {}
 
 func (x *GetOrchestratorPerformanceSeriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[231]
+	mi := &file_periscope_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20131,7 +20793,7 @@ func (x *GetOrchestratorPerformanceSeriesResponse) ProtoReflect() protoreflect.M
 
 // Deprecated: Use GetOrchestratorPerformanceSeriesResponse.ProtoReflect.Descriptor instead.
 func (*GetOrchestratorPerformanceSeriesResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{231}
+	return file_periscope_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *GetOrchestratorPerformanceSeriesResponse) GetPoints() []*OrchestratorPerformancePoint {
@@ -20160,7 +20822,7 @@ type NetworkObservationsRequest struct {
 
 func (x *NetworkObservationsRequest) Reset() {
 	*x = NetworkObservationsRequest{}
-	mi := &file_periscope_proto_msgTypes[232]
+	mi := &file_periscope_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20172,7 +20834,7 @@ func (x *NetworkObservationsRequest) String() string {
 func (*NetworkObservationsRequest) ProtoMessage() {}
 
 func (x *NetworkObservationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[232]
+	mi := &file_periscope_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20185,7 +20847,7 @@ func (x *NetworkObservationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkObservationsRequest.ProtoReflect.Descriptor instead.
 func (*NetworkObservationsRequest) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{232}
+	return file_periscope_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *NetworkObservationsRequest) GetTenantIds() []string {
@@ -20275,7 +20937,7 @@ type NetworkObservationsResponse struct {
 
 func (x *NetworkObservationsResponse) Reset() {
 	*x = NetworkObservationsResponse{}
-	mi := &file_periscope_proto_msgTypes[233]
+	mi := &file_periscope_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20287,7 +20949,7 @@ func (x *NetworkObservationsResponse) String() string {
 func (*NetworkObservationsResponse) ProtoMessage() {}
 
 func (x *NetworkObservationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_periscope_proto_msgTypes[233]
+	mi := &file_periscope_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20300,7 +20962,7 @@ func (x *NetworkObservationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkObservationsResponse.ProtoReflect.Descriptor instead.
 func (*NetworkObservationsResponse) Descriptor() ([]byte, []int) {
-	return file_periscope_proto_rawDescGZIP(), []int{233}
+	return file_periscope_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *NetworkObservationsResponse) GetJson() []byte {
@@ -21083,7 +21745,70 @@ const file_periscope_proto_rawDesc = "" +
 	"\x06starts\x18\x03 \x03(\v2\x1c.periscope.TenantIngestStartR\x06starts\x12)\n" +
 	"\x10starts_truncated\x18\x04 \x01(\bR\x0fstartsTruncated\x12.\n" +
 	"\x04ends\x18\x05 \x03(\v2\x1a.periscope.TenantIngestEndR\x04ends\x12%\n" +
-	"\x0eends_truncated\x18\x06 \x01(\bR\rendsTruncated\"\x84\x05\n" +
+	"\x0eends_truncated\x18\x06 \x01(\bR\rendsTruncated\"\xc1\x01\n" +
+	"\x19GetPlatformSignalsRequest\x120\n" +
+	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x120\n" +
+	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12*\n" +
+	"\x11signup_tenant_ids\x18\x03 \x03(\tR\x0fsignupTenantIds\x12\x14\n" +
+	"\x05limit\x18\x04 \x01(\x05R\x05limit\"\xd0\x03\n" +
+	"\x14PlatformTenantSignal\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12%\n" +
+	"\x0eingest_seconds\x18\x02 \x01(\x04R\ringestSeconds\x12!\n" +
+	"\fegress_bytes\x18\x03 \x01(\x04R\vegressBytes\x12)\n" +
+	"\x10livepeer_seconds\x18\x04 \x01(\x01R\x0flivepeerSeconds\x126\n" +
+	"\x17local_transcode_seconds\x18\x05 \x01(\x01R\x15localTranscodeSeconds\x12!\n" +
+	"\fapi_requests\x18\x06 \x01(\x04R\vapiRequests\x12\x1d\n" +
+	"\n" +
+	"api_errors\x18\a \x01(\x04R\tapiErrors\x12&\n" +
+	"\x0fapi_duration_ms\x18\b \x01(\x04R\rapiDurationMs\x12%\n" +
+	"\x0eapi_complexity\x18\t \x01(\x04R\rapiComplexity\x12!\n" +
+	"\fdvr_failures\x18\n" +
+	" \x01(\x04R\vdvrFailures\x12:\n" +
+	"\x19anomalous_ingest_sessions\x18\v \x01(\x04R\x17anomalousIngestSessions\"\xbf\x01\n" +
+	"\x17PlatformSharedPublisher\x12%\n" +
+	"\x0esource_address\x18\x01 \x01(\tR\rsourceAddress\x12!\n" +
+	"\ftenant_count\x18\x02 \x01(\x04R\vtenantCount\x12\x1d\n" +
+	"\n" +
+	"tenant_ids\x18\x03 \x03(\tR\ttenantIds\x12\x16\n" +
+	"\x06starts\x18\x04 \x01(\x04R\x06starts\x12#\n" +
+	"\rcountry_codes\x18\x05 \x03(\tR\fcountryCodes\"\xc9\x02\n" +
+	"\x16PlatformSignupActivity\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
+	"\tip_bucket\x18\x02 \x01(\tR\bipBucket\x12<\n" +
+	"\fip_bucket_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"ipBucketAt\x12B\n" +
+	"\x0ffirst_ingest_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\rfirstIngestAt\x12#\n" +
+	"\ringest_starts\x18\x05 \x01(\x04R\fingestStarts\x12)\n" +
+	"\x10source_addresses\x18\x06 \x03(\tR\x0fsourceAddresses\x12#\n" +
+	"\rcountry_codes\x18\a \x03(\tR\fcountryCodes\"\xd9\x01\n" +
+	"\x19PlatformAuthFailureBucket\x12\x1b\n" +
+	"\tip_bucket\x18\x01 \x01(\tR\bipBucket\x12\x1a\n" +
+	"\bfailures\x18\x02 \x01(\x04R\bfailures\x12\x1a\n" +
+	"\baccounts\x18\x03 \x01(\x04R\baccounts\x12\x18\n" +
+	"\atenants\x18\x04 \x01(\x04R\atenants\x12\x18\n" +
+	"\areasons\x18\x05 \x03(\tR\areasons\x123\n" +
+	"\alast_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x06lastAt\"\xac\x01\n" +
+	" PlatformAnonymousRejectionBucket\x12\x1b\n" +
+	"\tip_bucket\x18\x01 \x01(\tR\bipBucket\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1e\n" +
+	"\n" +
+	"rejections\x18\x03 \x01(\x04R\n" +
+	"rejections\x123\n" +
+	"\alast_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x06lastAt\"\xa3\x06\n" +
+	"\x1aGetPlatformSignalsResponse\x120\n" +
+	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x120\n" +
+	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x129\n" +
+	"\atenants\x18\x03 \x03(\v2\x1f.periscope.PlatformTenantSignalR\atenants\x12+\n" +
+	"\x11tenants_truncated\x18\x04 \x01(\bR\x10tenantsTruncated\x12O\n" +
+	"\x11shared_publishers\x18\x05 \x03(\v2\".periscope.PlatformSharedPublisherR\x10sharedPublishers\x12>\n" +
+	"\x1bshared_publishers_truncated\x18\x06 \x01(\bR\x19sharedPublishersTruncated\x12;\n" +
+	"\asignups\x18\a \x03(\v2!.periscope.PlatformSignupActivityR\asignups\x12I\n" +
+	"\rauth_failures\x18\b \x03(\v2$.periscope.PlatformAuthFailureBucketR\fauthFailures\x126\n" +
+	"\x17auth_failures_truncated\x18\t \x01(\bR\x15authFailuresTruncated\x12B\n" +
+	"\x1danonymous_rejections_recorded\x18\n" +
+	" \x01(\bR\x1banonymousRejectionsRecorded\x12^\n" +
+	"\x14anonymous_rejections\x18\v \x03(\v2+.periscope.PlatformAnonymousRejectionBucketR\x13anonymousRejections\x12D\n" +
+	"\x1eanonymous_rejections_truncated\x18\f \x01(\bR\x1canonymousRejectionsTruncated\"\x84\x05\n" +
 	"\tClipEvent\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x128\n" +
@@ -22780,7 +23505,7 @@ const file_periscope_proto_rawDesc = "" +
 	"\x17GetClusterTrafficMatrix\x12).periscope.GetClusterTrafficMatrixRequest\x1a*.periscope.GetClusterTrafficMatrixResponse2\xeb\x01\n" +
 	"\x1aFederationAnalyticsService\x12d\n" +
 	"\x13GetFederationEvents\x12%.periscope.GetFederationEventsRequest\x1a&.periscope.GetFederationEventsResponse\x12g\n" +
-	"\x14GetFederationSummary\x12&.periscope.GetFederationSummaryRequest\x1a'.periscope.GetFederationSummaryResponse2\x8c\a\n" +
+	"\x14GetFederationSummary\x12&.periscope.GetFederationSummaryRequest\x1a'.periscope.GetFederationSummaryResponse2\xef\a\n" +
 	"\x18PlatformAnalyticsService\x12d\n" +
 	"\x13GetSecurityActivity\x12%.periscope.GetSecurityActivityRequest\x1a&.periscope.GetSecurityActivityResponse\x12d\n" +
 	"\x13GetPlatformOverview\x12%.periscope.GetPlatformOverviewRequest\x1a&.periscope.GetPlatformOverviewResponse\x12a\n" +
@@ -22789,7 +23514,8 @@ const file_periscope_proto_rawDesc = "" +
 	"\x17GetPublicNetworkSummary\x12).periscope.GetPublicNetworkSummaryRequest\x1a*.periscope.GetPublicNetworkSummaryResponse\x12v\n" +
 	"\x19GetPublicLiveBroadcasters\x12+.periscope.GetPublicLiveBroadcastersRequest\x1a,.periscope.GetPublicLiveBroadcastersResponse\x12|\n" +
 	"\x1bDiagnoseStreamRuntimeTotals\x12-.periscope.DiagnoseStreamRuntimeTotalsRequest\x1a..periscope.DiagnoseStreamRuntimeTotalsResponse\x12s\n" +
-	"\x18ListTenantIngestSessions\x12*.periscope.ListTenantIngestSessionsRequest\x1a+.periscope.ListTenantIngestSessionsResponse2\x93\x03\n" +
+	"\x18ListTenantIngestSessions\x12*.periscope.ListTenantIngestSessionsRequest\x1a+.periscope.ListTenantIngestSessionsResponse\x12a\n" +
+	"\x12GetPlatformSignals\x12$.periscope.GetPlatformSignalsRequest\x1a%.periscope.GetPlatformSignalsResponse2\x93\x03\n" +
 	"\x14ClipAnalyticsService\x12R\n" +
 	"\rGetClipEvents\x12\x1f.periscope.GetClipEventsRequest\x1a .periscope.GetClipEventsResponse\x12[\n" +
 	"\x10GetArtifactState\x12\".periscope.GetArtifactStateRequest\x1a#.periscope.GetArtifactStateResponse\x12^\n" +
@@ -22852,7 +23578,7 @@ func file_periscope_proto_rawDescGZIP() []byte {
 }
 
 var file_periscope_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_periscope_proto_msgTypes = make([]protoimpl.MessageInfo, 236)
+var file_periscope_proto_msgTypes = make([]protoimpl.MessageInfo, 243)
 var file_periscope_proto_goTypes = []any{
 	(NetworkUsageGroupBy)(0),                         // 0: periscope.NetworkUsageGroupBy
 	(StreamSummarySortField)(0),                      // 1: periscope.StreamSummarySortField
@@ -22924,645 +23650,667 @@ var file_periscope_proto_goTypes = []any{
 	(*TenantIngestStart)(nil),                        // 67: periscope.TenantIngestStart
 	(*TenantIngestEnd)(nil),                          // 68: periscope.TenantIngestEnd
 	(*ListTenantIngestSessionsResponse)(nil),         // 69: periscope.ListTenantIngestSessionsResponse
-	(*ClipEvent)(nil),                                // 70: periscope.ClipEvent
-	(*GetClipEventsRequest)(nil),                     // 71: periscope.GetClipEventsRequest
-	(*GetClipEventsResponse)(nil),                    // 72: periscope.GetClipEventsResponse
-	(*ArtifactState)(nil),                            // 73: periscope.ArtifactState
-	(*GetArtifactStateRequest)(nil),                  // 74: periscope.GetArtifactStateRequest
-	(*GetArtifactStateResponse)(nil),                 // 75: periscope.GetArtifactStateResponse
-	(*GetArtifactStatesRequest)(nil),                 // 76: periscope.GetArtifactStatesRequest
-	(*GetArtifactStatesResponse)(nil),                // 77: periscope.GetArtifactStatesResponse
-	(*ArtifactNodeCopy)(nil),                         // 78: periscope.ArtifactNodeCopy
-	(*GetArtifactNodeCopiesRequest)(nil),             // 79: periscope.GetArtifactNodeCopiesRequest
-	(*GetArtifactNodeCopiesResponse)(nil),            // 80: periscope.GetArtifactNodeCopiesResponse
-	(*GetStreamStatusRequest)(nil),                   // 81: periscope.GetStreamStatusRequest
-	(*StreamStatusResponse)(nil),                     // 82: periscope.StreamStatusResponse
-	(*GetStreamsStatusRequest)(nil),                  // 83: periscope.GetStreamsStatusRequest
-	(*StreamsStatusResponse)(nil),                    // 84: periscope.StreamsStatusResponse
-	(*NetworkClusterLiveStats)(nil),                  // 85: periscope.NetworkClusterLiveStats
-	(*GetNetworkLiveStatsRequest)(nil),               // 86: periscope.GetNetworkLiveStatsRequest
-	(*GetNetworkLiveStatsResponse)(nil),              // 87: periscope.GetNetworkLiveStatsResponse
-	(*GetPublicNetworkSummaryRequest)(nil),           // 88: periscope.GetPublicNetworkSummaryRequest
-	(*PublicNetworkClusterTotals)(nil),               // 89: periscope.PublicNetworkClusterTotals
-	(*PublicNetworkSeriesPoint)(nil),                 // 90: periscope.PublicNetworkSeriesPoint
-	(*PublicNetworkCountry)(nil),                     // 91: periscope.PublicNetworkCountry
-	(*PublicNetworkStorage)(nil),                     // 92: periscope.PublicNetworkStorage
-	(*GetPublicNetworkSummaryResponse)(nil),          // 93: periscope.GetPublicNetworkSummaryResponse
-	(*GetPublicLiveBroadcastersRequest)(nil),         // 94: periscope.GetPublicLiveBroadcastersRequest
-	(*GetPublicLiveBroadcastersResponse)(nil),        // 95: periscope.GetPublicLiveBroadcastersResponse
-	(*SecurityActivityEvent)(nil),                    // 96: periscope.SecurityActivityEvent
-	(*GetSecurityActivityRequest)(nil),               // 97: periscope.GetSecurityActivityRequest
-	(*GetSecurityActivityResponse)(nil),              // 98: periscope.GetSecurityActivityResponse
-	(*StreamConnectionHourly)(nil),                   // 99: periscope.StreamConnectionHourly
-	(*GetStreamConnectionHourlyRequest)(nil),         // 100: periscope.GetStreamConnectionHourlyRequest
-	(*GetStreamConnectionHourlyResponse)(nil),        // 101: periscope.GetStreamConnectionHourlyResponse
-	(*ClientMetrics5M)(nil),                          // 102: periscope.ClientMetrics5m
-	(*GetClientMetrics5MRequest)(nil),                // 103: periscope.GetClientMetrics5mRequest
-	(*GetClientMetrics5MResponse)(nil),               // 104: periscope.GetClientMetrics5mResponse
-	(*QualityTierDaily)(nil),                         // 105: periscope.QualityTierDaily
-	(*GetQualityTierDailyRequest)(nil),               // 106: periscope.GetQualityTierDailyRequest
-	(*GetQualityTierDailyResponse)(nil),              // 107: periscope.GetQualityTierDailyResponse
-	(*StorageUsageRecord)(nil),                       // 108: periscope.StorageUsageRecord
-	(*StorageEvent)(nil),                             // 109: periscope.StorageEvent
-	(*GetStorageEventsRequest)(nil),                  // 110: periscope.GetStorageEventsRequest
-	(*GetStorageEventsResponse)(nil),                 // 111: periscope.GetStorageEventsResponse
-	(*GetStorageUsageRequest)(nil),                   // 112: periscope.GetStorageUsageRequest
-	(*GetStorageUsageResponse)(nil),                  // 113: periscope.GetStorageUsageResponse
-	(*GetLiveUsageSummaryRequest)(nil),               // 114: periscope.GetLiveUsageSummaryRequest
-	(*LiveUsageSummary)(nil),                         // 115: periscope.LiveUsageSummary
-	(*GetLiveUsageSummaryResponse)(nil),              // 116: periscope.GetLiveUsageSummaryResponse
-	(*GetNetworkUsageRequest)(nil),                   // 117: periscope.GetNetworkUsageRequest
-	(*NetworkUsageRecord)(nil),                       // 118: periscope.NetworkUsageRecord
-	(*GetNetworkUsageResponse)(nil),                  // 119: periscope.GetNetworkUsageResponse
-	(*GetAcquisitionFunnelRequest)(nil),              // 120: periscope.GetAcquisitionFunnelRequest
-	(*AcquisitionFunnelEntry)(nil),                   // 121: periscope.AcquisitionFunnelEntry
-	(*GetAcquisitionFunnelResponse)(nil),             // 122: periscope.GetAcquisitionFunnelResponse
-	(*GetAcquisitionCohortUsageRequest)(nil),         // 123: periscope.GetAcquisitionCohortUsageRequest
-	(*AcquisitionCohortUsageRecord)(nil),             // 124: periscope.AcquisitionCohortUsageRecord
-	(*GetAcquisitionCohortUsageResponse)(nil),        // 125: periscope.GetAcquisitionCohortUsageResponse
-	(*StreamHealth5M)(nil),                           // 126: periscope.StreamHealth5m
-	(*GetStreamHealth5MRequest)(nil),                 // 127: periscope.GetStreamHealth5mRequest
-	(*GetStreamHealth5MResponse)(nil),                // 128: periscope.GetStreamHealth5mResponse
-	(*NodePerformance5M)(nil),                        // 129: periscope.NodePerformance5m
-	(*GetNodePerformance5MRequest)(nil),              // 130: periscope.GetNodePerformance5mRequest
-	(*GetNodePerformance5MResponse)(nil),             // 131: periscope.GetNodePerformance5mResponse
-	(*ViewerHoursHourly)(nil),                        // 132: periscope.ViewerHoursHourly
-	(*GetViewerHoursHourlyRequest)(nil),              // 133: periscope.GetViewerHoursHourlyRequest
-	(*GetViewerHoursHourlyResponse)(nil),             // 134: periscope.GetViewerHoursHourlyResponse
-	(*ViewerGeoHourly)(nil),                          // 135: periscope.ViewerGeoHourly
-	(*GetViewerGeoHourlyRequest)(nil),                // 136: periscope.GetViewerGeoHourlyRequest
-	(*GetViewerGeoHourlyResponse)(nil),               // 137: periscope.GetViewerGeoHourlyResponse
-	(*TenantDailyStat)(nil),                          // 138: periscope.TenantDailyStat
-	(*GetTenantDailyStatsRequest)(nil),               // 139: periscope.GetTenantDailyStatsRequest
-	(*GetTenantDailyStatsResponse)(nil),              // 140: periscope.GetTenantDailyStatsResponse
-	(*ProcessingUsageRecord)(nil),                    // 141: periscope.ProcessingUsageRecord
-	(*ProcessingUsageSummary)(nil),                   // 142: periscope.ProcessingUsageSummary
-	(*GetProcessingUsageRequest)(nil),                // 143: periscope.GetProcessingUsageRequest
-	(*GetProcessingUsageResponse)(nil),               // 144: periscope.GetProcessingUsageResponse
-	(*RebufferingEvent)(nil),                         // 145: periscope.RebufferingEvent
-	(*GetRebufferingEventsRequest)(nil),              // 146: periscope.GetRebufferingEventsRequest
-	(*GetRebufferingEventsResponse)(nil),             // 147: periscope.GetRebufferingEventsResponse
-	(*TenantAnalyticsDaily)(nil),                     // 148: periscope.TenantAnalyticsDaily
-	(*GetTenantAnalyticsDailyRequest)(nil),           // 149: periscope.GetTenantAnalyticsDailyRequest
-	(*GetTenantAnalyticsDailyResponse)(nil),          // 150: periscope.GetTenantAnalyticsDailyResponse
-	(*StreamAnalyticsDaily)(nil),                     // 151: periscope.StreamAnalyticsDaily
-	(*GetStreamAnalyticsDailyRequest)(nil),           // 152: periscope.GetStreamAnalyticsDailyRequest
-	(*GetStreamAnalyticsDailyResponse)(nil),          // 153: periscope.GetStreamAnalyticsDailyResponse
-	(*QualityTierSummary)(nil),                       // 154: periscope.QualityTierSummary
-	(*StreamAnalyticsSummary)(nil),                   // 155: periscope.StreamAnalyticsSummary
-	(*GetStreamAnalyticsSummaryRequest)(nil),         // 156: periscope.GetStreamAnalyticsSummaryRequest
-	(*GetStreamAnalyticsSummaryResponse)(nil),        // 157: periscope.GetStreamAnalyticsSummaryResponse
-	(*GetStreamAnalyticsSummariesRequest)(nil),       // 158: periscope.GetStreamAnalyticsSummariesRequest
-	(*GetStreamAnalyticsSummariesResponse)(nil),      // 159: periscope.GetStreamAnalyticsSummariesResponse
-	(*APIUsageRecord)(nil),                           // 160: periscope.APIUsageRecord
-	(*APIUsageSummary)(nil),                          // 161: periscope.APIUsageSummary
-	(*APIUsageOperationSummary)(nil),                 // 162: periscope.APIUsageOperationSummary
-	(*GetAPIUsageRequest)(nil),                       // 163: periscope.GetAPIUsageRequest
-	(*GetAPIUsageResponse)(nil),                      // 164: periscope.GetAPIUsageResponse
-	(*RoutingEfficiencySummary)(nil),                 // 165: periscope.RoutingEfficiencySummary
-	(*RoutingCountryStat)(nil),                       // 166: periscope.RoutingCountryStat
-	(*GetRoutingEfficiencyRequest)(nil),              // 167: periscope.GetRoutingEfficiencyRequest
-	(*GetRoutingEfficiencyResponse)(nil),             // 168: periscope.GetRoutingEfficiencyResponse
-	(*ClusterPairTraffic)(nil),                       // 169: periscope.ClusterPairTraffic
-	(*GetClusterTrafficMatrixRequest)(nil),           // 170: periscope.GetClusterTrafficMatrixRequest
-	(*GetClusterTrafficMatrixResponse)(nil),          // 171: periscope.GetClusterTrafficMatrixResponse
-	(*FederationEvent)(nil),                          // 172: periscope.FederationEvent
-	(*GetFederationEventsRequest)(nil),               // 173: periscope.GetFederationEventsRequest
-	(*GetFederationEventsResponse)(nil),              // 174: periscope.GetFederationEventsResponse
-	(*FederationEventCount)(nil),                     // 175: periscope.FederationEventCount
-	(*FederationSummary)(nil),                        // 176: periscope.FederationSummary
-	(*GetFederationSummaryRequest)(nil),              // 177: periscope.GetFederationSummaryRequest
-	(*GetFederationSummaryResponse)(nil),             // 178: periscope.GetFederationSummaryResponse
-	(*StreamHealthSummary)(nil),                      // 179: periscope.StreamHealthSummary
-	(*GetStreamHealthSummaryRequest)(nil),            // 180: periscope.GetStreamHealthSummaryRequest
-	(*GetStreamHealthSummaryResponse)(nil),           // 181: periscope.GetStreamHealthSummaryResponse
-	(*ClientQoeSummary)(nil),                         // 182: periscope.ClientQoeSummary
-	(*GetClientQoeSummaryRequest)(nil),               // 183: periscope.GetClientQoeSummaryRequest
-	(*GetClientQoeSummaryResponse)(nil),              // 184: periscope.GetClientQoeSummaryResponse
-	(*PlayerBootSummary)(nil),                        // 185: periscope.PlayerBootSummary
-	(*GetPlayerBootSummaryRequest)(nil),              // 186: periscope.GetPlayerBootSummaryRequest
-	(*GetPlayerBootSummaryResponse)(nil),             // 187: periscope.GetPlayerBootSummaryResponse
-	(*PlayerBootTimeSeriesBucket)(nil),               // 188: periscope.PlayerBootTimeSeriesBucket
-	(*GetPlayerBootTimeSeriesRequest)(nil),           // 189: periscope.GetPlayerBootTimeSeriesRequest
-	(*GetPlayerBootTimeSeriesResponse)(nil),          // 190: periscope.GetPlayerBootTimeSeriesResponse
-	(*ClusterBootOps)(nil),                           // 191: periscope.ClusterBootOps
-	(*GetClusterBootOpsRequest)(nil),                 // 192: periscope.GetClusterBootOpsRequest
-	(*GetClusterBootOpsResponse)(nil),                // 193: periscope.GetClusterBootOpsResponse
-	(*SessionQoeSummary)(nil),                        // 194: periscope.SessionQoeSummary
-	(*GetSessionQoeSummaryRequest)(nil),              // 195: periscope.GetSessionQoeSummaryRequest
-	(*GetSessionQoeSummaryResponse)(nil),             // 196: periscope.GetSessionQoeSummaryResponse
-	(*SessionQoeDetail)(nil),                         // 197: periscope.SessionQoeDetail
-	(*GetSessionQoeDetailRequest)(nil),               // 198: periscope.GetSessionQoeDetailRequest
-	(*GetSessionQoeDetailResponse)(nil),              // 199: periscope.GetSessionQoeDetailResponse
-	(*SessionQoeTimeSeriesBucket)(nil),               // 200: periscope.SessionQoeTimeSeriesBucket
-	(*GetSessionQoeTimeSeriesRequest)(nil),           // 201: periscope.GetSessionQoeTimeSeriesRequest
-	(*GetSessionQoeTimeSeriesResponse)(nil),          // 202: periscope.GetSessionQoeTimeSeriesResponse
-	(*ClusterQoeOps)(nil),                            // 203: periscope.ClusterQoeOps
-	(*GetClusterQoeOpsRequest)(nil),                  // 204: periscope.GetClusterQoeOpsRequest
-	(*GetClusterQoeOpsResponse)(nil),                 // 205: periscope.GetClusterQoeOpsResponse
-	(*ClusterWorkload)(nil),                          // 206: periscope.ClusterWorkload
-	(*GetClusterWorkloadRequest)(nil),                // 207: periscope.GetClusterWorkloadRequest
-	(*GetClusterWorkloadResponse)(nil),               // 208: periscope.GetClusterWorkloadResponse
-	(*VodRetentionPoint)(nil),                        // 209: periscope.VodRetentionPoint
-	(*VodRetention)(nil),                             // 210: periscope.VodRetention
-	(*GetVodRetentionRequest)(nil),                   // 211: periscope.GetVodRetentionRequest
-	(*GetVodRetentionResponse)(nil),                  // 212: periscope.GetVodRetentionResponse
-	(*VodRetentionAsset)(nil),                        // 213: periscope.VodRetentionAsset
-	(*ListVodRetentionAssetsRequest)(nil),            // 214: periscope.ListVodRetentionAssetsRequest
-	(*ListVodRetentionAssetsResponse)(nil),           // 215: periscope.ListVodRetentionAssetsResponse
-	(*TopAsset)(nil),                                 // 216: periscope.TopAsset
-	(*ListTopAssetsRequest)(nil),                     // 217: periscope.ListTopAssetsRequest
-	(*ListTopAssetsResponse)(nil),                    // 218: periscope.ListTopAssetsResponse
-	(*Orchestrator)(nil),                             // 219: periscope.Orchestrator
-	(*OrchestratorInstance)(nil),                     // 220: periscope.OrchestratorInstance
-	(*OrchestratorCapabilityPrice)(nil),              // 221: periscope.OrchestratorCapabilityPrice
-	(*OrchestratorVantage)(nil),                      // 222: periscope.OrchestratorVantage
-	(*OrchestratorPerformancePoint)(nil),             // 223: periscope.OrchestratorPerformancePoint
-	(*ListOrchestratorsRequest)(nil),                 // 224: periscope.ListOrchestratorsRequest
-	(*ListOrchestratorsResponse)(nil),                // 225: periscope.ListOrchestratorsResponse
-	(*GetOrchestratorRequest)(nil),                   // 226: periscope.GetOrchestratorRequest
-	(*GetOrchestratorResponse)(nil),                  // 227: periscope.GetOrchestratorResponse
-	(*ListOrchestratorInstancesRequest)(nil),         // 228: periscope.ListOrchestratorInstancesRequest
-	(*ListOrchestratorInstancesResponse)(nil),        // 229: periscope.ListOrchestratorInstancesResponse
-	(*ListOrchestratorVantagesRequest)(nil),          // 230: periscope.ListOrchestratorVantagesRequest
-	(*ListOrchestratorVantagesResponse)(nil),         // 231: periscope.ListOrchestratorVantagesResponse
-	(*GetOrchestratorPerformanceSeriesRequest)(nil),  // 232: periscope.GetOrchestratorPerformanceSeriesRequest
-	(*GetOrchestratorPerformanceSeriesResponse)(nil), // 233: periscope.GetOrchestratorPerformanceSeriesResponse
-	(*NetworkObservationsRequest)(nil),               // 234: periscope.NetworkObservationsRequest
-	(*NetworkObservationsResponse)(nil),              // 235: periscope.NetworkObservationsResponse
-	nil,                                              // 236: periscope.ViewerGeographicStats.CountryBreakdownEntry
-	nil,                                              // 237: periscope.StreamsStatusResponse.StatusesEntry
-	(*timestamppb.Timestamp)(nil),                    // 238: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),                          // 239: google.protobuf.Struct
-	(*common.TimeRange)(nil),                         // 240: common.TimeRange
-	(*common.CursorPaginationRequest)(nil),           // 241: common.CursorPaginationRequest
-	(*common.CursorPaginationResponse)(nil),          // 242: common.CursorPaginationResponse
-	(*ipc.StreamTrack)(nil),                          // 243: helmsmancontrol.StreamTrack
-	(*ipc.GeoBucket)(nil),                            // 244: helmsmancontrol.GeoBucket
-	(common.SortOrder)(0),                            // 245: common.SortOrder
+	(*GetPlatformSignalsRequest)(nil),                // 70: periscope.GetPlatformSignalsRequest
+	(*PlatformTenantSignal)(nil),                     // 71: periscope.PlatformTenantSignal
+	(*PlatformSharedPublisher)(nil),                  // 72: periscope.PlatformSharedPublisher
+	(*PlatformSignupActivity)(nil),                   // 73: periscope.PlatformSignupActivity
+	(*PlatformAuthFailureBucket)(nil),                // 74: periscope.PlatformAuthFailureBucket
+	(*PlatformAnonymousRejectionBucket)(nil),         // 75: periscope.PlatformAnonymousRejectionBucket
+	(*GetPlatformSignalsResponse)(nil),               // 76: periscope.GetPlatformSignalsResponse
+	(*ClipEvent)(nil),                                // 77: periscope.ClipEvent
+	(*GetClipEventsRequest)(nil),                     // 78: periscope.GetClipEventsRequest
+	(*GetClipEventsResponse)(nil),                    // 79: periscope.GetClipEventsResponse
+	(*ArtifactState)(nil),                            // 80: periscope.ArtifactState
+	(*GetArtifactStateRequest)(nil),                  // 81: periscope.GetArtifactStateRequest
+	(*GetArtifactStateResponse)(nil),                 // 82: periscope.GetArtifactStateResponse
+	(*GetArtifactStatesRequest)(nil),                 // 83: periscope.GetArtifactStatesRequest
+	(*GetArtifactStatesResponse)(nil),                // 84: periscope.GetArtifactStatesResponse
+	(*ArtifactNodeCopy)(nil),                         // 85: periscope.ArtifactNodeCopy
+	(*GetArtifactNodeCopiesRequest)(nil),             // 86: periscope.GetArtifactNodeCopiesRequest
+	(*GetArtifactNodeCopiesResponse)(nil),            // 87: periscope.GetArtifactNodeCopiesResponse
+	(*GetStreamStatusRequest)(nil),                   // 88: periscope.GetStreamStatusRequest
+	(*StreamStatusResponse)(nil),                     // 89: periscope.StreamStatusResponse
+	(*GetStreamsStatusRequest)(nil),                  // 90: periscope.GetStreamsStatusRequest
+	(*StreamsStatusResponse)(nil),                    // 91: periscope.StreamsStatusResponse
+	(*NetworkClusterLiveStats)(nil),                  // 92: periscope.NetworkClusterLiveStats
+	(*GetNetworkLiveStatsRequest)(nil),               // 93: periscope.GetNetworkLiveStatsRequest
+	(*GetNetworkLiveStatsResponse)(nil),              // 94: periscope.GetNetworkLiveStatsResponse
+	(*GetPublicNetworkSummaryRequest)(nil),           // 95: periscope.GetPublicNetworkSummaryRequest
+	(*PublicNetworkClusterTotals)(nil),               // 96: periscope.PublicNetworkClusterTotals
+	(*PublicNetworkSeriesPoint)(nil),                 // 97: periscope.PublicNetworkSeriesPoint
+	(*PublicNetworkCountry)(nil),                     // 98: periscope.PublicNetworkCountry
+	(*PublicNetworkStorage)(nil),                     // 99: periscope.PublicNetworkStorage
+	(*GetPublicNetworkSummaryResponse)(nil),          // 100: periscope.GetPublicNetworkSummaryResponse
+	(*GetPublicLiveBroadcastersRequest)(nil),         // 101: periscope.GetPublicLiveBroadcastersRequest
+	(*GetPublicLiveBroadcastersResponse)(nil),        // 102: periscope.GetPublicLiveBroadcastersResponse
+	(*SecurityActivityEvent)(nil),                    // 103: periscope.SecurityActivityEvent
+	(*GetSecurityActivityRequest)(nil),               // 104: periscope.GetSecurityActivityRequest
+	(*GetSecurityActivityResponse)(nil),              // 105: periscope.GetSecurityActivityResponse
+	(*StreamConnectionHourly)(nil),                   // 106: periscope.StreamConnectionHourly
+	(*GetStreamConnectionHourlyRequest)(nil),         // 107: periscope.GetStreamConnectionHourlyRequest
+	(*GetStreamConnectionHourlyResponse)(nil),        // 108: periscope.GetStreamConnectionHourlyResponse
+	(*ClientMetrics5M)(nil),                          // 109: periscope.ClientMetrics5m
+	(*GetClientMetrics5MRequest)(nil),                // 110: periscope.GetClientMetrics5mRequest
+	(*GetClientMetrics5MResponse)(nil),               // 111: periscope.GetClientMetrics5mResponse
+	(*QualityTierDaily)(nil),                         // 112: periscope.QualityTierDaily
+	(*GetQualityTierDailyRequest)(nil),               // 113: periscope.GetQualityTierDailyRequest
+	(*GetQualityTierDailyResponse)(nil),              // 114: periscope.GetQualityTierDailyResponse
+	(*StorageUsageRecord)(nil),                       // 115: periscope.StorageUsageRecord
+	(*StorageEvent)(nil),                             // 116: periscope.StorageEvent
+	(*GetStorageEventsRequest)(nil),                  // 117: periscope.GetStorageEventsRequest
+	(*GetStorageEventsResponse)(nil),                 // 118: periscope.GetStorageEventsResponse
+	(*GetStorageUsageRequest)(nil),                   // 119: periscope.GetStorageUsageRequest
+	(*GetStorageUsageResponse)(nil),                  // 120: periscope.GetStorageUsageResponse
+	(*GetLiveUsageSummaryRequest)(nil),               // 121: periscope.GetLiveUsageSummaryRequest
+	(*LiveUsageSummary)(nil),                         // 122: periscope.LiveUsageSummary
+	(*GetLiveUsageSummaryResponse)(nil),              // 123: periscope.GetLiveUsageSummaryResponse
+	(*GetNetworkUsageRequest)(nil),                   // 124: periscope.GetNetworkUsageRequest
+	(*NetworkUsageRecord)(nil),                       // 125: periscope.NetworkUsageRecord
+	(*GetNetworkUsageResponse)(nil),                  // 126: periscope.GetNetworkUsageResponse
+	(*GetAcquisitionFunnelRequest)(nil),              // 127: periscope.GetAcquisitionFunnelRequest
+	(*AcquisitionFunnelEntry)(nil),                   // 128: periscope.AcquisitionFunnelEntry
+	(*GetAcquisitionFunnelResponse)(nil),             // 129: periscope.GetAcquisitionFunnelResponse
+	(*GetAcquisitionCohortUsageRequest)(nil),         // 130: periscope.GetAcquisitionCohortUsageRequest
+	(*AcquisitionCohortUsageRecord)(nil),             // 131: periscope.AcquisitionCohortUsageRecord
+	(*GetAcquisitionCohortUsageResponse)(nil),        // 132: periscope.GetAcquisitionCohortUsageResponse
+	(*StreamHealth5M)(nil),                           // 133: periscope.StreamHealth5m
+	(*GetStreamHealth5MRequest)(nil),                 // 134: periscope.GetStreamHealth5mRequest
+	(*GetStreamHealth5MResponse)(nil),                // 135: periscope.GetStreamHealth5mResponse
+	(*NodePerformance5M)(nil),                        // 136: periscope.NodePerformance5m
+	(*GetNodePerformance5MRequest)(nil),              // 137: periscope.GetNodePerformance5mRequest
+	(*GetNodePerformance5MResponse)(nil),             // 138: periscope.GetNodePerformance5mResponse
+	(*ViewerHoursHourly)(nil),                        // 139: periscope.ViewerHoursHourly
+	(*GetViewerHoursHourlyRequest)(nil),              // 140: periscope.GetViewerHoursHourlyRequest
+	(*GetViewerHoursHourlyResponse)(nil),             // 141: periscope.GetViewerHoursHourlyResponse
+	(*ViewerGeoHourly)(nil),                          // 142: periscope.ViewerGeoHourly
+	(*GetViewerGeoHourlyRequest)(nil),                // 143: periscope.GetViewerGeoHourlyRequest
+	(*GetViewerGeoHourlyResponse)(nil),               // 144: periscope.GetViewerGeoHourlyResponse
+	(*TenantDailyStat)(nil),                          // 145: periscope.TenantDailyStat
+	(*GetTenantDailyStatsRequest)(nil),               // 146: periscope.GetTenantDailyStatsRequest
+	(*GetTenantDailyStatsResponse)(nil),              // 147: periscope.GetTenantDailyStatsResponse
+	(*ProcessingUsageRecord)(nil),                    // 148: periscope.ProcessingUsageRecord
+	(*ProcessingUsageSummary)(nil),                   // 149: periscope.ProcessingUsageSummary
+	(*GetProcessingUsageRequest)(nil),                // 150: periscope.GetProcessingUsageRequest
+	(*GetProcessingUsageResponse)(nil),               // 151: periscope.GetProcessingUsageResponse
+	(*RebufferingEvent)(nil),                         // 152: periscope.RebufferingEvent
+	(*GetRebufferingEventsRequest)(nil),              // 153: periscope.GetRebufferingEventsRequest
+	(*GetRebufferingEventsResponse)(nil),             // 154: periscope.GetRebufferingEventsResponse
+	(*TenantAnalyticsDaily)(nil),                     // 155: periscope.TenantAnalyticsDaily
+	(*GetTenantAnalyticsDailyRequest)(nil),           // 156: periscope.GetTenantAnalyticsDailyRequest
+	(*GetTenantAnalyticsDailyResponse)(nil),          // 157: periscope.GetTenantAnalyticsDailyResponse
+	(*StreamAnalyticsDaily)(nil),                     // 158: periscope.StreamAnalyticsDaily
+	(*GetStreamAnalyticsDailyRequest)(nil),           // 159: periscope.GetStreamAnalyticsDailyRequest
+	(*GetStreamAnalyticsDailyResponse)(nil),          // 160: periscope.GetStreamAnalyticsDailyResponse
+	(*QualityTierSummary)(nil),                       // 161: periscope.QualityTierSummary
+	(*StreamAnalyticsSummary)(nil),                   // 162: periscope.StreamAnalyticsSummary
+	(*GetStreamAnalyticsSummaryRequest)(nil),         // 163: periscope.GetStreamAnalyticsSummaryRequest
+	(*GetStreamAnalyticsSummaryResponse)(nil),        // 164: periscope.GetStreamAnalyticsSummaryResponse
+	(*GetStreamAnalyticsSummariesRequest)(nil),       // 165: periscope.GetStreamAnalyticsSummariesRequest
+	(*GetStreamAnalyticsSummariesResponse)(nil),      // 166: periscope.GetStreamAnalyticsSummariesResponse
+	(*APIUsageRecord)(nil),                           // 167: periscope.APIUsageRecord
+	(*APIUsageSummary)(nil),                          // 168: periscope.APIUsageSummary
+	(*APIUsageOperationSummary)(nil),                 // 169: periscope.APIUsageOperationSummary
+	(*GetAPIUsageRequest)(nil),                       // 170: periscope.GetAPIUsageRequest
+	(*GetAPIUsageResponse)(nil),                      // 171: periscope.GetAPIUsageResponse
+	(*RoutingEfficiencySummary)(nil),                 // 172: periscope.RoutingEfficiencySummary
+	(*RoutingCountryStat)(nil),                       // 173: periscope.RoutingCountryStat
+	(*GetRoutingEfficiencyRequest)(nil),              // 174: periscope.GetRoutingEfficiencyRequest
+	(*GetRoutingEfficiencyResponse)(nil),             // 175: periscope.GetRoutingEfficiencyResponse
+	(*ClusterPairTraffic)(nil),                       // 176: periscope.ClusterPairTraffic
+	(*GetClusterTrafficMatrixRequest)(nil),           // 177: periscope.GetClusterTrafficMatrixRequest
+	(*GetClusterTrafficMatrixResponse)(nil),          // 178: periscope.GetClusterTrafficMatrixResponse
+	(*FederationEvent)(nil),                          // 179: periscope.FederationEvent
+	(*GetFederationEventsRequest)(nil),               // 180: periscope.GetFederationEventsRequest
+	(*GetFederationEventsResponse)(nil),              // 181: periscope.GetFederationEventsResponse
+	(*FederationEventCount)(nil),                     // 182: periscope.FederationEventCount
+	(*FederationSummary)(nil),                        // 183: periscope.FederationSummary
+	(*GetFederationSummaryRequest)(nil),              // 184: periscope.GetFederationSummaryRequest
+	(*GetFederationSummaryResponse)(nil),             // 185: periscope.GetFederationSummaryResponse
+	(*StreamHealthSummary)(nil),                      // 186: periscope.StreamHealthSummary
+	(*GetStreamHealthSummaryRequest)(nil),            // 187: periscope.GetStreamHealthSummaryRequest
+	(*GetStreamHealthSummaryResponse)(nil),           // 188: periscope.GetStreamHealthSummaryResponse
+	(*ClientQoeSummary)(nil),                         // 189: periscope.ClientQoeSummary
+	(*GetClientQoeSummaryRequest)(nil),               // 190: periscope.GetClientQoeSummaryRequest
+	(*GetClientQoeSummaryResponse)(nil),              // 191: periscope.GetClientQoeSummaryResponse
+	(*PlayerBootSummary)(nil),                        // 192: periscope.PlayerBootSummary
+	(*GetPlayerBootSummaryRequest)(nil),              // 193: periscope.GetPlayerBootSummaryRequest
+	(*GetPlayerBootSummaryResponse)(nil),             // 194: periscope.GetPlayerBootSummaryResponse
+	(*PlayerBootTimeSeriesBucket)(nil),               // 195: periscope.PlayerBootTimeSeriesBucket
+	(*GetPlayerBootTimeSeriesRequest)(nil),           // 196: periscope.GetPlayerBootTimeSeriesRequest
+	(*GetPlayerBootTimeSeriesResponse)(nil),          // 197: periscope.GetPlayerBootTimeSeriesResponse
+	(*ClusterBootOps)(nil),                           // 198: periscope.ClusterBootOps
+	(*GetClusterBootOpsRequest)(nil),                 // 199: periscope.GetClusterBootOpsRequest
+	(*GetClusterBootOpsResponse)(nil),                // 200: periscope.GetClusterBootOpsResponse
+	(*SessionQoeSummary)(nil),                        // 201: periscope.SessionQoeSummary
+	(*GetSessionQoeSummaryRequest)(nil),              // 202: periscope.GetSessionQoeSummaryRequest
+	(*GetSessionQoeSummaryResponse)(nil),             // 203: periscope.GetSessionQoeSummaryResponse
+	(*SessionQoeDetail)(nil),                         // 204: periscope.SessionQoeDetail
+	(*GetSessionQoeDetailRequest)(nil),               // 205: periscope.GetSessionQoeDetailRequest
+	(*GetSessionQoeDetailResponse)(nil),              // 206: periscope.GetSessionQoeDetailResponse
+	(*SessionQoeTimeSeriesBucket)(nil),               // 207: periscope.SessionQoeTimeSeriesBucket
+	(*GetSessionQoeTimeSeriesRequest)(nil),           // 208: periscope.GetSessionQoeTimeSeriesRequest
+	(*GetSessionQoeTimeSeriesResponse)(nil),          // 209: periscope.GetSessionQoeTimeSeriesResponse
+	(*ClusterQoeOps)(nil),                            // 210: periscope.ClusterQoeOps
+	(*GetClusterQoeOpsRequest)(nil),                  // 211: periscope.GetClusterQoeOpsRequest
+	(*GetClusterQoeOpsResponse)(nil),                 // 212: periscope.GetClusterQoeOpsResponse
+	(*ClusterWorkload)(nil),                          // 213: periscope.ClusterWorkload
+	(*GetClusterWorkloadRequest)(nil),                // 214: periscope.GetClusterWorkloadRequest
+	(*GetClusterWorkloadResponse)(nil),               // 215: periscope.GetClusterWorkloadResponse
+	(*VodRetentionPoint)(nil),                        // 216: periscope.VodRetentionPoint
+	(*VodRetention)(nil),                             // 217: periscope.VodRetention
+	(*GetVodRetentionRequest)(nil),                   // 218: periscope.GetVodRetentionRequest
+	(*GetVodRetentionResponse)(nil),                  // 219: periscope.GetVodRetentionResponse
+	(*VodRetentionAsset)(nil),                        // 220: periscope.VodRetentionAsset
+	(*ListVodRetentionAssetsRequest)(nil),            // 221: periscope.ListVodRetentionAssetsRequest
+	(*ListVodRetentionAssetsResponse)(nil),           // 222: periscope.ListVodRetentionAssetsResponse
+	(*TopAsset)(nil),                                 // 223: periscope.TopAsset
+	(*ListTopAssetsRequest)(nil),                     // 224: periscope.ListTopAssetsRequest
+	(*ListTopAssetsResponse)(nil),                    // 225: periscope.ListTopAssetsResponse
+	(*Orchestrator)(nil),                             // 226: periscope.Orchestrator
+	(*OrchestratorInstance)(nil),                     // 227: periscope.OrchestratorInstance
+	(*OrchestratorCapabilityPrice)(nil),              // 228: periscope.OrchestratorCapabilityPrice
+	(*OrchestratorVantage)(nil),                      // 229: periscope.OrchestratorVantage
+	(*OrchestratorPerformancePoint)(nil),             // 230: periscope.OrchestratorPerformancePoint
+	(*ListOrchestratorsRequest)(nil),                 // 231: periscope.ListOrchestratorsRequest
+	(*ListOrchestratorsResponse)(nil),                // 232: periscope.ListOrchestratorsResponse
+	(*GetOrchestratorRequest)(nil),                   // 233: periscope.GetOrchestratorRequest
+	(*GetOrchestratorResponse)(nil),                  // 234: periscope.GetOrchestratorResponse
+	(*ListOrchestratorInstancesRequest)(nil),         // 235: periscope.ListOrchestratorInstancesRequest
+	(*ListOrchestratorInstancesResponse)(nil),        // 236: periscope.ListOrchestratorInstancesResponse
+	(*ListOrchestratorVantagesRequest)(nil),          // 237: periscope.ListOrchestratorVantagesRequest
+	(*ListOrchestratorVantagesResponse)(nil),         // 238: periscope.ListOrchestratorVantagesResponse
+	(*GetOrchestratorPerformanceSeriesRequest)(nil),  // 239: periscope.GetOrchestratorPerformanceSeriesRequest
+	(*GetOrchestratorPerformanceSeriesResponse)(nil), // 240: periscope.GetOrchestratorPerformanceSeriesResponse
+	(*NetworkObservationsRequest)(nil),               // 241: periscope.NetworkObservationsRequest
+	(*NetworkObservationsResponse)(nil),              // 242: periscope.NetworkObservationsResponse
+	nil,                                              // 243: periscope.ViewerGeographicStats.CountryBreakdownEntry
+	nil,                                              // 244: periscope.StreamsStatusResponse.StatusesEntry
+	(*timestamppb.Timestamp)(nil),                    // 245: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),                          // 246: google.protobuf.Struct
+	(*common.TimeRange)(nil),                         // 247: common.TimeRange
+	(*common.CursorPaginationRequest)(nil),           // 248: common.CursorPaginationRequest
+	(*common.CursorPaginationResponse)(nil),          // 249: common.CursorPaginationResponse
+	(*ipc.StreamTrack)(nil),                          // 250: helmsmancontrol.StreamTrack
+	(*ipc.GeoBucket)(nil),                            // 251: helmsmancontrol.GeoBucket
+	(common.SortOrder)(0),                            // 252: common.SortOrder
 }
 var file_periscope_proto_depIdxs = []int32{
-	238, // 0: periscope.StreamEvent.timestamp:type_name -> google.protobuf.Timestamp
-	239, // 1: periscope.StreamEvent.event_payload:type_name -> google.protobuf.Struct
-	240, // 2: periscope.GetStreamEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 3: periscope.GetStreamEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 4: periscope.GetStreamEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 0: periscope.StreamEvent.timestamp:type_name -> google.protobuf.Timestamp
+	246, // 1: periscope.StreamEvent.event_payload:type_name -> google.protobuf.Struct
+	247, // 2: periscope.GetStreamEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 3: periscope.GetStreamEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 4: periscope.GetStreamEventsResponse.pagination:type_name -> common.CursorPaginationResponse
 	2,   // 5: periscope.GetStreamEventsResponse.events:type_name -> periscope.StreamEvent
-	238, // 6: periscope.BufferEvent.timestamp:type_name -> google.protobuf.Timestamp
-	239, // 7: periscope.BufferEvent.event_payload:type_name -> google.protobuf.Struct
-	240, // 8: periscope.GetBufferEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 9: periscope.GetBufferEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 10: periscope.GetBufferEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 6: periscope.BufferEvent.timestamp:type_name -> google.protobuf.Timestamp
+	246, // 7: periscope.BufferEvent.event_payload:type_name -> google.protobuf.Struct
+	247, // 8: periscope.GetBufferEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 9: periscope.GetBufferEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 10: periscope.GetBufferEventsResponse.pagination:type_name -> common.CursorPaginationResponse
 	5,   // 11: periscope.GetBufferEventsResponse.events:type_name -> periscope.BufferEvent
-	238, // 12: periscope.EndEvent.timestamp:type_name -> google.protobuf.Timestamp
-	239, // 13: periscope.EndEvent.event_payload:type_name -> google.protobuf.Struct
-	240, // 14: periscope.GetEndEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 15: periscope.GetEndEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 16: periscope.GetEndEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 12: periscope.EndEvent.timestamp:type_name -> google.protobuf.Timestamp
+	246, // 13: periscope.EndEvent.event_payload:type_name -> google.protobuf.Struct
+	247, // 14: periscope.GetEndEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 15: periscope.GetEndEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 16: periscope.GetEndEventsResponse.pagination:type_name -> common.CursorPaginationResponse
 	8,   // 17: periscope.GetEndEventsResponse.events:type_name -> periscope.EndEvent
-	238, // 18: periscope.StreamHealthMetric.timestamp:type_name -> google.protobuf.Timestamp
-	243, // 19: periscope.StreamHealthMetric.tracks:type_name -> helmsmancontrol.StreamTrack
-	240, // 20: periscope.GetStreamHealthMetricsRequest.time_range:type_name -> common.TimeRange
-	241, // 21: periscope.GetStreamHealthMetricsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 22: periscope.GetStreamHealthMetricsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 18: periscope.StreamHealthMetric.timestamp:type_name -> google.protobuf.Timestamp
+	250, // 19: periscope.StreamHealthMetric.tracks:type_name -> helmsmancontrol.StreamTrack
+	247, // 20: periscope.GetStreamHealthMetricsRequest.time_range:type_name -> common.TimeRange
+	248, // 21: periscope.GetStreamHealthMetricsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 22: periscope.GetStreamHealthMetricsResponse.pagination:type_name -> common.CursorPaginationResponse
 	11,  // 23: periscope.GetStreamHealthMetricsResponse.metrics:type_name -> periscope.StreamHealthMetric
-	238, // 24: periscope.ViewerHistoryEntry.timestamp:type_name -> google.protobuf.Timestamp
-	236, // 25: periscope.ViewerGeographicStats.country_breakdown:type_name -> periscope.ViewerGeographicStats.CountryBreakdownEntry
+	245, // 24: periscope.ViewerHistoryEntry.timestamp:type_name -> google.protobuf.Timestamp
+	243, // 25: periscope.ViewerGeographicStats.country_breakdown:type_name -> periscope.ViewerGeographicStats.CountryBreakdownEntry
 	14,  // 26: periscope.GetViewerStatsResponse.viewer_history:type_name -> periscope.ViewerHistoryEntry
 	15,  // 27: periscope.GetViewerStatsResponse.geo_stats:type_name -> periscope.ViewerGeographicStats
-	238, // 28: periscope.ViewerSession.timestamp:type_name -> google.protobuf.Timestamp
-	244, // 29: periscope.ViewerSession.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	238, // 30: periscope.ViewerSession.connected_at:type_name -> google.protobuf.Timestamp
-	238, // 31: periscope.ViewerSession.disconnected_at:type_name -> google.protobuf.Timestamp
-	240, // 32: periscope.GetViewerMetricsRequest.time_range:type_name -> common.TimeRange
-	241, // 33: periscope.GetViewerMetricsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 34: periscope.GetViewerMetricsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 28: periscope.ViewerSession.timestamp:type_name -> google.protobuf.Timestamp
+	251, // 29: periscope.ViewerSession.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	245, // 30: periscope.ViewerSession.connected_at:type_name -> google.protobuf.Timestamp
+	245, // 31: periscope.ViewerSession.disconnected_at:type_name -> google.protobuf.Timestamp
+	247, // 32: periscope.GetViewerMetricsRequest.time_range:type_name -> common.TimeRange
+	248, // 33: periscope.GetViewerMetricsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 34: periscope.GetViewerMetricsResponse.pagination:type_name -> common.CursorPaginationResponse
 	18,  // 35: periscope.GetViewerMetricsResponse.sessions:type_name -> periscope.ViewerSession
-	238, // 36: periscope.ViewerCountBucket.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 37: periscope.GetViewerCountTimeSeriesRequest.time_range:type_name -> common.TimeRange
+	245, // 36: periscope.ViewerCountBucket.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 37: periscope.GetViewerCountTimeSeriesRequest.time_range:type_name -> common.TimeRange
 	21,  // 38: periscope.GetViewerCountTimeSeriesResponse.buckets:type_name -> periscope.ViewerCountBucket
-	240, // 39: periscope.GetGeographicDistributionRequest.time_range:type_name -> common.TimeRange
+	247, // 39: periscope.GetGeographicDistributionRequest.time_range:type_name -> common.TimeRange
 	24,  // 40: periscope.GetGeographicDistributionResponse.top_countries:type_name -> periscope.CountryMetric
 	25,  // 41: periscope.GetGeographicDistributionResponse.top_cities:type_name -> periscope.CityMetric
-	238, // 42: periscope.TrackListEvent.timestamp:type_name -> google.protobuf.Timestamp
-	243, // 43: periscope.TrackListEvent.tracks:type_name -> helmsmancontrol.StreamTrack
-	240, // 44: periscope.GetTrackListEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 45: periscope.GetTrackListEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 46: periscope.GetTrackListEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 42: periscope.TrackListEvent.timestamp:type_name -> google.protobuf.Timestamp
+	250, // 43: periscope.TrackListEvent.tracks:type_name -> helmsmancontrol.StreamTrack
+	247, // 44: periscope.GetTrackListEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 45: periscope.GetTrackListEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 46: periscope.GetTrackListEventsResponse.pagination:type_name -> common.CursorPaginationResponse
 	28,  // 47: periscope.GetTrackListEventsResponse.events:type_name -> periscope.TrackListEvent
-	238, // 48: periscope.ConnectionEvent.timestamp:type_name -> google.protobuf.Timestamp
-	244, // 49: periscope.ConnectionEvent.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	244, // 50: periscope.ConnectionEvent.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	240, // 51: periscope.GetConnectionEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 52: periscope.GetConnectionEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 53: periscope.GetConnectionEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 48: periscope.ConnectionEvent.timestamp:type_name -> google.protobuf.Timestamp
+	251, // 49: periscope.ConnectionEvent.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	251, // 50: periscope.ConnectionEvent.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	247, // 51: periscope.GetConnectionEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 52: periscope.GetConnectionEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 53: periscope.GetConnectionEventsResponse.pagination:type_name -> common.CursorPaginationResponse
 	31,  // 54: periscope.GetConnectionEventsResponse.events:type_name -> periscope.ConnectionEvent
-	238, // 55: periscope.NodeMetric.timestamp:type_name -> google.protobuf.Timestamp
-	239, // 56: periscope.NodeMetric.metadata:type_name -> google.protobuf.Struct
-	240, // 57: periscope.GetNodeMetricsRequest.time_range:type_name -> common.TimeRange
-	241, // 58: periscope.GetNodeMetricsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 59: periscope.GetNodeMetricsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 55: periscope.NodeMetric.timestamp:type_name -> google.protobuf.Timestamp
+	246, // 56: periscope.NodeMetric.metadata:type_name -> google.protobuf.Struct
+	247, // 57: periscope.GetNodeMetricsRequest.time_range:type_name -> common.TimeRange
+	248, // 58: periscope.GetNodeMetricsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 59: periscope.GetNodeMetricsResponse.pagination:type_name -> common.CursorPaginationResponse
 	34,  // 60: periscope.GetNodeMetricsResponse.metrics:type_name -> periscope.NodeMetric
-	238, // 61: periscope.NodeMetricHourly.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 62: periscope.GetNodeMetrics1hRequest.time_range:type_name -> common.TimeRange
-	241, // 63: periscope.GetNodeMetrics1hRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 64: periscope.GetNodeMetrics1hResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 61: periscope.NodeMetricHourly.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 62: periscope.GetNodeMetrics1hRequest.time_range:type_name -> common.TimeRange
+	248, // 63: periscope.GetNodeMetrics1hRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 64: periscope.GetNodeMetrics1hResponse.pagination:type_name -> common.CursorPaginationResponse
 	37,  // 65: periscope.GetNodeMetrics1hResponse.metrics:type_name -> periscope.NodeMetricHourly
-	240, // 66: periscope.GetNodeMetricsAggregatedRequest.time_range:type_name -> common.TimeRange
+	247, // 66: periscope.GetNodeMetricsAggregatedRequest.time_range:type_name -> common.TimeRange
 	38,  // 67: periscope.GetNodeMetricsAggregatedResponse.metrics:type_name -> periscope.NodeMetricsAggregated
-	239, // 68: periscope.LiveNode.metadata:type_name -> google.protobuf.Struct
-	238, // 69: periscope.LiveNode.updated_at:type_name -> google.protobuf.Timestamp
+	246, // 68: periscope.LiveNode.metadata:type_name -> google.protobuf.Struct
+	245, // 69: periscope.LiveNode.updated_at:type_name -> google.protobuf.Timestamp
 	43,  // 70: periscope.GetLiveNodesResponse.nodes:type_name -> periscope.LiveNode
-	238, // 71: periscope.RoutingEvent.timestamp:type_name -> google.protobuf.Timestamp
-	244, // 72: periscope.RoutingEvent.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	244, // 73: periscope.RoutingEvent.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	240, // 74: periscope.GetRoutingEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 75: periscope.GetRoutingEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 76: periscope.GetRoutingEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 71: periscope.RoutingEvent.timestamp:type_name -> google.protobuf.Timestamp
+	251, // 72: periscope.RoutingEvent.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	251, // 73: periscope.RoutingEvent.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	247, // 74: periscope.GetRoutingEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 75: periscope.GetRoutingEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 76: periscope.GetRoutingEventsResponse.pagination:type_name -> common.CursorPaginationResponse
 	46,  // 77: periscope.GetRoutingEventsResponse.events:type_name -> periscope.RoutingEvent
 	49,  // 78: periscope.GetRealtimeStreamsResponse.streams:type_name -> periscope.RealtimeStream
 	52,  // 79: periscope.GetRealtimeViewersResponse.stream_viewers:type_name -> periscope.RealtimeStreamViewer
-	238, // 80: periscope.RealtimeEvent.timestamp:type_name -> google.protobuf.Timestamp
+	245, // 80: periscope.RealtimeEvent.timestamp:type_name -> google.protobuf.Timestamp
 	2,   // 81: periscope.RealtimeEvent.stream_event:type_name -> periscope.StreamEvent
 	31,  // 82: periscope.RealtimeEvent.connection_event:type_name -> periscope.ConnectionEvent
 	5,   // 83: periscope.RealtimeEvent.buffer_event:type_name -> periscope.BufferEvent
 	14,  // 84: periscope.RealtimeEvent.viewer_metrics:type_name -> periscope.ViewerHistoryEntry
 	55,  // 85: periscope.GetRealtimeEventsResponse.events:type_name -> periscope.RealtimeEvent
-	240, // 86: periscope.GetPlatformOverviewRequest.time_range:type_name -> common.TimeRange
-	238, // 87: periscope.GetPlatformOverviewResponse.generated_at:type_name -> google.protobuf.Timestamp
-	240, // 88: periscope.GetPlatformOverviewResponse.time_range:type_name -> common.TimeRange
-	240, // 89: periscope.ListTenantActivityRequest.time_range:type_name -> common.TimeRange
-	238, // 90: periscope.TenantActivity.last_stream_at:type_name -> google.protobuf.Timestamp
+	247, // 86: periscope.GetPlatformOverviewRequest.time_range:type_name -> common.TimeRange
+	245, // 87: periscope.GetPlatformOverviewResponse.generated_at:type_name -> google.protobuf.Timestamp
+	247, // 88: periscope.GetPlatformOverviewResponse.time_range:type_name -> common.TimeRange
+	247, // 89: periscope.ListTenantActivityRequest.time_range:type_name -> common.TimeRange
+	245, // 90: periscope.TenantActivity.last_stream_at:type_name -> google.protobuf.Timestamp
 	61,  // 91: periscope.ListTenantActivityResponse.tenants:type_name -> periscope.TenantActivity
-	238, // 92: periscope.ListTenantActivityResponse.generated_at:type_name -> google.protobuf.Timestamp
-	240, // 93: periscope.ListTenantActivityResponse.time_range:type_name -> common.TimeRange
-	238, // 94: periscope.DiagnoseStreamRuntimeTotalsRequest.since:type_name -> google.protobuf.Timestamp
-	238, // 95: periscope.StreamRuntimeSessionTotals.started_at:type_name -> google.protobuf.Timestamp
-	238, // 96: periscope.StreamRuntimeSessionTotals.ended_at:type_name -> google.protobuf.Timestamp
-	238, // 97: periscope.DiagnoseStreamRuntimeTotalsResponse.since:type_name -> google.protobuf.Timestamp
+	245, // 92: periscope.ListTenantActivityResponse.generated_at:type_name -> google.protobuf.Timestamp
+	247, // 93: periscope.ListTenantActivityResponse.time_range:type_name -> common.TimeRange
+	245, // 94: periscope.DiagnoseStreamRuntimeTotalsRequest.since:type_name -> google.protobuf.Timestamp
+	245, // 95: periscope.StreamRuntimeSessionTotals.started_at:type_name -> google.protobuf.Timestamp
+	245, // 96: periscope.StreamRuntimeSessionTotals.ended_at:type_name -> google.protobuf.Timestamp
+	245, // 97: periscope.DiagnoseStreamRuntimeTotalsResponse.since:type_name -> google.protobuf.Timestamp
 	64,  // 98: periscope.DiagnoseStreamRuntimeTotalsResponse.sessions:type_name -> periscope.StreamRuntimeSessionTotals
-	238, // 99: periscope.ListTenantIngestSessionsRequest.since:type_name -> google.protobuf.Timestamp
-	238, // 100: periscope.TenantIngestStart.started_at:type_name -> google.protobuf.Timestamp
-	238, // 101: periscope.TenantIngestEnd.started_at:type_name -> google.protobuf.Timestamp
-	238, // 102: periscope.TenantIngestEnd.ended_at:type_name -> google.protobuf.Timestamp
-	238, // 103: periscope.ListTenantIngestSessionsResponse.since:type_name -> google.protobuf.Timestamp
+	245, // 99: periscope.ListTenantIngestSessionsRequest.since:type_name -> google.protobuf.Timestamp
+	245, // 100: periscope.TenantIngestStart.started_at:type_name -> google.protobuf.Timestamp
+	245, // 101: periscope.TenantIngestEnd.started_at:type_name -> google.protobuf.Timestamp
+	245, // 102: periscope.TenantIngestEnd.ended_at:type_name -> google.protobuf.Timestamp
+	245, // 103: periscope.ListTenantIngestSessionsResponse.since:type_name -> google.protobuf.Timestamp
 	67,  // 104: periscope.ListTenantIngestSessionsResponse.starts:type_name -> periscope.TenantIngestStart
 	68,  // 105: periscope.ListTenantIngestSessionsResponse.ends:type_name -> periscope.TenantIngestEnd
-	238, // 106: periscope.ClipEvent.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 107: periscope.GetClipEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 108: periscope.GetClipEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 109: periscope.GetClipEventsResponse.pagination:type_name -> common.CursorPaginationResponse
-	70,  // 110: periscope.GetClipEventsResponse.events:type_name -> periscope.ClipEvent
-	238, // 111: periscope.ArtifactState.requested_at:type_name -> google.protobuf.Timestamp
-	238, // 112: periscope.ArtifactState.started_at:type_name -> google.protobuf.Timestamp
-	238, // 113: periscope.ArtifactState.completed_at:type_name -> google.protobuf.Timestamp
-	238, // 114: periscope.ArtifactState.updated_at:type_name -> google.protobuf.Timestamp
-	238, // 115: periscope.ArtifactState.expires_at:type_name -> google.protobuf.Timestamp
-	73,  // 116: periscope.GetArtifactStateResponse.artifact:type_name -> periscope.ArtifactState
-	241, // 117: periscope.GetArtifactStatesRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 118: periscope.GetArtifactStatesResponse.pagination:type_name -> common.CursorPaginationResponse
-	73,  // 119: periscope.GetArtifactStatesResponse.artifacts:type_name -> periscope.ArtifactState
-	78,  // 120: periscope.GetArtifactNodeCopiesResponse.copies:type_name -> periscope.ArtifactNodeCopy
-	238, // 121: periscope.StreamStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	238, // 122: periscope.StreamStatusResponse.ended_at:type_name -> google.protobuf.Timestamp
-	238, // 123: periscope.StreamStatusResponse.last_event_at:type_name -> google.protobuf.Timestamp
-	238, // 124: periscope.StreamStatusResponse.updated_at:type_name -> google.protobuf.Timestamp
-	237, // 125: periscope.StreamsStatusResponse.statuses:type_name -> periscope.StreamsStatusResponse.StatusesEntry
-	85,  // 126: periscope.GetNetworkLiveStatsResponse.clusters:type_name -> periscope.NetworkClusterLiveStats
-	238, // 127: periscope.PublicNetworkSeriesPoint.ts:type_name -> google.protobuf.Timestamp
-	238, // 128: periscope.GetPublicNetworkSummaryResponse.start:type_name -> google.protobuf.Timestamp
-	238, // 129: periscope.GetPublicNetworkSummaryResponse.end:type_name -> google.protobuf.Timestamp
-	238, // 130: periscope.GetPublicNetworkSummaryResponse.generated_at:type_name -> google.protobuf.Timestamp
-	89,  // 131: periscope.GetPublicNetworkSummaryResponse.clusters:type_name -> periscope.PublicNetworkClusterTotals
-	92,  // 132: periscope.GetPublicNetworkSummaryResponse.storage:type_name -> periscope.PublicNetworkStorage
-	90,  // 133: periscope.GetPublicNetworkSummaryResponse.series:type_name -> periscope.PublicNetworkSeriesPoint
-	91,  // 134: periscope.GetPublicNetworkSummaryResponse.countries:type_name -> periscope.PublicNetworkCountry
-	238, // 135: periscope.SecurityActivityEvent.timestamp:type_name -> google.protobuf.Timestamp
-	241, // 136: periscope.GetSecurityActivityRequest.pagination:type_name -> common.CursorPaginationRequest
-	96,  // 137: periscope.GetSecurityActivityResponse.events:type_name -> periscope.SecurityActivityEvent
-	242, // 138: periscope.GetSecurityActivityResponse.pagination:type_name -> common.CursorPaginationResponse
-	238, // 139: periscope.StreamConnectionHourly.hour:type_name -> google.protobuf.Timestamp
-	240, // 140: periscope.GetStreamConnectionHourlyRequest.time_range:type_name -> common.TimeRange
-	241, // 141: periscope.GetStreamConnectionHourlyRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 142: periscope.GetStreamConnectionHourlyResponse.pagination:type_name -> common.CursorPaginationResponse
-	99,  // 143: periscope.GetStreamConnectionHourlyResponse.records:type_name -> periscope.StreamConnectionHourly
-	238, // 144: periscope.ClientMetrics5m.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 145: periscope.GetClientMetrics5mRequest.time_range:type_name -> common.TimeRange
-	241, // 146: periscope.GetClientMetrics5mRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 147: periscope.GetClientMetrics5mResponse.pagination:type_name -> common.CursorPaginationResponse
-	102, // 148: periscope.GetClientMetrics5mResponse.records:type_name -> periscope.ClientMetrics5m
-	238, // 149: periscope.QualityTierDaily.day:type_name -> google.protobuf.Timestamp
-	240, // 150: periscope.GetQualityTierDailyRequest.time_range:type_name -> common.TimeRange
-	241, // 151: periscope.GetQualityTierDailyRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 152: periscope.GetQualityTierDailyResponse.pagination:type_name -> common.CursorPaginationResponse
-	105, // 153: periscope.GetQualityTierDailyResponse.records:type_name -> periscope.QualityTierDaily
-	238, // 154: periscope.StorageUsageRecord.timestamp:type_name -> google.protobuf.Timestamp
-	238, // 155: periscope.StorageEvent.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 156: periscope.GetStorageEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 157: periscope.GetStorageEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 158: periscope.GetStorageEventsResponse.pagination:type_name -> common.CursorPaginationResponse
-	109, // 159: periscope.GetStorageEventsResponse.events:type_name -> periscope.StorageEvent
-	240, // 160: periscope.GetStorageUsageRequest.time_range:type_name -> common.TimeRange
-	241, // 161: periscope.GetStorageUsageRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 162: periscope.GetStorageUsageResponse.pagination:type_name -> common.CursorPaginationResponse
-	108, // 163: periscope.GetStorageUsageResponse.records:type_name -> periscope.StorageUsageRecord
-	240, // 164: periscope.GetLiveUsageSummaryRequest.time_range:type_name -> common.TimeRange
-	238, // 165: periscope.LiveUsageSummary.period_start:type_name -> google.protobuf.Timestamp
-	238, // 166: periscope.LiveUsageSummary.period_end:type_name -> google.protobuf.Timestamp
-	24,  // 167: periscope.LiveUsageSummary.geo_breakdown:type_name -> periscope.CountryMetric
-	115, // 168: periscope.GetLiveUsageSummaryResponse.summary:type_name -> periscope.LiveUsageSummary
-	240, // 169: periscope.GetNetworkUsageRequest.time_range:type_name -> common.TimeRange
-	0,   // 170: periscope.GetNetworkUsageRequest.group_by:type_name -> periscope.NetworkUsageGroupBy
-	238, // 171: periscope.NetworkUsageRecord.period_start:type_name -> google.protobuf.Timestamp
-	118, // 172: periscope.GetNetworkUsageResponse.records:type_name -> periscope.NetworkUsageRecord
-	240, // 173: periscope.GetAcquisitionFunnelRequest.time_range:type_name -> common.TimeRange
-	121, // 174: periscope.GetAcquisitionFunnelResponse.entries:type_name -> periscope.AcquisitionFunnelEntry
-	240, // 175: periscope.GetAcquisitionCohortUsageRequest.time_range:type_name -> common.TimeRange
-	238, // 176: periscope.GetAcquisitionCohortUsageRequest.cohort_month:type_name -> google.protobuf.Timestamp
-	238, // 177: periscope.AcquisitionCohortUsageRecord.day:type_name -> google.protobuf.Timestamp
-	238, // 178: periscope.AcquisitionCohortUsageRecord.cohort_month:type_name -> google.protobuf.Timestamp
-	124, // 179: periscope.GetAcquisitionCohortUsageResponse.records:type_name -> periscope.AcquisitionCohortUsageRecord
-	238, // 180: periscope.StreamHealth5m.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 181: periscope.GetStreamHealth5mRequest.time_range:type_name -> common.TimeRange
-	241, // 182: periscope.GetStreamHealth5mRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 183: periscope.GetStreamHealth5mResponse.pagination:type_name -> common.CursorPaginationResponse
-	126, // 184: periscope.GetStreamHealth5mResponse.records:type_name -> periscope.StreamHealth5m
-	238, // 185: periscope.NodePerformance5m.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 186: periscope.GetNodePerformance5mRequest.time_range:type_name -> common.TimeRange
-	241, // 187: periscope.GetNodePerformance5mRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 188: periscope.GetNodePerformance5mResponse.pagination:type_name -> common.CursorPaginationResponse
-	129, // 189: periscope.GetNodePerformance5mResponse.records:type_name -> periscope.NodePerformance5m
-	238, // 190: periscope.ViewerHoursHourly.hour:type_name -> google.protobuf.Timestamp
-	240, // 191: periscope.GetViewerHoursHourlyRequest.time_range:type_name -> common.TimeRange
-	241, // 192: periscope.GetViewerHoursHourlyRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 193: periscope.GetViewerHoursHourlyResponse.pagination:type_name -> common.CursorPaginationResponse
-	132, // 194: periscope.GetViewerHoursHourlyResponse.records:type_name -> periscope.ViewerHoursHourly
-	238, // 195: periscope.ViewerGeoHourly.hour:type_name -> google.protobuf.Timestamp
-	240, // 196: periscope.GetViewerGeoHourlyRequest.time_range:type_name -> common.TimeRange
-	241, // 197: periscope.GetViewerGeoHourlyRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 198: periscope.GetViewerGeoHourlyResponse.pagination:type_name -> common.CursorPaginationResponse
-	135, // 199: periscope.GetViewerGeoHourlyResponse.records:type_name -> periscope.ViewerGeoHourly
-	238, // 200: periscope.TenantDailyStat.date:type_name -> google.protobuf.Timestamp
-	138, // 201: periscope.GetTenantDailyStatsResponse.stats:type_name -> periscope.TenantDailyStat
-	238, // 202: periscope.ProcessingUsageRecord.timestamp:type_name -> google.protobuf.Timestamp
-	238, // 203: periscope.ProcessingUsageSummary.date:type_name -> google.protobuf.Timestamp
-	240, // 204: periscope.GetProcessingUsageRequest.time_range:type_name -> common.TimeRange
-	241, // 205: periscope.GetProcessingUsageRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 206: periscope.GetProcessingUsageResponse.pagination:type_name -> common.CursorPaginationResponse
-	141, // 207: periscope.GetProcessingUsageResponse.records:type_name -> periscope.ProcessingUsageRecord
-	142, // 208: periscope.GetProcessingUsageResponse.summaries:type_name -> periscope.ProcessingUsageSummary
-	238, // 209: periscope.RebufferingEvent.timestamp:type_name -> google.protobuf.Timestamp
-	238, // 210: periscope.RebufferingEvent.rebuffer_start:type_name -> google.protobuf.Timestamp
-	238, // 211: periscope.RebufferingEvent.rebuffer_end:type_name -> google.protobuf.Timestamp
-	240, // 212: periscope.GetRebufferingEventsRequest.time_range:type_name -> common.TimeRange
-	241, // 213: periscope.GetRebufferingEventsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 214: periscope.GetRebufferingEventsResponse.pagination:type_name -> common.CursorPaginationResponse
-	145, // 215: periscope.GetRebufferingEventsResponse.events:type_name -> periscope.RebufferingEvent
-	238, // 216: periscope.TenantAnalyticsDaily.day:type_name -> google.protobuf.Timestamp
-	240, // 217: periscope.GetTenantAnalyticsDailyRequest.time_range:type_name -> common.TimeRange
-	241, // 218: periscope.GetTenantAnalyticsDailyRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 219: periscope.GetTenantAnalyticsDailyResponse.pagination:type_name -> common.CursorPaginationResponse
-	148, // 220: periscope.GetTenantAnalyticsDailyResponse.records:type_name -> periscope.TenantAnalyticsDaily
-	238, // 221: periscope.StreamAnalyticsDaily.day:type_name -> google.protobuf.Timestamp
-	240, // 222: periscope.GetStreamAnalyticsDailyRequest.time_range:type_name -> common.TimeRange
-	241, // 223: periscope.GetStreamAnalyticsDailyRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 224: periscope.GetStreamAnalyticsDailyResponse.pagination:type_name -> common.CursorPaginationResponse
-	151, // 225: periscope.GetStreamAnalyticsDailyResponse.records:type_name -> periscope.StreamAnalyticsDaily
-	240, // 226: periscope.StreamAnalyticsSummary.time_range:type_name -> common.TimeRange
-	154, // 227: periscope.StreamAnalyticsSummary.range_quality:type_name -> periscope.QualityTierSummary
-	240, // 228: periscope.GetStreamAnalyticsSummaryRequest.time_range:type_name -> common.TimeRange
-	155, // 229: periscope.GetStreamAnalyticsSummaryResponse.summary:type_name -> periscope.StreamAnalyticsSummary
-	240, // 230: periscope.GetStreamAnalyticsSummariesRequest.time_range:type_name -> common.TimeRange
-	241, // 231: periscope.GetStreamAnalyticsSummariesRequest.pagination:type_name -> common.CursorPaginationRequest
-	1,   // 232: periscope.GetStreamAnalyticsSummariesRequest.sort_by:type_name -> periscope.StreamSummarySortField
-	245, // 233: periscope.GetStreamAnalyticsSummariesRequest.sort_order:type_name -> common.SortOrder
-	242, // 234: periscope.GetStreamAnalyticsSummariesResponse.pagination:type_name -> common.CursorPaginationResponse
-	155, // 235: periscope.GetStreamAnalyticsSummariesResponse.summaries:type_name -> periscope.StreamAnalyticsSummary
-	238, // 236: periscope.APIUsageRecord.timestamp:type_name -> google.protobuf.Timestamp
-	238, // 237: periscope.APIUsageSummary.date:type_name -> google.protobuf.Timestamp
-	240, // 238: periscope.GetAPIUsageRequest.time_range:type_name -> common.TimeRange
-	241, // 239: periscope.GetAPIUsageRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 240: periscope.GetAPIUsageResponse.pagination:type_name -> common.CursorPaginationResponse
-	160, // 241: periscope.GetAPIUsageResponse.records:type_name -> periscope.APIUsageRecord
-	161, // 242: periscope.GetAPIUsageResponse.summaries:type_name -> periscope.APIUsageSummary
-	162, // 243: periscope.GetAPIUsageResponse.operation_summaries:type_name -> periscope.APIUsageOperationSummary
-	166, // 244: periscope.RoutingEfficiencySummary.top_countries:type_name -> periscope.RoutingCountryStat
-	240, // 245: periscope.GetRoutingEfficiencyRequest.time_range:type_name -> common.TimeRange
-	165, // 246: periscope.GetRoutingEfficiencyResponse.summary:type_name -> periscope.RoutingEfficiencySummary
-	240, // 247: periscope.GetClusterTrafficMatrixRequest.time_range:type_name -> common.TimeRange
-	169, // 248: periscope.GetClusterTrafficMatrixResponse.pairs:type_name -> periscope.ClusterPairTraffic
-	238, // 249: periscope.FederationEvent.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 250: periscope.GetFederationEventsRequest.time_range:type_name -> common.TimeRange
-	172, // 251: periscope.GetFederationEventsResponse.events:type_name -> periscope.FederationEvent
-	175, // 252: periscope.FederationSummary.event_counts:type_name -> periscope.FederationEventCount
-	240, // 253: periscope.GetFederationSummaryRequest.time_range:type_name -> common.TimeRange
-	176, // 254: periscope.GetFederationSummaryResponse.summary:type_name -> periscope.FederationSummary
-	240, // 255: periscope.GetStreamHealthSummaryRequest.time_range:type_name -> common.TimeRange
-	179, // 256: periscope.GetStreamHealthSummaryResponse.summary:type_name -> periscope.StreamHealthSummary
-	240, // 257: periscope.GetClientQoeSummaryRequest.time_range:type_name -> common.TimeRange
-	182, // 258: periscope.GetClientQoeSummaryResponse.summary:type_name -> periscope.ClientQoeSummary
-	240, // 259: periscope.GetPlayerBootSummaryRequest.time_range:type_name -> common.TimeRange
-	185, // 260: periscope.GetPlayerBootSummaryResponse.summary:type_name -> periscope.PlayerBootSummary
-	238, // 261: periscope.PlayerBootTimeSeriesBucket.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 262: periscope.GetPlayerBootTimeSeriesRequest.time_range:type_name -> common.TimeRange
-	188, // 263: periscope.GetPlayerBootTimeSeriesResponse.buckets:type_name -> periscope.PlayerBootTimeSeriesBucket
-	240, // 264: periscope.GetClusterBootOpsRequest.time_range:type_name -> common.TimeRange
-	191, // 265: periscope.GetClusterBootOpsResponse.rows:type_name -> periscope.ClusterBootOps
-	240, // 266: periscope.GetSessionQoeSummaryRequest.time_range:type_name -> common.TimeRange
-	194, // 267: periscope.GetSessionQoeSummaryResponse.summary:type_name -> periscope.SessionQoeSummary
-	238, // 268: periscope.SessionQoeDetail.first_seen:type_name -> google.protobuf.Timestamp
-	238, // 269: periscope.SessionQoeDetail.last_seen:type_name -> google.protobuf.Timestamp
-	240, // 270: periscope.GetSessionQoeDetailRequest.time_range:type_name -> common.TimeRange
-	241, // 271: periscope.GetSessionQoeDetailRequest.pagination:type_name -> common.CursorPaginationRequest
-	197, // 272: periscope.GetSessionQoeDetailResponse.sessions:type_name -> periscope.SessionQoeDetail
-	242, // 273: periscope.GetSessionQoeDetailResponse.pagination:type_name -> common.CursorPaginationResponse
-	238, // 274: periscope.SessionQoeTimeSeriesBucket.timestamp:type_name -> google.protobuf.Timestamp
-	240, // 275: periscope.GetSessionQoeTimeSeriesRequest.time_range:type_name -> common.TimeRange
-	200, // 276: periscope.GetSessionQoeTimeSeriesResponse.buckets:type_name -> periscope.SessionQoeTimeSeriesBucket
-	240, // 277: periscope.GetClusterQoeOpsRequest.time_range:type_name -> common.TimeRange
-	203, // 278: periscope.GetClusterQoeOpsResponse.rows:type_name -> periscope.ClusterQoeOps
-	238, // 279: periscope.ClusterWorkload.observed_at:type_name -> google.protobuf.Timestamp
-	240, // 280: periscope.GetClusterWorkloadRequest.time_range:type_name -> common.TimeRange
-	206, // 281: periscope.GetClusterWorkloadResponse.rows:type_name -> periscope.ClusterWorkload
-	209, // 282: periscope.VodRetention.points:type_name -> periscope.VodRetentionPoint
-	240, // 283: periscope.GetVodRetentionRequest.time_range:type_name -> common.TimeRange
-	210, // 284: periscope.GetVodRetentionResponse.retention:type_name -> periscope.VodRetention
-	238, // 285: periscope.VodRetentionAsset.last_seen:type_name -> google.protobuf.Timestamp
-	240, // 286: periscope.ListVodRetentionAssetsRequest.time_range:type_name -> common.TimeRange
-	241, // 287: periscope.ListVodRetentionAssetsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 288: periscope.ListVodRetentionAssetsResponse.pagination:type_name -> common.CursorPaginationResponse
-	213, // 289: periscope.ListVodRetentionAssetsResponse.assets:type_name -> periscope.VodRetentionAsset
-	240, // 290: periscope.ListTopAssetsRequest.time_range:type_name -> common.TimeRange
-	216, // 291: periscope.ListTopAssetsResponse.assets:type_name -> periscope.TopAsset
-	238, // 292: periscope.Orchestrator.last_seen:type_name -> google.protobuf.Timestamp
-	238, // 293: periscope.Orchestrator.updated_at:type_name -> google.protobuf.Timestamp
-	221, // 294: periscope.OrchestratorInstance.capability_prices:type_name -> periscope.OrchestratorCapabilityPrice
-	238, // 295: periscope.OrchestratorInstance.last_seen:type_name -> google.protobuf.Timestamp
-	238, // 296: periscope.OrchestratorInstance.updated_at:type_name -> google.protobuf.Timestamp
-	238, // 297: periscope.OrchestratorVantage.geo_resolved_at:type_name -> google.protobuf.Timestamp
-	238, // 298: periscope.OrchestratorVantage.last_seen:type_name -> google.protobuf.Timestamp
-	238, // 299: periscope.OrchestratorPerformancePoint.timestamp:type_name -> google.protobuf.Timestamp
-	241, // 300: periscope.ListOrchestratorsRequest.pagination:type_name -> common.CursorPaginationRequest
-	242, // 301: periscope.ListOrchestratorsResponse.pagination:type_name -> common.CursorPaginationResponse
-	219, // 302: periscope.ListOrchestratorsResponse.orchestrators:type_name -> periscope.Orchestrator
-	219, // 303: periscope.GetOrchestratorResponse.orchestrator:type_name -> periscope.Orchestrator
-	220, // 304: periscope.GetOrchestratorResponse.instances:type_name -> periscope.OrchestratorInstance
-	222, // 305: periscope.GetOrchestratorResponse.vantages:type_name -> periscope.OrchestratorVantage
-	220, // 306: periscope.ListOrchestratorInstancesResponse.instances:type_name -> periscope.OrchestratorInstance
-	222, // 307: periscope.ListOrchestratorVantagesResponse.vantages:type_name -> periscope.OrchestratorVantage
-	240, // 308: periscope.GetOrchestratorPerformanceSeriesRequest.time_range:type_name -> common.TimeRange
-	223, // 309: periscope.GetOrchestratorPerformanceSeriesResponse.points:type_name -> periscope.OrchestratorPerformancePoint
-	240, // 310: periscope.NetworkObservationsRequest.time_range:type_name -> common.TimeRange
-	82,  // 311: periscope.StreamsStatusResponse.StatusesEntry.value:type_name -> periscope.StreamStatusResponse
-	3,   // 312: periscope.StreamAnalyticsService.GetStreamEvents:input_type -> periscope.GetStreamEventsRequest
-	3,   // 313: periscope.StreamAnalyticsService.GetStreamRecordingEvents:input_type -> periscope.GetStreamEventsRequest
-	6,   // 314: periscope.StreamAnalyticsService.GetBufferEvents:input_type -> periscope.GetBufferEventsRequest
-	12,  // 315: periscope.StreamAnalyticsService.GetStreamHealthMetrics:input_type -> periscope.GetStreamHealthMetricsRequest
-	81,  // 316: periscope.StreamAnalyticsService.GetStreamStatus:input_type -> periscope.GetStreamStatusRequest
-	83,  // 317: periscope.StreamAnalyticsService.GetStreamsStatus:input_type -> periscope.GetStreamsStatusRequest
-	19,  // 318: periscope.ViewerAnalyticsService.GetViewerMetrics:input_type -> periscope.GetViewerMetricsRequest
-	22,  // 319: periscope.ViewerAnalyticsService.GetViewerCountTimeSeries:input_type -> periscope.GetViewerCountTimeSeriesRequest
-	26,  // 320: periscope.ViewerAnalyticsService.GetGeographicDistribution:input_type -> periscope.GetGeographicDistributionRequest
-	29,  // 321: periscope.TrackAnalyticsService.GetTrackListEvents:input_type -> periscope.GetTrackListEventsRequest
-	32,  // 322: periscope.ConnectionAnalyticsService.GetConnectionEvents:input_type -> periscope.GetConnectionEventsRequest
-	35,  // 323: periscope.NodeAnalyticsService.GetNodeMetrics:input_type -> periscope.GetNodeMetricsRequest
-	39,  // 324: periscope.NodeAnalyticsService.GetNodeMetrics1h:input_type -> periscope.GetNodeMetrics1hRequest
-	41,  // 325: periscope.NodeAnalyticsService.GetNodeMetricsAggregated:input_type -> periscope.GetNodeMetricsAggregatedRequest
-	44,  // 326: periscope.NodeAnalyticsService.GetLiveNodes:input_type -> periscope.GetLiveNodesRequest
-	47,  // 327: periscope.RoutingAnalyticsService.GetRoutingEvents:input_type -> periscope.GetRoutingEventsRequest
-	167, // 328: periscope.RoutingAnalyticsService.GetRoutingEfficiency:input_type -> periscope.GetRoutingEfficiencyRequest
-	170, // 329: periscope.RoutingAnalyticsService.GetClusterTrafficMatrix:input_type -> periscope.GetClusterTrafficMatrixRequest
-	173, // 330: periscope.FederationAnalyticsService.GetFederationEvents:input_type -> periscope.GetFederationEventsRequest
-	177, // 331: periscope.FederationAnalyticsService.GetFederationSummary:input_type -> periscope.GetFederationSummaryRequest
-	97,  // 332: periscope.PlatformAnalyticsService.GetSecurityActivity:input_type -> periscope.GetSecurityActivityRequest
-	58,  // 333: periscope.PlatformAnalyticsService.GetPlatformOverview:input_type -> periscope.GetPlatformOverviewRequest
-	60,  // 334: periscope.PlatformAnalyticsService.ListTenantActivity:input_type -> periscope.ListTenantActivityRequest
-	86,  // 335: periscope.PlatformAnalyticsService.GetNetworkLiveStats:input_type -> periscope.GetNetworkLiveStatsRequest
-	88,  // 336: periscope.PlatformAnalyticsService.GetPublicNetworkSummary:input_type -> periscope.GetPublicNetworkSummaryRequest
-	94,  // 337: periscope.PlatformAnalyticsService.GetPublicLiveBroadcasters:input_type -> periscope.GetPublicLiveBroadcastersRequest
-	63,  // 338: periscope.PlatformAnalyticsService.DiagnoseStreamRuntimeTotals:input_type -> periscope.DiagnoseStreamRuntimeTotalsRequest
-	66,  // 339: periscope.PlatformAnalyticsService.ListTenantIngestSessions:input_type -> periscope.ListTenantIngestSessionsRequest
-	71,  // 340: periscope.ClipAnalyticsService.GetClipEvents:input_type -> periscope.GetClipEventsRequest
-	74,  // 341: periscope.ClipAnalyticsService.GetArtifactState:input_type -> periscope.GetArtifactStateRequest
-	76,  // 342: periscope.ClipAnalyticsService.GetArtifactStates:input_type -> periscope.GetArtifactStatesRequest
-	79,  // 343: periscope.ClipAnalyticsService.GetArtifactNodeCopies:input_type -> periscope.GetArtifactNodeCopiesRequest
-	100, // 344: periscope.AggregatedAnalyticsService.GetStreamConnectionHourly:input_type -> periscope.GetStreamConnectionHourlyRequest
-	103, // 345: periscope.AggregatedAnalyticsService.GetClientMetrics5m:input_type -> periscope.GetClientMetrics5mRequest
-	106, // 346: periscope.AggregatedAnalyticsService.GetQualityTierDaily:input_type -> periscope.GetQualityTierDailyRequest
-	156, // 347: periscope.AggregatedAnalyticsService.GetStreamAnalyticsSummary:input_type -> periscope.GetStreamAnalyticsSummaryRequest
-	158, // 348: periscope.AggregatedAnalyticsService.GetStreamAnalyticsSummaries:input_type -> periscope.GetStreamAnalyticsSummariesRequest
-	112, // 349: periscope.AggregatedAnalyticsService.GetStorageUsage:input_type -> periscope.GetStorageUsageRequest
-	110, // 350: periscope.AggregatedAnalyticsService.GetStorageEvents:input_type -> periscope.GetStorageEventsRequest
-	127, // 351: periscope.AggregatedAnalyticsService.GetStreamHealth5m:input_type -> periscope.GetStreamHealth5mRequest
-	130, // 352: periscope.AggregatedAnalyticsService.GetNodePerformance5m:input_type -> periscope.GetNodePerformance5mRequest
-	133, // 353: periscope.AggregatedAnalyticsService.GetViewerHoursHourly:input_type -> periscope.GetViewerHoursHourlyRequest
-	136, // 354: periscope.AggregatedAnalyticsService.GetViewerGeoHourly:input_type -> periscope.GetViewerGeoHourlyRequest
-	139, // 355: periscope.AggregatedAnalyticsService.GetTenantDailyStats:input_type -> periscope.GetTenantDailyStatsRequest
-	143, // 356: periscope.AggregatedAnalyticsService.GetProcessingUsage:input_type -> periscope.GetProcessingUsageRequest
-	114, // 357: periscope.AggregatedAnalyticsService.GetLiveUsageSummary:input_type -> periscope.GetLiveUsageSummaryRequest
-	146, // 358: periscope.AggregatedAnalyticsService.GetRebufferingEvents:input_type -> periscope.GetRebufferingEventsRequest
-	149, // 359: periscope.AggregatedAnalyticsService.GetTenantAnalyticsDaily:input_type -> periscope.GetTenantAnalyticsDailyRequest
-	152, // 360: periscope.AggregatedAnalyticsService.GetStreamAnalyticsDaily:input_type -> periscope.GetStreamAnalyticsDailyRequest
-	163, // 361: periscope.AggregatedAnalyticsService.GetAPIUsage:input_type -> periscope.GetAPIUsageRequest
-	180, // 362: periscope.AggregatedAnalyticsService.GetStreamHealthSummary:input_type -> periscope.GetStreamHealthSummaryRequest
-	183, // 363: periscope.AggregatedAnalyticsService.GetClientQoeSummary:input_type -> periscope.GetClientQoeSummaryRequest
-	186, // 364: periscope.AggregatedAnalyticsService.GetPlayerBootSummary:input_type -> periscope.GetPlayerBootSummaryRequest
-	192, // 365: periscope.AggregatedAnalyticsService.GetClusterBootOps:input_type -> periscope.GetClusterBootOpsRequest
-	195, // 366: periscope.AggregatedAnalyticsService.GetSessionQoeSummary:input_type -> periscope.GetSessionQoeSummaryRequest
-	198, // 367: periscope.AggregatedAnalyticsService.GetSessionQoeDetail:input_type -> periscope.GetSessionQoeDetailRequest
-	204, // 368: periscope.AggregatedAnalyticsService.GetClusterQoeOps:input_type -> periscope.GetClusterQoeOpsRequest
-	207, // 369: periscope.AggregatedAnalyticsService.GetClusterWorkload:input_type -> periscope.GetClusterWorkloadRequest
-	211, // 370: periscope.AggregatedAnalyticsService.GetVodRetention:input_type -> periscope.GetVodRetentionRequest
-	189, // 371: periscope.AggregatedAnalyticsService.GetPlayerBootTimeSeries:input_type -> periscope.GetPlayerBootTimeSeriesRequest
-	201, // 372: periscope.AggregatedAnalyticsService.GetSessionQoeTimeSeries:input_type -> periscope.GetSessionQoeTimeSeriesRequest
-	214, // 373: periscope.AggregatedAnalyticsService.ListVodRetentionAssets:input_type -> periscope.ListVodRetentionAssetsRequest
-	217, // 374: periscope.AggregatedAnalyticsService.ListTopAssets:input_type -> periscope.ListTopAssetsRequest
-	117, // 375: periscope.AggregatedAnalyticsService.GetNetworkUsage:input_type -> periscope.GetNetworkUsageRequest
-	120, // 376: periscope.AggregatedAnalyticsService.GetAcquisitionFunnel:input_type -> periscope.GetAcquisitionFunnelRequest
-	123, // 377: periscope.AggregatedAnalyticsService.GetAcquisitionCohortUsage:input_type -> periscope.GetAcquisitionCohortUsageRequest
-	224, // 378: periscope.OrchestratorAnalyticsService.ListOrchestrators:input_type -> periscope.ListOrchestratorsRequest
-	226, // 379: periscope.OrchestratorAnalyticsService.GetOrchestrator:input_type -> periscope.GetOrchestratorRequest
-	228, // 380: periscope.OrchestratorAnalyticsService.ListOrchestratorInstances:input_type -> periscope.ListOrchestratorInstancesRequest
-	230, // 381: periscope.OrchestratorAnalyticsService.ListOrchestratorVantages:input_type -> periscope.ListOrchestratorVantagesRequest
-	232, // 382: periscope.OrchestratorAnalyticsService.GetOrchestratorPerformanceSeries:input_type -> periscope.GetOrchestratorPerformanceSeriesRequest
-	234, // 383: periscope.NetworkObservationService.GetNetworkObservations:input_type -> periscope.NetworkObservationsRequest
-	4,   // 384: periscope.StreamAnalyticsService.GetStreamEvents:output_type -> periscope.GetStreamEventsResponse
-	4,   // 385: periscope.StreamAnalyticsService.GetStreamRecordingEvents:output_type -> periscope.GetStreamEventsResponse
-	7,   // 386: periscope.StreamAnalyticsService.GetBufferEvents:output_type -> periscope.GetBufferEventsResponse
-	13,  // 387: periscope.StreamAnalyticsService.GetStreamHealthMetrics:output_type -> periscope.GetStreamHealthMetricsResponse
-	82,  // 388: periscope.StreamAnalyticsService.GetStreamStatus:output_type -> periscope.StreamStatusResponse
-	84,  // 389: periscope.StreamAnalyticsService.GetStreamsStatus:output_type -> periscope.StreamsStatusResponse
-	20,  // 390: periscope.ViewerAnalyticsService.GetViewerMetrics:output_type -> periscope.GetViewerMetricsResponse
-	23,  // 391: periscope.ViewerAnalyticsService.GetViewerCountTimeSeries:output_type -> periscope.GetViewerCountTimeSeriesResponse
-	27,  // 392: periscope.ViewerAnalyticsService.GetGeographicDistribution:output_type -> periscope.GetGeographicDistributionResponse
-	30,  // 393: periscope.TrackAnalyticsService.GetTrackListEvents:output_type -> periscope.GetTrackListEventsResponse
-	33,  // 394: periscope.ConnectionAnalyticsService.GetConnectionEvents:output_type -> periscope.GetConnectionEventsResponse
-	36,  // 395: periscope.NodeAnalyticsService.GetNodeMetrics:output_type -> periscope.GetNodeMetricsResponse
-	40,  // 396: periscope.NodeAnalyticsService.GetNodeMetrics1h:output_type -> periscope.GetNodeMetrics1hResponse
-	42,  // 397: periscope.NodeAnalyticsService.GetNodeMetricsAggregated:output_type -> periscope.GetNodeMetricsAggregatedResponse
-	45,  // 398: periscope.NodeAnalyticsService.GetLiveNodes:output_type -> periscope.GetLiveNodesResponse
-	48,  // 399: periscope.RoutingAnalyticsService.GetRoutingEvents:output_type -> periscope.GetRoutingEventsResponse
-	168, // 400: periscope.RoutingAnalyticsService.GetRoutingEfficiency:output_type -> periscope.GetRoutingEfficiencyResponse
-	171, // 401: periscope.RoutingAnalyticsService.GetClusterTrafficMatrix:output_type -> periscope.GetClusterTrafficMatrixResponse
-	174, // 402: periscope.FederationAnalyticsService.GetFederationEvents:output_type -> periscope.GetFederationEventsResponse
-	178, // 403: periscope.FederationAnalyticsService.GetFederationSummary:output_type -> periscope.GetFederationSummaryResponse
-	98,  // 404: periscope.PlatformAnalyticsService.GetSecurityActivity:output_type -> periscope.GetSecurityActivityResponse
-	59,  // 405: periscope.PlatformAnalyticsService.GetPlatformOverview:output_type -> periscope.GetPlatformOverviewResponse
-	62,  // 406: periscope.PlatformAnalyticsService.ListTenantActivity:output_type -> periscope.ListTenantActivityResponse
-	87,  // 407: periscope.PlatformAnalyticsService.GetNetworkLiveStats:output_type -> periscope.GetNetworkLiveStatsResponse
-	93,  // 408: periscope.PlatformAnalyticsService.GetPublicNetworkSummary:output_type -> periscope.GetPublicNetworkSummaryResponse
-	95,  // 409: periscope.PlatformAnalyticsService.GetPublicLiveBroadcasters:output_type -> periscope.GetPublicLiveBroadcastersResponse
-	65,  // 410: periscope.PlatformAnalyticsService.DiagnoseStreamRuntimeTotals:output_type -> periscope.DiagnoseStreamRuntimeTotalsResponse
-	69,  // 411: periscope.PlatformAnalyticsService.ListTenantIngestSessions:output_type -> periscope.ListTenantIngestSessionsResponse
-	72,  // 412: periscope.ClipAnalyticsService.GetClipEvents:output_type -> periscope.GetClipEventsResponse
-	75,  // 413: periscope.ClipAnalyticsService.GetArtifactState:output_type -> periscope.GetArtifactStateResponse
-	77,  // 414: periscope.ClipAnalyticsService.GetArtifactStates:output_type -> periscope.GetArtifactStatesResponse
-	80,  // 415: periscope.ClipAnalyticsService.GetArtifactNodeCopies:output_type -> periscope.GetArtifactNodeCopiesResponse
-	101, // 416: periscope.AggregatedAnalyticsService.GetStreamConnectionHourly:output_type -> periscope.GetStreamConnectionHourlyResponse
-	104, // 417: periscope.AggregatedAnalyticsService.GetClientMetrics5m:output_type -> periscope.GetClientMetrics5mResponse
-	107, // 418: periscope.AggregatedAnalyticsService.GetQualityTierDaily:output_type -> periscope.GetQualityTierDailyResponse
-	157, // 419: periscope.AggregatedAnalyticsService.GetStreamAnalyticsSummary:output_type -> periscope.GetStreamAnalyticsSummaryResponse
-	159, // 420: periscope.AggregatedAnalyticsService.GetStreamAnalyticsSummaries:output_type -> periscope.GetStreamAnalyticsSummariesResponse
-	113, // 421: periscope.AggregatedAnalyticsService.GetStorageUsage:output_type -> periscope.GetStorageUsageResponse
-	111, // 422: periscope.AggregatedAnalyticsService.GetStorageEvents:output_type -> periscope.GetStorageEventsResponse
-	128, // 423: periscope.AggregatedAnalyticsService.GetStreamHealth5m:output_type -> periscope.GetStreamHealth5mResponse
-	131, // 424: periscope.AggregatedAnalyticsService.GetNodePerformance5m:output_type -> periscope.GetNodePerformance5mResponse
-	134, // 425: periscope.AggregatedAnalyticsService.GetViewerHoursHourly:output_type -> periscope.GetViewerHoursHourlyResponse
-	137, // 426: periscope.AggregatedAnalyticsService.GetViewerGeoHourly:output_type -> periscope.GetViewerGeoHourlyResponse
-	140, // 427: periscope.AggregatedAnalyticsService.GetTenantDailyStats:output_type -> periscope.GetTenantDailyStatsResponse
-	144, // 428: periscope.AggregatedAnalyticsService.GetProcessingUsage:output_type -> periscope.GetProcessingUsageResponse
-	116, // 429: periscope.AggregatedAnalyticsService.GetLiveUsageSummary:output_type -> periscope.GetLiveUsageSummaryResponse
-	147, // 430: periscope.AggregatedAnalyticsService.GetRebufferingEvents:output_type -> periscope.GetRebufferingEventsResponse
-	150, // 431: periscope.AggregatedAnalyticsService.GetTenantAnalyticsDaily:output_type -> periscope.GetTenantAnalyticsDailyResponse
-	153, // 432: periscope.AggregatedAnalyticsService.GetStreamAnalyticsDaily:output_type -> periscope.GetStreamAnalyticsDailyResponse
-	164, // 433: periscope.AggregatedAnalyticsService.GetAPIUsage:output_type -> periscope.GetAPIUsageResponse
-	181, // 434: periscope.AggregatedAnalyticsService.GetStreamHealthSummary:output_type -> periscope.GetStreamHealthSummaryResponse
-	184, // 435: periscope.AggregatedAnalyticsService.GetClientQoeSummary:output_type -> periscope.GetClientQoeSummaryResponse
-	187, // 436: periscope.AggregatedAnalyticsService.GetPlayerBootSummary:output_type -> periscope.GetPlayerBootSummaryResponse
-	193, // 437: periscope.AggregatedAnalyticsService.GetClusterBootOps:output_type -> periscope.GetClusterBootOpsResponse
-	196, // 438: periscope.AggregatedAnalyticsService.GetSessionQoeSummary:output_type -> periscope.GetSessionQoeSummaryResponse
-	199, // 439: periscope.AggregatedAnalyticsService.GetSessionQoeDetail:output_type -> periscope.GetSessionQoeDetailResponse
-	205, // 440: periscope.AggregatedAnalyticsService.GetClusterQoeOps:output_type -> periscope.GetClusterQoeOpsResponse
-	208, // 441: periscope.AggregatedAnalyticsService.GetClusterWorkload:output_type -> periscope.GetClusterWorkloadResponse
-	212, // 442: periscope.AggregatedAnalyticsService.GetVodRetention:output_type -> periscope.GetVodRetentionResponse
-	190, // 443: periscope.AggregatedAnalyticsService.GetPlayerBootTimeSeries:output_type -> periscope.GetPlayerBootTimeSeriesResponse
-	202, // 444: periscope.AggregatedAnalyticsService.GetSessionQoeTimeSeries:output_type -> periscope.GetSessionQoeTimeSeriesResponse
-	215, // 445: periscope.AggregatedAnalyticsService.ListVodRetentionAssets:output_type -> periscope.ListVodRetentionAssetsResponse
-	218, // 446: periscope.AggregatedAnalyticsService.ListTopAssets:output_type -> periscope.ListTopAssetsResponse
-	119, // 447: periscope.AggregatedAnalyticsService.GetNetworkUsage:output_type -> periscope.GetNetworkUsageResponse
-	122, // 448: periscope.AggregatedAnalyticsService.GetAcquisitionFunnel:output_type -> periscope.GetAcquisitionFunnelResponse
-	125, // 449: periscope.AggregatedAnalyticsService.GetAcquisitionCohortUsage:output_type -> periscope.GetAcquisitionCohortUsageResponse
-	225, // 450: periscope.OrchestratorAnalyticsService.ListOrchestrators:output_type -> periscope.ListOrchestratorsResponse
-	227, // 451: periscope.OrchestratorAnalyticsService.GetOrchestrator:output_type -> periscope.GetOrchestratorResponse
-	229, // 452: periscope.OrchestratorAnalyticsService.ListOrchestratorInstances:output_type -> periscope.ListOrchestratorInstancesResponse
-	231, // 453: periscope.OrchestratorAnalyticsService.ListOrchestratorVantages:output_type -> periscope.ListOrchestratorVantagesResponse
-	233, // 454: periscope.OrchestratorAnalyticsService.GetOrchestratorPerformanceSeries:output_type -> periscope.GetOrchestratorPerformanceSeriesResponse
-	235, // 455: periscope.NetworkObservationService.GetNetworkObservations:output_type -> periscope.NetworkObservationsResponse
-	384, // [384:456] is the sub-list for method output_type
-	312, // [312:384] is the sub-list for method input_type
-	312, // [312:312] is the sub-list for extension type_name
-	312, // [312:312] is the sub-list for extension extendee
-	0,   // [0:312] is the sub-list for field type_name
+	245, // 106: periscope.GetPlatformSignalsRequest.since:type_name -> google.protobuf.Timestamp
+	245, // 107: periscope.GetPlatformSignalsRequest.until:type_name -> google.protobuf.Timestamp
+	245, // 108: periscope.PlatformSignupActivity.ip_bucket_at:type_name -> google.protobuf.Timestamp
+	245, // 109: periscope.PlatformSignupActivity.first_ingest_at:type_name -> google.protobuf.Timestamp
+	245, // 110: periscope.PlatformAuthFailureBucket.last_at:type_name -> google.protobuf.Timestamp
+	245, // 111: periscope.PlatformAnonymousRejectionBucket.last_at:type_name -> google.protobuf.Timestamp
+	245, // 112: periscope.GetPlatformSignalsResponse.since:type_name -> google.protobuf.Timestamp
+	245, // 113: periscope.GetPlatformSignalsResponse.until:type_name -> google.protobuf.Timestamp
+	71,  // 114: periscope.GetPlatformSignalsResponse.tenants:type_name -> periscope.PlatformTenantSignal
+	72,  // 115: periscope.GetPlatformSignalsResponse.shared_publishers:type_name -> periscope.PlatformSharedPublisher
+	73,  // 116: periscope.GetPlatformSignalsResponse.signups:type_name -> periscope.PlatformSignupActivity
+	74,  // 117: periscope.GetPlatformSignalsResponse.auth_failures:type_name -> periscope.PlatformAuthFailureBucket
+	75,  // 118: periscope.GetPlatformSignalsResponse.anonymous_rejections:type_name -> periscope.PlatformAnonymousRejectionBucket
+	245, // 119: periscope.ClipEvent.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 120: periscope.GetClipEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 121: periscope.GetClipEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 122: periscope.GetClipEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	77,  // 123: periscope.GetClipEventsResponse.events:type_name -> periscope.ClipEvent
+	245, // 124: periscope.ArtifactState.requested_at:type_name -> google.protobuf.Timestamp
+	245, // 125: periscope.ArtifactState.started_at:type_name -> google.protobuf.Timestamp
+	245, // 126: periscope.ArtifactState.completed_at:type_name -> google.protobuf.Timestamp
+	245, // 127: periscope.ArtifactState.updated_at:type_name -> google.protobuf.Timestamp
+	245, // 128: periscope.ArtifactState.expires_at:type_name -> google.protobuf.Timestamp
+	80,  // 129: periscope.GetArtifactStateResponse.artifact:type_name -> periscope.ArtifactState
+	248, // 130: periscope.GetArtifactStatesRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 131: periscope.GetArtifactStatesResponse.pagination:type_name -> common.CursorPaginationResponse
+	80,  // 132: periscope.GetArtifactStatesResponse.artifacts:type_name -> periscope.ArtifactState
+	85,  // 133: periscope.GetArtifactNodeCopiesResponse.copies:type_name -> periscope.ArtifactNodeCopy
+	245, // 134: periscope.StreamStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	245, // 135: periscope.StreamStatusResponse.ended_at:type_name -> google.protobuf.Timestamp
+	245, // 136: periscope.StreamStatusResponse.last_event_at:type_name -> google.protobuf.Timestamp
+	245, // 137: periscope.StreamStatusResponse.updated_at:type_name -> google.protobuf.Timestamp
+	244, // 138: periscope.StreamsStatusResponse.statuses:type_name -> periscope.StreamsStatusResponse.StatusesEntry
+	92,  // 139: periscope.GetNetworkLiveStatsResponse.clusters:type_name -> periscope.NetworkClusterLiveStats
+	245, // 140: periscope.PublicNetworkSeriesPoint.ts:type_name -> google.protobuf.Timestamp
+	245, // 141: periscope.GetPublicNetworkSummaryResponse.start:type_name -> google.protobuf.Timestamp
+	245, // 142: periscope.GetPublicNetworkSummaryResponse.end:type_name -> google.protobuf.Timestamp
+	245, // 143: periscope.GetPublicNetworkSummaryResponse.generated_at:type_name -> google.protobuf.Timestamp
+	96,  // 144: periscope.GetPublicNetworkSummaryResponse.clusters:type_name -> periscope.PublicNetworkClusterTotals
+	99,  // 145: periscope.GetPublicNetworkSummaryResponse.storage:type_name -> periscope.PublicNetworkStorage
+	97,  // 146: periscope.GetPublicNetworkSummaryResponse.series:type_name -> periscope.PublicNetworkSeriesPoint
+	98,  // 147: periscope.GetPublicNetworkSummaryResponse.countries:type_name -> periscope.PublicNetworkCountry
+	245, // 148: periscope.SecurityActivityEvent.timestamp:type_name -> google.protobuf.Timestamp
+	248, // 149: periscope.GetSecurityActivityRequest.pagination:type_name -> common.CursorPaginationRequest
+	103, // 150: periscope.GetSecurityActivityResponse.events:type_name -> periscope.SecurityActivityEvent
+	249, // 151: periscope.GetSecurityActivityResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 152: periscope.StreamConnectionHourly.hour:type_name -> google.protobuf.Timestamp
+	247, // 153: periscope.GetStreamConnectionHourlyRequest.time_range:type_name -> common.TimeRange
+	248, // 154: periscope.GetStreamConnectionHourlyRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 155: periscope.GetStreamConnectionHourlyResponse.pagination:type_name -> common.CursorPaginationResponse
+	106, // 156: periscope.GetStreamConnectionHourlyResponse.records:type_name -> periscope.StreamConnectionHourly
+	245, // 157: periscope.ClientMetrics5m.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 158: periscope.GetClientMetrics5mRequest.time_range:type_name -> common.TimeRange
+	248, // 159: periscope.GetClientMetrics5mRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 160: periscope.GetClientMetrics5mResponse.pagination:type_name -> common.CursorPaginationResponse
+	109, // 161: periscope.GetClientMetrics5mResponse.records:type_name -> periscope.ClientMetrics5m
+	245, // 162: periscope.QualityTierDaily.day:type_name -> google.protobuf.Timestamp
+	247, // 163: periscope.GetQualityTierDailyRequest.time_range:type_name -> common.TimeRange
+	248, // 164: periscope.GetQualityTierDailyRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 165: periscope.GetQualityTierDailyResponse.pagination:type_name -> common.CursorPaginationResponse
+	112, // 166: periscope.GetQualityTierDailyResponse.records:type_name -> periscope.QualityTierDaily
+	245, // 167: periscope.StorageUsageRecord.timestamp:type_name -> google.protobuf.Timestamp
+	245, // 168: periscope.StorageEvent.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 169: periscope.GetStorageEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 170: periscope.GetStorageEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 171: periscope.GetStorageEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	116, // 172: periscope.GetStorageEventsResponse.events:type_name -> periscope.StorageEvent
+	247, // 173: periscope.GetStorageUsageRequest.time_range:type_name -> common.TimeRange
+	248, // 174: periscope.GetStorageUsageRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 175: periscope.GetStorageUsageResponse.pagination:type_name -> common.CursorPaginationResponse
+	115, // 176: periscope.GetStorageUsageResponse.records:type_name -> periscope.StorageUsageRecord
+	247, // 177: periscope.GetLiveUsageSummaryRequest.time_range:type_name -> common.TimeRange
+	245, // 178: periscope.LiveUsageSummary.period_start:type_name -> google.protobuf.Timestamp
+	245, // 179: periscope.LiveUsageSummary.period_end:type_name -> google.protobuf.Timestamp
+	24,  // 180: periscope.LiveUsageSummary.geo_breakdown:type_name -> periscope.CountryMetric
+	122, // 181: periscope.GetLiveUsageSummaryResponse.summary:type_name -> periscope.LiveUsageSummary
+	247, // 182: periscope.GetNetworkUsageRequest.time_range:type_name -> common.TimeRange
+	0,   // 183: periscope.GetNetworkUsageRequest.group_by:type_name -> periscope.NetworkUsageGroupBy
+	245, // 184: periscope.NetworkUsageRecord.period_start:type_name -> google.protobuf.Timestamp
+	125, // 185: periscope.GetNetworkUsageResponse.records:type_name -> periscope.NetworkUsageRecord
+	247, // 186: periscope.GetAcquisitionFunnelRequest.time_range:type_name -> common.TimeRange
+	128, // 187: periscope.GetAcquisitionFunnelResponse.entries:type_name -> periscope.AcquisitionFunnelEntry
+	247, // 188: periscope.GetAcquisitionCohortUsageRequest.time_range:type_name -> common.TimeRange
+	245, // 189: periscope.GetAcquisitionCohortUsageRequest.cohort_month:type_name -> google.protobuf.Timestamp
+	245, // 190: periscope.AcquisitionCohortUsageRecord.day:type_name -> google.protobuf.Timestamp
+	245, // 191: periscope.AcquisitionCohortUsageRecord.cohort_month:type_name -> google.protobuf.Timestamp
+	131, // 192: periscope.GetAcquisitionCohortUsageResponse.records:type_name -> periscope.AcquisitionCohortUsageRecord
+	245, // 193: periscope.StreamHealth5m.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 194: periscope.GetStreamHealth5mRequest.time_range:type_name -> common.TimeRange
+	248, // 195: periscope.GetStreamHealth5mRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 196: periscope.GetStreamHealth5mResponse.pagination:type_name -> common.CursorPaginationResponse
+	133, // 197: periscope.GetStreamHealth5mResponse.records:type_name -> periscope.StreamHealth5m
+	245, // 198: periscope.NodePerformance5m.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 199: periscope.GetNodePerformance5mRequest.time_range:type_name -> common.TimeRange
+	248, // 200: periscope.GetNodePerformance5mRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 201: periscope.GetNodePerformance5mResponse.pagination:type_name -> common.CursorPaginationResponse
+	136, // 202: periscope.GetNodePerformance5mResponse.records:type_name -> periscope.NodePerformance5m
+	245, // 203: periscope.ViewerHoursHourly.hour:type_name -> google.protobuf.Timestamp
+	247, // 204: periscope.GetViewerHoursHourlyRequest.time_range:type_name -> common.TimeRange
+	248, // 205: periscope.GetViewerHoursHourlyRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 206: periscope.GetViewerHoursHourlyResponse.pagination:type_name -> common.CursorPaginationResponse
+	139, // 207: periscope.GetViewerHoursHourlyResponse.records:type_name -> periscope.ViewerHoursHourly
+	245, // 208: periscope.ViewerGeoHourly.hour:type_name -> google.protobuf.Timestamp
+	247, // 209: periscope.GetViewerGeoHourlyRequest.time_range:type_name -> common.TimeRange
+	248, // 210: periscope.GetViewerGeoHourlyRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 211: periscope.GetViewerGeoHourlyResponse.pagination:type_name -> common.CursorPaginationResponse
+	142, // 212: periscope.GetViewerGeoHourlyResponse.records:type_name -> periscope.ViewerGeoHourly
+	245, // 213: periscope.TenantDailyStat.date:type_name -> google.protobuf.Timestamp
+	145, // 214: periscope.GetTenantDailyStatsResponse.stats:type_name -> periscope.TenantDailyStat
+	245, // 215: periscope.ProcessingUsageRecord.timestamp:type_name -> google.protobuf.Timestamp
+	245, // 216: periscope.ProcessingUsageSummary.date:type_name -> google.protobuf.Timestamp
+	247, // 217: periscope.GetProcessingUsageRequest.time_range:type_name -> common.TimeRange
+	248, // 218: periscope.GetProcessingUsageRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 219: periscope.GetProcessingUsageResponse.pagination:type_name -> common.CursorPaginationResponse
+	148, // 220: periscope.GetProcessingUsageResponse.records:type_name -> periscope.ProcessingUsageRecord
+	149, // 221: periscope.GetProcessingUsageResponse.summaries:type_name -> periscope.ProcessingUsageSummary
+	245, // 222: periscope.RebufferingEvent.timestamp:type_name -> google.protobuf.Timestamp
+	245, // 223: periscope.RebufferingEvent.rebuffer_start:type_name -> google.protobuf.Timestamp
+	245, // 224: periscope.RebufferingEvent.rebuffer_end:type_name -> google.protobuf.Timestamp
+	247, // 225: periscope.GetRebufferingEventsRequest.time_range:type_name -> common.TimeRange
+	248, // 226: periscope.GetRebufferingEventsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 227: periscope.GetRebufferingEventsResponse.pagination:type_name -> common.CursorPaginationResponse
+	152, // 228: periscope.GetRebufferingEventsResponse.events:type_name -> periscope.RebufferingEvent
+	245, // 229: periscope.TenantAnalyticsDaily.day:type_name -> google.protobuf.Timestamp
+	247, // 230: periscope.GetTenantAnalyticsDailyRequest.time_range:type_name -> common.TimeRange
+	248, // 231: periscope.GetTenantAnalyticsDailyRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 232: periscope.GetTenantAnalyticsDailyResponse.pagination:type_name -> common.CursorPaginationResponse
+	155, // 233: periscope.GetTenantAnalyticsDailyResponse.records:type_name -> periscope.TenantAnalyticsDaily
+	245, // 234: periscope.StreamAnalyticsDaily.day:type_name -> google.protobuf.Timestamp
+	247, // 235: periscope.GetStreamAnalyticsDailyRequest.time_range:type_name -> common.TimeRange
+	248, // 236: periscope.GetStreamAnalyticsDailyRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 237: periscope.GetStreamAnalyticsDailyResponse.pagination:type_name -> common.CursorPaginationResponse
+	158, // 238: periscope.GetStreamAnalyticsDailyResponse.records:type_name -> periscope.StreamAnalyticsDaily
+	247, // 239: periscope.StreamAnalyticsSummary.time_range:type_name -> common.TimeRange
+	161, // 240: periscope.StreamAnalyticsSummary.range_quality:type_name -> periscope.QualityTierSummary
+	247, // 241: periscope.GetStreamAnalyticsSummaryRequest.time_range:type_name -> common.TimeRange
+	162, // 242: periscope.GetStreamAnalyticsSummaryResponse.summary:type_name -> periscope.StreamAnalyticsSummary
+	247, // 243: periscope.GetStreamAnalyticsSummariesRequest.time_range:type_name -> common.TimeRange
+	248, // 244: periscope.GetStreamAnalyticsSummariesRequest.pagination:type_name -> common.CursorPaginationRequest
+	1,   // 245: periscope.GetStreamAnalyticsSummariesRequest.sort_by:type_name -> periscope.StreamSummarySortField
+	252, // 246: periscope.GetStreamAnalyticsSummariesRequest.sort_order:type_name -> common.SortOrder
+	249, // 247: periscope.GetStreamAnalyticsSummariesResponse.pagination:type_name -> common.CursorPaginationResponse
+	162, // 248: periscope.GetStreamAnalyticsSummariesResponse.summaries:type_name -> periscope.StreamAnalyticsSummary
+	245, // 249: periscope.APIUsageRecord.timestamp:type_name -> google.protobuf.Timestamp
+	245, // 250: periscope.APIUsageSummary.date:type_name -> google.protobuf.Timestamp
+	247, // 251: periscope.GetAPIUsageRequest.time_range:type_name -> common.TimeRange
+	248, // 252: periscope.GetAPIUsageRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 253: periscope.GetAPIUsageResponse.pagination:type_name -> common.CursorPaginationResponse
+	167, // 254: periscope.GetAPIUsageResponse.records:type_name -> periscope.APIUsageRecord
+	168, // 255: periscope.GetAPIUsageResponse.summaries:type_name -> periscope.APIUsageSummary
+	169, // 256: periscope.GetAPIUsageResponse.operation_summaries:type_name -> periscope.APIUsageOperationSummary
+	173, // 257: periscope.RoutingEfficiencySummary.top_countries:type_name -> periscope.RoutingCountryStat
+	247, // 258: periscope.GetRoutingEfficiencyRequest.time_range:type_name -> common.TimeRange
+	172, // 259: periscope.GetRoutingEfficiencyResponse.summary:type_name -> periscope.RoutingEfficiencySummary
+	247, // 260: periscope.GetClusterTrafficMatrixRequest.time_range:type_name -> common.TimeRange
+	176, // 261: periscope.GetClusterTrafficMatrixResponse.pairs:type_name -> periscope.ClusterPairTraffic
+	245, // 262: periscope.FederationEvent.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 263: periscope.GetFederationEventsRequest.time_range:type_name -> common.TimeRange
+	179, // 264: periscope.GetFederationEventsResponse.events:type_name -> periscope.FederationEvent
+	182, // 265: periscope.FederationSummary.event_counts:type_name -> periscope.FederationEventCount
+	247, // 266: periscope.GetFederationSummaryRequest.time_range:type_name -> common.TimeRange
+	183, // 267: periscope.GetFederationSummaryResponse.summary:type_name -> periscope.FederationSummary
+	247, // 268: periscope.GetStreamHealthSummaryRequest.time_range:type_name -> common.TimeRange
+	186, // 269: periscope.GetStreamHealthSummaryResponse.summary:type_name -> periscope.StreamHealthSummary
+	247, // 270: periscope.GetClientQoeSummaryRequest.time_range:type_name -> common.TimeRange
+	189, // 271: periscope.GetClientQoeSummaryResponse.summary:type_name -> periscope.ClientQoeSummary
+	247, // 272: periscope.GetPlayerBootSummaryRequest.time_range:type_name -> common.TimeRange
+	192, // 273: periscope.GetPlayerBootSummaryResponse.summary:type_name -> periscope.PlayerBootSummary
+	245, // 274: periscope.PlayerBootTimeSeriesBucket.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 275: periscope.GetPlayerBootTimeSeriesRequest.time_range:type_name -> common.TimeRange
+	195, // 276: periscope.GetPlayerBootTimeSeriesResponse.buckets:type_name -> periscope.PlayerBootTimeSeriesBucket
+	247, // 277: periscope.GetClusterBootOpsRequest.time_range:type_name -> common.TimeRange
+	198, // 278: periscope.GetClusterBootOpsResponse.rows:type_name -> periscope.ClusterBootOps
+	247, // 279: periscope.GetSessionQoeSummaryRequest.time_range:type_name -> common.TimeRange
+	201, // 280: periscope.GetSessionQoeSummaryResponse.summary:type_name -> periscope.SessionQoeSummary
+	245, // 281: periscope.SessionQoeDetail.first_seen:type_name -> google.protobuf.Timestamp
+	245, // 282: periscope.SessionQoeDetail.last_seen:type_name -> google.protobuf.Timestamp
+	247, // 283: periscope.GetSessionQoeDetailRequest.time_range:type_name -> common.TimeRange
+	248, // 284: periscope.GetSessionQoeDetailRequest.pagination:type_name -> common.CursorPaginationRequest
+	204, // 285: periscope.GetSessionQoeDetailResponse.sessions:type_name -> periscope.SessionQoeDetail
+	249, // 286: periscope.GetSessionQoeDetailResponse.pagination:type_name -> common.CursorPaginationResponse
+	245, // 287: periscope.SessionQoeTimeSeriesBucket.timestamp:type_name -> google.protobuf.Timestamp
+	247, // 288: periscope.GetSessionQoeTimeSeriesRequest.time_range:type_name -> common.TimeRange
+	207, // 289: periscope.GetSessionQoeTimeSeriesResponse.buckets:type_name -> periscope.SessionQoeTimeSeriesBucket
+	247, // 290: periscope.GetClusterQoeOpsRequest.time_range:type_name -> common.TimeRange
+	210, // 291: periscope.GetClusterQoeOpsResponse.rows:type_name -> periscope.ClusterQoeOps
+	245, // 292: periscope.ClusterWorkload.observed_at:type_name -> google.protobuf.Timestamp
+	247, // 293: periscope.GetClusterWorkloadRequest.time_range:type_name -> common.TimeRange
+	213, // 294: periscope.GetClusterWorkloadResponse.rows:type_name -> periscope.ClusterWorkload
+	216, // 295: periscope.VodRetention.points:type_name -> periscope.VodRetentionPoint
+	247, // 296: periscope.GetVodRetentionRequest.time_range:type_name -> common.TimeRange
+	217, // 297: periscope.GetVodRetentionResponse.retention:type_name -> periscope.VodRetention
+	245, // 298: periscope.VodRetentionAsset.last_seen:type_name -> google.protobuf.Timestamp
+	247, // 299: periscope.ListVodRetentionAssetsRequest.time_range:type_name -> common.TimeRange
+	248, // 300: periscope.ListVodRetentionAssetsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 301: periscope.ListVodRetentionAssetsResponse.pagination:type_name -> common.CursorPaginationResponse
+	220, // 302: periscope.ListVodRetentionAssetsResponse.assets:type_name -> periscope.VodRetentionAsset
+	247, // 303: periscope.ListTopAssetsRequest.time_range:type_name -> common.TimeRange
+	223, // 304: periscope.ListTopAssetsResponse.assets:type_name -> periscope.TopAsset
+	245, // 305: periscope.Orchestrator.last_seen:type_name -> google.protobuf.Timestamp
+	245, // 306: periscope.Orchestrator.updated_at:type_name -> google.protobuf.Timestamp
+	228, // 307: periscope.OrchestratorInstance.capability_prices:type_name -> periscope.OrchestratorCapabilityPrice
+	245, // 308: periscope.OrchestratorInstance.last_seen:type_name -> google.protobuf.Timestamp
+	245, // 309: periscope.OrchestratorInstance.updated_at:type_name -> google.protobuf.Timestamp
+	245, // 310: periscope.OrchestratorVantage.geo_resolved_at:type_name -> google.protobuf.Timestamp
+	245, // 311: periscope.OrchestratorVantage.last_seen:type_name -> google.protobuf.Timestamp
+	245, // 312: periscope.OrchestratorPerformancePoint.timestamp:type_name -> google.protobuf.Timestamp
+	248, // 313: periscope.ListOrchestratorsRequest.pagination:type_name -> common.CursorPaginationRequest
+	249, // 314: periscope.ListOrchestratorsResponse.pagination:type_name -> common.CursorPaginationResponse
+	226, // 315: periscope.ListOrchestratorsResponse.orchestrators:type_name -> periscope.Orchestrator
+	226, // 316: periscope.GetOrchestratorResponse.orchestrator:type_name -> periscope.Orchestrator
+	227, // 317: periscope.GetOrchestratorResponse.instances:type_name -> periscope.OrchestratorInstance
+	229, // 318: periscope.GetOrchestratorResponse.vantages:type_name -> periscope.OrchestratorVantage
+	227, // 319: periscope.ListOrchestratorInstancesResponse.instances:type_name -> periscope.OrchestratorInstance
+	229, // 320: periscope.ListOrchestratorVantagesResponse.vantages:type_name -> periscope.OrchestratorVantage
+	247, // 321: periscope.GetOrchestratorPerformanceSeriesRequest.time_range:type_name -> common.TimeRange
+	230, // 322: periscope.GetOrchestratorPerformanceSeriesResponse.points:type_name -> periscope.OrchestratorPerformancePoint
+	247, // 323: periscope.NetworkObservationsRequest.time_range:type_name -> common.TimeRange
+	89,  // 324: periscope.StreamsStatusResponse.StatusesEntry.value:type_name -> periscope.StreamStatusResponse
+	3,   // 325: periscope.StreamAnalyticsService.GetStreamEvents:input_type -> periscope.GetStreamEventsRequest
+	3,   // 326: periscope.StreamAnalyticsService.GetStreamRecordingEvents:input_type -> periscope.GetStreamEventsRequest
+	6,   // 327: periscope.StreamAnalyticsService.GetBufferEvents:input_type -> periscope.GetBufferEventsRequest
+	12,  // 328: periscope.StreamAnalyticsService.GetStreamHealthMetrics:input_type -> periscope.GetStreamHealthMetricsRequest
+	88,  // 329: periscope.StreamAnalyticsService.GetStreamStatus:input_type -> periscope.GetStreamStatusRequest
+	90,  // 330: periscope.StreamAnalyticsService.GetStreamsStatus:input_type -> periscope.GetStreamsStatusRequest
+	19,  // 331: periscope.ViewerAnalyticsService.GetViewerMetrics:input_type -> periscope.GetViewerMetricsRequest
+	22,  // 332: periscope.ViewerAnalyticsService.GetViewerCountTimeSeries:input_type -> periscope.GetViewerCountTimeSeriesRequest
+	26,  // 333: periscope.ViewerAnalyticsService.GetGeographicDistribution:input_type -> periscope.GetGeographicDistributionRequest
+	29,  // 334: periscope.TrackAnalyticsService.GetTrackListEvents:input_type -> periscope.GetTrackListEventsRequest
+	32,  // 335: periscope.ConnectionAnalyticsService.GetConnectionEvents:input_type -> periscope.GetConnectionEventsRequest
+	35,  // 336: periscope.NodeAnalyticsService.GetNodeMetrics:input_type -> periscope.GetNodeMetricsRequest
+	39,  // 337: periscope.NodeAnalyticsService.GetNodeMetrics1h:input_type -> periscope.GetNodeMetrics1hRequest
+	41,  // 338: periscope.NodeAnalyticsService.GetNodeMetricsAggregated:input_type -> periscope.GetNodeMetricsAggregatedRequest
+	44,  // 339: periscope.NodeAnalyticsService.GetLiveNodes:input_type -> periscope.GetLiveNodesRequest
+	47,  // 340: periscope.RoutingAnalyticsService.GetRoutingEvents:input_type -> periscope.GetRoutingEventsRequest
+	174, // 341: periscope.RoutingAnalyticsService.GetRoutingEfficiency:input_type -> periscope.GetRoutingEfficiencyRequest
+	177, // 342: periscope.RoutingAnalyticsService.GetClusterTrafficMatrix:input_type -> periscope.GetClusterTrafficMatrixRequest
+	180, // 343: periscope.FederationAnalyticsService.GetFederationEvents:input_type -> periscope.GetFederationEventsRequest
+	184, // 344: periscope.FederationAnalyticsService.GetFederationSummary:input_type -> periscope.GetFederationSummaryRequest
+	104, // 345: periscope.PlatformAnalyticsService.GetSecurityActivity:input_type -> periscope.GetSecurityActivityRequest
+	58,  // 346: periscope.PlatformAnalyticsService.GetPlatformOverview:input_type -> periscope.GetPlatformOverviewRequest
+	60,  // 347: periscope.PlatformAnalyticsService.ListTenantActivity:input_type -> periscope.ListTenantActivityRequest
+	93,  // 348: periscope.PlatformAnalyticsService.GetNetworkLiveStats:input_type -> periscope.GetNetworkLiveStatsRequest
+	95,  // 349: periscope.PlatformAnalyticsService.GetPublicNetworkSummary:input_type -> periscope.GetPublicNetworkSummaryRequest
+	101, // 350: periscope.PlatformAnalyticsService.GetPublicLiveBroadcasters:input_type -> periscope.GetPublicLiveBroadcastersRequest
+	63,  // 351: periscope.PlatformAnalyticsService.DiagnoseStreamRuntimeTotals:input_type -> periscope.DiagnoseStreamRuntimeTotalsRequest
+	66,  // 352: periscope.PlatformAnalyticsService.ListTenantIngestSessions:input_type -> periscope.ListTenantIngestSessionsRequest
+	70,  // 353: periscope.PlatformAnalyticsService.GetPlatformSignals:input_type -> periscope.GetPlatformSignalsRequest
+	78,  // 354: periscope.ClipAnalyticsService.GetClipEvents:input_type -> periscope.GetClipEventsRequest
+	81,  // 355: periscope.ClipAnalyticsService.GetArtifactState:input_type -> periscope.GetArtifactStateRequest
+	83,  // 356: periscope.ClipAnalyticsService.GetArtifactStates:input_type -> periscope.GetArtifactStatesRequest
+	86,  // 357: periscope.ClipAnalyticsService.GetArtifactNodeCopies:input_type -> periscope.GetArtifactNodeCopiesRequest
+	107, // 358: periscope.AggregatedAnalyticsService.GetStreamConnectionHourly:input_type -> periscope.GetStreamConnectionHourlyRequest
+	110, // 359: periscope.AggregatedAnalyticsService.GetClientMetrics5m:input_type -> periscope.GetClientMetrics5mRequest
+	113, // 360: periscope.AggregatedAnalyticsService.GetQualityTierDaily:input_type -> periscope.GetQualityTierDailyRequest
+	163, // 361: periscope.AggregatedAnalyticsService.GetStreamAnalyticsSummary:input_type -> periscope.GetStreamAnalyticsSummaryRequest
+	165, // 362: periscope.AggregatedAnalyticsService.GetStreamAnalyticsSummaries:input_type -> periscope.GetStreamAnalyticsSummariesRequest
+	119, // 363: periscope.AggregatedAnalyticsService.GetStorageUsage:input_type -> periscope.GetStorageUsageRequest
+	117, // 364: periscope.AggregatedAnalyticsService.GetStorageEvents:input_type -> periscope.GetStorageEventsRequest
+	134, // 365: periscope.AggregatedAnalyticsService.GetStreamHealth5m:input_type -> periscope.GetStreamHealth5mRequest
+	137, // 366: periscope.AggregatedAnalyticsService.GetNodePerformance5m:input_type -> periscope.GetNodePerformance5mRequest
+	140, // 367: periscope.AggregatedAnalyticsService.GetViewerHoursHourly:input_type -> periscope.GetViewerHoursHourlyRequest
+	143, // 368: periscope.AggregatedAnalyticsService.GetViewerGeoHourly:input_type -> periscope.GetViewerGeoHourlyRequest
+	146, // 369: periscope.AggregatedAnalyticsService.GetTenantDailyStats:input_type -> periscope.GetTenantDailyStatsRequest
+	150, // 370: periscope.AggregatedAnalyticsService.GetProcessingUsage:input_type -> periscope.GetProcessingUsageRequest
+	121, // 371: periscope.AggregatedAnalyticsService.GetLiveUsageSummary:input_type -> periscope.GetLiveUsageSummaryRequest
+	153, // 372: periscope.AggregatedAnalyticsService.GetRebufferingEvents:input_type -> periscope.GetRebufferingEventsRequest
+	156, // 373: periscope.AggregatedAnalyticsService.GetTenantAnalyticsDaily:input_type -> periscope.GetTenantAnalyticsDailyRequest
+	159, // 374: periscope.AggregatedAnalyticsService.GetStreamAnalyticsDaily:input_type -> periscope.GetStreamAnalyticsDailyRequest
+	170, // 375: periscope.AggregatedAnalyticsService.GetAPIUsage:input_type -> periscope.GetAPIUsageRequest
+	187, // 376: periscope.AggregatedAnalyticsService.GetStreamHealthSummary:input_type -> periscope.GetStreamHealthSummaryRequest
+	190, // 377: periscope.AggregatedAnalyticsService.GetClientQoeSummary:input_type -> periscope.GetClientQoeSummaryRequest
+	193, // 378: periscope.AggregatedAnalyticsService.GetPlayerBootSummary:input_type -> periscope.GetPlayerBootSummaryRequest
+	199, // 379: periscope.AggregatedAnalyticsService.GetClusterBootOps:input_type -> periscope.GetClusterBootOpsRequest
+	202, // 380: periscope.AggregatedAnalyticsService.GetSessionQoeSummary:input_type -> periscope.GetSessionQoeSummaryRequest
+	205, // 381: periscope.AggregatedAnalyticsService.GetSessionQoeDetail:input_type -> periscope.GetSessionQoeDetailRequest
+	211, // 382: periscope.AggregatedAnalyticsService.GetClusterQoeOps:input_type -> periscope.GetClusterQoeOpsRequest
+	214, // 383: periscope.AggregatedAnalyticsService.GetClusterWorkload:input_type -> periscope.GetClusterWorkloadRequest
+	218, // 384: periscope.AggregatedAnalyticsService.GetVodRetention:input_type -> periscope.GetVodRetentionRequest
+	196, // 385: periscope.AggregatedAnalyticsService.GetPlayerBootTimeSeries:input_type -> periscope.GetPlayerBootTimeSeriesRequest
+	208, // 386: periscope.AggregatedAnalyticsService.GetSessionQoeTimeSeries:input_type -> periscope.GetSessionQoeTimeSeriesRequest
+	221, // 387: periscope.AggregatedAnalyticsService.ListVodRetentionAssets:input_type -> periscope.ListVodRetentionAssetsRequest
+	224, // 388: periscope.AggregatedAnalyticsService.ListTopAssets:input_type -> periscope.ListTopAssetsRequest
+	124, // 389: periscope.AggregatedAnalyticsService.GetNetworkUsage:input_type -> periscope.GetNetworkUsageRequest
+	127, // 390: periscope.AggregatedAnalyticsService.GetAcquisitionFunnel:input_type -> periscope.GetAcquisitionFunnelRequest
+	130, // 391: periscope.AggregatedAnalyticsService.GetAcquisitionCohortUsage:input_type -> periscope.GetAcquisitionCohortUsageRequest
+	231, // 392: periscope.OrchestratorAnalyticsService.ListOrchestrators:input_type -> periscope.ListOrchestratorsRequest
+	233, // 393: periscope.OrchestratorAnalyticsService.GetOrchestrator:input_type -> periscope.GetOrchestratorRequest
+	235, // 394: periscope.OrchestratorAnalyticsService.ListOrchestratorInstances:input_type -> periscope.ListOrchestratorInstancesRequest
+	237, // 395: periscope.OrchestratorAnalyticsService.ListOrchestratorVantages:input_type -> periscope.ListOrchestratorVantagesRequest
+	239, // 396: periscope.OrchestratorAnalyticsService.GetOrchestratorPerformanceSeries:input_type -> periscope.GetOrchestratorPerformanceSeriesRequest
+	241, // 397: periscope.NetworkObservationService.GetNetworkObservations:input_type -> periscope.NetworkObservationsRequest
+	4,   // 398: periscope.StreamAnalyticsService.GetStreamEvents:output_type -> periscope.GetStreamEventsResponse
+	4,   // 399: periscope.StreamAnalyticsService.GetStreamRecordingEvents:output_type -> periscope.GetStreamEventsResponse
+	7,   // 400: periscope.StreamAnalyticsService.GetBufferEvents:output_type -> periscope.GetBufferEventsResponse
+	13,  // 401: periscope.StreamAnalyticsService.GetStreamHealthMetrics:output_type -> periscope.GetStreamHealthMetricsResponse
+	89,  // 402: periscope.StreamAnalyticsService.GetStreamStatus:output_type -> periscope.StreamStatusResponse
+	91,  // 403: periscope.StreamAnalyticsService.GetStreamsStatus:output_type -> periscope.StreamsStatusResponse
+	20,  // 404: periscope.ViewerAnalyticsService.GetViewerMetrics:output_type -> periscope.GetViewerMetricsResponse
+	23,  // 405: periscope.ViewerAnalyticsService.GetViewerCountTimeSeries:output_type -> periscope.GetViewerCountTimeSeriesResponse
+	27,  // 406: periscope.ViewerAnalyticsService.GetGeographicDistribution:output_type -> periscope.GetGeographicDistributionResponse
+	30,  // 407: periscope.TrackAnalyticsService.GetTrackListEvents:output_type -> periscope.GetTrackListEventsResponse
+	33,  // 408: periscope.ConnectionAnalyticsService.GetConnectionEvents:output_type -> periscope.GetConnectionEventsResponse
+	36,  // 409: periscope.NodeAnalyticsService.GetNodeMetrics:output_type -> periscope.GetNodeMetricsResponse
+	40,  // 410: periscope.NodeAnalyticsService.GetNodeMetrics1h:output_type -> periscope.GetNodeMetrics1hResponse
+	42,  // 411: periscope.NodeAnalyticsService.GetNodeMetricsAggregated:output_type -> periscope.GetNodeMetricsAggregatedResponse
+	45,  // 412: periscope.NodeAnalyticsService.GetLiveNodes:output_type -> periscope.GetLiveNodesResponse
+	48,  // 413: periscope.RoutingAnalyticsService.GetRoutingEvents:output_type -> periscope.GetRoutingEventsResponse
+	175, // 414: periscope.RoutingAnalyticsService.GetRoutingEfficiency:output_type -> periscope.GetRoutingEfficiencyResponse
+	178, // 415: periscope.RoutingAnalyticsService.GetClusterTrafficMatrix:output_type -> periscope.GetClusterTrafficMatrixResponse
+	181, // 416: periscope.FederationAnalyticsService.GetFederationEvents:output_type -> periscope.GetFederationEventsResponse
+	185, // 417: periscope.FederationAnalyticsService.GetFederationSummary:output_type -> periscope.GetFederationSummaryResponse
+	105, // 418: periscope.PlatformAnalyticsService.GetSecurityActivity:output_type -> periscope.GetSecurityActivityResponse
+	59,  // 419: periscope.PlatformAnalyticsService.GetPlatformOverview:output_type -> periscope.GetPlatformOverviewResponse
+	62,  // 420: periscope.PlatformAnalyticsService.ListTenantActivity:output_type -> periscope.ListTenantActivityResponse
+	94,  // 421: periscope.PlatformAnalyticsService.GetNetworkLiveStats:output_type -> periscope.GetNetworkLiveStatsResponse
+	100, // 422: periscope.PlatformAnalyticsService.GetPublicNetworkSummary:output_type -> periscope.GetPublicNetworkSummaryResponse
+	102, // 423: periscope.PlatformAnalyticsService.GetPublicLiveBroadcasters:output_type -> periscope.GetPublicLiveBroadcastersResponse
+	65,  // 424: periscope.PlatformAnalyticsService.DiagnoseStreamRuntimeTotals:output_type -> periscope.DiagnoseStreamRuntimeTotalsResponse
+	69,  // 425: periscope.PlatformAnalyticsService.ListTenantIngestSessions:output_type -> periscope.ListTenantIngestSessionsResponse
+	76,  // 426: periscope.PlatformAnalyticsService.GetPlatformSignals:output_type -> periscope.GetPlatformSignalsResponse
+	79,  // 427: periscope.ClipAnalyticsService.GetClipEvents:output_type -> periscope.GetClipEventsResponse
+	82,  // 428: periscope.ClipAnalyticsService.GetArtifactState:output_type -> periscope.GetArtifactStateResponse
+	84,  // 429: periscope.ClipAnalyticsService.GetArtifactStates:output_type -> periscope.GetArtifactStatesResponse
+	87,  // 430: periscope.ClipAnalyticsService.GetArtifactNodeCopies:output_type -> periscope.GetArtifactNodeCopiesResponse
+	108, // 431: periscope.AggregatedAnalyticsService.GetStreamConnectionHourly:output_type -> periscope.GetStreamConnectionHourlyResponse
+	111, // 432: periscope.AggregatedAnalyticsService.GetClientMetrics5m:output_type -> periscope.GetClientMetrics5mResponse
+	114, // 433: periscope.AggregatedAnalyticsService.GetQualityTierDaily:output_type -> periscope.GetQualityTierDailyResponse
+	164, // 434: periscope.AggregatedAnalyticsService.GetStreamAnalyticsSummary:output_type -> periscope.GetStreamAnalyticsSummaryResponse
+	166, // 435: periscope.AggregatedAnalyticsService.GetStreamAnalyticsSummaries:output_type -> periscope.GetStreamAnalyticsSummariesResponse
+	120, // 436: periscope.AggregatedAnalyticsService.GetStorageUsage:output_type -> periscope.GetStorageUsageResponse
+	118, // 437: periscope.AggregatedAnalyticsService.GetStorageEvents:output_type -> periscope.GetStorageEventsResponse
+	135, // 438: periscope.AggregatedAnalyticsService.GetStreamHealth5m:output_type -> periscope.GetStreamHealth5mResponse
+	138, // 439: periscope.AggregatedAnalyticsService.GetNodePerformance5m:output_type -> periscope.GetNodePerformance5mResponse
+	141, // 440: periscope.AggregatedAnalyticsService.GetViewerHoursHourly:output_type -> periscope.GetViewerHoursHourlyResponse
+	144, // 441: periscope.AggregatedAnalyticsService.GetViewerGeoHourly:output_type -> periscope.GetViewerGeoHourlyResponse
+	147, // 442: periscope.AggregatedAnalyticsService.GetTenantDailyStats:output_type -> periscope.GetTenantDailyStatsResponse
+	151, // 443: periscope.AggregatedAnalyticsService.GetProcessingUsage:output_type -> periscope.GetProcessingUsageResponse
+	123, // 444: periscope.AggregatedAnalyticsService.GetLiveUsageSummary:output_type -> periscope.GetLiveUsageSummaryResponse
+	154, // 445: periscope.AggregatedAnalyticsService.GetRebufferingEvents:output_type -> periscope.GetRebufferingEventsResponse
+	157, // 446: periscope.AggregatedAnalyticsService.GetTenantAnalyticsDaily:output_type -> periscope.GetTenantAnalyticsDailyResponse
+	160, // 447: periscope.AggregatedAnalyticsService.GetStreamAnalyticsDaily:output_type -> periscope.GetStreamAnalyticsDailyResponse
+	171, // 448: periscope.AggregatedAnalyticsService.GetAPIUsage:output_type -> periscope.GetAPIUsageResponse
+	188, // 449: periscope.AggregatedAnalyticsService.GetStreamHealthSummary:output_type -> periscope.GetStreamHealthSummaryResponse
+	191, // 450: periscope.AggregatedAnalyticsService.GetClientQoeSummary:output_type -> periscope.GetClientQoeSummaryResponse
+	194, // 451: periscope.AggregatedAnalyticsService.GetPlayerBootSummary:output_type -> periscope.GetPlayerBootSummaryResponse
+	200, // 452: periscope.AggregatedAnalyticsService.GetClusterBootOps:output_type -> periscope.GetClusterBootOpsResponse
+	203, // 453: periscope.AggregatedAnalyticsService.GetSessionQoeSummary:output_type -> periscope.GetSessionQoeSummaryResponse
+	206, // 454: periscope.AggregatedAnalyticsService.GetSessionQoeDetail:output_type -> periscope.GetSessionQoeDetailResponse
+	212, // 455: periscope.AggregatedAnalyticsService.GetClusterQoeOps:output_type -> periscope.GetClusterQoeOpsResponse
+	215, // 456: periscope.AggregatedAnalyticsService.GetClusterWorkload:output_type -> periscope.GetClusterWorkloadResponse
+	219, // 457: periscope.AggregatedAnalyticsService.GetVodRetention:output_type -> periscope.GetVodRetentionResponse
+	197, // 458: periscope.AggregatedAnalyticsService.GetPlayerBootTimeSeries:output_type -> periscope.GetPlayerBootTimeSeriesResponse
+	209, // 459: periscope.AggregatedAnalyticsService.GetSessionQoeTimeSeries:output_type -> periscope.GetSessionQoeTimeSeriesResponse
+	222, // 460: periscope.AggregatedAnalyticsService.ListVodRetentionAssets:output_type -> periscope.ListVodRetentionAssetsResponse
+	225, // 461: periscope.AggregatedAnalyticsService.ListTopAssets:output_type -> periscope.ListTopAssetsResponse
+	126, // 462: periscope.AggregatedAnalyticsService.GetNetworkUsage:output_type -> periscope.GetNetworkUsageResponse
+	129, // 463: periscope.AggregatedAnalyticsService.GetAcquisitionFunnel:output_type -> periscope.GetAcquisitionFunnelResponse
+	132, // 464: periscope.AggregatedAnalyticsService.GetAcquisitionCohortUsage:output_type -> periscope.GetAcquisitionCohortUsageResponse
+	232, // 465: periscope.OrchestratorAnalyticsService.ListOrchestrators:output_type -> periscope.ListOrchestratorsResponse
+	234, // 466: periscope.OrchestratorAnalyticsService.GetOrchestrator:output_type -> periscope.GetOrchestratorResponse
+	236, // 467: periscope.OrchestratorAnalyticsService.ListOrchestratorInstances:output_type -> periscope.ListOrchestratorInstancesResponse
+	238, // 468: periscope.OrchestratorAnalyticsService.ListOrchestratorVantages:output_type -> periscope.ListOrchestratorVantagesResponse
+	240, // 469: periscope.OrchestratorAnalyticsService.GetOrchestratorPerformanceSeries:output_type -> periscope.GetOrchestratorPerformanceSeriesResponse
+	242, // 470: periscope.NetworkObservationService.GetNetworkObservations:output_type -> periscope.NetworkObservationsResponse
+	398, // [398:471] is the sub-list for method output_type
+	325, // [325:398] is the sub-list for method input_type
+	325, // [325:325] is the sub-list for extension type_name
+	325, // [325:325] is the sub-list for extension extendee
+	0,   // [0:325] is the sub-list for field type_name
 }
 
 func init() { file_periscope_proto_init() }
@@ -23586,56 +24334,56 @@ func file_periscope_proto_init() {
 	file_periscope_proto_msgTypes[44].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[45].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[53].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[68].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[69].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[71].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[74].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[80].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[88].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[90].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[91].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[75].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[76].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[78].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[81].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[87].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[95].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[97].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[98].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[100].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[101].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[104].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[105].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[107].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[108].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[110].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[121].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[124].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[111].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[114].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[115].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[117].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[128].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[131].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[134].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[139].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[135].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[138].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[141].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[144].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[150].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[153].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[161].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[165].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[167].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[170].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[171].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[146].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[148].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[151].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[157].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[160].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[168].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[172].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[174].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[177].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[178].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[180].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[181].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[184].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[185].OneofWrappers = []any{}
 	file_periscope_proto_msgTypes[187].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[193].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[195].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[199].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[204].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[222].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[226].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[228].OneofWrappers = []any{}
-	file_periscope_proto_msgTypes[230].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[188].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[191].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[194].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[200].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[202].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[206].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[211].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[229].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[233].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[235].OneofWrappers = []any{}
+	file_periscope_proto_msgTypes[237].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_periscope_proto_rawDesc), len(file_periscope_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   236,
+			NumMessages:   243,
 			NumExtensions: 0,
 			NumServices:   12,
 		},
