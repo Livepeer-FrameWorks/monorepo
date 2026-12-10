@@ -2575,6 +2575,72 @@ frameworks admin tenants history <UUID> --output json
 
 ---
 
+### frameworks admin signals
+
+Collect abuse and attack signals across every tenant in one read. Requires a
+platform-operator session and a resolvable service token. The access is
+appended to the operator account's private history before anything is read;
+nothing is changed. `--since` (default `24h`, at most `90d`) sets the window.
+
+The report contains:
+
+- **Signups**: signups per hour by method (email or wallet), and for each new
+  tenant its users, verification, the /24 or /48 address prefix of its first
+  sign-up or sign-in, its first ingest with publisher addresses and countries,
+  and the signup address prefixes, ingest addresses and ingest countries that
+  two or more new tenants share. Emails and wallet addresses are not printed.
+- **Tenants**: per tenant with activity, ingest hours, egress, Livepeer and
+  local transcoding, API requests, errors, summed duration and complexity,
+  failed DVR recordings and ingest sessions closed without a final end. The
+  text output shows the top `--top` (default 10) tenants per metric;
+  `--output json` carries every tenant.
+- **Shared publishers**: publisher addresses that ingested for two or more
+  tenants.
+- **Endpoints**: every tenant's pull sources, Mist-native sources, push
+  targets and Bosun webhooks as scheme and host only.
+- **Nodes**: every node with cluster, type, enrollment origin, owner tenant
+  and creation time, and every fingerprint binding with 12-digit machine and
+  MAC hash prefixes and how many bindings share them.
+- **Sign-in failures**: rejected sign-ins to existing accounts per address
+  prefix, with accounts, tenants and reasons.
+- **Requests refused without an account**: Bridge's failed anonymous
+  authentications and rate-limit refusals per address prefix, read from
+  `api_request_rejected_batch` events; shown as not recorded until Bridge
+  emits them.
+- **Not recorded**: refused publishes per source address and API
+  NotFound/Forbidden ratios are not persisted by any service and are listed as
+  such.
+
+`--check` adds findings from a fixed rule table: five or more signups in one
+hour (`signup-burst`), new tenants sharing a signup address prefix or an
+ingest address (`signup-shared-address`) or five sharing an ingest country
+(`signup-shared-country`), a first ingest within 10 minutes of signup
+(`quick-ingest`), publisher addresses shared by tenants (`shared-publisher`),
+the `admin tenants inspect` endpoint rules per tenant (`private-host`,
+`tunnel-host`, `non-network-scheme`, `unusual-protocol`), new tenants with 10
+or more ingest hours, an hour of transcoding or 50 GB of egress
+(`heavy-new-tenant`), half or more of 100 or more API requests failing
+(`api-error-ratio`), five or more failed DVR recordings or unclosed ingest
+sessions (`media-failures`), 20 sign-in failures or five accounts tried from
+one prefix (`login-failures`), 100 refusals without an account from one prefix
+(`anonymous-rejections`), nodes created or fingerprints bound in the window
+(`node-enrolled`) and fingerprint hashes shared by bindings
+(`shared-fingerprint`). Rules only add findings. When a section cannot be read
+the rest is still printed and the command exits non-zero.
+
+`--write <file>` saves the snapshot as JSON (mode 0600); `--diff <file>` lists
+endpoints, nodes and fingerprint bindings that are new or gone since that
+snapshot.
+
+```bash
+frameworks admin signals --check
+frameworks admin signals --since 7d --top 20
+frameworks admin signals --write signals-before.json
+frameworks admin signals --diff signals-before.json --check --output json
+```
+
+---
+
 ### frameworks admin clusters
 
 List and manage clusters.

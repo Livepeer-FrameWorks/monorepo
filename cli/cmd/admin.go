@@ -291,6 +291,7 @@ func newAdminCmd() *cobra.Command {
 	adm.AddCommand(newAdminServicePoolCmd())
 	adm.AddCommand(newAdminBillingCmd())
 	adm.AddCommand(newAdminUsersCmd())
+	adm.AddCommand(newAdminSignalsCmd())
 	return adm
 }
 

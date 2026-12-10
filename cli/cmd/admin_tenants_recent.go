@@ -103,6 +103,25 @@ func (s liveTenantRecentSource) TenantsActivity(ctx context.Context, tenantIDs [
 	return s.periscope.ListTenantActivity(ctx, &periscopeclient.TimeRangeOpts{StartTime: since, EndTime: until}, tenantIDs, int32(len(tenantIDs)))
 }
 
+// signupFromUsers names how an account signed up from its users' creation and
+// wallet link times, whether any user verified an email, and the newest
+// sign-in. It reads no emails into the result.
+func signupFromUsers(users []*commodorepb.TenantUserEntry) (method string, verified bool, lastLogin string) {
+	var collected []inspectUser
+	for _, u := range users {
+		user := inspectUser{Email: u.GetEmail(), CreatedAt: inspectTime(u.GetCreatedAt())}
+		for _, wallet := range u.GetWallets() {
+			user.Wallets = append(user.Wallets, inspectWallet{CreatedAt: inspectTime(wallet.GetCreatedAt())})
+		}
+		collected = append(collected, user)
+		verified = verified || u.GetVerified()
+		if login := inspectTime(u.GetLastLoginAt()); login > lastLogin {
+			lastLogin = login
+		}
+	}
+	return inspectSignupMethod(collected), verified, lastLogin
+}
+
 // runTenantsRecent lists tenants created within since, oldest first, with how
 // they signed up and their activity since signup. A tenant whose details
 // cannot be read is still listed; the command then exits non-zero.
@@ -163,20 +182,8 @@ func runTenantsRecent(ctx context.Context, w io.Writer, src tenantRecentSource, 
 			fail("%s users: %v", t.GetId(), err)
 			row.SignupMethod = "unknown"
 		} else {
-			var collected []inspectUser
-			for _, u := range users.GetUsers() {
-				user := inspectUser{Email: u.GetEmail(), CreatedAt: inspectTime(u.GetCreatedAt())}
-				for _, wallet := range u.GetWallets() {
-					user.Wallets = append(user.Wallets, inspectWallet{CreatedAt: inspectTime(wallet.GetCreatedAt())})
-				}
-				collected = append(collected, user)
-				row.Verified = row.Verified || u.GetVerified()
-				if login := inspectTime(u.GetLastLoginAt()); login > row.LastLoginAt {
-					row.LastLoginAt = login
-				}
-			}
-			row.Users = len(collected)
-			row.SignupMethod = inspectSignupMethod(collected)
+			row.SignupMethod, row.Verified, row.LastLoginAt = signupFromUsers(users.GetUsers())
+			row.Users = len(users.GetUsers())
 		}
 		ictx, icancel := context.WithTimeout(ctx, 30*time.Second)
 		ingest, err := src.IngestSessions(ictx, &periscopepb.ListTenantIngestSessionsRequest{TenantId: t.GetId(), Since: t.GetCreatedAt(), Limit: 5000})

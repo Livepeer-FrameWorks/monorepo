@@ -141,9 +141,24 @@ func inspectPrivateHostReason(host string) string {
 	return ""
 }
 
-func ruleInspectPrivateHost(r *tenantInspectReport) []inspectFinding {
+// inspectEndpointFindings runs the endpoint rules over one tenant's
+// endpoints; `admin signals` shares them with `admin tenants inspect`.
+func inspectEndpointFindings(endpoints []inspectEndpoint) []inspectFinding {
 	var out []inspectFinding
-	for _, e := range r.Endpoints {
+	out = append(out, endpointPrivateHostFindings(endpoints)...)
+	out = append(out, endpointTunnelHostFindings(endpoints)...)
+	out = append(out, endpointNonNetworkSchemeFindings(endpoints)...)
+	out = append(out, endpointUnusualSchemeFindings(endpoints)...)
+	return out
+}
+
+func ruleInspectPrivateHost(r *tenantInspectReport) []inspectFinding {
+	return endpointPrivateHostFindings(r.Endpoints)
+}
+
+func endpointPrivateHostFindings(endpoints []inspectEndpoint) []inspectFinding {
+	var out []inspectFinding
+	for _, e := range endpoints {
 		if reason := inspectPrivateHostReason(e.Host); reason != "" {
 			out = append(out, inspectFinding{Rule: "private-host", Subject: inspectEndpointSubject(e), Detail: fmt.Sprintf("%s://%s is a %s", e.Scheme, e.Host, reason)})
 		}
@@ -152,8 +167,12 @@ func ruleInspectPrivateHost(r *tenantInspectReport) []inspectFinding {
 }
 
 func ruleInspectTunnelHost(r *tenantInspectReport) []inspectFinding {
+	return endpointTunnelHostFindings(r.Endpoints)
+}
+
+func endpointTunnelHostFindings(endpoints []inspectEndpoint) []inspectFinding {
 	var out []inspectFinding
-	for _, e := range r.Endpoints {
+	for _, e := range endpoints {
 		name := inspectHostname(e.Host)
 		for _, suffix := range inspectTunnelSuffixes {
 			if name == suffix || strings.HasSuffix(name, "."+suffix) {
@@ -173,8 +192,12 @@ func inspectNonNetwork(e inspectEndpoint) bool {
 }
 
 func ruleInspectNonNetworkScheme(r *tenantInspectReport) []inspectFinding {
+	return endpointNonNetworkSchemeFindings(r.Endpoints)
+}
+
+func endpointNonNetworkSchemeFindings(endpoints []inspectEndpoint) []inspectFinding {
 	var out []inspectFinding
-	for _, e := range r.Endpoints {
+	for _, e := range endpoints {
 		if !inspectNonNetwork(e) {
 			continue
 		}
@@ -187,15 +210,20 @@ func ruleInspectNonNetworkScheme(r *tenantInspectReport) []inspectFinding {
 	return out
 }
 
-func ruleInspectUnusualProtocol(r *tenantInspectReport) []inspectFinding {
+func endpointUnusualSchemeFindings(endpoints []inspectEndpoint) []inspectFinding {
 	var out []inspectFinding
-	for _, e := range r.Endpoints {
+	for _, e := range endpoints {
 		expected, known := inspectExpectedSchemes[e.Kind]
 		if !known || e.Unreadable != "" || inspectNonNetwork(e) || slices.Contains(expected, e.Scheme) {
 			continue
 		}
 		out = append(out, inspectFinding{Rule: "unusual-protocol", Subject: inspectEndpointSubject(e), Detail: fmt.Sprintf("scheme %q is not one of %s", e.Scheme, strings.Join(expected, ", "))})
 	}
+	return out
+}
+
+func ruleInspectUnusualProtocol(r *tenantInspectReport) []inspectFinding {
+	out := endpointUnusualSchemeFindings(r.Endpoints)
 	protocols := map[string]int{}
 	for _, s := range r.Ingest.Starts {
 		if s.Protocol != "" && !slices.Contains(inspectExpectedIngestProtocols, strings.ToLower(s.Protocol)) {
