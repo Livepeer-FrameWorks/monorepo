@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 	"syscall"
@@ -124,10 +125,37 @@ func (p DestinationPolicy) ValidateHost(host string) error {
 	if isMetadataHostname(host) {
 		return errors.New("cloud metadata destinations are not allowed")
 	}
-	if ip := net.ParseIP(host); ip != nil {
+	if ip, literal := hostAddress(host); literal {
 		return p.validateIP(ip)
 	}
+	if NumericHostName(host) {
+		return errors.New("destination host must be a complete IP address or a DNS name")
+	}
 	return nil
+}
+
+// hostAddress returns the address a host literal names, with any IPv6 zone
+// dropped: the C resolver Mist uses connects a zoned literal to the address
+// itself, so the zone does not change what is reached.
+func hostAddress(host string) (net.IP, bool) {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return nil, false
+	}
+	return net.IP(addr.WithZone("").AsSlice()), true
+}
+
+// NumericHostName reports whether the last label of a host that is not an IP
+// literal is a decimal or hexadecimal number. The C resolver (inet_aton) reads
+// such a host as an IPv4 address (2130706433, 127.1, 0x7f000001 and 0177.0.0.1
+// all reach 127.0.0.1) while Go's resolver sends it to DNS, so the address it
+// reaches is never the one judged. No top-level domain is numeric.
+func NumericHostName(host string) bool {
+	label := strings.ToLower(host[strings.LastIndexByte(host, '.')+1:])
+	if hex, ok := strings.CutPrefix(label, "0x"); ok {
+		return strings.Trim(hex, "0123456789abcdef") == ""
+	}
+	return label != "" && strings.Trim(label, "0123456789") == ""
 }
 
 // ValidateURI resolves hostname destinations and checks every answer
@@ -141,7 +169,7 @@ func (p DestinationPolicy) ValidateURI(ctx context.Context, parsed *url.URL) err
 	if err := p.ValidateHost(host); err != nil {
 		return err
 	}
-	if net.ParseIP(host) != nil {
+	if _, literal := hostAddress(host); literal {
 		return nil
 	}
 	if p.LookupIP == nil {

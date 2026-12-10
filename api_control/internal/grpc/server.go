@@ -7884,14 +7884,7 @@ func (s *CommodoreServer) DeactivateStreamKey(ctx context.Context, req *commodor
 // PUSH TARGET SERVICE (Gateway → Commodore for multistream management)
 // ============================================================================
 
-// validPushSchemes are the allowed URI schemes for push targets.
-var validPushSchemes = map[string]bool{"rtmp": true, "rtmps": true, "srt": true}
-
-const (
-	maxPushTargetNameBytes = 255
-	// Bounds customer input independently from the TEXT ciphertext column.
-	maxPushTargetURIBytes = 4096
-)
+const maxPushTargetNameBytes = 255
 
 // maskTargetURI is retained as the package-local boundary used by Commodore
 // handlers and their tests. The shared implementation is also used by Bridge's
@@ -7906,32 +7899,8 @@ func validatePushTargetURI(uri string) error {
 }
 
 func validatePushTargetURIWithPolicy(uri string, policy restream.DestinationPolicy) error {
-	uri = strings.TrimSpace(uri)
-	if uri == "" {
-		return errors.New("URI is required")
-	}
-	if len(uri) > maxPushTargetURIBytes {
-		return fmt.Errorf("URI exceeds %d bytes", maxPushTargetURIBytes)
-	}
-	parsed, err := url.Parse(uri)
-	if err != nil {
-		// url.Error includes the original URL and may therefore contain a stream
-		// key or query credential. Keep validation errors constant at this boundary.
-		return errors.New("URI is malformed")
-	}
-	if !validPushSchemes[strings.ToLower(parsed.Scheme)] {
-		return fmt.Errorf("unsupported scheme %q: must be rtmp, rtmps, or srt", parsed.Scheme)
-	}
-	if parsed.Hostname() == "" {
-		return fmt.Errorf("URI must include a host")
-	}
-	if parsed.Fragment != "" {
-		return errors.New("URI fragments are not supported")
-	}
-	if err := policy.ValidateHost(parsed.Hostname()); err != nil {
-		return errors.New("destination is not allowed by operator policy")
-	}
-	return nil
+	_, err := restream.ParsePushTargetURI(uri, policy)
+	return err
 }
 
 func normalizePushTargetName(value string) (string, error) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -79,6 +80,37 @@ func TestDestinationPolicyRejectsHostsMistWouldRewrite(t *testing.T) {
 	}
 	if err := policy.ValidateURI(context.Background(), parsed); err != nil {
 		t.Errorf("a stream key with a dollar sign was refused: %v", err)
+	}
+}
+
+// The C resolver Mist and cgo use reads a host whose last label is a number
+// as an IPv4 address in inet_aton form (127.1, 2130706433, 0x7f000001,
+// 0177.0.0.1), and resolves a zoned IPv6 literal to that address; Go's own
+// resolver sends both to DNS instead. Every such spelling must be refused
+// without DNS, whatever address it stands for.
+func TestDestinationPolicyRefusesHostSpellingsResolversReadAsAddresses(t *testing.T) {
+	policy := DestinationPolicy{LookupIP: func(context.Context, string) ([]net.IP, error) {
+		return []net.IP{net.ParseIP("1.2.3.4")}, nil
+	}}
+	for _, host := range []string{
+		"127.1", "2130706433", "0x7f000001", "0X7F000001", "0177.0.0.1", "010.0.0.1", "10.1",
+		"169.254.43518", "example.123", "fe80::1%eth0", "fe80::1%25eth0",
+	} {
+		if err := policy.ValidateHost(host); err == nil {
+			t.Errorf("ValidateHost(%q) succeeded, want refusal", host)
+		}
+		parsed := &url.URL{Scheme: "rtmp", Host: host, Path: "/live"}
+		if strings.Contains(host, ":") {
+			parsed.Host = "[" + host + "]"
+		}
+		if err := policy.ValidateURI(context.Background(), parsed); err == nil || errors.Is(err, ErrDestinationResolution) {
+			t.Errorf("ValidateURI(%q) = %v, want a final refusal", host, err)
+		}
+	}
+	for _, host := range []string{"1.2.3.4", "123.example.com", "cdn1", "live.example.com", "2606:4700::1"} {
+		if err := policy.ValidateHost(host); err != nil {
+			t.Errorf("ValidateHost(%q) = %v, want accepted", host, err)
+		}
 	}
 }
 

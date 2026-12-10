@@ -116,7 +116,7 @@ func Classify(raw string) (Class, error) {
 	ip, ipErr := netip.ParseAddr(host)
 	class := ClassPublic
 	if ipErr != nil {
-		if endsInNumber(host) {
+		if restream.NumericHostName(host) {
 			return ClassBlocked, fmt.Errorf("source_uri host %q is not a complete decimal IPv4 address", host)
 		}
 	} else {
@@ -143,48 +143,12 @@ func opensEdgePort(scheme, raw string, parsed *url.URL) (bool, error) {
 	case "tsudp":
 		return true, nil
 	case "srt":
-		return srtMayListen(raw, parsed), nil
+		return restream.SRTMayListen(raw, parsed), nil
 	case "rist":
 		return ristListens(raw)
 	default:
 		return false, nil
 	}
-}
-
-// srtMayListen reports whether an SRT source is anything but a plain caller.
-// MistServer splits the query only at "&", decodes names and values, and keeps
-// the last of a repeated name. A repeated mode, or one in another case, counts
-// as listening unless every value is a caller's. An adapter binds the source to
-// a local address. MistServer ends the user part at the first "@" and net/url at
-// the last, so with more than one they can read different hosts, and MistServer
-// listens when it reads none.
-func srtMayListen(raw string, parsed *url.URL) bool {
-	_, authority, _ := strings.Cut(raw, "://")
-	if end := strings.IndexAny(authority, "/?#"); end >= 0 {
-		authority = authority[:end]
-	}
-	if strings.Count(authority, "@") > 1 {
-		return true
-	}
-	for param := range strings.SplitSeq(parsed.RawQuery, "&") {
-		rawName, rawValue, _ := strings.Cut(param, "=")
-		name, nameErr := url.QueryUnescape(rawName)
-		if nameErr != nil {
-			return true
-		}
-		switch strings.ToLower(strings.TrimSpace(name)) {
-		case "mode":
-			value, valueErr := url.QueryUnescape(rawValue)
-			if valueErr != nil || (value != "caller" && value != "client" && value != "default") {
-				return true
-			}
-		case "adapter":
-			if rawValue != "" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // ristListens reports whether librist would listen. librist ends the URL at the
@@ -241,18 +205,6 @@ func classifyLiteral(scheme string, ip netip.Addr) (Class, error) {
 		return ClassPrivate, nil
 	}
 	return ClassPublic, nil
-}
-
-// endsInNumber reports whether the last label of host is a decimal or
-// hexadecimal number. Resolvers read such a host as an IPv4 address
-// (2130706433, 127.1 and 0x7f000001 are all 127.0.0.1), and no top-level domain
-// is numeric.
-func endsInNumber(host string) bool {
-	label := host[strings.LastIndexByte(host, '.')+1:]
-	if hex, ok := strings.CutPrefix(label, "0x"); ok {
-		return strings.Trim(hex, "0123456789abcdef") == ""
-	}
-	return label != "" && strings.Trim(label, "0123456789") == ""
 }
 
 // Validate returns nil iff Classify yields a class other than ClassBlocked.

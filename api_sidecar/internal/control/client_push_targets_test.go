@@ -509,6 +509,51 @@ func TestHandleActivatePushTargets(t *testing.T) {
 		}
 	})
 
+	// A stored target is judged again before Mist sees it: a scheme Mist would
+	// run as another output, an SRT target Mist would listen with, and a host
+	// Mist's resolver reads as an address are refused even when DNS answers
+	// with a public address.
+	t.Run("targets Mist would not dial as a plain public caller are refused", func(t *testing.T) {
+		url, calls := pushListMistServer(t, nil)
+		withConfig(t, &sidecarcfg.HelmsmanConfig{MistServerURL: url})
+		RecordAdmittedIngestGeneration("live+form-policy", "gen-form", 205)
+		previousFactory := restreamDestinationPolicyFromEnvironment
+		restreamDestinationPolicyFromEnvironment = func() (restream.DestinationPolicy, error) {
+			return restream.DestinationPolicy{LookupIP: func(context.Context, string) ([]net.IP, error) {
+				return []net.IP{net.ParseIP("8.8.8.8")}, nil
+			}}, nil
+		}
+		t.Cleanup(func() { restreamDestinationPolicyFromEnvironment = previousFactory })
+
+		refused := map[string]string{
+			"exec":     "ts-exec://healthy.example/bin/sh",
+			"http":     "http://healthy.example/live",
+			"listener": "srt://healthy.example:9000?mode=listener",
+			"adapter":  "srt://healthy.example:9000?adapter=0.0.0.0",
+			"numeric":  "rtmp://2130706433/live/key",
+		}
+		targets := []*ipcpb.PushTargetSpec{{TargetId: "healthy", TargetUri: "rtmp://healthy.example/live/key"}}
+		for id, uri := range refused {
+			targets = append(targets, &ipcpb.PushTargetSpec{TargetId: id, TargetUri: uri})
+		}
+		var result *ipcpb.ActivatePushTargetsResult
+		activatePushTargetsForTest(t, logging.NewLogger(), &ipcpb.ActivatePushTargets{
+			StreamName: "live+form-policy", SourceGeneration: "gen-form", TargetRevision: 8, Targets: targets,
+		}, func(message *ipcpb.ControlMessage) { result = message.GetActivatePushTargetsResult() })
+
+		if calls("push_start") != 1 {
+			t.Fatalf("push_start calls=%d, want only the healthy target started", calls("push_start"))
+		}
+		if result == nil || len(result.GetTargets()) != len(targets) {
+			t.Fatalf("expected an outcome per target, got %+v", result)
+		}
+		for _, outcome := range result.GetTargets() {
+			if _, isRefused := refused[outcome.GetTargetId()]; isRefused && outcome.GetReason() != ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED {
+				t.Errorf("target %s reason=%s, want destination rejected", outcome.GetTargetId(), outcome.GetReason())
+			}
+		}
+	})
+
 	t.Run("post-reconcile inventory failure reports every target", func(t *testing.T) {
 		const streamName = "live+confirm-failure"
 		var mu sync.Mutex

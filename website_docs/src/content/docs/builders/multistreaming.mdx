@@ -54,6 +54,9 @@ operator-facing error detail.
 | X (Twitter) | `rtmps://prod-ec-us-west-2.compose.broadcast.live-video.net:443/rtmp/` | Media Studio Producer or Live Studio ([X Help](https://help.x.com/en/using-x/how-to-use-live-producer))            |
 | Custom      | None; supply a complete `rtmp://`, `rtmps://`, or `srt://` URI         | The destination's dashboard                                                                                        |
 
+An `srt://` target is always called by FrameWorks: listener and rendezvous modes and the `adapter`
+option are refused. A destination host must be a DNS name or a complete IP address.
+
 Each platform shows the key next to its own server URL. Copy only the key into the dashboard
 preset. If a key leaks, reset it on the same page and update the target.
 

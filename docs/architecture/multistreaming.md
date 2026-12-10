@@ -35,7 +35,7 @@ MistServer supports auto-push rules in its config, but we don't use them because
 1. User creates a push target via GraphQL (`createPushTarget` mutation)
 2. Gateway resolves to Commodore's `PushTargetService.CreatePushTarget` gRPC
 3. Commodore stores in `commodore.push_targets` table with `tenant_id` isolation
-4. Target URI is validated (`rtmp://`, `rtmps://`, `srt://` only) and encrypted before storage
+4. Target URI is validated (`restream.ParsePushTargetURI`: `rtmp://`, `rtmps://`, `srt://` only, SRT as a plain caller) and encrypted before storage
 5. Target is created with `is_enabled = true`, `status = 'idle'`
 
 ### Activation (Stream Goes Live)
@@ -46,7 +46,7 @@ MistServer supports auto-push rules in its config, but we don't use them because
 4. Foghorn opens the exact version's cell-sealed push target payload and stamps it onto the durable ingest admission effects.
 5. The admission-effects worker sends `ActivatePushTargets` to the origin Helmsman. It retains/rearms the same payload after Foghorn or Helmsman reconnect; a newer target version cannot be substituted beneath an existing publisher. Re-arms use exponential backoff, stop after 12 attempts in one unstable cycle, and reset that cycle only after the obligation remained stable for five minutes.
 6. Foghorn reserves one slot from the tenant's existing `max_viewers` delivery-capacity pool per enabled destination. There is no separate restream quota.
-7. Helmsman rejects private, loopback, link-local, metadata, or otherwise non-public destination addresses unless an operator explicitly allows the destination network.
+7. Helmsman checks every target again with the same `restream.ParsePushTargetURI` Commodore uses, so a stored target is never trusted for its form, then rejects private, loopback, link-local, metadata, or otherwise non-public destination addresses unless an operator explicitly allows the destination network.
 8. Helmsman reconciles Mist's actual push list to the exact fenced target revision and effective track parameters, then starts missing targets. RTMP pushes pass `video_choice` and documented platform hard limits as typed Mist `push_start.params`.
 9. MistServer selects one compatible video and audio pair from current track metadata. It prefers original video in `AUTO`, uses a processed rendition for a known hard-limit failure, and pins the selected track while valid. SRT keeps its existing selection behavior.
 
@@ -140,7 +140,7 @@ secret material. See [Media-cluster authority](media-authority.md).
 ## Security
 
 - **Tenant isolation**: All queries filter by `tenant_id`
-- **URI validation**: Only `rtmp://`, `rtmps://`, `srt://` schemes accepted
+- **URI validation**: Only `rtmp://`, `rtmps://`, `srt://` schemes accepted; every other scheme names another Mist output. An SRT target must be a plain caller: a `mode` other than `caller`, an `adapter`, or more than one `@` would make Mist listen on the edge. A host whose last label is a number (`127.1`, `2130706433`, `0x7f000001`) or a zoned IPv6 literal is refused, because Mist's resolver reads it as an address that the check never saw.
 - **Destination policy**: Public destinations are allowed by default. `RESTREAM_ALLOW_PRIVATE_DESTINATIONS=true` permits RFC-private destinations, while `RESTREAM_ALLOWED_PRIVATE_CIDRS` permits explicit CIDRs. `RESTREAM_DENIED_CIDRS` blocks operator-selected public or private ranges and takes precedence over either allow setting. Cloud metadata, unspecified, and multicast endpoints remain blocked unconditionally.
 - **Resolution boundary**: Helmsman resolves and checks every hostname immediately before starting a push. A resolver outage is retryable: the unresolved target remains in desired state so an existing push is retained, while independently valid siblings can still converge. Because Mist performs its own final connection resolution, this check narrows DNS-rebinding exposure but cannot cryptographically pin the resolved address; operators should use egress firewall policy for a hard network boundary.
 - **API masking**: Stream keys in target URIs are redacted in GraphQL responses

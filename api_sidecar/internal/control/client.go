@@ -13,7 +13,6 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -4274,7 +4273,11 @@ func handleActivatePushTargets(logger logging.Logger, req *ipcpb.ActivatePushTar
 			continue
 		}
 		seenTargetURIs[targetURI] = struct{}{}
-		parsed, parseErr := url.Parse(targetURI)
+		// The stored target is judged again in full, so one Commodore never
+		// checked, or checked under older rules, cannot start another Mist
+		// output, listen on this edge, or reach an address the host spelling
+		// hides.
+		parsed, parseErr := restream.ParsePushTargetURI(targetURI, policy)
 		if parseErr != nil {
 			logger.WithFields(logging.Fields{
 				"stream_name": req.GetStreamName(), "target_id": target.GetTargetId(),

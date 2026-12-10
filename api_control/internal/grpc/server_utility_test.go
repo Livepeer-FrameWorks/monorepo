@@ -207,6 +207,40 @@ func TestValidatePushTargetURI_InvalidScheme(t *testing.T) {
 	}
 }
 
+// Mist's push output listens on the edge when an SRT target is not a plain
+// caller, and Mist's resolver reads a numeric last label or a zoned literal as
+// an address, so each of these would leave the edge with a port open for the
+// tenant or a connection to a host the policy never judged.
+func TestValidatePushTargetURI_RefusesTargetsMistWouldNotDialAsJudged(t *testing.T) {
+	for _, uri := range []string{
+		"srt://1.1.1.1:9000?mode=listener",
+		"srt://srt.host:9000?mode=server",
+		"srt://srt.host:9000?mode=rendezvous",
+		"srt://srt.host:9000?MODE=listener",
+		"srt://srt.host:9000?mode=caller&mode=listener",
+		"srt://srt.host:9000?adapter=0.0.0.0",
+		"srt://user@1.1.1.1@srt.host:9000",
+		"rtmp://2130706433/live/key",
+		"rtmp://127.1/live/key",
+		"rtmp://0x7f000001/live/key",
+		"rtmps://169.254.43518/live/key",
+		"rtmp://[fe80::1%25eth0]/live/key",
+	} {
+		if err := validatePushTargetURI(uri); err == nil {
+			t.Errorf("%s: accepted, want refusal", uri)
+		}
+	}
+	for _, uri := range []string{
+		"srt://srt.host:9000?mode=caller",
+		"srt://srt.host:9000?streamid=abc&latency=200",
+		"rtmp://a.rtmp.youtube.com/live2/key",
+	} {
+		if err := validatePushTargetURI(uri); err != nil {
+			t.Errorf("%s: unexpected error: %v", uri, err)
+		}
+	}
+}
+
 func TestValidatePushTargetURI_NoHost(t *testing.T) {
 	if err := validatePushTargetURI("rtmp:///app/key"); err == nil {
 		t.Fatal("expected error for missing host")
