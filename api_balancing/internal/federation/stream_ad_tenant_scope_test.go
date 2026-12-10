@@ -14,7 +14,7 @@ import (
 // scopedPeers knows each peer's tenant scope, as the peer manager does once
 // Quartermaster has listed the tenants a peer cell carries.
 type scopedPeers struct {
-	unknownPeers
+	knownPeers
 	tenants map[string][]string
 }
 
@@ -33,7 +33,7 @@ func TestHandleStreamAdvertisement_RefusesTenantOutsidePeerScope(t *testing.T) {
 		Logger:      testLogger(),
 		ClusterID:   "cluster-a",
 		Cache:       cache,
-		PeerManager: scopedPeers{tenants: map[string][]string{"cluster-b": {"tenant-b"}}},
+		PeerManager: scopedPeers{knownPeers: knownPeers{"cluster-b": "cell-b"}, tenants: map[string][]string{"cluster-b": {"tenant-b"}}},
 	})
 
 	prev := control.StreamRegistryInstance

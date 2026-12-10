@@ -112,12 +112,18 @@ func TestHandleStreamAdvertisementRejectsInvalidPublisherBindings(t *testing.T) 
 }
 
 // stubCellAuthority answers the peer -> control cell question the way the peer
-// manager does from Quartermaster/Commodore peer records.
+// manager does from Quartermaster/Commodore peer records. Tenant scope is not
+// yet populated, so no tenant is excluded.
 type stubCellAuthority struct {
 	cells map[string]string
 }
 
-func (s *stubCellAuthority) GetPeerAddr(string) string { return "" }
+func (s *stubCellAuthority) GetPeerAddr(string) string              { return "" }
+func (s *stubCellAuthority) PeerExcludesTenant(string, string) bool { return false }
+func (s *stubCellAuthority) PeerKnown(clusterID string) bool {
+	_, ok := s.cells[clusterID]
+	return ok
+}
 
 func (s *stubCellAuthority) PeerControlCell(clusterID string) (string, bool) {
 	cell, ok := s.cells[clusterID]
