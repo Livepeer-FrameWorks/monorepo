@@ -85,6 +85,16 @@ provisioner:
             pattern: LITERAL
             operation: DESCRIBE
           - principal: "User:svc"
+            resource_type: TOPIC
+            name: granted
+            pattern: LITERAL
+            operation: DESCRIBE_CONFIGS
+          - principal: "User:svc"
+            resource_type: CLUSTER
+            name: kafka-cluster
+            pattern: LITERAL
+            operation: DESCRIBE_CONFIGS
+          - principal: "User:svc"
             resource_type: GROUP
             name: svc-
             pattern: PREFIXED

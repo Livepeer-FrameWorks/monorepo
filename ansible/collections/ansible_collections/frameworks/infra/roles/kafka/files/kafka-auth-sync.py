@@ -64,7 +64,9 @@ def current_bindings(spec):
 
 def acl_args(action, binding):
     principal, resource_type, name, pattern, operation = binding
-    args = [action, "--allow-principal", principal, "--allow-host", "*", "--operation", operation]
+    # kafka-acls parses names such as DescribeConfigs, while its listing uses enum names.
+    cli_operation = operation.title().replace("_", "")
+    args = [action, "--allow-principal", principal, "--allow-host", "*", "--operation", cli_operation]
     flag = RESOURCE_FLAGS[resource_type]
     args += [flag] if resource_type == "CLUSTER" else [flag, name, "--resource-pattern-type", pattern.lower()]
     if action == "--remove":

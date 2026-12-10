@@ -92,6 +92,22 @@
         that: kafka_client.rc == 0 and kafka_client.stdout is not search('Exception')
         fail_msg: "the service principal could not write its topic: {{ kafka_client.stdout }}"
 
+    - name: Describe the granted topic's configuration as the service principal
+      ansible.builtin.include_tasks: "{{ client }}"
+      vars:
+        kafka_client_bootstrap: 127.0.0.1:9094
+        kafka_client_user: svc
+        kafka_client_password: svc-secret
+        kafka_client_command:
+          [kafka-configs.sh, --describe, --entity-type, topics, --entity-name, granted]
+
+    - name: Assert the configuration grant was applied
+      ansible.builtin.assert:
+        that:
+          - kafka_client.rc == 0
+          - kafka_client.stdout is search('Dynamic configs for topic granted')
+        fail_msg: "{{ kafka_client.stdout }}"
+
     - name: Produce to a topic the principal is not granted
       ansible.builtin.include_tasks: "{{ client }}"
       vars:
