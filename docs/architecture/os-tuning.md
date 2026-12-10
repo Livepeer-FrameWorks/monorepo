@@ -42,7 +42,9 @@ node_tuning    (this role)                   frameworks cluster os update --chec
                                                        │
                                                        ▼
                                               per-host (serial=1 by default):
-                                                lock → apt update → apt upgrade
+                                                lock → apt update
+                                                → refuse held/pinned changes
+                                                → apt-get upgrade
                                                 → needrestart -r l
                                                 → systemctl try-restart
                                                 → reboot if required
@@ -260,6 +262,15 @@ host-wide, so co-located services on a Redis host run with it too.
 
 ## Gotchas
 
+- **Release-pinned packages never move in `cluster os update`.** The
+  ClickHouse role installs `clickhouse-client`, `clickhouse-common-static`
+  and `clickhouse-server` at the release's version and holds them
+  (`dpkg --set-selections hold`); only that role's own install may change
+  them. Before upgrading, the playbook simulates the same `apt-get` run and
+  fails when it would install or remove a held package or one of
+  `os_update_pinned_packages`, which also covers a host provisioned before
+  the holds existed. The fix is `cluster release apply` (or `cluster
+provision` for that service), never an OS update.
 - **`needrestart` controls needrestart, not maintainer scripts.** Some
   packages restart their own services in `postinst`. We accept that
   limit; the primary defense is "no background upgrades", and

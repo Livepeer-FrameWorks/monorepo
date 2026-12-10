@@ -4,7 +4,8 @@
 # Per host:
 #   1. Acquire a persistent lock directory.
 #   2. Wait for apt/dpkg locks to clear.
-#   3. Refresh apt lists, upgrade packages (safe or full).
+#   3. Refresh apt lists, refuse an upgrade that would change a held or
+#      pinned package, upgrade packages (safe or full).
 #   4. Run needrestart -r l, parse affected units.
 #   5. systemctl try-restart each unit (no-op if inactive).
 #   6. Reboot if /var/run/reboot-required exists (unless no_reboot=true).
@@ -25,6 +26,14 @@
   vars:
     os_update_mode: safe
     no_reboot: false
+    # Packages a role installs at the release's version (the ClickHouse role's
+    # pinned packages, and the Keeper package that conflicts with them). The
+    # roles hold them; the list also covers a host provisioned before they did.
+    os_update_pinned_packages:
+      - clickhouse-client
+      - clickhouse-common-static
+      - clickhouse-server
+      - clickhouse-keeper
   tasks:
     - name: Skip non-Debian hosts
       ansible.builtin.meta: end_host
@@ -87,9 +96,36 @@
           async: 180
           poll: 5
 
+        - name: List held packages
+          ansible.builtin.command:
+            argv: [apt-mark, showhold]
+          register: os_update_held
+          changed_when: false
+          check_mode: false
+
+        # The same apt-get run the upgrade below makes: safe is
+        # upgrade --with-new-pkgs, full is dist-upgrade.
+        - name: Simulate the package upgrade
+          ansible.builtin.command:
+            argv: "{{ ['apt-get', '--simulate', '--auto-remove'] + (['dist-upgrade'] if os_update_mode == 'full' else ['upgrade', '--with-new-pkgs']) }}"
+          register: os_update_simulation
+          changed_when: false
+          check_mode: false
+
+        - name: Refuse to change held or pinned packages
+          ansible.builtin.include_role:
+            name: frameworks.infra.node_baseline
+            tasks_from: os_update_pinned_guard.yml
+          vars:
+            os_update_simulated_lines: "{{ os_update_simulation.stdout_lines }}"
+            os_update_held_packages: "{{ os_update_held.stdout_lines }}"
+
+        # apt-get never changes a held package without
+        # --allow-change-held-packages, which the module passes to installs only.
         - name: Upgrade packages
           ansible.builtin.apt:
             upgrade: "{{ os_update_mode }}"
+            force_apt_get: true
             autoremove: true
             lock_timeout: 120
           register: upgrade_result

@@ -1,0 +1,29 @@
+---
+# Refuses an OS package upgrade that would install or remove a held or pinned
+# package. Roles install pinned infrastructure packages at the release's
+# version and hold them; apt-get keeps held packages back, and this guard also
+# catches a pinned package a host has not held yet.
+#
+# Inputs:
+#   os_update_simulated_lines: stdout lines of the apt-get --simulate run of the
+#     same upgrade
+#   os_update_held_packages: apt-mark showhold output
+#   os_update_pinned_packages: package names a role pins to a release version
+- name: OS update | refuse to change held or pinned packages
+  ansible.builtin.assert:
+    that:
+      - os_update_pinned_changes | length == 0
+    fail_msg: >-
+      The OS upgrade would change packages that a FrameWorks release pins:
+      {{ os_update_pinned_changes | join('; ') }}.
+      Their versions change only through the release that pins them
+      (frameworks cluster release apply, or cluster provision for that service),
+      which also holds them so the next OS update keeps them back.
+    quiet: true
+  vars:
+    os_update_guarded_packages: "{{ ((os_update_held_packages | default([], true)) + os_update_pinned_packages) | unique }}"
+    os_update_pinned_changes: >-
+      {{ os_update_simulated_lines
+         | select('match', '^(Inst|Remv) (' ~ (os_update_guarded_packages | map('regex_escape') | join('|')) ~ ')(:\S+)?( |$)')
+         | list
+         if os_update_guarded_packages | length > 0 else [] }}
