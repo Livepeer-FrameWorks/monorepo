@@ -39,6 +39,12 @@
         state: directory
         mode: "0755"
 
+    - name: Create the udev rules directory
+      ansible.builtin.file:
+        path: /etc/udev/rules.d
+        state: directory
+        mode: "0755"
+
     - name: Install a cloud-init network hotplug udev rule
       ansible.builtin.copy:
         dest: /etc/udev/rules.d/90-cloud-init-hook-hotplug.rules
