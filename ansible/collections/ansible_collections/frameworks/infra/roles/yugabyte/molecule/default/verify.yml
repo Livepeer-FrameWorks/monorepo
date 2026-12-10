@@ -34,6 +34,64 @@
         state: stopped
         timeout: 1
 
+    # A network namespace with its own address stands in for another mesh
+    # host: its connections reach the node address from a source other than
+    # the node's own, as a peer's would over WireGuard.
+    - name: Create a peer network namespace that reaches the node address
+      ansible.builtin.shell: |
+        set -eu
+        ip netns list | grep -qw fwpeer && exit 0
+        ip netns add fwpeer
+        ip link add fwpeer0 type veth peer name fwpeer1
+        ip link set fwpeer1 netns fwpeer
+        ip addr add 10.250.0.1/24 dev fwpeer0
+        ip link set fwpeer0 up
+        ip netns exec fwpeer ip addr add 10.250.0.2/24 dev fwpeer1
+        ip netns exec fwpeer ip link set fwpeer1 up
+        ip netns exec fwpeer ip link set lo up
+        ip netns exec fwpeer ip route add default via 10.250.0.1
+      changed_when: false
+
+    - name: Create an application-style login role for the peer probe
+      ansible.builtin.shell: |
+        set -eu
+        ysqlsh=/opt/yugabyte/current/postgres/bin/ysqlsh
+        [ -x "$ysqlsh" ] || ysqlsh=/opt/yugabyte/current/bin/ysqlsh
+        ysql() { "$ysqlsh" -X -h {{ yugabyte_node_address }} -p 5433 -U yugabyte -d yugabyte -v ON_ERROR_STOP=1 -tA -c "$1"; }
+        if [ "$(ysql "SELECT 1 FROM pg_roles WHERE rolname = 'fw_peer_probe'")" != "1" ]; then
+          ysql "CREATE ROLE fw_peer_probe LOGIN PASSWORD 'fw-peer-probe-password'"
+        fi
+      changed_when: false
+
+    - name: Log in from the peer as an application role, the built-in superusers and with no password
+      ansible.builtin.shell: |
+        ysqlsh=/opt/yugabyte/current/postgres/bin/ysqlsh
+        [ -x "$ysqlsh" ] || ysqlsh=/opt/yugabyte/current/bin/ysqlsh
+        PGPASSWORD={{ item.password | quote }} PGCONNECT_TIMEOUT=10 ip netns exec fwpeer \
+          "$ysqlsh" -X -w -h {{ yugabyte_node_address }} -p 5433 -U {{ item.user }} -d yugabyte -tA -c 'SELECT 1'
+      loop:
+        - { user: fw_peer_probe, password: fw-peer-probe-password }
+        - { user: yugabyte, password: yugabyte }
+        - { user: yugabyte, password: "" }
+        - { user: postgres, password: postgres }
+        - { user: postgres, password: "" }
+      loop_control:
+        label: "{{ item.user }} password={{ 'set' if item.password else 'none' }}"
+      register: yugabyte_peer_logins
+      changed_when: false
+      failed_when: false
+
+    - name: Assert a peer logs in only as an application role with its password
+      ansible.builtin.assert:
+        that:
+          - (item.item.user == 'fw_peer_probe') == (item.rc == 0)
+        fail_msg: >-
+          peer login as {{ item.item.user }} (password {{ 'set' if item.item.password else 'none' }})
+          exited {{ item.rc }}: {{ item.stdout }} {{ item.stderr }}
+      loop: "{{ yugabyte_peer_logins.results }}"
+      loop_control:
+        label: "{{ item.item.user }}"
+
     # The post-expand report reads the quartermaster database.
     - name: Create the database the post-expand report reads
       ansible.builtin.shell: |

@@ -50,6 +50,9 @@ provisioner:
         # A node binds its WireGuard address only; the container's own address
         # stands in for it, so nothing listens on loopback.
         yugabyte_node_address: "{{ ansible_facts.default_ipv4.address }}"
+        # Stands in for the mesh CIDR: the verify playbook's peer namespace
+        # dials from outside the node's own address.
+        yugabyte_hba_client_cidr: 0.0.0.0/0
 
 verifier:
   name: ansible
