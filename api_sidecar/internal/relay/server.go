@@ -175,7 +175,7 @@ func New(opts Options) *Server {
 	}
 	tenantClient := opts.TenantSourceHTTPClient
 	if tenantClient == nil {
-		tenantClient = newTenantSourceClient(restream.PublicDestinationPolicy())
+		tenantClient = newTenantSourceClient(tenantSourcePolicy())
 	}
 	return &Server{
 		basePath:     opts.BasePath,
@@ -207,6 +207,12 @@ const (
 	tenantSourceHeaderTimeout  = 30 * time.Second
 	tenantSourceTLSDialTimeout = 10 * time.Second
 )
+
+// tenantSourcePolicy is the destination policy for VOD import sources, which
+// this node fetches itself.
+func tenantSourcePolicy() restream.DestinationPolicy {
+	return restream.TenantFetchDestinationPolicy()
+}
 
 // newTenantSourceClient returns the client for VOD import sources. The
 // destination policy runs in the dialer's Control hook on every address

@@ -25,8 +25,19 @@ var ErrInvalidWebhookURL = errors.New("invalid webhook url")
 // addresses routed into the service mesh (IsPlatformAddress) stay blocked
 // either way, as do platform host names (isPlatformHostName).
 func WebhookDestinationPolicy(allowPrivate bool) DestinationPolicy {
-	policy := PublicDestinationPolicy()
+	policy := TenantFetchDestinationPolicy()
 	policy.AllowPrivate = allowPrivate
+	return policy
+}
+
+// TenantFetchDestinationPolicy is the policy for a platform host that
+// connects to a tenant-supplied URL itself, such as a VOD import source:
+// public destinations only, never an address of the platform
+// (IsPlatformAddress). A public address assigned to the connecting host
+// reaches that host's own services over the local path, past any firewall in
+// front of it, so it is refused although it is public.
+func TenantFetchDestinationPolicy() DestinationPolicy {
+	policy := PublicDestinationPolicy()
 	policy.PlatformAddress = IsPlatformAddress
 	return policy
 }

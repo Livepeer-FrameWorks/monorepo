@@ -209,6 +209,33 @@ func TestImportSourceSlowMissingAnswerOutlivesReaders(t *testing.T) {
 	}
 }
 
+// The node that processes an import fetches its source, so an address of that
+// node must be refused like every other platform address: a public address
+// assigned to the node reaches its own services over the local path, past any
+// firewall in front of it.
+func TestTenantSourcePolicyRefusesThisHostsAddresses(t *testing.T) {
+	policy := tenantSourcePolicy()
+	if policy.PlatformAddress == nil {
+		t.Fatal("the import source policy does not refuse platform addresses")
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, addr := range addrs {
+		prefix, ok := addr.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		if policy.ValidateIP(prefix.IP) == nil {
+			t.Errorf("the import source policy admits this host's address %s", prefix.IP)
+		}
+	}
+	if err := policy.ValidateIP(net.ParseIP("1.1.1.1")); err != nil {
+		t.Errorf("the import source policy refuses a public address: %v", err)
+	}
+}
+
 // A redirect may not leave http(s).
 func TestTenantSourceClientRefusesNonHTTPRedirect(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
