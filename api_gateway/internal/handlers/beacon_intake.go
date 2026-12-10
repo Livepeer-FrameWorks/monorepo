@@ -120,7 +120,7 @@ func (b *BeaconIntake) observe(beaconType, outcome string) {
 // rateLimited applies the default per-IP limit and writes 204 when the beacon is
 // dropped. Returns true if the caller should stop (request was rejected).
 func (b *BeaconIntake) rateLimited(c *gin.Context, keyPrefix string) bool {
-	return b.rateLimitedKey(c, keyPrefix+sharedmw.AttributedClientIP(c), beaconRateLimit, beaconBurst)
+	return b.rateLimitedKey(c, keyPrefix+sharedmw.IPRateLimitKey(sharedmw.AttributedClientIP(c)), beaconRateLimit, beaconBurst)
 }
 
 // rateLimitedKey applies an explicit limit/burst against an explicit key and

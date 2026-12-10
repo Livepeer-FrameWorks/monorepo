@@ -22,6 +22,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	x402pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/x402"
@@ -201,6 +202,31 @@ func (rl *RateLimiter) Allow(tenantID string, limit, burst int) (allowed bool, r
 	resetSeconds = int(secondsUntilToken) + 1
 
 	return false, 0, resetSeconds
+}
+
+// Peek reports whether Allow would admit one request for key now, without
+// spending a token or creating a bucket. It returns the seconds until a
+// token is available when it would not.
+func (rl *RateLimiter) Peek(key string, limit, burst int) (allowed bool, resetSeconds int) {
+	if rl == nil || limit <= 0 || burst <= 0 {
+		return true, 0
+	}
+	bucketI, ok := rl.buckets.Load(key)
+	if !ok {
+		return true, 0
+	}
+	bucket := bucketI.(*tokenBucket) //nolint:errcheck // type guaranteed by sync.Map usage
+	bucket.mu.Lock()
+	defer bucket.mu.Unlock()
+	capacity := limit + burst
+	if rl.config.BurstIsCapacity {
+		capacity = burst
+	}
+	tokens := min(bucket.tokens+time.Since(bucket.lastUpdate).Seconds()*float64(limit)/60.0, float64(capacity))
+	if tokens >= 1.0 {
+		return true, 0
+	}
+	return false, int((1.0-tokens)*60.0/float64(limit)) + 1
 }
 
 // BillingAccessStatus is the one coherent billing snapshot used for an access
@@ -386,7 +412,7 @@ func PublicOperationRateLimitMiddlewareWithLimits(rl *RateLimiter, tp *TrustedPr
 			return
 		}
 		clientIP := ClientIPFromRequestWithTrust(c.Request, tp)
-		bucket := "public:" + operation + ":" + clientIP
+		bucket := "public:" + operation + ":" + sharedmw.IPRateLimitKey(clientIP)
 		allowed, remaining, resetSeconds := rl.Allow(bucket, limit, burst)
 		headers := map[string]string{
 			"X-RateLimit-Limit":     strconv.Itoa(limit),
@@ -612,7 +638,9 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 			limit, burst = 12000, 2000
 		}
 		bucket := rlTenant
-		if !rlIsPublic {
+		if rlIsPublic {
+			bucket = "public:" + sharedmw.IPRateLimitKey(req.ClientIP)
+		} else {
 			switch ctxkeys.GetAuthType(ctx) {
 			case "api_token":
 				if tokenHash, ok := ctx.Value(ctxkeys.KeyAPITokenHash).(uint64); ok {
@@ -625,7 +653,7 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 			}
 		}
 		if resolution {
-			bucket = "resolution:" + req.OperationName + ":" + req.ClientIP
+			bucket = "resolution:" + req.OperationName + ":" + sharedmw.IPRateLimitKey(req.ClientIP)
 		}
 		allowed, remaining, resetSeconds := rl.Allow(bucket, limit, burst)
 		headers["X-RateLimit-Limit"] = strconv.Itoa(limit)
@@ -1382,7 +1410,7 @@ func RateLimitBucketKey(tenantID, clientIP string) string {
 	if clientIP == "" {
 		clientIP = "unknown"
 	}
-	return "public:" + clientIP
+	return "public:" + sharedmw.IPRateLimitKey(clientIP)
 }
 
 // =============================================================================

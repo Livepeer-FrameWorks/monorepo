@@ -96,7 +96,7 @@ func (h *PlaybackSessionHandler) Handle(c *gin.Context) {
 
 	// Generous per-IP backstop before we read a body — bounds a client flooding by
 	// rotating session ids, without starving a large NAT.
-	if h.intake.rateLimitedKey(c, "sessionqoe-ip:"+sharedmw.AttributedClientIP(c), beaconSessionIPLimit, beaconSessionIPBurst) {
+	if h.intake.rateLimitedKey(c, "sessionqoe-ip:"+sharedmw.IPRateLimitKey(sharedmw.AttributedClientIP(c)), beaconSessionIPLimit, beaconSessionIPBurst) {
 		h.intake.observe("session", "rate_limited")
 		return
 	}

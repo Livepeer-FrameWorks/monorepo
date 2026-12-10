@@ -91,7 +91,7 @@ func (r *Router) Handle(c *gin.Context) {
 	}
 
 	if r.limiter != nil {
-		if !r.limiter.Allow(sharedmw.AttributedClientIP(c)) {
+		if !r.limiter.Allow(sharedmw.IPRateLimitKey(sharedmw.AttributedClientIP(c))) {
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": "rate limit exceeded"})
 			return
 		}
