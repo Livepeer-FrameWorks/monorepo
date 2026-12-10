@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_gateway/internal/clients"
@@ -29,6 +30,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -37,6 +39,10 @@ const (
 	maxMCPRequestBytes = 256 << 10
 	maxMCPResultBytes  = 64 << 10
 	mcpSessionTimeout  = 30 * time.Minute
+	// mcpRequestIdentityHeader carries, from the HTTP wrapper to the method
+	// middleware, the key of the identity authenticated for this HTTP request.
+	// Client-supplied values are removed before it is set.
+	mcpRequestIdentityHeader = "X-Frameworks-Mcp-Request-Identity"
 )
 
 // Server wraps the MCP server with FrameWorks-specific functionality.
@@ -54,6 +60,9 @@ type Server struct {
 	skipperClient  tools.SkipperCaller
 	originAllowed  func(string) bool
 	graphqlURL     string
+
+	requestIdentities   sync.Map
+	requestIdentityOnce sync.Once
 }
 
 type skipperToolAvailability interface {
@@ -256,6 +265,10 @@ func (s *Server) HTTPHandler() http.Handler {
 		},
 	)
 
+	s.requestIdentityOnce.Do(func() {
+		s.mcpServer.AddReceivingMiddleware(s.requestIdentityMiddleware)
+	})
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !validMCPOrigin(r, s.originAllowed) {
 			http.Error(w, "MCP origin not allowed", http.StatusForbidden)
@@ -266,6 +279,16 @@ func (s *Server) HTTPHandler() http.Handler {
 		}
 		ctx := s.extractAuthContext(r)
 		r = r.WithContext(ctx)
+
+		// The SDK runs every message of a session with the context of the
+		// request that opened it. The identity of this request is published
+		// under a per-request key so requestIdentityMiddleware can run its
+		// messages as this request's own credential.
+		r.Header.Del(mcpRequestIdentityHeader)
+		identityKey := uuid.NewString()
+		r.Header.Set(mcpRequestIdentityHeader, identityKey)
+		s.requestIdentities.Store(identityKey, ctx)
+		defer s.requestIdentities.Delete(identityKey)
 
 		if authType := ctxkeys.GetAuthType(ctx); authType == "wallet" {
 			if token := ctxkeys.GetJWTToken(ctx); token != "" {
@@ -296,6 +319,46 @@ func validMCPOrigin(r *http.Request, allowed func(string) bool) bool {
 		return allowed(origin)
 	}
 	return strings.EqualFold(parsed.Host, r.Host)
+}
+
+// requestIdentityMiddleware replaces the session-opening request's identity
+// with the identity authenticated for the HTTP request that carried the
+// message. A message whose request identity is unknown is refused rather than
+// run as the session's opener.
+func (s *Server) requestIdentityMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		extra := req.GetExtra()
+		if extra == nil || extra.Header == nil {
+			return next(ctx, method, req)
+		}
+		stored, _ := s.requestIdentities.Load(extra.Header.Get(mcpRequestIdentityHeader))
+		requestCtx, ok := stored.(context.Context)
+		if !ok {
+			if strings.HasPrefix(method, "notifications/") {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("request identity unavailable; retry the request")
+		}
+		return next(requestIdentityContext{Context: ctx, request: requestCtx}, method, req)
+	}
+}
+
+// requestIdentityContext keeps the SDK's cancellation and its own values while
+// every FrameWorks context key (identity, client IP, payment header) resolves
+// only from the current HTTP request, never from the session's opener.
+type requestIdentityContext struct {
+	context.Context
+	request context.Context
+}
+
+func (c requestIdentityContext) Value(key any) any {
+	if v := c.request.Value(key); v != nil {
+		return v
+	}
+	if _, frameworksKey := key.(ctxkeys.Key); frameworksKey {
+		return nil
+	}
+	return c.Context.Value(key)
 }
 
 // extractAuthContext extracts authentication from the HTTP request and returns a context with user info.
