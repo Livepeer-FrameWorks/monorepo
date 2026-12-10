@@ -334,7 +334,7 @@ func main() {
 		if commodoreClient == nil {
 			return false, nil
 		}
-		return tenantFreeTierEligible(ctx, commodoreClient, tenantID)
+		return handlers.TenantFreeTierEligible(ctx, commodoreClient, tenantID)
 	})
 	billingSvc.SetTenantEntitlementConverger(func(ctx context.Context, tenantID string) error {
 		activated, err := billingSvc.ActivateFundedFree(ctx, tenantID)

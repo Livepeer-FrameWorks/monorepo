@@ -1,4 +1,4 @@
-package main
+package handlers
 
 import (
 	"context"
@@ -36,7 +36,7 @@ func TestTenantFreeTierEligible(t *testing.T) {
 		{"deadline", primaryUserAnswer{err: status.Error(codes.DeadlineExceeded, "slow")}, false, codes.DeadlineExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			eligible, err := tenantFreeTierEligible(context.Background(), tc.answer, "tenant")
+			eligible, err := TenantFreeTierEligible(context.Background(), tc.answer, "tenant")
 			if status.Code(err) != tc.code || eligible != tc.eligible {
 				t.Fatalf("eligible=%v err=%v, want eligible=%v code=%s", eligible, err, tc.eligible, tc.code)
 			}

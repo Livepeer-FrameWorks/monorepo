@@ -75,7 +75,7 @@ func TestBillingTransitionsSerializeAndPreserveCredit_RealPG(t *testing.T) { //n
 			t.Fatal(err)
 		}
 	}
-	server := &PurserServer{db: db, logger: logging.NewLogger()}
+	server := &PurserServer{db: db, logger: logging.NewLogger(), commodoreClient: &freeTierIdentity{eligible: true}}
 
 	seed := func(t *testing.T) string {
 		t.Helper()

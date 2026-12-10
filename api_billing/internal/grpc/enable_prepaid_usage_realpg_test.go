@@ -26,7 +26,7 @@ func TestExplicitFreeRetainsCreditUntilPAYGOptIn_RealPG(t *testing.T) {
 	}
 	service := handlers.NewService(db, logging.NewLogger(), nil, nil, nil, nil, nil)
 	service.SetFreeTierEligibilityReader(func(context.Context, string, handlers.FreeTierLimits) (bool, error) { return true, nil })
-	server := &PurserServer{db: db, logger: logging.NewLogger(), billing: service, tierReconciler: &assignTierReconciler{}}
+	server := &PurserServer{db: db, logger: logging.NewLogger(), billing: service, tierReconciler: &assignTierReconciler{}, commodoreClient: &freeTierIdentity{eligible: true}}
 	seed := func(tier, model string, balance int64) string {
 		tenant := uuid.NewString()
 		now := time.Now().UTC()

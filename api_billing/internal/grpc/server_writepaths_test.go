@@ -206,6 +206,7 @@ func TestPromoteToPaidExplicitTierRejectsNonEligible(t *testing.T) {
 func TestPromoteToPaidAllowsVerifiedFreePathWithoutBillingProfileOrProvider(t *testing.T) {
 	s, mock := newReadServer(t, true)
 	s.billing = handlers.NewService(s.db, s.logger, nil, nil, nil, nil, nil)
+	s.commodoreClient = &freeTierIdentity{eligible: true}
 	s.billing.SetFreeTierEligibilityReader(func(context.Context, string, handlers.FreeTierLimits) (bool, error) { return true, nil })
 	expectPrepaidPhaseRead(mock, "tenant-1", "prepaid")
 	mock.ExpectBegin()
@@ -632,6 +633,7 @@ func expectFreeChoiceProof(mock sqlmock.Sqlmock) {
 func TestPromoteToFreeDoesNotRequirePhysicalMediaEligibility(t *testing.T) {
 	s, mock := newReadServer(t, true)
 	s.billing = handlers.NewService(s.db, s.logger, nil, nil, nil, nil, nil)
+	s.commodoreClient = &freeTierIdentity{eligible: true}
 	s.billing.SetFreeTierEligibilityReader(func(context.Context, string, handlers.FreeTierLimits) (bool, error) {
 		t.Fatal("stored media blocked explicit Free choice")
 		return false, errors.New("unavailable")

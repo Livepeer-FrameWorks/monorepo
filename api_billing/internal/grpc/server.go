@@ -6075,6 +6075,25 @@ func (s *PurserServer) PromoteToPaid(ctx context.Context, req *purserpb.PromoteT
 	}
 }
 
+// requireFreeTierIdentity refuses a move onto Free unless Commodore confirms
+// the tenant has an active owner or admin with a verified email. Purser
+// enforces this itself so every caller of PromoteToPaid is held to it.
+func (s *PurserServer) requireFreeTierIdentity(ctx context.Context, tenantID string) error {
+	if s.commodoreClient == nil {
+		return status.Error(codes.Unavailable, "verified identity proof unavailable")
+	}
+	identityCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	eligible, err := handlers.TenantFreeTierEligible(identityCtx, s.commodoreClient, tenantID)
+	if err != nil {
+		return status.Errorf(codes.Unavailable, "verify identity for Free: %v", err)
+	}
+	if !eligible {
+		return status.Error(codes.FailedPrecondition, "link and verify an email address before switching to Free")
+	}
+	return nil
+}
+
 func (s *PurserServer) promoteToPaidOnce(ctx context.Context, req *purserpb.PromoteToPaidRequest) (*purserpb.PromoteToPaidResponse, error) {
 	tenantID := req.GetTenantId()
 	if tenantID == "" {
@@ -6137,7 +6156,11 @@ func (s *PurserServer) promoteToPaidOnce(ctx context.Context, req *purserpb.Prom
 		if eligibilityErr = subscriptions.ValidateSelfServiceTier(eligibleTier); eligibilityErr != nil {
 			return tenantPricingRefusal(eligibilityErr)
 		}
-		if !strings.EqualFold(tier.TierName, "free") {
+		if strings.EqualFold(tier.TierName, "free") {
+			if identityErr := s.requireFreeTierIdentity(ctx, tenantID); identityErr != nil {
+				return identityErr
+			}
+		} else {
 			address := scanBillingAddress(subscription.BillingAddress)
 			profileComplete := subscription.BillingName.Valid && strings.TrimSpace(subscription.BillingName.String) != "" &&
 				subscription.BillingEmail.Valid && strings.TrimSpace(subscription.BillingEmail.String) != "" && address != nil &&
