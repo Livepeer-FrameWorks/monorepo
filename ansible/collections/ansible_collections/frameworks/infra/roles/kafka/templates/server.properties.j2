@@ -21,7 +21,7 @@ listener.security.protocol.map=PLAINTEXT:PLAINTEXT,SASL:SASL_PLAINTEXT,CONTROLLE
 {% if kafka_role != 'controller' %}
 sasl.mechanism.inter.broker.protocol=SCRAM-SHA-512
 listener.name.sasl.sasl.enabled.mechanisms=SCRAM-SHA-512
-listener.name.sasl.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="{{ kafka_broker_principal }}" password="{{ kafka_broker_password }}";
+listener.name.sasl.scram-sha-512.sasl.jaas.config={{ kafka_broker_jaas_config }}
 {% endif %}
 {# One PLAIN principal carries the controller plane: controllers authenticate it
    from the static user_ entry, brokers and peer controllers send it. #}

@@ -20,8 +20,12 @@
       {% if kafka_client_user %}
       security.protocol=SASL_PLAINTEXT
       sasl.mechanism=SCRAM-SHA-512
-      sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="{{ kafka_client_user }}" password="{{ kafka_client_password }}";
+      sasl.jaas.config={{ kafka_client_jaas_config }}
       {% endif %}
+  vars:
+    kafka_client_jaas_config: >-
+      org.apache.kafka.common.security.scram.ScramLoginModule required
+      username="{{ kafka_client_user }}" password="{{ kafka_client_password }}";
 
 - name: "Run {{ kafka_client_command | first }} against {{ kafka_client_bootstrap }} as {{ kafka_client_user or 'unauthenticated' }}"
   ansible.builtin.shell: >-
@@ -36,8 +40,11 @@
     KAFKA_JMX_OPTS: "-Djava.awt.headless=true"
     JMX_PORT: ""
   vars:
+    kafka_client_config_flags:
+      kafka-console-producer.sh: --producer.config
+      kafka-console-consumer.sh: --consumer.config
     kafka_client_config_flag: >-
-      {{ {'kafka-console-producer.sh': '--producer.config', 'kafka-console-consumer.sh': '--consumer.config'}.get(kafka_client_command | first, '--command-config') }}
+      {{ kafka_client_config_flags.get(kafka_client_command | first, '--command-config') }}
   register: kafka_client
   changed_when: false
   failed_when: false

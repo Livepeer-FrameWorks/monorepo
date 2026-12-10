@@ -176,3 +176,9 @@ kafka_broker_probe_host: >-
   {{ kafka_bind_host if (kafka_bind_host | default('0.0.0.0')) != '0.0.0.0' else '127.0.0.1' }}
 kafka_controller_probe_host: >-
   {{ kafka_bind_host if (kafka_bind_host | default('0.0.0.0')) != '0.0.0.0' else '127.0.0.1' }}
+
+# The broker's SCRAM login, used by its own SASL listener and the local admin
+# client config.
+kafka_broker_jaas_config: >-
+  org.apache.kafka.common.security.scram.ScramLoginModule required
+  username="{{ kafka_broker_principal }}" password="{{ kafka_broker_password }}";

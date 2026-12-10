@@ -142,7 +142,9 @@
     - name: Assert Keeper and the interserver endpoint refuse unauthenticated callers
       ansible.builtin.assert:
         that:
-          - clickhouse_auth_keeper_read.rc != 0 or (clickhouse_auth_keeper_read.stdout ~ clickhouse_auth_keeper_read.stderr) is search('(?i)ZNOAUTH|not authenticated')
+          - >-
+            clickhouse_auth_keeper_read.rc != 0 or
+            (clickhouse_auth_keeper_read.stdout ~ clickhouse_auth_keeper_read.stderr) is search('(?i)ZNOAUTH|not authenticated')
           - clickhouse_auth_keeper_intruder.stdout | trim != '1'
           - clickhouse_auth_keeper_ydld.stdout is not search('(?i)yield')
           - clickhouse_auth_keeper_ruok.stdout | trim == 'imok'
