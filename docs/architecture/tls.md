@@ -175,8 +175,8 @@ A mesh peer reaching ClickHouse's ports gets nothing without credentials:
   is set.
 - **Keeper.** Servers authenticate with a digest identity, and ClickHouse creates every
   Keeper node with that identity's ACL. After every server holds the identity, the role
-  walks the tree and gives each node still open to `world:anyone` (nodes created before
-  the identity, and Keeper's root) the identity's ACL; Keeper's own `/keeper` subtree is
+  walks the tree and gives each node still open (an empty ACL or `world:anyone`: nodes
+  created before the identity, and Keeper's root) the identity's ACL; Keeper's own `/keeper` subtree is
   left as Keeper keeps it. `reconfig` is off (membership comes from
   `raft_configuration`), and the four-letter words are limited to status reads
   (`clickhouse_keeper_four_letter_words`).

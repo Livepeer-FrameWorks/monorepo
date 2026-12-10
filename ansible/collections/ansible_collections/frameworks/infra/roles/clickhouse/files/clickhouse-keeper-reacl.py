@@ -5,9 +5,11 @@ ClickHouse creates a Keeper node with the ACL of its session: world-open
 without an identity, readable and writable only by that identity with one.
 A cluster that ran without an identity keeps its earlier nodes world-open,
 so any mesh peer could read or rewrite replication logs and the distributed
-DDL queue. This walks the tree and gives every node whose ACL admits
-world:anyone the identity's digest ACL instead; nodes with any other ACL are
-left alone. Keeper's own /keeper subtree is skipped.
+DDL queue. Keeper treats an empty ACL as open to everyone, and its root
+node has one, so anyone could create nodes beside /clickhouse. This walks
+the tree and gives every node whose ACL is empty or admits world:anyone the
+identity's digest ACL instead; nodes with any other ACL are left alone.
+Keeper's own /keeper subtree is skipped.
 
 Speaks the ZooKeeper wire protocol directly, so the host needs nothing but
 python3. The identity password is read from stdin, never argv.
@@ -174,7 +176,7 @@ def main():
         visited += 1
         try:
             acls = keeper.get_acl(path)
-            if any(scheme == "world" and ident == "anyone" for _, scheme, ident in acls):
+            if not acls or any(scheme == "world" and ident == "anyone" for _, scheme, ident in acls):
                 keeper.set_acl(path, target)
                 changed += 1
             names = keeper.children(path)
