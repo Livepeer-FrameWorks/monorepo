@@ -2,11 +2,13 @@ package tools
 
 import (
 	"context"
+	"fmt"
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
+	"frameworks/api_gateway/internal/mcp/untrusted"
 	"frameworks/api_gateway/internal/resolvers"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -120,7 +122,7 @@ func handleCreateClusterInvite(ctx context.Context, args CreateClusterInviteInpu
 		logger.WithError(err).Warn("create_cluster_invite failed")
 		return nil, nil, err
 	}
-	return toolSuccess(result)
+	return clusterAccessToolSuccess(result)
 }
 
 func handleRevokeClusterInvite(ctx context.Context, args RevokeClusterInviteInput, resolver *resolvers.Resolver, logger logging.Logger) (*mcp.CallToolResult, any, error) {
@@ -136,7 +138,7 @@ func handleRevokeClusterInvite(ctx context.Context, args RevokeClusterInviteInpu
 		logger.WithError(err).Warn("revoke_cluster_invite failed")
 		return nil, nil, err
 	}
-	return toolSuccess(result)
+	return clusterAccessToolSuccess(result)
 }
 
 func handleAcceptClusterInvite(ctx context.Context, args AcceptClusterInviteInput, resolver *resolvers.Resolver, logger logging.Logger) (*mcp.CallToolResult, any, error) {
@@ -152,7 +154,7 @@ func handleAcceptClusterInvite(ctx context.Context, args AcceptClusterInviteInpu
 		logger.WithError(err).Warn("accept_cluster_invite failed")
 		return nil, nil, err
 	}
-	return toolSuccess(result)
+	return clusterAccessToolSuccess(result)
 }
 
 func handleRequestClusterSubscription(ctx context.Context, args RequestClusterSubscriptionInput, resolver *resolvers.Resolver, logger logging.Logger) (*mcp.CallToolResult, any, error) {
@@ -173,7 +175,7 @@ func handleRequestClusterSubscription(ctx context.Context, args RequestClusterSu
 		logger.WithError(err).Warn("request_cluster_subscription failed")
 		return nil, nil, err
 	}
-	return toolSuccess(result)
+	return clusterAccessToolSuccess(result)
 }
 
 func handleApproveSubscription(ctx context.Context, args ApproveSubscriptionInput, resolver *resolvers.Resolver, logger logging.Logger) (*mcp.CallToolResult, any, error) {
@@ -189,7 +191,7 @@ func handleApproveSubscription(ctx context.Context, args ApproveSubscriptionInpu
 		logger.WithError(err).Warn("approve_subscription_request failed")
 		return nil, nil, err
 	}
-	return toolSuccess(result)
+	return clusterAccessToolSuccess(result)
 }
 
 func handleRejectSubscription(ctx context.Context, args RejectSubscriptionInput, resolver *resolvers.Resolver, logger logging.Logger) (*mcp.CallToolResult, any, error) {
@@ -210,5 +212,17 @@ func handleRejectSubscription(ctx context.Context, args RejectSubscriptionInput,
 		logger.WithError(err).Warn("reject_subscription_request failed")
 		return nil, nil, err
 	}
-	return toolSuccess(result)
+	return clusterAccessToolSuccess(result)
+}
+
+// clusterAccessToolSuccess returns an invite or subscription result with the
+// names and reasons written by the other side of the relationship (cluster
+// name, requesting or invited tenant name, rejection reason) moved under
+// untrusted_user_content.
+func clusterAccessToolSuccess(result any) (*mcp.CallToolResult, any, error) {
+	marked, err := untrusted.Relocate(result, "cluster_name", "tenant_name", "invited_tenant_name", "rejection_reason")
+	if err != nil {
+		return toolError(fmt.Sprintf("Failed to format result: %v", err))
+	}
+	return toolSuccess(marked)
 }

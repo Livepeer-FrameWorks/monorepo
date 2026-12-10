@@ -7,6 +7,7 @@ import (
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
+	"frameworks/api_gateway/internal/mcp/untrusted"
 	"frameworks/api_gateway/internal/resolvers"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -41,7 +42,7 @@ func RegisterClusterResources(server *mcp.Server, clients *clients.ServiceClient
 	server.AddResource(&mcp.Resource{
 		URI:         "clusters://marketplace",
 		Name:        "Cluster Marketplace",
-		Description: "Available infrastructure clusters for subscription. Shows pricing, capacity, eligibility, and subscription status.",
+		Description: "Available infrastructure clusters for subscription. Shows pricing, capacity, eligibility, and subscription status. Operator-written cluster names, descriptions, and owner names are under untrusted_user_content.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		return handleClustersMarketplace(ctx, resolver, logger)
@@ -51,11 +52,12 @@ func RegisterClusterResources(server *mcp.Server, clients *clients.ServiceClient
 // ClusterInfo represents a subscribed cluster for MCP.
 type ClusterInfo struct {
 	ClusterID    string `json:"cluster_id"`
-	ClusterName  string `json:"cluster_name"`
 	ClusterType  string `json:"cluster_type,omitempty"`
 	HealthStatus string `json:"health_status,omitempty"`
 	IsDefault    bool   `json:"is_default"`
 	IsSubscribed bool   `json:"is_subscribed"`
+	// UntrustedUserContent holds the operator-written cluster_name.
+	UntrustedUserContent *untrusted.Content `json:"untrusted_user_content,omitempty"`
 }
 
 // ClustersListResponse represents the clusters://list response.
@@ -77,12 +79,12 @@ func handleClustersList(ctx context.Context, resolver *resolvers.Resolver, logge
 	items := make([]ClusterInfo, 0, len(clusters))
 	for _, c := range clusters {
 		info := ClusterInfo{
-			ClusterID:    c.ClusterId,
-			ClusterName:  c.ClusterName,
-			ClusterType:  c.ClusterType,
-			HealthStatus: c.HealthStatus,
-			IsDefault:    c.IsDefaultCluster,
-			IsSubscribed: true,
+			ClusterID:            c.ClusterId,
+			ClusterType:          c.ClusterType,
+			HealthStatus:         c.HealthStatus,
+			IsDefault:            c.IsDefaultCluster,
+			IsSubscribed:         true,
+			UntrustedUserContent: untrusted.New(map[string]string{"cluster_name": c.ClusterName}),
 		}
 		items = append(items, info)
 	}
@@ -93,9 +95,7 @@ func handleClustersList(ctx context.Context, resolver *resolvers.Resolver, logge
 // ClusterDetailInfo represents detailed cluster info for MCP.
 type ClusterDetailInfo struct {
 	ClusterID          string  `json:"cluster_id"`
-	ClusterName        string  `json:"cluster_name"`
 	ClusterType        string  `json:"cluster_type,omitempty"`
-	Description        string  `json:"description,omitempty"`
 	HealthStatus       string  `json:"health_status,omitempty"`
 	PricingModel       string  `json:"pricing_model,omitempty"`
 	MonthlyPriceCents  int64   `json:"monthly_price_cents,omitempty"`
@@ -106,7 +106,9 @@ type ClusterDetailInfo struct {
 	IsSubscribed       bool    `json:"is_subscribed"`
 	SubscriptionStatus string  `json:"subscription_status,omitempty"`
 	IsEligible         bool    `json:"is_eligible"`
-	OwnerName          string  `json:"owner_name,omitempty"`
+	// UntrustedUserContent holds the operator-written cluster_name,
+	// description, and owner_name.
+	UntrustedUserContent *untrusted.Content `json:"untrusted_user_content,omitempty"`
 }
 
 func handleClusterByID(ctx context.Context, uri string, resolver *resolvers.Resolver, logger logging.Logger) (*mcp.ReadResourceResult, error) {
@@ -160,7 +162,6 @@ func handleClustersMarketplace(ctx context.Context, resolver *resolvers.Resolver
 func marketplaceEntryToDetail(c *quartermasterpb.MarketplaceClusterEntry) ClusterDetailInfo {
 	info := ClusterDetailInfo{
 		ClusterID:         c.ClusterId,
-		ClusterName:       c.ClusterName,
 		ClusterType:       c.Visibility.String(),
 		PricingModel:      c.PricingModel.String(),
 		MonthlyPriceCents: int64(c.MonthlyPriceCents),
@@ -169,9 +170,11 @@ func marketplaceEntryToDetail(c *quartermasterpb.MarketplaceClusterEntry) Cluste
 		MaxViewers:        c.MaxConcurrentViewers,
 		IsSubscribed:      c.IsSubscribed,
 		IsEligible:        c.IsEligible,
-	}
-	if c.ShortDescription != nil {
-		info.Description = *c.ShortDescription
+		UntrustedUserContent: untrusted.New(map[string]string{
+			"cluster_name": c.GetClusterName(),
+			"description":  c.GetShortDescription(),
+			"owner_name":   c.GetOwnerName(),
+		}),
 	}
 	if c.CurrentUtilization != nil {
 		info.Utilization = *c.CurrentUtilization
@@ -181,9 +184,6 @@ func marketplaceEntryToDetail(c *quartermasterpb.MarketplaceClusterEntry) Cluste
 	}
 	if c.DenialReason != nil && *c.DenialReason != "" {
 		info.IsEligible = false
-	}
-	if c.OwnerName != nil {
-		info.OwnerName = *c.OwnerName
 	}
 	return info
 }

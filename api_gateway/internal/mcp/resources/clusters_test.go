@@ -32,11 +32,14 @@ func TestMarketplaceEntryToDetail_FullMapping(t *testing.T) {
 	if got.ClusterID != "cluster-1" {
 		t.Fatalf("ClusterID: got %q, want %q", got.ClusterID, "cluster-1")
 	}
-	if got.ClusterName != "Virginia Edge" {
-		t.Fatalf("ClusterName: got %q, want %q", got.ClusterName, "Virginia Edge")
+	if got.UntrustedUserContent == nil || got.UntrustedUserContent.Notice == "" {
+		t.Fatalf("UntrustedUserContent: got %+v, want operator text with a notice", got.UntrustedUserContent)
 	}
-	if got.Description != description {
-		t.Fatalf("Description: got %q, want %q", got.Description, description)
+	wantFields := map[string]string{"cluster_name": "Virginia Edge", "description": description, "owner_name": owner}
+	for name, want := range wantFields {
+		if value := got.UntrustedUserContent.Fields[name]; value != want {
+			t.Fatalf("untrusted %s: got %q, want %q", name, value, want)
+		}
 	}
 	if got.ClusterType != "CLUSTER_VISIBILITY_PUBLIC" {
 		t.Fatalf("ClusterType: got %q, want %q", got.ClusterType, "CLUSTER_VISIBILITY_PUBLIC")
@@ -68,9 +71,6 @@ func TestMarketplaceEntryToDetail_FullMapping(t *testing.T) {
 	if !got.IsEligible {
 		t.Fatal("IsEligible: got false, want true")
 	}
-	if got.OwnerName != owner {
-		t.Fatalf("OwnerName: got %q, want %q", got.OwnerName, owner)
-	}
 }
 
 func TestMarketplaceEntryToDetail_OptionalAndEligibilityRules(t *testing.T) {
@@ -88,11 +88,8 @@ func TestMarketplaceEntryToDetail_OptionalAndEligibilityRules(t *testing.T) {
 
 	got := marketplaceEntryToDetail(entry)
 
-	if got.Description != "" {
-		t.Fatalf("Description: got %q, want empty string", got.Description)
-	}
-	if got.OwnerName != "" {
-		t.Fatalf("OwnerName: got %q, want empty string", got.OwnerName)
+	if fields := got.UntrustedUserContent.Fields; len(fields) != 1 || fields["cluster_name"] != "Private Compute" {
+		t.Fatalf("untrusted fields: got %v, want only cluster_name", fields)
 	}
 	if got.SubscriptionStatus != "" {
 		t.Fatalf("SubscriptionStatus: got %q, want empty string", got.SubscriptionStatus)
