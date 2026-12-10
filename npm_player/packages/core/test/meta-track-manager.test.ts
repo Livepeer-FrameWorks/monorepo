@@ -61,6 +61,19 @@ describe("MetaTrackManager", () => {
     );
   });
 
+  it("carries the playback credential on the metadata socket", () => {
+    const manager = new MetaTrackManager({
+      mistBaseUrl: "https://mist.test",
+      streamName: "abc",
+      sessionParam: { name: "fwsid", value: "attach-1" },
+      authParam: { name: "fwjwt", value: "viewer.jwt.sig" },
+    });
+
+    expect((manager as any).buildWsUrl()).toBe(
+      "wss://mist.test/json_abc.js?rate=1&fwsid=attach-1&fwjwt=viewer.jwt.sig"
+    );
+  });
+
   it("dispatches events to an all-tracks subscription", () => {
     const manager = new MetaTrackManager({ mistBaseUrl: "http://mist.test", streamName: "abc" });
     const callback = vi.fn();

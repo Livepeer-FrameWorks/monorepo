@@ -27,6 +27,11 @@ export interface MetaTrackManagerConfig {
   deferInitialSeekUntilPlaybackTime?: boolean;
   /** Optional query parameter shared with other attach-scoped Mist requests. */
   sessionParam?: { name: string; value: string } | null;
+  /**
+   * Optional playback credential query parameter (e.g. `fwjwt`). A protected stream answers its
+   * metadata socket only to a request carrying it.
+   */
+  authParam?: { name: string; value: string } | null;
 }
 
 export function detectMetaTrackEventType(data: unknown): MetaTrackEventType {
@@ -579,9 +584,8 @@ export class MetaTrackManager {
     // The rate=1 param tells MistServer to stream metadata in real-time
     const url = new URL(`${baseUrl}/json_${encodeURIComponent(this.config.streamName)}.js`);
     url.searchParams.set("rate", "1");
-    const sessionParam = this.config.sessionParam;
-    if (sessionParam?.name && sessionParam.value) {
-      url.searchParams.set(sessionParam.name, sessionParam.value);
+    for (const param of [this.config.sessionParam, this.config.authParam]) {
+      if (param?.name && param.value) url.searchParams.set(param.name, param.value);
     }
     return url.toString();
   }

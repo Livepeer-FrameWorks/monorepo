@@ -1249,6 +1249,17 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
     if (session) this.clientSessionId = session;
   }
 
+  /**
+   * The viewer JWT as a query parameter for the player's own Mist stream info requests
+   * (json_<stream>.js over HTTP and WebSocket), which a protected stream answers only to a request
+   * carrying it. Header transport sends it as `Authorization` on HTTP requests instead.
+   */
+  private playbackAuthQueryParam(): { name: string; value: string } | null {
+    const auth = this.config.playbackAuth;
+    if (!auth?.token || auth.transport === "header") return null;
+    return { name: playbackJWTParam(this.endpointMode), value: auth.token };
+  }
+
   private playbackAuthHeaders(): Record<string, string> | undefined {
     const auth = this.config.playbackAuth;
     if (!auth?.token || auth.transport !== "header") return undefined;
@@ -3399,10 +3410,14 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
     let baseUrl = mistUrl;
     while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
     const rawJsonUrl = `${baseUrl}/json_${encodeURIComponent(contentId)}.js?metaeverywhere=1&inclzero=1`;
-    const jsonUrl = this.clientSessionId
+    const sessionJsonUrl = this.clientSessionId
       ? withQueryParam(rawJsonUrl, "fwsid", this.clientSessionId)
       : rawJsonUrl;
-    this.log(`[${logScope}] Fetching ${jsonUrl}`);
+    const authParam = this.playbackAuthQueryParam();
+    const jsonUrl = authParam
+      ? withPlaybackJWT(sessionJsonUrl, authParam.value, authParam.name)
+      : sessionJsonUrl;
+    this.log(`[${logScope}] Fetching ${rawJsonUrl}`);
 
     const response = await fetch(jsonUrl, {
       cache: "no-store",
@@ -3813,6 +3828,7 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
       headers: playbackHeaders,
       sessionParam: () =>
         this.clientSessionId ? { name: "fwsid", value: this.clientSessionId } : null,
+      authParam: () => this.playbackAuthQueryParam(),
     });
     const pollingClient = this.streamStateClient;
     const epoch = this.endpointResolutionEpoch;
@@ -5320,6 +5336,7 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
       streamName: this.getMistStreamName(),
       debug: this.config.debug,
       sessionParam: this.clientSessionId ? { name: "fwsid", value: this.clientSessionId } : null,
+      authParam: this.playbackAuthQueryParam(),
       deferInitialSeekUntilPlaybackTime:
         this.isEffectivelyLive() && sourceUsesManifestTimeline(this._currentSourceInfo?.type),
     });

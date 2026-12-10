@@ -143,6 +143,55 @@ describe("client session URL stamping", () => {
     expect(direct.source[0].url).toBe("https://mist.test/view/live.mp4?jwt=viewer-jwt");
   });
 
+  it("sends the viewer JWT on its own Mist stream info requests", async () => {
+    // A protected stream answers json_<stream>.js only to a request carrying its credential.
+    const realFetch = globalThis.fetch;
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ type: "live", source: [], meta: { tracks: {} } }))
+    );
+    globalThis.fetch = fetchMock as any;
+    try {
+      const query = new PlayerController({
+        contentId: "live-1",
+        playbackAuth: { token: "viewer-jwt", transport: "query" },
+        playerManager: { on: vi.fn(() => () => {}) } as any,
+      });
+      await (query as any).fetchMistStreamInfo("https://edge.test/view/", "live+s", "test");
+      const queryUrl = new URL(fetchMock.mock.calls[0][0] as string);
+      expect(queryUrl.pathname).toBe("/view/json_live%2Bs.js");
+      expect(queryUrl.searchParams.get("fwjwt")).toBe("viewer-jwt");
+      expect((query as any).playbackAuthQueryParam()).toEqual({
+        name: "fwjwt",
+        value: "viewer-jwt",
+      });
+
+      (query as any).endpointMode = "direct-mist";
+      await (query as any).fetchMistStreamInfo("https://mist.test", "live", "test");
+      expect(new URL(fetchMock.mock.calls[1][0] as string).searchParams.get("jwt")).toBe(
+        "viewer-jwt"
+      );
+
+      const header = new PlayerController({
+        contentId: "live-1",
+        playbackAuth: { token: "viewer-jwt", transport: "header" },
+        playerManager: { on: vi.fn(() => () => {}) } as any,
+      });
+      await (header as any).fetchMistStreamInfo("https://edge.test/view", "live+s", "test");
+      const [headerUrl, headerInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+      expect(headerUrl).not.toContain("viewer-jwt");
+      expect(headerInit.headers).toEqual({ Authorization: "Bearer viewer-jwt" });
+      expect((header as any).playbackAuthQueryParam()).toBeNull();
+
+      const anonymous = new PlayerController({
+        contentId: "live-1",
+        playerManager: { on: vi.fn(() => () => {}) } as any,
+      });
+      expect((anonymous as any).playbackAuthQueryParam()).toBeNull();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("reports session telemetry under the playback session the platform issued", () => {
     const session = "0192f3a1-4b2c-7d3e-8f40-123456789abc";
     const controller = new PlayerController({

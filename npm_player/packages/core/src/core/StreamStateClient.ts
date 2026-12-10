@@ -27,6 +27,11 @@ export interface StreamStateClientConfig {
   headers?: Record<string, string>;
   /** Optional query parameter applied to every Mist info HTTP and WebSocket URL. */
   sessionParam?: () => { name: string; value: string } | null;
+  /**
+   * Optional playback credential query parameter (e.g. `fwjwt`) applied to every Mist info HTTP
+   * and WebSocket URL. A protected stream answers stream info only to a request carrying it.
+   */
+  authParam?: () => { name: string; value: string } | null;
 }
 
 type StreamStateClientResolvedConfig = Omit<
@@ -498,10 +503,12 @@ export class StreamStateClient extends TypedEventEmitter<StreamStateClientEvents
 
   private buildInfoUrl(baseUrl: string, streamName: string): string {
     const raw = `${baseUrl}/json_${encodeURIComponent(streamName)}.js?metaeverywhere=1&inclzero=1`;
-    const sessionParam = this.config.sessionParam?.();
-    if (!sessionParam?.name || !sessionParam.value) return raw;
+    const params = [this.config.sessionParam?.(), this.config.authParam?.()].filter(
+      (param): param is { name: string; value: string } => !!param?.name && !!param.value
+    );
+    if (params.length === 0) return raw;
     const url = new URL(raw);
-    url.searchParams.set(sessionParam.name, sessionParam.value);
+    for (const param of params) url.searchParams.set(param.name, param.value);
     return url.toString();
   }
 

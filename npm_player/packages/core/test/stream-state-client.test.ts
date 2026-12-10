@@ -144,6 +144,23 @@ describe("StreamStateClient", () => {
       client.destroy();
     });
 
+    it("stamps the playback credential parameter on HTTP info requests", async () => {
+      globalThis.fetch = mockFetch(makeMistResponse(true));
+      const client = new StreamStateClient(
+        makeConfig({
+          sessionParam: () => ({ name: "fwsid", value: "attach-1" }),
+          authParam: () => ({ name: "fwjwt", value: "viewer.jwt.sig" }),
+        })
+      );
+      client.start();
+      await vi.advanceTimersByTimeAsync(150);
+
+      const url = new URL((globalThis.fetch as any).mock.calls[0][0]);
+      expect(url.searchParams.get("fwjwt")).toBe("viewer.jwt.sig");
+      expect(url.searchParams.get("fwsid")).toBe("attach-1");
+      client.destroy();
+    });
+
     it("parses JSONP response", async () => {
       globalThis.fetch = mockFetchJsonp(makeMistResponse(true));
       const client = new StreamStateClient(makeConfig());
@@ -541,6 +558,23 @@ describe("StreamStateClient", () => {
       await vi.advanceTimersByTimeAsync(150);
 
       expect(MockWebSocket.instances[0].url).toContain("fwsid=attach-ws");
+      client.destroy();
+    });
+
+    it("stamps the playback credential parameter on WebSocket info requests", async () => {
+      globalThis.fetch = mockFetch(makeMistResponse(true));
+      const client = new StreamStateClient(
+        makeConfig({
+          useWebSocket: true,
+          authParam: () => ({ name: "fwjwt", value: "viewer.jwt.sig" }),
+        })
+      );
+      client.start();
+      await vi.advanceTimersByTimeAsync(150);
+
+      expect(new URL(MockWebSocket.instances[0].url).searchParams.get("fwjwt")).toBe(
+        "viewer.jwt.sig"
+      );
       client.destroy();
     });
 
