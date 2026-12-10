@@ -259,7 +259,7 @@ class BillingProviderTest(unittest.TestCase):
         self.assertEqual((manual["status"], adjustment["status"], stopped["auto_advance"]), ("open", "draft", False))
 
     def test_hosted_settlement_has_exact_finalized_transfer_receipt(self):
-        auth = {"from": "0x" + "3" * 40, "to": "0x" + "4" * 40, "value": "1210000"}
+        auth = {"from": "0x" + "3" * 40, "to": "0x" + "4" * 40, "value": "1210000", "nonce": "0x" + "6" * 64}
         requirements = {"network": "eip155:8453", "asset": "0x" + "5" * 40}
         body = json.dumps({"paymentPayload": {"payload": {"authorization": auth}}, "paymentRequirements": requirements}).encode()
         verified = self.call("POST", "/verify", body)
@@ -270,6 +270,10 @@ class BillingProviderTest(unittest.TestCase):
         self.assertEqual(receipt["logs"][0]["address"], requirements["asset"])
         self.assertEqual(int(receipt["logs"][0]["data"], 16), int(auth["value"]))
         self.assertEqual(receipt["logs"][0]["topics"][2], "0x" + auth["to"][2:].zfill(64))
+        # Purser credits a receipt only when the token's AuthorizationUsed event
+        # names this authorization's payer and nonce.
+        self.assertEqual(receipt["logs"][1]["address"], requirements["asset"])
+        self.assertEqual(receipt["logs"][1]["topics"][1:], ["0x" + auth["from"][2:].zfill(64), auth["nonce"]])
 
     def test_subscription_renewal_uses_exclusive_tax_and_signed_events(self):
         customer = self.call("POST", "/v1/customers", b"name=Stack&metadata[tenant_id]=tenant&address[country]=NL")
