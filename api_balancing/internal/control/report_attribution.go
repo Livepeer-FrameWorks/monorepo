@@ -10,6 +10,7 @@ import (
 	"frameworks/api_balancing/internal/database/foghorndb"
 
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
 )
 
 // ErrTenantEntitlementUnavailable means the tenant's cluster entitlement could
@@ -73,5 +74,39 @@ func IngestSessionHeldOnNode(ctx context.Context, tenantID, internalName, nodeID
 	}
 	return foghorndb.New(db).IngestSessionHeldOnNode(ctx, foghorndb.IngestSessionHeldOnNodeParams{
 		TenantID: tenantUUID.String(), InternalName: internalName, NodeID: nodeID,
+	})
+}
+
+// ArtifactJobHeldOnNode reports whether Foghorn assigned the node the
+// tenant's job behind a processing+ or dvr+ runtime stream: a processing job
+// or chapter finalization of the artifact hash, or the rolling DVR recording
+// of the internal name, running now or ended within the last day. Foghorn
+// assigned it under the tenant's entitlement at the time, so the node's process
+// reports about that stream stay attributable to the tenant after its cluster
+// loses access. Any other runtime name, and a tenant that is not a UUID, holds
+// no job.
+func ArtifactJobHeldOnNode(ctx context.Context, tenantID, runtimeName, nodeID string) (bool, error) {
+	parsed := streamident.Parse(strings.TrimSpace(runtimeName))
+	nodeID = strings.TrimSpace(nodeID)
+	tenantUUID, parseErr := uuid.Parse(strings.TrimSpace(tenantID))
+	if parseErr != nil {
+		return false, nil //nolint:nilerr // a tenant that is not a UUID owns no job
+	}
+	if parsed.Concrete == "" || nodeID == "" {
+		return false, nil
+	}
+	if parsed.Kind != streamident.KindArtifactProcessing && parsed.Kind != streamident.KindArtifactDVR {
+		return false, nil
+	}
+	if db == nil {
+		return false, errors.New("artifact job store unavailable")
+	}
+	if parsed.Kind == streamident.KindArtifactProcessing {
+		return foghorndb.New(db).ProcessingJobHeldOnNode(ctx, foghorndb.ProcessingJobHeldOnNodeParams{
+			TenantID: tenantUUID.String(), ArtifactHash: parsed.Concrete, NodeID: nodeID,
+		})
+	}
+	return foghorndb.New(db).DVRRecordingHeldOnNode(ctx, foghorndb.DVRRecordingHeldOnNodeParams{
+		TenantID: tenantUUID.String(), InternalName: parsed.Concrete, NodeID: nodeID,
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/state"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
@@ -291,5 +292,50 @@ func TestProcessReportScopeFollowsWhereTheProcessRuns(t *testing.T) {
 		if got := processReportScope(name); got != want {
 			t.Fatalf("%s: got %s want %s", name, got, want)
 		}
+	}
+}
+
+// A processing job or rolling DVR recording Foghorn assigned to a node vouches
+// for that node's process samples after its cluster loses the tenant's grant;
+// the assignment of one artifact does not vouch for another.
+func TestRevokedClusterStillBillsArtifactJobsAssignedToIt(t *testing.T) {
+	const jobTenant = "5f0c1e2a-8a39-4f0e-9a43-3f1d2a7c9b10"
+	for _, tc := range []struct {
+		name, runtime, other, table, key, otherKey string
+	}{
+		{"processing", "processing+0123456789abcdef0123456789abcdef", "processing+fedcba9876543210fedcba9876543210", "foghorn.processing_jobs", "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"},
+		{"dvr", "dvr+dvr-internal", "dvr+other-dvr", "foghorn.artifacts", "dvr-internal", "other-dvr"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, sends := attributionProcessor(t, "unused")
+			useAttributionGate(t, nil, nil)
+			tenantClusterEntitlement = func(context.Context, string) (string, []*clusterpeerpb.TenantClusterPeer, error) {
+				return "cluster-after-revocation", nil, nil
+			}
+			mock := installControlDBForTest(t)
+			for _, runtime := range []string{tc.runtime, tc.other} {
+				p.streamCache.Set(streamContextCacheKey(runtime), streamContext{TenantID: jobTenant}, time.Minute)
+			}
+			mock.MatchExpectationsInOrder(false)
+			mock.ExpectQuery(tc.table).WithArgs(jobTenant, tc.key, foreignNode).
+				WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(true))
+			mock.ExpectQuery(tc.table).WithArgs(jobTenant, tc.otherKey, foreignNode).
+				WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(false))
+
+			sample := billingFrom(foreignNode, foreignCluster, "unused")
+			sample.GetProcessBilling().StreamName = tc.runtime
+			_, _, err := p.handleProcessBilling(sample)
+			if !forwardedFor(t, sends, sample, err, jobTenant) {
+				t.Fatalf("%s sample from the node assigned the job was not billed after revocation: %v", tc.runtime, err)
+			}
+
+			resetSends(sends)
+			other := billingFrom(foreignNode, foreignCluster, "unused")
+			other.GetProcessBilling().StreamName = tc.other
+			_, _, err = p.handleProcessBilling(other)
+			if forwardedFor(t, sends, other, err, jobTenant) {
+				t.Fatalf("the job of one artifact vouched for %s", tc.other)
+			}
+		})
 	}
 }

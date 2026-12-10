@@ -87,3 +87,30 @@ SELECT (EXISTS (
     AND p.node_id = sqlc.arg(node_id)::text
     AND (p.ended_at IS NULL OR p.ended_at > NOW() - INTERVAL '24 hours')
 ))::boolean AS held;
+
+-- name: ProcessingJobHeldOnNode :one
+-- A processing+<hash> stream runs a processing job or a DVR chapter
+-- finalization. The job keeps its node after it completes or fails; a chapter
+-- clears its finalize node when it leaves 'finalizing'.
+SELECT (EXISTS (
+  SELECT 1 FROM foghorn.processing_jobs j
+  WHERE j.tenant_id = sqlc.arg(tenant_id)::uuid AND j.artifact_hash = sqlc.arg(artifact_hash)::text
+    AND j.processing_node_id = sqlc.arg(node_id)::text
+    AND (j.status IN ('dispatched', 'processing')
+      OR (j.status IN ('completed', 'failed') AND j.completed_at > NOW() - INTERVAL '24 hours'))
+) OR EXISTS (
+  SELECT 1 FROM foghorn.dvr_chapters c
+  JOIN foghorn.artifacts a ON a.artifact_hash = c.playback_artifact_hash
+  WHERE c.playback_artifact_hash = sqlc.arg(artifact_hash)::text AND a.tenant_id = sqlc.arg(tenant_id)::uuid
+    AND c.finalize_node_id = sqlc.arg(node_id)::text AND c.state = 'finalizing'
+))::boolean AS held;
+
+-- name: DVRRecordingHeldOnNode :one
+-- dvr_start_dispatch.node_id is the storage node Foghorn dispatched the
+-- recording to; it is kept after the recording ends.
+SELECT EXISTS (
+  SELECT 1 FROM foghorn.artifacts a
+  WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.internal_name = sqlc.arg(internal_name)::text
+    AND a.artifact_type = 'dvr' AND a.dvr_start_dispatch->>'node_id' = sqlc.arg(node_id)::text
+    AND (a.status IN ('starting', 'recording', 'stopping') OR a.ended_at > NOW() - INTERVAL '24 hours')
+)::boolean AS held;

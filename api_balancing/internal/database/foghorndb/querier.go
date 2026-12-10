@@ -187,6 +187,9 @@ type Querier interface {
 	CountUnverifiedThumbnailObjects(ctx context.Context, attemptID string) (int64, error)
 	CountWaitingProcessingJobs(ctx context.Context) ([]CountWaitingProcessingJobsRow, error)
 	DVRHasStoredSegments(ctx context.Context, artifactHash string) (bool, error)
+	// dvr_start_dispatch.node_id is the storage node Foghorn dispatched the
+	// recording to; it is kept after the recording ends.
+	DVRRecordingHeldOnNode(ctx context.Context, arg DVRRecordingHeldOnNodeParams) (bool, error)
 	DVRRecordingState(ctx context.Context, arg DVRRecordingStateParams) (DVRRecordingStateRow, error)
 	DVRRecordingTenant(ctx context.Context, internalName sql.NullString) (string, error)
 	DVRTerminalChapterMaterialized(ctx context.Context, arg DVRTerminalChapterMaterializedParams) (bool, error)
@@ -864,6 +867,10 @@ type Querier interface {
 	PrepareDVRSourceHandoff(ctx context.Context, arg PrepareDVRSourceHandoffParams) (string, error)
 	PreparePublisherAdmission(ctx context.Context, request json.RawMessage) (json.RawMessage, error)
 	ProbeCurrentSourceProjection(ctx context.Context, arg ProbeCurrentSourceProjectionParams) (ProbeCurrentSourceProjectionRow, error)
+	// A processing+<hash> stream runs a processing job or a DVR chapter
+	// finalization. The job keeps its node after it completes or fails; a chapter
+	// clears its finalize node when it leaves 'finalizing'.
+	ProcessingJobHeldOnNode(ctx context.Context, arg ProcessingJobHeldOnNodeParams) (bool, error)
 	ProjectProcessingArtifactStatus(ctx context.Context, arg ProjectProcessingArtifactStatusParams) error
 	PropagateDVRChapterRetention(ctx context.Context, arg PropagateDVRChapterRetentionParams) (int64, error)
 	PruneMediaAuthorityApplyAudit(ctx context.Context, arg PruneMediaAuthorityApplyAuditParams) (int64, error)

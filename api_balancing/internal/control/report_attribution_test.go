@@ -33,6 +33,39 @@ func TestIngestSessionHeldOnNodeScopesToTenantStreamAndNode(t *testing.T) {
 	}
 }
 
+// processing+ names look up the job by artifact hash and dvr+ names the
+// recording by internal name, scoped to the tenant and the node; other kinds
+// and non-UUID tenants cost no query, and a failed read is an error.
+func TestArtifactJobHeldOnNodeScopesToTenantArtifactAndNode(t *testing.T) {
+	mock := withMockDB(t)
+	const tenant = "5f0c1e2a-8a39-4f0e-9a43-3f1d2a7c9b10"
+	mock.ExpectQuery("foghorn.processing_jobs").WithArgs(tenant, "hash", "node").
+		WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(true))
+	if held, err := ArtifactJobHeldOnNode(context.Background(), tenant, "processing+hash", "node"); err != nil || !held {
+		t.Fatalf("processing: held = %v, %v", held, err)
+	}
+	mock.ExpectQuery("foghorn.artifacts").WithArgs(tenant, "dvr-name", "node").
+		WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(true))
+	if held, err := ArtifactJobHeldOnNode(context.Background(), tenant, "dvr+dvr-name", "node"); err != nil || !held {
+		t.Fatalf("dvr: held = %v, %v", held, err)
+	}
+	for _, name := range []string{"vod+hash", "live+stream", "stream", "processing+"} {
+		if held, err := ArtifactJobHeldOnNode(context.Background(), tenant, name, "node"); err != nil || held {
+			t.Fatalf("%s: held = %v, %v", name, held, err)
+		}
+	}
+	if held, err := ArtifactJobHeldOnNode(context.Background(), "not-a-uuid", "processing+hash", "node"); err != nil || held {
+		t.Fatalf("non-UUID tenant: held = %v, %v", held, err)
+	}
+	mock.ExpectQuery("foghorn.processing_jobs").WillReturnError(errors.New("database down"))
+	if _, err := ArtifactJobHeldOnNode(context.Background(), tenant, "processing+hash", "node"); err == nil {
+		t.Fatal("a failed job read answered as no job")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Running media needs the official cluster or a grant; a platform-shared
 // serving cell without a grant does not qualify.
 func TestClusterRunAccessibleForTenantEnvelope(t *testing.T) {

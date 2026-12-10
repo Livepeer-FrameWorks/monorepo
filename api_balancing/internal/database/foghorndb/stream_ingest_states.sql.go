@@ -13,6 +13,30 @@ import (
 	"github.com/lib/pq"
 )
 
+const dVRRecordingHeldOnNode = `-- name: DVRRecordingHeldOnNode :one
+SELECT EXISTS (
+  SELECT 1 FROM foghorn.artifacts a
+  WHERE a.tenant_id = $1::uuid AND a.internal_name = $2::text
+    AND a.artifact_type = 'dvr' AND a.dvr_start_dispatch->>'node_id' = $3::text
+    AND (a.status IN ('starting', 'recording', 'stopping') OR a.ended_at > NOW() - INTERVAL '24 hours')
+)::boolean AS held
+`
+
+type DVRRecordingHeldOnNodeParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	InternalName string `db:"internal_name" json:"internal_name"`
+	NodeID       string `db:"node_id" json:"node_id"`
+}
+
+// dvr_start_dispatch.node_id is the storage node Foghorn dispatched the
+// recording to; it is kept after the recording ends.
+func (q *Queries) DVRRecordingHeldOnNode(ctx context.Context, arg DVRRecordingHeldOnNodeParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, dVRRecordingHeldOnNode, arg.TenantID, arg.InternalName, arg.NodeID)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const getStreamIngestStates = `-- name: GetStreamIngestStates :many
 SELECT DISTINCT ON (stream_id) stream_id, id, started_at, playable_at, ended_at, is_pull
 FROM (
@@ -242,4 +266,35 @@ func (q *Queries) MarkPushBufferEnded(ctx context.Context, arg MarkPushBufferEnd
 	var i MarkPushBufferEndedRow
 	err := row.Scan(&i.SessionID, &i.StreamID, &i.EndedReason)
 	return i, err
+}
+
+const processingJobHeldOnNode = `-- name: ProcessingJobHeldOnNode :one
+SELECT (EXISTS (
+  SELECT 1 FROM foghorn.processing_jobs j
+  WHERE j.tenant_id = $1::uuid AND j.artifact_hash = $2::text
+    AND j.processing_node_id = $3::text
+    AND (j.status IN ('dispatched', 'processing')
+      OR (j.status IN ('completed', 'failed') AND j.completed_at > NOW() - INTERVAL '24 hours'))
+) OR EXISTS (
+  SELECT 1 FROM foghorn.dvr_chapters c
+  JOIN foghorn.artifacts a ON a.artifact_hash = c.playback_artifact_hash
+  WHERE c.playback_artifact_hash = $2::text AND a.tenant_id = $1::uuid
+    AND c.finalize_node_id = $3::text AND c.state = 'finalizing'
+))::boolean AS held
+`
+
+type ProcessingJobHeldOnNodeParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	NodeID       string `db:"node_id" json:"node_id"`
+}
+
+// A processing+<hash> stream runs a processing job or a DVR chapter
+// finalization. The job keeps its node after it completes or fails; a chapter
+// clears its finalize node when it leaves 'finalizing'.
+func (q *Queries) ProcessingJobHeldOnNode(ctx context.Context, arg ProcessingJobHeldOnNodeParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, processingJobHeldOnNode, arg.TenantID, arg.ArtifactHash, arg.NodeID)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
 }

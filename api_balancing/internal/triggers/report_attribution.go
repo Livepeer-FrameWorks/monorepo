@@ -54,6 +54,7 @@ var errReportRefused = errors.New("reporting node is not entitled to the claimed
 var (
 	tenantClusterEntitlement = control.TenantClusterEntitlement
 	ingestSessionHeldOnNode  = control.IngestSessionHeldOnNode
+	artifactJobHeldOnNode    = control.ArtifactJobHeldOnNode
 )
 
 // attributeNodeReport is the attribution gate every handler calls. Handler
@@ -69,7 +70,8 @@ var attributeNodeReport = (*Processor).attributeReport
 //
 // The report is attributed when that cluster is entitled for the tenant now,
 // or when the node holds a session admitted for it (a viewer admitted by
-// USER_NEW for sessionID, or a push or pull ingest of the stream): a session
+// USER_NEW for sessionID, a push or pull ingest of the stream, or the
+// processing job or DVR recording behind a processing+ or dvr+ stream): a session
 // admitted while the cluster had access keeps reporting after the access is
 // revoked. It returns errReportRefused when neither holds, and another error
 // when entitlement or session evidence could not be read, so durable reports
@@ -168,8 +170,8 @@ func (p *Processor) reportEnvelopeAllows(scope reportScope, cluster, tenantID, o
 }
 
 // reportSessionBound looks for a session the node was admitted for under the
-// tenant's entitlement. Only admission writes these records; a node's own
-// reports never create one.
+// tenant's entitlement. Only admission and Foghorn's job and recording
+// dispatch write these records; a node's own reports never create one.
 func (p *Processor) reportSessionBound(ctx context.Context, tenantID, streamName, nodeID, sessionID string) (bool, error) {
 	if nodeID == "" {
 		return false, nil
@@ -185,6 +187,15 @@ func (p *Processor) reportSessionBound(ctx context.Context, tenantID, streamName
 	parsed := streamident.Parse(streamName)
 	if parsed.Concrete != "" && (parsed.IsSource() || parsed.Kind == streamident.KindBare) {
 		held, err := ingestSessionHeldOnNode(ctx, tenantID, mist.ExtractInternalName(streamName), nodeID)
+		if held {
+			return true, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if parsed.Concrete != "" && (parsed.Kind == streamident.KindArtifactProcessing || parsed.Kind == streamident.KindArtifactDVR) {
+		held, err := artifactJobHeldOnNode(ctx, tenantID, streamName, nodeID)
 		if held {
 			return true, nil
 		}
