@@ -28,7 +28,7 @@ func TestBroadcastReplicasEachApplyEveryPartitionBeforeCatchUp(t *testing.T) {
 	var counts [2]atomic.Int32
 	var readers []*kafka.Broadcast
 	for i := range counts {
-		reader, openErr := kafka.OpenBroadcast(ctx, cluster.ListenAddrs(), []string{"facts"}, "replica")
+		reader, openErr := kafka.OpenBroadcast(ctx, cluster.ListenAddrs(), []string{"facts"}, "replica", kafka.Auth{})
 		if openErr != nil {
 			t.Fatal(openErr)
 		}
@@ -61,7 +61,7 @@ func TestBroadcastCatchUpWaitsForAppliedHandler(t *testing.T) {
 	defer cluster.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	reader, err := kafka.OpenBroadcast(ctx, cluster.ListenAddrs(), []string{"facts"}, "slow-projection")
+	reader, err := kafka.OpenBroadcast(ctx, cluster.ListenAddrs(), []string{"facts"}, "slow-projection", kafka.Auth{})
 	if err != nil {
 		t.Fatal(err)
 	}

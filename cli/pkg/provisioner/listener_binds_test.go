@@ -68,14 +68,14 @@ func TestKafkaListenersBindTheMeshAddress(t *testing.T) {
 		},
 	}
 	for _, role := range []string{"broker", "combined"} {
-		vars, err := kafkaRoleVarsFor(role)(context.Background(), meshHost, ServiceConfig{Metadata: map[string]any{"advertised_host": "10.88.0.4"}}, helpers)
+		vars, err := kafkaRoleVarsFor(role)(context.Background(), meshHost, ServiceConfig{Metadata: map[string]any{"advertised_host": "10.88.0.4", "auth_stage": "open"}}, helpers)
 		if err != nil {
 			t.Fatalf("kafka %s vars: %v", role, err)
 		}
 		if got := vars["kafka_bind_host"]; got != "10.88.0.4" {
 			t.Fatalf("kafka %s bind host = %v, want the WireGuard address", role, got)
 		}
-		single, err := kafkaRoleVarsFor(role)(context.Background(), singleHost, ServiceConfig{Metadata: map[string]any{"advertised_host": "single"}}, helpers)
+		single, err := kafkaRoleVarsFor(role)(context.Background(), singleHost, ServiceConfig{Metadata: map[string]any{"advertised_host": "single", "auth_stage": "open"}}, helpers)
 		if err != nil {
 			t.Fatalf("kafka %s vars without mesh: %v", role, err)
 		}

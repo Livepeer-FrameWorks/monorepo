@@ -449,7 +449,7 @@ func NewJobManager(database *sql.DB, log logging.Logger, commodoreClient Commodo
 
 	// Consumer group for billing reports
 	// Note: We reuse KAFKA_BROKERS but use a unique group ID to avoid collision with analytics consumers
-	consumer, err := kafka.NewConsumer(brokers, groupID, clusterID, clientID, kLogger)
+	consumer, err := kafka.NewConsumer(brokers, groupID, clusterID, clientID, kLogger, kafka.WithAuth(kafka.Auth{Username: rt.KafkaSASLUsername, Password: rt.KafkaSASLPassword}))
 	if err != nil {
 		log.WithError(err).Error("Failed to create Kafka consumer for billing")
 		// Don't fatal here, allow API to start without consumer if needed

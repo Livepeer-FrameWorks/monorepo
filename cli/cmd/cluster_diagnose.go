@@ -278,7 +278,20 @@ func kafkaToolCommand(mode, bootstrap, tool, args string) string {
 	if strings.EqualFold(strings.TrimSpace(mode), "docker") {
 		return system.DockerCommand(fmt.Sprintf("compose -f /opt/frameworks/kafka/docker-compose.yml exec -T kafka %s --bootstrap-server %s %s", tool, bootstrap, args))
 	}
-	return fmt.Sprintf("/opt/kafka/bin/%s.sh --bootstrap-server %s %s", tool, bootstrap, args)
+	return kafkaAdminPrelude(bootstrap) + fmt.Sprintf(`$s /opt/kafka/bin/%s.sh --bootstrap-server "$b" $a %s`, tool, args)
+}
+
+// kafkaAdminBootstrapFile is where the kafka role records the address and
+// client arguments the local admin tools use (roles/kafka/vars/main.yml).
+const kafkaAdminBootstrapFile = "/opt/kafka/config/frameworks-kafka-admin.bootstrap"
+
+// kafkaAdminPrelude sets b to the address the host's admin tools dial, a to
+// their client arguments, and s to the sudo prefix reading an authenticated
+// client config needs. A broker rendered before authentication has no
+// bootstrap file and is dialed at fallback without arguments.
+func kafkaAdminPrelude(fallback string) string {
+	return fmt.Sprintf(`f=%s; b=%s; a=; s=; if [ -r "$f" ]; then b=$(sed -n 1p "$f"); a=$(sed -n 2p "$f"); if [ -n "$a" ] && [ "$(id -u)" != 0 ]; then s="sudo -n"; fi; fi; `,
+		kafkaAdminBootstrapFile, ssh.ShellQuote(fallback))
 }
 
 func kafkaDiagnosticCommands(mode, bootstrap string) []kafkaDiagnosticCheck {

@@ -24,6 +24,8 @@ func renderKafkaServerProperties(t *testing.T, role string) map[string]string {
 	}
 
 	cond := regexp.MustCompile(`^\{%\s*(if|elif)\s+kafka_role\s*(==|!=)\s*'([a-z]+)'\s*%\}$`)
+	// The authentication blocks render nothing at the open stage.
+	authCond := regexp.MustCompile(`^\{%\s*if\s+kafka_auth_stage\b.*%\}$`)
 	expr := regexp.MustCompile(`\{\{\s*(kafka_quorum_[a-z_]+)\s*\}\}`)
 	type frame struct{ taken, active bool }
 	var stack []frame
@@ -38,6 +40,10 @@ func renderKafkaServerProperties(t *testing.T, role string) map[string]string {
 	props := map[string]string{}
 	for _, line := range strings.Split(tmpl, "\n") {
 		trimmed := strings.TrimSpace(line)
+		if authCond.MatchString(trimmed) {
+			stack = append(stack, frame{taken: false, active: false})
+			continue
+		}
 		if m := cond.FindStringSubmatch(trimmed); m != nil {
 			match := (role == m[3]) == (m[2] == "==")
 			if m[1] == "if" {

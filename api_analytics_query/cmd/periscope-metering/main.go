@@ -13,6 +13,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/datamigrate"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
@@ -97,6 +98,7 @@ func main() {
 			SourceID:                       sourceID,
 			SourceRegion:                   sourceRegion,
 			KafkaBrokers:                   cfg.KafkaBrokers,
+			KafkaAuth:                      kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword},
 			BillingTopic:                   cfg.BillingKafkaTopic,
 			QuartermasterGRPCAddr:          cfg.QuartermasterGRPCAddr,
 			QuartermasterGRPCTLSServerName: cfg.QuartermasterGRPCTLSServerName,

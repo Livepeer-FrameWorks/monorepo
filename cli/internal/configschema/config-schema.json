@@ -12,6 +12,19 @@
           "description": "Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface."
         },
         {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
+        },
+        {
           "key": "GIN_MODE",
           "type": "string",
           "default": "debug",
@@ -1576,6 +1589,19 @@
           "description": "Support mailbox shown in the footer of outgoing emails and set as Reply-To on the emails that carry one. Empty uses support@frameworks.network."
         },
         {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
+        },
+        {
           "key": "ETH_RPC_ENDPOINT",
           "type": "string",
           "secret": true,
@@ -2352,6 +2378,19 @@
           "description": "MirrorMaker2 source aliases whose domain.events copies carry Commodore revocations into this replica's Kafka cluster."
         },
         {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
+        },
+        {
           "key": "DATABASE_URL",
           "type": "string",
           "required": true,
@@ -2648,6 +2687,19 @@
           "description": "Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface."
         },
         {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
+        },
+        {
           "key": "GIN_MODE",
           "type": "string",
           "default": "debug",
@@ -2816,6 +2868,19 @@
           "type": "list",
           "introduced": "v0.3.13",
           "description": "Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface."
+        },
+        {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
         },
         {
           "key": "PORT",
@@ -3024,6 +3089,19 @@
           "type": "list",
           "introduced": "v0.3.13",
           "description": "Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface."
+        },
+        {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
         },
         {
           "key": "GIN_MODE",
@@ -3373,6 +3451,19 @@
           "description": "Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface."
         },
         {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
+        },
+        {
           "key": "PORT",
           "type": "string",
           "default": "18005",
@@ -3570,6 +3661,19 @@
           "type": "list",
           "introduced": "v0.3.13",
           "description": "Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface."
+        },
+        {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
         },
         {
           "key": "PORT",
@@ -3808,6 +3912,19 @@
           "type": "list",
           "introduced": "v0.3.15",
           "description": "MirrorMaker2 source aliases whose domain.events copies carry Commodore revocations into this replica's Kafka cluster."
+        },
+        {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
         },
         {
           "key": "DATABASE_URL",
@@ -4143,6 +4260,19 @@
           "type": "list",
           "introduced": "v0.3.15",
           "description": "MirrorMaker2 source aliases whose domain.events copies carry Commodore revocations into this replica's Kafka cluster."
+        },
+        {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
         },
         {
           "key": "DATABASE_URL",
@@ -5252,6 +5382,19 @@
           "type": "list",
           "introduced": "v0.3.13",
           "description": "Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface."
+        },
+        {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
         },
         {
           "key": "GIN_MODE",
@@ -6431,6 +6574,19 @@
           "type": "list",
           "introduced": "v0.3.13",
           "description": "Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface."
+        },
+        {
+          "key": "KAFKA_SASL_USERNAME",
+          "type": "string",
+          "introduced": "v0.3.18",
+          "description": "SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts."
+        },
+        {
+          "key": "KAFKA_SASL_PASSWORD",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Password of KAFKA_SASL_USERNAME."
         },
         {
           "key": "PORT",

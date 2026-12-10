@@ -150,7 +150,7 @@ Desktop publishes only the public set.
 | YugabyteDB YCQL                                                           | loopback                                                                                                                                  | `tserver.conf.j2`                                                                          |
 | ClickHouse server ports, Keeper client and Raft ports                     | loopback + WireGuard                                                                                                                      | `clickhouse_listen_hosts` (`listen_host`, `interserver_listen_host`)                       |
 | Redis / Valkey and Sentinel                                               | loopback + WireGuard                                                                                                                      | `bind`                                                                                     |
-| Kafka broker and controller listeners                                     | WireGuard (Kafka needs a distinct port per listener; local tools dial the WireGuard address)                                              | `kafka_bind_host`                                                                          |
+| Kafka broker and controller listeners                                     | WireGuard (Kafka needs a distinct port per listener; local tools dial the WireGuard address); SASL only, see Kafka Authentication         | `kafka_bind_host`                                                                          |
 | Kafka and MirrorMaker JMX                                                 | none (remote JMX agent off; MirrorMaker's in-process exporter on loopback)                                                                | `KAFKA_JMX_OPTS` in the units                                                              |
 | VictoriaMetrics, vmauth, Alertmanager                                     | loopback + WireGuard                                                                                                                      | `prometheus_stack_listen_addrs`                                                            |
 | vmagent, vmalert, Prometheus, node_exporter                               | loopback                                                                                                                                  | `prometheus_stack` templates                                                               |
@@ -228,6 +228,53 @@ the public edge-bootstrap `PreRegisterEdge` rendezvous after Quartermaster has
 validated the bootstrap token and returned a public Foghorn address. Tenant and
 media control flows stay on Commodore, which resolves the correct internal
 Foghorn through Quartermaster routing.
+
+## Kafka Authentication
+
+The mesh is not a Kafka credential. Every Kafka listener authenticates its
+peer, and the brokers authorize every client principal:
+
+| Listener                       | Port                | Mechanism                                            | Principal                                         |
+| ------------------------------ | ------------------- | ---------------------------------------------------- | ------------------------------------------------- |
+| Broker (`SASL`)                | broker port + 2     | SASL_PLAINTEXT, SCRAM-SHA-512                        | each service, `kafka-broker`, `kafka-mirrormaker` |
+| Controller (`CONTROLLER_SASL`) | controller port + 2 | SASL_PLAINTEXT, PLAIN (KRaft cannot use SCRAM there) | `kafka-controller`, `kafka-broker`                |
+
+`StandardAuthorizer` runs on every node with `allow.everyone.if.no.acl.found=false`.
+`kafka-broker` and `kafka-controller` are super users. Each service principal is
+its deploy name and gets only the topics it produces to, the topics and groups
+it consumes, and the session-revocation broadcast topics it reads, including the
+`<source>.`-prefixed copies MirrorMaker2 writes (`kafkaServiceGrants` in
+`cli/cmd/kafka_auth.go`). `kafka-mirrormaker` reads every topic and owns only
+its internal `mm2-` topics, `heartbeats` and the source-prefixed copies.
+
+Every password derives from `KAFKA_SCRAM_ROOT_SECRET` with HKDF-SHA256 and the
+principal name (`cli/pkg/credentials/kafka.go`). The root never reaches a
+service env (`removeInfraOnlyEnv`); each service gets its own
+`KAFKA_SASL_USERNAME`/`KAFKA_SASL_PASSWORD` and `KAFKA_BROKERS` on the SASL
+port. Brokers converge the SCRAM credentials and ACLs with
+`kafka-auth-sync.py`, which also removes stale bindings of the principals it
+manages. Local admin tools (topic init, validation, the CLI's health and
+diagnostics) read their address and client config from
+`/opt/kafka/config/frameworks-kafka-admin.bootstrap`.
+
+A cluster that ran without authentication moves through four stages, each a
+rolling pass the CLI reads back from the `# frameworks-kafka-auth-stage=` line
+of every node's properties:
+
+| Stage      | Listeners served                             | Peers dial | Authorizer                   |
+| ---------- | -------------------------------------------- | ---------- | ---------------------------- |
+| `open`     | PLAINTEXT, CONTROLLER                        | PLAINTEXT  | off                          |
+| `listen`   | PLAINTEXT, SASL, CONTROLLER, CONTROLLER_SASL | PLAINTEXT  | off                          |
+| `switch`   | PLAINTEXT, SASL, CONTROLLER, CONTROLLER_SASL | SASL       | on, `ANONYMOUS` a super user |
+| `enforced` | SASL, CONTROLLER_SASL                        | SASL       | on                           |
+
+`release apply` rolls an `open` cluster to `listen` and then to `switch` in host
+convergence, renders the services with SASL in the service upgrades, and closes
+PLAINTEXT (`enforced`) afterwards only once no Kafka client process on any host
+runs without `KAFKA_SASL_USERNAME` and every MirrorMaker2 cluster block uses
+SASL; otherwise it names the clients and the next run retries. `cluster
+provision` moves a cluster one stage per run. A new cluster formats enforced,
+with the `kafka-broker` SCRAM credential written at format time.
 
 ## Environment Knobs
 

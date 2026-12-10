@@ -20,9 +20,15 @@ rest.advertised.port = {{ kafka_mm_rest_port }}
 refresh.topics.interval.seconds = 60
 refresh.groups.interval.seconds = 60
 
-{{ kafka_mm_target.alias }}.bootstrap.servers = {{ kafka_mm_target.bootstrap_servers }}
-{% for src in kafka_mm_sources %}
-{{ src.alias }}.bootstrap.servers = {{ src.bootstrap_servers }}
+{# A cluster that serves SASL is dialed on its SASL listener as the
+   kafka-mirrormaker principal (cli/cmd/kafka_auth.go). #}
+{% for cluster in [kafka_mm_target] + kafka_mm_sources %}
+{{ cluster.alias }}.bootstrap.servers = {{ cluster.bootstrap_servers }}
+{% if cluster.sasl_password | default('') | length > 0 %}
+{{ cluster.alias }}.security.protocol = SASL_PLAINTEXT
+{{ cluster.alias }}.sasl.mechanism = SCRAM-SHA-512
+{{ cluster.alias }}.sasl.jaas.config = org.apache.kafka.common.security.scram.ScramLoginModule required username="{{ cluster.sasl_username }}" password="{{ cluster.sasl_password }}";
+{% endif %}
 {% endfor %}
 
 {% for src in kafka_mm_sources %}

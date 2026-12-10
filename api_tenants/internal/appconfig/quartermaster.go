@@ -30,6 +30,7 @@ type Quartermaster struct {
 	config.ServiceAuth
 	config.GRPCTLS
 	config.SessionRevocationProjection
+	config.KafkaSASL
 	config.Postgres
 	config.Registration
 	config.DomainEventActor

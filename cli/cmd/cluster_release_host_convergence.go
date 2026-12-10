@@ -224,6 +224,9 @@ type releaseHostConvergence struct {
 	releaseRepos []string
 	// yugabyteEngine is the Yugabyte engine version the release pins.
 	yugabyteEngine string
+	// kafkaTasks are the Kafka nodes the release converged, which
+	// retireKafkaPlaintext rolls again once every client authenticates.
+	kafkaTasks []*orchestrator.Task
 
 	// mirrorMakerRestartPendingFn and mirrorMakerRestartFn replace the SSH
 	// probe and the role restart in tests.
@@ -448,7 +451,7 @@ func (c *releaseHostConvergence) run(ctx context.Context, steps []releaseHostCon
 				fmt.Fprintln(out, "    [DRY-RUN] would create any declared topic that does not exist and apply declared topic config that differs")
 				continue
 			}
-			if err := initializeDeferredKafka(ctx, c.cmd, c.manifest, c.pool, c.releaseRepos); err != nil {
+			if err := initializeDeferredKafka(ctx, c.cmd, c.manifest, c.pool, c.runtimeData, c.sharedEnv, c.releaseRepos); err != nil {
 				return fmt.Errorf("kafka topics: %w", err)
 			}
 		default:

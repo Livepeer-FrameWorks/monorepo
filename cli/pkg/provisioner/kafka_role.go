@@ -100,6 +100,9 @@ func kafkaRoleVarsFor(role string) RoleVarsBuilder {
 		vars["kafka_offsets_topic_replication_factor"] = ha.offsetsRF
 		vars["kafka_transaction_state_log_replication_factor"] = ha.transactionRF
 		vars["kafka_transaction_state_log_min_isr"] = ha.transactionMinISR
+		if err := addKafkaAuthVars(vars, config.Metadata, role); err != nil {
+			return nil, err
+		}
 		if p := config.Port; p > 0 {
 			if role == "controller" {
 				vars["kafka_controller_port"] = p
@@ -229,4 +232,33 @@ func kafkaRoleDetectFor(role string) RoleDetector {
 			"systemctl is-active "+svc+" 2>/dev/null | grep -qx active && echo RUNNING || echo NOT_RUNNING",
 			"test -x /opt/kafka/bin/kafka-server-start.sh && echo EXISTS")
 	}
+}
+
+// addKafkaAuthVars passes the cluster's authentication stage and credentials
+// (cli/cmd/kafka_auth.go) to the role. A task rendered without a stage is
+// refused: the role's own default keeps a node open, which would undo an
+// authenticated cluster.
+func addKafkaAuthVars(vars, metadata map[string]any, role string) error {
+	stage := metaString(metadata, "auth_stage")
+	if stage == "" {
+		return fmt.Errorf("kafka %s: no authentication stage in the task", role)
+	}
+	vars["kafka_auth_stage"] = stage
+	if stage == "open" {
+		return nil
+	}
+	for _, key := range []string{"broker_password", "controller_password"} {
+		value := metaString(metadata, key)
+		if value == "" {
+			return fmt.Errorf("kafka %s: stage %s without %s", role, stage, key)
+		}
+		vars["kafka_"+key] = value
+	}
+	if users, ok := metadata["scram_users"].([]map[string]any); ok {
+		vars["kafka_scram_users"] = users
+	}
+	if acls, ok := metadata["acls"].([]map[string]any); ok {
+		vars["kafka_acls"] = acls
+	}
+	return nil
 }

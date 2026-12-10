@@ -170,6 +170,7 @@ func main() {
 		Brokers:              appCfg.RevocationKafkaBrokers,
 		MirrorRegionPrefixes: appCfg.RevocationMirrorRegionPrefixes,
 		ClientID:             "skipper-auth",
+		Auth:                 kafka.Auth{Username: appCfg.KafkaSASLUsername, Password: appCfg.KafkaSASLPassword},
 	})
 	if err != nil {
 		logger.WithError(err).Fatal("Invalid session revocation feed configuration")
@@ -553,7 +554,7 @@ func main() {
 			logger.WithError(lookoutErr).Warn("Failed to create Lookout gRPC client - Lookout investigations disabled")
 		} else {
 			defer func() { _ = lookoutClient.Close() }()
-			lookoutConsumer, consumerErr := kafka.NewConsumer(appCfg.KafkaBrokers, "skipper-lookout", appCfg.KafkaClusterID, "skipper", logger)
+			lookoutConsumer, consumerErr := kafka.NewConsumer(appCfg.KafkaBrokers, "skipper-lookout", appCfg.KafkaClusterID, "skipper", logger, kafka.WithAuth(kafka.Auth{Username: appCfg.KafkaSASLUsername, Password: appCfg.KafkaSASLPassword}))
 			if consumerErr != nil {
 				logger.WithError(consumerErr).Warn("Failed to create Lookout Kafka consumer - Lookout investigations disabled")
 			} else {

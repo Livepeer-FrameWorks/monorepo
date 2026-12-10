@@ -17,12 +17,13 @@ func TestKafkaDiagnosticCommandsUseNativeRuntimeByDefault(t *testing.T) {
 		t.Fatalf("checks = %d, want 4", len(checks))
 	}
 	for _, check := range checks {
-		if !strings.HasPrefix(check.Command, "/opt/kafka/bin/") {
+		if !strings.Contains(check.Command, "$s /opt/kafka/bin/") || strings.Contains(check.Command, "docker") {
 			t.Fatalf("native diagnostic uses retired container path: %q", check.Command)
 		}
-		// The broker listener binds the host's WireGuard address only.
-		if !strings.Contains(check.Command, "--bootstrap-server 10.88.0.7:19092") {
-			t.Fatalf("diagnostic does not dial the broker's WireGuard listener on its configured port: %q", check.Command)
+		// The broker listener binds the host's WireGuard address only; a
+		// broker that records its admin bootstrap (SASL) is dialed there.
+		if !strings.HasPrefix(check.Command, kafkaAdminPrelude("10.88.0.7:19092")) || !strings.Contains(check.Command, `--bootstrap-server "$b" $a `) {
+			t.Fatalf("diagnostic does not dial the broker's admin listener: %q", check.Command)
 		}
 	}
 	if !strings.Contains(checks[2].Command, "--describe --all-groups") {

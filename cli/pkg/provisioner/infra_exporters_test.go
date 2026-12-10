@@ -113,7 +113,7 @@ func TestHostCrashScanCountsKernelAndCoredumpReports(t *testing.T) {
 func TestKafkaRoleLoadsJMXExporter(t *testing.T) {
 	for role, port := range map[string]int{"broker": KafkaBrokerJMXPort, "controller": KafkaControllerJMXPort} {
 		resolved := map[string]bool{}
-		vars, err := kafkaRoleVarsFor(role)(context.Background(), inventory.Host{}, ServiceConfig{Metadata: map[string]any{}}, exporterTestHelpers(t, resolved))
+		vars, err := kafkaRoleVarsFor(role)(context.Background(), inventory.Host{}, ServiceConfig{Metadata: map[string]any{"auth_stage": "open"}}, exporterTestHelpers(t, resolved))
 		if err != nil {
 			t.Fatalf("%s vars: %v", role, err)
 		}

@@ -143,6 +143,7 @@ type Foghorn struct {
 	config.GeoIP
 	config.GRPCTLS
 	config.SessionRevocationProjection
+	config.KafkaSASL
 	config.Postgres
 	config.BuildEnvironment
 	FoghornRedis

@@ -1,12 +1,50 @@
 ---
+- name: Refuse an authenticated stage without its credentials
+  ansible.builtin.assert:
+    that:
+      - kafka_auth_stage in ['open', 'listen', 'switch', 'enforced']
+      - not (kafka_auth_sasl | bool) or (kafka_broker_password | length > 0 and kafka_controller_password | length > 0)
+    fail_msg: >-
+      kafka_auth_stage={{ kafka_auth_stage }} needs kafka_broker_password and
+      kafka_controller_password
+    quiet: true
+
+# The config carries the broker's and the controller plane's SASL passwords.
 - name: Render server.properties
   ansible.builtin.template:
     src: server.properties.j2
     dest: "{{ kafka_properties_path }}"
     owner: "{{ kafka_user }}"
     group: "{{ kafka_group }}"
-    mode: "0644"
+    mode: "0640"
+  diff: false
   notify: kafka restart
+
+- name: Render the local admin client config
+  ansible.builtin.copy:
+    content: |
+      security.protocol=SASL_PLAINTEXT
+      sasl.mechanism=SCRAM-SHA-512
+      sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="{{ kafka_broker_principal }}" password="{{ kafka_broker_password }}";
+    dest: "{{ kafka_admin_config_path }}"
+    owner: root
+    group: "{{ kafka_group }}"
+    mode: "0640"
+  diff: false
+  when:
+    - kafka_role != 'controller'
+    - kafka_auth_sasl | bool
+
+- name: Record the address the local admin tools dial
+  ansible.builtin.copy:
+    content: |
+      {{ kafka_admin_bootstrap }}
+      {{ kafka_admin_args | join(' ') }}
+    dest: "{{ kafka_admin_bootstrap_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: kafka_role != 'controller'
 
 - name: Render log4j2 config
   ansible.builtin.template:
@@ -62,17 +100,19 @@
 
 - name: Format KRaft storage (once per cluster, sentinel on meta.properties)
   ansible.builtin.command:
-    argv:
-      - "{{ kafka_bin_dir }}/kafka-storage.sh"
-      - format
-      - "--cluster-id={{ kafka_cluster_id }}"
-      - "--config={{ kafka_properties_path }}"
-      - --ignore-formatted
+    # A fresh authenticated cluster starts with the inter-broker principal's
+    # SCRAM credential; its brokers cannot reach each other without it.
+    argv: >-
+      {{ [kafka_bin_dir ~ '/kafka-storage.sh', 'format', '--cluster-id=' ~ kafka_cluster_id,
+          '--config=' ~ kafka_properties_path, '--ignore-formatted']
+         + (['--add-scram', 'SCRAM-SHA-512=[name=' ~ kafka_broker_principal ~ ',password=' ~ kafka_broker_password ~ ']']
+            if kafka_auth_sasl | bool else []) }}
     creates: "{{ kafka_format_sentinel }}"
   environment:
     KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
     KAFKA_JMX_OPTS: "-Djava.awt.headless=true"
     JMX_PORT: ""
+  no_log: "{{ kafka_auth_sasl | bool }}"
   become: true
   become_user: "{{ kafka_user }}"
   # The kafka system user has no home, so its default ~/.ansible/tmp is unwritable.

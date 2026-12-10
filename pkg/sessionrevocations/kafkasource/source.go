@@ -15,6 +15,7 @@ type Transport struct {
 	Brokers              []string
 	MirrorRegionPrefixes []string
 	ClientID             string
+	Auth                 kafka.Auth
 }
 
 func Connect(ctx context.Context, cfg sessionrevocations.Config, transport Transport) (*sessionrevocations.Feed, func(), error) {
@@ -31,7 +32,7 @@ func Connect(ctx context.Context, cfg sessionrevocations.Config, transport Trans
 		}
 	}
 	cfg.Open = func(ctx context.Context) (sessionrevocations.Source, error) {
-		reader, err := kafka.OpenBroadcast(ctx, transport.Brokers, topics, transport.ClientID)
+		reader, err := kafka.OpenBroadcast(ctx, transport.Brokers, topics, transport.ClientID, transport.Auth)
 		if err != nil {
 			return nil, err
 		}

@@ -718,6 +718,12 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 		writeReleaseResumeHint(cmd.ErrOrStderr(), platformVersion, opts.dryRun)
 		return fmt.Errorf("release-pinned managed dependencies: %w", err)
 	}
+	// The upgraded services now authenticate to Kafka; only then can the
+	// clusters stop accepting PLAINTEXT clients.
+	if err := hostConvergence.retireKafkaPlaintext(cmd.Context(), opts.dryRun); err != nil {
+		writeReleaseResumeHint(cmd.ErrOrStderr(), platformVersion, opts.dryRun)
+		return fmt.Errorf("kafka PLAINTEXT retirement: %w", err)
+	}
 
 	// Postdeploy migrations gate on, but do not execute, required data migrations.
 	ux.Subheading(out, "[4/4] Postdeploy migrations")

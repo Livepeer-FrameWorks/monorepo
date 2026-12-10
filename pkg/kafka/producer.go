@@ -19,7 +19,11 @@ type KafkaProducer struct {
 }
 
 // NewKafkaProducer creates a new Kafka producer
-func NewKafkaProducer(brokers []string, defaultTopic string, clusterID string, logger *logrus.Logger) (*KafkaProducer, error) {
+func NewKafkaProducer(brokers []string, defaultTopic string, clusterID string, logger *logrus.Logger, options ...ProducerOption) (*KafkaProducer, error) {
+	var cfg producerOptions
+	for _, opt := range options {
+		opt(&cfg)
+	}
 	opts := []kgo.Opt{
 		kgo.SeedBrokers(brokers...),
 		kgo.ClientID("decklog"),
@@ -27,6 +31,7 @@ func NewKafkaProducer(brokers []string, defaultTopic string, clusterID string, l
 		kgo.ProducerLinger(10 * time.Millisecond),
 		kgo.ProducerBatchMaxBytes(1000000),
 	}
+	opts = append(opts, cfg.auth.clientOpts()...)
 
 	client, err := kgo.NewClient(opts...)
 	if err != nil {

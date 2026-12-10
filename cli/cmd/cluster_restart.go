@@ -239,9 +239,15 @@ func buildServiceRoleTargets(cmd *cobra.Command, rc *resolvedCluster, serviceNam
 		fmt.Fprintf(cmd.OutOrStderr(), "  warning: cluster env decrypt failed: %v\n", clusterEnvsErr)
 		clusterEnvs = nil
 	}
+	runtimeData := map[string]any{}
+	if kafkaAuthRendered(tasks[0].Type) {
+		if err := resolveKafkaAuthStagesOverSSH(cmd.Context(), manifest, runtimeData, stringFlag(cmd, "ssh-key").Value); err != nil {
+			return nil, fmt.Errorf("kafka authentication stage: %w", err)
+		}
+	}
 	targets := make([]serviceRoleTarget, 0, len(tasks))
 	for _, task := range tasks {
-		config, cfgErr := renderTaskConfig(task, manifest, false, map[string]any{}, manifestDir, sharedEnv, clusterEnvs, rc.ReleaseRepos)
+		config, cfgErr := renderTaskConfig(task, manifest, false, runtimeData, manifestDir, sharedEnv, clusterEnvs, rc.ReleaseRepos)
 		if cfgErr != nil {
 			return nil, fmt.Errorf("build role config for %s: %w", task.Name, cfgErr)
 		}

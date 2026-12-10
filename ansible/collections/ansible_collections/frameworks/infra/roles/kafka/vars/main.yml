@@ -75,13 +75,82 @@ kafka_java_package_by_family:
   Archlinux: jre17-openjdk-headless
   Alpine: openjdk17-jre-headless
 
-kafka_voters: >-
+kafka_plain_voters: >-
   {{ kafka_controller_quorum_voters
      if (kafka_controller_quorum_voters | default('') | length > 0)
      else (
        kafka_controllers | map(attribute='id') | zip(kafka_controllers | map(attribute='host'))
        | map('join', '@') | map('regex_replace', '$', ':' ~ kafka_controller_port) | join(',')
      ) }}
+
+# Authentication rollout. The CLI picks kafka_auth_stage for the whole cluster
+# from the stage every node last rendered, one step per rolling pass, so no two
+# nodes that must talk ever disagree on a listener:
+#   open      PLAINTEXT client and controller listeners only (a cluster
+#             provisioned before authentication)
+#   listen    adds the SASL listeners (client SCRAM-SHA-512 on
+#             kafka_sasl_port, controller PLAIN on kafka_controller_sasl_port);
+#             peers still dial PLAINTEXT
+#   switch    controllers, brokers and inter-broker traffic dial the SASL
+#             listeners and the authorizer enforces each service principal's
+#             ACLs; ANONYMOUS stays a super user so clients not yet moved keep
+#             working on PLAINTEXT
+#   enforced  SASL listeners only; a fresh cluster starts here
+# A SASL listener's port is its PLAINTEXT counterpart's plus two, so each
+# controller's voter address maps one to one.
+kafka_auth_sasl: "{{ kafka_auth_stage != 'open' }}"
+kafka_auth_plaintext: "{{ kafka_auth_stage != 'enforced' }}"
+kafka_auth_peers_sasl: "{{ kafka_auth_stage in ['switch', 'enforced'] }}"
+kafka_voters: >-
+  {%- if not kafka_auth_peers_sasl -%}{{ kafka_plain_voters }}{%- else -%}
+  {%- set voters = [] -%}
+  {%- for voter in kafka_plain_voters.split(',') -%}
+  {%- set _ = voters.append(voter.rsplit(':', 1)[0] ~ ':' ~ (voter.rsplit(':', 1)[1] | int + 2)) -%}
+  {%- endfor -%}{{ voters | join(',') }}{%- endif -%}
+kafka_listeners: >-
+  {{ ((['PLAINTEXT://' ~ kafka_bind_host ~ ':' ~ kafka_broker_port] if kafka_auth_plaintext else [])
+      + (['SASL://' ~ kafka_bind_host ~ ':' ~ kafka_sasl_port] if kafka_auth_sasl else [])
+     if kafka_role != 'controller' else [])
+     + (((['CONTROLLER://' ~ kafka_bind_host ~ ':' ~ kafka_controller_port] if kafka_auth_plaintext else [])
+         + (['CONTROLLER_SASL://' ~ kafka_bind_host ~ ':' ~ kafka_controller_sasl_port] if kafka_auth_sasl else []))
+        if kafka_role != 'broker' else []) }}
+kafka_advertised_listeners: >-
+  {{ (['PLAINTEXT://' ~ kafka_advertised_host ~ ':' ~ kafka_broker_port] if kafka_auth_plaintext else [])
+     + (['SASL://' ~ kafka_advertised_host ~ ':' ~ kafka_sasl_port] if kafka_auth_sasl else []) }}
+kafka_inter_broker_listener: "{{ 'SASL' if kafka_auth_peers_sasl else 'PLAINTEXT' }}"
+# The first name is the listener this node dials controllers on; a controller
+# also serves every name listed.
+kafka_controller_listener_names: >-
+  {{ (['CONTROLLER_SASL'] if kafka_auth_peers_sasl else ['CONTROLLER'])
+     + ((['CONTROLLER'] if kafka_auth_peers_sasl and kafka_auth_plaintext else [])
+        + (['CONTROLLER_SASL'] if kafka_auth_stage == 'listen' else [])
+        if kafka_role != 'broker' else []) }}
+kafka_super_users: >-
+  {{ ['User:' ~ kafka_broker_principal, 'User:' ~ kafka_controller_principal]
+     + (['User:ANONYMOUS'] if kafka_auth_plaintext else []) }}
+
+# The local admin tools (topic init, validation, the CLI's health and
+# diagnostics) dial this address with this client config. The CLI reads both
+# from kafka_admin_bootstrap_path, so it never needs to know the stage.
+kafka_admin_config_path: "{{ kafka_conf_dir }}/frameworks-kafka-admin.properties"
+kafka_admin_bootstrap_path: "{{ kafka_conf_dir }}/frameworks-kafka-admin.bootstrap"
+kafka_admin_bootstrap: >-
+  {{ kafka_broker_probe_host ~ ':' ~ (kafka_sasl_port if kafka_auth_peers_sasl else kafka_broker_port) }}
+kafka_broker_wait_port: "{{ kafka_sasl_port if kafka_auth_peers_sasl else kafka_broker_port }}"
+kafka_controller_wait_port: "{{ kafka_controller_port if kafka_auth_plaintext else kafka_controller_sasl_port }}"
+kafka_admin_args: "{{ ['--command-config', kafka_admin_config_path] if kafka_auth_peers_sasl else [] }}"
+kafka_auth_sync_script: /usr/local/lib/frameworks-kafka/kafka-auth-sync.py
+# The digest of the SCRAM credentials and ACLs last converged from this host;
+# an unchanged desired state skips the admin tool runs.
+kafka_auth_sync_state: "/var/lib/frameworks-kafka/{{ kafka_service_name }}.auth-sync.sha256"
+kafka_auth_sync_spec:
+  bin: "{{ kafka_bin_dir }}"
+  bootstrap: "{{ kafka_admin_bootstrap }}"
+  command_config: "{{ kafka_admin_config_path if kafka_auth_peers_sasl else '' }}"
+  scram: >-
+    {{ [{'name': kafka_broker_principal, 'password': kafka_broker_password}] + kafka_scram_users }}
+  acls: "{{ kafka_acls if kafka_auth_peers_sasl else None }}"
+  managed: "{{ kafka_scram_users | map(attribute='name') | map('regex_replace', '^', 'User:') | list }}"
 # Logging: every log4j2 file rolls daily or at kafka_log_file_size, and the
 # rolled files of all appenders together are kept at most 7 days and 1 GB.
 kafka_log4j_path: "{{ kafka_conf_dir }}/{{ kafka_service_name }}-log4j2.yaml"

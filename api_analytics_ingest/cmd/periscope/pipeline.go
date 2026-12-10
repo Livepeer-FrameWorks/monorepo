@@ -27,6 +27,7 @@ type ingestConsumerConfig struct {
 	topics         ingestTopics
 	mirrorPrefixes []string
 	dlqTopic       string
+	auth           kafka.Auth
 }
 
 // newIngestConsumer builds the Kafka consumer that projects every subscribed
@@ -38,6 +39,7 @@ func newIngestConsumer(cfg ingestConsumerConfig, analyticsHandler *handlers.Anal
 	consumer, err := kafka.NewConsumer(cfg.brokers, cfg.groupID, cfg.clusterID, cfg.clientID, logger,
 		kafka.WithLagTracker(kafka.LagTrackerConfig{Gauge: metrics.KafkaLag}),
 		kafka.WithBatchFlusher(flusher),
+		kafka.WithAuth(cfg.auth),
 	)
 	if err != nil {
 		return nil, nil, err

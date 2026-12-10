@@ -85,6 +85,7 @@ func main() {
 		Brokers:              cfg.RevocationKafkaBrokers,
 		MirrorRegionPrefixes: cfg.RevocationMirrorRegionPrefixes,
 		ClientID:             "bosun-auth",
+		Auth:                 kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword},
 	})
 	if err != nil {
 		logger.WithError(err).Fatal("Invalid session revocation feed configuration")
@@ -166,13 +167,14 @@ func main() {
 		logger.WithError(err).Fatal("Failed to create the domain event relay")
 	}
 
-	dlqProducer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, cfg.DLQTopic, cfg.KafkaClusterID, logger)
+	dlqProducer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, cfg.DLQTopic, cfg.KafkaClusterID, logger, kafka.WithProducerAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}))
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to create the dead-letter Kafka producer")
 	}
 	defer func() { _ = dlqProducer.Close() }()
 
 	eventConsumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumer.GroupID, cfg.KafkaClusterID, "bosun", logger,
+		kafka.WithAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}),
 		kafka.WithLagTracker(kafka.LagTrackerConfig{
 			Gauge: domainMetrics.KafkaLag,
 		}),

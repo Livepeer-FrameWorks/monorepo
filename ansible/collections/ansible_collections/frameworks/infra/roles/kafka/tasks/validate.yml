@@ -17,21 +17,21 @@
     - name: Wait for broker port (broker or combined only)
       ansible.builtin.wait_for:
         host: "{{ kafka_broker_probe_host }}"
-        port: "{{ kafka_broker_port }}"
+        port: "{{ kafka_broker_wait_port }}"
         timeout: "{{ kafka_listener_wait_timeout }}"
       when: kafka_role in ['broker', 'combined']
 
     - name: Wait for controller port
       ansible.builtin.wait_for:
         host: "{{ kafka_controller_probe_host }}"
-        port: "{{ kafka_controller_port }}"
+        port: "{{ kafka_controller_wait_port }}"
         timeout: "{{ kafka_listener_wait_timeout }}"
       when: kafka_role in ['controller', 'combined']
 
     - name: Probe broker API via kafka-broker-api-versions
       ansible.builtin.command: >-
         {{ kafka_bin_dir }}/kafka-broker-api-versions.sh
-        --bootstrap-server {{ kafka_broker_probe_host }}:{{ kafka_broker_port }}
+        --bootstrap-server {{ kafka_admin_bootstrap }} {{ kafka_admin_args | join(' ') }}
       environment:
         KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
         KAFKA_JMX_OPTS: "-Djava.awt.headless=true"
@@ -45,7 +45,7 @@
     - name: Probe KRaft controller quorum via broker API
       ansible.builtin.command: >-
         {{ kafka_bin_dir }}/kafka-metadata-quorum.sh
-        --bootstrap-server {{ kafka_broker_probe_host }}:{{ kafka_broker_port }}
+        --bootstrap-server {{ kafka_admin_bootstrap }} {{ kafka_admin_args | join(' ') }}
         describe --status
       environment:
         KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"

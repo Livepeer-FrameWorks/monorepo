@@ -1,0 +1,82 @@
+---
+# Converges the service principals' SCRAM credentials and, once the cluster
+# authorizes (switch, enforced), their ACLs. Each broker runs it after it
+# serves; an unchanged desired state since the last run on this host skips the
+# admin tools.
+- name: Create the auth sync directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ kafka_auth_sync_script | dirname }}"
+    - "{{ kafka_auth_sync_state | dirname }}"
+
+- name: Install the auth sync script
+  ansible.builtin.copy:
+    src: kafka-auth-sync.py
+    dest: "{{ kafka_auth_sync_script }}"
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Read the auth state last converged from this host
+  ansible.builtin.slurp:
+    src: "{{ kafka_auth_sync_state }}"
+  register: kafka_auth_sync_previous
+  failed_when: false
+  check_mode: false
+
+- name: Converge SCRAM credentials and ACLs
+  when:
+    - not ansible_check_mode
+    - (kafka_auth_sync_previous.content | default('') | b64decode | trim) != kafka_auth_sync_digest
+  vars:
+    kafka_auth_sync_digest: "{{ (kafka_auth_stage ~ (kafka_auth_sync_spec | to_json)) | hash('sha256') }}"
+  block:
+    - name: Write the desired auth state
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .json
+      register: kafka_auth_sync_spec_file
+
+    - name: Fill the desired auth state
+      ansible.builtin.copy:
+        content: "{{ kafka_auth_sync_spec | to_json }}"
+        dest: "{{ kafka_auth_sync_spec_file.path }}"
+        mode: "0600"
+      no_log: true
+
+    # Until every controller runs the authorizer (a combined cluster's first
+    # nodes in switch), the controllers answer CreateAcls with
+    # SecurityDisabledException; the last node's run creates them.
+    - name: Run the auth sync
+      ansible.builtin.command:
+        argv: ["/usr/bin/python3", "{{ kafka_auth_sync_script }}", "{{ kafka_auth_sync_spec_file.path }}"]
+      register: kafka_auth_sync_run
+      # A broker that just restarted answers admin requests once it has
+      # caught up on the cluster metadata.
+      retries: 12
+      delay: 10
+      until: kafka_auth_sync_run.rc == 0 or 'SecurityDisabledException' in kafka_auth_sync_run.stderr
+      changed_when: "'changed' in kafka_auth_sync_run.stdout"
+      failed_when:
+        - kafka_auth_sync_run.rc != 0
+        - "'SecurityDisabledException' not in kafka_auth_sync_run.stderr"
+
+    - name: Record the converged auth state
+      ansible.builtin.copy:
+        content: "{{ kafka_auth_sync_digest }}\n"
+        dest: "{{ kafka_auth_sync_state }}"
+        owner: root
+        group: root
+        mode: "0600"
+      when: kafka_auth_sync_run.rc == 0
+  always:
+    - name: Remove the desired auth state file
+      ansible.builtin.file:
+        path: "{{ kafka_auth_sync_spec_file.path }}"
+        state: absent
+      when: kafka_auth_sync_spec_file.path is defined

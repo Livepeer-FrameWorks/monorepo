@@ -26,11 +26,12 @@ type Broadcast struct {
 	finishOnce sync.Once
 }
 
-func OpenBroadcast(ctx context.Context, brokers, topics []string, clientID string) (*Broadcast, error) {
+func OpenBroadcast(ctx context.Context, brokers, topics []string, clientID string, auth Auth) (*Broadcast, error) {
 	if len(brokers) == 0 || len(topics) == 0 {
 		return nil, errors.New("broadcast brokers and topics are required")
 	}
-	client, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ClientID(clientID), kgo.KeepControlRecords(), kgo.FetchMaxWait(250*time.Millisecond))
+	opts := append([]kgo.Opt{kgo.SeedBrokers(brokers...), kgo.ClientID(clientID), kgo.KeepControlRecords(), kgo.FetchMaxWait(250 * time.Millisecond)}, auth.clientOpts()...)
+	client, err := kgo.NewClient(opts...)
 	if err != nil {
 		return nil, err
 	}

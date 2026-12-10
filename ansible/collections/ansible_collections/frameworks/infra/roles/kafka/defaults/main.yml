@@ -23,6 +23,21 @@ kafka_controller_port: 9093
 kafka_advertised_host: "{{ ansible_host | default(inventory_hostname) }}"
 kafka_listener_wait_timeout: 30
 
+# Authentication (vars/main.yml describes the stages). The CLI derives every
+# password from KAFKA_SCRAM_ROOT_SECRET; the role on its own keeps a node open.
+kafka_auth_stage: open
+kafka_sasl_port: "{{ kafka_broker_port | int + 2 }}"
+kafka_controller_sasl_port: "{{ kafka_controller_port | int + 2 }}"
+kafka_broker_principal: kafka-broker
+kafka_broker_password: ""
+kafka_controller_principal: kafka-controller
+kafka_controller_password: ""
+# Service principals: [{name, password}], upserted as SCRAM-SHA-512 users.
+kafka_scram_users: []
+# Allow bindings of those principals: [{principal, resource_type, name,
+# pattern, operation}]; a principal's other bindings are removed.
+kafka_acls: []
+
 # Topic list for init-tag. [{name, partitions, replication_factor, config}]
 kafka_topics: []
 kafka_min_insync_replicas: 1

@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"frameworks/cli/internal/ux"
 	"frameworks/cli/pkg/orchestrator"
-	"frameworks/cli/pkg/ssh"
 )
 
 // Release Kafka convergence applies the kafka role to every controller and
@@ -75,9 +76,11 @@ func firstFew(items []string) string {
 	return strings.Join(items[:3], ", ") + ", ..."
 }
 
-// kafkaReleaseOps reads a Kafka cluster's health through one of its brokers.
+// kafkaReleaseOps reads a Kafka cluster's health through one of its brokers
+// and the authentication stage each of its nodes last rendered.
 type kafkaReleaseOps interface {
 	Health(ctx context.Context, broker *orchestrator.Task) (kafkaReleaseHealth, error)
+	AuthStages(ctx context.Context, cluster *kafkaClusterView) ([]string, error)
 }
 
 // kafkaConvergenceCluster is one Kafka cluster's tasks.
@@ -119,24 +122,102 @@ func describeKafkaConvergence(out io.Writer, tasks []*orchestrator.Task) {
 
 func runKafkaConvergence(ctx context.Context, c *releaseHostConvergence, tasks []*orchestrator.Task, dryRun bool) error {
 	out := c.cmd.OutOrStdout()
-	ops := c.kafkaOps()
-	timing := c.serviceTiming(defaultKafkaGateTiming)
 	clusters := kafkaConvergenceClusters(tasks)
+	c.kafkaTasks = tasks
 	for i, cluster := range clusters {
 		fmt.Fprintf(out, "\nKafka %s (%d/%d)\n", cluster.Label, i+1, len(clusters))
 		if len(cluster.Brokers) == 0 {
 			return fmt.Errorf("kafka %s has no broker to read its health through", cluster.Label)
 		}
-		for _, task := range append(append([]*orchestrator.Task(nil), cluster.Controllers...), cluster.Brokers...) {
-			role := "broker"
-			if task.Type == "kafka-controller" {
-				role = "controller"
+		view := kafkaClusterViewForTasks(c.manifest, cluster.Brokers)
+		if view == nil {
+			return fmt.Errorf("kafka %s: no manifest cluster runs broker %s", cluster.Label, cluster.Brokers[0].Host)
+		}
+		observed, err := c.kafkaOps().AuthStages(ctx, view)
+		if err != nil {
+			return fmt.Errorf("kafka %s: %w", cluster.Label, err)
+		}
+		// Every pass moves the whole cluster one authentication stage, up to
+		// the one where services can switch to SASL; closing PLAINTEXT waits
+		// for them (retireKafkaPlaintext).
+		current := currentKafkaAuthStage(observed)
+		for {
+			next := nextKafkaAuthStage(observed, false)
+			setKafkaAuthStage(c.runtimeData, view.RegionID, next)
+			if next != current {
+				fmt.Fprintf(out, "  authentication %s -> %s\n", current, next)
 			}
-			fmt.Fprintf(out, "  %s on %s\n", role, task.Host)
-			gate := func() []string { return kafkaClusterProblems(ctx, ops, cluster, task) }
-			if err := c.convergeGated(ctx, task, dryRun, out, timing, "Kafka "+cluster.Label, gate); err != nil {
-				return fmt.Errorf("%s on %s: %w", role, task.Host, err)
+			if err := c.rollKafkaCluster(ctx, cluster, dryRun); err != nil {
+				return err
 			}
+			if next != kafkaAuthListen {
+				break
+			}
+			observed = slices.Repeat([]string{next}, len(observed))
+			current = next
+		}
+	}
+	return nil
+}
+
+// rollKafkaCluster applies the kafka role to the cluster's controllers, then
+// its brokers, one host at a time, each gated on the cluster's health.
+func (c *releaseHostConvergence) rollKafkaCluster(ctx context.Context, cluster kafkaConvergenceCluster, dryRun bool) error {
+	out := c.cmd.OutOrStdout()
+	ops := c.kafkaOps()
+	timing := c.serviceTiming(defaultKafkaGateTiming)
+	if err := c.refreshSurvey(ctx, nil, append(slices.Clone(cluster.Controllers), cluster.Brokers...), dryRun); err != nil {
+		return err
+	}
+	for _, task := range append(slices.Clone(cluster.Controllers), cluster.Brokers...) {
+		role := "broker"
+		if task.Type == "kafka-controller" {
+			role = "controller"
+		}
+		fmt.Fprintf(out, "  %s on %s\n", role, task.Host)
+		gate := func() []string { return kafkaClusterProblems(ctx, ops, cluster, task) }
+		if err := c.convergeGated(ctx, task, dryRun, out, timing, "Kafka "+cluster.Label, gate); err != nil {
+			return fmt.Errorf("%s on %s: %w", role, task.Host, err)
+		}
+	}
+	return nil
+}
+
+// retireKafkaPlaintext closes the PLAINTEXT listeners of every cluster the
+// release left at the switch stage, once every Kafka client process on every
+// host runs with SASL credentials. It runs after the service upgrades, which
+// move the services to SASL; a client still on PLAINTEXT keeps the listeners
+// open and is named, and the next release apply retries.
+func (c *releaseHostConvergence) retireKafkaPlaintext(ctx context.Context, dryRun bool) error {
+	if len(c.kafkaTasks) == 0 {
+		return nil
+	}
+	out := c.cmd.OutOrStdout()
+	for _, cluster := range kafkaConvergenceClusters(c.kafkaTasks) {
+		view := kafkaClusterViewForTasks(c.manifest, cluster.Brokers)
+		if view == nil {
+			continue
+		}
+		stage, err := kafkaAuthStage(c.runtimeData, view.RegionID)
+		if err != nil || stage != kafkaAuthSwitch {
+			continue
+		}
+		fmt.Fprintf(out, "\nKafka %s: closing the PLAINTEXT listeners\n", cluster.Label)
+		if dryRun {
+			fmt.Fprintln(out, "    [DRY-RUN] would close them once every Kafka client runs with SASL credentials")
+			continue
+		}
+		pending, err := kafkaClientsUnauthenticatedFn(ctx, c.pool, c.manifest)
+		if err != nil {
+			return fmt.Errorf("kafka %s: %w", cluster.Label, err)
+		}
+		if len(pending) > 0 {
+			ux.Warn(out, fmt.Sprintf("Kafka %s keeps its PLAINTEXT listeners: %d client(s) still connect without SASL (%s); rerun release apply once they run this release", cluster.Label, len(pending), firstFew(pending)))
+			continue
+		}
+		setKafkaAuthStage(c.runtimeData, view.RegionID, kafkaAuthEnforced)
+		if err := c.rollKafkaCluster(ctx, cluster, dryRun); err != nil {
+			return fmt.Errorf("kafka %s: %w", cluster.Label, err)
 		}
 	}
 	return nil
@@ -184,14 +265,18 @@ type sshKafkaReleaseOps struct {
 const kafkaReleaseHealthScript = `set -u
 bin=/opt/kafka/bin
 export KAFKA_HEAP_OPTS="-Xms64m -Xmx256m" KAFKA_JMX_OPTS="-Djava.awt.headless=true" JMX_PORT=
-server=%s
+%s
 echo "== quorum"
-"$bin/kafka-metadata-quorum.sh" --bootstrap-server "$server" describe --replication || exit 1
+$s "$bin/kafka-metadata-quorum.sh" --bootstrap-server "$b" $a describe --replication || exit 1
 echo "== under-replicated"
-"$bin/kafka-topics.sh" --bootstrap-server "$server" --describe --under-replicated-partitions || exit 1
+$s "$bin/kafka-topics.sh" --bootstrap-server "$b" $a --describe --under-replicated-partitions || exit 1
 echo "== unavailable"
-"$bin/kafka-topics.sh" --bootstrap-server "$server" --describe --unavailable-partitions || exit 1
+$s "$bin/kafka-topics.sh" --bootstrap-server "$b" $a --describe --unavailable-partitions || exit 1
 `
+
+func (o sshKafkaReleaseOps) AuthStages(ctx context.Context, cluster *kafkaClusterView) ([]string, error) {
+	return observeKafkaAuthStages(ctx, o.c.pool, o.c.manifest, cluster)
+}
 
 func (o sshKafkaReleaseOps) Health(ctx context.Context, broker *orchestrator.Task) (kafkaReleaseHealth, error) {
 	host, ok := o.c.manifest.GetHost(broker.Host)
@@ -208,7 +293,7 @@ func (o sshKafkaReleaseOps) Health(ctx context.Context, broker *orchestrator.Tas
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	result, err := o.c.pool.Run(probeCtx, sshConfigFor(host), fmt.Sprintf(kafkaReleaseHealthScript, ssh.ShellQuote(kafkaLocalBootstrap(host, port))))
+	result, err := o.c.pool.Run(probeCtx, sshConfigFor(host), fmt.Sprintf(kafkaReleaseHealthScript, kafkaAdminPrelude(kafkaLocalBootstrap(host, port))))
 	if err != nil {
 		return kafkaReleaseHealth{}, err
 	}

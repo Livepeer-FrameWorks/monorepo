@@ -69,6 +69,11 @@ func provisionTaskEnvRenderer(manifest *inventory.Manifest, manifestDir string, 
 	if token := strings.TrimSpace(sharedEnv["SERVICE_TOKEN"]); token != "" {
 		runtimeData["service_token"] = token
 	}
+	// Host-free: the env contract does not depend on the Kafka stage, so the
+	// render uses the stage that reads no secret.
+	for _, cluster := range allKafkaClusters(manifest) {
+		setKafkaAuthStage(runtimeData, cluster.RegionID, kafkaAuthOpen)
+	}
 	return func(task *orchestrator.Task) (map[string]string, error) {
 		config, buildErr := buildTaskConfig(task, manifest, runtimeData, false, manifestDir, sharedEnv, clusterEnvs, releaseRepos)
 		if buildErr != nil {

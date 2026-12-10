@@ -47,6 +47,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/datamigrate"
 	eventsoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mediakeys"
@@ -783,6 +784,7 @@ func main() {
 		Brokers:              cfg.RevocationKafkaBrokers,
 		MirrorRegionPrefixes: cfg.RevocationMirrorRegionPrefixes,
 		ClientID:             "foghorn-auth",
+		Auth:                 kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword},
 	})
 	if err != nil {
 		logger.WithError(err).Fatal("Invalid session revocation feed configuration")

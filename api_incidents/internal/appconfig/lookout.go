@@ -14,6 +14,7 @@ import "github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 //configref:service lookout cmd=cmd/lookout
 type Lookout struct {
 	config.ListenAddrs
+	config.KafkaSASL
 	config.HTTPRuntime
 	config.Logging
 	config.GRPCMetadataPolicy

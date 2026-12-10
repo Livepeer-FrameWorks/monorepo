@@ -37,6 +37,7 @@ func buildDryRunTaskCompare(ctx context.Context, cmd *cobra.Command, rc *resolve
 	// we pass an empty map; the --check --diff output reports unresolved
 	// tokens as env drift, which is the truthful signal.
 	runtimeData := map[string]interface{}{}
+	kafkaAuthErr := resolveKafkaAuthStages(ctx, sshPool, manifest, runtimeData, true)
 
 	// Cluster env files merge identically to a live run so --check --diff
 	// shows the same env surface the apply would produce. A load failure
@@ -55,6 +56,9 @@ func buildDryRunTaskCompare(ctx context.Context, cmd *cobra.Command, rc *resolve
 		}
 		if clusterEnvsErr != nil {
 			return fmt.Sprintf(" | would fail: load cluster env_files: %v", clusterEnvsErr)
+		}
+		if kafkaAuthErr != nil && kafkaAuthRendered(task.Type) {
+			return fmt.Sprintf(" | inconclusive: kafka authentication stage: %v", kafkaAuthErr)
 		}
 
 		cfg, cfgErr := buildTaskConfig(task, manifest, runtimeData, false, manifestDir, sharedEnv, clusterEnvs, rc.ReleaseRepos)

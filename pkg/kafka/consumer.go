@@ -115,6 +115,7 @@ type consumerOptions struct {
 	resetAtEnd  bool
 	lagTracker  *LagTrackerConfig
 	flusher     BatchFlusher
+	auth        Auth
 
 	sessionTimeout   time.Duration
 	rebalanceTimeout time.Duration
@@ -203,6 +204,7 @@ func NewConsumer(brokers []string, groupID string, clusterID string, clientID st
 		kgo.SessionTimeout(cfg.sessionTimeout),
 		kgo.RebalanceTimeout(cfg.rebalanceTimeout),
 	}
+	opts = append(opts, cfg.auth.clientOpts()...)
 
 	client, err := kgo.NewClient(opts...)
 	if err != nil {

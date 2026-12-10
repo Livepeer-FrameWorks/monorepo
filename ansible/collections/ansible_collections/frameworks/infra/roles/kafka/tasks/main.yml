@@ -23,6 +23,16 @@
   ansible.builtin.import_tasks: validate.yml
   tags: [validate]
 
+- name: Kafka | authentication (SCRAM credentials, ACLs)
+  ansible.builtin.include_tasks:
+    file: auth.yml
+    apply:
+      tags: [service]
+  when:
+    - kafka_role != 'controller'
+    - kafka_auth_sasl | bool
+  tags: [service]
+
 - name: Kafka | init (topics)
   ansible.builtin.import_tasks: init.yml
   tags: [init, never]

@@ -12,6 +12,7 @@ import "github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 //configref:service periscope-ingest cmd=cmd/periscope
 type PeriscopeIngest struct {
 	config.ListenAddrs
+	config.KafkaSASL
 	config.HTTPListen
 	config.HTTPRuntime
 	config.Logging

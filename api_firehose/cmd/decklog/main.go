@@ -49,7 +49,7 @@ func main() {
 	metricsCollector := monitoring.NewMetricsCollector("decklog", version.Version, version.GitCommit)
 
 	// Setup Kafka producer
-	producer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, cfg.AnalyticsTopic, cfg.KafkaClusterID, logger)
+	producer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, cfg.AnalyticsTopic, cfg.KafkaClusterID, logger, kafka.WithProducerAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}))
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to create Kafka producer")
 	}

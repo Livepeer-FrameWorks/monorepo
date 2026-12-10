@@ -66,7 +66,7 @@ func TestMirrorMakerTopicCoverageWarnsOnStalledTopic(t *testing.T) {
 	}
 	for _, command := range commands {
 		// The broker listens on its host's WireGuard address only.
-		if !strings.Contains(command, "/opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server 10.88.") || !strings.Contains(command, ":9092 --time -1 --topic ") {
+		if !strings.Contains(command, `/opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server "$b" $a --time -1 --topic `) || !strings.Contains(command, "b='10.88.") || !strings.Contains(command, ":9092'; ") {
 			t.Fatalf("coverage check ran a non-offset command or dialed a broker off its WireGuard listener: %s", command)
 		}
 	}
@@ -100,7 +100,7 @@ func TestParseKafkaEndOffsets(t *testing.T) {
 
 func TestKafkaEndOffsetsCommandQuotesTopicRegex(t *testing.T) {
 	got := kafkaEndOffsetsCommand("native", "10.88.0.7:19092", []string{"domain.events", "us-east.domain.events"})
-	want := `/opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server 10.88.0.7:19092 --time -1 --topic '^(domain\.events|us-east\.domain\.events)$'`
+	want := kafkaAdminPrelude("10.88.0.7:19092") + `$s /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server "$b" $a --time -1 --topic '^(domain\.events|us-east\.domain\.events)$'`
 	if got != want {
 		t.Fatalf("command = %q, want %q", got, want)
 	}

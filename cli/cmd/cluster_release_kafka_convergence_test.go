@@ -44,6 +44,16 @@ type fakeKafkaCluster struct {
 	broken   map[string]bool
 	changed  map[string]bool
 	urp      []string
+	// stages is what every node last rendered; empty reads enforced.
+	stages string
+}
+
+func (f *fakeKafkaCluster) AuthStages(_ context.Context, cluster *kafkaClusterView) ([]string, error) {
+	stage := f.stages
+	if stage == "" {
+		stage = kafkaAuthEnforced
+	}
+	return slices.Repeat([]string{stage}, len(cluster.Controllers)+len(cluster.Brokers)), nil
 }
 
 func (f *fakeKafkaCluster) afterProvision(key string) {
@@ -214,6 +224,10 @@ func TestReleaseKafkaConvergenceReadsThroughAnotherBrokerWhenOneIsDown(t *testin
 type failingKafkaOps struct {
 	down  string
 	asked []string
+}
+
+func (o *failingKafkaOps) AuthStages(context.Context, *kafkaClusterView) ([]string, error) {
+	return nil, nil
 }
 
 func (o *failingKafkaOps) Health(_ context.Context, broker *orchestrator.Task) (kafkaReleaseHealth, error) {

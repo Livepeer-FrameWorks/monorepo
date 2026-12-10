@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/cli/pkg/credentials"
 	"frameworks/cli/pkg/detect"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/orchestrator"
@@ -57,6 +58,8 @@ type serviceReleaseProvisioner struct {
 	converged      map[string]bool
 	failing        map[string]bool
 	afterProvision func(key string)
+	// rendered, when set, receives every config a role run is given.
+	rendered func(key string, config provisioner.ServiceConfig)
 }
 
 func (p *serviceReleaseProvisioner) Detect(context.Context, inventory.Host) (*detect.ServiceState, error) {
@@ -73,6 +76,9 @@ func (p *serviceReleaseProvisioner) WouldChange(_ context.Context, host inventor
 func (p *serviceReleaseProvisioner) Provision(_ context.Context, host inventory.Host, config provisioner.ServiceConfig) error {
 	key := serviceTaskKey(host, config)
 	p.log.add("provision:" + key)
+	if p.rendered != nil {
+		p.rendered(key, config)
+	}
 	if p.failing[key] {
 		return errors.New("config test failed")
 	}
@@ -90,6 +96,7 @@ type serviceConvergenceRun struct {
 	events []string
 	out    string
 	err    error
+	c      *releaseHostConvergence
 }
 
 // runServiceConvergence plans and runs the host convergence stage of manifest
@@ -115,7 +122,7 @@ func runServiceConvergence(t *testing.T, manifest *inventory.Manifest, fake *ser
 		cmd:            cmd,
 		manifest:       manifest,
 		runtimeData:    map[string]any{},
-		sharedEnv:      map[string]string{},
+		sharedEnv:      map[string]string{credentials.KafkaSCRAMRootSecretKey: testKafkaSCRAMRoot},
 		yugabyteEngine: testYugabyteEngine,
 		verifyMeshFn: func(context.Context, []string) error {
 			return nil
@@ -127,7 +134,7 @@ func runServiceConvergence(t *testing.T, manifest *inventory.Manifest, fake *ser
 		serviceOps:  ops,
 	}
 	err = c.run(context.Background(), steps, dryRun)
-	return serviceConvergenceRun{events: fake.log.snapshot(), out: out.String(), err: err}
+	return serviceConvergenceRun{events: fake.log.snapshot(), out: out.String(), err: err, c: c}
 }
 
 func serviceHost(name string) inventory.Host {

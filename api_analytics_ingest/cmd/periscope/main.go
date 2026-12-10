@@ -100,7 +100,7 @@ func main() {
 	dlqTopic := cfg.DLQTopic
 
 	var dlq dlqPublisher
-	dlqProducer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, dlqTopic, cfg.KafkaClusterID, logger)
+	dlqProducer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, dlqTopic, cfg.KafkaClusterID, logger, kafka.WithProducerAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}))
 	if err != nil {
 		logger.WithError(err).Warn("Failed to create DLQ Kafka producer (DLQ disabled)")
 		dlqProducer = nil
@@ -111,6 +111,7 @@ func main() {
 	// domain.events has one canonical name and no setting.
 	consumer, subscribedTopics, err := newIngestConsumer(ingestConsumerConfig{
 		brokers:   cfg.KafkaBrokers,
+		auth:      kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword},
 		groupID:   cfg.KafkaGroupID,
 		clusterID: cfg.KafkaClusterID,
 		clientID:  cfg.KafkaClientID,

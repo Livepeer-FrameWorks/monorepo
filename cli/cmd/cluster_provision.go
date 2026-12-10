@@ -842,6 +842,10 @@ func executeProvision(ctx context.Context, cmd *cobra.Command, rc *resolvedClust
 	if err != nil {
 		return err
 	}
+	// Each provision run moves a Kafka cluster's authentication one stage.
+	if err := resolveKafkaAuthStages(ctx, sshPool, manifest, runtimeData, true); err != nil {
+		return fmt.Errorf("kafka authentication stage: %w", err)
+	}
 	if provisionNeedsExistingClusterOwners(plan) {
 		resolveErr := runProvisionWatchedPhase(ctx, provisionInitializeStallWindow, "resolve cluster owner tenants", func(resolveCtx context.Context) error {
 			return resolveExistingClusterOwners(resolveCtx, manifest, runtimeData, raSession)
@@ -1162,7 +1166,7 @@ func executeProvision(ctx context.Context, cmd *cobra.Command, rc *resolvedClust
 
 		if batchContainsService(batch, "kafka") && !remainingBatchesContainService(plan.Batches[batchNum+1:], "kafka") {
 			fmt.Fprintln(cmd.OutOrStdout(), "")
-			if err := initializeDeferredKafka(ctx, cmd, manifest, sshPool, releaseRepos); err != nil {
+			if err := initializeDeferredKafka(ctx, cmd, manifest, sshPool, runtimeData, sharedEnv, releaseRepos); err != nil {
 				ux.Fail(cmd.OutOrStdout(), fmt.Sprintf("Kafka topic initialization failed: %v", err))
 				reportAutomaticRollbackSkipped(cmd.OutOrStdout(), "Kafka topic initialization failed")
 				return fmt.Errorf("kafka topic initialization failed: %w", err)
@@ -1844,7 +1848,7 @@ func initializeDeferredYugabyte(ctx context.Context, cmd *cobra.Command, manifes
 	return nil
 }
 
-func initializeDeferredKafka(ctx context.Context, cmd *cobra.Command, manifest *inventory.Manifest, pool *ssh.Pool, releaseRepos []string) error {
+func initializeDeferredKafka(ctx context.Context, cmd *cobra.Command, manifest *inventory.Manifest, pool *ssh.Pool, runtimeData map[string]any, sharedEnv map[string]string, releaseRepos []string) error {
 	clusters := allKafkaClusters(manifest)
 	if len(clusters) == 0 {
 		return nil
@@ -1879,7 +1883,7 @@ func initializeDeferredKafka(ctx context.Context, cmd *cobra.Command, manifest *
 			Phase:      orchestrator.PhaseInfrastructure,
 			ClusterID:  cluster.RegionID,
 		}
-		config, err := buildTaskConfig(task, manifest, map[string]any{}, false, "", map[string]string{}, nil, releaseRepos)
+		config, err := buildTaskConfig(task, manifest, runtimeData, false, "", sharedEnv, nil, releaseRepos)
 		if err != nil {
 			return err
 		}
@@ -3451,6 +3455,9 @@ func buildTaskConfig(task *orchestrator.Task, manifest *inventory.Manifest, runt
 				if cluster.TransactionStateLogMinISR > 0 {
 					config.Metadata["transaction_state_log_min_isr"] = cluster.TransactionStateLogMinISR
 				}
+				if err := addKafkaAuthMetadata(config.Metadata, manifest, cluster, runtimeData, sharedEnv, true); err != nil {
+					return config, fmt.Errorf("kafka task %s: %w", task.Name, err)
+				}
 			}
 		case "kafka-mirrormaker":
 			if manifest.Infrastructure.Kafka != nil && manifest.Infrastructure.Kafka.MirrorMaker != nil {
@@ -3469,6 +3476,9 @@ func buildTaskConfig(task *orchestrator.Task, manifest *inventory.Manifest, runt
 				}
 				if err := addKafkaMirrorMakerLinkMetadata(config.Metadata, manifest, task); err != nil {
 					return config, err
+				}
+				if err := addKafkaMirrorMakerAuth(config.Metadata, runtimeData, sharedEnv); err != nil {
+					return config, fmt.Errorf("kafka-mirrormaker task %s: %w", task.Name, err)
 				}
 			}
 		case "kafka-controller":
@@ -3493,6 +3503,9 @@ func buildTaskConfig(task *orchestrator.Task, manifest *inventory.Manifest, runt
 				config.Metadata["brokers"] = kafkaBrokersToMetadata(manifest, cluster)
 				config.Metadata["bootstrap_servers"] = buildBootstrapServers(manifest, cluster)
 				config.Metadata["initial_controllers"] = buildInitialControllers(manifest, cluster)
+				if err := addKafkaAuthMetadata(config.Metadata, manifest, cluster, runtimeData, sharedEnv, false); err != nil {
+					return config, fmt.Errorf("kafka-controller task %s: %w", task.Name, err)
+				}
 				if task.InstanceID != "" {
 					if ctrlID, err := strconv.Atoi(task.InstanceID); err == nil {
 						config.Metadata["node_id"] = ctrlID
@@ -7132,6 +7145,14 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 		}
 		if kc.ClusterID != "" {
 			env["KAFKA_CLUSTER_ID"] = kc.ClusterID
+		}
+		auth, err := kafkaClientAuthEnv(task.Type, kc, runtimeData, sharedEnv)
+		if err != nil {
+			return nil, fmt.Errorf("kafka client %s: %w", task.Name, err)
+		}
+		if len(auth) > 0 {
+			env["KAFKA_BROKERS"] = kafkaSASLBootstrap(env["KAFKA_BROKERS"])
+			maps.Copy(env, auth)
 		}
 	}
 

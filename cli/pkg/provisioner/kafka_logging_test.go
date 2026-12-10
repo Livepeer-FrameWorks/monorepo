@@ -19,7 +19,7 @@ func TestKafkaRoleVarsPassTopologyRetentionBytes(t *testing.T) {
 			return ResolvedArtifact{URL: "https://example.test/kafka.tgz", Checksum: "sha512:aa", Version: "4.2.0"}, nil
 		},
 	}
-	vars, err := kafkaRoleVarsFor("broker")(context.Background(), inventory.Host{}, ServiceConfig{Metadata: map[string]any{}}, helpers)
+	vars, err := kafkaRoleVarsFor("broker")(context.Background(), inventory.Host{}, ServiceConfig{Metadata: map[string]any{"auth_stage": "open"}}, helpers)
 	if err != nil {
 		t.Fatalf("kafka role vars: %v", err)
 	}

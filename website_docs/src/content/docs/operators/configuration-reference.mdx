@@ -20,6 +20,8 @@ Read by `api_webhooks/cmd/bosun`.
 | Variable | Type | Default | Notes | Since | Description |
 | --- | --- | --- | --- | --- | --- |
 | `BIND_ADDRS` | list |  |  | v0.3.13 | Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
@@ -287,6 +289,8 @@ Read by `api_billing/cmd/purser`.
 | `EMAIL_LOGO_URL` | string |  |  | v0.3.10 | Absolute URL of the logo image in outgoing emails. Empty uses the light logomark served under WEBAPP_PUBLIC_URL. |
 | `WEBAPP_PUBLIC_URL` | string |  |  | v0.3.0 | Public base URL of the web application. Links in outgoing emails and notifications and redirects back to the web application are built from it, and it serves the default email logo when EMAIL_LOGO_URL is empty. |
 | `SUPPORT_EMAIL` | string |  |  | v0.3.10 | Support mailbox shown in the footer of outgoing emails and set as Reply-To on the emails that carry one. Empty uses support@frameworks.network. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `ETH_RPC_ENDPOINT` | string |  | secret | v0.3.0 | Ethereum mainnet JSON-RPC endpoint. Empty uses https://ethereum-rpc.publicnode.com. Re-read after an env-file reload. |
 | `BASE_RPC_ENDPOINT` | string |  | secret | v0.3.0 | Base mainnet JSON-RPC endpoint. Empty uses https://base.publicnode.com. Re-read after an env-file reload. |
 | `ARBITRUM_RPC_ENDPOINT` | string |  | secret | v0.3.0 | Arbitrum One JSON-RPC endpoint. Empty uses https://arb1.arbitrum.io/rpc, except for the Livepeer deposit monitor, which requires it. Re-read after an env-file reload. |
@@ -433,6 +437,8 @@ Read by `api_tenants/cmd/quartermaster`.
 | `GRPC_TLS_KEY_PATH` | string |  |  | v0.3.0 | Private key for GRPC_TLS_CERT_PATH. |
 | `AUTH_REVOCATION_KAFKA_BROKERS` | list | `kafka:9092` |  | v0.3.15 | Kafka bootstrap brokers for this replica's internal session-revocation projection. |
 | `AUTH_REVOCATION_MIRROR_REGION_PREFIXES` | list |  |  | v0.3.15 | MirrorMaker2 source aliases whose domain.events copies carry Commodore revocations into this replica's Kafka cluster. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `DATABASE_URL` | string |  | required, secret | v0.3.0 | Connection URL for this service's PostgreSQL or YugabyteDB database. |
 | `CLUSTER_ID` | string |  |  | v0.3.0 | Cluster the instance registers under in Quartermaster. Empty lets Quartermaster resolve it. |
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
@@ -490,6 +496,8 @@ Read by `api_firehose/cmd/decklog`.
 | Variable | Type | Default | Notes | Since | Description |
 | --- | --- | --- | --- | --- | --- |
 | `BIND_ADDRS` | list |  |  | v0.3.13 | Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
@@ -522,6 +530,8 @@ Read by `api_realtime/cmd/signalman`.
 | Variable | Type | Default | Notes | Since | Description |
 | --- | --- | --- | --- | --- | --- |
 | `BIND_ADDRS` | list |  |  | v0.3.13 | Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `PORT` | string | `18009` |  | v0.3.0 | TCP port for the HTTP listener that serves health, readiness, metrics, and HTTP APIs. |
 | `GRPC_PORT` | string | `19005` |  | v0.3.0 | TCP port for the gRPC listener. |
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |
@@ -559,6 +569,8 @@ Read by `api_network_observer/cmd/network-observer`.
 | Variable | Type | Default | Notes | Since | Description |
 | --- | --- | --- | --- | --- | --- |
 | `BIND_ADDRS` | list |  |  | v0.3.13 | Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
@@ -622,6 +634,8 @@ Read by `api_analytics_ingest/cmd/periscope`.
 | Variable | Type | Default | Notes | Since | Description |
 | --- | --- | --- | --- | --- | --- |
 | `BIND_ADDRS` | list |  |  | v0.3.13 | Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `PORT` | string | `18005` |  | v0.3.0 | TCP port for the HTTP listener that serves health, readiness, metrics, and HTTP APIs. |
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
@@ -657,6 +671,8 @@ Read by `api_analytics_query/cmd/periscope-metering`.
 | Variable | Type | Default | Notes | Since | Description |
 | --- | --- | --- | --- | --- | --- |
 | `BIND_ADDRS` | list |  |  | v0.3.13 | Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `PORT` | string | `18021` |  | v0.3.0 | TCP port for the HTTP listener that serves health, readiness, metrics, and HTTP APIs. |
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
@@ -698,6 +714,8 @@ Read by `api_analytics_query/cmd/periscope`.
 | `GRPC_TLS_KEY_PATH` | string |  |  | v0.3.0 | Private key for GRPC_TLS_CERT_PATH. |
 | `AUTH_REVOCATION_KAFKA_BROKERS` | list | `kafka:9092` |  | v0.3.15 | Kafka bootstrap brokers for this replica's internal session-revocation projection. |
 | `AUTH_REVOCATION_MIRROR_REGION_PREFIXES` | list |  |  | v0.3.15 | MirrorMaker2 source aliases whose domain.events copies carry Commodore revocations into this replica's Kafka cluster. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `DATABASE_URL` | string |  | required, secret | v0.3.0 | Connection URL for this service's PostgreSQL or YugabyteDB database. |
 | `CLICKHOUSE_ADDR` | list |  | required | v0.3.0 | Comma-separated ClickHouse native protocol host:port addresses. |
 | `CLICKHOUSE_DB` | string |  | required | v0.3.0 | ClickHouse database that holds the analytics tables. |
@@ -761,6 +779,8 @@ Read by `api_balancing/cmd/foghorn`.
 | `GRPC_TLS_KEY_PATH` | string |  |  | v0.3.0 | Private key for GRPC_TLS_CERT_PATH. |
 | `AUTH_REVOCATION_KAFKA_BROKERS` | list | `kafka:9092` |  | v0.3.15 | Kafka bootstrap brokers for this replica's internal session-revocation projection. |
 | `AUTH_REVOCATION_MIRROR_REGION_PREFIXES` | list |  |  | v0.3.15 | MirrorMaker2 source aliases whose domain.events copies carry Commodore revocations into this replica's Kafka cluster. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `DATABASE_URL` | string |  | required, secret | v0.3.0 | Connection URL for this service's PostgreSQL or YugabyteDB database. |
 | `BUILD_ENV` | string |  |  | v0.3.0 | Runtime environment selector. Empty, dev, or development enables development-only behavior; production or prod marks a production process. |
 | `REDIS_URL` | string |  | secret | v0.3.0 | Redis URL for state shared between Foghorn replicas. Used when REDIS_MODE is empty; empty with no REDIS_MODE runs without shared state. |
@@ -953,6 +973,8 @@ Read by `api_incidents/cmd/lookout`.
 | Variable | Type | Default | Notes | Since | Description |
 | --- | --- | --- | --- | --- | --- |
 | `BIND_ADDRS` | list |  |  | v0.3.13 | Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |
 | `ALLOWED_ORIGINS` | list |  |  | v0.3.0 | Comma-separated browser origins accepted by CORS when GIN_MODE is release. |
 | `LOG_LEVEL` | string | `info` |  | v0.3.0 | Log level: debug, info, warn, or error. Any other value fails startup. |
@@ -1156,6 +1178,8 @@ Read by `api_consultant/cmd/skipper`.
 | Variable | Type | Default | Notes | Since | Description |
 | --- | --- | --- | --- | --- | --- |
 | `BIND_ADDRS` | list |  |  | v0.3.13 | Comma-separated addresses the service's listeners bind, one socket per address and port. Provisioning sets loopback and the host's WireGuard address, so only same-host callers such as the reverse proxy and vmagent, and mesh peers, reach the service. A listener that clients outside the mesh dial, such as Foghorn's external gRPC listener, and a listener with its own bind address setting keep their bind. Empty binds every interface. |
+| `KAFKA_SASL_USERNAME` | string |  |  | v0.3.18 | SCRAM-SHA-512 principal this service authenticates to Kafka as. Empty connects without authentication, which only a development broker accepts. |
+| `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `PORT` | string | `18018` |  | v0.3.0 | TCP port for the HTTP listener that serves health, readiness, metrics, and HTTP APIs. |
 | `GRPC_PORT` | string | `19007` |  | v0.3.0 | TCP port for the gRPC listener. |
 | `GIN_MODE` | string | `debug` |  | v0.3.0 | Router mode. release enables Gin release mode and restricts CORS to ALLOWED_ORIGINS; any other value runs the router in development mode. |

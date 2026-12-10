@@ -142,6 +142,10 @@ func (rc *resolvedCluster) RuntimeData(ctx context.Context, sshKey string) (map[
 			}
 			data["system_tenant_id"] = resolved
 		}
+		if err := resolveKafkaAuthStagesOverSSH(ctx, rc.Manifest, data, sshKey); err != nil {
+			rc.runtimeDataErr = fmt.Errorf("kafka authentication stage: %w", err)
+			return
+		}
 		rc.runtimeData = data
 	})
 	if rc.runtimeDataErr != nil {

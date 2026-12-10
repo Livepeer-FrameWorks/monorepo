@@ -17,6 +17,7 @@ type PeriscopeQuery struct {
 	config.ServiceAuth
 	config.GRPCTLS
 	config.SessionRevocationProjection
+	config.KafkaSASL
 	config.Postgres
 	config.ClickHouse
 	config.Registration

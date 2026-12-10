@@ -1,21 +1,39 @@
+{# The CLI reads frameworks-kafka-auth-stage back to place the cluster in its
+   authentication rollout; vars/main.yml defines the stages and the listeners
+   each one serves. #}
+# frameworks-kafka-auth-stage={{ kafka_auth_stage }}
 node.id={{ kafka_node_id }}
 {% if kafka_role == 'controller' %}
 process.roles=controller
-listeners=CONTROLLER://{{ kafka_bind_host }}:{{ kafka_controller_port }}
-controller.listener.names=CONTROLLER
 {% elif kafka_role == 'broker' %}
 process.roles=broker
-listeners=PLAINTEXT://{{ kafka_bind_host }}:{{ kafka_broker_port }}
-advertised.listeners=PLAINTEXT://{{ kafka_advertised_host }}:{{ kafka_broker_port }}
-controller.listener.names=CONTROLLER
 {% else %}
 process.roles=broker,controller
-listeners=PLAINTEXT://{{ kafka_bind_host }}:{{ kafka_broker_port }},CONTROLLER://{{ kafka_bind_host }}:{{ kafka_controller_port }}
-advertised.listeners=PLAINTEXT://{{ kafka_advertised_host }}:{{ kafka_broker_port }}
-controller.listener.names=CONTROLLER
 {% endif %}
-listener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
-inter.broker.listener.name=PLAINTEXT
+listeners={{ kafka_listeners | join(',') }}
+{% if kafka_role != 'controller' %}
+advertised.listeners={{ kafka_advertised_listeners | join(',') }}
+inter.broker.listener.name={{ kafka_inter_broker_listener }}
+{% endif %}
+controller.listener.names={{ kafka_controller_listener_names | join(',') }}
+listener.security.protocol.map=PLAINTEXT:PLAINTEXT,SASL:SASL_PLAINTEXT,CONTROLLER:PLAINTEXT,CONTROLLER_SASL:SASL_PLAINTEXT
+{% if kafka_auth_stage != 'open' %}
+{% if kafka_role != 'controller' %}
+sasl.mechanism.inter.broker.protocol=SCRAM-SHA-512
+listener.name.sasl.sasl.enabled.mechanisms=SCRAM-SHA-512
+listener.name.sasl.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="{{ kafka_broker_principal }}" password="{{ kafka_broker_password }}";
+{% endif %}
+{# One PLAIN principal carries the controller plane: controllers authenticate it
+   from the static user_ entry, brokers and peer controllers send it. #}
+sasl.mechanism.controller.protocol=PLAIN
+listener.name.controller_sasl.sasl.enabled.mechanisms=PLAIN
+listener.name.controller_sasl.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="{{ kafka_controller_principal }}" password="{{ kafka_controller_password }}" user_{{ kafka_controller_principal }}="{{ kafka_controller_password }}";
+{% endif %}
+{% if kafka_auth_stage in ['switch', 'enforced'] %}
+authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+allow.everyone.if.no.acl.found=false
+super.users={{ kafka_super_users | join(';') }}
+{% endif %}
 controller.quorum.voters={{ kafka_voters }}
 log.dirs={{ kafka_role_data_dir }}
 num.network.threads=3

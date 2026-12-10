@@ -111,13 +111,13 @@ func main() {
 		consumerOpts = append(consumerOpts, kafka.WithResetOffsetLatest())
 	}
 
-	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, cfg.KafkaGroupID, cfg.KafkaClusterID, cfg.KafkaClientID, logger, consumerOpts...)
+	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, cfg.KafkaGroupID, cfg.KafkaClusterID, cfg.KafkaClientID, logger, append(consumerOpts, kafka.WithAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}))...)
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to initialize Kafka consumer")
 	}
 
 	var dlqProducer *kafka.KafkaProducer
-	dlqProducer, err = kafka.NewKafkaProducer(cfg.KafkaBrokers, dlqTopic, cfg.KafkaClusterID, logger)
+	dlqProducer, err = kafka.NewKafkaProducer(cfg.KafkaBrokers, dlqTopic, cfg.KafkaClusterID, logger, kafka.WithProducerAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}))
 	if err != nil {
 		logger.WithError(err).Warn("Failed to create DLQ Kafka producer (DLQ disabled)")
 		dlqProducer = nil

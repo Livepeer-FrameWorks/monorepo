@@ -63,6 +63,7 @@ type Purser struct {
 type PurserRuntime struct {
 	config.BuildEnvironment
 	config.EmailBranding
+	config.KafkaSASL
 	CryptoNetworks
 
 	CryptoDepositsEnabled bool `env:"CRYPTO_DEPOSITS_ENABLED" default:"true" desc:"Emergency breaker for new direct crypto invoice payments and prepaid top-ups. Existing deposits keep reconciling while it is false. Re-read after an env-file reload." introduced:"v0.3.0"`

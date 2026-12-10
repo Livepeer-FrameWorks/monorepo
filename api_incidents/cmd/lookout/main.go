@@ -82,6 +82,7 @@ func main() {
 		Brokers:              cfg.RevocationKafkaBrokers,
 		MirrorRegionPrefixes: cfg.RevocationMirrorRegionPrefixes,
 		ClientID:             "lookout-auth",
+		Auth:                 kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword},
 	})
 	if err != nil {
 		logger.WithError(err).Fatal("Invalid session revocation feed configuration")
@@ -142,7 +143,7 @@ func main() {
 	}
 	defer func() { _ = decklogClient.Close() }()
 
-	producer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, topology.TopicLookoutIncidents, cfg.KafkaClusterID, logger)
+	producer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, topology.TopicLookoutIncidents, cfg.KafkaClusterID, logger, kafka.WithProducerAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}))
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to create Kafka producer")
 	}
@@ -194,6 +195,7 @@ func main() {
 	go (&notify.Retention{DB: db, Metrics: domainMetrics, Logger: logger}).Run(ctx)
 
 	ownershipConsumer, err := kafka.NewConsumer(cfg.KafkaBrokers, ownership.ConsumerGroup, cfg.KafkaClusterID, "lookout", logger,
+		kafka.WithAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}),
 		kafka.WithLagTracker(kafka.LagTrackerConfig{
 			Gauge: metricsCollector.NewGauge("kafka_consumer_lag", "Kafka consumer lag", []string{"topic", "partition"}),
 		}),

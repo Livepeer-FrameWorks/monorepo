@@ -18,6 +18,7 @@ import (
 //configref:service skipper cmd=cmd/skipper
 type Skipper struct {
 	config.ListenAddrs
+	config.KafkaSASL
 	config.HTTPListen
 	config.GRPCListen
 	config.HTTPRuntime

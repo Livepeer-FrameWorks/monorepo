@@ -106,6 +106,7 @@ type BillingConfig struct {
 	SourceRegion string
 
 	KafkaBrokers []string
+	KafkaAuth    kafka.Auth
 	BillingTopic string
 
 	QuartermasterGRPCAddr          string
@@ -126,7 +127,7 @@ type BillingConfig struct {
 func NewBillingSummarizer(yugaDB database.PostgresConn, clickhouse database.ClickHouseConn, logger logging.Logger, cfg BillingConfig) *BillingSummarizer {
 	kLogger := logrus.New()
 
-	kafkaProducer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, cfg.BillingTopic, "periscope-metering", kLogger)
+	kafkaProducer, err := kafka.NewKafkaProducer(cfg.KafkaBrokers, cfg.BillingTopic, "periscope-metering", kLogger, kafka.WithProducerAuth(cfg.KafkaAuth))
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to create Kafka producer for billing")
 	}

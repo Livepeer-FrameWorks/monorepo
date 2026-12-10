@@ -6,6 +6,7 @@ import "github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 //configref:service network-observer cmd=cmd/network-observer
 type Observer struct {
 	config.ListenAddrs
+	config.KafkaSASL
 	config.HTTPRuntime
 	config.Logging
 	config.Postgres
