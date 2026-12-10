@@ -31,6 +31,66 @@ import (
 // on PostgreSQL, where a session drops its advisory locks with
 // pg_advisory_unlock_all while its later statements keep succeeding.
 func TestLivepeerFundingSignerLostLock_RealPG(t *testing.T) {
+	admin, dsn := openLivepeerFundingRealPG(t)
+	runLostFundingSignerLockContract(t, admin, dsn, func(t *testing.T, signer driver.Conn) {
+		t.Helper()
+		if _, err := signer.(driver.ExecerContext).ExecContext(context.Background(), `SELECT pg_advisory_unlock_all()`, nil); err != nil {
+			t.Fatalf("drop the signer session's locks: %v", err)
+		}
+	})
+}
+
+// The daily cap bounds the ETH that leaves the funding wallet. An attempt that
+// failed before sending a transaction, or whose transaction reverted, moved no
+// funds; a confirmed, an unconfirmed and an unfinished attempt did or may have.
+func TestLivepeerFundingDailyCapCountsOnlyCommittedFunds_RealPG(t *testing.T) {
+	admin, _ := openLivepeerFundingRealPG(t)
+	ctx := context.Background()
+	gateway := "0x" + strings.Repeat("78", 20)
+	tenthETH := new(big.Int).Exp(big.NewInt(10), big.NewInt(17), nil)
+	eth := func(tenths int64) *big.Int { return new(big.Int).Mul(tenthETH, big.NewInt(tenths)) }
+	hash := func(b string) string { return "0x" + strings.Repeat(b, 32) }
+
+	revertServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"status":"0x0"}}`))
+	}))
+	defer revertServer.Close()
+	monitor := &LivepeerDepositMonitor{
+		logger: logging.NewLogger(), db: admin, rpcEndpoint: revertServer.URL,
+		dailyCapWei: eth(10), receiptTimeout: time.Minute,
+	}
+	mined, reverted, err := monitor.fundingReceipt(ctx, hash("a1"))
+	if err != nil || !mined || reverted == nil {
+		t.Fatalf("reverted receipt = %v, %v, %v", mined, reverted, err)
+	}
+
+	insert := func(txHash, errorMessage string) {
+		t.Helper()
+		if _, err := admin.ExecContext(ctx, `INSERT INTO purser.livepeer_funding_attempts (gateway_address, amount_wei, deposit_wei, reserve_wei, tx_hash, error_message, created_at) VALUES ($1, $2::numeric, $2::numeric, 0, NULLIF($3, ''), NULLIF($4, ''), NOW() - INTERVAL '30 minutes')`, gateway, eth(2).String(), txHash, errorMessage); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Five attempts the wallet could not pay for: gas estimation refused each
+	// before a transaction existed.
+	for range 5 {
+		insert("", `estimate TicketBroker funding gas: RPC error: {"code":-32000,"message":"insufficient funds for transfer"}`)
+	}
+	insert(hash("a1"), reverted.Error())
+	insert(hash("b2"), "")
+	insert(hash("c3"), fmt.Errorf("%w: %s: %w", errFundingUnconfirmed, hash("c3"), context.DeadlineExceeded).Error())
+	insert("", "")
+
+	committed := eth(6).String()
+	if _, _, err := monitor.reserveFundingAttempt(ctx, admin, gateway, eth(3), eth(2)); err == nil || !strings.Contains(err.Error(), "spent="+committed+" ") {
+		t.Fatalf("reserving 0.5 ETH over 0.6 ETH committed of a 1 ETH cap = %v, want a cap refusal counting spent=%s", err, committed)
+	}
+	if _, _, err := monitor.reserveFundingAttempt(ctx, admin, gateway, eth(2), eth(2)); err != nil {
+		t.Fatalf("reserving 0.4 ETH over 0.6 ETH committed of a 1 ETH cap = %v, want it reserved: failed and reverted attempts moved no funds", err)
+	}
+}
+
+func openLivepeerFundingRealPG(t *testing.T) (*sql.DB, string) {
+	t.Helper()
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -63,12 +123,7 @@ func TestLivepeerFundingSignerLostLock_RealPG(t *testing.T) {
 	if _, err = admin.Exec(string(schema)); err != nil {
 		t.Fatalf("apply purser schema: %v", err)
 	}
-	runLostFundingSignerLockContract(t, admin, dsn, func(t *testing.T, signer driver.Conn) {
-		t.Helper()
-		if _, err := signer.(driver.ExecerContext).ExecContext(context.Background(), `SELECT pg_advisory_unlock_all()`, nil); err != nil {
-			t.Fatalf("drop the signer session's locks: %v", err)
-		}
-	})
+	return admin, dsn
 }
 
 // TestLivepeerFundingSignerLostLock_RealYugabyte runs the lost-signer-lock
@@ -221,7 +276,8 @@ func (c *fundingChain) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := func(result string) { _, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":%s}`, result) }
 	switch req.Method {
 	case "eth_getBalance":
-		reply(`"0xde0b6b3a7640000"`)
+		// 100 ETH: the funding wallet covers every top-up.
+		reply(`"0x56bc75e2d63100000"`)
 	case "eth_call":
 		reply(`"0x` + strings.Repeat("0", 4*64) + `"`)
 	case "eth_getTransactionCount":

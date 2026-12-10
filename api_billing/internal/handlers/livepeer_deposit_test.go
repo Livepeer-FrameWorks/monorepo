@@ -581,6 +581,134 @@ func TestFundTicketBrokerWaitsForThePendingTransaction(t *testing.T) {
 	}
 }
 
+// The funding wallet holds less than the deposit and reserve a top-up sends:
+// no funding attempt is reserved, so none can fail and count toward the daily
+// cap, and the shortfall is reported once rather than on every cycle.
+func TestFundTicketBrokerMakesNoAttemptWhileTheFundingWalletCannotPay(t *testing.T) {
+	gateway := "0x" + strings.Repeat("34", 20)
+	wallet := "0x" + strings.Repeat("12", 20)
+	var methods []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string            `json:"method"`
+			Params []json.RawMessage `json:"params"`
+		}
+		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
+			t.Errorf("decode RPC request: %v", decodeErr)
+			return
+		}
+		methods = append(methods, req.Method)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "eth_getTransactionCount":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x5"}`))
+		case "eth_call":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":"0x%s"}`, strings.Repeat("0", 4*64))
+		case "eth_getBalance":
+			if len(req.Params) > 0 && strings.EqualFold(strings.Trim(string(req.Params[0]), `"`), wallet) {
+				// 0.006 ETH
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x1550f7dca70000"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x0"}`))
+		default:
+			t.Errorf("unexpected RPC method %q from a funding wallet that cannot pay", req.Method)
+		}
+	}))
+	defer server.Close()
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	alerts := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "test_alerts"}, []string{"reason"})
+	tenthETH := new(big.Int).Exp(big.NewInt(10), big.NewInt(17), nil)
+	monitor := &LivepeerDepositMonitor{
+		db: db, logger: logging.NewLogger(), rpcEndpoint: server.URL, alertCounter: alerts,
+		gasWalletPrivKey: testFundingPrivateKey, gasWalletAddress: wallet,
+		topupAmountWei: new(big.Int).Mul(tenthETH, big.NewInt(2)), dailyCapWei: new(big.Int).Mul(tenthETH, big.NewInt(10)),
+		depositLowThreshold: 0.1, reserveLowThreshold: 0.1,
+	}
+	var firstReport time.Time
+	for cycle := range 2 {
+		mock.ExpectExec("pg_advisory_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery("SELECT id, tx_hash FROM purser.livepeer_funding_attempts").WillReturnRows(sqlmock.NewRows([]string{"id", "tx_hash"}))
+		mock.ExpectQuery("pg_advisory_unlock").WillReturnRows(sqlmock.NewRows([]string{"pg_advisory_unlock"}).AddRow(true))
+		monitor.fundTicketBroker(context.Background(), &GatewayDepositState{Address: gateway, DepositLow: true, ReserveLow: true}, gateway)
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("cycle %d reserved a funding attempt the wallet cannot pay for: %v", cycle, err)
+		}
+		if cycle == 0 {
+			firstReport = monitor.fundingWalletLowLoggedAt
+		}
+	}
+	if firstReport.IsZero() || !monitor.fundingWalletLowLoggedAt.Equal(firstReport) {
+		t.Fatalf("short funding wallet reported at %v then %v, want one report across both cycles", firstReport, monitor.fundingWalletLowLoggedAt)
+	}
+	if got := testutil.ToFloat64(alerts.WithLabelValues("funding_wallet_low")); got != 2 {
+		t.Fatalf("funding_wallet_low alerts = %v, want 2", got)
+	}
+	want := "eth_getTransactionCount,eth_getTransactionCount,eth_getBalance,eth_call,eth_getBalance"
+	if strings.Join(methods, ",") != want+","+want {
+		t.Fatalf("RPC calls = %v, want per cycle the nonce check, the gateway re-read and the funding wallet balance", methods)
+	}
+}
+
+// A send whose answer never arrived may have been broadcast: the attempt keeps
+// the signed transaction's hash as unconfirmed, so the daily cap and the
+// in-flight guard keep counting it. A send the node refused moved nothing.
+func TestSendTicketBrokerFundingKeepsTheHashOfAnUnansweredSend(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		reply           func(http.ResponseWriter)
+		wantUnconfirmed bool
+	}{
+		{"refused by the node", func(w http.ResponseWriter) {
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"insufficient funds"}}`))
+		}, false},
+		{"no answer", func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Method string `json:"method"`
+				}
+				if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
+					t.Errorf("decode RPC request: %v", decodeErr)
+					return
+				}
+				switch req.Method {
+				case "eth_getTransactionCount":
+					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x0"}`))
+				case "eth_gasPrice":
+					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x1"}`))
+				case "eth_estimateGas":
+					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x186a0"}`))
+				case "eth_sendRawTransaction":
+					tc.reply(w)
+				default:
+					t.Errorf("unexpected RPC method %q", req.Method)
+				}
+			}))
+			defer server.Close()
+			monitor := &LivepeerDepositMonitor{
+				gasWalletPrivKey: testFundingPrivateKey, gasWalletAddress: "0x" + strings.Repeat("12", 20),
+				rpcEndpoint: server.URL, receiptTimeout: time.Second, receiptPollInterval: time.Millisecond,
+			}
+			txHash, err := monitor.sendTicketBrokerFunding(context.Background(), "0x"+strings.Repeat("34", 20), big.NewInt(1), big.NewInt(1))
+			if err == nil {
+				t.Fatal("failed send reported success")
+			}
+			if got := errors.Is(err, errFundingUnconfirmed); got != tc.wantUnconfirmed {
+				t.Fatalf("send error %v unconfirmed = %v, want %v", err, got, tc.wantUnconfirmed)
+			}
+			if got := common.IsHexHash(txHash); got != tc.wantUnconfirmed {
+				t.Fatalf("recorded hash %q, want a hash only for an unanswered send", txHash)
+			}
+		})
+	}
+}
+
 func TestDiscoverGatewayAddressesSkipsMissingWalletMetadata(t *testing.T) {
 	monitor := &LivepeerDepositMonitor{
 		logger: logging.NewLogger(),

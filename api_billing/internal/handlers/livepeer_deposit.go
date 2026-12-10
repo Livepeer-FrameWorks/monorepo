@@ -62,6 +62,11 @@ type LivepeerDepositMonitor struct {
 	mu       sync.RWMutex
 	gateways map[string]*GatewayDepositState
 
+	// fundingWalletLowLoggedAt is when a funding wallet too short for a
+	// top-up was last reported; zero while the wallet covers top-ups.
+	fundingWalletMu          sync.Mutex
+	fundingWalletLowLoggedAt time.Time
+
 	// Prometheus metrics
 	depositGauge *prometheus.GaugeVec
 	reserveGauge *prometheus.GaugeVec
@@ -440,6 +445,9 @@ func (m *LivepeerDepositMonitor) fundTicketBroker(ctx context.Context, state *Ga
 		return
 	}
 	deposit, reserve, total := amounts.deposit, amounts.reserve, amounts.total
+	if !m.fundingWalletCovers(ctx, total, label) {
+		return
+	}
 	attemptID, repeated, err := m.reserveFundingAttempt(ctx, signer, state.Address, deposit, reserve)
 	if errors.Is(err, errFundingSignerLockLost) || errors.Is(err, errFundingAttemptInFlight) {
 		reason := "signer_lock"
@@ -482,6 +490,46 @@ func (m *LivepeerDepositMonitor) fundTicketBroker(ctx context.Context, state *Ga
 		"tx_hash": txHash,
 		"amount":  weiToETH(total),
 	}).Info("Livepeer TicketBroker funding transaction sent")
+}
+
+// fundingWalletLowLogInterval is how often a funding wallet too short for a
+// top-up is reported while it stays short.
+const fundingWalletLowLogInterval = time.Hour
+
+// fundingWalletCovers reports whether the funding wallet's balance covers
+// value, the deposit and reserve one top-up sends. A short wallet gets no
+// funding attempt, since its transaction could only fail; it is reported once
+// per fundingWalletLowLogInterval while it stays short.
+func (m *LivepeerDepositMonitor) fundingWalletCovers(ctx context.Context, value *big.Int, label string) bool {
+	balance, err := livepeerchain.NewClient(m.rpcEndpoint, http.DefaultClient).ETHBalance(ctx, m.gasWalletAddress)
+	if err != nil {
+		m.logger.WithError(err).WithField("gateway", label).Error("Livepeer TicketBroker funding skipped: the funding wallet balance could not be read")
+		return false
+	}
+	m.fundingWalletMu.Lock()
+	defer m.fundingWalletMu.Unlock()
+	if balance.Cmp(value) >= 0 {
+		m.fundingWalletLowLoggedAt = time.Time{}
+		return true
+	}
+	if m.alertCounter != nil {
+		m.alertCounter.WithLabelValues("funding_wallet_low").Inc()
+	}
+	log := m.logger.WithFields(logging.Fields{
+		"gateway":        label,
+		"funding_wallet": m.gasWalletAddress,
+		"balance_wei":    balance.String(),
+		"required_wei":   value.String(),
+	})
+	message := fmt.Sprintf("Livepeer funding wallet balance %g ETH below the required %g ETH plus gas for a TicketBroker top-up; no funding attempt until it is refilled", weiToETH(balance), weiToETH(value))
+	now := time.Now()
+	if m.fundingWalletLowLoggedAt.IsZero() || now.Sub(m.fundingWalletLowLoggedAt) >= fundingWalletLowLogInterval {
+		m.fundingWalletLowLoggedAt = now
+		log.Error(message)
+	} else {
+		log.Debug(message)
+	}
+	return false
 }
 
 type ticketBrokerFunding struct {
@@ -583,7 +631,14 @@ func (m *LivepeerDepositMonitor) sendTicketBrokerFunding(ctx context.Context, ga
 
 	var txHash string
 	if err := m.arbRPCCall(ctx, "eth_sendRawTransaction", []interface{}{"0x" + hex.EncodeToString(raw)}, &txHash); err != nil {
-		return "", fmt.Errorf("send tx: %w", err)
+		if errors.Is(err, errArbitrumRPCRejected) {
+			return "", fmt.Errorf("send tx: %w", err)
+		}
+		// Without the node's answer the transaction may have been broadcast,
+		// so the attempt keeps its hash and stays unconfirmed until a receipt
+		// is read.
+		signedHash := signedTx.Hash().Hex()
+		return signedHash, fmt.Errorf("%w: %s: send tx: %w", errFundingUnconfirmed, signedHash, err)
 	}
 	if !common.IsHexHash(txHash) {
 		return txHash, fmt.Errorf("send tx returned invalid hash %q", txHash)
@@ -661,7 +716,7 @@ func (m *LivepeerDepositMonitor) fundingReceipt(ctx context.Context, txHash stri
 	case "0x1":
 		return true, nil, nil
 	case "0x0":
-		return true, fmt.Errorf("TicketBroker funding transaction %s reverted", txHash), nil
+		return true, fmt.Errorf("%w: %s", errFundingReverted, txHash), nil
 	default:
 		return true, fmt.Errorf("TicketBroker funding transaction %s returned invalid receipt status %q", txHash, receipt.Status), nil
 	}
@@ -733,13 +788,17 @@ func fundDepositAndReserveForCallData(gateway string, deposit, reserve *big.Int)
 	return append(callData, common.LeftPadBytes(reserve.Bytes(), 32)...)
 }
 
-// fundingUnconfirmedMessage starts the recorded error of an attempt whose
-// transaction was sent without its receipt being read. The ledger has no
-// status column, so such an attempt is told apart from a finished one by
-// this prefix.
+// The ledger has no status column, so an attempt's outcome is told apart by
+// its recorded error. fundingUnconfirmedMessage starts the error of an attempt
+// whose transaction was sent without its receipt being read, and
+// fundingRevertedMessage the error of one whose transaction was mined and
+// reverted. Any other error recorded without a transaction hash comes from a
+// step before the transaction was sent.
 const (
 	fundingUnconfirmedMessage = "TicketBroker funding transaction not confirmed"
 	fundingUnconfirmedPattern = fundingUnconfirmedMessage + "%"
+	fundingRevertedMessage    = "TicketBroker funding transaction reverted"
+	fundingRevertedPattern    = fundingRevertedMessage + "%"
 )
 
 var (
@@ -747,6 +806,8 @@ var (
 	errFundingAttemptInFlight = errors.New("another Livepeer funding attempt from the funding wallet may still be unmined")
 	errFundingWalletPending   = errors.New("the funding wallet has an unmined transaction")
 	errFundingUnconfirmed     = errors.New(fundingUnconfirmedMessage)
+	errFundingReverted        = errors.New(fundingRevertedMessage)
+	errArbitrumRPCRejected    = errors.New("RPC error")
 )
 
 // reserveFundingAttempt records a funding attempt against the daily cap. It
@@ -790,8 +851,13 @@ func (m *LivepeerDepositMonitor) reserveFundingAttempt(ctx context.Context, sign
 		if inFlight {
 			return errFundingAttemptInFlight
 		}
+		// The cap counts the funds that left or may have left the wallet:
+		// confirmed transactions, transactions without a receipt yet and
+		// reservations without a recorded result. An attempt that failed
+		// before sending a transaction, or whose transaction reverted, moved
+		// no funds.
 		var spentText string
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount_wei), 0)::text FROM purser.livepeer_funding_attempts WHERE funding_day = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date`).Scan(&spentText); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount_wei), 0)::text FROM purser.livepeer_funding_attempts WHERE funding_day = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date AND (error_message IS NULL OR (tx_hash IS NOT NULL AND error_message NOT LIKE $1))`, fundingRevertedPattern).Scan(&spentText); err != nil {
 			return err
 		}
 		spent, ok := new(big.Int).SetString(spentText, 10)
@@ -802,7 +868,7 @@ func (m *LivepeerDepositMonitor) reserveFundingAttempt(ctx context.Context, sign
 		if new(big.Int).Add(spent, amount).Cmp(m.dailyCapWei) > 0 {
 			return fmt.Errorf("daily Livepeer funding cap exceeded: spent=%s requested=%s cap=%s", spent, amount, m.dailyCapWei)
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM purser.livepeer_funding_attempts WHERE gateway_address = $1 AND created_at > NOW() - INTERVAL '24 hours')`, strings.ToLower(gateway)).Scan(&repeated); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM purser.livepeer_funding_attempts WHERE gateway_address = $1 AND created_at > NOW() - INTERVAL '24 hours' AND (error_message IS NULL OR (tx_hash IS NOT NULL AND error_message NOT LIKE $2)))`, strings.ToLower(gateway), fundingRevertedPattern).Scan(&repeated); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `INSERT INTO purser.livepeer_funding_attempts (gateway_address, amount_wei, deposit_wei, reserve_wei) VALUES ($1, $2::numeric, $3::numeric, $4::numeric) RETURNING id`, strings.ToLower(gateway), amount.String(), deposit.String(), reserve.String()).Scan(&id)
@@ -871,7 +937,7 @@ func (m *LivepeerDepositMonitor) arbRPCCall(ctx context.Context, method string, 
 		return err
 	}
 	if rpcResp.Error != nil {
-		return fmt.Errorf("RPC error: %s", string(*rpcResp.Error))
+		return fmt.Errorf("%w: %s", errArbitrumRPCRejected, string(*rpcResp.Error))
 	}
 
 	return json.Unmarshal(rpcResp.Result, result)
