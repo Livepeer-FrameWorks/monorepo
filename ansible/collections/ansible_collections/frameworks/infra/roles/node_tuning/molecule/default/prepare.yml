@@ -27,6 +27,34 @@
           LLMNR=yes
           MulticastDNS=yes
 
+    # The container is privileged, so a chronyd that controls the clock would
+    # discipline the test host's clock. -x keeps the daemon measuring its
+    # sources without touching the clock. Every Ubuntu chrony unit passes
+    # DAEMON_OPTS from this file, and the package install keeps an existing
+    # one.
+    - name: Run chronyd without clock control
+      ansible.builtin.copy:
+        dest: /etc/default/chrony
+        mode: "0644"
+        content: |
+          DAEMON_OPTS="-F 1 -x"
+
+    # Ubuntu 26.04's unit carries ConditionVirtualization=|!container, so
+    # systemd would skip chronyd here; an empty condition resets the list.
+    - name: Create the chrony unit drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/chrony.service.d
+        state: directory
+        mode: "0755"
+
+    - name: Let chronyd start in the test container
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/chrony.service.d/10-molecule-container.conf
+        mode: "0644"
+        content: |
+          [Unit]
+          ConditionVirtualization=
+
     - name: Start the unconverged resolver
       ansible.builtin.systemd_service:
         name: systemd-resolved

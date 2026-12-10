@@ -82,3 +82,59 @@ node_tuning_limits:
   - { domain: "*", type: hard, item: nproc, value: 65535 }
   - { domain: "root", type: soft, item: nofile, value: 1048576 }
   - { domain: "root", type: hard, item: nofile, value: 1048576 }
+
+# Time sync. Platform (core profile) hosts run chrony from the managed
+# templates/chrony.conf.j2; edge nodes keep their own time sync.
+node_tuning_manage_timesync: "{{ node_tuning_profile == 'core' }}"
+
+# Sources every managed host polls. The NTS servers come from three
+# independent operators; the pools add nearby plain NTP servers by GeoDNS.
+node_tuning_chrony_nts_servers:
+  - time.cloudflare.com
+  - nts.netnod.se
+  - ptbtime1.ptb.de
+  - ptbtime4.ptb.de
+node_tuning_chrony_pools:
+  - ntp.ubuntu.com
+  - pool.ntp.org
+node_tuning_chrony_minsources: 3
+
+# A host's own provider NTP servers, keyed by the DMI system vendor
+# (/sys/class/dmi/id/sys_vendor): one network hop away and independent of the
+# public sources.
+node_tuning_chrony_provider_servers_by_vendor:
+  Hetzner:
+    - ntp1.hetzner.de
+    - ntp2.hetzner.com
+    - ntp3.hetzner.net
+
+# chrony's package, unit and file layout per distro family.
+node_tuning_timesync_by_family:
+  Debian:
+    package: chrony
+    service: chrony
+    config: /etc/chrony/chrony.conf
+    keyfile: /etc/chrony/chrony.keys
+    driftfile: /var/lib/chrony/chrony.drift
+    statedir: /var/lib/chrony
+  RedHat:
+    package: chrony
+    service: chronyd
+    config: /etc/chrony.conf
+    keyfile: /etc/chrony.keys
+    driftfile: /var/lib/chrony/drift
+    statedir: /var/lib/chrony
+  Archlinux:
+    package: chrony
+    service: chronyd
+    config: /etc/chrony.conf
+    keyfile: /etc/chrony.keys
+    driftfile: /var/lib/chrony/drift
+    statedir: /var/lib/chrony
+  Alpine:
+    package: chrony
+    service: chronyd
+    config: /etc/chrony/chrony.conf
+    keyfile: /etc/chrony/chrony.keys
+    driftfile: /var/lib/chrony/chrony.drift
+    statedir: /var/lib/chrony

@@ -1,17 +1,8 @@
 ---
-- name: Populate service facts (used by time-sync probe and validate)
+- name: Populate service facts (used by validate)
   ansible.builtin.service_facts:
   check_mode: false
   changed_when: false
-
-- name: Resolve time-sync package/service for this distro family
-  ansible.builtin.set_fact:
-    yugabyte_timesync: "{{ yugabyte_timesync_by_family[ansible_facts.os_family] | default({}) }}"
-
-- name: Fail if distro family is unsupported for time-sync
-  ansible.builtin.fail:
-    msg: "yugabyte role: unsupported os_family '{{ ansible_facts.os_family }}' — add an entry to yugabyte_timesync_by_family"
-  when: yugabyte_timesync == {}
 
 # YugabyteDB's bundled pgvector is built for x86-64-v3: even its generic
 # distance function uses AVX2/FMA. On a CPU without them a vector query

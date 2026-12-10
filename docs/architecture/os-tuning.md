@@ -33,7 +33,9 @@ node_tuning    (this role)                   frameworks cluster os update --chec
         │                 e2scrub if no LVM)
         ├─► sysctl       (90-frameworks-baseline)
         │   + edge addition (91-frameworks-edge)
-        └─► limits       (10-frameworks-baseline)
+        ├─► limits       (10-frameworks-baseline)
+        └─► chrony       (managed chrony.conf, core
+                          profile only)
                                                        │
                                                        ▼
                                               frameworks cluster os update --apply
@@ -175,9 +177,65 @@ bookworm). Achieved by:
 - All managed files are drop-ins under `.d/` directories: `/etc/apt/apt.conf.d/`,
   `/etc/needrestart/conf.d/`, `/etc/sysctl.d/`, `/etc/security/limits.d/`.
   Lex-sorted; only the apt and needrestart drop-ins use `zz-` prefixes to win the
-  sort race (sysctl uses `90-`/`91-`, limits `10-`).
+  sort race (sysctl uses `90-`/`91-`, limits `10-`). The one exception is
+  `chrony.conf`, written whole so no distro or DHCP source survives in it.
 - `systemctl mask` for timer suppression — survives package reinstall and
   doesn't depend on a specific systemd version.
+
+## Time sync (core profile)
+
+YugabyteDB orders writes by hybrid time: a yb-tserver or yb-master aborts
+(`hybrid_clock.cc ... Too big clock skew is detected`) once its own clock
+trails the hybrid time a peer sent by more than `max_clock_skew_usec`
+(500 ms), and `fail_on_out_of_range_clock_skew` keeps that fatal. The bound is
+not raised; the clocks are kept inside it. On yuga-eu-1 (2026-12-09) Ubuntu's
+default chrony configuration (four pools, `minsources 1`, a 3 s
+`maxdistance`) lost its majority when its pool servers were marked
+falsetickers, the clock ran 0.9 s away from yuga-eu-2/3, and yb-tserver aborted
+85 times in ten minutes.
+
+On core-profile hosts (every platform host; edges keep their own time sync)
+`node_tuning` installs chrony, stops and masks any other time-sync daemon
+(`systemd-timesyncd`, ntpd, ntpsec, openntpd) and writes the whole
+`chrony.conf` (`/etc/chrony/chrony.conf` on Debian/Alpine, `/etc/chrony.conf`
+on EL/Arch) from `templates/chrony.conf.j2`. `chronyd -p` validates the file
+before it replaces the live one, and chrony restarts when it changed. The
+`yugabyte` role includes the same tasks, so a database host converged by that
+role alone gets the same file. The settings follow YugabyteDB's chrony guidance
+(<https://docs.yugabyte.com/stable/deploy/manual-deployment/system-config/>);
+where YugabyteDB is silent, chrony's documentation decides:
+
+| Directive                                  | Why                                                                                                                                                                                                |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server ... nts` × 4                       | `time.cloudflare.com`, `nts.netnod.se`, `ptbtime1.ptb.de`, `ptbtime4.ptb.de`: authenticated sources from three independent operators.                                                              |
+| `server ntp{1,2,3}.hetzner.*`              | Only when `/sys/class/dmi/id/sys_vendor` is `Hetzner`: the provider's servers, one hop away (`node_tuning_chrony_provider_servers_by_vendor`).                                                     |
+| `pool ntp.ubuntu.com`, `pool pool.ntp.org` | Nearby plain NTP servers by GeoDNS, up to three each, at chrony's default polling.                                                                                                                 |
+| `minpoll 4 maxpoll 4 maxdelay 0.1`         | YugabyteDB's per-server settings: poll every 16 s, drop measurements with a round trip over 100 ms.                                                                                                |
+| `minsources 3`                             | The clock moves only while three sources agree; one falseticker cannot steer it. With fewer, chrony holds the clock on its drift estimate. YugabyteDB asks for at least 2, more with more sources. |
+| `maxdistance 0.1`, `maxclockerror 50`      | YugabyteDB's values: reject a source whose root distance could hide an error near the skew bound.                                                                                                  |
+| `authselectmode ignore`                    | NTS and plain sources count alike. Under the default `mix`, losing every NTS-KE connection would stop all clock updates while the plain sources still agree.                                       |
+| `makestep 0.1 3`                           | Step only in the first three updates after chronyd starts (boot, before YugabyteDB); afterwards slew at up to 83 ms/s. A backward step past 500 ms on a running node is what aborts a tserver.     |
+| `leapsecmode slew`                         | Slew through a leap second; the kernel's default would step the clock back 1 s on every node.                                                                                                      |
+| `rtcsync`                                  | The kernel copies system time to the RTC, so a reboot starts close to true time.                                                                                                                   |
+| no `sourcedir`/`confdir`/`include`         | Distro pools, DHCP-announced servers (`/run/chrony-dhcp`) and `sources.d` files never join the selection outside these rules.                                                                      |
+
+Restarting chrony re-arms `makestep` for three updates, so a config change
+steps a running host only when its clock is already more than 100 ms off. The
+role's verify tasks assert that the file is the managed one and that
+`chronyc -N sources` lists the NTS servers, which proves chronyd runs it.
+
+Detection: `frameworks cluster doctor` has a **Clock Sync** section with one
+check per platform host. It reads `chronyc tracking` and `chronyc sources`
+over SSH and, on YugabyteDB nodes, the tserver's `hybrid_clock_skew`. It fails
+a host where chrony is missing or unsynchronised, where the clock error
+(`|offset| + root delay/2 + root dispersion`) or the hybrid clock skew
+reaches 250 ms (half the abort bound, since two hosts can err in opposite
+directions), and reports a host degraded past 50 ms, with fewer than three
+selectable sources, or with falsetickers. The alert rules
+`HostClockErrorHigh` (`node_timex_maxerror_seconds` over 250 ms for 5 min)
+and `YugabyteClockSkewHigh` (`hybrid_clock_skew` over 200 ms warning, 400 ms
+critical) page before a tserver aborts; `HostClockNotSynchronised` still
+warns at 50 ms of offset.
 
 ## Carve-out: YugabyteDB
 

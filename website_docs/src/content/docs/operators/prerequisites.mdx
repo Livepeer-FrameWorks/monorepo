@@ -94,6 +94,8 @@ For multi-host deployments, you need:
 
 4. **No DHCP search domains** - FrameWorks resolves only fully qualified names. A search domain from DHCP or a router advertisement makes the resolver retry a name under that suffix when the upstream drops a query, and a wildcard record there returns a wrong address. Provisioning sets `UseDomains=no` for DHCPv4, DHCPv6 and router advertisements on every systemd-networkd link (netplan included) on platform hosts and Linux edges; on hosts under another network manager, turn off DHCP-provided search domains yourself.
 
+5. **Outbound time sync** - Provisioning runs chrony on every backend host with its own source list: NTS servers from Cloudflare, Netnod and PTB (UDP 123 and TCP 4460 for NTS key establishment), the `ntp.ubuntu.com` and `pool.ntp.org` pools, and on Hetzner machines Hetzner's own NTP servers. Chrony moves the clock only while three sources agree, so allow outbound NTP and NTS from backend hosts. Sources from DHCP and distribution defaults are not used.
+
 ## SSH Access
 
 ### SSH Key Setup

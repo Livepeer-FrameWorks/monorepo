@@ -38,21 +38,6 @@ yugabyte_install_sentinel: "{{ yugabyte_release_dir }}/.installed"
 yugabyte_runtime_statement_timeout: 60s
 yugabyte_runtime_idle_in_transaction_session_timeout: 60s
 
-# Time-sync per distro family. chronyd on RHEL/Arch, chrony on Debian.
-yugabyte_timesync_by_family:
-  Debian:
-    package: chrony
-    service: chrony
-  RedHat:
-    package: chrony
-    service: chronyd
-  Archlinux:
-    package: chrony
-    service: chronyd
-  Alpine:
-    package: chrony
-    service: chronyd
-
 # community.postgresql runs on the managed host and requires a psycopg driver
 # there; init/seed/migrate may be invoked standalone via tags, so this cannot
 # rely on the install phase having already run.

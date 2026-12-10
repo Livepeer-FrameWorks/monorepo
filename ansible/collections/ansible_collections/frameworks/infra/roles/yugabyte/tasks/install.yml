@@ -1,37 +1,14 @@
 ---
-# Time-sync: install + start chrony only if no time-sync daemon is already
-# active on the host. Probe uses service_facts populated in preflight.
-- name: Check whether any time-sync service is already running
-  ansible.builtin.set_fact:
-    yugabyte_timesync_running: >-
-      {{ ((ansible_facts.services | default({})) | dict2items
-         | selectattr('key', 'in', ['chronyd.service', 'chrony.service', 'systemd-timesyncd.service', 'ntpd.service', 'ntp.service'])
-         | selectattr('value.state', 'equalto', 'running')
-         | list | length) > 0 }}
-
-- name: Install time-sync package
-  ansible.builtin.package:
-    name: "{{ yugabyte_timesync.package }}"
-    state: present
-  when:
-    - yugabyte_manage_timesync
-    - not yugabyte_timesync_running
-  # async kills a stalled apt fetch at the deadline; until re-runs it.
-  register: yugabyte_package_attempt
-  until: yugabyte_package_attempt is succeeded
-  retries: 1
-  delay: 10
-  async: 600
-  poll: 5
-
-- name: Enable and start time-sync service
-  ansible.builtin.systemd:
-    name: "{{ yugabyte_timesync.service }}"
-    state: started
-    enabled: true
-  when:
-    - yugabyte_manage_timesync
-    - not yugabyte_timesync_running
+# A yb-tserver aborts when a peer's clock runs 500ms ahead of its own, so a
+# database host always runs the managed chrony configuration node_tuning
+# renders, also when this role converges the host on its own.
+- name: Apply the managed chrony configuration
+  ansible.builtin.include_role:
+    name: frameworks.infra.node_tuning
+    tasks_from: timesync
+    apply:
+      tags: [install]
+  when: yugabyte_manage_timesync
 
 - name: Ensure python command is available for YugabyteDB post-install
   ansible.builtin.package:

@@ -1,0 +1,95 @@
+---
+# chrony disciplines the clock from the sources templates/chrony.conf.j2
+# names. The yugabyte role includes this file too, so a database host gets the
+# same configuration whichever role converges it first.
+- name: Node_tuning | resolve chrony layout for this distro family
+  ansible.builtin.set_fact:
+    node_tuning_timesync: "{{ node_tuning_timesync_by_family[ansible_facts.os_family] | default({}) }}"
+
+- name: Node_tuning | fail on a distro family without a chrony layout
+  ansible.builtin.fail:
+    msg: "node_tuning: no chrony layout for os_family '{{ ansible_facts.os_family }}'; add it to node_tuning_timesync_by_family"
+  when: node_tuning_timesync == {}
+
+- name: Node_tuning | read the machine vendor
+  ansible.builtin.slurp:
+    src: /sys/class/dmi/id/sys_vendor
+  register: node_tuning_sys_vendor
+  failed_when: false
+  check_mode: false
+
+- name: Node_tuning | select the provider's NTP servers
+  ansible.builtin.set_fact:
+    node_tuning_chrony_provider_servers: >-
+      {{ node_tuning_chrony_provider_servers_by_vendor[
+           (node_tuning_sys_vendor.content | default('') | b64decode | trim)
+         ] | default([]) }}
+
+- name: Node_tuning | install chrony
+  ansible.builtin.package:
+    name: "{{ node_tuning_timesync.package }}"
+    state: present
+  register: node_tuning_chrony_package
+  # async kills a stalled package fetch at the deadline; until re-runs it.
+  until: node_tuning_chrony_package is succeeded
+  retries: 1
+  delay: 10
+  async: 600
+  poll: 5
+
+- name: Node_tuning | discover competing time-sync services
+  ansible.builtin.service_facts:
+
+# Two daemons disciplining one clock fight each other; chrony is the only one.
+- name: Node_tuning | stop competing time-sync services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+    masked: true
+  loop:
+    - systemd-timesyncd.service
+    - ntp.service
+    - ntpd.service
+    - ntpsec.service
+    - openntpd.service
+  when:
+    - (ansible_facts['service_mgr'] | default('')) == "systemd"
+    - item in ansible_facts.services
+    # chrony's Conflicts= makes systemd list the other daemons' units even
+    # when they are not installed.
+    - ansible_facts.services[item].status | default('') not in ['masked', 'not-found']
+
+# No validate: Ubuntu's AppArmor profile lets chronyd read configuration only
+# under /etc/chrony, so `chronyd -p` cannot open the template's temporary
+# file. The verify tasks prove the restarted daemon runs this file.
+- name: Node_tuning | write managed chrony configuration
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: "{{ node_tuning_timesync.config }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: node_tuning_chrony_conf_written
+
+- name: Node_tuning | enable and start chrony
+  ansible.builtin.service:
+    name: "{{ node_tuning_timesync.service }}"
+    state: started
+    enabled: true
+  register: node_tuning_chrony_started
+  # Under --check a package that is not installed yet has no unit to inspect.
+  when: not (ansible_check_mode and node_tuning_chrony_package is changed)
+
+# Restarted here rather than from a handler so the verify tasks that follow in
+# this play read the daemon running the new file. A restart re-arms makestep
+# for three updates: a running node is stepped only when its clock is already
+# off by over 100ms.
+- name: Node_tuning | restart chrony on a changed configuration
+  ansible.builtin.service:
+    name: "{{ node_tuning_timesync.service }}"
+    state: restarted
+  when:
+    - node_tuning_chrony_conf_written is changed
+    - node_tuning_chrony_started is not changed
+    - not ansible_check_mode

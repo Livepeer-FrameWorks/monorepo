@@ -21,6 +21,16 @@
         that: reserved_ports.stdout | trim == "51820"
         fail_msg: "net.ipv4.ip_local_reserved_ports is {{ reserved_ports.stdout | trim }}, want 51820"
 
+    - name: Read the chronyd command line
+      ansible.builtin.command: pgrep -a chronyd
+      register: chronyd_cmdline
+      changed_when: false
+
+    - name: Assert chronyd leaves the test host's clock alone
+      ansible.builtin.assert:
+        that: chronyd_cmdline.stdout is search('\s-x(\s|$)')
+        fail_msg: "chronyd runs without -x and disciplines the host clock: {{ chronyd_cmdline.stdout }}"
+
     - name: Read actual UDP and TCP listeners
       ansible.builtin.command: ss -H -lntu
       register: resolved_listeners

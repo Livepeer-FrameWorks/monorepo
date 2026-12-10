@@ -54,6 +54,11 @@
       when: (ansible_facts['service_mgr'] | default('')) == "systemd"
       tags: [configure, boot_units]
 
+    - name: Node_tuning | managed time sync
+      ansible.builtin.import_tasks: timesync.yml
+      when: node_tuning_manage_timesync | bool
+      tags: [configure, timesync]
+
     - name: Node_tuning | verify convergence
       ansible.builtin.import_tasks: verify.yml
       # Check mode predicts file/unit changes without applying them, so runtime

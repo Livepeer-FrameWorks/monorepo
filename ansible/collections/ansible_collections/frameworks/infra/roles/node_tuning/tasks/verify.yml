@@ -200,3 +200,53 @@
       Note: PAM limits only apply to new login sessions; this verifies the
       file exists, not the runtime ulimit (which Ansible's privilege
       escalation does not exercise faithfully).
+
+- name: Node_tuning verify | read chrony configuration
+  ansible.builtin.slurp:
+    src: "{{ node_tuning_timesync_by_family[ansible_facts.os_family].config }}"
+  register: node_tuning_chrony_conf
+  when: node_tuning_manage_timesync | bool
+
+- name: Node_tuning verify | assert chrony configuration is the managed one
+  ansible.builtin.assert:
+    that:
+      - chrony_conf is search('^# Managed by FrameWorks', multiline=True)
+      - chrony_conf is search('^minsources ' ~ node_tuning_chrony_minsources ~ '$', multiline=True)
+      - chrony_conf is not search('^(sourcedir|confdir|include) ', multiline=True)
+    fail_msg: >-
+      {{ node_tuning_timesync_by_family[ansible_facts.os_family].config }} is not
+      the managed chrony configuration: sources outside it, or a single source,
+      could steer the clock.
+  vars:
+    chrony_conf: "{{ node_tuning_chrony_conf.content | b64decode }}"
+  when: node_tuning_manage_timesync | bool
+
+- name: Node_tuning verify | read chrony sources
+  ansible.builtin.command: chronyc -N -c sources
+  register: node_tuning_chrony_sources
+  changed_when: false
+  failed_when: false
+  # chronyd resolves source names in the background after a restart.
+  until: >-
+    node_tuning_chrony_sources.rc == 0
+    and (node_tuning_chrony_sources.stdout_lines | map('split', ',') | map(attribute=2) | list)
+        is superset(node_tuning_chrony_nts_servers)
+  retries: 10
+  delay: 3
+  when: node_tuning_manage_timesync | bool
+
+# chronyc answers only from a running chronyd, and -N names each source as the
+# configuration does, so the NTS servers appear only once the daemon runs the
+# managed file (whether or not they answer yet).
+- name: Node_tuning verify | assert chronyd runs with the managed sources
+  ansible.builtin.assert:
+    that:
+      - node_tuning_chrony_sources.rc == 0
+      - >-
+        (node_tuning_chrony_sources.stdout_lines | map('split', ',') | map(attribute=2) | list)
+        is superset(node_tuning_chrony_nts_servers)
+    fail_msg: >-
+      chronyd is not running the managed sources (chronyc rc
+      {{ node_tuning_chrony_sources.rc }}):
+      {{ node_tuning_chrony_sources.stdout | default('') }}{{ node_tuning_chrony_sources.stderr | default('') }}
+  when: node_tuning_manage_timesync | bool
