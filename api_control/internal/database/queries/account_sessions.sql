@@ -72,6 +72,13 @@ FROM commodore.users
 WHERE lower(email::text) = lower(sqlc.narg(email)::text)
   AND email IS NOT NULL;
 
+-- name: FindUserIDByCanonicalEmail :one
+SELECT id
+FROM commodore.users
+WHERE commodore.canonical_email(email::text) = commodore.canonical_email(sqlc.arg(email)::text)
+  AND email IS NOT NULL
+LIMIT 1;
+
 -- name: CountUsersForTenant :one
 SELECT COUNT(*)::integer
 FROM commodore.users

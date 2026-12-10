@@ -1867,7 +1867,7 @@ FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestVodOriginalS
 FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestPurgeIncludesRetainedVodOriginal_RealPG
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestVodOriginalDownloadsShareTenantBurst_RealPG
 COMMODORE_QUERY_CATALOG_REALYB_TESTS := $(COMMODORE_QUERY_CATALOG_REALYB_TESTS)|TestVodOriginalDownloadsShareTenantBurst_RealYugabyte
-COMMODORE_INGEST_CLAIM_REALPG_TESTS := $(COMMODORE_INGEST_CLAIM_REALPG_TESTS)|TestPublisherLease_RealPG|TestEveryPushTargetReasonIsStored_RealPG
+COMMODORE_INGEST_CLAIM_REALPG_TESTS := $(COMMODORE_INGEST_CLAIM_REALPG_TESTS)|TestPublisherLease_RealPG|TestEveryPushTargetReasonIsStored_RealPG|TestCanonicalEmail_RealPG|TestRegisterRefusesMailboxAlias_RealPG
 
 .PHONY: verify-publisher-schema verify-publisher-schema-postgres verify-publisher-schema-yugabyte verify-publisher-schema-yugabyte-foghorn verify-publisher-schema-yugabyte-commodore
 verify-publisher-schema: verify-publisher-schema-postgres verify-publisher-schema-yugabyte

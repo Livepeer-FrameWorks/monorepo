@@ -198,6 +198,7 @@ type Querier interface {
 	FenceParentStreamLive(ctx context.Context, arg FenceParentStreamLiveParams) (bool, error)
 	FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (string, error)
 	FindUserByResetToken(ctx context.Context, resetToken sql.NullString) (string, error)
+	FindUserIDByCanonicalEmail(ctx context.Context, email string) (string, error)
 	FindUserIDByEmail(ctx context.Context, email sql.NullString) (string, error)
 	// is_active is returned rather than filtered so a deactivated owner's token is
 	// refused as such. It is false for every user of a suspended tenant.

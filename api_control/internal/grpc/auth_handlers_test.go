@@ -64,7 +64,7 @@ func TestRegister(t *testing.T) {
 	t.Run("existing_user_soft_fails", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
-		mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM commodore.users WHERE lower(email::text) = lower($1::text)")).
+		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("a@b.com").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
@@ -78,12 +78,46 @@ func TestRegister(t *testing.T) {
 		}
 	})
 
+	// A disposable-mail domain is refused before any account lookup or tenant.
+	t.Run("disposable_domain_refused", func(t *testing.T) {
+		s, _, done := newMockServer(t)
+		defer done()
+		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
+			Email: "Someone@Mailinator.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp.GetSuccess() || !strings.Contains(resp.GetMessage(), "disposable") {
+			t.Errorf("disposable registration = %+v, want refused as disposable", resp)
+		}
+	})
+
+	// A +tag or Gmail-dot alias of an existing user's mailbox is that user: the
+	// lookup compares canonical mailboxes, not the literal address.
+	t.Run("alias_of_existing_user_soft_fails", func(t *testing.T) {
+		s, mock, done := newMockServer(t)
+		defer done()
+		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
+			WithArgs("first.last+promo@gmail.com").
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
+		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
+			Email: "First.Last+promo@gmail.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp.GetSuccess() || resp.GetMessage() != "user already exists" {
+			t.Errorf("alias registration = %+v, want the existing-user answer", resp)
+		}
+	})
+
 	// A concurrent duplicate registration loses the unique email insert. Production runs the pgx driver, so the
 	// violation arrives as *pgconn.PgError and must converge like the lib/pq form did.
 	t.Run("concurrent_duplicate_converges_under_pgx", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
-		mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM commodore.users WHERE lower(email::text) = lower($1::text)")).
+		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("new@example.com").
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectQuery("COUNT").
@@ -110,7 +144,7 @@ func TestRegister(t *testing.T) {
 	t.Run("happy_path_creates_owner", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
-		mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM commodore.users WHERE lower(email::text) = lower($1::text)")).
+		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("new@example.com").
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectQuery("COUNT").

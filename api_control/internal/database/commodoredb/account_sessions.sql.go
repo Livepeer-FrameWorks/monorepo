@@ -41,6 +41,21 @@ func (q *Queries) DeleteRefreshTokensForUser(ctx context.Context, arg DeleteRefr
 	return err
 }
 
+const findUserIDByCanonicalEmail = `-- name: FindUserIDByCanonicalEmail :one
+SELECT id
+FROM commodore.users
+WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)
+  AND email IS NOT NULL
+LIMIT 1
+`
+
+func (q *Queries) FindUserIDByCanonicalEmail(ctx context.Context, email string) (string, error) {
+	row := q.db.QueryRowContext(ctx, findUserIDByCanonicalEmail, email)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const findUserIDByEmail = `-- name: FindUserIDByEmail :one
 SELECT id
 FROM commodore.users

@@ -5145,9 +5145,18 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 		}
 	}
 
-	// Check if user already exists
+	if emailpkg.IsDisposableAddress(email) {
+		s.logger.WithField("email", emailpkg.RedactAddress(email)).Info("Refused registration from a disposable email domain")
+		return &commodorepb.RegisterResponse{
+			Success: false,
+			Message: "disposable email addresses are not accepted",
+		}, nil
+	}
+
+	// An address that delivers to an existing user's mailbox (a +tag, Gmail
+	// dots or googlemail.com) is that user, not a new account.
 	queries := commodoredb.New(s.db)
-	_, err := queries.FindUserIDByEmail(ctx, sql.NullString{String: email, Valid: true})
+	_, err := queries.FindUserIDByCanonicalEmail(ctx, email)
 	if err == nil {
 		return &commodorepb.RegisterResponse{
 			Success: false,

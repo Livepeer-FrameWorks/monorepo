@@ -1,0 +1,8 @@
+disposable_email_blocklist.conf is vendored unmodified from
+https://github.com/disposable-email-domains/disposable-email-domains
+file disposable_email_blocklist.conf at commit
+dca9932d56b7a38a6337efe296c8838bf0562a87 (2026-12-07).
+
+License: CC0 1.0 Universal (public domain dedication).
+
+To update, replace the file with a newer upstream copy and record the commit here.
