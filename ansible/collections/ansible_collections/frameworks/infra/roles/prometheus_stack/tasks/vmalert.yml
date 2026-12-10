@@ -200,14 +200,10 @@
     group: "{{ omit if ansible_check_mode else prometheus_stack_group }}"
     mode: "0640"
   loop:
-    - {
-        path: "{{ vmalert_datasource_password_file }}",
-        password: "{{ vmalert_datasource_auth_password }}",
-      }
-    - {
-        path: "{{ vmalert_notifier_password_file }}",
-        password: "{{ vmalert_notifier_auth_password }}",
-      }
+    - path: "{{ vmalert_datasource_password_file }}"
+      password: "{{ vmalert_datasource_auth_password }}"
+    - path: "{{ vmalert_notifier_password_file }}"
+      password: "{{ vmalert_notifier_auth_password }}"
   loop_control:
     label: "{{ item.path }}"
   no_log: true
