@@ -824,7 +824,7 @@ func main() {
 	spokeHandler := mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {
 			token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if token == "" || token != serviceToken {
+			if !auth.ServiceTokenMatches(token, serviceToken) {
 				return nil
 			}
 			return spokeMCPServer

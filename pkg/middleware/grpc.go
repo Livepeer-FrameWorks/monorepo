@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -108,7 +107,7 @@ func GRPCAuthInterceptor(cfg GRPCAuthConfig) grpc.UnaryServerInterceptor {
 		token := strings.TrimPrefix(authHeader, "Bearer ")
 
 		// Try SERVICE_TOKEN first (constant-time comparison for security)
-		if cfg.ServiceToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(cfg.ServiceToken)) == 1 {
+		if auth.ServiceTokenMatches(token, cfg.ServiceToken) {
 			// Service token is valid - extract tenant/user from metadata if present
 			ctx = extractMetadataToContext(ctx, md, policy, cfg.Logger, info.FullMethod)
 			ctx = context.WithValue(ctx, ctxkeys.KeyAuthType, "service")
@@ -233,7 +232,7 @@ func GRPCStreamAuthInterceptor(cfg GRPCAuthConfig) grpc.StreamServerInterceptor 
 
 		token := strings.TrimPrefix(authHeader, "Bearer ")
 
-		if cfg.ServiceToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(cfg.ServiceToken)) == 1 {
+		if auth.ServiceTokenMatches(token, cfg.ServiceToken) {
 			ctx = extractMetadataToContext(ctx, md, policy, cfg.Logger, info.FullMethod)
 			ctx = context.WithValue(ctx, ctxkeys.KeyAuthType, "service")
 			if cfg.Logger != nil {

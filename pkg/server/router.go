@@ -1,7 +1,6 @@
 package server
 
 import (
-	"crypto/subtle"
 	"net"
 	"net/http"
 	"net/http/pprof"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -116,7 +116,6 @@ func registerDebugRoutes(router *gin.Engine, spec RouterSpec) {
 }
 
 func debugAccessGuard(token string) gin.HandlerFunc {
-	expected := []byte("Bearer " + token)
 	return func(c *gin.Context) {
 		for _, header := range proxyForwardingHeaders {
 			if c.GetHeader(header) != "" {
@@ -128,8 +127,8 @@ func debugAccessGuard(token string) gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		presented := []byte(strings.TrimSpace(c.GetHeader("Authorization")))
-		if subtle.ConstantTimeCompare(presented, expected) != 1 {
+		presented, hasBearer := strings.CutPrefix(strings.TrimSpace(c.GetHeader("Authorization")), "Bearer ")
+		if !hasBearer || !auth.ServiceTokenMatches(presented, token) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 			return
 		}

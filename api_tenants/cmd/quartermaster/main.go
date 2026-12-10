@@ -15,6 +15,8 @@ import (
 	quartermastermigrations "frameworks/api_tenants/internal/datamigrations"
 	qmgrpc "frameworks/api_tenants/internal/grpc"
 	"frameworks/api_tenants/internal/handlers"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/navigator"
@@ -286,8 +288,8 @@ func main() {
 		if !server.RequirePrivateClient(c) {
 			return
 		}
-		authz := strings.TrimSpace(c.GetHeader("Authorization"))
-		if authz != "Bearer "+cfg.ServiceToken {
+		presented, hasBearer := strings.CutPrefix(strings.TrimSpace(c.GetHeader("Authorization")), "Bearer ")
+		if !hasBearer || !auth.ServiceTokenMatches(presented, cfg.ServiceToken) {
 			c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}

@@ -91,6 +91,19 @@ func TestDebugRoutesRequireDirectPrivateAuthenticatedCaller(t *testing.T) {
 	}
 }
 
+func TestDebugRoutesAcceptTheServiceTokenRotationPeer(t *testing.T) {
+	t.Setenv("SERVICE_TOKEN", "service-token")
+	t.Setenv("SERVICE_TOKEN_ACCEPTED", "rotation-peer")
+	spec := testRouterSpec(t, "svc-debug-rotation")
+	spec.DebugToken = "service-token"
+	router := NewServiceRouter(spec)
+	for token, want := range map[string]int{"service-token": http.StatusOK, "rotation-peer": http.StatusOK, "other": http.StatusUnauthorized} {
+		if w := serve(t, router, http.MethodGet, "/debug/pprof/cmdline", "10.1.2.3:1", map[string]string{"Authorization": "Bearer " + token}); w.Code != want {
+			t.Fatalf("token %s: status = %d, want %d", token, w.Code, want)
+		}
+	}
+}
+
 func TestDebugConfigRedactsSecrets(t *testing.T) {
 	spec := testRouterSpec(t, "svc-config")
 	spec.DebugToken = "service-token"

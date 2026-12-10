@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"net/http"
 	"strings"
@@ -59,7 +58,7 @@ func requireInternalIdentity(mutation bool) gin.HandlerFunc {
 		token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
 		if !mutation {
 			serviceToken := appconfig.Current().ServiceToken
-			if serviceToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(serviceToken)) == 1 {
+			if auth.ServiceTokenMatches(token, serviceToken) {
 				ctx := context.WithValue(c.Request.Context(), ctxkeys.KeyAuthType, "service")
 				c.Request = c.Request.WithContext(ctx)
 				c.Next()

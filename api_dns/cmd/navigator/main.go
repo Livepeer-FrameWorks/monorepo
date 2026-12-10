@@ -17,6 +17,8 @@ import (
 	"frameworks/api_dns/internal/provider/cloudflare"
 	"frameworks/api_dns/internal/store"
 	"frameworks/api_dns/internal/worker"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
@@ -357,8 +359,8 @@ func main() {
 		if !server.RequirePrivateClient(c) {
 			return
 		}
-		authz := strings.TrimSpace(c.GetHeader("Authorization"))
-		if authz != "Bearer "+cfg.ServiceToken {
+		presented, hasBearer := strings.CutPrefix(strings.TrimSpace(c.GetHeader("Authorization")), "Bearer ")
+		if !hasBearer || !auth.ServiceTokenMatches(presented, cfg.ServiceToken) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 			return
 		}
