@@ -153,7 +153,8 @@ func TestTenantSuspensionLifecycle_RealPG(t *testing.T) {
 		}
 		walletUser := byID[f.walletUser]
 		if len(listed) != 3 || len(byID) != 3 || walletUser == nil || walletUser.GetEmail() != "" ||
-			len(walletUser.GetWallets()) != 1 || walletUser.GetWallets()[0].GetAddress() != f.wallet || walletUser.GetWallets()[0].GetChainType() != "ethereum" {
+			len(walletUser.GetWallets()) != 1 || walletUser.GetWallets()[0].GetAddress() != f.wallet || walletUser.GetWallets()[0].GetChainType() != "ethereum" ||
+			walletUser.GetCreatedAt() == nil || walletUser.GetWallets()[0].GetCreatedAt() == nil {
 			t.Fatalf("users=%v", listed)
 		}
 		if owner := byID[f.owner]; owner.GetEmail() != f.email || !owner.GetIsActive() || len(owner.GetWallets()) != 0 || byID[inactive].GetIsActive() {

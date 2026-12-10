@@ -46,7 +46,10 @@ SELECT s.id::text AS id, s.internal_name::text AS internal_name, s.title::text A
   COALESCE(s.last_ingest_cluster_id, '')::text AS last_cluster_id,
   COALESCE(s.active_ingest_node_id, '')::text AS node_id,
   COALESCE(s.active_ingest_cluster_updated_at::text, '')::text AS claim_updated_at,
-  s.created_at
+  s.created_at,
+  COALESCE(s.is_recording_enabled, false)::boolean AS recording_enabled,
+  COALESCE(s.dvr_chapter_mode, '')::text AS dvr_chapter_mode,
+  s.always_on
 FROM commodore.streams s
 WHERE s.tenant_id = sqlc.arg(tenant_id)::uuid
   AND s.deleted_at IS NULL

@@ -1799,6 +1799,12 @@ func (c *GRPCClient) AdminListTenantStreams(ctx context.Context, req *commodorep
 	return c.stream.AdminListTenantStreams(ctx, req)
 }
 
+// AdminGetTenantInventory reads a tenant's sources and push targets as scheme and host, and its stored media totals.
+// Requires a platform-operator JWT.
+func (c *GRPCClient) AdminGetTenantInventory(ctx context.Context, req *commodorepb.AdminGetTenantInventoryRequest) (*commodorepb.AdminGetTenantInventoryResponse, error) {
+	return c.stream.AdminGetTenantInventory(ctx, req)
+}
+
 func (c *GRPCClient) GetTranscodeLadderPolicy(ctx context.Context, req *commodorepb.GetTranscodeLadderPolicyRequest) (*commodorepb.TranscodeLadderPolicy, error) {
 	return c.internal.GetTranscodeLadderPolicy(ctx, req)
 }

@@ -233,7 +233,8 @@ func (s *CommodoreServer) AdminListTenantUsers(ctx context.Context, req *commodo
 	ids := make([]string, 0, len(users))
 	entries := make(map[string]*commodorepb.TenantUserEntry, len(users))
 	for _, user := range users {
-		entry := &commodorepb.TenantUserEntry{UserId: user.ID, Email: user.Email, Role: user.Role, IsActive: user.IsActive, Verified: user.Verified, PlatformOperator: user.IsPlatformOperator}
+		entry := &commodorepb.TenantUserEntry{UserId: user.ID, Email: user.Email, Role: user.Role, IsActive: user.IsActive, Verified: user.Verified, PlatformOperator: user.IsPlatformOperator,
+			CreatedAt: optionalTimestamp(user.CreatedAt), LastLoginAt: optionalTimestamp(user.LastLoginAt)}
 		ids, entries[user.ID] = append(ids, user.ID), entry
 		out.Users = append(out.Users, entry)
 	}
@@ -243,7 +244,8 @@ func (s *CommodoreServer) AdminListTenantUsers(ctx context.Context, req *commodo
 	}
 	for _, wallet := range wallets {
 		if entry := entries[wallet.UserID]; entry != nil {
-			entry.Wallets = append(entry.Wallets, &commodorepb.TenantUserWallet{ChainType: wallet.ChainType, Address: wallet.WalletAddress})
+			entry.Wallets = append(entry.Wallets, &commodorepb.TenantUserWallet{ChainType: wallet.ChainType, Address: wallet.WalletAddress,
+				CreatedAt: optionalTimestamp(wallet.CreatedAt), LastAuthAt: optionalTimestamp(wallet.LastAuthAt)})
 		}
 	}
 	return out, nil

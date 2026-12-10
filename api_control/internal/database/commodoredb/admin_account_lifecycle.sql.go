@@ -392,7 +392,8 @@ func (q *Queries) ListOperatorAccountAudit(ctx context.Context, arg ListOperator
 const listTenantAccountUserPage = `-- name: ListTenantAccountUserPage :many
 SELECT id::text AS id, COALESCE(email::text, '')::text AS email, COALESCE(role, 'member')::text AS role,
     COALESCE(is_active, false)::boolean AS is_active, COALESCE(verified, false)::boolean AS verified,
-    COALESCE(platform_operator, false)::boolean AS is_platform_operator
+    COALESCE(platform_operator, false)::boolean AS is_platform_operator,
+    created_at, last_login_at
 FROM commodore.users
 WHERE tenant_id = $1::uuid
     AND ($2::text = '' OR users.id > NULLIF($2::text, '')::uuid)
@@ -407,12 +408,14 @@ type ListTenantAccountUserPageParams struct {
 }
 
 type ListTenantAccountUserPageRow struct {
-	ID                 string `db:"id" json:"id"`
-	Email              string `db:"email" json:"email"`
-	Role               string `db:"role" json:"role"`
-	IsActive           bool   `db:"is_active" json:"is_active"`
-	Verified           bool   `db:"verified" json:"verified"`
-	IsPlatformOperator bool   `db:"is_platform_operator" json:"is_platform_operator"`
+	ID                 string       `db:"id" json:"id"`
+	Email              string       `db:"email" json:"email"`
+	Role               string       `db:"role" json:"role"`
+	IsActive           bool         `db:"is_active" json:"is_active"`
+	Verified           bool         `db:"verified" json:"verified"`
+	IsPlatformOperator bool         `db:"is_platform_operator" json:"is_platform_operator"`
+	CreatedAt          sql.NullTime `db:"created_at" json:"created_at"`
+	LastLoginAt        sql.NullTime `db:"last_login_at" json:"last_login_at"`
 }
 
 func (q *Queries) ListTenantAccountUserPage(ctx context.Context, arg ListTenantAccountUserPageParams) ([]ListTenantAccountUserPageRow, error) {
@@ -431,6 +434,8 @@ func (q *Queries) ListTenantAccountUserPage(ctx context.Context, arg ListTenantA
 			&i.IsActive,
 			&i.Verified,
 			&i.IsPlatformOperator,
+			&i.CreatedAt,
+			&i.LastLoginAt,
 		); err != nil {
 			return nil, err
 		}
@@ -473,7 +478,8 @@ func (q *Queries) ListTenantAccountUsers(ctx context.Context, tenantID string) (
 }
 
 const listWalletsForTenantUsers = `-- name: ListWalletsForTenantUsers :many
-SELECT user_id::text AS user_id, chain_type::text AS chain_type, wallet_address::text AS wallet_address
+SELECT user_id::text AS user_id, chain_type::text AS chain_type, wallet_address::text AS wallet_address,
+    created_at, last_auth_at
 FROM commodore.wallet_identities
 WHERE tenant_id = $1::uuid AND user_id = ANY($2::uuid[])
 ORDER BY user_id, chain_type, wallet_address
@@ -485,9 +491,11 @@ type ListWalletsForTenantUsersParams struct {
 }
 
 type ListWalletsForTenantUsersRow struct {
-	UserID        string `db:"user_id" json:"user_id"`
-	ChainType     string `db:"chain_type" json:"chain_type"`
-	WalletAddress string `db:"wallet_address" json:"wallet_address"`
+	UserID        string       `db:"user_id" json:"user_id"`
+	ChainType     string       `db:"chain_type" json:"chain_type"`
+	WalletAddress string       `db:"wallet_address" json:"wallet_address"`
+	CreatedAt     sql.NullTime `db:"created_at" json:"created_at"`
+	LastAuthAt    sql.NullTime `db:"last_auth_at" json:"last_auth_at"`
 }
 
 func (q *Queries) ListWalletsForTenantUsers(ctx context.Context, arg ListWalletsForTenantUsersParams) ([]ListWalletsForTenantUsersRow, error) {
@@ -499,7 +507,13 @@ func (q *Queries) ListWalletsForTenantUsers(ctx context.Context, arg ListWallets
 	items := []ListWalletsForTenantUsersRow{}
 	for rows.Next() {
 		var i ListWalletsForTenantUsersRow
-		if err := rows.Scan(&i.UserID, &i.ChainType, &i.WalletAddress); err != nil {
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ChainType,
+			&i.WalletAddress,
+			&i.CreatedAt,
+			&i.LastAuthAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

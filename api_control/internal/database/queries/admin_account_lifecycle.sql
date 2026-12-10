@@ -111,7 +111,8 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND target_key = sqlc.arg(target_key
 -- name: ListTenantAccountUserPage :many
 SELECT id::text AS id, COALESCE(email::text, '')::text AS email, COALESCE(role, 'member')::text AS role,
     COALESCE(is_active, false)::boolean AS is_active, COALESCE(verified, false)::boolean AS verified,
-    COALESCE(platform_operator, false)::boolean AS is_platform_operator
+    COALESCE(platform_operator, false)::boolean AS is_platform_operator,
+    created_at, last_login_at
 FROM commodore.users
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
     AND (sqlc.arg(after_id)::text = '' OR users.id > NULLIF(sqlc.arg(after_id)::text, '')::uuid)
@@ -119,7 +120,8 @@ ORDER BY users.id
 LIMIT sqlc.arg(row_limit)::integer;
 
 -- name: ListWalletsForTenantUsers :many
-SELECT user_id::text AS user_id, chain_type::text AS chain_type, wallet_address::text AS wallet_address
+SELECT user_id::text AS user_id, chain_type::text AS chain_type, wallet_address::text AS wallet_address,
+    created_at, last_auth_at
 FROM commodore.wallet_identities
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND user_id = ANY(sqlc.arg(user_ids)::uuid[])
 ORDER BY user_id, chain_type, wallet_address;

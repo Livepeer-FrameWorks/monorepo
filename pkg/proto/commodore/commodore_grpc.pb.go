@@ -4834,6 +4834,7 @@ const (
 	StreamService_GetStreamIngestStates_FullMethodName        = "/commodore.StreamService/GetStreamIngestStates"
 	StreamService_DiagnoseStream_FullMethodName               = "/commodore.StreamService/DiagnoseStream"
 	StreamService_AdminListTenantStreams_FullMethodName       = "/commodore.StreamService/AdminListTenantStreams"
+	StreamService_AdminGetTenantInventory_FullMethodName      = "/commodore.StreamService/AdminGetTenantInventory"
 	StreamService_CreateStream_FullMethodName                 = "/commodore.StreamService/CreateStream"
 	StreamService_GetStream_FullMethodName                    = "/commodore.StreamService/GetStream"
 	StreamService_GetStreamsBatch_FullMethodName              = "/commodore.StreamService/GetStreamsBatch"
@@ -4856,6 +4857,9 @@ type StreamServiceClient interface {
 	// Pages one tenant's streams with their recorded ingest claims and no
 	// credentials. Requires a platform-operator JWT.
 	AdminListTenantStreams(ctx context.Context, in *AdminListTenantStreamsRequest, opts ...grpc.CallOption) (*AdminListTenantStreamsResponse, error)
+	// Reads one tenant's stream sources and push targets reduced to scheme and
+	// host, and its clip, DVR and VOD totals. Requires a platform-operator JWT.
+	AdminGetTenantInventory(ctx context.Context, in *AdminGetTenantInventoryRequest, opts ...grpc.CallOption) (*AdminGetTenantInventoryResponse, error)
 	CreateStream(ctx context.Context, in *CreateStreamRequest, opts ...grpc.CallOption) (*CreateStreamResponse, error)
 	GetStream(ctx context.Context, in *GetStreamRequest, opts ...grpc.CallOption) (*Stream, error)
 	GetStreamsBatch(ctx context.Context, in *GetStreamsBatchRequest, opts ...grpc.CallOption) (*GetStreamsBatchResponse, error)
@@ -4910,6 +4914,16 @@ func (c *streamServiceClient) AdminListTenantStreams(ctx context.Context, in *Ad
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminListTenantStreamsResponse)
 	err := c.cc.Invoke(ctx, StreamService_AdminListTenantStreams_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *streamServiceClient) AdminGetTenantInventory(ctx context.Context, in *AdminGetTenantInventoryRequest, opts ...grpc.CallOption) (*AdminGetTenantInventoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminGetTenantInventoryResponse)
+	err := c.cc.Invoke(ctx, StreamService_AdminGetTenantInventory_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -5017,6 +5031,9 @@ type StreamServiceServer interface {
 	// Pages one tenant's streams with their recorded ingest claims and no
 	// credentials. Requires a platform-operator JWT.
 	AdminListTenantStreams(context.Context, *AdminListTenantStreamsRequest) (*AdminListTenantStreamsResponse, error)
+	// Reads one tenant's stream sources and push targets reduced to scheme and
+	// host, and its clip, DVR and VOD totals. Requires a platform-operator JWT.
+	AdminGetTenantInventory(context.Context, *AdminGetTenantInventoryRequest) (*AdminGetTenantInventoryResponse, error)
 	CreateStream(context.Context, *CreateStreamRequest) (*CreateStreamResponse, error)
 	GetStream(context.Context, *GetStreamRequest) (*Stream, error)
 	GetStreamsBatch(context.Context, *GetStreamsBatchRequest) (*GetStreamsBatchResponse, error)
@@ -5048,6 +5065,9 @@ func (UnimplementedStreamServiceServer) DiagnoseStream(context.Context, *Diagnos
 }
 func (UnimplementedStreamServiceServer) AdminListTenantStreams(context.Context, *AdminListTenantStreamsRequest) (*AdminListTenantStreamsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListTenantStreams not implemented")
+}
+func (UnimplementedStreamServiceServer) AdminGetTenantInventory(context.Context, *AdminGetTenantInventoryRequest) (*AdminGetTenantInventoryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminGetTenantInventory not implemented")
 }
 func (UnimplementedStreamServiceServer) CreateStream(context.Context, *CreateStreamRequest) (*CreateStreamResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateStream not implemented")
@@ -5165,6 +5185,24 @@ func _StreamService_AdminListTenantStreams_Handler(srv interface{}, ctx context.
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(StreamServiceServer).AdminListTenantStreams(ctx, req.(*AdminListTenantStreamsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _StreamService_AdminGetTenantInventory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminGetTenantInventoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StreamServiceServer).AdminGetTenantInventory(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StreamService_AdminGetTenantInventory_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StreamServiceServer).AdminGetTenantInventory(ctx, req.(*AdminGetTenantInventoryRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -5353,6 +5391,10 @@ var StreamService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminListTenantStreams",
 			Handler:    _StreamService_AdminListTenantStreams_Handler,
+		},
+		{
+			MethodName: "AdminGetTenantInventory",
+			Handler:    _StreamService_AdminGetTenantInventory_Handler,
 		},
 		{
 			MethodName: "CreateStream",

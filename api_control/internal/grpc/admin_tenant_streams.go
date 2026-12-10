@@ -56,6 +56,7 @@ func (s *CommodoreServer) AdminListTenantStreams(ctx context.Context, req *commo
 			StreamId: row.ID, InternalName: row.InternalName, Title: row.Title, PlaybackId: row.PlaybackID,
 			IngestMode: row.IngestMode, ActiveClusterId: row.ActiveClusterID, LastClusterId: row.LastClusterID,
 			NodeId: row.NodeID, ClaimUpdatedAt: row.ClaimUpdatedAt,
+			RecordingEnabled: row.RecordingEnabled, DvrChapterMode: row.DvrChapterMode, AlwaysOn: row.AlwaysOn,
 		}
 		if row.CreatedAt.Valid {
 			entry.CreatedAt = timestamppb.New(row.CreatedAt.Time)

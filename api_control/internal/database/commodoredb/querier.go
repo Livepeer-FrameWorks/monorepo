@@ -321,6 +321,8 @@ type Querier interface {
 	GetStreamsConfigBatch(ctx context.Context, arg GetStreamsConfigBatchParams) ([]GetStreamsConfigBatchRow, error)
 	// A tenant without a lifecycle row is neither closed nor suspended.
 	GetTenantAccountRefusal(ctx context.Context, tenantID string) (GetTenantAccountRefusalRow, error)
+	// Counts include artifacts still being processed or deleted on the edge.
+	GetTenantArtifactTotals(ctx context.Context, arg GetTenantArtifactTotalsParams) (GetTenantArtifactTotalsRow, error)
 	// The tenant of a media-object authority, when that tenant has a tenant-scope
 	// placement change not yet effective: an acknowledgement of the object may be
 	// the last one that change waits for.
@@ -535,6 +537,8 @@ type Querier interface {
 	// Business creation intents precede physical media. Include historical owners
 	// and tombstones so a routing change or delayed delete cannot hide paid storage.
 	ListTenantMediaOwnerCells(ctx context.Context, tenantID string) ([]string, error)
+	// Operator inventory read; the literal source is reduced to its scheme by the caller.
+	ListTenantMistSourcesForInventory(ctx context.Context, arg ListTenantMistSourcesForInventoryParams) ([]ListTenantMistSourcesForInventoryRow, error)
 	// The tenant's media-object authorities a cell decides on together with the
 	// tenant authority: the set a tenant change fans out over
 	// (ListTenantMediaObjectRefreshTargets). Each carries its current payload and
@@ -543,6 +547,10 @@ type Querier interface {
 	// current version is oldest, so a caller looking for any unconverged object
 	// usually stops at the first row.
 	ListTenantPlacementDependents(ctx context.Context, tenantID string) ([]ListTenantPlacementDependentsRow, error)
+	// Operator inventory read; the encrypted URI is reduced to scheme and host by the caller.
+	ListTenantPullSourcesForInventory(ctx context.Context, arg ListTenantPullSourcesForInventoryParams) ([]ListTenantPullSourcesForInventoryRow, error)
+	// Operator inventory read; the encrypted URI is reduced to scheme and host by the caller.
+	ListTenantPushTargetsForInventory(ctx context.Context, arg ListTenantPushTargetsForInventoryParams) ([]ListTenantPushTargetsForInventoryRow, error)
 	// Operator support read of one tenant's streams; selects no credential columns.
 	ListTenantStreamSupportPage(ctx context.Context, arg ListTenantStreamSupportPageParams) ([]ListTenantStreamSupportPageRow, error)
 	// Platform-wide discovery only; settlement metadata is retained for 30 days.

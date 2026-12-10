@@ -2031,6 +2031,9 @@ service StreamService {
   // Pages one tenant's streams with their recorded ingest claims and no
   // credentials. Requires a platform-operator JWT.
   rpc AdminListTenantStreams(AdminListTenantStreamsRequest) returns (AdminListTenantStreamsResponse);
+  // Reads one tenant's stream sources and push targets reduced to scheme and
+  // host, and its clip, DVR and VOD totals. Requires a platform-operator JWT.
+  rpc AdminGetTenantInventory(AdminGetTenantInventoryRequest) returns (AdminGetTenantInventoryResponse);
   rpc CreateStream(CreateStreamRequest) returns (CreateStreamResponse);
   rpc GetStream(GetStreamRequest) returns (Stream);
   rpc GetStreamsBatch(GetStreamsBatchRequest) returns (GetStreamsBatchResponse);
@@ -3060,6 +3063,8 @@ message AdminListTenantUsersRequest {
 message TenantUserWallet {
   string chain_type = 1;
   string address = 2; // Full public address.
+  google.protobuf.Timestamp created_at = 3; // When the wallet was linked.
+  google.protobuf.Timestamp last_auth_at = 4; // Unset before its first sign-in.
 }
 
 // TenantUserEntry is one user's identity and access state, without credentials.
@@ -3071,6 +3076,8 @@ message TenantUserEntry {
   bool verified = 5;
   bool platform_operator = 6;
   repeated TenantUserWallet wallets = 7; // Ordered by chain and address.
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp last_login_at = 9; // Unset before the first sign-in.
 }
 
 // AdminListTenantUsersResponse is a page of a tenant's users, ordered by UUID.
@@ -3129,7 +3136,7 @@ message AdminUnretireIngestCellResponse {
 }
 
 message AdminRecordDiagnosticReadRequest {
-  string kind = 1; // billing, webhooks, stream, node, dvr, media-index, inventory, playback, runtime-totals or support.
+  string kind = 1; // billing, webhooks, stream, node, dvr, media-index, inventory, playback, runtime-totals, support or tenant-inspect.
   string target_id = 2;
   string service = 3; // Optional manifest service entry.
 }
@@ -3154,12 +3161,53 @@ message TenantStreamEntry {
   string node_id = 8; // Node of the recorded ingest claim; empty without one.
   string claim_updated_at = 9; // Last claim renewal; a lease observation, not proof of liveness.
   google.protobuf.Timestamp created_at = 10;
+  bool recording_enabled = 11; // DVR recording of the live stream.
+  string dvr_chapter_mode = 12; // Empty when the recording keeps no chapters.
+  bool always_on = 13; // The input runs without viewer demand.
 }
 
 message AdminListTenantStreamsResponse {
   string tenant_id = 1;
   repeated TenantStreamEntry streams = 2;
   bool has_more = 3; // Pass the last stream_id as after_stream_id to read the next page.
+}
+
+message AdminGetTenantInventoryRequest {
+  string tenant_id = 1; // Tenant UUID.
+  // Start of the window artifact totals count creations in; unset counts none.
+  google.protobuf.Timestamp since = 2;
+}
+
+// TenantEndpoint is one tenant-supplied media URL reduced to its scheme and
+// host. Paths, query strings, user info and stream keys are never returned.
+message TenantEndpoint {
+  string kind = 1; // pull_source, mist_source or push_target.
+  string id = 2; // Push target UUID; the stream UUID for a source.
+  string stream_id = 3;
+  string scheme = 4; // Lower-case URL scheme, such as rtmp or ts-exec.
+  string host = 5; // Host with its port; empty when the URL names none.
+  bool enabled = 6;
+  string status = 7; // Push target runtime status; empty for sources.
+  string platform = 8; // Push target platform; Mist source kind for a mist_source.
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp last_used_at = 10; // Last push start of a push target.
+  // Why scheme and host are empty: decrypt_failed or unparseable.
+  string unreadable = 11;
+}
+
+// TenantArtifactTotals counts one kind of a tenant's stored media.
+message TenantArtifactTotals {
+  string kind = 1; // clip, dvr or vod.
+  int64 count = 2;
+  int64 size_bytes = 3; // Sum of recorded sizes; artifacts without one count zero.
+  int64 created_since = 4; // Created at or after the request's since.
+}
+
+message AdminGetTenantInventoryResponse {
+  string tenant_id = 1;
+  repeated TenantEndpoint endpoints = 2; // Ordered by kind, stream and id.
+  bool endpoints_truncated = 3; // More endpoints exist than the response holds.
+  repeated TenantArtifactTotals artifacts = 4;
 }
 
 message DiagnoseStreamRequest { string identifier = 1; }
