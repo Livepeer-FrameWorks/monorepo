@@ -1,0 +1,57 @@
+---
+# A cluster provisioned before authentication moves to it one stage per rolling
+# pass, controller first, as the CLI rolls it. After every unit's restart a
+# client that has not moved yet still writes over PLAINTEXT until the enforced
+# stage, a service principal writes its granted topic over SASL from the
+# listen stage on, its ACLs hold from the switch stage on, and the enforced
+# stage leaves only the SASL listeners.
+- name: Verify the authentication rollout (split node)
+  hosts: kafka-split-instance
+  become: true
+  gather_facts: false
+  vars:
+    install_helpers: "{{ playbook_dir }}/../../../../molecule/install/tasks"
+    client: "{{ playbook_dir }}/auth/client.yml"
+  tasks:
+    - name: Create the test topics over PLAINTEXT before authentication
+      ansible.builtin.command: >-
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092
+        --create --if-not-exists --topic {{ item }} --partitions 1 --replication-factor 1
+      environment:
+        KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+        KAFKA_JMX_OPTS: "-Djava.awt.headless=true"
+      loop: [granted, legacy]
+      changed_when: false
+
+    - name: Roll each stage through the controller and then the broker
+      ansible.builtin.include_tasks: auth/rollout-stage.yml
+      loop:
+        - { stage: listen, unit: { role: controller, id: 1, jmx: 9406 } }
+        - { stage: listen, unit: { role: broker, id: 2, jmx: 9405 } }
+        - { stage: switch, unit: { role: controller, id: 1, jmx: 9406 } }
+        - { stage: switch, unit: { role: broker, id: 2, jmx: 9405 } }
+        - { stage: enforced, unit: { role: controller, id: 1, jmx: 9406 } }
+        - { stage: enforced, unit: { role: broker, id: 2, jmx: 9405 } }
+      loop_control:
+        loop_var: kafka_rollout
+        label: "{{ kafka_rollout.stage }} {{ kafka_rollout.unit.role }}"
+
+    - name: Assert the enforced node serves no PLAINTEXT listener
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        state: stopped
+        timeout: 5
+      loop: [9092, 9093]
+
+    - name: List topics unauthenticated on the enforced SASL listener
+      ansible.builtin.include_tasks: "{{ client }}"
+      vars:
+        kafka_client_bootstrap: 127.0.0.1:9094
+        kafka_client_user: ""
+        kafka_client_command: [kafka-topics.sh, --list]
+
+    - name: Assert the unauthenticated client was refused
+      ansible.builtin.assert:
+        that: kafka_client.rc != 0
+        fail_msg: "an unauthenticated client listed topics: {{ kafka_client.stdout }}"

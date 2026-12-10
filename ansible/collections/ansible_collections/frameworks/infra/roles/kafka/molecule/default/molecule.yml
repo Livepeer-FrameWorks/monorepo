@@ -62,8 +62,22 @@ provisioner:
           - host: 127.0.0.1
             id: 1
         kafka_advertised_host: "127.0.0.1"
+        # The combined node is a fresh cluster, which starts authenticated.
+        kafka_auth_stage: enforced
+        kafka_broker_password: molecule-broker-secret
+        kafka_controller_password: molecule-controller-secret
+        kafka_scram_users:
+          - { name: svc, password: svc-secret }
+        kafka_acls:
+          - { principal: "User:svc", resource_type: TOPIC, name: granted, pattern: LITERAL, operation: WRITE }
+          - { principal: "User:svc", resource_type: TOPIC, name: granted, pattern: LITERAL, operation: READ }
+          - { principal: "User:svc", resource_type: TOPIC, name: granted, pattern: LITERAL, operation: DESCRIBE }
+          - { principal: "User:svc", resource_type: GROUP, name: svc-, pattern: PREFIXED, operation: READ }
     host_vars:
       kafka-split-instance:
         kafka_heap_opts: "-Xmx512m -Xms512m"
+        # The split node is a cluster provisioned before authentication; the
+        # last verify play rolls it through every stage.
+        kafka_auth_stage: open
 verifier:
   name: ansible

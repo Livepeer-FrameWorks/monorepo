@@ -1,0 +1,43 @@
+---
+# Runs one Kafka client tool as a client of the cluster and registers
+# kafka_client (rc, output). Inputs:
+#   kafka_client_bootstrap  address dialed
+#   kafka_client_user       SCRAM-SHA-512 user, or '' for an unauthenticated client
+#   kafka_client_password
+#   kafka_client_command    tool and arguments after --bootstrap-server/config
+#   kafka_client_stdin      optional stdin
+# The client gives up after 20 s, so a refused connection fails instead of
+# retrying until the task times out.
+- name: "Write the client config ({{ kafka_client_user or 'unauthenticated' }})"
+  ansible.builtin.copy:
+    dest: /tmp/molecule-kafka-client.properties
+    mode: "0600"
+    content: |
+      request.timeout.ms=10000
+      default.api.timeout.ms=20000
+      max.block.ms=20000
+      delivery.timeout.ms=20000
+      {% if kafka_client_user %}
+      security.protocol=SASL_PLAINTEXT
+      sasl.mechanism=SCRAM-SHA-512
+      sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="{{ kafka_client_user }}" password="{{ kafka_client_password }}";
+      {% endif %}
+
+- name: "Run {{ kafka_client_command | first }} against {{ kafka_client_bootstrap }} as {{ kafka_client_user or 'unauthenticated' }}"
+  ansible.builtin.shell: >-
+    timeout 60 /opt/kafka/bin/{{ kafka_client_command | first }}
+    --bootstrap-server {{ kafka_client_bootstrap }}
+    {{ kafka_client_config_flag }} /tmp/molecule-kafka-client.properties
+    {{ kafka_client_command[1:] | map('quote') | join(' ') }} 2>&1
+  args:
+    stdin: "{{ kafka_client_stdin | default(omit) }}"
+  environment:
+    KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+    KAFKA_JMX_OPTS: "-Djava.awt.headless=true"
+    JMX_PORT: ""
+  vars:
+    kafka_client_config_flag: >-
+      {{ {'kafka-console-producer.sh': '--producer.config', 'kafka-console-consumer.sh': '--consumer.config'}.get(kafka_client_command | first, '--command-config') }}
+  register: kafka_client
+  changed_when: false
+  failed_when: false

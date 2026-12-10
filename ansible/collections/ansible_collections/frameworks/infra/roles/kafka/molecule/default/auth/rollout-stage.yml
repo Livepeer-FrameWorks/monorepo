@@ -1,0 +1,85 @@
+---
+# Applies the role to one unit at one stage (kafka_rollout), then checks that
+# the cluster still answers and that clients on either path behave as the
+# cluster's stage allows. The broker is the last unit of a stage, so the
+# cluster's stage is the broker's once it has rolled; before that the cluster
+# is between the previous stage and this one.
+- name: "Apply the role: {{ kafka_rollout.stage }} {{ kafka_rollout.unit.role }}"
+  ansible.builtin.include_tasks: "{{ install_helpers }}/run-role.yml"
+  vars:
+    install_run_role: frameworks.infra.kafka
+    install_run_name: "auth {{ kafka_rollout.stage }} {{ kafka_rollout.unit.role }}"
+    install_run_vars:
+      kafka_role: "{{ kafka_rollout.unit.role }}"
+      kafka_node_id: "{{ kafka_rollout.unit.id }}"
+      kafka_jmx_port: "{{ kafka_rollout.unit.jmx }}"
+      kafka_auth_stage: "{{ kafka_rollout.stage }}"
+
+- name: Read the quorum through the admin tools' recorded address
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    /opt/kafka/bin/kafka-metadata-quorum.sh --bootstrap-server
+    $(sed -n 1p /opt/kafka/config/frameworks-kafka-admin.bootstrap)
+    $(sed -n 2p /opt/kafka/config/frameworks-kafka-admin.bootstrap)
+    describe --status
+  args:
+    executable: /bin/bash
+  environment:
+    KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+    KAFKA_JMX_OPTS: "-Djava.awt.headless=true"
+  register: kafka_rollout_quorum
+  changed_when: false
+  retries: 12
+  delay: 5
+  until: kafka_rollout_quorum.rc == 0 and kafka_rollout_quorum.stdout is search('LeaderId:\s+1')
+
+- name: Write over PLAINTEXT as a client that has not moved
+  ansible.builtin.include_tasks: "{{ client }}"
+  vars:
+    kafka_client_bootstrap: 127.0.0.1:9092
+    kafka_client_user: ""
+    kafka_client_command: [kafka-console-producer.sh, --sync, --topic, legacy]
+    kafka_client_stdin: legacy-message
+  when: kafka_rollout.stage != 'enforced'
+
+- name: Assert the unmoved client still writes
+  ansible.builtin.assert:
+    that: kafka_client.rc == 0 and kafka_client.stdout is not search('Exception')
+    fail_msg: "{{ kafka_rollout.stage }} {{ kafka_rollout.unit.role }}: PLAINTEXT write failed: {{ kafka_client.stdout }}"
+  when: kafka_rollout.stage != 'enforced'
+
+- name: Write the granted topic over SASL as the service principal
+  ansible.builtin.include_tasks: "{{ client }}"
+  vars:
+    kafka_client_bootstrap: 127.0.0.1:9094
+    kafka_client_user: svc
+    kafka_client_password: svc-secret
+    kafka_client_command: [kafka-console-producer.sh, --sync, --topic, granted]
+    kafka_client_stdin: sasl-message
+  when: kafka_rollout.unit.role == 'broker'
+
+- name: Assert the service principal writes its granted topic
+  ansible.builtin.assert:
+    that: kafka_client.rc == 0 and kafka_client.stdout is not search('Exception')
+    fail_msg: "{{ kafka_rollout.stage }}: SASL write failed: {{ kafka_client.stdout }}"
+  when: kafka_rollout.unit.role == 'broker'
+
+- name: Write a topic the service principal is not granted
+  ansible.builtin.include_tasks: "{{ client }}"
+  vars:
+    kafka_client_bootstrap: 127.0.0.1:9094
+    kafka_client_user: svc
+    kafka_client_password: svc-secret
+    kafka_client_command: [kafka-console-producer.sh, --sync, --topic, legacy]
+    kafka_client_stdin: denied-message
+  when:
+    - kafka_rollout.unit.role == 'broker'
+    - kafka_rollout.stage != 'listen'
+
+- name: Assert the authorizer refused the ungranted write
+  ansible.builtin.assert:
+    that: kafka_client.stdout is search('TopicAuthorizationException|Not authorized')
+    fail_msg: "{{ kafka_rollout.stage }}: ungranted write accepted: {{ kafka_client.stdout }}"
+  when:
+    - kafka_rollout.unit.role == 'broker'
+    - kafka_rollout.stage != 'listen'

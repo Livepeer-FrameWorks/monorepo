@@ -1,4 +1,7 @@
 ---
+- name: Verify authentication on a fresh node
+  ansible.builtin.import_playbook: verify-auth-fresh.yml
+
 - name: Verify (combined mode)
   hosts: kafka-instance
   become: true
@@ -12,10 +15,10 @@
         that:
           - ansible_facts.services['frameworks-kafka.service'].state == 'running'
 
-    - name: Wait for broker port
+    - name: Wait for the broker's SASL port
       ansible.builtin.wait_for:
         host: 127.0.0.1
-        port: 9092
+        port: 9094
         timeout: 60
 
     - name: Read the unit, broker config, and log4j2 config
@@ -196,3 +199,6 @@
 
 - name: Verify the install the controller and the broker share
   ansible.builtin.import_playbook: verify-install.yml
+
+- name: Verify the authentication rollout of an existing node
+  ansible.builtin.import_playbook: verify-auth-migration.yml

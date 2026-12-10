@@ -1,0 +1,131 @@
+---
+# A fresh cluster starts authenticated: no PLAINTEXT listener answers, an
+# unauthenticated or wrongly authenticated client is refused on the SASL
+# client and controller listeners, and a service principal reaches only what
+# its ACLs grant.
+- name: Verify authentication (fresh combined node)
+  hosts: kafka-instance
+  become: true
+  gather_facts: false
+  vars:
+    client: "{{ playbook_dir }}/auth/client.yml"
+  tasks:
+    - name: Assert no PLAINTEXT client or controller listener answers
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        state: stopped
+        timeout: 5
+      loop: [9092, 9093]
+
+    - name: Wait for the SASL client and controller listeners
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 60
+      loop: [9094, 9095]
+
+    - name: Create the test topics as the broker principal
+      ansible.builtin.command: >-
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9094
+        --command-config /opt/kafka/config/frameworks-kafka-admin.properties
+        --create --if-not-exists --topic {{ item }} --partitions 1 --replication-factor 1
+      environment:
+        KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+        KAFKA_JMX_OPTS: "-Djava.awt.headless=true"
+      loop: [granted, other]
+      changed_when: false
+
+    - name: List topics unauthenticated on the SASL client listener
+      ansible.builtin.include_tasks: "{{ client }}"
+      vars:
+        kafka_client_bootstrap: 127.0.0.1:9094
+        kafka_client_user: ""
+        kafka_client_command: [kafka-topics.sh, --list]
+
+    - name: Assert the unauthenticated client was refused
+      ansible.builtin.assert:
+        that: kafka_client.rc != 0
+        fail_msg: "an unauthenticated client listed topics: {{ kafka_client.stdout }}"
+
+    - name: Describe the quorum unauthenticated on the controller listener
+      ansible.builtin.shell: >-
+        timeout 60 /opt/kafka/bin/kafka-metadata-quorum.sh
+        --bootstrap-controller 127.0.0.1:9095 --command-config /tmp/molecule-kafka-client.properties
+        describe --status 2>&1
+      environment:
+        KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+        KAFKA_JMX_OPTS: "-Djava.awt.headless=true"
+      register: kafka_controller_anonymous
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the controller listener refused the unauthenticated client
+      ansible.builtin.assert:
+        that: kafka_controller_anonymous.rc != 0
+        fail_msg: "an unauthenticated client reached the controller: {{ kafka_controller_anonymous.stdout }}"
+
+    - name: List topics with a wrong password
+      ansible.builtin.include_tasks: "{{ client }}"
+      vars:
+        kafka_client_bootstrap: 127.0.0.1:9094
+        kafka_client_user: svc
+        kafka_client_password: wrong
+        kafka_client_command: [kafka-topics.sh, --list]
+
+    - name: Assert the wrong password was refused
+      ansible.builtin.assert:
+        that: kafka_client.rc != 0 and kafka_client.stdout is search('Authentication failed')
+        fail_msg: "a wrong password was accepted: {{ kafka_client.stdout }}"
+
+    - name: Produce to the granted topic as the service principal
+      ansible.builtin.include_tasks: "{{ client }}"
+      vars:
+        kafka_client_bootstrap: 127.0.0.1:9094
+        kafka_client_user: svc
+        kafka_client_password: svc-secret
+        kafka_client_command: [kafka-console-producer.sh, --sync, --topic, granted]
+        kafka_client_stdin: granted-message
+
+    - name: Assert the granted write succeeded
+      ansible.builtin.assert:
+        that: kafka_client.rc == 0 and kafka_client.stdout is not search('Exception')
+        fail_msg: "the service principal could not write its topic: {{ kafka_client.stdout }}"
+
+    - name: Produce to a topic the principal is not granted
+      ansible.builtin.include_tasks: "{{ client }}"
+      vars:
+        kafka_client_bootstrap: 127.0.0.1:9094
+        kafka_client_user: svc
+        kafka_client_password: svc-secret
+        kafka_client_command: [kafka-console-producer.sh, --sync, --topic, other]
+        kafka_client_stdin: denied-message
+
+    - name: Assert the ungranted write was refused
+      ansible.builtin.assert:
+        that: kafka_client.stdout is search('TopicAuthorizationException|Not authorized')
+        fail_msg: "the service principal wrote an ungranted topic: {{ kafka_client.stdout }}"
+
+    - name: Consume the granted topic in the principal's group
+      ansible.builtin.include_tasks: "{{ client }}"
+      vars:
+        kafka_client_bootstrap: 127.0.0.1:9094
+        kafka_client_user: svc
+        kafka_client_password: svc-secret
+        kafka_client_command: [kafka-console-consumer.sh, --topic, granted, --group, svc-1, --from-beginning, --max-messages, "1", --timeout-ms, "30000"]
+
+    - name: Assert the granted read succeeded
+      ansible.builtin.assert:
+        that: kafka_client.stdout is search('granted-message')
+        fail_msg: "the service principal could not read its topic: {{ kafka_client.stdout }}"
+
+    - name: Read the admin tools' recorded address
+      ansible.builtin.slurp:
+        src: /opt/kafka/config/frameworks-kafka-admin.bootstrap
+      register: kafka_admin_bootstrap_file
+
+    - name: Assert the admin tools dial the SASL listener with the admin config
+      ansible.builtin.assert:
+        that:
+          - (kafka_admin_bootstrap_file.content | b64decode).splitlines()[0] == '127.0.0.1:9094'
+          - (kafka_admin_bootstrap_file.content | b64decode).splitlines()[1] == '--command-config /opt/kafka/config/frameworks-kafka-admin.properties'
