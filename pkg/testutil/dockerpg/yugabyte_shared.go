@@ -106,6 +106,9 @@ func OpenSharedYugabyteBaselineWithDSN(t testing.TB, prefix, database string) (*
 			pool.put(entry)
 			return
 		}
+		if !t.Failed() {
+			t.Logf("dropping shared Yugabyte %s baseline database %s: its catalog version changed during the test; the next test loads the baseline again", database, entry.name)
+		}
 		if err := dropSharedYugabyteDatabase(baseDSN, entry.name); err != nil {
 			t.Errorf("drop shared Yugabyte test database %s: %v", entry.name, err)
 		}

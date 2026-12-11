@@ -61,7 +61,10 @@ case "$catalog_preload" in true|false) ;; *) echo "ERROR: FRAMEWORKS_YUGABYTE_CA
 baselines="$(mktemp -d "${TMPDIR:-/tmp}/frameworks-yugabyte-baselines.XXXXXX")"
 (cd "$repo_root/cli" && go run ./internal/yugabytecontractbaselines -out "$baselines")
 
-# The engine runs with the tserver flags production sets that change behaviour (Read Committed isolation). Its data
+# The engine runs with the tserver flags production sets that change behaviour (Read Committed isolation). yugabyted
+# turns auto-analyze on; it is off here because each ANALYZE it starts raises the catalog version of a database that a
+# test only wrote rows to, and the shared baseline pool then drops that database and loads the baseline again (about a
+# minute for a distributed one) instead of reusing it. Tests that need statistics run ANALYZE themselves. Its data
 # directory is a tmpfs because the contracts load many baselines and baseline DDL runs about twice as long on the
 # container's disk-backed filesystem. The heaviest lane peaked at 2.9 GB of tmpfs and 5.2 GB of container memory;
 # tmpfs pages are only taken as they are written, and the tserver refuses writes once less than 5% of the directory
@@ -70,7 +73,7 @@ docker run -d --name "$container" -P --hostname "$container" \
   -e "FRAMEWORKS_YUGABYTE_CATALOG_PRELOAD=$catalog_preload" \
   --tmpfs /var/lib/frameworks-yugabyte-contract-data:size=12g \
   "$image" \
-  bash -c 'exec bin/yugabyted start --background=false --ui=false --callhome=false --base_dir=/var/lib/frameworks-yugabyte-contract-data --advertise_address="$(hostname -i)" --tserver_flags="yb_enable_read_committed_isolation=true,ysql_catalog_preload_additional_tables=$FRAMEWORKS_YUGABYTE_CATALOG_PRELOAD"' \
+  bash -c 'exec bin/yugabyted start --background=false --ui=false --callhome=false --base_dir=/var/lib/frameworks-yugabyte-contract-data --advertise_address="$(hostname -i)" --tserver_flags="yb_enable_read_committed_isolation=true,ysql_catalog_preload_additional_tables=$FRAMEWORKS_YUGABYTE_CATALOG_PRELOAD,ysql_enable_auto_analyze=false"' \
   >/dev/null
 container_started=true
 

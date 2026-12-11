@@ -2090,7 +2090,7 @@ yugabyte-lane-1:
 	@$(YUGABYTE_LANE) lane-1 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-engine-TestYugabyteRelayoutMovesDatabaseIntoDeclaredLayout verify-schema-yugabyte-unit-purser-completion verify-schema-yugabyte-engine-TestMigrationPrecheckRefusesDuplicateFingerprints_RealYugabyte verify-schema-yugabyte-engine-TestYugabyteRelayoutLeaseExcludesSecondOwner verify-schema-yugabyte-engine-TestYugabyteRelayoutTakeoverEndsTheStaleOwnersRemoteWork verify-schema-yugabyte-engine-TestYugabyteRelayoutRestoresADefaultACL verify-schema-yugabyte-engine-TestYugabyteColocatedDDLAbortsAreRetryable verify-schema-yugabyte-engine-TestYugabyteDistributedOptOutSplits verify-schema-yugabyte-engine-TestYugabyteRelayoutWorkerAdmissionFailsClosed verify-yugabyte-distributed-purser verify-yugabyte-distributed-quartermaster verify-yugabyte-distributed-periscope-metering
 
 yugabyte-lane-2:
-	@$(YUGABYTE_LANE) lane-2 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-unit-purser-compat verify-schema-yugabyte-unit-purser-preflight verify-schema-yugabyte-engine-TestYugabyteRelayoutCutoverRunsTheWindowFromPrepare verify-schema-yugabyte-engine-TestYugabyteRelayoutRollbackRestoresOriginalDatabase verify-schema-yugabyte-engine-TestYugabyteRelayoutVerifyRejectsAChangedShadow verify-schema-yugabyte-engine-TestYugabyteCompactionDropsDeletedRows
+	@$(YUGABYTE_LANE) lane-2 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-unit-purser-compat verify-schema-yugabyte-unit-purser-preflight verify-schema-yugabyte-engine-TestYugabyteRelayoutCutoverRunsTheWindowFromPrepare verify-schema-yugabyte-engine-TestYugabyteRelayoutRollbackRestoresOriginalDatabase verify-schema-yugabyte-engine-TestYugabyteRelayoutVerifyRejectsAChangedShadow verify-schema-yugabyte-engine-TestYugabyteCompactionDropsDeletedRows verify-yugabyte-shared-baseline-reuse
 
 yugabyte-lane-3:
 	@$(YUGABYTE_LANE) lane-3 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-unit-commodore-compat verify-schema-yugabyte-unit-commodore-completion verify-schema-yugabyte-unit-commodore-preflight verify-schema-yugabyte-engine-TestYugabyteRelayoutRollbackResumesAfterAnInterruptedRollback verify-schema-yugabyte-engine-TestYugabyteRelayoutRefusesASchemaChangedAfterPrepare verify-yugabyte-distributed-navigator
@@ -2289,6 +2289,12 @@ verify-yugabyte-quartermaster-contracts: verify-yugabyte-shared-fixture
 verify-domain-outbox-engines:
 	@$(CONTRACT_GO_TEST) pkg postgres/domain-event-outbox -tags schema_verify -run '$(DOMAIN_EVENT_OUTBOX_REALPG_TESTS)' -count=1 -timeout 600s ./events/outbox/
 	@$(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory verify-yugabyte-domain-outbox-engine
+
+# The shared baseline pool hands a database that a test only wrote rows to back for reuse on the contract engine;
+# a fresh load costs about a minute per distributed database.
+.PHONY: verify-yugabyte-shared-baseline-reuse
+verify-yugabyte-shared-baseline-reuse: verify-yugabyte-shared-fixture
+	@FRAMEWORKS_YUGABYTE_TEST_LAYOUT=distributed $(CONTRACT_GO_TEST) pkg yugabyte/shared-baseline-reuse -run '^TestSharedYugabyteBaselineSurvivesRowWrites$$' -count=1 -timeout 600s ./testutil/dockerpg/
 
 verify-yugabyte-domain-outbox-engine: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) pkg yugabyte/domain-event-outbox -tags schema_verify -run 'TestDomainEventOutbox_RealYugabyte' -count=1 -timeout 600s ./events/outbox/
