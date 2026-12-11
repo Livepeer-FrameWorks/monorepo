@@ -35,7 +35,7 @@ func resetLocalWarmupRequestsForTest(t *testing.T) {
 // attempt without an ID keeps the refused probe as the reason.
 func TestRefusedWarmupEndsOnHelmsmansLocalCheckOfItsAttempt(t *testing.T) {
 	var hits atomic.Int32
-	edge := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	edge := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 	t.Cleanup(edge.Close)
 	passing := &ipcpb.LocalWarmupCheck{RequestId: "attempt-1", TargetRelease: "stable:v2", Ready: true, StatusCode: 200}
 
@@ -148,6 +148,43 @@ func TestAnsweredWarmupProbeIsNotReplacedByTheLocalCheck(t *testing.T) {
 	}
 	if len(stream.sent) != 0 {
 		t.Fatalf("sent %v, want no local warmup check request", stream.sent)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Foghorn sends no request to a plain HTTP base, so an edge advertising one
+// warms up on its Helmsman's passing check of this attempt.
+func TestPlainHTTPWarmupEndsOnHelmsmansLocalCheck(t *testing.T) {
+	var hits atomic.Int32
+	edge := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	t.Cleanup(edge.Close)
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	t.Cleanup(sm.Shutdown)
+	mock, _ := installUpdateWarmupDoubles(t)
+	ensureRegistry(t)
+	resetLocalWarmupRequestsForTest(t)
+	installConn("edge-1", &conn{stream: &fakeControlStream{}, release: make(chan struct{}), registeredAt: time.Now().Add(-time.Hour)})
+
+	notBefore := time.Now()
+	time.Sleep(5 * time.Millisecond)
+	sm.SetNodeInfo("edge-1", edge.URL+"/view", true, nil, nil, "", "", nil)
+	sm.SetNodeLocalWarmupCheckReported("edge-1", true)
+	sm.SetNodeLocalWarmupCheck("edge-1", &ipcpb.LocalWarmupCheck{RequestId: "attempt-1", TargetRelease: "stable:v2", Ready: true, StatusCode: 200})
+	sm.TouchNode("edge-1", true)
+	mock.ExpectQuery("GetNodeUpdateProgress").WillReturnRows(sqlmock.NewRows(updateProgressColumns).
+		AddRow("stable:v2", "warming", nil, time.Now(), `{"helmsman":"v2"}`, "attempt-1", false, "cluster-1", 4))
+	mock.ExpectQuery("GetNodeComponentVersion").WillReturnRows(sqlmock.NewRows([]string{"current_version"}).AddRow("v2"))
+	mock.ExpectExec("UpdateNodeUpdateProgressIfUnchanged").WillReturnResult(sqlmock.NewResult(0, 1))
+
+	ready, reason, err := CompleteUpdateWarmupIfReady(context.Background(), "edge-1", "stable:v2", map[string]string{"helmsman": "v2"}, notBefore, nil)
+	if err != nil || !ready {
+		t.Fatalf("ready=%t reason=%q err=%v; want ready on the local check", ready, reason, err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("Foghorn sent %d plain HTTP requests", hits.Load())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

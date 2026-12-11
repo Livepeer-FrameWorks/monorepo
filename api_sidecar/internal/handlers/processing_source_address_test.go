@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
@@ -85,7 +86,8 @@ func TestOnlyClipsReadAnotherNode(t *testing.T) {
 }
 
 // useRemoteSourceServer replaces the clip clients with new ones that have the
-// same timeouts. Their dialer connects only to server, which is on loopback.
+// same timeouts. Their dialer connects only to server, which is on loopback,
+// and they trust its certificate: another node is only read over HTTPS.
 func useRemoteSourceServer(t *testing.T, server *httptest.Server) {
 	t.Helper()
 	clients := noderelay.NewHTTPClients(remoteSourceTimeouts)
@@ -96,6 +98,10 @@ func useRemoteSourceServer(t *testing.T, server *httptest.Server) {
 			t.Fatal("the client has no transport")
 		}
 		t.Cleanup(transport.CloseIdleConnections)
+		if server.TLS != nil {
+			transport.TLSClientConfig.RootCAs = x509.NewCertPool()
+			transport.TLSClientConfig.RootCAs.AddCert(server.Certificate())
+		}
 		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address != server.Listener.Addr().String() {
 				return nil, errors.New("not the test server")
@@ -106,6 +112,27 @@ func useRemoteSourceServer(t *testing.T, server *httptest.Server) {
 	previous := remoteSourceClients
 	remoteSourceClients = clients
 	t.Cleanup(func() { remoteSourceClients = previous })
+}
+
+// Another node's media is read over HTTPS only. A plain HTTP source base gets
+// no connection, even where its address is allowed.
+func TestRemoteClipSourceOverPlainHTTPGetsNoConnection(t *testing.T) {
+	var hits atomic.Int32
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = io.WriteString(w, "media")
+	}))
+	t.Cleanup(source.Close)
+	useRemoteSourceServer(t, source)
+	h := &ProcessingJobHandler{storagePath: t.TempDir()}
+	job := remoteClipSourceJob(source.URL+"/view", "true")
+	_, err := h.stageProcessingSource(logrus.NewEntry(logrus.New()), job, h.buildLocalProcessingSourceURL(job))
+	if err == nil || !strings.Contains(err.Error(), noderelay.ErrPlainHTTP.Error()) {
+		t.Errorf("stage error = %v, want the plain HTTP refusal", err)
+	}
+	if got := hits.Load(); got != 0 {
+		t.Errorf("the plain HTTP source got %d requests", got)
+	}
 }
 
 // Only a job's stage timeout ends its clip download.
@@ -122,7 +149,7 @@ func TestClipSourceLimitsCoverTheStageTimeout(t *testing.T) {
 }
 
 func TestClipSourceMayPauseAfterItsHeaders(t *testing.T) {
-	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "first ")
 		_ = http.NewResponseController(w).Flush()
 		select {
@@ -147,7 +174,7 @@ func TestClipSourceMayPauseAfterItsHeaders(t *testing.T) {
 
 func TestStageTimeoutEndsAStalledClipSource(t *testing.T) {
 	ended := make(chan struct{})
-	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "first")
 		_ = http.NewResponseController(w).Flush()
 		<-r.Context().Done()

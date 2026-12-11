@@ -166,11 +166,21 @@ func loopbackPolicy() restream.DestinationPolicy {
 	return policy
 }
 
+// trustTestServer makes client trust server's certificate, which names
+// example.com, whatever address the server listens on.
+func trustTestServer(client *HTTPClient, server *httptest.Server) {
+	client.transport.TLSClientConfig.RootCAs = x509.NewCertPool()
+	client.transport.TLSClientConfig.RootCAs.AddCert(server.Certificate())
+	client.transport.TLSClientConfig.ServerName = "example.com"
+}
+
 func testClient(t *testing.T, resolver *net.Resolver) *HTTPClient {
 	t.Helper()
 	transport := newTransport(loopbackPolicy(), HTTPTimeouts{}.withDefaults(), resolver)
 	t.Cleanup(transport.CloseIdleConnections)
-	return newHTTPClient(transport, defaultReadStall)
+	client := newHTTPClient(transport, defaultReadStall)
+	client.plainHTTP = true
+	return client
 }
 
 func get(t *testing.T, client *HTTPClient, rawURL string) (string, error) {
@@ -239,7 +249,7 @@ func TestClientsNeverConnectToThisHost(t *testing.T) {
 	clients := NewHTTPClients(HTTPTimeouts{})
 	for _, privateAllowed := range []bool{false, true} {
 		for _, host := range []string{"127.0.0.1", "localhost", "0.0.0.0", "[::1]", "[::]", "[::ffff:127.0.0.1]"} {
-			if _, err := get(t, clients.For(privateAllowed), "http://"+host+":"+v4.port+"/?token="+testSecret); !errors.Is(err, restream.ErrDialBlocked) {
+			if _, err := get(t, clients.For(privateAllowed), "https://"+host+":"+v4.port+"/?token="+testSecret); !errors.Is(err, restream.ErrDialBlocked) {
 				t.Errorf("private %v, %s: %v, want ErrDialBlocked", privateAllowed, host, err)
 			}
 		}
@@ -299,10 +309,11 @@ func TestOnlyThePrivateClientReachesPrivateAddresses(t *testing.T) {
 			}
 		},
 	}}
-	server.Start()
+	server.StartTLS()
 	defer server.Close()
 
 	clients := NewHTTPClients(HTTPTimeouts{})
+	trustTestServer(clients.For(true), server)
 	if body, getErr := get(t, clients.For(true), server.URL); getErr != nil || body != "media" {
 		t.Fatalf("private client = %q, %v", body, getErr)
 	}
@@ -344,6 +355,39 @@ func TestClientPoolsAreSeparate(t *testing.T) {
 			client.transport.TLSClientConfig.InsecureSkipVerify {
 			t.Errorf("the %s client has a proxy, a cookie jar, an overall timeout or no TLS checks", name)
 		}
+	}
+}
+
+// Requests between nodes carry relay grants and media. A plain HTTP origin,
+// even one on an allowed address, gets no connection.
+func TestClientsRefusePlainHTTP(t *testing.T) {
+	address := privateInterfaceAddress(t)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort(address, "0"))
+	if err != nil {
+		t.Skipf("cannot listen on %s: %v", address, err)
+	}
+	var connections atomic.Int64
+	server := &httptest.Server{Listener: listener, Config: &http.Server{
+		ReadHeaderTimeout: testDeadline,
+		Handler:           http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "media") }),
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				connections.Add(1)
+			}
+		},
+	}}
+	server.Start()
+	defer server.Close()
+
+	clients := NewHTTPClients(HTTPTimeouts{})
+	for _, privateAllowed := range []bool{false, true} {
+		_, getErr := get(t, clients.For(privateAllowed), server.URL+"/?token="+testSecret)
+		if !errors.Is(getErr, ErrPlainHTTP) || !errors.Is(getErr, ErrRefused) {
+			t.Errorf("private %v: %v, want ErrPlainHTTP", privateAllowed, getErr)
+		}
+	}
+	if got := connections.Load(); got != 0 {
+		t.Fatalf("%d connections, want none", got)
 	}
 }
 
@@ -761,7 +805,9 @@ func TestResponseHeadersAreBounded(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	defer server.Close()
 	transport := newTransport(loopbackPolicy(), HTTPTimeouts{ResponseHeader: 50 * time.Millisecond}.withDefaults(), nil)
-	_, err := get(t, newHTTPClient(transport, defaultReadStall), server.URL+"/?token="+testSecret)
+	client := newHTTPClient(transport, defaultReadStall)
+	client.plainHTTP = true
+	_, err := get(t, client, server.URL+"/?token="+testSecret)
 	var timeout interface{ Timeout() bool }
 	if !errors.As(err, &timeout) || !timeout.Timeout() || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("late headers = %v, want the client's own timeout", err)

@@ -502,9 +502,24 @@ func fillPeerRelayFromLocalOrigin(
 // https://<edge domain>. The advertised base_url names the EDGE_PUBLIC_URL
 // playback host, which Caddy routes to Mist. A node whose last seed carries no
 // edge domain has no Caddy relay route; the only proxy that can carry one is
-// the front of its advertised base (the two-cell compose fixture's nginx), so
-// the base's origin is used.
+// the front of its advertised base, so the base's origin is used. That origin
+// must be HTTPS: a peer sends the relay grant with every request, and the
+// peer's HTTP client refuses plain HTTP, so a plain HTTP base is refused here
+// with ErrPlainHTTPRelayOrigin.
 func PeerRelayOrigin(ctx context.Context, conn foghorndb.DBTX, nodeID, baseURL string) (string, error) {
+	origin, err := nodeRelayOrigin(ctx, conn, nodeID, baseURL)
+	if err != nil || origin == "" {
+		return "", err
+	}
+	if !isHTTPSOrigin(origin) {
+		return "", ErrPlainHTTPRelayOrigin
+	}
+	return origin, nil
+}
+
+// nodeRelayOrigin is the origin a node's relay is reached at, whatever its
+// scheme: the seeded edge domain, else the origin of its advertised base.
+func nodeRelayOrigin(ctx context.Context, conn foghorndb.DBTX, nodeID, baseURL string) (string, error) {
 	seed, err := readLastConfigSeed(ctx, conn, nodeID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
@@ -512,12 +527,16 @@ func PeerRelayOrigin(ctx context.Context, conn foghorndb.DBTX, nodeID, baseURL s
 	if edgeDomain := strings.TrimSpace(seed.GetSite().GetEdgeDomain()); edgeDomain != "" {
 		return "https://" + edgeDomain, nil
 	}
-	origin, ok := RelayPeerOrigin(baseURL)
-	if !ok {
-		return "", nil
-	}
+	origin, _ := RelayPeerOrigin(baseURL)
 	return origin, nil
 }
+
+func isHTTPSOrigin(origin string) bool {
+	return strings.HasPrefix(strings.ToLower(origin), "https://")
+}
+
+// ErrPlainHTTPRelayOrigin marks a node whose only relay origin is plain HTTP.
+var ErrPlainHTTPRelayOrigin = errors.New("node's relay origin is plain HTTP")
 
 // peerRelayAddressesNode reports whether peerURL is served by nodeID's own
 // relay, i.e. its origin is the one PeerRelayOrigin derives for that node.
@@ -529,7 +548,7 @@ func peerRelayAddressesNode(ctx context.Context, nodeID, peerURL string) bool {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false
 	}
-	own, err := PeerRelayOrigin(ctx, db, nodeID, outputs.BaseUrl)
+	own, err := nodeRelayOrigin(ctx, db, nodeID, outputs.BaseUrl)
 	if err != nil || own == "" {
 		return false
 	}
@@ -665,6 +684,14 @@ func fillCrossClusterArtifact(ctx context.Context, req *ipcpb.RelayResolveReques
 			logger.WithFields(logging.Fields{
 				"asset_hash": req.GetAssetHash(), "node_id": requestingNodeID, "origin_cluster": peerClusterID,
 			}).Debug("RelayResolve: origin cluster named the requesting node as the peer-relay origin; no peer source")
+		}
+		return
+	}
+	if result.PeerRelayURL != "" && (!isHTTPSOrigin(result.PeerRelayURL) || (result.PeerRelayDtshURL != "" && !isHTTPSOrigin(result.PeerRelayDtshURL))) {
+		if logger != nil {
+			logger.WithFields(logging.Fields{
+				"asset_hash": req.GetAssetHash(), "node_id": requestingNodeID, "origin_cluster": peerClusterID,
+			}).Warn("RelayResolve: refused the origin cluster's plain HTTP peer-relay URL; no peer source")
 		}
 		return
 	}

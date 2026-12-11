@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"frameworks/api_balancing/internal/state"
@@ -339,15 +340,40 @@ func TestFillFileArtifactResolvePeerRelayExcludesRequester(t *testing.T) {
 			"s3://bucket/key.mp4", int64(1234), "mp4", false, "stream1",
 			"pending", "", "", "t1", "vod", "", false))
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("node-2", "http://edge-b:8082"))
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("node-2", "https://edge-b.example:8443"))
 	mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("node-2").WillReturnError(sql.ErrNoRows)
 	resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
 	fillFileArtifactResolve(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod"}, resp, "node-1", log)
-	if want := "http://edge-b:8082/internal/artifact/vod/h.mp4"; resp.GetPeerRelayUrl() != want {
+	if want := "https://edge-b.example:8443/internal/artifact/vod/h.mp4"; resp.GetPeerRelayUrl() != want {
 		t.Fatalf("peer relay url = %q, want %q", resp.GetPeerRelayUrl(), want)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A peer sends the relay grant with every request, so a node whose only relay
+// origin is plain HTTP is never offered as a peer: the requester falls back to
+// storage instead of sending the grant in the clear.
+func TestPeerRelayRefusesPlainHTTPOrigin(t *testing.T) {
+	ctx := context.Background()
+	log := logging.NewLogger()
+	mock, _, _ := setupArtifactTestDeps(t)
+	t.Cleanup(SetupTestRegistry("requester", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
+	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("node-2", "http://edge-b:8082/view"))
+	mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("node-2").WillReturnError(sql.ErrNoRows)
+	resp := &ipcpb.RelayResolveResponse{}
+	req := &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod", Ext: ".mp4"}
+	if fillPeerRelayFromLocalOrigin(ctx, req, resp, "requester", "t1", sql.NullInt64{}, sql.NullString{}, sql.NullString{}, log) {
+		t.Fatal("a plain HTTP relay origin was offered as a peer")
+	}
+	if resp.GetPeerRelayUrl() != "" || resp.GetPeerRelayGrantId() != "" {
+		t.Fatalf("peer relay url = %q, grant = %q, want none", resp.GetPeerRelayUrl(), resp.GetPeerRelayGrantId())
+	}
+	mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("node-2").WillReturnError(sql.ErrNoRows)
+	if _, err := PeerRelayOrigin(ctx, db, "node-2", "HTTP://edge-b:8082/view"); !errors.Is(err, ErrPlainHTTPRelayOrigin) {
+		t.Fatalf("plain HTTP origin error = %v, want ErrPlainHTTPRelayOrigin", err)
 	}
 }
 
@@ -367,15 +393,19 @@ func entitlePlatformNode(t *testing.T, nodeID string) {
 // a hot, unsynced chapter can name the origin node that is itself resolving.
 // Fetching its own sidecar from itself stalls the relay until its fetch
 // deadline; the requester holds the canonical file, so it gets no peer source
-// and Mist builds the index locally.
+// and Mist builds the index locally. A plain HTTP peer URL is never forwarded:
+// the requesting Helmsman would refuse it, so it is no source.
 func TestFillFileArtifactResolveCrossClusterPeerRelayNeverAddressesRequester(t *testing.T) {
 	cases := []struct {
 		name        string
+		baseURL     string
 		peerURL     string
 		wantForward bool
 	}{
-		{name: "peer URL naming the requester is dropped", peerURL: "http://edge:8082/internal/artifact/vod/h.mkv"},
-		{name: "peer URL naming another node is forwarded", peerURL: "http://edge-2:8082/internal/artifact/vod/h.mkv", wantForward: true},
+		{name: "peer URL naming the requester is dropped", baseURL: "https://edge:8443/view", peerURL: "https://edge:8443/internal/artifact/vod/h.mkv"},
+		{name: "peer URL naming a plain HTTP requester is dropped", baseURL: "http://edge:8082/view", peerURL: "http://edge:8082/internal/artifact/vod/h.mkv"},
+		{name: "plain HTTP peer URL naming another node is dropped", baseURL: "https://edge:8443/view", peerURL: "http://edge-2:8082/internal/artifact/vod/h.mkv"},
+		{name: "peer URL naming another node is forwarded", baseURL: "https://edge:8443/view", peerURL: "https://edge-2:8443/internal/artifact/vod/h.mkv", wantForward: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -396,7 +426,7 @@ func TestFillFileArtifactResolveCrossClusterPeerRelayNeverAddressesRequester(t *
 					"pending", "demo-media", "", "t1", "vod", "", false))
 			mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "edge-node-1").WillReturnError(sql.ErrNoRows)
 			mock.ExpectQuery(`FROM foghorn.node_outputs`).WithArgs("edge-node-1").
-				WillReturnRows(sqlmock.NewRows([]string{"base_url", "outputs_json"}).AddRow("http://edge:8082/view", "{}"))
+				WillReturnRows(sqlmock.NewRows([]string{"base_url", "outputs_json"}).AddRow(tc.baseURL, "{}"))
 			mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("edge-node-1").WillReturnError(sql.ErrNoRows)
 
 			resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}

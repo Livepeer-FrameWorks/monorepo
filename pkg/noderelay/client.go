@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,9 @@ import (
 )
 
 var (
+	// ErrPlainHTTP marks a request to another node over plain HTTP. It wraps
+	// ErrRefused, and its text never contains the URL.
+	ErrPlainHTTP = fmt.Errorf("%w: plain HTTP to another node", ErrRefused)
 	// ErrRedirect marks a redirect, which is never followed.
 	ErrRedirect = errors.New("relay request was redirected")
 	// ErrStalled marks a response body that stopped arriving.
@@ -83,6 +87,9 @@ type HTTPClient struct {
 	client    http.Client
 	transport *http.Transport
 	readStall time.Duration
+	// plainHTTP lets this package's tests reach plain listeners. No client
+	// that the package returns sets it.
+	plainHTTP bool
 }
 
 func newHTTPClient(transport *http.Transport, readStall time.Duration) *HTTPClient {
@@ -119,11 +126,16 @@ func newTransport(policy restream.DestinationPolicy, timeouts HTTPTimeouts, reso
 // Do sends req like http.Client.Do, and the caller must close the response
 // body. Failed connections can be told apart with errors.Is and errors.As:
 // restream.ErrDialBlocked, ErrRedirect, ErrStalled, context errors,
-// syscall.Errno, io.ErrUnexpectedEOF and a Timeout method.
+// syscall.Errno, io.ErrUnexpectedEOF and a Timeout method. A plain HTTP URL
+// is refused with ErrPlainHTTP before anything connects: these requests carry
+// relay grants and media between nodes, often across the internet.
 func (c *HTTPClient) Do(req *http.Request) (*http.Response, error) {
 	if c == nil || c.transport == nil || req == nil || req.URL == nil || req.URL.User != nil || req.URL.Hostname() == "" ||
 		(req.URL.Scheme != "http" && req.URL.Scheme != "https") {
 		return nil, ErrRefused
+	}
+	if req.URL.Scheme != "https" && !c.plainHTTP {
+		return nil, ErrPlainHTTP
 	}
 	ctx, cancel := context.WithCancelCause(req.Context())
 	resp, err := c.client.Do(req.WithContext(ctx))

@@ -64,7 +64,7 @@ func TestPeerRelayDecision(t *testing.T) {
 		t.Run("same cell, "+name, func(t *testing.T) {
 			mock := setup(t)
 			mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").
-				WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("origin", "http://10.1.2.3/view"))
+				WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("origin", "https://10.1.2.3/view"))
 			mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("origin").WillReturnError(sql.ErrNoRows)
 			resp := &ipcpb.RelayResolveResponse{}
 			fillPeerRelayFromLocalOrigin(t.Context(), &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod", Ext: ".mp4"}, resp,
@@ -86,7 +86,7 @@ func TestPeerRelayDecision(t *testing.T) {
 					previous := crossClusterDeps
 					t.Cleanup(func() { SetCrossClusterArtifactDeps(previous) })
 					answer := &foghornfederationpb.PrepareArtifactResponse{
-						Ready: true, Format: "mp4", PeerRelayUrl: "http://10.1.2.3/h.mp4", PeerRelayDtshUrl: "http://10.1.2.3/h.mp4.dtsh", PeerRelayGrantId: "grant",
+						Ready: true, Format: "mp4", PeerRelayUrl: "https://10.1.2.3/h.mp4", PeerRelayDtshUrl: "https://10.1.2.3/h.mp4.dtsh", PeerRelayGrantId: "grant",
 					}
 					if named {
 						answer.PeerRelaySourceClusterId = "source-cluster"

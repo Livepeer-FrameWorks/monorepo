@@ -19,7 +19,7 @@ import (
 // allows one on Foghorn's host.
 func TestWarmupNeverConnectsToThisHost(t *testing.T) {
 	var hits atomic.Int32
-	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	target := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 	defer target.Close()
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
