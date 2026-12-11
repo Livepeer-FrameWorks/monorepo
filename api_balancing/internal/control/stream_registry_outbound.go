@@ -20,7 +20,7 @@ func (r *StreamRegistry) RecordOutboundPull(ctx context.Context, internalName st
 	if pull.ConfiguredSource {
 		return OutboundPull{}, ErrReplicationConflict
 	}
-	return r.recordOutboundPull(ctx, internalName, pull, false)
+	return r.recordOutboundPull(ctx, internalName, pull, false, false)
 }
 
 // RecordOutboundConfiguredPull records a pull from a configured source origin.
@@ -28,10 +28,14 @@ func (r *StreamRegistry) RecordOutboundPull(ctx context.Context, internalName st
 // ownership, so it is validated against the entry's configured ingest mode.
 func (r *StreamRegistry) RecordOutboundConfiguredPull(ctx context.Context, internalName string, pull OutboundPull) (OutboundPull, error) {
 	pull.ConfiguredSource = true
-	return r.recordOutboundPull(ctx, internalName, pull, true)
+	return r.recordOutboundPull(ctx, internalName, pull, true, false)
 }
 
-func (r *StreamRegistry) recordOutboundPull(ctx context.Context, internalName string, pull OutboundPull, configured bool) (OutboundPull, error) {
+// recordOutboundPull with copyPull set records a destination that runs the
+// source's own runtime name (see validPublisherCopyRuntimes). Such a record
+// never replaces another pull recorded for the same destination: that one
+// belongs to a relay whose handoff it would fence.
+func (r *StreamRegistry) recordOutboundPull(ctx context.Context, internalName string, pull OutboundPull, configured, copyPull bool) (OutboundPull, error) {
 	internalName = sourceInternalKey(internalName)
 	if internalName == "" || pull.TenantID == "" || pull.DestClusterID == "" || pull.DestNodeID == "" || pull.SourceNodeID == "" || pull.DTSCURL == "" {
 		return OutboundPull{}, errors.New("outbound pull requires tenant, stream, source and exact destination")
@@ -42,7 +46,11 @@ func (r *StreamRegistry) recordOutboundPull(ctx context.Context, internalName st
 	if pull.SourceLeaseEpoch < 0 || (pull.SourceLeaseEpoch > 0 && (pull.SourceGeneration == "" || configured)) {
 		return OutboundPull{}, ErrReplicationConflict
 	}
-	if !ValidPublisherPullRuntimes(internalName, pull.SourceGeneration, pull.AttemptID, pull.SourceRuntimeName, pull.DestRuntimeName, pull.SourceLeaseEpoch) {
+	if copyPull {
+		if !validPublisherCopyRuntimes(internalName, pull.SourceGeneration, pull.SourceRuntimeName, pull.DestRuntimeName, pull.SourceLeaseEpoch) {
+			return OutboundPull{}, ErrReplicationConflict
+		}
+	} else if !ValidPublisherPullRuntimes(internalName, pull.SourceGeneration, pull.AttemptID, pull.SourceRuntimeName, pull.DestRuntimeName, pull.SourceLeaseEpoch) {
 		return OutboundPull{}, ErrReplicationConflict
 	}
 	now := time.Now()
@@ -79,7 +87,8 @@ func (r *StreamRegistry) recordOutboundPull(ctx context.Context, internalName st
 					return ErrReplicationConflict
 				}
 			}
-			if (current.TenantID != "" && current.TenantID != pull.TenantID) || (requestedAttempt != "" && requestedAttempt == current.AttemptID && !sameSource) {
+			if (current.TenantID != "" && current.TenantID != pull.TenantID) || (requestedAttempt != "" && requestedAttempt == current.AttemptID && !sameSource) ||
+				(copyPull && !sameSource) {
 				return ErrReplicationConflict
 			}
 			if sameSource && (requestedAttempt == "" || requestedAttempt == current.AttemptID) {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -29,8 +30,12 @@ func DVRSourceURL(ctx context.Context, tenantID, sourceNodeID, storageNodeID, ra
 	return url, err
 }
 
-// dvrSource always asks for an address instead of a name: a recording's source
-// has no credential, and MistServer then refuses names that are private.
+// dvrSource puts the source credential of the writer's pull on the URL, so the
+// source node admits the pull as that pull and not as a viewer. A pull that
+// cannot be bound (see LocalSourcePullURL) is sent without one and the source
+// evaluates it as a viewer. The URL always names an address instead of a
+// name: MistServer accepts a private name with the credential only for pull+
+// relays, and a recording's source is a live stream.
 func dvrSource(ctx context.Context, tenantID, sourceNodeID, storageNodeID, raw string) (string, RelayDecision, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", RelayDecision{}, nil
@@ -39,8 +44,18 @@ func dvrSource(ctx context.Context, tenantID, sourceNodeID, storageNodeID, raw s
 	if err != nil {
 		return "", RelayDecision{}, err
 	}
-	url, err := RelaySourceURL(ctx, raw, decision, true)
+	credentialed, _ := LocalSourcePullURL(ctx, tenantID, dtscRuntimeName(raw), sourceNodeID, storageNodeID, raw)
+	url, err := RelaySourceURL(ctx, credentialed, decision, true)
 	return url, decision, err
+}
+
+// dtscRuntimeName is the stream that a DTSC URL names in its path.
+func dtscRuntimeName(raw string) string {
+	u, err := neturl.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.Trim(u.Path, "/")
 }
 
 // processDVRSourceRequest answers where nodeID, which is the authenticated

@@ -236,3 +236,17 @@ func ValidPublisherPullRuntimes(internal, generation, attempt, source, destinati
 	relay, ok := streamident.ParseRuntimeBinding(destination)
 	return ok && relay.Role == streamident.RuntimeRelay && relay.InternalName == internal && relay.ExecutionID == attempt
 }
+
+// validPublisherCopyRuntimes accepts a destination that keeps the publisher's
+// own runtime name, as the node that writes a recording of it does. Relays
+// never do: they run under their own relay binding.
+func validPublisherCopyRuntimes(internal, generation, source, destination string, epoch int64) bool {
+	if source != destination {
+		return false
+	}
+	if source == "" {
+		return true
+	}
+	origin, ok := streamident.ParseRuntimeBinding(source)
+	return ok && origin.Role == streamident.RuntimePublisher && origin.InternalName == internal && origin.ExecutionID == generation && epoch > 0
+}

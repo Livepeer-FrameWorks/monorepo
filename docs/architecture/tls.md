@@ -126,13 +126,18 @@ and media clients speak the protocol directly. Each connection is authorized by 
 triggers that Helmsman answers through Foghorn and that fail closed when Foghorn is
 unreachable (`onfail: deny`): `USER_NEW` admits every viewer connection on every output,
 DTSC included (a peer's accepted origin pull is admitted as that pull, everything else as a
-viewer under the stream's playback policy), and `PUSH_REWRITE` admits an incoming push only
+viewer under the stream's playback policy; same-cell pulls of a recording's source and
+authenticated `/source` answers carry their pull's `fwsrc` credential too, see
+[federation.md](federation.md#addresses-between-media-nodes)), and `PUSH_REWRITE` admits an incoming push only
 with a valid stream key over an ingest protocol (RTMP, SRT, WHIP, HTTP Matroska). No Caddy route
 reaches Helmsman's Mist trigger handlers, and Helmsman refuses a trigger request that carries
 a reverse proxy's forwarding headers: Helmsman forwards each trigger to Foghorn as the node's
 own, so only the local MistServer may send one. The HTTP
 connector binds loopback because every HTTP caller goes through Caddy's TLS; a plain-HTTP
-listener on the public interface would bypass it. Helmsman sets the HTTP connector's
+listener on the public interface would bypass it. Node-to-node HTTP (artifact peer relay
+reads with their grant, clip source reads, Foghorn's activation probe) goes through
+`pkg/noderelay`, which refuses a plain `http://` URL before connecting, and Foghorn never
+names a plain-HTTP relay origin as a peer. Helmsman sets the HTTP connector's
 `interface` when it reconciles Mist's protocols, on native and container edges alike, so an
 existing edge moves to loopback on its next config reconcile; a container edge on Docker
 Desktop publishes only the public set.

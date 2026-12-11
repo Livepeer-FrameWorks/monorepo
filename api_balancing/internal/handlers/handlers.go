@@ -1696,7 +1696,16 @@ func handleGetSource(c *gin.Context, streamName string, query url.Values) {
 		hostname = u.Hostname()
 	}
 	decision := control.DecideRelay(ctx, streamTenantID, control.RelaySource{ClusterID: best.ClusterID}, callerNodeID)
-	dtscURL, err := control.RelaySourceURL(ctx, "dtsc://"+net.JoinHostPort(hostname, "4200"), decision, control.RelayNeedsLiteral(streamName))
+	sourceURL := "dtsc://" + net.JoinHostPort(hostname, "4200")
+	// A node that authenticated its lookup gets the source credential of its
+	// pull, so the source node admits the pull as that pull and not as a
+	// viewer. The URL then names the stream, which MistServer pulls by default.
+	if _, authenticated := c.Get("foghorn_authenticated_node_id"); authenticated {
+		if credentialed, ok := control.LocalSourcePullURL(ctx, streamTenantID, streamName, best.NodeID, callerNodeID, sourceURL+"/"+streamName); ok {
+			sourceURL = credentialed
+		}
+	}
+	dtscURL, err := control.RelaySourceURL(ctx, sourceURL, decision, control.RelayNeedsLiteral(streamName))
 	if err != nil {
 		if metrics != nil {
 			metrics.RoutingDecisions.WithLabelValues("source", "failed").Inc()
@@ -1715,7 +1724,7 @@ func handleGetSource(c *gin.Context, streamName string, query url.Values) {
 			metrics.NodeSelectionDuration.WithLabelValues().Observe(time.Since(start).Seconds())
 		}
 		// Post redirect event
-		postBalancingEvent(c, streamName, bestNode, score, lat, lon, "redirect", dtscURL, nodeLat, nodeLon, nodeName, durationMs)
+		postBalancingEvent(c, streamName, bestNode, score, lat, lon, "redirect", control.SourcePullBaseURL(dtscURL), nodeLat, nodeLon, nodeName, durationMs)
 		c.Redirect(http.StatusFound, dtscURL)
 	} else {
 		if metrics != nil {

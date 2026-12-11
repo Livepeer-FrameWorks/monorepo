@@ -18,7 +18,8 @@
 # stalled publisher's session recorded afresh after Mist's buffer ended it (a
 # failed recording on every such stop), and, on the stack only, a recording its
 # edge lost mid-capture re-stopped forever because the edge's "no writer"
-# answer was refused as a previous source writer's report.
+# answer was refused as a previous source writer's report, and a writer on
+# another node whose pull of the stream was evaluated as a viewer.
 . "$(dirname "$0")/../lib.sh"
 
 CHAPTER=${CHAPTER_SECONDS:-120}
@@ -371,6 +372,15 @@ for svc in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
 done
 [ -n "$LOST_EDGE" ] || { fail "no edge service runs recording node $LOST_NODE"; finish; }
 echo "    recording $LOST_HASH on $LOST_EDGE ($LOST_NODE)"
+# A writer on another node pulls the stream with its own source credential, so
+# the ingest edge admits that pull as the writer's, not as a viewer.
+if [ "$LOST_EDGE" != "$STACK_EDGE_A_SERVICE" ]; then
+  LOST_INTERNAL=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(stream_internal_name,'') FROM foghorn.artifacts WHERE artifact_hash='$LOST_HASH'")
+  writer_pull_admitted() {
+    [ -n "$LOST_INTERNAL" ] && [ -n "$(log_json "$LOG_SINCE" "select(.msg == \"Admitting DTSC connection as accepted origin pull\" and .dest_node == \"$LOST_NODE\" and ((.internal_name // \"\") | contains(\"$LOST_INTERNAL\")))" "${FOGHORN_SERVICES[@]}")" ]
+  }
+  check "the ingest edge admitted the writer's pull of $LOST_INTERNAL as that pull" writer_pull_admitted
+fi
 FAULT_AT=$(utc_now)
 HELMSMAN_DOWN=1
 stack_exec "$LOST_EDGE" /command/s6-svc -wd -T 30000 -d /run/service/helmsman || { fail "stop Helmsman on $LOST_EDGE"; finish; }

@@ -492,7 +492,15 @@ rule, and `control/relay_addresses.go` applies it:
   stream names and recording sources get a literal for the same owner too,
   unless Foghorn cannot resolve the name. A kept name is not checked again by
   Foghorn when MistServer connects.
-- **HTTP** (artifact peers and clip sources): Helmsman checks each address when
+- **HTTP** (artifact peers and clip sources): only HTTPS. Helmsman refuses a
+  plain HTTP URL before it connects (`noderelay.ErrPlainHTTP`), as every peer
+  request carries the relay grant or media. Foghorn offers no artifact peer
+  whose only relay origin is plain HTTP (a node with no seeded edge domain and an
+  `http://` base URL) and logs the refusal with the node; the requester then
+  uses storage. A plain HTTP peer URL in another cell's `PrepareArtifact`
+  answer is dropped and logged the same way. An update warm-up probe of a
+  plain HTTP base is not sent; the edge's Helmsman checks its own endpoint
+  instead, as for an address Foghorn may not use. Helmsman checks each address when
   it connects, uses no proxy, and follows no redirects. A read from an artifact
   peer that gets no data for 2.5 seconds is given up. Only the stage timeout of
   its job, which is 2 to 15 minutes, ends a clip download, because MistServer can
@@ -513,6 +521,17 @@ rule, and `control/relay_addresses.go` applies it:
   allows public addresses only. A same-owner recording that needs a private
   address therefore cannot restart its input when Foghorn cannot decide and
   Helmsman has no valid answer.
+- **Source credentials inside a cell**: a recording's source (start, handoff,
+  recovery and every `DVRSourceRequest` answer) and a `/source` answer to a node
+  that authenticated its lookup carry the `fwsrc` credential of that exact pull
+  (`control.LocalSourcePullURL`). Foghorn records the pull for the source node
+  against the publisher's current generation, or as a configured pull, and the
+  source's Foghorn admits the DTSC connection as that pull
+  (`AcceptedOutboundPull`), so it is not counted, placed or checked against the
+  playback policy as a viewer. The writer of a recording keeps the publisher's
+  runtime name. A pull that cannot be bound (no current publisher on that node,
+  another runtime name, or a relay already recorded for that destination) is
+  sent without a credential and the source evaluates it as a viewer.
 - **Update checks**: Foghorn connects to the edge's base URL and compares its own
   cluster with the edge's. For clusters that are not on the platform list, it
   asks Quartermaster. Redirects fail the check. An edge with another owner that

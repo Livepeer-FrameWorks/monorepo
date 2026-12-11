@@ -282,6 +282,13 @@ status and owner; warm source resolution rechecks artifact authority and renews
 the accepted pull. An existing inbound pull cannot substitute for recording
 authority or borrow the parent live stream's placement receipt.
 
+The live pull that feeds a recording written on another node of the cell, and
+the same-cell `/source` answer to an authenticated node, carry the credential of
+that pull too, bound to the publisher's current generation (or the configured
+source) and the exact destination node. The source admits it as that pull, not
+as a viewer; a pull Foghorn cannot bind is sent without a credential and is
+evaluated as a viewer ([federation.md](federation.md#addresses-between-media-nodes)).
+
 HTTP DVR requests resolve the requested manifest before preparing a destination,
 as live requests do. Query-carried viewer credentials remain attached to the
 selected playback URL; header/cookie credentials are never converted into URLs.
