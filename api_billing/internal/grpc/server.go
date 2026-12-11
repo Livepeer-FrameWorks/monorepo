@@ -2250,6 +2250,9 @@ func (s *PurserServer) CreatePayment(ctx context.Context, req *purserpb.PaymentR
 	}
 
 	if err := s.expireStaleInvoicePayments(ctx, invoiceID, ctxTenantID); err != nil {
+		if _, isStatus := status.FromError(err); isStatus {
+			return nil, err
+		}
 		return nil, status.Errorf(codes.Internal, "expire stale invoice payments: %v", err)
 	}
 
@@ -2814,10 +2817,35 @@ func (s *PurserServer) expireStaleInvoicePayments(ctx context.Context, invoiceID
 			return err
 		}
 	}
-	return purserdb.New(s.db).ExpireStaleCardInvoicePayments(ctx, purserdb.ExpireStaleCardInvoicePaymentsParams{
+	queries := purserdb.New(s.db)
+	if err := queries.ExpireStaleCardInvoicePayments(ctx, purserdb.ExpireStaleCardInvoicePaymentsParams{
+		InvoiceID: invoiceID,
+		TenantID:  tenantID,
+	}); err != nil {
+		return err
+	}
+	stale, err := queries.ListStaleProviderCardInvoicePayments(ctx, purserdb.ListStaleProviderCardInvoicePaymentsParams{
 		InvoiceID: invoiceID,
 		TenantID:  tenantID,
 	})
+	if err != nil {
+		return err
+	}
+	// A payment the provider holds stays pending until the provider says it ended, so it is never replaced by a
+	// second payment that could also take the money.
+	for _, payment := range stale {
+		if s.billing == nil {
+			continue
+		}
+		if err := s.billing.ResolveStaleInvoiceCardPayment(ctx, tenantID, invoiceID, payment.ProviderPaymentID); err != nil {
+			s.logger.WithError(err).WithFields(logging.Fields{
+				"tenant_id": tenantID, "invoice_id": invoiceID, "payment_id": payment.PaymentID,
+			}).Warn("Could not check a day-old card payment with its provider")
+			return billingStatusWithMessage(codes.Unavailable, "PAYMENT_CHECK_UNAVAILABLE",
+				"We could not check an earlier payment for this invoice. Please don't pay again yet, and try again in a few minutes.").Err()
+		}
+	}
+	return nil
 }
 
 func (s *PurserServer) expireStaleInvoiceCryptoPayments(ctx context.Context, invoiceID, tenantID, asset, method string) error {
@@ -5174,18 +5202,32 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 	txID := txUUID.String()
 	now := time.Now()
 	var (
-		newBalance  int64
-		existingTxn *purserpb.BalanceTransaction
+		newBalance     int64
+		existingTxn    *purserpb.BalanceTransaction
+		standingChange handlers.PrepaidStandingChange
 	)
 	stage, err := runRetryableTx(ctx, s.db, func(tx *sql.Tx) error {
 		existingTxn = nil
+		standingChange = handlers.PrepaidStandingUnchanged
 		queries := purserdb.New(tx)
 		if credit != nil {
 			if err := credit.lock(ctx, queries, tenantID); err != nil {
 				return err
 			}
 		}
-		if err := queries.EnsurePrepaidBalanceRow(ctx, purserdb.EnsurePrepaidBalanceRowParams{
+		// A credit sets the subscription's status from the balance it leaves, so it locks the subscription before the
+		// balance like every other path that holds both. A debit is left to the threshold enforcer, which also stops
+		// streams and notifies the tenant.
+		var (
+			standing *handlers.PrepaidStanding
+			err      error
+		)
+		if amountCents > 0 {
+			if standing, err = handlers.LockPrepaidStandingTx(ctx, tx, tenantID); err != nil {
+				return txStatusErrorf(err, codes.Internal, "lock subscription before balance change: %v", err)
+			}
+		}
+		if err = queries.EnsurePrepaidBalanceRow(ctx, purserdb.EnsurePrepaidBalanceRowParams{
 			TenantID: tenantID, Currency: currency,
 		}); err != nil {
 			s.logger.WithError(err).Error("Failed to ensure prepaid balance")
@@ -5239,13 +5281,12 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 		// A retry of a recorded credit returned its receipt above, so only a
 		// new credit is checked. A refusal rolls back its ledger row.
 		if credit != nil {
-			if err := credit.check(ctx, queries, tenantID); err != nil {
+			if err = credit.check(ctx, queries, tenantID); err != nil {
 				return err
 			}
 		}
 
 		// Update balance and get new balance in one query
-		var err error
 		newBalance, err = queries.AddPrepaidBalance(ctx, purserdb.AddPrepaidBalanceParams{
 			AmountCents: amountCents, TenantID: tenantID, Currency: currency,
 		})
@@ -5255,6 +5296,11 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 		if err != nil {
 			s.logger.WithError(err).Error("Failed to update balance")
 			return txStatusErrorf(err, codes.Internal, "failed to update balance")
+		}
+		if standing != nil {
+			if standingChange, err = standing.SettleTx(ctx, tx); err != nil {
+				return txStatusErrorf(err, codes.Internal, "set subscription status from balance: %v", err)
+			}
 		}
 
 		if insertedWithReference {
@@ -5344,34 +5390,29 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 		}
 	}
 
-	// Auto-reactivate suspended tenant if balance goes positive after top-up
-	if amountCents > 0 && newBalance >= 0 {
-		rowsAffected, err := purserdb.New(s.db).ReactivateFundedSubscription(ctx, tenantID)
-		if err != nil {
-			s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to check/reactivate suspended subscription")
-		} else if rowsAffected > 0 {
-			s.logger.WithFields(map[string]any{
-				"tenant_id":        tenantID,
-				"new_balance":      newBalance,
-				"transaction_type": txType,
-			}).Info("Reactivated suspended tenant after balance top-up")
+	// The credit set the subscription's status in its own transaction.
+	if standingChange == handlers.PrepaidStandingReactivated {
+		s.logger.WithFields(map[string]any{
+			"tenant_id":        tenantID,
+			"new_balance":      newBalance,
+			"transaction_type": txType,
+		}).Info("Reactivated suspended tenant after balance top-up")
 
-			// Immediately invalidate media plane caches so reactivation takes effect
-			if s.commodoreClient != nil {
-				go func() {
-					invalidateCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					defer cancel()
-					resp, err := s.commodoreClient.InvalidateTenantCache(invalidateCtx, tenantID, "balance_topped_up")
-					if err != nil {
-						s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to invalidate tenant cache after reactivation")
-					} else {
-						s.logger.WithFields(map[string]any{
-							"tenant_id":           tenantID,
-							"entries_invalidated": resp.EntriesInvalidated,
-						}).Info("Invalidated media plane cache after reactivation")
-					}
-				}()
-			}
+		// Immediately invalidate media plane caches so reactivation takes effect
+		if s.commodoreClient != nil {
+			go func() {
+				invalidateCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				resp, err := s.commodoreClient.InvalidateTenantCache(invalidateCtx, tenantID, "balance_topped_up")
+				if err != nil {
+					s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to invalidate tenant cache after reactivation")
+				} else {
+					s.logger.WithFields(map[string]any{
+						"tenant_id":           tenantID,
+						"entries_invalidated": resp.EntriesInvalidated,
+					}).Info("Invalidated media plane cache after reactivation")
+				}
+			}()
 		}
 		if _, _, reconcileErr := s.reconcileCanonicalTierClusterAccess(ctx, tenantID); reconcileErr != nil {
 			s.logger.WithError(reconcileErr).WithField("tenant_id", tenantID).Warn("Failed to restore DNS entitlements after balance reactivation")
@@ -8363,32 +8404,24 @@ func (s *PurserServer) SettleX402Payment(ctx context.Context, req *purserpb.Sett
 			s.logger.WithError(convergeErr).WithField("tenant_id", tenantID).Warn("X402 funded account activation pending")
 		}
 	}
-	// Auto-reactivate suspended tenant if balance goes positive after x402 top-up
-	if result.Success && !result.IsAuthOnly && tenantID != "" && result.NewBalanceCents >= 0 {
-		rowsAffected, err := purserdb.New(s.db).ReactivateSuspendedTenant(ctx, tenantID)
-		if err != nil {
-			s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to check/reactivate suspended subscription after x402 top-up")
-		} else if rowsAffected > 0 {
-			s.logger.WithFields(map[string]any{
-				"tenant_id":   tenantID,
-				"new_balance": result.NewBalanceCents,
-			}).Info("Reactivated suspended tenant after x402 top-up")
-
-			if s.commodoreClient != nil {
-				go func() {
-					invalidateCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					defer cancel()
-					resp, err := s.commodoreClient.InvalidateTenantCache(invalidateCtx, tenantID, "balance_topped_up")
-					if err != nil {
-						s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to invalidate tenant cache after x402 reactivation")
-					} else {
-						s.logger.WithFields(map[string]any{
-							"tenant_id":           tenantID,
-							"entries_invalidated": resp.EntriesInvalidated,
-						}).Info("Invalidated media plane cache after x402 reactivation")
-					}
-				}()
-			}
+	// The credit set the subscription's status from the balance in its own transaction. A credit that lifted the
+	// balance over the suspension threshold may have reactivated the tenant, so the caches and DNS follow it.
+	if result.Success && !result.IsAuthOnly && tenantID != "" && result.CreditedCents > 0 &&
+		handlers.CrossedSuspensionThreshold(result.NewBalanceCents-result.CreditedCents, result.NewBalanceCents) {
+		if s.commodoreClient != nil {
+			go func() {
+				invalidateCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				resp, err := s.commodoreClient.InvalidateTenantCache(invalidateCtx, tenantID, "balance_topped_up")
+				if err != nil {
+					s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to invalidate tenant cache after x402 reactivation")
+				} else {
+					s.logger.WithFields(map[string]any{
+						"tenant_id":           tenantID,
+						"entries_invalidated": resp.EntriesInvalidated,
+					}).Info("Invalidated media plane cache after x402 reactivation")
+				}
+			}()
 		}
 		if _, _, reconcileErr := s.reconcileCanonicalTierClusterAccess(ctx, tenantID); reconcileErr != nil {
 			s.logger.WithError(reconcileErr).WithField("tenant_id", tenantID).Warn("Failed to restore DNS entitlements after x402 reactivation")

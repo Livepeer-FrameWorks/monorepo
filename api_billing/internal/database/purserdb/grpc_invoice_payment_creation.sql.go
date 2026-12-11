@@ -122,6 +122,10 @@ WHERE payment.invoice_id = invoice.id
   AND invoice.tenant_id = $2::text::uuid
   AND payment.method = 'card'
   AND payment.status = 'pending'
+  AND payment.payment_url IS NULL
+  AND (payment.tx_id IS NULL
+       OR payment.tx_id LIKE 'stripe-overage-intent:%'
+       OR payment.tx_id LIKE 'mollie-overage-intent:%')
   AND payment.created_at <= NOW() - INTERVAL '24 hours'
 `
 
@@ -130,6 +134,10 @@ type ExpireStaleCardInvoicePaymentsParams struct {
 	TenantID  string `db:"tenant_id" json:"tenant_id"`
 }
 
+// Fails a day-old card payment without a provider ID: one that never reached a
+// provider, or an automatic charge whose provider call never answered, which
+// the charge job retries with the same idempotency key. One with a provider ID
+// or a checkout fails only once its provider says it ended.
 func (q *Queries) ExpireStaleCardInvoicePayments(ctx context.Context, arg ExpireStaleCardInvoicePaymentsParams) error {
 	_, err := q.db.ExecContext(ctx, expireStaleCardInvoicePayments, arg.InvoiceID, arg.TenantID)
 	return err
@@ -372,6 +380,55 @@ func (q *Queries) GetPayableInvoiceBalance(ctx context.Context, arg GetPayableIn
 		&i.NetPaidCents,
 	)
 	return i, err
+}
+
+const listStaleProviderCardInvoicePayments = `-- name: ListStaleProviderCardInvoicePayments :many
+SELECT payment.id::text AS payment_id, COALESCE(payment.tx_id, '')::text AS provider_payment_id
+FROM purser.billing_payments payment
+JOIN purser.billing_invoices invoice ON invoice.id = payment.invoice_id
+WHERE payment.invoice_id = $1::text::uuid
+  AND invoice.tenant_id = $2::text::uuid
+  AND payment.method = 'card'
+  AND payment.status = 'pending'
+  AND (payment.payment_url IS NOT NULL
+       OR (payment.tx_id IS NOT NULL
+           AND payment.tx_id NOT LIKE 'stripe-overage-intent:%'
+           AND payment.tx_id NOT LIKE 'mollie-overage-intent:%'))
+  AND payment.created_at <= NOW() - INTERVAL '24 hours'
+ORDER BY payment.created_at, payment.id
+`
+
+type ListStaleProviderCardInvoicePaymentsParams struct {
+	InvoiceID string `db:"invoice_id" json:"invoice_id"`
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+}
+
+type ListStaleProviderCardInvoicePaymentsRow struct {
+	PaymentID         string `db:"payment_id" json:"payment_id"`
+	ProviderPaymentID string `db:"provider_payment_id" json:"provider_payment_id"`
+}
+
+func (q *Queries) ListStaleProviderCardInvoicePayments(ctx context.Context, arg ListStaleProviderCardInvoicePaymentsParams) ([]ListStaleProviderCardInvoicePaymentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStaleProviderCardInvoicePayments, arg.InvoiceID, arg.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStaleProviderCardInvoicePaymentsRow{}
+	for rows.Next() {
+		var i ListStaleProviderCardInvoicePaymentsRow
+		if err := rows.Scan(&i.PaymentID, &i.ProviderPaymentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockInvoicePaymentCreation = `-- name: LockInvoicePaymentCreation :exec

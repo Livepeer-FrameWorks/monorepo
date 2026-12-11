@@ -152,13 +152,15 @@ WHERE status = 'pending_payment'
        OR stripe_subscription_id = NULLIF(sqlc.arg(subscription_id)::text, ''));
 
 -- name: AttachStripeIntentToInvoicePayment :execrows
+-- A failed payment of the same checkout takes the ID too: a confirmation that
+-- arrives after Purser failed it is still recorded against it.
 UPDATE purser.billing_payments payment
 SET tx_id = sqlc.arg(payment_intent_id)::text, updated_at = NOW()
 FROM purser.billing_invoices invoice
 WHERE payment.invoice_id = invoice.id
   AND payment.invoice_id = sqlc.arg(invoice_id)::text::uuid
   AND invoice.tenant_id = sqlc.arg(tenant_id)::text::uuid
-  AND payment.method = 'card' AND payment.status = 'pending'
+  AND payment.method = 'card' AND payment.status IN ('pending', 'failed')
   AND payment.tx_id IN (sqlc.arg(session_id)::text, sqlc.arg(payment_intent_id)::text);
 
 -- name: LockPendingTopupForCheckout :one

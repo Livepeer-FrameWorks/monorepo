@@ -81,6 +81,12 @@ func TestEnforcePrepaidThresholds_SuspendsBelowThreshold(t *testing.T) {
 		WithArgs(tenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"billing_model"}).AddRow("prepaid"))
 	mock.ExpectBegin()
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").
+		WithArgs(tenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"status", "billing_model"}).AddRow("active", "prepaid"))
+	mock.ExpectQuery("-- name: LockPrepaidBalanceCents").
+		WithArgs(tenantID, "EUR").
+		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(-1001)))
 	mock.ExpectExec("UPDATE purser.tenant_subscriptions").
 		WithArgs(tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -115,6 +121,12 @@ func TestEnforcePrepaidThresholds_SuspensionRollsBackWhenEventInsertFails(t *tes
 		WithArgs(tenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"billing_model"}).AddRow("prepaid"))
 	mock.ExpectBegin()
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").
+		WithArgs(tenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"status", "billing_model"}).AddRow("active", "prepaid"))
+	mock.ExpectQuery("-- name: LockPrepaidBalanceCents").
+		WithArgs(tenantID, "EUR").
+		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(-1001)))
 	mock.ExpectExec("UPDATE purser.tenant_subscriptions").
 		WithArgs(tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))

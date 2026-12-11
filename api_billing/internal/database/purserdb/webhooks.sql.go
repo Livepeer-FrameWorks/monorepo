@@ -1259,6 +1259,44 @@ func (q *Queries) MarkWebhookEventSucceeded(ctx context.Context, arg MarkWebhook
 	return result.RowsAffected()
 }
 
+const recordCardPaymentExcessReview = `-- name: RecordCardPaymentExcessReview :exec
+INSERT INTO purser.crypto_accounting_anomalies (
+    tenant_id, kind, network, reference_type, reference_id,
+    amount_cents, currency, detail, evidence_json
+) VALUES (
+    $1::text::uuid, 'card_payment_excess', $2::text,
+    'billing_payment', $3::text, $4::bigint,
+    UPPER($5::text), $6::text, $7::jsonb
+)
+ON CONFLICT (kind, reference_type, reference_id) DO NOTHING
+`
+
+type RecordCardPaymentExcessReviewParams struct {
+	TenantID     string          `db:"tenant_id" json:"tenant_id"`
+	Provider     string          `db:"provider" json:"provider"`
+	PaymentID    string          `db:"payment_id" json:"payment_id"`
+	ExcessCents  int64           `db:"excess_cents" json:"excess_cents"`
+	Currency     string          `db:"currency" json:"currency"`
+	Detail       string          `db:"detail" json:"detail"`
+	EvidenceJson json.RawMessage `db:"evidence_json" json:"evidence_json"`
+}
+
+// Holds the part of a confirmed card payment its invoice did not need for an
+// operator to refund or credit. A redelivered confirmation leaves the review as
+// the operator left it.
+func (q *Queries) RecordCardPaymentExcessReview(ctx context.Context, arg RecordCardPaymentExcessReviewParams) error {
+	_, err := q.db.ExecContext(ctx, recordCardPaymentExcessReview,
+		arg.TenantID,
+		arg.Provider,
+		arg.PaymentID,
+		arg.ExcessCents,
+		arg.Currency,
+		arg.Detail,
+		arg.EvidenceJson,
+	)
+	return err
+}
+
 const reopenUnderpaidBillingInvoice = `-- name: ReopenUnderpaidBillingInvoice :execrows
 UPDATE purser.billing_invoices invoice
 SET status = 'pending', reopened_at = NOW(), updated_at = NOW()

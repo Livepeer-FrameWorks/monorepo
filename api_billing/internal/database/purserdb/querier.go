@@ -68,6 +68,8 @@ type Querier interface {
 	AttachProviderPaymentIDToBillingPayment(ctx context.Context, arg AttachProviderPaymentIDToBillingPaymentParams) error
 	AttachProviderPaymentIDToIntent(ctx context.Context, arg AttachProviderPaymentIDToIntentParams) error
 	AttachProviderPaymentToPendingTopup(ctx context.Context, arg AttachProviderPaymentToPendingTopupParams) (int64, error)
+	// A failed payment of the same checkout takes the ID too: a confirmation that
+	// arrives after Purser failed it is still recorded against it.
 	AttachStripeIntentToInvoicePayment(ctx context.Context, arg AttachStripeIntentToInvoicePaymentParams) (int64, error)
 	// The caller rechecks the canonical delivery proof under the subscription lock.
 	BackfillHistoricalMollieCheckoutFunding(ctx context.Context, arg BackfillHistoricalMollieCheckoutFundingParams) error
@@ -275,6 +277,10 @@ type Querier interface {
 	EnsureRuntimePrepaidBalance(ctx context.Context, arg EnsureRuntimePrepaidBalanceParams) (int64, error)
 	ExpireCryptoInvoiceWallets(ctx context.Context, arg ExpireCryptoInvoiceWalletsParams) error
 	ExpireOfferedX402PaymentQuote(ctx context.Context, quoteID string) error
+	// Fails a day-old card payment without a provider ID: one that never reached a
+	// provider, or an automatic charge whose provider call never answered, which
+	// the charge job retries with the same idempotency key. One with a provider ID
+	// or a checkout fails only once its provider says it ended.
 	ExpireStaleCardInvoicePayments(ctx context.Context, arg ExpireStaleCardInvoicePaymentsParams) error
 	ExpireStaleCryptoWallets(ctx context.Context) (int64, error)
 	ExpireStripeIntentBySession(ctx context.Context, arg ExpireStripeIntentBySessionParams) error
@@ -841,6 +847,7 @@ type Querier interface {
 	// The subscription lock excludes activation while unused, locally owned funding
 	// and its unactivated native checkout are handed to durable compensation.
 	ListRefusedMollieFundingIntents(ctx context.Context, arg ListRefusedMollieFundingIntentsParams) ([]string, error)
+	ListStaleProviderCardInvoicePayments(ctx context.Context, arg ListStaleProviderCardInvoicePaymentsParams) ([]ListStaleProviderCardInvoicePaymentsRow, error)
 	ListStorageProviderCreditAllocations(ctx context.Context, invoiceID string) ([]ListStorageProviderCreditAllocationsRow, error)
 	ListSubmittingX402Intents(ctx context.Context) ([]ListSubmittingX402IntentsRow, error)
 	ListSubscriptionEntitlementOverrides(ctx context.Context, subscriptionID string) ([]ListSubscriptionEntitlementOverridesRow, error)
@@ -898,6 +905,9 @@ type Querier interface {
 	// touches the prepaid balance, in the order usage settlement and switches
 	// take the two locks.
 	LockSubscriptionForPeriodClose(ctx context.Context, tenantID string) error
+	// Locks the subscription row before the prepaid balance row: usage
+	// settlement, period close and balance credits take the two in this order.
+	LockSubscriptionForPrepaidStanding(ctx context.Context, tenantID string) (LockSubscriptionForPrepaidStandingRow, error)
 	// Locks the tenant's subscription row FOR SHARE while a usage report is
 	// received or settled. A switch between prepaid and postpaid holds the row
 	// FOR UPDATE, so a report's records commit either before the switch counts
@@ -1015,6 +1025,10 @@ type Querier interface {
 	ReconcileConfirmedInvoiceIntents(ctx context.Context, tenantID string) (int64, error)
 	RecordBillingTaxReview(ctx context.Context, arg RecordBillingTaxReviewParams) error
 	RecordBillingTaxReviewAcknowledgement(ctx context.Context, arg RecordBillingTaxReviewAcknowledgementParams) error
+	// Holds the part of a confirmed card payment its invoice did not need for an
+	// operator to refund or credit. A redelivered confirmation leaves the review as
+	// the operator left it.
+	RecordCardPaymentExcessReview(ctx context.Context, arg RecordCardPaymentExcessReviewParams) error
 	// Records the Stripe monthly price a checkout found or created, only while
 	// the cluster still has the price, currency and saved price ID the checkout
 	// read.

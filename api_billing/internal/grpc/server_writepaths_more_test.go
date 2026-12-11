@@ -67,24 +67,25 @@ func TestAdjustBalanceNegativeAdjustment(t *testing.T) {
 	}
 }
 
-// A positive adjustment is a "refund" and, on success, checks for a suspended
-// subscription to reactivate. With no suspended row (0 rows affected) the
-// reactivation is a no-op and no cache-invalidation fan-out fires.
+// A positive adjustment is a "refund". It locks the subscription before the
+// balance and sets the status from the balance it leaves; an active tenant with
+// a funded balance stays active and no cache-invalidation fan-out fires.
 func TestAdjustBalancePositiveRefundChecksReactivation(t *testing.T) {
 	s, mock := newReadServer(t, true)
 
 	mock.ExpectBegin()
+	mock.ExpectQuery(`-- name: LockSubscriptionForPrepaidStanding`).
+		WithArgs("tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status", "billing_model"}).AddRow("active", "prepaid"))
 	mock.ExpectExec(`INSERT INTO purser\.prepaid_balances`).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`UPDATE purser\.prepaid_balances`).
 		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(200)))
+	mock.ExpectQuery(`-- name: LockPrepaidBalanceCents`).
+		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(200)))
 	mock.ExpectExec(`INSERT INTO purser\.balance_transactions`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-	// post-commit reactivation probe — no suspended row
-	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET status = 'active'`).
-		WithArgs("tenant-1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	resp, err := s.AdjustBalance(context.Background(), &purserpb.AdjustBalanceRequest{
 		TenantId:    "tenant-1",

@@ -112,12 +112,10 @@ func (c *failedCharge) customerStartsPayment(t *testing.T) (reference string) {
 	return c.addCustomerPayment(t)
 }
 
+// expire fails the old payment the way Purser does once its provider reports that it ended.
 func (c *failedCharge) expire(t *testing.T) {
 	t.Helper()
-	c.exec(t, `UPDATE purser.billing_payments SET created_at = NOW() - INTERVAL '25 hours' WHERE id = $1`, c.payment)
-	if err := purserdb.New(c.db).ExpireStaleCardInvoicePayments(t.Context(), purserdb.ExpireStaleCardInvoicePaymentsParams{InvoiceID: c.invoice, TenantID: c.tenant}); err != nil {
-		t.Fatal(err)
-	}
+	c.exec(t, `UPDATE purser.billing_payments SET status = 'failed', updated_at = NOW() WHERE id = $1 AND status = 'pending'`, c.payment)
 	if status := c.paymentStatus(t); status != "failed" {
 		t.Fatalf("the old payment is %s, want failed", status)
 	}

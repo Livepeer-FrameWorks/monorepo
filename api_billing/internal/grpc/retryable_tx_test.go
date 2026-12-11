@@ -112,6 +112,7 @@ func TestRecordBalanceTransactionExistingReferenceRollsBack(t *testing.T) {
 	existingID := "87000000-0000-4000-8000-000000000001"
 
 	mock.ExpectBegin()
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").WithArgs(tenantID).WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("-- name: EnsurePrepaidBalanceRow").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("-- name: InsertReferencedBalanceTransaction").WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("-- name: GetBalanceTransactionByReference").

@@ -306,6 +306,27 @@ func (q *Queries) ListBalanceTransactions(ctx context.Context, arg ListBalanceTr
 	return items, nil
 }
 
+const lockSubscriptionForPrepaidStanding = `-- name: LockSubscriptionForPrepaidStanding :one
+SELECT status, billing_model
+FROM purser.tenant_subscriptions
+WHERE tenant_id = $1::text::uuid
+FOR UPDATE
+`
+
+type LockSubscriptionForPrepaidStandingRow struct {
+	Status       string `db:"status" json:"status"`
+	BillingModel string `db:"billing_model" json:"billing_model"`
+}
+
+// Locks the subscription row before the prepaid balance row: usage
+// settlement, period close and balance credits take the two in this order.
+func (q *Queries) LockSubscriptionForPrepaidStanding(ctx context.Context, tenantID string) (LockSubscriptionForPrepaidStandingRow, error) {
+	row := q.db.QueryRowContext(ctx, lockSubscriptionForPrepaidStanding, tenantID)
+	var i LockSubscriptionForPrepaidStandingRow
+	err := row.Scan(&i.Status, &i.BillingModel)
+	return i, err
+}
+
 const reactivateFundedSubscription = `-- name: ReactivateFundedSubscription :execrows
 UPDATE purser.tenant_subscriptions
 SET status = 'active', updated_at = NOW()

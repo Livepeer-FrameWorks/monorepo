@@ -189,6 +189,14 @@ func (c *Client) GetPaymentIntent(ctx context.Context, id string) (*stripe.Payme
 	return paymentintent.Get(id, p)
 }
 
+// CancelPaymentIntent cancels a PaymentIntent, after which it can never take money. Stripe refuses it for one that
+// succeeded or is processing.
+func (c *Client) CancelPaymentIntent(ctx context.Context, id string) (*stripe.PaymentIntent, error) {
+	p := &stripe.PaymentIntentCancelParams{}
+	p.Context = ctx
+	return paymentintent.Cancel(id, p)
+}
+
 // RefundUnappliedTierUpgrade compensates only the invoice collected for a
 // replacement month that starts after the account's permanent billing cutoff.
 func (c *Client) RefundUnappliedTierUpgrade(ctx context.Context, upgradeID, invoiceID string) (billing.CheckoutRecoveryResult, error) {

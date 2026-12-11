@@ -183,6 +183,9 @@ func expectPrepaidTopupCreditMutations(mock sqlmock.Sqlmock) {
 	mock.ExpectExec("UPDATE purser.pending_topups").
 		WithArgs("pay-3", "sess-3", "topup-789", checkoutTenantID, "mollie", int64(1500), "EUR").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").
+		WithArgs(checkoutTenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"status", "billing_model"}).AddRow("suspended", "prepaid"))
 	mock.ExpectExec("INSERT INTO purser.prepaid_balances").
 		WithArgs(checkoutTenantID, "EUR").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -201,9 +204,12 @@ func expectPrepaidTopupCreditMutations(mock sqlmock.Sqlmock) {
 	mock.ExpectExec("UPDATE purser.payment_provider_intents").
 		WithArgs("pay-3", "sess-3", sqlmock.AnyArg(), "topup-789").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("-- name: LockPrepaidBalanceCents").
+		WithArgs(checkoutTenantID, "EUR").
+		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(2000)))
 	mock.ExpectExec("UPDATE purser.tenant_subscriptions").
 		WithArgs(checkoutTenantID).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+		WillReturnResult(sqlmock.NewResult(0, 1))
 }
 
 func TestHandlePrepaidCheckoutCompletedRequiresTenantAndTopup(t *testing.T) {

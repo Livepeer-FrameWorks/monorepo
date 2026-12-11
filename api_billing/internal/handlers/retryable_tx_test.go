@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -17,6 +18,9 @@ func expectPrepaidTopupCreditBody(mock sqlmock.Sqlmock, balanceAfter int64) {
 	mock.ExpectExec("UPDATE purser.pending_topups").
 		WithArgs("pay-retry", "sess-retry", "topup-retry", checkoutTenantID, "mollie", int64(1500), "EUR").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").
+		WithArgs(checkoutTenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"status", "billing_model"}).AddRow("suspended", "prepaid"))
 	mock.ExpectExec("INSERT INTO purser.prepaid_balances").
 		WithArgs(checkoutTenantID, "EUR").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -35,9 +39,12 @@ func expectPrepaidTopupCreditBody(mock sqlmock.Sqlmock, balanceAfter int64) {
 	mock.ExpectExec("UPDATE purser.payment_provider_intents").
 		WithArgs("pay-retry", "sess-retry", sqlmock.AnyArg(), "topup-retry").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("-- name: LockPrepaidBalanceCents").
+		WithArgs(checkoutTenantID, "EUR").
+		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(2000)))
 	mock.ExpectExec("UPDATE purser.tenant_subscriptions").
 		WithArgs(checkoutTenantID).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	credited := expectDomainEvent(mock, "billing.topup_credited", checkoutTenantID)
 	mock.ExpectExec("INSERT INTO purser.billing_event_outbox").
 		WithArgs(sameEventID{credited}, eventTopupCredited, checkoutTenantID, "", "topup", "topup-retry", sqlmock.AnyArg()).
@@ -64,6 +71,7 @@ func TestPrepaidCheckoutCreditReplaysSerializationFailure(t *testing.T) {
 				mock.ExpectExec("UPDATE purser.pending_topups").
 					WithArgs("pay-retry", "sess-retry", "topup-retry", checkoutTenantID, "mollie", int64(1500), "EUR").
 					WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").WillReturnError(sql.ErrNoRows)
 				mock.ExpectExec("INSERT INTO purser.prepaid_balances").
 					WithArgs(checkoutTenantID, "EUR").
 					WillReturnResult(sqlmock.NewResult(0, 1))

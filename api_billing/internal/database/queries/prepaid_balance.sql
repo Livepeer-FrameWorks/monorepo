@@ -79,3 +79,11 @@ INSERT INTO purser.prepaid_balances (
     sqlc.arg(currency), sqlc.arg(low_balance_threshold_cents), sqlc.arg(now), sqlc.arg(now)
 )
 ON CONFLICT (tenant_id, currency) DO NOTHING;
+
+-- name: LockSubscriptionForPrepaidStanding :one
+-- Locks the subscription row before the prepaid balance row: usage
+-- settlement, period close and balance credits take the two in this order.
+SELECT status, billing_model
+FROM purser.tenant_subscriptions
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+FOR UPDATE;

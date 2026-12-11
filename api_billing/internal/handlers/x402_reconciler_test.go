@@ -151,6 +151,7 @@ func TestReconcilePendingSettlementCreditsMissingLedgerBeforeConfirm(t *testing.
 	mock.ExpectQuery("INSERT INTO purser.balance_transactions").
 		WithArgs(sqlmock.AnyArg(), webhookTenantID, int64(2500), "topup", sqlmock.AnyArg(), "nonce-3", "x402_payment", nil, nil, nil, nil, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("11111111-1111-1111-1111-111111111111"))
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("INSERT INTO purser.prepaid_balances").
 		WithArgs(webhookTenantID, "EUR").
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -248,6 +249,7 @@ func TestRecoverReversedBalanceUsesDistinctIdempotencyReference(t *testing.T) {
 	mock.ExpectQuery("SELECT EXISTS").
 		WithArgs("tenant-1", "x402_recovery", "nonce-4").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("INSERT INTO purser.prepaid_balances").
 		WithArgs("tenant-1", "EUR").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -284,6 +286,7 @@ func TestRecoverReversedBalanceRollsBackCreditWhenOutboxInsertFails(t *testing.T
 	mock.ExpectQuery("SELECT EXISTS").
 		WithArgs("tenant-1", "x402_recovery", "nonce-4").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("INSERT INTO purser.prepaid_balances").
 		WithArgs("tenant-1", "EUR").
 		WillReturnResult(sqlmock.NewResult(0, 1))

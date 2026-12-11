@@ -320,6 +320,9 @@ func TestPurserDomainEventOutbox_RealPG(t *testing.T) { //nolint:funlen // One d
 			VALUES ($1::uuid, $2::uuid, 'active', 'prepaid', 'billing@example.test')`, tenantID, tierID); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.Exec(`INSERT INTO purser.prepaid_balances (tenant_id, currency, balance_cents) VALUES ($1::uuid, 'EUR', -1500)`, tenantID); err != nil {
+			t.Fatal(err)
+		}
 		enforcer := handlers.NewThresholdEnforcer(db, logging.NewLogger(), nil, nil, nil, nil)
 		subscriptionStatus := func() string {
 			var status string

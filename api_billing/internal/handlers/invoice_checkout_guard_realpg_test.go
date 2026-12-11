@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -55,6 +56,8 @@ type checkoutProvider struct {
 	metadata           map[string]map[string]string
 	statuses           map[string]string // the status of each Mollie payment
 	succeeded          map[string]bool   // the objects whose payment took the money
+	asyncDebit         map[string]bool   // the Stripe checkouts completed with a debit that settles later
+	uncancelable       map[string]bool   // the Mollie checkouts Mollie does not let Purser cancel
 	chargeStatus       string
 	onCharge           func() providerAnswer
 	onCheckout         func(request int) providerAnswer
@@ -86,13 +89,52 @@ func (p *checkoutProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		metadata, returnTo = request.Metadata, request.RedirectURL
 	}
 	switch {
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v2/payments/"):
+	case (r.Method == http.MethodGet || r.Method == http.MethodDelete) && strings.HasPrefix(r.URL.Path, "/v2/payments/"):
 		id := strings.TrimPrefix(r.URL.Path, "/v2/payments/")
 		p.mu.Lock()
+		isCheckout := !slices.Contains(slices.Collect(maps.Values(p.charges)), id)
+		cancelable := isCheckout && p.statuses[id] == "open" && !p.uncancelable[id]
+		if r.Method == http.MethodDelete {
+			if !cancelable {
+				p.mu.Unlock()
+				respond(http.StatusUnprocessableEntity, map[string]any{"status": 422, "title": "Unprocessable Entity", "detail": "not cancelable"})
+				return
+			}
+			p.statuses[id], cancelable = "canceled", false
+		}
 		payment := map[string]any{"resource": "payment", "id": id, "status": p.statuses[id], "metadata": p.metadata[id],
-			"amount": map[string]string{"currency": "USD", "value": "125.00"}}
+			"isCancelable": cancelable, "amount": map[string]string{"currency": "USD", "value": "125.00"}}
 		p.mu.Unlock()
 		respond(http.StatusOK, payment)
+		return
+	case strings.HasPrefix(r.URL.Path, "/v1/checkout/sessions/"):
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/checkout/sessions/"), "/expire")
+		p.mu.Lock()
+		if r.Method == http.MethodPost && p.stripeSessionStatus(id) == "open" {
+			p.statuses[id] = "expired"
+		}
+		session := p.stripeSession(id)
+		p.mu.Unlock()
+		respond(http.StatusOK, session)
+		return
+	case strings.HasPrefix(r.URL.Path, "/v1/payment_intents/"):
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/payment_intents/"), "/cancel")
+		p.mu.Lock()
+		if r.Method == http.MethodPost {
+			switch p.stripeIntentStatus(id) {
+			case "succeeded", "processing":
+				p.mu.Unlock()
+				respond(http.StatusBadRequest, map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "payment_intent_unexpected_state", "message": "cannot cancel"}})
+				return
+			}
+			p.statuses[id] = "canceled"
+		}
+		intent := map[string]any{"id": id, "object": "payment_intent", "status": p.stripeIntentStatus(id), "currency": "usd", "metadata": p.metadata[id]}
+		if intent["status"] == "succeeded" {
+			intent["amount_received"] = 12500
+		}
+		p.mu.Unlock()
+		respond(http.StatusOK, intent)
 		return
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/customers/"):
 		respond(http.StatusOK, map[string]any{"id": strings.TrimPrefix(r.URL.Path, "/v1/customers/"), "object": "customer",
@@ -169,6 +211,46 @@ func (p *checkoutProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(http.StatusOK, body)
+}
+
+// stripeSessionStatus is open until the session is paid, completed with a debit that settles later, or expired.
+func (p *checkoutProvider) stripeSessionStatus(id string) string {
+	switch {
+	case p.succeeded[id] || p.asyncDebit[id]:
+		return "complete"
+	case p.statuses[id] == "expired":
+		return "expired"
+	}
+	return "open"
+}
+
+func (p *checkoutProvider) stripeSession(id string) map[string]any {
+	session := map[string]any{"id": id, "object": "checkout.session", "mode": "payment", "status": p.stripeSessionStatus(id),
+		"payment_status": "unpaid", "amount_total": 12500, "currency": "usd", "metadata": p.metadata[id]}
+	if p.succeeded[id] {
+		session["payment_status"] = "paid"
+	}
+	if session["status"] == "complete" {
+		session["payment_intent"] = "pi_of_" + id
+	}
+	return session
+}
+
+// stripeIntentStatus is the status of an automatic charge, or of the PaymentIntent of a completed checkout.
+func (p *checkoutProvider) stripeIntentStatus(id string) string {
+	if p.statuses[id] == "canceled" {
+		return "canceled"
+	}
+	if checkout, ok := strings.CutPrefix(id, "pi_of_"); ok {
+		if p.succeeded[checkout] {
+			return "succeeded"
+		}
+		return "processing"
+	}
+	if p.succeeded[id] {
+		return "succeeded"
+	}
+	return p.statuses[id]
 }
 
 func (p *checkoutProvider) counts() (charges, checkouts, checkoutRequests int) {
@@ -254,7 +336,8 @@ func newCheckoutGuard(t *testing.T, db *sql.DB, name string) *checkoutGuard {
 
 	chargeStatus := map[string]string{"stripe": "processing", "mollie": "open"}[name]
 	provider := &checkoutProvider{charges: map[string]string{}, checkouts: map[string]string{}, metadata: map[string]map[string]string{},
-		statuses: map[string]string{}, succeeded: map[string]bool{}, chargeStatus: chargeStatus}
+		statuses: map[string]string{}, succeeded: map[string]bool{}, asyncDebit: map[string]bool{}, uncancelable: map[string]bool{},
+		chargeStatus: chargeStatus}
 	web := httptest.NewServer(provider)
 	t.Cleanup(web.Close)
 	endpoint, err := url.Parse(web.URL)

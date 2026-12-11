@@ -465,6 +465,14 @@ func TestIntPow10(t *testing.T) {
 	}
 }
 
+// expectPayableInvoiceBalance answers the read of what an invoice still owes before a confirmation, with more than the
+// payment brings so that nothing is held for review.
+func expectPayableInvoiceBalance(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`-- name: GetPayableInvoiceBalance`).
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "total_cents", "currency", "net_paid_cents"}).
+			AddRow("tenant", int64(1_000_000), "EUR", int64(0)))
+}
+
 func TestUpdateInvoicePaymentStatusDoesNotMarkPartiallyPaidInvoicePaid(t *testing.T) {
 	mockDB, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
 	if err != nil {
@@ -482,6 +490,7 @@ func TestUpdateInvoicePaymentStatusDoesNotMarkPartiallyPaidInvoicePaid(t *testin
 	// the invoice first -- the same lock the payment-creation path takes.
 	mock.ExpectExec(`pg_advisory_xact_lock`).WithArgs("invoice-1").WillReturnResult(sqlmock.NewResult(0, 0))
 	expectLockedPaymentStatus(mock, "payment-1", "tenant-1", "pending")
+	expectPayableInvoiceBalance(mock)
 	mock.ExpectExec(`UPDATE purser\.billing_payments`).
 		WithArgs("confirmed", sqlmock.AnyArg(), "tr_partial", sqlmock.AnyArg(), "payment-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -577,6 +586,7 @@ func expectMolliePartialPaymentConfirmation(mock sqlmock.Sqlmock) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "invoice_id", "tenant_id", "amount", "currency", "status"}).AddRow("payment-1", "invoice-1", "tenant-1", "10.00", "EUR", "pending"))
 	mock.ExpectExec(`pg_advisory_xact_lock`).WithArgs("invoice-1").WillReturnResult(sqlmock.NewResult(0, 0))
 	expectLockedPaymentStatus(mock, "payment-1", "tenant-1", "pending")
+	expectPayableInvoiceBalance(mock)
 	mock.ExpectExec(`UPDATE purser\.billing_payments`).
 		WithArgs("confirmed", sqlmock.AnyArg(), "tr_partial", sqlmock.AnyArg(), "payment-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -608,6 +618,7 @@ func TestUpdateInvoicePaymentStatusMarksInvoicePaidWhenConfirmedPaymentsCoverAmo
 	// the invoice first -- the same lock the payment-creation path takes.
 	mock.ExpectExec(`pg_advisory_xact_lock`).WithArgs("invoice-2").WillReturnResult(sqlmock.NewResult(0, 0))
 	expectLockedPaymentStatus(mock, "payment-2", webhookTenantID, "pending")
+	expectPayableInvoiceBalance(mock)
 	mock.ExpectExec(`UPDATE purser\.billing_payments`).
 		WithArgs("confirmed", sqlmock.AnyArg(), "tr_full", sqlmock.AnyArg(), "payment-2").
 		WillReturnResult(sqlmock.NewResult(0, 1))

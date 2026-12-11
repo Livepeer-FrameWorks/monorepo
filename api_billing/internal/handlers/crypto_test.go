@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"math/big"
 	"net/http"
 	"strings"
@@ -47,6 +48,7 @@ func TestConfirmPrepaidTopupCreatesBalanceAndTransaction(t *testing.T) {
 
 	currency := "EUR"
 
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("INSERT INTO purser.prepaid_balances").
 		WithArgs("tenant-1", currency).
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -253,6 +255,7 @@ func TestCreditInvoiceOverpaymentUsesLockedQuoteAndAtomicLedger(t *testing.T) {
 		ExpectedAmountBaseUnits: big.NewInt(10_000_000), QuotedPriceUSD: decimal.NewFromInt(1),
 		FX: &quote, InvoiceCurrency: stringPtr("EUR"),
 	}
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec(`INSERT INTO purser\.prepaid_balances`).
 		WithArgs("tenant-overpay", "EUR").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`UPDATE purser\.prepaid_balances`).

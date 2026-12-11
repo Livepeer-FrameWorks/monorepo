@@ -7,14 +7,11 @@ import (
 	"fmt"
 	"time"
 
-	"frameworks/api_billing/internal/billingevents"
 	"frameworks/api_billing/internal/database/purserdb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
-	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 )
 
 const suspensionThresholdCents int64 = -1000
@@ -117,26 +114,44 @@ func (e *ThresholdEnforcer) invalidateTenantCache(ctx context.Context, tenantID,
 	}
 }
 
-// suspendTenantForBalance suspends the tenant's active subscriptions and
-// commits account.suspended with the suspension. Every external call runs
+// suspendTenantForBalance sets the tenant's status from the balance it has
+// when the subscription lock is held, not from balanceCents: a credit that
+// committed after the debit that reported it keeps a funded tenant active.
+// A suspension commits account.suspended with it, and every external call runs
 // after that commit.
 func (e *ThresholdEnforcer) suspendTenantForBalance(ctx context.Context, tenantID string, balanceCents int64) error {
-	var rowsAffected int64
+	var (
+		change    PrepaidStandingChange
+		suspended bool
+	)
 	err := database.WithRetryablePostgresTx(ctx, e.db, nil, func(tx *sql.Tx) error {
-		var suspendErr error
-		rowsAffected, suspendErr = purserdb.New(tx).SuspendActiveTenantSubscriptions(ctx, tenantID)
-		if suspendErr != nil || rowsAffected == 0 {
-			return suspendErr
-		}
-		if err := purserdb.New(tx).EnqueueSuspendedTenantStop(ctx, tenantID); err != nil {
+		standing, err := LockPrepaidStandingTx(ctx, tx, tenantID)
+		if err != nil {
 			return err
 		}
-		return billingevents.NewAndEnqueue(ctx, tx, tenantID, tenantID, &publicv1.AccountSuspended{
-			Reason: publicv1.SuspensionReason_SUSPENSION_REASON_BALANCE_EXHAUSTED,
-		}, events.Actor{})
+		if change, err = standing.SettleTx(ctx, tx); err != nil {
+			return err
+		}
+		suspended = standing.Suspended()
+		if change != PrepaidStandingUnchanged {
+			balanceCents = standing.BalanceCents()
+		}
+		return nil
 	})
 	if err != nil {
 		return err
+	}
+	if change == PrepaidStandingReactivated {
+		if e.billing != nil {
+			if err := e.billing.ConvergeTenantEntitlements(ctx, tenantID); err != nil {
+				e.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Reactivated tenant entitlement repair awaits retry")
+			}
+		}
+		e.invalidateTenantCache(ctx, tenantID, "balance_topped_up")
+		return nil
+	}
+	if !suspended {
+		return nil
 	}
 
 	// Revoke on every observation, even when the subscription was already
@@ -148,7 +163,7 @@ func (e *ThresholdEnforcer) suspendTenantForBalance(ctx context.Context, tenantI
 		}
 	}
 
-	if rowsAffected == 0 {
+	if change != PrepaidStandingSuspended {
 		return nil
 	}
 

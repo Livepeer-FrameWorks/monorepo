@@ -1008,6 +1008,10 @@ func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID,
 			retainedTax = &assessed
 		}
 
+		standing, err := LockPrepaidStandingTx(ctx, tx, tenantID)
+		if err != nil {
+			return fmt.Errorf("lock subscription before credit: %w", err)
+		}
 		if err = queries.EnsurePrepaidBalanceRow(ctx, purserdb.EnsurePrepaidBalanceRowParams{TenantID: tenantID, Currency: billing.LedgerCurrency}); err != nil {
 			return fmt.Errorf("failed to ensure prepaid balance: %w", err)
 		}
@@ -1074,9 +1078,9 @@ func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID,
 			return fmt.Errorf("failed to update topup provider intent: %w", err)
 		}
 
-		// Keep subscription reactivation atomic with the credit. A retry replays both.
-		if _, err = queries.ReactivateFundedSubscription(ctx, tenantID); err != nil {
-			return fmt.Errorf("reactivate funded subscription: %w", err)
+		// Keep the status atomic with the credit. A retry replays both.
+		if _, err = standing.SettleTx(ctx, tx); err != nil {
+			return fmt.Errorf("set subscription status from balance: %w", err)
 		}
 
 		credited, err := topupCreditedEvent(tenantID, topupID, creditCents, billing.LedgerCurrency)

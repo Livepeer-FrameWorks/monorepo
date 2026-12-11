@@ -248,6 +248,14 @@ func (c *Client) GetPayment(ctx context.Context, paymentID string) (*mollie.Paym
 	return nil, fmt.Errorf("failed to get Mollie payment: HTTP status %d", response.StatusCode)
 }
 
+// CancelPayment cancels a payment Mollie reports as cancelable, after which it can never take money.
+func (c *Client) CancelPayment(ctx context.Context, paymentID string) error {
+	if _, _, err := c.client.Payments.Cancel(ctx, url.PathEscape(paymentID)); err != nil {
+		return fmt.Errorf("failed to cancel Mollie payment: %w", err)
+	}
+	return nil
+}
+
 // ListMandates lists all mandates for a customer
 func (c *Client) ListMandates(ctx context.Context, customerID string) ([]*mollie.Mandate, error) {
 	_, list, err := c.client.Mandates.List(ctx, customerID, nil)

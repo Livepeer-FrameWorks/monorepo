@@ -327,6 +327,11 @@ func TestOperationalDatabaseGuards_RealPG(t *testing.T) { //nolint:funlen // One
 		`, uuid.NewString(), tenantID, tierID); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO purser.prepaid_balances (tenant_id, currency, balance_cents) VALUES ($1, 'EUR', $2)
+		`, tenantID, suspensionThresholdCents-1); err != nil {
+			t.Fatal(err)
+		}
 		enforcer := NewThresholdEnforcer(db, logging.NewLogger(), nil, nil, nil, nil)
 		if err := enforcer.EnforcePrepaidThresholds(ctx, tenantID, 10, suspensionThresholdCents-1); err != nil {
 			t.Fatal(err)

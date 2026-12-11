@@ -3002,8 +3002,23 @@ func (s *Service) updateInvoicePaymentStatus(provider, txID, invoiceID, newStatu
 			updated = true
 			return nil
 		}
-		if paymentStatus != "pending" {
+		// A payment Purser failed can still take the money at the provider, for example a slow debit failed after a
+		// day. Its confirmation is recorded; what the invoice no longer needs is held for review below.
+		lateConfirmation := paymentStatus == "failed" && newStatus == "confirmed"
+		if paymentStatus != "pending" && !lateConfirmation {
 			return fmt.Errorf("provider payment %s cannot transition from %s to %s", txID, paymentStatus, newStatus)
+		}
+		var dueCents int64
+		var dueCurrency string
+		if newStatus == "confirmed" && invoiceID != "" {
+			due, dueErr := queries.GetPayableInvoiceBalance(ctx, purserdb.GetPayableInvoiceBalanceParams{InvoiceID: invoiceID, TenantID: paymentTenantID})
+			switch {
+			case errors.Is(dueErr, sql.ErrNoRows):
+			case dueErr != nil:
+				return fmt.Errorf("read invoice %s balance before confirmation: %w", invoiceID, dueErr)
+			default:
+				dueCents, dueCurrency = max(due.TotalCents-due.NetPaidCents, 0), due.Currency
+			}
 		}
 
 		now := time.Now()
@@ -3054,6 +3069,9 @@ func (s *Service) updateInvoicePaymentStatus(provider, txID, invoiceID, newStatu
 			if settleErr := s.settleInvoiceIfCovered(ctx, tx, queries, invoiceID, now); settleErr != nil {
 				return settleErr
 			}
+			if reviewErr := holdCardPaymentExcessTx(ctx, queries, provider, paymentTenantID, invoiceID, paymentID, txID, evidence, dueCents, dueCurrency, lateConfirmation); reviewErr != nil {
+				return reviewErr
+			}
 		}
 
 		if err = writeEvent(true); err != nil {
@@ -3073,6 +3091,42 @@ func (s *Service) updateInvoicePaymentStatus(provider, txID, invoiceID, newStatu
 		s.sendPaymentStatusEmail(paymentID, invoiceID, provider, newStatus)
 	}
 	return updated, nil
+}
+
+// holdCardPaymentExcessTx opens an operator review for the part of a confirmed card payment that its invoice did not
+// need when it was confirmed: all of it on an invoice that was no longer payable, and the rest beyond the amount due on
+// one that was. The payment stays confirmed, because the provider took the money; nothing is refunded or credited
+// until an operator decides. A payment in another currency than the invoice's is not compared.
+func holdCardPaymentExcessTx(ctx context.Context, queries *purserdb.Queries, provider, tenantID, invoiceID, paymentID, providerPaymentID string, evidence providerSettlementEvidence, dueCents int64, dueCurrency string, lateConfirmation bool) error {
+	if dueCurrency != "" && !strings.EqualFold(dueCurrency, evidence.Currency) {
+		return nil
+	}
+	received := evidence.AmountCents
+	if exponent := currencyMinorUnitExponent(evidence.Currency); exponent != 2 {
+		received = decimal.New(evidence.AmountCents, int32(-exponent)).Shift(2).IntPart()
+	}
+	excess := received - dueCents
+	if excess <= 0 {
+		return nil
+	}
+	detail := "A confirmed card payment exceeds what its invoice owed; refund or credit the excess"
+	if lateConfirmation {
+		detail = "A card payment confirmed after Purser had failed it exceeds what its invoice owed; refund or credit the excess"
+	}
+	evidenceJSON, err := json.Marshal(map[string]any{
+		"invoice_id": invoiceID, "provider_payment_id": providerPaymentID, "received_cents": received,
+		"due_cents": dueCents, "late_confirmation": lateConfirmation,
+	})
+	if err != nil {
+		return err
+	}
+	if err := queries.RecordCardPaymentExcessReview(ctx, purserdb.RecordCardPaymentExcessReviewParams{
+		TenantID: tenantID, Provider: provider, PaymentID: paymentID, ExcessCents: excess,
+		Currency: evidence.Currency, Detail: detail, EvidenceJson: evidenceJSON,
+	}); err != nil {
+		return fmt.Errorf("hold excess of payment %s for review: %w", paymentID, err)
+	}
+	return nil
 }
 
 func invoicePaymentMethodForProvider(provider string) string {

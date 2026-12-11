@@ -688,3 +688,17 @@ SET remaining_net_eur_cents=GREATEST(remaining_net_eur_cents-sqlc.arg(net_eur_ce
  revoked_net_eur_cents=revoked_net_eur_cents+sqlc.arg(net_eur_cents)::bigint,
  revoked_vat_eur_cents=revoked_vat_eur_cents+sqlc.arg(vat_eur_cents)::bigint
 WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND source_document_id=sqlc.arg(invoice_id)::text::uuid;
+
+-- name: RecordCardPaymentExcessReview :exec
+-- Holds the part of a confirmed card payment its invoice did not need for an
+-- operator to refund or credit. A redelivered confirmation leaves the review as
+-- the operator left it.
+INSERT INTO purser.crypto_accounting_anomalies (
+    tenant_id, kind, network, reference_type, reference_id,
+    amount_cents, currency, detail, evidence_json
+) VALUES (
+    sqlc.arg(tenant_id)::text::uuid, 'card_payment_excess', sqlc.arg(provider)::text,
+    'billing_payment', sqlc.arg(payment_id)::text, sqlc.arg(excess_cents)::bigint,
+    UPPER(sqlc.arg(currency)::text), sqlc.arg(detail)::text, sqlc.arg(evidence_json)::jsonb
+)
+ON CONFLICT (kind, reference_type, reference_id) DO NOTHING;

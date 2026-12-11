@@ -764,6 +764,10 @@ func (r *X402Reconciler) recoverReversedBalance(ctx context.Context, tenantID st
 			return errTxReadOnlyExit
 		}
 
+		standing, err := LockPrepaidStandingTx(ctx, tx, tenantID)
+		if err != nil {
+			return err
+		}
 		err = queries.EnsurePrepaidBalanceRow(ctx, purserdb.EnsurePrepaidBalanceRowParams{TenantID: tenantID, Currency: currency})
 		if err != nil {
 			return err
@@ -773,6 +777,9 @@ func (r *X402Reconciler) recoverReversedBalance(ctx context.Context, tenantID st
 			AmountCents: amountCents, TenantID: tenantID, Currency: currency,
 		})
 		if err != nil {
+			return err
+		}
+		if _, err = standing.SettleTx(ctx, tx); err != nil {
 			return err
 		}
 

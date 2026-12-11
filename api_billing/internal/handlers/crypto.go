@@ -772,6 +772,10 @@ func (cm *CryptoMonitor) creditInvoiceOverpaymentTx(ctx context.Context, tx *sql
 		return 0, "", fmt.Errorf("invoice overpayment is below the smallest creditable currency unit")
 	}
 	queries := purserdb.New(tx)
+	standing, err := LockPrepaidStandingTx(ctx, tx, wallet.TenantID)
+	if err != nil {
+		return 0, "", err
+	}
 	if ensureErr := queries.EnsurePrepaidBalanceRow(ctx, purserdb.EnsurePrepaidBalanceRowParams{TenantID: wallet.TenantID, Currency: currency}); ensureErr != nil {
 		return 0, "", ensureErr
 	}
@@ -779,6 +783,9 @@ func (cm *CryptoMonitor) creditInvoiceOverpaymentTx(ctx context.Context, tx *sql
 		AmountCents: amountCents, TenantID: wallet.TenantID, Currency: currency,
 	})
 	if err != nil {
+		return 0, "", err
+	}
+	if _, err := standing.SettleTx(ctx, tx); err != nil {
 		return 0, "", err
 	}
 	if err := queries.InsertBalanceTransaction(ctx, purserdb.InsertBalanceTransactionParams{
@@ -895,6 +902,10 @@ func (cm *CryptoMonitor) confirmPrepaidTopup(ctx context.Context, dbTx *sql.Tx, 
 	}
 
 	queries := purserdb.New(dbTx)
+	standing, err := LockPrepaidStandingTx(ctx, dbTx, wallet.TenantID)
+	if err != nil {
+		return 0, "", fmt.Errorf("lock subscription before credit: %w", err)
+	}
 	err = queries.EnsurePrepaidBalanceRow(ctx, purserdb.EnsurePrepaidBalanceRowParams{TenantID: wallet.TenantID, Currency: currency})
 	if err != nil {
 		return 0, "", fmt.Errorf("failed to initialize prepaid balance: %w", err)
@@ -905,6 +916,9 @@ func (cm *CryptoMonitor) confirmPrepaidTopup(ctx context.Context, dbTx *sql.Tx, 
 	})
 	if err != nil {
 		return 0, "", fmt.Errorf("failed to update prepaid balance: %w", err)
+	}
+	if _, err = standing.SettleTx(ctx, dbTx); err != nil {
+		return 0, "", fmt.Errorf("set subscription status from balance: %w", err)
 	}
 
 	// Record transaction in audit trail

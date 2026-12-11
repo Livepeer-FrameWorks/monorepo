@@ -115,6 +115,7 @@ func TestCreditPrepaidBalanceTxNewCredit(t *testing.T) {
 	mock.ExpectQuery(`INSERT INTO purser\.balance_transactions`).
 		WithArgs(sqlmock.AnyArg(), tenantID, int64(500), "topup", sqlmock.AnyArg(), "nonce-2", "x402_payment", nil, nil, nil, nil, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("11111111-1111-1111-1111-111111111111"))
+	mock.ExpectQuery("-- name: LockSubscriptionForPrepaidStanding").WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec(`INSERT INTO purser\.prepaid_balances`).
 		WithArgs(tenantID, "EUR").
 		WillReturnResult(sqlmock.NewResult(0, 1))

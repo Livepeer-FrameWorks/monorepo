@@ -95,6 +95,10 @@ WHERE payment.id = sqlc.arg(payment_id)::text::uuid
   AND invoice.tenant_id = sqlc.arg(tenant_id)::text::uuid;
 
 -- name: ExpireStaleCardInvoicePayments :exec
+-- Fails a day-old card payment without a provider ID: one that never reached a
+-- provider, or an automatic charge whose provider call never answered, which
+-- the charge job retries with the same idempotency key. One with a provider ID
+-- or a checkout fails only once its provider says it ended.
 UPDATE purser.billing_payments payment
 SET status = 'failed', updated_at = NOW()
 FROM purser.billing_invoices invoice
@@ -103,7 +107,26 @@ WHERE payment.invoice_id = invoice.id
   AND invoice.tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND payment.method = 'card'
   AND payment.status = 'pending'
+  AND payment.payment_url IS NULL
+  AND (payment.tx_id IS NULL
+       OR payment.tx_id LIKE 'stripe-overage-intent:%'
+       OR payment.tx_id LIKE 'mollie-overage-intent:%')
   AND payment.created_at <= NOW() - INTERVAL '24 hours';
+
+-- name: ListStaleProviderCardInvoicePayments :many
+SELECT payment.id::text AS payment_id, COALESCE(payment.tx_id, '')::text AS provider_payment_id
+FROM purser.billing_payments payment
+JOIN purser.billing_invoices invoice ON invoice.id = payment.invoice_id
+WHERE payment.invoice_id = sqlc.arg(invoice_id)::text::uuid
+  AND invoice.tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND payment.method = 'card'
+  AND payment.status = 'pending'
+  AND (payment.payment_url IS NOT NULL
+       OR (payment.tx_id IS NOT NULL
+           AND payment.tx_id NOT LIKE 'stripe-overage-intent:%'
+           AND payment.tx_id NOT LIKE 'mollie-overage-intent:%'))
+  AND payment.created_at <= NOW() - INTERVAL '24 hours'
+ORDER BY payment.created_at, payment.id;
 
 -- name: FailExpiredCryptoInvoicePayments :exec
 UPDATE purser.billing_payments payment

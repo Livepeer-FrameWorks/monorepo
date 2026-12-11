@@ -64,6 +64,9 @@ func expectInvoicePaymentExpiration(mock sqlmock.Sqlmock) {
 	mock.ExpectExec("-- name: ExpireStaleCardInvoicePayments").
 		WithArgs(paymentInvoiceID, paymentTenantID).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("-- name: ListStaleProviderCardInvoicePayments").
+		WithArgs(paymentInvoiceID, paymentTenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"payment_id", "provider_payment_id"}))
 }
 
 func expectInvoicePaymentLockAndBalance(mock sqlmock.Sqlmock, total, paid string) {

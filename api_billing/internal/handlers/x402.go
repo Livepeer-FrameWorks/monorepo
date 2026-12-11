@@ -1494,6 +1494,10 @@ func creditX402PrepaidBalanceTx(ctx context.Context, tx *sql.Tx, tenantID string
 	if err != nil {
 		return 0, err
 	}
+	standing, err := LockPrepaidStandingTx(ctx, tx, tenantID)
+	if err != nil {
+		return 0, err
+	}
 	if err := queries.EnsurePrepaidBalanceRow(ctx, purserdb.EnsurePrepaidBalanceRowParams{
 		TenantID: tenantID,
 		Currency: currency,
@@ -1507,6 +1511,9 @@ func creditX402PrepaidBalanceTx(ctx context.Context, tx *sql.Tx, tenantID string
 		Currency:    currency,
 	})
 	if err != nil {
+		return 0, err
+	}
+	if _, err := standing.SettleTx(ctx, tx); err != nil {
 		return 0, err
 	}
 	if _, err := queries.SetBalanceTransactionResult(ctx, purserdb.SetBalanceTransactionResultParams{

@@ -123,7 +123,7 @@ FROM purser.billing_invoices invoice
 WHERE payment.invoice_id = invoice.id
   AND payment.invoice_id = $2::text::uuid
   AND invoice.tenant_id = $3::text::uuid
-  AND payment.method = 'card' AND payment.status = 'pending'
+  AND payment.method = 'card' AND payment.status IN ('pending', 'failed')
   AND payment.tx_id IN ($4::text, $1::text)
 `
 
@@ -134,6 +134,8 @@ type AttachStripeIntentToInvoicePaymentParams struct {
 	SessionID       string `db:"session_id" json:"session_id"`
 }
 
+// A failed payment of the same checkout takes the ID too: a confirmation that
+// arrives after Purser failed it is still recorded against it.
 func (q *Queries) AttachStripeIntentToInvoicePayment(ctx context.Context, arg AttachStripeIntentToInvoicePaymentParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, attachStripeIntentToInvoicePayment,
 		arg.PaymentIntentID,

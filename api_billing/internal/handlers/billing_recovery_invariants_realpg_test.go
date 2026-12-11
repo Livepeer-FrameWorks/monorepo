@@ -190,7 +190,7 @@ func TestSuspensionStopRetriesAndRespectsResumption_RealPG(t *testing.T) {
 		t.Run(map[bool]string{false: "recover cell", true: "resume before retry"}[resume], func(t *testing.T) {
 			db := startProviderReservationDatabase(t)
 			now := time.Now().UTC()
-			tenant := newPhaseTenant(t, db, "prepaid", now, now.AddDate(0, 1, 0), 0)
+			tenant := newPhaseTenant(t, db, "prepaid", now, now.AddDate(0, 1, 0), -1001)
 			client := &suspensionRetryClient{down: true}
 			tenant.jobs.commodoreClient = client
 			wireAdvanceBilling(tenant.svc, tenant.jobs)
