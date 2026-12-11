@@ -57,13 +57,15 @@ The `execute_query` tool gives Skipper GraphQL access for listing streams, check
 
 Questions about the tenant's own streams, uploads, clips or recordings are answered from a lookup of that resource first (`get_vod_asset` / `list_vod_assets` for uploads, stream and recording read tools otherwise), and the knowledge base explains what the lookup returned. The system prompt carries a decision tree for failed or stuck VOD processing keyed on the asset's `status`, `error_message` and `processing_wait_reason`. Causes the lookup does not state are tagged `best_guess`.
 
+For a possible platform problem, Skipper checks the visible cluster health through the `networkStatus` GraphQL query and reads active incidents through `list_incidents` when the caller has access. It compares the affected service, region, and time with the reported symptom. When signals are missing or inconclusive, it reports that the scope is unknown and gives one next check. An asset's catalog status describes its lifecycle. Claims about playback and seeking require evidence from playback.
+
 ### Confidence Tagging
 
 Every response section is tagged: `verified`, `sourced`, `best_guess`, or `unknown`. Sources are cited with URLs when available.
 
 ### Docs Mode
 
-When `?mode=docs` is passed, Skipper restricts tool use to a read-only whitelist (knowledge search, web search when configured, schema introspection, read-only `execute_query`, stream reads, VOD asset reads (`get_vod_asset`, `list_vod_assets`, `get_vod_upload_status`), support history, and diagnostics). Docs-mode chat is authenticated as the tenant, so these reads return only that tenant's resources. GraphQL mutations through `execute_query` are blocked. This powers the documentation site chat widget.
+When `?mode=docs` is passed, Skipper restricts tool use to a read-only whitelist that includes stream ingest, VOD, DVR, clip, and incident lookups. Gateway enforces the caller's existing permissions for these reads. This powers the documentation site chat widget.
 
 ### Conversation Persistence
 

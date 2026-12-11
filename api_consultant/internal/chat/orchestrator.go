@@ -515,7 +515,7 @@ func sendProgressEnd(streamer TokenStreamer, name string) {
 
 // docsAllowedTools lists tools permitted when mode=docs. Docs-mode chat is
 // authenticated as the tenant, so it gets the read-only lookups of the tenant's
-// own streams and VOD assets alongside search, introspection, and diagnostics;
+// media and incidents alongside search, introspection, and diagnostics;
 // all mutation tools are blocked.
 var docsAllowedTools = map[string]bool{
 	"list_mcp_tools":             true,
@@ -527,11 +527,17 @@ var docsAllowedTools = map[string]bool{
 	"get_stream":                 true,
 	"list_streams":               true,
 	"get_stream_health":          true,
+	"get_stream_ingest":          true,
 	"get_stream_metrics":         true,
 	"check_stream_health":        true,
 	"get_vod_asset":              true,
 	"list_vod_assets":            true,
 	"get_vod_upload_status":      true,
+	"get_dvr_recording":          true,
+	"list_stream_recordings":     true,
+	"list_stream_clips":          true,
+	"list_incidents":             true,
+	"get_incident":               true,
 	"diagnose_rebuffering":       true,
 	"diagnose_buffer_health":     true,
 	"diagnose_packet_loss":       true,

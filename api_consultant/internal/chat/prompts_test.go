@@ -61,3 +61,19 @@ func TestDocsPromptListsVODLookups(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemPromptChecksLiveEvidenceForPlatformProblems(t *testing.T) {
+	start := strings.Index(SystemPrompt, "Platform or local problem:")
+	if start < 0 {
+		t.Fatal("system prompt has no platform triage decision tree")
+	}
+	tree := SystemPrompt[start:]
+	if end := strings.Index(tree, "\n\n"); end >= 0 {
+		tree = tree[:end]
+	}
+	for _, want := range []string{"networkStatus", "list_incidents", "region and time", "Scope unknown", "catalog status describes processing"} {
+		if !strings.Contains(tree, want) {
+			t.Errorf("platform triage does not mention %q", want)
+		}
+	}
+}
