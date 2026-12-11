@@ -2288,6 +2288,28 @@ backend is remote, unknown, or has an unsupported prefix, `inventory_status`
 explains why the report has no object listing. Use `--service` to query an
 explicit Foghorn entry when the storage cell differs from the origin cell.
 
+### frameworks asset probe
+
+Test saved playback through the normal viewer route. The command needs a
+platform-operator login and `ffprobe`, and records a diagnostic access entry.
+
+```bash
+frameworks asset probe <playback-id> --output json
+frameworks asset probe <playback-id> --edge <routed-node> --viewer-token-file <file> --origin https://player.example
+```
+
+The probe reports the edge selected by Foghorn and its reported versions. It
+checks stream info and samples HLS and MP4 at the start, middle, and end.
+It compares served duration with catalog duration and checks MP4 byte ranges
+and packet timestamps. Each failed step carries an error, and the command
+exits nonzero on any failed step. The HLS check covers transport-stream
+segments. The MP4 range downloads have a byte budget.
+
+`--edge` selects from the routes Foghorn offered to the viewer. `--service`
+selects the Foghorn entry for the edge version lookup. Protected assets use an
+existing viewer JWT from `--viewer-token-file` and the viewer origin when the
+policy requires it. Playback credentials stay out of command output.
+
 ### frameworks support tenant
 
 Answer "which streams does this customer have, and why did their viewers or

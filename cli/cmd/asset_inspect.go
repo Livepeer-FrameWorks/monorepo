@@ -24,7 +24,7 @@ type assetInspectSource struct {
 
 func newAssetCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "asset", Short: "Inspect and diagnose stored media"}
-	cmd.AddCommand(newAssetInspectCmd())
+	cmd.AddCommand(newAssetInspectCmd(), newAssetProbeCmd())
 	return cmd
 }
 

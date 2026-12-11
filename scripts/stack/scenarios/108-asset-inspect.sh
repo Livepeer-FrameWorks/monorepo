@@ -3,7 +3,7 @@
 # tenant: qa
 # staging: unsafe, uses the stack operator and uploads a test asset
 . "$(dirname "$0")/../lib.sh"
-need curl ffmpeg jq python3 || finish
+need curl ffmpeg ffprobe jq python3 || finish
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing'; finish; }
 # shellcheck source=scripts/stack/cli-context.sh
 . "$STACK_LIB_DIR/cli-context.sh"
@@ -25,7 +25,7 @@ jq -cn --argjson bot "$(bot_fields)" '{email:"operator@stack.test",password:"sta
 operator_token=$(awk '$6=="access_token"{print $7}' "$work/operator.cookies" | tail -1)
 [ -n "$operator_token" ] || { fail 'operator session missing'; finish; }
 
-render_mp4 "$work/fixture.mp4" 1280x720 10 8 || { fail 'render the VOD fixture'; finish; }
+render_mp4 "$work/fixture.mp4" 1280x720 10 24 || { fail 'render the VOD fixture'; finish; }
 upload=$(upload_vod "$work/fixture.mp4" 'operator asset inspection') || { fail 'upload VOD fixture'; finish; }
 asset_id=$(jq -er '.id' <<<"$upload") || { fail 'VOD id missing'; finish; }
 playback_id=$(jq -er '.playbackId' <<<"$upload") || { fail 'playback id missing'; finish; }
@@ -45,6 +45,17 @@ if eventually 420 'inspect resolves the playback ID and lists the active media a
   check 'inspect by artifact hash reaches the same asset' json_has "$(inspect "$artifact_hash")" ".asset.artifact_hash == \"$artifact_hash\""
 else
   cat "$work/inspect.err" "$work/report.json" >&2
+fi
+
+probe_ready() {
+  FW_USER_TOKEN="$operator_token" SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" "$STACK_REPO/bin/cli" \
+    asset probe "$playback_id" --output json >"$work/probe.json" 2>"$work/probe.err" &&
+    jq -e '(.edge | length > 0) and (.steps | map(.name) | contains(["stream info", "HLS start", "HLS middle", "HLS end", "MP4 range", "MP4 start", "MP4 middle", "MP4 end"])) and
+      (.steps | any(.name == "MP4 middle" and .observed_seconds > 8)) and
+      (.steps | any(.name == "MP4 end" and .observed_seconds > 17))' "$work/probe.json" >/dev/null
+}
+if ! eventually 90 'probe reads timestamped HLS and MP4 from the serving edge' probe_ready; then
+  cat "$work/probe.err" "$work/probe.json" >&2
 fi
 
 if FW_USER_TOKEN="$(session_token)" "$STACK_REPO/bin/cli" asset inspect "$playback_id" >"$work/tenant.out" 2>&1; then

@@ -1,0 +1,268 @@
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+	"unicode"
+
+	"frameworks/cli/internal/controlplane"
+	"frameworks/cli/pkg/assetprobe"
+	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	controlpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
+	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
+	"github.com/spf13/cobra"
+	"google.golang.org/grpc/status"
+)
+
+type assetProbeReport struct {
+	PlaybackID      string            `json:"playback_id"`
+	ArtifactHash    string            `json:"artifact_hash,omitempty"`
+	Edge            string            `json:"edge,omitempty"`
+	Cluster         string            `json:"cluster,omitempty"`
+	DurationSeconds float64           `json:"catalog_duration_seconds,omitempty"`
+	Versions        map[string]string `json:"edge_versions,omitempty"`
+	VersionError    string            `json:"edge_versions_error,omitempty"`
+	FirstFailure    string            `json:"first_failure,omitempty"`
+	Steps           []assetprobe.Step `json:"steps"`
+}
+
+type assetProbeFlags struct {
+	edge, service, tokenFile, origin string
+}
+
+func newAssetProbeCmd() *cobra.Command {
+	var flags assetProbeFlags
+	cmd := &cobra.Command{
+		Use:   "probe <playback-id>",
+		Short: "Check stream info, HLS, and progressive MP4 on the viewer path",
+		Long: `Resolve a saved asset through the normal viewer route, then sample HLS and MP4 at the start, middle, and end.
+MP4 checks HTTP byte ranges and the timestamps in the returned media. Requires ffprobe and a platform-operator login.
+For protected playback, pass an existing viewer JWT in --viewer-token-file and the allowed page origin if needed.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runAssetProbeCommand(cmd, strings.TrimSpace(args[0]), flags)
+		},
+	}
+	cmd.Flags().StringVar(&flags.edge, "edge", "", "select a node from the viewer routing response")
+	cmd.Flags().StringVar(&flags.service, "service", "", "manifest Foghorn entry for reported edge versions")
+	cmd.Flags().StringVar(&flags.tokenFile, "viewer-token-file", "", "read an existing viewer JWT from this file for protected assets")
+	cmd.Flags().StringVar(&flags.origin, "origin", "", "viewer page origin for the asset's playback policy")
+	return cmd
+}
+
+func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProbeFlags) error {
+	opts, err := validateAssetProbeInput(playbackID, flags)
+	if err != nil {
+		return err
+	}
+	ctx := cmd.Context()
+	cm, cfg, cleanup, err := commodoreGRPCClientFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	defer cm.Close()
+	if err = requireOperatorSession(cfg.Auth.JWT); err != nil {
+		return err
+	}
+	lookupCtx, cancel := adminRPCContext(ctx, cfg.Auth.JWT)
+	defer cancel()
+	if err = cm.AdminRecordDiagnosticRead(lookupCtx, &commodorepb.AdminRecordDiagnosticReadRequest{
+		Kind: "asset-probe", TargetId: playbackID, Service: flags.service,
+	}); err != nil {
+		return diagnosticAccessError("asset-probe", err)
+	}
+	report := assetProbeReport{PlaybackID: playbackID}
+	identity, err := cm.AdminResolveAsset(lookupCtx, &commodorepb.AdminResolveAssetRequest{Identifier: playbackID})
+	if err != nil {
+		return fmt.Errorf("resolve asset in Commodore: %w", err)
+	}
+	if !strings.EqualFold(identity.GetPlaybackId(), playbackID) {
+		return errors.New("asset probe requires the playback ID")
+	}
+	report.ArtifactHash = identity.GetArtifactHash()
+	viewerCtx, finish := adminRPCContextTimeout(ctx, "", 25*time.Second)
+	defer finish()
+	req := &sharedpb.ViewerEndpointRequest{ContentId: identity.GetPlaybackId()}
+	if opts.ViewerToken != "" {
+		req.ViewerToken = &opts.ViewerToken
+	}
+	if opts.Origin != "" {
+		req.ViewerOrigin = &opts.Origin
+	}
+	viewerResponse, err := cm.ResolveViewer(viewerCtx, req)
+	if err != nil {
+		// Viewer errors can include edge URLs and customer-supplied policy errors.
+		return writeAssetProbeFailure(cmd, report, "viewer routing", fmt.Errorf("viewer resolution failed (%s)", status.Code(err)))
+	}
+	endpoint, err := assetprobe.SelectEndpoint(viewerResponse, strings.TrimSpace(flags.edge))
+	if err != nil {
+		return writeAssetProbeFailure(cmd, report, "viewer routing", err)
+	}
+	report.Edge = endpoint.GetNodeId()
+	report.Cluster = endpoint.GetClusterId()
+	if report.Cluster == "" {
+		report.Cluster = identity.GetOriginClusterId()
+	}
+	metadata := viewerResponse.GetMetadata()
+	if metadata.GetIsLive() {
+		return writeAssetProbeFailure(cmd, report, "viewer routing", errors.New("asset is still live"))
+	}
+	opts.PlaybackID = identity.GetPlaybackId()
+	opts.DurationSeconds = float64(metadata.GetDurationSeconds())
+	report.DurationSeconds = opts.DurationSeconds
+	resolver := controlplane.NewResolver(cfg)
+	defer resolver.Close()
+	report.Versions, report.VersionError = assetProbeVersions(ctx, resolver, report.Cluster, flags.service, cfg.Auth.JWT, report.Edge,
+		func(ctx context.Context, entry string) (*fhclient.GRPCClient, error) {
+			return diagnosticFoghornClient(ctx, resolver, cfg, entry)
+		})
+	probeCtx, stop := context.WithTimeout(ctx, 3*time.Minute)
+	defer stop()
+	report.Steps = assetprobe.Run(probeCtx, endpoint, opts)
+	return writeAssetProbe(cmd.OutOrStdout(), report, output == "json")
+}
+
+func validateAssetProbeInput(playbackID string, flags assetProbeFlags) (assetprobe.Options, error) {
+	var opts assetprobe.Options
+	if playbackID == "" || len(playbackID) > 32 || strings.ContainsAny(playbackID, "/\\?#%") ||
+		strings.ContainsFunc(playbackID, unicode.IsSpace) || strings.ContainsFunc(playbackID, unicode.IsControl) {
+		return opts, errors.New("invalid playback ID")
+	}
+	if flags.origin != "" {
+		u, err := url.Parse(flags.origin)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery || (u.Scheme != "http" && u.Scheme != "https") {
+			return opts, errors.New("--origin must be an HTTP origin without a path")
+		}
+		opts.Origin = flags.origin
+	}
+	if flags.tokenFile != "" {
+		file, err := os.Open(flags.tokenFile)
+		if err != nil {
+			return opts, fmt.Errorf("open viewer token file: %w", err)
+		}
+		defer file.Close()
+		const maxViewerToken = 16 << 10
+		body, err := io.ReadAll(io.LimitReader(file, maxViewerToken+1))
+		if err != nil || len(body) > maxViewerToken {
+			return opts, errors.New("could not read a viewer token of at most 16 KiB")
+		}
+		opts.ViewerToken = strings.TrimSpace(string(body))
+		if opts.ViewerToken == "" || strings.ContainsFunc(opts.ViewerToken, unicode.IsSpace) {
+			return opts, errors.New("viewer token file must contain one JWT")
+		}
+	}
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		return opts, errors.New("ffprobe is required to verify media timestamps")
+	}
+	opts.FFprobe = ffprobe
+	return opts, nil
+}
+
+func assetProbeVersions(ctx context.Context, resolver *controlplane.Resolver, cluster, service, jwt, node string,
+	dial func(context.Context, string) (*fhclient.GRPCClient, error),
+) (map[string]string, string) {
+	ctx, cancel := adminRPCContext(ctx, jwt)
+	defer cancel()
+	manifest, err := resolver.Manifest(ctx)
+	if err != nil {
+		return nil, err.Error()
+	}
+	entry, err := foghornEntryForDVR(manifest, cluster, strings.TrimSpace(service))
+	if err != nil {
+		return nil, err.Error()
+	}
+	client, err := dial(ctx, entry)
+	if err != nil {
+		return nil, err.Error()
+	}
+	defer client.Close()
+	health, _, err := client.GetNodeHealth(fhclient.WithOperatorBearer(ctx, jwt), &controlpb.GetNodeHealthRequest{NodeId: node})
+	if err != nil {
+		return nil, err.Error()
+	}
+	versions := make(map[string]string)
+	for _, component := range health.GetComponentVersions() {
+		if component.GetComponent() != "" && component.GetVersion() != "" {
+			versions[component.GetComponent()] = component.GetVersion()
+		}
+	}
+	if len(versions) == 0 {
+		return nil, "the edge did not report component versions"
+	}
+	return versions, ""
+}
+
+func writeAssetProbeFailure(cmd *cobra.Command, report assetProbeReport, stage string, err error) error {
+	report.Steps = []assetprobe.Step{{Name: stage, Error: err.Error()}}
+	return writeAssetProbe(cmd.OutOrStdout(), report, output == "json")
+}
+
+func writeAssetProbe(w io.Writer, report assetProbeReport, asJSON bool) error {
+	for _, step := range report.Steps {
+		if step.Error != "" {
+			report.FirstFailure = step.Name
+			break
+		}
+	}
+	if asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(report); err != nil {
+			return err
+		}
+	} else if err := writeAssetProbeText(w, report); err != nil {
+		return err
+	}
+	if report.FirstFailure != "" {
+		return fmt.Errorf("playback probe failed at %s", report.FirstFailure)
+	}
+	return nil
+}
+
+func writeAssetProbeText(w io.Writer, report assetProbeReport) error {
+	var body strings.Builder
+	fmt.Fprintf(&body, "Playback %s  Edge %s  Cluster %s\n", report.PlaybackID, dashIfEmpty(report.Edge), dashIfEmpty(report.Cluster))
+	if report.VersionError != "" {
+		fmt.Fprintf(&body, "  Edge versions unavailable (%s)\n", report.VersionError)
+	}
+	if len(report.Versions) != 0 {
+		versions, err := json.Marshal(report.Versions)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&body, "  Versions %s\n", versions)
+	}
+	for _, step := range report.Steps {
+		result := "PASS"
+		if step.Error != "" {
+			result = "FAIL"
+		}
+		fmt.Fprintf(&body, "  %s  %s", result, step.Name)
+		if step.RequestedSeconds != nil {
+			fmt.Fprintf(&body, "  requested %.2fs", *step.RequestedSeconds)
+		}
+		if step.ObservedSeconds != nil {
+			fmt.Fprintf(&body, "  observed %.2fs", *step.ObservedSeconds)
+		}
+		if step.Detail != "" {
+			fmt.Fprintf(&body, "  %s", step.Detail)
+		}
+		if step.Error != "" {
+			fmt.Fprintf(&body, "  %s", step.Error)
+		}
+		body.WriteByte('\n')
+	}
+	_, err := io.WriteString(w, body.String())
+	return err
+}
