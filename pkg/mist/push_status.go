@@ -63,6 +63,10 @@ type PushProgress struct {
 	MediaMs int64
 	// Bytes is the output's cumulative bytes written.
 	Bytes uint64
+	// MediaSentMs is how much media, in ms, the output has sent. It stays zero
+	// until the output sends its first packet, so it tells an output that
+	// reached its destination from one still connecting or negotiating.
+	MediaSentMs int64
 }
 
 // ParsePushProgress reads a push_list status entry; fields Mist has not
@@ -74,6 +78,9 @@ func ParsePushProgress(status map[string]any) PushProgress {
 	}
 	if value, ok := firstUint(status, "bytes"); ok {
 		progress.Bytes = value
+	}
+	if value, ok := firstNumber(status, "media_tx"); ok {
+		progress.MediaSentMs = clampInt64(value)
 	}
 	return progress
 }

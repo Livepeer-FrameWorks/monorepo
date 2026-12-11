@@ -1616,19 +1616,10 @@ func HandlePushOutStart(c *gin.Context) {
 
 	// Forward trigger to Foghorn via gRPC and get response
 	if pushStart := mistTrigger.GetPushOutStart(); pushStart != nil {
-		if report, managed := control.ResolveRestreamTarget(pushStart.GetStreamName(), 0, pushStart.GetPushTarget(), ""); managed {
-			report.State = ipcpb.RestreamState_RESTREAM_STATE_PUSHING
-			report.Reason = ipcpb.RestreamReason_RESTREAM_REASON_CONNECTED
-			report.StartedAtMs = time.Now().UnixMilli()
-			if sendErr := control.SendRestreamStatus(c.Request.Context(), report, logger); sendErr != nil {
-				// The desired-set reconciliation already authorized this exact output.
-				// A transient status-channel failure must not deny the media push; the
-				// activation result and durable final report repair operational state.
-				incMistWebhook("PUSH_OUT_START", "status_forward_error")
-				logger.WithError(sendErr).WithFields(logging.Fields{
-					"stream_name": pushStart.GetStreamName(), "target_id": report.GetTargetId(),
-				}).Warn("Failed to report restream start status")
-			}
+		// The desired-set reconciliation already authorized this exact output.
+		// The trigger precedes its connection, so the target reports pushing only
+		// once the output sends media.
+		if control.HandleRestreamPushOutStart(c.Request.Context(), pushStart.GetStreamName(), pushStart.GetPushTarget(), logger) {
 			incMistWebhook("PUSH_OUT_START", "success")
 			respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_KEEP, "", "")
 			return

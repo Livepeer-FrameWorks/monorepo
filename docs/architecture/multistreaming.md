@@ -52,8 +52,8 @@ MistServer supports auto-push rules in its config, but we don't use them because
 
 ### Status Tracking
 
-1. MistServer fires `PUSH_OUT_START` when a push connects
-2. Helmsman maps the raw URI to its local fenced target identity and sends only a credential-free status report to Foghorn.
+1. MistServer fires `PUSH_OUT_START` before each push output starts, so before its connection; the destination policy, DNS, TCP or the destination can still refuse it.
+2. Helmsman maps the raw URI to its local fenced target identity and watches Mist's `push_list`. Only once the output's push status shows media sent (`media_tx` > 0) does it send a credential-free `pushing` report to Foghorn. An output refused at connect time never reports `pushing`.
 3. Foghorn matches the target against the admitted local payload and ignores stale generations/revisions.
 4. Foghorn writes a push-status obligation to its local outbox. The worker updates Commodore after connectivity returns; status reporting cannot stop the push.
 
@@ -168,5 +168,5 @@ Each restream projection-divergence occurrence is embedded as `_correction_occur
 | `PushStart()`    | `pkg/mist` | Start a push to target URI |
 | `PushStop()`     | `pkg/mist` | Stop an active push        |
 | `PushList()`     | `pkg/mist` | List active pushes         |
-| `PUSH_OUT_START` | `pkg/mist` | Trigger when push connects |
+| `PUSH_OUT_START` | `pkg/mist` | Trigger before push starts |
 | `PUSH_END`       | `pkg/mist` | Trigger when push stops    |
