@@ -205,6 +205,7 @@ func (d *Dialer) pool(addr string) (*connPool, error) {
 		conn, err := grpc.NewClient(
 			addr,
 			d.transport,
+			grpcutil.WithReconnectBackoff(),
 			grpc.WithDefaultServiceConfig(roundRobinServiceConfig),
 			grpc.WithKeepaliveParams(grpcutil.ControlStreamKeepalive()),
 			grpc.WithChainStreamInterceptor(clients.FailsafeStreamInterceptor("signalman", d.cfg.Logger)),

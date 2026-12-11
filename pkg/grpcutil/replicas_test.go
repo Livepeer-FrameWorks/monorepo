@@ -25,8 +25,8 @@ func TestReplicaTargetKeepsSingleAddressOnDNS(t *testing.T) {
 	if target != "quartermaster.internal:19002" {
 		t.Fatalf("target = %q, want the address unchanged for the dns resolver", target)
 	}
-	if len(opts) != 2 {
-		t.Fatalf("single address wants only the service config and keepalive options, got %d options", len(opts))
+	if len(opts) != 3 {
+		t.Fatalf("single address wants only the service config, keepalive and reconnect backoff options, got %d options", len(opts))
 	}
 }
 

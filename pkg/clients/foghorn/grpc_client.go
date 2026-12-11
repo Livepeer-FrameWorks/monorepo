@@ -196,6 +196,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		// lifecycle broadcast after that is enqueued into a mailbox whose Send is
 		// already doomed. PermitWithoutStream is off; the stream is always open.
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second}),
+		grpcutil.WithReconnectBackoff(),
 	}
 	opts = append(opts, replicaOpts...)
 	conn, err := grpc.NewClient(target, opts...)

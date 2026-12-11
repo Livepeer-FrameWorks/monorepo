@@ -23,6 +23,16 @@ var ReconnectBackoff = backoff.Config{
 	MaxDelay:   15 * time.Second,
 }
 
+// DefaultMinConnectTimeout is gRPC's own per-attempt connect bound, for
+// clients that set no connect timeout of their own.
+const DefaultMinConnectTimeout = 20 * time.Second
+
+// WithReconnectBackoff paces redials with ReconnectBackoff and keeps gRPC's
+// default connect timeout.
+func WithReconnectBackoff() grpc.DialOption {
+	return WithConnectParams(DefaultMinConnectTimeout)
+}
+
 // WithConnectParams bounds each connection attempt by minConnectTimeout and
 // paces redials with ReconnectBackoff. Every FrameWorks client sets its connect
 // timeout through it; a bare grpc.ConnectParams literal would drop the backoff.

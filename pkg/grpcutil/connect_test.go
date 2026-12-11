@@ -90,3 +90,42 @@ func bareConnectParamsSources(root, self string) ([]string, error) {
 	})
 	return offenders, err
 }
+
+// Every shared service client paces its redials with ReconnectBackoff, either
+// through ReplicaTarget or WithReconnectBackoff/WithConnectParams. gRPC's
+// default schedule waits up to 120 s between dials, so a client that saw its
+// peer restart keeps failing short-deadline calls long after the peer is back.
+func TestSharedClientsPaceRedials(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "clients"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var offenders []string
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		src := string(body)
+		if !strings.Contains(src, "grpc.NewClient(") {
+			return nil
+		}
+		for _, paced := range []string{"grpcutil.ReplicaTarget(", "grpcutil.WithReconnectBackoff(", "grpcutil.WithConnectParams("} {
+			if strings.Contains(src, paced) {
+				return nil
+			}
+		}
+		rel, _ := filepath.Rel(root, path)
+		offenders = append(offenders, rel)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(offenders) > 0 {
+		t.Fatalf("clients dial with gRPC's default 120 s redial backoff: %v", offenders)
+	}
+}

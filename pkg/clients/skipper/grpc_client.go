@@ -94,6 +94,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 	conn, err := grpc.NewClient(
 		config.GRPCAddr,
 		transport,
+		grpcutil.WithReconnectBackoff(),
 		grpc.WithDefaultCallOptions(grpc.WaitForReady(true)),
 		grpc.WithChainUnaryInterceptor(
 			authInterceptor(config.ServiceToken),

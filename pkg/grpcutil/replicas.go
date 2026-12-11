@@ -44,10 +44,10 @@ func ParseReplicaAddrs(raw string) []string {
 // run as several replicas. A single address keeps gRPC's default dns
 // resolver, which yields every record behind the name (commodore.internal
 // lists each running instance). A comma-separated list is served as a fixed
-// address set, one subchannel per entry. Both use ReplicaServiceConfig and
-// ReplicaClientKeepalive.
+// address set, one subchannel per entry. Both use ReplicaServiceConfig,
+// ReplicaClientKeepalive and ReconnectBackoff.
 func ReplicaTarget(raw string) (string, []grpc.DialOption) {
-	opts := []grpc.DialOption{grpc.WithDefaultServiceConfig(ReplicaServiceConfig), ReplicaClientKeepalive()}
+	opts := []grpc.DialOption{grpc.WithDefaultServiceConfig(ReplicaServiceConfig), ReplicaClientKeepalive(), WithReconnectBackoff()}
 	addrs := ParseReplicaAddrs(raw)
 	if len(addrs) <= 1 {
 		return strings.TrimSpace(raw), opts
