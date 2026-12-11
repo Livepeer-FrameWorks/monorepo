@@ -695,6 +695,9 @@ type Querier interface {
 	ListSavedDVRChaptersForward(ctx context.Context, arg ListSavedDVRChaptersForwardParams) ([]ListSavedDVRChaptersForwardRow, error)
 	ListStaleAbortingVODs(ctx context.Context, arg ListStaleAbortingVODsParams) ([]ListStaleAbortingVODsRow, error)
 	ListStaleCompletingVODs(ctx context.Context, arg ListStaleCompletingVODsParams) ([]ListStaleCompletingVODsRow, error)
+	// Rows the drain has never handled come first, then stop obligations by when their next re-send is
+	// due, so long-lived obligations cannot crowd a new one out of the batch. A stop obligation whose
+	// next re-send lies in the future is not due and is left out.
 	ListStaleDVRStartObligations(ctx context.Context, arg ListStaleDVRStartObligationsParams) ([]ListStaleDVRStartObligationsRow, error)
 	// A pointer whose cache-age threshold has passed may be evicted whenever no
 	// unexpired signed authority remains. Its dedicated eligibility clock is not
@@ -1061,6 +1064,11 @@ type Querier interface {
 	ReviveFailedOfflineTeardownDone(ctx context.Context, arg ReviveFailedOfflineTeardownDoneParams) (int64, error)
 	RollingDVRProcessConfig(ctx context.Context, internalName sql.NullString) (sql.NullString, error)
 	RotateAdmissionPushTargetRuntimeAttempt(ctx context.Context, arg RotateAdmissionPushTargetRuntimeAttemptParams) (int64, error)
+	// Sets when the drain next re-sends the stop of an open obligation. A live recording is re-sent every
+	// base interval. A recording that is already terminal only waits for its node's acknowledgement, so
+	// each re-send doubles the wait up to max_backoff_seconds; stop_resend_attempts counts those re-sends.
+	// updated_at is left alone so scheduling does not move the row in other scans.
+	ScheduleDVRStopResend(ctx context.Context, arg ScheduleDVRStopResendParams) (ScheduleDVRStopResendRow, error)
 	SetActiveObjectKeyBackfillCursor(ctx context.Context, lastHash string) error
 	SetArtifactNodeLastEmittedVersions(ctx context.Context, arg SetArtifactNodeLastEmittedVersionsParams) error
 	SetArtifactSyncStatus(ctx context.Context, arg SetArtifactSyncStatusParams) error

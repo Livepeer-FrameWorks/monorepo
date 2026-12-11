@@ -1,4 +1,7 @@
 -- name: ListStaleDVRStartObligations :many
+-- Rows the drain has never handled come first, then stop obligations by when their next re-send is
+-- due, so long-lived obligations cannot crowd a new one out of the batch. A stop obligation whose
+-- next re-send lies in the future is not due and is left out.
 SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.status,
        a.dvr_start_dispatch::text AS dvr_start_dispatch
 FROM foghorn.artifacts a
@@ -8,7 +11,10 @@ WHERE a.artifact_type = 'dvr'
   AND ((a.status IN ('requested', 'starting') AND a.dvr_start_dispatch->>'state' = 'pending')
        OR (a.status = 'recording' AND a.dvr_start_dispatch->>'state' = 'source_handoff_pending')
        OR a.dvr_start_dispatch->>'state' = 'stop_pending')
-ORDER BY a.updated_at
+  AND COALESCE((a.dvr_start_dispatch->>'stop_next_attempt_at')::bigint, 0) <= sqlc.arg(now_unix)::bigint
+ORDER BY (a.dvr_start_dispatch ? 'stop_next_attempt_at'),
+         COALESCE((a.dvr_start_dispatch->>'stop_next_attempt_at')::bigint, 0),
+         a.updated_at
 LIMIT sqlc.arg(batch_limit);
 
 -- name: IngestGenerationEnded :one
@@ -37,6 +43,30 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND tenant_id = sqlc.arg(tenant_id)::uuid
   AND dvr_start_dispatch->>'state' = 'stop_pending'
   AND NOT (dvr_start_dispatch ? 'stop_pending_since');
+
+-- name: ScheduleDVRStopResend :one
+-- Sets when the drain next re-sends the stop of an open obligation. A live recording is re-sent every
+-- base interval. A recording that is already terminal only waits for its node's acknowledgement, so
+-- each re-send doubles the wait up to max_backoff_seconds; stop_resend_attempts counts those re-sends.
+-- updated_at is left alone so scheduling does not move the row in other scans.
+UPDATE foghorn.artifacts
+SET dvr_start_dispatch = dvr_start_dispatch || jsonb_build_object(
+        'stop_resend_attempts',
+        CASE WHEN status IN ('requested', 'starting', 'recording', 'stopping', 'finalizing') THEN 0
+             ELSE COALESCE((dvr_start_dispatch->>'stop_resend_attempts')::int, 0) + 1 END,
+        'stop_next_attempt_at',
+        sqlc.arg(now_unix)::bigint +
+        CASE WHEN status IN ('requested', 'starting', 'recording', 'stopping', 'finalizing')
+             THEN sqlc.arg(base_seconds)::bigint
+             ELSE LEAST(sqlc.arg(max_backoff_seconds)::bigint,
+                        sqlc.arg(base_seconds)::bigint
+                        * (1::bigint << LEAST(COALESCE((dvr_start_dispatch->>'stop_resend_attempts')::int, 0), 20))) END)
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND artifact_type = 'dvr'
+  AND tenant_id = sqlc.arg(tenant_id)::uuid
+  AND dvr_start_dispatch->>'state' = 'stop_pending'
+RETURNING status, (dvr_start_dispatch->>'stop_resend_attempts')::int AS stop_resend_attempts,
+          (dvr_start_dispatch->>'stop_next_attempt_at')::bigint AS stop_next_attempt_at;
 
 -- name: RecordDVRStopBoundaryFromLedger :exec
 -- Sets the stop boundary of a recording settled without its node's report to the end of the media

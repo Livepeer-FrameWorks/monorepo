@@ -72,7 +72,9 @@ func TestDVRStopObligationWithoutNodeAckSettlesFromLedger_RealPG(t *testing.T) {
 		hash, startMs)
 
 	stops := 0
+	clock := time.Now()
 	j := NewDVRStartingRecoveryJob(DVRStartingRecoveryConfig{DB: conn, Logger: logging.NewLogger()})
+	j.now = func() time.Time { return clock }
 	j.sendStop = func(string, *ipcpb.DVRStopRequest) error {
 		stops++
 		return control.ErrNotConnected
@@ -96,6 +98,7 @@ func TestDVRStopObligationWithoutNodeAckSettlesFromLedger_RealPG(t *testing.T) {
 
 	// A second pass inside the grace keeps the first sighting and settles nothing.
 	exec(`UPDATE foghorn.artifacts SET updated_at = NOW() - INTERVAL '10 minutes' WHERE artifact_hash = $1`, hash)
+	clock = clock.Add(time.Minute)
 	j.reconcile()
 	if status, _, _, again := read(); status != "stopping" || again.String != since.String {
 		t.Fatalf("second drain pass inside the grace: status=%q stop_pending_since=%q (was %q)", status, again.String, since.String)
@@ -106,6 +109,7 @@ func TestDVRStopObligationWithoutNodeAckSettlesFromLedger_RealPG(t *testing.T) {
 		        to_jsonb(FLOOR(EXTRACT(EPOCH FROM NOW() - INTERVAL '31 minutes'))::bigint)),
 		    updated_at = NOW() - INTERVAL '10 minutes'
 		WHERE artifact_hash = $1`, hash)
+	clock = clock.Add(time.Minute)
 	j.reconcile()
 
 	status, retention, state, _ := read()
@@ -142,6 +146,7 @@ func TestDVRStopObligationWithoutNodeAckSettlesFromLedger_RealPG(t *testing.T) {
 
 	// Later passes drain the kept obligation and never finalize the terminal recording again.
 	exec(`UPDATE foghorn.artifacts SET updated_at = NOW() - INTERVAL '10 minutes' WHERE artifact_hash = $1`, hash)
+	clock = clock.Add(time.Minute)
 	j.reconcile()
 	if status, _, state, _ := read(); status != "completed" || state.String != "stop_pending" || stops != 4 {
 		t.Fatalf("pass after settling: status=%q state=%q sends=%d", status, state.String, stops)

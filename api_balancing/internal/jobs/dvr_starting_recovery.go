@@ -36,6 +36,14 @@ const (
 	dvrStopSettleHardBound = 2 * time.Hour
 )
 
+// A terminal recording's stop obligation only waits for the node's acknowledgement, so its re-sends
+// back off from the scan interval, doubling up to dvrStopResendMaxBackoff. The first
+// dvrStopResendLoudAttempts of them are logged at info, later ones at debug.
+const (
+	dvrStopResendMaxBackoff   = time.Hour
+	dvrStopResendLoudAttempts = 3
+)
+
 // DVRStartDispatch is the durable descriptor persisted alongside the DVR 'requested'->'starting'
 // transition in StartDVR. It carries the target node plus every field needed to rebuild the exact
 // DVRStartRequest, so DVRStartingRecoveryJob can idempotently re-dispatch a start whose node ack was
@@ -71,6 +79,11 @@ type DVRStartDispatch struct {
 	// database clock). It bounds how long the drain waits for the node's DVRStopped before it
 	// settles the recording from the segment ledger.
 	StopPendingSince int64 `json:"stop_pending_since,omitempty"`
+	// StopNextAttemptAt is when the drain next re-sends the stop (unix seconds); StopResendAttempts
+	// counts the re-sends since the recording became terminal. Both drive the re-send backoff and
+	// survive a Foghorn restart.
+	StopNextAttemptAt  int64 `json:"stop_next_attempt_at,omitempty"`
+	StopResendAttempts int32 `json:"stop_resend_attempts,omitempty"`
 }
 
 // DVRStartingRecoveryJob is a SERVICE-OWNED reconciliation for DVR recordings stranded in
@@ -88,7 +101,8 @@ type DVRStartDispatch struct {
 //   - state 'stop_pending' within the hard grace -> a compensating stop failed; re-send SendDVRStop
 //     until the node accepts it (its DVRStopped then finalizes the row). A live recording whose node
 //     has not acknowledged the stop within dvrStopAckGrace is finalized from the segment ledger, with
-//     the obligation kept for the node's acknowledgement.
+//     the obligation kept for the node's acknowledgement. A live recording's stop is re-sent every
+//     interval; a terminal recording's stop backs off exponentially up to dvrStopResendMaxBackoff.
 //   - either state, past the hard grace with NO node ack/progress -> STOP re-dispatching; send a
 //     best-effort compensating stop and finalize the row failed HONESTLY. The deadline is evaluated
 //     transport-independently: a node that accepts every resend but never emits progress is finalized
@@ -228,7 +242,7 @@ func (j *DVRStartingRecoveryJob) reconcile() {
 	}
 
 	rows, err := foghorndb.New(j.db).ListStaleDVRStartObligations(ctx, foghorndb.ListStaleDVRStartObligationsParams{
-		StaleSeconds: staleSeconds, BatchLimit: int32(j.batchSize),
+		StaleSeconds: staleSeconds, BatchLimit: int32(j.batchSize), NowUnix: j.now().Unix(),
 	})
 	if err != nil {
 		j.logger.WithError(err).Warn("DVR starting-recovery: failed to scan stranded starts")
@@ -296,12 +310,9 @@ func (j *DVRStartingRecoveryJob) reconcileOne(ctx context.Context, r startingDVR
 	// 'failed' (surfaced when the pending hard grace lapsed) while this drain continues underneath.
 	if d.State == DVRDispatchStateStopPending {
 		stopReq := &ipcpb.DVRStopRequest{DvrHash: r.artifactHash, RequestId: r.artifactHash, CommandGeneration: control.DVRStopCommandGeneration}
-		if stopErr := j.sendStop(d.NodeID, stopReq); stopErr != nil {
-			j.logger.WithError(stopErr).WithField("dvr_hash", r.artifactHash).Warn("DVR starting-recovery: stop re-send failed; will retry")
-		} else {
-			j.logger.WithField("dvr_hash", r.artifactHash).Info("DVR starting-recovery: re-sent compensating stop; node DVRStopped will finalize and clear the obligation")
-		}
+		stopErr := j.sendStop(d.NodeID, stopReq)
 		j.settleUnacknowledgedStop(ctx, r)
+		j.scheduleStopResend(ctx, r, stopErr)
 		return
 	}
 
@@ -463,6 +474,45 @@ func (j *DVRStartingRecoveryJob) settleUnacknowledgedStop(ctx context.Context, r
 		"pending_for":  pendingFor.Round(time.Second).String(),
 		"final_status": final.ArtifactStatus,
 	}).Warn("DVR starting-recovery: recording node never acknowledged the stop; settled the recording from the segment ledger, stop obligation retained")
+}
+
+// scheduleStopResend persists when the drain next re-sends this stop and logs the re-send. The first
+// re-sends of a terminal recording are logged at their normal level, later ones at debug, so an
+// obligation a node never acknowledges does not fill the log.
+func (j *DVRStartingRecoveryJob) scheduleStopResend(ctx context.Context, r startingDVRRow, stopErr error) {
+	var attempts int32
+	var nextAt int64
+	if j.db != nil {
+		baseSeconds := max(int64(j.interval/time.Second), 1)
+		row, err := foghorndb.New(j.db).ScheduleDVRStopResend(ctx, foghorndb.ScheduleDVRStopResendParams{
+			NowUnix:           j.now().Unix(),
+			BaseSeconds:       baseSeconds,
+			MaxBackoffSeconds: int64(dvrStopResendMaxBackoff.Seconds()),
+			ArtifactHash:      r.artifactHash,
+			TenantID:          r.tenantID,
+		})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			j.logger.WithError(err).WithField("dvr_hash", r.artifactHash).Warn("DVR starting-recovery: failed to schedule the next stop re-send; the next scan re-sends it")
+		}
+		attempts, nextAt = row.StopResendAttempts, row.StopNextAttemptAt
+	}
+	fields := logging.Fields{"dvr_hash": r.artifactHash, "node_id": r.dispatch.NodeID}
+	if attempts > 0 {
+		fields["resend_attempts"] = attempts
+		fields["next_attempt_at"] = time.Unix(nextAt, 0).UTC().Format(time.RFC3339)
+	}
+	entry := j.logger.WithFields(fields)
+	quiet := attempts > dvrStopResendLoudAttempts
+	switch {
+	case stopErr != nil && quiet:
+		entry.WithError(stopErr).Debug("DVR starting-recovery: stop re-send failed; will retry")
+	case stopErr != nil:
+		entry.WithError(stopErr).Warn("DVR starting-recovery: stop re-send failed; will retry")
+	case quiet:
+		entry.Debug("DVR starting-recovery: re-sent compensating stop; node DVRStopped will clear the obligation")
+	default:
+		entry.Info("DVR starting-recovery: re-sent compensating stop; node DVRStopped will finalize and clear the obligation")
+	}
 }
 
 // ingestGenerationEnded reports whether the durable ingest session bound to a stranded

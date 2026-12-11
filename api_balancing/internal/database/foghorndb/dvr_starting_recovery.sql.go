@@ -38,12 +38,16 @@ WHERE a.artifact_type = 'dvr'
   AND ((a.status IN ('requested', 'starting') AND a.dvr_start_dispatch->>'state' = 'pending')
        OR (a.status = 'recording' AND a.dvr_start_dispatch->>'state' = 'source_handoff_pending')
        OR a.dvr_start_dispatch->>'state' = 'stop_pending')
-ORDER BY a.updated_at
-LIMIT $2
+  AND COALESCE((a.dvr_start_dispatch->>'stop_next_attempt_at')::bigint, 0) <= $2::bigint
+ORDER BY (a.dvr_start_dispatch ? 'stop_next_attempt_at'),
+         COALESCE((a.dvr_start_dispatch->>'stop_next_attempt_at')::bigint, 0),
+         a.updated_at
+LIMIT $3
 `
 
 type ListStaleDVRStartObligationsParams struct {
 	StaleSeconds int64 `db:"stale_seconds" json:"stale_seconds"`
+	NowUnix      int64 `db:"now_unix" json:"now_unix"`
 	BatchLimit   int32 `db:"batch_limit" json:"batch_limit"`
 }
 
@@ -54,8 +58,11 @@ type ListStaleDVRStartObligationsRow struct {
 	DvrStartDispatch string         `db:"dvr_start_dispatch" json:"dvr_start_dispatch"`
 }
 
+// Rows the drain has never handled come first, then stop obligations by when their next re-send is
+// due, so long-lived obligations cannot crowd a new one out of the batch. A stop obligation whose
+// next re-send lies in the future is not due and is left out.
 func (q *Queries) ListStaleDVRStartObligations(ctx context.Context, arg ListStaleDVRStartObligationsParams) ([]ListStaleDVRStartObligationsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStaleDVRStartObligations, arg.StaleSeconds, arg.BatchLimit)
+	rows, err := q.db.QueryContext(ctx, listStaleDVRStartObligations, arg.StaleSeconds, arg.NowUnix, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +140,58 @@ type RecordDVRStopBoundaryFromLedgerParams struct {
 func (q *Queries) RecordDVRStopBoundaryFromLedger(ctx context.Context, arg RecordDVRStopBoundaryFromLedgerParams) error {
 	_, err := q.db.ExecContext(ctx, recordDVRStopBoundaryFromLedger, arg.ArtifactHash, arg.TenantID)
 	return err
+}
+
+const scheduleDVRStopResend = `-- name: ScheduleDVRStopResend :one
+UPDATE foghorn.artifacts
+SET dvr_start_dispatch = dvr_start_dispatch || jsonb_build_object(
+        'stop_resend_attempts',
+        CASE WHEN status IN ('requested', 'starting', 'recording', 'stopping', 'finalizing') THEN 0
+             ELSE COALESCE((dvr_start_dispatch->>'stop_resend_attempts')::int, 0) + 1 END,
+        'stop_next_attempt_at',
+        $1::bigint +
+        CASE WHEN status IN ('requested', 'starting', 'recording', 'stopping', 'finalizing')
+             THEN $2::bigint
+             ELSE LEAST($3::bigint,
+                        $2::bigint
+                        * (1::bigint << LEAST(COALESCE((dvr_start_dispatch->>'stop_resend_attempts')::int, 0), 20))) END)
+WHERE artifact_hash = $4
+  AND artifact_type = 'dvr'
+  AND tenant_id = $5::uuid
+  AND dvr_start_dispatch->>'state' = 'stop_pending'
+RETURNING status, (dvr_start_dispatch->>'stop_resend_attempts')::int AS stop_resend_attempts,
+          (dvr_start_dispatch->>'stop_next_attempt_at')::bigint AS stop_next_attempt_at
+`
+
+type ScheduleDVRStopResendParams struct {
+	NowUnix           int64  `db:"now_unix" json:"now_unix"`
+	BaseSeconds       int64  `db:"base_seconds" json:"base_seconds"`
+	MaxBackoffSeconds int64  `db:"max_backoff_seconds" json:"max_backoff_seconds"`
+	ArtifactHash      string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID          string `db:"tenant_id" json:"tenant_id"`
+}
+
+type ScheduleDVRStopResendRow struct {
+	Status             sql.NullString `db:"status" json:"status"`
+	StopResendAttempts int32          `db:"stop_resend_attempts" json:"stop_resend_attempts"`
+	StopNextAttemptAt  int64          `db:"stop_next_attempt_at" json:"stop_next_attempt_at"`
+}
+
+// Sets when the drain next re-sends the stop of an open obligation. A live recording is re-sent every
+// base interval. A recording that is already terminal only waits for its node's acknowledgement, so
+// each re-send doubles the wait up to max_backoff_seconds; stop_resend_attempts counts those re-sends.
+// updated_at is left alone so scheduling does not move the row in other scans.
+func (q *Queries) ScheduleDVRStopResend(ctx context.Context, arg ScheduleDVRStopResendParams) (ScheduleDVRStopResendRow, error) {
+	row := q.db.QueryRowContext(ctx, scheduleDVRStopResend,
+		arg.NowUnix,
+		arg.BaseSeconds,
+		arg.MaxBackoffSeconds,
+		arg.ArtifactHash,
+		arg.TenantID,
+	)
+	var i ScheduleDVRStopResendRow
+	err := row.Scan(&i.Status, &i.StopResendAttempts, &i.StopNextAttemptAt)
+	return i, err
 }
 
 const stampDVRStopPendingSince = `-- name: StampDVRStopPendingSince :exec
