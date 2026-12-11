@@ -129,6 +129,93 @@ func TestRetrieveDVRChapterPropagatesMissingChapter(t *testing.T) {
 	}
 }
 
+// blockingDVRChapterOwner holds each chapter request until its caller goes away.
+type blockingDVRChapterOwner struct {
+	foghornpb.UnimplementedDVRControlServiceServer
+	started chan struct{}
+}
+
+func (o blockingDVRChapterOwner) RetrieveDVRChapter(ctx context.Context, _ *foghorncontrolpb.RetrieveDVRChapterRequest) (*foghorncontrolpb.RetrieveDVRChapterResponse, error) {
+	close(o.started)
+	<-ctx.Done()
+	return nil, status.FromContextError(ctx.Err()).Err()
+}
+
+// A chapter request whose client went away while Foghorn worked on it is a
+// client fault, not a Commodore or Foghorn failure: the Foghorn client's
+// failsafe layer hands back the bare context error, which must log below
+// warn and name Canceled as its code.
+func TestRetrieveDVRChapterCancelledByTheClientIsNotAFault(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	t.Cleanup(done)
+	logger, logs := logtest.NewNullLogger()
+	logger.SetLevel(logrus.DebugLevel)
+	s.logger = logger
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := blockingDVRChapterOwner{started: make(chan struct{})}
+	rpc := grpc.NewServer()
+	foghornpb.RegisterDVRControlServiceServer(rpc, owner)
+	go func() { _ = rpc.Serve(listener) }()
+	t.Cleanup(func() { rpc.Stop(); _ = listener.Close() })
+	pool := foghornclient.NewPool(foghornclient.PoolConfig{AllowInsecure: true, Timeout: 30 * time.Second, Logger: logrus.New()})
+	t.Cleanup(func() { _ = pool.Close() })
+	s.foghornPool, s.routeCacheTTL = pool, time.Minute
+	s.routeCache = map[string]*clusterRoute{"tenant": {
+		clusterID: "primary", foghornAddr: "unreachable.invalid:1", resolvedAt: time.Now(),
+		clusterPeers: []*clusterpeerpb.TenantClusterPeer{{ClusterId: "owner", FoghornGrpcAddr: listener.Addr().String()}},
+	}}
+	mock.ExpectQuery("FROM commodore.dvr_recordings").WithArgs("dvr", "tenant").
+		WillReturnRows(sqlmock.NewRows([]string{"origin_cluster_id", "dvr_hash"}).AddRow("owner", "hash"))
+	ctx, cancel := context.WithCancel(ctxAs("user", "tenant", "owner"))
+	defer cancel()
+	go func() {
+		<-owner.started
+		cancel()
+	}()
+	if _, err = s.RetrieveDVRChapter(ctx, &foghorncontrolpb.RetrieveDVRChapterRequest{DvrArtifactId: "dvr", StartMs: 1, EndMs: 2}); err == nil {
+		t.Fatal("cancelled chapter request succeeded")
+	}
+	logged := false
+	for _, entry := range logs.AllEntries() {
+		if entry.Message != "Foghorn.RetrieveDVRChapter failed" {
+			continue
+		}
+		logged = true
+		if entry.Level <= logrus.WarnLevel {
+			t.Fatalf("cancelled chapter request logged at %s (error %v), want info or debug", entry.Level, entry.Data[logrus.ErrorKey])
+		}
+		if entry.Data["grpc_code"] != codes.Canceled.String() {
+			t.Fatalf("cancelled chapter request logged grpc_code %v, want Canceled", entry.Data["grpc_code"])
+		}
+	}
+	if !logged {
+		t.Fatal("cancelled chapter request was not logged")
+	}
+}
+
+// A bare or wrapped context error classifies by the context condition it
+// carries, so every Foghorn artifact call logs a client cancellation as a
+// rejection and an expired deadline as retryable.
+func TestFoghornCallCodeReadsContextErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want codes.Code
+	}{
+		{context.Canceled, codes.Canceled},
+		{fmt.Errorf("retrieve chapter: %w", context.Canceled), codes.Canceled},
+		{context.DeadlineExceeded, codes.DeadlineExceeded},
+		{status.Error(codes.Canceled, "context canceled"), codes.Canceled},
+		{status.Error(codes.Internal, "boom"), codes.Internal},
+	} {
+		if got := foghornCallCode(tc.err); got != tc.want {
+			t.Errorf("foghornCallCode(%v) = %s, want %s", tc.err, got, tc.want)
+		}
+	}
+}
+
 // A fixed_interval chapter request whose interval lies outside the bounds
 // Foghorn accepts is refused at Commodore with InvalidArgument, before the
 // tenant lookup and the Foghorn call, and is not logged as a fault.
