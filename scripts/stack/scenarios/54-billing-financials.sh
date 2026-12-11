@@ -13,8 +13,7 @@ need jq curl python3 openssl || finish
 CLI="$STACK_REPO/bin/cli"
 email=$(test_email "finance-$(date +%s)-$RANDOM")
 password="Stack-$(openssl rand -hex 8)"
-registration=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" '{email:$e,password:$p,first_name:"Stack",last_name:"Finance"}+$b' |
-  curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
+registration=$(register_account "$email" "$password" Stack Finance)
 check 'finance tenant registration' [ "$registration" = 201 ]
 [ "$registration" = 201 ] || finish
 eventually 60 'finance verification mail delivered' mail_seen "$email"
@@ -102,9 +101,10 @@ fresh_invoice_tenant() {
  email=$(test_email "finance-$1-$(date +%s)-$RANDOM")
  password="Stack-$(openssl rand -hex 8)"
  local code token
- code=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" '{email:$e,password:$p,first_name:"Stack",last_name:"Invoice"}+$b' |
-  curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
- [ "$code" = 201 ] || return 1
+ # This scenario creates more tenants than Bridge's per-address registration
+ # burst, so the helper waits out the limit between them.
+ code=$(register_account "$email" "$password" Stack Invoice)
+ [ "$code" = 201 ] || { echo "    invoice fixture registration returned HTTP $code"; return 1; }
  eventually 60 'invoice fixture verification mail delivered' mail_seen "$email"
  token=$(mail_token "$email")
  code=$(jq -cn --arg t "$token" '{token:$t}' | curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/verify")

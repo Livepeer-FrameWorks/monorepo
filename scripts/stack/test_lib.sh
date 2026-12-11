@@ -893,6 +893,49 @@ processing_commit_lag_is_measured() (
 )
 expect 'Foghorn commit lag of an edge processing result is measured and bounded' processing_commit_lag_is_measured
 
+# registration_fixture <status...>: serves one /auth/register response per
+# status (a 429 carries its Retry-After after a colon), then prints the final
+# code register_account reported, the request count and the waits it slept.
+registration_fixture() (
+  local port_file="$work/register-port" log="$work/register-requests" pid code
+  rm -f "$port_file" "$log"
+  python3 - "$port_file" "$log" "$@" <<'PY' &
+import http.server,json,sys
+port_file,log,*plan=sys.argv[1:]
+class H(http.server.BaseHTTPRequestHandler):
+  def do_POST(self):
+    body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+    with open(log,'a') as f:f.write(self.path+' '+body['email']+' '+body['human_check']+'\n')
+    status,_,retry=(plan.pop(0) if plan else '500').partition(':')
+    self.send_response(int(status))
+    if retry:self.send_header('Retry-After',retry)
+    self.send_header('Content-Length','0');self.end_headers()
+  def log_message(self,*a):pass
+s=http.server.HTTPServer(('127.0.0.1',0),H)
+with open(port_file,'w') as f:f.write(str(s.server_address[1]))
+s.serve_forever()
+PY
+  pid=$!
+  echo "$pid" >>"$work/pids"
+  for _ in $(seq 50); do [ -s "$port_file" ] && break; command sleep 0.1; done
+  : >"$work/register-slept"
+  sleep() { printf '%s ' "$1" >>"$work/register-slept"; }
+  code=$(BRIDGE_URL="http://127.0.0.1:$(cat "$port_file")" register_account fixture@stack.test secret Stack Fixture)
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  printf '%s %s slept:%s\n' "$code" "$(grep -c '^/auth/register fixture@stack.test human$' "$log")" "$(cat "$work/register-slept")"
+)
+registration_waits_out_rate_limit() (
+  local got
+  got=$(registration_fixture 429:1 201)
+  [ "$got" = "201 2 slept:1 " ] || { echo "    rate-limited then admitted: $got"; return 1; }
+  got=$(registration_fixture 409)
+  [ "$got" = "409 1 slept:" ] || { echo "    refused registration retried: $got"; return 1; }
+  got=$(registration_fixture 429:3600)
+  [ "$got" = "429 1 slept:" ] || { echo "    an hour-long Retry-After was waited: $got"; return 1; }
+)
+expect 'a rate-limited registration waits its Retry-After and is admitted once' registration_waits_out_rate_limit
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1
