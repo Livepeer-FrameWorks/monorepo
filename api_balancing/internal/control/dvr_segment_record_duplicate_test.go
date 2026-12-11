@@ -2,13 +2,13 @@ package control
 
 import (
 	"bytes"
-	"database/sql"
 	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/lib/pq"
 )
 
 func expectDVRRecordOwner(mock sqlmock.Sqlmock, hash string) {
@@ -36,18 +36,18 @@ func TestRecordDVRSegmentDuplicateSkipsNodeRefresh(t *testing.T) {
 			WithArgs("dvr-dup", "tenant-1").
 			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 		existing := mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
-			WithArgs("dvr-dup", "seg-7.ts")
+			WithArgs("dvr-dup", pq.Array([]string{"seg-7.ts"}))
 		if first {
-			existing.WillReturnError(sql.ErrNoRows)
+			existing.WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
 			mock.ExpectQuery("SELECT \\(COALESCE\\(MAX\\(sequence\\), -1\\) \\+ 1\\)::bigint").
 				WithArgs("dvr-dup").
 				WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(7))
 			mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
-				WithArgs("dvr-dup", "seg-7.ts", int64(7), int64(1000), int64(2000), int64(1000), "tenant-1/live+demo/dvr/dvr-dup/segments/seg-7.ts").
+				WithArgs("dvr-dup", pq.Array([]string{"seg-7.ts"}), pq.Array([]int64{int64(7)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-dup/segments/seg-7.ts"})).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 		} else {
-			existing.WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-				AddRow(int64(7), "pending", int64(1000), int64(2000), int64(1000)))
+			existing.WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+				AddRow(int64(7), "pending", int64(1000), int64(2000), int64(1000), "seg-7.ts"))
 		}
 		mock.ExpectCommit()
 		if first {
@@ -90,11 +90,11 @@ func TestRecordDVRSegmentHealRefreshesNode(t *testing.T) {
 		WithArgs("dvr-heal", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
-		WithArgs("dvr-heal", "seg-2.ts").
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(int64(2), "lost_local", int64(1000), int64(2000), int64(1000)))
+		WithArgs("dvr-heal", pq.Array([]string{"seg-2.ts"})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(int64(2), "lost_local", int64(1000), int64(2000), int64(1000), "seg-2.ts"))
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WithArgs("dvr-heal", "seg-2.ts").
+		WithArgs("dvr-heal", pq.Array([]string{"seg-2.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").

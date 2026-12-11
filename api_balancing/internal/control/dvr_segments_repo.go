@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -86,22 +87,29 @@ var dvrSegmentRecoveryInsertStatuses = map[string]struct{}{
 	"failed":            {},
 }
 
-// InsertDVRSegment inserts a new segment row in 'pending' status and assigns
-// a monotonic sequence per artifact. Returns the assigned sequence,
-// uploaded=true when the row already exists settled in S3 (uploaded or
-// deleted_local): the segment needs no upload, and repeat=true when the row
-// already existed and the call changed nothing (every existing status except a
-// healed lost_local row).
-//
-// Refuses inserts when the parent artifact is in a terminal state — that
-// path returns ErrDVRSegmentTerminal so the caller can emit
-// DVRSegmentDropped(was_uploaded=false) instead of looping a doomed retry.
-// Startup recovery can opt in to inserting missing rows for finalized
-// artifacts after it has recovered timing from a local DVR manifest.
-//
-// Sequence is computed as max(sequence)+1 inside the same transaction so
-// concurrent inserts on the same artifact stay monotonic. The unique index
-// idx_foghorn_dvr_segments_sequence enforces the invariant.
+// DVRSegmentRecord is one segment a recording node reports for the ledger.
+type DVRSegmentRecord struct {
+	SegmentName                          string
+	S3Key                                string
+	MediaStartMs, MediaEndMs, DurationMs int64
+	// RecoveryInsert lets startup recovery insert a missing row for a
+	// finalized artifact after it recovered the timing from a local manifest.
+	RecoveryInsert bool
+}
+
+// DVRSegmentRecordResult is the ledger's answer to one DVRSegmentRecord.
+// Uploaded is true when the row already exists settled in S3 (uploaded or
+// deleted_local), so the segment needs no upload. Repeat is true when the row
+// already existed and the record changed nothing (every existing status except
+// a healed lost_local row). Err is ErrDVRSegmentTerminal or
+// ErrDVRSegmentTimingMismatch for a refused record.
+type DVRSegmentRecordResult struct {
+	Sequence         int64
+	Uploaded, Repeat bool
+	Err              error
+}
+
+// InsertDVRSegment records one segment; see InsertDVRSegments.
 func InsertDVRSegment(
 	ctx context.Context,
 	tenantID string,
@@ -109,11 +117,59 @@ func InsertDVRSegment(
 	mediaStartMs, mediaEndMs, durationMs int64,
 	allowRecoveryInsert bool,
 ) (seq int64, uploaded, repeat bool, err error) {
-	if db == nil {
-		return 0, false, false, sql.ErrConnDone
+	results, err := InsertDVRSegments(ctx, tenantID, artifactHash, []DVRSegmentRecord{{
+		SegmentName: segmentName, S3Key: s3Key,
+		MediaStartMs: mediaStartMs, MediaEndMs: mediaEndMs, DurationMs: durationMs,
+		RecoveryInsert: allowRecoveryInsert,
+	}})
+	if err != nil {
+		return 0, false, false, err
 	}
-	err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
-		seq, uploaded, repeat = 0, false, false
+	r := results[0]
+	if r.Err != nil {
+		return 0, false, false, r.Err
+	}
+	return r.Sequence, r.Uploaded, r.Repeat, nil
+}
+
+// InsertDVRSegments records a node's segments of one recording in one
+// transaction under one lock of the parent row, with one statement per kind of
+// change, so a batch costs the same round trips whatever its size. A segment
+// not yet in the ledger gets a 'pending' row with the next sequence, in record
+// order. A record of an existing segment reuses its sequence, and a lost_local
+// row with matching timing returns to 'pending'. The results follow the
+// records' order; a segment named twice gets the same row, the second time as
+// a repeat.
+//
+// A record is refused with ErrDVRSegmentTerminal when the parent artifact is
+// in a terminal state, so the caller can emit DVRSegmentDropped
+// (was_uploaded=false) instead of looping a doomed retry. Startup recovery can
+// opt in to inserting missing rows for finalized artifacts after it has
+// recovered timing from a local DVR manifest. A record whose timing does not
+// match its existing row is refused with ErrDVRSegmentTimingMismatch. Refused
+// records change nothing; the batch's other records are still applied.
+//
+// Sequences continue from max(sequence)+1, read under the parent lock, so
+// concurrent batches of the same artifact stay monotonic. The unique index
+// idx_foghorn_dvr_segments_sequence enforces the invariant.
+func InsertDVRSegments(ctx context.Context, tenantID, artifactHash string, records []DVRSegmentRecord) ([]DVRSegmentRecordResult, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	if len(records) == 0 {
+		return nil, nil
+	}
+	names := make([]string, 0, len(records))
+	named := make(map[string]struct{}, len(records))
+	for _, r := range records {
+		if _, dup := named[r.SegmentName]; !dup {
+			named[r.SegmentName] = struct{}{}
+			names = append(names, r.SegmentName)
+		}
+	}
+	var results []DVRSegmentRecordResult
+	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+		results = make([]DVRSegmentRecordResult, len(records))
 		// Lock the tenant-owned parent under (hash, tenant_id): confirming and holding the tenant-owned
 		// artifact row scopes every segment read/write in this transaction to that tenant. A hash not owned
 		// by tenantID resolves to no row and is rejected as not-found.
@@ -126,103 +182,139 @@ func InsertDVRSegment(
 			return fmt.Errorf("lookup artifact: %w", scanErr)
 		}
 		artifactStatus := lockedStatus.String
-		// If a segment by this name already exists (e.g. retry from sidecar OR a
-		// reappearance after lost_local), validate timing before reusing the
-		// sequence. The strict (media_start_ms, media_end_ms, duration_ms)
-		// equality is the safety check: a wrong file with the same name must not
-		// heal a gap or claim a sequence belonging to a different segment.
-		//
-		// For lost_local rows with matching timing, transition back to 'pending'
-		// (heal) and reuse the sequence. The sidecar can then upload normally and
-		// MarkDVRSegmentUploaded will succeed from 'pending'.
-		//
-		// The 'finalizing' state still needs retry support — FinalizeDVR asks the
-		// sidecar to retry pending rows after claiming finalization. Fully
-		// terminal artifacts still reject retry attempts.
-		existing, lookupErr := qtx.GetExistingDVRSegment(ctx, foghorndb.GetExistingDVRSegmentParams{ArtifactHash: artifactHash, SegmentName: segmentName})
-		if lookupErr == nil {
-			// Strict timing match guards against wrong-file-same-name corruption.
-			if existing.MediaStartMs != mediaStartMs || existing.MediaEndMs != mediaEndMs || existing.DurationMs != durationMs {
-				if !sameSegmentDifferentClockDomain(existing.MediaStartMs, existing.MediaEndMs, mediaStartMs, mediaEndMs, durationMs) {
-					return ErrDVRSegmentTimingMismatch
+		rows, lookupErr := qtx.ListExistingDVRSegments(ctx, foghorndb.ListExistingDVRSegmentsParams{ArtifactHash: artifactHash, SegmentNames: names})
+		if lookupErr != nil {
+			return fmt.Errorf("lookup existing segments: %w", lookupErr)
+		}
+		existing := make(map[string]foghorndb.ListExistingDVRSegmentsRow, len(rows))
+		for _, row := range rows {
+			existing[row.SegmentName] = row
+		}
+
+		var heal []string
+		var inserts []int            // indexes of the records that insert a row, in sequence order
+		inserted := map[string]int{} // segment name -> index of the record inserting it
+		repeatOf := map[int]int{}    // index of a repeated record -> index of the record inserting its row
+		for i, rec := range records {
+			if at, ok := inserted[rec.SegmentName]; ok {
+				first := records[at]
+				if first.MediaStartMs != rec.MediaStartMs || first.MediaEndMs != rec.MediaEndMs || first.DurationMs != rec.DurationMs {
+					results[i].Err = ErrDVRSegmentTimingMismatch
+					continue
+				}
+				results[i].Repeat = true
+				repeatOf[i] = at
+				continue
+			}
+			if row, ok := existing[rec.SegmentName]; ok {
+				results[i] = existingDVRSegmentResult(row, rec, artifactStatus)
+				if results[i].Err == nil && row.Status == "lost_local" {
+					heal = append(heal, rec.SegmentName)
+					row.Status = "pending"
+					existing[rec.SegmentName] = row
+				}
+				continue
+			}
+			if _, terminal := dvrSegmentTerminalStatuses[artifactStatus]; terminal {
+				if _, recoverable := dvrSegmentRecoveryInsertStatuses[artifactStatus]; !rec.RecoveryInsert || !recoverable {
+					results[i].Err = ErrDVRSegmentTerminal
+					continue
 				}
 			}
-			// The parent-terminal check only rejects retries for rows that are
-			// already settled — uploaded (S3 has it) or deleted_local (already
-			// evicted). Rows in pending / failed_upload / lost_local are NOT
-			// settled even when the parent has reached completed/failed: the
-			// recording finished but this segment never made it to S3. Allowing
-			// the retry lets the seeded-completed-DVR + pending-segments case
-			// (and any post-finalize race) actually upload.
-			// A deleted recording keeps no segment: its bytes are being removed,
-			// so a retry is refused and the sidecar's drop report settles the
-			// row instead of reopening it as pending.
-			if artifactStatus == "deleted" {
-				return ErrDVRSegmentTerminal
+			if rec.RecoveryInsert && rec.S3Key == "" {
+				results[i].Err = ErrDVRSegmentTerminal
+				continue
 			}
-			switch existing.Status {
-			case "lost_local":
-				// Timing already validated above. Transition back to pending so
-				// the sidecar can upload and MarkDVRSegmentUploaded can succeed.
-				if healErr := qtx.HealLostDVRSegment(ctx, foghorndb.HealLostDVRSegmentParams{ArtifactHash: artifactHash, SegmentName: segmentName}); healErr != nil {
-					return fmt.Errorf("heal lost_local: %w", healErr)
+			inserted[rec.SegmentName] = i
+			inserts = append(inserts, i)
+		}
+
+		if len(heal) > 0 {
+			if healErr := qtx.HealLostDVRSegments(ctx, foghorndb.HealLostDVRSegmentsParams{ArtifactHash: artifactHash, SegmentNames: heal}); healErr != nil {
+				return fmt.Errorf("heal lost_local: %w", healErr)
+			}
+		}
+		if len(inserts) > 0 {
+			nextSeq, seqErr := qtx.GetNextDVRSegmentSequence(ctx, artifactHash)
+			if seqErr != nil {
+				return fmt.Errorf("assign sequence: %w", seqErr)
+			}
+			params := foghorndb.InsertPendingDVRSegmentsParams{ArtifactHash: artifactHash}
+			anchorMs := int64(-1)
+			for n, i := range inserts {
+				rec := records[i]
+				results[i].Sequence = nextSeq + int64(n)
+				params.SegmentNames = append(params.SegmentNames, rec.SegmentName)
+				params.Sequences = append(params.Sequences, results[i].Sequence)
+				params.MediaStartMs = append(params.MediaStartMs, rec.MediaStartMs)
+				params.MediaEndMs = append(params.MediaEndMs, rec.MediaEndMs)
+				params.DurationMs = append(params.DurationMs, rec.DurationMs)
+				params.S3Keys = append(params.S3Keys, rec.S3Key)
+				if anchorMs < 0 && rec.MediaStartMs >= unixEpochMsFloor {
+					anchorMs = rec.MediaStartMs
 				}
-			case "pending", "failed_upload":
-				// Pre-upload state — retry is always permitted, parent state
-				// doesn't matter. Caller mints a fresh presigned URL.
-			case "uploaded", "deleted_local":
-				// Settled: the object is already in S3, so the caller mints no
-				// upload. A terminal parent (other than 'finalizing') rejects the
-				// report outright.
-				if _, terminal := dvrSegmentTerminalStatuses[artifactStatus]; terminal && artifactStatus != "finalizing" {
-					return ErrDVRSegmentTerminal
+			}
+			if insertErr := qtx.InsertPendingDVRSegments(ctx, params); insertErr != nil {
+				return fmt.Errorf("insert segments: %w", insertErr)
+			}
+			// Chapters are laid out from the first recorded media, not from the
+			// moment the recorder reported that it started.
+			if anchorMs >= 0 {
+				if anchorErr := qtx.AnchorDVRStartAtFirstMedia(ctx, foghorndb.AnchorDVRStartAtFirstMediaParams{
+					ArtifactHash: artifactHash, TenantID: tenantID, MediaStartMs: anchorMs,
+				}); anchorErr != nil {
+					return fmt.Errorf("anchor recording start: %w", anchorErr)
 				}
-				uploaded = true
-			}
-			repeat = existing.Status != "lost_local"
-			seq = existing.Sequence
-			return nil
-		} else if !errors.Is(lookupErr, sql.ErrNoRows) {
-			return fmt.Errorf("lookup existing segment: %w", lookupErr)
-		}
-
-		if _, terminal := dvrSegmentTerminalStatuses[artifactStatus]; terminal {
-			if _, recoverable := dvrSegmentRecoveryInsertStatuses[artifactStatus]; !allowRecoveryInsert || !recoverable {
-				return ErrDVRSegmentTerminal
 			}
 		}
-
-		if allowRecoveryInsert && s3Key == "" {
-			return ErrDVRSegmentTerminal
+		for i, at := range repeatOf {
+			results[i].Sequence = results[at].Sequence
 		}
-
-		nextSeq, seqErr := qtx.GetNextDVRSegmentSequence(ctx, artifactHash)
-		if seqErr != nil {
-			return fmt.Errorf("assign sequence: %w", seqErr)
-		}
-
-		if insertErr := qtx.InsertPendingDVRSegment(ctx, foghorndb.InsertPendingDVRSegmentParams{
-			ArtifactHash: artifactHash, SegmentName: segmentName, Sequence: nextSeq,
-			MediaStartMs: mediaStartMs, MediaEndMs: mediaEndMs, DurationMs: durationMs, S3Key: s3Key,
-		}); insertErr != nil {
-			return fmt.Errorf("insert segment: %w", insertErr)
-		}
-		// Chapters are laid out from the first recorded media, not from the
-		// moment the recorder reported that it started.
-		if mediaStartMs >= unixEpochMsFloor {
-			if anchorErr := qtx.AnchorDVRStartAtFirstMedia(ctx, foghorndb.AnchorDVRStartAtFirstMediaParams{
-				ArtifactHash: artifactHash, TenantID: tenantID, MediaStartMs: mediaStartMs,
-			}); anchorErr != nil {
-				return fmt.Errorf("anchor recording start: %w", anchorErr)
+		for _, r := range results {
+			if r.Err == nil {
+				return nil
 			}
 		}
-		seq = nextSeq
-		return nil
+		return errTxRollbackNoop
 	})
-	if err != nil {
-		return 0, false, false, err
+	if err != nil && !errors.Is(err, errTxRollbackNoop) {
+		return nil, err
 	}
-	return seq, uploaded, repeat, nil
+	return results, nil
+}
+
+// existingDVRSegmentResult answers a record of a segment the ledger already
+// holds. The strict (media_start_ms, media_end_ms, duration_ms) equality is
+// the safety check: a wrong file with the same name must not heal a gap or
+// claim a sequence belonging to a different segment.
+//
+// A lost_local row with matching timing returns to 'pending' (heal) and keeps
+// its sequence, so the sidecar can upload it and MarkDVRSegmentUploaded can
+// succeed. Rows in pending, failed_upload or lost_local are not settled even
+// when the parent reached completed/failed: the recording finished but this
+// segment never reached S3, so the retry is allowed ('finalizing' asks the
+// sidecar for exactly these retries). An uploaded or deleted_local row needs
+// no upload, and a terminal parent other than 'finalizing' refuses it. A
+// deleted recording keeps no segment: its bytes are being removed, so a retry
+// is refused and the sidecar's drop report settles the row instead of
+// reopening it as pending.
+func existingDVRSegmentResult(row foghorndb.ListExistingDVRSegmentsRow, rec DVRSegmentRecord, artifactStatus string) DVRSegmentRecordResult {
+	if row.MediaStartMs != rec.MediaStartMs || row.MediaEndMs != rec.MediaEndMs || row.DurationMs != rec.DurationMs {
+		if !sameSegmentDifferentClockDomain(row.MediaStartMs, row.MediaEndMs, rec.MediaStartMs, rec.MediaEndMs, rec.DurationMs) {
+			return DVRSegmentRecordResult{Err: ErrDVRSegmentTimingMismatch}
+		}
+	}
+	if artifactStatus == "deleted" {
+		return DVRSegmentRecordResult{Err: ErrDVRSegmentTerminal}
+	}
+	result := DVRSegmentRecordResult{Sequence: row.Sequence, Repeat: row.Status != "lost_local"}
+	if row.Status == "uploaded" || row.Status == "deleted_local" {
+		if _, terminal := dvrSegmentTerminalStatuses[artifactStatus]; terminal && artifactStatus != "finalizing" {
+			return DVRSegmentRecordResult{Err: ErrDVRSegmentTerminal}
+		}
+		result.Uploaded = true
+	}
+	return result
 }
 
 // unixEpochMsFloor separates wall-clock segment times (Unix ms) from
@@ -539,30 +631,39 @@ func DVRSegmentsCoverRange(rows []DVRSegmentRow, startMs, endMs int64) bool {
 	return false
 }
 
+// dvrSegmentLookupChunk is how many names one ledger lookup statement reads.
+const dvrSegmentLookupChunk = 100
+
 // LookupDVRSegmentsByName returns ledger rows matching (artifact_hash,
-// segment_name) IN (...). Bounded by the caller-supplied name list (caller
-// must page; current callers cap at ~500 names per call). Used by sidecar
-// restart reconciliation to repopulate its in-memory local cache from
-// what's actually on disk, without ever asking for "all segments for this
-// DVR" — preserves the bounded-operations invariant for unbounded artifact
-// lifetime.
+// segment_name) IN (...), read on the background pool. Bounded by the
+// caller-supplied name list (caller must page; current callers cap at ~500
+// names per call), which is read dvrSegmentLookupChunk names per statement.
+// Used by sidecar restart reconciliation to repopulate its in-memory local
+// cache from what's actually on disk, without ever asking for "all segments
+// for this DVR" — preserves the bounded-operations invariant for unbounded
+// artifact lifetime.
 func LookupDVRSegmentsByName(ctx context.Context, tenantID, artifactHash string, segmentNames []string) ([]DVRSegmentRow, error) {
-	if db == nil {
+	conn := backgroundDB()
+	if conn == nil {
 		return nil, sql.ErrConnDone
 	}
 	if len(segmentNames) == 0 {
 		return nil, nil
 	}
-	// Use unnest($2::text[]) for the IN clause so the query plan stays a
-	// single index scan over (artifact_hash, segment_name) regardless of
-	// list size. The EXISTS predicate scopes the read to the tenant-owned parent DVR.
-	rows, err := foghorndb.New(db).LookupDVRSegmentsByName(ctx, foghorndb.LookupDVRSegmentsByNameParams{
-		ArtifactHash: artifactHash, SegmentNames: segmentNames, TenantID: tenantID,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("lookup segments by name: %w", err)
+	// segment_name = ANY($2::text[]) keeps each statement a bounded index scan
+	// over (artifact_hash, segment_name). The EXISTS predicate scopes the read
+	// to the tenant-owned parent DVR.
+	out := make([]DVRSegmentRow, 0, len(segmentNames))
+	for chunk := range slices.Chunk(segmentNames, dvrSegmentLookupChunk) {
+		rows, err := foghorndb.New(conn).LookupDVRSegmentsByName(ctx, foghorndb.LookupDVRSegmentsByNameParams{
+			ArtifactHash: artifactHash, SegmentNames: chunk, TenantID: tenantID,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("lookup segments by name: %w", err)
+		}
+		out = append(out, mapDVRSegmentRows(rows)...)
 	}
-	return mapDVRSegmentRows(rows), nil
+	return out, nil
 }
 
 // MarkRemainingDVRSegmentsLost reclassifies every pending/failed_upload row

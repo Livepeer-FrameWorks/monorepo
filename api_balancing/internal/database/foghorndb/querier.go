@@ -387,7 +387,6 @@ type Querier interface {
 	GetDVRThumbnailTargetByInternalName(ctx context.Context, internalName sql.NullString) (GetDVRThumbnailTargetByInternalNameRow, error)
 	GetDVRWindowSeconds(ctx context.Context, artifactHash string) (sql.NullInt32, error)
 	GetExistingClipStatus(ctx context.Context, arg GetExistingClipStatusParams) (sql.NullString, error)
-	GetExistingDVRSegment(ctx context.Context, arg GetExistingDVRSegmentParams) (GetExistingDVRSegmentRow, error)
 	GetExistingVodUpload(ctx context.Context, arg GetExistingVodUploadParams) (GetExistingVodUploadRow, error)
 	GetFederatedArtifactDescriptor(ctx context.Context, arg GetFederatedArtifactDescriptorParams) (GetFederatedArtifactDescriptorRow, error)
 	GetFencedFederatedArtifactPointerPurgeState(ctx context.Context, arg GetFencedFederatedArtifactPointerPurgeStateParams) (GetFencedFederatedArtifactPointerPurgeStateRow, error)
@@ -477,7 +476,7 @@ type Querier interface {
 	HasActiveIngestSession(ctx context.Context, arg HasActiveIngestSessionParams) (bool, error)
 	HasActiveStreamIngestSession(ctx context.Context, arg HasActiveStreamIngestSessionParams) (bool, error)
 	HasMediaAuthorityConfirmationRequired(ctx context.Context, asOf time.Time) (bool, error)
-	HealLostDVRSegment(ctx context.Context, arg HealLostDVRSegmentParams) error
+	HealLostDVRSegments(ctx context.Context, arg HealLostDVRSegmentsParams) error
 	IngestAdmissionAbandoned(ctx context.Context, arg IngestAdmissionAbandonedParams) (bool, error)
 	// Node-scoped execution identity is resolved before tenant discovery. A report
 	// for another connector must not retire an execution that this node accepted.
@@ -506,7 +505,8 @@ type Querier interface {
 	// Saves the state of a node that has none yet. An empty attempt ID with a
 	// NULL attempt_includes_mist saves no attempt.
 	InsertNodeUpdateProgressIfMissing(ctx context.Context, arg InsertNodeUpdateProgressIfMissingParams) (int64, error)
-	InsertPendingDVRSegment(ctx context.Context, arg InsertPendingDVRSegmentParams) error
+	// One 'pending' row per array position; the arrays have equal length.
+	InsertPendingDVRSegments(ctx context.Context, arg InsertPendingDVRSegmentsParams) error
 	InsertPlayablePullBuffer(ctx context.Context, arg InsertPlayablePullBufferParams) (string, error)
 	InsertProcessingJob(ctx context.Context, arg InsertProcessingJobParams) error
 	InsertQueuedClipArtifact(ctx context.Context, arg InsertQueuedClipArtifactParams) error
@@ -598,6 +598,9 @@ type Querier interface {
 	ListEndedPublisherClaimNodes(ctx context.Context, arg ListEndedPublisherClaimNodesParams) ([]string, error)
 	ListEvictableDVRSegments(ctx context.Context, arg ListEvictableDVRSegmentsParams) ([]string, error)
 	ListExhaustedProcessingJobIDs(ctx context.Context, arg ListExhaustedProcessingJobIDsParams) ([]string, error)
+	// The ledger rows of the named segments, read by a segment record batch under
+	// its parent lock.
+	ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error)
 	ListExpiredArtifacts(ctx context.Context, retentionDays int32) ([]ListExpiredArtifactsRow, error)
 	ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error)
 	ListFailedArtifactsForFreezeRetry(ctx context.Context, limit int32) ([]ListFailedArtifactsForFreezeRetryRow, error)

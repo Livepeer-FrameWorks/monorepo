@@ -73,6 +73,10 @@ status           VARCHAR(20)   -- pending | uploaded | failed_upload | deleted_l
 drop_reason      VARCHAR(32)   -- disk_pressure | retention_expired | operator_cleanup | upload_failed
 ```
 
+Ledger writes are batched per recording and node, because an edge sends the records and upload reports of all its recordings at once after a reconnect and the database leader may be a region away (Foghorn-us runs about 110 ms from its Yugabyte leader). `RecordDVRSegment` requests of one recording from one node that arrive within 50 ms of the first (up to 256) share one owner check, one transaction that locks the recording's row once and inserts, heals or reads every named segment with one statement each (`control.InsertDVRSegments`), one artifact_nodes refresh and one progress write. At most four such batches run at once, and a batch's 20 s deadline starts with its first record, inside the 30 s Helmsman waits for each reply. `MarkDVRSegmentUploaded` and `DVRSegmentDropped` reports are also applied in batches per recording and node. A recording's STREAM_END stop claim (`control.StopDVRForEndedSource`) waits for that row behind at most one batch and one progress write, and has 10 s for it.
+
+Restart reconciliation (`RestoreLocalSegmentIndex`, up to 500 names per request) reads the ledger on the background pool, 100 names per statement, with at most two requests of one node at a time and 25 s per request including the wait for a slot. A request that cannot be answered gets an empty reply, so Helmsman leaves its segments as they are.
+
 There are **no chapter manifests in S3**. The per-segment freeze exists as a temporary recovery bridge for chapter finalization (so the remux can recover from local segment loss) and is deleted by the reclaim sweep once the chapter artifact + `.dtsh` are durable on S3.
 
 ## Stable physical S3 layout
@@ -208,7 +212,8 @@ A DVR artifact may run indefinitely. **All operational paths must be bounded.** 
 | Chapter sweeper                | one boundary close per active DVR per tick                                                     |
 | Chapter finalization queue     | durable finalizing CAS; per-tick batch capped at `chapterFinalizationDispatchBatchMax`         |
 | Chapter reclaim sweep          | per-chapter time and order caps; per-tick batch (`chapterReclaimBatchMax`)                     |
-| Sidecar restart reconciliation | walks local `dvr/` tree, batches names into pages of 500                                       |
+| Sidecar restart reconciliation | walks local `dvr/` tree, batches names into pages of 500; Foghorn reads 100 names per query    |
+| Segment record batches         | one transaction per recording and node per 50 ms window, at most 256 records                   |
 | FinalizeDVR                    | bounded retry of pending/failed_upload via keyset cursor; classification via `COUNT(*) FILTER` |
 | Retention soft-delete          | acts on terminal artifacts only                                                                |
 | Chapter listing for player UI  | paginated; default 200, max 1000                                                               |

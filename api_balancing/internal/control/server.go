@@ -4050,6 +4050,9 @@ func DispatchDVRStops(claims []DVRStopClaim, logger logging.Logger) {
 	}
 }
 
+// dvrStopClaimTimeout bounds StopDVRForEndedSource's claim.
+const dvrStopClaimTimeout = 10 * time.Second
+
 // StopDVRForEndedSource claims the durable stop obligation on the active DVR whose
 // recorded source node is endedSourceNodeID for internalName. DVR finalization is
 // node-local (keyed on the source node), not stream-wide: a recording belongs to the
@@ -4073,6 +4076,11 @@ func DispatchDVRStops(claims []DVRStopClaim, logger logging.Logger) {
 // ingest_sessions.ended_at before re-dispatching. An early STREAM_END that beats the
 // async DVR insert is handled by the close-before-start fence in startDVR
 // (ingest_sessions.ended_at) and by DVRIntentRecovery replaying the durable intent.
+//
+// The claim's UPDATE waits for the recording row while the recording's own ledger batch or
+// progress write holds it, each a few round trips to a database leader that may be a region
+// away, and it may first open a pool connection. dvrStopClaimTimeout covers that and stays well
+// inside the 30 s Helmsman waits for a trigger's answer.
 func StopDVRForEndedSource(internalName, tenantID, endedSourceNodeID string, logger logging.Logger) error {
 	if db == nil {
 		// Not a runtime "database unavailable" (that path is the query failing below,
@@ -4084,7 +4092,7 @@ func StopDVRForEndedSource(internalName, tenantID, endedSourceNodeID string, log
 	if internalName == "" || tenantID == "" || endedSourceNodeID == "" {
 		return fmt.Errorf("DVR stop missing required scope: internal_name=%q tenant_id=%q source_node=%q", internalName, tenantID, endedSourceNodeID)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dvrStopClaimTimeout)
 	defer cancel()
 
 	// Claim every ORPHANED DVR for this (stream, source node), not just the newest. Same-node

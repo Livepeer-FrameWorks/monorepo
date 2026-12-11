@@ -64,38 +64,6 @@ func (q *Queries) GetDVRSegmentProgress(ctx context.Context, arg GetDVRSegmentPr
 	return i, err
 }
 
-const getExistingDVRSegment = `-- name: GetExistingDVRSegment :one
-SELECT sequence, status, media_start_ms, media_end_ms, duration_ms
-FROM foghorn.dvr_segments
-WHERE artifact_hash = $1 AND segment_name = $2
-`
-
-type GetExistingDVRSegmentParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	SegmentName  string `db:"segment_name" json:"segment_name"`
-}
-
-type GetExistingDVRSegmentRow struct {
-	Sequence     int64  `db:"sequence" json:"sequence"`
-	Status       string `db:"status" json:"status"`
-	MediaStartMs int64  `db:"media_start_ms" json:"media_start_ms"`
-	MediaEndMs   int64  `db:"media_end_ms" json:"media_end_ms"`
-	DurationMs   int64  `db:"duration_ms" json:"duration_ms"`
-}
-
-func (q *Queries) GetExistingDVRSegment(ctx context.Context, arg GetExistingDVRSegmentParams) (GetExistingDVRSegmentRow, error) {
-	row := q.db.QueryRowContext(ctx, getExistingDVRSegment, arg.ArtifactHash, arg.SegmentName)
-	var i GetExistingDVRSegmentRow
-	err := row.Scan(
-		&i.Sequence,
-		&i.Status,
-		&i.MediaStartMs,
-		&i.MediaEndMs,
-		&i.DurationMs,
-	)
-	return i, err
-}
-
 const getNextDVRSegmentSequence = `-- name: GetNextDVRSegmentSequence :one
 SELECT (COALESCE(MAX(sequence), -1) + 1)::bigint FROM foghorn.dvr_segments WHERE artifact_hash = $1
 `
@@ -107,47 +75,56 @@ func (q *Queries) GetNextDVRSegmentSequence(ctx context.Context, artifactHash st
 	return column_1, err
 }
 
-const healLostDVRSegment = `-- name: HealLostDVRSegment :exec
+const healLostDVRSegments = `-- name: HealLostDVRSegments :exec
 UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL
-WHERE artifact_hash = $1 AND segment_name = $2 AND status = 'lost_local'
+WHERE artifact_hash = $1 AND segment_name = ANY($2::text[]) AND status = 'lost_local'
 `
 
-type HealLostDVRSegmentParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	SegmentName  string `db:"segment_name" json:"segment_name"`
+type HealLostDVRSegmentsParams struct {
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
 }
 
-func (q *Queries) HealLostDVRSegment(ctx context.Context, arg HealLostDVRSegmentParams) error {
-	_, err := q.db.ExecContext(ctx, healLostDVRSegment, arg.ArtifactHash, arg.SegmentName)
+func (q *Queries) HealLostDVRSegments(ctx context.Context, arg HealLostDVRSegmentsParams) error {
+	_, err := q.db.ExecContext(ctx, healLostDVRSegments, arg.ArtifactHash, pq.Array(arg.SegmentNames))
 	return err
 }
 
-const insertPendingDVRSegment = `-- name: InsertPendingDVRSegment :exec
+const insertPendingDVRSegments = `-- name: InsertPendingDVRSegments :exec
 INSERT INTO foghorn.dvr_segments (
     artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
     s3_key, status, created_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', NOW())
+)
+SELECT $1::text, u.segment_name, u.sequence, u.media_start_ms, u.media_end_ms, u.duration_ms,
+       u.s3_key, 'pending', NOW()
+FROM (SELECT unnest($2::text[]) AS segment_name,
+             unnest($3::bigint[]) AS sequence,
+             unnest($4::bigint[]) AS media_start_ms,
+             unnest($5::bigint[]) AS media_end_ms,
+             unnest($6::bigint[]) AS duration_ms,
+             unnest($7::text[]) AS s3_key) AS u
 `
 
-type InsertPendingDVRSegmentParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	SegmentName  string `db:"segment_name" json:"segment_name"`
-	Sequence     int64  `db:"sequence" json:"sequence"`
-	MediaStartMs int64  `db:"media_start_ms" json:"media_start_ms"`
-	MediaEndMs   int64  `db:"media_end_ms" json:"media_end_ms"`
-	DurationMs   int64  `db:"duration_ms" json:"duration_ms"`
-	S3Key        string `db:"s3_key" json:"s3_key"`
+type InsertPendingDVRSegmentsParams struct {
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
+	Sequences    []int64  `db:"sequences" json:"sequences"`
+	MediaStartMs []int64  `db:"media_start_ms" json:"media_start_ms"`
+	MediaEndMs   []int64  `db:"media_end_ms" json:"media_end_ms"`
+	DurationMs   []int64  `db:"duration_ms" json:"duration_ms"`
+	S3Keys       []string `db:"s3_keys" json:"s3_keys"`
 }
 
-func (q *Queries) InsertPendingDVRSegment(ctx context.Context, arg InsertPendingDVRSegmentParams) error {
-	_, err := q.db.ExecContext(ctx, insertPendingDVRSegment,
+// One 'pending' row per array position; the arrays have equal length.
+func (q *Queries) InsertPendingDVRSegments(ctx context.Context, arg InsertPendingDVRSegmentsParams) error {
+	_, err := q.db.ExecContext(ctx, insertPendingDVRSegments,
 		arg.ArtifactHash,
-		arg.SegmentName,
-		arg.Sequence,
-		arg.MediaStartMs,
-		arg.MediaEndMs,
-		arg.DurationMs,
-		arg.S3Key,
+		pq.Array(arg.SegmentNames),
+		pq.Array(arg.Sequences),
+		pq.Array(arg.MediaStartMs),
+		pq.Array(arg.MediaEndMs),
+		pq.Array(arg.DurationMs),
+		pq.Array(arg.S3Keys),
 	)
 	return err
 }
@@ -345,6 +322,58 @@ func (q *Queries) ListEvictableDVRSegments(ctx context.Context, arg ListEvictabl
 			return nil, err
 		}
 		items = append(items, segment_name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExistingDVRSegments = `-- name: ListExistingDVRSegments :many
+SELECT sequence, status, media_start_ms, media_end_ms, duration_ms, segment_name
+FROM foghorn.dvr_segments
+WHERE artifact_hash = $1 AND segment_name = ANY($2::text[])
+`
+
+type ListExistingDVRSegmentsParams struct {
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
+}
+
+type ListExistingDVRSegmentsRow struct {
+	Sequence     int64  `db:"sequence" json:"sequence"`
+	Status       string `db:"status" json:"status"`
+	MediaStartMs int64  `db:"media_start_ms" json:"media_start_ms"`
+	MediaEndMs   int64  `db:"media_end_ms" json:"media_end_ms"`
+	DurationMs   int64  `db:"duration_ms" json:"duration_ms"`
+	SegmentName  string `db:"segment_name" json:"segment_name"`
+}
+
+// The ledger rows of the named segments, read by a segment record batch under
+// its parent lock.
+func (q *Queries) ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listExistingDVRSegments, arg.ArtifactHash, pq.Array(arg.SegmentNames))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExistingDVRSegmentsRow{}
+	for rows.Next() {
+		var i ListExistingDVRSegmentsRow
+		if err := rows.Scan(
+			&i.Sequence,
+			&i.Status,
+			&i.MediaStartMs,
+			&i.MediaEndMs,
+			&i.DurationMs,
+			&i.SegmentName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 
@@ -27,11 +26,11 @@ func TestInsertDVRSegment_HealsLostLocalWithMatchingTiming(t *testing.T) {
 		WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("completed"))
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(existingSeq, "lost_local", mediaStartMs, mediaEndMs, durationMs))
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(existingSeq, "lost_local", mediaStartMs, mediaEndMs, durationMs, segmentName))
 	mock.ExpectExec(`UPDATE foghorn\.dvr_segments\s+SET status = 'pending'`).
-		WithArgs(dvrHash, segmentName).
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -59,9 +58,9 @@ func TestInsertDVRSegment_RejectsTimingMismatch(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("completed"))
 	// Existing row has different timing — a wrong file with the same name.
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(int64(7), "lost_local", int64(100_000), int64(106_000), int64(6_000)))
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(int64(7), "lost_local", int64(100_000), int64(106_000), int64(6_000), segmentName))
 	mock.ExpectRollback()
 
 	_, _, _, err := InsertDVRSegment(context.Background(), "tenant-1", dvrHash, segmentName, "s3/key", 200_000, 206_000, 6_000, false)
@@ -90,9 +89,9 @@ func TestInsertDVRSegment_AcceptsExistingSegmentAcrossClockDomains(t *testing.T)
 		WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(existingSeq, "uploaded", relativeFrom, relativeFrom+durationMs, durationMs))
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(existingSeq, "uploaded", relativeFrom, relativeFrom+durationMs, durationMs, segmentName))
 	mock.ExpectCommit()
 
 	seq, _, _, err := InsertDVRSegment(context.Background(), "tenant-1", dvrHash, segmentName, "s3/key", absoluteFrom, absoluteFrom+durationMs, durationMs, false)
@@ -123,9 +122,9 @@ func TestInsertDVRSegment_PendingRetryAllowedAfterParentCompleted(t *testing.T) 
 		WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("completed"))
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(existingSeq, "pending", int64(0), int64(10417), int64(10417)))
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(existingSeq, "pending", int64(0), int64(10417), int64(10417), segmentName))
 	mock.ExpectCommit()
 
 	seq, _, _, err := InsertDVRSegment(context.Background(), "tenant-1", dvrHash, segmentName, "s3/key", 0, 10417, 10417, false)
@@ -153,9 +152,9 @@ func TestInsertDVRSegment_UploadedRetryRejectedAfterParentCompleted(t *testing.T
 		WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("completed"))
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(int64(5), "uploaded", int64(0), int64(6000), int64(6000)))
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(int64(5), "uploaded", int64(0), int64(6000), int64(6000), segmentName))
 	mock.ExpectRollback()
 
 	_, _, _, err := InsertDVRSegment(context.Background(), "tenant-1", dvrHash, segmentName, "s3/key", 0, 6000, 6000, false)
@@ -179,9 +178,9 @@ func TestInsertDVRSegment_ExistingPendingRetryReusesSequence(t *testing.T) {
 		WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(existingSeq, "pending", int64(0), int64(6_000), int64(6_000)))
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(existingSeq, "pending", int64(0), int64(6_000), int64(6_000), segmentName))
 	mock.ExpectCommit()
 
 	seq, _, _, err := InsertDVRSegment(context.Background(), "tenant-1", dvrHash, segmentName, "s3/key", 0, 6_000, 6_000, false)
@@ -208,7 +207,7 @@ func TestInsertDVRSegment_RetriesWholeTransactionOnReadRestart(t *testing.T) {
 		WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
 		WillReturnError(&pq.Error{Code: "40001", Message: "Restart read required"})
 	mock.ExpectRollback()
 
@@ -217,9 +216,9 @@ func TestInsertDVRSegment_RetriesWholeTransactionOnReadRestart(t *testing.T) {
 		WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(existingSeq, "pending", int64(0), int64(6_000), int64(6_000)))
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(existingSeq, "pending", int64(0), int64(6_000), int64(6_000), segmentName))
 	mock.ExpectCommit()
 
 	seq, _, _, err := InsertDVRSegment(context.Background(), "tenant-1", dvrHash, segmentName, "s3/key", 0, 6_000, 6_000, false)
@@ -245,13 +244,13 @@ func TestInsertDVRSegment_RecoveryInsertAllowedAfterParentCompleted(t *testing.T
 		WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("completed"))
 	mock.ExpectQuery(`SELECT sequence, status, media_start_ms, media_end_ms, duration_ms`).
-		WithArgs(dvrHash, segmentName).
-		WillReturnError(sql.ErrNoRows)
+		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
 	mock.ExpectQuery(`SELECT \(COALESCE\(MAX\(sequence\), -1\) \+ 1\)::bigint FROM foghorn\.dvr_segments`).
 		WithArgs(dvrHash).
 		WillReturnRows(sqlmock.NewRows([]string{"next"}).AddRow(int64(0)))
 	mock.ExpectExec(`INSERT INTO foghorn\.dvr_segments`).
-		WithArgs(dvrHash, segmentName, int64(0), int64(0), int64(6_000), int64(6_000), "s3/key").
+		WithArgs(dvrHash, pq.Array([]string{segmentName}), pq.Array([]int64{int64(0)}), pq.Array([]int64{int64(0)}), pq.Array([]int64{int64(6_000)}), pq.Array([]int64{int64(6_000)}), pq.Array([]string{"s3/key"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

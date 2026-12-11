@@ -44,130 +44,205 @@ const recordDVRSegmentTimeout = 20 * time.Second
 // sidecar is waiting for.
 const dvrRecordingNodeTouchTimeout = 5 * time.Second
 
+// An edge sends the segment records of all its recordings at once after a
+// reconnect. Records of one recording from one node that arrive within
+// dvrRecordBatchWindow of the first share one owner check, one ledger
+// transaction (one lock of the recording's row) and one progress write, up to
+// dvrRecordBatchMax records. One transaction per record queued each record
+// behind the previous one's lock of the recording's row, a few round trips each,
+// so over a slow database path a backlog ran past the reply deadline and held
+// the row from the recording's stop. dvrSegmentRecordLane bounds how many
+// batches run at once, so a reconnect leaves foreground connections for
+// playback and publishing.
+const (
+	dvrRecordBatchWindow = 50 * time.Millisecond
+	dvrRecordBatchMax    = 256
+)
+
+var dvrSegmentRecordLane = make(chan struct{}, 4)
+
+type dvrRecordReport struct {
+	req    *ipcpb.RecordDVRSegmentRequest
+	stream ipcpb.HelmsmanControl_ConnectServer
+	done   chan struct{}
+}
+
+type dvrRecordBatch struct {
+	dvrHash, nodeID string
+	reports         []dvrRecordReport
+	full            chan struct{}
+}
+
+var dvrRecordBatches = struct {
+	mu   sync.Mutex
+	open map[string]*dvrRecordBatch
+}{open: make(map[string]*dvrRecordBatch)}
+
 // processRecordDVRSegment handles RecordDVRSegmentRequest from the sidecar.
 // Resolves the parent DVR's tenant + stream so the S3 prefix can be built,
 // inserts a 'pending' ledger row (Foghorn-assigned sequence), mints a
-// presigned PUT URL, and replies with the URL + s3_key + sequence.
+// presigned PUT URL, and replies with the URL + s3_key + sequence. The record
+// is applied together with the other records of the same recording that
+// arrive with it (see dvrRecordBatchWindow); it returns once its reply was
+// sent.
 func processRecordDVRSegment(
 	req *ipcpb.RecordDVRSegmentRequest,
 	nodeID string,
 	stream ipcpb.HelmsmanControl_ConnectServer,
 	logger logging.Logger,
 ) {
-	requestID := req.GetRequestId()
 	dvrHash := req.GetDvrHash()
-	segmentName := req.GetSegmentName()
-
-	if dvrHash == "" || segmentName == "" {
-		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
-			RequestId:   requestID,
-			DvrHash:     dvrHash,
-			SegmentName: segmentName,
-			Accepted:    false,
-			Reason:      "missing_dvr_hash_or_segment_name",
-		}, logger)
+	if dvrHash == "" || req.GetSegmentName() == "" {
+		refuseRecordDVRSegment(dvrRecordReport{req: req, stream: stream}, "missing_dvr_hash_or_segment_name", logger)
 		return
 	}
+	done := make(chan struct{})
+	key := nodeID + "\x00" + dvrHash
+	dvrRecordBatches.mu.Lock()
+	batch := dvrRecordBatches.open[key]
+	if batch == nil {
+		batch = &dvrRecordBatch{dvrHash: dvrHash, nodeID: nodeID, full: make(chan struct{})}
+		dvrRecordBatches.open[key] = batch
+		go runDVRRecordBatch(key, batch, logger)
+	}
+	batch.reports = append(batch.reports, dvrRecordReport{req: req, stream: stream, done: done})
+	if len(batch.reports) >= dvrRecordBatchMax {
+		delete(dvrRecordBatches.open, key)
+		close(batch.full)
+	}
+	dvrRecordBatches.mu.Unlock()
+	<-done
+}
 
+// runDVRRecordBatch closes the batch to new records after its window or once
+// it is full, applies it in the lane and answers every record in it. The
+// batch's deadline starts with its first record, since the sidecar's wait for
+// each reply does.
+func runDVRRecordBatch(key string, batch *dvrRecordBatch, logger logging.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), recordDVRSegmentTimeout)
 	defer cancel()
+	timer := time.NewTimer(dvrRecordBatchWindow)
+	select {
+	case <-timer.C:
+		dvrRecordBatches.mu.Lock()
+		if dvrRecordBatches.open[key] == batch {
+			delete(dvrRecordBatches.open, key)
+		}
+		dvrRecordBatches.mu.Unlock()
+	case <-batch.full:
+		timer.Stop()
+	}
+	defer func() {
+		for _, r := range batch.reports {
+			close(r.done)
+		}
+	}()
+	select {
+	case dvrSegmentRecordLane <- struct{}{}:
+	case <-ctx.Done():
+		logger.WithFields(logging.Fields{
+			"dvr_hash": batch.dvrHash,
+			"node_id":  batch.nodeID,
+			"segments": len(batch.reports),
+		}).Warn("DVR segment records waited past their deadline for the record lane")
+		for _, r := range batch.reports {
+			refuseRecordDVRSegment(r, "insert_failed", logger)
+		}
+		return
+	}
+	defer func() { <-dvrSegmentRecordLane }()
+	applyDVRRecordBatch(ctx, batch, logger)
+}
 
+// applyDVRRecordBatch binds the batch to the dispatched recording owner before
+// any mutation, strictly and scoped to the owning tenant: only the node this
+// DVR was dispatched to may revive artifact_nodes, insert ledger rows, or mint
+// presigned PUT URLs. A non-owner (stale/reassigned/foreign) node — or a
+// terminal row whose owner mismatches — is refused with no side effect; the
+// owner lookup's query error fails closed. Then it records every segment in one
+// ledger transaction and answers each record.
+func applyDVRRecordBatch(ctx context.Context, batch *dvrRecordBatch, logger logging.Logger) {
+	dvrHash, nodeID := batch.dvrHash, batch.nodeID
+	refuseAll := func(reason string) {
+		for _, r := range batch.reports {
+			refuseRecordDVRSegment(r, reason, logger)
+		}
+	}
 	tenantID, streamName, ok := resolveDVRTenantAndStream(ctx, dvrHash, logger)
 	if !ok {
-		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
-			RequestId:   requestID,
-			DvrHash:     dvrHash,
-			SegmentName: segmentName,
-			Accepted:    false,
-			Reason:      "dvr_artifact_not_found",
-		}, logger)
+		refuseAll("dvr_artifact_not_found")
 		return
 	}
-
-	// Bind the segment op to the dispatched recording owner BEFORE any mutation, strictly and scoped to
-	// the owning tenant: only the node this DVR was dispatched to may revive artifact_nodes, insert a
-	// ledger row, or mint a presigned PUT URL. A non-owner (stale/reassigned/foreign) node — or a
-	// terminal row whose owner mismatches — is rejected with no side effect; fail closed on the
-	// owner-lookup query error.
 	if authorized, chkErr := dvrReportNodeAuthorized(ctx, dvrHash, tenantID, nodeID, dvrAuthStrict); chkErr != nil || !authorized {
 		logger.WithError(chkErr).WithFields(logging.Fields{
-			"dvr_hash":     dvrHash,
-			"segment_name": segmentName,
-			"node_id":      nodeID,
-		}).Warn("Rejecting DVR segment record: reporting node is not the dispatched recording owner (or lookup failed)")
-		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
-			RequestId:   requestID,
-			DvrHash:     dvrHash,
-			SegmentName: segmentName,
-			Accepted:    false,
-			Reason:      "not_recording_owner",
-		}, logger)
+			"dvr_hash": dvrHash,
+			"segments": len(batch.reports),
+			"node_id":  nodeID,
+		}).Warn("Rejecting DVR segment records: reporting node is not the dispatched recording owner (or lookup failed)")
+		refuseAll("not_recording_owner")
 		return
 	}
-
 	if s3Client == nil {
-		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
-			RequestId:   requestID,
-			DvrHash:     dvrHash,
-			SegmentName: segmentName,
-			Accepted:    false,
-			Reason:      "s3_client_unavailable",
-		}, logger)
+		refuseAll("s3_client_unavailable")
 		return
 	}
 	s3Prefix := s3Client.BuildDVRS3Key(tenantID, streamName, dvrHash)
-	s3Key := s3Prefix + "/segments/" + segmentName
 
-	// Insert ledger row first so eviction-decision queries see the segment
-	// even if the upload itself stalls or fails. Live trigger writes reject
+	// Insert ledger rows first so eviction-decision queries see the segments
+	// even if an upload itself stalls or fails. Live trigger writes reject
 	// terminal DVRs; startup reconciliation can opt in only after recovering
 	// timing from a local DVR manifest.
-	sequence, uploaded, repeat, err := InsertDVRSegment(
-		ctx,
-		tenantID,
-		dvrHash, segmentName, s3Key,
-		req.GetMediaStartMs(), req.GetMediaEndMs(), req.GetDurationMs(),
-		req.GetRecoveryInsert(),
-	)
+	records := make([]DVRSegmentRecord, len(batch.reports))
+	for i, r := range batch.reports {
+		records[i] = DVRSegmentRecord{
+			SegmentName: r.req.GetSegmentName(), S3Key: s3Prefix + "/segments/" + r.req.GetSegmentName(),
+			MediaStartMs: r.req.GetMediaStartMs(), MediaEndMs: r.req.GetMediaEndMs(), DurationMs: r.req.GetDurationMs(),
+			RecoveryInsert: r.req.GetRecoveryInsert(),
+		}
+	}
+	results, err := InsertDVRSegments(ctx, tenantID, dvrHash, records)
 	if err != nil {
-		reason := "insert_failed"
+		logger.WithError(err).WithFields(logging.Fields{
+			"dvr_hash": dvrHash,
+			"segments": len(records),
+			"node_id":  nodeID,
+		}).Error("Failed to insert DVR segment ledger rows")
+		refuseAll("insert_failed")
+		return
+	}
+
+	changed := false
+	progress := int64(-1)
+	for i, res := range results {
 		switch {
-		case errors.Is(err, ErrDVRSegmentTerminal):
-			reason = "dvr_terminal"
-		case errors.Is(err, ErrDVRSegmentTimingMismatch):
+		case errors.Is(res.Err, ErrDVRSegmentTerminal):
+			refuseRecordDVRSegment(batch.reports[i], "dvr_terminal", logger)
+		case errors.Is(res.Err, ErrDVRSegmentTimingMismatch):
 			// Wrong file with the same name. Refuse to corrupt chapter
 			// placement. Sidecar logs unreconciliable and leaves the ledger
 			// alone.
-			reason = "timing_mismatch"
+			req := batch.reports[i].req
 			logger.WithFields(logging.Fields{
 				"dvr_hash":       dvrHash,
-				"segment_name":   segmentName,
+				"segment_name":   req.GetSegmentName(),
 				"node_id":        nodeID,
 				"media_start_ms": req.GetMediaStartMs(),
 				"media_end_ms":   req.GetMediaEndMs(),
 				"duration_ms":    req.GetDurationMs(),
 			}).Warn("Refused DVR segment record: timing does not match ledger row")
+			refuseRecordDVRSegment(batch.reports[i], "timing_mismatch", logger)
+		case res.Err != nil:
+			refuseRecordDVRSegment(batch.reports[i], "insert_failed", logger)
 		default:
-			logger.WithError(err).WithFields(logging.Fields{
-				"dvr_hash":     dvrHash,
-				"segment_name": segmentName,
-				"node_id":      nodeID,
-			}).Error("Failed to insert DVR segment ledger row")
+			changed = changed || !res.Repeat
+			progress = max(progress, res.Sequence+1)
 		}
-		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
-			RequestId:   requestID,
-			DvrHash:     dvrHash,
-			SegmentName: segmentName,
-			Accepted:    false,
-			Reason:      reason,
-		}, logger)
-		return
 	}
 
 	// A new or healed row means the recording node holds a segment the ledger did not count as present, so
 	// its copy is refreshed. A repeated record of a segment the ledger already held refreshes nothing: the
 	// record that created the row refreshed the copy, on whichever replica answered it.
-	if !repeat && db != nil && nodeID != "" {
+	if changed && db != nil && nodeID != "" {
 		touchCtx, touchCancel := context.WithTimeout(ctx, dvrRecordingNodeTouchTimeout)
 		if touchErr := foghorndb.New(db).TouchDVRRecordingNode(touchCtx, foghorndb.TouchDVRRecordingNodeParams{
 			ArtifactHash: dvrHash, NodeID: nodeID,
@@ -181,47 +256,50 @@ func processRecordDVRSegment(
 		}
 		touchCancel()
 	}
-	publishDVRSegmentProgress(ctx, dvrHash, "recording", sequence+1, 0, nodeID, logger)
+	if progress > 0 {
+		publishDVRSegmentProgress(ctx, dvrHash, "recording", progress, 0, nodeID, logger)
+	}
 
-	// The object is already in S3 under this key. Accepted without a URL tells the sidecar
-	// there is nothing to upload; a fresh PUT would re-send the bytes on every re-report.
-	if uploaded {
-		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
-			RequestId:   requestID,
+	for i, res := range results {
+		if res.Err != nil {
+			continue
+		}
+		r := batch.reports[i]
+		resp := &ipcpb.RecordDVRSegmentResponse{
+			RequestId:   r.req.GetRequestId(),
 			DvrHash:     dvrHash,
-			SegmentName: segmentName,
+			SegmentName: r.req.GetSegmentName(),
 			Accepted:    true,
-			Sequence:    sequence,
-			S3Key:       s3Key,
-		}, logger)
-		return
+			Sequence:    res.Sequence,
+			S3Key:       records[i].S3Key,
+		}
+		// The object is already in S3 under this key. Accepted without a URL tells the sidecar
+		// there is nothing to upload; a fresh PUT would re-send the bytes on every re-report.
+		if !res.Uploaded {
+			presignedURL, presignErr := s3Client.GeneratePresignedPUT(records[i].S3Key, presignTTL)
+			if presignErr != nil {
+				logger.WithError(presignErr).WithFields(logging.Fields{
+					"dvr_hash":     dvrHash,
+					"segment_name": r.req.GetSegmentName(),
+				}).Error("Failed to generate presigned PUT URL for DVR segment")
+				refuseRecordDVRSegment(r, "presign_failed", logger)
+				continue
+			}
+			resp.PresignedPutUrl = presignedURL
+			resp.UrlExpirySeconds = int64(presignTTL.Seconds())
+		}
+		sendRecordDVRSegmentResponse(r.stream, resp, logger)
 	}
+}
 
-	presignedURL, err := s3Client.GeneratePresignedPUT(s3Key, presignTTL)
-	if err != nil {
-		logger.WithError(err).WithFields(logging.Fields{
-			"dvr_hash":     dvrHash,
-			"segment_name": segmentName,
-		}).Error("Failed to generate presigned PUT URL for DVR segment")
-		sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
-			RequestId:   requestID,
-			DvrHash:     dvrHash,
-			SegmentName: segmentName,
-			Accepted:    false,
-			Reason:      "presign_failed",
-		}, logger)
-		return
-	}
-
-	sendRecordDVRSegmentResponse(stream, &ipcpb.RecordDVRSegmentResponse{
-		RequestId:        requestID,
-		DvrHash:          dvrHash,
-		SegmentName:      segmentName,
-		Accepted:         true,
-		Sequence:         sequence,
-		S3Key:            s3Key,
-		PresignedPutUrl:  presignedURL,
-		UrlExpirySeconds: int64(presignTTL.Seconds()),
+// refuseRecordDVRSegment answers one record with accepted=false and reason.
+func refuseRecordDVRSegment(r dvrRecordReport, reason string, logger logging.Logger) {
+	sendRecordDVRSegmentResponse(r.stream, &ipcpb.RecordDVRSegmentResponse{
+		RequestId:   r.req.GetRequestId(),
+		DvrHash:     r.req.GetDvrHash(),
+		SegmentName: r.req.GetSegmentName(),
+		Accepted:    false,
+		Reason:      reason,
 	}, logger)
 }
 
@@ -561,14 +639,60 @@ func sendRecordDVRSegmentResponse(stream ipcpb.HelmsmanControl_ConnectServer, re
 	}
 }
 
+// restoreLookupTimeout bounds one restart reconciliation lookup, including its
+// wait for a lookup slot. The sidecar waits 30 s for the reply.
+const restoreLookupTimeout = 25 * time.Second
+
+// restoreLookupsPerNode bounds how many reconciliation lookups of one node run
+// at once. A reconnecting edge asks for every recording's local segments
+// together; the lookups run on the background pool, and the bound keeps one
+// edge from taking all of it.
+const restoreLookupsPerNode = 2
+
+var restoreLookupSlots = struct {
+	mu    sync.Mutex
+	nodes map[string]chan struct{}
+	users map[string]int
+}{nodes: make(map[string]chan struct{}), users: make(map[string]int)}
+
+// acquireRestoreLookupSlot waits for one of nodeID's lookup slots. The
+// returned release frees it; ok is false when ctx ended first.
+func acquireRestoreLookupSlot(ctx context.Context, nodeID string) (release func(), ok bool) {
+	restoreLookupSlots.mu.Lock()
+	slots := restoreLookupSlots.nodes[nodeID]
+	if slots == nil {
+		slots = make(chan struct{}, restoreLookupsPerNode)
+		restoreLookupSlots.nodes[nodeID] = slots
+	}
+	restoreLookupSlots.users[nodeID]++
+	restoreLookupSlots.mu.Unlock()
+	leave := func() {
+		restoreLookupSlots.mu.Lock()
+		restoreLookupSlots.users[nodeID]--
+		if restoreLookupSlots.users[nodeID] == 0 {
+			delete(restoreLookupSlots.users, nodeID)
+			delete(restoreLookupSlots.nodes, nodeID)
+		}
+		restoreLookupSlots.mu.Unlock()
+	}
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots; leave() }, true
+	case <-ctx.Done():
+		leave()
+		return nil, false
+	}
+}
+
 // processRestoreLocalSegmentIndexRequest answers a sidecar restart
 // reconciliation request. Bounded by the request size — the sidecar batches
 // discovered (artifact_hash, segment_name) pairs from local disk and asks
-// for ledger state per batch. Foghorn does a single bounded query and
-// returns one DVRSegmentRef per matching ledger row. Names not in the
-// ledger are omitted from the response (the sidecar interprets the absence
-// as "this local file isn't tracked; treat as orphan and consider for
-// cleanup").
+// for ledger state per batch. Foghorn reads the ledger rows of those names
+// on the background pool, at most restoreLookupsPerNode requests of one node
+// at a time, and returns one DVRSegmentRef per matching ledger row. Names not
+// in the ledger are omitted from the response (the sidecar interprets the
+// absence as "this local file isn't tracked; treat as orphan and consider for
+// cleanup"). A lookup that fails answers with no rows.
 func processRestoreLocalSegmentIndexRequest(
 	req *ipcpb.RestoreLocalSegmentIndexRequest,
 	nodeID string,
@@ -589,18 +713,30 @@ func processRestoreLocalSegmentIndexRequest(
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), restoreLookupTimeout)
 	defer cancel()
+	release, ok := acquireRestoreLookupSlot(ctx, nodeID)
+	if !ok {
+		logger.WithFields(logging.Fields{
+			"dvr_hash":   dvrHash,
+			"node_id":    nodeID,
+			"name_count": len(names),
+		}).Warn("Restart reconciliation waited past its deadline for a lookup slot")
+		sendRestoreLocalSegmentIndexResponse(stream, resp, logger)
+		return
+	}
+	defer release()
+	conn := backgroundDB()
 
 	// Restart reconciliation reads this DVR's ledger; only the dispatched recording owner may, scoped to
 	// the owning tenant. A non-owner (or a hash with no local DVR row) gets an empty response (no tracked
 	// segments disclosed). Fail closed on the owner-lookup query error.
-	tenantID, found, ownErr := dvrOwnerTenant(ctx, dvrHash)
+	tenantID, found, ownErr := dvrOwnerTenantOn(ctx, conn, dvrHash)
 	if ownErr != nil || !found {
 		sendRestoreLocalSegmentIndexResponse(stream, resp, logger)
 		return
 	}
-	if authorized, chkErr := dvrReportNodeAuthorized(ctx, dvrHash, tenantID, nodeID, dvrAuthStrict); chkErr != nil || !authorized {
+	if authorized, chkErr := dvrReportNodeAuthorizedOn(ctx, conn, dvrHash, tenantID, nodeID, dvrAuthStrict); chkErr != nil || !authorized {
 		logger.WithError(chkErr).WithFields(logging.Fields{
 			"dvr_hash":   dvrHash,
 			"node_id":    nodeID,

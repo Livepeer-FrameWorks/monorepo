@@ -1441,6 +1441,7 @@ FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestReturnin
 FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestInventoryWriteSurvivesALostCommit_RealYugabyte
 FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestPublisherBurstAgainstForegroundPool_RealYugabyte
 FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestRowLockWaitIsBoundedByStatementTimeout_RealYugabyte
+FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestDVRSegmentReconnectBurstFromARemoteLeader_RealYugabyte
 # Batched presence refresh at fleet scale: about 7 minutes together, so they run in their own invocation and budget
 # instead of pushing the node-inventory floods past theirs.
 FOGHORN_PRESENCE_REALYB_TESTS := TestHundredsOfNodesStayLiveFromARemoteLeader_RealYugabyte|TestPresenceBatchNeverWaitsForOneNode_RealYugabyte

@@ -3,14 +3,16 @@ SELECT status FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND artifact_type = 'dvr' AND tenant_id::text = $2
 FOR UPDATE;
 
--- name: GetExistingDVRSegment :one
-SELECT sequence, status, media_start_ms, media_end_ms, duration_ms
+-- name: ListExistingDVRSegments :many
+-- The ledger rows of the named segments, read by a segment record batch under
+-- its parent lock.
+SELECT sequence, status, media_start_ms, media_end_ms, duration_ms, segment_name
 FROM foghorn.dvr_segments
-WHERE artifact_hash = $1 AND segment_name = $2;
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(segment_names)::text[]);
 
--- name: HealLostDVRSegment :exec
+-- name: HealLostDVRSegments :exec
 UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL
-WHERE artifact_hash = $1 AND segment_name = $2 AND status = 'lost_local';
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(segment_names)::text[]) AND status = 'lost_local';
 
 -- name: AnchorDVRStartAtFirstMedia :exec
 -- The first recorded segment's wall-clock start anchors the chapter grid.
@@ -26,11 +28,20 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
 -- name: GetNextDVRSegmentSequence :one
 SELECT (COALESCE(MAX(sequence), -1) + 1)::bigint FROM foghorn.dvr_segments WHERE artifact_hash = $1;
 
--- name: InsertPendingDVRSegment :exec
+-- name: InsertPendingDVRSegments :exec
+-- One 'pending' row per array position; the arrays have equal length.
 INSERT INTO foghorn.dvr_segments (
     artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
     s3_key, status, created_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', NOW());
+)
+SELECT sqlc.arg(artifact_hash)::text, u.segment_name, u.sequence, u.media_start_ms, u.media_end_ms, u.duration_ms,
+       u.s3_key, 'pending', NOW()
+FROM (SELECT unnest(sqlc.arg(segment_names)::text[]) AS segment_name,
+             unnest(sqlc.arg(sequences)::bigint[]) AS sequence,
+             unnest(sqlc.arg(media_start_ms)::bigint[]) AS media_start_ms,
+             unnest(sqlc.arg(media_end_ms)::bigint[]) AS media_end_ms,
+             unnest(sqlc.arg(duration_ms)::bigint[]) AS duration_ms,
+             unnest(sqlc.arg(s3_keys)::text[]) AS s3_key) AS u;
 
 -- name: MarkDVRSegmentUploaded :exec
 -- The first uploaded segment moves the recording's parent row from pending to

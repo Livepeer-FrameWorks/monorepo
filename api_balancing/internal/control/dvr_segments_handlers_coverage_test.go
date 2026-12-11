@@ -217,13 +217,13 @@ func TestProcessRecordDVRSegment_HappyPathInsertsAndReplies(t *testing.T) {
 		WithArgs("dvr-hot", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
-		WithArgs("dvr-hot", "seg-3.ts").
-		WillReturnError(sql.ErrNoRows)
+		WithArgs("dvr-hot", pq.Array([]string{"seg-3.ts"})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
 	mock.ExpectQuery("SELECT \\(COALESCE\\(MAX\\(sequence\\), -1\\) \\+ 1\\)::bigint").
 		WithArgs("dvr-hot").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(3))
 	mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
-		WithArgs("dvr-hot", "seg-3.ts", int64(3), int64(1000), int64(2000), int64(1000), "tenant-1/live+demo/dvr/dvr-hot/segments/seg-3.ts").
+		WithArgs("dvr-hot", pq.Array([]string{"seg-3.ts"}), pq.Array([]int64{int64(3)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-hot/segments/seg-3.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	// artifact_nodes refresh for the new row (node_id non-empty)
@@ -285,13 +285,13 @@ func TestProcessRecordDVRSegment_RidesOutMultiSecondWriteStall(t *testing.T) {
 		WillDelayFor(2 * time.Second).
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
-		WithArgs("dvr-stall", "51_67.ts").
-		WillReturnError(sql.ErrNoRows)
+		WithArgs("dvr-stall", pq.Array([]string{"51_67.ts"})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
 	mock.ExpectQuery("SELECT \\(COALESCE\\(MAX\\(sequence\\), -1\\) \\+ 1\\)::bigint").
 		WithArgs("dvr-stall").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(67))
 	mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
-		WithArgs("dvr-stall", "51_67.ts", int64(67), int64(1000), int64(2000), int64(1000), "tenant-1/live+demo/dvr/dvr-stall/segments/51_67.ts").
+		WithArgs("dvr-stall", pq.Array([]string{"51_67.ts"}), pq.Array([]int64{int64(67)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-stall/segments/51_67.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
@@ -341,13 +341,13 @@ func TestProcessRecordDVRSegment_StalledNodeRefreshDoesNotStarveLedgerInsert(t *
 		WithArgs("dvr-touch", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
-		WithArgs("dvr-touch", "seg-1.ts").
-		WillReturnError(sql.ErrNoRows)
+		WithArgs("dvr-touch", pq.Array([]string{"seg-1.ts"})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
 	mock.ExpectQuery("SELECT \\(COALESCE\\(MAX\\(sequence\\), -1\\) \\+ 1\\)::bigint").
 		WithArgs("dvr-touch").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(1))
 	mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
-		WithArgs("dvr-touch", "seg-1.ts", int64(1), int64(1000), int64(2000), int64(1000), "tenant-1/live+demo/dvr/dvr-touch/segments/seg-1.ts").
+		WithArgs("dvr-touch", pq.Array([]string{"seg-1.ts"}), pq.Array([]int64{int64(1)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-touch/segments/seg-1.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
@@ -394,8 +394,8 @@ func TestProcessRecordDVRSegment_TerminalInsertRejected(t *testing.T) {
 		WithArgs("dvr-done", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("completed"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
-		WithArgs("dvr-done", "seg-9.ts").
-		WillReturnError(sql.ErrNoRows)
+		WithArgs("dvr-done", pq.Array([]string{"seg-9.ts"})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
 	mock.ExpectRollback()
 
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
@@ -439,9 +439,9 @@ func TestProcessRecordDVRSegment_UploadedSegmentGetsNoUploadURL(t *testing.T) {
 		WithArgs("dvr-stopping", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("stopping"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
-		WithArgs("dvr-stopping", "seg-5.ts").
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms"}).
-			AddRow(int64(5), "uploaded", int64(1000), int64(2000), int64(1000)))
+		WithArgs("dvr-stopping", pq.Array([]string{"seg-5.ts"})).
+		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
+			AddRow(int64(5), "uploaded", int64(1000), int64(2000), int64(1000), "seg-5.ts"))
 	mock.ExpectCommit()
 
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
