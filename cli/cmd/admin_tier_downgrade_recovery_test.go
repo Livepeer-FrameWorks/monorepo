@@ -130,3 +130,21 @@ func TestRecoveryListLaterPagesOmitHeldDowngrades(t *testing.T) {
 		t.Fatalf("first page misses the empty held-downgrade section: %s", out.String())
 	}
 }
+
+func TestRecoveryListNamesReversalsNeedingReview(t *testing.T) {
+	client := &recoveryValidationClient{response: &purserpb.AdminListCheckoutRecoveryResponse{ReversalsNeedingReview: []*purserpb.PaymentReversalReview{{
+		Id: "reversal-1", TenantId: "00000000-0000-4000-8000-000000000009", Provider: "stripe", ReversalType: "dispute",
+		ProviderReversalId: "dp_won", Status: "reinstated", AmountCents: 2500, Currency: "USD", InvoiceId: "invoice-9",
+		UpdatedAt: timestamppb.New(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)),
+	}}}}
+	var out bytes.Buffer
+	if err := runCheckoutRecoveryList(t.Context(), &out, client, "jwt", &purserpb.AdminListCheckoutRecoveryRequest{Limit: 10}, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Payment reversals needing review (PurserPaymentReversalFlagged):",
+		"reversal-1  00000000-0000-4000-8000-000000000009  stripe/dispute  dp_won  reinstated", "invoice-9  -  2026-12-01T00:00:00Z"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in %s", want, out.String())
+		}
+	}
+}

@@ -246,16 +246,94 @@ ORDER BY payment.created_at DESC
 LIMIT 1
 ON CONFLICT (provider, provider_reversal_id) DO NOTHING;
 
--- name: MarkStripeDisputeNeedsReview :execrows
+-- name: LockProviderPaymentReversal :one
+-- The caller holds the payment or top-up row lock first, the order the reversal
+-- path takes, so reinstatement and a new reversal of one payment serialize.
+SELECT id::text AS id, status, amount_cents, eur_amount_cents,
+       COALESCE(payment_id::text, '')::text AS payment_id,
+       COALESCE(invoice_id::text, '')::text AS invoice_id,
+       COALESCE(pending_topup_id::text, '')::text AS pending_topup_id
+FROM purser.payment_reversals
+WHERE provider = sqlc.arg(provider) AND provider_reversal_id = sqlc.arg(provider_reversal_id)
+FOR UPDATE;
+
+-- name: InsertReinstatedPaymentReversal :exec
+-- Records a reinstatement that arrived before the withdrawal it reverses, so
+-- the late withdrawal finds a terminal row and moves no money.
+INSERT INTO purser.payment_reversals (
+    tenant_id, payment_id, pending_topup_id, invoice_id,
+    provider, reversal_type, provider_reversal_id, provider_charge_id,
+    amount_cents, currency, status, reason, operator_review_required,
+    original_amount_cents, original_currency, eur_amount_cents,
+    fx_units_per_eur, fx_source, fx_reference_date
+) VALUES (
+    sqlc.arg(tenant_id)::text::uuid, sqlc.narg(payment_id)::text::uuid,
+    sqlc.narg(pending_topup_id)::text::uuid, sqlc.narg(invoice_id)::text::uuid,
+    sqlc.arg(provider), sqlc.arg(reversal_type), sqlc.arg(provider_reversal_id),
+    sqlc.narg(provider_charge_id), sqlc.arg(amount_cents)::bigint, sqlc.arg(currency)::text,
+    'reinstated', sqlc.narg(reason), TRUE,
+    sqlc.arg(amount_cents)::bigint, sqlc.arg(currency)::text, sqlc.arg(eur_amount_cents)::bigint,
+    sqlc.arg(fx_units_per_eur)::text::numeric, sqlc.arg(fx_source)::text,
+    sqlc.arg(fx_reference_date)::date
+)
+ON CONFLICT (provider, provider_reversal_id) DO NOTHING;
+
+-- name: SetPaymentReversalReviewStatus :exec
+-- Ends a reversal the provider returned: reinstated when its money movement was
+-- undone, needs_review when it must be undone by hand. Both stay flagged.
 UPDATE purser.payment_reversals
-SET status = 'needs_review', operator_review_required = TRUE, updated_at = NOW()
-WHERE provider = 'stripe'
-  AND provider_reversal_id = sqlc.arg(dispute_id);
+SET status = sqlc.arg(status)::text, operator_review_required = TRUE, updated_at = NOW()
+WHERE id = sqlc.arg(reversal_id)::text::uuid;
+
+-- name: GetPaymentReversalDebit :one
+-- The prepaid balance debit a top-up reversal wrote, keyed by the reversal row.
+SELECT id::text AS id, amount_cents
+FROM purser.balance_transactions
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND reference_type = 'payment_reversal'
+  AND reference_id = sqlc.arg(reversal_id)::text::uuid;
+
+-- name: InsertPaymentReversalReinstatementCredit :execrows
+-- Returns a reinstated reversal's debit to the prepaid balance, once per
+-- reversal row.
+INSERT INTO purser.balance_transactions (
+    tenant_id, amount_cents, balance_after_cents, transaction_type,
+    description, reference_id, reference_type, actor_kind, reason, reverses_transaction_id
+)
+SELECT sqlc.arg(tenant_id)::text::uuid, sqlc.arg(amount_cents)::bigint,
+       COALESCE((
+           SELECT balance_cents FROM purser.prepaid_balances
+           WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND currency = sqlc.arg(currency)
+       ), 0) + sqlc.arg(amount_cents)::bigint,
+       'adjustment', 'Dispute won: reversal returned', sqlc.arg(reversal_id)::text::uuid,
+       'payment_reversal_reinstated', 'webhook', 'dispute_won', sqlc.arg(debit_id)::text::uuid
+ON CONFLICT (tenant_id, reference_type, reference_id)
+WHERE reference_type IS NOT NULL AND reference_id IS NOT NULL
+DO NOTHING;
+
+-- name: CountPaymentReversalsNeedingReview :one
+SELECT COUNT(*)::bigint AS reversals
+FROM purser.payment_reversals
+WHERE operator_review_required;
+
+-- name: ListPaymentReversalsNeedingReview :many
+-- Platform listing across tenants, or one tenant's rows when tenant_id is set.
+SELECT id::text AS id, tenant_id::text AS tenant_id, provider, reversal_type, provider_reversal_id,
+       COALESCE(provider_charge_id, '')::text AS provider_charge_id,
+       COALESCE(invoice_id::text, '')::text AS invoice_id,
+       COALESCE(pending_topup_id::text, '')::text AS pending_topup_id,
+       status, amount_cents, currency, updated_at
+FROM purser.payment_reversals
+WHERE operator_review_required
+  AND (sqlc.arg(tenant_id)::text = '' OR tenant_id = NULLIF(sqlc.arg(tenant_id)::text, '')::uuid)
+ORDER BY updated_at DESC, id
+LIMIT sqlc.arg(row_limit);
 
 -- name: GetInvoicePaymentForReversal :one
 SELECT payment.id::text AS payment_id, payment.invoice_id::text AS invoice_id,
        invoice.tenant_id::text AS tenant_id, payment.currency,
        ROUND(payment.amount * 100)::bigint AS amount_cents,
+       payment.reversed_amount_cents,
        COALESCE(payment.original_amount_cents, 0)::bigint AS original_amount_cents,
        COALESCE(payment.original_currency, '')::text AS original_currency,
        COALESCE(payment.eur_amount_cents, 0)::bigint AS eur_amount_cents,
@@ -271,13 +349,14 @@ FOR UPDATE OF payment;
 
 -- name: GetPriorReversalTotals :one
 -- The original and EUR amounts already reversed from one payment or top-up by
--- succeeded reversals other than provider_reversal_id. The caller holds the
+-- succeeded reversals other than provider_reversal_id, and whether the provider
+-- returned an earlier reversal of it (a won dispute). The caller holds the
 -- payment or top-up row lock, so concurrent reversals see each other.
-SELECT COALESCE(SUM(amount_cents), 0)::bigint AS original_cents,
-       COALESCE(SUM(eur_amount_cents), 0)::bigint AS eur_cents
+SELECT COALESCE(SUM(amount_cents) FILTER (WHERE status = 'succeeded'), 0)::bigint AS original_cents,
+       COALESCE(SUM(eur_amount_cents) FILTER (WHERE status = 'succeeded'), 0)::bigint AS eur_cents,
+       COUNT(*) FILTER (WHERE status = 'reinstated') > 0 AS reinstated
 FROM purser.payment_reversals
-WHERE status = 'succeeded'
-  AND NOT (provider = sqlc.arg(provider) AND provider_reversal_id = sqlc.arg(provider_reversal_id))
+WHERE NOT (provider = sqlc.arg(provider) AND provider_reversal_id = sqlc.arg(provider_reversal_id))
   AND (payment_id = sqlc.narg(payment_id)::text::uuid OR pending_topup_id = sqlc.narg(pending_topup_id)::text::uuid);
 
 -- name: GetPendingTopupForReversal :one
@@ -287,6 +366,7 @@ WHERE status = 'succeeded'
 SELECT net_eur_cents,vat_eur_cents,gross_eur_cents,tax_document_id,
        COALESCE(tax_assessment,'{}'::jsonb)::jsonb AS tax_assessment,
        id::text AS topup_id, tenant_id::text AS tenant_id, currency, status, amount_cents,
+       refunded_amount_cents,
        COALESCE(original_amount_cents, 0)::bigint AS original_amount_cents,
        COALESCE(original_currency, '')::text AS original_currency,
        COALESCE(eur_amount_cents, 0)::bigint AS eur_amount_cents,

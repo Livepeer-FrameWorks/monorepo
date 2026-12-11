@@ -208,6 +208,19 @@ func (q *Queries) CompleteClaimedWebhookEvent(ctx context.Context, arg CompleteC
 	return result.RowsAffected()
 }
 
+const countPaymentReversalsNeedingReview = `-- name: CountPaymentReversalsNeedingReview :one
+SELECT COUNT(*)::bigint AS reversals
+FROM purser.payment_reversals
+WHERE operator_review_required
+`
+
+func (q *Queries) CountPaymentReversalsNeedingReview(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPaymentReversalsNeedingReview)
+	var reversals int64
+	err := row.Scan(&reversals)
+	return reversals, err
+}
+
 const getBillingInvoiceAmountCents = `-- name: GetBillingInvoiceAmountCents :one
 SELECT (amount * 100)::bigint AS amount_cents
 FROM purser.billing_invoices
@@ -297,6 +310,7 @@ const getInvoicePaymentForReversal = `-- name: GetInvoicePaymentForReversal :one
 SELECT payment.id::text AS payment_id, payment.invoice_id::text AS invoice_id,
        invoice.tenant_id::text AS tenant_id, payment.currency,
        ROUND(payment.amount * 100)::bigint AS amount_cents,
+       payment.reversed_amount_cents,
        COALESCE(payment.original_amount_cents, 0)::bigint AS original_amount_cents,
        COALESCE(payment.original_currency, '')::text AS original_currency,
        COALESCE(payment.eur_amount_cents, 0)::bigint AS eur_amount_cents,
@@ -317,6 +331,7 @@ type GetInvoicePaymentForReversalRow struct {
 	TenantID            string    `db:"tenant_id" json:"tenant_id"`
 	Currency            string    `db:"currency" json:"currency"`
 	AmountCents         int64     `db:"amount_cents" json:"amount_cents"`
+	ReversedAmountCents int64     `db:"reversed_amount_cents" json:"reversed_amount_cents"`
 	OriginalAmountCents int64     `db:"original_amount_cents" json:"original_amount_cents"`
 	OriginalCurrency    string    `db:"original_currency" json:"original_currency"`
 	EurAmountCents      int64     `db:"eur_amount_cents" json:"eur_amount_cents"`
@@ -334,6 +349,7 @@ func (q *Queries) GetInvoicePaymentForReversal(ctx context.Context, providerPaym
 		&i.TenantID,
 		&i.Currency,
 		&i.AmountCents,
+		&i.ReversedAmountCents,
 		&i.OriginalAmountCents,
 		&i.OriginalCurrency,
 		&i.EurAmountCents,
@@ -460,6 +476,32 @@ func (q *Queries) GetPaymentEmailFX(ctx context.Context, paymentID string) (GetP
 	return i, err
 }
 
+const getPaymentReversalDebit = `-- name: GetPaymentReversalDebit :one
+SELECT id::text AS id, amount_cents
+FROM purser.balance_transactions
+WHERE tenant_id = $1::text::uuid
+  AND reference_type = 'payment_reversal'
+  AND reference_id = $2::text::uuid
+`
+
+type GetPaymentReversalDebitParams struct {
+	TenantID   string `db:"tenant_id" json:"tenant_id"`
+	ReversalID string `db:"reversal_id" json:"reversal_id"`
+}
+
+type GetPaymentReversalDebitRow struct {
+	ID          string `db:"id" json:"id"`
+	AmountCents int64  `db:"amount_cents" json:"amount_cents"`
+}
+
+// The prepaid balance debit a top-up reversal wrote, keyed by the reversal row.
+func (q *Queries) GetPaymentReversalDebit(ctx context.Context, arg GetPaymentReversalDebitParams) (GetPaymentReversalDebitRow, error) {
+	row := q.db.QueryRowContext(ctx, getPaymentReversalDebit, arg.TenantID, arg.ReversalID)
+	var i GetPaymentReversalDebitRow
+	err := row.Scan(&i.ID, &i.AmountCents)
+	return i, err
+}
+
 const getPaymentStatusEmailDetails = `-- name: GetPaymentStatusEmailDetails :one
 SELECT invoice.tenant_id::text AS tenant_id,
        COALESCE(payment.original_amount_cents, ROUND(payment.amount * 100)::bigint)::bigint AS amount_cents,
@@ -575,6 +617,7 @@ const getPendingTopupForReversal = `-- name: GetPendingTopupForReversal :one
 SELECT net_eur_cents,vat_eur_cents,gross_eur_cents,tax_document_id,
        COALESCE(tax_assessment,'{}'::jsonb)::jsonb AS tax_assessment,
        id::text AS topup_id, tenant_id::text AS tenant_id, currency, status, amount_cents,
+       refunded_amount_cents,
        COALESCE(original_amount_cents, 0)::bigint AS original_amount_cents,
        COALESCE(original_currency, '')::text AS original_currency,
        COALESCE(eur_amount_cents, 0)::bigint AS eur_amount_cents,
@@ -600,6 +643,7 @@ type GetPendingTopupForReversalRow struct {
 	Currency            string          `db:"currency" json:"currency"`
 	Status              string          `db:"status" json:"status"`
 	AmountCents         int64           `db:"amount_cents" json:"amount_cents"`
+	RefundedAmountCents int64           `db:"refunded_amount_cents" json:"refunded_amount_cents"`
 	OriginalAmountCents int64           `db:"original_amount_cents" json:"original_amount_cents"`
 	OriginalCurrency    string          `db:"original_currency" json:"original_currency"`
 	EurAmountCents      int64           `db:"eur_amount_cents" json:"eur_amount_cents"`
@@ -625,6 +669,7 @@ func (q *Queries) GetPendingTopupForReversal(ctx context.Context, providerPaymen
 		&i.Currency,
 		&i.Status,
 		&i.AmountCents,
+		&i.RefundedAmountCents,
 		&i.OriginalAmountCents,
 		&i.OriginalCurrency,
 		&i.EurAmountCents,
@@ -636,11 +681,11 @@ func (q *Queries) GetPendingTopupForReversal(ctx context.Context, providerPaymen
 }
 
 const getPriorReversalTotals = `-- name: GetPriorReversalTotals :one
-SELECT COALESCE(SUM(amount_cents), 0)::bigint AS original_cents,
-       COALESCE(SUM(eur_amount_cents), 0)::bigint AS eur_cents
+SELECT COALESCE(SUM(amount_cents) FILTER (WHERE status = 'succeeded'), 0)::bigint AS original_cents,
+       COALESCE(SUM(eur_amount_cents) FILTER (WHERE status = 'succeeded'), 0)::bigint AS eur_cents,
+       COUNT(*) FILTER (WHERE status = 'reinstated') > 0 AS reinstated
 FROM purser.payment_reversals
-WHERE status = 'succeeded'
-  AND NOT (provider = $1 AND provider_reversal_id = $2)
+WHERE NOT (provider = $1 AND provider_reversal_id = $2)
   AND (payment_id = $3::text::uuid OR pending_topup_id = $4::text::uuid)
 `
 
@@ -654,10 +699,12 @@ type GetPriorReversalTotalsParams struct {
 type GetPriorReversalTotalsRow struct {
 	OriginalCents int64 `db:"original_cents" json:"original_cents"`
 	EurCents      int64 `db:"eur_cents" json:"eur_cents"`
+	Reinstated    bool  `db:"reinstated" json:"reinstated"`
 }
 
 // The original and EUR amounts already reversed from one payment or top-up by
-// succeeded reversals other than provider_reversal_id. The caller holds the
+// succeeded reversals other than provider_reversal_id, and whether the provider
+// returned an earlier reversal of it (a won dispute). The caller holds the
 // payment or top-up row lock, so concurrent reversals see each other.
 func (q *Queries) GetPriorReversalTotals(ctx context.Context, arg GetPriorReversalTotalsParams) (GetPriorReversalTotalsRow, error) {
 	row := q.db.QueryRowContext(ctx, getPriorReversalTotals,
@@ -667,7 +714,7 @@ func (q *Queries) GetPriorReversalTotals(ctx context.Context, arg GetPriorRevers
 		arg.PendingTopupID,
 	)
 	var i GetPriorReversalTotalsRow
-	err := row.Scan(&i.OriginalCents, &i.EurCents)
+	err := row.Scan(&i.OriginalCents, &i.EurCents, &i.Reinstated)
 	return i, err
 }
 
@@ -844,6 +891,47 @@ func (q *Queries) InsertMollieSubscriptionPayment(ctx context.Context, arg Inser
 	return err
 }
 
+const insertPaymentReversalReinstatementCredit = `-- name: InsertPaymentReversalReinstatementCredit :execrows
+INSERT INTO purser.balance_transactions (
+    tenant_id, amount_cents, balance_after_cents, transaction_type,
+    description, reference_id, reference_type, actor_kind, reason, reverses_transaction_id
+)
+SELECT $1::text::uuid, $2::bigint,
+       COALESCE((
+           SELECT balance_cents FROM purser.prepaid_balances
+           WHERE tenant_id = $1::text::uuid AND currency = $3
+       ), 0) + $2::bigint,
+       'adjustment', 'Dispute won: reversal returned', $4::text::uuid,
+       'payment_reversal_reinstated', 'webhook', 'dispute_won', $5::text::uuid
+ON CONFLICT (tenant_id, reference_type, reference_id)
+WHERE reference_type IS NOT NULL AND reference_id IS NOT NULL
+DO NOTHING
+`
+
+type InsertPaymentReversalReinstatementCreditParams struct {
+	TenantID    string `db:"tenant_id" json:"tenant_id"`
+	AmountCents int64  `db:"amount_cents" json:"amount_cents"`
+	Currency    string `db:"currency" json:"currency"`
+	ReversalID  string `db:"reversal_id" json:"reversal_id"`
+	DebitID     string `db:"debit_id" json:"debit_id"`
+}
+
+// Returns a reinstated reversal's debit to the prepaid balance, once per
+// reversal row.
+func (q *Queries) InsertPaymentReversalReinstatementCredit(ctx context.Context, arg InsertPaymentReversalReinstatementCreditParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertPaymentReversalReinstatementCredit,
+		arg.TenantID,
+		arg.AmountCents,
+		arg.Currency,
+		arg.ReversalID,
+		arg.DebitID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertPendingStripeDispute = `-- name: InsertPendingStripeDispute :exec
 INSERT INTO purser.payment_reversals (
     tenant_id, payment_id, provider, reversal_type,
@@ -967,6 +1055,67 @@ func (q *Queries) InsertPrepaidTopupReversalTransaction(ctx context.Context, arg
 		arg.Description,
 		arg.ReversalID,
 		arg.Reason,
+	)
+	return err
+}
+
+const insertReinstatedPaymentReversal = `-- name: InsertReinstatedPaymentReversal :exec
+INSERT INTO purser.payment_reversals (
+    tenant_id, payment_id, pending_topup_id, invoice_id,
+    provider, reversal_type, provider_reversal_id, provider_charge_id,
+    amount_cents, currency, status, reason, operator_review_required,
+    original_amount_cents, original_currency, eur_amount_cents,
+    fx_units_per_eur, fx_source, fx_reference_date
+) VALUES (
+    $1::text::uuid, $2::text::uuid,
+    $3::text::uuid, $4::text::uuid,
+    $5, $6, $7,
+    $8, $9::bigint, $10::text,
+    'reinstated', $11, TRUE,
+    $9::bigint, $10::text, $12::bigint,
+    $13::text::numeric, $14::text,
+    $15::date
+)
+ON CONFLICT (provider, provider_reversal_id) DO NOTHING
+`
+
+type InsertReinstatedPaymentReversalParams struct {
+	TenantID           string         `db:"tenant_id" json:"tenant_id"`
+	PaymentID          sql.NullString `db:"payment_id" json:"payment_id"`
+	PendingTopupID     sql.NullString `db:"pending_topup_id" json:"pending_topup_id"`
+	InvoiceID          sql.NullString `db:"invoice_id" json:"invoice_id"`
+	Provider           string         `db:"provider" json:"provider"`
+	ReversalType       string         `db:"reversal_type" json:"reversal_type"`
+	ProviderReversalID string         `db:"provider_reversal_id" json:"provider_reversal_id"`
+	ProviderChargeID   sql.NullString `db:"provider_charge_id" json:"provider_charge_id"`
+	AmountCents        int64          `db:"amount_cents" json:"amount_cents"`
+	Currency           string         `db:"currency" json:"currency"`
+	Reason             sql.NullString `db:"reason" json:"reason"`
+	EurAmountCents     int64          `db:"eur_amount_cents" json:"eur_amount_cents"`
+	FxUnitsPerEur      string         `db:"fx_units_per_eur" json:"fx_units_per_eur"`
+	FxSource           string         `db:"fx_source" json:"fx_source"`
+	FxReferenceDate    time.Time      `db:"fx_reference_date" json:"fx_reference_date"`
+}
+
+// Records a reinstatement that arrived before the withdrawal it reverses, so
+// the late withdrawal finds a terminal row and moves no money.
+func (q *Queries) InsertReinstatedPaymentReversal(ctx context.Context, arg InsertReinstatedPaymentReversalParams) error {
+	_, err := q.db.ExecContext(ctx, insertReinstatedPaymentReversal,
+		arg.TenantID,
+		arg.PaymentID,
+		arg.PendingTopupID,
+		arg.InvoiceID,
+		arg.Provider,
+		arg.ReversalType,
+		arg.ProviderReversalID,
+		arg.ProviderChargeID,
+		arg.AmountCents,
+		arg.Currency,
+		arg.Reason,
+		arg.EurAmountCents,
+		arg.FxUnitsPerEur,
+		arg.FxSource,
+		arg.FxReferenceDate,
 	)
 	return err
 }
@@ -1101,6 +1250,76 @@ func (q *Queries) ListOperatorAccrualsForInvoice(ctx context.Context, invoiceID 
 	return items, nil
 }
 
+const listPaymentReversalsNeedingReview = `-- name: ListPaymentReversalsNeedingReview :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, provider, reversal_type, provider_reversal_id,
+       COALESCE(provider_charge_id, '')::text AS provider_charge_id,
+       COALESCE(invoice_id::text, '')::text AS invoice_id,
+       COALESCE(pending_topup_id::text, '')::text AS pending_topup_id,
+       status, amount_cents, currency, updated_at
+FROM purser.payment_reversals
+WHERE operator_review_required
+  AND ($1::text = '' OR tenant_id = NULLIF($1::text, '')::uuid)
+ORDER BY updated_at DESC, id
+LIMIT $2
+`
+
+type ListPaymentReversalsNeedingReviewParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	RowLimit int32  `db:"row_limit" json:"row_limit"`
+}
+
+type ListPaymentReversalsNeedingReviewRow struct {
+	ID                 string    `db:"id" json:"id"`
+	TenantID           string    `db:"tenant_id" json:"tenant_id"`
+	Provider           string    `db:"provider" json:"provider"`
+	ReversalType       string    `db:"reversal_type" json:"reversal_type"`
+	ProviderReversalID string    `db:"provider_reversal_id" json:"provider_reversal_id"`
+	ProviderChargeID   string    `db:"provider_charge_id" json:"provider_charge_id"`
+	InvoiceID          string    `db:"invoice_id" json:"invoice_id"`
+	PendingTopupID     string    `db:"pending_topup_id" json:"pending_topup_id"`
+	Status             string    `db:"status" json:"status"`
+	AmountCents        int64     `db:"amount_cents" json:"amount_cents"`
+	Currency           string    `db:"currency" json:"currency"`
+	UpdatedAt          time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// Platform listing across tenants, or one tenant's rows when tenant_id is set.
+func (q *Queries) ListPaymentReversalsNeedingReview(ctx context.Context, arg ListPaymentReversalsNeedingReviewParams) ([]ListPaymentReversalsNeedingReviewRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPaymentReversalsNeedingReview, arg.TenantID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPaymentReversalsNeedingReviewRow{}
+	for rows.Next() {
+		var i ListPaymentReversalsNeedingReviewRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Provider,
+			&i.ReversalType,
+			&i.ProviderReversalID,
+			&i.ProviderChargeID,
+			&i.InvoiceID,
+			&i.PendingTopupID,
+			&i.Status,
+			&i.AmountCents,
+			&i.Currency,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockBillingPaymentStatus = `-- name: LockBillingPaymentStatus :one
 SELECT payment.status
 FROM purser.billing_payments payment
@@ -1120,6 +1339,48 @@ func (q *Queries) LockBillingPaymentStatus(ctx context.Context, arg LockBillingP
 	var status string
 	err := row.Scan(&status)
 	return status, err
+}
+
+const lockProviderPaymentReversal = `-- name: LockProviderPaymentReversal :one
+SELECT id::text AS id, status, amount_cents, eur_amount_cents,
+       COALESCE(payment_id::text, '')::text AS payment_id,
+       COALESCE(invoice_id::text, '')::text AS invoice_id,
+       COALESCE(pending_topup_id::text, '')::text AS pending_topup_id
+FROM purser.payment_reversals
+WHERE provider = $1 AND provider_reversal_id = $2
+FOR UPDATE
+`
+
+type LockProviderPaymentReversalParams struct {
+	Provider           string `db:"provider" json:"provider"`
+	ProviderReversalID string `db:"provider_reversal_id" json:"provider_reversal_id"`
+}
+
+type LockProviderPaymentReversalRow struct {
+	ID             string `db:"id" json:"id"`
+	Status         string `db:"status" json:"status"`
+	AmountCents    int64  `db:"amount_cents" json:"amount_cents"`
+	EurAmountCents int64  `db:"eur_amount_cents" json:"eur_amount_cents"`
+	PaymentID      string `db:"payment_id" json:"payment_id"`
+	InvoiceID      string `db:"invoice_id" json:"invoice_id"`
+	PendingTopupID string `db:"pending_topup_id" json:"pending_topup_id"`
+}
+
+// The caller holds the payment or top-up row lock first, the order the reversal
+// path takes, so reinstatement and a new reversal of one payment serialize.
+func (q *Queries) LockProviderPaymentReversal(ctx context.Context, arg LockProviderPaymentReversalParams) (LockProviderPaymentReversalRow, error) {
+	row := q.db.QueryRowContext(ctx, lockProviderPaymentReversal, arg.Provider, arg.ProviderReversalID)
+	var i LockProviderPaymentReversalRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.AmountCents,
+		&i.EurAmountCents,
+		&i.PaymentID,
+		&i.InvoiceID,
+		&i.PendingTopupID,
+	)
+	return i, err
 }
 
 const markFullySettledBillingInvoicePaid = `-- name: MarkFullySettledBillingInvoicePaid :execrows
@@ -1174,21 +1435,6 @@ WHERE id = $1::text::uuid
 func (q *Queries) MarkPaymentReversalForReview(ctx context.Context, reversalID string) error {
 	_, err := q.db.ExecContext(ctx, markPaymentReversalForReview, reversalID)
 	return err
-}
-
-const markStripeDisputeNeedsReview = `-- name: MarkStripeDisputeNeedsReview :execrows
-UPDATE purser.payment_reversals
-SET status = 'needs_review', operator_review_required = TRUE, updated_at = NOW()
-WHERE provider = 'stripe'
-  AND provider_reversal_id = $1
-`
-
-func (q *Queries) MarkStripeDisputeNeedsReview(ctx context.Context, disputeID string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markStripeDisputeNeedsReview, disputeID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const markStripeSubscriptionIntentSucceeded = `-- name: MarkStripeSubscriptionIntentSucceeded :exec
@@ -1469,6 +1715,24 @@ func (q *Queries) RevokePrepaidAdvanceFundingLot(ctx context.Context, arg Revoke
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setPaymentReversalReviewStatus = `-- name: SetPaymentReversalReviewStatus :exec
+UPDATE purser.payment_reversals
+SET status = $1::text, operator_review_required = TRUE, updated_at = NOW()
+WHERE id = $2::text::uuid
+`
+
+type SetPaymentReversalReviewStatusParams struct {
+	Status     string `db:"status" json:"status"`
+	ReversalID string `db:"reversal_id" json:"reversal_id"`
+}
+
+// Ends a reversal the provider returned: reinstated when its money movement was
+// undone, needs_review when it must be undone by hand. Both stay flagged.
+func (q *Queries) SetPaymentReversalReviewStatus(ctx context.Context, arg SetPaymentReversalReviewStatusParams) error {
+	_, err := q.db.ExecContext(ctx, setPaymentReversalReviewStatus, arg.Status, arg.ReversalID)
+	return err
 }
 
 const subtractPrepaidBalance = `-- name: SubtractPrepaidBalance :execrows

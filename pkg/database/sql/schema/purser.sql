@@ -2318,7 +2318,7 @@ CREATE TABLE IF NOT EXISTS purser.payment_reversals (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_payment_reversal_provider CHECK (provider IN ('stripe', 'mollie', 'manual')),
     CONSTRAINT chk_payment_reversal_type CHECK (reversal_type IN ('refund', 'dispute', 'chargeback', 'manual')),
-    CONSTRAINT chk_payment_reversal_status CHECK (status IN ('pending', 'succeeded', 'failed', 'needs_review'))
+    CONSTRAINT chk_payment_reversal_status CHECK (status IN ('pending', 'succeeded', 'failed', 'needs_review', 'reinstated'))
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_reversals_provider_id

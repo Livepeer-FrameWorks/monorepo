@@ -17,7 +17,6 @@ import (
 	"frameworks/api_billing/internal/appconfig"
 	"frameworks/api_billing/internal/billingevents"
 	"frameworks/api_billing/internal/database/purserdb"
-	"frameworks/api_billing/internal/fx"
 	billingmollie "frameworks/api_billing/internal/mollie"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	internalv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
@@ -2043,10 +2042,9 @@ func (s *Service) handleStripeChargeRefunded(payload StripeWebhookPayload) error
 // handleStripeChargeDispute applies dispute money movement to the reversal
 // ledger. charge.dispute.funds_withdrawn is the cash-out event; we treat the
 // creation event as informational, the funds_withdrawn as the reversal,
-// and funds_reinstated as a reversal of the reversal (status=needs_review
-// so ops decide whether to clean up automatically or by hand). Stripe does
-// not order its events, so a closed event that shows lost funds also applies
-// the reversal, once per dispute.
+// and funds_reinstated as a won dispute that undoes the reversal once and
+// flags it for operators. Stripe does not order its events, so a closed event
+// that shows lost funds also applies the reversal, once per dispute.
 func (s *Service) handleStripeChargeDispute(payload StripeWebhookPayload) error {
 	var dispute StripeDisputeObject
 	if err := json.Unmarshal(payload.Data.Object, &dispute); err != nil {
@@ -2109,14 +2107,16 @@ func (s *Service) handleStripeChargeDispute(payload StripeWebhookPayload) error 
 		if err := purserdb.New(s.db).WakeRefundSettlementOwner(ctx, purserdb.WakeRefundSettlementOwnerParams{Provider: "stripe", PaymentID: providerPaymentID}); err != nil {
 			return err
 		}
-		// Reversed dispute: flag for operator review rather than silently
-		// reversing automatically; the negative balance / clawback may have
-		// already paid out.
-		_, err := purserdb.New(s.db).MarkStripeDisputeNeedsReview(ctx, dispute.ID)
-		if err != nil {
-			return fmt.Errorf("flag dispute reinstatement: %w", err)
-		}
-		return nil
+		return s.reinstateProviderReversal(ctx, providerReversalInput{
+			provider:           "stripe",
+			reversalType:       "dispute",
+			providerReversalID: dispute.ID,
+			providerChargeID:   dispute.Charge,
+			providerPaymentID:  providerPaymentID,
+			amountCents:        dispute.Amount,
+			currency:           dispute.Currency,
+			reason:             dispute.Reason,
+		})
 	default:
 		return nil
 	}
@@ -2157,55 +2157,16 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 	applied := false
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		applied = false
-
-		// Locate the originating billing_payments row by tx_id. For Stripe
-		// we match on the PaymentIntent id; for Mollie on the payment id.
-		var paymentID, invoiceID, tenantID, paymentCurrency string
-		var pendingTopupID sql.NullString
-		var topup purserdb.GetPendingTopupForReversalRow
-		var paymentFX *fx.Record
-		var paymentAmountCents int64
 		queries := purserdb.New(tx)
-		payment, err := queries.GetInvoicePaymentForReversal(ctx, sql.NullString{String: in.providerPaymentID, Valid: true})
-		if errors.Is(err, sql.ErrNoRows) {
-			// Maybe it was a prepaid top-up rather than an invoice payment.
-			var topupErr error
-			topup, topupErr = queries.GetPendingTopupForReversal(ctx, sql.NullString{String: in.providerPaymentID, Valid: true})
-			err = topupErr
-			if errors.Is(err, sql.ErrNoRows) {
-				owned, lookupErr := queries.HasRefundSettlementOwner(ctx, purserdb.HasRefundSettlementOwnerParams{Provider: in.provider, PaymentID: in.providerPaymentID})
-				if lookupErr != nil {
-					return lookupErr
-				}
-				if owned && (in.reversalType == "refund" || in.reversalType == "chargeback" || in.reversalType == "dispute") {
-					return queries.WakeRefundSettlementOwner(ctx, purserdb.WakeRefundSettlementOwnerParams{Provider: in.provider, PaymentID: in.providerPaymentID})
-				}
-				return fmt.Errorf("reversal %s references unknown provider payment %s: %w",
-					in.providerReversalID, in.providerPaymentID, errWebhookMissingLocalReference)
-			}
-			if err != nil {
-				return fmt.Errorf("lookup topup for reversal: %w", err)
-			}
-			pendingTopupID = sql.NullString{String: topup.TopupID, Valid: true}
-			tenantID, paymentCurrency, paymentAmountCents = topup.TenantID, topup.Currency, topup.AmountCents
-			paymentFX, err = storedFXRecord(topup.OriginalAmountCents, topup.OriginalCurrency, topup.EurAmountCents, topup.FxUnitsPerEur, topup.FxSource, topup.FxReferenceDate)
-		} else if err != nil {
-			return fmt.Errorf("lookup payment for reversal: %w", err)
-		} else {
-			paymentID, invoiceID, tenantID, paymentCurrency = payment.PaymentID, payment.InvoiceID, payment.TenantID, payment.Currency
-			paymentAmountCents = payment.AmountCents
-			paymentFX, err = storedFXRecord(payment.OriginalAmountCents, payment.OriginalCurrency, payment.EurAmountCents, payment.FxUnitsPerEur, payment.FxSource, payment.FxReferenceDate)
+		target, err := lockReversalTarget(ctx, queries, in)
+		if errors.Is(err, errReversalOwnedBySettlement) {
+			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("read payment FX fields for reversal: %w", err)
+			return err
 		}
-
-		// Sanity: provider may report the reversal in a different currency
-		// than the original payment. Refuse to reconcile rather than mixing.
-		paymentCurrency = strings.TrimSpace(paymentCurrency)
-		if paymentCurrency != "" && in.currency != "" && !strings.EqualFold(paymentCurrency, in.currency) {
-			return fmt.Errorf("reversal currency %s != payment currency %s", in.currency, paymentCurrency)
-		}
+		paymentID, invoiceID, tenantID := target.paymentID, target.invoiceID, target.tenantID
+		pendingTopupID, topup, paymentFX := target.pendingTopupID, target.topup, target.paymentFX
 
 		// The payment or top-up row lock keeps the recorded total current until
 		// this transaction ends. reversal is a copy, so every attempt starts from
@@ -2225,20 +2186,6 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 			reversal.amountCents = in.amountCents - recordedCents
 		}
 
-		// The reversal takes the reversed share of the EUR amount the payment
-		// recorded, at the payment's rate, so refunds that together return the
-		// whole payment return exactly the EUR it credited or settled, whatever
-		// the rate is today.
-		if paymentFX == nil {
-			if !strings.EqualFold(paymentCurrency, billing.LedgerCurrency) {
-				return fmt.Errorf("reversal %s references a %s payment without FX fields; retry after the EUR ledger conversion", in.providerReversalID, paymentCurrency)
-			}
-			identity, identityErr := fx.RecordToEUR(paymentAmountCents, fx.Identity(time.Now()))
-			if identityErr != nil {
-				return identityErr
-			}
-			paymentFX = &identity
-		}
 		prior, err := queries.GetPriorReversalTotals(ctx, purserdb.GetPriorReversalTotalsParams{
 			Provider: in.provider, ProviderReversalID: in.providerReversalID,
 			PaymentID: optionalSQLString(paymentID), PendingTopupID: pendingTopupID,
@@ -2246,7 +2193,34 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 		if err != nil {
 			return fmt.Errorf("load earlier reversals of %s: %w", in.providerPaymentID, err)
 		}
-		reversalFX, err := paymentFX.Part(reversal.amountCents, prior.OriginalCents, prior.EurCents)
+		// The payment or top-up row stores how much of it is reversed now; a won
+		// dispute takes its amount back out. A reversal never takes more than
+		// the rest of the payment: the part that fits is recorded and the
+		// reversal is flagged for operators, as is any reversal of a payment a
+		// won dispute returned before.
+		var flagReasons []string
+		if remaining := max(paymentFX.OriginalMinor-target.reversedCents, 0); reversal.amountCents > remaining {
+			s.logger.WithFields(logging.Fields{
+				"tenant_id":            tenantID,
+				"provider_reversal_id": in.providerReversalID,
+				"provider_amount":      reversal.amountCents,
+				"recorded_amount":      remaining,
+				"currency":             in.currency,
+			}).Warn("Provider reversal exceeds what remains of the payment; recording the remainder for operator review")
+			reversal.amountCents = remaining
+			flagReasons = append(flagReasons, "exceeds_payment")
+		}
+		if prior.Reinstated {
+			flagReasons = append(flagReasons, "after_won_dispute")
+		}
+		// The reversal takes the reversed share of the EUR amount the payment
+		// recorded, at the payment's rate, so refunds that together return the
+		// whole payment return exactly the EUR it credited or settled, whatever
+		// the rate is today. Rows reversed by hand before the stored total
+		// counted them can make the ledger sum disagree with it; the earlier
+		// parts are bounded so the recorded part always fits.
+		priorOriginal := min(prior.OriginalCents, paymentFX.OriginalMinor-reversal.amountCents)
+		reversalFX, err := paymentFX.Part(reversal.amountCents, priorOriginal, min(prior.EurCents, paymentFX.EURMinor))
 		if err != nil {
 			return fmt.Errorf("apportion reversal %s: %w", in.providerReversalID, err)
 		}
@@ -2268,6 +2242,19 @@ func (s *Service) applyProviderReversal(parentCtx context.Context, in providerRe
 		}
 		if err != nil {
 			return fmt.Errorf("insert reversal: %w", err)
+		}
+
+		if len(flagReasons) > 0 {
+			if err := queries.MarkPaymentReversalForReview(ctx, reversalID); err != nil {
+				return fmt.Errorf("flag reversal for operator review: %w", err)
+			}
+			for _, reason := range flagReasons {
+				s.countFlaggedReversal(reason)
+			}
+		}
+		if reversal.amountCents == 0 {
+			applied = true
+			return nil
 		}
 
 		// Apply money movement based on which side the reversal hits.

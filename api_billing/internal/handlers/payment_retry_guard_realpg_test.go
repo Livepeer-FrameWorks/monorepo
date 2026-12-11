@@ -236,7 +236,7 @@ func TestPaymentRetryNeverChargesAnOldPayment_RealPG(t *testing.T) {
 			"lost dispute":                   {"pending", []string{"charge.dispute.closed:lost"}},
 			"won dispute":                    {"paid", []string{"charge.dispute.closed:won"}},
 			"won dispute after a withdrawal": {"pending", []string{"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.closed:won"}},
-			"reinstated dispute":             {"pending", []string{"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.funds_reinstated:won"}},
+			"reinstated dispute":             {"paid", []string{"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.funds_reinstated:won"}},
 		} {
 			t.Run(provider+"/invoice after a "+name, func(t *testing.T) {
 				c := newFailedCharge(t, db, provider)

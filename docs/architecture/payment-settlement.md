@@ -82,6 +82,29 @@ the rest are no-ops. Cluster activation is reachable from both `invoice.paid` an
   (no active-without-access stranding, crash-safe); once active, duplicate events skip the
   grant so access work is not re-enqueued.
 
+## Refunds, disputes and won disputes
+
+A refund or a dispute's withdrawal writes one `payment_reversals` row per provider
+reversal ID and adds its amount to the payment's `reversed_amount_cents` (or the
+top-up's `refunded_amount_cents`), reopening a paid invoice or debiting the prepaid
+balance. That stored amount is the cap: a reversal never takes more than what remains of
+the payment. The part that fits is recorded and the reversal is flagged
+(`operator_review_required`), so a full dispute after a partial refund no longer fails
+on every delivery.
+
+A won dispute (`charge.dispute.funds_reinstated`) undoes its reversal once, in one
+transaction: the payment's and invoice's reversed amounts drop and the invoice is paid
+again when its confirmed payments cover it, or the debited EUR returns to the prepaid
+balance. The row ends `reinstated` and stays flagged. A reinstatement that arrives before
+its withdrawal records a `reinstated` row, so the late withdrawal moves no money. A taxed
+prepaid advance issued a credit note when it was reversed; its reinstatement is left
+`needs_review` for an operator. Operator credit clawbacks are not undone. A later refund
+or dispute of a payment a won dispute returned reverses it once and is flagged.
+
+Every flag increments `purser_payment_reversals_flagged_total{reason}`, which raises
+`PurserPaymentReversalFlagged`; `frameworks admin billing recovery list` lists the
+flagged reversals.
+
 ## Stripe API version
 
 The bundled `stripe-go` SDK pins `2026-05-27.dahlia`; the Stripe webhook endpoint must be

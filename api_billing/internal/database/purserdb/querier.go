@@ -196,6 +196,7 @@ type Querier interface {
 	CountMissingMeteringWindows(ctx context.Context, arg CountMissingMeteringWindowsParams) (int64, error)
 	CountOpenCryptoAccountingAnomalies(ctx context.Context) (int64, error)
 	CountOpenMeteringAnomalies(ctx context.Context, arg CountOpenMeteringAnomaliesParams) (int64, error)
+	CountPaymentReversalsNeedingReview(ctx context.Context) (int64, error)
 	// How many usage records and usage corrections of the split period back to
 	// chain_from reached Purser before received_before. A switch compares it,
 	// under the subscription row lock, with the count it rated to see whether
@@ -476,6 +477,8 @@ type Querier interface {
 	// The EUR amount a payment stores at creation, for its domain events.
 	GetPaymentEventAmount(ctx context.Context, arg GetPaymentEventAmountParams) (int64, error)
 	GetPaymentReceiptDocument(ctx context.Context, arg GetPaymentReceiptDocumentParams) (GetPaymentReceiptDocumentRow, error)
+	// The prepaid balance debit a top-up reversal wrote, keyed by the reversal row.
+	GetPaymentReversalDebit(ctx context.Context, arg GetPaymentReversalDebitParams) (GetPaymentReversalDebitRow, error)
 	// The payment's original amount is what the payer was charged; the FX fields
 	// state the EUR amount applied to the invoice and the rate.
 	GetPaymentStatusEmailDetails(ctx context.Context, arg GetPaymentStatusEmailDetailsParams) (GetPaymentStatusEmailDetailsRow, error)
@@ -512,7 +515,8 @@ type Querier interface {
 	GetPrepaidStatementLedger(ctx context.Context, arg GetPrepaidStatementLedgerParams) (GetPrepaidStatementLedgerRow, error)
 	GetPreparedX402SettlementAttempt(ctx context.Context, settlementID string) (GetPreparedX402SettlementAttemptRow, error)
 	// The original and EUR amounts already reversed from one payment or top-up by
-	// succeeded reversals other than provider_reversal_id. The caller holds the
+	// succeeded reversals other than provider_reversal_id, and whether the provider
+	// returned an earlier reversal of it (a won dispute). The caller holds the
 	// payment or top-up row lock, so concurrent reversals see each other.
 	GetPriorReversalTotals(ctx context.Context, arg GetPriorReversalTotalsParams) (GetPriorReversalTotalsRow, error)
 	GetProviderBillingDocument(ctx context.Context, arg GetProviderBillingDocumentParams) (GetProviderBillingDocumentRow, error)
@@ -677,6 +681,9 @@ type Querier interface {
 	InsertMollieSubscriptionPayment(ctx context.Context, arg InsertMollieSubscriptionPaymentParams) error
 	InsertNativeMollieTaxInvoice(ctx context.Context, arg InsertNativeMollieTaxInvoiceParams) (InsertNativeMollieTaxInvoiceRow, error)
 	InsertOperatorInvoiceRefund(ctx context.Context, arg InsertOperatorInvoiceRefundParams) error
+	// Returns a reinstated reversal's debit to the prepaid balance, once per
+	// reversal row.
+	InsertPaymentReversalReinstatementCredit(ctx context.Context, arg InsertPaymentReversalReinstatementCreditParams) (int64, error)
 	InsertPendingCardTopup(ctx context.Context, arg InsertPendingCardTopupParams) error
 	InsertPendingProviderSettlement(ctx context.Context, arg InsertPendingProviderSettlementParams) error
 	// The pending row takes the disputed share of the payment's EUR amount at the
@@ -696,6 +703,9 @@ type Querier interface {
 	InsertProviderUsageOperatorCredit(ctx context.Context, arg InsertProviderUsageOperatorCreditParams) error
 	InsertProviderWebhookRetryAudit(ctx context.Context, arg InsertProviderWebhookRetryAuditParams) (string, error)
 	InsertReferencedBalanceTransaction(ctx context.Context, arg InsertReferencedBalanceTransactionParams) (uuid.UUID, error)
+	// Records a reinstatement that arrived before the withdrawal it reverses, so
+	// the late withdrawal finds a terminal row and moves no money.
+	InsertReinstatedPaymentReversal(ctx context.Context, arg InsertReinstatedPaymentReversalParams) error
 	InsertReorgedCryptoInvoiceCreditNote(ctx context.Context, arg InsertReorgedCryptoInvoiceCreditNoteParams) error
 	InsertReorgedCryptoTopupCreditNote(ctx context.Context, arg InsertReorgedCryptoTopupCreditNoteParams) error
 	InsertSimplifiedCryptoTopupInvoice(ctx context.Context, arg InsertSimplifiedCryptoTopupInvoiceParams) error
@@ -816,6 +826,8 @@ type Querier interface {
 	ListOperatorGrantNotices(ctx context.Context) ([]string, error)
 	ListOperatorPayouts(ctx context.Context, arg ListOperatorPayoutsParams) ([]ListOperatorPayoutsRow, error)
 	ListPayableInvoices(ctx context.Context, tenantID string) ([]ListPayableInvoicesRow, error)
+	// Platform listing across tenants, or one tenant's rows when tenant_id is set.
+	ListPaymentReversalsNeedingReview(ctx context.Context, arg ListPaymentReversalsNeedingReviewParams) ([]ListPaymentReversalsNeedingReviewRow, error)
 	ListPendingCryptoWallets(ctx context.Context) ([]ListPendingCryptoWalletsRow, error)
 	ListPendingProviderSettlements(ctx context.Context, arg ListPendingProviderSettlementsParams) ([]ListPendingProviderSettlementsRow, error)
 	ListPendingStripeMeterEvents(ctx context.Context, arg ListPendingStripeMeterEventsParams) ([]ListPendingStripeMeterEventsRow, error)
@@ -901,6 +913,9 @@ type Querier interface {
 	LockPrepaidBalanceCents(ctx context.Context, arg LockPrepaidBalanceCentsParams) (int64, error)
 	// Locks the intent row and returns the provider payment it already names.
 	LockProviderIntentPaymentID(ctx context.Context, arg LockProviderIntentPaymentIDParams) (string, error)
+	// The caller holds the payment or top-up row lock first, the order the reversal
+	// path takes, so reinstatement and a new reversal of one payment serialize.
+	LockProviderPaymentReversal(ctx context.Context, arg LockProviderPaymentReversalParams) (LockProviderPaymentReversalRow, error)
 	// Locks the tenant's subscription row before a period's closing document
 	// touches the prepaid balance, in the order usage settlement and switches
 	// take the two locks.
@@ -964,7 +979,6 @@ type Querier interface {
 	MarkReorgedCryptoWalletForReview(ctx context.Context, arg MarkReorgedCryptoWalletForReviewParams) error
 	MarkSettlingX402QuoteUnknown(ctx context.Context, quoteID string) error
 	MarkStripeClusterIntentSucceeded(ctx context.Context, arg MarkStripeClusterIntentSucceededParams) error
-	MarkStripeDisputeNeedsReview(ctx context.Context, disputeID string) (int64, error)
 	MarkStripeIntentSucceededBySession(ctx context.Context, arg MarkStripeIntentSucceededBySessionParams) error
 	MarkStripeMeterEventSent(ctx context.Context, id uuid.UUID) error
 	MarkStripeSubscriptionIntentSucceeded(ctx context.Context, arg MarkStripeSubscriptionIntentSucceededParams) error
@@ -1142,6 +1156,9 @@ type Querier interface {
 	SetInvoicePresentment(ctx context.Context, arg SetInvoicePresentmentParams) (int64, error)
 	// The history trigger uses the same instant as the closing document.
 	SetOperatorGrantBoundary(ctx context.Context, boundary string) error
+	// Ends a reversal the provider returned: reinstated when its money movement was
+	// undone, needs_review when it must be undone by hand. Both stay flagged.
+	SetPaymentReversalReviewStatus(ctx context.Context, arg SetPaymentReversalReviewStatusParams) error
 	SetProviderBillingPaymentAttemptFailure(ctx context.Context, arg SetProviderBillingPaymentAttemptFailureParams) error
 	// The provider payment controls when its open checkout stops accepting completion.
 	SetProviderCheckoutDeadline(ctx context.Context, arg SetProviderCheckoutDeadlineParams) error

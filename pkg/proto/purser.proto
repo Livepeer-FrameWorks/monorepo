@@ -2370,6 +2370,35 @@ message AdminListCheckoutRecoveryResponse {
   repeated HeldTierDowngrade held_downgrades = 4;
   // More held downgrades exist than the page limit lists; narrow by tenant.
   bool held_downgrades_has_more = 5;
+  // Payment reversals flagged for operator review, the set
+  // PurserPaymentReversalFlagged alerts on: won disputes, reversals beyond what
+  // remained of a payment, and reversals of a payment a won dispute returned.
+  // Listed on the first page only, up to the page limit.
+  repeated PaymentReversalReview reversals_needing_review = 6;
+  // More flagged reversals exist than the page limit lists; narrow by tenant.
+  bool reversals_needing_review_has_more = 7;
+}
+
+// PaymentReversalReview is one provider reversal flagged for operator review.
+message PaymentReversalReview {
+  string id = 1;
+  string tenant_id = 2;
+  string provider = 3;
+  // refund, dispute, chargeback or manual.
+  string reversal_type = 4;
+  string provider_reversal_id = 5;
+  string provider_charge_id = 6;
+  // Set for an invoice payment.
+  string invoice_id = 7;
+  // Set for a prepaid top-up.
+  string pending_topup_id = 8;
+  // succeeded: money moved; reinstated: a won dispute undid it; needs_review:
+  // it must be undone by hand.
+  string status = 9;
+  // Recorded amount in the payment's currency, at most what remained of it.
+  int64 amount_cents = 10;
+  string currency = 11;
+  google.protobuf.Timestamp updated_at = 12;
 }
 
 // HeldTierDowngrade identifies one downgrade the applier has not flipped.

@@ -269,6 +269,14 @@ groups:
           summary: "A confirmed downgrade is held past its effective time"
           description: "The provider already charges the lower tier, but the local tier has not flipped and the customer's tier changes are refused, or Purser cannot read its held downgrade count from its database. Run frameworks admin billing recovery list: its held downgrades section names each tenant, target tier and closing invoice. frameworks admin billing recovery downgrade --tenant-id <tenant> --reason <reason> shows what holds it (provider confirmation, a draft or manual_review invoice, or a pricing refusal) and, once nothing does, applies it. frameworks cluster doctor --deep also names the tenants of held downgrades. For read failures, restore Purser's database connection."
 
+      - alert: PurserPaymentReversalFlagged
+        expr: sum by (reason) (increase(purser_payment_reversals_flagged_total[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A payment reversal needs operator review"
+          description: '{{ if eq $labels.reason "won_dispute" }}A customer won a dispute: Purser returned the reversed money once, settled the invoice again or credited the prepaid balance back, and flagged the reversal. Check for a second payment of the same invoice, operator credit clawbacks, and a taxed top-up left in needs_review, whose credit note must be undone by hand.{{ else if eq $labels.reason "exceeds_payment" }}A refund or dispute was larger than what remained of the payment. Purser recorded only the remainder and flagged the reversal; compare it with the provider dashboard.{{ else }}A payment that a won dispute returned was refunded or disputed again. Purser reversed it once and flagged the reversal; confirm the money movement with the provider.{{ end }} Run frameworks admin billing recovery list: its payment reversals section names each flagged reversal, tenant and amount.'
+
       - alert: PurserFreeFallbackStuck
         expr: max by (stage) (purser_free_fallback_repeatedly_failed_items) > 0 or max(increase(purser_free_fallback_read_failures_total[2m])) > 1
         for: 5m

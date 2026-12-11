@@ -73,6 +73,10 @@ func (s *PurserServer) AdminListCheckoutRecovery(ctx context.Context, r *purserp
 		if err != nil {
 			return nil, status.Errorf(codes.Internal, "read held downgrades: %v", err)
 		}
+		out.ReversalsNeedingReview, out.ReversalsNeedingReviewHasMore, err = s.listReversalsNeedingReview(ctx, r.GetTenantId(), limit)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "read reversals needing review: %v", err)
+		}
 	}
 	return out, nil
 }
@@ -124,4 +128,26 @@ func (s *PurserServer) adminRecoverCheckout(ctx context.Context, r *purserpb.Adm
 		return nil, status.Errorf(codes.Unavailable, "checkout recovery request could not be reconciled; inspect recovery list: %v", err)
 	}
 	return out, nil
+}
+
+// listReversalsNeedingReview lists the payment reversals flagged for operators.
+func (s *PurserServer) listReversalsNeedingReview(ctx context.Context, tenantID string, limit int32) ([]*purserpb.PaymentReversalReview, bool, error) {
+	rows, err := purserdb.New(s.db).ListPaymentReversalsNeedingReview(ctx, purserdb.ListPaymentReversalsNeedingReviewParams{TenantID: tenantID, RowLimit: limit + 1})
+	if err != nil {
+		return nil, false, err
+	}
+	hasMore := len(rows) > int(limit)
+	if hasMore {
+		rows = rows[:limit]
+	}
+	out := make([]*purserpb.PaymentReversalReview, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, &purserpb.PaymentReversalReview{
+			Id: row.ID, TenantId: row.TenantID, Provider: row.Provider, ReversalType: row.ReversalType,
+			ProviderReversalId: row.ProviderReversalID, ProviderChargeId: row.ProviderChargeID,
+			InvoiceId: row.InvoiceID, PendingTopupId: row.PendingTopupID, Status: row.Status,
+			AmountCents: row.AmountCents, Currency: row.Currency, UpdatedAt: timestamppb.New(row.UpdatedAt),
+		})
+	}
+	return out, hasMore, nil
 }

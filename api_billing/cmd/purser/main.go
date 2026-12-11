@@ -156,6 +156,8 @@ func main() {
 		ProviderWebhookInboxReadFailures: metricsCollector.NewCounter("provider_webhook_inbox_read_failures_total", "Failed reads of the provider webhook recovery inventory", nil),
 		TierDowngradesHeld:               metricsCollector.NewGauge("tier_downgrades_held_items", "Provider-confirmed downgrades still unapplied past the daily applier grace", nil),
 		TierDowngradesHeldReadFailures:   metricsCollector.NewCounter("tier_downgrades_held_read_failures_total", "Failed reads of the held confirmed downgrade count", nil),
+		PaymentReversalsNeedingReview:    metricsCollector.NewGauge("payment_reversals_needing_review_items", "Payment reversals flagged for operator review", nil),
+		PaymentReversalsFlagged:          metricsCollector.NewCounter("payment_reversals_flagged_total", "Payment reversals flagged for operator review as they happen", []string{"reason"}),
 		CryptoAccountingAnomalies:        metricsCollector.NewGauge("crypto_accounting_anomalies", "Open crypto accounting anomalies", []string{"kind"}),
 		CryptoAnomalyOldest:              metricsCollector.NewGauge("crypto_accounting_anomaly_oldest_age_seconds", "Age of the oldest open crypto accounting anomaly", []string{"kind"}),
 		CryptoInvoiceReview:              metricsCollector.NewGauge("crypto_invoice_review_items", "Crypto invoice deposit events requiring operator review", []string{"network"}),
@@ -198,6 +200,9 @@ func main() {
 	serverMetrics.FreeFallbackFailures.WithLabelValues("notice").Set(0)
 	handlerMetrics.ProviderWebhookInboxReadFailures.WithLabelValues().Add(0)
 	handlerMetrics.TierDowngradesHeldReadFailures.WithLabelValues().Add(0)
+	for _, reason := range handlers.PaymentReversalFlagReasons {
+		handlerMetrics.PaymentReversalsFlagged.WithLabelValues(reason).Add(0)
+	}
 
 	// Create Quartermaster gRPC client for tenant lookups (used by webhooks)
 	qmGRPCClient, err := qmclient.NewGRPCClient(qmclient.GRPCConfig{

@@ -26,8 +26,9 @@ func TestStripeDisputeCloseReversesOnlyWithdrawnFunds_RealPG(t *testing.T) {
 		"lost after its withdrawal":                {[]string{"charge.dispute.created:needs_response", "charge.dispute.funds_withdrawn:needs_response", "charge.dispute.closed:lost"}, "pending", "succeeded", 2500},
 		"won before its withdrawal arrives":        {[]string{"charge.dispute.closed:won", "charge.dispute.funds_withdrawn:needs_response"}, "pending", "succeeded", 2500},
 		"won after its withdrawal":                 {[]string{"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.closed:won"}, "pending", "succeeded", 2500},
-		"reinstated after its withdrawal":          {[]string{"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.funds_reinstated:won", "charge.dispute.closed:won"}, "pending", "needs_review", 2500},
-		"reinstated before its withdrawal arrives": {[]string{"charge.dispute.created:needs_response", "charge.dispute.funds_reinstated:won", "charge.dispute.closed:won", "charge.dispute.funds_withdrawn:needs_response"}, "paid", "needs_review", 0},
+		"reinstated after its withdrawal":          {[]string{"charge.dispute.funds_withdrawn:needs_response", "charge.dispute.funds_reinstated:won", "charge.dispute.closed:won"}, "paid", "reinstated", 0},
+		"reinstated before its withdrawal arrives": {[]string{"charge.dispute.created:needs_response", "charge.dispute.funds_reinstated:won", "charge.dispute.closed:won", "charge.dispute.funds_withdrawn:needs_response"}, "paid", "reinstated", 0},
+		"reinstated before any other event":        {[]string{"charge.dispute.funds_reinstated:won", "charge.dispute.funds_withdrawn:needs_response"}, "paid", "reinstated", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newFailedCharge(t, db, "stripe")

@@ -24,26 +24,30 @@ type PurserMetrics struct {
 	ProviderWebhookInboxReadFailures *prometheus.CounterVec
 	TierDowngradesHeld               *prometheus.GaugeVec
 	TierDowngradesHeldReadFailures   *prometheus.CounterVec
-	BillingCalculations              *prometheus.CounterVec
-	UsageRecords                     *prometheus.CounterVec
-	UsageQuarantine                  *prometheus.CounterVec // labels: usage_type, reason
-	WebhookSignatureFailures         *prometheus.CounterVec
-	CryptoScannerBlocks              *prometheus.GaugeVec
-	CryptoScannerCaughtUp            *prometheus.GaugeVec // labels: network; unix time the cursor last reached the finalized head
-	CryptoScannerErrors              *prometheus.CounterVec
-	CryptoDepositReorgs              *prometheus.CounterVec
-	CryptoUnsweptBaseUnits           *prometheus.GaugeVec
-	CryptoOldestUnswept              *prometheus.GaugeVec
-	CryptoFailedSweepItems           *prometheus.GaugeVec
-	CryptoRelayerBalanceETH          *prometheus.GaugeVec
-	X402QuoteConversion              *prometheus.GaugeVec
-	X402SettlementLatency            *prometheus.GaugeVec
-	CryptoPendingDeposits            *prometheus.GaugeVec
-	CryptoAccountingAnomalies        *prometheus.GaugeVec
-	CryptoAnomalyOldest              *prometheus.GaugeVec
-	CryptoInvoiceReview              *prometheus.GaugeVec
-	CryptoLedgerReversals            *prometheus.GaugeVec
-	FXRateReferenceAge               *prometheus.GaugeVec // labels: currency
+	// PaymentReversalsNeedingReview counts reversals flagged for operators.
+	PaymentReversalsNeedingReview *prometheus.GaugeVec
+	// PaymentReversalsFlagged counts reversals as they are flagged; labels: reason.
+	PaymentReversalsFlagged   *prometheus.CounterVec
+	BillingCalculations       *prometheus.CounterVec
+	UsageRecords              *prometheus.CounterVec
+	UsageQuarantine           *prometheus.CounterVec // labels: usage_type, reason
+	WebhookSignatureFailures  *prometheus.CounterVec
+	CryptoScannerBlocks       *prometheus.GaugeVec
+	CryptoScannerCaughtUp     *prometheus.GaugeVec // labels: network; unix time the cursor last reached the finalized head
+	CryptoScannerErrors       *prometheus.CounterVec
+	CryptoDepositReorgs       *prometheus.CounterVec
+	CryptoUnsweptBaseUnits    *prometheus.GaugeVec
+	CryptoOldestUnswept       *prometheus.GaugeVec
+	CryptoFailedSweepItems    *prometheus.GaugeVec
+	CryptoRelayerBalanceETH   *prometheus.GaugeVec
+	X402QuoteConversion       *prometheus.GaugeVec
+	X402SettlementLatency     *prometheus.GaugeVec
+	CryptoPendingDeposits     *prometheus.GaugeVec
+	CryptoAccountingAnomalies *prometheus.GaugeVec
+	CryptoAnomalyOldest       *prometheus.GaugeVec
+	CryptoInvoiceReview       *prometheus.GaugeVec
+	CryptoLedgerReversals     *prometheus.GaugeVec
+	FXRateReferenceAge        *prometheus.GaugeVec // labels: currency
 }
 
 // Service owns the dependencies for the Stripe/Mollie webhook and checkout

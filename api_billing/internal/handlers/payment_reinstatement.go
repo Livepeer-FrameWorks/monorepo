@@ -1,0 +1,268 @@
+package handlers
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"frameworks/api_billing/internal/database/purserdb"
+	"frameworks/api_billing/internal/fx"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+)
+
+// errReversalOwnedBySettlement reports a reversal of a payment whose local
+// rows a provider settlement still owns; the settlement was woken and applies
+// it instead.
+var errReversalOwnedBySettlement = errors.New("reversal belongs to a pending provider settlement")
+
+// reversalTarget is the locked invoice payment or prepaid top-up a provider
+// reversal moves money from.
+type reversalTarget struct {
+	paymentID, invoiceID, tenantID string
+	pendingTopupID                 sql.NullString
+	topup                          purserdb.GetPendingTopupForReversalRow
+	paymentFX                      *fx.Record
+	// reversedCents is how much of the payment is reversed now, in its
+	// original currency, as the locked row stores it.
+	reversedCents int64
+}
+
+// lockReversalTarget locks the invoice payment or top-up a provider payment
+// id names. For Stripe the id is the PaymentIntent, for Mollie the payment.
+func lockReversalTarget(ctx context.Context, queries *purserdb.Queries, in providerReversalInput) (reversalTarget, error) {
+	var target reversalTarget
+	var paymentCurrency string
+	var paymentAmountCents int64
+	payment, err := queries.GetInvoicePaymentForReversal(ctx, sql.NullString{String: in.providerPaymentID, Valid: true})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		// Maybe it was a prepaid top-up rather than an invoice payment.
+		topup, topupErr := queries.GetPendingTopupForReversal(ctx, sql.NullString{String: in.providerPaymentID, Valid: true})
+		if errors.Is(topupErr, sql.ErrNoRows) {
+			owned, lookupErr := queries.HasRefundSettlementOwner(ctx, purserdb.HasRefundSettlementOwnerParams{Provider: in.provider, PaymentID: in.providerPaymentID})
+			if lookupErr != nil {
+				return target, lookupErr
+			}
+			if owned && (in.reversalType == "refund" || in.reversalType == "chargeback" || in.reversalType == "dispute") {
+				if wakeErr := queries.WakeRefundSettlementOwner(ctx, purserdb.WakeRefundSettlementOwnerParams{Provider: in.provider, PaymentID: in.providerPaymentID}); wakeErr != nil {
+					return target, wakeErr
+				}
+				return target, errReversalOwnedBySettlement
+			}
+			return target, fmt.Errorf("reversal %s references unknown provider payment %s: %w",
+				in.providerReversalID, in.providerPaymentID, errWebhookMissingLocalReference)
+		}
+		if topupErr != nil {
+			return target, fmt.Errorf("lookup topup for reversal: %w", topupErr)
+		}
+		target.topup = topup
+		target.pendingTopupID = sql.NullString{String: topup.TopupID, Valid: true}
+		target.tenantID, paymentCurrency, paymentAmountCents = topup.TenantID, topup.Currency, topup.AmountCents
+		target.reversedCents = topup.RefundedAmountCents
+		target.paymentFX, err = storedFXRecord(topup.OriginalAmountCents, topup.OriginalCurrency, topup.EurAmountCents, topup.FxUnitsPerEur, topup.FxSource, topup.FxReferenceDate)
+	case err != nil:
+		return target, fmt.Errorf("lookup payment for reversal: %w", err)
+	default:
+		target.paymentID, target.invoiceID, target.tenantID = payment.PaymentID, payment.InvoiceID, payment.TenantID
+		paymentCurrency, paymentAmountCents = payment.Currency, payment.AmountCents
+		target.reversedCents = payment.ReversedAmountCents
+		target.paymentFX, err = storedFXRecord(payment.OriginalAmountCents, payment.OriginalCurrency, payment.EurAmountCents, payment.FxUnitsPerEur, payment.FxSource, payment.FxReferenceDate)
+	}
+	if err != nil {
+		return target, fmt.Errorf("read payment FX fields for reversal: %w", err)
+	}
+
+	// Sanity: provider may report the reversal in a different currency
+	// than the original payment. Refuse to reconcile rather than mixing.
+	paymentCurrency = strings.TrimSpace(paymentCurrency)
+	if paymentCurrency != "" && in.currency != "" && !strings.EqualFold(paymentCurrency, in.currency) {
+		return target, fmt.Errorf("reversal currency %s != payment currency %s", in.currency, paymentCurrency)
+	}
+	if target.paymentFX == nil {
+		if !strings.EqualFold(paymentCurrency, billing.LedgerCurrency) {
+			return target, fmt.Errorf("reversal %s references a %s payment without FX fields; retry after the EUR ledger conversion", in.providerReversalID, paymentCurrency)
+		}
+		identity, identityErr := fx.RecordToEUR(paymentAmountCents, fx.Identity(time.Now()))
+		if identityErr != nil {
+			return target, identityErr
+		}
+		target.paymentFX = &identity
+	}
+	return target, nil
+}
+
+// PaymentReversalFlagReasons are the reasons a reversal is flagged for
+// operators: a won dispute returned it, it exceeded what remained of the
+// payment, or it reversed a payment a won dispute returned before.
+var PaymentReversalFlagReasons = []string{"won_dispute", "exceeds_payment", "after_won_dispute"}
+
+// countFlaggedReversal counts a reversal flagged for operator review; the
+// PurserPaymentReversalFlagged alert fires on it.
+func (s *Service) countFlaggedReversal(reason string) {
+	if s.metrics != nil && s.metrics.PaymentReversalsFlagged != nil {
+		s.metrics.PaymentReversalsFlagged.WithLabelValues(reason).Inc()
+	}
+}
+
+// reinstateProviderReversal handles a provider returning the money of an
+// earlier reversal (a won dispute). The reversal's money movement is undone
+// once: the invoice payment counts as paid again and the invoice is settled
+// again when covered, or the prepaid balance gets the debit back. The reversal
+// ends as reinstated and stays flagged for operators. A reinstatement that
+// arrives before its withdrawal records a reinstated row, so the late
+// withdrawal moves no money. A taxed prepaid advance issued a credit note when
+// it was reversed; that is not undone here, and the reversal stays
+// needs_review for operators.
+func (s *Service) reinstateProviderReversal(parentCtx context.Context, in providerReversalInput) error {
+	in.currency = strings.ToUpper(strings.TrimSpace(in.currency))
+	ctx, cancel := context.WithTimeout(parentCtx, 15*time.Second)
+	defer cancel()
+	flagged := ""
+	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		flagged = ""
+		queries := purserdb.New(tx)
+		target, err := lockReversalTarget(ctx, queries, in)
+		if errors.Is(err, errReversalOwnedBySettlement) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		row, err := queries.LockProviderPaymentReversal(ctx, purserdb.LockProviderPaymentReversalParams{Provider: in.provider, ProviderReversalID: in.providerReversalID})
+		if errors.Is(err, sql.ErrNoRows) {
+			part, partErr := target.paymentFX.Part(min(in.amountCents, target.paymentFX.OriginalMinor), 0, 0)
+			if partErr != nil {
+				return fmt.Errorf("apportion reinstated reversal %s: %w", in.providerReversalID, partErr)
+			}
+			if insertErr := queries.InsertReinstatedPaymentReversal(ctx, purserdb.InsertReinstatedPaymentReversalParams{
+				TenantID: target.tenantID, PaymentID: optionalSQLString(target.paymentID), PendingTopupID: target.pendingTopupID,
+				InvoiceID: optionalSQLString(target.invoiceID), Provider: in.provider, ReversalType: in.reversalType,
+				ProviderReversalID: in.providerReversalID, ProviderChargeID: optionalSQLString(in.providerChargeID),
+				AmountCents: part.OriginalMinor, Currency: in.currency, Reason: optionalSQLString(in.reason),
+				EurAmountCents: part.EURMinor, FxUnitsPerEur: part.UnitsText(), FxSource: part.Source, FxReferenceDate: part.ReferenceDate,
+			}); insertErr != nil {
+				return fmt.Errorf("record reinstatement before its withdrawal: %w", insertErr)
+			}
+			flagged = "reinstated"
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock reversal %s: %w", in.providerReversalID, err)
+		}
+		switch row.Status {
+		case "pending":
+			flagged = "reinstated"
+			return queries.SetPaymentReversalReviewStatus(ctx, purserdb.SetPaymentReversalReviewStatusParams{Status: "reinstated", ReversalID: row.ID})
+		case "succeeded":
+		default:
+			// Already reinstated, failed, or left for operators: a replay.
+			return nil
+		}
+
+		status := "reinstated"
+		if row.AmountCents > 0 {
+			switch {
+			case row.InvoiceID != "" && row.PaymentID != "":
+				if undoErr := undoInvoicePaymentReversalTx(ctx, queries, row); undoErr != nil {
+					return undoErr
+				}
+			case row.PendingTopupID != "":
+				undone, undoErr := undoPrepaidTopupReversalTx(ctx, queries, target, row)
+				if undoErr != nil {
+					return undoErr
+				}
+				if !undone {
+					status = "needs_review"
+				}
+			}
+		}
+		flagged = status
+		return queries.SetPaymentReversalReviewStatus(ctx, purserdb.SetPaymentReversalReviewStatusParams{Status: status, ReversalID: row.ID})
+	})
+	if err != nil {
+		return err
+	}
+	if flagged != "" {
+		s.countFlaggedReversal("won_dispute")
+		s.logger.WithFields(logging.Fields{
+			"provider":             in.provider,
+			"provider_reversal_id": in.providerReversalID,
+			"status":               flagged,
+		}).Warn("Provider returned a reversed payment; reversal flagged for operator review")
+	}
+	return nil
+}
+
+// undoInvoicePaymentReversalTx takes a reinstated reversal back out of the
+// payment's and invoice's reversed amounts and settles the invoice again when
+// its confirmed payments cover it. Operator credit clawbacks stay; the
+// reversal is flagged for operators.
+func undoInvoicePaymentReversalTx(ctx context.Context, queries *purserdb.Queries, row purserdb.LockProviderPaymentReversalRow) error {
+	if err := queries.AddBillingPaymentReversedAmount(ctx, purserdb.AddBillingPaymentReversedAmountParams{
+		AmountCents: -row.AmountCents, PaymentID: row.PaymentID,
+	}); err != nil {
+		return fmt.Errorf("return reversed_amount_cents: %w", err)
+	}
+	if err := queries.AddBillingInvoiceReversedAmount(ctx, purserdb.AddBillingInvoiceReversedAmountParams{
+		AmountCents: -row.AmountCents, InvoiceID: row.InvoiceID,
+	}); err != nil {
+		return fmt.Errorf("return invoice reversed_paid_cents: %w", err)
+	}
+	if _, err := queries.MarkFullySettledBillingInvoicePaid(ctx, purserdb.MarkFullySettledBillingInvoicePaidParams{
+		InvoiceID: row.InvoiceID, PaidAt: sql.NullTime{Time: time.Now(), Valid: true},
+	}); err != nil {
+		return fmt.Errorf("settle invoice after reinstatement: %w", err)
+	}
+	return nil
+}
+
+// undoPrepaidTopupReversalTx returns a reinstated top-up reversal: the refunded
+// amount drops and a balance debit the reversal wrote is credited back. It
+// reports false, changing nothing, for a taxed advance whose reversal issued a
+// credit note.
+func undoPrepaidTopupReversalTx(ctx context.Context, queries *purserdb.Queries, target reversalTarget, row purserdb.LockProviderPaymentReversalRow) (bool, error) {
+	debit, err := queries.GetPaymentReversalDebit(ctx, purserdb.GetPaymentReversalDebitParams{TenantID: target.tenantID, ReversalID: row.ID})
+	debited := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("read reversal debit: %w", err)
+	}
+	if debited && target.topup.NetEurCents.Valid {
+		return false, nil
+	}
+	if _, refundErr := queries.AddPendingTopupRefundedAmount(ctx, purserdb.AddPendingTopupRefundedAmountParams{
+		AmountCents: -row.AmountCents, TopupID: row.PendingTopupID,
+	}); refundErr != nil {
+		return false, fmt.Errorf("return pending_topups refunded_amount_cents: %w", refundErr)
+	}
+	if !debited {
+		return true, nil
+	}
+	credit := -debit.AmountCents
+	inserted, err := queries.InsertPaymentReversalReinstatementCredit(ctx, purserdb.InsertPaymentReversalReinstatementCreditParams{
+		TenantID: target.tenantID, AmountCents: credit, Currency: billing.LedgerCurrency, ReversalID: row.ID, DebitID: debit.ID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("record reinstated balance credit: %w", err)
+	}
+	if inserted == 0 {
+		return true, nil
+	}
+	if _, creditErr := queries.AddPrepaidBalance(ctx, purserdb.AddPrepaidBalanceParams{
+		AmountCents: credit, TenantID: target.tenantID, Currency: billing.LedgerCurrency,
+	}); creditErr != nil {
+		return false, fmt.Errorf("credit prepaid balance: %w", creditErr)
+	}
+	return true, nil
+}
+
+// ListPaymentReversalsNeedingReview lists the reversals flagged for operators,
+// across tenants or for one tenant, newest first.
+func (s *Service) ListPaymentReversalsNeedingReview(ctx context.Context, tenantID string, limit int32) ([]purserdb.ListPaymentReversalsNeedingReviewRow, error) {
+	return purserdb.New(s.db).ListPaymentReversalsNeedingReview(ctx, purserdb.ListPaymentReversalsNeedingReviewParams{TenantID: tenantID, RowLimit: limit})
+}

@@ -440,6 +440,22 @@ func (s *providerWebhookInboxStore) observeHeldDowngrades(ctx context.Context) {
 	s.metrics.TierDowngradesHeld.WithLabelValues().Set(float64(count))
 }
 
+// observeReversalsNeedingReview retains the last good count if it cannot be read.
+func (s *providerWebhookInboxStore) observeReversalsNeedingReview(ctx context.Context) {
+	if s.metrics == nil || s.metrics.PaymentReversalsNeedingReview == nil {
+		return
+	}
+	observeCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	count, err := purserdb.New(s.db).CountPaymentReversalsNeedingReview(observeCtx)
+	if err != nil {
+		// The gauge only informs; the inbox read-failure counter would raise
+		// PurserProviderWebhookInboxStuck for an unrelated read.
+		return
+	}
+	s.metrics.PaymentReversalsNeedingReview.WithLabelValues().Set(float64(count))
+}
+
 // observePeriodically keeps inventory reads off the callback claim/activation path.
 func (s *providerWebhookInboxStore) observePeriodically(ctx context.Context) {
 	ticker := time.NewTicker(30 * time.Second)
@@ -458,6 +474,7 @@ func (s *providerWebhookInboxStore) observePeriodically(ctx context.Context) {
 		}
 		s.observeFailures(ctx)
 		s.observeHeldDowngrades(ctx)
+		s.observeReversalsNeedingReview(ctx)
 		select {
 		case <-ctx.Done():
 			return

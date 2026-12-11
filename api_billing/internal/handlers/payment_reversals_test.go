@@ -29,17 +29,17 @@ func newReversalMock(t *testing.T) (*Service, sqlmock.Sqlmock, func()) {
 // eurPaymentRows is an invoice payment row recorded at identity FX.
 func eurPaymentRows(paymentID, invoiceID, tenantID string, amountCents int64) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "invoice_id", "tenant_id", "currency", "amount_cents",
+		"id", "invoice_id", "tenant_id", "currency", "amount_cents", "reversed_amount_cents",
 		"original_amount_cents", "original_currency", "eur_amount_cents", "fx_units_per_eur", "fx_source", "fx_reference_date",
-	}).AddRow(paymentID, invoiceID, tenantID, "EUR", amountCents, amountCents, "EUR", amountCents, "1", "identity", time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
+	}).AddRow(paymentID, invoiceID, tenantID, "EUR", amountCents, int64(0), amountCents, "EUR", amountCents, "1", "identity", time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
 }
 
 // expectNoEarlierReversals serves the earlier-reversal totals of a payment or
 // top-up nothing was reversed from yet.
 func expectNoEarlierReversals(mock sqlmock.Sqlmock, reversalID string) {
-	mock.ExpectQuery(`SELECT COALESCE\(SUM\(amount_cents\), 0\)::bigint AS original_cents`).
+	mock.ExpectQuery(`-- name: GetPriorReversalTotals`).
 		WithArgs("stripe", reversalID, sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"original_cents", "eur_cents"}).AddRow(int64(0), int64(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"original_cents", "eur_cents", "reinstated"}).AddRow(int64(0), int64(0), false))
 }
 
 func TestApplyProviderReversal_StripeRefundIdempotentReplay(t *testing.T) {
@@ -148,8 +148,8 @@ func TestApplyProviderReversal_MollieTotalAppliesOnlyTheUnrecordedPart(t *testin
 			WithArgs("tenant-1", "refund", "payment-1", nil).
 			WillReturnRows(sqlmock.NewRows([]string{"amount_cents"}).AddRow(int64(500)))
 		if unrecorded > 0 {
-			mock.ExpectQuery(`SELECT COALESCE\(SUM\(amount_cents\), 0\)::bigint AS original_cents`).
-				WillReturnRows(sqlmock.NewRows([]string{"original_cents", "eur_cents"}).AddRow(int64(500), int64(500)))
+			mock.ExpectQuery(`-- name: GetPriorReversalTotals`).
+				WillReturnRows(sqlmock.NewRows([]string{"original_cents", "eur_cents", "reinstated"}).AddRow(int64(500), int64(500), false))
 			mock.ExpectQuery(`INSERT INTO purser\.payment_reversals`).
 				WithArgs(
 					"tenant-1", "payment-1", nil, "invoice-1",
@@ -494,9 +494,9 @@ func TestApplyProviderReversal_PrepaidTopupRefundFlagsNegativeBalance(t *testing
 		WithArgs("pi_topup").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"net_eur_cents", "vat_eur_cents", "gross_eur_cents", "tax_document_id", "tax_assessment",
-			"id", "tenant_id", "currency", "status", "amount_cents",
+			"id", "tenant_id", "currency", "status", "amount_cents", "refunded_amount_cents",
 			"original_amount_cents", "original_currency", "eur_amount_cents", "fx_units_per_eur", "fx_source", "fx_reference_date",
-		}).AddRow(nil, nil, nil, nil, []byte(`{}`), "topup-1", "tenant-prepaid", "EUR", "completed", int64(2000), int64(2000), "EUR", int64(2000), "1", "identity", time.Now()))
+		}).AddRow(nil, nil, nil, nil, []byte(`{}`), "topup-1", "tenant-prepaid", "EUR", "completed", int64(2000), int64(0), int64(2000), "EUR", int64(2000), "1", "identity", time.Now()))
 	expectNoEarlierReversals(mock, "re_topup")
 	mock.ExpectQuery(`INSERT INTO purser\.payment_reversals`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("00000000-0000-0000-0000-000000000001"))

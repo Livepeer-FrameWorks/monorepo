@@ -723,6 +723,13 @@ held downgrades, and `frameworks admin billing recovery downgrade --tenant-id <u
 --reason <text>` shows what holds one and, once confirmed, closes the period and applies
 it. `frameworks admin billing set-tier` remains the override.
 
+`purser_payment_reversals_flagged_total` (counter, label `reason`: `won_dispute`,
+`exceeds_payment`, `after_won_dispute`) counts payment reversals as they are flagged for
+operator review. `PurserPaymentReversalFlagged` fires for an hour after each flag, summed
+across replicas per reason. `purser_payment_reversals_needing_review_items` (gauge, no
+labels) counts every reversal still flagged, read on the inventory cycle; a failed read
+keeps the last good value. `frameworks admin billing recovery list` lists them.
+
 ### Shared-package metrics
 
 A metric registered by a shared package carries the service as a `service` label instead of a name prefix, so one dashboard query covers every service.

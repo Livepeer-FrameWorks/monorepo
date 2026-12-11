@@ -1,0 +1,48 @@
+rule_files:
+  - ../frameworks.yml
+
+evaluation_interval: 1m
+
+tests:
+  # A won dispute flags its reversal once; the alert fires at once and clears
+  # an hour later without another flag.
+  - interval: 1m
+    input_series:
+      - series: purser_payment_reversals_flagged_total{instance="a",reason="won_dispute"}
+        values: "0x4 1x70"
+      - series: purser_payment_reversals_flagged_total{instance="b",reason="won_dispute"}
+        values: "0x75"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: frameworks.rules
+        alertname: PurserPaymentReversalFlagged
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: frameworks.rules
+        alertname: PurserPaymentReversalFlagged
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: won_dispute
+            exp_annotations:
+              summary: A payment reversal needs operator review
+              description: "A customer won a dispute: Purser returned the reversed money once, settled the invoice again or credited the prepaid balance back, and flagged the reversal. Check for a second payment of the same invoice, operator credit clawbacks, and a taxed top-up left in needs_review, whose credit note must be undone by hand. Run frameworks admin billing recovery list: its payment reversals section names each flagged reversal, tenant and amount."
+      - eval_time: 70m
+        groupname: frameworks.rules
+        alertname: PurserPaymentReversalFlagged
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: purser_payment_reversals_flagged_total{instance="a",reason="exceeds_payment"}
+        values: "0x4 1x10"
+    alert_rule_test:
+      - eval_time: 6m
+        groupname: frameworks.rules
+        alertname: PurserPaymentReversalFlagged
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: exceeds_payment
+            exp_annotations:
+              summary: A payment reversal needs operator review
+              description: "A refund or dispute was larger than what remained of the payment. Purser recorded only the remainder and flagged the reversal; compare it with the provider dashboard. Run frameworks admin billing recovery list: its payment reversals section names each flagged reversal, tenant and amount."

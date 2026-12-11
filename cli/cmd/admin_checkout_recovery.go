@@ -75,6 +75,7 @@ func runCheckoutRecoveryList(ctx context.Context, w io.Writer, p checkoutRecover
 		}
 		if r.GetOffset() == 0 {
 			writeHeldDowngrades(w, res.GetHeldDowngrades(), res.GetHeldDowngradesHasMore())
+			writeReversalsNeedingReview(w, res.GetReversalsNeedingReview(), res.GetReversalsNeedingReviewHasMore())
 		}
 	}
 	if res.GetHasMore() {
@@ -207,4 +208,23 @@ func recoveryTimestamp(value *timestamppb.Timestamp) string {
 		return "-"
 	}
 	return value.AsTime().UTC().Format(time.RFC3339)
+}
+
+// writeReversalsNeedingReview prints the reversals PurserPaymentReversalFlagged alerts on.
+func writeReversalsNeedingReview(w io.Writer, reversals []*purserpb.PaymentReversalReview, hasMore bool) {
+	fmt.Fprintln(w)
+	if len(reversals) == 0 {
+		fmt.Fprintln(w, "No payment reversals need review.")
+		return
+	}
+	fmt.Fprintln(w, "Payment reversals needing review (PurserPaymentReversalFlagged):")
+	fmt.Fprintln(w, "REVERSAL  TENANT  TYPE  PROVIDER ID  STATUS  AMOUNT  INVOICE  TOP-UP  UPDATED")
+	for _, r := range reversals {
+		fmt.Fprintf(w, "%s  %s  %s/%s  %s  %s  %s  %s  %s  %s\n", r.GetId(), r.GetTenantId(), r.GetProvider(), r.GetReversalType(), r.GetProviderReversalId(),
+			r.GetStatus(), recoveryAmount(r.GetAmountCents(), r.GetCurrency()), dashIfEmpty(r.GetInvoiceId()), dashIfEmpty(r.GetPendingTopupId()), recoveryTimestamp(r.GetUpdatedAt()))
+	}
+	if hasMore {
+		fmt.Fprintln(w, "More flagged reversals exist than --limit lists; raise --limit or pass --tenant-id.")
+	}
+	fmt.Fprintln(w, "reinstated: a won dispute returned the money and the reversal was undone; check any second payment of the invoice and operator credit clawbacks. needs_review: a won dispute of a taxed top-up, undo its credit note by hand. succeeded: the reversal was recorded only up to what remained of the payment, or reversed a payment a won dispute returned; compare it with the provider dashboard.")
 }

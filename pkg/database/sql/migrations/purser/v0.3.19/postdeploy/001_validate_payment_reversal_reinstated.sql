@@ -1,0 +1,1 @@
+ALTER TABLE purser.payment_reversals VALIDATE CONSTRAINT chk_payment_reversal_status;
