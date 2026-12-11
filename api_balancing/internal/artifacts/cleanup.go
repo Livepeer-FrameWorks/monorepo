@@ -185,7 +185,7 @@ func (c *Cleaner) Delete(ctx context.Context, ref ArtifactRef) error {
 			}
 		}
 		if pending != "" || original != "" {
-			return nil
+			return c.sweepAttemptCopies(ctx, ref)
 		}
 		return err
 	}
@@ -222,9 +222,94 @@ func (c *Cleaner) Delete(ctx context.Context, ref ArtifactRef) error {
 		}
 	}
 	if original != "" && original != target.S3Key && original != pending {
-		return c.deleteKey(ctx, ref, original)
+		if err := c.deleteKey(ctx, ref, original); err != nil {
+			return err
+		}
+	}
+	return c.sweepAttemptCopies(ctx, ref, target.S3Key)
+}
+
+// sweepAttemptCopies frees every attempt-versioned copy of a single-object artifact: the media candidates
+// <canonical>.att-<attempt> and the index candidates <canonical>.dtsh.att-<attempt> of each canonical key the row
+// recorded. A completion publishes each attempt to such a key before its pointer flip, so superseded or abandoned
+// copies can outlive the cleanup queue; deleting the artifact frees them all. Only canonical keys bound to this
+// artifact's own key shape are swept. Peer-owned bytes are deleted by exact key only, so the sweep is local.
+func (c *Cleaner) sweepAttemptCopies(ctx context.Context, ref ArtifactRef, keys ...string) error {
+	if c.isRemote(ref) {
+		return nil
+	}
+	canonicals := artifactCanonicalKeys(ref, append(keys, ref.ActiveObjectKey, ref.ActiveDtshKey, ref.VODS3Key, ref.PendingObjectKey, ref.OriginalObjectKey)...)
+	if len(canonicals) == 0 {
+		return nil
+	}
+	s3, err := c.localAdapterFor(ref.BackendID)
+	if err != nil {
+		return err
+	}
+	for _, canonical := range canonicals {
+		for _, prefix := range []string{canonical + ".att-", canonical + ".dtsh.att-"} {
+			if _, err := s3.DeletePrefix(ctx, prefix); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+// artifactCanonicalKeys returns the distinct canonical keys behind keys that belong to ref's own key shape.
+func artifactCanonicalKeys(ref ArtifactRef, keys ...string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, key := range keys {
+		canonical := CanonicalObjectKey(key)
+		if canonical == "" || seen[canonical] || !canonicalKeyBelongsTo(ref, canonical) {
+			continue
+		}
+		seen[canonical] = true
+		out = append(out, canonical)
+	}
+	return out
+}
+
+// CanonicalObjectKey strips an attempt suffix (.att-<attempt> or .dtsh.att-<attempt>) or a co-located .dtsh suffix
+// from a stored object key, returning the descriptor key the attempt was published from.
+func CanonicalObjectKey(key string) string {
+	key = strings.TrimSpace(key)
+	if i := strings.Index(key, ".dtsh.att-"); i > 0 {
+		return key[:i]
+	}
+	if i := strings.Index(key, ".att-"); i > 0 {
+		return key[:i]
+	}
+	return strings.TrimSuffix(key, ".dtsh")
+}
+
+// canonicalKeyBelongsTo reports whether canonical has the descriptor shape of ref's own object: a clip's
+// clips/<tenant>/<stream>/<hash>.<format>, or a VOD's vod/<tenant>/<hash>/<file>. The attempt sweep deletes by
+// prefix, so a key that could name another artifact is never swept.
+func canonicalKeyBelongsTo(ref ArtifactRef, canonical string) bool {
+	tenant, hash := strings.TrimSpace(ref.TenantID), strings.TrimSpace(ref.Hash)
+	if tenant == "" || hash == "" || strings.ContainsAny(tenant+hash, "/\\") {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(ref.Type)) {
+	case "clip":
+		rest, ok := strings.CutPrefix(canonical, "clips/"+tenant+"/")
+		if !ok {
+			return false
+		}
+		stream, file, ok := strings.Cut(rest, "/")
+		if !ok || stream == "" || strings.Contains(file, "/") {
+			return false
+		}
+		base, format, ok := strings.Cut(file, ".")
+		return ok && base == hash && format != "" && !strings.Contains(format, ".")
+	case "vod", "chapter":
+		file, ok := strings.CutPrefix(canonical, "vod/"+tenant+"/"+hash+"/")
+		return ok && file != "" && !strings.Contains(file, "/")
+	default:
+		return false
+	}
 }
 
 // DeleteThumbnailsOnCluster frees an asset's thumbnail objects (all versions, staging, and legacy) by removing

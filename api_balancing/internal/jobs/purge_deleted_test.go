@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -392,8 +393,9 @@ func TestPurge_ClipUsesFormatColumnFromRow(t *testing.T) {
 	if len(fake.deleteCalls) != 2 || fake.deleteCalls[0] != "clips/tenant-a/stream-x/clip-1.webm" || fake.deleteCalls[1] != "clips/tenant-a/stream-x/clip-1.webm.dtsh" {
 		t.Errorf("deleteCalls = %v", fake.deleteCalls)
 	}
-	if len(fake.deletePrefixCalls) != 1 || fake.deletePrefixCalls[0] != "thumbnails/clip-1/" {
-		t.Errorf("thumbnail prefix must be swept: deletePrefixCalls = %v", fake.deletePrefixCalls)
+	// The clip's attempt copies, then its thumbnails, are swept by prefix.
+	if got := strings.Join(fake.deletePrefixCalls, ","); got != "clips/tenant-a/stream-x/clip-1.webm.att-,clips/tenant-a/stream-x/clip-1.webm.dtsh.att-,thumbnails/clip-1/" {
+		t.Errorf("attempt copies and thumbnail prefix must be swept: deletePrefixCalls = %v", fake.deletePrefixCalls)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("sql expectations: %v", err)

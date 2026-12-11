@@ -618,3 +618,89 @@ func TestCleanerFreesOriginalWithoutAProcessedTarget(t *testing.T) {
 		t.Fatalf("original leaked: %v", store.deleteCalls)
 	}
 }
+
+// Deleting a VOD frees every attempt-versioned copy of each canonical key it recorded, including copies no pointer
+// or cleanup row names any more.
+func TestCleanerSweepsVODAttemptCopies(t *testing.T) {
+	store := &fakeS3{}
+	cleaner := &Cleaner{LocalCluster: "eu", S3: store, LocalBackendID: "backend"}
+	err := cleaner.Delete(context.Background(), ArtifactRef{
+		Hash: "h1", Type: "vod", TenantID: "t1", BackendID: "backend",
+		ActiveObjectKey:   "vod/t1/h1/h1.mp4.att-b",
+		ActiveDtshKey:     "vod/t1/h1/h1.mp4.dtsh.att-dtsh-c",
+		OriginalObjectKey: "vod/t1/h1/h1.mkv.att-a",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "vod/t1/h1/h1.mp4.att-,vod/t1/h1/h1.mp4.dtsh.att-,vod/t1/h1/h1.mkv.att-,vod/t1/h1/h1.mkv.dtsh.att-"
+	if got := strings.Join(store.deletePrefixCalls, ","); got != want {
+		t.Fatalf("swept prefixes %s, want %s", got, want)
+	}
+}
+
+func TestCleanerSweepsClipAttemptCopies(t *testing.T) {
+	store := &fakeS3{}
+	cleaner := &Cleaner{LocalCluster: "eu", S3: store, LocalBackendID: "backend"}
+	err := cleaner.Delete(context.Background(), ArtifactRef{
+		Hash: "c1", Type: "clip", TenantID: "t1", StreamInternal: "s1", Format: "mp4", BackendID: "backend",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(store.deletePrefixCalls, ","); got != "clips/t1/s1/c1.mp4.att-,clips/t1/s1/c1.mp4.dtsh.att-" {
+		t.Fatalf("swept prefixes %s", got)
+	}
+}
+
+// The sweep deletes by prefix, so a recorded key outside the artifact's own key shape is never used as a prefix.
+func TestCleanerNeverSweepsAnotherArtifactsPrefix(t *testing.T) {
+	for name, ref := range map[string]ArtifactRef{
+		"vod of another hash":   {Hash: "h1", Type: "vod", TenantID: "t1", ActiveObjectKey: "vod/t1/h2/h2.mp4.att-a"},
+		"vod of another tenant": {Hash: "h1", Type: "vod", TenantID: "t1", ActiveObjectKey: "vod/t2/h1/h1.mp4.att-a"},
+		"vod subdirectory":      {Hash: "h1", Type: "vod", TenantID: "t1", ActiveObjectKey: "vod/t1/h1/sub/h1.mp4"},
+		"clip of another hash":  {Hash: "c1", Type: "clip", TenantID: "t1", ActiveObjectKey: "clips/t1/s1/c2.mp4.att-a"},
+		"clip hash prefix":      {Hash: "c", Type: "clip", TenantID: "t1", ActiveObjectKey: "clips/t1/s1/c1.mp4"},
+		"no tenant":             {Hash: "h1", Type: "vod", ActiveObjectKey: "vod//h1/h1.mp4"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeS3{}
+			ref.BackendID = "backend"
+			if err := (&Cleaner{S3: store, LocalBackendID: "backend"}).Delete(context.Background(), ref); err != nil {
+				t.Fatal(err)
+			}
+			if len(store.deletePrefixCalls) != 0 {
+				t.Fatalf("swept %v for a key that is not this artifact's", store.deletePrefixCalls)
+			}
+		})
+	}
+}
+
+// Peer-owned bytes are deleted by exact key through the delegate; the prefix sweep never runs for them.
+func TestCleanerDoesNotSweepRemoteAttemptCopies(t *testing.T) {
+	store := &fakeS3{}
+	cleaner := &Cleaner{LocalCluster: "eu", S3: store, LocalBackendID: "backend", Delegate: func(context.Context, string, *foghornfederationpb.DeleteStorageObjectsRequest) (*foghornfederationpb.DeleteStorageObjectsResponse, error) {
+		return &foghornfederationpb.DeleteStorageObjectsResponse{Accepted: true}, nil
+	}}
+	err := cleaner.Delete(context.Background(), ArtifactRef{Hash: "h1", Type: "vod", TenantID: "t1", StorageClusterID: "us", ActiveObjectKey: "vod/t1/h1/h1.mp4.att-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.deletePrefixCalls) != 0 {
+		t.Fatalf("swept %v on the local store for a peer-owned artifact", store.deletePrefixCalls)
+	}
+}
+
+func TestCanonicalObjectKey(t *testing.T) {
+	for key, want := range map[string]string{
+		"vod/t/h/h.mp4.att-abc":          "vod/t/h/h.mp4",
+		"vod/t/h/h.mp4.dtsh.att-dtsh-ab": "vod/t/h/h.mp4",
+		"vod/t/h/h.mp4.dtsh":             "vod/t/h/h.mp4",
+		"vod/t/h/h.mp4":                  "vod/t/h/h.mp4",
+		"":                               "",
+	} {
+		if got := CanonicalObjectKey(key); got != want {
+			t.Errorf("CanonicalObjectKey(%q) = %q, want %q", key, got, want)
+		}
+	}
+}

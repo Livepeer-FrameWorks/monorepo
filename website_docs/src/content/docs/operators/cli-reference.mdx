@@ -2273,7 +2273,9 @@ and the Foghorn report under `asset`. DVR reports include up to 1,000 chapters.
 
 Foghorn lists all pages under the asset's storage prefix and labels active,
 index, original, pending, staging, in-flight, queued, and unreferenced attempt
-objects. `orphan` describes the references observed during inspection. Other
+objects. `orphan` describes the references observed during inspection. The text
+report totals orphaned attempt copies and their bytes. Inspection never deletes
+them; deleting the asset frees every attempt copy under its own keys. Other
 objects, including DVR segments, can appear as `unclassified`. If the storage
 backend is remote, unknown, or has an unsupported prefix, `inventory_status`
 explains why the report has no object listing. Use `--service` to query an

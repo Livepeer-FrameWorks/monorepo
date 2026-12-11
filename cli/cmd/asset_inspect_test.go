@@ -77,11 +77,15 @@ func TestAssetInspectTextAndRegistration(t *testing.T) {
 	}
 	var out bytes.Buffer
 	err = writeAssetInspect(&out, "foghorn-eu", &commodorepb.AdminResolveAssetResponse{PlaybackId: "chapter-play"},
-		&foghornpb.InspectAssetResponse{ArtifactHash: "asset", DvrHash: "dvr", InventoryStatus: "listed", Objects: []*foghornpb.InspectedStorageObject{{Key: "video.mkv.att-old", Role: "orphan"}}}, false)
+		&foghornpb.InspectAssetResponse{ArtifactHash: "asset", DvrHash: "dvr", InventoryStatus: "listed", Objects: []*foghornpb.InspectedStorageObject{
+			{Key: "video.mkv.att-old", Role: "orphan", SizeBytes: 3 << 30},
+			{Key: "video.mkv.dtsh.att-old", Role: "orphan", SizeBytes: 1024},
+			{Key: "video.mkv.att-live", Role: "active", SizeBytes: 5},
+		}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"chapter-play", "DVR dvr", "listed", "orphan", "video.mkv.att-old"} {
+	for _, want := range []string{"chapter-play", "DVR dvr", "listed", "orphan", "video.mkv.att-old", "Orphaned attempt copies 2  3221226496 bytes"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("text missing %q in %s", want, out.String())
 		}

@@ -193,8 +193,17 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 		fmt.Fprintln(&body, "  Chapter list truncated at 1000 entries")
 	}
 	fmt.Fprintf(&body, "  Storage inventory %s  prefix=%q  objects=%d\n", report.GetInventoryStatus(), report.GetObjectPrefix(), len(report.GetObjects()))
+	orphans, orphanBytes := 0, int64(0)
 	for _, object := range report.GetObjects() {
 		fmt.Fprintf(&body, "    %-12s %12d bytes  %q\n", object.GetRole(), object.GetSizeBytes(), object.GetKey())
+		if object.GetRole() == "orphan" {
+			orphans++
+			orphanBytes += object.GetSizeBytes()
+		}
+	}
+	if orphans > 0 {
+		// Inspection only reads: an orphan is neither referenced nor queued for cleanup, so it stays until the asset is deleted.
+		fmt.Fprintf(&body, "  Orphaned attempt copies %d  %d bytes  (not referenced or queued; freed when the asset is deleted)\n", orphans, orphanBytes)
 	}
 	_, err := io.WriteString(w, body.String())
 	return err
