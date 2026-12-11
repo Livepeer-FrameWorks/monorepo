@@ -27,6 +27,7 @@ import (
 	x402 "github.com/Livepeer-FrameWorks/monorepo/pkg/x402"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -1849,9 +1850,16 @@ func (r *Resolver) DoPromoteToPaid(ctx context.Context, tierID string) (model.Pr
 	}, nil
 }
 
+// PlanChoice identifies one plan change: RequestID repeats a committed choice
+// on a re-send, ExpectedVersion refuses a choice made against an older plan.
+type PlanChoice struct {
+	RequestID       *string
+	ExpectedVersion *int
+}
+
 // DoChangeBillingTier changes a postpaid tenant's billing tier. Purser owns
 // the immediate-vs-scheduled semantics and cluster-access reconciliation.
-func (r *Resolver) DoChangeBillingTier(ctx context.Context, tierID string, reviewed ...*purserpb.ConfirmFreeCancellationRequest) (model.ChangeBillingTierResult, error) {
+func (r *Resolver) DoChangeBillingTier(ctx context.Context, tierID string, choice PlanChoice, reviewed ...*purserpb.ConfirmFreeCancellationRequest) (model.ChangeBillingTierResult, error) {
 	if err := requireBillingScope(ctx, "billing:write"); err != nil {
 		return nil, err
 	}
@@ -1880,24 +1888,48 @@ func (r *Resolver) DoChangeBillingTier(ctx context.Context, tierID string, revie
 		}, nil
 	}
 
+	// Without a caller ID, one per mutation still makes the client's own
+	// transport retries repeat a committed choice.
+	requestID := ""
+	if choice.RequestID != nil {
+		requestID = strings.TrimSpace(*choice.RequestID)
+	}
+	if requestID == "" {
+		requestID = uuid.NewString()
+	}
+	if len(requestID) > 128 {
+		return &model.ValidationError{Message: "requestId is longer than 128 characters", Code: ptrStr("INVALID_REQUEST_ID"), Field: ptrStr("requestId")}, nil
+	}
+	var expectedVersion *int64
+	if choice.ExpectedVersion != nil {
+		v := int64(*choice.ExpectedVersion)
+		expectedVersion = &v
+	}
+
 	var resp *purserpb.ChangeBillingTierResponse
 	var err error
 	if len(reviewed) > 0 && reviewed[0] != nil {
 		req := reviewed[0]
 		req.TenantId = tenantID
 		req.TierId = tierID
+		req.RequestId = requestID
+		req.ExpectedPlanVersion = expectedVersion
 		resp, err = r.Clients.Purser.ConfirmFreeCancellation(ctx, req)
 	} else {
-		resp, err = r.Clients.Purser.ChangeBillingTier(ctx, tenantID, tierID)
+		resp, err = r.Clients.Purser.ChangeBillingTier(ctx, &purserpb.ChangeBillingTierRequest{
+			TenantId: tenantID, TierId: tierID, RequestId: requestID, ExpectedPlanVersion: expectedVersion,
+		})
 	}
 	if err != nil {
 		r.Logger.WithError(err).WithField("tenant_id", tenantID).WithField("tier_id", tierID).Log(gatewayerrors.LogLevel(err), "Failed to change billing tier")
 		return billingMutationError(err, "Could not change the plan", "TIER_CHANGE_FAILED", "tier_id"), nil
 	}
 
+	planVersion := int(resp.GetPlanChoiceVersion())
 	payload := &model.ChangeBillingTierPayload{
-		Success: resp.GetSuccess(),
-		Message: resp.GetMessage(),
+		Success:           resp.GetSuccess(),
+		Message:           resp.GetMessage(),
+		PlanChoiceVersion: &planVersion,
 	}
 	if resp.GetEffectiveAt() != nil && resp.GetEffectiveAt().IsValid() {
 		t := resp.GetEffectiveAt().AsTime()

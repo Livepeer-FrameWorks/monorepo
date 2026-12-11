@@ -2006,7 +2006,8 @@ pricingRules: Array<{ meter: string, model: string, currency: string, includedQu
 entitlements: Array<{ key: string, value: string }> } | null, subscription: { /** Whether a settled balance can automatically activate PAYG while this account is on Free. An explicit Free choice disables it. */
 automaticPrepaidUsage: boolean, id: string, tenantId: string, tierId: string, status: string, billingEmail: string, startedAt: string, trialEndsAt: string | null, nextBillingDate: string | null, cancelledAt: string | null, paymentMethod: string | null, billingModel: string, pendingEffectiveAt: string | null, /** Why pendingTier is set: downgrade (applies at pendingEffectiveAt; see BillingLifecycle.pendingTierState), tier_upgrade (a paid upgrade being confirmed) or stripe_checkout (a checkout awaiting payment). */
 pendingReason: string | null, /** Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR. */
-presentmentCurrency: string, createdAt: string, updatedAt: string, customFeatures: { /** Support level (community, email, priority, dedicated). */
+presentmentCurrency: string, /** Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion. */
+planChoiceVersion: number, createdAt: string, updatedAt: string, customFeatures: { /** Support level (community, email, priority, dedicated). */
 supportLevel: string, /** Whether SLA guarantees apply. */
 sla: boolean, /** Whether the tenant may override the tier's processing profiles. */
 processingCustomizable: boolean } | null, pricingOverrides: Array<{ meter: string, model: string, currency: string, includedQuantity: string, unitPrice: string, configJson: string }>, entitlementOverrides: Array<{ key: string, value: string }>, pendingTier: { /** Unique tier identifier. */
@@ -2100,7 +2101,8 @@ referenceDate: string } | null };
 export type ChangeBillingTierPayloadDefaultFieldsFragment = { /** Whether the request was accepted. */
 success: boolean, /** Human-readable status message. */
 message: string, /** When a scheduled downgrade will take effect. */
-effectiveAt: string | null, /** The active tier after the upgrade's billing boundary commits. */
+effectiveAt: string | null, /** The subscription's planChoiceVersion after this choice. */
+planChoiceVersion: number | null, /** The active tier after the upgrade's billing boundary commits. */
 appliedTier: { /** Unique tier identifier. */
 id: string, /** Internal tier name (payg, free, supporter, developer, production, enterprise). */
 tierName: string, /** Numeric ordering of tiers; 0 = payg (prepaid), 1 = free, 5 = enterprise. Used to compare upgrade vs downgrade direction. */
@@ -4917,17 +4919,20 @@ firingAlertCount: number, startedAt: string, lastAlertAt: string, acknowledgedAt
 
 export type ChangeBillingTierMutationVariables = Exact<{
   tierId: string;
+  requestId?: string | null | undefined;
+  expectedPlanVersion?: number | null | undefined;
 }>;
 
 
-/** Change the postpaid billing tier. Upgrades start a fresh month and offset the replacement fee with the unused retained paid old fee, capped at the replacement price, without cash refund or spendable balance. Provider or metering reconciliation can leave them pending. Enterprise purchases and moves to a higher tier with a lower base price require an operator arrangement. Downgrades take effect at the end of the current billing period. A Stripe or Mollie subscription is repriced to the lower tier before it renews; a move to Free cancels it instead, at billingLifecycle.freeMoveFinalAt. Choosing the current tier cancels a downgrade while billingLifecycle.pendingTierState is SCHEDULED; it needs no billing profile or collection setup. A refusal returns ValidationError whose code is one of PENDING_CHECKOUT, PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED, DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE, TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or BILLING_PROFILE_REQUIRED, with a message to show the customer. */
-export type ChangeBillingTierMutation = { /** Change the postpaid billing tier. Upgrades start a fresh month and offset the replacement fee with the unused retained paid old fee, capped at the replacement price, without cash refund or spendable balance. Provider or metering reconciliation can leave them pending. Enterprise purchases and moves to a higher tier with a lower base price require an operator arrangement. Downgrades take effect at the end of the current billing period. A Stripe or Mollie subscription is repriced to the lower tier before it renews; a move to Free cancels it instead, at billingLifecycle.freeMoveFinalAt. Choosing the current tier cancels a downgrade while billingLifecycle.pendingTierState is SCHEDULED; it needs no billing profile or collection setup. A refusal returns ValidationError whose code is one of PENDING_CHECKOUT, PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED, DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE, TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or BILLING_PROFILE_REQUIRED, with a message to show the customer. */
+/** Change the postpaid billing tier. Upgrades start a fresh month and offset the replacement fee with the unused retained paid old fee, capped at the replacement price, without cash refund or spendable balance. Provider or metering reconciliation can leave them pending. Enterprise purchases and moves to a higher tier with a lower base price require an operator arrangement. Downgrades take effect at the end of the current billing period. A Stripe or Mollie subscription is repriced to the lower tier before it renews; a move to Free cancels it instead, at billingLifecycle.freeMoveFinalAt. Choosing the current tier cancels a downgrade while billingLifecycle.pendingTierState is SCHEDULED; it needs no billing profile or collection setup. A refusal returns ValidationError whose code is one of PENDING_CHECKOUT, PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED, DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE, TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED, BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer. */
+export type ChangeBillingTierMutation = { /** Change the postpaid billing tier. Upgrades start a fresh month and offset the replacement fee with the unused retained paid old fee, capped at the replacement price, without cash refund or spendable balance. Provider or metering reconciliation can leave them pending. Enterprise purchases and moves to a higher tier with a lower base price require an operator arrangement. Downgrades take effect at the end of the current billing period. A Stripe or Mollie subscription is repriced to the lower tier before it renews; a move to Free cancels it instead, at billingLifecycle.freeMoveFinalAt. Choosing the current tier cancels a downgrade while billingLifecycle.pendingTierState is SCHEDULED; it needs no billing profile or collection setup. A refusal returns ValidationError whose code is one of PENDING_CHECKOUT, PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED, DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE, TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED, BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer. */
 changeBillingTier:
     | { __typename: 'AuthError', message: string, code: string | null }
     | { __typename: 'ChangeBillingTierPayload', /** Whether the request was accepted. */
 success: boolean, /** Human-readable status message. */
 message: string, /** When a scheduled downgrade will take effect. */
-effectiveAt: string | null, /** The active tier after the upgrade's billing boundary commits. */
+effectiveAt: string | null, /** The subscription's planChoiceVersion after this choice. */
+planChoiceVersion: number | null, /** The active tier after the upgrade's billing boundary commits. */
 appliedTier: { /** Unique tier identifier. */
 id: string, /** Internal tier name (payg, free, supporter, developer, production, enterprise). */
 tierName: string, /** Numeric ordering of tiers; 0 = payg (prepaid), 1 = free, 5 = enterprise. Used to compare upgrade vs downgrade direction. */
@@ -4987,6 +4992,8 @@ export type ConfirmFreeCancellationMutationVariables = Exact<{
   tierId: string;
   quotedAt: string;
   fingerprint: string;
+  requestId?: string | null | undefined;
+  expectedPlanVersion?: number | null | undefined;
 }>;
 
 
@@ -4995,7 +5002,8 @@ export type ConfirmFreeCancellationMutation = { confirmFreeCancellation:
     | { __typename: 'ChangeBillingTierPayload', /** Whether the request was accepted. */
 success: boolean, /** Human-readable status message. */
 message: string, /** When a scheduled downgrade will take effect. */
-effectiveAt: string | null, /** The active tier after the upgrade's billing boundary commits. */
+effectiveAt: string | null, /** The subscription's planChoiceVersion after this choice. */
+planChoiceVersion: number | null, /** The active tier after the upgrade's billing boundary commits. */
 appliedTier: { /** Unique tier identifier. */
 id: string, /** Internal tier name (payg, free, supporter, developer, production, enterprise). */
 tierName: string, /** Numeric ordering of tiers; 0 = payg (prepaid), 1 = free, 5 = enterprise. Used to compare upgrade vs downgrade direction. */
@@ -6388,7 +6396,8 @@ pricingRules: Array<{ meter: string, model: string, currency: string, includedQu
 entitlements: Array<{ key: string, value: string }> } | null, subscription: { /** Whether a settled balance can automatically activate PAYG while this account is on Free. An explicit Free choice disables it. */
 automaticPrepaidUsage: boolean, id: string, tenantId: string, tierId: string, status: string, billingEmail: string, startedAt: string, trialEndsAt: string | null, nextBillingDate: string | null, cancelledAt: string | null, paymentMethod: string | null, billingModel: string, pendingEffectiveAt: string | null, /** Why pendingTier is set: downgrade (applies at pendingEffectiveAt; see BillingLifecycle.pendingTierState), tier_upgrade (a paid upgrade being confirmed) or stripe_checkout (a checkout awaiting payment). */
 pendingReason: string | null, /** Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR. */
-presentmentCurrency: string, createdAt: string, updatedAt: string, customFeatures: { /** Support level (community, email, priority, dedicated). */
+presentmentCurrency: string, /** Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion. */
+planChoiceVersion: number, createdAt: string, updatedAt: string, customFeatures: { /** Support level (community, email, priority, dedicated). */
 supportLevel: string, /** Whether SLA guarantees apply. */
 sla: boolean, /** Whether the tenant may override the tier's processing profiles. */
 processingCustomizable: boolean } | null, pricingOverrides: Array<{ meter: string, model: string, currency: string, includedQuantity: string, unitPrice: string, configJson: string }>, entitlementOverrides: Array<{ key: string, value: string }>, pendingTier: { /** Unique tier identifier. */
@@ -11719,6 +11728,7 @@ export const BillingStatusDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocu
     pendingEffectiveAt
     pendingReason
     presentmentCurrency
+    planChoiceVersion
     createdAt
     updatedAt
   }
@@ -12012,6 +12022,7 @@ export const ChangeBillingTierPayloadDefaultFieldsFragmentDoc = /*#__PURE__*/ ne
     isEnterprise
   }
   effectiveAt
+  planChoiceVersion
 }
     `, {"fragmentName":"ChangeBillingTierPayloadDefaultFields"}) as unknown as TypedDocumentString<ChangeBillingTierPayloadDefaultFieldsFragment, unknown>;
 export const ChangePasswordPayloadDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
@@ -18855,123 +18866,13 @@ fragment AuthErrorDefaultFields on AuthError {
   message
   code
 }`) as unknown as TypedDocumentString<AssignIncidentMutation, AssignIncidentMutationVariables>;
-/** Change the postpaid billing tier. Upgrades start a fresh month and offset the replacement fee with the unused retained paid old fee, capped at the replacement price, without cash refund or spendable balance. Provider or metering reconciliation can leave them pending. Enterprise purchases and moves to a higher tier with a lower base price require an operator arrangement. Downgrades take effect at the end of the current billing period. A Stripe or Mollie subscription is repriced to the lower tier before it renews; a move to Free cancels it instead, at billingLifecycle.freeMoveFinalAt. Choosing the current tier cancels a downgrade while billingLifecycle.pendingTierState is SCHEDULED; it needs no billing profile or collection setup. A refusal returns ValidationError whose code is one of PENDING_CHECKOUT, PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED, DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE, TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or BILLING_PROFILE_REQUIRED, with a message to show the customer. */
+/** Change the postpaid billing tier. Upgrades start a fresh month and offset the replacement fee with the unused retained paid old fee, capped at the replacement price, without cash refund or spendable balance. Provider or metering reconciliation can leave them pending. Enterprise purchases and moves to a higher tier with a lower base price require an operator arrangement. Downgrades take effect at the end of the current billing period. A Stripe or Mollie subscription is repriced to the lower tier before it renews; a move to Free cancels it instead, at billingLifecycle.freeMoveFinalAt. Choosing the current tier cancels a downgrade while billingLifecycle.pendingTierState is SCHEDULED; it needs no billing profile or collection setup. A refusal returns ValidationError whose code is one of PENDING_CHECKOUT, PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED, DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE, TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED, BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer. */
 export const ChangeBillingTierDocument = /*#__PURE__*/ new TypedDocumentString(`
-    mutation ChangeBillingTier($tierId: ID!) {
-  changeBillingTier(tierId: $tierId) {
-    __typename
-    ...ChangeBillingTierPayloadDefaultFields
-    ...ValidationErrorDefaultFields
-    ...AuthErrorDefaultFields
-  }
-}
-    fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {
-  success
-  message
-  appliedTier {
-    id
-    tierName
-    tierLevel
-    displayName
-    description
-    basePrice
-    currency
-    billingPeriod
-    features {
-      supportLevel
-      sla
-      processingCustomizable
-    }
-    pricingRules {
-      meter
-      model
-      currency
-      includedQuantity
-      unitPrice
-      configJson
-    }
-    entitlements {
-      key
-      value
-    }
-    supportLevel
-    slaLevel
-    meteringEnabled
-    isEnterprise
-  }
-  pendingTier {
-    id
-    tierName
-    tierLevel
-    displayName
-    description
-    basePrice
-    currency
-    billingPeriod
-    features {
-      supportLevel
-      sla
-      processingCustomizable
-    }
-    pricingRules {
-      meter
-      model
-      currency
-      includedQuantity
-      unitPrice
-      configJson
-    }
-    entitlements {
-      key
-      value
-    }
-    supportLevel
-    slaLevel
-    meteringEnabled
-    isEnterprise
-  }
-  effectiveAt
-}
-fragment ValidationErrorDefaultFields on ValidationError {
-  message
-  code
-  field
-  constraint
-}
-fragment AuthErrorDefaultFields on AuthError {
-  message
-  code
-}`) as unknown as TypedDocumentString<ChangeBillingTierMutation, ChangeBillingTierMutationVariables>;
-/** Change the password and sign out other sessions, retaining this session. */
-export const ChangePasswordDocument = /*#__PURE__*/ new TypedDocumentString(`
-    mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
-  changePassword(currentPassword: $currentPassword, newPassword: $newPassword) {
-    __typename
-    ...ChangePasswordPayloadDefaultFields
-    ...ValidationErrorDefaultFields
-    ...AuthErrorDefaultFields
-  }
-}
-    fragment ChangePasswordPayloadDefaultFields on ChangePasswordPayload {
-  success
-  revokedCount
-}
-fragment ValidationErrorDefaultFields on ValidationError {
-  message
-  code
-  field
-  constraint
-}
-fragment AuthErrorDefaultFields on AuthError {
-  message
-  code
-}`) as unknown as TypedDocumentString<ChangePasswordMutation, ChangePasswordMutationVariables>;
-export const ConfirmFreeCancellationDocument = /*#__PURE__*/ new TypedDocumentString(`
-    mutation ConfirmFreeCancellation($tierId: ID!, $quotedAt: Time!, $fingerprint: String!) {
-  confirmFreeCancellation(
+    mutation ChangeBillingTier($tierId: ID!, $requestId: String, $expectedPlanVersion: Int) {
+  changeBillingTier(
     tierId: $tierId
-    quotedAt: $quotedAt
-    fingerprint: $fingerprint
+    requestId: $requestId
+    expectedPlanVersion: $expectedPlanVersion
   ) {
     __typename
     ...ChangeBillingTierPayloadDefaultFields
@@ -19045,6 +18946,124 @@ export const ConfirmFreeCancellationDocument = /*#__PURE__*/ new TypedDocumentSt
     isEnterprise
   }
   effectiveAt
+  planChoiceVersion
+}
+fragment ValidationErrorDefaultFields on ValidationError {
+  message
+  code
+  field
+  constraint
+}
+fragment AuthErrorDefaultFields on AuthError {
+  message
+  code
+}`) as unknown as TypedDocumentString<ChangeBillingTierMutation, ChangeBillingTierMutationVariables>;
+/** Change the password and sign out other sessions, retaining this session. */
+export const ChangePasswordDocument = /*#__PURE__*/ new TypedDocumentString(`
+    mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
+  changePassword(currentPassword: $currentPassword, newPassword: $newPassword) {
+    __typename
+    ...ChangePasswordPayloadDefaultFields
+    ...ValidationErrorDefaultFields
+    ...AuthErrorDefaultFields
+  }
+}
+    fragment ChangePasswordPayloadDefaultFields on ChangePasswordPayload {
+  success
+  revokedCount
+}
+fragment ValidationErrorDefaultFields on ValidationError {
+  message
+  code
+  field
+  constraint
+}
+fragment AuthErrorDefaultFields on AuthError {
+  message
+  code
+}`) as unknown as TypedDocumentString<ChangePasswordMutation, ChangePasswordMutationVariables>;
+export const ConfirmFreeCancellationDocument = /*#__PURE__*/ new TypedDocumentString(`
+    mutation ConfirmFreeCancellation($tierId: ID!, $quotedAt: Time!, $fingerprint: String!, $requestId: String, $expectedPlanVersion: Int) {
+  confirmFreeCancellation(
+    tierId: $tierId
+    quotedAt: $quotedAt
+    fingerprint: $fingerprint
+    requestId: $requestId
+    expectedPlanVersion: $expectedPlanVersion
+  ) {
+    __typename
+    ...ChangeBillingTierPayloadDefaultFields
+    ...ValidationErrorDefaultFields
+    ...AuthErrorDefaultFields
+  }
+}
+    fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {
+  success
+  message
+  appliedTier {
+    id
+    tierName
+    tierLevel
+    displayName
+    description
+    basePrice
+    currency
+    billingPeriod
+    features {
+      supportLevel
+      sla
+      processingCustomizable
+    }
+    pricingRules {
+      meter
+      model
+      currency
+      includedQuantity
+      unitPrice
+      configJson
+    }
+    entitlements {
+      key
+      value
+    }
+    supportLevel
+    slaLevel
+    meteringEnabled
+    isEnterprise
+  }
+  pendingTier {
+    id
+    tierName
+    tierLevel
+    displayName
+    description
+    basePrice
+    currency
+    billingPeriod
+    features {
+      supportLevel
+      sla
+      processingCustomizable
+    }
+    pricingRules {
+      meter
+      model
+      currency
+      includedQuantity
+      unitPrice
+      configJson
+    }
+    entitlements {
+      key
+      value
+    }
+    supportLevel
+    slaLevel
+    meteringEnabled
+    isEnterprise
+  }
+  effectiveAt
+  planChoiceVersion
 }
 fragment ValidationErrorDefaultFields on ValidationError {
   message
@@ -21772,6 +21791,7 @@ export const GetBillingStatusDocument = /*#__PURE__*/ new TypedDocumentString(`
     pendingEffectiveAt
     pendingReason
     presentmentCurrency
+    planChoiceVersion
     createdAt
     updatedAt
   }

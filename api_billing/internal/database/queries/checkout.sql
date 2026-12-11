@@ -225,3 +225,48 @@ SET provider_payment_id = COALESCE(intent.provider_payment_id, NULLIF(sqlc.arg(p
     status = 'succeeded', succeeded_at = COALESCE(intent.succeeded_at, sqlc.arg(completed_at)), updated_at = NOW()
 FROM purser.pending_topups topup
 WHERE topup.intent_id = intent.id AND topup.id = sqlc.arg(topup_id)::text::uuid;
+
+-- name: GetPendingClusterCheckout :one
+-- A monthly cluster checkout that has not activated: its session may still be
+-- open, or its first payment may still be settling.
+SELECT COALESCE(intent_id::text, '')::text AS intent_id,
+       COALESCE(checkout_session_id, '')::text AS session_id,
+       COALESCE(stripe_customer_id, '')::text AS customer_id
+FROM purser.cluster_subscriptions
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND cluster_id = sqlc.arg(cluster_id)
+  AND status = 'pending_payment';
+
+-- name: WithdrawPendingClusterCheckout :execrows
+UPDATE purser.cluster_subscriptions
+SET status = 'cancelled',
+    stripe_subscription_status = CASE WHEN stripe_subscription_id IS NULL THEN 'incomplete_expired' ELSE 'canceled' END,
+    cancelled_at = NOW(),
+    updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND cluster_id = sqlc.arg(cluster_id)
+  AND status = 'pending_payment'
+  AND COALESCE(intent_id::text, '') = sqlc.arg(intent_id)::text;
+
+-- name: CancelClusterCheckoutIntent :exec
+UPDATE purser.payment_provider_intents
+SET status = 'cancelled', updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND id = NULLIF(sqlc.arg(intent_id)::text, '')::uuid
+  AND status NOT IN ('succeeded', 'cancelled', 'expired', 'terminal_failed');
+
+-- name: IsWithdrawnClusterCheckout :one
+-- True when the customer unsubscribed while this checkout was pending, so a
+-- late provider callback for it must not activate the cluster.
+SELECT EXISTS (
+    SELECT 1
+    FROM purser.cluster_subscriptions cs
+    JOIN purser.payment_provider_intents i ON i.id = cs.intent_id AND i.tenant_id = cs.tenant_id
+    WHERE cs.tenant_id = sqlc.arg(tenant_id)::text::uuid
+      AND cs.cluster_id = sqlc.arg(cluster_id)
+      AND cs.status = 'cancelled'
+      AND i.status = 'cancelled'
+      AND (i.provider_session_id = NULLIF(sqlc.arg(session_id)::text, '')
+           OR i.provider_subscription_id = NULLIF(sqlc.arg(subscription_id)::text, '')
+           OR cs.stripe_subscription_id = NULLIF(sqlc.arg(subscription_id)::text, ''))
+)::boolean AS withdrawn;

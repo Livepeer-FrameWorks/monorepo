@@ -95,6 +95,15 @@ invoice while the return to the consumer is pending. Bank settlement is tracked
 separately, preserving operator attribution for delivered service.
 Cancellation of renewal does not refund an activated month.
 
+`unsubscribeFromCluster` calls Purser's `CancelClusterSubscription` before
+Quartermaster removes access, and refuses the unsubscribe when billing cannot be
+stopped. A monthly checkout that has not activated is withdrawn: an open Stripe
+session is expired, a completed one has its unactivated subscription cancelled
+and its checkout invoice refunded, and a first payment still settling refuses the
+unsubscribe until it settles. A provider callback for a withdrawn checkout does
+not activate the cluster. Tenants who unsubscribed before this ordering keep
+their Purser billing until an operator cancels it.
+
 ### Tenant-cluster binding
 
 Streams inherit the tenant's preferred cluster (set via `SetPreferredCluster` mutation).

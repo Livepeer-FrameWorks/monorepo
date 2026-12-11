@@ -149,6 +149,24 @@ func (q *Queries) AttachStripeIntentToInvoicePayment(ctx context.Context, arg At
 	return result.RowsAffected()
 }
 
+const cancelClusterCheckoutIntent = `-- name: CancelClusterCheckoutIntent :exec
+UPDATE purser.payment_provider_intents
+SET status = 'cancelled', updated_at = NOW()
+WHERE tenant_id = $1::text::uuid
+  AND id = NULLIF($2::text, '')::uuid
+  AND status NOT IN ('succeeded', 'cancelled', 'expired', 'terminal_failed')
+`
+
+type CancelClusterCheckoutIntentParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	IntentID string `db:"intent_id" json:"intent_id"`
+}
+
+func (q *Queries) CancelClusterCheckoutIntent(ctx context.Context, arg CancelClusterCheckoutIntentParams) error {
+	_, err := q.db.ExecContext(ctx, cancelClusterCheckoutIntent, arg.TenantID, arg.IntentID)
+	return err
+}
+
 const clearStagedStripeClusterSubscription = `-- name: ClearStagedStripeClusterSubscription :exec
 UPDATE purser.cluster_subscriptions
 SET status = 'cancelled', stripe_subscription_status = 'incomplete_expired', updated_at = NOW()
@@ -285,6 +303,36 @@ func (q *Queries) GetClusterSubscriptionStatus(ctx context.Context, arg GetClust
 	return status, err
 }
 
+const getPendingClusterCheckout = `-- name: GetPendingClusterCheckout :one
+SELECT COALESCE(intent_id::text, '')::text AS intent_id,
+       COALESCE(checkout_session_id, '')::text AS session_id,
+       COALESCE(stripe_customer_id, '')::text AS customer_id
+FROM purser.cluster_subscriptions
+WHERE tenant_id = $1::text::uuid
+  AND cluster_id = $2
+  AND status = 'pending_payment'
+`
+
+type GetPendingClusterCheckoutParams struct {
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+	ClusterID string `db:"cluster_id" json:"cluster_id"`
+}
+
+type GetPendingClusterCheckoutRow struct {
+	IntentID   string `db:"intent_id" json:"intent_id"`
+	SessionID  string `db:"session_id" json:"session_id"`
+	CustomerID string `db:"customer_id" json:"customer_id"`
+}
+
+// A monthly cluster checkout that has not activated: its session may still be
+// open, or its first payment may still be settling.
+func (q *Queries) GetPendingClusterCheckout(ctx context.Context, arg GetPendingClusterCheckoutParams) (GetPendingClusterCheckoutRow, error) {
+	row := q.db.QueryRowContext(ctx, getPendingClusterCheckout, arg.TenantID, arg.ClusterID)
+	var i GetPendingClusterCheckoutRow
+	err := row.Scan(&i.IntentID, &i.SessionID, &i.CustomerID)
+	return i, err
+}
+
 const holdPendingTopupForOperatorReview = `-- name: HoldPendingTopupForOperatorReview :exec
 INSERT INTO purser.payment_reversals (
     tenant_id, pending_topup_id, provider, reversal_type, provider_reversal_id,
@@ -342,6 +390,42 @@ func (q *Queries) HoldPendingTopupForOperatorReview(ctx context.Context, arg Hol
 		arg.FxReferenceDate,
 	)
 	return err
+}
+
+const isWithdrawnClusterCheckout = `-- name: IsWithdrawnClusterCheckout :one
+SELECT EXISTS (
+    SELECT 1
+    FROM purser.cluster_subscriptions cs
+    JOIN purser.payment_provider_intents i ON i.id = cs.intent_id AND i.tenant_id = cs.tenant_id
+    WHERE cs.tenant_id = $1::text::uuid
+      AND cs.cluster_id = $2
+      AND cs.status = 'cancelled'
+      AND i.status = 'cancelled'
+      AND (i.provider_session_id = NULLIF($3::text, '')
+           OR i.provider_subscription_id = NULLIF($4::text, '')
+           OR cs.stripe_subscription_id = NULLIF($4::text, ''))
+)::boolean AS withdrawn
+`
+
+type IsWithdrawnClusterCheckoutParams struct {
+	TenantID       string `db:"tenant_id" json:"tenant_id"`
+	ClusterID      string `db:"cluster_id" json:"cluster_id"`
+	SessionID      string `db:"session_id" json:"session_id"`
+	SubscriptionID string `db:"subscription_id" json:"subscription_id"`
+}
+
+// True when the customer unsubscribed while this checkout was pending, so a
+// late provider callback for it must not activate the cluster.
+func (q *Queries) IsWithdrawnClusterCheckout(ctx context.Context, arg IsWithdrawnClusterCheckoutParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isWithdrawnClusterCheckout,
+		arg.TenantID,
+		arg.ClusterID,
+		arg.SessionID,
+		arg.SubscriptionID,
+	)
+	var withdrawn bool
+	err := row.Scan(&withdrawn)
+	return withdrawn, err
 }
 
 const linkStripeIntentSubscription = `-- name: LinkStripeIntentSubscription :exec
@@ -599,4 +683,30 @@ func (q *Queries) UpsertPendingStripeClusterSubscription(ctx context.Context, ar
 		arg.SessionID,
 	)
 	return err
+}
+
+const withdrawPendingClusterCheckout = `-- name: WithdrawPendingClusterCheckout :execrows
+UPDATE purser.cluster_subscriptions
+SET status = 'cancelled',
+    stripe_subscription_status = CASE WHEN stripe_subscription_id IS NULL THEN 'incomplete_expired' ELSE 'canceled' END,
+    cancelled_at = NOW(),
+    updated_at = NOW()
+WHERE tenant_id = $1::text::uuid
+  AND cluster_id = $2
+  AND status = 'pending_payment'
+  AND COALESCE(intent_id::text, '') = $3::text
+`
+
+type WithdrawPendingClusterCheckoutParams struct {
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+	ClusterID string `db:"cluster_id" json:"cluster_id"`
+	IntentID  string `db:"intent_id" json:"intent_id"`
+}
+
+func (q *Queries) WithdrawPendingClusterCheckout(ctx context.Context, arg WithdrawPendingClusterCheckoutParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, withdrawPendingClusterCheckout, arg.TenantID, arg.ClusterID, arg.IntentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

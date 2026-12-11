@@ -16,7 +16,8 @@ SELECT id, tenant_id, tier_id, status, billing_email, started_at,
        pending_tier_id, pending_effective_at, pending_reason,
        COALESCE(created_at, TIMESTAMP 'epoch') AS created_at,
        COALESCE(updated_at, TIMESTAMP 'epoch') AS updated_at,
-       presentment_currency::text AS presentment_currency, automatic_prepaid_usage
+       presentment_currency::text AS presentment_currency, automatic_prepaid_usage,
+       plan_choice_version
 FROM purser.tenant_subscriptions
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND status != 'cancelled'
 ORDER BY created_at DESC

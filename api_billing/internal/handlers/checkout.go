@@ -687,6 +687,19 @@ func (s *Service) transitionStripeClusterSubscription(ctx context.Context, tenan
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("lookup cluster subscription status: %w", err)
 		}
+		if currentStatus == "cancelled" {
+			withdrawn, withdrawnErr := q.IsWithdrawnClusterCheckout(ctx, purserdb.IsWithdrawnClusterCheckoutParams{
+				TenantID: tenantID, ClusterID: clusterID, SessionID: sessionID, SubscriptionID: subscriptionID,
+			})
+			if withdrawnErr != nil {
+				return fmt.Errorf("check withdrawn cluster checkout: %w", withdrawnErr)
+			}
+			if withdrawn {
+				s.logger.WithFields(logging.Fields{"tenant_id": tenantID, "cluster_id": clusterID, "subscription_id": subscriptionID}).
+					Warn("Ignored activation of a cluster checkout the customer withdrew")
+				return nil
+			}
+		}
 		// Materialization is idempotent. A failed grant leaves the callback
 		// retryable instead of committing active billing without access.
 		if currentStatus != "active" && s.qmClient != nil {

@@ -1804,6 +1804,16 @@ type Mutation {
     tierId: ID!
     quotedAt: Time!
     fingerprint: String!
+    """
+    Identifies this plan choice; a re-send with the same ID repeats a choice
+    that already committed. The gateway assigns one when omitted.
+    """
+    requestId: String
+    """
+    The subscription's planChoiceVersion the choice was made against. A choice
+    made against an older version is refused with PLAN_CHANGED.
+    """
+    expectedPlanVersion: Int
   ): ChangeBillingTierResult!
   setAutomaticTopup(input: SetAutomaticTopupInput!): AutomaticTopupSettings!
   platformDisableAutomaticTopup(tenantId: ID!, reason: String!): AutomaticTopupSettings!
@@ -2305,14 +2315,24 @@ type Mutation {
   A refusal returns ValidationError whose code is one of PENDING_CHECKOUT,
   PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED,
   DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE,
-  TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or
-  BILLING_PROFILE_REQUIRED, with a message to show the customer.
+  TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED,
+  BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer.
   """
   changeBillingTier(
     """
     The target billing tier. Must be active, non-Enterprise and postpaid (tier_level >= 1).
     """
     tierId: ID!
+    """
+    Identifies this plan choice; a re-send with the same ID repeats a choice
+    that already committed. The gateway assigns one when omitted.
+    """
+    requestId: String
+    """
+    The subscription's planChoiceVersion the choice was made against. A choice
+    made against an older version is refused with PLAN_CHANGED.
+    """
+    expectedPlanVersion: Int
   ): ChangeBillingTierResult!
 
   # ==================== AI Consultant (Skipper) ====================
@@ -3772,6 +3792,8 @@ type ChangeBillingTierPayload {
   pendingTier: BillingTier
   "When a scheduled downgrade will take effect."
   effectiveAt: Time
+  "The subscription's planChoiceVersion after this choice."
+  planChoiceVersion: Int
 }
 
 input CreateEdgeClusterInput {
@@ -5864,6 +5886,8 @@ type TenantSubscription {
   pendingReason: String
   "Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR."
   presentmentCurrency: Currency!
+  "Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion."
+  planChoiceVersion: Int!
   createdAt: Time!
   updatedAt: Time!
 }

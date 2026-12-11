@@ -71,6 +71,7 @@ func TestOwnerAuditedMutationsSendNoBridgeEvent(t *testing.T) {
 			CreateClusterSubscriptionFn: func(context.Context, string, string, string) (*purserpb.ClusterSubscriptionResponse, error) {
 				return &purserpb.ClusterSubscriptionResponse{Status: "active"}, nil
 			},
+			CancelClusterSubscriptionFn: func(context.Context, string, string) error { return nil },
 		}),
 		clientstest.WithQuartermaster(&clientstest.FakeQuartermaster{
 			UnsubscribeFromClusterFn: func(context.Context, *quartermasterpb.UnsubscribeFromClusterRequest) (*emptypb.Empty, error) {

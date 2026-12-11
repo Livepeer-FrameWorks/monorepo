@@ -2330,8 +2330,8 @@ func (r *mutationResolver) PreviewFreeCancellation(ctx context.Context, tierID s
 }
 
 // ConfirmFreeCancellation is the resolver for the confirmFreeCancellation field.
-func (r *mutationResolver) ConfirmFreeCancellation(ctx context.Context, tierID string, quotedAt time.Time, fingerprint string) (model.ChangeBillingTierResult, error) {
-	return r.DoChangeBillingTier(ctx, tierID, &purserpb.ConfirmFreeCancellationRequest{QuotedAt: timestamppb.New(quotedAt), ExpectedFingerprint: fingerprint})
+func (r *mutationResolver) ConfirmFreeCancellation(ctx context.Context, tierID string, quotedAt time.Time, fingerprint string, requestID *string, expectedPlanVersion *int) (model.ChangeBillingTierResult, error) {
+	return r.DoChangeBillingTier(ctx, tierID, resolvers.PlanChoice{RequestID: requestID, ExpectedVersion: expectedPlanVersion}, &purserpb.ConfirmFreeCancellationRequest{QuotedAt: timestamppb.New(quotedAt), ExpectedFingerprint: fingerprint})
 }
 
 // SetAutomaticTopup is the resolver for the setAutomaticTopup field.
@@ -2608,8 +2608,8 @@ func (r *mutationResolver) PromoteToPaid(ctx context.Context, tierID string) (mo
 }
 
 // ChangeBillingTier is the resolver for the changeBillingTier field.
-func (r *mutationResolver) ChangeBillingTier(ctx context.Context, tierID string) (model.ChangeBillingTierResult, error) {
-	return r.DoChangeBillingTier(ctx, tierID)
+func (r *mutationResolver) ChangeBillingTier(ctx context.Context, tierID string, requestID *string, expectedPlanVersion *int) (model.ChangeBillingTierResult, error) {
+	return r.DoChangeBillingTier(ctx, tierID, resolvers.PlanChoice{RequestID: requestID, ExpectedVersion: expectedPlanVersion})
 }
 
 // DeleteSkipperConversation is the resolver for the deleteSkipperConversation field.

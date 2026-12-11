@@ -30,11 +30,11 @@ func typedRefusal(t *testing.T, reason, message string) error {
 func TestChangeBillingTierPresentsTypedRefusals(t *testing.T) {
 	message := "Your plan is arranged by FrameWorks. Contact us to change it before the arrangement ends."
 	resolver := purserResolver(&clientstest.FakePurser{
-		ChangeBillingTierFn: func(context.Context, string, string) (*purserpb.ChangeBillingTierResponse, error) {
+		ChangeBillingTierFn: func(context.Context, *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
 			return nil, typedRefusal(t, "OUTSTANDING_GRANT", message)
 		},
 	})
-	res, err := resolver.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro")
+	res, err := resolver.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro", PlanChoice{})
 	if err != nil {
 		t.Fatal(err)
 	}

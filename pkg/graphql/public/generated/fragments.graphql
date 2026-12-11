@@ -571,6 +571,7 @@ fragment BillingStatusDefaultFields on BillingStatus {
     pendingEffectiveAt
     pendingReason
     presentmentCurrency
+    planChoiceVersion
     createdAt
     updatedAt
   }
@@ -854,6 +855,7 @@ fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {
     isEnterprise
   }
   effectiveAt
+  planChoiceVersion
 }
 
 fragment ChangePasswordPayloadDefaultFields on ChangePasswordPayload {

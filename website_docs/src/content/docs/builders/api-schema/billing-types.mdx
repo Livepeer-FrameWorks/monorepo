@@ -214,6 +214,7 @@ Result of a postpaid tier change. appliedTier identifies a committed upgrade. pe
 - **appliedTier**: `BillingTier` ([BillingTier](/builders/api-schema/billing-types/#billingtier)) — The active tier after the upgrade&#39;s billing boundary commits.
 - **pendingTier**: `BillingTier` ([BillingTier](/builders/api-schema/billing-types/#billingtier)) — The target of a pending upgrade or scheduled downgrade.
 - **effectiveAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When a scheduled downgrade will take effect.
+- **planChoiceVersion**: `Int` — The subscription&#39;s planChoiceVersion after this choice.
 
 ## ChangeBillingTierResult
 
@@ -838,6 +839,7 @@ Stripe Checkout Session - redirect URL for hosted checkout.
 - **pendingEffectiveAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **pendingReason**: `String` — Why pendingTier is set: downgrade (applies at pendingEffectiveAt; see BillingLifecycle.pendingTierState), tier_upgrade (a paid upgrade being confirmed) or stripe_checkout (a checkout awaiting payment).
 - **presentmentCurrency**: `Currency!` ([Currency](/builders/api-schema/billing-types/#currency)) — Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR.
+- **planChoiceVersion**: `Int!` — Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion.
 - **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 

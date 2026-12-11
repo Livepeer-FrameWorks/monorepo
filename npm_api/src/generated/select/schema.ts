@@ -848,6 +848,8 @@ export interface ChangeBillingTierPayload {
     pendingTier: (BillingTier | null)
     /** When a scheduled downgrade will take effect. */
     effectiveAt: (Scalars['Time'] | null)
+    /** The subscription's planChoiceVersion after this choice. */
+    planChoiceVersion: (Scalars['Int'] | null)
     __typename: 'ChangeBillingTierPayload'
 }
 
@@ -3653,8 +3655,8 @@ export interface Mutation {
      * A refusal returns ValidationError whose code is one of PENDING_CHECKOUT,
      * PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED,
      * DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE,
-     * TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or
-     * BILLING_PROFILE_REQUIRED, with a message to show the customer.
+     * TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED,
+     * BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer.
      */
     changeBillingTier: ChangeBillingTierResult
     /** Delete a Skipper conversation. */
@@ -6958,6 +6960,8 @@ export interface TenantSubscription {
     pendingReason: (Scalars['String'] | null)
     /** Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR. */
     presentmentCurrency: Scalars['Currency']
+    /** Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion. */
+    planChoiceVersion: Scalars['Int']
     createdAt: Scalars['Time']
     updatedAt: Scalars['Time']
     __typename: 'TenantSubscription'
@@ -8758,6 +8762,8 @@ export interface ChangeBillingTierPayloadGenqlSelection{
     pendingTier?: BillingTierGenqlSelection
     /** When a scheduled downgrade will take effect. */
     effectiveAt?: boolean | number
+    /** The subscription's planChoiceVersion after this choice. */
+    planChoiceVersion?: boolean | number
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -11995,7 +12001,17 @@ export interface MutationGenqlSelection{
     /** Enable PAYG pricing from the prepaid balance, including after an explicit choice of Free. Existing paid monthly subscriptions are preserved. */
     enablePrepaidUsage?: EnablePrepaidUsagePayloadGenqlSelection
     previewFreeCancellation?: (FreeCancellationReviewGenqlSelection & { __args: {tierId: Scalars['ID']} })
-    confirmFreeCancellation?: (ChangeBillingTierResultGenqlSelection & { __args: {tierId: Scalars['ID'], quotedAt: Scalars['Time'], fingerprint: Scalars['String']} })
+    confirmFreeCancellation?: (ChangeBillingTierResultGenqlSelection & { __args: {tierId: Scalars['ID'], quotedAt: Scalars['Time'], fingerprint: Scalars['String'],
+    /**
+     * Identifies this plan choice; a re-send with the same ID repeats a choice
+     * that already committed. The gateway assigns one when omitted.
+     */
+    requestId?: (Scalars['String'] | null),
+    /**
+     * The subscription's planChoiceVersion the choice was made against. A choice
+     * made against an older version is refused with PLAN_CHANGED.
+     */
+    expectedPlanVersion?: (Scalars['Int'] | null)} })
     setAutomaticTopup?: (AutomaticTopupSettingsGenqlSelection & { __args: {input: SetAutomaticTopupInput} })
     /** Update the current tenant's profile. */
     updateTenant?: (UpdateTenantResultGenqlSelection & { __args: {
@@ -12255,12 +12271,22 @@ export interface MutationGenqlSelection{
      * A refusal returns ValidationError whose code is one of PENDING_CHECKOUT,
      * PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED,
      * DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE,
-     * TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or
-     * BILLING_PROFILE_REQUIRED, with a message to show the customer.
+     * TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED,
+     * BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer.
      */
     changeBillingTier?: (ChangeBillingTierResultGenqlSelection & { __args: {
     /** The target billing tier. Must be active, non-Enterprise and postpaid (tier_level >= 1). */
-    tierId: Scalars['ID']} })
+    tierId: Scalars['ID'],
+    /**
+     * Identifies this plan choice; a re-send with the same ID repeats a choice
+     * that already committed. The gateway assigns one when omitted.
+     */
+    requestId?: (Scalars['String'] | null),
+    /**
+     * The subscription's planChoiceVersion the choice was made against. A choice
+     * made against an older version is refused with PLAN_CHANGED.
+     */
+    expectedPlanVersion?: (Scalars['Int'] | null)} })
     /** Delete a Skipper conversation. */
     deleteSkipperConversation?: { __args: {id: Scalars['ID']} }
     /** Update the title of a Skipper conversation. */
@@ -16261,6 +16287,8 @@ export interface TenantSubscriptionGenqlSelection{
     pendingReason?: boolean | number
     /** Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR. */
     presentmentCurrency?: boolean | number
+    /** Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion. */
+    planChoiceVersion?: boolean | number
     createdAt?: boolean | number
     updatedAt?: boolean | number
     __typename?: boolean | number

@@ -2967,8 +2967,11 @@ type TenantSubscription struct {
 	// from the billing country. The prepaid ledger is always EUR.
 	PresentmentCurrency   string `protobuf:"bytes,35,opt,name=presentment_currency,json=presentmentCurrency,proto3" json:"presentment_currency,omitempty"`
 	AutomaticPrepaidUsage bool   `protobuf:"varint,36,opt,name=automatic_prepaid_usage,json=automaticPrepaidUsage,proto3" json:"automatic_prepaid_usage,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Counts the plan choices committed through ChangeBillingTier; a plan change
+	// passes it back as expected_plan_version.
+	PlanChoiceVersion int64 `protobuf:"varint,37,opt,name=plan_choice_version,json=planChoiceVersion,proto3" json:"plan_choice_version,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TenantSubscription) Reset() {
@@ -3237,6 +3240,13 @@ func (x *TenantSubscription) GetAutomaticPrepaidUsage() bool {
 		return x.AutomaticPrepaidUsage
 	}
 	return false
+}
+
+func (x *TenantSubscription) GetPlanChoiceVersion() int64 {
+	if x != nil {
+		return x.PlanChoiceVersion
+	}
+	return 0
 }
 
 type BillingAddress struct {
@@ -10481,11 +10491,18 @@ func (x *PromoteToPaidResponse) GetPrimaryClusterId() string {
 // Request to change the postpaid billing tier (upgrade or downgrade).
 // Rejects prepaid-default and inactive tiers.
 type ChangeBillingTierRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	TierId        string                 `protobuf:"bytes,2,opt,name=tier_id,json=tierId,proto3" json:"tier_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TenantId string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	TierId   string                 `protobuf:"bytes,2,opt,name=tier_id,json=tierId,proto3" json:"tier_id,omitempty"`
+	// Identifies one plan choice. A re-send of the choice that last committed
+	// repeats it instead of being refused.
+	RequestId string `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// The plan_choice_version the customer chose against. A request made against
+	// an older version is refused with PLAN_CHANGED, so a late re-send cannot
+	// undo a newer choice.
+	ExpectedPlanVersion *int64 `protobuf:"varint,4,opt,name=expected_plan_version,json=expectedPlanVersion,proto3,oneof" json:"expected_plan_version,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ChangeBillingTierRequest) Reset() {
@@ -10532,6 +10549,20 @@ func (x *ChangeBillingTierRequest) GetTierId() string {
 	return ""
 }
 
+func (x *ChangeBillingTierRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ChangeBillingTierRequest) GetExpectedPlanVersion() int64 {
+	if x != nil && x.ExpectedPlanVersion != nil {
+		return *x.ExpectedPlanVersion
+	}
+	return 0
+}
+
 // Response distinguishes an applied upgrade from pending reconciliation or a
 // downgrade scheduled for the current period's end.
 type ChangeBillingTierResponse struct {
@@ -10546,8 +10577,10 @@ type ChangeBillingTierResponse struct {
 	// Populated on immediate apply.
 	EligibleClusterIds []string `protobuf:"bytes,6,rep,name=eligible_cluster_ids,json=eligibleClusterIds,proto3" json:"eligible_cluster_ids,omitempty"`
 	PrimaryClusterId   string   `protobuf:"bytes,7,opt,name=primary_cluster_id,json=primaryClusterId,proto3" json:"primary_cluster_id,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The plan_choice_version after this choice.
+	PlanChoiceVersion int64 `protobuf:"varint,8,opt,name=plan_choice_version,json=planChoiceVersion,proto3" json:"plan_choice_version,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ChangeBillingTierResponse) Reset() {
@@ -10627,6 +10660,13 @@ func (x *ChangeBillingTierResponse) GetPrimaryClusterId() string {
 		return x.PrimaryClusterId
 	}
 	return ""
+}
+
+func (x *ChangeBillingTierResponse) GetPlanChoiceVersion() int64 {
+	if x != nil {
+		return x.PlanChoiceVersion
+	}
+	return 0
 }
 
 type AdminAssignTierRequest struct {
@@ -17940,6 +17980,9 @@ type ConfirmFreeCancellationRequest struct {
 	TierId              string                 `protobuf:"bytes,2,opt,name=tier_id,json=tierId,proto3" json:"tier_id,omitempty"`
 	QuotedAt            *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=quoted_at,json=quotedAt,proto3" json:"quoted_at,omitempty"`
 	ExpectedFingerprint string                 `protobuf:"bytes,4,opt,name=expected_fingerprint,json=expectedFingerprint,proto3" json:"expected_fingerprint,omitempty"`
+	// As on ChangeBillingTierRequest.
+	RequestId           string `protobuf:"bytes,5,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	ExpectedPlanVersion *int64 `protobuf:"varint,6,opt,name=expected_plan_version,json=expectedPlanVersion,proto3,oneof" json:"expected_plan_version,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -18000,6 +18043,20 @@ func (x *ConfirmFreeCancellationRequest) GetExpectedFingerprint() string {
 		return x.ExpectedFingerprint
 	}
 	return ""
+}
+
+func (x *ConfirmFreeCancellationRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ConfirmFreeCancellationRequest) GetExpectedPlanVersion() int64 {
+	if x != nil && x.ExpectedPlanVersion != nil {
+		return *x.ExpectedPlanVersion
+	}
+	return 0
 }
 
 type AdminGetInvoiceRefundRequest struct {
@@ -18353,7 +18410,7 @@ const file_purser_proto_rawDesc = "" +
 	"\x10eur_amount_cents\x18\x03 \x01(\x03R\x0eeurAmountCents\x12\"\n" +
 	"\runits_per_eur\x18\x04 \x01(\tR\vunitsPerEur\x12\x16\n" +
 	"\x06source\x18\x05 \x01(\tR\x06source\x12%\n" +
-	"\x0ereference_date\x18\x06 \x01(\tR\rreferenceDate\"\xe8\x12\n" +
+	"\x0ereference_date\x18\x06 \x01(\tR\rreferenceDate\"\x98\x13\n" +
 	"\x12TenantSubscription\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x17\n" +
@@ -18392,7 +18449,8 @@ const file_purser_proto_rawDesc = "" +
 	"\x14pending_effective_at\x18! \x01(\v2\x1a.google.protobuf.TimestampH\x10R\x12pendingEffectiveAt\x88\x01\x01\x12*\n" +
 	"\x0epending_reason\x18\" \x01(\tH\x11R\rpendingReason\x88\x01\x01\x121\n" +
 	"\x14presentment_currency\x18# \x01(\tR\x13presentmentCurrency\x126\n" +
-	"\x17automatic_prepaid_usage\x18$ \x01(\bR\x15automaticPrepaidUsage\x1aG\n" +
+	"\x17automatic_prepaid_usage\x18$ \x01(\bR\x15automaticPrepaidUsage\x12.\n" +
+	"\x13plan_choice_version\x18% \x01(\x03R\x11planChoiceVersion\x1aG\n" +
 	"\x19EntitlementOverridesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +
@@ -19222,10 +19280,14 @@ const file_purser_proto_rawDesc = "" +
 	"\n" +
 	"tier_level\x18\x06 \x01(\x05R\ttierLevel\x120\n" +
 	"\x14eligible_cluster_ids\x18\a \x03(\tR\x12eligibleClusterIds\x12,\n" +
-	"\x12primary_cluster_id\x18\b \x01(\tR\x10primaryClusterId\"P\n" +
+	"\x12primary_cluster_id\x18\b \x01(\tR\x10primaryClusterId\"\xc2\x01\n" +
 	"\x18ChangeBillingTierRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x17\n" +
-	"\atier_id\x18\x02 \x01(\tR\x06tierId\"\xbe\x02\n" +
+	"\atier_id\x18\x02 \x01(\tR\x06tierId\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x03 \x01(\tR\trequestId\x127\n" +
+	"\x15expected_plan_version\x18\x04 \x01(\x03H\x00R\x13expectedPlanVersion\x88\x01\x01B\x18\n" +
+	"\x16_expected_plan_version\"\xee\x02\n" +
 	"\x19ChangeBillingTierResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12&\n" +
@@ -19233,7 +19295,8 @@ const file_purser_proto_rawDesc = "" +
 	"\x0fpending_tier_id\x18\x04 \x01(\tR\rpendingTierId\x12=\n" +
 	"\feffective_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\veffectiveAt\x120\n" +
 	"\x14eligible_cluster_ids\x18\x06 \x03(\tR\x12eligibleClusterIds\x12,\n" +
-	"\x12primary_cluster_id\x18\a \x01(\tR\x10primaryClusterId\"\x8f\x01\n" +
+	"\x12primary_cluster_id\x18\a \x01(\tR\x10primaryClusterId\x12.\n" +
+	"\x13plan_choice_version\x18\b \x01(\x03R\x11planChoiceVersion\"\x8f\x01\n" +
 	"\x16AdminAssignTierRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
 	"\ttier_name\x18\x02 \x01(\tR\btierName\x12#\n" +
@@ -19882,12 +19945,16 @@ const file_purser_proto_rawDesc = "" +
 	"\x10refund_now_minor\x18\x06 \x01(\x03R\x0erefundNowMinor\x125\n" +
 	"\x17wallet_credit_now_minor\x18\a \x01(\x03R\x14walletCreditNowMinor\x12\x1a\n" +
 	"\bcurrency\x18\b \x01(\tR\bcurrency\x120\n" +
-	"\x14future_usage_message\x18\t \x01(\tR\x12futureUsageMessage\"\xc2\x01\n" +
+	"\x14future_usage_message\x18\t \x01(\tR\x12futureUsageMessage\"\xb4\x02\n" +
 	"\x1eConfirmFreeCancellationRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x17\n" +
 	"\atier_id\x18\x02 \x01(\tR\x06tierId\x127\n" +
 	"\tquoted_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bquotedAt\x121\n" +
-	"\x14expected_fingerprint\x18\x04 \x01(\tR\x13expectedFingerprint\"Z\n" +
+	"\x14expected_fingerprint\x18\x04 \x01(\tR\x13expectedFingerprint\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x05 \x01(\tR\trequestId\x127\n" +
+	"\x15expected_plan_version\x18\x06 \x01(\x03H\x00R\x13expectedPlanVersion\x88\x01\x01B\x18\n" +
+	"\x16_expected_plan_version\"Z\n" +
 	"\x1cAdminGetInvoiceRefundRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1d\n" +
 	"\n" +
@@ -20770,8 +20837,10 @@ func file_purser_proto_init() {
 		(*GetPendingTopupRequest_CheckoutId)(nil),
 	}
 	file_purser_proto_msgTypes[116].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[124].OneofWrappers = []any{}
 	file_purser_proto_msgTypes[130].OneofWrappers = []any{}
 	file_purser_proto_msgTypes[131].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[219].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

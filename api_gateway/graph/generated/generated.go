@@ -656,11 +656,12 @@ type ComplexityRoot struct {
 	}
 
 	ChangeBillingTierPayload struct {
-		AppliedTier func(childComplexity int) int
-		EffectiveAt func(childComplexity int) int
-		Message     func(childComplexity int) int
-		PendingTier func(childComplexity int) int
-		Success     func(childComplexity int) int
+		AppliedTier       func(childComplexity int) int
+		EffectiveAt       func(childComplexity int) int
+		Message           func(childComplexity int) int
+		PendingTier       func(childComplexity int) int
+		PlanChoiceVersion func(childComplexity int) int
+		Success           func(childComplexity int) int
 	}
 
 	ChangePasswordPayload struct {
@@ -2269,10 +2270,10 @@ type ComplexityRoot struct {
 		ApproveClusterSubscription          func(childComplexity int, subscriptionID string) int
 		AssignIncident                      func(childComplexity int, id string, assigneeUserID *string) int
 		BootstrapEdge                       func(childComplexity int, input model.BootstrapEdgeInput) int
-		ChangeBillingTier                   func(childComplexity int, tierID string) int
+		ChangeBillingTier                   func(childComplexity int, tierID string, requestID *string, expectedPlanVersion *int) int
 		ChangePassword                      func(childComplexity int, currentPassword string, newPassword string) int
 		CompleteVodUpload                   func(childComplexity int, input model.CompleteVodUploadInput) int
-		ConfirmFreeCancellation             func(childComplexity int, tierID string, quotedAt time.Time, fingerprint string) int
+		ConfirmFreeCancellation             func(childComplexity int, tierID string, quotedAt time.Time, fingerprint string, requestID *string, expectedPlanVersion *int) int
 		CreateBootstrapToken                func(childComplexity int, input model.CreateBootstrapTokenInput) int
 		CreateCardTopup                     func(childComplexity int, input model.CreateCardTopupInput) int
 		CreateClip                          func(childComplexity int, input model.CreateClipInput) int
@@ -4443,6 +4444,7 @@ type ComplexityRoot struct {
 		PendingEffectiveAt    func(childComplexity int) int
 		PendingReason         func(childComplexity int) int
 		PendingTier           func(childComplexity int) int
+		PlanChoiceVersion     func(childComplexity int) int
 		PresentmentCurrency   func(childComplexity int) int
 		PricingOverrides      func(childComplexity int) int
 		StartedAt             func(childComplexity int) int
@@ -5475,7 +5477,7 @@ type MutationResolver interface {
 	UpdateBillingDetails(ctx context.Context, input model.UpdateBillingDetailsInput) (*purserpb.BillingDetails, error)
 	EnablePrepaidUsage(ctx context.Context) (*model.EnablePrepaidUsagePayload, error)
 	PreviewFreeCancellation(ctx context.Context, tierID string) (*model.FreeCancellationReview, error)
-	ConfirmFreeCancellation(ctx context.Context, tierID string, quotedAt time.Time, fingerprint string) (model.ChangeBillingTierResult, error)
+	ConfirmFreeCancellation(ctx context.Context, tierID string, quotedAt time.Time, fingerprint string, requestID *string, expectedPlanVersion *int) (model.ChangeBillingTierResult, error)
 	SetAutomaticTopup(ctx context.Context, input model.SetAutomaticTopupInput) (*purserpb.AutomaticTopupSettings, error)
 	PlatformDisableAutomaticTopup(ctx context.Context, tenantID string, reason string) (*purserpb.AutomaticTopupSettings, error)
 	PlatformRefundInvoice(ctx context.Context, tenantID string, invoiceID string, requestID string, reason string, confirmed bool, fingerprint string) (*model.PlatformInvoiceRefund, error)
@@ -5525,7 +5527,7 @@ type MutationResolver interface {
 	UnlinkWallet(ctx context.Context, walletID string) (model.UnlinkWalletResult, error)
 	LinkEmail(ctx context.Context, input model.LinkEmailInput) (model.LinkEmailResult, error)
 	PromoteToPaid(ctx context.Context, tierID string) (model.PromoteToPaidResult, error)
-	ChangeBillingTier(ctx context.Context, tierID string) (model.ChangeBillingTierResult, error)
+	ChangeBillingTier(ctx context.Context, tierID string, requestID *string, expectedPlanVersion *int) (model.ChangeBillingTierResult, error)
 	DeleteSkipperConversation(ctx context.Context, id string) (bool, error)
 	UpdateSkipperConversation(ctx context.Context, id string, title string) (*model.SkipperConversationSummary, error)
 	MarkSkipperReportsRead(ctx context.Context, ids []string) (int, error)
@@ -8546,6 +8548,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ChangeBillingTierPayload.PendingTier(childComplexity), true
+	case "ChangeBillingTierPayload.planChoiceVersion":
+		if e.ComplexityRoot.ChangeBillingTierPayload.PlanChoiceVersion == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChangeBillingTierPayload.PlanChoiceVersion(childComplexity), true
 	case "ChangeBillingTierPayload.success":
 		if e.ComplexityRoot.ChangeBillingTierPayload.Success == nil {
 			break
@@ -15487,7 +15495,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.ChangeBillingTier(childComplexity, args["tierId"].(string)), true
+		return e.ComplexityRoot.Mutation.ChangeBillingTier(childComplexity, args["tierId"].(string), args["requestId"].(*string), args["expectedPlanVersion"].(*int)), true
 	case "Mutation.changePassword":
 		if e.ComplexityRoot.Mutation.ChangePassword == nil {
 			break
@@ -15520,7 +15528,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.ConfirmFreeCancellation(childComplexity, args["tierId"].(string), args["quotedAt"].(time.Time), args["fingerprint"].(string)), true
+		return e.ComplexityRoot.Mutation.ConfirmFreeCancellation(childComplexity, args["tierId"].(string), args["quotedAt"].(time.Time), args["fingerprint"].(string), args["requestId"].(*string), args["expectedPlanVersion"].(*int)), true
 	case "Mutation.createBootstrapToken":
 		if e.ComplexityRoot.Mutation.CreateBootstrapToken == nil {
 			break
@@ -26067,6 +26075,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TenantSubscription.PendingTier(childComplexity), true
+	case "TenantSubscription.planChoiceVersion":
+		if e.ComplexityRoot.TenantSubscription.PlanChoiceVersion == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TenantSubscription.PlanChoiceVersion(childComplexity), true
 	case "TenantSubscription.presentmentCurrency":
 		if e.ComplexityRoot.TenantSubscription.PresentmentCurrency == nil {
 			break
@@ -30380,6 +30394,16 @@ type Mutation {
     tierId: ID!
     quotedAt: Time!
     fingerprint: String!
+    """
+    Identifies this plan choice; a re-send with the same ID repeats a choice
+    that already committed. The gateway assigns one when omitted.
+    """
+    requestId: String
+    """
+    The subscription's planChoiceVersion the choice was made against. A choice
+    made against an older version is refused with PLAN_CHANGED.
+    """
+    expectedPlanVersion: Int
   ): ChangeBillingTierResult!
   setAutomaticTopup(input: SetAutomaticTopupInput!): AutomaticTopupSettings!
   platformDisableAutomaticTopup(tenantId: ID!, reason: String!): AutomaticTopupSettings!
@@ -30881,14 +30905,24 @@ type Mutation {
   A refusal returns ValidationError whose code is one of PENDING_CHECKOUT,
   PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED,
   DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE,
-  TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or
-  BILLING_PROFILE_REQUIRED, with a message to show the customer.
+  TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED,
+  BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer.
   """
   changeBillingTier(
     """
     The target billing tier. Must be active, non-Enterprise and postpaid (tier_level >= 1).
     """
     tierId: ID!
+    """
+    Identifies this plan choice; a re-send with the same ID repeats a choice
+    that already committed. The gateway assigns one when omitted.
+    """
+    requestId: String
+    """
+    The subscription's planChoiceVersion the choice was made against. A choice
+    made against an older version is refused with PLAN_CHANGED.
+    """
+    expectedPlanVersion: Int
   ): ChangeBillingTierResult!
 
   # ==================== AI Consultant (Skipper) ====================
@@ -32348,6 +32382,8 @@ type ChangeBillingTierPayload {
   pendingTier: BillingTier
   "When a scheduled downgrade will take effect."
   effectiveAt: Time
+  "The subscription's planChoiceVersion after this choice."
+  planChoiceVersion: Int
 }
 
 input CreateEdgeClusterInput {
@@ -34440,6 +34476,8 @@ type TenantSubscription {
   pendingReason: String
   "Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR."
   presentmentCurrency: Currency!
+  "Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion."
+  planChoiceVersion: Int!
   createdAt: Time!
   updatedAt: Time!
 }
@@ -40757,6 +40795,16 @@ func (ec *executionContext) field_Mutation_changeBillingTier_args(ctx context.Co
 		return nil, err
 	}
 	args["tierId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "requestId", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["requestId"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "expectedPlanVersion", ec.unmarshalOInt2ᚖint)
+	if err != nil {
+		return nil, err
+	}
+	args["expectedPlanVersion"] = arg2
 	return args, nil
 }
 
@@ -40805,6 +40853,16 @@ func (ec *executionContext) field_Mutation_confirmFreeCancellation_args(ctx cont
 		return nil, err
 	}
 	args["fingerprint"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "requestId", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["requestId"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "expectedPlanVersion", ec.unmarshalOInt2ᚖint)
+	if err != nil {
+		return nil, err
+	}
+	args["expectedPlanVersion"] = arg4
 	return args, nil
 }
 
@@ -52932,6 +52990,8 @@ func (ec *executionContext) fieldContext_BillingStatus_subscription(_ context.Co
 				return ec.fieldContext_TenantSubscription_pendingReason(ctx, field)
 			case "presentmentCurrency":
 				return ec.fieldContext_TenantSubscription_presentmentCurrency(ctx, field)
+			case "planChoiceVersion":
+				return ec.fieldContext_TenantSubscription_planChoiceVersion(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_TenantSubscription_createdAt(ctx, field)
 			case "updatedAt":
@@ -55844,6 +55904,35 @@ func (ec *executionContext) fieldContext_ChangeBillingTierPayload_effectiveAt(_ 
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ChangeBillingTierPayload_planChoiceVersion(ctx context.Context, field graphql.CollectedField, obj *model.ChangeBillingTierPayload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ChangeBillingTierPayload_planChoiceVersion,
+		func(ctx context.Context) (any, error) {
+			return obj.PlanChoiceVersion, nil
+		},
+		nil,
+		ec.marshalOInt2ᚖint,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_ChangeBillingTierPayload_planChoiceVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ChangeBillingTierPayload",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -92517,7 +92606,7 @@ func (ec *executionContext) _Mutation_confirmFreeCancellation(ctx context.Contex
 		ec.fieldContext_Mutation_confirmFreeCancellation,
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ConfirmFreeCancellation(ctx, fc.Args["tierId"].(string), fc.Args["quotedAt"].(time.Time), fc.Args["fingerprint"].(string))
+			return ec.Resolvers.Mutation().ConfirmFreeCancellation(ctx, fc.Args["tierId"].(string), fc.Args["quotedAt"].(time.Time), fc.Args["fingerprint"].(string), fc.Args["requestId"].(*string), fc.Args["expectedPlanVersion"].(*int))
 		},
 		nil,
 		ec.marshalNChangeBillingTierResult2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐChangeBillingTierResult,
@@ -93077,6 +93166,8 @@ func (ec *executionContext) fieldContext_Mutation_updateSubscriptionCustomTerms(
 				return ec.fieldContext_TenantSubscription_pendingReason(ctx, field)
 			case "presentmentCurrency":
 				return ec.fieldContext_TenantSubscription_presentmentCurrency(ctx, field)
+			case "planChoiceVersion":
+				return ec.fieldContext_TenantSubscription_planChoiceVersion(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_TenantSubscription_createdAt(ctx, field)
 			case "updatedAt":
@@ -94807,7 +94898,7 @@ func (ec *executionContext) _Mutation_changeBillingTier(ctx context.Context, fie
 		ec.fieldContext_Mutation_changeBillingTier,
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ChangeBillingTier(ctx, fc.Args["tierId"].(string))
+			return ec.Resolvers.Mutation().ChangeBillingTier(ctx, fc.Args["tierId"].(string), fc.Args["requestId"].(*string), fc.Args["expectedPlanVersion"].(*int))
 		},
 		nil,
 		ec.marshalNChangeBillingTierResult2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐChangeBillingTierResult,
@@ -143447,6 +143538,8 @@ func (ec *executionContext) fieldContext_TenantAdminBilling_subscription(_ conte
 				return ec.fieldContext_TenantSubscription_pendingReason(ctx, field)
 			case "presentmentCurrency":
 				return ec.fieldContext_TenantSubscription_presentmentCurrency(ctx, field)
+			case "planChoiceVersion":
+				return ec.fieldContext_TenantSubscription_planChoiceVersion(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_TenantSubscription_createdAt(ctx, field)
 			case "updatedAt":
@@ -147031,6 +147124,35 @@ func (ec *executionContext) fieldContext_TenantSubscription_presentmentCurrency(
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type Currency does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TenantSubscription_planChoiceVersion(ctx context.Context, field graphql.CollectedField, obj *purserpb.TenantSubscription) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_TenantSubscription_planChoiceVersion,
+		func(ctx context.Context) (any, error) {
+			return obj.PlanChoiceVersion, nil
+		},
+		nil,
+		ec.marshalNInt2int64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_TenantSubscription_planChoiceVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TenantSubscription",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -174630,6 +174752,8 @@ func (ec *executionContext) _ChangeBillingTierPayload(ctx context.Context, sel a
 			out.Values[i] = ec._ChangeBillingTierPayload_pendingTier(ctx, field, obj)
 		case "effectiveAt":
 			out.Values[i] = ec._ChangeBillingTierPayload_effectiveAt(ctx, field, obj)
+		case "planChoiceVersion":
+			out.Values[i] = ec._ChangeBillingTierPayload_planChoiceVersion(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -215644,6 +215768,11 @@ func (ec *executionContext) _TenantSubscription(ctx context.Context, sel ast.Sel
 			out.Values[i] = ec._TenantSubscription_pendingReason(ctx, field, obj)
 		case "presentmentCurrency":
 			out.Values[i] = ec._TenantSubscription_presentmentCurrency(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "planChoiceVersion":
+			out.Values[i] = ec._TenantSubscription_planChoiceVersion(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}

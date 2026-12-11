@@ -615,6 +615,9 @@ message TenantSubscription {
   // from the billing country. The prepaid ledger is always EUR.
   string presentment_currency = 35;
   bool automatic_prepaid_usage = 36;
+  // Counts the plan choices committed through ChangeBillingTier; a plan change
+  // passes it back as expected_plan_version.
+  int64 plan_choice_version = 37;
 }
 
 message BillingAddress {
@@ -1714,6 +1717,13 @@ message PromoteToPaidResponse {
 message ChangeBillingTierRequest {
   string tenant_id = 1;
   string tier_id = 2;
+  // Identifies one plan choice. A re-send of the choice that last committed
+  // repeats it instead of being refused.
+  string request_id = 3;
+  // The plan_choice_version the customer chose against. A request made against
+  // an older version is refused with PLAN_CHANGED, so a late re-send cannot
+  // undo a newer choice.
+  optional int64 expected_plan_version = 4;
 }
 
 // Response distinguishes an applied upgrade from pending reconciliation or a
@@ -1729,6 +1739,8 @@ message ChangeBillingTierResponse {
   // Populated on immediate apply.
   repeated string eligible_cluster_ids = 6;
   string primary_cluster_id = 7;
+  // The plan_choice_version after this choice.
+  int64 plan_choice_version = 8;
 }
 
 message AdminAssignTierRequest {
@@ -2691,6 +2703,9 @@ message ConfirmFreeCancellationRequest {
  string tier_id=2;
  google.protobuf.Timestamp quoted_at=3;
  string expected_fingerprint=4;
+ // As on ChangeBillingTierRequest.
+ string request_id=5;
+ optional int64 expected_plan_version=6;
 }
 
 message AdminGetInvoiceRefundRequest {string tenant_id=1;string request_id=2;}

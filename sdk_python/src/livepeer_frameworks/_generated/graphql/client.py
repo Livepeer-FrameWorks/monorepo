@@ -791,7 +791,13 @@ class GraphQLClient(BaseClient):
         data = self.get_data(response)
         return AssignIncident.model_validate(data)
 
-    def change_billing_tier(self, tier_id: str, **kwargs: Any) -> ChangeBillingTier:
+    def change_billing_tier(
+        self,
+        tier_id: str,
+        request_id: Union[Optional[str], UnsetType] = UNSET,
+        expected_plan_version: Union[Optional[int], UnsetType] = UNSET,
+        **kwargs: Any,
+    ) -> ChangeBillingTier:
         """Change the postpaid billing tier. Upgrades start a fresh month and offset the
         replacement fee with the unused retained paid old fee, capped at the replacement
         price, without cash refund or spendable balance. Provider or metering
@@ -805,158 +811,14 @@ class GraphQLClient(BaseClient):
         A refusal returns ValidationError whose code is one of PENDING_CHECKOUT,
         PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED,
         DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE,
-        TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or
-        BILLING_PROFILE_REQUIRED, with a message to show the customer."""
+        TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED,
+        BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer."""
         query = gql("""
-            mutation ChangeBillingTier($tierId: ID!) {
-              changeBillingTier(tierId: $tierId) {
-                __typename
-                ...ChangeBillingTierPayloadDefaultFields
-                ...ValidationErrorDefaultFields
-                ...AuthErrorDefaultFields
-              }
-            }
-
-            fragment AuthErrorDefaultFields on AuthError {
-              message
-              code
-            }
-
-            fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {
-              success
-              message
-              appliedTier {
-                id
-                tierName
-                tierLevel
-                displayName
-                description
-                basePrice
-                currency
-                billingPeriod
-                features {
-                  supportLevel
-                  sla
-                  processingCustomizable
-                }
-                pricingRules {
-                  meter
-                  model
-                  currency
-                  includedQuantity
-                  unitPrice
-                  configJson
-                }
-                entitlements {
-                  key
-                  value
-                }
-                supportLevel
-                slaLevel
-                meteringEnabled
-                isEnterprise
-              }
-              pendingTier {
-                id
-                tierName
-                tierLevel
-                displayName
-                description
-                basePrice
-                currency
-                billingPeriod
-                features {
-                  supportLevel
-                  sla
-                  processingCustomizable
-                }
-                pricingRules {
-                  meter
-                  model
-                  currency
-                  includedQuantity
-                  unitPrice
-                  configJson
-                }
-                entitlements {
-                  key
-                  value
-                }
-                supportLevel
-                slaLevel
-                meteringEnabled
-                isEnterprise
-              }
-              effectiveAt
-            }
-
-            fragment ValidationErrorDefaultFields on ValidationError {
-              message
-              code
-              field
-              constraint
-            }
-            """)
-        variables: dict[str, object] = {"tierId": tier_id}
-        response = self.execute(
-            query=query,
-            operation_name="ChangeBillingTier",
-            variables=variables,
-            **kwargs,
-        )
-        data = self.get_data(response)
-        return ChangeBillingTier.model_validate(data)
-
-    def change_password(
-        self, current_password: str, new_password: str, **kwargs: Any
-    ) -> ChangePassword:
-        """Change the password and sign out other sessions, retaining this session."""
-        query = gql("""
-            mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
-              changePassword(currentPassword: $currentPassword, newPassword: $newPassword) {
-                __typename
-                ...ChangePasswordPayloadDefaultFields
-                ...ValidationErrorDefaultFields
-                ...AuthErrorDefaultFields
-              }
-            }
-
-            fragment AuthErrorDefaultFields on AuthError {
-              message
-              code
-            }
-
-            fragment ChangePasswordPayloadDefaultFields on ChangePasswordPayload {
-              success
-              revokedCount
-            }
-
-            fragment ValidationErrorDefaultFields on ValidationError {
-              message
-              code
-              field
-              constraint
-            }
-            """)
-        variables: dict[str, object] = {
-            "currentPassword": current_password,
-            "newPassword": new_password,
-        }
-        response = self.execute(
-            query=query, operation_name="ChangePassword", variables=variables, **kwargs
-        )
-        data = self.get_data(response)
-        return ChangePassword.model_validate(data)
-
-    def confirm_free_cancellation(
-        self, tier_id: str, quoted_at: datetime, fingerprint: str, **kwargs: Any
-    ) -> ConfirmFreeCancellation:
-        query = gql("""
-            mutation ConfirmFreeCancellation($tierId: ID!, $quotedAt: Time!, $fingerprint: String!) {
-              confirmFreeCancellation(
+            mutation ChangeBillingTier($tierId: ID!, $requestId: String, $expectedPlanVersion: Int) {
+              changeBillingTier(
                 tierId: $tierId
-                quotedAt: $quotedAt
-                fingerprint: $fingerprint
+                requestId: $requestId
+                expectedPlanVersion: $expectedPlanVersion
               ) {
                 __typename
                 ...ChangeBillingTierPayloadDefaultFields
@@ -1036,6 +898,168 @@ class GraphQLClient(BaseClient):
                 isEnterprise
               }
               effectiveAt
+              planChoiceVersion
+            }
+
+            fragment ValidationErrorDefaultFields on ValidationError {
+              message
+              code
+              field
+              constraint
+            }
+            """)
+        variables: dict[str, object] = {
+            "tierId": tier_id,
+            "requestId": request_id,
+            "expectedPlanVersion": expected_plan_version,
+        }
+        response = self.execute(
+            query=query,
+            operation_name="ChangeBillingTier",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return ChangeBillingTier.model_validate(data)
+
+    def change_password(
+        self, current_password: str, new_password: str, **kwargs: Any
+    ) -> ChangePassword:
+        """Change the password and sign out other sessions, retaining this session."""
+        query = gql("""
+            mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
+              changePassword(currentPassword: $currentPassword, newPassword: $newPassword) {
+                __typename
+                ...ChangePasswordPayloadDefaultFields
+                ...ValidationErrorDefaultFields
+                ...AuthErrorDefaultFields
+              }
+            }
+
+            fragment AuthErrorDefaultFields on AuthError {
+              message
+              code
+            }
+
+            fragment ChangePasswordPayloadDefaultFields on ChangePasswordPayload {
+              success
+              revokedCount
+            }
+
+            fragment ValidationErrorDefaultFields on ValidationError {
+              message
+              code
+              field
+              constraint
+            }
+            """)
+        variables: dict[str, object] = {
+            "currentPassword": current_password,
+            "newPassword": new_password,
+        }
+        response = self.execute(
+            query=query, operation_name="ChangePassword", variables=variables, **kwargs
+        )
+        data = self.get_data(response)
+        return ChangePassword.model_validate(data)
+
+    def confirm_free_cancellation(
+        self,
+        tier_id: str,
+        quoted_at: datetime,
+        fingerprint: str,
+        request_id: Union[Optional[str], UnsetType] = UNSET,
+        expected_plan_version: Union[Optional[int], UnsetType] = UNSET,
+        **kwargs: Any,
+    ) -> ConfirmFreeCancellation:
+        query = gql("""
+            mutation ConfirmFreeCancellation($tierId: ID!, $quotedAt: Time!, $fingerprint: String!, $requestId: String, $expectedPlanVersion: Int) {
+              confirmFreeCancellation(
+                tierId: $tierId
+                quotedAt: $quotedAt
+                fingerprint: $fingerprint
+                requestId: $requestId
+                expectedPlanVersion: $expectedPlanVersion
+              ) {
+                __typename
+                ...ChangeBillingTierPayloadDefaultFields
+                ...ValidationErrorDefaultFields
+                ...AuthErrorDefaultFields
+              }
+            }
+
+            fragment AuthErrorDefaultFields on AuthError {
+              message
+              code
+            }
+
+            fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {
+              success
+              message
+              appliedTier {
+                id
+                tierName
+                tierLevel
+                displayName
+                description
+                basePrice
+                currency
+                billingPeriod
+                features {
+                  supportLevel
+                  sla
+                  processingCustomizable
+                }
+                pricingRules {
+                  meter
+                  model
+                  currency
+                  includedQuantity
+                  unitPrice
+                  configJson
+                }
+                entitlements {
+                  key
+                  value
+                }
+                supportLevel
+                slaLevel
+                meteringEnabled
+                isEnterprise
+              }
+              pendingTier {
+                id
+                tierName
+                tierLevel
+                displayName
+                description
+                basePrice
+                currency
+                billingPeriod
+                features {
+                  supportLevel
+                  sla
+                  processingCustomizable
+                }
+                pricingRules {
+                  meter
+                  model
+                  currency
+                  includedQuantity
+                  unitPrice
+                  configJson
+                }
+                entitlements {
+                  key
+                  value
+                }
+                supportLevel
+                slaLevel
+                meteringEnabled
+                isEnterprise
+              }
+              effectiveAt
+              planChoiceVersion
             }
 
             fragment ValidationErrorDefaultFields on ValidationError {
@@ -1049,6 +1073,8 @@ class GraphQLClient(BaseClient):
             "tierId": tier_id,
             "quotedAt": quoted_at,
             "fingerprint": fingerprint,
+            "requestId": request_id,
+            "expectedPlanVersion": expected_plan_version,
         }
         response = self.execute(
             query=query,
@@ -5029,6 +5055,7 @@ class GraphQLClient(BaseClient):
                 pendingEffectiveAt
                 pendingReason
                 presentmentCurrency
+                planChoiceVersion
                 createdAt
                 updatedAt
               }

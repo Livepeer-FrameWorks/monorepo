@@ -51,7 +51,9 @@ func (s *PurserServer) ConfirmFreeCancellation(ctx context.Context, req *purserp
 	if at.After(time.Now().Add(5*time.Second)) || !at.Add(5*time.Minute).After(time.Now()) {
 		return nil, status.Error(codes.FailedPrecondition, "cancellation quote expired; review it again")
 	}
-	return s.ChangeBillingTier(context.WithValue(ctx, cancellationReviewKey{}, &cancellationReview{at: at, expected: req.ExpectedFingerprint}), &purserpb.ChangeBillingTierRequest{TenantId: req.TenantId, TierId: req.TierId})
+	return s.ChangeBillingTier(context.WithValue(ctx, cancellationReviewKey{}, &cancellationReview{at: at, expected: req.ExpectedFingerprint}), &purserpb.ChangeBillingTierRequest{
+		TenantId: req.TenantId, TierId: req.TierId, RequestId: req.RequestId, ExpectedPlanVersion: req.ExpectedPlanVersion,
+	})
 }
 func finishCancellationReview(ctx context.Context, tenant, tier string, effective time.Time) error {
 	review := cancellationReviewFrom(ctx)

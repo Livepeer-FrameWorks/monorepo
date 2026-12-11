@@ -99,8 +99,10 @@ mutation AssignIncident(
 
 mutation ChangeBillingTier(
   $tierId: ID!
+  $requestId: String
+  $expectedPlanVersion: Int
 ) {
-  changeBillingTier(tierId: $tierId) {
+  changeBillingTier(tierId: $tierId, requestId: $requestId, expectedPlanVersion: $expectedPlanVersion) {
     __typename
     ...ChangeBillingTierPayloadDefaultFields
     ...ValidationErrorDefaultFields
@@ -124,8 +126,10 @@ mutation ConfirmFreeCancellation(
   $tierId: ID!
   $quotedAt: Time!
   $fingerprint: String!
+  $requestId: String
+  $expectedPlanVersion: Int
 ) {
-  confirmFreeCancellation(tierId: $tierId, quotedAt: $quotedAt, fingerprint: $fingerprint) {
+  confirmFreeCancellation(tierId: $tierId, quotedAt: $quotedAt, fingerprint: $fingerprint, requestId: $requestId, expectedPlanVersion: $expectedPlanVersion) {
     __typename
     ...ChangeBillingTierPayloadDefaultFields
     ...ValidationErrorDefaultFields

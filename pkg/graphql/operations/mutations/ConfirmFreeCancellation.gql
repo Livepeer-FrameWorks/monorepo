@@ -1,5 +1,17 @@
-mutation ConfirmFreeCancellation($tierId: ID!, $quotedAt: Time!, $fingerprint: String!) {
-  confirmFreeCancellation(tierId: $tierId, quotedAt: $quotedAt, fingerprint: $fingerprint) {
+mutation ConfirmFreeCancellation(
+  $tierId: ID!
+  $quotedAt: Time!
+  $fingerprint: String!
+  $requestId: String
+  $expectedPlanVersion: Int
+) {
+  confirmFreeCancellation(
+    tierId: $tierId
+    quotedAt: $quotedAt
+    fingerprint: $fingerprint
+    requestId: $requestId
+    expectedPlanVersion: $expectedPlanVersion
+  ) {
     ... on ChangeBillingTierPayload {
       success
       message
@@ -16,6 +28,7 @@ mutation ConfirmFreeCancellation($tierId: ID!, $quotedAt: Time!, $fingerprint: S
         tierLevel
       }
       effectiveAt
+      planChoiceVersion
     }
     ... on ValidationError {
       message

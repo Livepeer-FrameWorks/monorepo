@@ -90,6 +90,7 @@ type Querier interface {
 	CancelClosedTenantClusterSubscriptions(ctx context.Context, arg CancelClosedTenantClusterSubscriptionsParams) error
 	// A phase opened after a delayed closure event has no interval before its cutoff.
 	CancelClosedTenantSubscription(ctx context.Context, arg CancelClosedTenantSubscriptionParams) error
+	CancelClusterCheckoutIntent(ctx context.Context, arg CancelClusterCheckoutIntentParams) error
 	// The paid period runs out, then the sweep moves the tenant to Free. Mollie
 	// reports no end event, so the date is set here.
 	CancelLocalMollieSubscription(ctx context.Context, arg CancelLocalMollieSubscriptionParams) error
@@ -483,6 +484,9 @@ type Querier interface {
 	// state the EUR amount applied to the invoice and the rate.
 	GetPaymentStatusEmailDetails(ctx context.Context, arg GetPaymentStatusEmailDetailsParams) (GetPaymentStatusEmailDetailsRow, error)
 	GetPendingBillingPaymentForInvoice(ctx context.Context, arg GetPendingBillingPaymentForInvoiceParams) (GetPendingBillingPaymentForInvoiceRow, error)
+	// A monthly cluster checkout that has not activated: its session may still be
+	// open, or its first payment may still be settling.
+	GetPendingClusterCheckout(ctx context.Context, arg GetPendingClusterCheckoutParams) (GetPendingClusterCheckoutRow, error)
 	GetPendingDowngrade(ctx context.Context, tenantID string) (GetPendingDowngradeRow, error)
 	GetPendingProviderCheckout(ctx context.Context, arg GetPendingProviderCheckoutParams) (GetPendingProviderCheckoutRow, error)
 	GetPendingTierUpgrade(ctx context.Context, tenantID string) (GetPendingTierUpgradeRow, error)
@@ -731,6 +735,9 @@ type Querier interface {
 	// Call after acquiring the subscription row lock, so a lock wait cannot retain
 	// a snapshot from before the account-closure marker committed.
 	IsTenantBillingClosed(ctx context.Context, tenantID string) (bool, error)
+	// True when the customer unsubscribed while this checkout was pending, so a
+	// late provider callback for it must not activate the cluster.
+	IsWithdrawnClusterCheckout(ctx context.Context, arg IsWithdrawnClusterCheckoutParams) (bool, error)
 	IsX402MutationCompleted(ctx context.Context, arg IsX402MutationCompletedParams) (bool, error)
 	IssueOperatorRefundCreditNote(ctx context.Context, arg IssueOperatorRefundCreditNoteParams) error
 	LeaseInvoiceEmail(ctx context.Context, arg LeaseInvoiceEmailParams) (int64, error)
@@ -930,6 +937,9 @@ type Querier interface {
 	// read here is the one of the phase the records belong to. billing_model is
 	// postpaid for a subscription that is not active.
 	LockSubscriptionForUsage(ctx context.Context, tenantID string) (LockSubscriptionForUsageRow, error)
+	// Locks the subscription row first, as LockChange does, so plan choices of one
+	// tenant serialize.
+	LockTenantPlanChoice(ctx context.Context, tenantID string) (LockTenantPlanChoiceRow, error)
 	LockTenantPresentmentCurrency(ctx context.Context, tenantID string) (LockTenantPresentmentCurrencyRow, error)
 	LockTenantSubscriptionForGrantExpiry(ctx context.Context, tenantID string) (LockTenantSubscriptionForGrantExpiryRow, error)
 	LockTenantSubscriptionForOperatorAssignment(ctx context.Context, tenantID string) (LockTenantSubscriptionForOperatorAssignmentRow, error)
@@ -1070,6 +1080,7 @@ type Querier interface {
 	RecordSettledCompensationRefund(ctx context.Context, arg RecordSettledCompensationRefundParams) error
 	RecordStripeMeterEventFailure(ctx context.Context, arg RecordStripeMeterEventFailureParams) error
 	RecordTenantBillingClosure(ctx context.Context, arg RecordTenantBillingClosureParams) error
+	RecordTenantPlanChoice(ctx context.Context, arg RecordTenantPlanChoiceParams) (int64, error)
 	RecordVIESRevalidationResult(ctx context.Context, arg RecordVIESRevalidationResultParams) error
 	RecordX402EmbeddedBroadcastOutcome(ctx context.Context, arg RecordX402EmbeddedBroadcastOutcomeParams) error
 	// The settlement keeps the amount fixed by its quote; confirming it after the
@@ -1321,6 +1332,7 @@ type Querier interface {
 	// Authenticated provider-payment routing selects the existing scoped work.
 	WakeRefundSettlementOwner(ctx context.Context, arg WakeRefundSettlementOwnerParams) error
 	WakeValuedProviderWebhooks(ctx context.Context, arg WakeValuedProviderWebhooksParams) error
+	WithdrawPendingClusterCheckout(ctx context.Context, arg WithdrawPendingClusterCheckoutParams) (int64, error)
 	X402BalanceTransactionExists(ctx context.Context, arg X402BalanceTransactionExistsParams) (bool, error)
 }
 

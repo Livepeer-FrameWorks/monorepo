@@ -4827,3 +4827,10 @@ ALTER TABLE purser.billing_invoices
     ADD COLUMN IF NOT EXISTS collection_requested_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS collection_provider VARCHAR(20);
 CREATE INDEX IF NOT EXISTS idx_billing_invoices_collection_sweep ON purser.billing_invoices(collection_requested_at ASC) WHERE collection_requested_at IS NOT NULL AND status IN ('pending','overdue') AND reopened_at IS NULL AND presentment_amount_cents > 0;
+
+-- Counts plan choices committed through ChangeBillingTier, and the request ID of
+-- the last one. A choice made against an older version is refused, so a late
+-- re-send cannot undo a newer choice.
+ALTER TABLE purser.tenant_subscriptions
+    ADD COLUMN IF NOT EXISTS plan_choice_version BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS plan_choice_request_id TEXT;

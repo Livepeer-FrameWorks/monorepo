@@ -422,6 +422,7 @@ export const scalarFields = {
         "success",
         "message",
         "effectiveAt",
+        "planChoiceVersion",
         "__typename"
     ],
     "ChangeBillingTierResult": [
@@ -3967,6 +3968,7 @@ export const scalarFields = {
         "pendingEffectiveAt",
         "pendingReason",
         "presentmentCurrency",
+        "planChoiceVersion",
         "createdAt",
         "updatedAt",
         "__typename"

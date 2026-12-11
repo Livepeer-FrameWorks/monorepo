@@ -39,7 +39,7 @@ var operationCalls = map[string]operationCall{
 		return BootstrapEdge(ctx, c, arg[BootstrapEdgeInput](v, "input"))
 	}},
 	"ChangeBillingTier": {ChangeBillingTier_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
-		return ChangeBillingTier(ctx, c, arg[string](v, "tierId"))
+		return ChangeBillingTier(ctx, c, arg[string](v, "tierId"), arg[*string](v, "requestId"), arg[*int](v, "expectedPlanVersion"))
 	}},
 	"ChangePassword": {ChangePassword_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return ChangePassword(ctx, c, arg[string](v, "currentPassword"), arg[string](v, "newPassword"))
@@ -48,7 +48,7 @@ var operationCalls = map[string]operationCall{
 		return CompleteVodUpload(ctx, c, arg[CompleteVodUploadInput](v, "input"))
 	}},
 	"ConfirmFreeCancellation": {ConfirmFreeCancellation_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
-		return ConfirmFreeCancellation(ctx, c, arg[string](v, "tierId"), arg[time.Time](v, "quotedAt"), arg[string](v, "fingerprint"))
+		return ConfirmFreeCancellation(ctx, c, arg[string](v, "tierId"), arg[time.Time](v, "quotedAt"), arg[string](v, "fingerprint"), arg[*string](v, "requestId"), arg[*int](v, "expectedPlanVersion"))
 	}},
 	"CreateCardTopup": {CreateCardTopup_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return CreateCardTopup(ctx, c, arg[CreateCardTopupInput](v, "input"))

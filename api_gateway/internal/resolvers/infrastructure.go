@@ -1178,6 +1178,16 @@ func (r *Resolver) DoUnsubscribeFromCluster(ctx context.Context, clusterID strin
 		return false, err
 	}
 
+	// Billing stops before access does, so an unsubscribe that fails halfway
+	// leaves the tenant subscribed rather than billed for nothing. NotFound
+	// (no paid subscription) and FailedPrecondition (platform-official or own
+	// cluster, never billed through the marketplace) leave nothing to cancel.
+	if err := r.Clients.Purser.CancelClusterSubscription(ctx, tenantID, clusterID); err != nil {
+		if code := status.Code(err); code != codes.NotFound && code != codes.FailedPrecondition {
+			r.Logger.WithError(err).WithField("tenant_id", tenantID).WithField("cluster_id", clusterID).Warn("Cluster billing cancellation failed; unsubscribe refused")
+			return false, fmt.Errorf("failed to stop cluster billing: %w", err)
+		}
+	}
 	_, err := r.Clients.Quartermaster.UnsubscribeFromCluster(ctx, &quartermasterpb.UnsubscribeFromClusterRequest{
 		TenantId:  tenantID,
 		ClusterId: clusterID,

@@ -1358,6 +1358,7 @@ func tenantSubscriptionFromCurrentRow(row purserdb.GetCurrentTenantSubscriptionR
 		BillingAddress:        scanBillingAddress([]byte(row.BillingAddressText)),
 		PresentmentCurrency:   strings.TrimSpace(row.PresentmentCurrency),
 		AutomaticPrepaidUsage: row.AutomaticPrepaidUsage,
+		PlanChoiceVersion:     row.PlanChoiceVersion,
 	}
 	if row.BillingEmail.Valid {
 		sub.BillingEmail = row.BillingEmail.String
@@ -4396,6 +4397,21 @@ func (s *PurserServer) CancelClusterSubscription(ctx context.Context, req *purse
 	}
 
 	if pricing.PricingModel == "monthly" {
+		// A checkout that has not activated is withdrawn at the provider, so
+		// it can neither be paid nor activate the cluster after this call.
+		if s.billing != nil {
+			withdrawn, withdrawErr := s.billing.WithdrawPendingClusterCheckout(ctx, tenantID, clusterID)
+			if errors.Is(withdrawErr, billing.ErrCheckoutSettlementPending) {
+				return nil, status.Error(codes.Unavailable, "the cluster checkout payment is still settling; unsubscribe again once it completes")
+			}
+			if withdrawErr != nil {
+				s.logger.WithError(withdrawErr).WithField("tenant_id", tenantID).WithField("cluster_id", clusterID).Error("Failed to withdraw pending cluster checkout")
+				return nil, status.Error(codes.Unavailable, "failed to withdraw the cluster checkout; retry")
+			}
+			if withdrawn {
+				return &emptypb.Empty{}, nil
+			}
+		}
 		invoiced, cancelErr := purserdb.New(s.db).CancelPurserInvoicedClusterSubscription(ctx, purserdb.CancelPurserInvoicedClusterSubscriptionParams{
 			TenantID: tenantID, ClusterID: clusterID,
 		})
@@ -6309,11 +6325,28 @@ func (s *PurserServer) promoteToPaidOnce(ctx context.Context, req *purserpb.Prom
 //
 // Prepaid → postpaid transitions belong on PromoteToPaid (which carries the
 // prepaid balance forward as credit). Returning to prepaid is not supported.
+//
+// Every committed choice increments plan_choice_version. A request carrying an
+// older expected_plan_version is refused with PLAN_CHANGED; a re-send with the
+// request_id of the choice that last committed repeats it.
 func (s *PurserServer) ChangeBillingTier(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
+	var planVersion int64
+	resp, err := s.changeBillingTier(ctx, req, &planVersion)
+	if resp != nil {
+		resp.PlanChoiceVersion = planVersion
+	}
+	return resp, err
+}
+
+func (s *PurserServer) changeBillingTier(ctx context.Context, req *purserpb.ChangeBillingTierRequest, planVersion *int64) (*purserpb.ChangeBillingTierResponse, error) {
 	tenantID := req.GetTenantId()
 	targetTierID := req.GetTierId()
 	if tenantID == "" || targetTierID == "" {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id and tier_id are required")
+	}
+	requestID := strings.TrimSpace(req.GetRequestId())
+	if len(requestID) > 128 {
+		return nil, status.Error(codes.InvalidArgument, "request_id is longer than 128 characters")
 	}
 
 	const (
@@ -6330,7 +6363,7 @@ func (s *PurserServer) ChangeBillingTier(ctx context.Context, req *purserpb.Chan
 		// downgradeCancelled reports that selecting the current tier ended a staged downgrade.
 		downgradeCancelled bool
 	)
-	stage, err := runRetryableTx(ctx, s.db, func(tx *sql.Tx) error {
+	changeTier := func(tx *sql.Tx) error {
 		queries := purserdb.New(tx)
 		var err error
 		upgradeID = ""
@@ -6531,6 +6564,36 @@ func (s *PurserServer) ChangeBillingTier(ctx context.Context, req *purserpb.Chan
 			return err
 		}
 		return finishCancellationReview(ctx, tenantID, targetTierID, effective)
+	}
+	stage, err := runRetryableTx(ctx, s.db, func(tx *sql.Tx) error {
+		queries := purserdb.New(tx)
+		choice, choiceErr := queries.LockTenantPlanChoice(ctx, tenantID)
+		if errors.Is(choiceErr, sql.ErrNoRows) {
+			return status.Error(codes.NotFound, "no subscription found for tenant")
+		}
+		if choiceErr != nil {
+			return txStatusErrorf(choiceErr, codes.Internal, "lock plan choice: %v", choiceErr)
+		}
+		*planVersion = choice.PlanChoiceVersion
+		// A re-send of the choice that last committed repeats it. Any other
+		// request made against an older plan is refused, so a late re-send
+		// cannot undo a newer choice.
+		replay := requestID != "" && requestID == choice.PlanChoiceRequestID
+		if !replay && req.ExpectedPlanVersion != nil && req.GetExpectedPlanVersion() != choice.PlanChoiceVersion {
+			return billingRefusal(RefusalPlanChanged, "Your plan changed after this page loaded. Reload it and choose again.")
+		}
+		if changeErr := changeTier(tx); changeErr != nil {
+			return changeErr
+		}
+		if replay {
+			return nil
+		}
+		recorded, recordErr := queries.RecordTenantPlanChoice(ctx, purserdb.RecordTenantPlanChoiceParams{RequestID: requestID, TenantID: tenantID})
+		if recordErr != nil {
+			return txStatusErrorf(recordErr, codes.Internal, "record plan choice: %v", recordErr)
+		}
+		*planVersion = recorded
+		return nil
 	})
 	switch {
 	case err == nil:

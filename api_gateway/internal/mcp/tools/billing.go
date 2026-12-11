@@ -115,7 +115,7 @@ func handleChangeBillingTier(ctx context.Context, args ChangeBillingTierInput, r
 	if tierID == "" {
 		return toolError("tier_id is required")
 	}
-	result, err := resolver.DoChangeBillingTier(ctx, tierID)
+	result, err := resolver.DoChangeBillingTier(ctx, tierID, resolvers.PlanChoice{})
 	if err != nil {
 		logger.WithError(err).Warn("MCP change_billing_tier failed")
 		return toolError(fmt.Sprintf("Failed to change the plan: %v", err))

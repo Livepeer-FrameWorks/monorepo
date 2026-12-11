@@ -928,10 +928,12 @@ func TestDoPromoteToPaid(t *testing.T) {
 func TestDoChangeBillingTier(t *testing.T) {
 	effective := timestamppb.New(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
 	var gotTierLookup string
+	var gotRequest *purserpb.ChangeBillingTierRequest
 	r := purserResolver(&clientstest.FakePurser{
-		ChangeBillingTierFn: func(_ context.Context, _, tierID string) (*purserpb.ChangeBillingTierResponse, error) {
+		ChangeBillingTierFn: func(_ context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
+			gotRequest = req
 			return &purserpb.ChangeBillingTierResponse{
-				Success: true, Message: "applied", EffectiveAt: effective, AppliedTierId: tierID,
+				Success: true, Message: "applied", EffectiveAt: effective, AppliedTierId: req.GetTierId(), PlanChoiceVersion: 4,
 			}, nil
 		},
 		GetBillingTierFn: func(_ context.Context, tierID string) (*purserpb.BillingTier, error) {
@@ -939,9 +941,19 @@ func TestDoChangeBillingTier(t *testing.T) {
 			return &purserpb.BillingTier{Id: tierID, DisplayName: "Pro"}, nil
 		},
 	})
-	res, err := r.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro")
+	requestID, expected := "choice-1", 3
+	res, err := r.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro", PlanChoice{RequestID: &requestID, ExpectedVersion: &expected})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if gotRequest.GetRequestId() != "choice-1" || gotRequest.ExpectedPlanVersion == nil || gotRequest.GetExpectedPlanVersion() != 3 {
+		t.Fatalf("Purser request = %v, want the caller's request ID and expected plan version", gotRequest)
+	}
+	if payload, ok := res.(*model.ChangeBillingTierPayload); !ok || payload.PlanChoiceVersion == nil || *payload.PlanChoiceVersion != 4 {
+		t.Fatalf("payload = %+v, want planChoiceVersion 4", res)
+	}
+	if _, err = r.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro", PlanChoice{}); err != nil || gotRequest.GetRequestId() == "" || gotRequest.ExpectedPlanVersion != nil {
+		t.Fatalf("without a caller ID: request = %v, %v; want a gateway request ID and no expected version", gotRequest, err)
 	}
 	payload, ok := res.(*model.ChangeBillingTierPayload)
 	if !ok || !payload.Success || payload.Message != "applied" {
@@ -959,7 +971,7 @@ func TestDoChangeBillingTier(t *testing.T) {
 
 	// Empty tier id → ValidationError before backend.
 	emptyGuard := &clientstest.FakePurser{}
-	res, _ = purserResolver(emptyGuard).DoChangeBillingTier(clientstest.AuthedCtx("t1"), "   ")
+	res, _ = purserResolver(emptyGuard).DoChangeBillingTier(clientstest.AuthedCtx("t1"), "   ", PlanChoice{})
 	if _, ok := res.(*model.ValidationError); !ok {
 		t.Fatalf("blank tier should be ValidationError, got %T", res)
 	}
@@ -969,7 +981,7 @@ func TestDoChangeBillingTier(t *testing.T) {
 
 	// Missing tenant → ValidationError, no backend call.
 	guard := &clientstest.FakePurser{}
-	res, _ = purserResolver(guard).DoChangeBillingTier(context.Background(), "tier-pro")
+	res, _ = purserResolver(guard).DoChangeBillingTier(context.Background(), "tier-pro", PlanChoice{})
 	if _, ok := res.(*model.ValidationError); !ok {
 		t.Fatalf("missing tenant should be ValidationError, got %T", res)
 	}
@@ -979,11 +991,11 @@ func TestDoChangeBillingTier(t *testing.T) {
 
 	// Backend error → ValidationError (TIER_CHANGE_FAILED).
 	failing := purserResolver(&clientstest.FakePurser{
-		ChangeBillingTierFn: func(context.Context, string, string) (*purserpb.ChangeBillingTierResponse, error) {
+		ChangeBillingTierFn: func(context.Context, *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
 			return nil, errors.New("boom")
 		},
 	})
-	res, err = failing.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro")
+	res, err = failing.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro", PlanChoice{})
 	if err != nil {
 		t.Fatalf("backend error should be a union member: %v", err)
 	}
@@ -993,14 +1005,15 @@ func TestDoChangeBillingTier(t *testing.T) {
 
 	// Tier hydration failure surfaces as a real Go error (load applied tier).
 	hydrateFail := purserResolver(&clientstest.FakePurser{
-		ChangeBillingTierFn: func(_ context.Context, _, tierID string) (*purserpb.ChangeBillingTierResponse, error) {
+		ChangeBillingTierFn: func(_ context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
+			tierID := req.GetTierId()
 			return &purserpb.ChangeBillingTierResponse{Success: true, AppliedTierId: tierID}, nil
 		},
 		GetBillingTierFn: func(context.Context, string) (*purserpb.BillingTier, error) {
 			return nil, errors.New("tier lookup boom")
 		},
 	})
-	if _, err := hydrateFail.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro"); err == nil {
+	if _, err := hydrateFail.DoChangeBillingTier(clientstest.AuthedCtx("t1"), "tier-pro", PlanChoice{}); err == nil {
 		t.Fatal("applied tier hydration failure should be a Go error")
 	}
 }

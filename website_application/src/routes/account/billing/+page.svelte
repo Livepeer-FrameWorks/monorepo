@@ -643,13 +643,24 @@
     review: CancellationReview | null = null
   ) {
     changeTierLoadingId = tierId;
+    // The version this page shows: a choice made against an older plan is
+    // refused with PLAN_CHANGED instead of undoing a newer one.
+    const choice = {
+      requestId: crypto.randomUUID(),
+      expectedPlanVersion: billingStatus?.subscription?.planChoiceVersion ?? null,
+    };
     try {
       const result = review
         ? await freeCancellationConfirm
-            .mutate({ tierId, quotedAt: review.quotedAt, fingerprint: review.fingerprint })
+            .mutate({
+              tierId,
+              quotedAt: review.quotedAt,
+              fingerprint: review.fingerprint,
+              ...choice,
+            })
             .then((r) => ({ data: r.data?.confirmFreeCancellation, errors: r.errors }))
         : await changeTierMutation
-            .mutate({ tierId })
+            .mutate({ tierId, ...choice })
             .then((r) => ({ data: r.data?.changeBillingTier, errors: r.errors }));
       const data = result.data;
       if (data?.__typename === "ChangeBillingTierPayload") {
@@ -676,6 +687,8 @@
           showSection("payment-setup");
         } else if (data.code === "INVOICES_OUTSTANDING") {
           showSection("invoices");
+        } else if (data.code === "PLAN_CHANGED") {
+          await loadBillingData();
         }
         toast.error(data.message);
         return;

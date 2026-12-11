@@ -1600,6 +1600,7 @@ enum GQL {
         pendingEffectiveAt
         pendingReason
         presentmentCurrency
+        planChoiceVersion
         createdAt
         updatedAt
       }
@@ -5977,8 +5978,8 @@ enum GQL {
   """
 
   static let ChangeBillingTier = """
-  mutation ChangeBillingTier($tierId: ID!) {
-    changeBillingTier(tierId: $tierId) {
+  mutation ChangeBillingTier($tierId: ID!, $requestId: String, $expectedPlanVersion: Int) {
+    changeBillingTier(tierId: $tierId, requestId: $requestId, expectedPlanVersion: $expectedPlanVersion) {
       ... on ChangeBillingTierPayload {
         success
         message
@@ -5995,6 +5996,7 @@ enum GQL {
           tierLevel
         }
         effectiveAt
+        planChoiceVersion
       }
       ... on ValidationError {
         message
@@ -6073,8 +6075,20 @@ enum GQL {
   """
 
   static let ConfirmFreeCancellation = """
-  mutation ConfirmFreeCancellation($tierId: ID!, $quotedAt: Time!, $fingerprint: String!) {
-    confirmFreeCancellation(tierId: $tierId, quotedAt: $quotedAt, fingerprint: $fingerprint) {
+  mutation ConfirmFreeCancellation(
+    $tierId: ID!
+    $quotedAt: Time!
+    $fingerprint: String!
+    $requestId: String
+    $expectedPlanVersion: Int
+  ) {
+    confirmFreeCancellation(
+      tierId: $tierId
+      quotedAt: $quotedAt
+      fingerprint: $fingerprint
+      requestId: $requestId
+      expectedPlanVersion: $expectedPlanVersion
+    ) {
       ... on ChangeBillingTierPayload {
         success
         message
@@ -6091,6 +6105,7 @@ enum GQL {
           tierLevel
         }
         effectiveAt
+        planChoiceVersion
       }
       ... on ValidationError {
         message

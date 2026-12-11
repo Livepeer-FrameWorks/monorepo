@@ -154,3 +154,19 @@ FROM purser.tenant_subscriptions subscription
 JOIN purser.billing_tiers tier ON tier.id = subscription.tier_id
 WHERE subscription.tenant_id = sqlc.arg(tenant_id)::text::uuid
 FOR UPDATE OF subscription SKIP LOCKED;
+
+-- name: LockTenantPlanChoice :one
+-- Locks the subscription row first, as LockChange does, so plan choices of one
+-- tenant serialize.
+SELECT plan_choice_version, COALESCE(plan_choice_request_id, '')::text AS plan_choice_request_id
+FROM purser.tenant_subscriptions
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+FOR UPDATE;
+
+-- name: RecordTenantPlanChoice :one
+UPDATE purser.tenant_subscriptions
+SET plan_choice_version = plan_choice_version + 1,
+    plan_choice_request_id = NULLIF(sqlc.arg(request_id)::text, ''),
+    updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+RETURNING plan_choice_version;

@@ -1026,6 +1026,7 @@ type FakePurser struct {
 	ConfirmFreeCancellationFn    func(context.Context, *purserpb.ConfirmFreeCancellationRequest) (*purserpb.ChangeBillingTierResponse, error)
 	AdminAssignTierFn            func(context.Context, *purserpb.AdminAssignTierRequest) (*purserpb.AdminAssignTierResponse, error)
 	AdminRecoverCheckoutFn       func(context.Context, *purserpb.AdminRecoverCheckoutRequest) (*purserpb.AdminRecoverCheckoutResponse, error)
+	CancelClusterSubscriptionFn  func(ctx context.Context, tenantID, clusterID string) error
 	purser.Interface
 	mu    sync.Mutex
 	Calls int
@@ -1052,7 +1053,7 @@ type FakePurser struct {
 	UpdateBillingDetailsFn        func(ctx context.Context, req *purserpb.UpdateBillingDetailsRequest) (*purserpb.BillingDetails, error)
 	CreateCryptoTopupFn           func(ctx context.Context, req *purserpb.CreateCryptoTopupRequest) (*purserpb.CreateCryptoTopupResponse, error)
 	GetCryptoTopupFn              func(ctx context.Context, topupID string) (*purserpb.CryptoTopup, error)
-	ChangeBillingTierFn           func(ctx context.Context, tenantID, tierID string) (*purserpb.ChangeBillingTierResponse, error)
+	ChangeBillingTierFn           func(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error)
 	CheckClusterAccessFn          func(ctx context.Context, tenantID, clusterID string) (*purserpb.CheckClusterAccessResponse, error)
 	CreateCardTopupFn             func(ctx context.Context, req *purserpb.CreateCardTopupRequest) (*purserpb.CreateCardTopupResponse, error)
 	CreateClusterSubscriptionFn   func(ctx context.Context, tenantID, clusterID, inviteToken string) (*purserpb.ClusterSubscriptionResponse, error)

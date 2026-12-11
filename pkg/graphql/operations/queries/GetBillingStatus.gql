@@ -70,6 +70,7 @@ query GetBillingStatus {
       pendingEffectiveAt
       pendingReason
       presentmentCurrency
+      planChoiceVersion
       createdAt
       updatedAt
     }

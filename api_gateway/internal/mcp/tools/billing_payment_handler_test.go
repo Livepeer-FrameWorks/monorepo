@@ -527,9 +527,9 @@ func TestToolErrorWithResolution(t *testing.T) {
 func TestHandleChangeBillingTier(t *testing.T) {
 	effective := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	p := &clientstest.FakePurser{
-		ChangeBillingTierFn: func(_ context.Context, tenantID, tierID string) (*purserpb.ChangeBillingTierResponse, error) {
-			if tenantID != "t1" || tierID != "tier-dev" {
-				t.Fatalf("ChangeBillingTier(%q, %q)", tenantID, tierID)
+		ChangeBillingTierFn: func(_ context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
+			if req.GetTenantId() != "t1" || req.GetTierId() != "tier-dev" || req.GetRequestId() == "" {
+				t.Fatalf("ChangeBillingTier(%v), want t1, tier-dev and a request ID", req)
 			}
 			return &purserpb.ChangeBillingTierResponse{Success: true, Message: "Downgrade scheduled", PendingTierId: "tier-dev", EffectiveAt: timestamppb.New(effective)}, nil
 		},
@@ -548,7 +548,7 @@ func TestHandleChangeBillingTier(t *testing.T) {
 	}
 
 	refusing := &clientstest.FakePurser{
-		ChangeBillingTierFn: func(context.Context, string, string) (*purserpb.ChangeBillingTierResponse, error) {
+		ChangeBillingTierFn: func(context.Context, *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
 			st, stErr := status.New(codes.FailedPrecondition, "plan arranged").WithDetails(&errdetails.ErrorInfo{
 				Reason: "OUTSTANDING_GRANT", Domain: "billing.frameworks.network", Metadata: map[string]string{"public_message": "Your plan is arranged by FrameWorks."},
 			})

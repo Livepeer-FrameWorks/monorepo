@@ -601,11 +601,10 @@ func (c *GRPCClient) PromoteToPaid(ctx context.Context, tenantID, tierID string)
 
 // ChangeBillingTier starts a paid upgrade with a fresh month and unused-fee
 // credit, or schedules a downgrade. Accepted upgrades can await reconciliation.
-func (c *GRPCClient) ChangeBillingTier(ctx context.Context, tenantID, tierID string) (*purserpb.ChangeBillingTierResponse, error) {
-	return c.prepaid.ChangeBillingTier(ctx, &purserpb.ChangeBillingTierRequest{
-		TenantId: tenantID,
-		TierId:   tierID,
-	})
+// A transport retry carries the same request_id, so Purser repeats a choice
+// that already committed instead of refusing it.
+func (c *GRPCClient) ChangeBillingTier(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
+	return c.prepaid.ChangeBillingTier(ctx, req)
 }
 
 // AdminAssignTier assigns a tenant's tier and billing model as an operator

@@ -12,6 +12,8 @@ import (
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -91,7 +93,64 @@ func TestDoSubscribeToCluster_BackendError(t *testing.T) {
 	}
 }
 
-// ---- DoUnsubscribeFromCluster: Quartermaster.UnsubscribeFromCluster ----
+// ---- DoUnsubscribeFromCluster: Purser.CancelClusterSubscription, then Quartermaster.UnsubscribeFromCluster ----
+
+// unsubscribeR backs the resolver with a Purser that has nothing to cancel.
+func unsubscribeR(qm *clientstest.FakeQuartermaster) *Resolver {
+	r := qmR(qm)
+	r.Clients.Purser = &clientstest.FakePurser{CancelClusterSubscriptionFn: func(context.Context, string, string) error {
+		return status.Error(codes.NotFound, "no Stripe subscription found for cluster")
+	}}
+	return r
+}
+
+// Unsubscribing stops the cluster's billing before it removes access; a
+// failed cancellation leaves the subscription in place.
+func TestUnsubscribeFromClusterCancelsBilling(t *testing.T) {
+	var order []string
+	purser := &clientstest.FakePurser{CancelClusterSubscriptionFn: func(_ context.Context, tenantID, clusterID string) error {
+		if tenantID != "t1" || clusterID != "c1" {
+			t.Fatalf("CancelClusterSubscription(%q, %q), want (t1, c1)", tenantID, clusterID)
+		}
+		order = append(order, "purser")
+		return nil
+	}}
+	qm := &clientstest.FakeQuartermaster{UnsubscribeFromClusterFn: func(context.Context, *quartermasterpb.UnsubscribeFromClusterRequest) (*emptypb.Empty, error) {
+		order = append(order, "quartermaster")
+		return &emptypb.Empty{}, nil
+	}}
+	r := qmR(qm)
+	r.Clients.Purser = purser
+	if ok, err := r.DoUnsubscribeFromCluster(qmUserCtx("t1"), "c1"); err != nil || !ok {
+		t.Fatalf("unsubscribe = %v, %v", ok, err)
+	}
+	if strings.Join(order, ",") != "purser,quartermaster" {
+		t.Fatalf("calls = %v, want billing cancelled before access is removed", order)
+	}
+
+	order = nil
+	purser.CancelClusterSubscriptionFn = func(context.Context, string, string) error {
+		order = append(order, "purser")
+		return status.Error(codes.Unavailable, "the checkout payment is still settling")
+	}
+	if _, err := r.DoUnsubscribeFromCluster(qmUserCtx("t1"), "c1"); err == nil {
+		t.Fatal("unsubscribe succeeded while billing could not be stopped")
+	}
+	if strings.Join(order, ",") != "purser" {
+		t.Fatalf("calls = %v, want access kept while billing runs", order)
+	}
+
+	for _, code := range []codes.Code{codes.NotFound, codes.FailedPrecondition} {
+		order = nil
+		purser.CancelClusterSubscriptionFn = func(context.Context, string, string) error {
+			order = append(order, "purser")
+			return status.Error(code, "nothing billed")
+		}
+		if _, err := r.DoUnsubscribeFromCluster(qmUserCtx("t1"), "c1"); err != nil || strings.Join(order, ",") != "purser,quartermaster" {
+			t.Fatalf("%s from Purser: calls = %v, err = %v; want the unsubscribe to proceed", code, order, err)
+		}
+	}
+}
 
 func TestDoUnsubscribeFromCluster_HappyAndGuard(t *testing.T) {
 	var gotReq *quartermasterpb.UnsubscribeFromClusterRequest
@@ -101,7 +160,7 @@ func TestDoUnsubscribeFromCluster_HappyAndGuard(t *testing.T) {
 			return nil, nil
 		},
 	}
-	ok, err := qmR(qm).DoUnsubscribeFromCluster(qmUserCtx("t1"), "c1")
+	ok, err := unsubscribeR(qm).DoUnsubscribeFromCluster(qmUserCtx("t1"), "c1")
 	if err != nil {
 		t.Fatalf("DoUnsubscribeFromCluster: %v", err)
 	}
@@ -114,7 +173,7 @@ func TestDoUnsubscribeFromCluster_HappyAndGuard(t *testing.T) {
 	}
 
 	guard := &clientstest.FakeQuartermaster{}
-	if _, gerr := qmR(guard).DoUnsubscribeFromCluster(clientstest.AuthedCtx("t1"), "c1"); gerr == nil {
+	if _, gerr := unsubscribeR(guard).DoUnsubscribeFromCluster(clientstest.AuthedCtx("t1"), "c1"); gerr == nil {
 		t.Fatal("expected tenant-required error")
 	}
 	if guard.Calls != 0 {
@@ -126,7 +185,7 @@ func TestDoUnsubscribeFromCluster_HappyAndGuard(t *testing.T) {
 			return nil, errors.New("boom")
 		},
 	}
-	if _, ferr := qmR(failing).DoUnsubscribeFromCluster(qmUserCtx("t1"), "c1"); ferr == nil {
+	if _, ferr := unsubscribeR(failing).DoUnsubscribeFromCluster(qmUserCtx("t1"), "c1"); ferr == nil {
 		t.Fatal("expected backend error to propagate")
 	}
 }

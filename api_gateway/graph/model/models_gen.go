@@ -779,6 +779,8 @@ type ChangeBillingTierPayload struct {
 	PendingTier *purserpb.BillingTier `json:"pendingTier,omitempty"`
 	// When a scheduled downgrade will take effect.
 	EffectiveAt *time.Time `json:"effectiveAt,omitempty"`
+	// The subscription's planChoiceVersion after this choice.
+	PlanChoiceVersion *int `json:"planChoiceVersion,omitempty"`
 }
 
 func (ChangeBillingTierPayload) IsChangeBillingTierResult() {}

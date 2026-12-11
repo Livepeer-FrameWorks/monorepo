@@ -214,6 +214,14 @@ Reissuing `ChangeBillingTier` re-points it; selecting the current tier cancels
 it. `admin billing set-tier` replaces it. Each wakes the same step, which reads
 the latest desired tier: the pending target, otherwise the current tier.
 
+Every committed `ChangeBillingTier` choice increments the subscription's
+`plan_choice_version` and records its request ID. The dashboard sends the
+version it showed as `expected_plan_version`; a choice made against an older
+version is refused with `PLAN_CHANGED`, so a re-sent downgrade cannot undo a
+later "keep my plan". A re-send with the request ID of the choice that last
+committed repeats it, and the gateway gives every mutation a request ID so its
+own transport retries repeat rather than refuse.
+
 The worker reads the provider outside the subscription lock and changes only
 what differs. Stripe replaces the subscription item's price with
 `proration_behavior=none` and writes `metadata.tier_id`, keeping the billing

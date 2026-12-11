@@ -179,7 +179,8 @@ SELECT id, tenant_id, tier_id, status, billing_email, started_at,
        pending_tier_id, pending_effective_at, pending_reason,
        COALESCE(created_at, TIMESTAMP 'epoch') AS created_at,
        COALESCE(updated_at, TIMESTAMP 'epoch') AS updated_at,
-       presentment_currency::text AS presentment_currency, automatic_prepaid_usage
+       presentment_currency::text AS presentment_currency, automatic_prepaid_usage,
+       plan_choice_version
 FROM purser.tenant_subscriptions
 WHERE tenant_id = $1::text::uuid AND status != 'cancelled'
 ORDER BY created_at DESC
@@ -218,6 +219,7 @@ type GetCurrentTenantSubscriptionRow struct {
 	UpdatedAt                sql.NullTime   `db:"updated_at" json:"updated_at"`
 	PresentmentCurrency      string         `db:"presentment_currency" json:"presentment_currency"`
 	AutomaticPrepaidUsage    bool           `db:"automatic_prepaid_usage" json:"automatic_prepaid_usage"`
+	PlanChoiceVersion        int64          `db:"plan_choice_version" json:"plan_choice_version"`
 }
 
 func (q *Queries) GetCurrentTenantSubscription(ctx context.Context, tenantID string) (GetCurrentTenantSubscriptionRow, error) {
@@ -255,6 +257,7 @@ func (q *Queries) GetCurrentTenantSubscription(ctx context.Context, tenantID str
 		&i.UpdatedAt,
 		&i.PresentmentCurrency,
 		&i.AutomaticPrepaidUsage,
+		&i.PlanChoiceVersion,
 	)
 	return i, err
 }

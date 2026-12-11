@@ -316,6 +316,27 @@ func (q *Queries) GetTierForBillingChange(ctx context.Context, tierID string) (G
 	return i, err
 }
 
+const lockTenantPlanChoice = `-- name: LockTenantPlanChoice :one
+SELECT plan_choice_version, COALESCE(plan_choice_request_id, '')::text AS plan_choice_request_id
+FROM purser.tenant_subscriptions
+WHERE tenant_id = $1::text::uuid
+FOR UPDATE
+`
+
+type LockTenantPlanChoiceRow struct {
+	PlanChoiceVersion   int64  `db:"plan_choice_version" json:"plan_choice_version"`
+	PlanChoiceRequestID string `db:"plan_choice_request_id" json:"plan_choice_request_id"`
+}
+
+// Locks the subscription row first, as LockChange does, so plan choices of one
+// tenant serialize.
+func (q *Queries) LockTenantPlanChoice(ctx context.Context, tenantID string) (LockTenantPlanChoiceRow, error) {
+	row := q.db.QueryRowContext(ctx, lockTenantPlanChoice, tenantID)
+	var i LockTenantPlanChoiceRow
+	err := row.Scan(&i.PlanChoiceVersion, &i.PlanChoiceRequestID)
+	return i, err
+}
+
 const lockTenantSubscriptionForGrantExpiry = `-- name: LockTenantSubscriptionForGrantExpiry :one
 SELECT subscription.id::text AS subscription_id, subscription.tier_id::text AS tier_id,
        tier.tier_name, COALESCE(tier.tier_level, 0)::integer AS tier_level,
@@ -488,6 +509,27 @@ func (q *Queries) PromotePrepaidTenantSubscription(ctx context.Context, arg Prom
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const recordTenantPlanChoice = `-- name: RecordTenantPlanChoice :one
+UPDATE purser.tenant_subscriptions
+SET plan_choice_version = plan_choice_version + 1,
+    plan_choice_request_id = NULLIF($1::text, ''),
+    updated_at = NOW()
+WHERE tenant_id = $2::text::uuid
+RETURNING plan_choice_version
+`
+
+type RecordTenantPlanChoiceParams struct {
+	RequestID string `db:"request_id" json:"request_id"`
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) RecordTenantPlanChoice(ctx context.Context, arg RecordTenantPlanChoiceParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, recordTenantPlanChoice, arg.RequestID, arg.TenantID)
+	var plan_choice_version int64
+	err := row.Scan(&plan_choice_version)
+	return plan_choice_version, err
 }
 
 const scheduleTenantTierDowngrade = `-- name: ScheduleTenantTierDowngrade :exec

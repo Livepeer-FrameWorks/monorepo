@@ -159,12 +159,12 @@ func (f *FakeCommodore) IssueWalletChallenge(ctx context.Context, address string
 	return f.IssueWalletChallengeFn(ctx, address, chainID)
 }
 
-func (f *FakePurser) ChangeBillingTier(ctx context.Context, tenantID, tierID string) (*purserpb.ChangeBillingTierResponse, error) {
+func (f *FakePurser) ChangeBillingTier(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.ChangeBillingTierResponse, error) {
 	f.Calls++
 	if f.ChangeBillingTierFn == nil {
 		panic("FakePurser.ChangeBillingTier not stubbed")
 	}
-	return f.ChangeBillingTierFn(ctx, tenantID, tierID)
+	return f.ChangeBillingTierFn(ctx, req)
 }
 
 func (f *FakePurser) CheckClusterAccess(ctx context.Context, tenantID, clusterID string) (*purserpb.CheckClusterAccessResponse, error) {
@@ -473,4 +473,12 @@ func (f *FakeQuartermaster) ValidateBootstrapToken(ctx context.Context, token st
 
 func (f *FakePurser) UpdateSubscriptionWithEntitlementReview(ctx context.Context, req *purserpb.UpdateSubscriptionRequest) (*purserpb.TenantSubscription, error) {
 	return f.UpdateSubscription(ctx, req)
+}
+
+func (f *FakePurser) CancelClusterSubscription(ctx context.Context, tenantID, clusterID string) error {
+	f.Calls++
+	if f.CancelClusterSubscriptionFn == nil {
+		panic("FakePurser.CancelClusterSubscription not stubbed")
+	}
+	return f.CancelClusterSubscriptionFn(ctx, tenantID, clusterID)
 }

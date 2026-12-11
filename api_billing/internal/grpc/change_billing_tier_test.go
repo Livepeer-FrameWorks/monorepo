@@ -26,6 +26,7 @@ const (
 // expectLoadSubscription stubs the SELECT for the current subscription row.
 func expectLoadSubscription(mock sqlmock.Sqlmock, tenantID, tierID string, tierLevel int32, billingModel string, periodStart, periodEnd time.Time) {
 	mock.ExpectBegin()
+	expectLockPlanChoice(mock)
 	expectProviderSubscriptionLock(mock, tenantID)
 	mock.ExpectQuery("GetSubscriptionOperatorGrant").WithArgs(tenantID).WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("HasPendingTierUpgrade").WillReturnRows(sqlmock.NewRows([]string{"pending"}).AddRow(false))
@@ -34,6 +35,15 @@ func expectLoadSubscription(mock sqlmock.Sqlmock, tenantID, tierID string, tierL
 	mock.ExpectQuery(`(?s)SELECT subscription\.tier_id::text AS tier_id, tier\.tier_level,\s+subscription\.billing_model.*FOR UPDATE OF subscription`).
 		WithArgs(tenantID).
 		WillReturnRows(rows)
+}
+
+func expectLockPlanChoice(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("LockTenantPlanChoice").WithArgs(tenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"plan_choice_version", "plan_choice_request_id"}).AddRow(int64(0), ""))
+}
+
+func expectRecordPlanChoice(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("RecordTenantPlanChoice").WillReturnRows(sqlmock.NewRows([]string{"plan_choice_version"}).AddRow(int64(1)))
 }
 
 // expectLoadTargetTier stubs the SELECT against billing_tiers for the target.
@@ -169,6 +179,7 @@ func TestChangeBillingTier_DowngradePathStagesPending(t *testing.T) {
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET pending_tier_id = \$1`).
 		WithArgs(freeTierID, periodEnd, periodStart, periodEnd, tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordPlanChoice(mock)
 	mock.ExpectCommit()
 
 	resp, err := server.ChangeBillingTier(context.Background(), &purserpb.ChangeBillingTierRequest{
@@ -205,6 +216,7 @@ func TestChangeBillingTier_DowngradeWithoutSubscriptionPeriodUsesOpenDraftPeriod
 	rows := sqlmock.NewRows([]string{"tier_id", "tier_level", "billing_model", "billing_period_start", "billing_period_end", "stripe_current_period_end"}).
 		AddRow(prodTierID, int32(4), "postpaid", nil, nil, nil)
 	mock.ExpectBegin()
+	expectLockPlanChoice(mock)
 	expectProviderSubscriptionLock(mock, tenantID)
 	mock.ExpectQuery("GetSubscriptionOperatorGrant").WithArgs(tenantID).WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("HasPendingTierUpgrade").WillReturnRows(sqlmock.NewRows([]string{"pending"}).AddRow(false))
@@ -218,6 +230,7 @@ func TestChangeBillingTier_DowngradeWithoutSubscriptionPeriodUsesOpenDraftPeriod
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET pending_tier_id = \$1`).
 		WithArgs(freeTierID, periodEnd, periodStart, periodEnd, tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordPlanChoice(mock)
 	mock.ExpectCommit()
 
 	resp, err := server.ChangeBillingTier(context.Background(), &purserpb.ChangeBillingTierRequest{
@@ -252,6 +265,7 @@ func TestChangeBillingTier_SameTierNoOp(t *testing.T) {
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET billing_period_start = COALESCE`).
 		WithArgs(now, now.Add(time.Hour), tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordPlanChoice(mock)
 	mock.ExpectCommit()
 
 	resp, err := server.ChangeBillingTier(context.Background(), &purserpb.ChangeBillingTierRequest{
@@ -316,6 +330,7 @@ func TestChangeBillingTier_ReplayReportsOnlyTheCommittedOutcome(t *testing.T) {
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET pending_tier_id = \$1`).
 		WithArgs(paygTierID, periodEnd, periodStart, periodEnd, tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordPlanChoice(mock)
 	mock.ExpectCommit().WillReturnError(&pq.Error{Code: "40001", Message: "could not serialize access"})
 
 	expectLoadSubscription(mock, tenantID, paygTierID, 2, "postpaid", periodStart, periodEnd)
@@ -323,6 +338,7 @@ func TestChangeBillingTier_ReplayReportsOnlyTheCommittedOutcome(t *testing.T) {
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET billing_period_start = COALESCE`).
 		WithArgs(periodStart, periodEnd, tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordPlanChoice(mock)
 	mock.ExpectCommit()
 
 	resp, err := server.ChangeBillingTier(context.Background(), &purserpb.ChangeBillingTierRequest{

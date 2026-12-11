@@ -1811,6 +1811,11 @@ class BillingStatusDefaultSubscription(BaseModel):
         description="Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR.",
     )
     "Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR."
+    plan_choice_version: int = Field(
+        alias="planChoiceVersion",
+        description="Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion.",
+    )
+    "Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion."
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
 
@@ -2509,6 +2514,11 @@ class ChangeBillingTierPayloadDefault(BaseModel):
         alias="effectiveAt", description="When a scheduled downgrade will take effect."
     )
     "When a scheduled downgrade will take effect."
+    plan_choice_version: Optional[int] = Field(
+        alias="planChoiceVersion",
+        description="The subscription's planChoiceVersion after this choice.",
+    )
+    "The subscription's planChoiceVersion after this choice."
 
 
 class ChangeBillingTierPayloadDefaultAppliedTier(BaseModel):

@@ -8503,9 +8503,11 @@ type BillingStatusDefaultFieldsSubscriptionTenantSubscription struct {
 	// confirmed) or stripe_checkout (a checkout awaiting payment).
 	PendingReason *string `json:"pendingReason"`
 	// Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR.
-	PresentmentCurrency string    `json:"presentmentCurrency"`
-	CreatedAt           time.Time `json:"createdAt"`
-	UpdatedAt           time.Time `json:"updatedAt"`
+	PresentmentCurrency string `json:"presentmentCurrency"`
+	// Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion.
+	PlanChoiceVersion int       `json:"planChoiceVersion"`
+	CreatedAt         time.Time `json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 // GetAutomaticPrepaidUsage returns BillingStatusDefaultFieldsSubscriptionTenantSubscription.AutomaticPrepaidUsage, and is useful for accessing the field via an interface.
@@ -8599,6 +8601,11 @@ func (v *BillingStatusDefaultFieldsSubscriptionTenantSubscription) GetPendingRea
 // GetPresentmentCurrency returns BillingStatusDefaultFieldsSubscriptionTenantSubscription.PresentmentCurrency, and is useful for accessing the field via an interface.
 func (v *BillingStatusDefaultFieldsSubscriptionTenantSubscription) GetPresentmentCurrency() string {
 	return v.PresentmentCurrency
+}
+
+// GetPlanChoiceVersion returns BillingStatusDefaultFieldsSubscriptionTenantSubscription.PlanChoiceVersion, and is useful for accessing the field via an interface.
+func (v *BillingStatusDefaultFieldsSubscriptionTenantSubscription) GetPlanChoiceVersion() int {
+	return v.PlanChoiceVersion
 }
 
 // GetCreatedAt returns BillingStatusDefaultFieldsSubscriptionTenantSubscription.CreatedAt, and is useful for accessing the field via an interface.
@@ -10029,6 +10036,11 @@ func (v *ChangeBillingTierChangeBillingTierChangeBillingTierPayload) GetEffectiv
 	return v.ChangeBillingTierPayloadDefaultFields.EffectiveAt
 }
 
+// GetPlanChoiceVersion returns ChangeBillingTierChangeBillingTierChangeBillingTierPayload.PlanChoiceVersion, and is useful for accessing the field via an interface.
+func (v *ChangeBillingTierChangeBillingTierChangeBillingTierPayload) GetPlanChoiceVersion() *int {
+	return v.ChangeBillingTierPayloadDefaultFields.PlanChoiceVersion
+}
+
 func (v *ChangeBillingTierChangeBillingTierChangeBillingTierPayload) UnmarshalJSON(b []byte) error {
 
 	if string(b) == "null" {
@@ -10066,6 +10078,8 @@ type __premarshalChangeBillingTierChangeBillingTierChangeBillingTierPayload stru
 	PendingTier *ChangeBillingTierPayloadDefaultFieldsPendingTierBillingTier `json:"pendingTier"`
 
 	EffectiveAt *time.Time `json:"effectiveAt"`
+
+	PlanChoiceVersion *int `json:"planChoiceVersion"`
 }
 
 func (v *ChangeBillingTierChangeBillingTierChangeBillingTierPayload) MarshalJSON() ([]byte, error) {
@@ -10085,6 +10099,7 @@ func (v *ChangeBillingTierChangeBillingTierChangeBillingTierPayload) __premarsha
 	retval.AppliedTier = v.ChangeBillingTierPayloadDefaultFields.AppliedTier
 	retval.PendingTier = v.ChangeBillingTierPayloadDefaultFields.PendingTier
 	retval.EffectiveAt = v.ChangeBillingTierPayloadDefaultFields.EffectiveAt
+	retval.PlanChoiceVersion = v.ChangeBillingTierPayloadDefaultFields.PlanChoiceVersion
 	return &retval, nil
 }
 
@@ -10290,6 +10305,8 @@ type ChangeBillingTierPayloadDefaultFields struct {
 	PendingTier *ChangeBillingTierPayloadDefaultFieldsPendingTierBillingTier `json:"pendingTier"`
 	// When a scheduled downgrade will take effect.
 	EffectiveAt *time.Time `json:"effectiveAt"`
+	// The subscription's planChoiceVersion after this choice.
+	PlanChoiceVersion *int `json:"planChoiceVersion"`
 }
 
 // GetSuccess returns ChangeBillingTierPayloadDefaultFields.Success, and is useful for accessing the field via an interface.
@@ -10310,6 +10327,11 @@ func (v *ChangeBillingTierPayloadDefaultFields) GetPendingTier() *ChangeBillingT
 
 // GetEffectiveAt returns ChangeBillingTierPayloadDefaultFields.EffectiveAt, and is useful for accessing the field via an interface.
 func (v *ChangeBillingTierPayloadDefaultFields) GetEffectiveAt() *time.Time { return v.EffectiveAt }
+
+// GetPlanChoiceVersion returns ChangeBillingTierPayloadDefaultFields.PlanChoiceVersion, and is useful for accessing the field via an interface.
+func (v *ChangeBillingTierPayloadDefaultFields) GetPlanChoiceVersion() *int {
+	return v.PlanChoiceVersion
+}
 
 // ChangeBillingTierPayloadDefaultFieldsAppliedTierBillingTier includes the requested fields of the GraphQL type BillingTier.
 // The GraphQL type's documentation follows.
@@ -10742,8 +10764,8 @@ type ChangeBillingTierResponse struct {
 	// A refusal returns ValidationError whose code is one of PENDING_CHECKOUT,
 	// PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED,
 	// DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE,
-	// TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or
-	// BILLING_PROFILE_REQUIRED, with a message to show the customer.
+	// TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED,
+	// BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer.
 	ChangeBillingTier ChangeBillingTierChangeBillingTierChangeBillingTierResult `json:"-"`
 }
 
@@ -14631,6 +14653,11 @@ func (v *ConfirmFreeCancellationConfirmFreeCancellationChangeBillingTierPayload)
 	return v.ChangeBillingTierPayloadDefaultFields.EffectiveAt
 }
 
+// GetPlanChoiceVersion returns ConfirmFreeCancellationConfirmFreeCancellationChangeBillingTierPayload.PlanChoiceVersion, and is useful for accessing the field via an interface.
+func (v *ConfirmFreeCancellationConfirmFreeCancellationChangeBillingTierPayload) GetPlanChoiceVersion() *int {
+	return v.ChangeBillingTierPayloadDefaultFields.PlanChoiceVersion
+}
+
 func (v *ConfirmFreeCancellationConfirmFreeCancellationChangeBillingTierPayload) UnmarshalJSON(b []byte) error {
 
 	if string(b) == "null" {
@@ -14668,6 +14695,8 @@ type __premarshalConfirmFreeCancellationConfirmFreeCancellationChangeBillingTier
 	PendingTier *ChangeBillingTierPayloadDefaultFieldsPendingTierBillingTier `json:"pendingTier"`
 
 	EffectiveAt *time.Time `json:"effectiveAt"`
+
+	PlanChoiceVersion *int `json:"planChoiceVersion"`
 }
 
 func (v *ConfirmFreeCancellationConfirmFreeCancellationChangeBillingTierPayload) MarshalJSON() ([]byte, error) {
@@ -14687,6 +14716,7 @@ func (v *ConfirmFreeCancellationConfirmFreeCancellationChangeBillingTierPayload)
 	retval.AppliedTier = v.ChangeBillingTierPayloadDefaultFields.AppliedTier
 	retval.PendingTier = v.ChangeBillingTierPayloadDefaultFields.PendingTier
 	retval.EffectiveAt = v.ChangeBillingTierPayloadDefaultFields.EffectiveAt
+	retval.PlanChoiceVersion = v.ChangeBillingTierPayloadDefaultFields.PlanChoiceVersion
 	return &retval, nil
 }
 
@@ -135240,11 +135270,19 @@ func (v *__BootstrapEdgeInput) GetInput() BootstrapEdgeInput { return v.Input }
 
 // __ChangeBillingTierInput is used internally by genqlient
 type __ChangeBillingTierInput struct {
-	TierId string `json:"tierId"`
+	TierId              string  `json:"tierId"`
+	RequestId           *string `json:"requestId"`
+	ExpectedPlanVersion *int    `json:"expectedPlanVersion"`
 }
 
 // GetTierId returns __ChangeBillingTierInput.TierId, and is useful for accessing the field via an interface.
 func (v *__ChangeBillingTierInput) GetTierId() string { return v.TierId }
+
+// GetRequestId returns __ChangeBillingTierInput.RequestId, and is useful for accessing the field via an interface.
+func (v *__ChangeBillingTierInput) GetRequestId() *string { return v.RequestId }
+
+// GetExpectedPlanVersion returns __ChangeBillingTierInput.ExpectedPlanVersion, and is useful for accessing the field via an interface.
+func (v *__ChangeBillingTierInput) GetExpectedPlanVersion() *int { return v.ExpectedPlanVersion }
 
 // __ChangePasswordInput is used internally by genqlient
 type __ChangePasswordInput struct {
@@ -135268,9 +135306,11 @@ func (v *__CompleteVodUploadInput) GetInput() CompleteVodUploadInput { return v.
 
 // __ConfirmFreeCancellationInput is used internally by genqlient
 type __ConfirmFreeCancellationInput struct {
-	TierId      string    `json:"tierId"`
-	QuotedAt    time.Time `json:"quotedAt"`
-	Fingerprint string    `json:"fingerprint"`
+	TierId              string    `json:"tierId"`
+	QuotedAt            time.Time `json:"quotedAt"`
+	Fingerprint         string    `json:"fingerprint"`
+	RequestId           *string   `json:"requestId"`
+	ExpectedPlanVersion *int      `json:"expectedPlanVersion"`
 }
 
 // GetTierId returns __ConfirmFreeCancellationInput.TierId, and is useful for accessing the field via an interface.
@@ -135281,6 +135321,12 @@ func (v *__ConfirmFreeCancellationInput) GetQuotedAt() time.Time { return v.Quot
 
 // GetFingerprint returns __ConfirmFreeCancellationInput.Fingerprint, and is useful for accessing the field via an interface.
 func (v *__ConfirmFreeCancellationInput) GetFingerprint() string { return v.Fingerprint }
+
+// GetRequestId returns __ConfirmFreeCancellationInput.RequestId, and is useful for accessing the field via an interface.
+func (v *__ConfirmFreeCancellationInput) GetRequestId() *string { return v.RequestId }
+
+// GetExpectedPlanVersion returns __ConfirmFreeCancellationInput.ExpectedPlanVersion, and is useful for accessing the field via an interface.
+func (v *__ConfirmFreeCancellationInput) GetExpectedPlanVersion() *int { return v.ExpectedPlanVersion }
 
 // __CreateCardTopupInput is used internally by genqlient
 type __CreateCardTopupInput struct {
@@ -138702,8 +138748,8 @@ func BootstrapEdge(
 
 // The mutation executed by ChangeBillingTier.
 const ChangeBillingTier_Operation = `
-mutation ChangeBillingTier ($tierId: ID!) {
-	changeBillingTier(tierId: $tierId) {
+mutation ChangeBillingTier ($tierId: ID!, $requestId: String, $expectedPlanVersion: Int) {
+	changeBillingTier(tierId: $tierId, requestId: $requestId, expectedPlanVersion: $expectedPlanVersion) {
 		__typename
 		... ChangeBillingTierPayloadDefaultFields
 		... ValidationErrorDefaultFields
@@ -138776,6 +138822,7 @@ fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {
 		isEnterprise
 	}
 	effectiveAt
+	planChoiceVersion
 }
 fragment ValidationErrorDefaultFields on ValidationError {
 	message
@@ -138804,18 +138851,22 @@ fragment AuthErrorDefaultFields on AuthError {
 // A refusal returns ValidationError whose code is one of PENDING_CHECKOUT,
 // PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED,
 // DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE,
-// TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or
-// BILLING_PROFILE_REQUIRED, with a message to show the customer.
+// TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED,
+// BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer.
 func ChangeBillingTier(
 	ctx_ context.Context,
 	client_ graphql.Client,
 	tierId string,
+	requestId *string,
+	expectedPlanVersion *int,
 ) (data_ *ChangeBillingTierResponse, err_ error) {
 	req_ := &graphql.Request{
 		OpName: "ChangeBillingTier",
 		Query:  ChangeBillingTier_Operation,
 		Variables: &__ChangeBillingTierInput{
-			TierId: tierId,
+			TierId:              tierId,
+			RequestId:           requestId,
+			ExpectedPlanVersion: expectedPlanVersion,
 		},
 	}
 
@@ -139009,8 +139060,8 @@ func CompleteVodUpload(
 
 // The mutation executed by ConfirmFreeCancellation.
 const ConfirmFreeCancellation_Operation = `
-mutation ConfirmFreeCancellation ($tierId: ID!, $quotedAt: Time!, $fingerprint: String!) {
-	confirmFreeCancellation(tierId: $tierId, quotedAt: $quotedAt, fingerprint: $fingerprint) {
+mutation ConfirmFreeCancellation ($tierId: ID!, $quotedAt: Time!, $fingerprint: String!, $requestId: String, $expectedPlanVersion: Int) {
+	confirmFreeCancellation(tierId: $tierId, quotedAt: $quotedAt, fingerprint: $fingerprint, requestId: $requestId, expectedPlanVersion: $expectedPlanVersion) {
 		__typename
 		... ChangeBillingTierPayloadDefaultFields
 		... ValidationErrorDefaultFields
@@ -139083,6 +139134,7 @@ fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {
 		isEnterprise
 	}
 	effectiveAt
+	planChoiceVersion
 }
 fragment ValidationErrorDefaultFields on ValidationError {
 	message
@@ -139102,14 +139154,18 @@ func ConfirmFreeCancellation(
 	tierId string,
 	quotedAt time.Time,
 	fingerprint string,
+	requestId *string,
+	expectedPlanVersion *int,
 ) (data_ *ConfirmFreeCancellationResponse, err_ error) {
 	req_ := &graphql.Request{
 		OpName: "ConfirmFreeCancellation",
 		Query:  ConfirmFreeCancellation_Operation,
 		Variables: &__ConfirmFreeCancellationInput{
-			TierId:      tierId,
-			QuotedAt:    quotedAt,
-			Fingerprint: fingerprint,
+			TierId:              tierId,
+			QuotedAt:            quotedAt,
+			Fingerprint:         fingerprint,
+			RequestId:           requestId,
+			ExpectedPlanVersion: expectedPlanVersion,
 		},
 	}
 
@@ -142195,6 +142251,7 @@ fragment BillingStatusDefaultFields on BillingStatus {
 		pendingEffectiveAt
 		pendingReason
 		presentmentCurrency
+		planChoiceVersion
 		createdAt
 		updatedAt
 	}

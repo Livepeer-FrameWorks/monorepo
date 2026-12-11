@@ -30,6 +30,7 @@ const (
 	RefusalFirstPaymentRequired = "FIRST_PAYMENT_REQUIRED"
 	RefusalInvoicesOutstanding  = "INVOICES_OUTSTANDING"
 	RefusalCollectionSetup      = "COLLECTION_SETUP_REQUIRED"
+	RefusalPlanChanged          = "PLAN_CHANGED"
 )
 
 // tenantRefusal is the code and message a tenant sees for a pricing refusal.

@@ -1979,6 +1979,9 @@ const types: CompressedTypeMap<number> = {
             "effectiveAt": [
                 608
             ],
+            "planChoiceVersion": [
+                4
+            ],
             "__typename": [
                 1
             ]
@@ -7584,6 +7587,12 @@ const types: CompressedTypeMap<number> = {
                     "fingerprint": [
                         1,
                         "String!"
+                    ],
+                    "requestId": [
+                        1
+                    ],
+                    "expectedPlanVersion": [
+                        4
                     ]
                 }
             ],
@@ -7991,6 +8000,12 @@ const types: CompressedTypeMap<number> = {
                     "tierId": [
                         9,
                         "ID!"
+                    ],
+                    "requestId": [
+                        1
+                    ],
+                    "expectedPlanVersion": [
+                        4
                     ]
                 }
             ],
@@ -15292,6 +15307,9 @@ const types: CompressedTypeMap<number> = {
             ],
             "presentmentCurrency": [
                 150
+            ],
+            "planChoiceVersion": [
+                4
             ],
             "createdAt": [
                 608
