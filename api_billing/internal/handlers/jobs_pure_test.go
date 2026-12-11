@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/models"
 )
@@ -560,5 +561,29 @@ func TestNextBillingPeriodEnd(t *testing.T) {
 				t.Fatalf("nextBillingPeriodEnd(%s, %s) = %s, want %s", tc.splitStart, tc.periodEnd, got.Format(time.RFC3339Nano), tc.want)
 			}
 		})
+	}
+}
+
+// mollieAnchoredTestPeriod is the Mollie-anchored period the phase-switch
+// RealPG tests write their draft into: it ends at the next payment date 20 days
+// after today and starts a calendar month earlier, the period Purser resolves
+// from that payment date.
+func mollieAnchoredTestPeriod(today time.Time) (start, end time.Time) {
+	end = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 20)
+	return billing.PreviousMonthlyAnniversary(end), end
+}
+
+// The phase-switch RealPG tests read the draft at the start of their
+// Mollie-anchored period, so that start must be the one Purser resolves on
+// every day they can run, including the days whose payment date is a month's
+// 29th to 31st.
+func TestMollieAnchoredTestPeriodMatchesPurser(t *testing.T) {
+	for today := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC); today.Year() < 2029; today = today.AddDate(0, 0, 1) {
+		start, end := mollieAnchoredTestPeriod(today)
+		wantStart, wantEnd := mollieAnchoredPeriod(end, sql.NullTime{}, sql.NullTime{})
+		if !start.Equal(wantStart) || !end.Equal(wantEnd) {
+			t.Fatalf("on %s the test period is [%s, %s), Purser resolves [%s, %s)",
+				today.Format(time.DateOnly), start.Format(time.DateOnly), end.Format(time.DateOnly), wantStart.Format(time.DateOnly), wantEnd.Format(time.DateOnly))
+		}
 	}
 }

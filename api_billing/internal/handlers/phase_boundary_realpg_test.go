@@ -721,9 +721,7 @@ func TestSwitchOfAMollieAnchoredSubscriptionFinalizesItsDraft_RealPG(t *testing.
 	appconfigtest.Set(t, "WAIVE_USAGE_CHARGES", "false")
 	db := startPurserUsageRealPG(t)
 	ctx := context.Background()
-	now := time.Now().UTC()
-	anchorEnd := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 20)
-	anchorStart := anchorEnd.AddDate(0, -1, 0)
+	anchorStart, anchorEnd := mollieAnchoredTestPeriod(time.Now().UTC())
 	storedStart := anchorStart.AddDate(0, 0, -5)
 	tenant := newPhaseTenant(t, db, "postpaid", storedStart, storedStart.AddDate(0, 1, 0), 0)
 	if _, err := db.ExecContext(ctx, `
@@ -769,9 +767,7 @@ func TestSwitchClosesItsPhaseWithAnOverlappingDraftStartingElsewhere_RealPG(t *t
 	appconfigtest.Set(t, "WAIVE_USAGE_CHARGES", "false")
 	db := startPurserUsageRealPG(t)
 	ctx := context.Background()
-	now := time.Now().UTC()
-	draftEnd := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 20)
-	draftStart := draftEnd.AddDate(0, -1, 0)
+	draftStart, draftEnd := mollieAnchoredTestPeriod(time.Now().UTC())
 	// The moved anchor's period starts on the 2nd of the month before the
 	// draft's, so the two documents hold credit under different months' keys.
 	phaseEnd := time.Date(draftStart.Year(), draftStart.Month(), 2, 0, 0, 0, 0, time.UTC)
