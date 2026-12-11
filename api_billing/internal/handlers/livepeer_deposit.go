@@ -71,8 +71,12 @@ type LivepeerDepositMonitor struct {
 	depositGauge *prometheus.GaugeVec
 	reserveGauge *prometheus.GaugeVec
 	ethGauge     *prometheus.GaugeVec
-	topupCounter prometheus.Counter
-	alertCounter *prometheus.CounterVec
+	// depositLowGauge and reserveLowGauge read 1 while a gateway's balance is
+	// below its configured threshold, so alert rules need not repeat it.
+	depositLowGauge *prometheus.GaugeVec
+	reserveLowGauge *prometheus.GaugeVec
+	topupCounter    prometheus.Counter
+	alertCounter    *prometheus.CounterVec
 }
 
 // GatewayDepositState tracks the on-chain state for a single gateway
@@ -175,6 +179,24 @@ func NewLivepeerDepositMonitor(log logging.Logger, db *sql.DB, qm *qmclient.GRPC
 	)
 	prometheus.Register(ethGauge) //nolint:errcheck
 
+	depositLowGauge := prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "livepeer_deposit_low",
+			Help: "Livepeer gateway TicketBroker deposit below the funding threshold (1=low, 0=ok)",
+		},
+		[]string{"gateway"},
+	)
+	prometheus.Register(depositLowGauge) //nolint:errcheck
+
+	reserveLowGauge := prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "livepeer_reserve_low",
+			Help: "Livepeer gateway TicketBroker reserve below the funding threshold (1=low, 0=ok)",
+		},
+		[]string{"gateway"},
+	)
+	prometheus.Register(reserveLowGauge) //nolint:errcheck
+
 	topupCounter := prometheus.NewCounter(
 		prometheus.CounterOpts{
 			Name: "livepeer_eth_topups_total",
@@ -207,6 +229,8 @@ func NewLivepeerDepositMonitor(log logging.Logger, db *sql.DB, qm *qmclient.GRPC
 		depositGauge:        depositGauge,
 		reserveGauge:        reserveGauge,
 		ethGauge:            ethGauge,
+		depositLowGauge:     depositLowGauge,
+		reserveLowGauge:     reserveLowGauge,
 		topupCounter:        topupCounter,
 		alertCounter:        alertCounter,
 	}, nil
@@ -285,6 +309,8 @@ func (m *LivepeerDepositMonitor) checkAll(ctx context.Context) {
 		m.depositGauge.WithLabelValues(label).Set(state.DepositETH)
 		m.reserveGauge.WithLabelValues(label).Set(state.ReserveETH)
 		m.ethGauge.WithLabelValues(label).Set(state.BalanceETH)
+		m.depositLowGauge.WithLabelValues(label).Set(lowIndicator(state.DepositLow))
+		m.reserveLowGauge.WithLabelValues(label).Set(lowIndicator(state.ReserveLow))
 
 		if state.DepositLow || state.ReserveLow {
 			m.logger.WithFields(logging.Fields{
@@ -306,6 +332,13 @@ func (m *LivepeerDepositMonitor) checkAll(ctx context.Context) {
 			}).Debug("Livepeer gateway state checked")
 		}
 	}
+}
+
+func lowIndicator(low bool) float64 {
+	if low {
+		return 1
+	}
+	return 0
 }
 
 type discoveredGateway struct {
@@ -432,6 +465,7 @@ func (m *LivepeerDepositMonitor) fundTicketBroker(ctx context.Context, state *Ga
 	// waited; only a reading taken under the lock decides the top-up.
 	fresh, err := m.queryGatewayState(ctx, state.Address)
 	if err != nil {
+		m.alertCounter.WithLabelValues("gateway_unreadable").Inc()
 		m.logger.WithError(err).WithField("gateway", label).Error("Livepeer TicketBroker funding skipped: gateway state could not be re-read under the signer lock")
 		return
 	}
@@ -476,6 +510,7 @@ func (m *LivepeerDepositMonitor) fundTicketBroker(ctx context.Context, state *Ga
 	txHash, err := m.sendTicketBrokerFunding(ctx, state.Address, deposit, reserve)
 	if err != nil {
 		m.finishFundingAttempt(ctx, attemptID, txHash, err)
+		m.alertCounter.WithLabelValues("transaction_failed").Inc()
 		m.logger.WithFields(logging.Fields{
 			"error":   err,
 			"gateway": label,
@@ -503,6 +538,9 @@ const fundingWalletLowLogInterval = time.Hour
 func (m *LivepeerDepositMonitor) fundingWalletCovers(ctx context.Context, value *big.Int, label string) bool {
 	balance, err := livepeerchain.NewClient(m.rpcEndpoint, http.DefaultClient).ETHBalance(ctx, m.gasWalletAddress)
 	if err != nil {
+		if m.alertCounter != nil {
+			m.alertCounter.WithLabelValues("funding_wallet_unreadable").Inc()
+		}
 		m.logger.WithError(err).WithField("gateway", label).Error("Livepeer TicketBroker funding skipped: the funding wallet balance could not be read")
 		return false
 	}

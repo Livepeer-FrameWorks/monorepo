@@ -782,3 +782,147 @@ func TestFundingSignerLockDiscardsASessionThatCannotTakeTheLock(t *testing.T) {
 		t.Fatalf("opened=%d closed(1)=%v; want the expired session closed and a second one opened", server.Opened(), server.Closed(1))
 	}
 }
+
+// Alert rules compare against the configured thresholds through the low
+// indicators: a deposit or reserve below its threshold reads 1, else 0.
+func TestCheckAllExportsLowIndicatorsPerGateway(t *testing.T) {
+	gateway := "0x" + strings.Repeat("ab", 20)
+	milliETH := new(big.Int).Exp(big.NewInt(10), big.NewInt(15), nil)
+	word := func(v *big.Int) string { return fmt.Sprintf("%064x", v) }
+	senderInfo := "0x" + word(new(big.Int).Mul(milliETH, big.NewInt(50))) + word(big.NewInt(0)) +
+		word(new(big.Int).Mul(milliETH, big.NewInt(120))) + word(big.NewInt(0))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string `json:"method"`
+		}
+		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
+			t.Errorf("decode RPC request: %v", decodeErr)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "eth_getBalance":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0xde0b6b3a7640000"}`))
+		case "eth_call":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":%q}`, senderInfo)
+		default:
+			t.Errorf("unexpected RPC method %q", req.Method)
+		}
+	}))
+	defer server.Close()
+
+	gauge := func(name string) *prometheus.GaugeVec {
+		return prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: name}, []string{"gateway"})
+	}
+	monitor := &LivepeerDepositMonitor{
+		logger: logging.NewLogger(), rpcEndpoint: server.URL,
+		depositLowThreshold: 0.1, reserveLowThreshold: 0.1,
+		qm: &fakeLivepeerServiceDiscoveryClient{resp: &quartermasterpb.ServiceDiscoveryResponse{Instances: []*quartermasterpb.ServiceInstance{{
+			Status: "running", Host: stringPtr("10.0.0.1"), Port: int32Ptr(8935),
+			Metadata: map[string]string{"wallet_address": gateway},
+		}}}},
+		gateways:     map[string]*GatewayDepositState{},
+		depositGauge: gauge("test_deposit"), reserveGauge: gauge("test_reserve"), ethGauge: gauge("test_eth"),
+		depositLowGauge: gauge("test_deposit_low"), reserveLowGauge: gauge("test_reserve_low"),
+	}
+	monitor.checkAll(context.Background())
+
+	if got := testutil.ToFloat64(monitor.depositLowGauge.WithLabelValues(gateway)); got != 1 {
+		t.Fatalf("deposit low indicator = %v, want 1 for a 0.05 ETH deposit under a 0.1 ETH threshold", got)
+	}
+	if got := testutil.ToFloat64(monitor.reserveLowGauge.WithLabelValues(gateway)); got != 0 {
+		t.Fatalf("reserve low indicator = %v, want 0 for a 0.12 ETH reserve over a 0.1 ETH threshold", got)
+	}
+}
+
+// Every way a needed top-up does not happen is counted by reason, so the
+// funding-blocked alert sees an unreadable funding wallet or gateway and a
+// failed transaction as well as the policy refusals.
+func TestFundTicketBrokerCountsEveryFundingThatDidNotHappen(t *testing.T) {
+	gateway := "0x" + strings.Repeat("34", 20)
+	wallet := "0x" + strings.Repeat("12", 20)
+	tenthETH := new(big.Int).Exp(big.NewInt(10), big.NewInt(17), nil)
+	lowSender := "0x" + strings.Repeat("0", 4*64)
+	rpcError := `{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"upstream unavailable"}}`
+	for _, tc := range []struct {
+		name       string
+		reason     string
+		fails      func(method string, params []json.RawMessage) bool
+		reservesDB bool
+	}{
+		{"gateway unreadable", "gateway_unreadable", func(method string, params []json.RawMessage) bool {
+			return method == "eth_getBalance" && strings.EqualFold(strings.Trim(string(params[0]), `"`), gateway)
+		}, false},
+		{"funding wallet unreadable", "funding_wallet_unreadable", func(method string, params []json.RawMessage) bool {
+			return method == "eth_getBalance" && strings.EqualFold(strings.Trim(string(params[0]), `"`), wallet)
+		}, false},
+		{"transaction failed", "transaction_failed", func(method string, _ []json.RawMessage) bool {
+			return method == "eth_gasPrice"
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Method string            `json:"method"`
+					Params []json.RawMessage `json:"params"`
+				}
+				if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
+					t.Errorf("decode RPC request: %v", decodeErr)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if tc.fails(req.Method, req.Params) {
+					_, _ = w.Write([]byte(rpcError))
+					return
+				}
+				switch req.Method {
+				case "eth_getTransactionCount":
+					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x5"}`))
+				case "eth_call":
+					_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":%q}`, lowSender)
+				case "eth_getBalance":
+					// 10 ETH
+					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x8ac7230489e80000"}`))
+				default:
+					t.Errorf("unexpected RPC method %q", req.Method)
+				}
+			}))
+			defer server.Close()
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			mock.ExpectExec("pg_advisory_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectQuery("SELECT id, tx_hash FROM purser.livepeer_funding_attempts").WillReturnRows(sqlmock.NewRows([]string{"id", "tx_hash"}))
+			if tc.reservesDB {
+				mock.ExpectBegin()
+				mock.ExpectQuery("pg_try_advisory_xact_lock").WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(true))
+				mock.ExpectExec("pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+				mock.ExpectQuery("SELECT COALESCE").WillReturnRows(sqlmock.NewRows([]string{"sum"}).AddRow("0"))
+				mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+				mock.ExpectQuery("INSERT INTO purser.livepeer_funding_attempts").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+				mock.ExpectCommit()
+				mock.ExpectExec("UPDATE purser.livepeer_funding_attempts").WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+			mock.ExpectQuery("pg_advisory_unlock").WillReturnRows(sqlmock.NewRows([]string{"pg_advisory_unlock"}).AddRow(true))
+
+			alerts := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "test_alerts"}, []string{"reason"})
+			monitor := &LivepeerDepositMonitor{
+				db: db, logger: logging.NewLogger(), rpcEndpoint: server.URL, alertCounter: alerts,
+				gasWalletPrivKey: testFundingPrivateKey, gasWalletAddress: wallet,
+				topupAmountWei: new(big.Int).Mul(tenthETH, big.NewInt(2)), dailyCapWei: new(big.Int).Mul(tenthETH, big.NewInt(10)),
+				depositLowThreshold: 0.1, reserveLowThreshold: 0.1,
+			}
+			monitor.fundTicketBroker(context.Background(), &GatewayDepositState{Address: gateway, DepositLow: true, ReserveLow: true}, gateway)
+
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("funding cycle database calls: %v", err)
+			}
+			if got := testutil.ToFloat64(alerts.WithLabelValues(tc.reason)); got != 1 {
+				t.Fatalf("%s alerts = %v, want 1", tc.reason, got)
+			}
+		})
+	}
+}

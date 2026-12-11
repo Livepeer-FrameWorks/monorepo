@@ -692,6 +692,55 @@ groups:
           summary: "USDC sweep relayer gas is low on {{ $labels.network }}"
           description: 'The {{ $labels.network }} USDC sweep relayer has {{ printf "%.6f" $value }} native ETH remaining; at least 0.005 is required for bounded relay gas. Fund the dedicated relayer before queued sweeps stall.'
 
+      # Livepeer gateway funding. Every five minutes Purser reads each gateway's
+      # TicketBroker deposit and reserve and tops up a low one from the funding
+      # wallet, which is the x402 gas wallet on Arbitrum. A balance that stays
+      # low therefore means the top-up is not landing.
+      - alert: PurserGasWalletLow
+        expr: max by (network) (gas_wallet_balance_low) == 1
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Purser gas wallet is nearly empty on {{ $labels.network }}"
+          description: '{{ if eq $labels.network "arbitrum" }}The Purser gas wallet holds under 0.005 ETH on Arbitrum. It is also the Livepeer funding wallet, so no gateway TicketBroker deposit or reserve can be topped up until it is refilled.{{ else }}The Purser gas wallet holds under 0.005 ETH on {{ $labels.network }}, so x402 settlements on this network cannot pay gas.{{ end }} Refill the wallet; frameworks cluster logs purser shows its address and balance.'
+
+      - alert: LivepeerGatewayDepositLow
+        expr: max by (gateway) (livepeer_deposit_low) == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Livepeer gateway {{ $labels.gateway }} TicketBroker deposit is low"
+          description: "The gateway's TicketBroker deposit has stayed below LIVEPEER_DEPOSIT_LOW_THRESHOLD for 30 minutes, so Purser's top-up is not landing. Orchestrators refuse payment tickets the deposit cannot cover, and renditions then fall back to local transcoding. LivepeerFundingBlocked names the reason; frameworks livepeer status shows the deposit and reserve."
+
+      - alert: LivepeerGatewayReserveLow
+        expr: max by (gateway) (livepeer_reserve_low) == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Livepeer gateway {{ $labels.gateway }} TicketBroker reserve is low"
+          description: "The gateway's TicketBroker reserve has stayed below LIVEPEER_DEPOSIT_LOW_THRESHOLD for 30 minutes, so Purser's top-up is not landing. Orchestrators accept tickets only while the reserve guarantees them, and renditions then fall back to local transcoding. LivepeerFundingBlocked names the reason; frameworks livepeer status shows the deposit and reserve."
+
+      # Purser counts a needed top-up that did not happen once per five-minute
+      # cycle; three in twenty minutes is a block, not a single failed read.
+      - alert: LivepeerFundingBlocked
+        expr: sum by (reason) (increase(livepeer_funding_alerts_total{reason!="repeated_burn"}[20m])) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "Livepeer gateway funding is blocked: {{ $labels.reason }}"
+          description: '{{ if eq $labels.reason "funding_wallet_low" }}The funding wallet cannot cover the deposit and reserve of a top-up, so Purser makes no funding attempt. Refill it; Purser logs name the wallet and the amount required.{{ else if eq $labels.reason "daily_cap_or_ledger" }}The top-up would exceed LIVEPEER_FUNDING_DAILY_CAP, or Purser cannot read its funding ledger. Purser logs show which; a gateway that needs more than the cap is burning its deposit faster than expected.{{ else if eq $labels.reason "pending_transaction" }}An earlier funding transaction from the funding wallet is still unmined, so Purser sends no new one. Check the transaction on Arbitrum; Purser logs name its hash.{{ else if eq $labels.reason "transaction_failed" }}Purser built or sent a funding transaction and it failed or reverted. Purser logs carry the RPC or receipt error.{{ else }}Purser cannot read the chain or take its signer lock ({{ $labels.reason }}). Check ARBITRUM_RPC_ENDPOINT and Purser''s database; Purser logs carry the error.{{ end }} Gateway deposits keep draining until funding resumes.'
+
+      - alert: LivepeerGatewayRepeatedFunding
+        expr: sum(increase(livepeer_funding_alerts_total{reason="repeated_burn"}[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A Livepeer gateway needed a second TicketBroker top-up within 24 hours"
+          description: "Purser funded a gateway whose deposit or reserve it already topped up in the last 24 hours. Ticket spend that fast is unexpected; Purser logs name the gateway. Check its orchestrator payments and ticket parameters before the daily cap blocks funding."
+
       - alert: CryptoAllocatedDepositReorg
         expr: increase(purser_crypto_deposit_reorg_reversals_total[5m]) > 0
         labels:

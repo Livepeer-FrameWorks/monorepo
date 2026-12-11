@@ -252,6 +252,35 @@ database connection and Commodore retries. A stop with no last error has not bee
 that Commodore's media-authority refresh worker is running, and look in Commodore's logs for
 `Failed to claim media authority refresh obligations` with `lane=ingest_revocation`. See [Session stops](/operators/trial-accounts/#session-stops).
 
+## Livepeer funding
+
+Every five minutes Purser reads each Livepeer gateway's TicketBroker deposit and reserve on
+Arbitrum and tops up one that is below `LIVEPEER_DEPOSIT_LOW_THRESHOLD` from the funding wallet,
+which is the x402 gas wallet. Orchestrators refuse payment tickets that the deposit and reserve
+cannot cover. Live renditions then fall back to local transcoding.
+
+| Alert                            | Severity | Fires when                                                                          |
+| -------------------------------- | -------- | ----------------------------------------------------------------------------------- |
+| `PurserGasWalletLow`             | critical | the gas wallet holds under 0.005 ETH on a network for 15 minutes                    |
+| `LivepeerGatewayDepositLow`      | warning  | a gateway's deposit stays below the threshold for 30 minutes                        |
+| `LivepeerGatewayReserveLow`      | warning  | a gateway's reserve stays below the threshold for 30 minutes                        |
+| `LivepeerFundingBlocked`         | warning  | a needed top-up did not happen in three cycles within 20 minutes; `reason` says why |
+| `LivepeerGatewayRepeatedFunding` | warning  | a gateway needed a second top-up within 24 hours                                    |
+
+On Arbitrum, `PurserGasWalletLow` means no gateway can be funded until the wallet is refilled.
+`LivepeerFundingBlocked` carries a `reason` label:
+
+- `funding_wallet_low`: the wallet cannot cover the deposit and reserve of a top-up. Refill it.
+- `daily_cap_or_ledger`: the top-up would exceed `LIVEPEER_FUNDING_DAILY_CAP`, or Purser cannot
+  read its funding ledger.
+- `pending_transaction`: an earlier funding transaction is still unmined.
+- `transaction_failed`: a funding transaction failed or reverted.
+- `gateway_unreadable`, `funding_wallet_unreadable`, `signer_lock`: Purser cannot read the chain
+  through `ARBITRUM_RPC_ENDPOINT` or take its signer lock in its database.
+
+`frameworks livepeer status` shows each gateway's deposit and reserve, and
+`frameworks cluster logs purser` names the funding wallet, the amount a top-up needs and the error.
+
 ## Verify
 
 ### Media authority access checks
