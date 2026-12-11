@@ -72,6 +72,7 @@ func splitOnStatementTimeout[T any](ctx context.Context, items []T, attempt func
 // snapshots still assert. A regular refresh also advances the node's report watermark, which only an older report
 // fails (Stale); a warm refresh does neither that nor the sweep. Present counts each node's refreshed copies; the caller
 // compares it with the copies it last made present and writes the snapshot again when one was deleted or orphaned.
+// DecidedAt is when the node's own refresh transaction ended, before the parts after it and the sweep.
 func (r *artifactRepositoryDB) RefreshNodesPresence(ctx context.Context, nodes []state.NodePresenceRefresh) []state.NodePresenceResult {
 	results := make([]state.NodePresenceResult, len(nodes))
 	if db == nil {
@@ -92,11 +93,18 @@ func (r *artifactRepositoryDB) RefreshNodesPresence(ctx context.Context, nodes [
 	splitOnStatementTimeout(ctx, order, func(part []int) error {
 		started := time.Now()
 		err := refreshPresencePart(ctx, nodes, part, results)
-		presenceAttemptObserved("refresh", len(part), time.Since(started), err)
+		ended := time.Now()
+		presenceAttemptObserved("refresh", len(part), ended.Sub(started), err)
+		if err == nil {
+			for _, i := range part {
+				results[i].DecidedAt = ended
+			}
+		}
 		return err
 	}, func(part []int, err error) {
+		decided := time.Now()
 		for _, i := range part {
-			results[i] = state.NodePresenceResult{Err: err}
+			results[i] = state.NodePresenceResult{Err: err, DecidedAt: decided}
 		}
 	})
 

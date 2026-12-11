@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -52,8 +53,6 @@ func TestManyNodesReturnTogetherFromARemoteLeader_RealYugabyte(t *testing.T) {
 		massReturnWriteTrips = 7 + 4 + 1 + 5 + 1 + 2
 		// BEGIN, watermark, presence update, stale sweep, COMMIT; pending .dtsh check.
 		refreshTrips   = 6
-		writeTimeout   = 30 * time.Second
-		refreshTimeout = 10 * time.Second
 		originWindow   = 90 * time.Second
 		reportInterval = 10 * time.Second
 		preflighters   = 8
@@ -164,6 +163,19 @@ FROM unnest($1::text[]) WITH ORDINALITY AS u(h, ord)`, hashes, nodeID(n), dir, o
 		results[kind+"/"+result]++
 	}})
 	t.Cleanup(func() { state.SetInventoryWriterMetrics(state.InventoryWriterMetrics{}) })
+	// Presence attempts that failed or took twice a healthy batch's time name the step a slow batch spent its time in.
+	var slowAttempts []string
+	previousObserved := presenceAttemptObserved
+	presenceAttemptObserved = func(kind string, nodes int, took time.Duration, attemptErr error) {
+		if attemptErr == nil && took < 2*time.Second {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		slowAttempts = append(slowAttempts, fmt.Sprintf("%s %s over %d nodes took %s (%v)",
+			time.Now().Format("15:04:05.000"), kind, nodes, took.Round(time.Millisecond), attemptErr))
+	}
+	t.Cleanup(func() { presenceAttemptObserved = previousObserved })
 
 	stop := make(chan struct{})
 	var loops sync.WaitGroup
@@ -282,7 +294,7 @@ WHERE node_id LIKE $1 || '-node-%' AND NOT is_orphaned AND file_path NOT LIKE '/
 	for kind := range durations {
 		durations[kind] = append([]float64(nil), durations[kind]...)
 	}
-	measured, outcomes := maps.Clone(durations), maps.Clone(results)
+	measured, outcomes, attempts := maps.Clone(durations), maps.Clone(results), slices.Clone(slowAttempts)
 	mu.Unlock()
 	shutdown()
 	foregroundAfter, inventoryAfter := foreground.Stats(), inventory.Stats()
@@ -300,6 +312,9 @@ WHERE node_id LIKE $1 || '-node-%' AND NOT is_orphaned AND file_path NOT LIKE '/
 	for _, kind := range []string{state.InventoryWriteFull, state.InventoryWriteDiff, state.InventoryWriteRefresh, state.InventoryWriteWarm} {
 		t.Logf("%s: %s", kind, quantiles(measured[kind]))
 	}
+	for _, attempt := range attempts {
+		t.Logf("slow or failed presence attempt: %s", attempt)
+	}
 	t.Logf("oldest live copy: %.1fs overall, %.1fs in the last phase (%s of steady reports)", worstAge, worstSteadyAge, steadyFor)
 	deadlocks, serializations := inventoryProxy.deadlocks.Load(), inventoryProxy.serializations.Load()
 	t.Logf("conflict errors: inventory %d deadlocks, %d serialization; foreground %d deadlocks, %d serialization; %d cache fills",
@@ -312,9 +327,11 @@ WHERE node_id LIKE $1 || '-node-%' AND NOT is_orphaned AND file_path NOT LIKE '/
 	if !restoredInTime {
 		t.Errorf("restored %d of %d copies in %s, want all within %s", present, restored, restoreTook.Round(time.Second), restoreLimit)
 	}
+	// A refresh or warm-up shares its batch's deadline, which also covers the retries of parts that ran into
+	// statement_timeout; it reports the time its own outcome took.
 	for kind, limit := range map[string]time.Duration{
-		state.InventoryWriteFull: writeTimeout, state.InventoryWriteDiff: writeTimeout,
-		state.InventoryWriteRefresh: refreshTimeout, state.InventoryWriteWarm: refreshTimeout,
+		state.InventoryWriteFull: state.InventoryWriteTimeout, state.InventoryWriteDiff: state.InventoryWriteTimeout,
+		state.InventoryWriteRefresh: state.InventoryRefreshTimeout, state.InventoryWriteWarm: state.InventoryRefreshTimeout,
 	} {
 		for _, seconds := range measured[kind] {
 			if seconds >= limit.Seconds() {

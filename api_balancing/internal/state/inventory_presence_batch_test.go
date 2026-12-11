@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 )
@@ -111,6 +112,52 @@ func TestInventoryWriterFailedNodeDoesNotHoldItsBatch(t *testing.T) {
 		}
 		if len(w.processing) != 0 {
 			t.Errorf("nodes still marked in flight after the batch: %v", w.processing)
+		}
+	}
+}
+
+// A refresh and a warm-up report the time their own outcome took. Work the repository does for the batch after
+// deciding them, such as a stale-copy sweep that waits for a held row, is not part of their duration, so a node whose
+// refresh committed within the batch deadline never reports a duration past it.
+func TestInventoryWriterTimesEachRefreshToItsOwnOutcome(t *testing.T) {
+	fastIntervals(t, time.Hour, time.Hour, time.Hour)
+	repo := newWriterRepo()
+	w := newTestWriter(t, repo)
+	due := writtenNodes(t, w, repo, []int{2, 2, 2})
+	// A snapshot from a new connection fence makes the last node a warm-up.
+	warmJob := inventoryJobAt(1, "warm-copy")
+	warmJob.fence = 8
+	w.mu.Lock()
+	warmJob.receivedAt = w.now()
+	w.warm[due[2]] = &inventoryWarm{latest: warmJob}
+	w.mu.Unlock()
+	const stall = 300 * time.Millisecond
+	repo.mu.Lock()
+	repo.sweepStall = stall
+	repo.mu.Unlock()
+
+	var mu sync.Mutex
+	took := make(map[string][]float64)
+	SetInventoryWriterMetrics(InventoryWriterMetrics{Write: func(kind, _ string, seconds float64) {
+		mu.Lock()
+		took[kind] = append(took[kind], seconds)
+		mu.Unlock()
+	}})
+	t.Cleanup(func() { SetInventoryWriterMetrics(InventoryWriterMetrics{}) })
+
+	if n := w.refreshBatch(due); n != len(due) {
+		t.Fatalf("took %d of %d nodes", n, len(due))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(took[InventoryWriteRefresh]) != 2 || len(took[InventoryWriteWarm]) != 1 {
+		t.Fatalf("observed %v, want two refreshes and one warm-up", took)
+	}
+	for kind, durations := range took {
+		for _, seconds := range durations {
+			if seconds >= stall.Seconds() {
+				t.Errorf("a %s reported %.3fs, including the %s the repository worked after deciding it", kind, seconds, stall)
+			}
 		}
 	}
 }

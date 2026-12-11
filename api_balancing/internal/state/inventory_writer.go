@@ -49,12 +49,16 @@ import (
 const (
 	inventoryWriteWorkers   = 2
 	inventoryRefreshWorkers = 1
-	inventoryWriteTimeout   = 30 * time.Second
-	// inventoryRefreshTimeout bounds one batch, including the retries of its parts that ran into the
-	// repository's statement timeout.
-	inventoryRefreshTimeout = 30 * time.Second
 	presenceBatchNodes      = 25
 	presenceBatchCopies     = 2500
+)
+
+const (
+	// InventoryWriteTimeout bounds one node's durable inventory write.
+	InventoryWriteTimeout = 30 * time.Second
+	// InventoryRefreshTimeout bounds one presence refresh batch, including the retries of its parts
+	// that ran into the repository's statement timeout and the stale-copy sweep after them.
+	InventoryRefreshTimeout = 30 * time.Second
 )
 
 var (
@@ -88,6 +92,10 @@ type NodePresenceRefresh struct {
 type NodePresenceResult struct {
 	NodeInventoryWrite
 	Err error
+	// DecidedAt is when the transaction that decided this node's outcome ended. The repository's work
+	// for the rest of the batch (other parts, the stale-copy sweep) runs after it and is not part of
+	// this node's refresh.
+	DecidedAt time.Time
 }
 
 // Snapshot outcomes and write kinds and results passed to the metrics hooks.
@@ -389,7 +397,7 @@ func (w *inventoryWriter) write(nodeID string, gen uint64, job inventoryJob, m *
 	if full {
 		kind = InventoryWriteFull
 	}
-	ctx, cancel := context.WithTimeout(w.ctx, inventoryWriteTimeout)
+	ctx, cancel := context.WithTimeout(w.ctx, InventoryWriteTimeout)
 	result, err := repo.WriteNodeInventory(ctx, nodeID, toWrite)
 	cancel()
 	elapsed := w.now().Sub(now).Seconds()
@@ -645,7 +653,7 @@ func (w *inventoryWriter) refreshPresence(entries []*presenceEntry, started time
 	if len(requests) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(w.ctx, inventoryRefreshTimeout)
+	ctx, cancel := context.WithTimeout(w.ctx, InventoryRefreshTimeout)
 	results := repo.RefreshNodesPresence(ctx, requests)
 	var stats []ArtifactRecord
 	for i, e := range sent {
@@ -672,8 +680,15 @@ func (w *inventoryWriter) refreshPresence(entries []*presenceEntry, started time
 	}
 	cancel()
 
-	elapsed := w.now().Sub(started).Seconds()
+	batchEnded := w.now()
 	for _, e := range sent {
+		// A node's refresh ends with the transaction that decided it; every part runs under ctx, so
+		// that is within the batch deadline. The parts after it and the sweep are not its work.
+		ended := batchEnded
+		if !e.result.DecidedAt.IsZero() && e.result.DecidedAt.Before(batchEnded) {
+			ended = e.result.DecidedAt
+		}
+		elapsed := ended.Sub(started).Seconds()
 		kind, outcome := InventoryWriteRefresh, refreshResult(e.result.Err, e.result.NodeInventoryWrite, len(e.records))
 		if e.warm {
 			kind, outcome = InventoryWriteWarm, InventoryResultOK

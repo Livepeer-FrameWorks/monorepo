@@ -36,6 +36,9 @@ type writerRepo struct {
 	// failRefresh fails the presence refresh of these nodes; batches records each presence call's nodes.
 	failRefresh map[string]bool
 	batches     [][]string
+	// sweepStall is how long a presence call keeps working after it decided every node's outcome, as a
+	// stale-copy sweep that waits for a held row does.
+	sweepStall time.Duration
 }
 
 func newWriterRepo() *writerRepo {
@@ -120,12 +123,15 @@ func (r *writerRepo) RefreshNodesPresence(_ context.Context, nodes []NodePresenc
 		if r.failRefresh[n.NodeID] {
 			out[i] = NodePresenceResult{Err: errors.New("injected refresh failure")}
 		}
+		out[i].DecidedAt = time.Now()
 		r.mu.Unlock()
 		r.end(n.NodeID, kind)
 	}
 	r.mu.Lock()
 	r.batches = append(r.batches, batch)
+	stall := r.sweepStall
 	r.mu.Unlock()
+	time.Sleep(stall)
 	return out
 }
 
