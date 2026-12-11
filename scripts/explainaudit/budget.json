@@ -1593,6 +1593,18 @@
     "read_requests": 1,
     "rows_scanned": 1288
   },
+  "purser:CountPaymentReversalsNeedingReview@declared": {
+    "reason": "Alert gauge over payment_reversals flagged for operator review, read through idx_payment_reversals_review. The fixture flags about 1200 rows; production flags only won disputes and capped reversals, a handful at a time.",
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "rows_scanned": 1189
+  },
+  "purser:CountPaymentReversalsNeedingReview@distributed": {
+    "reason": "Alert gauge over payment_reversals flagged for operator review, read through idx_payment_reversals_review. The fixture flags about 1200 rows; production flags only won disputes and capped reversals, a handful at a time.",
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "rows_scanned": 1189
+  },
   "purser:CountHeldConfirmedDowngrades@declared": {
     "reason": "Alert inventory over tenant_subscriptions, which holds one row per tenant, so the scan is bounded by tenant count rather than backlog. One RPC with the filter pushed to storage, same shape as ListDuePendingDowngradeTenantIDs.",
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
@@ -1747,6 +1759,12 @@
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 1,
     "rows_scanned": 2363
+  },
+  "purser:GetTenantByMollieSubscription@declared": {
+    "reason": "The fixture skews mollie_subscription_id so 475 rows share one value. A Mollie subscription belongs to one tenant, so production sorts about one row from idx_purser_tenant_subscriptions_mollie.",
+    "flags": ["SORT_FEEDS_LIMIT"],
+    "read_requests": 1,
+    "rows_scanned": 950
   },
   "purser:GetTenantByMollieSubscription@distributed": {
     "reason": "The fixture skews mollie_subscription_id so 475 rows share one value. A Mollie subscription belongs to one tenant, so production sorts about one row from idx_purser_tenant_subscriptions_mollie.",
