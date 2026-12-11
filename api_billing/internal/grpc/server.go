@@ -1598,6 +1598,11 @@ func (s *PurserServer) UpdateSubscription(ctx context.Context, req *purserpb.Upd
 			len(req.GetEntitlementOverrides()) != 0 || req.GetClearPricingOverrides() || req.GetClearEntitlementOverrides() {
 			return nil, status.Error(codes.PermissionDenied, "custom subscription terms require platform operator access")
 		}
+		// Status, payment method and billing period are written by Purser's own
+		// billing flows; a tenant who reaches Purser directly must not set them.
+		if req.Status != nil || req.PaymentMethod != nil || req.BillingPeriodStart != nil || req.BillingPeriodEnd != nil {
+			return nil, status.Error(codes.PermissionDenied, "subscription status, payment method and billing period require service or platform operator access")
+		}
 	}
 
 	userID := middleware.GetUserID(ctx)

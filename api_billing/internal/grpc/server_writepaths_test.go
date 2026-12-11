@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type tierReconcileResult struct {
@@ -611,6 +612,34 @@ func TestUpdateSubscriptionBindsTenantAndProtectsCustomTerms(t *testing.T) {
 		TenantId: "tenant-2", CustomFeatures: &purserpb.BillingFeatures{ProcessingCustomizable: true},
 	}); status.Code(err) == codes.PermissionDenied {
 		t.Fatalf("platform operator was denied: %v", err)
+	}
+}
+
+// A tenant owner who reaches Purser directly cannot rewrite the billing state
+// of their own subscription: status, payment method and billing period belong
+// to Purser's billing flows, services and platform operators.
+func TestUpdateSubscriptionBillingStateNeedsServiceOrOperator(t *testing.T) {
+	s := newGuardServer(t)
+	ownerCtx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt")
+	ownerCtx = context.WithValue(ownerCtx, ctxkeys.KeyTenantID, "tenant-1")
+	now := timestamppb.Now()
+	for name, req := range map[string]*purserpb.UpdateSubscriptionRequest{
+		"status":               {TenantId: "tenant-1", Status: proto.String("active")},
+		"payment method":       {TenantId: "tenant-1", PaymentMethod: proto.String("stripe")},
+		"billing period start": {TenantId: "tenant-1", BillingPeriodStart: now},
+		"billing period end":   {TenantId: "tenant-1", BillingPeriodEnd: now},
+	} {
+		if _, err := s.UpdateSubscription(ownerCtx, req); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("owner sets %s: %v, want PermissionDenied", name, err)
+		}
+		for caller, ctx := range map[string]context.Context{
+			"operator": context.WithValue(ownerCtx, ctxkeys.KeyPlatformOperator, true),
+			"service":  context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service"),
+		} {
+			if _, err := s.UpdateSubscription(ctx, req); status.Code(err) == codes.PermissionDenied {
+				t.Errorf("%s sets %s: denied: %v", caller, name, err)
+			}
+		}
 	}
 }
 
