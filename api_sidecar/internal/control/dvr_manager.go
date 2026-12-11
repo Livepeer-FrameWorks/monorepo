@@ -872,7 +872,7 @@ func (dm *DVRManager) syncSpecificSegment(job *DVRJob, filePath string) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), segmentSyncAttemptTimeout)
 	defer cancel()
 
 	resp, err := RecordDVRSegment(
@@ -928,9 +928,10 @@ func (dm *DVRManager) syncSpecificSegment(job *DVRJob, filePath string) {
 			job.Logger.WithField("segment", segName).Debug("DVR segment upload already in flight")
 			return
 		}
-		job.Logger.WithError(err).WithField("segment", segName).Warn("Failed to upload segment to S3")
+		job.Logger.WithError(err).WithFields(recordSegmentUpload(job, segName, err)).Warn("Failed to upload segment to S3")
 		return
 	}
+	recordSegmentUpload(job, segName, nil)
 	failed = false
 
 	markErr := sendSegmentUploadedMark(job.DVRHash, segName, uint64(info.Size()))
@@ -3078,6 +3079,9 @@ const (
 	segmentSyncFinalWait = 35 * time.Second
 )
 
+// segmentSyncAttemptTimeout bounds one sync attempt of a segment: its ledger record and its PUT.
+var segmentSyncAttemptTimeout = 30 * time.Second
+
 // segmentSync is the ledger and upload state of one segment that is not yet synced.
 type segmentSync struct {
 	running  chan struct{} // closed when the running attempt ends; nil while none runs
@@ -3235,7 +3239,7 @@ func (dm *DVRManager) reconcileSegment(job *DVRJob, seg dvrSegmentClock, segment
 	}
 	mediaEndMs := mediaStartMs + durationMs
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), segmentSyncAttemptTimeout)
 	defer cancel()
 	resp, err := RecordDVRSegment(ctx, job.DVRHash, seg.name, segPath, mediaStartMs, mediaEndMs, durationMs)
 	if err != nil || resp == nil {
@@ -3270,9 +3274,10 @@ func (dm *DVRManager) reconcileSegment(job *DVRJob, seg dvrSegmentClock, segment
 			job.Logger.WithField("segment", seg.name).Debug("Reconciliation: upload already in flight")
 			return segmentSyncSkipped
 		}
-		job.Logger.WithError(upErr).WithField("segment", seg.name).Warn("Reconciliation: upload failed")
+		job.Logger.WithError(upErr).WithFields(recordSegmentUpload(job, seg.name, upErr)).Warn("Reconciliation: upload failed")
 		return segmentSyncFailed
 	}
+	recordSegmentUpload(job, seg.name, nil)
 	markErr := sendSegmentUploadedMark(job.DVRHash, seg.name, uint64(info.Size()))
 	if markErr != nil {
 		job.Logger.WithError(markErr).WithField("segment", seg.name).Warn("Reconciliation: MarkDVRSegmentUploaded failed")
@@ -3427,10 +3432,29 @@ func (dm *DVRManager) uploadSegmentToS3(ctx context.Context, filePath, presigned
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("S3 upload failed with status %d", resp.StatusCode)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024)) //nolint:errcheck // the status is the failure; the body only adds detail
+		return storage.NewUploadStatusError(resp.StatusCode, string(body))
 	}
 
 	return nil
+}
+
+// recordSegmentUpload counts one PUT of segName and returns its log fields. Later sync passes retry a failed
+// segment, so the attempt number is one more than the segment's failed sync attempts before it.
+func recordSegmentUpload(job *DVRJob, segName string, err error) logging.Fields {
+	attempt := 1
+	job.syncMutex.Lock()
+	if s := job.segmentSyncs[segName]; s != nil {
+		attempt += s.failures
+	}
+	job.syncMutex.Unlock()
+	outcome := storage.RecordUploadAttempt(storage.UploadKindDVRSegment, attempt, err)
+	return logging.Fields{
+		"segment":       segName,
+		"artifact_kind": string(storage.UploadKindDVRSegment),
+		"attempt":       attempt,
+		"outcome":       outcome,
+	}
 }
 
 // Rolling manifest is local-only. Archive playback uses chapter VOD

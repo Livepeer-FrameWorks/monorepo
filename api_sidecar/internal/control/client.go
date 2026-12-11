@@ -5249,7 +5249,7 @@ func uploadThumbnailFile(logger logging.Logger, thumbnailKey string, upload *ipc
 		data = []byte(normalizeThumbnailVTTReferences(string(data)))
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), thumbnailUploadFileDeadline)
+	ctx, cancel := context.WithTimeout(storage.WithUploadKind(context.Background(), storage.UploadKindThumbnail), thumbnailUploadFileDeadline)
 	defer cancel()
 	waitStarted := time.Now()
 	select {
@@ -5268,6 +5268,7 @@ func uploadThumbnailFile(logger logging.Logger, thumbnailKey string, upload *ipc
 		AttemptTimeout: attemptTimeout,
 	}, nil); err != nil {
 		log.WithFields(logging.Fields{
+			"artifact_kind":      string(storage.UploadKindThumbnail),
 			"size":               len(data),
 			"attempt_timeout_ms": attemptTimeout.Milliseconds(),
 			"queued_ms":          started.Sub(waitStarted).Milliseconds(),

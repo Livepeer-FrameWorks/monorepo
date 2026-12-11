@@ -360,6 +360,23 @@ MistServer's per-stream counters (`streams[x].bw`, `streams[x].tot`) reset when 
 untrusted, or incorrectly mounted state directory; it must not be diagnosed as a
 slow scrubber. Both conditions are fail-closed and require operator attention.
 
+### Helmsman object-storage upload metrics
+
+| Metric                                   | Labels                       | Meaning                                  |
+| ---------------------------------------- | ---------------------------- | ---------------------------------------- |
+| `helmsman_storage_upload_attempts_total` | `kind`, `attempt`, `outcome` | Presigned PUT attempts to object storage |
+
+`kind` is `thumbnail`, `dvr_segment`, `clip`, `vod` (multipart parts of a
+freeze), `dtsh` (media index), or `other`. `attempt` is `1`, `2`, `3` or `4+`.
+For thumbnails and freezes it counts the retries inside one upload; a DVR
+segment is retried by later sync passes, so its attempt counts those passes.
+`outcome` is `success`, `timeout`, `canceled`, `status_4xx`, `status_5xx`, or
+`transport_error`. A `timeout` on attempt 1 followed by a `success` on attempt 2
+of the same kind is a recovered upload; failures that end an upload are logged
+as `Presigned upload failed` (or the DVR segment upload warnings)
+with the same `artifact_kind`, `attempt` and `outcome` fields. Labels never
+carry tenant, stream, artifact or object identifiers.
+
 ### Helmsman stream WebSocket metrics
 
 | Metric                                | Type    | Meaning                                                                |

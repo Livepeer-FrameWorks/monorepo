@@ -173,6 +173,7 @@ func (c *PresignedClient) uploadReplayable(ctx context.Context, presignedURL str
 	if maxAttempts <= 0 {
 		maxAttempts = presignedUploadMaxAttempts
 	}
+	kind := UploadKindFrom(ctx)
 	var lastErr error
 	attempts := 0
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
@@ -187,21 +188,26 @@ func (c *PresignedClient) uploadReplayable(ctx context.Context, presignedURL str
 		if err == nil && closeErr != nil {
 			err = closeErr
 		}
+		outcome := RecordUploadAttempt(kind, attempt, err)
 		if err == nil {
 			return nil
 		}
 		lastErr = err
+		fields := logging.Fields{
+			"object":        redactPresignedURLs(presignedURL),
+			"artifact_kind": string(kind),
+			"attempt":       attempt,
+			"max_attempts":  maxAttempts,
+			"outcome":       outcome,
+			"size":          size,
+			"elapsed_ms":    time.Since(started).Milliseconds(),
+			"error":         err,
+		}
 		if attempt == maxAttempts || ctx.Err() != nil || !shouldRetryPresignedUpload(err) {
+			c.logger.WithFields(fields).Warn("Presigned upload failed")
 			break
 		}
-		c.logger.WithFields(logging.Fields{
-			"object":       redactPresignedURLs(presignedURL),
-			"attempt":      attempt,
-			"max_attempts": maxAttempts,
-			"size":         size,
-			"elapsed_ms":   time.Since(started).Milliseconds(),
-			"error":        err,
-		}).Warn("Presigned upload attempt failed; retrying")
+		c.logger.WithFields(fields).Warn("Presigned upload attempt failed; retrying")
 		if waitErr := waitPresignedRetry(ctx, attempt); waitErr != nil {
 			return waitErr
 		}

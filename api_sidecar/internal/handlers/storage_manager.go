@@ -1058,7 +1058,7 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 			} else {
 				// Read before the upload: an index replaced meanwhile is then reported as older, and replaced again.
 				indexVersion = localIndexVersion(dtshPath)
-				if err := sm.presignedClient.UploadFileToPresignedURL(ctx, dtshURL, dtshPath, nil); err == nil {
+				if err := sm.presignedClient.UploadFileToPresignedURL(storage.WithUploadKind(ctx, storage.UploadKindIndex), dtshURL, dtshPath, nil); err == nil {
 					dtshIncluded = true
 				} else {
 					// Not wrapped: a vanished index is not a lost media source, which fs.ErrNotExist would report.
@@ -1071,7 +1071,7 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 				percent := uint32((uploaded * 100) / int64(asset.SizeBytes))
 				_ = sm.sendFreezeProgress(requestID, asset.AssetHash, percent, uint64(uploaded)) //nolint:errcheck // best-effort progress report
 			}
-			uploadErr = sm.presignedClient.UploadFileParts(ctx, multipart.GetPartUrls(), asset.FilePath, multipart.GetSizeBytes(), multipart.GetPartSizeBytes(), reportProgress)
+			uploadErr = sm.presignedClient.UploadFileParts(storage.WithUploadKind(ctx, storage.UploadKind(asset.AssetType)), multipart.GetPartUrls(), asset.FilePath, multipart.GetSizeBytes(), multipart.GetPartSizeBytes(), reportProgress)
 		}
 	} else {
 		return fmt.Errorf("unsupported asset type for freeze: %s", asset.AssetType)
@@ -1531,7 +1531,7 @@ func (sm *StorageManager) SyncDtshOnly(ctx context.Context, req *ipcpb.DtshSyncR
 	}
 	// Read before the upload: an index replaced meanwhile is then reported as older, and replaced again.
 	indexVersion := localIndexVersion(dtshPath)
-	if err := sm.presignedClient.UploadFileToPresignedURL(ctx, presignedURL, dtshPath, nil); err != nil {
+	if err := sm.presignedClient.UploadFileToPresignedURL(storage.WithUploadKind(ctx, storage.UploadKindIndex), presignedURL, dtshPath, nil); err != nil {
 		uploadErr = fmt.Errorf("failed to upload %s .dtsh: %w", assetType, err)
 	} else {
 		dtshUploaded = true
