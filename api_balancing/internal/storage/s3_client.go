@@ -464,6 +464,45 @@ func (c *S3Client) ListPrefix(ctx context.Context, prefix string) ([]string, err
 	return keys, nil
 }
 
+type ListedObject struct {
+	Key          string
+	SizeBytes    int64
+	LastModified time.Time
+}
+
+// ListObjectsPage lists one page of relative object keys and their metadata.
+func (c *S3Client) ListObjectsPage(ctx context.Context, prefix, cursor string) ([]ListedObject, string, error) {
+	input := &s3.ListObjectsV2Input{
+		Bucket:  aws.String(c.config.Bucket),
+		Prefix:  aws.String(c.fullKey(prefix)),
+		MaxKeys: aws.Int32(500),
+	}
+	if cursor != "" {
+		input.ContinuationToken = aws.String(cursor)
+	}
+	page, err := c.client.ListObjectsV2(ctx, input)
+	if err != nil {
+		return nil, "", fmt.Errorf("list storage objects: %w", err)
+	}
+	objects := make([]ListedObject, 0, len(page.Contents))
+	providerPrefix := c.fullKey("")
+	for _, object := range page.Contents {
+		key, ok := strings.CutPrefix(aws.ToString(object.Key), providerPrefix)
+		if !ok || !strings.HasPrefix(key, prefix) {
+			return nil, "", fmt.Errorf("storage returned an object outside the requested prefix")
+		}
+		objects = append(objects, ListedObject{Key: key, SizeBytes: aws.ToInt64(object.Size), LastModified: aws.ToTime(object.LastModified)})
+	}
+	if !aws.ToBool(page.IsTruncated) {
+		return objects, "", nil
+	}
+	next := aws.ToString(page.NextContinuationToken)
+	if next == "" || next == cursor {
+		return nil, "", fmt.Errorf("storage returned an invalid continuation token")
+	}
+	return objects, next, nil
+}
+
 // GetObjectSize returns the size of an object in bytes
 func (c *S3Client) GetObjectSize(ctx context.Context, key string) (int64, error) {
 	fullKey := c.fullKey(key)

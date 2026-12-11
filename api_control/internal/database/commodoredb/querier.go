@@ -728,6 +728,7 @@ type Querier interface {
 	// Names the authority a cell asked for by playback id. object_id is the stream
 	// or artifact id the compiler takes.
 	ResolveMediaAuthorityIdentityByPlaybackID(ctx context.Context, playbackID string) (ResolveMediaAuthorityIdentityByPlaybackIDRow, error)
+	ResolveOperatorAssetIdentity(ctx context.Context, identifier string) ([]ResolveOperatorAssetIdentityRow, error)
 	ResolveOwnedInternalNameByPlaybackID(ctx context.Context, arg ResolveOwnedInternalNameByPlaybackIDParams) (string, error)
 	ResolvePullSourceByInternalName(ctx context.Context, internalName string) (ResolvePullSourceByInternalNameRow, error)
 	ResolveStreamByInternalName(ctx context.Context, internalName string) (ResolveStreamByInternalNameRow, error)

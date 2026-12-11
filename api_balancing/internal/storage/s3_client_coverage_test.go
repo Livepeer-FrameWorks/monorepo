@@ -444,6 +444,23 @@ func TestListPrefix_StripsPrefix(t *testing.T) {
 	}
 }
 
+func TestListObjectsPagePreservesLargeObjectsAndScopesTheCursor(t *testing.T) {
+	api := &fakeS3API{listPages: []*s3.ListObjectsV2Output{
+		{Contents: []types.Object{{Key: aws.String("prod/vod/tenant/asset/video.mkv"), Size: aws.Int64(5 << 30)}}},
+		{Contents: []types.Object{{Key: aws.String("prod/vod/tenant/sibling/foreign.mkv")}}},
+	}}
+	c := newTestClient(t, api, &fakePresigner{})
+	prefix := "vod/tenant/asset/"
+	objects, next, err := c.ListObjectsPage(context.Background(), prefix, "")
+	if err != nil || len(objects) != 1 || objects[0].Key != prefix+"video.mkv" || objects[0].SizeBytes != 5<<30 || next != "more" || aws.ToString(api.listIn.Prefix) != "prod/"+prefix {
+		t.Fatalf("objects=%v next=%q err=%v input=%v", objects, next, err, api.listIn)
+	}
+	_, _, err = c.ListObjectsPage(context.Background(), prefix, next)
+	if err == nil || aws.ToString(api.listIn.ContinuationToken) != next {
+		t.Fatalf("foreign object accepted or cursor lost: %v, %v", err, api.listIn)
+	}
+}
+
 // Invariant: buildS3URL produces the s3://bucket/prefix/key form used for DB
 // storage; round-trips back to the same prefixed key via ParseS3URL.
 func TestBuildS3URL_Format(t *testing.T) {

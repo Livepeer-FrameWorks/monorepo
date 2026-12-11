@@ -88,6 +88,9 @@ service DVRControlService {
   // refused.
   rpc DiagnoseDVR(DiagnoseDVRRequest) returns (DiagnoseDVRResponse);
 
+  // InspectAsset reads tenant-scoped media and storage inventory for an operator.
+  rpc InspectAsset(InspectAssetRequest) returns (InspectAssetResponse);
+
   // ResetFailedDVRChapters returns a recording's failed_permanent and
   // failed_source_missing chapters to the finalization queue with a fresh
   // attempt budget, and their failed playback artifacts to finalizing. The
@@ -109,6 +112,56 @@ service DVRControlService {
   // Requires a platform-operator JWT; service and tenant credentials are
   // refused.
   rpc RefinalizeDVR(RefinalizeDVRRequest) returns (RefinalizeDVRResponse);
+}
+
+message InspectAssetRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  string chapter_id = 3;
+  string object_cursor = 4;
+}
+
+message InspectAssetResponse {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  string artifact_type = 3;
+  string stream_id = 4;
+  string stream_internal_name = 5;
+  string origin_cluster_id = 6;
+  string storage_cluster_id = 7;
+  string status = 8;
+  string sync_status = 9;
+  optional int64 size_bytes = 10;
+  string active_object_key = 11;
+  string active_dtsh_key = 12;
+  optional int64 index_version = 13;
+  google.protobuf.Timestamp retention_until = 14;
+  repeated string cached_nodes = 15;
+  repeated InspectedChapter chapters = 16;
+  bool chapters_truncated = 17;
+  repeated InspectedStorageObject objects = 18;
+  string object_prefix = 19;
+  string next_object_cursor = 20;
+  // listed | local_only | remote | backend_unknown | unsupported_prefix
+  string inventory_status = 21;
+  string dvr_hash = 22;
+}
+
+message InspectedChapter {
+  string chapter_id = 1;
+  string playback_id = 2;
+  string playback_artifact_hash = 3;
+  string state = 4;
+  int64 start_ms = 5;
+  int64 end_ms = 6;
+}
+
+message InspectedStorageObject {
+  string key = 1;
+  int64 size_bytes = 2;
+  google.protobuf.Timestamp modified_at = 3;
+  // active | index | original | pending | staging | in_flight | queued | orphan | unclassified
+  string role = 4;
 }
 
 message RefinalizeDVRRequest {

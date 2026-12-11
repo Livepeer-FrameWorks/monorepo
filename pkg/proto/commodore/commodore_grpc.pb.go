@@ -3189,6 +3189,7 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 
 const (
 	UserService_AdminRecordDiagnosticRead_FullMethodName  = "/commodore.UserService/AdminRecordDiagnosticRead"
+	UserService_AdminResolveAsset_FullMethodName          = "/commodore.UserService/AdminResolveAsset"
 	UserService_Login_FullMethodName                      = "/commodore.UserService/Login"
 	UserService_Register_FullMethodName                   = "/commodore.UserService/Register"
 	UserService_Logout_FullMethodName                     = "/commodore.UserService/Logout"
@@ -3236,6 +3237,7 @@ const (
 type UserServiceClient interface {
 	// Appends a CLI diagnostic access attempt to the authenticated operator account.
 	AdminRecordDiagnosticRead(ctx context.Context, in *AdminRecordDiagnosticReadRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	AdminResolveAsset(ctx context.Context, in *AdminResolveAssetRequest, opts ...grpc.CallOption) (*AdminResolveAssetResponse, error)
 	// Authentication
 	Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error)
 	Register(ctx context.Context, in *RegisterRequest, opts ...grpc.CallOption) (*RegisterResponse, error)
@@ -3317,6 +3319,16 @@ func (c *userServiceClient) AdminRecordDiagnosticRead(ctx context.Context, in *A
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, UserService_AdminRecordDiagnosticRead_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminResolveAsset(ctx context.Context, in *AdminResolveAssetRequest, opts ...grpc.CallOption) (*AdminResolveAssetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminResolveAssetResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminResolveAsset_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3719,6 +3731,7 @@ func (c *userServiceClient) AdminListTenantUsers(ctx context.Context, in *AdminL
 type UserServiceServer interface {
 	// Appends a CLI diagnostic access attempt to the authenticated operator account.
 	AdminRecordDiagnosticRead(context.Context, *AdminRecordDiagnosticReadRequest) (*emptypb.Empty, error)
+	AdminResolveAsset(context.Context, *AdminResolveAssetRequest) (*AdminResolveAssetResponse, error)
 	// Authentication
 	Login(context.Context, *LoginRequest) (*AuthResponse, error)
 	Register(context.Context, *RegisterRequest) (*RegisterResponse, error)
@@ -3798,6 +3811,9 @@ type UnimplementedUserServiceServer struct{}
 
 func (UnimplementedUserServiceServer) AdminRecordDiagnosticRead(context.Context, *AdminRecordDiagnosticReadRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminRecordDiagnosticRead not implemented")
+}
+func (UnimplementedUserServiceServer) AdminResolveAsset(context.Context, *AdminResolveAssetRequest) (*AdminResolveAssetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminResolveAsset not implemented")
 }
 func (UnimplementedUserServiceServer) Login(context.Context, *LoginRequest) (*AuthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Login not implemented")
@@ -3951,6 +3967,24 @@ func _UserService_AdminRecordDiagnosticRead_Handler(srv interface{}, ctx context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(UserServiceServer).AdminRecordDiagnosticRead(ctx, req.(*AdminRecordDiagnosticReadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminResolveAsset_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminResolveAssetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminResolveAsset(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminResolveAsset_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminResolveAsset(ctx, req.(*AdminResolveAssetRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4667,6 +4701,10 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminRecordDiagnosticRead",
 			Handler:    _UserService_AdminRecordDiagnosticRead_Handler,
+		},
+		{
+			MethodName: "AdminResolveAsset",
+			Handler:    _UserService_AdminResolveAsset_Handler,
 		},
 		{
 			MethodName: "Login",

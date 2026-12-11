@@ -1,0 +1,201 @@
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"frameworks/cli/internal/controlplane"
+	"frameworks/cli/pkg/inventory"
+	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+type assetInspectSource struct {
+	resolve  func(context.Context, *commodorepb.AdminResolveAssetRequest) (*commodorepb.AdminResolveAssetResponse, error)
+	manifest func(context.Context) (*inventory.Manifest, error)
+	inspect  func(context.Context, string, *foghornpb.InspectAssetRequest) (*foghornpb.InspectAssetResponse, error)
+}
+
+func newAssetCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "asset", Short: "Inspect and diagnose stored media"}
+	cmd.AddCommand(newAssetInspectCmd())
+	return cmd
+}
+
+func newAssetInspectCmd() *cobra.Command {
+	var service string
+	cmd := &cobra.Command{
+		Use:   "inspect <playback-id|chapter-id|artifact-hash|dvr-hash>",
+		Short: "Show a media asset's catalog, storage, and edge inventory",
+		Long: `Resolve a media identifier in Commodore and query the owning Foghorn cell.
+Storage inventory is collected by Foghorn from the artifact's recorded backend.
+Requires a platform-operator login and records the diagnostic access.`,
+		Example: "  frameworks asset inspect SROBdwEfprlLxtuX --output json",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			id := strings.TrimSpace(args[0])
+			if id == "" {
+				return fmt.Errorf("asset identifier is required")
+			}
+			cm, cfg, cleanup, err := commodoreGRPCClientFromContext(ctx)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			defer cm.Close()
+			if err = requireOperatorSession(cfg.Auth.JWT); err != nil {
+				return err
+			}
+			auditCtx, cancel := adminRPCContext(ctx, cfg.Auth.JWT)
+			err = cm.AdminRecordDiagnosticRead(auditCtx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "asset-inspect", TargetId: id, Service: service})
+			cancel()
+			if err != nil {
+				return diagnosticAccessError("asset-inspect", err)
+			}
+			resolver := controlplane.NewResolver(cfg)
+			defer resolver.Close()
+			var fh *fhclient.GRPCClient
+			defer func() {
+				if fh != nil {
+					_ = fh.Close()
+				}
+			}()
+			src := assetInspectSource{resolve: cm.AdminResolveAsset, manifest: resolver.Manifest}
+			src.inspect = func(ctx context.Context, entry string, req *foghornpb.InspectAssetRequest) (*foghornpb.InspectAssetResponse, error) {
+				if fh == nil {
+					client, err := diagnosticFoghornClient(ctx, resolver, cfg, entry)
+					if err != nil {
+						return nil, err
+					}
+					fh = client
+				}
+				return fh.InspectAsset(ctx, req)
+			}
+			return runAssetInspect(ctx, cmd.OutOrStdout(), src, cfg.Auth.JWT, id, service, output == "json")
+		},
+	}
+	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query")
+	return cmd
+}
+
+func runAssetInspect(ctx context.Context, w io.Writer, src assetInspectSource, jwt, id, service string, outputJSON bool) error {
+	if err := requireOperatorSession(jwt); err != nil {
+		return err
+	}
+	rctx, cancel := adminRPCContext(ctx, jwt)
+	identity, err := src.resolve(rctx, &commodorepb.AdminResolveAssetRequest{Identifier: id})
+	cancel()
+	if err != nil {
+		return fmt.Errorf("resolve asset in Commodore: %w", err)
+	}
+	if identity.GetTenantId() == "" || identity.GetArtifactHash() == "" {
+		return fmt.Errorf("incomplete asset identity from Commodore")
+	}
+	manifest, err := src.manifest(ctx)
+	if err != nil {
+		return err
+	}
+	entry, err := foghornEntryForDVR(manifest, identity.GetOriginClusterId(), strings.TrimSpace(service))
+	if err != nil {
+		return err
+	}
+	report, err := collectAssetInventory(ctx, src, jwt, entry, identity)
+	if err != nil {
+		return fmt.Errorf("inspect asset on %s: %w", foghornEntryLabel(entry), err)
+	}
+	return writeAssetInspect(w, entry, identity, report, outputJSON)
+}
+
+func collectAssetInventory(ctx context.Context, src assetInspectSource, jwt, entry string, identity *commodorepb.AdminResolveAssetResponse) (*foghornpb.InspectAssetResponse, error) {
+	seen := make(map[string]bool)
+	var report *foghornpb.InspectAssetResponse
+	for cursor := ""; ; {
+		req := &foghornpb.InspectAssetRequest{
+			TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(),
+			ChapterId: identity.GetChapterId(), ObjectCursor: cursor,
+		}
+		ictx, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
+		page, err := src.inspect(fhclient.WithOperatorBearer(ictx, jwt), entry, req)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		if page.GetTenantId() != req.GetTenantId() || page.GetArtifactHash() != req.GetArtifactHash() {
+			return nil, fmt.Errorf("unexpected asset identity from Foghorn")
+		}
+		if report == nil {
+			report = page
+		} else {
+			if page.GetObjectPrefix() != report.GetObjectPrefix() || page.GetInventoryStatus() != report.GetInventoryStatus() ||
+				page.GetActiveObjectKey() != report.GetActiveObjectKey() || page.GetActiveDtshKey() != report.GetActiveDtshKey() {
+				return nil, fmt.Errorf("storage inventory changed during inspection")
+			}
+			report.Objects = append(report.Objects, page.GetObjects()...)
+		}
+		cursor = page.GetNextObjectCursor()
+		if cursor == "" {
+			report.NextObjectCursor = ""
+			return report, nil
+		}
+		if seen[cursor] {
+			return nil, fmt.Errorf("storage inventory pagination did not advance")
+		}
+		seen[cursor] = true
+	}
+}
+
+func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminResolveAssetResponse, report *foghornpb.InspectAssetResponse, outputJSON bool) error {
+	if outputJSON {
+		marshal := protojson.MarshalOptions{UseProtoNames: true}
+		catalog, err := marshal.Marshal(identity)
+		if err != nil {
+			return err
+		}
+		asset, err := marshal.Marshal(report)
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(struct {
+			FoghornService string          `json:"foghorn_service"`
+			Identity       json.RawMessage `json:"identity"`
+			Asset          json.RawMessage `json:"asset"`
+		}{foghornEntryLabel(entry), catalog, asset})
+	}
+	var body strings.Builder
+	fmt.Fprintf(&body, "%s %s  tenant=%s  service=%s\n", report.GetArtifactType(), report.GetArtifactHash(), report.GetTenantId(), foghornEntryLabel(entry))
+	fmt.Fprintf(&body, "  Playback %s  DVR %s  Chapter %s\n", dashIfEmpty(identity.GetPlaybackId()), dashIfEmpty(report.GetDvrHash()), dashIfEmpty(identity.GetChapterId()))
+	fmt.Fprintf(&body, "  Stream %s  Origin %s  Storage %s\n", dashIfEmpty(report.GetStreamId()), dashIfEmpty(report.GetOriginClusterId()), dashIfEmpty(report.GetStorageClusterId()))
+	fmt.Fprintf(&body, "  Status %s  Sync %s\n", dashIfEmpty(report.GetStatus()), dashIfEmpty(report.GetSyncStatus()))
+	fmt.Fprintf(&body, "  Media %q  Index %q\n", report.GetActiveObjectKey(), report.GetActiveDtshKey())
+	if report.SizeBytes != nil {
+		fmt.Fprintf(&body, "  Size %d bytes\n", report.GetSizeBytes())
+	}
+	if report.IndexVersion != nil {
+		fmt.Fprintf(&body, "  Index version %d\n", report.GetIndexVersion())
+	}
+	if until := report.GetRetentionUntil(); until != nil {
+		fmt.Fprintf(&body, "  Retention until %s\n", until.AsTime().Format("2006-01-02T15:04:05Z07:00"))
+	}
+	fmt.Fprintf(&body, "  Cached on %s\n", dashIfEmpty(strings.Join(report.GetCachedNodes(), ", ")))
+	for _, chapter := range report.GetChapters() {
+		fmt.Fprintf(&body, "  Chapter %s  %s  playback=%s  artifact=%s  %d–%d ms\n", chapter.GetChapterId(), chapter.GetState(), dashIfEmpty(chapter.GetPlaybackId()), dashIfEmpty(chapter.GetPlaybackArtifactHash()), chapter.GetStartMs(), chapter.GetEndMs())
+	}
+	if report.GetChaptersTruncated() {
+		fmt.Fprintln(&body, "  Chapter list truncated at 1000 entries")
+	}
+	fmt.Fprintf(&body, "  Storage inventory %s  prefix=%q  objects=%d\n", report.GetInventoryStatus(), report.GetObjectPrefix(), len(report.GetObjects()))
+	for _, object := range report.GetObjects() {
+		fmt.Fprintf(&body, "    %-12s %12d bytes  %q\n", object.GetRole(), object.GetSizeBytes(), object.GetKey())
+	}
+	_, err := io.WriteString(w, body.String())
+	return err
+}

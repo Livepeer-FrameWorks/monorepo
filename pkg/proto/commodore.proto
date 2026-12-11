@@ -1674,6 +1674,7 @@ message CreateUserInTenantResponse {
 service UserService {
   // Appends a CLI diagnostic access attempt to the authenticated operator account.
   rpc AdminRecordDiagnosticRead(AdminRecordDiagnosticReadRequest) returns (google.protobuf.Empty);
+  rpc AdminResolveAsset(AdminResolveAssetRequest) returns (AdminResolveAssetResponse);
   // Authentication
   rpc Login(LoginRequest) returns (AuthResponse);
   rpc Register(RegisterRequest) returns (RegisterResponse);
@@ -3133,6 +3134,20 @@ message AdminUnretireIngestCellResponse {
   google.protobuf.Timestamp retired_at = 3; // The removed record; unset when was_retired is false.
   string retired_by = 4;
   string retirement_reason = 5;
+}
+
+message AdminResolveAssetRequest {
+  string identifier = 1;
+}
+
+message AdminResolveAssetResponse {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  string artifact_type = 3;
+  string origin_cluster_id = 4;
+  string playback_id = 5;
+  string dvr_hash = 6;
+  string chapter_id = 7;
 }
 
 message AdminRecordDiagnosticReadRequest {

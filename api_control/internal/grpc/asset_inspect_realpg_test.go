@@ -1,0 +1,49 @@
+//go:build schema_verify
+
+package grpc
+
+import (
+	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func TestAdminResolveAsset_RealPG(t *testing.T) {
+	db := startCommodoreRealPG(t)
+	tenant, user := uuid.NewString(), uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO commodore.dvr_recordings
+		(tenant_id,user_id,dvr_hash,internal_name,playback_id,stream_internal_name,origin_cluster_id)
+		VALUES ($1,$2,'test-dvr','test-dvr-name','public-dvr','test-stream','media-eu')`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO commodore.dvr_chapter_playback
+		(tenant_id,chapter_id,playback_id,artifact_hash,dvr_hash)
+		VALUES ($1,'chapter-one','PublicChapter','chapter-artifact','test-dvr'),
+		       ($1,'chapter-two','OtherChapter','other-artifact','test-dvr')`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO commodore.vod_assets
+		(tenant_id,user_id,vod_hash,internal_name,playback_id,filename)
+		VALUES ($1,$2,'chapter-artifact','linked-chapter','PublicChapter','chapter.mkv')`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+	s := &CommodoreServer{db: db, logger: logging.NewLogger()}
+	for _, tc := range []struct{ id, hash, chapter string }{
+		{"publicchapter", "chapter-artifact", "chapter-one"},
+		{"chapter-one", "chapter-artifact", "chapter-one"},
+		{"other-artifact", "other-artifact", "chapter-two"},
+		{"test-dvr", "test-dvr", ""},
+	} {
+		resp, err := s.AdminResolveAsset(operatorJWTCtx(), &commodorepb.AdminResolveAssetRequest{Identifier: tc.id})
+		if err != nil || resp.GetTenantId() != tenant || resp.GetArtifactHash() != tc.hash || resp.GetChapterId() != tc.chapter || resp.GetOriginClusterId() != "media-eu" || resp.GetDvrHash() != "test-dvr" {
+			t.Fatalf("lookup %q = %v, %v", tc.id, resp, err)
+		}
+	}
+	if _, err := s.AdminResolveAsset(operatorJWTCtx(), &commodorepb.AdminResolveAssetRequest{Identifier: "missing"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("missing lookup = %v", err)
+	}
+}

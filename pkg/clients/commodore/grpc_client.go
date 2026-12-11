@@ -1790,6 +1790,10 @@ func (c *GRPCClient) AdminRecordDiagnosticRead(ctx context.Context, req *commodo
 	return err
 }
 
+func (c *GRPCClient) AdminResolveAsset(ctx context.Context, req *commodorepb.AdminResolveAssetRequest) (*commodorepb.AdminResolveAssetResponse, error) {
+	return c.user.AdminResolveAsset(ctx, req)
+}
+
 func (c *GRPCClient) DiagnoseStream(ctx context.Context, identifier string) (*commodorepb.DiagnoseStreamResponse, error) {
 	return c.stream.DiagnoseStream(ctx, &commodorepb.DiagnoseStreamRequest{Identifier: identifier})
 }

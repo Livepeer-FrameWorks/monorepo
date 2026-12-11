@@ -403,6 +403,7 @@ type Querier interface {
 	// The published asset of a node's own completed index job.
 	GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error)
 	GetIngestSessionAuthoritySnapshot(ctx context.Context, sessionID string) (GetIngestSessionAuthoritySnapshotRow, error)
+	GetInspectedAsset(ctx context.Context, arg GetInspectedAssetParams) (GetInspectedAssetRow, error)
 	GetKeptVodOriginalKey(ctx context.Context, arg GetKeptVodOriginalKeyParams) (string, error)
 	GetLastConfigSeed(ctx context.Context, nodeID string) (GetLastConfigSeedRow, error)
 	GetLatestDVRChapterBefore(ctx context.Context, arg GetLatestDVRChapterBeforeParams) (GetLatestDVRChapterBeforeRow, error)
@@ -606,6 +607,9 @@ type Querier interface {
 	// What this cell holds as valid at as_of, to tell the control plane whether it
 	// has anything to repeat.
 	ListHeldMediaAuthorityVersions(ctx context.Context, asOf time.Time) ([]ListHeldMediaAuthorityVersionsRow, error)
+	ListInspectedAssetNodes(ctx context.Context, arg ListInspectedAssetNodesParams) ([]string, error)
+	ListInspectedChapters(ctx context.Context, arg ListInspectedChaptersParams) ([]ListInspectedChaptersRow, error)
+	ListInspectedTrackedObjects(ctx context.Context, arg ListInspectedTrackedObjectsParams) ([]ListInspectedTrackedObjectsRow, error)
 	// Cell-scoped maintenance; each candidate carries the tenant used by the retirement transaction.
 	ListLapsedPullAdmissions(ctx context.Context) ([]ListLapsedPullAdmissionsRow, error)
 	// The newest Mist package sent to each node.

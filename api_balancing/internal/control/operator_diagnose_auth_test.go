@@ -32,6 +32,13 @@ func (operatorDiagnoseDVRServer) DiagnoseDVR(ctx context.Context, _ *foghornpb.D
 	return &foghornpb.DiagnoseDVRResponse{}, nil
 }
 
+func (operatorDiagnoseDVRServer) InspectAsset(ctx context.Context, _ *foghornpb.InspectAssetRequest) (*foghornpb.InspectAssetResponse, error) {
+	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
+		return nil, err
+	}
+	return &foghornpb.InspectAssetResponse{}, nil
+}
+
 func (operatorDiagnoseDVRServer) RefinalizeDVR(ctx context.Context, _ *foghornpb.RefinalizeDVRRequest) (*foghornpb.RefinalizeDVRResponse, error) {
 	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
 		return nil, err
@@ -80,6 +87,12 @@ func TestCommonInterceptorsAdmitOperatorJWTForOperatorDVRMethodsOnly(t *testing.
 	}
 	if _, err := client.DiagnoseDVR(call("service-token"), &foghornpb.DiagnoseDVRRequest{DvrHash: "h"}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("service token on DiagnoseDVR: got %v, want PermissionDenied", err)
+	}
+	if _, err := client.InspectAsset(call(operatorJWT), &foghornpb.InspectAssetRequest{}); err != nil {
+		t.Fatalf("operator JWT refused on InspectAsset: %v", err)
+	}
+	if _, err := client.InspectAsset(call("service-token"), &foghornpb.InspectAssetRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service token on InspectAsset: got %v, want PermissionDenied", err)
 	}
 	if _, err := client.RefinalizeDVR(call(operatorJWT), &foghornpb.RefinalizeDVRRequest{DvrHash: "h"}); err != nil {
 		t.Fatalf("operator JWT refused on RefinalizeDVR: %v", err)

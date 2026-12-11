@@ -2256,6 +2256,29 @@ frameworks mesh wg promote edge-2 --gitops-dir gitops --cluster production
 
 ## Support Commands
 
+### frameworks asset inspect
+
+Inspect a saved asset using its playback ID, chapter ID, artifact hash, or DVR hash.
+The command requires a platform-operator login and records diagnostic access in Commodore.
+
+```bash
+frameworks asset inspect <chapter-playback-id>
+frameworks asset inspect <dvr-hash> --service foghorn-eu --output json
+```
+
+The report includes the tenant, catalog identity, recording and chapter links,
+active media and index keys, size, index version, retention, and complete local
+copies reported by edges. The JSON report groups catalog fields under `identity`
+and the Foghorn report under `asset`. DVR reports include up to 1,000 chapters.
+
+Foghorn lists all pages under the asset's storage prefix and labels active,
+index, original, pending, staging, in-flight, queued, and unreferenced attempt
+objects. `orphan` describes the references observed during inspection. Other
+objects, including DVR segments, can appear as `unclassified`. If the storage
+backend is remote, unknown, or has an unsupported prefix, `inventory_status`
+explains why the report has no object listing. Use `--service` to query an
+explicit Foghorn entry when the storage cell differs from the origin cell.
+
 ### frameworks support tenant
 
 Answer "which streams does this customer have, and why did their viewers or

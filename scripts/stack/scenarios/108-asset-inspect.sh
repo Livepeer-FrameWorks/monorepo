@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# stack-scenario: default
+# tenant: qa
+# staging: unsafe, uses the stack operator and uploads a test asset
+. "$(dirname "$0")/../lib.sh"
+need curl ffmpeg jq python3 || finish
+[ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing'; finish; }
+# shellcheck source=scripts/stack/cli-context.sh
+. "$STACK_LIB_DIR/cli-context.sh"
+
+work=$(mktemp -d "$STACK_STATE_DIR/asset-inspect.XXXXXX")
+stack_cli_cluster_context "$work" "$CELL_A_CLUSTER" || { fail 'configure CLI context'; finish; }
+asset_id=''
+cleanup() {
+  if [ -n "$asset_id" ]; then
+    gql 'mutation($id:ID!){deleteVodAsset(id:$id){__typename}}' "$(jq -cn --arg id "$asset_id" '{id:$id}')" >/dev/null
+  fi
+  rm -f "$work/operator.cookies"
+}
+trap cleanup EXIT
+
+jq -cn --argjson bot "$(bot_fields)" '{email:"operator@stack.test",password:"stack-operator-password"} + $bot' |
+  curl -sf -m 20 -c "$work/operator.cookies" -o /dev/null -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/login" ||
+  { fail 'log in as the stack operator'; finish; }
+operator_token=$(awk '$6=="access_token"{print $7}' "$work/operator.cookies" | tail -1)
+[ -n "$operator_token" ] || { fail 'operator session missing'; finish; }
+
+render_mp4 "$work/fixture.mp4" 1280x720 10 8 || { fail 'render the VOD fixture'; finish; }
+upload=$(upload_vod "$work/fixture.mp4" 'operator asset inspection') || { fail 'upload VOD fixture'; finish; }
+asset_id=$(jq -er '.id' <<<"$upload") || { fail 'VOD id missing'; finish; }
+playback_id=$(jq -er '.playbackId' <<<"$upload") || { fail 'playback id missing'; finish; }
+artifact_hash=$(jq -er '.artifactHash' <<<"$upload") || { fail 'artifact hash missing'; finish; }
+
+inspect() {
+  FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" asset inspect "$1" --output json
+}
+inspect_ready() {
+  inspect "$playback_id" >"$work/report.json" 2>"$work/inspect.err" &&
+    jq -e --arg tenant "$STACK_TENANT_ID" --arg artifact "$artifact_hash" --arg playback "$playback_id" '
+      .identity.tenant_id == $tenant and .identity.artifact_hash == $artifact and .identity.playback_id == $playback and
+      .asset.inventory_status == "listed" and
+      (.asset.objects | any(.role == "active")) and (.asset.objects | any(.role == "index"))' "$work/report.json" >/dev/null
+}
+if eventually 420 'inspect resolves the playback ID and lists the active media and index' inspect_ready; then
+  check 'inspect by artifact hash reaches the same asset' json_has "$(inspect "$artifact_hash")" ".asset.artifact_hash == \"$artifact_hash\""
+else
+  cat "$work/inspect.err" "$work/report.json" >&2
+fi
+
+if FW_USER_TOKEN="$(session_token)" "$STACK_REPO/bin/cli" asset inspect "$playback_id" >"$work/tenant.out" 2>&1; then
+  fail 'tenant session read the operator inventory'
+else
+  check 'tenant session is refused' grep -qi 'platform.operator\|PermissionDenied' "$work/tenant.out"
+fi
+finish

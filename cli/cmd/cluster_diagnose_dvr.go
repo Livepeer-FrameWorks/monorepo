@@ -428,17 +428,21 @@ func (s *liveDVRDiagnosisSource) ResetFailedDVRChapters(ctx context.Context, ent
 }
 
 func (s *liveDVRDiagnosisSource) foghornClient(ctx context.Context, entry string) (*fhclient.GRPCClient, error) {
+	return diagnosticFoghornClient(ctx, s.resolver, s.ctxCfg, entry)
+}
+
+func diagnosticFoghornClient(ctx context.Context, resolver *controlplane.Resolver, cfg fwcfg.Context, entry string) (*fhclient.GRPCClient, error) {
 	var ep controlplane.Endpoint
 	var err error
 	if entry == "" {
-		ep, err = s.resolver.ResolveGRPC(ctx, "foghorn")
+		ep, err = resolver.ResolveGRPC(ctx, "foghorn")
 	} else {
-		ep, err = s.resolver.ResolveGRPCEntry(ctx, "foghorn", entry)
+		ep, err = resolver.ResolveGRPCEntry(ctx, "foghorn", entry)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return fhclient.NewGRPCClient(adminFoghornGRPCConfig(ep, s.ctxCfg))
+	return fhclient.NewGRPCClient(adminFoghornGRPCConfig(ep, cfg))
 }
 
 // A signed authority names a cell; stream and node claims name a virtual
