@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!-- The default user applies the periscope baseline, whose tenant_dim
+     dictionary reads the quartermaster_pg named collection; CREATE DICTIONARY
+     requires the NAMED COLLECTION grant on it. A drop-in rather than a line in
+     users.xml: the image entrypoint recreates the default user in
+     users.d/default-user.xml, which this file sorts after. -->
+<clickhouse>
+    <users>
+        <default>
+            <named_collection_control>1</named_collection_control>
+        </default>
+    </users>
+</clickhouse>

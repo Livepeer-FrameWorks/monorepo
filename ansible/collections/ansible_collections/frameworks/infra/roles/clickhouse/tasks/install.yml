@@ -275,6 +275,26 @@
     state: absent
   notify: clickhouse restart
 
+# The default user applies the baseline schema and migrations, and the
+# baseline's tenant_dim dictionary reads the quartermaster_pg named collection:
+# CREATE DICTIONARY requires the NAMED COLLECTION grant on it, which an
+# XML-defined user holds only with named_collection_control.
+- name: Grant the ClickHouse default user named-collection control
+  ansible.builtin.copy:
+    dest: /etc/clickhouse-server/users.d/frameworks-default.xml
+    owner: clickhouse
+    group: clickhouse
+    mode: "0644"
+    content: |
+      <clickhouse>
+        <users>
+          <default>
+            <named_collection_control>1</named_collection_control>
+          </default>
+        </users>
+      </clickhouse>
+  notify: clickhouse restart
+
 # The operator-analytics ClickHouse user (Metabase datasource for the
 # tenant activity cards) is a DEDICATED user so the runtime `frameworks`
 # service user never gains the postgresql() reach-through privileges.

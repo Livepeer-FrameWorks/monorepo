@@ -1698,6 +1698,7 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - ./infrastructure/clickhouse/users.xml:/etc/clickhouse-server/users.xml:ro
+      - ./infrastructure/clickhouse/users.d/frameworks-default.xml:/etc/clickhouse-server/users.d/frameworks-default.xml:ro
       - ./infrastructure/clickhouse/config.xml:/etc/clickhouse-server/config.d/frameworks.xml:ro
       # Schema only. Demo rows are loaded explicitly by `make seed-demo`.
       - ./pkg/database/sql/clickhouse/periscope.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
