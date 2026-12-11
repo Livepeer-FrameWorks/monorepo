@@ -1335,7 +1335,14 @@ func TestSyncServiceByCluster_PublishesBunnyEdgeNodeRecords(t *testing.T) {
 			if zoneID != 42 {
 				t.Fatalf("zoneID = %d, want 42", zoneID)
 			}
-			return []bunny.Record{{ID: 7, Type: bunny.RecordTypeA, Name: "edge-stale", Value: "203.0.113.10"}}, nil
+			// The cluster zone also holds the sibling edge service records,
+			// which their own service syncs own.
+			return []bunny.Record{
+				{ID: 7, Type: bunny.RecordTypeA, Name: "edge-stale", Value: "203.0.113.10"},
+				{ID: 8, Type: bunny.RecordTypeA, Name: "edge-ingest", Value: "198.51.100.10"},
+				{ID: 9, Type: bunny.RecordTypeA, Name: "edge-storage", Value: "198.51.100.10"},
+				{ID: 10, Type: bunny.RecordTypeA, Name: "edge-processing", Value: "198.51.100.10"},
+			}, nil
 		},
 		reconcileRecordSet: func(ctx context.Context, zoneID int64, name string, recordType int, desired []bunny.Record) error {
 			if zoneID != 42 || recordType != bunny.RecordTypeA {
@@ -1381,6 +1388,11 @@ func TestSyncServiceByCluster_PublishesBunnyEdgeNodeRecords(t *testing.T) {
 	}
 	if got, ok := reconciled["edge-stale"]; !ok || got != nil {
 		t.Fatalf("expected stale edge record cleared with nil desired after the removal grace, got %+v ok=%v", got, ok)
+	}
+	for _, service := range []string{"edge-ingest", "edge-storage", "edge-processing"} {
+		if got, ok := reconciled[service]; ok {
+			t.Fatalf("per-node sweep touched the %s service record: %+v", service, got)
+		}
 	}
 }
 
@@ -1581,6 +1593,9 @@ func TestIsEdgeNodeRecord(t *testing.T) {
 	}{
 		{name: "node record", record: "edge-node-1.cluster-a.example.com", want: true},
 		{name: "service record", record: "edge-egress.cluster-a.example.com", want: false},
+		{name: "ingest service record", record: "edge-ingest.cluster-a.example.com", want: false},
+		{name: "storage service record", record: "edge-storage.cluster-a.example.com", want: false},
+		{name: "processing service record", record: "edge-processing.cluster-a.example.com", want: false},
 		{name: "nested label", record: "edge-node-1.sub.cluster-a.example.com", want: false},
 		{name: "different cluster", record: "edge-node-1.cluster-b.example.com", want: false},
 	}

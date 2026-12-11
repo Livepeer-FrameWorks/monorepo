@@ -1143,16 +1143,25 @@ func isEdgeNodeRecord(recordName, prefix, suffix string) bool {
 		return false
 	}
 
-	if label == "edge-egress" {
-		return false
-	}
-
-	return true
+	return !isClusterServiceLabel(label)
 }
 
 func isEdgeNodeRecordLabel(recordName string) bool {
 	label := SanitizeLabel(recordName)
-	return strings.HasPrefix(label, "edge-") && label != "edge-egress" && !strings.Contains(label, ".")
+	return strings.HasPrefix(label, "edge-") && !strings.Contains(label, ".") && !isClusterServiceLabel(label)
+}
+
+// isClusterServiceLabel reports whether label is the record of a managed
+// service in the cluster zone (edge-egress, edge-ingest, ...). Those share the
+// "edge-" prefix of per-node records but belong to their own service sync, so
+// the per-node sweep never removes them.
+func isClusterServiceLabel(label string) bool {
+	for _, serviceType := range pkgdns.ManagedServiceTypes() {
+		if subdomain, ok := pkgdns.PublicSubdomain(serviceType); ok && subdomain != "" && subdomain == label {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *DNSManager) clusterServiceFQDN(serviceType, rootDomain string) string {
