@@ -116,6 +116,13 @@ func TestRetrieveDVRChapterPropagatesMissingChapter(t *testing.T) {
 		if entry.Level != logrus.DebugLevel {
 			t.Fatalf("missing chapter logged at %s, want debug", entry.Level)
 		}
+		// The miss names the recording and range it was asked for, so a
+		// client polling a range that never exists can be found from the log.
+		for field, want := range map[string]any{"tenant_id": "tenant", "dvr_hash": "hash", "start_ms": int64(1), "end_ms": int64(2)} {
+			if got := entry.Data[field]; got != want {
+				t.Fatalf("missing chapter log field %s = %v, want %v", field, got, want)
+			}
+		}
 	}
 	if !logged {
 		t.Fatal("missing chapter was not logged")

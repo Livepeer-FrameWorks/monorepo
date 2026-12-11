@@ -9,6 +9,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
+	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -46,7 +47,15 @@ func (s *CommodoreServer) RetrieveDVRChapter(ctx context.Context, req *foghornco
 	req.DvrArtifactId = dvrHash
 	resp, trailers, err := foghornClient.RetrieveDVRChapter(ctx, req)
 	if err != nil {
-		entry := s.logger.WithField("operation", "retrieve_chapter")
+		entry := s.logger.WithFields(logrus.Fields{
+			"operation":        "retrieve_chapter",
+			"tenant_id":        tenantID,
+			"dvr_hash":         dvrHash,
+			"mode":             req.GetMode(),
+			"interval_seconds": req.GetIntervalSeconds(),
+			"start_ms":         req.GetStartMs(),
+			"end_ms":           req.GetEndMs(),
+		})
 		// A range with no chapter is the normal answer to a client that names
 		// a range the recording has not produced; API clients ask it at a high
 		// rate, so the miss logs at debug and reaches the caller as NotFound.
@@ -85,7 +94,15 @@ func (s *CommodoreServer) ListDVRChapters(ctx context.Context, req *foghorncontr
 	req.DvrArtifactId = dvrHash
 	resp, trailers, err := foghornClient.ListDVRChapters(ctx, req)
 	if err != nil {
-		logFoghornCallFailure(s.logger.WithField("operation", "list_chapters"), err, "Foghorn.ListDVRChapters failed")
+		logFoghornCallFailure(s.logger.WithFields(logrus.Fields{
+			"operation":        "list_chapters",
+			"tenant_id":        tenantID,
+			"dvr_hash":         dvrHash,
+			"mode":             req.GetMode(),
+			"interval_seconds": req.GetIntervalSeconds(),
+			"range_start_ms":   req.GetRangeStartMs(),
+			"range_end_ms":     req.GetRangeEndMs(),
+		}), err, "Foghorn.ListDVRChapters failed")
 		return nil, grpcutil.PropagateError(ctx, err, trailers)
 	}
 	return resp, nil
