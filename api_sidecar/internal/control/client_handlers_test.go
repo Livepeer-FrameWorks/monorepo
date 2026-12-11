@@ -316,13 +316,13 @@ func setupTestDVRManager(t *testing.T) {
 	// Burn the sync.Once so handleDVRDelete's initDVRManager() call is a no-op
 	initDVRManager()
 	prevDM := dvrManager
-	dvrManager = &DVRManager{
+	dvrManager = stopMonitorsAtCleanup(t, &DVRManager{
 		logger:     logging.NewLogger(),
 		jobs:       make(map[string]*DVRJob),
 		mistClient: &fakeMistClient{},
 		// A deferred delete's re-observation runs only when a test drives it.
 		afterFn: func(time.Duration, func()) {},
-	}
+	})
 	t.Cleanup(func() {
 		dvrManager = prevDM
 	})

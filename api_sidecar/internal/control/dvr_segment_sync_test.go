@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -230,5 +231,89 @@ func TestPersistedUploadMarkIsNotRequeued(t *testing.T) {
 	dm.retryUnmarkedSegments(job)
 	if _, queued := job.UnmarkedSegments["56_33.ts"]; queued {
 		t.Fatal("a retried mark the durable outbox saved stayed queued for another retry")
+	}
+}
+
+// A segment the final pass could not settle keeps being offered after the recording stops: Foghorn's finalization
+// records it lost_local after about a minute, and the node's next offer with the same timing heals and stores it.
+func TestStoppedRecordingKeepsOfferingItsUnsyncedSegment(t *testing.T) {
+	oldEvery := stoppedRecordingSyncEvery
+	stoppedRecordingSyncEvery = 10 * time.Millisecond
+	t.Cleanup(func() { stoppedRecordingSyncEvery = oldEvery })
+	stream := connectFake(t)
+	var puts atomic.Int32
+	upload := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		puts.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(upload.Close)
+	var refuse atomic.Bool
+	refuse.Store(true)
+	ledger := serveSegmentLedger(t, stream, false, nil, func(req *ipcpb.RecordDVRSegmentRequest) *ipcpb.RecordDVRSegmentResponse {
+		if refuse.Load() {
+			return rejectSegment(req)
+		}
+		return &ipcpb.RecordDVRSegmentResponse{RequestId: req.GetRequestId(), Accepted: true, PresignedPutUrl: upload.URL + "/put"}
+	})
+	job, _ := segmentSyncJob(t)
+	dm := newDVRManagerWithMist(t, &fakeMistClient{})
+	var now atomic.Int64
+	now.Store(time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC).UnixNano())
+	dm.nowFn = func() time.Time { return time.Unix(0, now.Load()) }
+
+	dm.syncNewSegments(job)
+	if n := ledger.count(); n != 1 {
+		t.Fatalf("the final pass sent %d records, want 1", n)
+	}
+	refuse.Store(false)
+	now.Add(int64(time.Minute))
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		job.syncMutex.Lock()
+		synced := job.SyncedSegments["56_34.ts"]
+		job.syncMutex.Unlock()
+		if synced && puts.Load() == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after the recording stopped: %d records, %d uploads, segment synced %v; want the refused segment offered again and uploaded", ledger.count(), puts.Load(), synced)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for {
+		dm.mutex.Lock()
+		_, running := dm.stoppedSyncs[job.DVRHash]
+		dm.mutex.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the stopped recording's sync kept running after its last segment was stored")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := ledger.count(); n != 2 {
+		t.Fatalf("%d records sent in total, want 2", n)
+	}
+}
+
+// A segment the recording no longer takes is not offered again after the recording stops.
+func TestStoppedRecordingDoesNotOfferASegmentItsRecordingRefuses(t *testing.T) {
+	oldEvery := stoppedRecordingSyncEvery
+	stoppedRecordingSyncEvery = 10 * time.Millisecond
+	t.Cleanup(func() { stoppedRecordingSyncEvery = oldEvery })
+	stream := connectFake(t)
+	ledger := serveSegmentLedger(t, stream, false, nil, func(req *ipcpb.RecordDVRSegmentRequest) *ipcpb.RecordDVRSegmentResponse {
+		return &ipcpb.RecordDVRSegmentResponse{RequestId: req.GetRequestId(), Reason: "dvr_terminal"}
+	})
+	job, _ := segmentSyncJob(t)
+	dm := newDVRManagerWithMist(t, &fakeMistClient{})
+
+	dm.syncNewSegments(job)
+	time.Sleep(100 * time.Millisecond)
+	if n := ledger.count(); n != 1 {
+		t.Fatalf("%d records sent for a segment the stopped recording refuses, want 1", n)
 	}
 }

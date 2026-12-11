@@ -228,6 +228,9 @@ type DVRManager struct {
 	// stream or durable outbox.
 	monitorStop <-chan struct{}
 	monitors    sync.WaitGroup
+
+	// stoppedSyncs holds the recordings a syncStoppedRecording runs for. Guarded by mutex.
+	stoppedSyncs map[string]struct{}
 }
 
 const (
@@ -3059,9 +3062,86 @@ func (dm *DVRManager) GetActiveJobs() map[string]string {
 // syncNewSegments runs before a recording reports its end: it waits for a
 // segment's running record or upload to finish and offers the segment again
 // only if that attempt did not settle it, ignoring retry delays, so the
-// writer's final segments are in the ledger before the report.
+// writer's final segments are in the ledger before the report. A segment the
+// pass could not settle, or every segment when the control stream is down, is
+// left to syncStoppedRecording.
 func (dm *DVRManager) syncNewSegments(job *DVRJob) {
-	dm.syncPlaylistSegments(job, true)
+	if !dm.syncPlaylistSegments(job, true) || job.hasUnsyncedSegments() {
+		dm.startStoppedRecordingSync(job)
+	}
+}
+
+// How often a stopped recording's unsynced segments are offered again, and for how long. Foghorn's finalization
+// waits about a minute for them and then records them lost_local; offering one again with its exact timing heals
+// the row back to pending and its upload stores it. Past the window, Helmsman's startup reconciliation is what
+// offers them again.
+var (
+	stoppedRecordingSyncEvery = 10 * time.Second
+	stoppedRecordingSyncFor   = 24 * time.Hour
+)
+
+// startStoppedRecordingSync runs syncStoppedRecording for job unless one already runs for its recording.
+func (dm *DVRManager) startStoppedRecordingSync(job *DVRJob) {
+	dm.mutex.Lock()
+	if dm.stoppedSyncs == nil {
+		dm.stoppedSyncs = make(map[string]struct{})
+	}
+	if _, running := dm.stoppedSyncs[job.DVRHash]; running {
+		dm.mutex.Unlock()
+		return
+	}
+	dm.stoppedSyncs[job.DVRHash] = struct{}{}
+	dm.mutex.Unlock()
+	every := stoppedRecordingSyncEvery
+	dm.monitors.Add(1)
+	go func() {
+		defer dm.monitors.Done()
+		defer func() {
+			dm.mutex.Lock()
+			delete(dm.stoppedSyncs, job.DVRHash)
+			dm.mutex.Unlock()
+		}()
+		dm.syncStoppedRecording(job, every)
+	}()
+}
+
+// syncStoppedRecording runs the periodic pass over a stopped recording's playlist every interval, with its retry
+// delays, until a pass on a connected control stream leaves no segment unsynced, or for stoppedRecordingSyncFor.
+func (dm *DVRManager) syncStoppedRecording(job *DVRJob, every time.Duration) {
+	started := time.Now()
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-dm.monitorStop:
+			return
+		case <-ticker.C:
+		}
+		if dm.syncPlaylistSegments(job, false) && !job.hasUnsyncedSegments() {
+			job.Logger.WithField("dvr_hash", job.DVRHash).Info("Stopped DVR recording has no unsynced segment left")
+			return
+		}
+		if time.Since(started) > stoppedRecordingSyncFor {
+			job.Logger.WithField("dvr_hash", job.DVRHash).Warn("Stopped DVR recording still has unsynced segments; startup reconciliation offers them again")
+			return
+		}
+	}
+}
+
+// hasUnsyncedSegments reports whether a segment's record or upload failed and waits for a retry, an attempt still
+// runs, or an uploaded segment's mark has not reached the ledger.
+func (job *DVRJob) hasUnsyncedSegments() bool {
+	job.syncMutex.Lock()
+	defer job.syncMutex.Unlock()
+	if len(job.UnmarkedSegments) > 0 {
+		return true
+	}
+	for _, s := range job.segmentSyncs {
+		if s.running != nil || s.failures > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // syncNewSegmentsOnTick is the periodic pass of a running recording. It skips
@@ -3166,20 +3246,22 @@ const (
 	segmentSyncFailed
 )
 
-func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final bool) {
+// syncPlaylistSegments offers every playlist segment that is not synced to the ledger. It returns false when the
+// control stream is down and nothing was offered.
+func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final bool) bool {
 	if !IsConnected() {
-		return
+		return false
 	}
 	dm.retryUnmarkedSegments(job)
 
 	manifestBody, err := os.ReadFile(job.ManifestPath)
 	if err != nil {
 		// Manifest may not exist yet in the first few seconds of a recording.
-		return
+		return true
 	}
 	parsed, err := hls.Parse(string(manifestBody))
 	if err != nil || parsed == nil || len(parsed.Segments) == 0 {
-		return
+		return true
 	}
 	segmentsDir := filepath.Join(job.OutputDir, "segments")
 	var newCount int
@@ -3220,6 +3302,7 @@ func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final bool) {
 			"dvr_hash": job.DVRHash,
 		}).Warn("Skipped DVR reconciliation segments without program-date-time")
 	}
+	return true
 }
 
 // reconcileSegment offers one playlist segment to the ledger and uploads it when Foghorn hands out a URL. The
@@ -3251,18 +3334,22 @@ func (dm *DVRManager) reconcileSegment(job *DVRJob, seg dvrSegmentClock, segment
 	if !resp.GetAccepted() {
 		reason := resp.GetReason()
 		if reason == "dvr_terminal" {
+			// The recording no longer takes this segment, so it is not offered again.
 			if dropErr := SendDVRSegmentDropped(
 				job.DVRHash, seg.name, "artifact_terminal", segPath,
 				mediaStartMs, mediaEndMs, durationMs, uint64(info.Size()), false,
 			); dropErr != nil {
 				job.Logger.WithError(dropErr).WithField("segment", seg.name).Debug("Reconciliation: DVRSegmentDropped emit failed")
 			}
-		} else {
-			job.Logger.WithFields(logging.Fields{
-				"segment": seg.name,
-				"reason":  reason,
-			}).Warn("Reconciliation: RecordDVRSegment rejected; leaving segment retryable")
+			job.syncMutex.Lock()
+			job.SyncedSegments[seg.name] = true
+			job.syncMutex.Unlock()
+			return segmentSyncSettled
 		}
+		job.Logger.WithFields(logging.Fields{
+			"segment": seg.name,
+			"reason":  reason,
+		}).Warn("Reconciliation: RecordDVRSegment rejected; leaving segment retryable")
 		return segmentSyncFailed
 	}
 	if resp.GetPresignedPutUrl() == "" {
