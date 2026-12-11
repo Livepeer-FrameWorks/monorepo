@@ -10397,6 +10397,7 @@ union PublicEventData =
   | RecordingChapterReady
   | RecordingFailed
   | RecordingReady
+  | RecordingRepaired
   | RecordingStarted
   | RecordingStopped
   | StreamConnected
@@ -10572,6 +10573,13 @@ type RecordingReady {
   artifact: EventArtifact
   durationMs: Int!
   sizeBytes: Int!
+}
+
+"""
+`recording.repaired` event. Aggregate: `artifacts`.
+"""
+type RecordingRepaired {
+  artifact: EventArtifact
 }
 
 """

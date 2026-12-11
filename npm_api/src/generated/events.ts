@@ -2,7 +2,7 @@
 
 import { AccountSuspended, ApiTokenCreated, ApiTokenRevoked, CustomDomainFailed, CustomDomainVerified, MultistreamStatusChanged } from "./proto/events/public/v1/access.js";
 import { BillingDetailsUpdated, InvoiceCreated, InvoicePaid, PaymentFailed, TopupCredited } from "./proto/events/public/v1/billing.js";
-import { ClipFailed, ClipReady, ClipRequested, RecordingChapterFailed, RecordingChapterReady, RecordingFailed, RecordingReady, RecordingStarted, RecordingStopped, UploadAborted, UploadCompleted, UploadCreated, UploadFailed, UploadReady } from "./proto/events/public/v1/media.js";
+import { ClipFailed, ClipReady, ClipRequested, RecordingChapterFailed, RecordingChapterReady, RecordingFailed, RecordingReady, RecordingRepaired, RecordingStarted, RecordingStopped, UploadAborted, UploadCompleted, UploadCreated, UploadFailed, UploadReady } from "./proto/events/public/v1/media.js";
 import { StreamConnected, StreamCreated, StreamDeleted, StreamEnded, StreamIdle, StreamIngestDisconnected, StreamKeyRotated, StreamLive, StreamUpdated } from "./proto/events/public/v1/streams.js";
 
 /** The payload type of each public event type. */
@@ -25,6 +25,7 @@ export interface PublicEventDataMap {
   "recording.chapter_ready": RecordingChapterReady;
   "recording.failed": RecordingFailed;
   "recording.ready": RecordingReady;
+  "recording.repaired": RecordingRepaired;
   "recording.started": RecordingStarted;
   "recording.stopped": RecordingStopped;
   "stream.connected": StreamConnected;
@@ -67,6 +68,7 @@ export const publicEventDecoders: {
   "recording.chapter_ready": RecordingChapterReady,
   "recording.failed": RecordingFailed,
   "recording.ready": RecordingReady,
+  "recording.repaired": RecordingRepaired,
   "recording.started": RecordingStarted,
   "recording.stopped": RecordingStopped,
   "stream.connected": StreamConnected,

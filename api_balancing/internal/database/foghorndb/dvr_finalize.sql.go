@@ -150,6 +150,37 @@ func (q *Queries) CompleteDVRFinalization(ctx context.Context, arg CompleteDVRFi
 	return result.RowsAffected()
 }
 
+const completeRepairedPartialDVR = `-- name: CompleteRepairedPartialDVR :one
+UPDATE foghorn.artifacts AS rec
+SET status = 'completed', updated_at = NOW()
+WHERE rec.artifact_hash = $1 AND rec.artifact_type = 'dvr'
+  AND rec.tenant_id = $2::uuid
+  AND rec.status = 'completed_partial'
+  AND COALESCE(rec.error_message, '') <> 'recording_source_handoff_interrupted'
+  AND NOT EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+                  WHERE s.artifact_hash = rec.artifact_hash
+                    AND s.status IN ('lost_local', 'pending', 'failed_upload'))
+RETURNING COALESCE(rec.stream_id::text, '')::text AS stream_id
+`
+
+type CompleteRepairedPartialDVRParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// Upgrades a completed_partial recording to completed once its ledger holds
+// no segment that is lost or still waiting for upload: the segments it lost
+// were stored after it settled. A recording left partial because its writer's
+// outcome is unknown stays partial; its loss is not in the ledger. The status
+// guard is the fence: concurrent callers serialize on the row and only the
+// first sees 'completed_partial'.
+func (q *Queries) CompleteRepairedPartialDVR(ctx context.Context, arg CompleteRepairedPartialDVRParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, completeRepairedPartialDVR, arg.ArtifactHash, arg.TenantID)
+	var stream_id string
+	err := row.Scan(&stream_id)
+	return stream_id, err
+}
+
 const countDVRFinalSegments = `-- name: CountDVRFinalSegments :one
 SELECT COUNT(*) FILTER (WHERE status IN ('uploaded', 'deleted_local'))::integer AS uploaded_count,
        COUNT(*) FILTER (WHERE status = 'lost_local')::integer AS lost_count

@@ -578,6 +578,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 - Member: [RecordingChapterReady](/builders/api-schema/live/#recordingchapterready)
 - Member: [RecordingFailed](/builders/api-schema/live/#recordingfailed)
 - Member: [RecordingReady](/builders/api-schema/live/#recordingready)
+- Member: [RecordingRepaired](/builders/api-schema/live/#recordingrepaired)
 - Member: [RecordingStarted](/builders/api-schema/live/#recordingstarted)
 - Member: [RecordingStopped](/builders/api-schema/live/#recordingstopped)
 - Member: [StreamConnected](/builders/api-schema/live/#streamconnected)
@@ -637,6 +638,14 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 - **artifact**: `EventArtifact` ([EventArtifact](/builders/api-schema/live/#eventartifact))
 - **durationMs**: `Int!`
 - **sizeBytes**: `Int!`
+
+### RecordingRepaired
+
+**object**
+
+`recording.repaired` event. Aggregate: `artifacts`.
+
+- **artifact**: `EventArtifact` ([EventArtifact](/builders/api-schema/live/#eventartifact))
 
 ### RecordingStarted
 

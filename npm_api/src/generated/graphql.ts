@@ -10633,6 +10633,7 @@ subject: string, data:
       | { __typename: 'RecordingChapterReady', chapterId: string, startMs: number, endMs: number, sizeBytes: number, artifact: { artifactId: string, kind: EventArtifactKind, streamId: string, playbackId: string } | null }
       | { __typename: 'RecordingFailed', mediaFailureReason: EventMediaFailureReason, artifact: { artifactId: string, kind: EventArtifactKind, streamId: string, playbackId: string } | null }
       | { __typename: 'RecordingReady', durationMs: number, sizeBytes: number, artifact: { artifactId: string, kind: EventArtifactKind, streamId: string, playbackId: string } | null }
+      | { __typename: 'RecordingRepaired' }
       | { __typename: 'RecordingStarted' }
       | { __typename: 'RecordingStopped' }
       | { __typename: 'StreamConnected', streamId: string, protocol: EventIngestProtocol, sessionId: string }

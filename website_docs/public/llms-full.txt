@@ -9826,7 +9826,7 @@ Generated from the public schema [`pkg/graphql/public/schema.public.graphql`](ht
 | [Streams](/builders/api-schema/streams/) | 6 | 10 | 0 | 28 |
 | [Media and storage](/builders/api-schema/media/) | 17 | 20 | 0 | 107 |
 | [Access and playback](/builders/api-schema/access/) | 4 | 6 | 0 | 30 |
-| [Live subscriptions](/builders/api-schema/live/) | 0 | 0 | 13 | 65 |
+| [Live subscriptions](/builders/api-schema/live/) | 0 | 0 | 13 | 66 |
 | [Analytics](/builders/api-schema/analytics/) | 1 | 0 | 0 | 122 |
 | [Webhooks](/builders/api-schema/webhooks/) | 5 | 9 | 0 | 24 |
 | [Incidents](/builders/api-schema/incidents/) | 2 | 3 | 0 | 7 |
@@ -10424,6 +10424,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 - Member: [RecordingChapterReady](/builders/api-schema/live/#recordingchapterready)
 - Member: [RecordingFailed](/builders/api-schema/live/#recordingfailed)
 - Member: [RecordingReady](/builders/api-schema/live/#recordingready)
+- Member: [RecordingRepaired](/builders/api-schema/live/#recordingrepaired)
 - Member: [RecordingStarted](/builders/api-schema/live/#recordingstarted)
 - Member: [RecordingStopped](/builders/api-schema/live/#recordingstopped)
 - Member: [StreamConnected](/builders/api-schema/live/#streamconnected)
@@ -10483,6 +10484,14 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 - **artifact**: `EventArtifact` ([EventArtifact](/builders/api-schema/live/#eventartifact))
 - **durationMs**: `Int!`
 - **sizeBytes**: `Int!`
+
+### RecordingRepaired
+
+**object**
+
+`recording.repaired` event. Aggregate: `artifacts`.
+
+- **artifact**: `EventArtifact` ([EventArtifact](/builders/api-schema/live/#eventartifact))
 
 ### RecordingStarted
 
@@ -17874,6 +17883,7 @@ event. Live buffer replay and saved chapters are separate playback sources.
 | `recording.ready`          | The recording's first saved chapter is replayable.           | `artifact`, `durationMs`, `sizeBytes`                 |
 | `recording.failed`         | A DVR recording could not be finalized.                      | `artifact`, `reason`                                  |
 | `recording.chapter_failed` | One chapter of a recording could not be saved.               | `artifact`, `chapterId`, `startMs`, `endMs`, `reason` |
+| `recording.repaired`       | Media a stopped recording had lost is stored after all.      | `artifact`                                            |
 | `upload.created`           | A VOD upload session is created.                             | `artifact`, `filename`, `expectedSizeBytes`           |
 | `upload.completed`         | Every part is uploaded and the file is handed to processing. | `artifact`, `sizeBytes`                               |
 | `upload.aborted`           | The upload is aborted before completion.                     | `artifact`                                            |
@@ -17906,6 +17916,14 @@ playable; `chapterId` is the chapter's `chapterId` in `dvrChapters`. `reason` is
 `MEDIA_FAILURE_REASON_PROCESSING_FAILED` when saving the chapter kept failing. It does not change
 the recording's own state: `recording.ready` and `recording.failed` still describe the
 recording as a whole.
+
+`recording.repaired` fires once per recording, when a recording that ended with media missing
+(it emitted `recording.failed`, or ended with lost segments) is complete after all: its recording
+node stored the lost segments after the broadcast ended, typically when it reconnected. Its
+chapters that emitted `recording.chapter_failed` because their media was missing are saved again,
+and each emits `recording.chapter_ready` once it is replayable. A recording repaired from
+`recording.failed` also emits `recording.ready` when its first chapter is replayable. No other
+event, such as `recording.stopped`, is sent again.
 
 Upload events carry no transfer progress. Your client knows its own transfer progress; for the
 server-side state of an upload, query `vodUploadStatus`. An [import from a URL](/builders/recordings#import-a-video-from-a-url)
@@ -24785,7 +24803,8 @@ read from, events, the URL parameters, and how far back each playback ID reaches
 
 The `tenantEvents` subscription with `types: ["recording.ready", "recording.failed"]` reports
 saved and failed recordings; add `recording.chapter_failed` to hear about a single chapter of a
-recording that could not be saved. A live-rewind-only (`NONE`) recording ends with `recording.stopped`
+recording that could not be saved, and `recording.repaired` to hear when media a recording had lost
+was stored after all. A live-rewind-only (`NONE`) recording ends with `recording.stopped`
 and no `recording.ready`, because nothing replayable is kept. See [Events](/builders/events) for
 every event type.
 
@@ -31531,6 +31550,35 @@ database connection and Commodore retries. A stop with no last error has not bee
 that Commodore's media-authority refresh worker is running, and look in Commodore's logs for
 `Failed to claim media authority refresh obligations` with `lane=ingest_revocation`. See [Session stops](/operators/trial-accounts/#session-stops).
 
+## Livepeer funding
+
+Every five minutes Purser reads each Livepeer gateway's TicketBroker deposit and reserve on
+Arbitrum and tops up one that is below `LIVEPEER_DEPOSIT_LOW_THRESHOLD` from the funding wallet,
+which is the x402 gas wallet. Orchestrators refuse payment tickets that the deposit and reserve
+cannot cover. Live renditions then fall back to local transcoding.
+
+| Alert                            | Severity | Fires when                                                                          |
+| -------------------------------- | -------- | ----------------------------------------------------------------------------------- |
+| `PurserGasWalletLow`             | critical | the gas wallet holds under 0.005 ETH on a network for 15 minutes                    |
+| `LivepeerGatewayDepositLow`      | warning  | a gateway's deposit stays below the threshold for 30 minutes                        |
+| `LivepeerGatewayReserveLow`      | warning  | a gateway's reserve stays below the threshold for 30 minutes                        |
+| `LivepeerFundingBlocked`         | warning  | a needed top-up did not happen in three cycles within 20 minutes; `reason` says why |
+| `LivepeerGatewayRepeatedFunding` | warning  | a gateway needed a second top-up within 24 hours                                    |
+
+On Arbitrum, `PurserGasWalletLow` means no gateway can be funded until the wallet is refilled.
+`LivepeerFundingBlocked` carries a `reason` label:
+
+- `funding_wallet_low`: the wallet cannot cover the deposit and reserve of a top-up. Refill it.
+- `daily_cap_or_ledger`: the top-up would exceed `LIVEPEER_FUNDING_DAILY_CAP`, or Purser cannot
+  read its funding ledger.
+- `pending_transaction`: an earlier funding transaction is still unmined.
+- `transaction_failed`: a funding transaction failed or reverted.
+- `gateway_unreadable`, `funding_wallet_unreadable`, `signer_lock`: Purser cannot read the chain
+  through `ARBITRUM_RPC_ENDPOINT` or take its signer lock in its database.
+
+`frameworks livepeer status` shows each gateway's deposit and reserve, and
+`frameworks cluster logs purser` names the funding wallet, the amount a top-up needs and the error.
+
 ## Verify
 
 ### Media authority access checks
@@ -34793,8 +34841,10 @@ with a single unassigned Foghorn uses it. The report covers:
 `--refinalize` first finalizes again a recording that failed with `no playable
 segments` and whose node has since uploaded segments of it: the recording
 completes from its segment ledger, its chapters go back to the finalize queue,
-and the command prints the new status before the report. Any other recording is
-refused unchanged. Each `--refinalize` is recorded in Commodore's operator audit
+and the command prints the new status before the report. It also completes a
+partial recording whose lost segments are all uploaded now and sends its
+chapters that failed for missing source back to the finalize queue. Any other
+recording is refused unchanged. Each `--refinalize` is recorded in Commodore's operator audit
 log before Foghorn is asked.
 
 ```bash
@@ -34822,7 +34872,7 @@ frameworks cluster diagnose dvr <dvr-hash> --reset-failed-chapters --chapter <ch
 **Flags:**
 
 - `--service` - Manifest Foghorn entry to ask (e.g. `foghorn-eu`) instead of the one serving the origin cluster
-- `--refinalize` - Finalize again a recording that failed with `no playable segments` and now has uploaded segments
+- `--refinalize` - Finalize again a recording that failed with `no playable segments` and now has uploaded segments, or complete a partial recording whose lost segments are uploaded
 - `--reset-failed-chapters` - Send the recording's `failed_permanent` and `failed_source_missing` chapters back to the finalize queue
 - `--chapter` - With `--reset-failed-chapters`, reset only this chapter (its ID from the report)
 
@@ -34937,7 +34987,9 @@ and the Foghorn report under `asset`. DVR reports include up to 1,000 chapters.
 
 Foghorn lists all pages under the asset's storage prefix and labels active,
 index, original, pending, staging, in-flight, queued, and unreferenced attempt
-objects. `orphan` describes the references observed during inspection. Other
+objects. `orphan` describes the references observed during inspection. The text
+report totals orphaned attempt copies and their bytes. Inspection never deletes
+them; deleting the asset frees every attempt copy under its own keys. Other
 objects, including DVR segments, can appear as `unclassified`. If the storage
 backend is remote, unknown, or has an unsupported prefix, `inventory_status`
 explains why the report has no object listing. Use `--service` to query an

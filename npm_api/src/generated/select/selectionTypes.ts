@@ -2913,6 +2913,9 @@ export const scalarFields = {
         "sizeBytes",
         "__typename"
     ],
+    "RecordingRepaired": [
+        "__typename"
+    ],
     "RecordingRetentionCap": [
         "capped",
         "maxDays",
@@ -4624,7 +4627,7 @@ export interface PossibleTypes {
     Node: 'APIUsageRecord' | 'ArtifactEvent' | 'BufferEvent' | 'ClientMetrics5m' | 'Clip' | 'Cluster' | 'ConnectionEvent' | 'Conversation' | 'InfrastructureNode' | 'Message' | 'NodeMetric' | 'NodeMetricHourly' | 'NodePerformance5m' | 'ProcessingUsageRecord' | 'QualityTierDaily' | 'SigningKey' | 'StorageEvent' | 'StorageUsageRecord' | 'Stream' | 'StreamAnalyticsDaily' | 'StreamConnectionHourly' | 'StreamEvent' | 'StreamHealth5m' | 'StreamHealthMetric' | 'TenantDailyStat' | 'TrackListEvent' | 'ViewerGeoHourly' | 'ViewerHoursHourly' | 'ViewerSession' | 'VodAsset'
     OpenMistAdminSessionResult: 'AuthError' | 'MistAdminSession' | 'NotFoundError' | 'ValidationError'
     PromoteToPaidResult: 'AuthError' | 'PromoteToPaidPayload' | 'ValidationError'
-    PublicEventData: 'AccountSuspended' | 'ApiTokenCreated' | 'ApiTokenRevoked' | 'BillingDetailsUpdated' | 'ClipFailed' | 'ClipReady' | 'ClipRequested' | 'CustomDomainFailed' | 'CustomDomainVerified' | 'InvoiceCreated' | 'InvoicePaid' | 'MultistreamStatusChanged' | 'PaymentFailed' | 'RecordingChapterFailed' | 'RecordingChapterReady' | 'RecordingFailed' | 'RecordingReady' | 'RecordingStarted' | 'RecordingStopped' | 'StreamConnected' | 'StreamCreated' | 'StreamDeleted' | 'StreamEnded' | 'StreamIdle' | 'StreamIngestDisconnected' | 'StreamKeyRotated' | 'StreamLive' | 'StreamUpdated' | 'TopupCredited' | 'UploadAborted' | 'UploadCompleted' | 'UploadCreated' | 'UploadFailed' | 'UploadReady'
+    PublicEventData: 'AccountSuspended' | 'ApiTokenCreated' | 'ApiTokenRevoked' | 'BillingDetailsUpdated' | 'ClipFailed' | 'ClipReady' | 'ClipRequested' | 'CustomDomainFailed' | 'CustomDomainVerified' | 'InvoiceCreated' | 'InvoicePaid' | 'MultistreamStatusChanged' | 'PaymentFailed' | 'RecordingChapterFailed' | 'RecordingChapterReady' | 'RecordingFailed' | 'RecordingReady' | 'RecordingRepaired' | 'RecordingStarted' | 'RecordingStopped' | 'StreamConnected' | 'StreamCreated' | 'StreamDeleted' | 'StreamEnded' | 'StreamIdle' | 'StreamIngestDisconnected' | 'StreamKeyRotated' | 'StreamLive' | 'StreamUpdated' | 'TopupCredited' | 'UploadAborted' | 'UploadCompleted' | 'UploadCreated' | 'UploadFailed' | 'UploadReady'
     RenameAuthSessionResult: 'AuthError' | 'AuthSession' | 'NotFoundError' | 'ValidationError'
     ReplayWebhookDeliveriesResult: 'AuthError' | 'NotFoundError' | 'ValidationError' | 'WebhookReplayResult'
     ReplayWebhookDeliveryResult: 'AuthError' | 'NotFoundError' | 'ValidationError' | 'WebhookDelivery'

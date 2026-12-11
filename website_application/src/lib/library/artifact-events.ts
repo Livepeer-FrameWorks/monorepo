@@ -10,6 +10,7 @@ export const RECORDING_EVENT_TYPES = [
   "recording.failed",
   "recording.chapter_failed",
   "recording.chapter_ready",
+  "recording.repaired",
 ];
 export const UPLOAD_EVENT_TYPES = [
   "upload.created",
@@ -45,7 +46,9 @@ export interface ArtifactEvent {
   reason: string | null;
 }
 
-const TERMINAL_STAGES = new Set(["ready", "failed", "aborted"]);
+// recording.repaired moves a failed or partial recording to completed, so the
+// catalog refreshes on it like on a first terminal event.
+const TERMINAL_STAGES = new Set(["ready", "failed", "aborted", "repaired"]);
 
 function kindOf(family: string): ArtifactEventKind | null {
   if (family === "clip") return "clips";

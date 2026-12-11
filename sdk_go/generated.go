@@ -118773,6 +118773,7 @@ func (v *TenantEventsTenantEventsPublicEvent) __premarshalJSON() (*__premarshalT
 // TenantEventsTenantEventsPublicEventDataRecordingChapterReady
 // TenantEventsTenantEventsPublicEventDataRecordingFailed
 // TenantEventsTenantEventsPublicEventDataRecordingReady
+// TenantEventsTenantEventsPublicEventDataRecordingRepaired
 // TenantEventsTenantEventsPublicEventDataRecordingStarted
 // TenantEventsTenantEventsPublicEventDataRecordingStopped
 // TenantEventsTenantEventsPublicEventDataStreamConnected
@@ -118834,6 +118835,8 @@ func (v *TenantEventsTenantEventsPublicEventDataRecordingChapterReady) implement
 func (v *TenantEventsTenantEventsPublicEventDataRecordingFailed) implementsGraphQLInterfaceTenantEventsTenantEventsPublicEventData() {
 }
 func (v *TenantEventsTenantEventsPublicEventDataRecordingReady) implementsGraphQLInterfaceTenantEventsTenantEventsPublicEventData() {
+}
+func (v *TenantEventsTenantEventsPublicEventDataRecordingRepaired) implementsGraphQLInterfaceTenantEventsTenantEventsPublicEventData() {
 }
 func (v *TenantEventsTenantEventsPublicEventDataRecordingStarted) implementsGraphQLInterfaceTenantEventsTenantEventsPublicEventData() {
 }
@@ -118934,6 +118937,9 @@ func __unmarshalTenantEventsTenantEventsPublicEventData(b []byte, v *TenantEvent
 		return json.Unmarshal(b, *v)
 	case "RecordingReady":
 		*v = new(TenantEventsTenantEventsPublicEventDataRecordingReady)
+		return json.Unmarshal(b, *v)
+	case "RecordingRepaired":
+		*v = new(TenantEventsTenantEventsPublicEventDataRecordingRepaired)
 		return json.Unmarshal(b, *v)
 	case "RecordingStarted":
 		*v = new(TenantEventsTenantEventsPublicEventDataRecordingStarted)
@@ -119133,6 +119139,14 @@ func __marshalTenantEventsTenantEventsPublicEventData(v *TenantEventsTenantEvent
 		result := struct {
 			TypeName string `json:"__typename"`
 			*TenantEventsTenantEventsPublicEventDataRecordingReady
+		}{typename, v}
+		return json.Marshal(result)
+	case *TenantEventsTenantEventsPublicEventDataRecordingRepaired:
+		typename = "RecordingRepaired"
+
+		result := struct {
+			TypeName string `json:"__typename"`
+			*TenantEventsTenantEventsPublicEventDataRecordingRepaired
 		}{typename, v}
 		return json.Marshal(result)
 	case *TenantEventsTenantEventsPublicEventDataRecordingStarted:
@@ -120435,6 +120449,19 @@ func (v *TenantEventsTenantEventsPublicEventDataRecordingReadyArtifactEventArtif
 	retval.StreamId = v.EventArtifactFields.StreamId
 	retval.PlaybackId = v.EventArtifactFields.PlaybackId
 	return &retval, nil
+}
+
+// TenantEventsTenantEventsPublicEventDataRecordingRepaired includes the requested fields of the GraphQL type RecordingRepaired.
+// The GraphQL type's documentation follows.
+//
+// `recording.repaired` event. Aggregate: `artifacts`.
+type TenantEventsTenantEventsPublicEventDataRecordingRepaired struct {
+	Typename *string `json:"__typename"`
+}
+
+// GetTypename returns TenantEventsTenantEventsPublicEventDataRecordingRepaired.Typename, and is useful for accessing the field via an interface.
+func (v *TenantEventsTenantEventsPublicEventDataRecordingRepaired) GetTypename() *string {
+	return v.Typename
 }
 
 // TenantEventsTenantEventsPublicEventDataRecordingStarted includes the requested fields of the GraphQL type RecordingStarted.

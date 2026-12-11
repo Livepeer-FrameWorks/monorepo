@@ -64,6 +64,7 @@ class TenantEventsTenantEvents(BaseModel):
             "TenantEventsTenantEventsDataRecordingChapterReady",
             "TenantEventsTenantEventsDataRecordingFailed",
             "TenantEventsTenantEventsDataRecordingReady",
+            "TenantEventsTenantEventsDataRecordingRepaired",
             "TenantEventsTenantEventsDataRecordingStarted",
             "TenantEventsTenantEventsDataRecordingStopped",
             "TenantEventsTenantEventsDataStreamConnected",
@@ -343,6 +344,14 @@ class TenantEventsTenantEventsDataRecordingReadyArtifact(EventArtifact):
     """Part of a public event payload (frameworks.events.public.v1.Artifact)."""
 
     pass
+
+
+class TenantEventsTenantEventsDataRecordingRepaired(BaseModel):
+    """Payload of a PublicEvent: one member per public event type. Fields of the same
+    name can have different types across members (reason is a different enum per
+    event family); alias them when one selection covers several."""
+
+    typename__: Literal["RecordingRepaired"] = Field(alias="__typename")
 
 
 class TenantEventsTenantEventsDataRecordingStarted(BaseModel):

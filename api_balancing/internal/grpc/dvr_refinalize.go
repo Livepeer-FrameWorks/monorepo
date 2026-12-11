@@ -24,7 +24,8 @@ func dvrRefinalizeTimeout() time.Duration {
 }
 
 // RefinalizeDVR finalizes again, for a platform operator, a recording that
-// failed with no playable segments and now has stored segments. The hash
+// failed with no playable segments and now has stored segments, or completes
+// a partial recording whose lost segments are all stored now. The hash
 // resolves its own owner tenant: the operator repairs another tenant's
 // recording on purpose, and the platform-operator session check is the
 // authorization boundary. The repair runs detached from the caller's deadline
@@ -61,6 +62,9 @@ func (s *FoghornGRPCServer) RefinalizeDVR(ctx context.Context, req *foghornpb.Re
 	repairCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dvrRefinalizeTimeout())
 	defer cancel()
 	result, err := control.RepairFailedDVR(repairCtx, dvrHash, tenantID, owner.DispatchNode)
+	if err == nil && result.NoOp && result.ArtifactStatus == "completed_partial" {
+		result, err = control.RepairPartialDVR(repairCtx, dvrHash, tenantID, owner.DispatchNode)
+	}
 	fields["status"] = result.ArtifactStatus
 	if err != nil {
 		s.logger.WithError(err).WithFields(fields).Error("Operator DVR refinalization failed")
@@ -69,7 +73,7 @@ func (s *FoghornGRPCServer) RefinalizeDVR(ctx context.Context, req *foghornpb.Re
 	if result.NoOp {
 		s.logger.WithFields(fields).Info("Operator DVR refinalization refused: recording is not repairable")
 		return nil, status.Errorf(codes.FailedPrecondition,
-			"recording is %s; only a recording that failed with no playable segments and has stored segments can be finalized again", result.ArtifactStatus)
+			"recording is %s; only a recording that failed with no playable segments and has stored segments, or a partial recording whose lost segments are all stored, can be finalized again", result.ArtifactStatus)
 	}
 	s.logger.WithFields(fields).Info("Operator refinalized a failed DVR")
 	return &foghornpb.RefinalizeDVRResponse{

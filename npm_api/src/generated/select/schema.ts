@@ -4632,7 +4632,7 @@ export interface PublicEvent {
  * name can have different types across members (reason is a different enum per
  * event family); alias them when one selection covers several.
  */
-export type PublicEventData = (AccountSuspended | ApiTokenCreated | ApiTokenRevoked | BillingDetailsUpdated | InvoiceCreated | InvoicePaid | PaymentFailed | TopupCredited | ClipFailed | ClipReady | ClipRequested | CustomDomainFailed | CustomDomainVerified | MultistreamStatusChanged | RecordingChapterFailed | RecordingChapterReady | RecordingFailed | RecordingReady | RecordingStarted | RecordingStopped | StreamConnected | StreamCreated | StreamDeleted | StreamEnded | StreamIdle | StreamIngestDisconnected | StreamKeyRotated | StreamLive | StreamUpdated | UploadAborted | UploadCompleted | UploadCreated | UploadFailed | UploadReady) & { __isUnion?: true }
+export type PublicEventData = (AccountSuspended | ApiTokenCreated | ApiTokenRevoked | BillingDetailsUpdated | InvoiceCreated | InvoicePaid | PaymentFailed | TopupCredited | ClipFailed | ClipReady | ClipRequested | CustomDomainFailed | CustomDomainVerified | MultistreamStatusChanged | RecordingChapterFailed | RecordingChapterReady | RecordingFailed | RecordingReady | RecordingRepaired | RecordingStarted | RecordingStopped | StreamConnected | StreamCreated | StreamDeleted | StreamEnded | StreamIdle | StreamIngestDisconnected | StreamKeyRotated | StreamLive | StreamUpdated | UploadAborted | UploadCompleted | UploadCreated | UploadFailed | UploadReady) & { __isUnion?: true }
 
 export interface PublicNetworkAreaLive {
     streams: Scalars['Int']
@@ -5392,6 +5392,13 @@ export interface RecordingReady {
     durationMs: Scalars['Int']
     sizeBytes: Scalars['Int']
     __typename: 'RecordingReady'
+}
+
+
+/** `recording.repaired` event. Aggregate: `artifacts`. */
+export interface RecordingRepaired {
+    artifact: (EventArtifact | null)
+    __typename: 'RecordingRepaired'
 }
 
 
@@ -13368,6 +13375,7 @@ export interface PublicEventDataGenqlSelection{
     on_RecordingChapterReady?:RecordingChapterReadyGenqlSelection,
     on_RecordingFailed?:RecordingFailedGenqlSelection,
     on_RecordingReady?:RecordingReadyGenqlSelection,
+    on_RecordingRepaired?:RecordingRepairedGenqlSelection,
     on_RecordingStarted?:RecordingStartedGenqlSelection,
     on_RecordingStopped?:RecordingStoppedGenqlSelection,
     on_StreamConnected?:StreamConnectedGenqlSelection,
@@ -14346,6 +14354,14 @@ export interface RecordingReadyGenqlSelection{
     artifact?: EventArtifactGenqlSelection
     durationMs?: boolean | number
     sizeBytes?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** `recording.repaired` event. Aggregate: `artifacts`. */
+export interface RecordingRepairedGenqlSelection{
+    artifact?: EventArtifactGenqlSelection
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -19856,7 +19872,7 @@ export interface X402PaymentResultGenqlSelection{
 
 
 
-    const PublicEventData_possibleTypes: string[] = ['AccountSuspended','ApiTokenCreated','ApiTokenRevoked','BillingDetailsUpdated','InvoiceCreated','InvoicePaid','PaymentFailed','TopupCredited','ClipFailed','ClipReady','ClipRequested','CustomDomainFailed','CustomDomainVerified','MultistreamStatusChanged','RecordingChapterFailed','RecordingChapterReady','RecordingFailed','RecordingReady','RecordingStarted','RecordingStopped','StreamConnected','StreamCreated','StreamDeleted','StreamEnded','StreamIdle','StreamIngestDisconnected','StreamKeyRotated','StreamLive','StreamUpdated','UploadAborted','UploadCompleted','UploadCreated','UploadFailed','UploadReady']
+    const PublicEventData_possibleTypes: string[] = ['AccountSuspended','ApiTokenCreated','ApiTokenRevoked','BillingDetailsUpdated','InvoiceCreated','InvoicePaid','PaymentFailed','TopupCredited','ClipFailed','ClipReady','ClipRequested','CustomDomainFailed','CustomDomainVerified','MultistreamStatusChanged','RecordingChapterFailed','RecordingChapterReady','RecordingFailed','RecordingReady','RecordingRepaired','RecordingStarted','RecordingStopped','StreamConnected','StreamCreated','StreamDeleted','StreamEnded','StreamIdle','StreamIngestDisconnected','StreamKeyRotated','StreamLive','StreamUpdated','UploadAborted','UploadCompleted','UploadCreated','UploadFailed','UploadReady']
     export const isPublicEventData = (obj?: { __typename?: any } | null): obj is PublicEventData => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isPublicEventData"')
       return PublicEventData_possibleTypes.includes(obj.__typename)
@@ -20108,6 +20124,14 @@ export interface X402PaymentResultGenqlSelection{
     export const isRecordingReady = (obj?: { __typename?: any } | null): obj is RecordingReady => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isRecordingReady"')
       return RecordingReady_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const RecordingRepaired_possibleTypes: string[] = ['RecordingRepaired']
+    export const isRecordingRepaired = (obj?: { __typename?: any } | null): obj is RecordingRepaired => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isRecordingRepaired"')
+      return RecordingRepaired_possibleTypes.includes(obj.__typename)
     }
 
 

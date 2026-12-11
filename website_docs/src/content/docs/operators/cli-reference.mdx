@@ -2134,8 +2134,10 @@ with a single unassigned Foghorn uses it. The report covers:
 `--refinalize` first finalizes again a recording that failed with `no playable
 segments` and whose node has since uploaded segments of it: the recording
 completes from its segment ledger, its chapters go back to the finalize queue,
-and the command prints the new status before the report. Any other recording is
-refused unchanged. Each `--refinalize` is recorded in Commodore's operator audit
+and the command prints the new status before the report. It also completes a
+partial recording whose lost segments are all uploaded now and sends its
+chapters that failed for missing source back to the finalize queue. Any other
+recording is refused unchanged. Each `--refinalize` is recorded in Commodore's operator audit
 log before Foghorn is asked.
 
 ```bash
@@ -2163,7 +2165,7 @@ frameworks cluster diagnose dvr <dvr-hash> --reset-failed-chapters --chapter <ch
 **Flags:**
 
 - `--service` - Manifest Foghorn entry to ask (e.g. `foghorn-eu`) instead of the one serving the origin cluster
-- `--refinalize` - Finalize again a recording that failed with `no playable segments` and now has uploaded segments
+- `--refinalize` - Finalize again a recording that failed with `no playable segments` and now has uploaded segments, or complete a partial recording whose lost segments are uploaded
 - `--reset-failed-chapters` - Send the recording's `failed_permanent` and `failed_source_missing` chapters back to the finalize queue
 - `--chapter` - With `--reset-failed-chapters`, reset only this chapter (its ID from the report)
 

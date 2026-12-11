@@ -8214,6 +8214,11 @@ enum GQL {
           endMs
           reason
         }
+        ... on RecordingRepaired {
+          artifact {
+            ...EventArtifactFields
+          }
+        }
         ... on UploadCreated {
           artifact {
             ...EventArtifactFields

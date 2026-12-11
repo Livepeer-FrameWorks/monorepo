@@ -3359,6 +3359,10 @@ type ComplexityRoot struct {
 		SizeBytes  func(childComplexity int) int
 	}
 
+	RecordingRepaired struct {
+		Artifact func(childComplexity int) int
+	}
+
 	RecordingRetentionCap struct {
 		Capped  func(childComplexity int) int
 		MaxDays func(childComplexity int) int
@@ -21353,6 +21357,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.RecordingReady.SizeBytes(childComplexity), true
 
+	case "RecordingRepaired.artifact":
+		if e.ComplexityRoot.RecordingRepaired.Artifact == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecordingRepaired.Artifact(childComplexity), true
+
 	case "RecordingRetentionCap.capped":
 		if e.ComplexityRoot.RecordingRetentionCap.Capped == nil {
 			break
@@ -38962,6 +38973,7 @@ union PublicEventData =
   | RecordingChapterReady
   | RecordingFailed
   | RecordingReady
+  | RecordingRepaired
   | RecordingStarted
   | RecordingStopped
   | StreamConnected
@@ -39137,6 +39149,13 @@ type RecordingReady {
   artifact: EventArtifact
   durationMs: Int!
   sizeBytes: Int!
+}
+
+"""
+` + "`" + `recording.repaired` + "`" + ` event. Aggregate: ` + "`" + `artifacts` + "`" + `.
+"""
+type RecordingRepaired {
+  artifact: EventArtifact
 }
 
 """
@@ -121170,6 +121189,45 @@ func (ec *executionContext) fieldContext_RecordingReady_sizeBytes(_ context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _RecordingRepaired_artifact(ctx context.Context, field graphql.CollectedField, obj *publicv1.RecordingRepaired) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_RecordingRepaired_artifact,
+		func(ctx context.Context) (any, error) {
+			return obj.Artifact, nil
+		},
+		nil,
+		ec.marshalOEventArtifact2ᚖgithubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋeventsᚋpublicᚋv1ᚐArtifact,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_RecordingRepaired_artifact(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RecordingRepaired",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "artifactId":
+				return ec.fieldContext_EventArtifact_artifactId(ctx, field)
+			case "kind":
+				return ec.fieldContext_EventArtifact_kind(ctx, field)
+			case "streamId":
+				return ec.fieldContext_EventArtifact_streamId(ctx, field)
+			case "playbackId":
+				return ec.fieldContext_EventArtifact_playbackId(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type EventArtifact", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _RecordingRetentionCap_capped(ctx context.Context, field graphql.CollectedField, obj *model.RecordingRetentionCap) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -166475,6 +166533,11 @@ func (ec *executionContext) _PublicEventData(ctx context.Context, sel ast.Select
 			return graphql.Null
 		}
 		return ec._RecordingStarted(ctx, sel, obj)
+	case *publicv1.RecordingRepaired:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._RecordingRepaired(ctx, sel, obj)
 	case *publicv1.RecordingReady:
 		if obj == nil {
 			return graphql.Null
@@ -203073,6 +203136,42 @@ func (ec *executionContext) _RecordingReady(ctx context.Context, sel ast.Selecti
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var recordingRepairedImplementors = []string{"RecordingRepaired", "PublicEventData"}
+
+func (ec *executionContext) _RecordingRepaired(ctx context.Context, sel ast.SelectionSet, obj *publicv1.RecordingRepaired) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recordingRepairedImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RecordingRepaired")
+		case "artifact":
+			out.Values[i] = ec._RecordingRepaired_artifact(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

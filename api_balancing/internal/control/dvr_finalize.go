@@ -435,6 +435,14 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 			if opts.ReportedError != "" {
 				dvrData.Error = &opts.ReportedError
 			}
+			// A repair that completes a failed recording announces it once:
+			// the status fence of the reclaim lets one caller reach here.
+			if rearmChapters && finalStatus == "completed" {
+				if enqErr := artifactoutbox.EnqueueArtifactFactTx(ctx, finTx, claimTenant,
+					&publicv1.RecordingRepaired{Artifact: artifactoutbox.RecordingArtifact(dvrHash, rowStreamID)}); enqErr != nil {
+					return fmt.Errorf("enqueue recording repaired: %w", enqErr)
+				}
+			}
 			if rowRetention.Valid {
 				exp := rowRetention.Time.Unix()
 				dvrData.ExpiresAt = &exp
@@ -534,6 +542,63 @@ func RepairFailedDVR(ctx context.Context, dvrHash, tenantID, storageNodeID strin
 		}
 	}
 	return result, err
+}
+
+// RepairPartialDVR completes a completed_partial recording once every segment
+// it lost is stored: its node re-offered them after the recording settled and
+// uploaded them. One transaction under the recording's chapter mutation lock
+// moves the recording to completed, returns its source-missing chapters that
+// now own a stored segment to the finalize queue and enqueues
+// recording.repaired. The status fence lets one caller do it; every other
+// caller, and a recording that still misses media, returns NoOp with the
+// current status. No terminal lifecycle event is sent again.
+func RepairPartialDVR(ctx context.Context, dvrHash, tenantID, nodeID string) (FinalizeResult, error) {
+	if dvrHash == "" || tenantID == "" {
+		return FinalizeResult{}, errors.New("dvr_hash and tenant_id required")
+	}
+	if db == nil {
+		return FinalizeResult{}, sql.ErrConnDone
+	}
+	upgraded, rearmed := false, false
+	err := WithDVRChapterMutationTx(ctx, dvrHash, func(tx *sql.Tx) error {
+		upgraded, rearmed = false, false
+		q := foghorndb.New(tx)
+		streamID, upErr := q.CompleteRepairedPartialDVR(ctx, foghorndb.CompleteRepairedPartialDVRParams{
+			ArtifactHash: dvrHash, TenantID: tenantID,
+		})
+		if errors.Is(upErr, sql.ErrNoRows) {
+			return nil
+		}
+		if upErr != nil {
+			return fmt.Errorf("complete partial dvr: %w", upErr)
+		}
+		upgraded = true
+		requeued, rqErr := requeueFailedDVRChaptersTx(ctx, q, tenantID, dvrHash, "",
+			[]string{ChapterStateFailedSourceMissing}, true)
+		if rqErr != nil {
+			return rqErr
+		}
+		rearmed = len(requeued) > 0
+		return artifactoutbox.EnqueueArtifactFactTx(ctx, tx, tenantID,
+			&publicv1.RecordingRepaired{Artifact: artifactoutbox.RecordingArtifact(dvrHash, streamID)})
+	})
+	if err != nil {
+		return FinalizeResult{}, err
+	}
+	if !upgraded {
+		current, readErr := readArtifactStatus(ctx, dvrHash)
+		return FinalizeResult{ArtifactStatus: current, NoOp: true}, readErr
+	}
+	if rearmed {
+		NotifyChapterMutationCommitted()
+	}
+	logger := logging.NewLogger()
+	logger.WithFields(logging.Fields{"dvr_hash": dvrHash, "tenant_id": tenantID}).
+		Info("Completed a partial DVR: the segments it lost are stored")
+	if applyErr := state.DefaultManager().ApplyDVRStopped(ctx, dvrHash, "completed", 0, 0, "", "", nodeID); applyErr != nil {
+		logger.WithError(applyErr).WithField("dvr_hash", dvrHash).Warn("ApplyDVRStopped after partial DVR repair failed")
+	}
+	return FinalizeResult{ArtifactStatus: "completed"}, nil
 }
 
 // classifyFinalCounts returns (uploaded_or_deleted_local, lost_local) via

@@ -36,6 +36,7 @@ var catalog = map[string]struct {
 	"recording.ready":                  {public: true},
 	"recording.failed":                 {public: true},
 	"recording.chapter_failed":         {public: true},
+	"recording.repaired":               {public: true},
 	"upload.created":                   {public: true},
 	"upload.completed":                 {public: true},
 	"upload.aborted":                   {public: true},

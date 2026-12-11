@@ -4,6 +4,7 @@ package control
 
 import (
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -234,5 +235,246 @@ func TestRepairFailedDVRIsOneGuardedTransition_RealPG(t *testing.T) {
 		if status, errMsg := readRecordingStatus(t, conn, hash); status != "failed" || errMsg.String != want {
 			t.Fatalf("%s after refused repair = %s (%q), want failed (%q)", hash, status, errMsg.String, want)
 		}
+	}
+}
+
+// partialRecording builds a window-chaptered recording whose first segment was
+// lost and whose second one uploaded: the finalize queue fails the first
+// chapter for its lost source and finalization settles the recording as
+// completed_partial. It returns the two chapter IDs.
+func partialRecording(t *testing.T, conn *sql.DB, hash string, start time.Time) []string {
+	t.Helper()
+	insertReplayRecording(t, conn, replayRecording{hash: hash, status: "recording", start: start, end: start.Add(150 * time.Second),
+		mode: sql.NullString{String: ChapterModeWindowSized, Valid: true}})
+	insertReplaySegment(t, conn, hash, "a.ts", 1, start, "pending")
+	insertReplaySegment(t, conn, hash, "b.ts", 2, start.Add(70*time.Second), "uploaded")
+	policy, ok, err := ReadDVRChapterPolicy(t.Context(), hash)
+	if err != nil || !ok {
+		t.Fatalf("chapter policy: %v, %v", ok, err)
+	}
+	interval := policy.EffectiveIntervalSeconds()
+	intervalMs := int64(interval) * 1000
+	var ids []string
+	for i := range int64(2) {
+		from := policy.StartedAtMs + i*intervalMs
+		id, err := OpenChapterAtBoundary(t.Context(), hash, policy.Mode, interval, from, from+intervalMs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id, library_visible)
+		VALUES ($1, 'vod', $2::uuid, 'finalizing', 'dvr_chapter', $3, false)`, chapterPlaybackHashForTest(hash), domainTenant, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `UPDATE foghorn.dvr_chapters
+		SET state = 'finalizing', finalize_node_id = 'owner', finalize_attempts = 1, playback_artifact_hash = $2 WHERE chapter_id = $1`,
+		ids[0], chapterPlaybackHashForTest(hash)); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := MarkChapterFailed(t.Context(), ids[0], ChapterStateFailedSourceMissing, "chapter range has no usable source segments", "owner", 1)
+	if err != nil || !failed {
+		t.Fatalf("fail first chapter: %v, %v", failed, err)
+	}
+	res, err := FinalizeDVR(t.Context(), hash, FinalizeOptions{})
+	if err != nil || res.ArtifactStatus != "completed_partial" {
+		t.Fatalf("finalize with one lost segment = %+v, %v; want completed_partial", res, err)
+	}
+	return ids
+}
+
+func repairedEvents(t *testing.T, conn *sql.DB, hash string) int {
+	t.Helper()
+	n := 0
+	for _, row := range domainRows(t, conn, "recording.repaired") {
+		if row.aggregateID == hash {
+			if row.tenantID != domainTenant {
+				t.Fatalf("recording.repaired for %s carries tenant %q, want %q", hash, row.tenantID, domainTenant)
+			}
+			n++
+		}
+	}
+	return n
+}
+
+// A completed_partial recording whose lost segment its node later stores is
+// upgraded: the node's re-offer heals the lost_local row, its uploaded report
+// stores it, and with nothing missing any more the recording becomes
+// completed, its source-missing chapter returns to the finalize queue and one
+// recording.repaired is emitted. A duplicate re-offer and upload of the same
+// segment changes nothing and emits nothing.
+func TestPartialRecordingCompletesWhenItsLostSegmentIsStored_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	prevRetry := FinalizeRetrySeconds
+	FinalizeRetrySeconds = 0
+	t.Cleanup(func() {
+		SetDB(prev)
+		FinalizeRetrySeconds = prevRetry
+	})
+
+	const hash = "dvrpartialrepair0000000000000001"
+	start := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	chapters := partialRecording(t, conn, hash, start)
+	stopped := len(domainRows(t, conn, "recording.stopped"))
+
+	// A re-offer after the repair finds the segment stored under a completed
+	// recording and is refused as terminal, so the node drops its copy.
+	storeA := func(wantOffer error) {
+		t.Helper()
+		ms := start.UnixMilli()
+		if _, _, _, err := InsertDVRSegment(t.Context(), domainTenant, hash, "a.ts", "test/a.ts", ms, ms+6000, 6000, false); !errors.Is(err, wantOffer) {
+			t.Fatalf("re-offer a.ts: %v, want %v", err, wantOffer)
+		}
+		batch := &dvrUploadedBatch{dvrHash: hash, nodeID: "owner", reports: []dvrUploadedReport{{segmentName: "a.ts", sizeBytes: 1000}}}
+		if err := applyDVRUploadedBatch(batch, logging.NewLogger()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	storeA(nil)
+
+	deadline := time.Now().Add(15 * time.Second)
+	status, errMsg := readRecordingStatus(t, conn, hash)
+	for (status != "completed" || repairedEvents(t, conn, hash) == 0) && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+		status, errMsg = readRecordingStatus(t, conn, hash)
+	}
+	if status != "completed" || errMsg.Valid {
+		t.Fatalf("partial recording after its lost segment was stored = %s (error %q), want completed", status, errMsg.String)
+	}
+	if n := repairedEvents(t, conn, hash); n != 1 {
+		t.Fatalf("recording.repaired events after the repair = %d, want 1", n)
+	}
+	var state string
+	var reason sql.NullString
+	if err := conn.QueryRowContext(t.Context(), `SELECT state, last_failure_reason FROM foghorn.dvr_chapters WHERE chapter_id = $1`, chapters[0]).Scan(&state, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if state != ChapterStateClosed || reason.Valid {
+		t.Fatalf("source-missing chapter after repair = %s (%q), want closed for finalization", state, reason.String)
+	}
+	if status, errMsg := readRecordingStatus(t, conn, chapterPlaybackHashForTest(hash)); status != "finalizing" || errMsg.Valid {
+		t.Fatalf("chapter playback artifact after repair = %s (%q), want finalizing again", status, errMsg.String)
+	}
+
+	storeA(ErrDVRSegmentTerminal)
+	time.Sleep(500 * time.Millisecond)
+	if n := repairedEvents(t, conn, hash); n != 1 {
+		t.Fatalf("recording.repaired events after a duplicate store = %d, want 1", n)
+	}
+	if n := len(domainRows(t, conn, "recording.stopped")); n != stopped {
+		t.Fatalf("recording.stopped events = %d after repair, want the %d emitted before it", n, stopped)
+	}
+}
+
+// Completing a partial recording is one guarded transition. Concurrent
+// repairs complete it once and emit one recording.repaired; a repeated repair
+// is a NoOp. A recording still missing a segment, one left partial because its
+// writer's outcome is unknown, and a repair under another tenant change
+// nothing and emit nothing.
+func TestRepairPartialDVRIsOneGuardedTransition_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	prevRetry := FinalizeRetrySeconds
+	FinalizeRetrySeconds = 0
+	t.Cleanup(func() {
+		SetDB(prev)
+		FinalizeRetrySeconds = prevRetry
+	})
+	start := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	const (
+		repaired  = "dvrpartialguard00000000000000001"
+		stillLost = "dvrpartialguard00000000000000002"
+		handoff   = "dvrpartialguard00000000000000003"
+	)
+	for _, hash := range []string{repaired, stillLost, handoff} {
+		partialRecording(t, conn, hash, start)
+	}
+	if _, err := conn.ExecContext(t.Context(), `UPDATE foghorn.dvr_segments SET status = 'uploaded' WHERE artifact_hash = ANY($1)`,
+		pq.Array([]string{repaired, handoff})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `UPDATE foghorn.artifacts SET error_message = 'recording_source_handoff_interrupted' WHERE artifact_hash = $1`, handoff); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := RepairPartialDVR(t.Context(), repaired, "7a1e0000-0000-4000-8000-0000000000ff", "owner"); err != nil || !res.NoOp || res.ArtifactStatus != "completed_partial" {
+		t.Fatalf("repair under another tenant = %+v, %v; want a completed_partial NoOp", res, err)
+	}
+
+	const callers = 4
+	type outcome struct {
+		res FinalizeResult
+		err error
+	}
+	outcomes := make(chan outcome, callers)
+	for range callers {
+		go func() {
+			res, err := RepairPartialDVR(t.Context(), repaired, domainTenant, "owner")
+			outcomes <- outcome{res, err}
+		}()
+	}
+	worked := 0
+	for range callers {
+		o := <-outcomes
+		if o.err != nil {
+			t.Fatalf("concurrent repair: %v", o.err)
+		}
+		if !o.res.NoOp {
+			worked++
+		}
+		if o.res.ArtifactStatus != "completed" {
+			t.Fatalf("repair result = %+v, want completed", o.res)
+		}
+	}
+	if worked != 1 {
+		t.Fatalf("%d of %d concurrent repairs did the work, want exactly 1", worked, callers)
+	}
+	if res, err := RepairPartialDVR(t.Context(), repaired, domainTenant, "owner"); err != nil || !res.NoOp || res.ArtifactStatus != "completed" {
+		t.Fatalf("repeated repair = %+v, %v; want a completed NoOp", res, err)
+	}
+	if n := repairedEvents(t, conn, repaired); n != 1 {
+		t.Fatalf("recording.repaired events = %d, want 1", n)
+	}
+
+	for _, hash := range []string{stillLost, handoff} {
+		res, err := RepairPartialDVR(t.Context(), hash, domainTenant, "owner")
+		if err != nil || !res.NoOp || res.ArtifactStatus != "completed_partial" {
+			t.Fatalf("repair of %s = %+v, %v; want a completed_partial NoOp", hash, res, err)
+		}
+		if n := repairedEvents(t, conn, hash); n != 0 {
+			t.Fatalf("%s has %d recording.repaired events, want none", hash, n)
+		}
+	}
+}
+
+// A repair that completes a failed recording emits recording.repaired once.
+func TestRepairFailedDVRToCompletedEmitsRepairedOnce_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	prevRetry := FinalizeRetrySeconds
+	FinalizeRetrySeconds = 0
+	t.Cleanup(func() {
+		SetDB(prev)
+		FinalizeRetrySeconds = prevRetry
+	})
+	const hash = "dvrfailedrepaired000000000000001"
+	start := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	failNoPlayableRecording(t, conn, hash, start)
+	if _, err := conn.ExecContext(t.Context(), `UPDATE foghorn.dvr_segments SET status = 'uploaded' WHERE artifact_hash = $1`, hash); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := RepairFailedDVR(t.Context(), hash, domainTenant, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status, _ := readRecordingStatus(t, conn, hash); status != "completed" {
+		t.Fatalf("repaired recording = %s, want completed", status)
+	}
+	if n := repairedEvents(t, conn, hash); n != 1 {
+		t.Fatalf("recording.repaired events = %d, want 1", n)
 	}
 }

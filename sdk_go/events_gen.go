@@ -27,6 +27,7 @@ var publicEventMessages = map[string]func() proto.Message{
 	"recording.chapter_ready":    func() proto.Message { return &publicv1.RecordingChapterReady{} },
 	"recording.failed":           func() proto.Message { return &publicv1.RecordingFailed{} },
 	"recording.ready":            func() proto.Message { return &publicv1.RecordingReady{} },
+	"recording.repaired":         func() proto.Message { return &publicv1.RecordingRepaired{} },
 	"recording.started":          func() proto.Message { return &publicv1.RecordingStarted{} },
 	"recording.stopped":          func() proto.Message { return &publicv1.RecordingStopped{} },
 	"stream.connected":           func() proto.Message { return &publicv1.StreamConnected{} },

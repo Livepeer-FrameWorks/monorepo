@@ -98,6 +98,11 @@ subscription TenantEvents($types: [String!], $streamId: ID) {
         endMs
         reason
       }
+      ... on RecordingRepaired {
+        artifact {
+          ...EventArtifactFields
+        }
+      }
       ... on UploadCreated {
         artifact {
           ...EventArtifactFields

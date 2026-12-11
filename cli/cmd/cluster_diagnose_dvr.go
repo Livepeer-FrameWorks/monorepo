@@ -64,9 +64,11 @@ waiting in the finalize queue.
 --refinalize first finalizes again a recording that failed with "no playable
 segments" whose node has since uploaded its segments (for example after the
 node reconnected): the recording completes from its segment ledger and its
-chapters are queued for finalization, then the report shows the result. Any
-other recording is refused unchanged. Foghorn also does this on its own when
-such an upload arrives.
+chapters are queued for finalization, then the report shows the result. It
+also completes a partial recording whose lost segments are all uploaded now and
+queues its chapters that failed for missing source. Any other recording is
+refused unchanged. Foghorn also does this on its own when such an upload
+arrives.
 
 --reset-failed-chapters first sends the recording's chapters that ended in
 failed_permanent or failed_source_missing back to the finalize queue with a
@@ -120,7 +122,7 @@ and does not run when the record cannot be written.`,
 		},
 	}
 	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query (e.g. foghorn-eu)")
-	cmd.Flags().BoolVar(&repair.Refinalize, "refinalize", false, `finalize again a recording that failed with "no playable segments" and now has uploaded segments`)
+	cmd.Flags().BoolVar(&repair.Refinalize, "refinalize", false, `finalize again a recording that failed with "no playable segments" and now has uploaded segments, or complete a partial recording whose lost segments are uploaded`)
 	cmd.Flags().BoolVar(&repair.ResetFailedChapters, "reset-failed-chapters", false, "send the recording's failed_permanent and failed_source_missing chapters back to the finalize queue")
 	cmd.Flags().StringVar(&repair.ChapterID, "chapter", "", "with --reset-failed-chapters, reset only this chapter ID")
 	cmd.MarkFlagsMutuallyExclusive("refinalize", "reset-failed-chapters")

@@ -479,6 +479,56 @@ func (x *RecordingChapterFailed) GetReason() MediaFailureReason {
 	return MediaFailureReason_MEDIA_FAILURE_REASON_UNSPECIFIED
 }
 
+// RecordingRepaired reports that a recording that ended failed or partial is
+// now complete: the segments it had lost were stored after it stopped, so no
+// recorded media is missing any more. Its chapters that failed for missing
+// source are finalized again, and each one that becomes playable emits
+// recording.chapter_ready. It is emitted at most once per recording; no
+// earlier event such as recording.stopped is sent again.
+type RecordingRepaired struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Artifact      *Artifact              `protobuf:"bytes,1,opt,name=artifact,proto3" json:"artifact,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordingRepaired) Reset() {
+	*x = RecordingRepaired{}
+	mi := &file_events_public_v1_media_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordingRepaired) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordingRepaired) ProtoMessage() {}
+
+func (x *RecordingRepaired) ProtoReflect() protoreflect.Message {
+	mi := &file_events_public_v1_media_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordingRepaired.ProtoReflect.Descriptor instead.
+func (*RecordingRepaired) Descriptor() ([]byte, []int) {
+	return file_events_public_v1_media_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *RecordingRepaired) GetArtifact() *Artifact {
+	if x != nil {
+		return x.Artifact
+	}
+	return nil
+}
+
 type UploadCreated struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Artifact *Artifact              `protobuf:"bytes,1,opt,name=artifact,proto3" json:"artifact,omitempty"`
@@ -491,7 +541,7 @@ type UploadCreated struct {
 
 func (x *UploadCreated) Reset() {
 	*x = UploadCreated{}
-	mi := &file_events_public_v1_media_proto_msgTypes[8]
+	mi := &file_events_public_v1_media_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -503,7 +553,7 @@ func (x *UploadCreated) String() string {
 func (*UploadCreated) ProtoMessage() {}
 
 func (x *UploadCreated) ProtoReflect() protoreflect.Message {
-	mi := &file_events_public_v1_media_proto_msgTypes[8]
+	mi := &file_events_public_v1_media_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -516,7 +566,7 @@ func (x *UploadCreated) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadCreated.ProtoReflect.Descriptor instead.
 func (*UploadCreated) Descriptor() ([]byte, []int) {
-	return file_events_public_v1_media_proto_rawDescGZIP(), []int{8}
+	return file_events_public_v1_media_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UploadCreated) GetArtifact() *Artifact {
@@ -550,7 +600,7 @@ type UploadCompleted struct {
 
 func (x *UploadCompleted) Reset() {
 	*x = UploadCompleted{}
-	mi := &file_events_public_v1_media_proto_msgTypes[9]
+	mi := &file_events_public_v1_media_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -562,7 +612,7 @@ func (x *UploadCompleted) String() string {
 func (*UploadCompleted) ProtoMessage() {}
 
 func (x *UploadCompleted) ProtoReflect() protoreflect.Message {
-	mi := &file_events_public_v1_media_proto_msgTypes[9]
+	mi := &file_events_public_v1_media_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -575,7 +625,7 @@ func (x *UploadCompleted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadCompleted.ProtoReflect.Descriptor instead.
 func (*UploadCompleted) Descriptor() ([]byte, []int) {
-	return file_events_public_v1_media_proto_rawDescGZIP(), []int{9}
+	return file_events_public_v1_media_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *UploadCompleted) GetArtifact() *Artifact {
@@ -601,7 +651,7 @@ type UploadAborted struct {
 
 func (x *UploadAborted) Reset() {
 	*x = UploadAborted{}
-	mi := &file_events_public_v1_media_proto_msgTypes[10]
+	mi := &file_events_public_v1_media_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -613,7 +663,7 @@ func (x *UploadAborted) String() string {
 func (*UploadAborted) ProtoMessage() {}
 
 func (x *UploadAborted) ProtoReflect() protoreflect.Message {
-	mi := &file_events_public_v1_media_proto_msgTypes[10]
+	mi := &file_events_public_v1_media_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -626,7 +676,7 @@ func (x *UploadAborted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadAborted.ProtoReflect.Descriptor instead.
 func (*UploadAborted) Descriptor() ([]byte, []int) {
-	return file_events_public_v1_media_proto_rawDescGZIP(), []int{10}
+	return file_events_public_v1_media_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UploadAborted) GetArtifact() *Artifact {
@@ -647,7 +697,7 @@ type UploadReady struct {
 
 func (x *UploadReady) Reset() {
 	*x = UploadReady{}
-	mi := &file_events_public_v1_media_proto_msgTypes[11]
+	mi := &file_events_public_v1_media_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -659,7 +709,7 @@ func (x *UploadReady) String() string {
 func (*UploadReady) ProtoMessage() {}
 
 func (x *UploadReady) ProtoReflect() protoreflect.Message {
-	mi := &file_events_public_v1_media_proto_msgTypes[11]
+	mi := &file_events_public_v1_media_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -672,7 +722,7 @@ func (x *UploadReady) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadReady.ProtoReflect.Descriptor instead.
 func (*UploadReady) Descriptor() ([]byte, []int) {
-	return file_events_public_v1_media_proto_rawDescGZIP(), []int{11}
+	return file_events_public_v1_media_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UploadReady) GetArtifact() *Artifact {
@@ -706,7 +756,7 @@ type UploadFailed struct {
 
 func (x *UploadFailed) Reset() {
 	*x = UploadFailed{}
-	mi := &file_events_public_v1_media_proto_msgTypes[12]
+	mi := &file_events_public_v1_media_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -718,7 +768,7 @@ func (x *UploadFailed) String() string {
 func (*UploadFailed) ProtoMessage() {}
 
 func (x *UploadFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_events_public_v1_media_proto_msgTypes[12]
+	mi := &file_events_public_v1_media_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -731,7 +781,7 @@ func (x *UploadFailed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadFailed.ProtoReflect.Descriptor instead.
 func (*UploadFailed) Descriptor() ([]byte, []int) {
-	return file_events_public_v1_media_proto_rawDescGZIP(), []int{12}
+	return file_events_public_v1_media_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UploadFailed) GetArtifact() *Artifact {
@@ -763,7 +813,7 @@ type RecordingChapterReady struct {
 
 func (x *RecordingChapterReady) Reset() {
 	*x = RecordingChapterReady{}
-	mi := &file_events_public_v1_media_proto_msgTypes[13]
+	mi := &file_events_public_v1_media_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -775,7 +825,7 @@ func (x *RecordingChapterReady) String() string {
 func (*RecordingChapterReady) ProtoMessage() {}
 
 func (x *RecordingChapterReady) ProtoReflect() protoreflect.Message {
-	mi := &file_events_public_v1_media_proto_msgTypes[13]
+	mi := &file_events_public_v1_media_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -788,7 +838,7 @@ func (x *RecordingChapterReady) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordingChapterReady.ProtoReflect.Descriptor instead.
 func (*RecordingChapterReady) Descriptor() ([]byte, []int) {
-	return file_events_public_v1_media_proto_rawDescGZIP(), []int{13}
+	return file_events_public_v1_media_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RecordingChapterReady) GetArtifact() *Artifact {
@@ -873,7 +923,10 @@ const file_events_public_v1_media_proto_rawDesc = "" +
 	"\bstart_ms\x18\x03 \x01(\x03R\astartMs\x12\x15\n" +
 	"\x06end_ms\x18\x04 \x01(\x03R\x05endMs\x12G\n" +
 	"\x06reason\x18\x05 \x01(\x0e2/.frameworks.events.public.v1.MediaFailureReasonR\x06reason:-\xc2\xf3\x18)\n" +
-	"\x18recording.chapter_failed\x10\x01\x18\x01\"\tartifacts\"\xc3\x01\n" +
+	"\x18recording.chapter_failed\x10\x01\x18\x01\"\tartifacts\"\x7f\n" +
+	"\x11RecordingRepaired\x12A\n" +
+	"\bartifact\x18\x01 \x01(\v2%.frameworks.events.public.v1.ArtifactR\bartifact:'\xc2\xf3\x18#\n" +
+	"\x12recording.repaired\x10\x01\x18\x01\"\tartifacts\"\xc3\x01\n" +
 	"\rUploadCreated\x12A\n" +
 	"\bartifact\x18\x01 \x01(\v2%.frameworks.events.public.v1.ArtifactR\bartifact\x12\x1a\n" +
 	"\bfilename\x18\x02 \x01(\tR\bfilename\x12.\n" +
@@ -920,7 +973,7 @@ func file_events_public_v1_media_proto_rawDescGZIP() []byte {
 	return file_events_public_v1_media_proto_rawDescData
 }
 
-var file_events_public_v1_media_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_events_public_v1_media_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_events_public_v1_media_proto_goTypes = []any{
 	(*ClipRequested)(nil),          // 0: frameworks.events.public.v1.ClipRequested
 	(*ClipReady)(nil),              // 1: frameworks.events.public.v1.ClipReady
@@ -930,39 +983,41 @@ var file_events_public_v1_media_proto_goTypes = []any{
 	(*RecordingReady)(nil),         // 5: frameworks.events.public.v1.RecordingReady
 	(*RecordingFailed)(nil),        // 6: frameworks.events.public.v1.RecordingFailed
 	(*RecordingChapterFailed)(nil), // 7: frameworks.events.public.v1.RecordingChapterFailed
-	(*UploadCreated)(nil),          // 8: frameworks.events.public.v1.UploadCreated
-	(*UploadCompleted)(nil),        // 9: frameworks.events.public.v1.UploadCompleted
-	(*UploadAborted)(nil),          // 10: frameworks.events.public.v1.UploadAborted
-	(*UploadReady)(nil),            // 11: frameworks.events.public.v1.UploadReady
-	(*UploadFailed)(nil),           // 12: frameworks.events.public.v1.UploadFailed
-	(*RecordingChapterReady)(nil),  // 13: frameworks.events.public.v1.RecordingChapterReady
-	(*Artifact)(nil),               // 14: frameworks.events.public.v1.Artifact
-	(MediaFailureReason)(0),        // 15: frameworks.events.public.v1.MediaFailureReason
+	(*RecordingRepaired)(nil),      // 8: frameworks.events.public.v1.RecordingRepaired
+	(*UploadCreated)(nil),          // 9: frameworks.events.public.v1.UploadCreated
+	(*UploadCompleted)(nil),        // 10: frameworks.events.public.v1.UploadCompleted
+	(*UploadAborted)(nil),          // 11: frameworks.events.public.v1.UploadAborted
+	(*UploadReady)(nil),            // 12: frameworks.events.public.v1.UploadReady
+	(*UploadFailed)(nil),           // 13: frameworks.events.public.v1.UploadFailed
+	(*RecordingChapterReady)(nil),  // 14: frameworks.events.public.v1.RecordingChapterReady
+	(*Artifact)(nil),               // 15: frameworks.events.public.v1.Artifact
+	(MediaFailureReason)(0),        // 16: frameworks.events.public.v1.MediaFailureReason
 }
 var file_events_public_v1_media_proto_depIdxs = []int32{
-	14, // 0: frameworks.events.public.v1.ClipRequested.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 1: frameworks.events.public.v1.ClipReady.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 2: frameworks.events.public.v1.ClipFailed.artifact:type_name -> frameworks.events.public.v1.Artifact
-	15, // 3: frameworks.events.public.v1.ClipFailed.reason:type_name -> frameworks.events.public.v1.MediaFailureReason
-	14, // 4: frameworks.events.public.v1.RecordingStarted.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 5: frameworks.events.public.v1.RecordingStopped.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 6: frameworks.events.public.v1.RecordingReady.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 7: frameworks.events.public.v1.RecordingFailed.artifact:type_name -> frameworks.events.public.v1.Artifact
-	15, // 8: frameworks.events.public.v1.RecordingFailed.reason:type_name -> frameworks.events.public.v1.MediaFailureReason
-	14, // 9: frameworks.events.public.v1.RecordingChapterFailed.artifact:type_name -> frameworks.events.public.v1.Artifact
-	15, // 10: frameworks.events.public.v1.RecordingChapterFailed.reason:type_name -> frameworks.events.public.v1.MediaFailureReason
-	14, // 11: frameworks.events.public.v1.UploadCreated.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 12: frameworks.events.public.v1.UploadCompleted.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 13: frameworks.events.public.v1.UploadAborted.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 14: frameworks.events.public.v1.UploadReady.artifact:type_name -> frameworks.events.public.v1.Artifact
-	14, // 15: frameworks.events.public.v1.UploadFailed.artifact:type_name -> frameworks.events.public.v1.Artifact
-	15, // 16: frameworks.events.public.v1.UploadFailed.reason:type_name -> frameworks.events.public.v1.MediaFailureReason
-	14, // 17: frameworks.events.public.v1.RecordingChapterReady.artifact:type_name -> frameworks.events.public.v1.Artifact
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	15, // 0: frameworks.events.public.v1.ClipRequested.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 1: frameworks.events.public.v1.ClipReady.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 2: frameworks.events.public.v1.ClipFailed.artifact:type_name -> frameworks.events.public.v1.Artifact
+	16, // 3: frameworks.events.public.v1.ClipFailed.reason:type_name -> frameworks.events.public.v1.MediaFailureReason
+	15, // 4: frameworks.events.public.v1.RecordingStarted.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 5: frameworks.events.public.v1.RecordingStopped.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 6: frameworks.events.public.v1.RecordingReady.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 7: frameworks.events.public.v1.RecordingFailed.artifact:type_name -> frameworks.events.public.v1.Artifact
+	16, // 8: frameworks.events.public.v1.RecordingFailed.reason:type_name -> frameworks.events.public.v1.MediaFailureReason
+	15, // 9: frameworks.events.public.v1.RecordingChapterFailed.artifact:type_name -> frameworks.events.public.v1.Artifact
+	16, // 10: frameworks.events.public.v1.RecordingChapterFailed.reason:type_name -> frameworks.events.public.v1.MediaFailureReason
+	15, // 11: frameworks.events.public.v1.RecordingRepaired.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 12: frameworks.events.public.v1.UploadCreated.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 13: frameworks.events.public.v1.UploadCompleted.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 14: frameworks.events.public.v1.UploadAborted.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 15: frameworks.events.public.v1.UploadReady.artifact:type_name -> frameworks.events.public.v1.Artifact
+	15, // 16: frameworks.events.public.v1.UploadFailed.artifact:type_name -> frameworks.events.public.v1.Artifact
+	16, // 17: frameworks.events.public.v1.UploadFailed.reason:type_name -> frameworks.events.public.v1.MediaFailureReason
+	15, // 18: frameworks.events.public.v1.RecordingChapterReady.artifact:type_name -> frameworks.events.public.v1.Artifact
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_events_public_v1_media_proto_init() }
@@ -977,7 +1032,7 @@ func file_events_public_v1_media_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_events_public_v1_media_proto_rawDesc), len(file_events_public_v1_media_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

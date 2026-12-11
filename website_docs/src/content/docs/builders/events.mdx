@@ -178,6 +178,7 @@ event. Live buffer replay and saved chapters are separate playback sources.
 | `recording.ready`          | The recording's first saved chapter is replayable.           | `artifact`, `durationMs`, `sizeBytes`                 |
 | `recording.failed`         | A DVR recording could not be finalized.                      | `artifact`, `reason`                                  |
 | `recording.chapter_failed` | One chapter of a recording could not be saved.               | `artifact`, `chapterId`, `startMs`, `endMs`, `reason` |
+| `recording.repaired`       | Media a stopped recording had lost is stored after all.      | `artifact`                                            |
 | `upload.created`           | A VOD upload session is created.                             | `artifact`, `filename`, `expectedSizeBytes`           |
 | `upload.completed`         | Every part is uploaded and the file is handed to processing. | `artifact`, `sizeBytes`                               |
 | `upload.aborted`           | The upload is aborted before completion.                     | `artifact`                                            |
@@ -210,6 +211,14 @@ playable; `chapterId` is the chapter's `chapterId` in `dvrChapters`. `reason` is
 `MEDIA_FAILURE_REASON_PROCESSING_FAILED` when saving the chapter kept failing. It does not change
 the recording's own state: `recording.ready` and `recording.failed` still describe the
 recording as a whole.
+
+`recording.repaired` fires once per recording, when a recording that ended with media missing
+(it emitted `recording.failed`, or ended with lost segments) is complete after all: its recording
+node stored the lost segments after the broadcast ended, typically when it reconnected. Its
+chapters that emitted `recording.chapter_failed` because their media was missing are saved again,
+and each emits `recording.chapter_ready` once it is replayable. A recording repaired from
+`recording.failed` also emits `recording.ready` when its first chapter is replayable. No other
+event, such as `recording.stopped`, is sent again.
 
 Upload events carry no transfer progress. Your client knows its own transfer progress; for the
 server-side state of an upload, query `vodUploadStatus`. An [import from a URL](/builders/recordings#import-a-video-from-a-url)

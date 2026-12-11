@@ -29,6 +29,7 @@ __all__ = (
     "RecordingChapterReady",
     "RecordingFailed",
     "RecordingReady",
+    "RecordingRepaired",
     "RecordingStarted",
     "RecordingStopped",
     "StreamConnected",
@@ -744,6 +745,27 @@ class RecordingReady(betterproto2.Message):
 
 default_message_pool.register_message(
     "frameworks.events.public.v1", "RecordingReady", RecordingReady
+)
+
+
+@dataclass(eq=False, repr=False)
+class RecordingRepaired(betterproto2.Message):
+    """
+    RecordingRepaired reports that a recording that ended failed or partial is
+    now complete: the segments it had lost were stored after it stopped, so no
+    recorded media is missing any more. Its chapters that failed for missing
+    source are finalized again, and each one that becomes playable emits
+    recording.chapter_ready. It is emitted at most once per recording; no
+    earlier event such as recording.stopped is sent again.
+    """
+
+    artifact: "Artifact | None" = betterproto2.field(
+        1, betterproto2.TYPE_MESSAGE, optional=True
+    )
+
+
+default_message_pool.register_message(
+    "frameworks.events.public.v1", "RecordingRepaired", RecordingRepaired
 )
 
 

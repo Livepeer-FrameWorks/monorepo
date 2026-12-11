@@ -144,6 +144,7 @@ describe("realtime artifact events", () => {
         "recording.failed",
         "recording.chapter_failed",
         "recording.chapter_ready",
+        "recording.repaired",
       ],
       streamId: "stream-1",
     });

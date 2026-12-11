@@ -33,8 +33,10 @@ var artifactProjections = map[string]artifactProjection{
 	// recording.stopped is not projected: the recording's artifact state moves
 	// on at recording.ready or recording.failed, and no lifecycle row carries a
 	// finalizing stage. recording.chapter_failed is not projected either: a lost
-	// chapter leaves the recording's own state unchanged. Both still reach
-	// api_events.
+	// chapter leaves the recording's own state unchanged. recording.repaired
+	// neither: a completed and a partial recording share the stopped stage, and
+	// a failed one that is repaired reaches it with its recording.ready. All
+	// three still reach api_events.
 	"recording.started": {contentType: "dvr", stage: "recording"},
 	"recording.ready":   {contentType: "dvr", stage: "stopped"},
 	"recording.failed":  {contentType: "dvr", stage: "failed"},

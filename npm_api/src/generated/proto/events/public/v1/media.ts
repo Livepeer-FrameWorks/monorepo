@@ -79,6 +79,18 @@ export interface RecordingChapterFailed {
   reason: MediaFailureReason;
 }
 
+/**
+ * RecordingRepaired reports that a recording that ended failed or partial is
+ * now complete: the segments it had lost were stored after it stopped, so no
+ * recorded media is missing any more. Its chapters that failed for missing
+ * source are finalized again, and each one that becomes playable emits
+ * recording.chapter_ready. It is emitted at most once per recording; no
+ * earlier event such as recording.stopped is sent again.
+ */
+export interface RecordingRepaired {
+  artifact: Artifact | undefined;
+}
+
 export interface UploadCreated {
   artifact:
     | Artifact
@@ -218,6 +230,12 @@ export const RecordingChapterFailed: MessageFns<RecordingChapterFailed> = {
         ? mediaFailureReasonFromJSON(object.reason)
         : MediaFailureReason.MEDIA_FAILURE_REASON_UNSPECIFIED,
     };
+  },
+};
+
+export const RecordingRepaired: MessageFns<RecordingRepaired> = {
+  fromJSON(object: any): RecordingRepaired {
+    return { artifact: isSet(object.artifact) ? Artifact.fromJSON(object.artifact) : undefined };
   },
 };
 

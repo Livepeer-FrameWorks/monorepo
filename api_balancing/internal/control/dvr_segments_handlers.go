@@ -452,6 +452,9 @@ func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error
 	if marked > 0 && parentStatus == "failed" {
 		go repairDVRAfterUpload(batch.dvrHash, tenantID, batch.nodeID, logger)
 	}
+	if marked > 0 && parentStatus == "completed_partial" {
+		go repairPartialDVRAfterUpload(batch.dvrHash, tenantID, batch.nodeID, logger)
+	}
 	count, size, err := DVRSegmentProgress(ctx, tenantID, batch.dvrHash)
 	if err != nil {
 		logger.WithError(err).WithField("dvr_hash", batch.dvrHash).Warn("Failed to aggregate DVR segment progress")
@@ -476,6 +479,25 @@ func repairDVRAfterUpload(dvrHash, tenantID, nodeID string, logger logging.Logge
 	}
 	if !result.NoOp {
 		logger.WithFields(fields).Info("Repaired a failed DVR after its segments uploaded")
+	}
+}
+
+// repairPartialDVRAfterUpload completes a completed_partial recording when the
+// segments just stored were the last ones it missed. It runs off the report
+// path because it waits for the recording's chapter mutation lock. A failed
+// attempt leaves the recording partial; the next stored segment or an
+// operator RefinalizeDVR tries again.
+func repairPartialDVRAfterUpload(dvrHash, tenantID, nodeID string, logger logging.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), dvrUploadedBatchTimout)
+	defer cancel()
+	result, err := RepairPartialDVR(ctx, dvrHash, tenantID, nodeID)
+	if err != nil {
+		logger.WithError(err).WithFields(logging.Fields{"dvr_hash": dvrHash, "node_id": nodeID}).
+			Warn("Repair of a partial DVR after its segments uploaded did not finish")
+		return
+	}
+	if !result.NoOp {
+		logger.WithFields(logging.Fields{"dvr_hash": dvrHash, "node_id": nodeID}).Info("Repaired a partial DVR after its segments uploaded")
 	}
 }
 

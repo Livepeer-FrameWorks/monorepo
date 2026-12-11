@@ -43,6 +43,24 @@ RETURNING rec.tenant_id::text AS tenant_id,
           COALESCE(FLOOR(EXTRACT(EPOCH FROM rec.ended_at) * 1000), 0)::bigint AS ended_at_ms,
           COALESCE(rec.dvr_start_dispatch ? 'state', false)::boolean AS retain_stop_obligation;
 
+-- name: CompleteRepairedPartialDVR :one
+-- Upgrades a completed_partial recording to completed once its ledger holds
+-- no segment that is lost or still waiting for upload: the segments it lost
+-- were stored after it settled. A recording left partial because its writer's
+-- outcome is unknown stays partial; its loss is not in the ledger. The status
+-- guard is the fence: concurrent callers serialize on the row and only the
+-- first sees 'completed_partial'.
+UPDATE foghorn.artifacts AS rec
+SET status = 'completed', updated_at = NOW()
+WHERE rec.artifact_hash = sqlc.arg(artifact_hash) AND rec.artifact_type = 'dvr'
+  AND rec.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND rec.status = 'completed_partial'
+  AND COALESCE(rec.error_message, '') <> 'recording_source_handoff_interrupted'
+  AND NOT EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+                  WHERE s.artifact_hash = rec.artifact_hash
+                    AND s.status IN ('lost_local', 'pending', 'failed_upload'))
+RETURNING COALESCE(rec.stream_id::text, '')::text AS stream_id;
+
 -- name: RecordDVRSourceHandoffInterrupted :exec
 UPDATE foghorn.artifacts
 SET error_message = 'recording_source_handoff_interrupted'

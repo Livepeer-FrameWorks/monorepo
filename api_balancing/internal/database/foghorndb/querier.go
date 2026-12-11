@@ -145,6 +145,13 @@ type Querier interface {
 	CompleteMainArtifactSync(ctx context.Context, arg CompleteMainArtifactSyncParams) (int64, error)
 	// A requeue records why the previous attempt failed; the attempt that completes supersedes it.
 	CompleteProcessingJob(ctx context.Context, arg CompleteProcessingJobParams) error
+	// Upgrades a completed_partial recording to completed once its ledger holds
+	// no segment that is lost or still waiting for upload: the segments it lost
+	// were stored after it settled. A recording left partial because its writer's
+	// outcome is unknown stays partial; its loss is not in the ledger. The status
+	// guard is the fence: concurrent callers serialize on the row and only the
+	// first sees 'completed_partial'.
+	CompleteRepairedPartialDVR(ctx context.Context, arg CompleteRepairedPartialDVRParams) (string, error)
 	// Only a fetch begun after a trust barrier can confirm the held version.
 	ConfirmMediaAuthority(ctx context.Context, arg ConfirmMediaAuthorityParams) error
 	ConfirmPublisherAdmission(ctx context.Context, request json.RawMessage) (bool, error)
