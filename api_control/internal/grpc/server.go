@@ -914,6 +914,9 @@ type CommodoreServerConfig struct {
 	// Settings returns the current request-time settings. Handlers call it
 	// per request, so values follow an env-file reload.
 	Settings func() RuntimeSettings
+	// Workers runs the server's background workers; the process stops them before it closes DB. Nil gives the
+	// server a set of its own that nothing stops.
+	Workers *fwserver.Workers
 }
 
 // RuntimeSettings are the operator settings handlers read while serving a
@@ -10272,41 +10275,11 @@ func NewGRPCServer(ctx context.Context, cfg CommodoreServerConfig) (*grpc.Server
 
 	server := grpcutil.NewServer(opts...)
 
-	// Background worker that replays per-cluster invalidation rows whose
-	// synchronous Foghorn dispatch failed or returned a partial-success
-	// response (NodesFailed > 0). Runs for the lifetime of the binary.
-	go commodoreServer.runInvalidationOutboxWorker(context.Background())
-
-	// Drain commodore.stream_cleanup_outbox: durably deliver a deleted stream's thumbnail-cleanup obligation to
-	// Foghorn, retried until acked, so a live stream's thumbnails never leak on a best-effort delivery failure.
-	go commodoreServer.runStreamCleanupOutboxWorker(context.Background())
-
-	// Drain commodore.account_email_outbox: verification emails retry through SMTP outages instead of being
-	// attempted once and lost.
-	go commodoreServer.runAccountEmailOutboxWorker(context.Background())
-	go commodoreServer.runAuthCodeRetention(context.Background())
-	go commodoreServer.runWalletChallengeRetention(context.Background())
-	go commodoreServer.runSessionSecurityRetention(context.Background())
-	go commodoreServer.runSessionRetention(context.Background())
-
-	// Drain commodore.service_event_outbox to Decklog: a Decklog outage degrades to
-	// outbox-backlog growth rather than dropped events.
-	go commodoreServer.runServiceEventOutboxWorker(context.Background())
-
-	// Drain pending artifact creation intents. Converges every create whose
-	// cross-service Foghorn response was lost or ambiguous to a durable terminal
-	// outcome — a live catalog row (Foghorn committed) or a clean row absence
-	// (Foghorn rejected; no tombstone, since an aborted create never had a Foghorn
-	// revision) — so no Clip/VOD/DVR creation strands one plane.
-	go commodoreServer.runCreationIntentSweep(context.Background())
-
-	// Retry tenant closures whose Quartermaster teardown has not completed.
-	go commodoreServer.runTenantAccountClosures(ctx)
-
-	// Compile and deliver signed authorities to each target Foghorn control cell.
-	go commodoreServer.runMediaAuthorityWorkers(context.Background())
-	go commodoreServer.runMediaAuthorityReconciler(context.Background())
-	go commodoreServer.runMediaAuthorityRetention(context.Background())
+	workers := cfg.Workers
+	if workers == nil {
+		workers = fwserver.NewWorkers()
+	}
+	commodoreServer.startWorkers(ctx, workers)
 
 	// Register all services
 	commodorepb.RegisterInternalServiceServer(server, commodoreServer)
@@ -10329,6 +10302,46 @@ func NewGRPCServer(ctx context.Context, cfg CommodoreServerConfig) (*grpc.Server
 	reflection.Register(server)
 
 	return server, nil
+}
+
+// startWorkers runs the server's background workers in workers, so the process can stop them before it closes the
+// database pool they use. ctx is the server's build context, cancelled when shutdown starts.
+func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Workers) {
+	// Background worker that replays per-cluster invalidation rows whose
+	// synchronous Foghorn dispatch failed or returned a partial-success
+	// response (NodesFailed > 0). Runs until the process stops its workers.
+	workers.Go(s.runInvalidationOutboxWorker)
+
+	// Drain commodore.stream_cleanup_outbox: durably deliver a deleted stream's thumbnail-cleanup obligation to
+	// Foghorn, retried until acked, so a live stream's thumbnails never leak on a best-effort delivery failure.
+	workers.Go(s.runStreamCleanupOutboxWorker)
+
+	// Drain commodore.account_email_outbox: verification emails retry through SMTP outages instead of being
+	// attempted once and lost.
+	workers.Go(s.runAccountEmailOutboxWorker)
+	workers.Go(s.runAuthCodeRetention)
+	workers.Go(s.runWalletChallengeRetention)
+	workers.Go(s.runSessionSecurityRetention)
+	workers.Go(s.runSessionRetention)
+
+	// Drain commodore.service_event_outbox to Decklog: a Decklog outage degrades to
+	// outbox-backlog growth rather than dropped events.
+	workers.Go(s.runServiceEventOutboxWorker)
+
+	// Drain pending artifact creation intents. Converges every create whose
+	// cross-service Foghorn response was lost or ambiguous to a durable terminal
+	// outcome — a live catalog row (Foghorn committed) or a clean row absence
+	// (Foghorn rejected; no tombstone, since an aborted create never had a Foghorn
+	// revision) — so no Clip/VOD/DVR creation strands one plane.
+	workers.Go(s.runCreationIntentSweep)
+
+	// Retry tenant closures whose Quartermaster teardown has not completed.
+	workers.Go(func(context.Context) { s.runTenantAccountClosures(ctx) })
+
+	// Compile and deliver signed authorities to each target Foghorn control cell.
+	workers.Go(s.runMediaAuthorityWorkers)
+	workers.Go(s.runMediaAuthorityReconciler)
+	workers.Go(s.runMediaAuthorityRetention)
 }
 
 // unaryInterceptor logs gRPC requests

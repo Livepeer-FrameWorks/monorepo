@@ -146,7 +146,9 @@ func main() {
 	dbConfig.ServiceName = "quartermaster"
 	dbConfig.URL = cfg.DatabaseURL
 	db := database.MustConnect(dbConfig, logger)
-	defer func() { _ = db.Close() }()
+	// Every background worker that uses the pool runs in workers, which stop before the pool closes.
+	workers := server.NewWorkers()
+	defer server.StopWorkersThenClose(workers, logger, db.Close)
 
 	// Setup monitoring
 	healthChecker := monitoring.NewHealthChecker("quartermaster", version.Version)
@@ -343,8 +345,8 @@ func main() {
 	// goroutines see it without a data race.
 	if navigatorClient != nil {
 		handlers.SetPoolDNSWake(func(instanceID, serviceType string) {
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			workers.Go(func(workerCtx context.Context) {
+				ctx, cancel := context.WithTimeout(workerCtx, 15*time.Second)
 				defer cancel()
 				clusters := servedClustersForInstanceName(ctx, db, logger, instanceID, serviceType)
 				if len(clusters) == 0 {
@@ -370,12 +372,12 @@ func main() {
 						log.WithField("errors", resp.GetErrors()).Warn("Navigator pool DNS wake reported failure; reconcile loop will converge")
 					}
 				}
-			}()
+			})
 		})
 	}
 
 	// Start health poller before serving
-	handlers.StartHealthPoller(handlers.HealthPollerConfig{
+	handlers.StartHealthPoller(workers, handlers.HealthPollerConfig{
 		PollIntervalSeconds: cfg.HealthPollIntervalSeconds,
 		TimeoutMS:           cfg.HealthTimeoutMS,
 		MaxConcurrency:      cfg.HealthMaxConcurrency,
@@ -429,6 +431,7 @@ func main() {
 			ClusterAccessMaterializationSecret: cfg.ClusterAccessMaterializationSecret,
 			EventTokenHasher:                   eventTokenHasher,
 			InstanceHealthProber:               handlers.ProbeDiscoveredInstances,
+			Workers:                            workers,
 		})
 	}
 
@@ -437,27 +440,15 @@ func main() {
 
 	// The domain event relay drains quartermaster.domain_event_outbox to
 	// Decklog on every replica; leases and SKIP LOCKED keep replicas from
-	// delivering the same row concurrently. It stops after the listeners, so a
-	// row committed by the last in-flight RPC is still picked up.
-	var onShutdown []func(context.Context)
+	// delivering the same row concurrently. It runs with the other workers,
+	// which stop after the listeners, so a row committed by the last in-flight
+	// RPC is still picked up.
 	if decklogClient != nil {
 		relay, relayErr := eventoutbox.NewRelay(db, "quartermaster", decklogClient, logger)
 		if relayErr != nil {
 			logger.WithError(relayErr).Fatal("Failed to create the domain event relay")
 		}
-		relayCtx, stopRelay := context.WithCancel(context.Background())
-		relayDone := make(chan struct{})
-		go func() {
-			defer close(relayDone)
-			relay.Run(relayCtx)
-		}()
-		onShutdown = append(onShutdown, func(shutdownCtx context.Context) {
-			stopRelay()
-			select {
-			case <-relayDone:
-			case <-shutdownCtx.Done():
-			}
-		})
+		workers.Go(relay.Run)
 	} else {
 		logger.Warn("Domain event relay disabled: no Decklog client")
 	}
@@ -509,10 +500,11 @@ func main() {
 			TLSCertFile: cfg.HTTPTLSCertFile,
 			TLSKeyFile:  cfg.HTTPTLSKeyFile,
 		}},
-		GRPC:       []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCListen.Port, Build: buildGRPCServer}},
-		OnReload:   []server.ReloadCallback{liveConfig.Reload},
-		OnDrain:    []func(context.Context){func(context.Context) { stopPeerWatches() }},
-		OnShutdown: onShutdown,
+		GRPC:     []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCListen.Port, Build: buildGRPCServer}},
+		OnReload: []server.ReloadCallback{liveConfig.Reload},
+		OnDrain:  []func(context.Context){func(context.Context) { stopPeerWatches() }},
+		// Workers stop once the listeners have, before the deferred client and pool closes.
+		OnShutdown: []func(context.Context){func(ctx context.Context) { workers.Stop(ctx) }},
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
 	}

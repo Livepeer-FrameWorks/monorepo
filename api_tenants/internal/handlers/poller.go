@@ -20,6 +20,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	fwserver "github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 
 	"golang.org/x/sync/singleflight"
@@ -75,9 +76,9 @@ type HealthWatchTLS struct {
 	AllowInsecure bool
 }
 
-// StartHealthPoller launches a background goroutine that polls HTTP/gRPC health endpoints
-// for all registered service instances and updates their health status in the database.
-func StartHealthPoller(cfg HealthPollerConfig) {
+// StartHealthPoller runs, in workers, the poller that probes HTTP/gRPC health endpoints for all registered service
+// instances and updates their health status in the database.
+func StartHealthPoller(workers *fwserver.Workers, cfg HealthPollerConfig) {
 	interval := time.Duration(cfg.PollIntervalSeconds) * time.Second
 	timeout := time.Duration(cfg.TimeoutMS) * time.Millisecond
 	maxConc := cfg.MaxConcurrency
@@ -117,28 +118,35 @@ func StartHealthPoller(cfg HealthPollerConfig) {
 		watchRefresh := time.Duration(cfg.WatchRefreshSeconds) * time.Second
 		watchBackoff := time.Duration(cfg.WatchBackoffSeconds) * time.Second
 		watchDialTimeout := time.Duration(cfg.WatchDialTimeoutMS) * time.Millisecond
-		go startGrpcHealthWatchers(leader, watchRefresh, watchDialTimeout, watchBackoff, tls)
+		workers.Go(func(ctx context.Context) {
+			runGrpcHealthWatchers(ctx, leader, watchRefresh, watchDialTimeout, watchBackoff, tls)
+		})
 	}
 
-	go func() {
+	workers.Go(func(ctx context.Context) {
 		// Add ±25% jitter to prevent thundering herd on restart
 		jitterRange := int64(interval / 4)
 		for {
-			if !atomic.CompareAndSwapInt32(&pollerInFlight, 0, 1) {
-				time.Sleep(interval)
-				continue
-			}
-			if leader.lead() {
-				if err := pollOnce(client, sem, batchSize, minAge, schedule, tls); err != nil {
-					logger.WithError(err).Warn("health poller iteration failed")
+			wait := interval
+			if atomic.CompareAndSwapInt32(&pollerInFlight, 0, 1) {
+				if leader.lead() {
+					if err := pollOnce(client, sem, batchSize, minAge, schedule, tls); err != nil {
+						logger.WithError(err).Warn("health poller iteration failed")
+					}
 				}
+				atomic.StoreInt32(&pollerInFlight, 0)
+				// Sleep with jitter: interval ± 25%
+				wait += time.Duration(rand.Int63n(jitterRange*2) - jitterRange)
 			}
-			atomic.StoreInt32(&pollerInFlight, 0)
-			// Sleep with jitter: interval ± 25%
-			jitter := time.Duration(rand.Int63n(jitterRange*2) - jitterRange)
-			time.Sleep(interval + jitter)
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
 		}
-	}()
+	})
 }
 
 type serviceInstance struct {
@@ -671,12 +679,18 @@ type grpcWatchManager struct {
 	running sync.WaitGroup
 }
 
-func startGrpcHealthWatchers(leader healthLeader, refreshInterval, dialTimeout, backoff time.Duration, tls func(serviceID string) HealthWatchTLS) {
+// runGrpcHealthWatchers refreshes the watches every refreshInterval until ctx ends, then ends every watch and waits
+// for them, so no watch records a verdict after it returns.
+func runGrpcHealthWatchers(ctx context.Context, leader healthLeader, refreshInterval, dialTimeout, backoff time.Duration, tls func(serviceID string) HealthWatchTLS) {
 	manager := &grpcWatchManager{
 		active:  make(map[string]context.CancelFunc),
 		backoff: make(map[string]time.Time),
 		tls:     tls,
 	}
+	defer func() {
+		manager.stopAll()
+		manager.running.Wait()
+	}()
 
 	ticker := time.NewTicker(refreshInterval)
 	defer ticker.Stop()
@@ -685,7 +699,11 @@ func startGrpcHealthWatchers(leader healthLeader, refreshInterval, dialTimeout, 
 		if err := manager.refreshIfLeader(leader, dialTimeout, backoff); err != nil {
 			logger.WithError(err).Warn("grpc health watcher refresh failed")
 		}
-		<-ticker.C
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 

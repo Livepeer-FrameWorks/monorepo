@@ -37,6 +37,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
+	fwserver "github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/topology"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
@@ -508,69 +509,69 @@ func (jm *JobManager) KafkaConsumer() *kafka.Consumer {
 	return jm.kafkaConsumer
 }
 
-// Start begins all background jobs
-func (jm *JobManager) Start(ctx context.Context) {
+// Start begins all background jobs in workers, which the process stops before it closes the database pool.
+func (jm *JobManager) Start(workers *fwserver.Workers) {
 	jm.logger.Info("Starting billing job manager")
 
 	// Start usage report consumer
 	if jm.kafkaConsumer != nil {
 		jm.kafkaConsumer.AddHandler(jm.billingTopic, jm.handleBillingMessage)
 		jm.kafkaConsumer.AddHandler(topology.TopicDomainEvents, jm.handleBillingMessage)
-		go func() {
+		workers.Go(func(ctx context.Context) {
 			if err := jm.kafkaConsumer.Start(ctx); err != nil && ctx.Err() == nil {
 				jm.logger.WithError(err).Error("Kafka consumer exited with error")
 			}
-		}()
+		})
 	}
 
 	// Start crypto payment monitor
-	go jm.cryptoMonitor.Start(ctx)
+	workers.Go(jm.cryptoMonitor.Start)
 
 	// Start gas wallet balance monitor (Prometheus metric: gas_wallet_balance_eth)
-	go jm.gasWalletMonitor.Start(ctx)
+	workers.Go(jm.gasWalletMonitor.Start)
 
 	// Start x402 settlement reconciler (confirms or fails pending settlements)
-	go jm.x402Reconciler.Start(ctx)
-	go jm.runVATRevalidation(ctx)
+	workers.Go(jm.x402Reconciler.Start)
+	workers.Go(jm.runVATRevalidation)
 
 	// Start invoice generation job
-	go jm.runInvoiceGeneration(ctx)
+	workers.Go(jm.runInvoiceGeneration)
 
 	// Deliver customer invoice notifications from the durable finalization outbox.
-	go jm.runInvoiceEmailOutbox(ctx)
+	workers.Go(jm.runInvoiceEmailOutbox)
 
 	// Reconcile verified provider callbacks after their durable ingress write.
-	go jm.runProviderWebhookInbox(ctx)
+	workers.Go(jm.runProviderWebhookInbox)
 
 	// Start payment retry job
-	go jm.runPaymentRetry(ctx)
+	workers.Go(jm.runPaymentRetry)
 
 	// NOTE: Crypto sweeps happen OFFLINE with the master seed
 	// The server only has xpub - cannot sign transactions
 
 	// Start wallet cleanup job
-	go jm.runWalletCleanup(ctx)
+	workers.Go(jm.runWalletCleanup)
 
 	// Start Stripe meter event flusher.
-	go jm.runStripeMeterFlusher(ctx)
+	workers.Go(jm.runStripeMeterFlusher)
 
 	// Start Mollie observation drain backstop.
-	go jm.runMollieObservationDrain(ctx)
+	workers.Go(jm.runMollieObservationDrain)
 
 	// Fill card settlements that were not settled when the payment succeeded.
-	go jm.runProviderSettlementRetry(ctx)
+	workers.Go(jm.runProviderSettlementRetry)
 
 	// Start deployment-tier sweep (Purser is the authority for
 	// quartermaster.tenants.deployment_tier).
-	go jm.runDeploymentTierSweep(ctx)
-	go jm.runFundedFreeSweep(ctx)
-	go jm.runExhaustedPrepaidSweep(ctx)
-	go jm.runPrepaidPaymentNotices(ctx)
-	go jm.runAutomaticTopups(ctx)
+	workers.Go(jm.runDeploymentTierSweep)
+	workers.Go(jm.runFundedFreeSweep)
+	workers.Go(jm.runExhaustedPrepaidSweep)
+	workers.Go(jm.runPrepaidPaymentNotices)
+	workers.Go(jm.runAutomaticTopups)
 
 	// Keep ECB reference rates current for presentment-currency conversions.
 	if jm.fxSyncer != nil {
-		go jm.fxSyncer.Start(ctx, jm.stopCh)
+		workers.Go(func(ctx context.Context) { jm.fxSyncer.Start(ctx, jm.stopCh) })
 	}
 }
 

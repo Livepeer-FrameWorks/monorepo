@@ -11447,6 +11447,9 @@ type GRPCServerConfig struct {
 	// InstanceHealthProber checks Livepeer gateways that discovery finds
 	// running but unhealthy.
 	InstanceHealthProber InstanceHealthProber
+	// Workers runs the server's background workers; the process stops them before it closes DB. Nil gives the
+	// server a set of its own that nothing stops.
+	Workers *fwserver.Workers
 }
 
 // ServerMetrics holds Prometheus metrics for the gRPC server. Per-method
@@ -11560,32 +11563,11 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	qmServer.consentReviewKeyID = cfg.ConsentReviewKeyID
 	qmServer.consentReviewPrivateKey = append(ed25519.PrivateKey(nil), cfg.ConsentReviewPrivateKey...)
 
-	// Drain worker for quartermaster.service_event_outbox. SKIP LOCKED +
-	// lease let this run safely on every Quartermaster replica.
-	go qmServer.runMeshTopologyConfigWarmer(context.Background())
-	go qmServer.runServiceEventOutboxWorker(context.Background())
-	go qmServer.runMediaAuthorityRefreshOutboxWorker(context.Background())
-	go qmServer.runTenantPrivateBaseURLRepair(context.Background())
-	// Drain the Navigator custom-domain outbox so a Navigator outage at the
-	// moment UpdateTenant lands can't leave QM saying the tenant has a
-	// custom_domain while Navigator never spun up the verification + cert
-	// lifecycle row.
-	go qmServer.runNavigatorCustomDomainOutboxWorker(context.Background())
-	// Drain the Navigator tenant-alias outbox. Every subdomain-alias hand-off
-	// (create/rename/tier change/cluster add-remove) is durable here, so a
-	// Navigator outage can't lose the intent; per-tenant seq ordering keeps a
-	// newer remove from overtaking an older ensure.
-	go qmServer.runNavigatorTenantAliasOutboxWorker(context.Background())
-	// Backstop: periodically reconcile tenant intent against Navigator's
-	// applied alias state and enqueue any missing/drifted transitions.
-	go qmServer.runTenantAliasBackstop(context.Background())
-	go qmServer.runPrivateClusterControlCellReconciler(context.Background())
-	// Wake peer subscribers when the census a peer set is derived from changes.
-	// It reads nothing while no cell is subscribed.
-	go qmServer.RunPeerCensusWatcher(qmServer.peerWatch.ctx, cfg.Logger)
-	// Wake placement-membership subscribers when a cell's clusters or edge
-	// admission change. It reads nothing while no cell is subscribed.
-	go qmServer.RunPlacementMembershipWatcher(qmServer.membershipWatch.ctx, cfg.Logger)
+	workers := cfg.Workers
+	if workers == nil {
+		workers = fwserver.NewWorkers()
+	}
+	qmServer.startWorkers(workers, cfg.Logger)
 
 	// Register all services
 	quartermasterpb.RegisterTenantServiceServer(server, qmServer)

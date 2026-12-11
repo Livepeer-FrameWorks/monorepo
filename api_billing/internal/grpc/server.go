@@ -4579,6 +4579,9 @@ type GRPCServerConfig struct {
 	CertFile             string
 	KeyFile              string
 	AllowInsecure        bool
+	// Workers runs the server's background workers; the process stops them before it closes DB. Nil gives the
+	// server a set of its own that nothing stops.
+	Workers *fwserver.Workers
 }
 
 func purserServiceOnlyMethods() []string {
@@ -4668,16 +4671,11 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	purserServer := NewPurserServer(cfg.DB, cfg.Logger, cfg.Metrics, cfg.StripeClient, cfg.MollieClient, cfg.QuartermasterClient, cfg.CommodoreClient, cfg.DecklogClient, cfg.Billing, cfg.GeoIPReader)
 	purserServer.tokenHasher = cfg.TokenHasher
 
-	// Drain worker for purser.billing_event_outbox. Replaces the prior
-	// async decklogClient.SendServiceEvent path so Decklog outages don't
-	// drop billing/payment/subscription/x402 events. Pre-launch this runs
-	// on every Purser replica; SKIP LOCKED + lease in the claim query
-	// distributes work safely without leader election.
-	go purserServer.runBillingOutboxWorker(context.Background())
-	go purserServer.runMediaAuthorityRefreshOutboxWorker(context.Background())
-	go purserServer.runOperatorGrantExpirySweep(ctx)
-	go purserServer.runFreeFallbackSweep(ctx)
-	go purserServer.runFreeFallbackNotices(ctx)
+	workers := cfg.Workers
+	if workers == nil {
+		workers = fwserver.NewWorkers()
+	}
+	purserServer.startWorkers(ctx, workers)
 
 	// Register all services
 	purserpb.RegisterBillingServiceServer(server, purserServer)

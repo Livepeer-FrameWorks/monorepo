@@ -151,7 +151,9 @@ func main() {
 	dbConfig.ServiceName = "commodore"
 	dbConfig.URL = cfg.DatabaseURL
 	db := database.MustConnect(dbConfig, logger)
-	defer func() { _ = db.Close() }()
+	// Every background worker that uses the pool runs in workers, which stop before the pool closes.
+	workers := server.NewWorkers()
+	defer server.StopWorkersThenClose(workers, logger, db.Close)
 
 	// Setup monitoring
 	healthChecker := monitoring.NewHealthChecker("commodore", version.Version)
@@ -450,29 +452,18 @@ func main() {
 			KeyFile:                         cfg.KeyPath,
 			AllowInsecure:                   cfg.AllowInsecure,
 			Settings:                        func() commodoregrpc.RuntimeSettings { return runtimeSettings(liveConfig.Get()) },
+			Workers:                         workers,
 		})
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// The relay stops after the listeners, so events committed by the last
-	// in-flight requests stay in the outbox for the next process.
-	var onShutdown []func(context.Context)
+	// The relay runs with the other workers, which stop after the listeners, so
+	// events committed by the last in-flight requests stay in the outbox for the
+	// next process.
 	if relay != nil {
-		relayCtx, stopRelay := context.WithCancel(context.Background())
-		relayDone := make(chan struct{})
-		go func() {
-			defer close(relayDone)
-			relay.Run(relayCtx)
-		}()
-		onShutdown = append(onShutdown, func(shutdownCtx context.Context) {
-			stopRelay()
-			select {
-			case <-relayDone:
-			case <-shutdownCtx.Done():
-			}
-		})
+		workers.Go(relay.Run)
 	} else {
 		logger.Warn("Domain event relay disabled: no Decklog client; domain events stay in the outbox")
 	}
@@ -511,8 +502,9 @@ func main() {
 		GRPC:      []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCListen.Port, Build: buildGRPCServer}},
 		// Only settings read through liveConfig follow a reload; everything
 		// copied from cfg above stays at its startup value.
-		OnReload:   []server.ReloadCallback{liveConfig.Reload},
-		OnShutdown: onShutdown,
+		OnReload: []server.ReloadCallback{liveConfig.Reload},
+		// Workers stop once the listeners have, before the deferred client and pool closes.
+		OnShutdown: []func(context.Context){func(ctx context.Context) { workers.Stop(ctx) }},
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
 	}

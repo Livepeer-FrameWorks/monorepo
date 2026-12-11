@@ -117,7 +117,9 @@ func main() {
 	dbConfig.ServiceName = "purser"
 	dbConfig.URL = cfg.DatabaseURL
 	db := database.MustConnect(dbConfig, logger)
-	defer func() { _ = db.Close() }()
+	// Every background worker that uses the pool runs in workers, which stop before the pool closes.
+	workers := server.NewWorkers()
+	defer server.StopWorkersThenClose(workers, logger, db.Close)
 
 	// Setup monitoring
 	healthChecker := monitoring.NewHealthChecker("purser", version.Version)
@@ -361,12 +363,9 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	jobManager.Start(ctx)
-	// Cancel before Stop closes the Kafka client, so the consumer sees shutdown.
-	defer func() {
-		cancel()
-		jobManager.Stop()
-	}()
+	jobManager.Start(workers)
+	// The workers stop in Run's shutdown hook, before Stop closes the Kafka client, so the consumer sees shutdown.
+	defer jobManager.Stop()
 
 	logger.Info("JobManager started - background billing jobs active")
 	if billingConsumer := jobManager.KafkaConsumer(); billingConsumer != nil {
@@ -379,7 +378,7 @@ func main() {
 		if err != nil {
 			logger.WithError(err).Fatal("Invalid Livepeer deposit monitor configuration")
 		}
-		go depositMonitor.Start(ctx)
+		workers.Go(depositMonitor.Start)
 		defer depositMonitor.Stop()
 		logger.Info("Livepeer deposit monitor started")
 	}
@@ -428,6 +427,7 @@ func main() {
 		CertFile:             cfg.CertPath,
 		KeyFile:              cfg.KeyPath,
 		AllowInsecure:        cfg.AllowInsecure,
+		Workers:              workers,
 	}
 	// NewGRPCServer waits up to two minutes for gRPC TLS files. Building it in
 	// the background keeps HTTP /health serving during that wait; readiness
@@ -472,41 +472,30 @@ func main() {
 	}()
 
 	// The domain event relay publishes committed purser.domain_event_outbox
-	// rows to Decklog. It stops after the listeners, so events committed by the
-	// last in-flight requests stay in the outbox for the next process.
-	var onShutdown []func(context.Context)
+	// rows to Decklog. It runs with the other workers, which stop after the
+	// listeners, so events committed by the last in-flight requests stay in the
+	// outbox for the next process.
 	if decklogClient != nil {
 		relay, relayErr := eventoutbox.NewRelay(db, billingevents.Schema, decklogClient, logger)
 		if relayErr != nil {
 			logger.WithError(relayErr).Fatal("Failed to create the domain event relay")
 		}
-		relayCtx, stopRelay := context.WithCancel(context.Background())
-		relayDone := make(chan struct{})
-		go func() {
-			defer close(relayDone)
-			relay.Run(relayCtx)
-		}()
-		onShutdown = append(onShutdown, func(shutdownCtx context.Context) {
-			stopRelay()
-			select {
-			case <-relayDone:
-			case <-shutdownCtx.Done():
-			}
-		})
+		workers.Go(relay.Run)
 	} else {
 		logger.Warn("Domain event relay disabled: no Decklog client; domain events stay in the outbox")
 	}
 
 	server.RegisterEnvFileReload("purser", logger)
 	if runErr := server.Run(ctx, server.RunSpec{
-		Service:    "purser",
-		Logger:     logger,
-		Ready:      readiness,
-		BindAddrs:  cfg.BindAddrs,
-		HTTP:       []server.HTTPListener{{Name: "http", Port: cfg.HTTPListen.Port, Handler: router}},
-		GRPC:       []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCListen.Port, Build: buildGRPCServer}},
-		OnReload:   []server.ReloadCallback{runtimeConfig.Reload},
-		OnShutdown: onShutdown,
+		Service:   "purser",
+		Logger:    logger,
+		Ready:     readiness,
+		BindAddrs: cfg.BindAddrs,
+		HTTP:      []server.HTTPListener{{Name: "http", Port: cfg.HTTPListen.Port, Handler: router}},
+		GRPC:      []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCListen.Port, Build: buildGRPCServer}},
+		OnReload:  []server.ReloadCallback{runtimeConfig.Reload},
+		// Workers stop once the listeners have, before the deferred client and pool closes.
+		OnShutdown: []func(context.Context){func(ctx context.Context) { workers.Stop(ctx) }},
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
 	}
