@@ -148,3 +148,14 @@ func TestYugabyteRoleAppliesManagedChrony(t *testing.T) {
 	}
 	t.Fatal("yugabyte install tasks do not include node_tuning's timesync tasks")
 }
+
+// The stack runner stands in for the platform hosts the CLI doctor scenario
+// audits, so its chronyd runs the file node_tuning renders for a host without
+// provider servers; the doctor's clock check then reads a managed chrony.
+func TestStackRunnerChronyIsNodeTuningConfig(t *testing.T) {
+	want := chronyDirectives(renderChronyConf(t, "QEMU"))
+	got := chronyDirectives(readRepoFile(t, "scripts/stack/chrony.conf"))
+	if !slices.Equal(got, want) {
+		t.Fatalf("scripts/stack/chrony.conf differs from node_tuning's rendering\n got: %q\nwant: %q", got, want)
+	}
+}

@@ -358,7 +358,12 @@ services:
       NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates/stack-ca.crt
     # The scenarios reach the edges over HTTPS, so the long-running runner
     # installs the stack CA into its system bundle before it serves them.
-    command: ["-c", "update-ca-certificates >/dev/null && exec sleep infinity"]
+    # chronyd runs node_tuning's chrony configuration for the platform host the
+    # CLI doctor audits (scripts/stack/chrony.conf); -x because a container
+    # cannot steer the kernel clock it shares with the host.
+    command:
+      - -c
+      - update-ca-certificates >/dev/null && chronyd -x -f /repo/scripts/stack/chrony.conf && exec sleep infinity
     volumes:
       - ./:/repo:ro
       - /var/run/docker.sock:/var/run/docker.sock
