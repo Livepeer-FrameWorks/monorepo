@@ -6041,12 +6041,14 @@ func processMistTrigger(trigger *ipcpb.MistTrigger, session NodeSession, stream 
 			"node_id":      nodeID,
 		}).Warn("Dropping MistServer trigger from stale Helmsman control stream")
 		if blocking {
-			sendMistTriggerResponse(stream, &ipcpb.MistTriggerResponse{
+			response := &ipcpb.MistTriggerResponse{
 				RequestId: requestID,
 				Response:  "",
 				Abort:     true,
 				ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL,
-			}, logger)
+			}
+			recordPlaybackAnswer(trigger, response, errStreamNotCurrent)
+			sendMistTriggerResponse(stream, response, logger)
 		}
 		if needsDurableAck {
 			sendMistTriggerAck(stream, requestID, errStreamNotCurrent, logger)
@@ -6141,7 +6143,7 @@ func processMistTrigger(trigger *ipcpb.MistTrigger, session NodeSession, stream 
 
 		if blocking {
 			response := blockingTriggerErrorResponse(requestID, triggerType, err)
-			recordPlaybackAnswer(trigger, response)
+			recordPlaybackAnswer(trigger, response, err)
 			if replayEntry != nil {
 				// A terminal business rejection is a completed trigger outcome and
 				// must replay exactly like an approval. Retryable infrastructure

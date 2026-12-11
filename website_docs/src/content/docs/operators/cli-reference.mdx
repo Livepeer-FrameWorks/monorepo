@@ -1731,7 +1731,12 @@ viewer answers its replicas gave, per stream and edge: `PLAY_REWRITE` refusals
 with their reason (offline, owner suspended, payment required, capacity,
 placement, ...), policy denials with their reason and the token's key ID, and
 use-grant answers (Foghorn could not decide and let the edge's saved playback
-grant decide). Without `--stream` it shows every stream. Each Foghorn replica
+grant decide), and unavailable answers (a fault a retry can clear, which Mist
+logs as "Playback temporarily unavailable") with the stage that failed:
+`billing`, `placement`, `viewer_start` or `source` with a `_timeout` or `_failed`
+suffix, `source_starting`, `stale_connection`, `timeout` or `internal`. Foghorn
+also exports the unavailable answers as `playback_unavailable_total` by trigger
+and reason. Without `--stream` it shows every stream. Each Foghorn replica
 counts in memory per minute for 24 hours, up to 20,000 series, so the counts
 start again when a replica restarts; the replica that answers reads the other
 replicas of its cell over the HA relay and names any it could not read, which
@@ -2313,8 +2318,8 @@ history-write failure stops the command. The report shows:
   `node_lost`), node, cluster and session ID. Foghorn returns the 20 newest
   sessions; the line says how many the ledger holds. A stream that never
   ingested has no ledger to read.
-- **Viewer failures** - the `PLAY_REWRITE` refusals, policy denials and
-  use-grant answers every cell's Foghorn counted for the tenant's streams within
+- **Viewer failures** - the `PLAY_REWRITE` refusals, policy denials,
+  use-grant and unavailable answers every cell's Foghorn counted for the tenant's streams within
   `--since`, per stream, edge and reason, as in
   `frameworks cluster diagnose playback`. The counts are kept in memory per
   Foghorn replica for 24 hours and start again when a replica restarts.

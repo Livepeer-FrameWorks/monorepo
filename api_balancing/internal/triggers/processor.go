@@ -814,6 +814,12 @@ func viewerBillingRefusal(billing BillingStatus) error {
 	return nil
 }
 
+// localTenantReadTimeout bounds the local tenant authority read in
+// GetBillingStatus. A read that fails falls back to the cached decision, so a
+// slow database must not spend the caller's whole deadline on it: PLAY_REWRITE
+// has three seconds for billing and placement admission together.
+const localTenantReadTimeout = time.Second
+
 // GetBillingStatus looks up billing status for a stream/artifact owner.
 // First checks the stream cache (populated during ingest), then falls back to Quartermaster.
 // Parameters:
@@ -824,7 +830,9 @@ func (p *Processor) GetBillingStatus(ctx context.Context, internalName, tenantID
 		return &BillingStatus{State: BillingStatusUnavailable}
 	}
 	if p.mediaAuthorityStore != nil {
-		local, err := p.mediaAuthorityStore.Tenant(ctx, tenantID)
+		readCtx, stopRead := context.WithTimeout(ctx, localTenantReadTimeout)
+		local, err := p.mediaAuthorityStore.Tenant(readCtx, tenantID)
+		stopRead()
 		if err == nil && local.Ready {
 			return localBillingStatus(local)
 		}
@@ -2980,10 +2988,19 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 
 	// Check stream owner's billing status from cache (set during PUSH_REWRITE).
 	// Falls back to Quartermaster when cache misses.
-	billingInternalName := control.DVRChapterPolicyInternalName(requestCtx, target.InternalName)
-	billing := p.GetBillingStatus(requestCtx, billingInternalName, target.TenantID)
+	// A target resolved from local authority was read together with its ready
+	// tenant authority; reading that tenant again would add a database round
+	// trip to the same three seconds placement admission needs.
+	var billing *BillingStatus
+	if local.target != nil {
+		billing = localBillingStatus(local.tenant)
+	} else {
+		billingInternalName := control.DVRChapterPolicyInternalName(requestCtx, target.InternalName)
+		billing = p.GetBillingStatus(requestCtx, billingInternalName, target.TenantID)
+	}
 	if billing.State == BillingStatusUnavailable {
-		return "", false, fmt.Errorf("billing authority unavailable for tenant %s", target.TenantID)
+		return "", false, &control.PlaybackUnavailable{Stage: control.PlaybackStageBilling,
+			Err: fmt.Errorf("billing authority unavailable for tenant %s", target.TenantID)}
 	}
 	if billing.IsSuspended {
 		p.logger.WithFields(logging.Fields{
@@ -3074,7 +3091,8 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 		}
 	}
 	if !acceptedPull && (requestCtx.Err() != nil || !time.Now().Before(placementValidUntil)) {
-		return "", false, errors.New("playback placement expired before source resolution completed")
+		return "", false, &control.PlaybackUnavailable{Stage: control.PlaybackStagePlacement,
+			Err: errors.New("playback placement expired before source resolution completed")}
 	}
 
 	// Apply the resolved TenantID if available.
@@ -3124,6 +3142,9 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 	if target.ContentType == "live" && control.StreamRegistryInstance != nil {
 		runtimeName, runtimeErr := playbackSourceRuntime(requestCtx, target.TenantID, target.InternalName, trigger.GetNodeId())
 		if runtimeErr != nil {
+			if !isPlaybackRefusal(runtimeErr) && !errors.Is(runtimeErr, control.ErrLiveSourceOffline) {
+				runtimeErr = &control.PlaybackUnavailable{Stage: control.PlaybackStageSource, Err: runtimeErr}
+			}
 			return "", false, runtimeErr
 		}
 		if runtimeName != "" {

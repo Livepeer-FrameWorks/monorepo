@@ -3658,7 +3658,7 @@ type PlaybackOutcomeCount struct {
 	Replica string                 `protobuf:"bytes,1,opt,name=replica,proto3" json:"replica,omitempty"`
 	Stream  string                 `protobuf:"bytes,2,opt,name=stream,proto3" json:"stream,omitempty"`
 	NodeId  string                 `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	// refusal, denial or use_grant.
+	// refusal, denial, use_grant or unavailable.
 	Kind          string                 `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
 	Reason        string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
 	Kid           string                 `protobuf:"bytes,6,opt,name=kid,proto3" json:"kid,omitempty"`

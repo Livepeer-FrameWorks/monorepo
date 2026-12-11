@@ -569,6 +569,11 @@ func main() {
 			"MistTrigger messages received/processed over the HelmsmanControl stream",
 			[]string{"trigger_type", "blocking", "status"},
 		),
+		PlaybackUnavailable: metricsCollector.NewCounter(
+			"playback_unavailable_total",
+			"Viewer triggers answered as unavailable, by the stage that failed",
+			[]string{"trigger_type", "reason"},
+		),
 		ArtifactSyncOutcomes: metricsCollector.NewCounter(
 			"artifact_sync_outcomes_total",
 			"Artifact SyncComplete outcomes from Helmsman (success/failed/lost_local/dtsh_failed/artifact_deleted)",

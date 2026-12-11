@@ -30,7 +30,7 @@ type playbackDiagnosisSource interface {
 func newClusterDiagnosePlaybackCmd() *cobra.Command {
 	var service, stream string
 	var since time.Duration
-	cmd := &cobra.Command{Use: "playback", Short: "Show Foghorn's viewer refusals, denials and use-grant answers by stream, edge and reason", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "playback", Short: "Show Foghorn's viewer refusals, denials, use-grant and unavailable answers by stream, edge and reason", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			target := strings.TrimSpace(stream)
 			if target == "" {
@@ -207,7 +207,7 @@ func printPlaybackCounts(w io.Writer, counts []*foghornpb.PlaybackOutcomeCount) 
 		}
 	}
 	if len(sums) == 0 {
-		fmt.Fprintln(w, "  no refusals, denials or use-grant answers")
+		fmt.Fprintln(w, "  no refusals, denials, use-grant or unavailable answers")
 		return
 	}
 	keys := make([]key, 0, len(sums))

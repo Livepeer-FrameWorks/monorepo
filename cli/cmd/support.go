@@ -76,7 +76,7 @@ type supportStream struct {
 type supportViewerFailure struct {
 	Stream string `json:"stream"` // Internal name of the tenant's stream.
 	Edge   string `json:"edge"`
-	Kind   string `json:"kind"` // refusal, denial or use_grant.
+	Kind   string `json:"kind"` // refusal, denial, use_grant or unavailable.
 	Reason string `json:"reason"`
 	Kid    string `json:"kid,omitempty"`
 	Count  int64  `json:"count"`

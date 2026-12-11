@@ -1,5 +1,5 @@
 // Package playbackdiag counts, in memory on each Foghorn replica, the viewer
-// refusals, denials and use-grant answers this replica gave, by stream, edge,
+// refusals, denials, use-grant and unavailable answers this replica gave, by stream, edge,
 // reason and token key ID. `frameworks cluster diagnose playback` reads them
 // through Foghorn's DiagnosePlayback RPC; no metrics backend is involved.
 // Counts are per minute, kept for a bounded time and a bounded number of
@@ -24,6 +24,9 @@ const (
 	// KindUseGrant is a viewer decision Foghorn could not make and handed to
 	// the edge's saved playback grant.
 	KindUseGrant = "use_grant"
+	// KindUnavailable is a viewer request Foghorn answered as unavailable for
+	// a fault a retry can clear, with the stage that failed as its reason.
+	KindUnavailable = "unavailable"
 )
 
 // Outcome is one answer to count.

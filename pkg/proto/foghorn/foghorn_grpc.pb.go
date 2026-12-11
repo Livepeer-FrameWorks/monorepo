@@ -37,7 +37,7 @@ const (
 type MediaPlacementControlServiceClient interface {
 	// Local stream evidence; requires a platform-operator JWT.
 	DiagnoseStream(ctx context.Context, in *DiagnoseStreamRequest, opts ...grpc.CallOption) (*DiagnoseStreamResponse, error)
-	// Viewer refusals, denials and use-grant answers counted in memory on each
+	// Viewer refusals, denials, use-grant and unavailable answers counted in memory on each
 	// Foghorn replica of this cell; a platform-operator JWT or a service token.
 	DiagnosePlayback(ctx context.Context, in *DiagnosePlaybackRequest, opts ...grpc.CallOption) (*DiagnosePlaybackResponse, error)
 	ObserveMediaPlacementCapacity(ctx context.Context, in *media_placement.CapacityPreviewQuery, opts ...grpc.CallOption) (*media_placement.CapacityPreviewObservation, error)
@@ -100,7 +100,7 @@ func (c *mediaPlacementControlServiceClient) ObserveMediaPlacementPushSource(ctx
 type MediaPlacementControlServiceServer interface {
 	// Local stream evidence; requires a platform-operator JWT.
 	DiagnoseStream(context.Context, *DiagnoseStreamRequest) (*DiagnoseStreamResponse, error)
-	// Viewer refusals, denials and use-grant answers counted in memory on each
+	// Viewer refusals, denials, use-grant and unavailable answers counted in memory on each
 	// Foghorn replica of this cell; a platform-operator JWT or a service token.
 	DiagnosePlayback(context.Context, *DiagnosePlaybackRequest) (*DiagnosePlaybackResponse, error)
 	ObserveMediaPlacementCapacity(context.Context, *media_placement.CapacityPreviewQuery) (*media_placement.CapacityPreviewObservation, error)

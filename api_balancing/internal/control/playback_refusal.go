@@ -34,3 +34,25 @@ func playbackUndecided(err error) bool {
 	var undecided *PlaybackUndecided
 	return errors.As(err, &undecided)
 }
+
+// Stages a viewer request can be unavailable at. Each is one value of the
+// reason that `cluster diagnose playback` and the playback_unavailable_total
+// metric show, with a _timeout suffix when the stage ran out of time.
+const (
+	PlaybackStageBilling   = "billing"
+	PlaybackStagePlacement = "placement"
+	PlaybackStageViewer    = "viewer_start"
+	PlaybackStageSource    = "source"
+)
+
+// PlaybackUnavailable is a viewer request that failed at Stage for a fault
+// that a retry can clear. It is answered as an unavailable handler, like any
+// plain error; Stage makes the answer's reason observable.
+type PlaybackUnavailable struct {
+	Stage string
+	Err   error
+}
+
+func (e *PlaybackUnavailable) Error() string { return e.Err.Error() }
+
+func (e *PlaybackUnavailable) Unwrap() error { return e.Err }

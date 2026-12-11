@@ -25,6 +25,10 @@ type ControlMetrics struct {
 	// MistTriggers counts MistTrigger messages received/processed over the HelmsmanControl stream.
 	// Labels: trigger_type, blocking ("true"|"false"), status
 	MistTriggers *prometheus.CounterVec
+	// PlaybackUnavailable counts viewer triggers answered as unavailable.
+	// Labels: trigger_type (PLAY_REWRITE|USER_NEW), reason (the fixed set
+	// playbackUnavailableReason returns).
+	PlaybackUnavailable *prometheus.CounterVec
 	// RelayForwards counts cross-instance relay attempts and outcomes.
 	// Labels: command_type, status
 	RelayForwards *prometheus.CounterVec

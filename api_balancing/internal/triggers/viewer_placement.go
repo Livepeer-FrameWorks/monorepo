@@ -159,7 +159,7 @@ func playbackPlacementError(connector string, err error) error {
 	case control.ClassifyViewerPlacementError(err) == control.ViewerPlacementDenied:
 		return &control.PlaybackRefusal{Reason: "placement_denied", Message: wrapped.Error(), Cause: wrapped}
 	}
-	return wrapped
+	return &control.PlaybackUnavailable{Stage: control.PlaybackStagePlacement, Err: wrapped}
 }
 
 func isPlaybackRefusal(err error) bool {
@@ -178,9 +178,9 @@ func viewerStartError(err error) error {
 	case errors.Is(err, state.ErrViewerSessionOtherStream):
 		return &control.PlaybackRefusal{Reason: "session_in_use", Message: err.Error(), Cause: err}
 	case err == nil:
-		return errors.New("viewer could not be started")
+		return &control.PlaybackUnavailable{Stage: control.PlaybackStageViewer, Err: errors.New("viewer could not be started")}
 	}
-	return fmt.Errorf("start viewer: %w", err)
+	return &control.PlaybackUnavailable{Stage: control.PlaybackStageViewer, Err: fmt.Errorf("start viewer: %w", err)}
 }
 
 func (p *Processor) checkViewerPlacement(ctx context.Context, tenantID, internalName, clusterID, nodeID string, viewer *ipcpb.ViewerConnectTrigger) (*federation.PlacementAdmissionDecision, error) {

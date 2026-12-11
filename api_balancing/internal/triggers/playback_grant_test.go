@@ -127,7 +127,6 @@ func TestPlayRewriteOffersTheStreamsGrantToTheServingEdge(t *testing.T) {
 	p, mock, closeDB, tenantBytes, objectBytes := localAuthorityFixture(t)
 	defer closeDB()
 	expectLocalPair(mock, objectBytes, tenantBytes, objectValid, tenantValid, true)
-	expectLocalTenant(mock, tenantBytes, tenantValid, true)
 	connected, cleanup, _ := setupCommodoreClientWithStub(t, nil, nil)
 	t.Cleanup(cleanup)
 	p.SetCommodoreClient(connected)
@@ -176,7 +175,6 @@ func TestColdPullPlayRewriteAndGrantUseUnstartedSource(t *testing.T) {
 	}
 	until := time.Now().Add(time.Hour)
 	expectLocalPair(mock, objectBytes, tenantBytes, until, until, true)
-	expectLocalTenant(mock, tenantBytes, until, true)
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	sm.SetNodeConnectionInfo(t.Context(), "edge-node-1", "", "", "cluster-a", nil)

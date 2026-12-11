@@ -797,6 +797,100 @@ func TestPlayRewriteLocalDriverErrorUsesConnectedResolver(t *testing.T) {
 	}
 }
 
+// A local tenant authority read that hangs under database load must not take
+// the whole three-second PLAY_REWRITE budget: billing falls back to its cached
+// decision and placement admission keeps enough time to admit the viewer.
+func TestPlayRewriteSlowTenantReadLeavesPlacementItsBudget(t *testing.T) {
+	p, mock, closeDB, _, _ := localAuthorityFixture(t)
+	defer closeDB()
+	for range 2 {
+		mock.ExpectQuery(localAuthorityPairQuery).
+			WillReturnError(sql.ErrConnDone)
+	}
+	mock.ExpectQuery("GetLocalTenantAuthority").
+		WillDelayFor(10 * time.Second).
+		WillReturnError(sql.ErrConnDone)
+
+	connected, cleanup, stub := setupCommodoreClientWithStub(t, nil, nil)
+	t.Cleanup(cleanup)
+	p.SetCommodoreClient(connected)
+	previous := control.CommodoreClient
+	control.SetCommodoreClient(nil)
+	t.Cleanup(func() { control.SetCommodoreClient(previous) })
+	stub.resolveStreamContextByKey = map[string]*commodorepb.ResolveStreamContextResponse{
+		"internal_name:stream-internal": {
+			Admitted: true, StreamId: "stream-id", PlaybackId: "playback-id", InternalName: "stream-internal",
+			TenantId: "tenant-id", IngestMode: "push", BillingModel: "postpaid",
+		},
+	}
+	p.streamCache.Set("source:stream-internal", streamContext{
+		TenantID: "tenant-id", StreamID: "stream-id", BillingModel: "postpaid",
+	}, time.Minute)
+
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	sm.SetNodeConnectionInfo(context.Background(), "edge-node-1", "edge-node-1:18090", "", "cluster-a", nil)
+	var placementBudget time.Duration
+	p.SetViewerPlacementAdmission(func(ctx context.Context, connection ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+		if deadline, ok := ctx.Deadline(); ok {
+			placementBudget = time.Until(deadline)
+		}
+		protocol, err := connection.protocol()
+		if err != nil {
+			return federation.PlacementAdmissionDecision{}, err
+		}
+		decision := placementDecisionForTest(connection.TenantID, connection.InternalName, connection.ClusterID, connection.NodeID, protocol, placement.Serve)
+		decision.SourceGeneration = "source-generation"
+		return decision, nil
+	})
+	response, abort, err := p.handlePlayRewrite(&ipcpb.MistTrigger{
+		NodeId: "edge-node-1",
+		TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{PlayRewrite: &ipcpb.ViewerResolveTrigger{
+			RequestedStream: "stream-internal", ViewerHost: "192.0.2.10", OutputType: "HLS",
+		}},
+	})
+	if err != nil || abort || response != "live+stream-internal" {
+		t.Fatalf("PLAY_REWRITE with a slow tenant read = response:%q abort:%v err:%v, want the cached billing decision and an admitted viewer", response, abort, err)
+	}
+	if placementBudget < time.Second {
+		t.Fatalf("placement admission started with %s of the trigger's budget, want at least 1s", placementBudget)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A target resolved from ready local authority was read with its tenant in
+// one statement; billing uses that tenant instead of reading it again.
+func TestPlayRewriteLocalTargetUsesItsTenantForBilling(t *testing.T) {
+	validUntil := time.Now().Add(time.Hour)
+	p, mock, closeDB, tenantBytes, objectBytes := localAuthorityFixture(t)
+	defer closeDB()
+	expectLocalPair(mock, objectBytes, tenantBytes, validUntil, validUntil, true)
+
+	connected, cleanup, _ := setupCommodoreClientWithStub(t, nil, nil)
+	t.Cleanup(cleanup)
+	p.SetCommodoreClient(connected)
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	sm.SetNodeConnectionInfo(context.Background(), "edge-node-1", "edge-node-1:18090", "", "cluster-a", nil)
+	admitViewerPlacementForTest(t, p)
+	response, abort, err := p.handlePlayRewrite(&ipcpb.MistTrigger{
+		NodeId: "edge-node-1",
+		TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{PlayRewrite: &ipcpb.ViewerResolveTrigger{
+			RequestedStream: "live+stream-internal", ViewerHost: "192.0.2.10", OutputType: "HLS",
+			RequestUrl: "https://edge/hls/live+stream-internal/index.m3u8",
+		}},
+	})
+	if err != nil || abort || response != "live+stream-internal" {
+		t.Fatalf("local PLAY_REWRITE = response:%q abort:%v err:%v", response, abort, err)
+	}
+	// sqlmock fails any query beyond the one pair read.
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUserNewLocalAuthorityDriverErrorUsesConnectedPublicMarker(t *testing.T) {
 	p, mock, closeDB, _, _ := localAuthorityFixture(t)
 	defer closeDB()
@@ -822,7 +916,6 @@ func TestPlayRewriteReadyLocalAuthoritySkipsConnectedEnrichment(t *testing.T) {
 	p.logger.SetLevel(logrus.DebugLevel)
 	logs := logrustest.NewLocal(p.logger)
 	expectLocalPair(mock, objectBytes, tenantBytes, validUntil, validUntil, true)
-	expectLocalTenant(mock, tenantBytes, validUntil, true)
 
 	connected, cleanup, stub := setupCommodoreClientWithStub(t, nil, nil)
 	t.Cleanup(cleanup)
@@ -872,7 +965,6 @@ func TestPlayRewriteResolvesRuntimeNameFromLocalAuthorityWithoutControlPlane(t *
 	// The internal-name index strips the runtime prefix and answers; the playback-id index is
 	// not consulted for a runtime name.
 	expectLocalPair(mock, objectBytes, tenantBytes, validUntil, validUntil, true)
-	expectLocalTenant(mock, tenantBytes, validUntil, true)
 
 	connected, cleanup, stub := setupCommodoreClientWithStub(t, nil, nil)
 	t.Cleanup(cleanup)

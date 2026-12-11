@@ -30,8 +30,8 @@ var (
 	}
 )
 
-// DiagnosePlayback returns the viewer refusals, denials and use-grant
-// answers this replica counted, and, unless local_only is set, those of every
+// DiagnosePlayback returns the viewer refusals, denials, use-grant and
+// unavailable answers this replica counted, and, unless local_only is set, those of every
 // other live replica of this cell. A replica that cannot be read is named; the
 // others' counts are still returned.
 func (s *FoghornGRPCServer) DiagnosePlayback(ctx context.Context, req *foghornpb.DiagnosePlaybackRequest) (*foghornpb.DiagnosePlaybackResponse, error) {

@@ -9,7 +9,9 @@
 #   B. One viewer denial (an expired viewer token on a JWT stream) and one
 #      refusal (the same stream after it went offline) are created; then
 #      `cluster diagnose playback --stream <playback id>` shows both with their
-#      reasons and the token's key ID. Cell A runs two Foghorn replicas
+#      reasons and the token's key ID, and no unavailable answer: a denied or
+#      offline viewer is never answered with a retryable 503. Cell A runs two
+#      Foghorn replicas
 #      (foghorn, foghorn-2): the answer must name both as read, with no
 #      replica it could not read. Both answers come from edge A's triggers, so
 #      both counts sit on the replica holding edge A's control stream.
@@ -227,6 +229,8 @@ if ! eventually 30 "diagnose playback shows the expired-token denial" diagnosis_
   printf 'diagnose playback output:\n%s\n%s\n' "$diagnosis" "$(cat "$diagnosis_err" 2>/dev/null)"
 fi
 check "diagnose playback shows the offline refusal" diagnosis_shows refusal offline
+check "no request for the stream was answered as unavailable (a denial or an offline stream is never a 503)" \
+  diagnosis_is '[.cells[].diagnosis.counts[]? | select(.kind == "unavailable")] | length == 0'
 check "the denial names the token's key ID" \
   diagnosis_is '[.cells[].diagnosis.counts[]? | select(.kind == "denial" and .reason == "jwt-expired" and .kid == $kid)] | length > 0' --arg kid "$KID"
 check "both counts name edge $EDGE_NODE" \

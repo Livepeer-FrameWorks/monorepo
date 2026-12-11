@@ -20,7 +20,7 @@ import "google/protobuf/timestamp.proto";
 service MediaPlacementControlService {
   // Local stream evidence; requires a platform-operator JWT.
   rpc DiagnoseStream(DiagnoseStreamRequest) returns (DiagnoseStreamResponse);
-  // Viewer refusals, denials and use-grant answers counted in memory on each
+  // Viewer refusals, denials, use-grant and unavailable answers counted in memory on each
   // Foghorn replica of this cell; a platform-operator JWT or a service token.
   rpc DiagnosePlayback(DiagnosePlaybackRequest) returns (DiagnosePlaybackResponse);
   rpc ObserveMediaPlacementCapacity(media_placement.CapacityPreviewQuery) returns (media_placement.CapacityPreviewObservation);
@@ -648,7 +648,7 @@ message PlaybackOutcomeCount {
   string replica = 1;
   string stream = 2;
   string node_id = 3;
-  // refusal, denial or use_grant.
+  // refusal, denial, use_grant or unavailable.
   string kind = 4;
   string reason = 5;
   string kid = 6;
