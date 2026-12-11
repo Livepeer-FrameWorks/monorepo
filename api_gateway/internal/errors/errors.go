@@ -7,6 +7,7 @@ import (
 
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -46,13 +47,16 @@ func clientFault(err error) bool {
 			return true
 		}
 	}
+	// A request whose caller went away is cancelled; the cancellation reaches
+	// the resolver either as the context error or as a downstream Canceled
+	// status.
 	if errors.Is(err, auth.ErrUnauthenticated) || errors.Is(err, middleware.ErrForbidden) || errors.Is(err, middleware.ErrInvalidInput) ||
-		errors.Is(err, middleware.ErrNotFound) {
+		errors.Is(err, middleware.ErrNotFound) || errors.Is(err, context.Canceled) {
 		return true
 	}
 	if st, ok := status.FromError(err); ok {
 		switch st.Code() {
-		case codes.InvalidArgument, codes.OutOfRange, codes.NotFound, codes.AlreadyExists, codes.Aborted,
+		case codes.Canceled, codes.InvalidArgument, codes.OutOfRange, codes.NotFound, codes.AlreadyExists, codes.Aborted,
 			codes.PermissionDenied, codes.Unauthenticated, codes.FailedPrecondition, codes.ResourceExhausted:
 			return true
 		}
@@ -74,10 +78,19 @@ func LogLevel(err error) logging.Level {
 func ErrorPresenter(logger logging.Logger) graphql.ErrorPresenterFunc {
 	return func(ctx context.Context, err error) *gqlerror.Error {
 		if err != nil {
+			entry := logger.WithError(err)
+			if graphql.HasOperationContext(ctx) {
+				if name := graphql.GetOperationContext(ctx).OperationName; name != "" {
+					entry = entry.WithField("operation", name)
+				}
+			}
+			if tenantID := ctxkeys.GetTenantID(ctx); tenantID != "" {
+				entry = entry.WithField("tenant_id", tenantID)
+			}
 			if clientFault(err) {
-				logger.WithError(err).Info("GraphQL request rejected")
+				entry.Info("GraphQL request rejected")
 			} else {
-				logger.WithError(err).Error("GraphQL request failed")
+				entry.Error("GraphQL request failed")
 			}
 		}
 		presented := graphql.DefaultErrorPresenter(ctx, err)

@@ -11,8 +11,12 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/errcode"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -504,5 +508,38 @@ func TestErrorPresenterPreservesStorageLimit(t *testing.T) {
 	}
 	if got.Extensions["used_bytes"] != int64(11811160064) || got.Extensions["limit_bytes"] != int64(10737418240) {
 		t.Fatalf("storage bounds=%v", got.Extensions)
+	}
+}
+
+// A resolver error is logged with the GraphQL operation and tenant that
+// produced it, and a chapter miss that crossed Commodore keeps NotFound: it
+// is presented as NOT_FOUND and logged as a rejection, not a failure.
+func TestErrorPresenterLogsOperationAndTenantAndRejectsAMissingChapter(t *testing.T) {
+	logger, logs := logtest.NewNullLogger()
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyTenantID, "tenant-a")
+	ctx = graphql.WithOperationContext(ctx, &graphql.OperationContext{OperationName: "GetDVRChapter"})
+	err := fmt.Errorf("retrieve chapter: %w", status.Error(codes.NotFound, "chapter not found"))
+	presented := ErrorPresenter(logger)(ctx, err)
+	if presented.Extensions["code"] != "NOT_FOUND" {
+		t.Fatalf("missing chapter presented as %v, want NOT_FOUND", presented.Extensions["code"])
+	}
+	entry := logs.LastEntry()
+	if entry == nil || entry.Message != "GraphQL request rejected" || entry.Level != logrus.InfoLevel {
+		t.Fatalf("missing chapter logged as %#v, want info rejection", entry)
+	}
+	if entry.Data["operation"] != "GetDVRChapter" || entry.Data["tenant_id"] != "tenant-a" {
+		t.Fatalf("rejection fields = %v, want operation and tenant", entry.Data)
+	}
+}
+
+// A request whose client went away is not a platform failure.
+func TestClientFaultCountsCancelledRequests(t *testing.T) {
+	for name, err := range map[string]error{
+		"context":    fmt.Errorf("failed to get tenant: %w", context.Canceled),
+		"downstream": fmt.Errorf("tenant: %w", status.Error(codes.Canceled, "context canceled")),
+	} {
+		if !clientFault(err) {
+			t.Errorf("%s cancellation counted as a platform fault", name)
+		}
 	}
 }
