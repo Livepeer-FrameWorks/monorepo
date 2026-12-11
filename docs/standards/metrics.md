@@ -457,7 +457,13 @@ moving rows under the publisher),
 versionless pre-upgrade rows retained as continuity members — sustained
 non-zero after a rollout means edges never re-ACKed a revision), and
 `navigator_dns_legacy_continuity_expired_total` (continuity members demoted by
-the 30-day age bound). `filtered` means local or connected authority
+the 30-day age bound). Navigator's DNS manager exposes
+`navigator_dns_without_healthy_nodes_since_timestamp_seconds{cluster,service_type}`:
+the Unix time since which a cluster service has registered nodes but none
+healthy, so its published DNS is kept unchanged. The labelset exists only while
+that state lasts; `time() - value` is how long it has lasted. Navigator logs the
+state at warn when it begins and once an hour while it lasts, and at info when
+a node is healthy again. `filtered` means local or connected authority
 excluded a tenant bundle; `error` counts only unresolved tenant outcomes
 deferred by an authority failure before the database write. A mixed batch can
 increment both without double-counting an outcome. Foghorn exposes

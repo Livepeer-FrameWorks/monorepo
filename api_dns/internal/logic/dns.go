@@ -63,6 +63,12 @@ type DNSManager struct {
 	membershipMu   sync.Mutex
 	departingSince map[string]time.Time
 	now            func() time.Time // nil = time.Now
+
+	// noHealthy holds, per (cluster, service type), the cluster services whose
+	// registered nodes are all unhealthy, so the preserve decision logs on
+	// state change and a bounded reminder rather than on every reconcile.
+	noHealthyMu sync.Mutex
+	noHealthy   map[string]*noHealthyNodesState
 }
 
 type cloudflareClient interface {
@@ -347,6 +353,11 @@ func (m *DNSManager) SyncServiceByCluster(ctx context.Context, serviceType strin
 			return nil, lockErr
 		}
 	}
+	listed := make(map[string]struct{}, len(clustersResp.Clusters))
+	for _, cluster := range clustersResp.Clusters {
+		listed[m.clusterSlug(cluster)] = struct{}{}
+	}
+	m.forgetNoHealthyNodesOutside(serviceType, listed)
 
 	if provider == pkgdns.ProviderBunny {
 		if cleanupErrors, err := m.clearUnsupportedRootServiceDNS(ctx, serviceType); err != nil {
@@ -464,6 +475,7 @@ func (m *DNSManager) syncOneCluster(
 	}
 
 	if useBunny && !pkgdns.UsesBunnyClusterDNS(strings.TrimSpace(cluster.GetClusterType())) {
+		m.clearNoHealthyNodes(clusterSlug, serviceType)
 		if err := m.clearBunnyClusterService(ctx, svcFQDN, serviceType, rootDomain); err != nil {
 			partialErrors[svcFQDN] = err.Error()
 		}
@@ -471,6 +483,7 @@ func (m *DNSManager) syncOneCluster(
 	}
 
 	if !cluster.GetIsActive() {
+		m.clearNoHealthyNodes(clusterSlug, serviceType)
 		if useBunny {
 			if err := m.clearBunnyClusterService(ctx, svcFQDN, serviceType, rootDomain); err != nil {
 				partialErrors[svcFQDN] = err.Error()
@@ -486,10 +499,23 @@ func (m *DNSManager) syncOneCluster(
 		return
 	}
 
+	if len(nodes) == 0 && candidateCount > 0 {
+		since, warn := m.markNoHealthyNodes(clusterSlug, serviceType, m.clock())
+		decisionFields["unhealthy_since"] = since.UTC().Format(time.RFC3339)
+		if warn {
+			m.logger.WithFields(decisionFields).Warn("No healthy nodes for cluster; preserving existing DNS")
+		} else {
+			m.logger.WithFields(decisionFields).Debug("No healthy nodes for cluster; preserving existing DNS")
+		}
+		return
+	}
+	if since, wasSet := m.clearNoHealthyNodes(clusterSlug, serviceType); wasSet {
+		decisionFields["unhealthy_for"] = m.clock().Sub(since).Round(time.Second).String()
+		m.logger.WithFields(decisionFields).Info("Cluster service left the no-healthy-node state")
+	}
+
 	if len(nodes) == 0 {
 		switch {
-		case candidateCount > 0:
-			m.logger.WithFields(decisionFields).Warn("No healthy nodes for cluster; preserving existing DNS")
 		case authoritative:
 			m.logger.WithFields(decisionFields).Warn("Authoritative empty set has no registered candidates; preserving cluster service record")
 		default:
