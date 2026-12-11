@@ -167,7 +167,12 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		grpc.WithChainUnaryInterceptor(
 			clients.MediaRequestObserverInterceptor("purser"),
 			timeoutInterceptor(config.Timeout),
-			clients.FailsafeUnaryInterceptor("purser", config.Logger),
+			// Webhook forwarding has its own retry and breaker state: a provider
+			// burst that times out must not open the breaker that billing and
+			// admission checks on this connection use.
+			clients.FailsafeUnaryInterceptorWithMethodIsolation("purser", map[string]string{
+				purserpb.WebhookService_ProcessWebhook_FullMethodName: "purser-webhooks",
+			}, config.Logger),
 			authInterceptor(config.ServiceToken, config.PreferServiceToken, config.DelegatedJWTSecret),
 		),
 	)

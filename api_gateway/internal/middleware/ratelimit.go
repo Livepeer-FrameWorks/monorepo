@@ -776,9 +776,22 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 		isSuspended := false
 		unfundedAllowed, accessClassKnown := requestAllowedWithoutFunds(req)
 
+		// refuse logs why rated work is refused with a 503 before answering.
+		refuse := func(reason string, decision AccessDecision) AccessDecision {
+			if logger != nil {
+				logger.WithFields(logging.Fields{
+					"tenant_id":     tenantIDStr,
+					"operation":     req.OperationName,
+					"billing_model": billingModel,
+					"code":          decision.Body["code"],
+				}).Warn(reason)
+			}
+			return decision
+		}
+
 		if x402Processed {
 			if x402Settler == nil {
-				return billingStatusUnavailableDecision(headers)
+				return refuse("No billing authority to recheck status after x402 settlement; rated work refused", billingStatusUnavailableDecision(headers))
 			}
 			statusCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 			freshStatus, err := x402Settler.GetTenantAdmissionStatus(statusCtx, tenantIDStr)
@@ -832,12 +845,12 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 
 		blockedBySuspension := isSuspended && !suspendedRequestAllowed(req)
 		if billingModel == "prepaid" && isBalanceNegative && !accessClassKnown {
-			return accessPolicyUnavailableDecision(headers, req)
+			return refuse("Unclassified operation on a negative prepaid balance; rated work refused", accessPolicyUnavailableDecision(headers, req))
 		}
 		blockedByBalance := billingModel == "prepaid" && isBalanceNegative && !unfundedAllowed
 		if billingModel == "postpaid" && !unfundedAllowed {
 			if tierName == "" {
-				return billingStatusUnavailableDecision(headers)
+				return refuse("Postpaid billing status has no tier; rated work refused", billingStatusUnavailableDecision(headers))
 			}
 			if !strings.EqualFold(tierName, "free") && !collectionReady {
 				return postpaidCollectionRequiredDecision(headers)

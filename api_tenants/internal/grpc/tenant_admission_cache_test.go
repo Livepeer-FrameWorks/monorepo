@@ -229,3 +229,33 @@ func TestValidateTenantRefreshBypassesFreshBillingAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// When Purser hangs, the last good answer must reach the caller before the
+// caller's own deadline: the gateway gives ValidateTenant 2 seconds, and an
+// answer sent after that is never read.
+func TestHangingPurserIsAnsweredFromLastGoodBeforeTheCallerDeadline(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var calls atomic.Int32
+	cache := newTenantAdmissionCache(func(context.Context, string) (*purserpb.GetTenantAdmissionStatusResponse, error) {
+		if calls.Add(1) > 1 {
+			<-release
+			return nil, status.Error(codes.Unavailable, "purser hung")
+		}
+		return &purserpb.GetTenantAdmissionStatusResponse{BillingModel: "postpaid", TierName: "developer"}, nil
+	}, 10*time.Millisecond, time.Minute)
+	if _, err := cache.status(context.Background(), "tenant"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	resp, err := cache.status(ctx, "tenant")
+	if ctx.Err() != nil {
+		t.Fatalf("answered after the caller's deadline: %v, %v", resp, err)
+	}
+	if err != nil || resp.GetTierName() != "developer" {
+		t.Fatalf("status = %v, %v; want the last good answer", resp, err)
+	}
+}

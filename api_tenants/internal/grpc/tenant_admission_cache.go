@@ -24,6 +24,9 @@ const (
 	// tenantAdmissionMaxTenants bounds each cache; eviction only costs a
 	// Purser call.
 	tenantAdmissionMaxTenants = 10000
+	// tenantAdmissionMaxReserve caps the time kept back from the caller's
+	// deadline to answer from the last good status.
+	tenantAdmissionMaxReserve = 500 * time.Millisecond
 )
 
 type tenantAdmissionFetch func(ctx context.Context, tenantID string) (*purserpb.GetTenantAdmissionStatusResponse, error)
@@ -53,7 +56,12 @@ func (c *tenantAdmissionCache) status(ctx context.Context, tenantID string) (*pu
 		// Delete also fences an older in-flight loader from republishing its answer.
 		c.fresh.Delete(tenantID)
 	}
-	value, ok, err := c.fresh.Get(ctx, tenantID, func(loadCtx context.Context, key string) (interface{}, bool, error) {
+	// Purser is waited on only until shortly before the caller's deadline, so
+	// that a hanging Purser still leaves time to answer from the last good
+	// status. The Purser call itself continues and refreshes the cache.
+	waitCtx, cancel := admissionWaitContext(ctx)
+	defer cancel()
+	value, ok, err := c.fresh.Get(waitCtx, tenantID, func(loadCtx context.Context, key string) (interface{}, bool, error) {
 		resp, fetchErr := c.fetch(loadCtx, key)
 		if fetchErr != nil {
 			return nil, false, fetchErr
@@ -80,6 +88,17 @@ func (c *tenantAdmissionCache) status(ctx context.Context, tenantID string) (*pu
 		}
 	}
 	return nil, err
+}
+
+// admissionWaitContext ends a quarter of the caller's remaining time, at most
+// tenantAdmissionMaxReserve, before the caller's deadline.
+func admissionWaitContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return context.WithCancel(ctx)
+	}
+	remaining := time.Until(deadline)
+	return context.WithTimeout(ctx, remaining-min(remaining/4, tenantAdmissionMaxReserve))
 }
 
 // withinLastGood ages an answer from Purser's database read, not from when this
