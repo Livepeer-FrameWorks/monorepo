@@ -2939,6 +2939,7 @@ verify-funded-account-policy-yugabyte-contracts: verify-yugabyte-shared-fixture
 verify-free-resource-footprint-db:
 	@$(CONTRACT_GO_TEST) api_balancing postgres/free-footprint -tags schema_verify -run '^TestFreeTierMediaFootprint_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestFreeTierMediaFootprint_RealPG
+FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestInspectAsset_RealPG
 
 COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS := $(COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS)|TestFreeEligibilityOwnerCellsAndPendingCreation_RealPG
 
