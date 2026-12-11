@@ -137,8 +137,12 @@ checks are an implementation detail of the authoritative provider integration.
 
 Health only ever shrinks a Bunny record set, never empties it. When every
 candidate node of a cluster (or of the platform-official clusters behind a
-global entrypoint) is unhealthy, Navigator keeps the published records and logs
-a warning with the total and healthy counts. A member that leaves the healthy
+global entrypoint) is unhealthy, Navigator keeps the published records. It logs a
+warning with the total and healthy counts when that state begins and once an
+hour while it lasts, logs at info when a node is healthy again, and exposes the
+state as `navigator_dns_without_healthy_nodes_since_timestamp_seconds{cluster,service_type}`.
+Per-node `edge-<node>` records never include the cluster service records
+(`edge-egress`, `edge-ingest`, `edge-storage`, `edge-processing`). A member that leaves the healthy
 set stays published until it has been out for the removal grace, the larger of
 the record TTL and three minutes; this also applies to `edge-<node>` records. A
 Navigator restart restarts that grace. Records are removed outright only when
