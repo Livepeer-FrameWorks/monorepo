@@ -238,6 +238,7 @@ or control-plane call cannot pin a Foghorn connection or chapter lock.
 - Runs the chapter pipeline workers (sweeper, finalize queue, reclaim sweep) and dispatches finalize jobs.
 - Mints chapter playback IDs via Commodore at finalize dispatch (the mint is the dispatch contract — fail-retryable, no fallback).
 - Drives `FinalizeDVR` for the parent DVR: bounded retry of pending uploads, classification, retention computation, terminal-chapter close.
+- Bounds a stop the recording node never acknowledges. The DVR recovery drain (`jobs.DVRStartingRecoveryJob`) re-sends `DVRStop` for every `stop_pending` obligation and stamps `stop_pending_since` the first time it sees one. A live recording whose obligation is older than 30 minutes and whose ledger holds no `pending`/`failed_upload` segment (or older than 2 hours regardless) is settled from the ledger: `ended_at` becomes the end of the last stored segment, then `FinalizeDVR` runs as a control-plane caller. The obligation is kept, so the drain keeps sending the stop and the node's later `DVRStopped` against the terminal row releases it.
 - Federation: chapter playback goes through Commodore (which holds the playback ID and policy snapshot) and then through normal artifact playback routing — there's no chapter-specific federation surface anymore.
 
 ## Stream session semantics

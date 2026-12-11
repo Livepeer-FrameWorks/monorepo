@@ -934,6 +934,11 @@ type Querier interface {
 	RecordDVRProgress(ctx context.Context, arg RecordDVRProgressParams) error
 	RecordDVRSourceHandoffInterrupted(ctx context.Context, arg RecordDVRSourceHandoffInterruptedParams) error
 	RecordDVRStartTime(ctx context.Context, arg RecordDVRStartTimeParams) error
+	// Sets the stop boundary of a recording settled without its node's report to the end of the media
+	// its ledger holds: the wall-clock end of the last segment, or when the last segment was recorded
+	// if it carries a recording-relative time. The finalizer's claim keeps an existing boundary, so the
+	// recording's chapters and retention end where its media ends, not when the settle ran.
+	RecordDVRStopBoundaryFromLedger(ctx context.Context, arg RecordDVRStopBoundaryFromLedgerParams) error
 	RecordFreezePublicationLedger(ctx context.Context, arg RecordFreezePublicationLedgerParams) error
 	// A URL import has no size until its processing node stages the source. The
 	// first staged report sizes the artifact; a later one (lease resend, retried
@@ -1081,6 +1086,10 @@ type Querier interface {
 	SoftDeleteDVRChapterArtifacts(ctx context.Context, arg SoftDeleteDVRChapterArtifactsParams) ([]string, error)
 	SoftDeleteDVRParent(ctx context.Context, arg SoftDeleteDVRParentParams) (int64, error)
 	SoftDeleteVodArtifact(ctx context.Context, arg SoftDeleteVodArtifactParams) (int64, error)
+	// Records when the recovery drain first saw a stop obligation, so the drain can bound how long it
+	// waits for the recording node's acknowledgement. Only the first stamp sticks, and updated_at is left
+	// alone so the stamp does not delay the next drain pass.
+	StampDVRStopPendingSince(ctx context.Context, arg StampDVRStopPendingSinceParams) error
 	StampVodOriginal(ctx context.Context, arg StampVodOriginalParams) (int64, error)
 	// Saves the start of an update attempt over the state it was decided on, with
 	// the same conditions as UpdateNodeUpdateProgressIfUnchanged. It replaces the

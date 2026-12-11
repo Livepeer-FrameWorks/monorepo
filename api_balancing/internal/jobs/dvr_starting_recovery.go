@@ -27,6 +27,15 @@ const (
 	DVRDispatchStateStopPending = "stop_pending"
 )
 
+// A node acknowledges a stop within minutes: it stops the push, waits for the writer to exit and
+// uploads the last segments. An obligation still open after dvrStopAckGrace has a node that cannot or
+// will not acknowledge it, and the uploaded segments in the ledger are the whole recording.
+// dvrStopSettleHardBound leaves a live node time to upload segments the ledger still waits for.
+const (
+	dvrStopAckGrace        = 30 * time.Minute
+	dvrStopSettleHardBound = 2 * time.Hour
+)
+
 // DVRStartDispatch is the durable descriptor persisted alongside the DVR 'requested'->'starting'
 // transition in StartDVR. It carries the target node plus every field needed to rebuild the exact
 // DVRStartRequest, so DVRStartingRecoveryJob can idempotently re-dispatch a start whose node ack was
@@ -58,6 +67,10 @@ type DVRStartDispatch struct {
 	StreamID         string `json:"stream_id"`
 	InternalName     string `json:"internal_name"`
 	DispatchedAt     int64  `json:"dispatched_at"`
+	// StopPendingSince is when the recovery drain first saw the stop obligation (unix seconds,
+	// database clock). It bounds how long the drain waits for the node's DVRStopped before it
+	// settles the recording from the segment ledger.
+	StopPendingSince int64 `json:"stop_pending_since,omitempty"`
 }
 
 // DVRStartingRecoveryJob is a SERVICE-OWNED reconciliation for DVR recordings stranded in
@@ -73,7 +86,9 @@ type DVRStartDispatch struct {
 //     treats a repeat start for the same hash+stream as an ack, so this never double-records); once the
 //     node acks, the row leaves the pending set and stops matching.
 //   - state 'stop_pending' within the hard grace -> a compensating stop failed; re-send SendDVRStop
-//     until the node accepts it (its DVRStopped then finalizes the row).
+//     until the node accepts it (its DVRStopped then finalizes the row). A live recording whose node
+//     has not acknowledged the stop within dvrStopAckGrace is finalized from the segment ledger, with
+//     the obligation kept for the node's acknowledgement.
 //   - either state, past the hard grace with NO node ack/progress -> STOP re-dispatching; send a
 //     best-effort compensating stop and finalize the row failed HONESTLY. The deadline is evaluated
 //     transport-independently: a node that accepts every resend but never emits progress is finalized
@@ -88,9 +103,14 @@ type DVRStartingRecoveryJob struct {
 	interval   time.Duration
 	staleAfter time.Duration // re-dispatch a pending row whose last update is older than this
 	failAfter  time.Duration // finalize failed once the original dispatch is older than this grace
-	batchSize  int
-	stopCh     chan struct{}
-	wg         sync.WaitGroup
+	// stopAckGrace is how long a stop obligation waits for the node's DVRStopped before the drain
+	// settles a recording whose ledger holds no unstored segment; stopSettleHardBound settles it
+	// regardless of unstored segments.
+	stopAckGrace        time.Duration
+	stopSettleHardBound time.Duration
+	batchSize           int
+	stopCh              chan struct{}
+	wg                  sync.WaitGroup
 
 	// Control-plane seams, defaulted to the package control.* functions; overridable in tests so the
 	// worker's deadline/dispatch logic can be exercised without a live gRPC control plane.
@@ -98,6 +118,9 @@ type DVRStartingRecoveryJob struct {
 	sendStop       func(nodeID string, req *ipcpb.DVRStopRequest) error
 	registerOrigin func(ctx context.Context, artifactHash, nodeID, baseURL string) error
 	finalizeDVR    func(ctx context.Context, dvrHash string, opts control.FinalizeOptions) (control.FinalizeResult, error)
+	// pendingSegments reports whether the recording's ledger still holds a segment that is not stored.
+	pendingSegments func(ctx context.Context, dvrHash string) (bool, error)
+	now             func() time.Time
 }
 
 // DVRStartingRecoveryConfig configures the recovery scan.
@@ -132,17 +155,24 @@ func NewDVRStartingRecoveryJob(cfg DVRStartingRecoveryConfig) *DVRStartingRecove
 		batchSize = 50
 	}
 	return &DVRStartingRecoveryJob{
-		db:             cfg.DB,
-		logger:         cfg.Logger,
-		interval:       interval,
-		staleAfter:     staleAfter,
-		failAfter:      failAfter,
-		batchSize:      batchSize,
-		stopCh:         make(chan struct{}),
-		sendStart:      control.SendDVRStart,
-		sendStop:       control.SendDVRStop,
-		registerOrigin: control.RegisterDVRRecordingOrigin,
-		finalizeDVR:    control.FinalizeDVR,
+		db:                  cfg.DB,
+		logger:              cfg.Logger,
+		interval:            interval,
+		staleAfter:          staleAfter,
+		failAfter:           failAfter,
+		stopAckGrace:        dvrStopAckGrace,
+		stopSettleHardBound: dvrStopSettleHardBound,
+		batchSize:           batchSize,
+		stopCh:              make(chan struct{}),
+		sendStart:           control.SendDVRStart,
+		sendStop:            control.SendDVRStop,
+		registerOrigin:      control.RegisterDVRRecordingOrigin,
+		finalizeDVR:         control.FinalizeDVR,
+		pendingSegments: func(ctx context.Context, dvrHash string) (bool, error) {
+			rows, err := control.ListPendingDVRSegments(ctx, dvrHash, 0, 1)
+			return len(rows) > 0, err
+		},
+		now: time.Now,
 	}
 }
 
@@ -268,9 +298,10 @@ func (j *DVRStartingRecoveryJob) reconcileOne(ctx context.Context, r startingDVR
 		stopReq := &ipcpb.DVRStopRequest{DvrHash: r.artifactHash, RequestId: r.artifactHash, CommandGeneration: control.DVRStopCommandGeneration}
 		if stopErr := j.sendStop(d.NodeID, stopReq); stopErr != nil {
 			j.logger.WithError(stopErr).WithField("dvr_hash", r.artifactHash).Warn("DVR starting-recovery: stop re-send failed; will retry")
-			return
+		} else {
+			j.logger.WithField("dvr_hash", r.artifactHash).Info("DVR starting-recovery: re-sent compensating stop; node DVRStopped will finalize and clear the obligation")
 		}
-		j.logger.WithField("dvr_hash", r.artifactHash).Info("DVR starting-recovery: re-sent compensating stop; node DVRStopped will finalize and clear the obligation")
+		j.settleUnacknowledgedStop(ctx, r)
 		return
 	}
 
@@ -368,6 +399,70 @@ func (j *DVRStartingRecoveryJob) reconcileOne(ctx context.Context, r startingDVR
 		"dvr_hash": r.artifactHash,
 		"node_id":  d.NodeID,
 	}).Info("DVR starting-recovery: re-dispatched start; awaiting node progress ack")
+}
+
+// settleUnacknowledgedStop bounds a stop obligation the recording node never acknowledges, whether the
+// node is unreachable or answers with a report the writer fence rejects. Past the acknowledgement grace
+// the recording is finalized from the segment ledger as a control-plane caller, so it reaches a terminal
+// state with retention. The stop obligation stays: the node may still run a writer, and its DVRStopped
+// against the terminal row releases the obligation. Rows scanned without a status (stop hints) and
+// rows already terminal are left to the stop drain.
+func (j *DVRStartingRecoveryJob) settleUnacknowledgedStop(ctx context.Context, r startingDVRRow) {
+	switch r.status {
+	case "requested", "starting", "recording", "stopping", "finalizing":
+	default:
+		return
+	}
+	if j.db == nil {
+		return
+	}
+	if r.dispatch.StopPendingSince <= 0 {
+		if err := foghorndb.New(j.db).StampDVRStopPendingSince(ctx, foghorndb.StampDVRStopPendingSinceParams{
+			ArtifactHash: r.artifactHash, TenantID: r.tenantID,
+		}); err != nil {
+			j.logger.WithError(err).WithField("dvr_hash", r.artifactHash).Warn("DVR starting-recovery: failed to record when the stop obligation was first seen; will retry")
+		}
+		return
+	}
+	pendingFor := j.now().Sub(time.Unix(r.dispatch.StopPendingSince, 0))
+	if pendingFor < j.stopAckGrace {
+		return
+	}
+	if pendingFor < j.stopSettleHardBound {
+		unstored, err := j.pendingSegments(ctx, r.artifactHash)
+		if err != nil {
+			j.logger.WithError(err).WithField("dvr_hash", r.artifactHash).Warn("DVR starting-recovery: failed to read unstored segments of an unacknowledged stop; will retry")
+			return
+		}
+		if unstored {
+			return
+		}
+	}
+	if err := foghorndb.New(j.db).RecordDVRStopBoundaryFromLedger(ctx, foghorndb.RecordDVRStopBoundaryFromLedgerParams{
+		ArtifactHash: r.artifactHash, TenantID: r.tenantID,
+	}); err != nil {
+		j.logger.WithError(err).WithField("dvr_hash", r.artifactHash).Warn("DVR starting-recovery: failed to set the stop boundary of an unacknowledged stop; will retry")
+		return
+	}
+	// FinalizeDVR may wait for outstanding uploads, so it gets its own deadline rather than the
+	// remainder of the scan's.
+	finalizeCtx, cancel := stoppable(j.stopCh, time.Duration(control.FinalizeRetrySeconds)*time.Second+2*time.Minute)
+	defer cancel()
+	final, err := j.finalizeDVR(finalizeCtx, r.artifactHash, control.FinalizeOptions{
+		ReportedStatus:       "completed",
+		StorageNodeID:        r.dispatch.NodeID,
+		RetainStopObligation: true,
+	})
+	if err != nil && final.ArtifactStatus == "" {
+		j.logger.WithError(err).WithField("dvr_hash", r.artifactHash).Warn("DVR starting-recovery: failed to settle an unacknowledged stop from the segment ledger; will retry")
+		return
+	}
+	j.logger.WithFields(logging.Fields{
+		"dvr_hash":     r.artifactHash,
+		"node_id":      r.dispatch.NodeID,
+		"pending_for":  pendingFor.Round(time.Second).String(),
+		"final_status": final.ArtifactStatus,
+	}).Warn("DVR starting-recovery: recording node never acknowledged the stop; settled the recording from the segment ledger, stop obligation retained")
 }
 
 // ingestGenerationEnded reports whether the durable ingest session bound to a stranded

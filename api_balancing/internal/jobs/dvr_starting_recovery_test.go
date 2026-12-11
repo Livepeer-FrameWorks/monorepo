@@ -27,6 +27,9 @@ type dvrRecoverySeams struct {
 	startErr         error
 	stopErr          error
 	registerErr      error
+	finalizeOpts     control.FinalizeOptions
+	pendingSegments  bool
+	pendingChecks    int
 }
 
 func (s *dvrRecoverySeams) wire(j *DVRStartingRecoveryJob) {
@@ -54,7 +57,14 @@ func (s *dvrRecoverySeams) wire(j *DVRStartingRecoveryJob) {
 		s.finalizeCalls++
 		s.finalizeReason = opts.ReportedError
 		s.finalizeRetained = opts.RetainStopObligation
+		s.finalizeOpts = opts
 		return control.FinalizeResult{ArtifactStatus: "failed"}, nil
+	}
+	j.pendingSegments = func(context.Context, string) (bool, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.pendingChecks++
+		return s.pendingSegments, nil
 	}
 }
 
@@ -182,6 +192,7 @@ func TestDVRStartingRecovery_StopPendingResendsStop(t *testing.T) {
 
 	recentDispatch := time.Now().Unix()
 	mock.ExpectQuery(`FROM foghorn\.artifacts a`).WillReturnRows(dvrRecoveryScanRow("recording", DVRDispatchStateStopPending, recentDispatch))
+	mock.ExpectExec(`stop_pending_since`).WithArgs("dvr-1", "t1").WillReturnResult(sqlmock.NewResult(0, 1))
 
 	j.reconcile()
 
@@ -190,6 +201,141 @@ func TestDVRStartingRecovery_StopPendingResendsStop(t *testing.T) {
 	}
 	if seams.startCalls != 0 || seams.finalizeCalls != 0 {
 		t.Fatalf("expected no start/finalize on stop_pending, got start=%d finalize=%d", seams.startCalls, seams.finalizeCalls)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func dvrStopPendingScanRow(status string, stopPendingSince int64) *sqlmock.Rows {
+	d, _ := json.Marshal(DVRStartDispatch{
+		State:             DVRDispatchStateStopPending,
+		NodeID:            "node-1",
+		SourceRuntimeName: "live+stream1",
+		DispatchedAt:      time.Now().Add(-240 * time.Hour).Unix(),
+		StopPendingSince:  stopPendingSince,
+	})
+	return sqlmock.NewRows([]string{"artifact_hash", "tenant_id", "status", "dvr_start_dispatch"}).
+		AddRow("dvr-1", "t1", status, string(d))
+}
+
+// A recording whose node never acknowledges the stop (the node is gone, or keeps answering with a
+// report the writer fence rejects) must not stay 'stopping' forever with no retention. Once the
+// obligation is older than the acknowledgement grace and the ledger holds no unstored segment, the
+// drain settles the recording from the ledger as a control-plane caller and keeps the stop
+// obligation, so the node's eventual DVRStopped still releases it.
+func TestDVRStartingRecovery_UnacknowledgedStopSettlesFromLedger(t *testing.T) {
+	j, mock, cleanup := newDVRRecoveryJob(t)
+	defer cleanup()
+	seams := &dvrRecoverySeams{}
+	seams.wire(j)
+
+	since := time.Now().Add(-j.stopAckGrace - time.Minute).Unix()
+	mock.ExpectQuery(`FROM foghorn\.artifacts a`).WillReturnRows(dvrStopPendingScanRow("stopping", since))
+	mock.ExpectExec(`SET ended_at`).WithArgs("dvr-1", "t1").WillReturnResult(sqlmock.NewResult(0, 1))
+
+	j.reconcile()
+
+	if seams.stopCalls != 1 {
+		t.Fatalf("expected the stop to be re-sent before settling, got %d", seams.stopCalls)
+	}
+	if seams.finalizeCalls != 1 {
+		t.Fatalf("expected the unacknowledged stop to settle the recording from the ledger, got %d finalize calls", seams.finalizeCalls)
+	}
+	if !seams.finalizeOpts.RetainStopObligation {
+		t.Fatalf("expected the ledger settle to keep the stop obligation for the node's acknowledgement")
+	}
+	if seams.finalizeOpts.ReportingNodeID != "" {
+		t.Fatalf("expected a control-plane finalize with no reporting node, got %q", seams.finalizeOpts.ReportingNodeID)
+	}
+	if seams.finalizeOpts.StorageNodeID != "node-1" {
+		t.Fatalf("expected the recording node as storage node, got %q", seams.finalizeOpts.StorageNodeID)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+// The acknowledgement grace counts from the first time the drain saw the obligation: an obligation
+// without a stamp gets one and is not settled in that pass, and one inside the grace is left alone.
+func TestDVRStartingRecovery_StopObligationWithinAckGraceIsNotSettled(t *testing.T) {
+	for name, since := range map[string]int64{
+		"unstamped":    0,
+		"within grace": time.Now().Add(-5 * time.Minute).Unix(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			j, mock, cleanup := newDVRRecoveryJob(t)
+			defer cleanup()
+			seams := &dvrRecoverySeams{}
+			seams.wire(j)
+
+			mock.ExpectQuery(`FROM foghorn\.artifacts a`).WillReturnRows(dvrStopPendingScanRow("stopping", since))
+			if since == 0 {
+				mock.ExpectExec(`stop_pending_since`).WithArgs("dvr-1", "t1").WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+
+			j.reconcile()
+
+			if seams.stopCalls != 1 || seams.finalizeCalls != 0 {
+				t.Fatalf("expected a stop re-send and no settle, got stop=%d finalize=%d", seams.stopCalls, seams.finalizeCalls)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("unmet SQL expectations: %v", err)
+			}
+		})
+	}
+}
+
+// Segments the ledger has not stored hold the settle back past the acknowledgement grace, because
+// a live node may still upload them; past the hard bound the recording settles anyway and the
+// finalizer classifies what never arrived as lost.
+func TestDVRStartingRecovery_UnstoredSegmentsDelaySettleUntilHardBound(t *testing.T) {
+	for name, tc := range map[string]struct {
+		age      func(j *DVRStartingRecoveryJob) time.Duration
+		finalize int
+	}{
+		"past ack grace":  {age: func(j *DVRStartingRecoveryJob) time.Duration { return j.stopAckGrace + time.Minute }, finalize: 0},
+		"past hard bound": {age: func(j *DVRStartingRecoveryJob) time.Duration { return j.stopSettleHardBound + time.Minute }, finalize: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			j, mock, cleanup := newDVRRecoveryJob(t)
+			defer cleanup()
+			seams := &dvrRecoverySeams{pendingSegments: true}
+			seams.wire(j)
+
+			mock.ExpectQuery(`FROM foghorn\.artifacts a`).WillReturnRows(dvrStopPendingScanRow("stopping", time.Now().Add(-tc.age(j)).Unix()))
+			if tc.finalize > 0 {
+				mock.ExpectExec(`SET ended_at`).WithArgs("dvr-1", "t1").WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+
+			j.reconcile()
+
+			if seams.finalizeCalls != tc.finalize {
+				t.Fatalf("expected %d finalize calls, got %d", tc.finalize, seams.finalizeCalls)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("unmet SQL expectations: %v", err)
+			}
+		})
+	}
+}
+
+// A recording that is already terminal only drains its retained stop obligation; the drain never
+// finalizes it again, however old the obligation is. A stop hint (no scanned status) never settles.
+func TestDVRStartingRecovery_TerminalOrHintedStopIsNeverSettled(t *testing.T) {
+	j, mock, cleanup := newDVRRecoveryJob(t)
+	defer cleanup()
+	seams := &dvrRecoverySeams{}
+	seams.wire(j)
+
+	old := time.Now().Add(-48 * time.Hour).Unix()
+	mock.ExpectQuery(`FROM foghorn\.artifacts a`).WillReturnRows(dvrStopPendingScanRow("completed", old))
+	j.reconcile()
+	j.reconcileOne(context.Background(), startingDVRRow{artifactHash: "dvr-2", tenantID: "t1",
+		dispatch: DVRStartDispatch{State: DVRDispatchStateStopPending, NodeID: "node-1", StopPendingSince: old}})
+
+	if seams.stopCalls != 2 || seams.finalizeCalls != 0 {
+		t.Fatalf("expected two stop re-sends and no settle, got stop=%d finalize=%d", seams.stopCalls, seams.finalizeCalls)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet SQL expectations: %v", err)
