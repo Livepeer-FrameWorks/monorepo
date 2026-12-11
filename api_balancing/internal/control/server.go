@@ -899,25 +899,68 @@ func getStreamSource(internalName string, eligible func(nodeID string) bool) (no
 }
 
 func getStreamSourceFromLifecycleDB(internalName string, eligible func(nodeID string) bool) (nodeID string, baseURL string, ok bool) {
+	for _, report := range recentLifecycleStreamReports(internalName) {
+		if report.stream.GetInputs() <= 0 || report.stream.GetReplicated() || !eligible(report.nodeID) {
+			continue
+		}
+		return report.nodeID, report.baseURL, true
+	}
+	return "", "", false
+}
+
+type lifecycleStreamReport struct {
+	nodeID  string
+	baseURL string
+	stream  *ipcpb.StreamData
+}
+
+// recentLifecycleStreamReports returns the stream as each node's persisted
+// lifecycle snapshot of the last two minutes lists it, newest first.
+func recentLifecycleStreamReports(internalName string) []lifecycleStreamReport {
 	if db == nil || internalName == "" {
-		return "", "", false
+		return nil
 	}
 	rows, err := foghorndb.New(db).ListRecentNodeLifecycles(context.Background())
 	if err != nil {
-		return "", "", false
+		return nil
 	}
+	var reports []lifecycleStreamReport
 	for _, row := range rows {
 		var update ipcpb.NodeLifecycleUpdate
 		if err := json.Unmarshal([]byte(row.Lifecycle), &update); err != nil {
 			continue
 		}
-		stream := update.GetStreams()[internalName]
-		if stream == nil || stream.GetInputs() <= 0 || stream.GetReplicated() || !eligible(row.NodeID) {
-			continue
+		if stream := update.GetStreams()[internalName]; stream != nil {
+			reports = append(reports, lifecycleStreamReport{nodeID: row.NodeID, baseURL: update.GetBaseUrl(), stream: stream})
 		}
-		return row.NodeID, update.GetBaseUrl(), true
 	}
-	return "", "", false
+	return reports
+}
+
+// DescribeStreamSourceCandidates lists every node that reports the stream, in
+// shared state or in a recent lifecycle snapshot, with the facts
+// GetStreamSourceForTenant decides on. A DVR start that finds no source logs
+// it: its caller only sees a sanitized Unavailable.
+func DescribeStreamSourceCandidates(tenantID, internalName string) []string {
+	sm := state.DefaultManager()
+	instances := sm.GetStreamInstances(internalName)
+	nodeIDs := slices.Sorted(maps.Keys(instances))
+	out := make([]string, 0, len(nodeIDs)+2)
+	for _, nodeID := range nodeIDs {
+		inst := instances[nodeID]
+		out = append(out, fmt.Sprintf("state %s inputs=%d replicated=%t status=%s runtime=%s entitlement=%s",
+			nodeID, inst.Inputs, inst.Replicated, inst.Status, inst.RuntimeName, sourceEntitlement(nodeID, tenantID)))
+	}
+	if st := sm.GetStreamState(internalName); st != nil && st.NodeID != "" {
+		if _, listed := instances[st.NodeID]; !listed {
+			out = append(out, fmt.Sprintf("union %s status=%s entitlement=%s", st.NodeID, st.Status, sourceEntitlement(st.NodeID, tenantID)))
+		}
+	}
+	for _, report := range recentLifecycleStreamReports(internalName) {
+		out = append(out, fmt.Sprintf("lifecycle %s inputs=%d replicated=%t entitlement=%s",
+			report.nodeID, report.stream.GetInputs(), report.stream.GetReplicated(), sourceEntitlement(report.nodeID, tenantID)))
+	}
+	return out
 }
 
 // NodeOutputs tracks the MistServer output configurations for each node

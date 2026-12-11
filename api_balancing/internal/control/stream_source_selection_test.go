@@ -1,6 +1,8 @@
 package control
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,5 +66,46 @@ func TestGetStreamSourceForTenantIgnoresNodesOutsideTenantClusters(t *testing.T)
 	sm.UpdateNodeStats("stream", "foreign-edge", 1, 0, 0, 0, false)
 	if node, _, ok := GetStreamSourceForTenant("tenant", "stream"); !ok || node != "publisher-edge" {
 		t.Fatalf("source = %q (ok=%v), want the publisher in the tenant's cluster", node, ok)
+	}
+}
+
+// A DVR start that finds no source answers its caller with a sanitized
+// Unavailable, so the log line is the only place that says which gate refused
+// each node. A failed entitlement lookup and a cluster outside the tenant's set
+// must read differently there.
+func TestDescribeStreamSourceCandidatesNamesTheRefusingGate(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	previousDB := db
+	db = nil
+	t.Cleanup(func() { db = previousDB })
+	stubClusterEntitlements(t, map[string][]string{"tenant": {"tenant-cluster"}})
+
+	sm.SetNodeConnectionInfo(t.Context(), "publisher-edge", "http://publisher:8080", "", "tenant-cluster", nil)
+	sm.SetNodeInfo("publisher-edge", "http://publisher:8080", true, nil, nil, "", "", nil)
+	if err := sm.UpdateStreamFromBuffer("pull+stream", "stream", "publisher-edge", "tenant", "FULL", ""); err != nil {
+		t.Fatal(err)
+	}
+	sm.UpdateNodeStats("stream", "publisher-edge", 1, 1, 0, 0, true)
+	sm.SetNodeConnectionInfo(t.Context(), "foreign-edge", "http://foreign:8080", "", "other-cluster", nil)
+	sm.SetNodeInfo("foreign-edge", "http://foreign:8080", true, nil, nil, "", "", nil)
+	sm.UpdateNodeStats("stream", "foreign-edge", 1, 1, 0, 0, false)
+
+	got := strings.Join(DescribeStreamSourceCandidates("tenant", "stream"), "\n")
+	for _, want := range []string{
+		"state foreign-edge inputs=1 replicated=false status=live runtime= entitlement=not_entitled cluster=other-cluster",
+		"state publisher-edge inputs=1 replicated=true",
+		"entitlement=entitled cluster=tenant-cluster",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("candidates %q lack %q", got, want)
+		}
+	}
+
+	freshClusterAccessCache(t)
+	tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool) { return tenantStorageRouting{}, false }
+	got = strings.Join(DescribeStreamSourceCandidates("tenant", "stream"), "\n")
+	if !strings.Contains(got, "publisher-edge inputs=1 replicated=true status=live runtime= entitlement=lookup_failed cluster=tenant-cluster") {
+		t.Fatalf("candidates %q do not name the failed entitlement lookup", got)
 	}
 }

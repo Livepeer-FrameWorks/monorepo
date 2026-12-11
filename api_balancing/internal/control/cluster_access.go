@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
@@ -84,15 +85,44 @@ func ClusterAccessibleForTenantContext(ctx context.Context, clusterID, tenantID 
 	if !ok {
 		return false
 	}
-	if clusterID == strings.TrimSpace(routing.officialCluster) {
+	return routing.entitles(clusterID)
+}
+
+// entitles reports whether the cluster is the official cluster or one of the
+// active peers of this entitlement envelope.
+func (r tenantStorageRouting) entitles(clusterID string) bool {
+	if clusterID == strings.TrimSpace(r.officialCluster) {
 		return true
 	}
-	for _, peer := range routing.peers {
+	for _, peer := range r.peers {
 		if strings.TrimSpace(peer.GetClusterId()) == clusterID {
 			return true
 		}
 	}
 	return false
+}
+
+// sourceEntitlement names the outcome of the workload entitlement gate for a
+// node, telling a failed Quartermaster lookup apart from a cluster outside the
+// tenant's set.
+func sourceEntitlement(nodeID, tenantID string) string {
+	ns := state.DefaultManager().GetNodeState(nodeID)
+	if ns == nil {
+		return "unknown_node"
+	}
+	clusterID := strings.TrimSpace(ns.ClusterID)
+	if clusterID == "" {
+		return "no_cluster"
+	}
+	routing, ok := cachedClusterRoutingContext(context.Background(), strings.TrimSpace(tenantID))
+	switch {
+	case !ok:
+		return "lookup_failed cluster=" + clusterID
+	case routing.entitles(clusterID):
+		return "entitled cluster=" + clusterID
+	default:
+		return "not_entitled cluster=" + clusterID
+	}
 }
 
 // ClusterServeAccessibleForTenant applies the operation-scoped platform-shared

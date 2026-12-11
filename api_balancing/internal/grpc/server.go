@@ -1942,6 +1942,11 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 	// once we know the node ID.
 	sourceNodeID, baseURL, ok := waitForStreamSourceWithHint(ctx, req.TenantId, req.InternalName, sourceNodeHint, 6*time.Second)
 	if !ok {
+		s.logger.WithFields(logging.Fields{
+			"tenant_id":         req.TenantId,
+			"internal_name":     req.InternalName,
+			"source_candidates": control.DescribeStreamSourceCandidates(req.TenantId, req.InternalName),
+		}).Warn("DVR start found no source node")
 		s.emitDVRStartFailure(req, "no source node available")
 		return nil, status.Error(codes.Unavailable, "no source node available")
 	}
