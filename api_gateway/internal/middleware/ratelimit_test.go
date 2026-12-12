@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -1433,5 +1434,36 @@ func TestAuthenticatedViewerRushDoesNotConsumeDashboardLimit(t *testing.T) {
 	dashboard.Path = "graphql://me"
 	if decision := EvaluateAccess(ctx, dashboard, rl, limits, nil, nil, nil, nil, nil); !decision.Allowed {
 		t.Fatalf("viewer rush exhausted dashboard bucket: %d", decision.Status)
+	}
+}
+
+// Purser's uncoded refusal names wallet and configuration state; the public
+// 402 carries a generic message instead. A coded refusal is a public reason
+// and is passed through with its fields.
+func TestBuild402ResponseHidesUncodedRequirementRefusals(t *testing.T) {
+	internal := "x402 not ready: base gas balance 0 wei is below 50000000000000 wei"
+	response := build402Response(context.Background(), "tenant-1", "op", "/path", fakeX402Provider{
+		requirements: &purserpb.PaymentRequirements{X402Version: 2, Error: internal, TopupUrl: "/account/billing"},
+	}, nil)
+	body, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response["message"] != "x402 payments are temporarily unavailable" || strings.Contains(string(body), "wei") {
+		t.Fatalf("public 402 = %s, want the generic unavailable message", body)
+	}
+	if response["code"] != "INSUFFICIENT_BALANCE" {
+		t.Fatalf("code = %v, want INSUFFICIENT_BALANCE", response["code"])
+	}
+
+	coded := build402Response(context.Background(), "tenant-1", "op", "/path", fakeX402Provider{
+		requirements: &purserpb.PaymentRequirements{
+			X402Version: 2, Error: "Complete your billing country before paying.", ErrorCode: "BILLING_PROFILE_REQUIRED",
+			RequiredFields: []string{"country"},
+		},
+	}, nil)
+	if coded["message"] != "Complete your billing country before paying." || coded["code"] != "BILLING_PROFILE_REQUIRED" ||
+		!reflect.DeepEqual(coded["required_fields"], []string{"country"}) {
+		t.Fatalf("coded refusal = %#v", coded)
 	}
 }

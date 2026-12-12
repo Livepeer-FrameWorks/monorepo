@@ -210,13 +210,7 @@ func buildViewer402ResponseWithHeader(ctx context.Context, serviceClients *clien
 		return response, ""
 	}
 	if requirements.Error != "" {
-		response["message"] = requirements.Error
-		if requirements.ErrorCode != "" {
-			response["code"] = requirements.ErrorCode
-		}
-		if len(requirements.RequiredFields) > 0 {
-			response["required_fields"] = requirements.RequiredFields
-		}
+		applyX402RequirementsRefusal(response, requirements, "viewer", tenantID, nil)
 		return response, ""
 	}
 

@@ -390,6 +390,13 @@ for recovery of legacy platform-address payments and is not advertised.
 }
 ```
 
+When Purser withholds the requirements, the 402 has no `accepts`. A refusal
+with a public reason code, such as `BILLING_PROFILE_REQUIRED` with
+`required_fields`, is passed through as `code` and `message`. Any other refusal
+(payments disabled, settlement not ready, facilitator unavailable) is presented
+as `"x402 payments are temporarily unavailable"`; Purser's detail is logged by
+Bridge and counted in `bridge_x402_requirements_withheld_total{surface}`.
+
 The quote covers the tenant's current negative balance plus
 `X402_PREPAID_BUFFER_EUR_CENTS`, with `X402_TOPUP_USD_CENTS` as the minimum.
 The USD/EUR rate is locked into the short-lived quote. Amount, asset, CAIP-2

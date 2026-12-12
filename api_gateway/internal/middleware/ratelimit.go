@@ -1178,13 +1178,7 @@ func build402ResponseWithHeader(ctx context.Context, tenantID, operationName, re
 			// Continue without x402 - human flow still works
 		} else if requirements != nil {
 			if requirements.Error != "" {
-				response["message"] = requirements.Error
-				if requirements.ErrorCode != "" {
-					response["code"] = requirements.ErrorCode
-				}
-				if len(requirements.RequiredFields) > 0 {
-					response["required_fields"] = requirements.RequiredFields
-				}
+				applyX402RequirementsRefusal(response, requirements, "graphql", tenantID, logger)
 				return response, ""
 			}
 			response["x402Version"] = requirements.X402Version
