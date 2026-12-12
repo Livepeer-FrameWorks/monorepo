@@ -10,6 +10,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -602,9 +603,7 @@ func TestGeneratedQueryCatalogPrepares_RealYugabyte(t *testing.T) {
 func prepareCommodoreQueryCatalog(t *testing.T, db *sql.DB) {
 	t.Helper()
 	queries := commodoreGeneratedQueries(t)
-	if len(queries) != 534 {
-		t.Fatalf("found %d generated Commodore queries, want 534", len(queries))
-	}
+	assertCommodoreCatalogMatchesQuerySources(t, queries)
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -869,6 +868,59 @@ func TestStorageArtifactStatusFollowsInProgressLifecycleOverSync_RealPG(t *testi
 			t.Fatalf("lifecycle %v synced=%v: status %q, want %q", tc.lifecycle, tc.synced, got, tc.want)
 		}
 	}
+}
+
+// assertCommodoreCatalogMatchesQuerySources requires the parsed constants to
+// name exactly the queries declared in the sqlc sources, so a parser that
+// misses constants cannot shrink the set of queries the catalog test prepares.
+func assertCommodoreCatalogMatchesQuerySources(t *testing.T, queries []commodoreGeneratedQuery) {
+	t.Helper()
+	generated := make(map[string]int, len(queries))
+	for _, query := range queries {
+		generated[sqlcQueryName(t, query.file, query.sql)]++
+	}
+	paths, err := filepath.Glob("../queries/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) == 0 {
+		t.Fatal("found no sqlc query sources in ../queries")
+	}
+	declared := map[string]int{}
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(content), "\n") {
+			if strings.HasPrefix(line, "-- name:") {
+				declared[sqlcQueryName(t, path, line)]++
+			}
+		}
+	}
+	for name, count := range declared {
+		if generated[name] != count {
+			t.Errorf("query %s is declared %d times in ../queries but parsed %d times from the generated constants", name, count, generated[name])
+		}
+	}
+	for name, count := range generated {
+		if declared[name] == 0 {
+			t.Errorf("generated query %s (%d constants) has no declaration in ../queries", name, count)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+}
+
+func sqlcQueryName(t *testing.T, file, text string) string {
+	t.Helper()
+	header, _, _ := strings.Cut(text, "\n")
+	fields := strings.Fields(strings.TrimPrefix(header, "-- name:"))
+	if len(fields) == 0 {
+		t.Fatalf("%s: sqlc header without a query name: %q", file, header)
+	}
+	return fields[0]
 }
 
 type commodoreGeneratedQuery struct {
