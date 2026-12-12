@@ -74,6 +74,11 @@ type ControlMetrics struct {
 	// ChaptersFailed counts DVR chapters driven to a terminal failed state.
 	// Labels: state (failed_source_missing|failed_permanent).
 	ChaptersFailed *prometheus.CounterVec
+	// LiveViewerNoPublisher counts live viewer resolves refused because the
+	// stream has no present publisher. Labels: path (http|grpc), state
+	// (starting|offline), logged ("true" for the one refusal per stream per
+	// minute that is also logged).
+	LiveViewerNoPublisher *prometheus.CounterVec
 }
 
 func ProcessingWaitingMetricsEnabled() bool {

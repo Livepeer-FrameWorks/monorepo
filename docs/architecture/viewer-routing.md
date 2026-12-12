@@ -862,7 +862,11 @@ offline state on every path: the destination cell answers its `PreparePlacement`
 with `FailedPrecondition` carrying the `STREAM_OFFLINE` reason, the router stops
 trying other destinations (they share the source), and the viewer gets
 `404 STREAM_OFFLINE` over HTTP or `FailedPrecondition` over gRPC, never
-`Unavailable`.
+`Unavailable`. The HTTP `404 STREAM_OFFLINE` carries `Retry-After: 2` and
+`Cache-Control: max-age=2`, so players and CDNs polling an offline stream (often
+once per segment request) ask about once every two seconds. Foghorn logs one
+`Live viewer resolve refused: no present publisher` line per stream per minute
+and counts every refusal in `foghorn_live_viewer_no_publisher_total`.
 
 Viewer capacity remains an atomic member lease in shared Valkey. Its identity
 prefers Mist's stable connection ID; Foghorn durably maps

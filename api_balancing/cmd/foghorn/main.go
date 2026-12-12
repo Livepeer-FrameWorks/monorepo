@@ -621,6 +621,11 @@ func main() {
 			"Helmsman processing results Foghorn refused to apply, by reported status and reason",
 			[]string{"status", "reason"},
 		),
+		LiveViewerNoPublisher: metricsCollector.NewCounter(
+			"live_viewer_no_publisher_total",
+			"Live viewer resolves refused because the stream has no present publisher, by path, source state and whether the refusal was logged",
+			[]string{"path", "state", "logged"},
+		),
 	})
 	go control.RunAdmissionEffectEncryptionMigration(context.Background(), logger)
 

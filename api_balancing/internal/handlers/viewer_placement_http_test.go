@@ -1,21 +1,25 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"frameworks/api_balancing/internal/balancer"
 	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/federation"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -157,15 +161,19 @@ func preparedHTTPViewer(t *testing.T, req control.ViewerPlacementRequest, endpoi
 
 func TestPreparedViewerHTTPReportsLiveSourceState(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		cause      error
-		status     int
-		code       string
-		retryAfter string
+		name         string
+		cause        error
+		status       int
+		code         string
+		retryAfter   string
+		cacheControl string
 	}{
-		{"starting", control.ErrLiveSourceStarting, http.StatusServiceUnavailable, "STREAM_STARTING", "1"},
-		{"offline", control.ErrLiveSourceOffline, http.StatusNotFound, "STREAM_OFFLINE", ""},
-		{"capacity", balancer.ErrPlacementUnavailable, http.StatusServiceUnavailable, "PLAYBACK_PLACEMENT_UNAVAILABLE", "1"},
+		{"starting", control.ErrLiveSourceStarting, http.StatusServiceUnavailable, "STREAM_STARTING", "1", ""},
+		// Players and CDNs polling an offline stream get a short shared
+		// cache lifetime and an advised retry instead of a fresh resolve each time.
+		{"offline", control.ErrLiveSourceOffline, http.StatusNotFound, "STREAM_OFFLINE", "2", "max-age=2"},
+		{"ended source", federation.ErrSourceNotServing, http.StatusNotFound, "STREAM_OFFLINE", "2", "max-age=2"},
+		{"capacity", balancer.ErrPlacementUnavailable, http.StatusServiceUnavailable, "PLAYBACK_PLACEMENT_UNAVAILABLE", "1", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setupPreparedViewerHTTP(t, false)
@@ -182,6 +190,9 @@ func TestPreparedViewerHTTPReportsLiveSourceState(t *testing.T) {
 			}
 			if w.Code != tc.status || body.Code != tc.code || w.Header().Get("Retry-After") != tc.retryAfter || w.Header().Get("Location") != "" {
 				t.Fatalf("status=%d retry-after=%q body=%s", w.Code, w.Header().Get("Retry-After"), w.Body.String())
+			}
+			if tc.cacheControl != "" && w.Header().Get("Cache-Control") != tc.cacheControl {
+				t.Fatalf("cache-control=%q, want %q", w.Header().Get("Cache-Control"), tc.cacheControl)
 			}
 		})
 	}
@@ -254,5 +265,30 @@ func TestViewerResolveFailureRetriesExhaustedPreparation(t *testing.T) {
 		if w.Code != http.StatusInternalServerError {
 			t.Errorf("%s: invalid preparation answered %d, want 500", contentType, w.Code)
 		}
+	}
+}
+
+// Direct HLS requests against an offline stream arrive once per player poll.
+// The refusal is logged once per stream per minute, not once per request.
+func TestPreparedViewerHTTPLogsOfflineRefusalOncePerStream(t *testing.T) {
+	setupPreparedViewerHTTP(t, false)
+	SetViewerPlacementPreparer(viewerPlacementFunc(func(context.Context, control.ViewerPlacementRequest) (balancer.PlacementPreparationResult, error) {
+		return balancer.PlacementPreparationResult{}, control.ErrLiveSourceOffline
+	}))
+	var out bytes.Buffer
+	captured := logrus.New()
+	captured.SetOutput(&out)
+	previous := logger
+	logger = captured
+	t.Cleanup(func() { logger = previous })
+	for range 20 {
+		c, w := playbackCtxArms(t, "public/hls/index.m3u8")
+		HandleGenericViewerPlayback(c)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("offline request status = %d", w.Code)
+		}
+	}
+	if got := strings.Count(out.String(), "no present publisher"); got > 1 {
+		t.Fatalf("20 offline requests logged %d refusal lines, want at most 1", got)
 	}
 }

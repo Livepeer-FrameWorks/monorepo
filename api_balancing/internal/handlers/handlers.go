@@ -2650,18 +2650,22 @@ func HandleGenericViewerPlayback(c *gin.Context) {
 		}
 
 		if errors.Is(err, control.ErrLiveSourceStarting) || errors.Is(err, control.ErrLiveSourceOffline) {
-			logger.WithError(err).WithFields(logging.Fields{
+			control.LogLiveViewerNoPublisher(logger, "http", resolution.TenantId, contentID, logging.Fields{
 				"view_key": viewKey, "internal_name": contentID, "content_type": contentType,
-			}).Info("Live viewer resolve refused: no present publisher")
+			}, err)
 		}
 		if errors.Is(err, control.ErrLiveSourceStarting) {
 			c.Header("Retry-After", strconv.Itoa(int(control.LiveSourceStartingRetryAfter/time.Second)))
 			respondPlaybackError(c, http.StatusServiceUnavailable, "STREAM_STARTING", "The stream is starting; retry after the advised delay", nil)
 			return
 		}
-		// Offline is a state to wait on, so it carries no Retry-After.
+		// Offline is a state to wait on. Players and CDNs poll it, often once
+		// per segment request; a short cache lifetime and an advised retry
+		// (RFC 9110 section 10.2.3) bound how often each asks again.
 		if errors.Is(err, control.ErrLiveSourceOffline) {
-			c.Header("Cache-Control", "no-store")
+			seconds := strconv.Itoa(int(control.LiveSourceOfflineRetryAfter / time.Second))
+			c.Header("Cache-Control", "max-age="+seconds)
+			c.Header("Retry-After", seconds)
 			respondPlaybackError(c, http.StatusNotFound, "STREAM_OFFLINE", "The stream is offline", nil)
 			return
 		}

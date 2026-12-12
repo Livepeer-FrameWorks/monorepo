@@ -450,7 +450,9 @@ paying again. The invoice can still look unpaid after a payment.
 | `STREAM_OFFLINE`  | No publisher is live. Wait for the stream to go live instead of retrying immediately.                                                                             |
 
 The `/play` endpoint reports the same states as HTTP `503` with code `STREAM_STARTING` and a
-`Retry-After` header, and HTTP `404` with code `STREAM_OFFLINE`.
+`Retry-After` header, and HTTP `404` with code `STREAM_OFFLINE`, `Retry-After: 2` and
+`Cache-Control: max-age=2`. A player or CDN polling an offline stream can reuse that answer for
+two seconds.
 
 `resolveIngestEndpoint` says why it refused a stream key in `extensions.reason`, next to the
 general `extensions.code`. Several reasons share a code, so read the reason to tell, for example,
