@@ -1819,13 +1819,16 @@ func (q *Queries) ResolvePendingTopupReviewHolds(ctx context.Context, arg Resolv
 
 const restoreReturnedOperatorAccruals = `-- name: RestoreReturnedOperatorAccruals :execrows
 UPDATE purser.operator_credit_ledger accrual
-SET status = clawback.notes->>'accrual_status', updated_at = NOW()
+SET status = CASE
+        WHEN clawback.notes->>'accrual_status' IN ('held', 'accruing', 'eligible') THEN clawback.notes->>'accrual_status'
+        ELSE 'held'
+    END,
+    updated_at = NOW()
 FROM purser.operator_credit_clawback_reversals link
 JOIN purser.operator_credit_ledger clawback ON clawback.id = link.operator_credit_ledger_id
 WHERE link.payment_reversal_id = $1::text::uuid
   AND accrual.id = link.accrual_ledger_id
   AND accrual.status = 'clawed_back'
-  AND clawback.notes->>'accrual_status' IN ('held', 'accruing', 'eligible')
   AND NOT EXISTS (
       SELECT 1 FROM purser.operator_credit_ledger open_clawback
       WHERE open_clawback.reverses_ledger_id = accrual.id AND open_clawback.entry_type = 'clawback'
@@ -1837,8 +1840,9 @@ WHERE link.payment_reversal_id = $1::text::uuid
 `
 
 // Gives an accrual back the status a returned clawback took from it, once no
-// clawback of that accrual is left uncancelled. Clawbacks booked before their
-// notes carried accrual_status leave the accrual as it is.
+// clawback of that accrual is left uncancelled. A clawback booked before its
+// notes carried accrual_status does not say which status that was, so the
+// accrual becomes held: an operator reviews it before any payout.
 func (q *Queries) RestoreReturnedOperatorAccruals(ctx context.Context, paymentReversalID string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, restoreReturnedOperatorAccruals, paymentReversalID)
 	if err != nil {
@@ -1859,10 +1863,17 @@ SELECT clawback.source_type, clawback.invoice_line_item_id, clawback.provider_us
        clawback.cluster_owner_tenant_id, clawback.cluster_id, clawback.invoice_id,
        clawback.period_start, clawback.period_end, clawback.currency,
        -clawback.gross_cents, -clawback.platform_fee_cents, -clawback.payable_cents,
-       clawback.status,
+       CASE
+           WHEN clawback.status <> 'paid_out' THEN clawback.status
+           WHEN accrual.status = 'paid_out' THEN 'eligible'
+           WHEN accrual.status <> 'clawed_back' THEN accrual.status
+           WHEN clawback.notes->>'accrual_status' IN ('held', 'accruing', 'eligible') THEN clawback.notes->>'accrual_status'
+           ELSE 'held'
+       END,
        jsonb_build_object('payment_reversal_id', $1::text, 'reason', 'reversal_returned')
 FROM purser.operator_credit_clawback_reversals link
 JOIN purser.operator_credit_ledger clawback ON clawback.id = link.operator_credit_ledger_id
+JOIN purser.operator_credit_ledger accrual ON accrual.id = link.accrual_ledger_id
 WHERE link.payment_reversal_id = $1::text::uuid
   AND NOT EXISTS (
       SELECT 1 FROM purser.operator_credit_ledger returned
@@ -1874,8 +1885,12 @@ DO NOTHING
 
 // A returned reversal (won dispute, failed refund) cancels each clawback it
 // booked with an adjustment of the opposite sign and the clawback's status, so
-// every status-filtered sum nets to zero. Replays find the adjustment, and
-// uq_op_credit_adjustment_reverses makes a concurrent second insert a no-op.
+// every status-filtered sum nets to zero. A clawback a payout already settled
+// (paid_out) is cancelled by money the operator is owed again, not paid: its
+// adjustment takes the status RestoreReturnedOperatorAccruals gives the
+// accrual, and eligible for an accrual that was itself paid out. Replays find
+// the adjustment, and uq_op_credit_adjustment_reverses makes a concurrent
+// second insert a no-op.
 func (q *Queries) ReturnOperatorCreditClawbacks(ctx context.Context, paymentReversalID string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, returnOperatorCreditClawbacks, paymentReversalID)
 	if err != nil {

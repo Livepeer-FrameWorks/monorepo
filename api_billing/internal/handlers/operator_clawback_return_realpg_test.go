@@ -109,3 +109,63 @@ FROM purser.operator_credit_ledger WHERE id = $1`, s.clawback)
 		t.Fatalf("a second adjustment of the clawback = %v, want a unique violation", err)
 	}
 }
+
+// operatorLedgerState reads the accrual's status, the cancelling adjustment's status, and the operator's payable sum
+// for the invoice over the statuses operator revenue reports count.
+func operatorLedgerState(t *testing.T, db *sql.DB, s refundedOperatorClawback) (accrual, adjustment string, counted int64) {
+	t.Helper()
+	if err := db.QueryRow(`SELECT
+    (SELECT status FROM purser.operator_credit_ledger WHERE id = $1),
+    COALESCE((SELECT status FROM purser.operator_credit_ledger WHERE entry_type = 'adjustment' AND reverses_ledger_id = $2), ''),
+    (SELECT COALESCE(SUM(payable_cents), 0)::bigint FROM purser.operator_credit_ledger
+      WHERE invoice_id = $3 AND status IN ('accruing', 'eligible', 'paid_out', 'clawed_back'))`,
+		s.accrual, s.clawback, s.charge.invoice).Scan(&accrual, &adjustment, &counted); err != nil {
+		t.Fatal(err)
+	}
+	return accrual, adjustment, counted
+}
+
+// A clawback booked before clawbacks recorded the accrual's status does not say what to give the accrual back, so the
+// failed refund leaves the accrual held for operator review. The adjustment keeps cancelling the clawback in the
+// counted sums, so nothing becomes payable before that review.
+func TestFailedRefundHoldsAnAccrualWhoseClawbackRecordedNoStatus_RealPG(t *testing.T) {
+	db := startPurserUsageRealPG(t)
+	s := seedRefundedOperatorClawback(t, db, "re_legacy_clawback", "eligible")
+	if _, err := db.Exec(`UPDATE purser.operator_credit_ledger SET notes = notes - 'accrual_status' WHERE id = $1`, s.clawback); err != nil {
+		t.Fatal(err)
+	}
+	if accrual, _, counted := operatorLedgerState(t, db, s); accrual != "clawed_back" || counted != 0 {
+		t.Fatalf("after the refund: accrual %s, counted payable %d; want clawed_back and 0", accrual, counted)
+	}
+	for range 2 {
+		stripeRefundFailed(t, s.charge.service, s.chargeID, s.reference, s.refund, 2500)
+		if accrual, adjustment, counted := operatorLedgerState(t, db, s); accrual != "held" || adjustment != "clawed_back" || counted != 0 {
+			t.Fatalf("after the refund failed: accrual %s, adjustment %s, counted payable %d; want held, clawed_back and 0", accrual, adjustment, counted)
+		}
+	}
+}
+
+// An accrual that was held when its clawback was booked is held again, and its adjustment cancels the clawback in
+// the counted sums, so the operator's counted payable stays zero.
+func TestFailedRefundReturnsAHeldAccrualToHeld_RealPG(t *testing.T) {
+	db := startPurserUsageRealPG(t)
+	s := seedRefundedOperatorClawback(t, db, "re_held_clawback", "held")
+	stripeRefundFailed(t, s.charge.service, s.chargeID, s.reference, s.refund, 2500)
+	if accrual, adjustment, counted := operatorLedgerState(t, db, s); accrual != "held" || adjustment != "clawed_back" || counted != 0 {
+		t.Fatalf("after the refund failed: accrual %s, adjustment %s, counted payable %d; want held, clawed_back and 0", accrual, adjustment, counted)
+	}
+}
+
+// A clawback a payout already settled is cancelled by money the operator is owed again: the adjustment takes the
+// status the accrual gets back, not the clawback's paid_out.
+func TestFailedRefundOfAPaidOutClawbackOwesTheOperatorAgain_RealPG(t *testing.T) {
+	db := startPurserUsageRealPG(t)
+	s := seedRefundedOperatorClawback(t, db, "re_paid_out_clawback", "eligible")
+	if _, err := db.Exec(`UPDATE purser.operator_credit_ledger SET status = 'paid_out' WHERE id = $1`, s.clawback); err != nil {
+		t.Fatal(err)
+	}
+	stripeRefundFailed(t, s.charge.service, s.chargeID, s.reference, s.refund, 2500)
+	if accrual, adjustment, counted := operatorLedgerState(t, db, s); accrual != "eligible" || adjustment != "eligible" || counted != 900 {
+		t.Fatalf("after the refund failed: accrual %s, adjustment %s, counted payable %d; want eligible, eligible and 900", accrual, adjustment, counted)
+	}
+}

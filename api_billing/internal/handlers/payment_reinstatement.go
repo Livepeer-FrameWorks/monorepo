@@ -269,7 +269,8 @@ func (s *Service) recordRefundFailure(ctx context.Context, queries *purserdb.Que
 // payment's and invoice's reversed amounts and settles the invoice again when
 // its confirmed payments cover it. Each operator credit clawback the reversal
 // booked is cancelled by an adjustment, and an accrual it fully clawed back gets
-// its earlier status again. The reversal is flagged for operators.
+// its earlier status again, or held when the clawback did not record it. The
+// reversal is flagged for operators.
 func undoInvoicePaymentReversalTx(ctx context.Context, queries *purserdb.Queries, row purserdb.LockProviderPaymentReversalRow) error {
 	if err := queries.AddBillingPaymentReversedAmount(ctx, purserdb.AddBillingPaymentReversedAmountParams{
 		AmountCents: -row.AmountCents, PaymentID: row.PaymentID,

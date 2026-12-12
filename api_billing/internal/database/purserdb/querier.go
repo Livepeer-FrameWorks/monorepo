@@ -1163,8 +1163,9 @@ type Querier interface {
 	// never from callback headers or customer-supplied metadata.
 	ResolveStripeWebhookOwners(ctx context.Context, arg ResolveStripeWebhookOwnersParams) ([]string, error)
 	// Gives an accrual back the status a returned clawback took from it, once no
-	// clawback of that accrual is left uncancelled. Clawbacks booked before their
-	// notes carried accrual_status leave the accrual as it is.
+	// clawback of that accrual is left uncancelled. A clawback booked before its
+	// notes carried accrual_status does not say which status that was, so the
+	// accrual becomes held: an operator reviews it before any payout.
 	RestoreReturnedOperatorAccruals(ctx context.Context, paymentReversalID string) (int64, error)
 	RetainCurrentFreeFundingPreference(ctx context.Context, arg RetainCurrentFreeFundingPreferenceParams) (RetainCurrentFreeFundingPreferenceRow, error)
 	RetainDeliveredHistoricalMollieCheckout(ctx context.Context, arg RetainDeliveredHistoricalMollieCheckoutParams) (int64, error)
@@ -1173,8 +1174,12 @@ type Querier interface {
 	RetainProviderTaxExpectation(ctx context.Context, arg RetainProviderTaxExpectationParams) error
 	// A returned reversal (won dispute, failed refund) cancels each clawback it
 	// booked with an adjustment of the opposite sign and the clawback's status, so
-	// every status-filtered sum nets to zero. Replays find the adjustment, and
-	// uq_op_credit_adjustment_reverses makes a concurrent second insert a no-op.
+	// every status-filtered sum nets to zero. A clawback a payout already settled
+	// (paid_out) is cancelled by money the operator is owed again, not paid: its
+	// adjustment takes the status RestoreReturnedOperatorAccruals gives the
+	// accrual, and eligible for an accrual that was itself paid out. Replays find
+	// the adjustment, and uq_op_credit_adjustment_reverses makes a concurrent
+	// second insert a no-op.
 	ReturnOperatorCreditClawbacks(ctx context.Context, paymentReversalID string) (int64, error)
 	ReviewX402MutationResult(ctx context.Context, arg ReviewX402MutationResultParams) (int64, error)
 	RevokeCryptoAdvanceFundingLot(ctx context.Context, arg RevokeCryptoAdvanceFundingLotParams) error
