@@ -167,28 +167,20 @@ func main() {
 			}
 		}
 	}()
-	go func() {
-		ticker := time.NewTicker(catalogInterval)
-		defer ticker.Stop()
-		for {
-			refreshCtx, stop := context.WithTimeout(ctx, coordinator.CatalogRefreshTimeout)
-			resources, refreshErr := catalog.List(refreshCtx)
-			stop()
-			if refreshErr != nil {
-				logger.WithError(refreshErr).Warn("Catalog refresh failed; preserving inventory")
-			} else if refreshErr = api.Store.Update(ctx, func(s *store.State, _ *sql.Tx) error { engine.Catalog(s, resources, time.Now().UTC()); return nil }); refreshErr != nil {
-				logger.WithError(refreshErr).Error("Catalog persistence failed")
-			}
-			if ctx.Err() == nil {
-				readiness.CatalogRefreshed(time.Now().UTC(), refreshErr)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
+	go runCatalogRefreshes(ctx, catalogInterval, func() error {
+		refreshCtx, stop := context.WithTimeout(ctx, coordinator.CatalogRefreshTimeout)
+		resources, refreshErr := catalog.List(refreshCtx)
+		stop()
+		if refreshErr != nil {
+			logger.WithError(refreshErr).Warn("Catalog refresh failed; preserving inventory")
+		} else if refreshErr = api.Store.Update(ctx, func(s *store.State, _ *sql.Tx) error { engine.Catalog(s, resources, time.Now().UTC()); return nil }); refreshErr != nil {
+			logger.WithError(refreshErr).Error("Catalog persistence failed")
 		}
-	}()
+		if ctx.Err() == nil {
+			readiness.CatalogRefreshed(time.Now().UTC(), refreshErr)
+		}
+		return refreshErr
+	})
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()

@@ -16,6 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/time/rate"
 )
 
 const contractABI = `[
@@ -36,6 +37,9 @@ const percDivisor = 1_000_000
 // catalogConcurrency bounds the eth_calls one refresh keeps in flight.
 const catalogConcurrency = 8
 
+// Keep requests spaced even when several independent contract reads are ready.
+const catalogRPCRequestsPerSecond = 10
+
 type ChainReader interface {
 	ChainID(context.Context) (*big.Int, error)
 	BlockNumber(context.Context) (uint64, error)
@@ -46,6 +50,7 @@ type Catalog struct {
 	Controller      common.Address
 	Environment     string
 	ExpectedNetwork string
+	rpcLimiter      *rate.Limiter
 }
 
 func DialCatalog(ctx context.Context, rpc, controller, network, environment string) (*Catalog, func(), error) {
@@ -56,15 +61,35 @@ func DialCatalog(ctx context.Context, rpc, controller, network, environment stri
 	if err != nil {
 		return nil, nil, err
 	}
-	return &Catalog{Client: c, Controller: common.HexToAddress(controller), Environment: environment, ExpectedNetwork: network}, c.Close, nil
+	return &Catalog{
+		Client:          c,
+		Controller:      common.HexToAddress(controller),
+		Environment:     environment,
+		ExpectedNetwork: network,
+		rpcLimiter:      rate.NewLimiter(catalogRPCRequestsPerSecond, 1),
+	}, c.Close, nil
 }
+
+func (c *Catalog) waitForRPC(ctx context.Context) error {
+	if c.rpcLimiter == nil {
+		return ctx.Err()
+	}
+	return c.rpcLimiter.Wait(ctx)
+}
+
 func (c *Catalog) List(ctx context.Context) ([]networkobservation.Resource, error) {
+	if err := c.waitForRPC(ctx); err != nil {
+		return nil, err
+	}
 	network, err := c.Client.ChainID(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if c.ExpectedNetwork != "" && network.String() != c.ExpectedNetwork {
 		return nil, fmt.Errorf("livepeer RPC network mismatch")
+	}
+	if waitErr := c.waitForRPC(ctx); waitErr != nil {
+		return nil, waitErr
 	}
 	block, err := c.Client.BlockNumber(ctx)
 	if err != nil {
@@ -79,6 +104,9 @@ func (c *Catalog) List(ctx context.Context) ([]networkobservation.Resource, erro
 		data, packErr := parsed.Pack(method, args...)
 		if packErr != nil {
 			return nil, packErr
+		}
+		if waitErr := c.waitForRPC(ctx); waitErr != nil {
+			return nil, fmt.Errorf("%s: %w", method, waitErr)
 		}
 		result, callErr := c.Client.CallContract(ctx, ethereum.CallMsg{To: &to, Data: data}, at)
 		if callErr != nil {

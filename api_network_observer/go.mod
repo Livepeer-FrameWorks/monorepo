@@ -14,6 +14,7 @@ require (
 	github.com/prometheus/common v0.67.5
 	github.com/twmb/franz-go/pkg/kadm v1.18.0
 	golang.org/x/sync v0.20.0
+	golang.org/x/time v0.9.0
 	google.golang.org/grpc v1.80.0
 	google.golang.org/protobuf v1.36.12
 )
