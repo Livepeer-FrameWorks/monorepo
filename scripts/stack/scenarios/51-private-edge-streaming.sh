@@ -46,9 +46,7 @@ on_exit() { local rc=$?; cleanup || rc=1; exit "$rc"; }
 trap on_exit EXIT
 
 log 'sign up, verify email and log in as an ordinary tenant'
-code=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" \
-  '{email:$e,password:$p,first_name:"Stack",last_name:"Streaming"} + $b' |
-  curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
+code=$(register_account "$email" "$password" Stack Streaming)
 check 'tenant registration accepted' [ "$code" = 201 ]
 [ "$code" = 201 ] || end_scenario
 eventually 60 'verification email delivered' mail_seen "$email" || end_scenario

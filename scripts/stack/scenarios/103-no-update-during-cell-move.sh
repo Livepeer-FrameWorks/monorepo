@@ -61,9 +61,7 @@ log '0. a fresh tenant creates a private cluster and enrolls an edge into it'
 email=$(test_email "$run")
 password="Stack-$(openssl rand -hex 8)"
 cookies="$WORK/tenant.cookies"
-code=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" \
-  '{email:$e,password:$p,first_name:"Stack",last_name:"Move"} + $b' |
-  curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
+code=$(register_account "$email" "$password" Stack Move)
 [ "$code" = 201 ] || { fail "tenant registration returned $code"; finish; }
 eventually 60 'verification email delivered' mail_seen "$email" || finish
 code=$(jq -cn --arg t "$(mail_token "$email")" '{token:$t}' |

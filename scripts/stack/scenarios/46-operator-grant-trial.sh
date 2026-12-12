@@ -132,9 +132,7 @@ operator_login || {
 }
 email=$(test_email "trial-$(date +%s)-$RANDOM")
 password="Stack-$(openssl rand -hex 8)"
-registration=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" \
-  '{email:$e,password:$p,first_name:"Stack",last_name:"Trial"} + $b' |
-  curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
+registration=$(register_account "$email" "$password" Stack Trial)
 check 'trial signup accepted' [ "$registration" = 201 ]
 [ "$registration" = 201 ] || finish_trial
 eventually "$MAIL_BOUND_S" 'trial verification email delivered' mail_seen "$email" || finish_trial

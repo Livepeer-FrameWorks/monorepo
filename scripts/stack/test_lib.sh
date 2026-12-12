@@ -907,9 +907,10 @@ class H(http.server.BaseHTTPRequestHandler):
     body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
     with open(log,'a') as f:f.write(self.path+' '+body['email']+' '+body['human_check']+'\n')
     status,_,retry=(plan.pop(0) if plan else '500').partition(':')
+    reply=('{"status":%s}'%status).encode()
     self.send_response(int(status))
     if retry:self.send_header('Retry-After',retry)
-    self.send_header('Content-Length','0');self.end_headers()
+    self.send_header('Content-Length',str(len(reply)));self.end_headers();self.wfile.write(reply)
   def log_message(self,*a):pass
 s=http.server.HTTPServer(('127.0.0.1',0),H)
 with open(port_file,'w') as f:f.write(str(s.server_address[1]))
@@ -920,21 +921,32 @@ PY
   for _ in $(seq 50); do [ -s "$port_file" ] && break; command sleep 0.1; done
   : >"$work/register-slept"
   sleep() { printf '%s ' "$1" >>"$work/register-slept"; }
-  code=$(BRIDGE_URL="http://127.0.0.1:$(cat "$port_file")" register_account fixture@stack.test secret Stack Fixture)
+  rm -f "$work/register-body"
+  code=$(BRIDGE_URL="http://127.0.0.1:$(cat "$port_file")" register_account fixture@stack.test secret Stack Fixture "$work/register-body")
   kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null
-  printf '%s %s slept:%s\n' "$code" "$(grep -c '^/auth/register fixture@stack.test human$' "$log")" "$(cat "$work/register-slept")"
+  printf '%s %s slept:%s body:%s\n' "$code" "$(grep -c '^/auth/register fixture@stack.test human$' "$log")" "$(cat "$work/register-slept")" "$(cat "$work/register-body" 2>/dev/null)"
 )
 registration_waits_out_rate_limit() (
   local got
   got=$(registration_fixture 429:1 201)
-  [ "$got" = "201 2 slept:1 " ] || { echo "    rate-limited then admitted: $got"; return 1; }
+  [ "$got" = '201 2 slept:1  body:{"status":201}' ] || { echo "    rate-limited then admitted: $got"; return 1; }
   got=$(registration_fixture 409)
-  [ "$got" = "409 1 slept:" ] || { echo "    refused registration retried: $got"; return 1; }
+  [ "$got" = '409 1 slept: body:{"status":409}' ] || { echo "    refused registration retried: $got"; return 1; }
   got=$(registration_fixture 429:3600)
-  [ "$got" = "429 1 slept:" ] || { echo "    an hour-long Retry-After was waited: $got"; return 1; }
+  [ "$got" = '429 1 slept: body:{"status":429}' ] || { echo "    an hour-long Retry-After was waited: $got"; return 1; }
 )
 expect 'a rate-limited registration waits its Retry-After and is admitted once' registration_waits_out_rate_limit
+
+# Bridge limits registrations per client address, so a stack script that posts
+# its own registration instead of using register_account fails once the limit
+# is reached.
+registrations_use_register_account() (
+  local inline
+  inline=$(grep -rln --include='*.sh' --include='*.py' '/auth/register' "$here" | grep -v -e "^$here/lib.sh$" -e "^$here/test_lib.sh$")
+  [ -z "$inline" ] || { echo "    scripts registering without register_account:"; printf '      %s\n' $inline; return 1; }
+)
+expect 'every stack registration goes through register_account' registrations_use_register_account
 
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"

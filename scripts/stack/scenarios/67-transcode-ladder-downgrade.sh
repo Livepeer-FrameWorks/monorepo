@@ -10,8 +10,8 @@ need jq curl python3 openssl || finish
 . "$STACK_LIB_DIR/cli-context.sh"
 email=$(test_email "ladder-downgrade-$(date +%s)-$RANDOM")
 password="Stack-$(openssl rand -hex 8)"
-registration=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" '{email:$e,password:$p,first_name:"Stack",last_name:"Ladder"}+$b' | curl -s -m 30 -w '\n%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
-[ "$(echo "$registration" | tail -1)" = 201 ] || { fail 'register ladder test tenant'; finish; }
+registration=$(register_account "$email" "$password" Stack Ladder)
+[ "$registration" = 201 ] || { fail 'register ladder test tenant'; finish; }
 eventually 60 'verification mail arrives' mail_seen "$email" || finish
 token=$(mail_token "$email")
 verified=$(jq -cn --arg t "$token" '{token:$t}' | curl -s -m 30 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/verify")

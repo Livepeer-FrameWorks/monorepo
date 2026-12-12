@@ -481,8 +481,7 @@ register_guest() {
   local email password code cookies="$GUEST_STATE/cookies"
   email=$(test_email "$RUN")
   password="Stack-$(openssl rand -hex 8)"
-  code=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" '{email:$e,password:$p,first_name:"Stack",last_name:"Boundary"}+$b' |
-    curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
+  code=$(register_account "$email" "$password" Stack Boundary)
   [ "$code" = 201 ] || { echo "    register: HTTP $code"; return 1; }
   eventually 60 'the guest verification email arrived' mail_seen "$email" || return 1
   code=$(jq -cn --arg t "$(mail_token "$email")" '{token:$t}' |

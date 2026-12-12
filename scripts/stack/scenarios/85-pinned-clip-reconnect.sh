@@ -16,9 +16,7 @@ run="clip-reconnect-$(date +%s)-$RANDOM"
 email=$(test_email "clip-reconnect-$(date +%s)-$RANDOM")
 password="Stack-$(openssl rand -hex 8)"
 cookies="$STACK_STATE_DIR/clip-reconnect.cookies"
-registered=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" \
-  '{email:$e,password:$p,first_name:"Stack",last_name:"Reconnect"}+$b' |
-  curl -s -m 30 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
+registered=$(register_account "$email" "$password" Stack Reconnect)
 [ "$registered" = 201 ] || { fail 'register clip fixture tenant'; finish; }
 eventually 60 'clip fixture verification email arrives' mail_seen "$email" || finish
 verification=$(mail_token "$email")

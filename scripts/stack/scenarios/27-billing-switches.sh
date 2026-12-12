@@ -44,11 +44,9 @@ trap end_grant_on_exit EXIT
 
 email=$(test_email "billing-$(date +%s)-$RANDOM")
 password="Stack-$(openssl rand -hex 8)"
-registration=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" \
-  '{email:$e,password:$p,first_name:"Stack",last_name:"Billing"} + $b' |
-  curl -s -m 20 -w '\n%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
-check 'billing tenant registration accepted' [ "$(echo "$registration" | tail -1)" = 201 ]
-[ "$(echo "$registration" | tail -1)" = 201 ] || finish
+registration=$(register_account "$email" "$password" Stack Billing)
+check 'billing tenant registration accepted' [ "$registration" = 201 ]
+[ "$registration" = 201 ] || finish
 eventually 60 'billing tenant verification mail delivered' mail_seen "$email"
 token=$(mail_token "$email")
 check 'billing tenant verification token present' [ -n "$token" ]

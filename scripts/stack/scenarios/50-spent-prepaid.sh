@@ -45,9 +45,7 @@ log 'sign up, verify and fund the tenant with EUR 10, which moves it to prepaid'
 email=$(test_email "$run")
 password="Stack-$(openssl rand -hex 8)"
 cookies="$STACK_STATE_DIR/cookies"
-code=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" \
-  '{email:$e,password:$p,first_name:"Stack",last_name:"Spent"} + $b' |
-  curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
+code=$(register_account "$email" "$password" Stack Spent)
 check 'tenant registration accepted' [ "$code" = 201 ]
 [ "$code" = 201 ] || finish
 eventually 60 'verification email delivered' mail_seen "$email" || finish

@@ -11,10 +11,12 @@
 need jq curl python3 || finish
 COOKIES="$STACK_STATE_DIR/register-cookies"
 
-register() { # register <email> <password>
-  jq -cn --arg e "$1" --arg p "$2" --argjson b "$(bot_fields)" \
-    '{email:$e,password:$p,first_name:"Stack",last_name:"Tester"} + $b' |
-    curl -s -m 20 -w '\n%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register"
+register() { # register <email> <password>: prints the response body, then the HTTP status on its own line
+  local body code
+  body=$(mktemp "${TMPDIR:-/tmp}/fw-register-body.XXXXXX")
+  code=$(register_account "$1" "$2" Stack Tester "$body")
+  printf '%s\n%s\n' "$(cat "$body")" "$code"
+  rm -f "$body"
 }
 log "register -> email -> verify -> login -> first stream"
 EMAIL=$(test_email "$(date +%s)-$RANDOM")

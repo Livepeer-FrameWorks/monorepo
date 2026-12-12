@@ -16,8 +16,7 @@ cleanup() {
   for id in "${streams[@]}"; do delete_stream "$id"; done
 }
 trap cleanup EXIT
-code=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" '{email:$e,password:$p,first_name:"Stack",last_name:"Pull"}+$b' |
-  curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
+code=$(register_account "$email" "$password" Stack Pull)
 check 'Free cap account registers' [ "$code" = 201 ]
 [ "$code" = 201 ] || finish
 eventually 60 'Free cap verification email arrives' mail_seen "$email" || finish

@@ -40,11 +40,9 @@ operator_json() { operator_login && FW_USER_TOKEN="$operator_jwt" cli_json "$@";
 
 email=$(test_email "downgrade-$(date +%s)-$RANDOM")
 password="Stack-$(openssl rand -hex 8)"
-registration=$(jq -cn --arg e "$email" --arg p "$password" --argjson b "$(bot_fields)" \
-  '{email:$e,password:$p,first_name:"Stack",last_name:"Downgrade"} + $b' |
-  curl -s -m 20 -w '\n%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
-check 'downgrade tenant registration accepted' [ "$(echo "$registration" | tail -1)" = 201 ]
-[ "$(echo "$registration" | tail -1)" = 201 ] || finish
+registration=$(register_account "$email" "$password" Stack Downgrade)
+check 'downgrade tenant registration accepted' [ "$registration" = 201 ]
+[ "$registration" = 201 ] || finish
 eventually 60 'downgrade tenant verification mail delivered' mail_seen "$email"
 token=$(mail_token "$email")
 verified=$(jq -cn --arg t "$token" '{token:$t}' |
