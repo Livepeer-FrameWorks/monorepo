@@ -246,11 +246,18 @@ func ReconcileNodePullSessions(ctx context.Context, node string, buffers []*ipcp
 		return 0, errors.New("pull reconciliation store unavailable")
 	}
 	held := make(map[string]map[int64]bool)
+	// A pull the edge holds without a known buffer pid keeps every open session
+	// of that stream on the node: absence is only proven against a known pid.
+	heldUnknown := make(map[string]bool)
 	for _, buffer := range buffers {
-		if !strings.HasPrefix(buffer.GetRuntimeName(), "pull+") || buffer.GetBufferPid() <= 0 {
+		if !strings.HasPrefix(buffer.GetRuntimeName(), "pull+") {
 			continue
 		}
 		internal := strings.TrimPrefix(buffer.GetRuntimeName(), "pull+")
+		if buffer.GetBufferPid() <= 0 {
+			heldUnknown[internal] = true
+			continue
+		}
 		if held[internal] == nil {
 			held[internal] = make(map[int64]bool)
 		}
@@ -265,7 +272,7 @@ func ReconcileNodePullSessions(ctx context.Context, node string, buffers []*ipcp
 		if current != nil && !current() {
 			break
 		}
-		if row.BufferPid.Valid && held[row.StreamInternalName][row.BufferPid.Int64] {
+		if heldUnknown[row.StreamInternalName] || (row.BufferPid.Valid && held[row.StreamInternalName][row.BufferPid.Int64]) {
 			continue
 		}
 		done, err := RetirePullIngestSession(ctx, row.TenantID, row.StreamInternalName, row.ID, IngestEndedAbsentOnReregister, false, logger)

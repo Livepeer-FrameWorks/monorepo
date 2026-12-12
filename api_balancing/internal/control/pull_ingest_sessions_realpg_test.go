@@ -156,6 +156,11 @@ func testPullIngestSessions(t *testing.T, conn *sql.DB) {
 	if n, err := ReconcileNodePullSessions(ctx, fresh.NodeID, inventory, time.UnixMilli(now+40), nil, logging.NewLogger()); err != nil || n != 0 {
 		t.Fatalf("matching inventory ended buffer: n=%d err=%v", n, err)
 	}
+	// A pull the edge holds without a known buffer pid is held, never guessed absent.
+	unknown := []*ipcpb.LiveSourceBuffer{{RuntimeName: "pull+" + internal}}
+	if n, err := ReconcileNodePullSessions(ctx, fresh.NodeID, unknown, time.UnixMilli(now+40), nil, logging.NewLogger()); err != nil || n != 0 {
+		t.Fatalf("unknown buffer pid retired a live session: n=%d err=%v", n, err)
+	}
 	if n, err := ReconcileNodePullSessions(ctx, fresh.NodeID, nil, time.UnixMilli(now+40), func() bool { return false }, logging.NewLogger()); err != nil || n != 0 {
 		t.Fatalf("retired registration changed buffer: n=%d err=%v", n, err)
 	}
