@@ -17,6 +17,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
+	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -259,11 +260,26 @@ func (s *CommodoreServer) completeStreamDeletionInline(ctx context.Context, stre
 	if fErr := database.RetryPostgres(inlineCtx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
 		return s.finalizeStreamDeletion(inlineCtx, streamID, tenantID, "")
 	}); fErr != nil {
-		log.WithError(fErr).Warn("stream deletion finalize failed after ack; outbox worker will retry")
+		logStreamFinalizeFailure(log, fErr)
 		s.kickStreamCleanupOutbox()
 		return "deletion_pending", pendingMessage
 	}
 	return "deleted", "Stream deleted successfully"
+}
+
+// errStreamIngestStopPending rolls back a finalize while the stream's ingest
+// revocation is still being delivered, which reads the retained stream row.
+// Deletion waits on it routinely, so it is a deferral rather than a failure.
+var errStreamIngestStopPending = fmt.Errorf("stream ingest stop is pending: %w", outbox.ErrSettlementDeferred)
+
+// logStreamFinalizeFailure logs an inline finalize that did not complete. A finalize waiting for the stream's ingest
+// stop to be delivered is the normal course of a deletion and logs at info; any other failure logs at warn.
+func logStreamFinalizeFailure(log *logrus.Entry, err error) {
+	if errors.Is(err, outbox.ErrSettlementDeferred) {
+		log.WithError(err).Info("stream deletion waits for its ingest stop to settle; outbox worker will finalize it")
+		return
+	}
+	log.WithError(err).Warn("stream deletion finalize failed after ack; outbox worker will retry")
 }
 
 // countStreamChildMedia counts the stream's cascade-owned clips and DVR recordings still in the catalog, using the

@@ -7688,7 +7688,7 @@ func (s *CommodoreServer) finalizeStreamDeletion(ctx context.Context, streamID, 
 			}
 			if pendingStop {
 				// Revocation delivery reads the retained stream identity and historical cells.
-				return errors.New("stream ingest stop is pending")
+				return errStreamIngestStopPending
 			}
 
 			// We own the finalization. Read attribution (user) from the still-soft-deleted row (present until the DELETE

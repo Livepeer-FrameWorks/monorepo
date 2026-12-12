@@ -2,6 +2,7 @@ package outbox
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
@@ -20,6 +21,24 @@ type Config struct {
 	// finishes within the claim lease. Zero leaves settlement unbounded (the worker's context).
 	SettleTimeout      time.Duration
 	AlertAfterAttempts int
+}
+
+// ErrSettlementDeferred marks a completion a store cannot settle yet because it waits on other work that is expected
+// to finish (for example a revocation still being delivered). The worker logs it at debug and leaves the row to be
+// claimed again; a store wraps it so the cause stays readable.
+var ErrSettlementDeferred = errors.New("outbox settlement deferred")
+
+// logCompletionFailure logs a failed completion: at debug when the store deferred it, at warn otherwise.
+func (w *Worker[P]) logCompletionFailure(err error, id string) {
+	if w.Logger == nil {
+		return
+	}
+	entry := w.Logger.WithError(err).WithField("outbox_id", id)
+	if errors.Is(err, ErrSettlementDeferred) {
+		entry.Debug("outbox completion deferred; the row is retried")
+		return
+	}
+	entry.Warn("mark outbox completed failed")
 }
 
 type Claim[P any] struct {
@@ -162,9 +181,7 @@ func (w *Worker[P]) processBatch(ctx context.Context) (claimed, completed int) {
 			})
 			scancel()
 			if mErr != nil {
-				if w.Logger != nil {
-					w.Logger.WithError(mErr).WithField("outbox_id", c.ID).Warn("mark outbox completed failed")
-				}
+				w.logCompletionFailure(mErr, c.ID)
 				continue
 			}
 			completed++
@@ -195,8 +212,8 @@ func (w *Worker[P]) TryDispatch(ctx context.Context, id string, currentAttempts 
 			return w.Store.MarkCompleted(sctx, id)
 		})
 		scancel()
-		if mErr != nil && w.Logger != nil {
-			w.Logger.WithError(mErr).WithField("outbox_id", id).Warn("mark outbox completed failed")
+		if mErr != nil {
+			w.logCompletionFailure(mErr, id)
 		}
 		return
 	}

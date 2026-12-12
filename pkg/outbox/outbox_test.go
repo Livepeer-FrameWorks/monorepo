@@ -3,6 +3,7 @@ package outbox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -205,6 +206,29 @@ func TestTryDispatchLogsWarnOnCompletionError(t *testing.T) {
 
 	if n := hook.count(logrus.WarnLevel, "mark outbox completed failed"); n != 1 {
 		t.Fatalf("expected completion-failure warn, got %d", n)
+	}
+}
+
+// A completion the store defers (it waits on other work expected to finish) is the normal course of the row and
+// logs at debug; it never logs the completion-failure warning.
+func TestDeferredCompletionLogsAtDebug(t *testing.T) {
+	deferred := fmt.Errorf("stream ingest stop is pending: %w", ErrSettlementDeferred)
+	for name, run := range map[string]func(*Worker[string]){
+		"ProcessBatch": func(w *Worker[string]) { w.ProcessBatch(context.Background()) },
+		"TryDispatch":  func(w *Worker[string]) { w.TryDispatch(context.Background(), "o1", 0, "p1") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{claims: []Claim[string]{{ID: "o1", Payload: "p1"}}, completedErr: deferred}
+			w, hook := newCapturingWorker(store, &fakeDispatcher{}, 12)
+			w.Logger.SetLevel(logrus.DebugLevel)
+			run(w)
+			if n := hook.count(logrus.WarnLevel, "mark outbox completed failed"); n != 0 {
+				t.Fatalf("deferred completion logged %d warnings", n)
+			}
+			if n := hook.count(logrus.DebugLevel, "outbox completion deferred"); n != 1 {
+				t.Fatalf("deferred completion debug lines = %d, want 1", n)
+			}
+		})
 	}
 }
 
