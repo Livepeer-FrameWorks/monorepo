@@ -3,7 +3,9 @@ package database
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -105,9 +107,30 @@ func TestVerifyPostgresCapabilitiesChecksEveryProbeInOneStatement(t *testing.T) 
 	if len(queries) != 1 {
 		t.Fatalf("executed %d statements, want one for every capability", len(queries))
 	}
-	for _, capability := range CapabilitiesFor("foghorn", EnginePostgres) {
-		if !strings.Contains(queries[0], "("+capability.Probe+")") {
-			t.Fatalf("combined probe omits capability %q", capability.Name)
+	for i, capability := range CapabilitiesFor("foghorn", EnginePostgres) {
+		branch := fmt.Sprintf("(SELECT count(*) FROM (%s) AS capability_%d)", capability.Probe, i)
+		if !strings.Contains(queries[0], branch) {
+			t.Fatalf("combined probe does not execute capability %q as %s", capability.Name, branch)
+		}
+	}
+}
+
+// The combined PostgreSQL check executes every probe, so a probe may only read
+// nothing (LIMIT 0) or be a declared executing probe that names no relation.
+func TestEveryCapabilityProbeReadsNoRows(t *testing.T) {
+	limitZero := regexp.MustCompile(`(?i)\bLIMIT\s+0\s*$`)
+	readsRelation := regexp.MustCompile(`(?i)\b(FROM|JOIN)\b`)
+	for _, service := range CapabilityServices() {
+		for _, capability := range capabilityCatalog[service] {
+			probe := strings.TrimSpace(capability.Probe)
+			switch {
+			case capability.Executes:
+				if readsRelation.MatchString(probe) {
+					t.Errorf("%s executing capability %q reads a relation: %s", service, capability.Name, probe)
+				}
+			case !limitZero.MatchString(probe):
+				t.Errorf("%s capability %q neither ends in LIMIT 0 nor is marked Executes: %s", service, capability.Name, probe)
+			}
 		}
 	}
 }

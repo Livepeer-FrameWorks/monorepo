@@ -17,12 +17,17 @@ const (
 
 // Capability is a deliberately small executable requirement of a service
 // binary. Probe must be read-only and return without consuming application
-// data. These probes complement the migration ledger; they are not another
-// desired-schema manifest.
+// data: a probe that names relations ends in LIMIT 0, so the engine plans it
+// and reads nothing. These probes complement the migration ledger; they are
+// not another desired-schema manifest.
 type Capability struct {
-	Name         string
-	Engine       Engine
-	Probe        string
+	Name   string
+	Engine Engine
+	Probe  string
+	// Executes marks a probe whose requirement is only proven by running it,
+	// such as an engine feature a cluster can disable. It reads no relation,
+	// so it cannot end in LIMIT 0 and stays cheap when run.
+	Executes     bool
 	IntroducedIn string
 }
 
@@ -93,7 +98,7 @@ var capabilityCatalog = map[string][]Capability{
 		{Name: "node bandwidth capacity", Engine: EngineClickHouse, Probe: "SELECT egress_budget, budget_source FROM periscope.node_state_current LIMIT 0", IntroducedIn: "v0.3.16"},
 		{Name: "subsecond viewer lifecycle", Engine: EngineClickHouse, Probe: "SELECT tenant_id, source_timestamp_ms FROM periscope.viewer_connection_events LIMIT 0", IntroducedIn: "v0.3.14"},
 		{Name: "network observations and snapshot rollups", Engine: EngineClickHouse, Probe: "SELECT n.tenant_id, n.event_id, n.inserted_at, n.accounting_version, toTypeName(r.latency_state), toTypeName(r.duration_ratio_state), r.snapshot_version, w.service_charge_numerator, w.accepted_source_ms, g.gateway_id, g.latency_sum FROM periscope.network_observations n, periscope.network_observation_rollups r, periscope.network_work_rollups w, periscope.network_gateway_rollups g LIMIT 0", IntroducedIn: "v0.3.13"},
-		{Name: "distributed ledger-worker locking", Engine: EnginePostgres, Probe: "SELECT pg_try_advisory_xact_lock(hashtext('periscope-ingest:capability'))"},
+		{Name: "distributed ledger-worker locking", Engine: EnginePostgres, Probe: "SELECT pg_try_advisory_xact_lock(hashtext('periscope-ingest:capability'))", Executes: true},
 		{Name: "API delivery identity", Engine: EngineClickHouse, Probe: "SELECT tenant_id, source_event_id, ingested_at_ms FROM periscope.api_requests LIMIT 0"},
 		{Name: "viewer attribution", Engine: EngineClickHouse, Probe: "SELECT tenant_id, cluster_id, node_id, session_id FROM periscope.viewer_connection_events LIMIT 0"},
 		{Name: "domain event projections", Engine: EngineClickHouse, Probe: "SELECT a.tenant_id, a.artifact_id, a.version, e.actor_auth_type, e.actor_token_hash FROM periscope.artifact_state_current_v2 AS a, periscope.api_events AS e LIMIT 0", IntroducedIn: "v0.3.11"},
@@ -172,8 +177,10 @@ func VerifyCapabilities(ctx context.Context, service string, engine Engine, quer
 
 // VerifyPostgresCapabilities checks every PostgreSQL probe of service in one statement, so a binary whose database is
 // a WAN round trip away pays one round trip for the check instead of one per capability. Each probe becomes a
-// subquery of a UNION ALL that returns no rows. Only when that statement fails, and its context has not ended, are the
-// probes run one at a time to name the capability the engine does not satisfy.
+// counted subquery of a UNION ALL, so the engine executes every probe: an executing probe such as an advisory lock
+// fails here when the cluster has the feature disabled, and a LIMIT 0 probe still reads nothing. Only when that
+// statement fails, and its context has not ended, are the probes run one at a time to name the capability the engine
+// does not satisfy.
 func VerifyPostgresCapabilities(ctx context.Context, service string, query func(context.Context, string) error) error {
 	capabilities := CapabilitiesFor(service, EnginePostgres)
 	if len(capabilities) == 0 {
@@ -181,7 +188,7 @@ func VerifyPostgresCapabilities(ctx context.Context, service string, query func(
 	}
 	branches := make([]string, len(capabilities))
 	for i, capability := range capabilities {
-		branches[i] = fmt.Sprintf("(SELECT 1 FROM (%s) AS capability_%d LIMIT 0)", capability.Probe, i)
+		branches[i] = fmt.Sprintf("(SELECT count(*) FROM (%s) AS capability_%d)", capability.Probe, i)
 	}
 	err := query(ctx, strings.Join(branches, " UNION ALL "))
 	if err == nil {

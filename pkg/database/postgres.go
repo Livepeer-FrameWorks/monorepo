@@ -289,6 +289,10 @@ func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
 				return queryErr
 			}
 			defer func() { _ = rows.Close() }()
+			// The engine can raise an executing probe's error after the first row, so read every row before
+			// asking for the result.
+			for rows.Next() {
+			}
 			return rows.Err()
 		}); err != nil {
 			_ = db.Close()
