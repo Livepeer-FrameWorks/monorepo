@@ -31591,32 +31591,39 @@ that Commodore's media-authority refresh worker is running, and look in Commodor
 
 ## Livepeer funding
 
-Every five minutes Purser reads each Livepeer gateway's TicketBroker deposit and reserve on
-Arbitrum and tops up one that is below `LIVEPEER_DEPOSIT_LOW_THRESHOLD` from the funding wallet,
-which is the x402 gas wallet. Orchestrators refuse payment tickets that the deposit and reserve
-cannot cover. Live renditions then fall back to local transcoding.
+A Livepeer gateway pays orchestrators from its own TicketBroker deposit and reserve on Arbitrum.
+Every five minutes Purser reads both and refills one that is below
+`LIVEPEER_DEPOSIT_LOW_THRESHOLD`, the top-up policy threshold, from the separate top-up wallet,
+which is the x402 gas wallet. The threshold says when Purser refills, not when payments stop: the
+gateway sends tickets while its deposit covers their face value, and each orchestrator caps the
+face value it accepts at its share of the reserve (reserve divided by its ticket pool size).
+Purser logs a deposit and a reserve below the threshold as separate warnings, each with both
+balances and, once it has a few hours of readings, the estimated runway at the recent drain rate
+(`deposit_runway`, `reserve_runway`).
 
 | Alert                            | Severity | Fires when                                                                          |
 | -------------------------------- | -------- | ----------------------------------------------------------------------------------- |
 | `PurserGasWalletLow`             | critical | the gas wallet holds under 0.005 ETH on a network for 15 minutes                    |
-| `LivepeerGatewayDepositLow`      | warning  | a gateway's deposit stays below the threshold for 30 minutes                        |
-| `LivepeerGatewayReserveLow`      | warning  | a gateway's reserve stays below the threshold for 30 minutes                        |
+| `LivepeerGatewayDepositLow`      | warning  | a gateway's deposit stays below the top-up threshold for 30 minutes                 |
+| `LivepeerGatewayReserveLow`      | warning  | a gateway's reserve stays below the top-up threshold for 30 minutes                 |
 | `LivepeerFundingBlocked`         | warning  | a needed top-up did not happen in three cycles within 20 minutes; `reason` says why |
 | `LivepeerGatewayRepeatedFunding` | warning  | a gateway needed a second top-up within 24 hours                                    |
 
-On Arbitrum, `PurserGasWalletLow` means no gateway can be funded until the wallet is refilled.
+On Arbitrum, `PurserGasWalletLow` means Purser cannot top up any gateway until the wallet is
+refilled; gateways keep paying from what their deposit and reserve still hold.
 `LivepeerFundingBlocked` carries a `reason` label:
 
-- `funding_wallet_low`: the wallet cannot cover the deposit and reserve of a top-up. Refill it.
+- `funding_wallet_low`: the top-up wallet cannot cover the deposit and reserve of a top-up.
+  Refill the top-up wallet.
 - `daily_cap_or_ledger`: the top-up would exceed `LIVEPEER_FUNDING_DAILY_CAP`, or Purser cannot
   read its funding ledger.
 - `pending_transaction`: an earlier funding transaction is still unmined.
 - `transaction_failed`: a funding transaction failed or reverted.
-- `gateway_unreadable`, `funding_wallet_unreadable`, `signer_lock`: Purser cannot read the chain
+- `gateway_unreadable`, `funding_wallet_unreadable` (the top-up wallet), `signer_lock`: Purser cannot read the chain
   through `ARBITRUM_RPC_ENDPOINT` or take its signer lock in its database.
 
 `frameworks livepeer status` shows each gateway's deposit and reserve, and
-`frameworks cluster logs purser` names the funding wallet, the amount a top-up needs and the error.
+`frameworks cluster logs purser` names the top-up wallet, the amount a top-up needs and the error.
 
 ## Verify
 

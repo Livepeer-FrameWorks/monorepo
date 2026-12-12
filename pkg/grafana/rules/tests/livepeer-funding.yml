@@ -1,4 +1,4 @@
-# Livepeer gateway funding: a low deposit or reserve fires only once Purser's
+# Livepeer gateway funding: a deposit or reserve below the top-up policy fires only once Purser's
 # top-up has failed to land for 30 minutes, a funding block only once it
 # repeats across cycles, and an empty funding wallet pages.
 rule_files:
@@ -33,8 +33,8 @@ tests:
               severity: warning
               gateway: "0xab"
             exp_annotations:
-              summary: Livepeer gateway 0xab TicketBroker deposit is low
-              description: "The gateway's TicketBroker deposit has stayed below LIVEPEER_DEPOSIT_LOW_THRESHOLD for 30 minutes, so Purser's top-up is not landing. Orchestrators refuse payment tickets the deposit cannot cover, and renditions then fall back to local transcoding. LivepeerFundingBlocked names the reason; frameworks livepeer status shows the deposit and reserve."
+              summary: Livepeer gateway 0xab TicketBroker deposit is below the top-up policy threshold
+              description: "The gateway's TicketBroker deposit has stayed below LIVEPEER_DEPOSIT_LOW_THRESHOLD, the top-up policy threshold, for 30 minutes, so Purser's top-up is not landing. The threshold is when Purser refills, not a payment limit: the gateway keeps paying winning tickets from the deposit that remains. Purser logs the deposit, the reserve and the estimated runway at the recent drain rate. LivepeerFundingBlocked names why the top-up did not land; frameworks livepeer status shows the deposit and reserve."
       - eval_time: 39m
         groupname: frameworks.rules
         alertname: LivepeerGatewayReserveLow
@@ -47,8 +47,8 @@ tests:
               severity: warning
               gateway: "0xab"
             exp_annotations:
-              summary: Livepeer gateway 0xab TicketBroker reserve is low
-              description: "The gateway's TicketBroker reserve has stayed below LIVEPEER_DEPOSIT_LOW_THRESHOLD for 30 minutes, so Purser's top-up is not landing. Orchestrators accept tickets only while the reserve guarantees them, and renditions then fall back to local transcoding. LivepeerFundingBlocked names the reason; frameworks livepeer status shows the deposit and reserve."
+              summary: Livepeer gateway 0xab TicketBroker reserve is below the top-up policy threshold
+              description: "The gateway's TicketBroker reserve has stayed below LIVEPEER_DEPOSIT_LOW_THRESHOLD, the top-up policy threshold, for 30 minutes, so Purser's top-up is not landing. The threshold is when Purser refills, not a payment limit: each orchestrator caps the ticket face value it accepts at its share of the reserve (reserve divided by its ticket pool size), so a shrinking reserve lowers that cap. Purser logs the deposit, the reserve and the estimated runway at the recent drain rate. LivepeerFundingBlocked names why the top-up did not land; frameworks livepeer status shows the deposit and reserve."
 
   - interval: 5m
     input_series:
@@ -74,7 +74,7 @@ tests:
               reason: funding_wallet_low
             exp_annotations:
               summary: "Livepeer gateway funding is blocked: funding_wallet_low"
-              description: "The funding wallet cannot cover the deposit and reserve of a top-up, so Purser makes no funding attempt. Refill it; Purser logs name the wallet and the amount required. Gateway deposits keep draining until funding resumes."
+              description: "The top-up wallet (the Purser gas wallet, not a gateway wallet) cannot cover the deposit and reserve of a top-up, so Purser makes no top-up attempt. Refill the top-up wallet; Purser logs name it and the amount required. Gateways keep paying from their remaining deposit and reserve, which drain until top-ups resume."
       - eval_time: 15m
         groupname: frameworks.rules
         alertname: LivepeerGatewayRepeatedFunding
@@ -99,7 +99,7 @@ tests:
               reason: transaction_failed
             exp_annotations:
               summary: "Livepeer gateway funding is blocked: transaction_failed"
-              description: "Purser built or sent a funding transaction and it failed or reverted. Purser logs carry the RPC or receipt error. Gateway deposits keep draining until funding resumes."
+              description: "Purser built or sent a funding transaction and it failed or reverted. Purser logs carry the RPC or receipt error. Gateways keep paying from their remaining deposit and reserve, which drain until top-ups resume."
 
   - interval: 1m
     input_series:
@@ -123,4 +123,4 @@ tests:
               network: arbitrum
             exp_annotations:
               summary: Purser gas wallet is nearly empty on arbitrum
-              description: "The Purser gas wallet holds under 0.005 ETH on Arbitrum. It is also the Livepeer funding wallet, so no gateway TicketBroker deposit or reserve can be topped up until it is refilled. Refill the wallet; frameworks cluster logs purser shows its address and balance."
+              description: "The Purser gas wallet holds under 0.005 ETH on Arbitrum. It is also the Livepeer top-up wallet, so Purser cannot refill any gateway TicketBroker deposit or reserve until it is refilled; gateways keep paying from what their deposit and reserve still hold. Refill the wallet; frameworks cluster logs purser shows its address and balance."

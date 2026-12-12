@@ -33,8 +33,10 @@ import (
 )
 
 // LivepeerDepositMonitor monitors Livepeer gateway TicketBroker deposits on Arbitrum.
-// When a gateway's on-chain deposit or reserve is low, Purser funds the
-// TicketBroker directly. The gateway wallet receives no routine native ETH.
+// A gateway pays orchestrators from its on-chain TicketBroker deposit and
+// reserve. When either falls below the top-up policy threshold, Purser refills
+// it from the separate top-up (funding) wallet. The gateway wallet receives no
+// routine native ETH.
 //
 // Follows the GasWalletMonitor pattern.
 type LivepeerDepositMonitor struct {
@@ -42,12 +44,13 @@ type LivepeerDepositMonitor struct {
 	qm     livepeerServiceDiscoveryClient
 	db     *sql.DB
 
-	// Funding wallet (same as x402 gas wallet)
+	// Top-up (funding) wallet, the x402 gas wallet; it refills gateway
+	// TicketBroker balances and never pays orchestrators itself.
 	gasWalletPrivKey string
 	gasWalletAddress string
 
 	// Config
-	depositLowThreshold float64 // TicketBroker deposit below this triggers Purser top-up (default 0.1 ETH)
+	depositLowThreshold float64 // top-up policy: a deposit below this is refilled (default 0.1 ETH)
 	reserveLowThreshold float64
 	topupAmountWei      *big.Int // How much ETH Purser sends per top-up (default 0.2 ETH)
 	dailyCapWei         *big.Int
@@ -61,6 +64,9 @@ type LivepeerDepositMonitor struct {
 	// Cached state
 	mu       sync.RWMutex
 	gateways map[string]*GatewayDepositState
+	// history holds each gateway's readings within drainWindow for the
+	// runway estimate.
+	history map[string][]balanceSample
 
 	// fundingWalletLowLoggedAt is when a funding wallet too short for a
 	// top-up was last reported; zero while the wallet covers top-ups.
@@ -182,7 +188,7 @@ func NewLivepeerDepositMonitor(log logging.Logger, db *sql.DB, qm *qmclient.GRPC
 	depositLowGauge := prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "livepeer_deposit_low",
-			Help: "Livepeer gateway TicketBroker deposit below the funding threshold (1=low, 0=ok)",
+			Help: "Livepeer gateway TicketBroker deposit below the top-up policy threshold (1=below, 0=ok)",
 		},
 		[]string{"gateway"},
 	)
@@ -191,7 +197,7 @@ func NewLivepeerDepositMonitor(log logging.Logger, db *sql.DB, qm *qmclient.GRPC
 	reserveLowGauge := prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "livepeer_reserve_low",
-			Help: "Livepeer gateway TicketBroker reserve below the funding threshold (1=low, 0=ok)",
+			Help: "Livepeer gateway TicketBroker reserve below the top-up policy threshold (1=below, 0=ok)",
 		},
 		[]string{"gateway"},
 	)
@@ -315,14 +321,9 @@ func (m *LivepeerDepositMonitor) checkAll(ctx context.Context) {
 		m.depositLowGauge.WithLabelValues(label).Set(lowIndicator(state.DepositLow))
 		m.reserveLowGauge.WithLabelValues(label).Set(lowIndicator(state.ReserveLow))
 
+		samples := m.recordBalanceSample(label, state)
 		if state.DepositLow || state.ReserveLow {
-			m.logger.WithFields(logging.Fields{
-				"gateway":     label,
-				"deposit_eth": state.DepositETH,
-				"balance_eth": state.BalanceETH,
-				"threshold":   m.depositLowThreshold,
-			}).Warn("Livepeer gateway TicketBroker deposit is LOW")
-
+			m.logBelowTopUpPolicy(label, state, samples)
 			if m.gasWalletPrivKey != "" {
 				m.fundTicketBroker(ctx, state, label)
 			}
@@ -334,6 +335,101 @@ func (m *LivepeerDepositMonitor) checkAll(ctx context.Context) {
 				"reserve_eth": state.ReserveETH,
 			}).Debug("Livepeer gateway state checked")
 		}
+	}
+}
+
+// drainWindow is how far back balance readings feed the drain-rate estimate.
+// minDrainSpan is the shortest span of readings that yields one: winning
+// tickets are redeemed in lumps, so a rate over a few readings is noise.
+const (
+	drainWindow  = 6 * time.Hour
+	minDrainSpan = 30 * time.Minute
+)
+
+// balanceSample is one TicketBroker reading of a gateway.
+type balanceSample struct {
+	at               time.Time
+	deposit, reserve float64
+}
+
+// recordBalanceSample appends the reading to the gateway's drain window and
+// returns the window, oldest first.
+func (m *LivepeerDepositMonitor) recordBalanceSample(label string, state *GatewayDepositState) []balanceSample {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.history == nil {
+		m.history = make(map[string][]balanceSample)
+	}
+	at := state.UpdatedAt
+	if at.IsZero() {
+		at = time.Now()
+	}
+	samples := append(m.history[label], balanceSample{at: at, deposit: state.DepositETH, reserve: state.ReserveETH})
+	cutoff := at.Add(-drainWindow)
+	first := 0
+	for first < len(samples)-1 && samples[first].at.Before(cutoff) {
+		first++
+	}
+	samples = append([]balanceSample(nil), samples[first:]...)
+	m.history[label] = samples
+	return samples
+}
+
+// drainRunway estimates how long the balance pick reads in the newest sample
+// lasts at the drain rate over the window. Only decreases count as drain, so a
+// top-up inside the window does not hide spend. ok is false without a drain
+// observed over at least minDrainSpan.
+func drainRunway(samples []balanceSample, pick func(balanceSample) float64) (runway time.Duration, ok bool) {
+	if len(samples) < 2 {
+		return 0, false
+	}
+	span := samples[len(samples)-1].at.Sub(samples[0].at)
+	if span < minDrainSpan {
+		return 0, false
+	}
+	var drained float64
+	for i := 1; i < len(samples); i++ {
+		if d := pick(samples[i-1]) - pick(samples[i]); d > 0 {
+			drained += d
+		}
+	}
+	if drained <= 0 {
+		return 0, false
+	}
+	perSecond := drained / span.Seconds()
+	remaining := pick(samples[len(samples)-1])
+	if remaining <= 0 {
+		return 0, true
+	}
+	return time.Duration(remaining / perSecond * float64(time.Second)).Round(time.Minute), true
+}
+
+// logBelowTopUpPolicy reports a deposit and a reserve under the top-up policy
+// threshold separately. The threshold is when Purser refills, not a payment
+// limit: the gateway pays winning tickets from its deposit, and orchestrators
+// size the tickets they accept from its reserve, until those run out.
+func (m *LivepeerDepositMonitor) logBelowTopUpPolicy(label string, state *GatewayDepositState, samples []balanceSample) {
+	fields := func(runwayKey string, pick func(balanceSample) float64) logging.Fields {
+		f := logging.Fields{
+			"gateway":             label,
+			"deposit_eth":         state.DepositETH,
+			"reserve_eth":         state.ReserveETH,
+			"balance_eth":         state.BalanceETH,
+			"topup_threshold_eth": m.depositLowThreshold,
+		}
+		if runway, ok := drainRunway(samples, pick); ok {
+			f[runwayKey] = runway.String()
+		}
+		return f
+	}
+	if state.DepositLow {
+		m.logger.WithFields(fields("deposit_runway", func(s balanceSample) float64 { return s.deposit })).
+			Warn("Livepeer gateway TicketBroker deposit is below the top-up policy threshold")
+	}
+	if state.ReserveLow {
+		f := fields("reserve_runway", func(s balanceSample) float64 { return s.reserve })
+		f["topup_threshold_eth"] = m.reserveLowThreshold
+		m.logger.WithFields(f).Warn("Livepeer gateway TicketBroker reserve is below the top-up policy threshold")
 	}
 }
 
@@ -352,6 +448,7 @@ func (m *LivepeerDepositMonitor) forgetUnconfiguredGateways(configured []discove
 		if !keep[label] {
 			gone = append(gone, label)
 			delete(m.gateways, label)
+			delete(m.history, label)
 		}
 	}
 	m.mu.Unlock()
@@ -574,7 +671,7 @@ func (m *LivepeerDepositMonitor) fundingWalletCovers(ctx context.Context, value 
 		if m.alertCounter != nil {
 			m.alertCounter.WithLabelValues("funding_wallet_unreadable").Inc()
 		}
-		m.logger.WithError(err).WithField("gateway", label).Error("Livepeer TicketBroker funding skipped: the funding wallet balance could not be read")
+		m.logger.WithError(err).WithField("gateway", label).Error("Livepeer TicketBroker top-up skipped: the top-up wallet balance could not be read")
 		return false
 	}
 	m.fundingWalletMu.Lock()
@@ -592,7 +689,7 @@ func (m *LivepeerDepositMonitor) fundingWalletCovers(ctx context.Context, value 
 		"balance_wei":    balance.String(),
 		"required_wei":   value.String(),
 	})
-	message := fmt.Sprintf("Livepeer funding wallet balance %g ETH below the required %g ETH plus gas for a TicketBroker top-up; no funding attempt until it is refilled", weiToETH(balance), weiToETH(value))
+	message := fmt.Sprintf("Livepeer top-up wallet balance %g ETH cannot cover a %g ETH TicketBroker top-up plus gas; no top-up until this wallet is refilled. The gateway keeps paying from its existing TicketBroker deposit and reserve", weiToETH(balance), weiToETH(value))
 	now := time.Now()
 	if m.fundingWalletLowLoggedAt.IsZero() || now.Sub(m.fundingWalletLowLoggedAt) >= fundingWalletLowLogInterval {
 		m.fundingWalletLowLoggedAt = now
@@ -802,11 +899,11 @@ func (m *LivepeerDepositMonitor) checkFundingWalletIdle(ctx context.Context) err
 	for _, block := range []string{"latest", "pending"} {
 		var nonceHex string
 		if err := m.arbRPCCall(ctx, "eth_getTransactionCount", []interface{}{m.gasWalletAddress, block}, &nonceHex); err != nil {
-			return fmt.Errorf("read the funding wallet's %s nonce: %w", block, err)
+			return fmt.Errorf("read the top-up wallet's %s nonce: %w", block, err)
 		}
 		nonce, ok := new(big.Int).SetString(strings.TrimPrefix(nonceHex, "0x"), 16)
 		if !ok {
-			return fmt.Errorf("invalid %s nonce %q for the funding wallet", block, nonceHex)
+			return fmt.Errorf("invalid %s nonce %q for the top-up wallet", block, nonceHex)
 		}
 		nonces[block] = nonce
 	}
@@ -874,8 +971,8 @@ const (
 
 var (
 	errFundingSignerLockLost  = errors.New("this session no longer holds the Livepeer funding signer lock")
-	errFundingAttemptInFlight = errors.New("another Livepeer funding attempt from the funding wallet may still be unmined")
-	errFundingWalletPending   = errors.New("the funding wallet has an unmined transaction")
+	errFundingAttemptInFlight = errors.New("another Livepeer funding attempt from the top-up wallet may still be unmined")
+	errFundingWalletPending   = errors.New("the top-up wallet has an unmined transaction")
 	errFundingUnconfirmed     = errors.New(fundingUnconfirmedMessage)
 	errFundingReverted        = errors.New(fundingRevertedMessage)
 	errArbitrumRPCRejected    = errors.New("RPC error")

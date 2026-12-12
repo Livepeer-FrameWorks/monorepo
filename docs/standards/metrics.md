@@ -738,6 +738,17 @@ across replicas per reason. `purser_payment_reversals_needing_review_items` (gau
 labels) counts every reversal still flagged, read on the inventory cycle; a failed read
 keeps the last good value. `frameworks admin billing recovery list` lists them.
 
+### Purser Livepeer gateway funding
+
+Purser reads each Livepeer gateway's TicketBroker balances every five minutes, label
+`gateway` (wallet address). `livepeer_deposit_eth`, `livepeer_reserve_eth` and
+`livepeer_eth_balance` are gauges in ETH. `livepeer_deposit_low` and `livepeer_reserve_low`
+read 1 while that balance is below `LIVEPEER_DEPOSIT_LOW_THRESHOLD`, the top-up policy
+threshold at which Purser refills it from the top-up wallet; they do not mean payments fail.
+Aggregate replicas with max. `livepeer_funding_alerts_total` (counter, label `reason`)
+counts top-ups that were needed and did not happen; `livepeer_eth_topups_total` counts sent
+top-ups. The estimated runway at the recent drain rate is logged, not exported.
+
 ### Shared-package metrics
 
 A metric registered by a shared package carries the service as a `service` label instead of a name prefix, so one dashboard query covers every service.
