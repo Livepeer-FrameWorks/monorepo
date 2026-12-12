@@ -195,8 +195,10 @@ transcoded segment whose segment number, Livepeer session and per-segment
 For push-target status ordering, an absent `X-Trigger-UnixMillis` is also kept
 as unknown. Known event times reject older observations and rank a terminal
 status above `pushing` at an equal timestamp; unknown-time observations use
-arrival order so a legacy `PUSH_OUT_START` can recover a target previously
-reported failed.
+arrival order so a later `pushing` report can recover a target previously
+reported failed. `PUSH_OUT_START` itself records no status: Mist fires it
+before the output connects, and only Helmsman's restream status report, sent
+once the output sends media, marks a target `pushing`.
 
 ## WAL layout
 

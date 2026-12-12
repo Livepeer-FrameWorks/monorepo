@@ -11,7 +11,9 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"google.golang.org/protobuf/proto"
 )
 
 // minimalProcessorTrigHandlers builds a Processor wired only with the pieces
@@ -275,6 +277,54 @@ func TestHandlePushOutStart_ReturnsPushTargetAsRewrite(t *testing.T) {
 	}
 	if resp != target {
 		t.Fatalf("PUSH_OUT_START must echo the push target as the rewrite: got %q want %q", resp, target)
+	}
+}
+
+// Mist fires PUSH_OUT_START before the output connects, so the trigger for a
+// tracked restream target must not record that target as pushing; only
+// Helmsman's restream status report, sent once the output sends media, does.
+func TestHandlePushOutStart_DoesNotMarkTrackedTargetPushing(t *testing.T) {
+	resetStateTrigHandlers(t)
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	previousDB := control.GetDB()
+	control.SetDB(db)
+	t.Cleanup(func() { control.SetDB(previousDB) })
+
+	const (
+		streamName = "live+pos-tracked"
+		target     = "rtmp://relay.example/app/key"
+		targetID   = "33333333-3333-4333-8333-333333333333"
+		tenantID   = "11111111-1111-4111-8111-111111111111"
+	)
+	untrackPushTargets(streamName)
+	t.Cleanup(func() { untrackPushTargets(streamName) })
+	trackPushTargetsForGeneration(streamName, tenantID, "22222222-2222-4222-8222-222222222222",
+		"44444444-4444-4444-8444-444444444444", 1, "node-a", 0,
+		[]*commodorepb.PushTargetInternal{{Id: targetID, TargetUri: target}}, "55555555-5555-4555-8555-555555555555")
+	mock.ExpectExec("INSERT INTO foghorn.push_target_status_outbox").
+		WithArgs(targetID, tenantID, "pushing", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	p := minimalProcessorTrigHandlers(t)
+	if _, _, err = p.handlePushOutStart(&ipcpb.MistTrigger{
+		TenantId: proto.String(tenantID),
+		TriggerPayload: &ipcpb.MistTrigger_PushOutStart{
+			PushOutStart: &ipcpb.PushOutStartTrigger{StreamName: streamName, PushTarget: target},
+		},
+	}); err != nil {
+		t.Fatalf("handlePushOutStart err: %v", err)
+	}
+	// A status write would run off the trigger path; give it time to land.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if mock.ExpectationsWereMet() == nil {
+			t.Fatal("PUSH_OUT_START recorded the restream target as pushing before its output connected")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

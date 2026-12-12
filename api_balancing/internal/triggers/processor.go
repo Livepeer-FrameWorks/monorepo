@@ -4817,10 +4817,10 @@ func (p *Processor) handlePushOutStart(trigger *ipcpb.MistTrigger) (string, bool
 		}).Error("Failed to send push out start trigger to Decklog")
 	}
 
-	// Status accounting is not part of the blocking trigger decision. Persist it
-	// asynchronously so a slow local database cannot consume Mist's response
-	// deadline; the outbox owns control-plane delivery after the local write.
-	go p.updatePushTargetStatus(pushOutStart.GetStreamName(), pushOutStart.GetPushTarget(), "pushing", nil, trigger.GetTriggerUnixMillis())
+	// Mist fires PUSH_OUT_START before the output connects, so the trigger does
+	// not show the target pushing: the destination can still refuse it. A target
+	// becomes pushing only from Helmsman's restream status report, sent once
+	// Mist's push status shows the output sending media.
 
 	return pushOutStart.GetPushTarget(), false, nil
 }
