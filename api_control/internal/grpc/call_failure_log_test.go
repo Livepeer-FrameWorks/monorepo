@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -9,7 +10,9 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
@@ -150,6 +153,90 @@ func TestResolveIngestEndpointLogsFoghornFailureByStatusClass(t *testing.T) {
 			}
 			if !found {
 				t.Fatal("the failed Foghorn call was not logged")
+			}
+		})
+	}
+}
+
+// A refresh whose caller went away mid-transaction (the outbox insert or any
+// other statement canceled) answers Canceled with a debug line; a database
+// fault still logs at error and answers Unavailable.
+func TestRefreshSessionClassifiesCallerCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		txErr     error
+		wantCode  codes.Code
+		wantLevel logrus.Level
+	}{
+		{"caller canceled", context.Canceled, codes.Canceled, logrus.DebugLevel},
+		{"database fault", errors.New("connection reset by peer"), codes.Unavailable, logrus.ErrorLevel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			mock.ExpectQuery("FROM commodore.refresh_tokens").
+				WillReturnRows(sqlmock.NewRows([]string{"user_id", "tenant_id"}).AddRow("user-id", "10000000-0000-4000-8000-0000000000f2"))
+			mock.ExpectBegin()
+			mock.ExpectQuery("SELECT").WillReturnError(tc.txErr)
+			mock.ExpectRollback()
+			logger, logs := logtest.NewNullLogger()
+			logger.SetLevel(logrus.DebugLevel)
+			server := &CommodoreServer{db: db, logger: logger}
+			_, err = server.RefreshToken(context.Background(), &commodorepb.RefreshTokenRequest{RefreshToken: "refresh"})
+			if got := status.Code(err); got != tc.wantCode {
+				t.Fatalf("code = %s (%v), want %s", got, err, tc.wantCode)
+			}
+			entry := logs.LastEntry()
+			if entry == nil || entry.Level != tc.wantLevel || entry.Message != "Failed to refresh session" {
+				t.Fatalf("log = %+v, want \"Failed to refresh session\" at %s", entry, tc.wantLevel)
+			}
+		})
+	}
+}
+
+// A process-config lookup whose caller went away logs at debug; a Purser fault
+// still logs at warn. Both lines of the degraded lookup follow the same rule.
+func TestProcessConfigLookupClassifiesCallerCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		cancel    bool
+		wantLevel logrus.Level
+	}{
+		{"caller canceled", true, logrus.DebugLevel},
+		{"purser fault", false, logrus.WarnLevel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			fake := &purserEntitlementFake{subscription: func(context.Context, *purserpb.GetSubscriptionRequest) (*purserpb.GetSubscriptionResponse, error) {
+				if tc.cancel {
+					cancel()
+					return nil, status.Error(codes.Canceled, "context canceled")
+				}
+				return nil, status.Error(codes.Internal, "purser fault")
+			}}
+			logger, logs := logtest.NewNullLogger()
+			logger.SetLevel(logrus.DebugLevel)
+			server := &CommodoreServer{logger: logger, purserClient: startPurserEntitlementFake(t, fake)}
+			if got := server.resolveProcessesJSON(ctx, "10000000-0000-4000-8000-0000000000f2", "", "", "live"); got != "[]" {
+				t.Fatalf("degraded process config = %q, want []", got)
+			}
+			for _, msg := range []string{"Failed to get subscription for process config", "Using available processing policy after lookup failure"} {
+				found := false
+				for _, entry := range logs.AllEntries() {
+					if entry.Message == msg {
+						found = true
+						if entry.Level != tc.wantLevel {
+							t.Errorf("%q at %s, want %s", msg, entry.Level, tc.wantLevel)
+						}
+					}
+				}
+				if !found {
+					t.Errorf("%q was not logged", msg)
+				}
 			}
 		})
 	}

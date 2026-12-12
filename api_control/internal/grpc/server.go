@@ -1523,9 +1523,9 @@ func tierProcessesForLifecycle(tier *purserpb.BillingTier, lifecycle string) str
 func (s *CommodoreServer) resolveProcessesJSON(ctx context.Context, tenantID, streamID, clusterID, lifecycle string) string {
 	processesJSON, err := s.resolveProcessesJSONStrict(ctx, tenantID, streamID, clusterID, lifecycle)
 	if err != nil {
-		s.logger.WithError(err).WithFields(map[string]any{
+		logRequestFailure(ctx, s.logger.WithFields(map[string]any{
 			"tenant_id": tenantID, "stream_id": streamID, "lifecycle": lifecycle,
-		}).Warn("Using available processing policy after lookup failure")
+		}), err, logging.WarnLevel, "Using available processing policy after lookup failure")
 		if processesJSON != "" {
 			return processesJSON
 		}
@@ -1555,7 +1555,7 @@ func (s *CommodoreServer) resolveProcessesJSONWithLadder(ctx context.Context, te
 		return s.purserClient.GetSubscription(ctx, tenantID)
 	})
 	if err != nil {
-		s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to get subscription for process config")
+		logRequestFailure(ctx, s.logger.WithField("tenant_id", tenantID), err, logging.WarnLevel, "Failed to get subscription for process config")
 		return "", fmt.Errorf("load subscription for process config: %w", err)
 	}
 	sub := subResp.GetSubscription()
@@ -1567,7 +1567,7 @@ func (s *CommodoreServer) resolveProcessesJSONWithLadder(ctx context.Context, te
 		return s.purserClient.GetBillingTier(ctx, sub.GetTierId())
 	})
 	if err != nil {
-		s.logger.WithError(err).WithField("tier_id", sub.GetTierId()).Warn("Failed to get billing tier for process config")
+		logRequestFailure(ctx, s.logger.WithField("tier_id", sub.GetTierId()), err, logging.WarnLevel, "Failed to get billing tier for process config")
 		return "", fmt.Errorf("load billing tier for process config: %w", err)
 	}
 

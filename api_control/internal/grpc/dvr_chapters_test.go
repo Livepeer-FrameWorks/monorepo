@@ -210,8 +210,8 @@ func TestFoghornCallCodeReadsContextErrors(t *testing.T) {
 		{status.Error(codes.Canceled, "context canceled"), codes.Canceled},
 		{status.Error(codes.Internal, "boom"), codes.Internal},
 	} {
-		if got := foghornCallCode(tc.err); got != tc.want {
-			t.Errorf("foghornCallCode(%v) = %s, want %s", tc.err, got, tc.want)
+		if got := failureCode(tc.err); got != tc.want {
+			t.Errorf("failureCode(%v) = %s, want %s", tc.err, got, tc.want)
 		}
 	}
 }

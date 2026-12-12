@@ -351,7 +351,7 @@ func (s *CommodoreServer) RefreshToken(ctx context.Context, req *commodorepb.Ref
 	})
 	if err != nil {
 		if status.Code(err) == codes.Unknown {
-			s.logger.WithError(err).Error("Failed to refresh session")
+			return nil, failRequest(ctx, s.logger.WithField("operation", "refresh_session"), err, "Failed to refresh session", sessionIssueError(err))
 		}
 		return nil, sessionIssueError(err)
 	}
