@@ -273,11 +273,9 @@ func TestYugabyteCIRunsForPkgContracts(t *testing.T) {
 	}
 }
 
-// unreadMakeTargets returns what reachableMakeTargets leaves out, without
-// saying so, of the targets it reached: prerequisites and nested make calls
-// whose target these tests can't work out. In a pattern rule's recipe, $* is
-// the part of the target's name that % matched. A call that uses it isn't
-// followed from there, so the target it names must be reached another way.
+// unreadMakeTargets reports unresolved prerequisites and nested make calls
+// from reached rules. It reports the original spelling so it can be found
+// in the Makefile.
 func unreadMakeTargets(targets map[string]*makeTarget, reached map[string]bool, variables map[string]string) []string {
 	var unread []string
 	for _, name := range sortedKeys(reached) {

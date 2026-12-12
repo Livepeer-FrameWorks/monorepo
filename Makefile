@@ -1522,16 +1522,8 @@ PURSER_WEBHOOK_RETRY_REALYB_TESTS := TestProviderWebhookRetryIsAuditedTenantScop
 PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS := TestFreeFallbackLifecycle_RealYugabyte
 PURSER_FUNDED_FREE_REALYB_TESTS := TestFundedFreePolicy_RealYugabyte
 PURSER_LIVEPEER_FUNDING_REALYB_TESTS := TestLivepeerFundingSignerLostLock_RealYugabyte
-PURSER_RESERVATION_BILLING_REALYB_TESTS := TestProviderReservationBilling_RealYugabyte
-PURSER_RESERVATION_RECOVERY_REALYB_TESTS := TestProviderReservationRecovery_RealYugabyte
-PURSER_RESERVATION_RECOVERY_2_REALYB_TESTS := TestProviderReservationRecovery2_RealYugabyte
-PURSER_RESERVATION_DEADLINES_REALYB_TESTS := TestProviderReservationDeadlines_RealYugabyte
-PURSER_RESERVATION_DEADLINES_2_REALYB_TESTS := TestProviderReservationDeadlines2_RealYugabyte
-PURSER_RESERVATION_DEADLINES_3_REALYB_TESTS := TestProviderReservationDeadlines3_RealYugabyte
-PURSER_RESERVATION_DEADLINES_4_REALYB_TESTS := TestProviderReservationDeadlines4_RealYugabyte
-PURSER_RESERVATION_DEADLINES_5_REALYB_TESTS := TestProviderReservationDeadlines5_RealYugabyte
-PURSER_RESERVATION_DEADLINES_6_REALYB_TESTS := TestProviderReservationDeadlines6_RealYugabyte
-PURSER_RESERVATION_DEADLINES_7_REALYB_TESTS := TestProviderReservationDeadlines7_RealYugabyte
+PURSER_RESERVATION_REALYB_TESTS := TestProviderReservation_RealYugabyte
+PURSER_TOPUP_FENCE_HANDLERS_REALYB_TESTS := TestOldPurserStatementsAreRefusedByTopupFence_RealYugabyte
 PURSER_WEBHOOK_RECOVERY_REALYB_TESTS := TestProviderWebhookRecovery_RealYugabyte
 PURSER_QUERY_CATALOG_REALYB_TESTS := TestGeneratedQueryCatalogPrepares_RealYugabyte|TestSettlementValuationQueueHasBoundedWork_RealYugabyte|TestBillingEventOutboxPrunesDelivered_RealYugabyte
 PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS := TestBootstrapDeclaredGrantIsIdempotent_RealYugabyte
@@ -1593,7 +1585,7 @@ verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-
 	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_HANDLERS_REALPG_TESTS)|$(PURSER_HANDLERS_DOMAIN_EVENTS_REALPG_TESTS)|$(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)|$(PURSER_TIER_DOWNGRADE_HANDLERS_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_GRPC_REALPG_TESTS)|$(PURSER_EUR_LEDGER_GRPC_REALPG_TESTS)|$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|$(PURSER_DOMAIN_EVENTS_REALPG_TESTS)|$(PURSER_FREE_FALLBACK_GRPC_REALPG_TESTS)|$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS)|$(PURSER_TIER_DOWNGRADE_GRPC_REALYB_TESTS)|$(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|$(PURSER_WEBHOOK_RETRY_REALYB_TESTS)' 'RealYugabyte$$'
-	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS)|$(PURSER_FUNDED_FREE_REALYB_TESTS)|$(PURSER_LIVEPEER_FUNDING_REALYB_TESTS)|$(PURSER_RESERVATION_BILLING_REALYB_TESTS)|$(PURSER_RESERVATION_RECOVERY_REALYB_TESTS)|$(PURSER_RESERVATION_RECOVERY_2_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_2_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_3_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_4_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_5_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_6_REALYB_TESTS)|$(PURSER_RESERVATION_DEADLINES_7_REALYB_TESTS)|$(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS)|$(PURSER_FUNDED_FREE_REALYB_TESTS)|$(PURSER_LIVEPEER_FUNDING_REALYB_TESTS)|$(PURSER_RESERVATION_REALYB_TESTS)|$(PURSER_TOPUP_FENCE_HANDLERS_REALYB_TESTS)|$(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/database/purserdb '$(PURSER_QUERY_CATALOG_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/bootstrap '$(PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/datamigrations '$(PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS)' 'RealYugabyte$$'
@@ -2067,7 +2059,7 @@ YUGABYTE_CONTRACT_JOBS ?= 2
 # A lane's output streams as it runs, each line prefixed with the lane, so a cancelled or timed-out run keeps it.
 YUGABYTE_CONTRACT_MAKEFLAGS := -k -j$(YUGABYTE_CONTRACT_JOBS)
 YUGABYTE_LANE := $(CURDIR)/scripts/run-labelled.sh
-YUGABYTE_LANES := yugabyte-lane-1 yugabyte-lane-2 yugabyte-lane-3 yugabyte-lane-4 yugabyte-lane-5 yugabyte-lane-6
+YUGABYTE_LANES := yugabyte-lane-1 yugabyte-lane-2 yugabyte-lane-3 yugabyte-lane-4 yugabyte-lane-5 yugabyte-lane-6 yugabyte-purser-colocated yugabyte-purser-distributed
 YUGABYTE_CONTRACT_LANE_TARGETS := yugabyte-role-engine-contracts-a yugabyte-role-engine-contracts-b $(YUGABYTE_LANES) verify-backup-restore-yugabyte
 verify-yugabyte-contract-lanes: $(YUGABYTE_CONTRACT_LANE_TARGETS)
 
@@ -2102,7 +2094,7 @@ yugabyte-role-engine-contracts-b: yugabyte-role-engine-collections
 	@$(YUGABYTE_LANE) role-engine-b $(CONTRACT_GO_TEST) cli yugabyte/role-engine-b -tags yugabyte_role_engine -run '^($(YUGABYTE_ROLE_ENGINE_TESTS_B))$$' -count=1 -timeout 60m ./pkg/provisioner/
 
 yugabyte-lane-1:
-	@$(YUGABYTE_LANE) lane-1 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-engine-TestYugabyteRelayoutMovesDatabaseIntoDeclaredLayout verify-schema-yugabyte-unit-purser-completion verify-schema-yugabyte-engine-TestMigrationPrecheckRefusesDuplicateFingerprints_RealYugabyte verify-schema-yugabyte-engine-TestYugabyteRelayoutLeaseExcludesSecondOwner verify-schema-yugabyte-engine-TestYugabyteRelayoutTakeoverEndsTheStaleOwnersRemoteWork verify-schema-yugabyte-engine-TestYugabyteRelayoutRestoresADefaultACL verify-schema-yugabyte-engine-TestYugabyteColocatedDDLAbortsAreRetryable verify-schema-yugabyte-engine-TestYugabyteDistributedOptOutSplits verify-schema-yugabyte-engine-TestYugabyteRelayoutWorkerAdmissionFailsClosed verify-yugabyte-distributed-purser verify-yugabyte-distributed-quartermaster verify-yugabyte-distributed-periscope-metering
+	@$(YUGABYTE_LANE) lane-1 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-engine-TestYugabyteRelayoutMovesDatabaseIntoDeclaredLayout verify-schema-yugabyte-unit-purser-completion verify-schema-yugabyte-engine-TestMigrationPrecheckRefusesDuplicateFingerprints_RealYugabyte verify-schema-yugabyte-engine-TestYugabyteRelayoutLeaseExcludesSecondOwner verify-schema-yugabyte-engine-TestYugabyteRelayoutTakeoverEndsTheStaleOwnersRemoteWork verify-schema-yugabyte-engine-TestYugabyteRelayoutRestoresADefaultACL verify-schema-yugabyte-engine-TestYugabyteColocatedDDLAbortsAreRetryable verify-schema-yugabyte-engine-TestYugabyteDistributedOptOutSplits verify-schema-yugabyte-engine-TestYugabyteRelayoutWorkerAdmissionFailsClosed verify-yugabyte-distributed-quartermaster verify-yugabyte-distributed-periscope-metering
 
 yugabyte-lane-2:
 	@$(YUGABYTE_LANE) lane-2 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-unit-purser-compat verify-schema-yugabyte-unit-purser-preflight verify-schema-yugabyte-engine-TestYugabyteRelayoutCutoverRunsTheWindowFromPrepare verify-schema-yugabyte-engine-TestYugabyteRelayoutRollbackRestoresOriginalDatabase verify-schema-yugabyte-engine-TestYugabyteRelayoutVerifyRejectsAChangedShadow verify-schema-yugabyte-engine-TestYugabyteCompactionDropsDeletedRows verify-yugabyte-shared-baseline-reuse
@@ -2117,11 +2109,18 @@ yugabyte-lane-5:
 	@$(YUGABYTE_LANE) lane-5 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-unit-quartermaster-compat verify-schema-yugabyte-unit-quartermaster-completion verify-yugabyte-quartermaster-contracts verify-schema-yugabyte-unit-bosun-compat verify-schema-yugabyte-unit-bosun-completion verify-schema-yugabyte-unit-bosun-preflight verify-schema-yugabyte-unit-lookout-compat verify-schema-yugabyte-unit-lookout-completion verify-schema-yugabyte-unit-lookout-preflight verify-schema-yugabyte-unit-navigator-compat verify-schema-yugabyte-unit-navigator-completion verify-schema-yugabyte-unit-navigator-preflight verify-yugabyte-distributed-foghorn
 
 yugabyte-lane-6:
-	@$(YUGABYTE_LANE) lane-6 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-unit-periscope-compat verify-schema-yugabyte-unit-periscope-completion verify-schema-yugabyte-unit-periscope-preflight verify-schema-yugabyte-unit-skipper-compat verify-schema-yugabyte-unit-skipper-completion verify-schema-yugabyte-unit-skipper-preflight verify-yugabyte-commodore-contracts verify-yugabyte-purser-contracts verify-yugabyte-navigator-contracts verify-yugabyte-lookout-contracts verify-yugabyte-bosun-contracts verify-yugabyte-skipper-contracts verify-yugabyte-periscope-metering-contracts verify-yugabyte-network-observer-contracts verify-yugabyte-session-lock-engine
+	@$(YUGABYTE_LANE) lane-6 $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-schema-yugabyte-unit-periscope-compat verify-schema-yugabyte-unit-periscope-completion verify-schema-yugabyte-unit-periscope-preflight verify-schema-yugabyte-unit-skipper-compat verify-schema-yugabyte-unit-skipper-completion verify-schema-yugabyte-unit-skipper-preflight verify-yugabyte-commodore-contracts verify-yugabyte-navigator-contracts verify-yugabyte-lookout-contracts verify-yugabyte-bosun-contracts verify-yugabyte-skipper-contracts verify-yugabyte-periscope-metering-contracts verify-yugabyte-network-observer-contracts verify-yugabyte-session-lock-engine
 
 # Existing production databases stay distributed until an operator relays them out, so every service whose database
 # is declared colocated also runs its contracts on distributed databases, which receive the same layout-rewritten
 # baseline (see dockerpg.SharedYugabyteLayoutEnv); their coverage profiles carry a -distributed suffix.
+.PHONY: yugabyte-purser-colocated yugabyte-purser-distributed
+yugabyte-purser-colocated:
+	@$(YUGABYTE_LANE) purser-colocated $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-yugabyte-purser-contracts
+
+yugabyte-purser-distributed:
+	@$(YUGABYTE_LANE) purser-distributed $(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-yugabyte-distributed-purser
+
 YUGABYTE_COLOCATED_SERVICES := commodore foghorn foghorn-authority purser quartermaster navigator periscope-metering
 verify-yugabyte-distributed-%: verify-yugabyte-shared-fixture
 	@FRAMEWORKS_YUGABYTE_TEST_LAYOUT=distributed CONTRACT_COVERAGE_VARIANT=distributed $(MAKE) --no-print-directory -k -j1 verify-yugabyte-$*-contracts
@@ -2256,7 +2255,19 @@ verify-placement-db:
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-placement -tags schema_verify -run '$(COMMODORE_PLACEMENT_REALPG_TESTS)|$(COMMODORE_PLACEMENT_ACTIVATION_REALPG_TESTS)|^($(COMMODORE_CELL_CAPABILITY_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-media-authority -tags schema_verify -run '^($(COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 
-verify-yugabyte-purser-contracts: verify-yugabyte-shared-fixture
+PURSER_RESERVATION_CONTRACT_TARGETS := verify-yugabyte-purser-reservation-01 verify-yugabyte-purser-reservation-02 verify-yugabyte-purser-reservation-03 verify-yugabyte-purser-reservation-04 verify-yugabyte-purser-reservation-05
+PURSER_RESERVATION_CONTRACT_TARGETS := $(PURSER_RESERVATION_CONTRACT_TARGETS) verify-yugabyte-purser-reservation-06 verify-yugabyte-purser-reservation-07 verify-yugabyte-purser-reservation-08 verify-yugabyte-purser-reservation-09 verify-yugabyte-purser-reservation-10
+PURSER_RESERVATION_CONTRACT_TARGETS := $(PURSER_RESERVATION_CONTRACT_TARGETS) verify-yugabyte-purser-reservation-11 verify-yugabyte-purser-reservation-12 verify-yugabyte-purser-reservation-13 verify-yugabyte-purser-reservation-14 verify-yugabyte-purser-reservation-15
+PURSER_RESERVATION_CONTRACT_TARGETS := $(PURSER_RESERVATION_CONTRACT_TARGETS) verify-yugabyte-purser-reservation-16 verify-yugabyte-purser-reservation-17 verify-yugabyte-purser-reservation-18 verify-yugabyte-purser-reservation-19 verify-yugabyte-purser-reservation-20
+
+.PHONY: verify-purser-reservation-shards
+verify-purser-reservation-shards:
+	@cd api_billing && PURSER_RESERVATION_CONTRACT_TARGETS='$(PURSER_RESERVATION_CONTRACT_TARGETS)' go test -tags schema_verify -run '^TestProviderReservationShardsBounded$$' -count=1 ./internal/handlers/
+
+verify-yugabyte-purser-reservation-%: verify-yugabyte-shared-fixture
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-$* -tags schema_verify -run '^$(PURSER_RESERVATION_REALYB_TESTS)$$/^shard-$*$$' -v -count=1 -timeout 600s ./internal/handlers/
+
+verify-yugabyte-purser-contracts: verify-yugabyte-shared-fixture verify-purser-reservation-shards $(PURSER_RESERVATION_CONTRACT_TARGETS)
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-funded-free -tags schema_verify -run '^($(PURSER_FUNDED_FREE_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-settlement-identity -tags schema_verify -run '^($(PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/datamigrations/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-mollie -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_MOLLIE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
@@ -2268,16 +2279,7 @@ verify-yugabyte-purser-contracts: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-bootstrap-grants -tags schema_verify -run '^($(PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/bootstrap/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-query-catalog -tags schema_verify -run '^($(PURSER_QUERY_CATALOG_REALYB_TESTS))$$' -count=1 -timeout 1200s ./internal/database/purserdb/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-livepeer-funding -tags schema_verify -run '^($(PURSER_LIVEPEER_FUNDING_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-billing -tags schema_verify -run '^($(PURSER_RESERVATION_BILLING_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-recovery -tags schema_verify -run '^($(PURSER_RESERVATION_RECOVERY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-recovery-2 -tags schema_verify -run '^($(PURSER_RESERVATION_RECOVERY_2_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-2 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_2_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-3 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_3_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-4 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_4_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-5 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_5_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-6 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_6_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-deadlines-7 -tags schema_verify -run '^($(PURSER_RESERVATION_DEADLINES_7_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-topup-fence -tags schema_verify -run '^($(PURSER_TOPUP_FENCE_HANDLERS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-webhook-recovery -tags schema_verify -run '^($(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-webhook-retry -tags schema_verify -run '^($(PURSER_WEBHOOK_RETRY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 
@@ -3007,7 +3009,6 @@ verify-billing-operator-repair-db:
 # Money stream (v0.3.18) real-database test selections.
 PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestGetAutomaticTopupForTenantWithoutSubscriptionReportsUnavailableState_RealPG
 PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestOldPurserStatementsAreRefusedByTopupFence_RealPG|TestDisableClosesSubmittedAttemptWithoutPayment_RealPG|TestAutomaticTopupFencePrecheckListsInFlightAttempts_RealPG
-PURSER_RESERVATION_BILLING_REALYB_TESTS := $(PURSER_RESERVATION_BILLING_REALYB_TESTS)|TestOldPurserStatementsAreRefusedByTopupFence_RealYugabyte
 PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestAutomaticTopupSubmittedWithoutPaymentStopsAfterDisable_RealPG
 PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestSetAutomaticTopupReplayedEnableDoesNotOverrideDisable_RealPG
 PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|TestResolveHeldAutomaticTopupSettlesOnlyWithProviderEvidence_RealPG

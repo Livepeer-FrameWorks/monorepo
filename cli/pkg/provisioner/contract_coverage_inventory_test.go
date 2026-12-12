@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -179,6 +180,18 @@ func resolveMakeTarget(targets map[string]*makeTarget, name string) (*makeTarget
 	return nil, false
 }
 
+func makeRecipeWithStem(targets map[string]*makeTarget, name string, recipe []makeRecipeLine) []makeRecipeLine {
+	stems := makePatternStems(targets, name)
+	if len(stems) != 1 {
+		return recipe
+	}
+	resolved := slices.Clone(recipe)
+	for i := range resolved {
+		resolved[i].text = strings.ReplaceAll(resolved[i].text, "$*", stems[0])
+	}
+	return resolved
+}
+
 // reachableMakeTargets follows prerequisites and $(MAKE) sub-invocations from root. vars substitutes $(NAME)
 // references in sub-invocation target names; a name that still holds a variable afterwards is not followed, and
 // neither is a prerequisite that names a variable parseMakeTargets could not expand.
@@ -199,7 +212,7 @@ func reachableMakeTargets(t *testing.T, targets map[string]*makeTarget, root str
 		}
 		seen[name] = true
 		queue = append(queue, target.prereqs...)
-		for _, line := range target.recipe {
+		for _, line := range makeRecipeWithStem(targets, name, target.recipe) {
 			if !line.activeFor(vars) {
 				continue
 			}
@@ -223,14 +236,13 @@ func reachableMakeTargets(t *testing.T, targets map[string]*makeTarget, root str
 }
 
 // emittedContractProfiles lists "<engine>/<profile>" coverage paths the reached targets write through
-// run-go-contract-test.sh. A schema unit target writes yugabyte/schema-<database> for its compat group and
-// yugabyte/schema-<database>-<group> otherwise, when its pattern rule assigns that coverage name.
+// run-go-contract-test.sh. Schema unit rules derive their profile path from the database and contract group.
 func emittedContractProfiles(targets map[string]*makeTarget, reached map[string]bool) map[string]bool {
 	profiles := map[string]bool{}
 	for name := range reached {
 		target, _ := resolveMakeTarget(targets, name)
 		recipe := ""
-		for _, recipeLine := range target.recipe {
+		for _, recipeLine := range makeRecipeWithStem(targets, name, target.recipe) {
 			recipe += recipeLine.text + "\n"
 			for _, match := range contractProfileEmit.FindAllStringSubmatch(recipeLine.text, -1) {
 				profiles[match[1]+"/"+match[2]] = true
