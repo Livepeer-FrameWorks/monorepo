@@ -213,6 +213,30 @@ func TestApplyConvergesTheHostTheProdDoctorFlagged(t *testing.T) {
 	}
 }
 
+// Every write replaces the kernel's whole reserved-port list, and the later
+// drop-in wins at boot, so on a mesh host the helper keeps the WireGuard port
+// node_tuning reserves.
+func TestApplyKeepsThePortsNodeTuningReserves(t *testing.T) {
+	f := newFakeHost(t)
+	f.write(NodeTuningDropIn, "net.ipv4.ip_local_port_range = 32768 60999\nnet.ipv4.ip_local_reserved_ports = 51820\n")
+	profile := edgehostprofile.Desired()
+	if status := f.apply(f.spool(profile, "")); status.Result != ResultApplied {
+		t.Fatalf("status = %+v", status)
+	}
+	want := append(slices.Clone(profile.GetReservedPorts()), 51820)
+	slices.Sort(want)
+	reserved, err := parseReservedPorts(f.read(reservedPortProc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(reserved, want) {
+		t.Errorf("ip_local_reserved_ports = %v, want %v", reserved, want)
+	}
+	if dropIn := f.read(SysctlDropIn); !strings.Contains(dropIn, "net.ipv4.ip_local_reserved_ports = "+reservedPortsValue(want)+"\n") {
+		t.Errorf("sysctl drop-in drops node_tuning's port:\n%s", dropIn)
+	}
+}
+
 func TestApplyWithoutSpoolRecordsTheHelperAndChangesNothing(t *testing.T) {
 	f := newFakeHost(t)
 	status := f.apply(filepath.Join(f.root, "state", spoolDirName, spoolFileName))

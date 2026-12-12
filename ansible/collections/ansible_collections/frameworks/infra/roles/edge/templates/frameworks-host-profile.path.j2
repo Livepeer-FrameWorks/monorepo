@@ -1,10 +1,12 @@
 # Managed by frameworks.infra.edge. Starts the host profile helper whenever
-# Helmsman hands over a host profile from Foghorn.
+# Helmsman hands over a host profile from Foghorn, and whenever node_tuning
+# rewrites its sysctl baseline, whose reserved ports the helper keeps.
 [Unit]
 Description=FrameWorks edge host profile spool
 
 [Path]
 PathChanged={{ edge_host_profile_spool }}
+PathChanged=/etc/sysctl.d/90-frameworks-baseline.conf
 Unit=frameworks-host-profile.service
 
 [Install]

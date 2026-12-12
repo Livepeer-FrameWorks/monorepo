@@ -21,9 +21,14 @@ import (
 // Files the helper owns. The resolver drop-in has the name and content the
 // node_tuning role writes, so a provisioning run and the helper agree. The
 // sysctl drop-in sorts after node_tuning's 90/91 files, so its values win at
-// boot; node_tuning's verify skips keys a later drop-in sets.
+// boot; node_tuning's verify skips keys a later drop-in sets. The kernel's
+// reserved-port list is replaced whole by every write, so the helper reserves
+// the ports node_tuning's baseline drop-in reserves (a mesh host's WireGuard
+// port) along with the profile's; frameworks-host-profile.path runs the helper
+// again whenever node_tuning rewrites that file.
 const (
 	SysctlDropIn     = "/etc/sysctl.d/92-frameworks-edge-host-profile.conf"
+	NodeTuningDropIn = "/etc/sysctl.d/90-frameworks-baseline.conf"
 	ResolverDropIn   = "/etc/systemd/resolved.conf.d/70-frameworks-unicast.conf"
 	resolverDropInV  = "[Resolve]\nLLMNR=no\nMulticastDNS=no\n"
 	portRangeProc    = "/proc/sys/net/ipv4/ip_local_port_range"
@@ -182,11 +187,36 @@ func applyProfile(ctx context.Context, h Host, profile *ipcpb.EdgeHostProfile, c
 }
 
 // sysctlDropIn renders the helper's sysctl drop-in.
-func sysctlDropIn(profile *ipcpb.EdgeHostProfile) string {
+func sysctlDropIn(profile *ipcpb.EdgeHostProfile, reserved []uint32) string {
 	return fmt.Sprintf("# Written by the FrameWorks edge host profile helper (revision %d). Edits are overwritten.\n"+
 		"net.ipv4.ip_local_port_range = %d %d\n"+
 		"net.ipv4.ip_local_reserved_ports = %s\n",
-		profile.GetRevision(), profile.GetLocalPortRangeLow(), profile.GetLocalPortRangeHigh(), reservedPortsValue(profile.GetReservedPorts()))
+		profile.GetRevision(), profile.GetLocalPortRangeLow(), profile.GetLocalPortRangeHigh(), reservedPortsValue(reserved))
+}
+
+// reservedPorts is the profile's reserved ports joined with the ones
+// node_tuning's baseline drop-in reserves, ascending.
+func reservedPorts(h Host, profile *ipcpb.EdgeHostProfile) ([]uint32, error) {
+	ports := slices.Clone(profile.GetReservedPorts())
+	text, exists, err := readOptional(h.path(NodeTuningDropIn))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", NodeTuningDropIn, err)
+	}
+	if exists {
+		for line := range strings.SplitSeq(text, "\n") {
+			key, value, ok := strings.Cut(line, "=")
+			if !ok || strings.TrimSpace(key) != "net.ipv4.ip_local_reserved_ports" {
+				continue
+			}
+			tuned, err := parseReservedPorts(value)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", NodeTuningDropIn, err)
+			}
+			ports = append(ports, tuned...)
+		}
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports), nil
 }
 
 func reservedPortsValue(ports []uint32) string {
@@ -204,6 +234,10 @@ func reservedPortsValue(ports []uint32) string {
 func applySysctl(h Host, profile *ipcpb.EdgeHostProfile) error {
 	dropIn := h.path(SysctlDropIn)
 	rangePath, reservedPath := h.path(portRangeProc), h.path(reservedPortProc)
+	reserved, err := reservedPorts(h, profile)
+	if err != nil {
+		return failure("sysctl_failed", "%v", err)
+	}
 	prevFile, prevFileExists, err := readOptional(dropIn)
 	if err != nil {
 		return failure("sysctl_failed", "read %s: %v", SysctlDropIn, err)
@@ -226,7 +260,7 @@ func applySysctl(h Host, profile *ipcpb.EdgeHostProfile) error {
 		}
 		return failure("sysctl_failed", "%v; previous source-port settings restored", cause)
 	}
-	want := sysctlDropIn(profile)
+	want := sysctlDropIn(profile, reserved)
 	if prevFile != want {
 		if err := os.MkdirAll(filepath.Dir(dropIn), 0o755); err != nil {
 			return failure("sysctl_failed", "create %s: %v", filepath.Dir(SysctlDropIn), err)
@@ -235,19 +269,19 @@ func applySysctl(h Host, profile *ipcpb.EdgeHostProfile) error {
 			return restore(fmt.Errorf("write %s: %w", SysctlDropIn, err))
 		}
 	}
-	if err := os.WriteFile(reservedPath, []byte(reservedPortsValue(profile.GetReservedPorts())+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(reservedPath, []byte(reservedPortsValue(reserved)+"\n"), 0o644); err != nil {
 		return restore(fmt.Errorf("write %s: %w", reservedPortProc, err))
 	}
 	if err := os.WriteFile(rangePath, fmt.Appendf(nil, "%d %d\n", profile.GetLocalPortRangeLow(), profile.GetLocalPortRangeHigh()), 0o644); err != nil {
 		return restore(fmt.Errorf("write %s: %w", portRangeProc, err))
 	}
-	if err := verifySysctl(rangePath, reservedPath, profile); err != nil {
+	if err := verifySysctl(rangePath, reservedPath, profile, reserved); err != nil {
 		return restore(err)
 	}
 	return nil
 }
 
-func verifySysctl(rangePath, reservedPath string, profile *ipcpb.EdgeHostProfile) error {
+func verifySysctl(rangePath, reservedPath string, profile *ipcpb.EdgeHostProfile, reserved []uint32) error {
 	rangeText, err := os.ReadFile(rangePath)
 	if err != nil {
 		return fmt.Errorf("read back %s: %w", portRangeProc, err)
@@ -264,8 +298,8 @@ func verifySysctl(rangePath, reservedPath string, profile *ipcpb.EdgeHostProfile
 	if err != nil {
 		return fmt.Errorf("read back %s: %w", reservedPortProc, err)
 	}
-	if !slices.Equal(got, profile.GetReservedPorts()) {
-		return fmt.Errorf("%s reads %q after the write, want %s", reservedPortProc, strings.TrimSpace(string(reservedText)), reservedPortsValue(profile.GetReservedPorts()))
+	if !slices.Equal(got, reserved) {
+		return fmt.Errorf("%s reads %q after the write, want %s", reservedPortProc, strings.TrimSpace(string(reservedText)), reservedPortsValue(reserved))
 	}
 	return nil
 }
