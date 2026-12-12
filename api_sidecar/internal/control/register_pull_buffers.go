@@ -3,12 +3,12 @@ package control
 import (
 	"context"
 	"errors"
-	"math"
 	"sort"
 	"strings"
 	"time"
 
 	"frameworks/api_sidecar/internal/appconfig"
+	"frameworks/api_sidecar/internal/bufferpids"
 	sidecarcfg "frameworks/api_sidecar/internal/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -28,6 +28,7 @@ func pullBuffersFromRegistrationSnapshot(response map[string]any) ([]*ipcpb.Live
 		return nil, errors.New("active_streams inventory malformed")
 	}
 	var buffers []*ipcpb.LiveSourceBuffer
+	observedAt := time.Now()
 	for name, raw := range streams {
 		if !strings.HasPrefix(name, "pull+") {
 			continue
@@ -36,11 +37,9 @@ func pullBuffersFromRegistrationSnapshot(response map[string]any) ([]*ipcpb.Live
 		if !ok {
 			return nil, errors.New("pull buffer inventory malformed")
 		}
-		pid, ok := data["pid"].(float64)
-		if !ok || math.IsNaN(pid) || math.IsInf(pid, 0) || pid <= 0 || pid > 1<<53-1 || math.Trunc(pid) != pid {
-			return nil, errors.New("pull buffer inventory has no exact positive PID")
-		}
-		buffers = append(buffers, &ipcpb.LiveSourceBuffer{RuntimeName: name, BufferPid: int64(pid)})
+		// A pull whose buffer pid is unknown is still reported, with pid 0, so
+		// Foghorn keeps its sessions instead of retiring them on a guessed pid.
+		buffers = append(buffers, &ipcpb.LiveSourceBuffer{RuntimeName: name, BufferPid: bufferpids.Resolve(name, data, observedAt)})
 	}
 	sort.Slice(buffers, func(i, j int) bool { return buffers[i].RuntimeName < buffers[j].RuntimeName })
 	return buffers, nil

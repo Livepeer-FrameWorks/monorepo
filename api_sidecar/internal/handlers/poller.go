@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"frameworks/api_sidecar/internal/appconfig"
+	"frameworks/api_sidecar/internal/bufferpids"
 	sidecarcfg "frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/dtsh"
@@ -1246,7 +1247,7 @@ func (pm *PrometheusMonitor) emitStreamLifecycleWithClient(
 	}
 
 	pm.pruneStreamObservations(reconciledPresent, observation)
-	forgetVanishedStreamBufferPIDs(reconciledPresent, pollStartedAt)
+	bufferpids.ForgetVanished(reconciledPresent, pollStartedAt)
 	pm.recordAuthoritativeStreamInventory(nodeID, baseURL, present, pollStartedAt)
 	markMistActiveStreamsPolled()
 	return streamLifecyclePollSucceeded
@@ -3788,7 +3789,7 @@ func convertStreamAPIToMistTrigger(nodeID, streamName, internalName string, stre
 		NodeId:             nodeID,
 		InternalName:       internalName,
 		Status:             status,
-		ProcessObservation: streamProcessObservation(streamName, streamData, currentStreamBufferPID(streamName)),
+		ProcessObservation: streamProcessObservation(streamName, streamData, bufferpids.Resolve(streamName, streamData, time.Now())),
 	}
 
 	// Extract basic metrics from stream data

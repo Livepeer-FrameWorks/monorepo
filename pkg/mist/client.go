@@ -717,7 +717,7 @@ func activeStreamsCommand(streams []string) map[string]interface{} {
 		"fields": []string{
 			"clients", "viewers", "inputs", "outputs", "tracks",
 			"upbytes", "downbytes", "packsent", "packloss", "packretrans",
-			"firstms", "lastms", "health", "pid", "sourcepids", "tags", "status",
+			"firstms", "lastms", "health", "pid", "buffer_pid", "sourcepids", "tags", "status",
 		},
 	}
 	if len(streams) > 0 {

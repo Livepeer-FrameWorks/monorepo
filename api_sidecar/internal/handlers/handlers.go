@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"frameworks/api_sidecar/internal/appconfig"
+	"frameworks/api_sidecar/internal/bufferpids"
 	"frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/leases"
@@ -1693,7 +1694,7 @@ func HandleStreamBuffer(c *gin.Context) {
 		enrichStreamBufferTrigger(sb)
 		// Recorded before forwarding so a periodic report can repair the
 		// session even when this edge never reaches Foghorn.
-		rememberStreamBufferPID(sb.GetStreamName(), sb.GetBufferPid(), time.Now())
+		bufferpids.Remember(sb.GetStreamName(), sb.GetBufferPid(), time.Now())
 	}
 
 	// Forward enriched trigger to Foghorn via gRPC (non-blocking)

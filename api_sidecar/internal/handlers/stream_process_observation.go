@@ -18,7 +18,7 @@ func exactMistUnsigned(value any) (uint64, bool) {
 }
 
 // The buffer pid comes from the runtime's STREAM_BUFFER edge, never from the
-// API's "pid" field, which names angel processes (see streamBufferPIDs).
+// API's "pid" field, which names angel processes (see package bufferpids).
 func streamProcessObservation(runtimeName string, data map[string]any, bufferPID int64) *ipcpb.MistStreamProcessObservation {
 	observation := &ipcpb.MistStreamProcessObservation{RuntimeName: runtimeName}
 	if bufferPID > 0 {

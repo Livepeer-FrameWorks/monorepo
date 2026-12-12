@@ -7,14 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_sidecar/internal/bufferpids"
 	"frameworks/api_sidecar/internal/control"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
 func TestStreamProcessObservationPreservesRawIdentities(t *testing.T) {
-	resetStreamBufferPIDs(t)
-	rememberStreamBufferPID("live+stream", 90, time.Now())
+	resetBufferPIDs(t)
+	bufferpids.Remember("live+stream", 90, time.Now())
 	data := map[string]any{"pid": []any{float64(80)}, "sourcepids": []any{float64(23), float64(21), float64(23)}, "firstms": float64(0), "lastms": float64(8123), "inputs": float64(1)}
 	trigger := convertStreamAPIToMistTrigger("node", "live+stream", "stream", data, nil, nil, 0, logging.NewLogger())
 	lifecycle := trigger.GetStreamLifecycleUpdate()
