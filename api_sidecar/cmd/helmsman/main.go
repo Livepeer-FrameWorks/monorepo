@@ -15,6 +15,7 @@ import (
 	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/edgeseed"
 	"frameworks/api_sidecar/internal/handlers"
+	"frameworks/api_sidecar/internal/hostprofile"
 	"frameworks/api_sidecar/internal/leases"
 	"frameworks/api_sidecar/internal/relay"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
@@ -47,6 +48,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "host-profile" {
+		if err := hostprofile.RunCommand(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "host-profile:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if version.HandleCLI() {
 		return
 	}
@@ -69,6 +77,7 @@ func main() {
 	liveConfig := config.NewLive(appCfg, configOptions)
 	appconfig.Install(liveConfig)
 	cfg := sidecarconfig.NewHelmsmanConfig(appCfg)
+	hostprofile.Configure(cfg.StateDir)
 
 	go control.ObserveCredentialCleanup(context.Background(), cfg.StateDir, cfg.EnrollmentTokenFile, cfg.RuntimeEnvFile)
 	if _, err := restream.DestinationPolicyFromValues(appCfg.RestreamAllowPrivateDestinations, appCfg.RestreamAllowedPrivateCIDRs, appCfg.RestreamDeniedCIDRs); err != nil {

@@ -26,6 +26,7 @@ import (
 	sidecarcfg "frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/dtsh"
+	"frameworks/api_sidecar/internal/hostprofile"
 	"frameworks/api_sidecar/internal/leases"
 	"frameworks/api_sidecar/internal/netstat"
 	"frameworks/api_sidecar/internal/updater"
@@ -3307,6 +3308,7 @@ func (pm *PrometheusMonitor) convertNodeAPIToMistTrigger(nodeID string, jsonData
 		MistPackageProof:  updater.LatestMistPackageProof(),
 		LocalWarmupCheck:  control.LatestLocalWarmupCheck(),
 		DeliveryHealth:    control.NodeDeliveryHealth(),
+		HostProfileStatus: hostprofile.CurrentStatus(),
 		// artifacts_report_revision is assigned atomically WITH the artifact snapshot in
 		// enrichNodeLifecycleTrigger (captureArtifactSnapshot), not here — pairing them here would
 		// let a concurrent report attach a newer snapshot to this older revision.
