@@ -95,6 +95,7 @@ func ReconcileReleaseTargets(ctx context.Context, qm *qmclient.GRPCClient) error
 		if target == nil || target.GetPaused() || target.GetControlCellSwitching() {
 			continue
 		}
+		deliverHostProfiles(target.GetClusterId())
 		if err := reconcileTarget(ctx, qm, target); err != nil {
 			errs = append(errs, fmt.Errorf("cluster %s: %w", target.GetClusterId(), err))
 		}

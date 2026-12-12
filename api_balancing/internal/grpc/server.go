@@ -5468,6 +5468,7 @@ func (s *FoghornGRPCServer) GetNodeHealth(ctx context.Context, req *foghorncontr
 		ProvisionedConfigDigest:       ns.ProvisionedConfigDigest,
 		ProvisionedConfigRenderDigest: ns.ProvisionedConfigRenderDigest,
 		HostFacts:                     nodeHostFactsResponse(ns.HostFacts),
+		HostProfile:                   nodeHostProfileResponse(ns),
 		CapacityRevisionApplied:       ns.CapacityRevisionApplied,
 		EgressUsableMbps:              float64((capacity.Link{Budget: uint64(ns.BWLimit)}).Usable()) * 8 / 1_000_000,
 		EgressReservedMbps:            float64(ns.AddBandwidth) * 8 / 1_000_000,

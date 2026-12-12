@@ -166,6 +166,7 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 			OperationalMode:   string(node.OperationalMode),
 			AutomaticUpdates:  orchestrator.NodeSupportsAutomaticReleaseUpdate(node),
 			MistPackageProof:  nodeMistPackageProof(node.MistPackageProof),
+			HostProfile:       nodeHostProfileResponse(node),
 		}
 		if entry.OperationalMode == "" {
 			entry.OperationalMode = string(state.NodeModeNormal)

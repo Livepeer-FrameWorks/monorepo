@@ -202,6 +202,14 @@ func keepNewerNodeObservations(incoming, local *NodeState) {
 		incoming.LocalWarmupCheck = local.LocalWarmupCheck
 		incoming.LocalWarmupCheckAt = local.LocalWarmupCheckAt
 	}
+	if !incoming.HostProfileReportedAt.After(local.HostProfileReportedAt) {
+		incoming.HostProfileReported = local.HostProfileReported
+		incoming.HostProfileReportedAt = local.HostProfileReportedAt
+	}
+	if !incoming.HostProfileStatusAt.After(local.HostProfileStatusAt) {
+		incoming.HostProfileStatus = local.HostProfileStatus
+		incoming.HostProfileStatusAt = local.HostProfileStatusAt
+	}
 
 	older := local.LastHeartbeat.After(incoming.LastHeartbeat) &&
 		(!incoming.LastHeartbeat.IsZero() || !incoming.LastUpdate.After(local.LastHeartbeat))
