@@ -116,9 +116,18 @@ prepaid debit returns to the balance with the reason `refund_failed` and a taxed
 invoiced again. The row ends `failed` and stays flagged, and Purser opens a `refund_failed`
 entry in `crypto_accounting_anomalies`, which raises `CryptoAccountingAnomalyOpen` until an
 operator resolves it. A refund that fails before Purser saw it succeed records a `failed`
-row, so a late succeeded delivery moves no money. Mollie refunds are applied from the
-payment's cumulative `amountRefunded`, which has no per-refund identity, so a failed Mollie
-refund is not detected yet.
+row, so a late succeeded delivery moves no money.
+
+Mollie calls the payment webhook when a refund changes status. Purser then reads the
+payment's refund list, where every refund has its own ID and status. A `failed` or
+`canceled` Mollie refund is returned the same way as a failed Stripe refund, under the
+refund's ID. The other refunds, oldest first, are recorded under their own IDs; each applies
+the part of the running total of live refunds not recorded yet, so a refund an operator
+recorded, or one counted in an earlier cumulative total, is not applied twice. Without a
+Mollie client or a refunds link, the payment's cumulative `amountRefunded` is applied as
+before. A failed refund whose money was recorded only under such an earlier cumulative
+total, not under its own ID, is recorded `failed` without moving money and still opens the
+`refund_failed` anomaly for the operator.
 
 Every flag increments `purser_payment_reversals_flagged_total{reason}`, which raises
 `PurserPaymentReversalFlagged`; `frameworks admin billing recovery list` lists the

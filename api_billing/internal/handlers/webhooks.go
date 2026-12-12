@@ -2640,7 +2640,13 @@ func (s *Service) applyMolliePaymentReversalsIfAny(ctx context.Context, payment 
 		return false, nil
 	}
 	applied := false
-	if payment.AmountRefunded != nil {
+	if s.mollieClient != nil && payment.Links.Refunds != nil {
+		didApply, err := s.applyMollieRefunds(ctx, payment)
+		if err != nil {
+			return applied, err
+		}
+		applied = didApply
+	} else if payment.AmountRefunded != nil {
 		cents, _, err := mollieAmountToCents(payment.AmountRefunded.Value, payment.AmountRefunded.Currency)
 		if err != nil {
 			return applied, err
@@ -2689,6 +2695,53 @@ func (s *Service) applyMolliePaymentReversalsIfAny(ctx context.Context, payment 
 				applied = true
 			}
 		}
+	}
+	return applied, nil
+}
+
+// applyMollieRefunds reconciles a payment's refunds from Mollie's refund list,
+// where each refund has its own ID and status. A failed or canceled refund
+// never paid the customer: it is returned like a failed Stripe refund, undoing
+// what it booked and opening a refund_failed anomaly. The other refunds, oldest
+// first, are recorded under their own IDs, each applying the part of the
+// running total of live refunds not recorded yet, so a refund an operator
+// recorded earlier, or one counted in an earlier total, is not applied twice.
+// Failures are returned first, so the recorded total drops before the live
+// refunds are compared with it.
+func (s *Service) applyMollieRefunds(ctx context.Context, payment *mollie.Payment) (bool, error) {
+	refunds, err := s.mollieClient.ListPaymentRefunds(ctx, payment.ID)
+	if err != nil {
+		return false, err
+	}
+	failed := func(status string) bool { return status == "failed" || status == "canceled" }
+	for _, refund := range refunds {
+		if !failed(refund.Status) || refund.AmountMinor <= 0 {
+			continue
+		}
+		if err := s.returnProviderReversal(ctx, providerReversalInput{
+			provider: "mollie", reversalType: "refund", providerReversalID: refund.ID,
+			providerChargeID: payment.ID, providerPaymentID: payment.ID,
+			amountCents: refund.AmountMinor, currency: refund.Currency, reason: refund.Status,
+		}, refundFailed); err != nil {
+			return false, err
+		}
+	}
+	applied := false
+	var running int64
+	for _, refund := range refunds {
+		if failed(refund.Status) || refund.AmountMinor <= 0 {
+			continue
+		}
+		running += refund.AmountMinor
+		didApply, applyErr := s.applyProviderReversal(ctx, providerReversalInput{
+			provider: "mollie", reversalType: "refund", providerReversalID: refund.ID,
+			providerChargeID: payment.ID, providerPaymentID: payment.ID,
+			amountCents: running, mollieTotal: true, currency: refund.Currency, reason: "refund",
+		})
+		if applyErr != nil {
+			return applied, applyErr
+		}
+		applied = applied || didApply
 	}
 	return applied, nil
 }
