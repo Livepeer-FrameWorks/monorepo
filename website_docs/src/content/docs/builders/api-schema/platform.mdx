@@ -15,7 +15,7 @@ Types used by more than one domain are on [Shared types](/builders/api-schema/sh
 
 ### Query.capabilities
 
-What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself.
+What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself. Each section needs its own scope on an API token (see Capabilities); a section the token may not read is null with a FORBIDDEN error at its path, and the others still resolve.
 
 ```graphql
 capabilities: Capabilities!
@@ -173,8 +173,8 @@ setNodeCapacity(
 
 Enforced gates for the current tenant. Each section is read from the service that enforces it and cached per tenant for 30 seconds. When that service is unavailable, the last cached section is returned; without one the section is null and the response carries an error.
 
-- **tenant**: `TenantCapabilities` ([TenantCapabilities](/builders/api-schema/platform/#tenantcapabilities))
-- **clusters**: `[ClusterCapabilities!]` ([ClusterCapabilities](/builders/api-schema/platform/#clustercapabilities))
+- **tenant**: `TenantCapabilities` ([TenantCapabilities](/builders/api-schema/platform/#tenantcapabilities)) — Tenant-wide gates. An API token needs billing:read and placement:read; without them this is null with a FORBIDDEN error naming the missing scope.
+- **clusters**: `[ClusterCapabilities!]` ([ClusterCapabilities](/builders/api-schema/platform/#clustercapabilities)) — Media capabilities per entitled cluster. An API token needs placement:read; without it this is null with a FORBIDDEN error naming the scope.
 - **observedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the oldest returned section was read from its source.
 
 ### ClusterCapabilities

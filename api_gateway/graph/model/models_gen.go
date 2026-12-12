@@ -744,7 +744,11 @@ type BufferEventsConnection struct {
 // unavailable, the last cached section is returned; without one the section is
 // null and the response carries an error.
 type Capabilities struct {
-	Tenant   *TenantCapabilities                        `json:"tenant,omitempty"`
+	// Tenant-wide gates. An API token needs billing:read and placement:read;
+	// without them this is null with a FORBIDDEN error naming the missing scope.
+	Tenant *TenantCapabilities `json:"tenant,omitempty"`
+	// Media capabilities per entitled cluster. An API token needs placement:read;
+	// without it this is null with a FORBIDDEN error naming the scope.
 	Clusters []*quartermasterpb.TenantClusterCapability `json:"clusters,omitempty"`
 	// When the oldest returned section was read from its source.
 	ObservedAt time.Time `json:"observedAt"`

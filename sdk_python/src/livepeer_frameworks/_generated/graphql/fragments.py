@@ -2353,8 +2353,14 @@ class CapabilitiesDefault(BaseModel):
     unavailable, the last cached section is returned; without one the section is
     null and the response carries an error."""
 
-    tenant: Optional["CapabilitiesDefaultTenant"]
-    clusters: Optional[list["CapabilitiesDefaultClusters"]]
+    tenant: Optional["CapabilitiesDefaultTenant"] = Field(
+        description="Tenant-wide gates. An API token needs billing:read and placement:read;\nwithout them this is null with a FORBIDDEN error naming the missing scope."
+    )
+    "Tenant-wide gates. An API token needs billing:read and placement:read;\nwithout them this is null with a FORBIDDEN error naming the missing scope."
+    clusters: Optional[list["CapabilitiesDefaultClusters"]] = Field(
+        description="Media capabilities per entitled cluster. An API token needs placement:read;\nwithout it this is null with a FORBIDDEN error naming the scope."
+    )
+    "Media capabilities per entitled cluster. An API token needs placement:read;\nwithout it this is null with a FORBIDDEN error naming the scope."
     observed_at: datetime = Field(
         alias="observedAt",
         description="When the oldest returned section was read from its source.",

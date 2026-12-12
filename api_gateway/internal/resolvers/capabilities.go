@@ -2,6 +2,7 @@ package resolvers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -11,12 +12,17 @@ import (
 	"frameworks/api_gateway/internal/demo"
 	"frameworks/api_gateway/internal/middleware"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/platformfeatures"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/gqlerror"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // retentionReading is the tier cap on customer-set recording retention, as
@@ -51,8 +57,9 @@ func (s *capabilitySections) init() {
 }
 
 // CapabilitiesReading is what the gateway could read about the caller's
-// enforced gates. A nil section with its error set means that section's source
-// was unavailable and no earlier reading was cached, so no value is invented.
+// enforced gates. A nil section with its error set means the caller may not
+// read that section or its source was unavailable and no earlier reading was
+// cached, so no value is invented.
 type CapabilitiesReading struct {
 	Tenant      *model.TenantCapabilities
 	TenantErr   error
@@ -72,16 +79,35 @@ func (r *Resolver) ServerInfo() *model.ServerInfo {
 	}
 }
 
+// capabilitySectionRefusals applies each section's source rule to the caller.
+// The clusters section is Quartermaster's placement reading, so it needs the
+// placement reader rule (placement:read on an API token). The tenant section
+// also carries Purser's retention and processing gates, read under the
+// caller's identity, so it needs billing:read as well. A refusal for a missing
+// API-token scope is a middleware.ScopeRequired error.
+func capabilitySectionRefusals(ctx context.Context) (tenantErr, clustersErr error) {
+	if ctxkeys.GetAuthType(ctx) == "api_token" && !auth.PermissionGranted(ctxkeys.GetPermissions(ctx), "placement:read") {
+		clustersErr = middleware.ScopeRequired("placement:read")
+	} else if err := placementAuthorization(ctx, false); err != nil {
+		clustersErr = err
+	}
+	if err := middleware.RequirePermission(ctx, "billing:read"); err != nil {
+		return err, clustersErr
+	}
+	return clustersErr, clustersErr
+}
+
 // ReadCapabilities gathers the enforced gates for the calling tenant from the
 // services that enforce them: the platform operator grant from the caller's own
 // identity, the retention cap and the processing-override flag from Purser, and
-// domain plus per-cluster media capabilities from Quartermaster. The caller
-// must be allowed to read the tenant's media placement, as Quartermaster
-// requires; otherwise an Unauthenticated or PermissionDenied status error is
-// returned before any section is read. Each source is cached per tenant for
-// capabilities.SectionTTL; when one is unavailable the last reading is served
-// with its original observation time, and without one the corresponding
-// section is left nil with its error set.
+// domain plus per-cluster media capabilities from Quartermaster. Each section
+// is read only when the caller passes its source's rule (see
+// capabilitySectionRefusals); a refused section is left nil with its refusal
+// set, and the others are still read. A caller without a tenant identity gets
+// an Unauthenticated error instead of a reading. Each source is cached per
+// tenant for capabilities.SectionTTL; when one is unavailable the last reading
+// is served with its original observation time, and without one the
+// corresponding section is left nil with its error set.
 func (r *Resolver) ReadCapabilities(ctx context.Context) (*CapabilitiesReading, error) {
 	if middleware.IsDemoMode(ctx) {
 		synthetic := demo.GenerateCapabilities()
@@ -96,85 +122,106 @@ func (r *Resolver) ReadCapabilities(ctx context.Context) (*CapabilitiesReading, 
 	if tenantID == "" {
 		return nil, middleware.ErrTenantContextRequired
 	}
-	// The sections are cached per tenant, not per caller, so the caller must
-	// pass Quartermaster's placement reader rule here: a cached section must
-	// never answer a caller the source would refuse.
-	if err := placementAuthorization(ctx, false); err != nil {
-		return nil, err
+	if ctxkeys.GetUserID(ctx) == "" {
+		return nil, status.Error(codes.Unauthenticated, "Tenant authentication is required.")
+	}
+	// The sections are cached per tenant, not per caller, so each section's
+	// rule runs before its cache: a cached section must never answer a caller
+	// the source would refuse.
+	reading := &CapabilitiesReading{}
+	reading.TenantErr, reading.ClustersErr = capabilitySectionRefusals(ctx)
+	tenantAllowed, clustersAllowed := reading.TenantErr == nil, reading.ClustersErr == nil
+	if !tenantAllowed && !clustersAllowed {
+		reading.ObservedAt = oldestObservation(nil)
+		return reading, nil
 	}
 	r.capabilityCache.init()
 
-	retention, retentionErr := r.capabilityCache.retention.Get(ctx, tenantID, func(ctx context.Context) (retentionReading, error) {
-		status, err := r.Clients.Purser.GetTenantBillingStatus(ctx, tenantID)
-		if err != nil {
-			return retentionReading{}, err
-		}
-		return retentionReading{days: status.GetRecordingRetentionDays()}, nil
-	})
-	processing, processingErr := r.capabilityCache.processing.Get(ctx, tenantID, func(ctx context.Context) (bool, error) {
-		return r.tierProcessingCustomizable(ctx, tenantID)
-	})
+	// The tenant section needs the Quartermaster reading too, so it is read
+	// whenever either section is allowed.
 	tenantCaps, tenantCapsErr := r.capabilityCache.tenant.Get(ctx, tenantID, func(ctx context.Context) (*quartermasterpb.GetTenantClusterCapabilitiesResponse, error) {
 		return r.Clients.Quartermaster.GetTenantClusterCapabilities(ctx, tenantID)
 	})
-
-	reading := &CapabilitiesReading{}
 	var observed []time.Time
 
-	if tenantCapsErr != nil {
-		reading.ClustersErr = tenantCapsErr
-	} else {
-		clusters := tenantCaps.Value.GetClusters()
-		if clusters == nil {
-			clusters = []*quartermasterpb.TenantClusterCapability{}
+	if clustersAllowed {
+		if tenantCapsErr != nil {
+			reading.ClustersErr = tenantCapsErr
+		} else {
+			clusters := tenantCaps.Value.GetClusters()
+			if clusters == nil {
+				clusters = []*quartermasterpb.TenantClusterCapability{}
+			}
+			reading.Clusters = clusters
+			observed = append(observed, tenantCaps.ObservedAt)
 		}
-		reading.Clusters = clusters
-		observed = append(observed, tenantCaps.ObservedAt)
 	}
 
-	switch {
-	case retentionErr != nil:
-		reading.TenantErr = retentionErr
-	case processingErr != nil:
-		reading.TenantErr = processingErr
-	case tenantCapsErr != nil:
-		reading.TenantErr = tenantCapsErr
-	default:
-		reading.Tenant = &model.TenantCapabilities{
-			PlatformOperator:       r.RequirePlatformOperator(ctx) == nil,
-			RecordingRetention:     retentionCapModel(retention.Value),
-			ProcessingCustomizable: processing.Value,
-			CustomSubdomain:        tenantCaps.Value.GetCustomSubdomain(),
-			CustomDomain:           tenantCaps.Value.GetCustomDomain(),
+	if tenantAllowed {
+		retention, retentionErr := r.capabilityCache.retention.Get(ctx, tenantID, func(ctx context.Context) (retentionReading, error) {
+			billing, err := r.Clients.Purser.GetTenantBillingStatus(ctx, tenantID)
+			if err != nil {
+				return retentionReading{}, err
+			}
+			return retentionReading{days: billing.GetRecordingRetentionDays()}, nil
+		})
+		processing, processingErr := r.capabilityCache.processing.Get(ctx, tenantID, func(ctx context.Context) (bool, error) {
+			return r.tierProcessingCustomizable(ctx, tenantID)
+		})
+		switch {
+		case retentionErr != nil:
+			reading.TenantErr = retentionErr
+		case processingErr != nil:
+			reading.TenantErr = processingErr
+		case tenantCapsErr != nil:
+			reading.TenantErr = tenantCapsErr
+		default:
+			reading.Tenant = &model.TenantCapabilities{
+				PlatformOperator:       r.RequirePlatformOperator(ctx) == nil,
+				RecordingRetention:     retentionCapModel(retention.Value),
+				ProcessingCustomizable: processing.Value,
+				CustomSubdomain:        tenantCaps.Value.GetCustomSubdomain(),
+				CustomDomain:           tenantCaps.Value.GetCustomDomain(),
+			}
+			observed = append(observed, tenantCaps.ObservedAt, retention.ObservedAt, processing.ObservedAt)
 		}
-		observed = append(observed, retention.ObservedAt, processing.ObservedAt)
 	}
 
 	reading.ObservedAt = oldestObservation(observed)
 	return reading, nil
 }
 
-// DoGetCapabilities shapes a reading for GraphQL. A section whose source failed
-// without a cached reading resolves to null and adds a field error, so a client
-// can tell "unknown" from "not allowed".
+// DoGetCapabilities shapes a reading for GraphQL. A section the caller may not
+// read, or whose source failed without a cached reading, resolves to null with
+// a field error at that section's path, so a client can tell "unknown" and
+// "not allowed" apart and still use the sections it may read. A scope refusal
+// is presented as FORBIDDEN with extensions.required_scope.
 func (r *Resolver) DoGetCapabilities(ctx context.Context) (*model.Capabilities, error) {
 	reading, err := r.ReadCapabilities(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if reading.TenantErr != nil {
-		r.Logger.WithError(reading.TenantErr).Warn("Tenant capabilities unavailable")
-		graphql.AddError(ctx, fmt.Errorf("tenant capabilities unavailable: %w", reading.TenantErr))
-	}
-	if reading.ClustersErr != nil {
-		r.Logger.WithError(reading.ClustersErr).Warn("Cluster capabilities unavailable")
-		graphql.AddError(ctx, fmt.Errorf("cluster capabilities unavailable: %w", reading.ClustersErr))
-	}
+	r.addCapabilitySectionError(ctx, "tenant", reading.TenantErr)
+	r.addCapabilitySectionError(ctx, "clusters", reading.ClustersErr)
 	return &model.Capabilities{
 		Tenant:     reading.Tenant,
 		Clusters:   reading.Clusters,
 		ObservedAt: reading.ObservedAt,
 	}, nil
+}
+
+func (r *Resolver) addCapabilitySectionError(ctx context.Context, section string, err error) {
+	if err == nil {
+		return
+	}
+	path := append(ast.Path{}, graphql.GetPath(ctx)...)
+	path = append(path, ast.PathName(section))
+	if refused := errors.Is(err, middleware.ErrForbidden) || status.Code(err) == codes.PermissionDenied; refused {
+		graphql.AddError(ctx, gqlerror.WrapPath(path, err))
+		return
+	}
+	r.Logger.WithError(err).WithField("section", section).Warn("Capabilities section unavailable")
+	graphql.AddError(ctx, gqlerror.WrapPath(path, fmt.Errorf("%s capabilities unavailable: %w", section, err)))
 }
 
 // tierProcessingCustomizable reads the flag through the same path Commodore

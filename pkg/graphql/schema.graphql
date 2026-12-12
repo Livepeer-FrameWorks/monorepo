@@ -156,7 +156,9 @@ type Query {
 
   """
   What the current tenant can use, built only from gates the platform enforces.
-  Describes enforcement; it never grants access itself.
+  Describes enforcement; it never grants access itself. Each section needs its
+  own scope on an API token (see Capabilities); a section the token may not
+  read is null with a FORBIDDEN error at its path, and the others still resolve.
   """
   capabilities: Capabilities!
 
@@ -5678,7 +5680,15 @@ unavailable, the last cached section is returned; without one the section is
 null and the response carries an error.
 """
 type Capabilities {
+  """
+  Tenant-wide gates. An API token needs billing:read and placement:read;
+  without them this is null with a FORBIDDEN error naming the missing scope.
+  """
   tenant: TenantCapabilities
+  """
+  Media capabilities per entitled cluster. An API token needs placement:read;
+  without it this is null with a FORBIDDEN error naming the scope.
+  """
   clusters: [ClusterCapabilities!]
   "When the oldest returned section was read from its source."
   observedAt: Time!

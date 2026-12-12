@@ -2073,14 +2073,16 @@ export type BufferEventInNodeDefaultFieldsFragment = { id: string, eventId: stri
 
 /** Enforced gates for the current tenant. Each section is read from the service that enforces it and cached per tenant for 30 seconds. When that service is unavailable, the last cached section is returned; without one the section is null and the response carries an error. */
 export type CapabilitiesDefaultFieldsFragment = { /** When the oldest returned section was read from its source. */
-observedAt: string, tenant: { /** Whether the caller holds the platform operator grant. */
+observedAt: string, /** Tenant-wide gates. An API token needs billing:read and placement:read; without them this is null with a FORBIDDEN error naming the missing scope. */
+tenant: { /** Whether the caller holds the platform operator grant. */
 platformOperator: boolean, /** Whether the tenant may override the tier's processing profiles. */
 processingCustomizable: boolean, /** Whether the tenant's custom subdomain alias is published. */
 customSubdomain: boolean, /** Whether the tenant's custom domain is published. */
 customDomain: boolean, /** Upper bound on recording retention the tenant can set. */
 recordingRetention: { /** Whether a maximum applies. */
 capped: boolean, /** Maximum retention in days when capped. */
-maxDays: number | null } } | null, clusters: Array<{ clusterId: string, clusterName: string, role: string, accessLevel: string, media: { ingest: boolean, playback: boolean, storage: boolean, processing: boolean } }> | null };
+maxDays: number | null } } | null, /** Media capabilities per entitled cluster. An API token needs placement:read; without it this is null with a FORBIDDEN error naming the scope. */
+clusters: Array<{ clusterId: string, clusterName: string, role: string, accessLevel: string, media: { ingest: boolean, playback: boolean, storage: boolean, processing: boolean } }> | null };
 
 /** Result from creating a card top-up checkout session. */
 export type CardTopupResultDefaultFieldsFragment = { /** Internal top-up ID for tracking. */
@@ -6458,17 +6460,19 @@ lifecycle: { bufferEventsConnection: { totalCount: number, edges: Array<{ cursor
 export type GetCapabilitiesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-/** What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself. */
-export type GetCapabilitiesQuery = { /** What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself. */
+/** What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself. Each section needs its own scope on an API token (see Capabilities); a section the token may not read is null with a FORBIDDEN error at its path, and the others still resolve. */
+export type GetCapabilitiesQuery = { /** What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself. Each section needs its own scope on an API token (see Capabilities); a section the token may not read is null with a FORBIDDEN error at its path, and the others still resolve. */
 capabilities: { /** When the oldest returned section was read from its source. */
-observedAt: string, tenant: { /** Whether the caller holds the platform operator grant. */
+observedAt: string, /** Tenant-wide gates. An API token needs billing:read and placement:read; without them this is null with a FORBIDDEN error naming the missing scope. */
+tenant: { /** Whether the caller holds the platform operator grant. */
 platformOperator: boolean, /** Whether the tenant may override the tier's processing profiles. */
 processingCustomizable: boolean, /** Whether the tenant's custom subdomain alias is published. */
 customSubdomain: boolean, /** Whether the tenant's custom domain is published. */
 customDomain: boolean, /** Upper bound on recording retention the tenant can set. */
 recordingRetention: { /** Whether a maximum applies. */
 capped: boolean, /** Maximum retention in days when capped. */
-maxDays: number | null } } | null, clusters: Array<{ clusterId: string, clusterName: string, role: string, accessLevel: string, media: { ingest: boolean, playback: boolean, storage: boolean, processing: boolean } }> | null } };
+maxDays: number | null } } | null, /** Media capabilities per entitled cluster. An API token needs placement:read; without it this is null with a FORBIDDEN error naming the scope. */
+clusters: Array<{ clusterId: string, clusterName: string, role: string, accessLevel: string, media: { ingest: boolean, playback: boolean, storage: boolean, processing: boolean } }> | null } };
 
 export type GetClientQoeConnectionQueryVariables = Exact<{
   page?: ConnectionInput | null | undefined;
@@ -21991,7 +21995,7 @@ fragment PageInfoDefaultFields on PageInfo {
   hasNextPage
   hasPreviousPage
 }`) as unknown as TypedDocumentString<GetBufferEventsConnectionQuery, GetBufferEventsConnectionQueryVariables>;
-/** What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself. */
+/** What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself. Each section needs its own scope on an API token (see Capabilities); a section the token may not read is null with a FORBIDDEN error at its path, and the others still resolve. */
 export const GetCapabilitiesDocument = /*#__PURE__*/ new TypedDocumentString(`
     query GetCapabilities {
   capabilities {

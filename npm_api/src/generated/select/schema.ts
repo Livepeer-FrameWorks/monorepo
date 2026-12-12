@@ -801,7 +801,15 @@ export type BufferState = 'FULL' | 'EMPTY' | 'DRY' | 'RECOVER' | 'UNKNOWN'
  * null and the response carries an error.
  */
 export interface Capabilities {
+    /**
+     * Tenant-wide gates. An API token needs billing:read and placement:read;
+     * without them this is null with a FORBIDDEN error naming the missing scope.
+     */
     tenant: (TenantCapabilities | null)
+    /**
+     * Media capabilities per entitled cluster. An API token needs placement:read;
+     * without it this is null with a FORBIDDEN error naming the scope.
+     */
     clusters: (ClusterCapabilities[] | null)
     /** When the oldest returned section was read from its source. */
     observedAt: Scalars['Time']
@@ -5000,7 +5008,9 @@ export interface Query {
     serverInfo: ServerInfo
     /**
      * What the current tenant can use, built only from gates the platform enforces.
-     * Describes enforcement; it never grants access itself.
+     * Describes enforcement; it never grants access itself. Each section needs its
+     * own scope on an API token (see Capabilities); a section the token may not
+     * read is null with a FORBIDDEN error at its path, and the others still resolve.
      */
     capabilities: Capabilities
     /**
@@ -8719,7 +8729,15 @@ export interface BufferEventsConnectionGenqlSelection{
  * null and the response carries an error.
  */
 export interface CapabilitiesGenqlSelection{
+    /**
+     * Tenant-wide gates. An API token needs billing:read and placement:read;
+     * without them this is null with a FORBIDDEN error naming the missing scope.
+     */
     tenant?: TenantCapabilitiesGenqlSelection
+    /**
+     * Media capabilities per entitled cluster. An API token needs placement:read;
+     * without it this is null with a FORBIDDEN error naming the scope.
+     */
     clusters?: ClusterCapabilitiesGenqlSelection
     /** When the oldest returned section was read from its source. */
     observedAt?: boolean | number
@@ -13817,7 +13835,9 @@ export interface QueryGenqlSelection{
     serverInfo?: ServerInfoGenqlSelection
     /**
      * What the current tenant can use, built only from gates the platform enforces.
-     * Describes enforcement; it never grants access itself.
+     * Describes enforcement; it never grants access itself. Each section needs its
+     * own scope on an API token (see Capabilities); a section the token may not
+     * read is null with a FORBIDDEN error at its path, and the others still resolve.
      */
     capabilities?: CapabilitiesGenqlSelection
     /**

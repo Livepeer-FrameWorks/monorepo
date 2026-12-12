@@ -10,6 +10,7 @@ import (
 	"frameworks/api_gateway/internal/capabilities"
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/clients/clientstest"
+	"frameworks/api_gateway/internal/middleware"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/platformfeatures"
@@ -286,37 +287,68 @@ func apiTokenCtx(tenantID string, permissions ...string) context.Context {
 	return context.WithValue(ctx, ctxkeys.KeyPermissions, permissions)
 }
 
-// The capabilities query carries Quartermaster's placement reading, so Bridge
-// applies Quartermaster's reader rule before it reads any cached section: an
-// API token needs placement:read and an interactive caller needs
-// media.placement.read on its tenant. A section another caller warmed must
-// never reach a caller Quartermaster would refuse.
-func TestReadCapabilitiesAppliesThePlacementReadRuleBeforeTheCache(t *testing.T) {
+// Each capabilities section carries its source's reading, so Bridge applies
+// that source's rule before it reads the section's cache: the clusters section
+// needs Quartermaster's placement reader rule (placement:read on an API token,
+// media.placement.read on the tenant for a session), and the tenant section
+// needs billing:read as well. A section another caller warmed must never reach
+// a caller its source would refuse; the sections the caller may read still
+// resolve.
+func TestReadCapabilitiesAppliesEachSectionRuleBeforeTheCache(t *testing.T) {
 	r := capabilitiesResolver(&capabilitySources{retentionDays: 30, processingCustomizable: true, clusters: demoClusterCapabilities()})
-	if reading, err := r.ReadCapabilities(capabilitiesCtx("tenant-1")); err != nil || reading.Tenant == nil {
+	if reading, err := r.ReadCapabilities(capabilitiesCtx("tenant-1")); err != nil || reading.Tenant == nil || reading.Clusters == nil {
 		t.Fatalf("owner read = %+v, %v", reading, err)
 	}
 
-	denied := []struct {
-		name string
-		ctx  context.Context
-		code codes.Code
+	refused := []struct {
+		name          string
+		ctx           context.Context
+		tenantScope   string
+		clustersScope string
 	}{
-		{"API token without placement:read", apiTokenCtx("tenant-1", "streams:read"), codes.PermissionDenied},
-		{"session with no tenant role", context.WithValue(capabilitiesCtx("tenant-1"), ctxkeys.KeyRole, ""), codes.PermissionDenied},
-		{"session with no user", clientstest.AuthedCtx("tenant-1"), codes.Unauthenticated},
+		{"API token without placement:read or billing:read", apiTokenCtx("tenant-1", "streams:read"), "billing:read", "placement:read"},
+		{"API token with billing:read only", apiTokenCtx("tenant-1", "billing:read"), "placement:read", "placement:read"},
+		{"session with no tenant role", context.WithValue(capabilitiesCtx("tenant-1"), ctxkeys.KeyRole, ""), "", ""},
 	}
-	for _, tc := range denied {
+	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
 			reading, err := r.ReadCapabilities(tc.ctx)
-			if reading != nil || status.Code(err) != tc.code {
-				t.Fatalf("reading = %+v, err = %v; want no reading and %s", reading, err, tc.code)
+			if err != nil || reading == nil {
+				t.Fatalf("reading = %+v, err = %v; want a reading with refused sections", reading, err)
 			}
+			if reading.Tenant != nil || reading.Clusters != nil {
+				t.Fatalf("refused sections served: tenant=%+v clusters=%+v", reading.Tenant, reading.Clusters)
+			}
+			assertSectionRefusal(t, "tenant", reading.TenantErr, tc.tenantScope)
+			assertSectionRefusal(t, "clusters", reading.ClustersErr, tc.clustersScope)
 		})
 	}
 
-	if reading, err := r.ReadCapabilities(apiTokenCtx("tenant-1", "placement:read")); err != nil || reading.Tenant == nil {
-		t.Fatalf("API token with placement:read = %+v, %v; want the reading", reading, err)
+	if reading, err := r.ReadCapabilities(clientstest.AuthedCtx("tenant-1")); reading != nil || status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("session with no user = %+v, %v; want no reading and Unauthenticated", reading, err)
+	}
+
+	reading, err := r.ReadCapabilities(apiTokenCtx("tenant-1", "placement:read"))
+	if err != nil || reading.Clusters == nil || reading.Tenant != nil {
+		t.Fatalf("API token with placement:read = %+v, %v; want clusters only", reading, err)
+	}
+	assertSectionRefusal(t, "tenant", reading.TenantErr, "billing:read")
+
+	if reading, err := r.ReadCapabilities(apiTokenCtx("tenant-1", "placement:read", "billing:read")); err != nil || reading.Tenant == nil || reading.Clusters == nil {
+		t.Fatalf("API token with placement:read and billing:read = %+v, %v; want both sections", reading, err)
+	}
+}
+
+// assertSectionRefusal checks a refused section's error: a scope refusal names
+// scope, and an empty scope expects a non-scope PermissionDenied.
+func assertSectionRefusal(t *testing.T, section string, err error, scope string) {
+	t.Helper()
+	got, isScope := middleware.RequiredScope(err)
+	switch {
+	case scope != "" && (!isScope || got != scope):
+		t.Fatalf("%s refusal = %v, want a refusal requiring %s", section, err, scope)
+	case scope == "" && (isScope || status.Code(err) != codes.PermissionDenied):
+		t.Fatalf("%s refusal = %v, want PermissionDenied without a scope", section, err)
 	}
 }
 

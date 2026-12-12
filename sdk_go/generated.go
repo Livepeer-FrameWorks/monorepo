@@ -9658,7 +9658,11 @@ var AllBufferState = []BufferState{
 // unavailable, the last cached section is returned; without one the section is
 // null and the response carries an error.
 type CapabilitiesDefaultFields struct {
-	Tenant   *CapabilitiesDefaultFieldsTenantTenantCapabilities     `json:"tenant"`
+	// Tenant-wide gates. An API token needs billing:read and placement:read;
+	// without them this is null with a FORBIDDEN error naming the missing scope.
+	Tenant *CapabilitiesDefaultFieldsTenantTenantCapabilities `json:"tenant"`
+	// Media capabilities per entitled cluster. An API token needs placement:read;
+	// without it this is null with a FORBIDDEN error naming the scope.
 	Clusters []CapabilitiesDefaultFieldsClustersClusterCapabilities `json:"clusters"`
 	// When the oldest returned section was read from its source.
 	ObservedAt time.Time `json:"observedAt"`
@@ -35001,7 +35005,9 @@ func (v *GetCapabilitiesCapabilities) __premarshalJSON() (*__premarshalGetCapabi
 // GetCapabilitiesResponse is returned by GetCapabilities on success.
 type GetCapabilitiesResponse struct {
 	// What the current tenant can use, built only from gates the platform enforces.
-	// Describes enforcement; it never grants access itself.
+	// Describes enforcement; it never grants access itself. Each section needs its
+	// own scope on an API token (see Capabilities); a section the token may not
+	// read is null with a FORBIDDEN error at its path, and the others still resolve.
 	Capabilities GetCapabilitiesCapabilities `json:"capabilities"`
 }
 
@@ -142569,7 +142575,9 @@ fragment CapabilitiesDefaultFields on Capabilities {
 // GetCapabilities executes the corresponding GraphQL operation.
 //
 // What the current tenant can use, built only from gates the platform enforces.
-// Describes enforcement; it never grants access itself.
+// Describes enforcement; it never grants access itself. Each section needs its
+// own scope on an API token (see Capabilities); a section the token may not
+// read is null with a FORBIDDEN error at its path, and the others still resolve.
 func GetCapabilities(
 	ctx_ context.Context,
 	client_ graphql.Client,

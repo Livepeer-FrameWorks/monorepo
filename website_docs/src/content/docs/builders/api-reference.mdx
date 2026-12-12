@@ -78,6 +78,15 @@ Skipper reads/chat use `consultant:use`. The raw `liveFirehose` combines four ch
 Per-stream and per-asset retention changes use `streams:write`; the tenant-wide policy remains
 under `billing:read`/`billing:write`.
 
+`billingStatus`, including `billingStatus.liveUsage`, needs only `billing:read`. The live usage
+summary comes from the analytics pipeline, but it is billing data and does not need
+`analytics:read`.
+
+`capabilities` checks each section on its own. `capabilities.clusters` needs `placement:read`, and
+`capabilities.tenant` needs `billing:read` and `placement:read`. A section the token may not read is
+`null`, the response carries a `FORBIDDEN` error at its path, for example `["capabilities", "tenant"]`,
+with the missing scope in `extensions.required_scope`, and the other sections still resolve.
+
 A stream key lets whoever holds it publish to the stream, so it is a write credential: an API
 token reads or rotates the publishing key only with `streams:write`. With
 `streams:read` alone the rest of a stream resolves, `streamKey` is `null`, and the response carries

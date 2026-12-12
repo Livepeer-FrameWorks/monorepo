@@ -5339,7 +5339,9 @@ class AsyncGraphQLClient(AsyncBaseClient):
 
     async def get_capabilities(self, **kwargs: Any) -> GetCapabilities:
         """What the current tenant can use, built only from gates the platform enforces.
-        Describes enforcement; it never grants access itself."""
+        Describes enforcement; it never grants access itself. Each section needs its
+        own scope on an API token (see Capabilities); a section the token may not
+        read is null with a FORBIDDEN error at its path, and the others still resolve."""
         query = gql("""
             query GetCapabilities {
               capabilities {

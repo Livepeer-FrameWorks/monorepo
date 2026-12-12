@@ -16,9 +16,9 @@ class GetCapabilities(BaseModel):
     Most connection fields are non-null, but some may be nullable when upstream data is optional."""
 
     capabilities: "GetCapabilitiesCapabilities" = Field(
-        description="What the current tenant can use, built only from gates the platform enforces.\nDescribes enforcement; it never grants access itself."
+        description="What the current tenant can use, built only from gates the platform enforces.\nDescribes enforcement; it never grants access itself. Each section needs its\nown scope on an API token (see Capabilities); a section the token may not\nread is null with a FORBIDDEN error at its path, and the others still resolve."
     )
-    "What the current tenant can use, built only from gates the platform enforces.\nDescribes enforcement; it never grants access itself."
+    "What the current tenant can use, built only from gates the platform enforces.\nDescribes enforcement; it never grants access itself. Each section needs its\nown scope on an API token (see Capabilities); a section the token may not\nread is null with a FORBIDDEN error at its path, and the others still resolve."
 
 
 class GetCapabilitiesCapabilities(CapabilitiesDefault):
