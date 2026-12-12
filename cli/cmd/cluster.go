@@ -1375,6 +1375,17 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 			return o
 		},
 	}}})
+	sections = append(sections, doctorSection{checks: []doctorCheck{{name: "Edge host profile", progress: "reading each edge's host profile convergence from its Foghorn", run: func(ctx context.Context) doctorOutcome {
+		result := doctorEdgeHostProfiles(ctx, rc)
+		outcome := doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
+		if !outcome.passed {
+			outcome.steps = []ux.NextStep{
+				{Cmd: "frameworks edge provision --ssh <user@edge> --dry-run", Why: "An edge without the host profile helper gets it from one provision run; later host profiles reach it through Foghorn."},
+				{Cmd: "frameworks cluster diagnose node <node-id>", Why: "Show the node's host profile revision, the helper's reason and detail."},
+			}
+		}
+		return outcome
+	}}}})
 	sections = append(sections, doctorSection{checks: []doctorCheck{{name: "Edge bandwidth capacity", progress: "reading node budgets and applied revisions", run: func(ctx context.Context) doctorOutcome {
 		result := doctorEdgeCapacity(ctx, rc)
 		outcome := doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
